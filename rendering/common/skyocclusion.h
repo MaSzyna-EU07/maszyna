@@ -135,7 +135,9 @@ class sky_occlusion
 	// the triangle of the gathered scenery, x and z relative to the corner of its tile, y in the world; Down: it faces down
 	struct triangle
 	{
-		glm::vec3 a, b, c;
+		glm::vec3 a;
+		glm::vec3 b;
+		glm::vec3 c;
 		bool down;
 	};
 	// what the thread is asked to do
@@ -239,7 +241,10 @@ class sky_occlusion
 	bool m_workersun{true};
 	std::thread m_thread;
 	// the maps of the thread: the top and the ceiling as rasterized, and opened
-	std::vector<float> m_rawtop, m_rawceiling, m_top, m_ceiling;
+	std::vector<float> m_rawtop;
+	std::vector<float> m_rawceiling;
+	std::vector<float> m_top;
+	std::vector<float> m_ceiling;
 	// how much of the occlusion a texel keeps, 0..1, by its distance from the tracks with the tunnel flag (1 everywhere without
 	// m_tunnels)
 	std::vector<float> m_mask;

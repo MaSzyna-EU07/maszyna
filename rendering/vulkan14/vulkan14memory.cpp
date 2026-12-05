@@ -141,7 +141,8 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	// what holds the addresses
 	entry const *below{nullptr};
 	entry const *above{nullptr};
-	VkDeviceAddress belowend{0}, abovestart{0};
+	VkDeviceAddress belowend{0};
+	VkDeviceAddress abovestart{0};
 	std::size_t holders{0};
 	for (auto const &[handle, item] : g_live)
 	{
@@ -226,7 +227,8 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 		auto const upper{Upper - wrap};
 		entry const *holder{nullptr};
 		entry const *next{nullptr};
-		VkDeviceAddress holderstart{0}, nextstart{0};
+		VkDeviceAddress holderstart{0};
+		VkDeviceAddress nextstart{0};
 		for (auto const &[handle, item] : g_live)
 		{
 			auto const address{placed(item)};

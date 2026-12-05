@@ -139,7 +139,8 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
                 else if( key == "point" ) {
                     if( index < count ) {
                         auto const name { Tokens[ index++ ] };
-                        double y { 0.0 }, z { 0.0 };
+                        double y { 0.0 };
+                        double z { 0.0 };
                         number( y, good ); number( z, good );
                         part.points[ name ] = { y, z };
                     }
@@ -213,7 +214,8 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
         if( token == "scheme" ) {
             cantilever_scheme scheme;
             auto good { true };
-            double card { 0.0 }, execution { 0.0 };
+            double card { 0.0 };
+            double execution { 0.0 };
             auto const name { ( index < count ? Tokens[ index ] : std::string() ) + ( index + 1 < count ? " " + Tokens[ index + 1 ] : std::string() ) };
             auto const entry { "scheme \"" + name + "\"" };
             number( card, good );
@@ -1098,7 +1100,8 @@ private:
             auto const along { std::sqrt( distance * distance - radius * radius ) };
             auto const base { std::atan2( toward.z, toward.y ) };
             auto const offset { std::asin( radius / distance ) };
-            vec2 heading, normal;
+            vec2 heading;
+            vec2 normal;
             for( auto const sign : { 1.0, -1.0 } ) {
                 auto const angle { base + sign * offset };
                 heading = { std::cos( angle ), std::sin( angle ) };
@@ -1367,7 +1370,12 @@ private:
             if( pairs.empty() ) { fail( "part \"" + strutpart.name + "\" has no pairs of \"hole_N\" points" ); }
             auto const lugradius { std::sqrt( lugstation * lugstation + lugside * lugside ) };
             auto const lugangle { std::atan2( lugside, lugstation ) };          // kąt ucha nad osią rury, widziany z oka
-            struct pose { bool ok { false }; vec2 origin, direction, pivot; };
+            struct pose {
+                bool ok { false };
+                vec2 origin;
+                vec2 direction;
+                vec2 pivot;
+            };
             auto const solve = [&]( double Drop, double Station, double Stay ) {
                 pose result;
                 vec2 const origin { mount.y, mount.z - Drop };
@@ -1396,19 +1404,23 @@ private:
             };
             auto bestscore { 1e9 };
             pose best;
-            double bestdrop { 0.0 }, beststation { 0.0 };
+            double bestdrop { 0.0 };
+            double beststation { 0.0 };
             int besthole { -1 };
             for( auto const station : pairs ) {
                 for( std::size_t hole = 0; hole < endpart.holes.size(); ++hole ) {
                     auto const stay { number( "stay.length" ) + endpart.holes[ hole ] };
                     // f(drop) = odległość osi blachy od liny - długość kolumny; szukane miejsce zerowe w -1,0 .. 2,5 m
                     auto f = [&]( double Drop ) { auto const p { solve( Drop, station, stay ) }; return p.ok ? length( p.pivot - messenger ) - column : 1e9; };
-                    double previous { -1.0 }, fprevious { f( previous ) };
+                    double previous { -1.0 };
+                    double fprevious { f( previous ) };
                     double drop { -1.0 + 0.02 };
                     while( drop <= 2.5 ) {
                         auto const fnow { f( drop ) };
                         if( fprevious < 1e8 && fnow < 1e8 && ( fprevious <= 0.0 ) != ( fnow <= 0.0 ) ) {
-                            double low { previous }, high { drop }, flow { fprevious };
+                            double low { previous };
+                            double high { drop };
+                            double flow { fprevious };
                             for( int step = 0; step < 50; ++step ) {
                                 auto const middle { 0.5 * ( low + high ) };
                                 auto const fmiddle { f( middle ) };
@@ -2038,7 +2050,8 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
         { -r[ 3 ],  r[ 5 ],  r[ 4 ] } };
     // rozkład na obroty Y, X, Z w kolejności, w jakiej składa je symulator: R = Ry Rx Rz
     auto const pitch { -std::asin( std::clamp( rotation[ 1 ][ 2 ], -1.0, 1.0 ) ) };
-    double yaw, roll;
+    double yaw;
+    double roll;
     if( std::abs( std::cos( pitch ) ) > 1e-6 ) {
         yaw = std::atan2( rotation[ 0 ][ 2 ], rotation[ 2 ][ 2 ] );
         roll = std::atan2( rotation[ 1 ][ 0 ], rotation[ 1 ][ 1 ] );
@@ -2083,7 +2096,8 @@ void spread_mounts( cantilever_pole const &Pole, cantilever_result const &First,
     FirstSide.shared.clear();
     SecondSide.shared.clear();
     for( auto const *role : { "stay", "strut", "steady" } ) {
-        auto const a { First.values.find( std::string( "mount." ) + role ) }, b { Second.values.find( std::string( "mount." ) + role ) };
+        auto const a { First.values.find( std::string( "mount." ) + role ) };
+        auto const b { Second.values.find( std::string( "mount." ) + role ) };
         if( a == First.values.end() || b == Second.values.end() ) { continue; }
         auto shared { 0.5 * ( a->second + b->second ) };
         if( Pole.mount_max != 0.0 ) { shared = std::min( shared, std::max( Pole.mount_max, std::min( a->second, b->second ) ) ); }
@@ -2108,7 +2122,8 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
     struct candidate { double gap; std::string first; std::string second; int nutside; };   // nutside: 0 - First, 1 - Second
     std::vector<candidate> candidates;
     auto const consider = [ & ]( std::string const &A, std::string const &B, int const Nutside ) {
-        double a, b;
+        double a;
+        double b;
         if( false == height( First, A, a ) || false == height( Second, B, b ) ) { return; }
         auto const gap { std::abs( a - b ) };
         if( gap > Catalog.rules.umbrella_spread + 1e-9 ) { return; }
@@ -2120,7 +2135,8 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
     std::stable_sort( candidates.begin(), candidates.end(), []( candidate const &L, candidate const &R ) { return L.gap < R.gap; } );
     for( auto const &pair : candidates ) {
         if( FirstSide.shared.count( pair.first ) || SecondSide.shared.count( pair.second ) ) { continue; }
-        double a, b;
+        double a;
+        double b;
         height( First, pair.first, a );
         height( Second, pair.second, b );
         // średnia nie wychodzi ponad najwyższe położenie mocowania na słupie (odciąg ścięty do mount_max po jednej stronie)
@@ -2236,7 +2252,8 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
         if( Pole.turn != 0.0 ) {
             // model obrócony wokół pionu (zwis na bramce: profil szerszym bokiem wzdłuż toru)
             auto const angle { Pole.turn * 3.14159265358979323846 / 180.0 };
-            auto const c { std::cos( angle ) }, s { std::sin( angle ) };
+            auto const c { std::cos( angle ) };
+            auto const s { std::sin( angle ) };
             double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
             std::copy( std::begin( turned ), std::end( turned ), poleparts.back().rotation );
         }
