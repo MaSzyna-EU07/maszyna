@@ -1162,3 +1162,55 @@ TEST_CASE("alignment: a curve traced on from a switch goes on at its radius, not
 	CHECK(two.vertices.front().arcs.front().radius == doctest::Approx(600.0).epsilon(0.1));
 	CHECK(two.rms < 0.1);
 }
+
+TEST_CASE("alignment: the cant ramp the norms ask for, which a track laid on from a canted joint takes its cant off along") {
+	alignment::limits const norms;
+	// no change, no ramp
+	CHECK(alignment::cant_ramp_length(100.0, 0.0, norms) == doctest::Approx(0.0));
+	// 120 mm at 100 km/h: along the track 0.12 * 10 * 100 = 120 m, longer than in time (100 * 120 / (3.6 * 35) = 95.2 m). The lay tool
+	// used to take any cant off at a fixed 1.5 mm a metre, over 80 m here, whatever the speed and the norms
+	CHECK(alignment::cant_ramp_length(100.0, 120.0, norms) == doctest::Approx(120.0));
+	// the cant taken off or put on alike
+	CHECK(alignment::cant_ramp_length(100.0, -120.0, norms) == doctest::Approx(120.0));
+	// slower, shorter: 0.12 * 10 * 40 = 48 m, to whole 5 m
+	CHECK(alignment::cant_ramp_length(40.0, 120.0, norms) == doctest::Approx(50.0));
+	// the norms of the route tool count: a gentler factor leaves the time the longer, 95.2 m to 100 m
+	auto gentle{norms};
+	gentle.ramp_factor = 5.0;
+	CHECK(alignment::cant_ramp_length(100.0, 120.0, gentle) == doctest::Approx(100.0));
+	// the ramp is never shorter at a higher speed
+	double previous{0.0};
+	for (int step{0}; step <= 18; ++step) {
+		auto const speed{20.0 + 10.0 * step};
+		auto const length{alignment::cant_ramp_length(speed, 80.0, norms)};
+		CHECK(length >= previous);
+		previous = length;
+	}
+}
+
+TEST_CASE("alignment: a curve laid slower than the design is checked at its own speed, its cant and transitions asked at it") {
+	// R 300 m on a line of 120 km/h: the norms ask for more than it has; at 70 km/h, as it's laid, they're met
+	auto design{straights({600.0, 600.0}, {50.0 * pi / 180.0}, 120.0)};
+	auto &vertex{design.vertices.front()};
+	vertex.radius = 300.0;
+	auto const slower{alignment::recommend(70.0, 300.0, design.norms)};
+	vertex.cant = slower.cant;
+	vertex.transition_in = vertex.transition_out = slower.transition;
+	auto const fast{alignment::compute(design)};
+	REQUIRE(fast.valid);
+	REQUIRE(fast.curves.size() == 1);
+	CHECK_FALSE(alignment::meets_norms(fast.curves.front(), design));
+	CHECK_FALSE(fast.warnings.empty());
+	vertex.speed = 70.0;
+	CHECK(alignment::curve_speed(design, vertex) == 70.0);
+	auto const slow{alignment::compute(design)};
+	REQUIRE(slow.valid);
+	CHECK(slow.curves.front().speed == 70.0);
+	CHECK(alignment::meets_norms(slow.curves.front(), design));
+	CHECK(slow.warnings.empty());
+	// the geometry is the same, only the speed it's checked at differs
+	CHECK(slow.length == doctest::Approx(fast.length));
+	// a speed above the design's is the design's
+	vertex.speed = 160.0;
+	CHECK(alignment::curve_speed(design, vertex) == 120.0);
+}
