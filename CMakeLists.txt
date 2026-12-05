@@ -254,6 +254,7 @@ set(SOURCES
 "utilities/crashdump.cpp"
 "utilities/crashdump_writer.cpp"
 "model/MdlMngr.cpp"
+"model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
 "model/Model3d.cpp"
 "world/mtable.cpp"
@@ -914,6 +915,7 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
@@ -1026,7 +1028,7 @@ set(CORE_SOURCES
 "${DEPS_DIR}/zstd/zstd.c"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
-target_link_libraries(eu07_core PUBLIC eu07_settings)
+target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
 set_target_properties(eu07_core PROPERTIES
 	ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	FOLDER "libraries")
@@ -1456,6 +1458,44 @@ if (MSVC AND WITHDUMPGEN)
 	# its PDB by the file name alone, as the simulator's
 	target_link_options(eu07_wer PRIVATE "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:eu07_wer>")
 	add_dependencies(${PROJECT_NAME} eu07_wer)
+endif()
+
+# the tree generator (world/trees): engine-free, so the unit tests and eu07_treegen use it as it is. a seed gives the same tree on
+# every compiler only if a*b+c is never contracted into one instruction, which GCC and Clang do by default where there's FMA.
+# its headers are read by the game as well, so it's built with the switches of GLM the game has (utilities/glmconfig.h) and for the
+# same instruction set, which GLM takes its own switches from: built otherwise it would bring a second body of each inline function
+# of GLM into the game
+add_library(eu07_trees STATIC
+	"world/trees/treespecies.cpp"
+	"world/trees/treespeciesbuiltin.cpp"
+	"world/trees/treeskeleton.cpp"
+	"world/trees/treemesh.cpp"
+	"world/trees/treeexport.cpp"
+	"world/trees/treepool.cpp"
+	"world/trees/treemodels.cpp"
+	"world/trees/treehabitat.cpp"
+	"world/trees/treetexture.cpp")
+target_include_directories(eu07_trees PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" ${GLM_INCLUDE_DIR})
+if (MSVC)
+	target_compile_options(eu07_trees PRIVATE /utf-8 /fp:precise)
+else()
+	target_compile_options(eu07_trees PRIVATE -ffp-contract=off)
+endif()
+if(EU07_AVX2_TARGET)
+	if (MSVC)
+		target_compile_options(eu07_trees PUBLIC /arch:AVX2)
+	else()
+		target_compile_options(eu07_trees PUBLIC -mavx2)
+	endif()
+endif()
+set_target_properties(eu07_trees PROPERTIES FOLDER "trees")
+
+# a tool of those who tune the species, not a part of the game: built where asked for (the builds of the CI ask)
+option(WITH_TREEGEN "Build eu07_treegen, which writes trees of the generator as .t3d models" OFF)
+if(WITH_TREEGEN)
+	add_executable(eu07_treegen "tools/treegen/treegen.cpp")
+	target_link_libraries(eu07_treegen PRIVATE eu07_trees)
+	set_target_properties(eu07_treegen PROPERTIES FOLDER "tools")
 endif()
 
 if(WITH_TESTS)

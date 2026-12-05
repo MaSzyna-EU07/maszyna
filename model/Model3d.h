@@ -305,6 +305,7 @@ private:
     int iSubModelsCount { 0 }; // Ra: używane do tworzenia binarnych
 	std::string asBinary; // nazwa pod którą zapisać model binarny
     std::string m_filename;
+    bool m_sways{false};
     nameoffset_sequence m_smokesources; // list of particle sources defined in the model
     instance_submodels m_instancesubmodels; // filled on first use, see instance_parts()
     bool m_instancesubmodelslocated { false };
@@ -313,12 +314,19 @@ private:
     bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
     bool m_layoutonly { false }; // read without the geometry, see LoadFromBinFile()
+    float m_swayreach { 0.f }; // see sway_reach()
 
 public:
     TModel3d() = default;
     ~TModel3d();
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
+    // how far beyond its bounds the vertex shaders can take the model, metres in the world whatever the scale of its node: the
+    // sway of a tree of TreeGenX in the wind (model/TreeGenXModels.cpp). the instances are culled with bounds this much larger
+    float sway_reach() const {
+        return m_swayreach; }
+    void sway_reach( float const Reach ) {
+        m_swayreach = Reach; }
 	inline TSubModel * GetSMRoot() { return Root; };
 	TSubModel * GetFromName(std::string const &Name) const;
     // returns submodels which scenery instances of the model refer to by name. the search for a name goes through the whole
@@ -344,12 +352,15 @@ public:
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
     TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
-	void SaveToBinFile(std::string const &FileName);
+	// returns: whether the whole of the file was written
+	bool SaveToBinFile(std::string const &FileName);
 	uint32_t Flags() const { return iFlags; };
 	void Init();
 	// assigns each top level branch of the model, and everything below it, its own variant group id
 	void assign_variant_groups();
 	std::string NameGet() const { return m_filename; };
+	// a tree of TreeGenX, which sways in the wind (gl::model_ubs::swaying): told by the file it was loaded from, never by its vertices
+	bool sways() const { return m_sways; }
     nameoffset_sequence const & smoke_sources() const {
         return m_smokesources; }
 	int TerrainCount() const;

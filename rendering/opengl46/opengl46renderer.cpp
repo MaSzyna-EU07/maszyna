@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/crashdump.h"
 #include "utilities/hardwareinfo.h"
 #include "rendering/common/snowwakeview.h"
+#include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
 
@@ -744,6 +745,8 @@ bool opengl46_renderer::Render()
 	if (simulation::is_ready)
 	{
 		m_sunlight = Global.DayLight;
+		// the wind swaying the trees of TreeGenX, the same in every pass of the frame
+		setup_tree_wind();
 		// quantize sun angle to reduce shadow crawl
 		auto const quantizationstep{0.004f};
 		m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
@@ -3009,6 +3012,14 @@ void opengl46_renderer::setup_shadow_bind_map()
             * glm::mat4{ glm::inverse( worldcam ) };
     }
 	scene_ubo->update(scene_ubs);
+}
+
+void opengl46_renderer::setup_tree_wind() {
+
+    auto const wind { Global.treegenx_wind ? glm::vec3{ simulation::Environment.wind() } : glm::vec3{ 0.f } };
+    // the time of the simulation (it stands while the game is paused), wrapped where the sway begins anew: after hours of a
+    // session a float no longer tells the frames apart, and the leaves would flutter in steps
+    scene_ubs.tree_wind = glm::vec4{ wind, static_cast<float>( std::fmod( Timer::GetTime(), static_cast<double>( trees::sway_period ) ) ) };
 }
 
 void opengl46_renderer::setup_shadow_color( glm::vec4 const &Shadowcolor ) {

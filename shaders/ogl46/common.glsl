@@ -289,6 +289,8 @@ struct model_draw_s
         float shadow_tone;
         // 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
         float cab_interior;
+        // 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
+        float swaying;
 };
 
 layout(std430, binding = MODEL_DRAW_SSBO_BINDING) readonly buffer model_draw_ssbo
@@ -316,6 +318,7 @@ layout(location = 11) flat in uint f_model_draw;
 #define alpha_mult model_draws[MODEL_DRAW].alpha_mult
 #define shadow_tone model_draws[MODEL_DRAW].shadow_tone
 #define cab_interior model_draws[MODEL_DRAW].cab_interior
+#define swaying model_draws[MODEL_DRAW].swaying
 #else
 layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
 {
@@ -331,6 +334,8 @@ layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
         float shadow_tone;
         // 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
         float cab_interior;
+        // 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
+        float swaying;
 };
 #endif
 
@@ -394,6 +399,8 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     vec4 rain_state;
     // the rain fallen when a blade last went over a place of its sweep (the wiper mask / 64), see gl::scene_ubs
     vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+    // the wind swaying the trees of TreeGenX, see gl::scene_ubs and tree_sway.glsl
+    vec4 tree_wind;
 };
 
 #ifdef STAGE_VERTEX
