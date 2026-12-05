@@ -49,8 +49,17 @@ public:
 	void on_window_resize( int w, int h ) override { ; }
     void on_event_poll() override;
     bool is_command_processor() const override;
+    void begin_render() override;
+    void end_render() override;
 
 private:
+    void update_simulation(double deltatime);
+    void update_simulation_fixed(double Deltatime);
+    // physics.fixedstep in this session
+    static bool fixed_step_on();
+    // the smoke and the other particles
+    void update_particles();
+
 // types
     enum view {
         consistfront,
@@ -132,6 +141,7 @@ private:
     double m_primaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for core fixed step routines
     double m_secondaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for less important fixed step routines
     int iPause { 0 }; // wykrywanie zmian w zapauzowaniu
+    double m_fixedstepaccumulator { 0.0 }; // with physics.fixedstep: the simulation time not yet taken by a step of the physics
 	command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update

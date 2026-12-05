@@ -32,24 +32,42 @@ light_array::remove( TDynamicObject const *Owner ) {
     std::erase_if( data, [=]( light_record const &light ){ return light.owner == Owner; } );
 }
 
+namespace {
+
+// the light set at the end of its owner, facing out
+void place_light( light_array::light_record &Light ) {
+
+    if( EndOf( Light.index ) == VehicleEnd::front ) {
+        // front light set
+        Light.position = Light.owner->GetPosition() + ( Light.owner->VectorFront() * ( std::max( 0.0, Light.owner->GetLength() * 0.5 - 2.0 ) ) );
+        Light.direction = glm::make_vec3( glm::value_ptr(Light.owner->VectorFront()) ); // TODO: It is needed to get value_ptr and then make_vec3?
+    }
+    else {
+        // rear light set
+        Light.position = Light.owner->GetPosition() - ( Light.owner->VectorFront() * ( std::max( 0.0, Light.owner->GetLength() * 0.5 - 2.0 ) ) );
+        Light.direction = glm::make_vec3( glm::value_ptr(Light.owner->VectorFront()) ); // TODO: It is needed to get value_ptr and then make_vec3?
+        Light.direction.x = -Light.direction.x;
+        Light.direction.z = -Light.direction.z;
+    }
+}
+
+} // namespace
+
+void
+light_array::update_positions() {
+
+    for( auto &light : data ) {
+        place_light( light );
+    }
+}
+
 // updates records in the collection
 void
 light_array::update() {
 
     for( auto &light : data ) {
         // update light parameters to match current data of the owner
-        if( EndOf( light.index ) == VehicleEnd::front ) {
-            // front light set
-            light.position = light.owner->GetPosition() + ( light.owner->VectorFront() * ( std::max( 0.0, light.owner->GetLength() * 0.5 - 2.0 ) ) );
-            light.direction = glm::make_vec3( glm::value_ptr(light.owner->VectorFront()) ); // TODO: It is needed to get value_ptr and then make_vec3?
-        }
-        else {
-            // rear light set
-            light.position = light.owner->GetPosition() - ( light.owner->VectorFront() * ( std::max( 0.0, light.owner->GetLength() * 0.5 - 2.0 ) ) );
-            light.direction = glm::make_vec3( glm::value_ptr(light.owner->VectorFront()) ); // TODO: It is needed to get value_ptr and then make_vec3?
-            light.direction.x = -light.direction.x;
-            light.direction.z = -light.direction.z;
-        }
+        place_light( light );
         // determine intensity of this light set
         if( true == light.owner->LowVoltagePowered() ) {
             // with power on, the intensity depends on the state of activated switches
