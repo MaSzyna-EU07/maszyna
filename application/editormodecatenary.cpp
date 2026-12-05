@@ -543,7 +543,7 @@ bool catenary_editor::catenary_snap_span(TTrack *&Track, int &Path, double &Para
 	return found;
 }
 
-bool catenary_editor::catenary_spot_at(TTrack &Track, int const Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor, int const Side, catenary_spot &Spot, bool const Placing) const
+bool catenary_editor::catenary_spot_at(TTrack &Track, int const Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor, int const Side, catenary_spot &Spot, bool const Placing)
 {
 	if (Track.m_paths.empty() || Track.m_editorremoved)
 		return false;
@@ -1171,7 +1171,7 @@ int catenary_editor::catenary_gantry_hit() const
 
 // the cantilever straight on a mast of the gantry: the mast on the side of the cursor, the cantilever across the track at the
 // mast (the spot moved along the track to it), the card from the distance of the face of the mast
-bool catenary_editor::catenary_on_mast(catenary::gantry const &Gantry, double const Stagger, catenary_spot &Spot) const
+bool catenary_editor::catenary_on_mast(catenary::gantry const &Gantry, double const Stagger, catenary_spot &Spot)
 {
 	auto const *catalog{catenary_scene_catalog()};
 	auto const right{right_of(Spot.forward) * static_cast<double>(Spot.side)};
@@ -1218,7 +1218,7 @@ bool catenary_editor::catenary_on_mast(catenary::gantry const &Gantry, double co
 
 // whether a pole of this type can't stand there: its group is no_switch (concrete 1701, 1711) and the track it stands by is a switch,
 // or a switch path passes within kSwitchRange of its foot (also a switch on the neighbouring track)
-bool catenary_editor::catenary_switch_error(std::string const &Pole, glm::dvec3 const &Foot, TTrack const *Track) const
+bool catenary_editor::catenary_switch_error(std::string const &Pole, glm::dvec3 const &Foot, TTrack const *Track)
 {
 	if (auto const *group{catenary_scene_structures().polegroup_of(Pole)}; group == nullptr || false == group->no_switch)
 		return false;
@@ -1247,7 +1247,7 @@ bool catenary_editor::catenary_switch_error(std::string const &Pole, glm::dvec3 
 	return false;
 }
 
-bool catenary_editor::catenary_switch_error(std::size_t const Index) const
+bool catenary_editor::catenary_switch_error(std::size_t const Index)
 {
 	auto const *data{catenary_scene_get(Index)};
 	if (data == nullptr || false == data->has_pole)
@@ -1289,7 +1289,7 @@ glm::dvec3 catenary_editor::catenary_cant_shift(catenary_spot const &Spot, doubl
 	return glm::dvec3{right.x * shift, 0.75 * std::sin(cant), right.y * shift};
 }
 
-void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Toward, std::string const &Pole) const
+void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Toward, std::string const &Pole)
 {
 	auto const &tool{m_catenary};
 	Spot.card = 0;
@@ -1849,7 +1849,7 @@ void catenary_editor::catenary_zigzag_chain(std::size_t const Chain, std::size_t
 	                          : format(STR_C("Zigzag of Iet-107: %zu poles changed, %zu couldn't take it (no card for their A or not by a track)"), changed, failed);
 }
 
-catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std::size_t const Chain) const
+catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std::size_t const Chain)
 {
 	auto const &tool{m_catenary};
 	auto const *chain{catenary_chain_get(Chain)};
@@ -2273,7 +2273,7 @@ bool catenary_editor::catenary_umbrella_spot(TTrack &Track, int const Path, cate
 	return true;
 }
 
-bool catenary_editor::catenary_anchor_cantilever_spot(TTrack &Track, int const Path, catenary_spot &Spot) const
+bool catenary_editor::catenary_anchor_cantilever_spot(TTrack &Track, int const Path, catenary_spot &Spot)
 {
 	auto const &tool{m_catenary};
 	auto const *anchor{tool.anchor_cantilever >= 0 ? catenary_anchor_get(static_cast<std::size_t>(tool.anchor_cantilever)) : nullptr};
@@ -2379,7 +2379,7 @@ void catenary_editor::catenary_umbrella_place(catenary_spot const &Spot)
 		tool.status += STR(" - the cantilever didn't assemble, see the log");
 }
 
-void catenary_editor::catenary_keep_pole(catenary_spot &Spot, catenary::suspension const &Current, double const Stagger, bool const Toward) const
+void catenary_editor::catenary_keep_pole(catenary_spot &Spot, catenary::suspension const &Current, double const Stagger, bool const Toward)
 {
 	auto const *catalog{catenary_scene_catalog()};
 	auto const *own{catalog != nullptr ? catalog->pole(Current.pole_type) : nullptr};
@@ -5194,7 +5194,7 @@ void catenary_editor::render_catenary_ui()
 		ImGui::TextWrapped("%s", tool.status.c_str());
 }
 
-void catenary_editor::draw_catenary_overlay() const
+void catenary_editor::draw_catenary_overlay()
 {
 	auto const &tool{m_catenary};
 	screen_projection const projection;
