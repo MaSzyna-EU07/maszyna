@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "vehicle/smoke.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
 
 
 void
@@ -309,6 +310,10 @@ smoke_source::location() const {
             auto const rotationy { glm::angleAxis( glm::radians( m_owner.node->Angles().y ), glm::vec3{ 0.f, 1.f, 0.f } ) };
             auto const rotationz { glm::angleAxis( glm::radians( m_owner.node->Angles().z ), glm::vec3{ 0.f, 0.f, 1.f } ) };
             location = rotationy * rotationx * rotationz * glm::vec3{ m_offset };
+            if( m_owner.node->has_basis() ) {
+                // the axes of a scenery put on a curved body
+                location = m_owner.node->basis() * location;
+            }
             location += m_owner.node->location();
             break;
         }
@@ -382,8 +387,19 @@ smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, doubl
     Particle.velocity.y = std::max<float>( static_cast<float>(0.25 * ( 2.f - Global.Overcast )), Particle.velocity.y ); // put a cap on deceleration
 	}
     
-    Particle.position += Particle.velocity * static_cast<float>( Timedelta );
-    Particle.position += 0.1f * Particle.age * simulation::Environment.wind() * static_cast<float>( Timedelta );
+    auto const climb { Particle.velocity * static_cast<float>( Timedelta ) };
+    auto const drift { 0.1f * Particle.age * simulation::Environment.wind() * static_cast<float>( Timedelta ) };
+    if( auto const &body { world_geometry::current_body() }; body.curved() ) {
+        // the velocities and the wind are in the local axes of the body (x to the west, y up, z to the north), the position in
+        // the world's
+        auto const toworld { glm::transpose( world_geometry::local_frame( body, Particle.position ) ) };
+        Particle.position += toworld * glm::dvec3 { climb };
+        Particle.position += toworld * glm::dvec3 { drift };
+    }
+    else {
+        Particle.position += climb;
+        Particle.position += drift;
+    }
 //    m_velocitymodifier.update( Particle.velocity, Timedelta );
 
     Particle.age += static_cast<float>(Timedelta);

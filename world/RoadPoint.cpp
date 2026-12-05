@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/RoadPoint.h"
+#include "world/worldimport.h"
 
 #include "world/Track.h"
 #include "world/Event.h"
@@ -337,7 +338,7 @@ void roadpoint_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	m_state.kind = kind;
 	Input.getTokens(3);
 	Input >> m_state.position.x >> m_state.position.y >> m_state.position.z;
-	m_state.position += Offset;
+	m_state.position = world_geometry::scenery_point( m_state.position + Offset );
 	int copies{0}; // of each vehicle, the way the first sceneries with spawn points gave the size of the set
 	auto counted{false};
 
