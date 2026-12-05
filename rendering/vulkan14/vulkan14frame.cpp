@@ -1158,7 +1158,7 @@ void vulkan14_renderer::render_scene()
 		{
 			continue;
 		}
-		if (auto const &targets{scene.targets[i]}; targets.ssr_history && (false == targets.ssr_cleared))
+		if (auto &targets{scene.targets[i]}; targets.ssr_history && (false == targets.ssr_cleared))
 		{
 			// the pass sets hold the history from now on, it's read (by none of the pixels) before the first frame goes to it
 			targets.ssr_cleared = true;
