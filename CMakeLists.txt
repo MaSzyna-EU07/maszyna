@@ -911,6 +911,7 @@ set(CORE_SOURCES
 "model/e4d/e4d_io.cpp"
 "model/e4d/e4d_build.cpp"
 "model/e4d/e4d_dump.cpp"
+"model/t3dwriter.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
