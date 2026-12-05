@@ -1254,8 +1254,25 @@ private:
     // which have their tick in this update, and get their speed for the time since the last one; 3 the others, left alone
     void
         update_kinematic_consists( double const Deltatime, std::vector<std::uint8_t> &Coarse );
+    // what the tick of a consist decides, worked out on the threads of worker_pool (decide_kinematic_consist(), which changes
+    // nothing) and done after all of them, in the order of the drivers (update_kinematic_consist())
+    struct kinematic_decision {
+        TDynamicObject *head { nullptr };
+        TController const *driver { nullptr };
+        std::vector<TDynamicObject *> train;
+        physics::Vehicle *occupied { nullptr }; // the vehicle the driver sits in
+        double standingsince { -1.0 };
+        bool eligible { false };
+        double time { 0.0 }; // the time the consist goes in the tick [s]
+        double braking { 0.0 };
+        double speed { 0.0 };
+        double acceleration { 0.0 };
+    };
+    kinematic_decision
+        decide_kinematic_consist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const;
     void
-        update_kinematic_consist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime );
+        update_kinematic_consist( kinematic_decision const &Decision );
+    std::vector<kinematic_decision> m_kinematicdecisions; // of the ticks of a step, kept for the memory
     std::uint64_t m_kinematicstep { 0 }; // the steps of update_kinematic_consists()
     int m_kinematicphases { 0 }; // the phases given out to the consists, for the next one
     unsigned int m_kinematiccount { 0 }; // the vehicles going kinematically after the last step
