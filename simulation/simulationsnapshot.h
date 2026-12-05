@@ -26,6 +26,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 class cParser;
+namespace bufferstop {
+struct state;
+}
 
 // snapshot of a running simulation (stage A of the saved game): a text file in the syntax of the scenery files, which
 // names the scenery it was taken in and holds what changed since that scenery was loaded. loading one means loading the
@@ -227,6 +230,36 @@ bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
 std::string fingerprint_changes(record const &Saved, record const &Now);
+// a buffer stop at an end of a track which a vehicle met (physics/bufferstop.h, bufferstop::state::touched()): the
+// entry "bufferstop" of the track has "end1" for the stop at its point 1 and "end2" for the one at its point 2, the
+// numbers of what the stop went through: the stroke of its absorber, how far it slid, the crush of its frame, whether it
+// was demolished, overrun or ridden up, the peak force, and the contact under way (what its buffers took in, their
+// force and deflection, the body sliding). a stop no vehicle met has no key, as have the stops of the snapshots taken
+// before they were kept: those come back as the scenery built them
+void set_buffer_stop(record &Entry, int End, bufferstop::state const &State);
+// the state the entry gives for the stop at the end (0 or 1) into State. returns: false, State as it was, without the
+// key or for one refused (not eleven numbers, a negative depth)
+bool read_buffer_stop(record const &Entry, int End, bufferstop::state &State);
+// the hit of an end of a vehicle on a buffer stop under way (track_end_contact of physics/vehicle.h): the vehicle entry
+// has "bufferstop0" / "bufferstop1" for its front / rear end, the track of the stop, and "bufferstop0hit" with the
+// end of the track, the speed at the first touch [km/h], the worst outcome so far (its code), the crush of the end of
+// the vehicle in the hit, whether the log was told of it and whether the scenery is still to be. an end not in a hit
+// has no keys, as have the vehicles of the snapshots taken before
+struct buffer_stop_hit {
+	std::string track; // the reference of the track
+	int end{0}; // of the track: 0 its point 1, 1 its point 2
+	double speed{0.0}; // [km/h]
+	int worst{0}; // bufferstop::outcome
+	double crush{0.0}; // [m]
+	bool reported{false};
+	bool pending{false};
+
+	bool operator==(buffer_stop_hit const &) const = default;
+};
+void set_buffer_stop_hit(record &Entry, int Side, buffer_stop_hit const &Hit);
+// the hit the entry gives for the end (0 front, 1 rear) of the vehicle. returns: empty without the keys or for values
+// refused (an end of the track other than 0 or 1, an outcome which isn't one)
+std::optional<buffer_stop_hit> read_buffer_stop_hit(record const &Entry, int Side);
 // the damage of a switch run through from its frog end (world/switchfork.h): out of use for the rest of the run, its
 // throws refused. the entry of the switch has "runthrough 1" for it, "runthroughtold 1" once the log told that a
 // throw of it was refused, and "runthroughsplittold 1" once monitor told that a vehicle would split on it, which the log

@@ -881,6 +881,38 @@ def check_log_lacks(log, pattern, before=None):
     return True, f"no log line matches /{pattern}/{where}"
 
 
+BUFFERSTOP_LINE = re.compile(r"bufferstop: (\S+) hit the buffer stop of (\S+) \((\w+)\) at (\d+) km/h: ([\w ]+), "
+                             r"stop deformed ([\d.]+) m, peak (\d+) kN, slid ([\d.]+) m, absorber ([\d.]+) m, "
+                             r"end crushed ([\d.]+) m")
+
+
+def check_bufferstop(log, vehicle=r"\S+", track=None, outcome=None, min_speed=None, max_speed=None, max_deformed=None,
+                     min_deformed=None, min_slid=None, max_slid=None, max_crushed=None, min_crushed=None, max_peak=None):
+    """A vehicle (a regex of its name) hit a buffer stop (physics.bufferstops), of the track given if one is, and the
+    log tells how the first such hit came out: the outcome (held, damaged, rode_up, demolished, overrun), the speed it
+    hit at [km/h], how far the frame of the stop deformed and the stop slid [m], the peak force [kN] and the crush of
+    the end of the vehicle [m]."""
+    hits = [m for m in (BUFFERSTOP_LINE.search(line) for line in log.splitlines())
+            if m and re.fullmatch(vehicle, m.group(1)) and (track is None or m.group(2).lower() == track.lower())]
+    if not hits:
+        return False, f"no buffer stop hit of /{vehicle}/{'' if track is None else ' on ' + track} in the log"
+    m = hits[0]
+    speed, deformed, peak, slid, crushed = int(m.group(4)), float(m.group(6)), int(m.group(7)), float(m.group(8)), float(m.group(10))
+    detail = (f"{m.group(1)} hit the {m.group(3)} stop of {m.group(2)} at {speed} km/h: {m.group(5)}, stop deformed "
+              f"{deformed:.2f} m, peak {peak} kN, slid {slid:.2f} m, end crushed {crushed:.2f} m")
+    failed = []
+    if outcome is not None and m.group(5).replace(" ", "_") != outcome.replace(" ", "_"):
+        failed.append(f"wanted {outcome}")
+    for value, low, high, name in ((speed, min_speed, max_speed, "speed"), (deformed, min_deformed, max_deformed, "deformation"),
+                                   (slid, min_slid, max_slid, "slide"), (crushed, min_crushed, max_crushed, "crush"),
+                                   (peak, None, max_peak, "peak")):
+        if low is not None and value < low:
+            failed.append(f"{name} under {low}")
+        if high is not None and value > high:
+            failed.append(f"{name} over {high}")
+    return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
+
+
 # checks on the text of the run's log.txt rather than on the physicslog rows
 OVERLAP_LINE = re.compile(r"derailment: the bodies overlap by up to ([\d.]+) m(?: \((.*?)\))? over the last second, "
                           r"([\d.]+) m now(, all at rest)?")
@@ -911,6 +943,7 @@ LOG_CHECKS = {
     "log_contains": check_log_contains,
     "log_lacks": check_log_lacks,
     "no_overlap": check_no_overlap,
+    "bufferstop": check_bufferstop,
 }
 
 

@@ -348,6 +348,12 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
     }
     update_neighbours_and_facts();
+    // the buffer stops ahead of the free ends: on the main thread, it reports to the scenery
+    for( auto *vehicle : m_items ) {
+        if( vehicle->bEnabled ) {
+            vehicle->update_track_ends();
+        }
+    }
     update_coupler_physics();
     Timer::subsystem.vehicles_prepare.stop();
     Timer::subsystem.vehicles_forces.start();

@@ -422,6 +422,13 @@ struct global_settings {
 	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
+	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
+	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
+	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
+	// derailment off the end of the track. marked is the default until the table of the models of the stops is
+	// checked against the models
+	enum class bufferstop_mode { off, marked, automatic };
+	bufferstop_mode buffer_stops = bufferstop_mode::marked;
 	// physics.trackcheck: the geometry of the rail tracks the criteria of derailment find suspicious, to the log once the
 	// scenery loaded (trackcheck:, see world/TrackCheck.h)
 	bool track_check = false;
@@ -893,6 +900,20 @@ inline std::string_view name_of( global_settings::collision_model const Model ) 
         case global_settings::collision_model::old: { return "old"; }
         case global_settings::collision_model::monitor: { return "monitor"; }
         default: { return "new"; }
+    }
+}
+// the modes of physics.bufferstops by their names in eu07.ini: auto, off (or no), marked (the default, also for a name it
+// doesn't know)
+inline global_settings::bufferstop_mode bufferstop_mode_of( std::string_view const Name ) {
+    if( Name == "auto" ) { return global_settings::bufferstop_mode::automatic; }
+    if( Name == "off" || Name == "no" ) { return global_settings::bufferstop_mode::off; }
+    return global_settings::bufferstop_mode::marked;
+}
+inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
+    switch( Mode ) {
+        case global_settings::bufferstop_mode::automatic: { return "auto"; }
+        case global_settings::bufferstop_mode::off: { return "off"; }
+        default: { return "marked"; }
     }
 }
 // the models of physics.derailment by their names in eu07.ini: new, old, off or no, monitor (the default, also for a
