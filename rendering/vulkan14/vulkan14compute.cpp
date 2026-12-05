@@ -225,7 +225,7 @@ bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::s
 		}
 	}
 	m_count = bindings.size();
-	std::vector<VkDescriptorSetLayout> sets{Passlayout};
+	std::vector sets{Passlayout};
 	if (m_count > 0)
 	{
 		if (false == m_set.create(Device, bindings, COMPUTE_PUSH_SET, VK_PIPELINE_BIND_POINT_COMPUTE, sizeof(descriptor), Name))
@@ -384,7 +384,7 @@ void readback_ring::push(command_stream *Commands, std::uint32_t const Slot, std
 
 bool readback_ring::pop(std::uint64_t const Completed, void *Data, VkDeviceSize const Size)
 {
-	slot *newest{nullptr};
+	slot const *newest{nullptr};
 	for (auto &slot : m_slots)
 	{
 		if (slot.pending && (slot.value <= Completed) && ((newest == nullptr) || (slot.value > newest->value)))

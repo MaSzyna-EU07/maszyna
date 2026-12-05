@@ -1450,8 +1450,7 @@ bool TSegment::RenderLoftSpan( gfx::vertex_array &Output, glm::dvec3 const &Orig
             across = joint->second;
         }
         auto station { make_station( *this, Span, glm::vec3{ point - Origin }, across, Distance, Middle ) };
-        auto const &points { low.profile_at( ShapePoints, Distance, station.rise, lowpoints ) };
-        if( false == lay_ring( points, Span, station, low.bottom, Ring, Wear ) ) {
+        if( auto const &points { low.profile_at( ShapePoints, Distance, station.rise, lowpoints ) }; false == lay_ring( points, Span, station, low.bottom, Ring, Wear ) ) {
             return;
         }
         for( auto &vertex : Ring ) {

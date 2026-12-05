@@ -125,9 +125,8 @@ void opengl46_vaogeometrybank::setup_buffer()
     // may be better to initiate upload earlier (during update phase) and trust this effort won't go to waste
     if( true == m_chunks.empty() ) { return; }
 
-    std::size_t
-        vertexcount{ 0 },
-        indexcount{ 0 };
+    std::size_t vertexcount{ 0 };
+    std::size_t indexcount{ 0 };
     auto chunkiterator = m_chunks.cbegin();
 	bool has_userdata{ false };
     for( auto &chunkrecord : m_chunkrecords ) {
@@ -152,7 +151,7 @@ void opengl46_vaogeometrybank::setup_buffer()
         opengl46_geometry_page *page { nullptr };
         std::size_t vertexoffset { 0 };
         std::size_t indexoffset { 0 };
-        for( auto &candidate : pages ) {
+        for( auto const &candidate : pages ) {
             if( false == take_part( candidate->freevertices, vertexcount, vertexoffset ) ) { continue; }
             if( false == take_part( candidate->freeindices, indexcount, indexoffset ) ) {
                 give_part( candidate->freevertices, vertexoffset, vertexcount );
@@ -258,7 +257,12 @@ opengl46_vaogeometrybank::shared_info() {
 
     auto const &pages { geometry_pages() };
     if( pages.empty() ) { return {}; }
-    std::size_t users { 0 }, vertices { 0 }, vertexcapacity { 0 }, indices { 0 }, indexcapacity { 0 }, parts { 0 };
+    std::size_t users { 0 };
+    std::size_t vertices { 0 };
+    std::size_t vertexcapacity { 0 };
+    std::size_t indices { 0 };
+    std::size_t indexcapacity { 0 };
+    std::size_t parts { 0 };
     for( auto const &page : pages ) {
         users += page->users;
         vertexcapacity += page->vertexcapacity;
@@ -531,10 +535,8 @@ opengl46_vaogeometrybank::delete_buffer() {
         give_part( m_page->freeindices, m_pageindexoffset, m_pageindexcount );
         if( --m_page->users == 0 ) {
             auto &pages { geometry_pages() };
-            auto *const emptied { m_page };
-            pages.erase(
-                std::remove_if( std::begin( pages ), std::end( pages ), [ emptied ]( std::unique_ptr<opengl46_geometry_page> const &Page ) { return Page.get() == emptied; } ),
-                std::end( pages ) );
+            auto const *const emptied { m_page };
+            std::erase_if( pages, [ emptied ]( std::unique_ptr<opengl46_geometry_page> const &Page ) { return Page.get() == emptied; } );
         }
         m_page = nullptr;
         m_pagevertexoffset = m_pagevertexcount = m_pageindexoffset = m_pageindexcount = 0;

@@ -90,8 +90,7 @@ derailment::track_state curve_of(track const &Track) {
 void check_limit(track const &Track, std::vector<reference> const &References, collector const &Found) {
 	auto const curve{curve_of(Track)};
 	for (auto const &reference : References) {
-		auto const overturning{derailment::overturning_speed(curve.radius, curve.cant, reference.vehicle.centre_of_gravity, curve.gauge) * kmh};
-		if (overturning > 0.0 && Track.velocity > overturning) {
+		if (auto const overturning{derailment::overturning_speed(curve.radius, curve.cant, reference.vehicle.centre_of_gravity, curve.gauge) * kmh}; overturning > 0.0 && Track.velocity > overturning) {
 			Found.add(kind::overturning, std::format("speed limit {:.0f} km/h over the overturning speed of {} {:.0f} km/h", Track.velocity, reference.name, overturning));
 		}
 		if (auto const climbing{derailment::climbing_speed(reference.vehicle, curve)}; climbing.has_value() && Track.velocity > *climbing * kmh) {
@@ -106,8 +105,7 @@ void check_unlimited(track const &Track, std::vector<reference> const &Reference
 	auto slowest{Settings.unlimited_velocity};
 	std::string what;
 	for (auto const &reference : References) {
-		auto const overturning{derailment::overturning_speed(curve.radius, curve.cant, reference.vehicle.centre_of_gravity, curve.gauge) * kmh};
-		if (overturning > 0.0 && overturning < slowest) {
+		if (auto const overturning{derailment::overturning_speed(curve.radius, curve.cant, reference.vehicle.centre_of_gravity, curve.gauge) * kmh}; overturning > 0.0 && overturning < slowest) {
 			slowest = overturning;
 			what = std::format("the overturning speed of {}", reference.name);
 		}
@@ -126,7 +124,7 @@ void check_unlimited(track const &Track, std::vector<reference> const &Reference
 } // namespace
 
 std::vector<reference> const &default_references() {
-	static std::vector<reference> const references{
+	static std::vector const references{
 	    make_reference("EU07", 80000.0, 15.915, 3.0, 4.348, derailment::vehicle_class::powered),
 	    make_reference("coach", 40000.0, 24.5, 2.5, 4.05, derailment::vehicle_class::unpowered),
 	};
@@ -134,20 +132,21 @@ std::vector<reference> const &default_references() {
 }
 
 std::string_view name_of(kind const Kind) {
+	using enum kind;
 	switch (Kind) {
-	case kind::overturning:
+	case overturning:
 		return "overturning";
-	case kind::climbing:
+	case climbing:
 		return "flange climbing";
-	case kind::cant_on_straight:
+	case cant_on_straight:
 		return "cant on a straight";
-	case kind::cant_excess:
+	case cant_excess:
 		return "cant too high";
-	case kind::tight_curve:
+	case tight_curve:
 		return "tight curve too fast";
-	case kind::uneven:
+	case uneven:
 		return "uneven out of range";
-	case kind::unlimited_curve:
+	case unlimited_curve:
 		return "curve without a speed limit";
 	default:
 		return "?";

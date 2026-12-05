@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "utilities/lazyrandom.h"
 #include "widgets/map_objects.h"
 #include "physics/vehicle.h"
 
@@ -2366,10 +2367,24 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
 void
 event_manager::update() {
 
+    auto const owndraws { Global.test.skip_assets() };
+    if( owndraws ) {
+        ++m_drawframe;
+        m_drawruns.clear();
+    }
     // process currently queued events
     CheckQuery();
     // test list of global events for possible new additions to the queue
+    lazy_random_engine engine;
+    auto *const mainengine { thread_lazy_random_engine() };
     for( auto *launcher : m_launcherqueue ) {
+        if( owndraws ) {
+            // a test run without the assets: the launcher draws from an engine of its own, see m_drawframe
+            engine.engine.reset();
+            engine.seed[ 0 ] = own_draw_seed( m_drawframe, 4 );
+            engine.seed[ 1 ] = own_draw_key( launcher->name() );
+            set_thread_lazy_random_engine( &engine );
+        }
 		if (launcher->check_conditions() && launcher->Event1) {
 			// NOTE: we're presuming global events aren't going to use event2
 
@@ -2384,6 +2399,7 @@ event_manager::update() {
 			}
 		}
     }
+    set_thread_lazy_random_engine( mainengine );
 }
 
 // adds provided event to the collection. returns: true on success
@@ -2628,7 +2644,19 @@ event_manager::CheckQuery() {
         if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
-            m_workevent->run();
+            if( Global.test.skip_assets() ) {
+                // a test run without the assets: the run draws from an engine of its own, see m_drawframe
+                lazy_random_engine engine;
+                engine.seed[ 0 ] = own_draw_seed( m_drawframe, 3 );
+                engine.seed[ 1 ] = own_draw_key( m_workevent->m_name ) + 0x9e3779b9u * m_drawruns[ m_workevent ]++;
+                auto *const mainengine { thread_lazy_random_engine() };
+                set_thread_lazy_random_engine( &engine );
+                m_workevent->run();
+                set_thread_lazy_random_engine( mainengine );
+            }
+            else {
+                m_workevent->run();
+            }
         } // if (tmpEvent->bEnabled)
     } // while
     return true;

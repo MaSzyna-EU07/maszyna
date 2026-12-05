@@ -116,18 +116,19 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
         auto const exchangespeed { LoadExchangeSpeed() };
 
         if( exchangespeed < ( m_exchange.platforms == 3 ? 2.f : 1.f ) ) {
+            using enum VehicleSide;
             // the exchange isn't performed at optimal rate, or at all. try to open viable vehicle doors to speed it up
             auto const lewe { DirectionGet() > 0 ? 1 : 2 };
             auto const prawe { 3 - lewe };
             if( m_exchange.platforms & lewe
-             && false == (physics->Doors.instances[VehicleSide::left].is_open || physics->Doors.instances[VehicleSide::left].is_opening) ) {
+             && false == (physics->Doors.instances[left].is_open || physics->Doors.instances[left].is_opening) ) {
                 // try to open left door
-                physics->OperateDoors( VehicleSide::left, true, range_t::local );
+                physics->OperateDoors( left, true, range_t::local );
             }
             if( m_exchange.platforms & prawe
-             && false == (physics->Doors.instances[VehicleSide::right].is_open || physics->Doors.instances[VehicleSide::right].is_opening) ) {
+             && false == (physics->Doors.instances[right].is_open || physics->Doors.instances[right].is_opening) ) {
                 // try to open right door
-                physics->OperateDoors( VehicleSide::right, true, range_t::local );
+                physics->OperateDoors( right, true, range_t::local );
             }
         }
 
@@ -171,17 +172,15 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
 
         physics->FinishLoadExchange();
         // if the exchange is completed (or canceled) close the door, if applicable
-        if( physics->Doors.close_control == control_t::passenger
-         || physics->Doors.close_control == control_t::mixed ) {
+        if( ( physics->Doors.close_control == control_t::passenger
+           || physics->Doors.close_control == control_t::mixed )
+         && ( physics->Vel > 2.0
+           || Random() < (
+                  // remotely controlled door are more likely to be left open
+                  physics->Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) ) {
 
-            if( physics->Vel > 2.0
-             || Random() < (
-			                                                 // remotely controlled door are more likely to be left open
-			                                                 physics->Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) {
-
-                physics->OperateDoors( VehicleSide::left, false, range_t::local );
-                physics->OperateDoors( VehicleSide::right, false, range_t::local );
-            }
+            physics->OperateDoors( VehicleSide::left, false, range_t::local );
+            physics->OperateDoors( VehicleSide::right, false, range_t::local );
         }
         // if the vehicle was emptied potentially switch load visualization model
         if( physics->LoadAmount() == 0 ) {

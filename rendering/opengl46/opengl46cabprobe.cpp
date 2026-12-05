@@ -91,7 +91,7 @@ void opengl46_cab_probe::init()
 	}
 }
 
-void opengl46_cab_probe::bind()
+void opengl46_cab_probe::bind() const
 {
 	glBindTextureUnit(gl::CAB_PROBE_TEX, (m_light != 0) ? m_light : m_empty);
 	glBindTextureUnit(gl::CAB_PROBE_ALBEDO_TEX, (m_albedo != 0) ? m_albedo : m_empty);

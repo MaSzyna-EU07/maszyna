@@ -202,8 +202,7 @@ bool patch_memcell(std::string &Text, std::optional<glm::dvec3> const &Location,
 	std::vector<text_change> changes;
 	if (Location)
 		changes.insert(changes.end(), {{tokens[5].begin, tokens[5].end, number(Location->x)}, {tokens[6].begin, tokens[6].end, number(Location->y)}, {tokens[7].begin, tokens[7].end, number(Location->z)}});
-	auto const &track{tokens[tokens.size() - 2]};
-	if (false == Track.empty() && track.text != Track)
+	if (auto const &track{tokens[tokens.size() - 2]}; false == Track.empty() && track.text != Track)
 		changes.push_back({track.begin, track.end, Track});
 	apply(Text, changes);
 	return true;
@@ -275,7 +274,8 @@ std::vector<source_span> node_definitions(std::string const &Text, std::set<std:
 		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		return text;
 	};
-	std::size_t begin{0}, end{0};
+	std::size_t begin{0};
+	std::size_t end{0};
 	while (next(begin, end))
 	{
 		if (word(begin, end) != "node")
@@ -288,7 +288,7 @@ std::vector<source_span> node_definitions(std::string const &Text, std::set<std:
 		if (false == complete)
 			break;
 		auto const kind{word(begin, end)};
-		if (Kinds.count(kind) == 0)
+		if (!Kinds.contains(kind))
 			continue;
 		auto const closing{"end" + kind};
 		while (next(begin, end))

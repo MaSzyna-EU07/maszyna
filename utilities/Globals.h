@@ -114,6 +114,20 @@ struct global_settings {
         bool timeout_from_command_line{ false }; // --test-timeout given, the scenery doesn't override it
         std::optional<double> wall_timeout; // [s] of real time since the start; none = test.timeout + time for the loading, 0 = no limit
         bool wall_timeout_from_command_line{ false }; // --test-wall-timeout given, the scenery doesn't override it
+        // test.step: [s] the simulation time of a frame of the test, 0 = the default (simulation::default_test_frame_step). a longer
+        // frame makes fewer frames of the same physics steps of 10 ms: faster, the results change but repeat run to run
+        double step{ 0.0 };
+        // test.noassets, --test-no-assets (eu07/maszyna#507): no textures, sounds, terrain nor models of the scenery are loaded
+        // (a model is read for the layout of its parts when an event animates one; the vehicles are read whole), and the model
+        // instances without a name are left out. read from eu07.ini and the -ini files, not from a scenery, which loads with it
+        bool no_assets{ false };
+        // the assets are left out: test.noassets counts in the test mode only, a game started without --test loads them all
+        bool skip_assets() const { return enabled && no_assets; }
+        // test.roadtraffic: the road vehicles of a test run without the assets, left out unless yes. their roads don't join the
+        // rails and nothing of the trains goes by them, they only take time. read from eu07.ini and the -ini files, as test.noassets
+        bool road_traffic{ false };
+        // the road vehicles of the scenery and of its spawn points are left out
+        bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
     };
     test_settings test;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
@@ -410,8 +424,20 @@ struct global_settings {
 	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
+	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,
+	// meet by their sides (vehicle/flankcontact.h); with monitor they pass through each other and the log tells of it (flank
+	// collision monitor:); no: they pass through each other there, as before, untold
+	bool collisions_flank = true;
+	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
+	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
+	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
+	// derailment off the end of the track. marked is the default until the table of the models of the stops is
+	// checked against the models
+	enum class bufferstop_mode { off, marked, automatic };
+	bufferstop_mode buffer_stops = bufferstop_mode::marked;
 	// physics.trackcheck: the geometry of the rail tracks the criteria of derailment find suspicious, to the log once the
-	// scenery loaded (trackcheck:, see world/TrackCheck.h)
+	// scenery loaded (trackcheck:, see world/TrackCheck.h), and at the first update the vehicles standing foul of a switch
+	// (vehicle_table::log_foul_vehicles())
 	bool track_check = false;
 	bool control_coupling_engine_check = true; // no multiple-unit control between electric and diesel traction vehicles (eu07/maszyna#520)
 	bool gui_defaultwindows = true;
@@ -680,6 +706,10 @@ struct global_settings {
     // renderers leave them alone and the light comes from the geometry (gfx_skyvisibility); the flags stay in the scenery files for
     // the sound and the driver
     bool gfx_tunnelflags { false };
+    // the glare of a light point follows how much of its point is seen over time (gfx::glare_fade(): up in 0.12 s, down in 0.6 s)
+    // instead of being drawn by what the last occlusion query saw at once, so that a flake of snow or a drop of rain going past
+    // the point doesn't blink the glare of a signal. no: the glare as it was, by the last query alone
+    bool gfx_lights_glare_fade { true };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
     // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
     // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
@@ -881,6 +911,20 @@ inline std::string_view name_of( global_settings::collision_model const Model ) 
         case global_settings::collision_model::old: { return "old"; }
         case global_settings::collision_model::monitor: { return "monitor"; }
         default: { return "new"; }
+    }
+}
+// the modes of physics.bufferstops by their names in eu07.ini: auto, off (or no), marked (the default, also for a name it
+// doesn't know)
+inline global_settings::bufferstop_mode bufferstop_mode_of( std::string_view const Name ) {
+    if( Name == "auto" ) { return global_settings::bufferstop_mode::automatic; }
+    if( Name == "off" || Name == "no" ) { return global_settings::bufferstop_mode::off; }
+    return global_settings::bufferstop_mode::marked;
+}
+inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
+    switch( Mode ) {
+        case global_settings::bufferstop_mode::automatic: { return "auto"; }
+        case global_settings::bufferstop_mode::off: { return "off"; }
+        default: { return "marked"; }
     }
 }
 // the models of physics.derailment by their names in eu07.ini: new, old, off or no, monitor (the default, also for a

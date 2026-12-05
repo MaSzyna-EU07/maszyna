@@ -1,0 +1,8 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// the track of td_off_track.scn ({{track}}, its point 2 free, the attribute of its buffer stop in {{track_nodes}}),
+// with an EU07 with an AI driver and no timetable on it, so it shunts: it starts {{offset}} m past point 1 of
+// {{track}}, already moving at {{velocity}} km/h towards its point 2
+{{track_nodes}}
+trainset none {{track}} {{offset}} {{velocity}}
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset

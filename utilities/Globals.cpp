@@ -640,6 +640,13 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
         return true;
     }
 
+    if (Token == "test.step")
+    {
+        // the length of a frame of the test, see simulation::test_frame_step()
+        ParseOne(Parser, test.step);
+        return true;
+    }
+
     if (Token == "test.standstill")
     {
         ParseOne(Parser, test.standstill);
@@ -662,6 +669,20 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
     if (Token == "test.no_movement_before_pass")
     {
         ParseOne(Parser, test.no_movement_before_pass);
+        return true;
+    }
+
+    if (Token == "test.noassets")
+    {
+        // no models, textures nor sounds in the test mode (eu07/maszyna#507); a scenery can't change it, see ini_only_settings
+        ParseOne(Parser, test.no_assets);
+        return true;
+    }
+
+    if (Token == "test.roadtraffic")
+    {
+        // the road vehicles in a test run without the assets; a scenery can't change it, it loads with it (ini_only_settings)
+        ParseOne(Parser, test.road_traffic);
         return true;
     }
 
@@ -1140,6 +1161,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.collisions.flank")
+    {
+        ParseOne(Parser, collisions_flank, 1);
+        return true;
+    }
+
     if (token == "physics.collisions")
     {
         // new: the crush of the ends past the buffers (physics/collision.h), old: the legacy rule, monitor: the legacy
@@ -1147,6 +1174,16 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         std::string model;
         ParseOne(Parser, model, 1);
         collisions = collision_model_of(model);
+        return true;
+    }
+
+    if (token == "physics.bufferstops")
+    {
+        // marked: the track ends the scenery marks as buffer stops, auto: those and the ends with a model of a stop,
+        // off: none (physics/bufferstop.h)
+        std::string mode;
+        ParseOne(Parser, mode, 1);
+        buffer_stops = bufferstop_mode_of(mode);
         return true;
     }
 
@@ -2534,6 +2571,9 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     else if( Token == "gfx.lights.lamps.gain" ) { readvalue( gfx_lights_lamps_gain, 0.1f, 10.f ); }
     else if( Token == "gfx.lights.lamps.range" ) { readvalue( gfx_lights_lamps_range, 0.f, 10000.f ); }
     else if( Token == "gfx.lights.hideglow" ) { readlist( gfx_lights_hideglow ); }
+    else if( Token == "gfx.lights.glare.fade" ) {
+        Parser.getTokens( 1 );
+        Parser >> gfx_lights_glare_fade; }
     else { return false; }
 
     return true;
@@ -2657,6 +2697,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.derailment.runthrough", derailment_run_through_damage );
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
+    export_as_text( Output, "physics.collisions.flank", collisions_flank );
+    export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
     export_as_text( Output, "gfxrenderer", GfxRenderer );
@@ -2826,10 +2868,13 @@ global_settings::export_as_text( std::ostream &Output ) const {
     if( test.wall_timeout.has_value() ) {
         export_as_text( Output, "test.wall_timeout", *test.wall_timeout );
     }
+    export_as_text( Output, "test.step", test.step );
     export_as_text( Output, "test.standstill", test.standstill );
     export_as_text( Output, "test.pass_on_standstill", test.pass_on_standstill );
     export_as_text( Output, "test.fail_if_stop_overran", test.fail_if_stop_overran );
     export_as_text( Output, "test.no_movement_before_pass", test.no_movement_before_pass );
+    export_as_text( Output, "test.noassets", test.no_assets );
+    export_as_text( Output, "test.roadtraffic", test.road_traffic );
     export_as_text( Output, "test.fail_on_derailment", test.fail_on_derailment );
     for( auto const &vehicle : test.vehicles ) {
         export_as_text( Output, "test.vehicle", vehicle );
@@ -2946,6 +2991,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.skyvisibility.fog", gfx_skyvisibility_fog );
     export_as_text( Output, "gfx.skyvisibility.tunnels", gfx_skyvisibility_tunnels );
     export_as_text( Output, "gfx.tunnelflags", gfx_tunnelflags );
+    export_as_text( Output, "gfx.lights.glare.fade", gfx_lights_glare_fade );
     export_as_text( Output, "gfx.lights.range", gfx_lights_range );
     export_as_text( Output, "moths", moths );
     export_as_text( Output, "moths.share", moths_share );

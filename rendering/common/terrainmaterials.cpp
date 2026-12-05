@@ -82,8 +82,8 @@ void terrain_materials::read_material(layer &Layer)
 {
 	auto const &material{m_materials.material(Layer.material)};
 	Layer.repeat = (Layer.size > 0.f ? Layer.size : (material.size.x > 0.f ? material.size.x : default_repeat));
-	Layer.normalmap = (material.shader && material.shader->texture_conf.count("normalmap") > 0);
-	Layer.specgloss = (material.shader && material.shader->texture_conf.count("specgloss") > 0);
+	Layer.normalmap = (material.shader && material.shader->texture_conf.contains("normalmap"));
+	Layer.specgloss = (material.shader && material.shader->texture_conf.contains("specgloss"));
 	Layer.reflection = (std::isfinite(material.params[1].z) ? material.params[1].z : 0.f);
 }
 
@@ -105,7 +105,7 @@ int terrain_materials::layer_index(gfx::terrain_layer const &Layer)
 	{
 		// more room: the arrays are made anew, and every layer copied again
 		auto const capacity{m_capacity * 2};
-		for (auto &array : m_arrays)
+		for (auto const &array : m_arrays)
 			gpu_storage(array, capacity, true);
 		m_capacity = capacity;
 		for (auto &existing : m_layers)
@@ -273,8 +273,7 @@ void terrain_materials::on_environment_change()
 	bool changed{false};
 	for (auto &layer : m_layers)
 	{
-		auto const &material{m_materials.material(layer.material)};
-		if (false == (material.update_on_season_change || material.update_on_weather_change))
+		if (auto const &material{m_materials.material(layer.material)}; false == (material.update_on_season_change || material.update_on_weather_change))
 			continue;
 		// the reloaded material can have other textures, other maps and another size
 		read_material(layer);
@@ -306,8 +305,7 @@ bool terrain_materials::copy_layer(layer &Layer)
 	auto const slot = [&](char const *Name, int const Fallback) {
 		if (material.shader)
 		{
-			auto const lookup{material.shader->texture_conf.find(Name)};
-			if (lookup != material.shader->texture_conf.end())
+			if (auto const lookup{material.shader->texture_conf.find(Name)}; lookup != material.shader->texture_conf.end())
 				return static_cast<int>(lookup->second.id);
 			return -1;
 		}

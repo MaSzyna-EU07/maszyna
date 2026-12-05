@@ -1305,8 +1305,9 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const activeend { occupied->CabActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
-                    auto const consistfront { occupied->DirActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
+                    using enum VehicleEnd;
+                    auto const activeend { occupied->CabActive >= 0 ? front : rear };
+                    auto const consistfront { occupied->DirActive >= 0 ? front : rear };
                     return pVehicles[consistfront]->has_signal_on(activeend, light::headlight_right) && pVehicles[Opposite(consistfront)]->has_signal_on(Opposite(activeend), light::headlight_left); } );
             break;
         }
@@ -1334,8 +1335,9 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const activeend { occupied->CabActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
-                    auto const consistfront { occupied->DirActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
+                    using enum VehicleEnd;
+                    auto const activeend { occupied->CabActive >= 0 ? front : rear };
+                    auto const consistfront { occupied->DirActive >= 0 ? front : rear };
                     return pVehicles[consistfront]->has_signal_on(activeend, 0) && pVehicles[Opposite(consistfront)]->has_signal_on(Opposite(activeend), 0); } );
             break;
         }

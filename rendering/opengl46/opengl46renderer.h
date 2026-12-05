@@ -331,7 +331,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void setup_shadow_empty_map();
     void setup_shadow_bind_map();
     void setup_shadow_color( glm::vec4 const &Shadowcolor );
-    void setup_env_map(gl::cubemap *tex);
+    void setup_env_map(gl::cubemap const *tex);
 	void setup_environment_light(TEnvironmentType const Environment = e_flat);
     void setup_sunlight_intensity( float const Factor = 1.f);
     // sends the header of the light buffer and the sun to the gpu
@@ -349,11 +349,11 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// draws the parts of the cube shadow maps of the scenery lamps which need it in this frame
 	void Render_lamp_shadows();
 	// one part of the map of a scenery lamp: the scenery, or the vehicles by it (and Cab, the occupied cab) over a copy of it
-	void Render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject *Cab);
+	void Render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject const *Cab);
 	// picks the headlights which get shadow maps in this frame and draws the maps which need it
 	void Render_headlight_shadows();
 	// the map of the headlights in the slot: the scene within reach ahead of them (and Cab, the occupied cab), without their vehicle
-	void Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject *Cab);
+	void Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab);
 	// the culling of one of the maps of lamps and headlights (Global.gfx_gpucull_shadows_headlights, _lamps), the one at Index of
 	// Culls, made when it's first needed; nullptr when the instances of the map go through the cpu
 	opengl46_instance_cull *Light_Shadow_Cull(std::vector<std::unique_ptr<opengl46_instance_cull>> &Culls, std::size_t const Index, bool const Enabled);
@@ -363,7 +363,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// end of the vehicle. the beam texture is projected with it (Update_Lights()) and the shadow map of the headlights drawn with it.
 	// Position in world space, Rotation from world axes to its axes; Near is the distance of the near plane from the projector
 	void Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview);
-	bool Render(world_environment *Environment);
+	bool Render(world_environment const *Environment);
 	// places supplied modelview matrices in the instance buffer of the frame. returns: base instance of the first of them
 	std::uint32_t Upload_Instance_Modelviews( glm::mat4 const *Modelviews, std::size_t const Count );
 	// the room for Count modelviews in the instance buffer of the frame, for the gpu to write. returns: base instance of the first
@@ -914,6 +914,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		gl::query all{gl::query::SAMPLES_PASSED};
 		bool pending{false}; // the queries were issued and their results aren't read yet
 		float share{0.f}; // the part of the point seen, by the last results read
+		// the part of the glare drawn: the share, followed over time with Global.gfx_lights_glare_fade (gfx::glare_fade()) so that
+		// a flake of snow going past the point doesn't blink the glare, the share itself without
+		float shown{0.f};
 		unsigned int frame{0}; // the frame the point was last drawn in the main view
 	};
 	// the visibility of the point the walk draws, for the queries around it (walk_light_query())

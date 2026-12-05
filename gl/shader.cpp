@@ -19,6 +19,7 @@ namespace
 
 GLenum shader_type(gfx::shader_stage const Stage)
 {
+    using enum gfx::shader_stage;
     switch (Stage)
     {
     case gfx::shader_stage::vertex:

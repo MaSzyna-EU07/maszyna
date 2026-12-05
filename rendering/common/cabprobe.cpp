@@ -76,12 +76,10 @@ void cab_probe::release()
 bool cab_probe::update_wanted(TDynamicObject const *Vehicle, TModel3d const *Cab, glm::vec3 const &Center, glm::vec3 const &Extent, std::vector<gfx::local_lights::cab_light> const &Lights,
                               unsigned int const Framestamp)
 {
-	auto const level{std::clamp(Global.gfx_cabprobe, 0, 3)};
-	if (level != m_level)
+	if (auto const level{std::clamp(Global.gfx_cabprobe, 0, 3)}; level != m_level)
 	{
 		m_level = level;
-		auto const size{size_of(level)};
-		if (size != m_size)
+		if (auto const size{size_of(level)}; size != m_size)
 			allocate(size);
 		m_valid = false;
 		m_masked = false;
@@ -263,7 +261,7 @@ std::string cab_probe::info() const
 	       std::to_string(m_updatecount);
 }
 
-void cab_probe::draw_debug_ui()
+void cab_probe::draw_debug_ui() const
 {
 	char const *levels[]{"off", "low (64)", "medium (128)", "high (256)"};
 	ImGui::Combo("cab probe (gfx.cabprobe)", &Global.gfx_cabprobe, levels, IM_ARRAYSIZE(levels));

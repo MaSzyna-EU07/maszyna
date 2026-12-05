@@ -1,0 +1,44 @@
+{
+  "description": "Simulation snapshot of a hit on a buffer stop under way (physics.bufferstops, review of MaSzyna-EU07/maszyna#593): eu07_td_bufferstop_friction_held, an EU07 with three coaches and no driver at 12 km/h into the sliding stop of autotest_stub (bufferstop2 friction;6;8), with the snapshot taken while the stop slides. Loaded, the stop goes on from where it had slid, at the force of its elements there, and the hit goes on as the same one: the log of the loaded run tells it once, at the speed of the first touch, with the whole slide; the run loaded from it is compared at 40 s, when the train has come to rest, with the run that went on.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_off_track.scn",
+  "vars": {
+    "track": "autotest_stub",
+    "offset": "130",
+    "velocity": "12",
+    "track_nodes": "node -1 0 autotest_stub track normal 150.0 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n-150.0 0.2 600.0  0.0  //point 1\n0.0 0.0 0.0  //control vector 1\n0.0 0.0 0.0  //control vector 2\n-150.0 0.2 750.0  0.0  //point 2\n0\nbufferstop2 friction;6;8\nendtrack",
+    "consist": [
+      "node -1 0 {{vehicle}}_off dynamic pkp\\4e_v1 4e-004 4e 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.collisions new",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "snapshot": {
+    "at": 5,
+    "until": 40
+  },
+  "checks": [
+    {
+      "type": "bufferstop",
+      "vehicle": "autotest_\\S+_off",
+      "track": "autotest_stub",
+      "outcome": "held",
+      "min_speed": 11,
+      "min_slid": 2,
+      "max_slid": 7
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment: autotest_\\S+ leaves the track"
+    }
+  ],
+  "timeout": 600
+}

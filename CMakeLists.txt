@@ -58,6 +58,7 @@ file(GLOB HEADERS "*.h"
 "Console/*.h"
 "physics/*.h"
 "physics/components/*.h"
+"physics/steam/*.h"
 "gl/*.h"
 "network/*.h"
 "vr/*.h"
@@ -162,7 +163,9 @@ set(SOURCES
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
 "world/Sweep.cpp"
+"world/Fouling.cpp"
 "world/RoadPoint.cpp"
+"world/powerline_node.cpp"
 "world/Traction.cpp"
 "world/catenary_solver.cpp"
 "world/catenary_network.cpp"
@@ -217,6 +220,9 @@ set(SOURCES
 "application/driverhints.cpp"
 "vehicle/dynamic/animations.cpp"
 "vehicle/dynamic/consist.cpp"
+"vehicle/dynamic/flankzones.cpp"
+"vehicle/dynamic/bufferstop.cpp"
+"world/bufferstops.cpp"
 "vehicle/dynamic/couplers.cpp"
 "vehicle/dynamic/destinations.cpp"
 "vehicle/dynamic/lifecycle.cpp"
@@ -309,7 +315,6 @@ set(SOURCES
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
-"editor/editorFouling.cpp"
 "editor/editorRoad.cpp"
 "editor/editorAlignment.cpp"
 "editor/editorTrackShape.cpp"
@@ -833,12 +838,20 @@ set(CORE_SOURCES
 "physics/consistbraking.cpp"
 "physics/derailment.cpp"
 "physics/collision.cpp"
+"physics/bufferstop.cpp"
+"physics/components/bufferstops.cpp"
 "physics/jointjolt.cpp"
 "vehicle/derailmotion.cpp"
+"vehicle/flankcontact.cpp"
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
 "world/switchfork.cpp"
 "physics/oerlikonest.cpp"
+"physics/steam/properties.cpp"
+"physics/steam/valve_gear.cpp"
+"physics/steam/engine.cpp"
+"physics/steam/boiler.cpp"
+"physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
 "utilities/utilities.cpp"
@@ -887,6 +900,12 @@ set(CORE_SOURCES
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
 "world/stationnames.cpp"
+# the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
+"world/powerline_catalog.cpp"
+"world/powerline_profile.cpp"
+"world/powerline_span.cpp"
+"world/powerline_reader.cpp"
+"world/powerline_line.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
@@ -1117,6 +1136,11 @@ if (WITH_ZMQ)
 	target_include_directories(eu07_settings INTERFACE ${cppzmq_INCLUDE_DIR})
 	target_link_libraries(eu07_settings INTERFACE ${cppzmq_LIBRARY})
 endif()
+
+# the data the code ships itself (the catalogue of the power lines) next to the program, where the game reads it
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/data"
+	VERBATIM)
 
 if (WIN32)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
