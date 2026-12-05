@@ -28,6 +28,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorTrace.cpp"
 	# and the stations traced on the photo: the turnouts fitted to the points, the tracks alongside, the heads (test_trace_station.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorTraceStation.cpp"
+	# and the grade lines of the roads, evened out and rounded off
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadGrade.cpp"
 	# and the heights of the tracks laid, and of the points clicked laying them
 	"${CMAKE_SOURCE_DIR}/editor/editorGroundFollow.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorClickHeights.cpp"
