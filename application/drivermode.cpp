@@ -1485,6 +1485,12 @@ void driver_mode::teleport_camera(glm::dvec3 const &Location)
 	// detached from the vehicle, so neither the external views nor the consist views take it back
 	Camera.Init(Location, Camera.Angle, nullptr);
 	Global.pCamera = Camera;
+	if (DebugCameraFlag)
+	{
+		// the view is of the debug camera then, so it goes too
+		DebugCamera.Init(Location, DebugCamera.Angle, nullptr);
+		Global.pDebugCamera = DebugCamera;
+	}
 	WriteLog(std::format("camera moved from the map to {:.1f} {:.1f} {:.1f}", Location.x, Location.y, Location.z));
 }
 

@@ -9,12 +9,9 @@
 #include "model/AnimModel.h"
 #include "application/application.h"
 #include "vehicle/DynObj.h"
-#include "world/Event.h"
-#include "world/MemCell.h"
+#include "simulation/scenerystations.h"
 #include "world/stationnames.h"
 #include "utilities/utilities.h"
-
-#include <map>
 
 namespace
 {
@@ -149,37 +146,6 @@ glm::dvec3 teleport_target(glm::vec3 const &Point)
 			return {Point.x, nearest.y + eye_height, Point.z};
 	}
 	return {Point.x, Global.pCamera.Pos.y, Point.z};
-}
-
-// whether a name in windows-1250 has any of the polish letters (any character outside of ascii)
-bool has_letters(std::string_view const Name)
-{
-	return std::ranges::any_of(Name, [](char const Character) { return static_cast<unsigned char>(Character) >= 0x80; });
-}
-
-// a station being gathered: its name as written, one with the polish letters when any stop point spells it so
-struct station_found
-{
-	std::string name;
-	bool lettered{false};
-	std::vector<glm::dvec3> stops;
-};
-
-// the stations by their keys, in the order of the names
-using station_map = std::map<std::string, station_found, std::less<>>;
-
-void add_stop(station_map &Found, std::string_view const Text, glm::dvec3 const &Point)
-{
-	auto const name{timetable::stop_point_station(Text)};
-	if (name.empty())
-		return;
-	auto &entry{Found[timetable::station_key(name)]};
-	if (auto const letters{has_letters(name)}; entry.name.empty() || (letters && false == entry.lettered))
-	{
-		entry.name = name;
-		entry.lettered = letters;
-	}
-	entry.stops.push_back(Point);
 }
 
 } // namespace
@@ -416,32 +382,20 @@ void ui::map_panel::render_map_lines(glm::mat4 const &transform, ImVec2 const or
 
 void ui::map_panel::gather_stations()
 {
-	auto const seen{simulation::Memory.sequence().size() + simulation::Events.sequence().size()};
+	auto const seen{simulation::StationSourcesRevision()};
 	if (seen == m_stations_seen)
 		return;
 	m_stations_seen = seen;
-	// by the key, so the list goes in the order of the names and two spellings of a station are one entry
-	station_map found;
-	for (auto const *cell : simulation::Memory.sequence())
-	{
-		if (cell != nullptr)
-			add_stop(found, cell->Text(), cell->location());
-	}
-	for (auto const *sceneryEvent : simulation::Events.sequence())
-	{
-		// the event keeps the text without its '#' part
-		if (sceneryEvent != nullptr && sceneryEvent->input_command() == TCommandType::cm_PassengerStopPoint)
-			add_stop(found, sceneryEvent->input_text(), sceneryEvent->input_location());
-	}
 	std::vector<station> stations;
-	for (auto &[key, entry] : found)
+	for (auto &found : simulation::SceneryStations())
 	{
 		station &added{stations.emplace_back()};
-		added.caption = timetable::station_caption(entry.name);
-		added.key = key;
-		added.stops = std::move(entry.stops);
+		added.caption = std::move(found.caption);
+		added.key = std::move(found.key);
+		for (auto const &stop : found.stops)
+			added.stops.push_back(stop.point);
 		// the next stop kept for the stations still there
-		if (auto const old{std::ranges::find(m_stations, key, &station::key)}; old != m_stations.end())
+		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
 			added.next = old->next;
 	}
 	m_stations = std::move(stations);
@@ -737,7 +691,9 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
 			for (int i = 0; i < iMaxNumLights; i++)
 			{
 #ifdef WITH_OPENGL_MODERN
-                dynamic_cast<opengl46_renderer*>(GfxRenderer.get())->Update_AnimModel(model); // update lamp opacities
+                // update lamp opacities; other renderers (vulkan) leave those of the last frame drawn
+                if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+                    gl->Update_AnimModel(model);
 #endif
 				auto state = model->LightGet(i);
 				if (!state)
@@ -793,7 +749,9 @@ void ui::semaphore_window::render_content()
 		for (int i = 0; i < iMaxNumLights; i++)
 		{
 #ifdef WITH_OPENGL_MODERN
-            dynamic_cast<opengl46_renderer*>(GfxRenderer.get())->Update_AnimModel(model); // update lamp opacities
+            // update lamp opacities; other renderers (vulkan) leave those of the last frame drawn
+            if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+                gl->Update_AnimModel(model);
 #endif
 			auto state = model->LightGet(i);
 			if (!state)

@@ -277,6 +277,7 @@ set(SOURCES
 "scene/scene.cpp"
 "scene/scenenode.cpp"
 "simulation/simulation.cpp"
+"simulation/scenerystations.cpp"
 "simulation/blackboxrecorder.cpp"
 "model/vertex.cpp"
 "audio/audio.cpp"
