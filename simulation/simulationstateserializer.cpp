@@ -513,12 +513,18 @@ place_trainsets( deserializer_state &State ) {
 }
 
 // with world.regions and no EU07_WORLD_REPLAY_ORDER: the statements of the start regions of the table, in the order of the tape, then
-// those of the whole package, as "regions-first" plays them; the other regions are left out. none when the table has no start regions
+// those of the whole package, as "regions-first" plays them; the other regions are left out. none when the table has no start regions,
+// nor while the scenery is placed on the body
 std::vector<std::size_t>
 start_order( world_logic_cache::statement_table const &Table ) {
 
     std::vector<std::size_t> order;
     if( false == Global.world_regions || std::getenv( "EU07_WORLD_REPLAY_ORDER" ) != nullptr || Table.start_regions.empty() ) {
+        return order;
+    }
+    if( world_geometry::current_scenery_placement() != nullptr ) {
+        // world.planet: the placement on the body goes as the load ends, and a region loaded later would read its points without it
+        WriteLog( "world.regions: the whole logic is loaded, as the scenery is placed on the body (world.planet) and a region loaded later would miss the placement" );
         return order;
     }
     // the vehicles of the start regions come with the package, in the order of the tape, so with every region loaded the vehicles are
