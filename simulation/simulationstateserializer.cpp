@@ -875,14 +875,16 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
         m_regions.waiting.erase( lookup );
     }
     std::ranges::sort( indices );
-    // the consists after the rest, in the order of the tape, so their tracks are there
-    std::ranges::stable_partition( indices, [ this ]( std::size_t const Index ) { return false == m_regions.state->replaytable.statements[ Index ].vehicles; } );
+    // the consists after the rest, in the order of the tape, and only once the tracks of the regions are joined, as the firstinit of a
+    // scenery comes before its trainsets: a vehicle placed back from the start of its track goes onto the track before it
+    auto const consists { std::ranges::stable_partition( indices, [ this ]( std::size_t const Index ) { return false == m_regions.state->replaytable.statements[ Index ].vehicles; } ) };
+    auto const firstconsist { static_cast<std::size_t>( consists.begin() - indices.begin() ) };
     auto const firstpath { simulation::Paths.sequence().size() };
     auto const firsttraction { simulation::Traction.sequence().size() };
     auto const firstevent { simulation::Events.sequence().size() };
     auto const firstcell { simulation::Memory.sequence().size() };
     auto const firstlaunchers { simulation::Events.launcher_counts() };
-    for( auto const index : indices ) {
+    for( auto const index : std::span { indices }.first( firstconsist ) ) {
         replay_statement( *m_regions.state, index );
     }
     // what the end of a load does, for what the regions made, in the order it does it
@@ -892,6 +894,9 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     simulation::Events.InitEvents( firstevent );
     simulation::Events.InitLaunchers( firstlaunchers );
     simulation::Memory.InitCells( firstcell );
+    for( auto const index : std::span { indices }.subspan( firstconsist ) ) {
+        replay_statement( *m_regions.state, index );
+    }
     for( auto const region : Regions ) {
         simulation::Events.release_deferred( region );
     }
