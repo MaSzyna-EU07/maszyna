@@ -190,6 +190,15 @@ existing data.
   `__simulation.derailment`, the simulator writes the vehicle, the cause, the track, the speed and the code of the
   cause into it on each derailment, then runs the event `__simulation.derailment` and the event `<vehicle>:derailed`
   when the scenery has them. Nothing is made or run for a scenery without them. See `tests/scenarios/README.md`.
+- **`physics.fixedstep yes`** (#654, new, on by default; `physics.fixedstep no` brings back the steps split from the frame time): the simulation runs in frames of 20 ms of its own time,
+  whatever the frame rate, and the vehicles, their headlights, the smoke and the cab shake are drawn between two of
+  them, one such frame (20 ms) behind. The physicslog no longer depends on the frame rate. A drawn frame runs at most
+  10 frames of the simulation and the simulation keeps at most 1 s of lag, both times the time acceleration. Off in a
+  network session, whatever eu07.ini says. Notices with it on: the loading frames pass no time, so vehicles don't move
+  while the scenery loads and a scenario can start differently (on td the EP07-424 consist under the entry signal
+  drives into the station instead of out onto the line, and the free camera starts at rail height).
+  The settings dump at the start of log.txt has the new line `physics.fixedstep`. With `test.step` the test mode
+  shows it: the physicslog stays the same whatever the length of its frames.
 
 ## Data keys that need new data
 

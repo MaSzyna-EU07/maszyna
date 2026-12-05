@@ -10,6 +10,156 @@
 #include "application/application.h"
 #include "vehicle/DynObj.h"
 #include "world/worldgeometry.h"
+#include "simulation/scenerystations.h"
+#include "world/stationnames.h"
+#include "utilities/utilities.h"
+
+namespace
+{
+
+// where the points of the world land on the surface of the map, as render_labels places them: (ndc.x / 2 + 0.5, -ndc.z / 2 + 0.5)
+// times the surface. the transform of the map is affine, so a point is the origin and the axes of the world scaled
+struct surface_mapping
+{
+	glm::vec2 origin{0.f};
+	glm::vec2 x{0.f};
+	glm::vec2 y{0.f};
+	glm::vec2 z{0.f};
+
+	glm::vec2 operator()(glm::vec3 const &Point) const
+	{
+		return origin + Point.x * x + Point.y * y + Point.z * z;
+	}
+};
+
+surface_mapping mapping_of(glm::mat4 const &Transform, glm::vec2 const Surface)
+{
+	auto const axis = [Surface](glm::vec4 const &Column) { return glm::vec2{Column.x * 0.5f * Surface.x, -Column.z * 0.5f * Surface.y}; };
+	surface_mapping mapping;
+	mapping.x = axis(Transform[0]);
+	mapping.y = axis(Transform[1]);
+	mapping.z = axis(Transform[2]);
+	mapping.origin = axis(Transform[3]) + 0.5f * Surface;
+	return mapping;
+}
+
+ImU32 colour_of(glm::vec3 const &Colour)
+{
+	// the alpha of ui.bg.opacity, as the opengl renderer tints the image of the map
+	return ImGui::ColorConvertFloat4ToU32(ImVec4{Colour.r, Colour.g, Colour.b, Global.UIBgOpacity});
+}
+
+// the lines of the paths put into the draw list as runs of points: a run goes on while its segments join, leaves out the points
+// closer than a pixel to the last one it kept, and ends where a segment lies off the surface
+class path_painter
+{
+  public:
+	path_painter(ImDrawList &List, ImVec2 const Origin, glm::vec2 const Surface, ImU32 const Colour)
+	    : m_list{&List}, m_origin{Origin}, m_surface{Surface}, m_colour{Colour}
+	{
+	}
+
+	void add(glm::vec2 const From, glm::vec2 const To)
+	{
+		if (off_the_surface(From, To))
+		{
+			end();
+			return;
+		}
+		if (m_count > 0 && glm::distance(From, m_last) > joined)
+			end();
+		if (m_count == 0)
+			point(From);
+		m_last = To;
+		if (glm::distance(To, m_kept) >= step)
+			point(To);
+	}
+
+	// the run ends at the last point added, kept or not; one of a single point is left out
+	void end()
+	{
+		if (m_count == 0)
+			return;
+		if (m_kept != m_last)
+			point(m_last);
+		if (m_count > 1)
+			m_list->PathStroke(m_colour, ImDrawFlags_None, width);
+		else
+			m_list->PathClear();
+		m_count = 0;
+	}
+
+  private:
+	// pixels: a segment starting this close to where the last one ended goes on with its run; the points kept are this far apart
+	static constexpr float joined{0.5f};
+	static constexpr float step{1.f};
+	// pixels beyond the edges a line may reach and still be seen
+	static constexpr float margin{2.f};
+	// of the lines, pixels: as the opengl renderer draws them
+	static constexpr float width{1.f};
+
+	bool off_the_surface(glm::vec2 const A, glm::vec2 const B) const
+	{
+		auto const low{glm::min(A, B)};
+		auto const high{glm::max(A, B)};
+		return high.x < -margin || high.y < -margin || low.x > m_surface.x + margin || low.y > m_surface.y + margin;
+	}
+
+	void point(glm::vec2 const Point)
+	{
+		m_list->PathLineTo(ImVec2{m_origin.x + Point.x, m_origin.y + Point.y});
+		m_kept = Point;
+		++m_count;
+	}
+
+	ImDrawList *m_list;
+	ImVec2 m_origin;
+	glm::vec2 m_surface;
+	ImU32 m_colour;
+	int m_count{0};
+	glm::vec2 m_kept{0.f};
+	glm::vec2 m_last{0.f};
+};
+
+// the lines of Paths (made of pairs of points) on the surface, in Colour
+void paint_paths(path_painter &Painter, std::vector<gfx::geometrybank_handle> const &Paths, surface_mapping const &Mapping)
+{
+	for (auto const &path : Paths)
+	{
+		if (GfxRenderer->Primitive(path) != GL_LINES)
+			continue;
+		auto const &vertices{GfxRenderer->Vertices(path)};
+		for (std::size_t first{0}; first + 1 < vertices.size(); first += 2)
+			Painter.add(Mapping(vertices[first].position), Mapping(vertices[first + 1].position));
+		Painter.end();
+	}
+}
+
+// where the camera goes for a point of the map: over the track nearest to it, as high as a man's eyes over the rails, or at the
+// height the camera has where no track is near. the point is of the plan the map is drawn in, and goes onto the body (the
+// point itself on the plane)
+glm::dvec3 teleport_target(glm::vec3 const &Point)
+{
+	// [m] of the eyes over the rails
+	constexpr double eye_height{1.8};
+	if (simulation::Region != nullptr)
+	{
+		if (glm::vec3 const nearest{simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{Point}))}; false == glm::isnan(nearest.x))
+			return world_geometry::plan_on_body(glm::dvec3{Point.x, world_geometry::height_above_body(glm::dvec3{nearest}) + eye_height, Point.z});
+	}
+	return world_geometry::plan_on_body(glm::dvec3{Point.x, world_geometry::height_above_body(Global.pCamera.Pos), Point.z});
+}
+
+// updates the lamp opacities of a model; other renderers (vulkan) leave those of the last frame drawn
+void update_lamps([[maybe_unused]] TAnimModel *model)
+{
+#ifdef WITH_OPENGL_MODERN
+	if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+		gl->Update_AnimModel(model);
+#endif
+}
+
+} // namespace
 
 ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 {
@@ -20,11 +170,16 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 #ifdef WITH_OPENGL_MODERN
     // the map is drawn with the geometry banks and the framebuffers of the opengl renderer
     if (opengl46_renderer *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get()); !renderer) {
-        WriteLog("map: drawn by the opengl renderer only");
+        // the other renderers (vulkan) get the map drawn as lines of imgui
+        m_lines = true;
+        m_icon_atlas = GfxRenderer->Fetch_Texture("map_icons");
+        WriteLog("map: drawn as lines of the ui");
         return;
     }
 #else
-    ErrorLog("map not supported on old renderer");
+    m_lines = true;
+    m_icon_atlas = GfxRenderer->Fetch_Texture("map_icons");
+    WriteLog("map: drawn as lines of the ui");
     return;
 #endif
 
@@ -81,7 +236,7 @@ float ui::map_panel::get_vehicle_rotation()
 	return glm::atan(front.z, front.x) - glm::atan(north_ptr.y, north_ptr.x);
 }
 
-void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_size)
+void ui::map_panel::collect_paths(glm::mat4 const &transform)
 {
 	cFrustum frustum;
 	frustum.calculate(transform, glm::mat4());
@@ -116,6 +271,11 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
         if (entry.first)
             entry.first->get_map_paths_for_state(m_colored_paths, entry.second);
     }
+}
+
+void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_size)
+{
+	collect_paths(transform);
 
 	glDisable(GL_DEPTH_TEST);
 	if (Global.iMultisampling)
@@ -178,6 +338,115 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
 	gl::program::unbind();
 }
 
+void ui::map_panel::render_map_lines(glm::mat4 const &transform, ImVec2 const origin, glm::vec2 const surface_size)
+{
+	collect_paths(transform);
+
+	ImDrawList &list{*ImGui::GetWindowDrawList()};
+	ImVec2 const corner{origin.x + surface_size.x, origin.y + surface_size.y};
+	list.PushClipRect(origin, corner, true);
+	// the black the opengl renderer clears its image with
+	list.AddRectFilled(origin, corner, colour_of(glm::vec3{0.0f}));
+
+	auto const mapping{mapping_of(transform, surface_size)};
+	// in the order and the colours of render_map_texture
+	struct layer
+	{
+		std::vector<gfx::geometrybank_handle> const *paths;
+		glm::vec3 colour;
+	};
+	std::array const layers{
+	    layer{&m_section_handles, glm::vec3{0.5f, 0.5f, 0.5f}},
+	    layer{&m_colored_paths.future, glm::vec3{0.7f, 0.7f, 0.0f}},
+	    layer{&m_colored_paths.switches, glm::vec3{0.0f, 1.0f, 0.0f}},
+	    layer{&m_colored_paths.occupied, glm::vec3{1.0f, 0.0f, 0.0f}},
+	    layer{&m_colored_paths.highlighted, glm::vec3{0.3f, 0.3f, 1.0f}},
+	};
+	for (auto const &entry : layers)
+	{
+		path_painter painter{list, origin, surface_size, colour_of(entry.colour)};
+		paint_paths(painter, *entry.paths, mapping);
+	}
+
+	// the icons from the atlas, a slice of it a fifth wide each, 20 pixels square as the opengl renderer draws them
+	if (m_icon_atlas != null_handle)
+	{
+		ITexture &atlas{GfxRenderer->Texture(m_icon_atlas)};
+		atlas.create();
+		auto const atlas_id{static_cast<ImTextureID>(atlas.get_id())};
+		constexpr float half{10.0f};
+		ImU32 const tint{colour_of(glm::vec3{1.0f})};
+		for (auto const &object : map::Objects.entries)
+		{
+			gfx::basic_vertex const vertex{object->vertex()};
+			glm::vec2 const at{mapping(vertex.position)};
+			if (at.x < -half || at.y < -half || at.x > surface_size.x + half || at.y > surface_size.y + half)
+				continue;
+			list.AddImage(atlas_id, ImVec2{origin.x + at.x - half, origin.y + at.y - half}, ImVec2{origin.x + at.x + half, origin.y + at.y + half},
+			              ImVec2{vertex.texture.x, 1.0f}, ImVec2{vertex.texture.y, 0.0f}, tint);
+		}
+	}
+	list.PopClipRect();
+}
+
+void ui::map_panel::gather_stations()
+{
+	auto const seen{simulation::StationSourcesRevision()};
+	if (seen == m_stations_seen)
+		return;
+	m_stations_seen = seen;
+	std::vector<station> stations;
+	for (auto &found : simulation::SceneryStations())
+	{
+		station &added{stations.emplace_back()};
+		added.caption = std::move(found.caption);
+		added.key = std::move(found.key);
+		for (auto const &stop : found.stops)
+			added.stops.push_back(stop.point);
+		// the next stop kept for the stations still there
+		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
+			added.next = old->next;
+	}
+	m_stations = std::move(stations);
+}
+
+void ui::map_panel::render_station_list()
+{
+	gather_stations();
+	if (ImGui::BeginChild("##stations", ImVec2(12.0f * ImGui::GetFontSize(), 0.0f), ImGuiChildFlags_Borders))
+	{
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputTextWithHint("##filter", STR_C("Search"), m_station_filter.data(), m_station_filter.size());
+		// the text typed is utf-8, the keys are of the names in windows-1250
+		auto const filter{timetable::station_key(utf8_to_win1250(m_station_filter.data()))};
+		for (std::size_t index{0}; index < m_stations.size(); ++index)
+		{
+			station &entry{m_stations[index]};
+			if (false == filter.empty() && entry.key.find(filter) == std::string::npos)
+				continue;
+			ImGui::PushID(static_cast<int>(index));
+			if (ImGui::Selectable(entry.caption.c_str()))
+				go_to(entry);
+			ImGui::PopID();
+		}
+	}
+	ImGui::EndChild();
+}
+
+void ui::map_panel::go_to(station &Station)
+{
+	if (Station.stops.empty())
+		return;
+	// the stops of the station one after another, at each click
+	// in the plan the map is drawn in: the stop itself on the plane
+	auto const stop{world_geometry::plan_point(Station.stops[Station.next % Station.stops.size()])};
+	++Station.next;
+	Global.CameraTeleport = teleport_target(glm::vec3{stop});
+	// the map panned by hand goes over to the station; the other modes follow the camera or the vehicle anyway
+	if (mode == MODE_MANUAL)
+		translate = glm::vec2(stop.x, stop.z) * -zoom;
+}
+
 void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size)
 {
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 1.0f, 0.7f, 1.0f));
@@ -207,7 +476,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 
 void ui::map_panel::render_contents()
 {
-    if (!init_done) {
+    if (!init_done && !m_lines) {
         is_open = false;
         return;
     }
@@ -237,6 +506,14 @@ void ui::map_panel::render_contents()
     ImGui::RadioButton(STR_C("Follow camera"), (int *)&mode, 1);
 	ImGui::SameLine();
     ImGui::RadioButton(STR_C("Follow vehicle"), (int *)&mode, 2);
+	ImGui::SameLine();
+	ImGui::Checkbox(STR_C("Stations"), &m_station_list);
+
+	if (m_station_list)
+	{
+		render_station_list();
+		ImGui::SameLine();
+	}
 
 	ImVec2 surface_size_im = ImGui::GetContentRegionAvail();
 	glm::vec2 surface_size(surface_size_im.x, surface_size_im.y);
@@ -279,30 +556,43 @@ void ui::map_panel::render_contents()
 	transform = glm::translate(transform, glm::vec3(translate.x, 0.0f, translate.y));
 	transform = glm::scale(transform, glm::vec3(zoom));
 
-	render_map_texture(transform, surface_size);
+	// imgui takes no item of an empty size
+	if (m_lines && (surface_size.x < 1.0f || surface_size.y < 1.0f))
+		return;
+
+	if (!m_lines)
+		render_map_texture(transform, surface_size);
 
 	ImVec2 window_origin = ImGui::GetCursorPos();
 	ImVec2 screen_origin = ImGui::GetCursorScreenPos();
 
-	// Specify alpha for the map image tint so the map window
-	// honors the ui.bg.opacity setting like other windows.
-	// Make the button frame fully transparent so ImageButton's
-	// ImGuiCol_Button background (green and opaque on hover) doesn't
-	// show behind the tinted image.
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-	// imgui 1.89+ takes the frame padding of the image button from the style
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-	ImGui::ImageButton("##map",
-					   (ImTextureID)(intptr_t)(m_tex->id),
-					   surface_size_im,
-					   ImVec2(0, surface_size.y / fb_size),
-					   ImVec2(surface_size.x / fb_size, 0),
-					   ImVec4(0.0f, 0.0f, 0.0f, 0.0f),
-					   ImVec4(1.0f, 1.0f, 1.0f, Global.UIBgOpacity));
-	ImGui::PopStyleVar();
-	ImGui::PopStyleColor(3);
+	if (m_lines)
+	{
+		ImGui::InvisibleButton("##map", surface_size_im);
+		render_map_lines(transform, screen_origin, surface_size);
+	}
+	else
+	{
+		// Specify alpha for the map image tint so the map window
+		// honors the ui.bg.opacity setting like other windows.
+		// Make the button frame fully transparent so ImageButton's
+		// ImGuiCol_Button background (green and opaque on hover) doesn't
+		// show behind the tinted image.
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+		// imgui 1.89+ takes the frame padding of the image button from the style
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+		ImGui::ImageButton("##map",
+						   (ImTextureID)(intptr_t)(m_tex->id),
+						   surface_size_im,
+						   ImVec2(0, surface_size.y / fb_size),
+						   ImVec2(surface_size.x / fb_size, 0),
+						   ImVec4(0.0f, 0.0f, 0.0f, 0.0f),
+						   ImVec4(1.0f, 1.0f, 1.0f, Global.UIBgOpacity));
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor(3);
+	}
 
 	if (ImGui::IsItemHovered())
 	{
@@ -331,6 +621,10 @@ void ui::map_panel::render_contents()
             // picked in the plan, put on the body at the height the camera has above it
             Global.FreeCameraInit[0] = world_geometry::plan_on_body(glm::dvec3{world_pos.x, world_geometry::height_above_body(Global.pCamera.Pos), world_pos.z});
         }
+		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+		{
+			Global.CameraTeleport = teleport_target(glm::vec3(glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f)));
+		}
 		if (mode == 0 && ImGui::IsMouseDragging(0))
 		{
 			ImVec2 delta_im = ImGui::GetMouseDragDelta();
@@ -408,9 +702,7 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
 
 			for (int i = 0; i < iMaxNumLights; i++)
 			{
-#ifdef WITH_OPENGL_MODERN
-                dynamic_cast<opengl46_renderer*>(GfxRenderer.get())->Update_AnimModel(model); // update lamp opacities
-#endif
+				update_lamps(model);
 				auto state = model->LightGet(i);
 				if (!state)
 					continue;
@@ -465,7 +757,9 @@ void ui::semaphore_window::render_content()
 		for (int i = 0; i < iMaxNumLights; i++)
 		{
 #ifdef WITH_OPENGL_MODERN
-            dynamic_cast<opengl46_renderer*>(GfxRenderer.get())->Update_AnimModel(model); // update lamp opacities
+            // update lamp opacities; other renderers (vulkan) leave those of the last frame drawn
+            if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+                gl->Update_AnimModel(model);
 #endif
 			auto state = model->LightGet(i);
 			if (!state)
