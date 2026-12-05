@@ -23,6 +23,10 @@
 #include "input/messaging.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "simulation/simulationenvironment.h"
+#include "audio/sound.h"
+#include "environment/liveweather.h"
+#include "rendering/precipitation.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -132,6 +136,11 @@ double Timer::GetDeltaTime() { // NOSONAR signature from utilities/Timer.h
 	return 0.0;
 }
 
+// nor does the time of the simulation, which the snow on the tracks counts from (TTrack::snow_at())
+double Timer::GetTime() { // NOSONAR signature from utilities/Timer.h
+	return 0.0;
+}
+
 // the log --------------------------------------------------------------------------------------------------------------
 
 void Error(std::string const &asMessage, bool const) { // NOSONAR signature from utilities/Logs.h
@@ -149,10 +158,24 @@ instance_table Instances; // NOSONAR the engine's extern global, simulation/simu
 scene::basic_region *Region{nullptr}; // NOSONAR the engine's extern global, simulation/simulation.h
 state_manager State; // NOSONAR the engine's extern global, simulation/simulation.h
 bool is_ready{false}; // NOSONAR the engine's extern global, simulation/simulation.h
+// the weather the snow on the tracks is read from, as before the scenery sets it (TTrack::snow_at())
+world_environment Environment; // NOSONAR the engine's extern global, simulation/simulationenvironment.h
 
 void state_manager::report_run_through(TTrack const &, TDynamicObject const &, double) { absent("state_manager::report_run_through"); }
 
 } // namespace simulation
+
+// the parts of the environment above, as made before a scenery is loaded: nothing of them is drawn, heard or fetched in the tests
+sound_source::sound_source(sound_placement const, float const) {} // NOSONAR signature from audio/sound.h
+sound_source::~sound_source() = default;
+live_weather::~live_weather() = default;
+CSkyDome::CSkyDome(int const Tesselation) : m_tesselation(Tesselation) {} // NOSONAR signature from environment/skydome.h
+CSkyDome::~CSkyDome() = default;
+cSun::cSun() = default;
+cSun::~cSun() = default;
+cMoon::cMoon() = default;
+cMoon::~cMoon() = default;
+basic_precipitation::~basic_precipitation() = default;
 
 event_manager::~event_manager() = default; // the tests put no events in it
 
