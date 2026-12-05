@@ -19,21 +19,7 @@ http://mozilla.org/MPL/2.0/.
 namespace physics
 {
 
-/* TODO: implement
-    // communication cable, exchanging control signals with adjacent vehicle
-    struct jumper_cable {
-    // types
-        using flag_pair = std::pair<bool, bool>;
-    // members
-        // booleans
-        // std::array<bool, 1> flags {};
-        // boolean pairs, exchanged data is swapped when connected to a matching end (front to front or back to back)
-        // TBD, TODO: convert to regular bool array for efficiency once it's working?
-        std::array<flag_pair, 1> flag_pairs {};
-        // integers
-        // std::array<int, 1> values {};
-    };
-*/
+// TODO: implement jumper_cable, the control cable exchanging signals with the adjacent vehicle (paired flags swap ends when front meets front or back meets back)
 // basic approximation of a generic device
 // TBD: inheritance or composition?
 struct basic_device

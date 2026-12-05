@@ -221,7 +221,6 @@ bool physics::Vehicle::RunCabCommand(VehicleCommand const Command, double CValue
 {
 	if (Command == VehicleCommand::cabActivation)
 	{
-		//  OK:=Power>0.01;
 		switch (static_cast<int>(CValue1 * CValue2))
 		{ // CValue2 ma zmieniany znak przy niezgodności sprzęgów
 		case 1:
@@ -284,7 +283,6 @@ bool physics::Vehicle::RunBrakeCommand(VehicleCommand const Command, double CVal
 		TUHEX_Active = TUHEX_StageActual > 0;
 		if (CValue1 < 0.001)
 			brakes.electrodynamic.emuWorking = true;
-		// fBrakeCtrlPos:=BrakeCtrlPos; //to powinnno być w jednym miejscu, aktualnie w C++!!!
 		brakes.actualPressure = brakes.config.pressureTable[brakes.HandlePosition()];
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	} // youby - odluzniacz hamulcow, przyda sie
@@ -341,7 +339,6 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 	else if (Command == VehicleCommand::cabSignal) /*SHP,Indusi*/
 	{ // Ra: to powinno działać tylko w członie obsadzonym
 		SecuritySystem.set_cabsignal();
-		// else OK:=false;
 		OK = true; // true, gdy można usunąć komendę
 	}
 	/*naladunek/rozladunek*/
@@ -376,12 +373,6 @@ bool physics::Vehicle::RunAuxiliariesCommand(VehicleCommand const Command, doubl
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	//   else if command='EpFuseSwitch' then         {NBMX}
-	//   begin
-	//     if (CValue1=1) then EpFuse:=true
-	//     else if (CValue1=0) then EpFuse:=false;
-	//     OK:=SendCtrlToNext(command,CValue1,CValue2);
-	//   end
 	else if (Command == VehicleCommand::compressorSwitch) /*NBMX*/
 	{
 		CompressorSwitch(CValue1 == 1, range_t::local);
@@ -404,14 +395,7 @@ bool physics::Vehicle::RunPumpsCommand(VehicleCommand const Command, double CVal
 {
 	if (Command == VehicleCommand::waterPumpBreakerSwitch)
 	{
-		/*
-		        if( FuelPump.start_type != start::automatic ) {
-		            // automatic fuel pump ignores 'manual' state commands
-		*/
 		WaterPump.breaker = CValue1 == 1;
-		/*
-		        }
-		*/
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::waterPumpSwitch)
@@ -436,26 +420,12 @@ bool physics::Vehicle::RunPumpsCommand(VehicleCommand const Command, double CVal
 	}
 	else if (Command == VehicleCommand::waterHeaterBreakerSwitch)
 	{
-		/*
-		        if( FuelPump.start_type != start::automatic ) {
-		            // automatic fuel pump ignores 'manual' state commands
-		*/
 		WaterHeater.breaker = CValue1 == 1;
-		/*
-		        }
-		*/
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::waterHeaterSwitch)
 	{
-		/*
-		        if( FuelPump.start_type != start::automatic ) {
-		            // automatic fuel pump ignores 'manual' state commands
-		*/
 		WaterHeater.is_enabled = CValue1 == 1;
-		/*
-		        }
-		*/
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::waterCircuitsLinkSwitch)
