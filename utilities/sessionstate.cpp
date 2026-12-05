@@ -130,6 +130,17 @@ void BeginSession(SessionInfo const &Info)
 	WriteMarker(state.info, static_cast<Phase>(state.phase.load()));
 }
 
+void RenewSessionIds(std::string_view const SessionId, std::string_view const ShortId)
+{
+	auto &state{State()};
+	std::scoped_lock lock(state.mutex);
+	if (false == state.active)
+		return;
+	state.info.sessionId = SessionId;
+	state.info.shortId = ShortId;
+	WriteMarker(state.info, static_cast<Phase>(state.phase.load()));
+}
+
 void EndSession()
 {
 	auto &state{State()};

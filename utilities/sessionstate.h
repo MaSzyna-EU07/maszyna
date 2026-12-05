@@ -47,6 +47,9 @@ struct SessionInfo
 
 // writes the marker of the start; from then on each phase rewrites it
 void BeginSession(SessionInfo const &Info);
+// the report ids drawn anew, after an error report: the marker left by a crash that follows names the report of the
+// crash, not that of the error
+void RenewSessionIds(std::string_view SessionId, std::string_view ShortId);
 // removes the marker: the start went well, or the run ended as it should
 void EndSession();
 // the marker of the run, empty without one

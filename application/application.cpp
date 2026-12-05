@@ -263,9 +263,6 @@ void mark_gfx_start(bool const Starting)
 #endif
 }
 
-// the question about the report of the last crash, asked before the renderer starts when that crash came while it started: the window
-// of the question is drawn by the renderer (run_crashgui()), so a crash in its start, which repeats at every start, would never let it
-// show. a box of the system asks instead, on Windows, where the reports are made
 // the crash made on purpose for Moment, if armed; -crashtest fatal reports an error first, as a device lost is reported
 // before the crash it leads to
 void trigger_crash_test(crashdump::CrashTestMoment const Moment)
@@ -277,6 +274,9 @@ void trigger_crash_test(crashdump::CrashTestMoment const Moment)
 	crashdump::TriggerCrashTest(Moment);
 }
 
+// the question about the report of the last crash, asked before the renderer starts when that crash came while it started: the window
+// of the question is drawn by the renderer (run_crashgui()), so a crash in its start, which repeats at every start, would never let it
+// show. a box of the system asks instead, on Windows, where the reports are made
 void ask_crash_report_before_gfx()
 {
 #if defined(WITH_CRASHPAD) && defined(_WIN32)
