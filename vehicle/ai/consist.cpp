@@ -146,8 +146,9 @@ void TController::AutoRewident()
         // a powered vehicle works in the train when it's the one driven, a driver of its own drives it, or it's worked
         // from the driven one by multiple control (the control coupling CheckVehicles() counts ControlledEnginesCount by);
         // else it's hauled dead and counts into the length and mass of the train (Cw-1 §6, §19.2). A controller that
-        // isn't primary doesn't drive (TController::Update()): a passenger (the scenery's "p") or a crew made passive
-        auto const crewdrives{d->Mechanik != nullptr && d->Mechanik->primary()};
+        // isn't primary doesn't drive (TController::Update()): a passenger (the scenery's "p") or an AI crew made passive.
+        // A human crew drives through the cab even when passive (CheckVehicles() demotes the player's crew too)
+        auto const crewdrives{d->Mechanik != nullptr && (d->Mechanik->primary() || false == d->Mechanik->AIControllFlag())};
         auto const working{brake_setting::works(d == pVehicle, crewdrives, d->is_connected(pVehicle, Coupling::control))};
         consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle, working));
     }
