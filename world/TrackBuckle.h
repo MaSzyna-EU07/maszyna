@@ -209,8 +209,7 @@ inline limits limits_of( cwr const &Track, double const Radius, double const Sid
     auto const kind { Track.worked ? grade::weak : std::clamp( Track.grade, grade::good, grade::weak ) };
     auto result { grade_limits[ kind ] };
     auto less { 0.0 };
-    auto const radius { std::abs( Radius ) };
-    if( radius > 0.0 && radius < 300.0 ) {
+    if( auto const radius { std::abs( Radius ) }; radius > 0.0 && radius < 300.0 ) {
         less += 6.0;
     }
     else if( radius > 0.0 && radius < 600.0 ) {

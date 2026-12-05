@@ -351,8 +351,7 @@ bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance,
 	for (int step = 0; (step < 10000) && (track != nullptr); ++step)
 	{
 		auto const length{track->Length()};
-		auto const room{Direction > 0.0 ? length - Offset : Offset};
-		if (left > room)
+		if (auto const room{Direction > 0.0 ? length - Offset : Offset}; left > room)
 		{
 			left -= room;
 			track = track->Connected(Direction > 0.0 ? 1 : -1, Direction);

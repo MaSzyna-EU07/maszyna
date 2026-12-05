@@ -202,8 +202,7 @@ bool patch_memcell(std::string &Text, std::optional<glm::dvec3> const &Location,
 	std::vector<text_change> changes;
 	if (Location)
 		changes.insert(changes.end(), {{tokens[5].begin, tokens[5].end, number(Location->x)}, {tokens[6].begin, tokens[6].end, number(Location->y)}, {tokens[7].begin, tokens[7].end, number(Location->z)}});
-	auto const &track{tokens[tokens.size() - 2]};
-	if (false == Track.empty() && track.text != Track)
+	if (auto const &track{tokens[tokens.size() - 2]}; false == Track.empty() && track.text != Track)
 		changes.push_back({track.begin, track.end, Track});
 	apply(Text, changes);
 	return true;

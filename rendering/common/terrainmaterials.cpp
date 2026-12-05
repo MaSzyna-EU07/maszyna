@@ -273,8 +273,7 @@ void terrain_materials::on_environment_change()
 	bool changed{false};
 	for (auto &layer : m_layers)
 	{
-		auto const &material{m_materials.material(layer.material)};
-		if (false == (material.update_on_season_change || material.update_on_weather_change))
+		if (auto const &material{m_materials.material(layer.material)}; false == (material.update_on_season_change || material.update_on_weather_change))
 			continue;
 		// the reloaded material can have other textures, other maps and another size
 		read_material(layer);
@@ -306,8 +305,7 @@ bool terrain_materials::copy_layer(layer &Layer)
 	auto const slot = [&](char const *Name, int const Fallback) {
 		if (material.shader)
 		{
-			auto const lookup{material.shader->texture_conf.find(Name)};
-			if (lookup != material.shader->texture_conf.end())
+			if (auto const lookup{material.shader->texture_conf.find(Name)}; lookup != material.shader->texture_conf.end())
 				return static_cast<int>(lookup->second.id);
 			return -1;
 		}

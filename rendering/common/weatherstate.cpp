@@ -321,8 +321,7 @@ void weather_state::draw_debug_ui()
 	char const *fogmodes[]{"analytic (along the ray, as the old fog)", "volumetric"};
 	ImGui::Combo("fog (gfx.fog)", &Global.gfx_fog, fogmodes, IM_ARRAYSIZE(fogmodes));
 	char const *levels[]{"low", "medium", "high", "ultra"};
-	auto fogquality{std::clamp(Global.gfx_fog_quality, 1, 4) - 1};
-	if (ImGui::Combo("fog volume quality (gfx.fog.quality)", &fogquality, levels, IM_ARRAYSIZE(levels)))
+	if (auto fogquality{std::clamp(Global.gfx_fog_quality, 1, 4) - 1}; ImGui::Combo("fog volume quality (gfx.fog.quality)", &fogquality, levels, IM_ARRAYSIZE(levels)))
 		Global.gfx_fog_quality = fogquality + 1;
 	ImGui::SliderFloat("fog volume depth, m (gfx.fog.range)", &Global.gfx_fog_range, 100.f, 10000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SliderFloat("lamps in the fog (gfx.fog.lights)", &Global.gfx_fog_lights, 0.f, 4.f);
