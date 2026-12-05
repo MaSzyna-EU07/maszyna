@@ -913,8 +913,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
 				continue;
 			// distance from the camera to the area of the chunk
 			auto const low{data.corner()};
-			glm::dvec2 const nearest{std::clamp(Camera.x, low.x, low.x + heightmap::chunk_size), std::clamp(Camera.z, low.y, low.y + heightmap::chunk_size)};
-			if (glm::length(nearest - glm::dvec2{Camera.x, Camera.z}) > reach)
+			if (glm::dvec2 const nearest{std::clamp(Camera.x, low.x, low.x + heightmap::chunk_size), std::clamp(Camera.z, low.y, low.y + heightmap::chunk_size)}; glm::length(nearest - glm::dvec2{Camera.x, Camera.z}) > reach)
 				continue;
 			gfx::grass_chunk grass;
 			grass.id = chunk.serial();
@@ -1820,8 +1819,7 @@ bool terrain_streamer::cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bo
 				// a marked cut leaves the holes there are as they are, a marked close closes its own only; the holes cut by hand (the
 				// Holes tool, the Fill section) leave the holes of the fields as they are both ways: a field is closed only by giving
 				// it back, and its mesh never stands over closed ground
-				auto const kept{marked ? (Cut ? sample != 0 : sample != Mark) : sample == kFieldHole};
-				if (sample == value || kept || false == Inside(low.x + ix * step, low.y + iz * step))
+				if (auto const kept{marked ? (Cut ? sample != 0 : sample != Mark) : sample == kFieldHole}; sample == value || kept || false == Inside(low.x + ix * step, low.y + iz * step))
 					continue;
 				sample = value;
 				touched = true;
@@ -1924,8 +1922,7 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 				for (std::size_t other = 0; other < count; ++other)
 					if (static_cast<int>(other) != slot)
 						others += data->grass_density[other * plane + sample];
-				auto const room{255 - target};
-				if (others > room)
+				if (auto const room{255 - target}; others > room)
 					for (std::size_t other = 0; other < count; ++other)
 						if (static_cast<int>(other) != slot)
 						{

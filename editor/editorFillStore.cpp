@@ -190,8 +190,7 @@ void put(area Entry)
 {
 	load();
 	std::set layers{Entry.layer};
-	auto const existing{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Other) { return Other.id == Entry.id; })};
-	if (existing != g_areas.end())
+	if (auto const existing{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Other) { return Other.id == Entry.id; })}; existing != g_areas.end())
 	{
 		layers.insert(existing->layer);
 		*existing = std::move(Entry);

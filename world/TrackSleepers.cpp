@@ -464,9 +464,9 @@ void release_far( glm::dvec3 const &Camera, double const Range ) {
         }
         auto &laid { track->m_sleepers3d };
         forget_layout( *track );
-        auto const holds { laid.chunks.capacity() > 0 || laid.whole.capacity() > 0 || laid.plain.capacity() > 0 || laid.beams.capacity() > 0
-            || std::ranges::any_of( laid.instances, []( std::vector<glm::mat4> const &Instances ) { return Instances.capacity() > 0; } ) };
-        if( false == holds ) {
+        if( auto const holds { laid.chunks.capacity() > 0 || laid.whole.capacity() > 0 || laid.plain.capacity() > 0 || laid.beams.capacity() > 0
+                || std::ranges::any_of( laid.instances, []( std::vector<glm::mat4> const &Instances ) { return Instances.capacity() > 0; } ) };
+            false == holds ) {
             continue;
         }
         for( auto &instances : laid.instances ) {

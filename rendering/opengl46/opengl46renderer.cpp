@@ -310,8 +310,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 	Bind_Instance_Stream();
 
-	int samples = 1 << Global.iMultisampling;
-	if (samples > 1)
+	if (int samples = 1 << Global.iMultisampling; samples > 1)
 		glEnable(GL_MULTISAMPLE);
 
 	m_pfx_motionblur = std::make_unique<gl::postfx>("motionblur");
@@ -730,8 +729,7 @@ bool opengl46_renderer::Render()
 	opengl_texture::reset_unit_cache();
 	Timer::subsystem.gfx_total.start();
 
-	std::optional<int64_t> result = m_timequery->result();
-	if (result) {
+	if (std::optional<int64_t> result = m_timequery->result(); result) {
 		m_gllasttime = *result;
 		m_timequery->begin();
 	}
@@ -1054,8 +1052,7 @@ void opengl46_renderer::SwapBuffers()
             text += m_hiz.info_times( twophase );
             if( auto const prepasstime = m_prepasstimer.result() ) {
                 text += " depth prepass: " + to_string( static_cast<double>( *prepasstime ) / 1000000.0, 3 ) + " ms";
-                auto const firsttime { m_prepassfirsttimer.result() };
-                if( twophase && firsttime )
+                if( auto const firsttime { m_prepassfirsttimer.result() }; twophase && firsttime )
                     text += " (+" + to_string( static_cast<double>( *firsttime ) / 1000000.0, 3 ) + " ms of the instances drawn first)";
                 text += "\n";
             }
@@ -1637,8 +1634,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
 			auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
 			m_glasssteptime = scene_ubs.time;
-			auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
-			if (false == insects)
+			if (auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")}; false == insects)
 			{
 				if (m_wiperbugs > 0.0)
 				{
@@ -1945,8 +1941,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// the screen space reflections trace the depth of the whole scene, not only of what the contact shadows reach
 		auto const reflections{m_ssrframe && (false == Global.bWireFrame)};
 		// and so does the ambient occlusion in the light of the surfaces
-		auto const aolighting{Ao_Lighting_Wanted(vp)};
-		if ((Global.gfx_depthprepass_scene || contactshadows || reflections || aolighting) && vp.main && (false == Global.bWireFrame))
+		if (auto const aolighting{Ao_Lighting_Wanted(vp)}; (Global.gfx_depthprepass_scene || contactshadows || reflections || aolighting) && vp.main && (false == Global.bWireFrame))
 		{
 			glDebug("render scene depth");
 			gpupart("scene depth");
@@ -3314,8 +3309,7 @@ std::string opengl46_renderer::Shader_Name(std::shared_ptr<gfx::shader_program> 
 
 std::shared_ptr<gfx::shader_program> opengl46_renderer::Fetch_Shader(const std::string &name)
 {
-	auto it = m_shaders.find(name);
-	if (it == m_shaders.end())
+	if (auto it = m_shaders.find(name); it == m_shaders.end())
 	{
 		gl::shader fragment("mat_" + name + ".frag");
 		gl::program *program{nullptr};
@@ -3602,8 +3596,7 @@ IMaterial const *opengl46_renderer::Material(material_handle const Material) con
 material_handle opengl46_renderer::Terrain_Material(material_handle const Reuse, std::vector<gfx::terrain_layer> const &Layers, int const Samples, std::uint8_t const *Weights, glm::vec3 const &Placement,
                                                      int const HoleSamples, std::uint8_t const *Holes)
 {
-	auto const material{m_terrainmaterials.make(Reuse, Layers, Samples, Weights, Placement, HoleSamples, Holes)};
-	if (material != null_handle)
+	if (auto const material{m_terrainmaterials.make(Reuse, Layers, Samples, Weights, Placement, HoleSamples, Holes)}; material != null_handle)
 		return material;
 	// the terrain shader can't be used, the chunk makes do with a plain material
 	return gfx_renderer::Terrain_Material(Reuse, Layers, Samples, Weights, Placement, HoleSamples, Holes);
@@ -3767,8 +3760,7 @@ int opengl46_renderer::Prepass_Class( material_handle const Material )
 	if( Material == null_handle ) { return 0; }
 	auto const &material { m_materials.material( Material ) };
 	if( ( false == material.is_good ) || ( material.shader == nullptr ) ) { return 0; }
-	auto const lookup { m_prepassclasses.find( static_cast<gl::program const *>( material.shader.get() ) ) };
-	if( lookup != m_prepassclasses.end() ) { return lookup->second; }
+	if( auto const lookup { m_prepassclasses.find( static_cast<gl::program const *>( material.shader.get() ) ) }; lookup != m_prepassclasses.end() ) { return lookup->second; }
 
 	// names the programs are fetched by: mat_<name>.frag
 	static std::unordered_set<std::string> const alphatested {
@@ -4142,13 +4134,13 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 		// the materials with a vertex shader of their own are drawn one by one, with it (Bind_Material_Shadow())
 		auto const ownvertex = [ this ]( material_handle const Material ) {
 			return ( false == m_cubeshadows ) && ( Material_Shadow_Program( Material, Indirect_Shadow_Texture( Material ) != null_handle ) != nullptr ); };
-		auto *multidrawprogram {
-			( m_indirectmultidraw && ( false == ownvertex( draw.material ) ) ) ?
-				( m_cubeshadows ?
-					m_localshadows.multidraw_program( texture != null_handle ) :
-					( texture != null_handle ? m_alpha_shadow_multidraw_shader.get() : m_shadow_multidraw_shader.get() ) ) :
-				nullptr };
-		if( multidrawprogram != nullptr ) {
+		if( auto *multidrawprogram {
+				( m_indirectmultidraw && ( false == ownvertex( draw.material ) ) ) ?
+					( m_cubeshadows ?
+						m_localshadows.multidraw_program( texture != null_handle ) :
+						( texture != null_handle ? m_alpha_shadow_multidraw_shader.get() : m_shadow_multidraw_shader.get() ) ) :
+					nullptr };
+			multidrawprogram != nullptr ) {
 			// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test
 			auto last { index + 1 };
 			while( ( last < count )
@@ -4226,8 +4218,7 @@ gl::program const *opengl46_renderer::Indirect_Program( material_handle Material
 gl::program *opengl46_renderer::Multidraw_Program( gl::program const *Program )
 {
 	if( ( Program == nullptr ) || ( m_vertex_multidraw_shader == nullptr ) || ( m_drawblockstream == nullptr ) ) { return nullptr; }
-	auto const lookup { m_multidrawprograms.find( Program ) };
-	if( lookup != m_multidrawprograms.end() ) { return lookup->second.get(); }
+	if( auto const lookup { m_multidrawprograms.find( Program ) }; lookup != m_multidrawprograms.end() ) { return lookup->second.get(); }
 
 	// the fragment shader of the program by its name, mat_<name>.frag (Fetch_Shader())
 	std::unique_ptr<gl::program> variant;
@@ -4262,8 +4253,7 @@ gl::program *opengl46_renderer::Material_Shadow_Program( material_handle const M
 	auto const *program { static_cast<gl::program const *>( material.shader.get() ) };
 	if( !m_ownvertexprograms.contains( program ) ) { return nullptr; }
 	auto &programs { m_materialshadowprograms[ Alphatest ? 1 : 0 ] };
-	auto const lookup { programs.find( program ) };
-	if( lookup != programs.end() ) { return lookup->second.get(); }
+	if( auto const lookup { programs.find( program ) }; lookup != programs.end() ) { return lookup->second.get(); }
 
 	std::unique_ptr<gl::program> shadow;
 	for( auto const &shader : m_shaders ) {
@@ -4698,8 +4688,7 @@ glm::vec4 const &opengl46_renderer::Chunk_Sphere( gfx::geometry_handle const &Ge
 		return lookup->second;
 	}
 	glm::vec4 sphere { 0.f, 0.f, 0.f, -1.f };
-	auto const &vertices { m_geometry.vertices( Geometry ) };
-	if( false == vertices.empty() ) {
+	if( auto const &vertices { m_geometry.vertices( Geometry ) }; false == vertices.empty() ) {
 		glm::vec3 low { std::numeric_limits<float>::max() };
 		glm::vec3 high { std::numeric_limits<float>::lowest() };
 		for( auto const &vertex : vertices ) {
@@ -5026,8 +5015,7 @@ void opengl46_renderer::Prefetch_Instances(scene::basic_cell::instance_sequence 
 	for (auto *instance : Instances)
 	{
 		auto const distance{glm::length(instance->location() - Camera)};
-		auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + Margin};
-		if ((distance > reach) || (false == instance->visible()))
+		if (auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + Margin}; (distance > reach) || (false == instance->visible()))
 		{
 			if (distance > reach + Margin)
 			{
@@ -5074,8 +5062,7 @@ void opengl46_renderer::Prefetch_Vehicles(glm::dvec3 const &Camera, double const
 // textures used by materials of the sub-models of specified model, replaceable skins excluded
 std::vector<texture_handle> const &opengl46_renderer::Model_Textures(TModel3d *Model)
 {
-	auto const lookup{m_modeltextures.find(Model)};
-	if (lookup != m_modeltextures.end())
+	if (auto const lookup{m_modeltextures.find(Model)}; lookup != m_modeltextures.end())
 	{
 		return lookup->second;
 	}
@@ -5557,8 +5544,7 @@ bool opengl46_renderer::Setup_Particles_Depth(viewport_config &Viewport)
 	// the fading works out the distance from the depth as the contact shadows do (Contact_Shadows_Wanted())
 	if (Global.gfx_skippipeline || Global.bWireFrame || (Viewport.msaa_fb == nullptr))
 		return false;
-	auto const &projection{scene_ubs.projection};
-	if ((projection[2][3] == 0.f) || (projection[2][2] != 0.f) || (projection[3][2] <= 0.f))
+	if (auto const &projection{scene_ubs.projection}; (projection[2][3] == 0.f) || (projection[2][2] != 0.f) || (projection[3][2] <= 0.f))
 		return false;
 	if (false == Resolved_Depth_Target(Viewport))
 		return false;
@@ -5613,10 +5599,10 @@ void opengl46_renderer::Render_precipitation()
 	::glPushMatrix();
 	// tilt the precipitation cone against the velocity vector for crude motion blur
 	// include current wind vector while at it
-	auto const velocity {
-		simulation::Environment.m_precipitation.m_cameramove * -1.0
-		+ glm::dvec3{ simulation::Environment.wind() } * 0.5 };
-	if (glm::length2(velocity) > 0.0)
+	if (auto const velocity {
+			simulation::Environment.m_precipitation.m_cameramove * -1.0
+			+ glm::dvec3{ simulation::Environment.wind() } * 0.5 };
+		glm::length2(velocity) > 0.0)
 	{
 		auto const forward{glm::normalize(velocity)};
 		auto left{glm::cross(forward, {0.0, 1.0, 0.0})};
@@ -5722,8 +5708,7 @@ void opengl46_renderer::Update_Pick_Control()
 {
 	if (!m_picking_pbo->is_busy())
 	{
-		unsigned char pickreadout[4];
-		if (m_picking_pbo->read_data(1, 1, pickreadout))
+		if (unsigned char pickreadout[4]; m_picking_pbo->read_data(1, 1, pickreadout))
 		{
 			auto const controlindex = pick_index(glm::ivec3{pickreadout[0], pickreadout[1], pickreadout[2]});
 			TSubModel const *control{nullptr};
@@ -5776,8 +5761,7 @@ void opengl46_renderer::Update_Pick_Node()
 {
 	if (!m_picking_node_pbo->is_busy())
 	{
-		unsigned char pickreadout[4];
-		if (m_picking_node_pbo->read_data(1, 1, pickreadout))
+		if (unsigned char pickreadout[4]; m_picking_node_pbo->read_data(1, 1, pickreadout))
 		{
 			auto const nodeindex = pick_index(glm::ivec3{pickreadout[0], pickreadout[1], pickreadout[2]});
 			scene::basic_node *node{nullptr};
@@ -5833,8 +5817,7 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 	{
 		// the depths asked for before, around where the cursor was then
 		auto const count{m_cursorblocksize.x * m_cursorblocksize.y};
-		std::array<float, 9> depths{};
-		if ((count > 0) && (count <= static_cast<int>(depths.size())) && m_depth_pointer_pbo->read_data(m_cursorblocksize.x, m_cursorblocksize.y, depths.data(), 4))
+		if (std::array<float, 9> depths{}; (count > 0) && (count <= static_cast<int>(depths.size())) && m_depth_pointer_pbo->read_data(m_cursorblocksize.x, m_cursorblocksize.y, depths.data(), 4))
 		{
 			auto const centre{m_cursorposition - m_cursorblockcorner};
 			auto const depth_at = [&](glm::ivec2 const Pixel) {
@@ -6469,8 +6452,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		auto const ndcmax{tondc(pixelmax + 1)};
 		cropcentre = (ndcmin + ndcmax) * 0.5;
 		// a model fitted to the area keeps clear of the image edges, unless the margin is too thin to tell
-		auto const clipped{(pixelmin.x == 0) || (pixelmin.y == 0) || (pixelmax.x == passsize - 1) || (pixelmax.y == passsize - 1)};
-		if (clipped && ((false == tight) || (Margin * passsize / Size >= 2)))
+		if (auto const clipped{(pixelmin.x == 0) || (pixelmin.y == 0) || (pixelmax.x == passsize - 1) || (pixelmax.y == passsize - 1)}; clipped && ((false == tight) || (Margin * passsize / Size >= 2)))
 		{
 			// part of the model is out of the view, look again from further away
 			cropscale *= 0.5;
@@ -7030,8 +7012,7 @@ void opengl46_renderer::Render_headlight_shadows()
 		float fieldofview;
 		Headlight_Projector(*light, projector, rotation, projection, nearplane, fieldofview);
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
-		auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)};
-		if (false == m_localshadows.headlight_wanted(idx, moved, m_framestamp))
+		if (auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == m_localshadows.headlight_wanted(idx, moved, m_framestamp))
 			continue;
 		if (false == timing)
 		{
