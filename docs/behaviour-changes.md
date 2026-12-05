@@ -192,6 +192,14 @@ existing data.
   drives into the station instead of out onto the line, and the free camera starts at rail height).
   The settings dump at the start of log.txt has the new line `physics.fixedstep`. With `test.step` the test mode
   shows it: the physicslog stays the same whatever the length of its frames.
+- **`physics.lod 5000`** (#657, new, on by default; `physics.lod 0` turns it off): AI consists on a train run or shunting
+  farther than this many metres from the player's train and from the camera, and from other vehicles, go kinematically:
+  their driver decides as before, but the consist moves at one speed from the sum of its forces in ticks of 0.2 s, without
+  the forces of each vehicle, the couplers and the brakes. Their axles still pass every track, so track events and isolated
+  sections see them as before; in the fidelity checks the trains reach their stations within seconds of the full physics.
+  Off in a network session, whatever eu07.ini says. The settings dump at the start of log.txt has the new line `physics.lod`.
+  Not switchable, as it is a fix: an isolated section entered and left in one step no longer stays occupied for good (its
+  free event waits in the queue behind its busy event).
 
 ## Data keys that need new data
 

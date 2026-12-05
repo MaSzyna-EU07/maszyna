@@ -171,7 +171,7 @@ struct global_settings {
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
     // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off. see vehicle_table::update()
-    double physics_lod{ 0.0 };
+    double physics_lod{ 5000.0 };
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
     float debug_perflog{ 0.f }; // every so many seconds the times and the counts of the renderer (its debug panel) go to perf.txt beside the log; 0: never
