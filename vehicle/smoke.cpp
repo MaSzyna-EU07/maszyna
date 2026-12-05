@@ -10,37 +10,41 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/smoke.h"
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 
 namespace smoke {
 
 namespace {
 
 // how hard the engine works, scaling the spawn rate of the source
-double engine_load(TMoverParameters const &Mover) {
-	if (Mover.dizel_spinup) {
-		// starting up, it puffs harder the faster it turns
-		return ((Mover.enrot / 4) * 0.01);
+double engine_load(physics::Vehicle const &Physics) {
+	if (Physics.Genset.fitted()) {
+		// the genset of a dual-mode vehicle: the more of its power it gives, the more smoke
+		return Physics.Genset.smoke_load();
 	}
-	auto const rpmrise{(Mover.DElist[Mover.MainCtrlPosNo].RPM - Mover.enrot) / 60};
-	if (Mover.DirAbsolute == 0 || Mover.Im == 0) {
+	if (Physics.diesel.spinningUp) {
+		// starting up, it puffs harder the faster it turns
+		return ((Physics.enrot / 4) * 0.01);
+	}
+	auto const rpmrise{(Physics.DElist[Physics.MainCtrlPosNo].RPM - Physics.enrot) / 60};
+	if (Physics.DirAbsolute == 0 || Physics.Im == 0) {
 		// idling: speeding up to the revolutions of the master controller
-		return ((rpmrise * 0.02) * (Mover.EnginePower * 0.005));
+		return ((rpmrise * 0.02) * (Physics.EnginePower * 0.005));
 	}
 	// under load: the more current the traction motors draw, the more smoke
-	return ((rpmrise * (std::sqrt(Mover.Im) * 0.01) * 0.02) * (Mover.EnginePower * 0.005));
+	return ((rpmrise * (std::sqrt(Physics.Im) * 0.01) * 0.02) * (Physics.EnginePower * 0.005));
 }
 
 } // namespace
 
-float vehicle_spawn_count(TMoverParameters const &Mover, bool const Ontracks, spawn_rate const &Rate, double const Timedelta) {
-	if (false == Ontracks || Mover.dizel_FiringCountdown > 0.0) {
+float vehicle_spawn_count(physics::Vehicle const &Physics, bool const Ontracks, spawn_rate const &Rate, double const Timedelta) {
+	if (false == Ontracks || Physics.diesel.firingCountdown > 0.0 || (Physics.Genset.fitted() && false == Physics.Genset.is_active)) {
 		return 0.f;
 	}
 	// the steady rate of the source, the way a source of the scenery spawns...
 	auto const steady{std::min<float>(static_cast<float>(Rate.pending + (Rate.rate * Timedelta * Rate.fidelity)), Rate.limit)};
 	// ...and on top of it the share of the engine
-	return std::min<float>(static_cast<float>(steady + (Rate.rate * Timedelta * Rate.fidelity * engine_load(Mover))), Rate.limit);
+	return std::min<float>(static_cast<float>(steady + (Rate.rate * Timedelta * Rate.fidelity * engine_load(Physics))), Rate.limit);
 }
 
 } // namespace smoke

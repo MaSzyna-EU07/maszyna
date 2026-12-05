@@ -1,0 +1,73 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the braking of a consist driven by induction motors as a whole: the vehicle with the driver blends the electrodynamic
+// (ED) brakes of the consist with its electropneumatic (EP) ones (the MED of the .fiz), and sets the holding brake.
+// it works on the physics of the vehicles alone, given in the order of the consist from the occupied cab
+
+#pragma once
+
+#include <array>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace physics
+{
+
+class Vehicle;
+
+class ConsistBrakeBlending
+{
+  public:
+	// what the blending needs to know beside the vehicles
+	struct Inputs
+	{
+		// the vehicle whose controller an unpowered lead vehicle (a driving trailer) follows, nullptr when none
+		Vehicle const *owner{nullptr};
+		bool aiDriving{false}; // the AI drives: it brakes the locomotive brake of a TRAXX-like handle itself
+	};
+
+	// the step of the blending, from the lead vehicle over its consist (the lead among them). returns the most
+	// deceleration of the service braking of the consist, which the driver goes by
+	double Update(Vehicle &Lead, std::vector<Vehicle *> const &Consist, Inputs const &Given, double dt);
+
+	// the figures of the last step for the debug screen, in the order of Labels
+	static constexpr std::array<std::string_view, 8> Labels{"masa: ", "amax: ", "Fzad: ", "FmPN: ", "FmED: ", "FrED: ", "FzPN: ", "nPrF: "};
+	std::array<double, 8> const &Figures() const { return figures; }
+	// the demand of the ED brake of the step before [N], which the next one is held to: read and put back by a snapshot of the
+	// simulation
+	double LastElectrodynamicDemand() const { return lastEdDemand; }
+	void RestoreLastElectrodynamicDemand(double const Demand) { lastEdDemand = Demand; }
+
+  private:
+	struct Step;
+
+	static void SetControl(Step &State, Vehicle &Lead, Inputs const &Given, double dt);
+	static void SumForces(Step &State, std::vector<Vehicle *> const &Consist);
+	static void ComputeDeceleration(Step &State, Vehicle const &Lead);
+	static void UpdateShuntMode(Step &State, Vehicle &Lead);
+	static void ComputeDemand(Step &State, Vehicle &Lead, double dt);
+	void OpenLog(Step const &State, Vehicle const &Lead);
+	void ComputeElectrodynamicDemand(Step &State, Vehicle &Lead, double dt) const;
+	static void DistributeForces(Step &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
+	void Record(Step const &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
+
+	double lastEdDemand{0.0}; // the demand of the ED brake of the step before [N]
+	std::array<double, 8> figures{};
+	// the log of the braking (MEDLOGS/), opened while the consist brakes moving
+	std::ofstream log;
+	double logTime{0.0};
+	double logInactiveTime{0.0};
+	int logCount{0};
+	bool logUnavailable{false}; // the log couldn't be opened (no MEDLOGS folder): it isn't tried again
+};
+
+} // namespace physics

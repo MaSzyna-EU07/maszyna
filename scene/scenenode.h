@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <limits>
 #include <vector>
 
 #include "utilities/Classes.h"
@@ -74,6 +75,9 @@ struct node_data {
     instance_handle instance { 0 }; // include of an *.inc template which defines the node, if it isn't defined directly by a scenery layer file
 };
 
+// gives the vertices of each triangle with a zero normal the flat normal of the triangle, by its authored winding
+void fill_missing_normals( std::vector<world_vertex> &Vertices );
+
 // holds unique piece of geometry, covered with single material
 class shape_node
 {
@@ -122,7 +126,7 @@ public:
         deserialize( std::istream &Input );
     // restores content of the node from provided input stream
     shape_node &
-        import( cParser &Input, scene::node_data const &Nodedata );
+        import_from( cParser &Input, scene::node_data const &Nodedata );
     // imports data from provided submodel
     shape_node &
         convert( TSubModel const *Submodel );
@@ -160,6 +164,10 @@ public:
     // sets whether the shape is drawn with the translucent geometry (used by generated geometry)
     void
         translucent( bool const Translucent );
+    // sets the distances the shape is drawn from, in metres; Max 0 or less: as far as the scene is drawn (used by generated
+    // geometry made in more than one detail)
+    void
+        range( double const Min, double const Max );
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
@@ -204,6 +212,12 @@ inline
 void
 shape_node::translucent( bool const Translucent ) {
     m_data.translucent = Translucent;
+}
+inline
+void
+shape_node::range( double const Min, double const Max ) {
+    m_data.rangesquared_min = Min * Min;
+    m_data.rangesquared_max = ( Max > 0.0 ? Max * Max : std::numeric_limits<double>::max() );
 }
 // data access
 inline
@@ -254,7 +268,7 @@ public:
         deserialize( std::istream &Input );
     // restores content of the node from provided input stream
     lines_node &
-        import( cParser &Input, scene::node_data const &Nodedata );
+        import_from( cParser &Input, scene::node_data const &Nodedata );
     // adds content of provided node to already enclosed geometry. returns: true if merge could be performed
     bool
         merge( lines_node &Lines );
@@ -351,6 +365,10 @@ private:
 
 
 
+// changes whenever a node is shown or hidden, or a model instance stops being drawn along with other instances of its
+// model. copies of these states (instance records of the renderer) are made anew once it changes
+inline unsigned int node_state_version { 1 };
+
 // base interface for nodes which can be actvated in scenario editor
 class basic_node {
 
@@ -418,6 +436,8 @@ public:
 	bool m_dirty { false };
     bool m_layerhidden { false }; // the node was visible until the editor hid its scenery layer, or the include which defines it
     bool m_preview { false }; // the node was made by the editor to show an include it placed or changed, and is replaced when the include changes
+    bool m_catenary { false }; // a part the catenary assembled (world/catenary_scene.cpp): it's changed by the catenary tool, not edited as a node
+    bool m_generated { false }; // made by the game while it runs (the moths at the lamps, rendering/common/moths.cpp): not edited, not saved
     scene::layer_handle m_layer { null_handle }; // scenery layer this node belongs to, if any
     // include of an *.inc template which defines the node; 0 if the node is defined directly by a scenery layer file.
     // such nodes can't be rewritten one by one on scenery save. set only for scenery opened for editing
@@ -469,6 +489,9 @@ basic_node::location() {
 inline
 void
 basic_node::visible( bool const Visible ) {
+    if( Visible != m_visible ) {
+        ++node_state_version;
+    }
     m_visible = Visible;
 }
 

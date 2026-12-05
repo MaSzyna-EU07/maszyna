@@ -5,15 +5,15 @@
 #include <string_view>
 #include <vector>
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 
 namespace test {
 
 // what the rules over time need of the step before
 struct snapshot {
 	double time;
-	double V;
-	double DistCounter;
+	double v;
+	double distCounter;
 };
 
 // a rule of physics or of the vehicle's circuits, which holds for every vehicle after every step, whatever
@@ -23,9 +23,9 @@ struct snapshot {
 struct invariant {
 	std::string name;
 	// Before is null at the first step of a trace
-	std::function<bool(TMoverParameters const &Now, double Time, snapshot const *Before)> holds;
+	std::function<bool(physics::Vehicle const &Now, double Time, snapshot const *Before)> holds;
 	// the values the rule looks at, shown when it's broken
-	std::function<std::string(TMoverParameters const &Now)> explain;
+	std::function<std::string(physics::Vehicle const &Now)> explain;
 };
 
 std::vector<invariant> const &invariants();

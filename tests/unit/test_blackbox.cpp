@@ -1,10 +1,15 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include "vehicle/blackbox.h"
+#include "vehicle/blackboxfile.h"
 
+#include <chrono>
 #include <cstring>
+#include <fstream>
 #include <sstream>
+#include <thread>
 #include <string_view>
 
 // the black box is read by other programs (the starter, a viewer), from the layout in blackbox_doc.md alone.
@@ -439,6 +444,78 @@ TEST_CASE("blackbox: the camera and the couplings are written field by field") {
 	}
 }
 
+TEST_CASE("blackbox: a vehicle off the track is written field by field") {
+	std::ostringstream file;
+	blackbox::writer out{file};
+	out.header();
+	blackbox::derailment_state state;
+	state.time = 21.5;
+	state.vehicle = 6;
+	state.phase = blackbox::derailment_phases::at_rest;
+	state.cause = blackbox::derailment_causes::overturned;
+	state.position = {100.0, 2.5, -40.0};
+	state.heading = 0.75f;
+	state.speed_kmh = 0.0f;
+	state.offset = -12.25f;
+	state.roll = -1.5f;
+	state.travelled = 87.5f;
+	state.lying = true;
+	out.derailment(state);
+	auto const all{records(file.str())};
+	REQUIRE(all.size() == 1);
+	CHECK(all[0].type == blackbox::record::derailment);
+	reader derailment{all[0].payload};
+	CHECK(derailment.get<double>() == 21.5);
+	CHECK(derailment.get<std::uint32_t>() == 6);
+	CHECK(derailment.get<std::uint8_t>() == 1);
+	CHECK(derailment.get<std::uint8_t>() == 2);
+	CHECK(derailment.get<double>() == 100.0);
+	CHECK(derailment.get<double>() == 2.5);
+	CHECK(derailment.get<double>() == -40.0);
+	CHECK(derailment.get<float>() == 0.75f);
+	CHECK(derailment.get<float>() == 0.0f);
+	CHECK(derailment.get<float>() == -12.25f);
+	CHECK(derailment.get<float>() == -1.5f);
+	CHECK(derailment.get<float>() == 87.5f);
+	CHECK(derailment.get<std::uint8_t>() == 1);
+	// added later, at the end: the finer cause and the track
+	CHECK(derailment.get<std::uint8_t>() == 0);
+	CHECK(derailment.text() == "");
+	CHECK(derailment.done());
+}
+
+TEST_CASE("blackbox: a derailment as it happens has the finer cause and the track at the end") {
+	std::ostringstream file;
+	blackbox::writer out{file};
+	out.header();
+	blackbox::derailment_state state;
+	state.time = 3.0;
+	state.vehicle = 2;
+	state.phase = blackbox::derailment_phases::derailed;
+	state.cause = blackbox::derailment_causes::flange_climbed;
+	state.speed_kmh = 46.0f;
+	state.reason = 6; // a buckle
+	state.track = "tdo_n222";
+	out.derailment(state);
+	auto const all{records(file.str())};
+	REQUIRE(all.size() == 1);
+	reader derailment{all[0].payload};
+	CHECK(derailment.get<double>() == 3.0);
+	CHECK(derailment.get<std::uint32_t>() == 2);
+	CHECK(derailment.get<std::uint8_t>() == 2);
+	CHECK(derailment.get<std::uint8_t>() == 1);
+	for (int i = 0; i < 3; ++i)
+		derailment.get<double>();
+	derailment.get<float>();
+	CHECK(derailment.get<float>() == 46.0f);
+	for (int i = 0; i < 3; ++i) // offset, roll, travelled
+		derailment.get<float>();
+	CHECK(derailment.get<std::uint8_t>() == 0); // upright
+	CHECK(derailment.get<std::uint8_t>() == 6);
+	CHECK(derailment.text() == "tdo_n222");
+	CHECK(derailment.done());
+}
+
 TEST_CASE("blackbox: a look at the vehicles takes 25 bytes a vehicle") {
 	std::ostringstream file;
 	blackbox::writer out{file};
@@ -488,4 +565,77 @@ TEST_CASE("blackbox: texts are UTF-8 after their length in 7 bit groups, low fir
 
 	CHECK(static_cast<std::uint8_t>(all[2].payload[4]) == 0);
 	CHECK(all[2].payload.size() == 4 + 1 + 24);
+}
+
+namespace {
+
+std::string read_file(std::string const &Path) {
+	std::ifstream file{Path, std::ios::binary};
+	std::ostringstream bytes;
+	bytes << file.rdbuf();
+	return bytes.str();
+}
+
+// waits up to five seconds for the file to hold Bytes
+bool file_holds(std::string const &Path, std::string_view const Bytes) {
+	auto const until{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
+	while (read_file(Path) != Bytes && std::chrono::steady_clock::now() < until)
+		std::this_thread::sleep_for(std::chrono::milliseconds{10});
+	return read_file(Path) == Bytes;
+}
+
+} // namespace
+
+TEST_CASE("blackbox: the file output writes what was handed over, in order, and the rest when closed") {
+	test::scratch_folder const scratch{"blackbox_output"};
+	auto const name{scratch.path("output.blackbox")};
+	blackbox::file_output output;
+	REQUIRE(output.open(name));
+	CHECK(output.is_open());
+
+	// the same bytes as a stream in memory would get
+	std::ostringstream expected;
+	blackbox::writer reference{expected};
+	blackbox::writer out{output.stream()};
+	reference.header();
+	out.header();
+	reference.signal(0, "first", {1.0, 2.0, 3.0});
+	out.signal(0, "first", {1.0, 2.0, 3.0});
+	// nothing goes to the file before it is handed over
+	std::this_thread::sleep_for(std::chrono::milliseconds{20});
+	CHECK(read_file(name).empty());
+	output.hand_over();
+	CHECK(file_holds(name, expected.str()));
+
+	// several parts handed over in a row, a byte by itself among them
+	for (std::uint32_t i = 1; i < 200; ++i) {
+		reference.clock(i, 2026, 336, 3600.0 + i);
+		out.clock(i, 2026, 336, 3600.0 + i);
+		expected.put(static_cast<char>(i));
+		output.stream().put(static_cast<char>(i));
+		output.hand_over();
+	}
+	// the last part only at the closing
+	reference.end(200.0);
+	out.end(200.0);
+	output.close();
+	CHECK(false == output.is_open());
+	CHECK(read_file(name) == expected.str());
+}
+
+TEST_CASE("blackbox: the file output drops what it is given while it isn't open, and can't open a file in no folder") {
+	test::scratch_folder const scratch{"blackbox_unopened"};
+	auto const name{scratch.path("unopened.blackbox")};
+	blackbox::file_output output;
+	CHECK(false == output.is_open());
+	output.stream() << "lost";
+	output.hand_over();
+	CHECK(false == output.open(scratch.path("no_such_folder/x.blackbox")));
+	// opened later, it starts empty
+	REQUIRE(output.open(name));
+	output.stream() << "kept";
+	output.close();
+	CHECK(read_file(name) == "kept");
+	// closed twice, and by the destructor once more
+	output.close();
 }

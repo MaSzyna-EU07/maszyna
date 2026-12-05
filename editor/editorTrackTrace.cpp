@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorTrackTrace.hpp"
-#include "editor/editorFouling.hpp"
+#include "world/Fouling.h"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorTrack.hpp"
 

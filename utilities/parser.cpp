@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
@@ -61,6 +62,13 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	{
 		// the file is read in one go, tokens are then extracted straight from the memory
 		std::filesystem::path const name{Path + Stream};
+		// read before in the loading of a test run (load_cache)
+		if (auto const kept{load_cache::file(Path + Stream)}; kept != nullptr)
+		{
+			mBuffer = *kept;
+		}
+		else
+		{
 		std::ifstream file(name, std::ios_base::binary);
 		if (file.fail())
 		{
@@ -90,6 +98,12 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 				// not a file which can be read, e.g. a directory, which some systems allow to open
 				mFailBit = true;
 			}
+		}
+		if (false == mFailBit && load_cache::enabled())
+		{
+			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
+			load_cache::keep_file(Path + Stream, std::make_shared<std::string const>(mBuffer));
+		}
 		}
 		// content of *.inc files is potentially grouped together
 		if (Stream.size() >= 4 && ToLower(Stream.substr(Stream.size() - 4)) == ".inc")
@@ -514,6 +528,14 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 		return;
 	}
 
+	if (isTerrain && Global.test.skip_assets()) {
+		// a test run without the assets (test.noassets) leaves the terrain files out unread, as the game does when the geometry
+		// comes from the binary terrain above. they hold the terrain and the decoration: triangles, lines, model instances
+		WriteLog("Terrain include: " + includefile + " left out (test.noassets)");
+		readParameters(srcParser); // the parameters of the include go with it
+		return;
+	}
+
 	if (Global.ParserLogIncludes) {
 		if (isTerrain) WriteLog("including terrain: " + includefile);
 		else {
@@ -847,7 +869,7 @@ bool cParser::InLayerFile() const
 	return mIncludeParser ? mIncludeParser->InLayerFile() : (false == mFile.empty() && false == mIncFile);
 }
 
-std::string_view cParser::remainingText() const
+std::string_view cParser::remainingText(std::vector<std::string const *> *Parameters) const
 {
 	if (false == tokens.empty())
 	{
@@ -857,9 +879,16 @@ std::string_view cParser::remainingText() const
 	auto const *source{this};
 	while (true)
 	{
-		if (false == source->parameters.empty() || false == source->skipComments || source->mComments.size() != 2)
+		if ((false == source->parameters.empty() && Parameters == nullptr) || false == source->skipComments || source->mComments.size() != 2)
 		{
 			return {};
+		}
+		if (Parameters != nullptr)
+		{
+			for (auto const &parameter : source->parameters)
+			{
+				Parameters->push_back(&parameter);
+			}
 		}
 		if (source->mIncludeParser == nullptr)
 		{

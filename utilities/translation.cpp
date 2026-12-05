@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/Globals.h"
-#include "MOVER.h"
+#include "physics/vehicle.h"
 
 void locale::init()
 {
@@ -92,6 +92,17 @@ const char* locale::lookup_n(const char *singular, const char *plural, long long
 	auto const &forms = *cached->second;
 	auto const form = std::min(plural_form(n), forms.size() - 1);
 	return forms[form].empty() ? (n == 1 ? singular : plural) : forms[form].c_str();
+}
+
+std::string locale::translated_texts() const
+{
+	std::string texts;
+	for (auto const &[msgid, msgstr] : lang_mapping)
+		texts += msgstr;
+	for (auto const &[msgid, forms] : plural_mapping)
+		for (auto const &form : forms)
+			texts += form;
+	return texts;
 }
 
 std::size_t locale::plural_form(long long n) const
@@ -267,6 +278,10 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "fuelpump_sw:", STRN("fuel pump") },
 	    { "oilpump_sw:", STRN("oil pump") },
 	    { "oilfuelpump_sw:", STRN("oil and fuel pumps") },
+	    { "tractionmode_sw:", STRN("traction mode selector") },
+	    { "genset_sw:", STRN("diesel generator") },
+	    { "genset_on_bt:", STRN("diesel generator start") },
+	    { "genset_off_bt:", STRN("diesel generator stop") },
 	    { "motorblowersfront_sw:", STRN("motor blowers A") },
 	    { "motorblowersrear_sw:", STRN("motor blowers B") },
 	    { "motorblowersalloff_sw:", STRN("all motor blowers") },
@@ -417,25 +432,25 @@ std::string locale::label_cab_control(std::string const &Label)
 
 const std::string& locale::coupling_name(int c)
 {
-	static std::unordered_map<coupling, std::string> coupling_names =
+	static std::unordered_map<Coupling, std::string> coupling_names =
 	{
-	    { coupling::faux, STRN("faux") },
-	    { coupling::coupler, STRN("coupler") },
-	    { coupling::brakehose, STRN("brake hose") },
-	    { coupling::control, STRN("control") },
-	    { coupling::highvoltage, STRN("high voltage") },
-	    { coupling::gangway, STRN("gangway") },
-	    { coupling::mainhose, STRN("main hose") },
-	    { coupling::heating, STRN("heating") },
-	    { coupling::permanent, STRN("permanent") },
-        { coupling::power24v, STRN("power 24V") },
-        { coupling::power110v, STRN("power 110V") },
-        { coupling::power3x400v, STRN("power 3x400V") },
+	    { Coupling::none, STRN("faux") },
+	    { Coupling::coupler, STRN("coupler") },
+	    { Coupling::brakeHose, STRN("brake hose") },
+	    { Coupling::control, STRN("control") },
+	    { Coupling::highVoltage, STRN("high voltage") },
+	    { Coupling::gangway, STRN("gangway") },
+	    { Coupling::mainHose, STRN("main hose") },
+	    { Coupling::heating, STRN("heating") },
+	    { Coupling::permanent, STRN("permanent") },
+        { Coupling::power24v, STRN("power 24V") },
+        { Coupling::power110v, STRN("power 110V") },
+        { Coupling::power3x400v, STRN("power 3x400V") },
 	};
 
 	static std::string unknown(STRN("unknown"));
 
-	auto it = coupling_names.find(static_cast<coupling>(c));
+	auto it = coupling_names.find(static_cast<Coupling>(c));
 	if (it != coupling_names.end())
 		return lookup_s(it->second);
 	else

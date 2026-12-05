@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorKilometrage.hpp"
+#include "simulation/scenerystations.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/stationnames.h"
 #include "imgui/imgui.h"
 #include <algorithm>
 #include <cctype>
@@ -35,27 +37,6 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
-
-constexpr char const *stop_prefix{"PassengerStopPoint:"};
-
-// the name of the station out of the text of a stop point, cut at '#' which only makes the text unique
-std::string stop_name(std::string const &Text)
-{
-	auto name{Text.substr(std::string{stop_prefix}.size())};
-	if (auto const hash{name.find('#')}; hash != std::string::npos)
-		name.erase(hash);
-	while (false == name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
-		name.pop_back();
-	return name;
-}
-
-// lower case without the polish letters, of a text in windows-1250
-std::string folded(std::string Text)
-{
-	win1250_to_ascii(Text);
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	return Text;
-}
 
 // the way the camera looks in the plan
 glm::dvec3 camera_look()
@@ -121,42 +102,26 @@ void minimap_tool::gather_stations()
 {
 	if (false == stale(m_stations_seen))
 		return;
-	std::map<std::string, station> found;
-	// the texts are in windows-1250; the ones of the events lost their polish letters as they were read
-	auto const add = [&](std::string const &Text, bool const Letters, glm::dvec3 const &Point, TTrack *Track) {
-		auto const name{stop_name(Text)};
-		if (name.empty())
-			return;
-		auto const key{folded(name)};
-		auto &entry{found[key]};
-		entry.key = key;
-		// the timetables join the words with underscores
-		if (entry.name.empty() || Letters)
-		{
-			entry.name = win1250_to_utf8(name);
-			std::replace(entry.name.begin(), entry.name.end(), '_', ' ');
-		}
-		if (Track == nullptr)
-		{
-			int path{0};
-			Track = kilometrage::track_near(Point, 15.0, path);
-		}
-		entry.stops.push_back({Point, Track});
-	};
-	for (auto *cell : simulation::Memory.sequence())
-		if (cell != nullptr && cell->Text().starts_with(stop_prefix))
-			add(cell->Text(), true, cell->location(), cell->Track);
-	for (auto *event : simulation::Events.sequence())
-		if (auto const *values{dynamic_cast<putvalues_event const *>(event)}; values != nullptr && values->input_command() == TCommandType::cm_PassengerStopPoint)
-			add(values->input_text(), false, values->input_location(), nullptr);
 	std::vector<station> stations;
-	for (auto &entry : found)
-		stations.push_back(std::move(entry.second));
-	// the next stop kept for the stations still there
-	for (auto &station : stations)
-		for (auto const &old : m_stations)
-			if (old.key == station.key)
-				station.next = old.next;
+	for (auto &found : simulation::SceneryStations())
+	{
+		auto &added{stations.emplace_back()};
+		added.name = std::move(found.caption);
+		added.key = std::move(found.key);
+		for (auto const &stop : found.stops)
+		{
+			auto *track{stop.track};
+			if (track == nullptr)
+			{
+				int path{0};
+				track = kilometrage::track_near(stop.point, 15.0, path);
+			}
+			added.stops.emplace_back(stop.point, track);
+		}
+		// the next stop kept for the stations still there
+		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
+			added.next = old->next;
+	}
 	m_stations = std::move(stations);
 }
 
@@ -250,7 +215,7 @@ void minimap_tool::render_search()
 		ImGui::TextDisabled("%s", STR_C("No W4 in the scenery"));
 		return;
 	}
-	auto const wanted{folded(utf8_to_win1250(m_search))};
+	auto const wanted{timetable::station_key(utf8_to_win1250(m_search))};
 	std::vector<int> shown;
 	for (int i = 0; i < static_cast<int>(m_stations.size()); ++i)
 		if (wanted.empty() || m_stations[i].key.find(wanted) != std::string::npos)
@@ -505,7 +470,7 @@ editor_selftest_result minimap_tool::selftest(std::string const &Command, std::i
 		std::string text;
 		std::getline(Words >> std::ws, text);
 		gather_stations();
-		auto const wanted{folded(utf8_to_win1250(text))};
+		auto const wanted{timetable::station_key(utf8_to_win1250(text))};
 		auto const found{std::find_if(m_stations.begin(), m_stations.end(), [&](station const &Station) { return Station.key.find(wanted) != std::string::npos; })};
 		if (found == m_stations.end())
 			WriteLog("SELFTEST station " + text + ": none");

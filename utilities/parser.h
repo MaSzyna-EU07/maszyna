@@ -62,10 +62,12 @@ class cParser //: public std::stringstream
 		std::string out;
 		readToken(out);
             return out == Value; };
+    // the end of the data: of this text, and of the file included last in it, which an include directive at the very
+    // end of the text leaves to be read
     inline
     bool
-        eof() {
-            return mEofBit; };
+        eof() const {
+            return mEofBit && ( mIncludeParser == nullptr || mIncludeParser->eof() ); };
     inline
     bool
         ok() {
@@ -111,7 +113,9 @@ class cParser //: public std::stringstream
 	// text which follows the most recently read token, for the readers which take entries of a known kind straight from
 	// the text instead of token by token. empty if the tokens can't be taken that way: some wait to be picked up, there
 	// are parameters of an include to put in them, or comment marks other than the standard ones are in use
-	std::string_view remainingText() const;
+	// Parameters: given, the text is given for a file included with parameters too (by a parser on the way with them): their values are
+	// added to it, for a reader which only looks for the end of an entry it passes over, and has to know what the values could make
+	std::string_view remainingText(std::vector<std::string const *> *Parameters = nullptr) const;
 	// moves past specified amount of the text returned by remainingText(): Lines is the number of line breaks in it,
 	// Tokenlength the length of the token it ends with
 	void skipText(std::size_t Count, std::size_t Lines, std::size_t Tokenlength);
