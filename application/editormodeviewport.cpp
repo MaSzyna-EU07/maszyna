@@ -302,8 +302,6 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 	if (panel.has_vehicle())
 		add(icon::pantograph, STR_C("Parts of the vehicle"), STR_C("Pantographs up or down, lamps lit or off, couplers and hoses connected or not"), model_tool::parts);
 	add(icon::parts_tree, STR_C("All parts"), STR_C("All the parts of the model as a tree, with a search by name"), model_tool::elements);
-	if (panel.has_animations())
-		add(icon::animation, STR_C("Animations"), STR_C("The animations of the model, tried in the view"), model_tool::animations);
 	auto const turning{panel.turning()};
 	// the gizmo of the editor follows them while it moves the whole model
 	Buttons.push_back({icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), false == turning, [this, &panel]() {

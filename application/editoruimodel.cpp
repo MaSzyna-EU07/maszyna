@@ -16,9 +16,6 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "model/eu07m/eu07m_build.h"
 #include "model/eu07m/eu07m_convert.h"
-#include "model/eu07m/eu07m_dump.h"
-#include "model/eu07m/eu07m_io.h"
-#include "model/eu07m/eu07m_store.h"
 #include "scene/scenenode.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -39,7 +36,9 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -80,17 +79,6 @@ void collect_submodels(TSubModel *Submodel, std::vector<TSubModel *> &Submodels)
 		Submodels.push_back(submodel);
 		collect_submodels(submodel->ChildGet(), Submodels);
 	}
-}
-
-// the name of a component type, its four characters
-std::string fourcc_text(std::uint32_t const Type)
-{
-	std::string result(4, ' ');
-	for (std::size_t idx = 0; idx < 4; ++idx)
-	{
-		result[idx] = static_cast<char>((Type >> (8 * idx)) & 0xFF);
-	}
-	return result;
 }
 
 struct type_name
@@ -173,35 +161,6 @@ bool is_front(std::string_view const Name)
 	return (Name.size() >= 2) && (Name[Name.size() - 2] == '1');
 }
 
-// a string of the model edited by its text; an empty text is no string
-bool edit_string(char const *Label, eu07m::model &Model, std::uint32_t &Id)
-{
-	std::array<char, 128> buffer{};
-	auto const text{Model.string(Id)};
-	std::memcpy(buffer.data(), text.data(), std::min(text.size(), buffer.size() - 1));
-	ImGui::InputText(Label, buffer.data(), buffer.size());
-	if (false == ImGui::IsItemDeactivatedAfterEdit())
-	{
-		return false;
-	}
-	std::string_view const edited{buffer.data()};
-	Id = edited.empty() ? eu07m::no_index : Model.intern(edited);
-	return true;
-}
-
-// an enumeration of the format picked from the names of its values
-template <typename Enum_> bool edit_enum(char const *Label, Enum_ &Value, std::initializer_list<char const *> Names)
-{
-	std::vector<char const *> const names{Names};
-	auto index{static_cast<int>(Value)};
-	if (false == ImGui::Combo(Label, &index, names.data(), static_cast<int>(names.size())))
-	{
-		return false;
-	}
-	Value = static_cast<Enum_>(index);
-	return true;
-}
-
 bool edit_flag(char const *Label, std::uint8_t &Flags, std::uint8_t const Bit)
 {
 	auto set{(Flags & Bit) != 0};
@@ -227,24 +186,11 @@ bool edit_rotation(char const *Label, std::array<float, 4> &Rotation)
 	return true;
 }
 
-// the half angle of a cone in degrees, for the cosine the format keeps
-bool edit_cone(char const *Label, float &Cosine)
-{
-	auto angle{glm::degrees(std::acos(std::clamp(Cosine, -1.f, 1.f)))};
-	if (false == ImGui::DragFloat(Label, &angle, 0.25f, 0.f, 180.f, "%.1f"))
-	{
-		return false;
-	}
-	Cosine = std::cos(glm::radians(angle));
-	return true;
-}
-
 // the place of the node in the space of its parent
 bool edit_place(eu07m::node_record &Node)
 {
 	auto changed{ImGui::DragFloat3(STR_C("Position, m"), Node.translation.data(), 0.005f, 0.f, 0.f, "%.3f")};
 	changed |= edit_rotation(STR_C("Rotation, degrees"), Node.rotation);
-	changed |= ImGui::DragFloat3(STR_C("Scale"), Node.scale.data(), 0.01f, 0.f, 0.f, "%.3f");
 	return changed;
 }
 
@@ -267,80 +213,6 @@ bool edit_range(eu07m::node_record &Node)
 	return changed;
 }
 
-// the payload of the component at Offset of its data, edited by Edit; written back when it changed
-template <typename Payload_, typename Edit_> bool edit_payload(eu07m::model &Model, std::uint32_t const Index, std::size_t const Offset, Edit_ &&Edit)
-{
-	auto const &record{Model.components[Index]};
-	auto const at{std::size_t{record.data_offset} + Offset};
-	if ((Offset + sizeof(Payload_) > record.data_size) || (at + sizeof(Payload_) > Model.component_data.size()))
-	{
-		ImGui::TextDisabled("%s", STR_C("The data of the component is cut short"));
-		return false;
-	}
-	Payload_ value;
-	std::memcpy(&value, Model.component_data.data() + at, sizeof(value));
-	if (false == Edit(value))
-	{
-		return false;
-	}
-	std::memcpy(Model.component_data.data() + at, &value, sizeof(value));
-	return true;
-}
-
-bool edit_socket(eu07m::model &Model, payload::socket &Socket)
-{
-	auto changed{edit_string(STR_C("Role"), Model, Socket.role)};
-	changed |= edit_enum(STR_C("End of the vehicle"), Socket.end, {STR_C("none"), STR_C("front"), STR_C("rear")});
-	changed |= ImGui::InputScalar(STR_C("Index"), ImGuiDataType_U16, &Socket.index);
-	changed |= ImGui::DragFloat3(STR_C("Position, m"), Socket.position.data(), 0.001f, 0.f, 0.f, "%.4f");
-	changed |= edit_rotation(STR_C("Rotation, degrees"), Socket.rotation);
-	return changed;
-}
-
-bool edit_joint(eu07m::model &Model, payload::joint &Joint)
-{
-	auto changed{edit_enum(STR_C("Kind"), Joint.kind, {STR_C("fixed"), STR_C("hinge"), STR_C("ball"), STR_C("slider"), STR_C("screw")})};
-	auto limited{Joint.limited != 0};
-	if (ImGui::Checkbox(STR_C("Limited"), &limited))
-	{
-		Joint.limited = limited ? 1 : 0;
-		changed = true;
-	}
-	changed |= edit_string(STR_C("Role"), Model, Joint.role);
-	changed |= ImGui::DragFloat3(STR_C("Axis"), Joint.axis.data(), 0.01f, -1.f, 1.f, "%.3f");
-	changed |= ImGui::DragFloat(STR_C("Minimum"), &Joint.minimum, 0.01f);
-	changed |= ImGui::DragFloat(STR_C("Maximum"), &Joint.maximum, 0.01f);
-	changed |= ImGui::DragFloat(STR_C("Rest"), &Joint.rest, 0.01f);
-	if (Joint.kind == payload::joint_kind::screw)
-	{
-		changed |= ImGui::DragFloat(STR_C("Pitch, m a turn"), &Joint.pitch, 0.0005f, 0.f, 1.f, "%.4f");
-	}
-	return changed;
-}
-
-bool edit_channel(eu07m::model &Model, payload::channel &Channel)
-{
-	auto changed{edit_string(STR_C("Name"), Model, Channel.name)};
-	changed |= ImGui::DragFloat(STR_C("Minimum"), &Channel.minimum, 0.01f);
-	changed |= ImGui::DragFloat(STR_C("Maximum"), &Channel.maximum, 0.01f);
-	changed |= ImGui::DragFloat(STR_C("Initial value"), &Channel.initial, 0.01f);
-	return changed;
-}
-
-bool edit_binding(payload::channel_binding &Binding)
-{
-	auto changed{edit_enum(STR_C("Bound to"), Binding.kind, {STR_C("joint"), STR_C("clip"), STR_C("variants"), STR_C("light slot")})};
-	auto target{Binding.target == eu07m::no_index ? -1 : static_cast<int>(Binding.target)};
-	if (ImGui::InputInt(STR_C("Target (component or clip, -1 none)"), &target))
-	{
-		Binding.target = target < 0 ? eu07m::no_index : static_cast<std::uint32_t>(target);
-		changed = true;
-	}
-	changed |= ImGui::DragFloat(STR_C("Scale"), &Binding.scale, 0.01f);
-	changed |= ImGui::DragFloat(STR_C("Offset"), &Binding.offset, 0.01f);
-	return changed;
-}
-
 // a point light shines all around (the cone of -1); a spot made of one gets a cone to start with
 void set_light_kind(payload::light &Light, payload::light_kind const Kind)
 {
@@ -355,101 +227,6 @@ void set_light_kind(payload::light &Light, payload::light_kind const Kind)
 		Light.cos_falloff = std::cos(glm::radians(30.f));
 		Light.cos_hotspot = std::cos(glm::radians(20.f));
 	}
-}
-
-bool edit_light(payload::light &Light)
-{
-	auto kind{Light.kind};
-	auto changed{edit_enum(STR_C("Kind"), kind, {STR_C("point"), STR_C("spot")})};
-	if (changed)
-	{
-		set_light_kind(Light, kind);
-	}
-	changed |= ImGui::ColorEdit3(STR_C("Colour"), Light.color.data());
-	changed |= ImGui::DragFloat(STR_C("Intensity"), &Light.hotspot_power, 0.01f, 0.f, 100.f, "%.2f");
-	changed |= ImGui::DragFloat(STR_C("Glowing sphere radius, m"), &Light.radius, 0.005f, 0.f, 10.f, "%.3f");
-	if (Light.kind == payload::light_kind::spot)
-	{
-		changed |= edit_cone(STR_C("Cone, half angle in degrees"), Light.cos_falloff);
-		changed |= edit_cone(STR_C("Hotspot, half angle in degrees"), Light.cos_hotspot);
-	}
-	changed |= edit_flag(STR_C("Lights itself"), Light.flags, payload::light_flags::shade_self);
-	changed |= edit_flag(STR_C("No shadows"), Light.flags, payload::light_flags::no_shadows);
-	changed |= edit_flag(STR_C("Soft falloff"), Light.flags, payload::light_flags::soft_falloff);
-	changed |= edit_flag(STR_C("Light only"), Light.flags, payload::light_flags::light_only);
-	return changed;
-}
-
-bool edit_light_slot(payload::light_slot &Slot)
-{
-	auto changed{ImGui::InputScalar(STR_C("Slot"), ImGuiDataType_U16, &Slot.slot)};
-	changed |= ImGui::DragFloat(STR_C("Initial state"), &Slot.initial, 0.01f, 0.f, 10.f);
-	changed |= ImGui::ColorEdit3(STR_C("Colour (negative: of the sources)"), Slot.color.data(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
-	return changed;
-}
-
-bool edit_emitter(payload::emitter &Emitter)
-{
-	auto changed{edit_enum(STR_C("Kind"), Emitter.kind, {STR_C("smoke"), STR_C("steam"), STR_C("sparks")})};
-	changed |= ImGui::DragFloat3(STR_C("Direction"), Emitter.direction.data(), 0.01f, -1.f, 1.f, "%.3f");
-	return changed;
-}
-
-bool edit_collision(eu07m::model &Model, payload::collision &Collision)
-{
-	auto changed{edit_enum(STR_C("Shape"), Collision.kind, {STR_C("box"), STR_C("sphere"), STR_C("capsule")})};
-	changed |= edit_string(STR_C("Role"), Model, Collision.role);
-	changed |= ImGui::DragFloat3(STR_C("Centre"), Collision.centre.data(), 0.001f, 0.f, 0.f, "%.4f");
-	changed |= edit_rotation(STR_C("Rotation, degrees"), Collision.rotation);
-	changed |= ImGui::DragFloat3(STR_C("Half extents"), Collision.size.data(), 0.001f, 0.f, 1000.f, "%.4f");
-	return changed;
-}
-
-bool edit_reference(eu07m::model &Model, payload::model_reference &Reference)
-{
-	auto changed{edit_string(STR_C("Model path"), Model, Reference.path)};
-	changed |= edit_string(STR_C("Skin"), Model, Reference.skin);
-	return changed;
-}
-
-bool edit_channel_component(eu07m::model &Model, std::uint32_t const Index)
-{
-	payload::channel channel;
-	auto changed{edit_payload<payload::channel>(Model, Index, 0, [&Model, &channel](payload::channel &Value) {
-		auto const result{edit_channel(Model, Value)};
-		channel = Value;
-		return result;
-	})};
-	for (std::uint32_t binding = 0; binding < channel.binding_count; ++binding)
-	{
-		ImGui::PushID(static_cast<int>(binding));
-		auto const number{binding + 1};
-		ImGui::SeparatorText(std::vformat(STR("Binding {}"), std::make_format_args(number)).c_str());
-		changed |= edit_payload<payload::channel_binding>(Model, Index, sizeof(payload::channel) + binding * sizeof(payload::channel_binding), [](payload::channel_binding &Value) { return edit_binding(Value); });
-		ImGui::PopID();
-	}
-	return changed;
-}
-
-// the components the panel edits field by field; the others are shown by their size
-bool edit_component(eu07m::model &Model, std::uint32_t const Index)
-{
-	namespace component = eu07m::component;
-	switch (Model.components[Index].type)
-	{
-	case component::socket: return edit_payload<payload::socket>(Model, Index, 0, [&Model](payload::socket &Value) { return edit_socket(Model, Value); });
-	case component::joint: return edit_payload<payload::joint>(Model, Index, 0, [&Model](payload::joint &Value) { return edit_joint(Model, Value); });
-	case component::light: return edit_payload<payload::light>(Model, Index, 0, [](payload::light &Value) { return edit_light(Value); });
-	case component::light_slot: return edit_payload<payload::light_slot>(Model, Index, 0, [](payload::light_slot &Value) { return edit_light_slot(Value); });
-	case component::emitter: return edit_payload<payload::emitter>(Model, Index, 0, [](payload::emitter &Value) { return edit_emitter(Value); });
-	case component::collision: return edit_payload<payload::collision>(Model, Index, 0, [&Model](payload::collision &Value) { return edit_collision(Model, Value); });
-	case component::model_reference:
-		return edit_payload<payload::model_reference>(Model, Index, 0, [&Model](payload::model_reference &Value) { return edit_reference(Model, Value); });
-	case component::channel: return edit_channel_component(Model, Index);
-	default: break;
-	}
-	ImGui::TextDisabled("%s", std::vformat(STR("{} bytes, not edited here"), std::make_format_args(Model.components[Index].data_size)).c_str());
-	return false;
 }
 
 // the components aimed at the node, whether its range lists them or not
@@ -814,6 +591,166 @@ bool edit_beam(payload::light &Light)
 	return changes;
 }
 
+
+// the colour of what is to be looked at: a model which can't be changed, changes not saved
+constexpr ImVec4 warning_colour{1.f, 0.7f, 0.3f, 1.f};
+// the button to save while there's something to save
+constexpr ImVec4 save_colour{0.2f, 0.5f, 0.25f, 1.f};
+
+// the whole text of a file; none when it can't be read
+std::optional<std::string> whole_file(std::string const &Path)
+{
+	std::ifstream file{Path, std::ios::binary};
+	if (false == file.is_open())
+	{
+		return std::nullopt;
+	}
+	std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+	if (file.bad())
+	{
+		return std::nullopt;
+	}
+	return text;
+}
+
+// the file replaced whole or not at all: the text goes into a file beside it, which then takes its place
+bool write_whole(std::string const &Path, std::string const &Text)
+{
+	auto const temporary{Path + ".tmp"};
+	std::ofstream file{temporary, std::ios::binary | std::ios::trunc};
+	file.write(Text.data(), static_cast<std::streamsize>(Text.size()));
+	// closed before the check: the buffer is written out there, and a fault of it (a full disk) is seen
+	file.close();
+	std::error_code error;
+	if (false == file.fail())
+	{
+		std::filesystem::rename(temporary, Path, error);
+	}
+	if (file.fail() || error)
+	{
+		// the file stays as it was, the one cut short goes
+		std::filesystem::remove(temporary, error);
+		return false;
+	}
+	return true;
+}
+
+// the settings of the light in the words of the .t3d, over those the file has (none: of a light made anew)
+t3d_edit::Light t3d_light(payload::light const &Light, t3d_edit::Light const *Base)
+{
+	auto result{Base != nullptr ? *Base : t3d_edit::Light{}};
+	result.colour = {Light.color[0], Light.color[1], Light.color[2]};
+	result.cosFalloff = Light.cos_falloff;
+	result.cosHotspot = Light.cos_hotspot;
+	result.power = Light.hotspot_power;
+	result.radius = Light.radius;
+	result.castShadows = (Light.flags & payload::light_flags::no_shadows) == 0;
+	result.softFalloff = (Light.flags & payload::light_flags::soft_falloff) != 0;
+	result.shadeSelf = (Light.flags & payload::light_flags::shade_self) != 0;
+	result.lightOnly = (Light.flags & payload::light_flags::light_only) != 0;
+	if (Base == nullptr)
+	{
+		result.nearStart = Light.near_start;
+		result.nearEnd = Light.near_end;
+		result.farDecay = Light.far_decay;
+		result.farRadius = Light.far_radius;
+	}
+	return result;
+}
+
+bool same_light(std::optional<payload::light> const &Left, std::optional<payload::light> const &Right)
+{
+	if (Left.has_value() != Right.has_value())
+	{
+		return false;
+	}
+	return (false == Left.has_value()) || (std::memcmp(&*Left, &*Right, sizeof(payload::light)) == 0);
+}
+
+bool different(glm::mat4 const &Left, glm::mat4 const &Right)
+{
+	for (int column = 0; column < 4; ++column)
+	{
+		for (int row = 0; row < 4; ++row)
+		{
+			if (std::abs(Left[column][row] - Right[column][row]) > 1e-6f)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// the 16 numbers of the transform of the submodel moved by Change, a change in the space of its parent as the game has it. the
+// game has that space turned (Turned) where the file has the axes of the model; false when a number comes out as none
+bool transform_edits(t3d_edit::Submodel const &Record, bool const Turned, glm::mat4 const &Change, std::vector<t3d_edit::Edit> &Edits)
+{
+	auto const turn{Turned ? t3d_edit::AxesTurn() : glm::mat4{1.f}};
+	auto const matrix{turn * Change * turn * Record.matrix};
+	auto const *values{glm::value_ptr(matrix)};
+	if (false == std::ranges::all_of(std::span{values, 16}, [](float const Value) { return std::isfinite(Value); }))
+	{
+		return false;
+	}
+	for (std::size_t idx = 0; idx < Record.transform.size(); ++idx)
+	{
+		Edits.push_back({Record.transform[idx], t3d_edit::Number(values[idx])});
+	}
+	return true;
+}
+
+struct light_preset
+{
+	char const *name;
+	char const *tooltip;
+	bool spot;
+	std::array<float, 3> colour;
+	float power;
+	float radius;
+	float width; // of the beam of a spot, degrees from its axis
+	float middle;
+	bool shadows;
+};
+
+// lights as they are often made, to start from
+constexpr std::array<light_preset, 4> light_presets_list{{
+    {"Street lamp", "A warm lamp shining down on the street around it", true, {1.f, 0.85f, 0.6f}, 1.5f, 0.1f, 60.f, 40.f, true},
+    {"Headlamp", "A white beam shining far ahead", true, {1.f, 1.f, 0.95f}, 3.f, 0.08f, 20.f, 10.f, true},
+    {"Signal lamp", "A small red lamp, seen from far, lighting little around it", false, {1.f, 0.08f, 0.04f}, 0.3f, 0.05f, 0.f, 0.f, false},
+    {"Lamp inside", "A dim warm bulb for a room or a cab", false, {1.f, 0.85f, 0.6f}, 0.5f, 0.05f, 0.f, 0.f, false},
+}};
+
+// a row of buttons of the ready-made lights; true when one set the light
+bool light_presets(payload::light &Light)
+{
+	ImGui::TextDisabled("%s", STR_C("Ready-made:"));
+	auto changed{false};
+	for (auto const &preset : light_presets_list)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C(preset.name)))
+		{
+			set_light_kind(Light, preset.spot ? payload::light_kind::spot : payload::light_kind::point);
+			Light.color = {preset.colour[0], preset.colour[1], preset.colour[2], 1.f};
+			Light.hotspot_power = preset.power;
+			Light.radius = preset.radius;
+			if (preset.spot)
+			{
+				Light.cos_falloff = std::cos(glm::radians(preset.width));
+				Light.cos_hotspot = std::cos(glm::radians(preset.middle));
+			}
+			Light.flags = static_cast<std::uint8_t>(preset.shadows ? (Light.flags & ~payload::light_flags::no_shadows) : (Light.flags | payload::light_flags::no_shadows));
+			changed = true;
+		}
+		if (ImGui::IsItemHovered())
+		{
+			ImGui::SetTooltip("%s", STR_C(preset.tooltip));
+		}
+	}
+	return changed;
+}
+
 } // namespace
 
 void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
@@ -931,8 +868,9 @@ void eu07m_model_panel::open(target const &Target)
 	m_source = nullptr;
 	m_path.clear();
 	m_problem.clear();
-	m_importable = false;
 	m_model = eu07m::model{};
+	t3dText = t3d_edit::Document{};
+	t3dLinks.clear();
 	m_submodels.clear();
 	m_boxes.clear();
 	m_selected = -1;
@@ -948,51 +886,107 @@ void eu07m_model_panel::open(target const &Target)
 bool eu07m_model_panel::load(TModel3d &Model)
 {
 	m_source = &Model;
-	if (false == Global.modelformat_eu07m)
-	{
-		m_problem = STR("The models of the EU07M format are turned off (modelformat in eu07.ini)");
-		return false;
-	}
-	auto const path{FileCased(Model.NameGet() + ".ng3d")};
+	// for now only the text of a model is changed here: a model given only as .e3d or .ng3d isn't
+	auto const path{FileCased(Model.NameGet() + ".t3d")};
 	if (path.empty())
 	{
-		// one is made of the model as the game loaded it: for a vehicle, its body or its cab, that is what the game writes to the
-		// .e3d it makes of a .t3d (convertmodels)
-		m_importable = (false == FileCased(Model.NameGet() + ".e3d").empty()) || (false == FileCased(Model.NameGet() + ".t3d").empty());
-		m_problem = m_importable ? STR("This model has no EU07M file yet. Import it to change its lights and parts.")
-		                         : STR("This model has no EU07M file, so it can't be edited here. The command eu07 -eu07m convert makes one of its E3D or T3D file");
+		m_problem = STR("This model has no .t3d file, only a ready-made one (.e3d or .ng3d). For now only models with a .t3d file can be changed here.");
 		return false;
 	}
-	std::ifstream file{path, std::ios::binary | std::ios::ate};
-	std::vector<std::byte> data(file.good() ? static_cast<std::size_t>(file.tellg()) : 0);
-	file.seekg(0);
-	file.read(reinterpret_cast<char *>(data.data()), static_cast<std::streamsize>(data.size()));
-	eu07m::read_options options;
-	options.blocks = eu07m::store_source(eu07m::family_store(path));
-	if (auto const result{eu07m::read(data, m_model, options)}; false == result.ok)
+	std::string error;
+	if (auto text{whole_file(path)}; (false == text.has_value()) || (false == t3d_edit::Parse(std::move(*text), t3dText, error)))
 	{
-		m_problem = std::vformat(STR("The EU07M file of the model can't be read: {}"), std::make_format_args(result.error));
+		auto const reason{error.empty() ? std::string{STR_C("the file can't be opened")} : error};
+		m_problem = std::vformat(STR("The .t3d file of the model can't be read: {}"), std::make_format_args(reason));
 		return false;
 	}
-	m_path = path;
-	// the submodels of the nodes, when the model the game has is the one of the file
+	// the model held while it's edited: made of the model as the game has it, its nodes in the order of the submodels
+	std::vector<std::string> faults;
+	m_model = eu07m::convert(Model, faults);
 	collect_submodels(Model.GetSMRoot(), m_submodels);
 	if (m_submodels.size() != m_model.nodes.size())
 	{
 		m_submodels.clear();
+		m_problem = STR("The parts of the model the game has can't be matched with the model. Open the scenery again and try once more.");
+		return false;
 	}
+	m_path = path;
 	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
 	{
 		m_boxes.push_back(node_box(m_model, idx));
 	}
-	m_cliptimes.assign(m_model.clips.size(), 0.f);
-	m_channels.clear();
-	for (auto const &channel : Model.channels())
-	{
-		m_channels.push_back(channel.initial);
-	}
+	linkText(false);
 	m_before = take(false);
 	return true;
+}
+
+void eu07m_model_panel::linkText(bool const Keep)
+{
+	// the submodels of the text by their parent and their name; a pair the file has twice can't be told apart
+	std::map<std::pair<std::string, std::string>, std::vector<std::size_t>> records;
+	for (std::size_t idx = 0; idx < t3dText.submodels.size(); ++idx)
+	{
+		auto const &record{t3dText.submodels[idx]};
+		records[{lowered(record.parent), lowered(record.name)}].push_back(idx);
+	}
+	std::vector<std::pair<std::string, std::string>> keys;
+	std::map<std::pair<std::string, std::string>, std::size_t> counts;
+	for (auto const &node : m_model.nodes)
+	{
+		// a submodel at the top is under none, and so is one under the node the game adds above those of a vehicle, without a name
+		auto const parent{node.parent >= 0 ? lowered(m_model.string(m_model.nodes[static_cast<std::size_t>(node.parent)].name)) : std::string{}};
+		keys.emplace_back(parent.empty() ? std::string{"none"} : parent, lowered(m_model.string(node.name)));
+		++counts[keys.back()];
+	}
+	auto previous{std::move(t3dLinks)};
+	t3dLinks.clear();
+	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+	{
+		auto const *submodel{m_submodels[idx]};
+		T3dLink link;
+		if (auto const found{records.find(keys[idx])}; (found != records.end()) && (found->second.size() == 1) && (counts[keys[idx]] == 1) && t3dText.submodels[found->second.front()].complete)
+		{
+			link.record = found->second.front();
+		}
+		if (auto const kept{previous.find(submodel)}; Keep && (kept != previous.end()))
+		{
+			// the game hasn't loaded the model again: its axes stand as they did
+			link.turned = kept->second.turned;
+			link.axesKnown = kept->second.axesKnown;
+			link.turnsChildren = kept->second.turnsChildren;
+		}
+		else
+		{
+			linkAxes(idx, link);
+		}
+		link.local = eu07m::local_transform(m_model, idx);
+		link.rangeMinSq = m_model.nodes[idx].range_min_sq;
+		link.rangeMaxSq = m_model.nodes[idx].range_max_sq;
+		link.light = lightPayload(idx);
+		t3dLinks[submodel] = link;
+	}
+}
+
+void eu07m_model_panel::linkAxes(std::uint32_t const Node, T3dLink &Link) const
+{
+	// the game turns the axes of the submodels at the top, and goes on down through those with no transform and no animation
+	// (TSubModel::InitialRotate)
+	auto const parent{m_model.nodes[Node].parent};
+	if (parent < 0)
+	{
+		Link.turned = true;
+	}
+	else
+	{
+		auto const *above{m_submodels[static_cast<std::size_t>(parent)]};
+		auto const &up{t3dLinks.at(above)};
+		auto const animated{(above->Flags() & 0x4000) != 0};
+		Link.turned = up.turnsChildren;
+		// whether the one above passes the turn on is known from the file when it's written in it
+		Link.axesKnown = up.axesKnown && ((false == up.turned) || animated || up.record.has_value());
+	}
+	auto const animated{(m_submodels[Node]->Flags() & 0x4000) != 0};
+	Link.turnsChildren = Link.turned && (false == animated) && Link.record.has_value() && t3dText.submodels[*Link.record].identity;
 }
 
 void eu07m_model_panel::render_unsaved_popup()
@@ -1237,25 +1231,6 @@ void eu07m_model_panel::render_insert()
 	ImGui::TreePop();
 }
 
-bool eu07m_model_panel::import_model()
-{
-	if ((false == m_importable) || (m_source == nullptr))
-	{
-		return false;
-	}
-	std::string error;
-	auto const written{eu07m::import_model(*m_source, error)};
-	if (written.empty())
-	{
-		m_message = std::vformat(STR("Not imported: {}"), std::make_format_args(error));
-		return false;
-	}
-	open(m_target);
-	auto const name{std::filesystem::path{written}.filename().string()};
-	m_message = std::vformat(STR("Imported to {}. Its lights and parts can be changed now"), std::make_format_args(name));
-	return true;
-}
-
 void eu07m_model_panel::render_tools()
 {
 	render_header();
@@ -1275,9 +1250,6 @@ void eu07m_model_panel::render_tools()
 	case tool::elements:
 		render_elements_page();
 		break;
-	case tool::animations:
-		render_animations_page();
-		break;
 	}
 	ImGui::PopItemWidth();
 }
@@ -1287,39 +1259,40 @@ void eu07m_model_panel::render_header()
 	if (m_source == nullptr)
 	{
 		ImGui::TextWrapped("%s", STR_C("No model to edit. Click a model in the scenery, or pick a vehicle in the list on the left."));
+		render_guide();
 		return;
 	}
 	if (false == m_problem.empty())
 	{
+		ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
 		ImGui::TextWrapped("%s", m_problem.c_str());
-		if (m_importable && ImGui::Button(STR_C("Import to EU07M")))
-		{
-			import_model();
-		}
-		if (m_importable && ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", STR_C("Writes an .ng3d file beside the model, made of the model as the game has it. From then on the game loads the model from it, in every scenery"));
-		}
-		// the game doesn't compare the .ng3d with the file it was made of: an update of that one is shadowed by it
-		if (m_importable)
-		{
-			ImGui::TextDisabled("%s", STR_C("While the .ng3d is there, a later update of the .e3d or .t3d doesn't reach the game: import it again, or delete the .ng3d"));
-		}
+		ImGui::PopStyleColor();
 		if (false == m_message.empty())
 		{
 			ImGui::TextWrapped("%s", m_message.c_str());
 		}
 		return;
 	}
+	ImGui::TextDisabled("%s", m_path.c_str());
+	// the button to save stands out while there's something to save
 	ImGui::BeginDisabled(false == m_dirty);
-	if (ImGui::Button(STR_C("Save the changes")))
+	if (m_dirty)
+	{
+		ImGui::PushStyleColor(ImGuiCol_Button, save_colour);
+	}
+	auto const saved{ImGui::Button(STR_C("Save the changes"))};
+	if (m_dirty)
+	{
+		ImGui::PopStyleColor();
+	}
+	ImGui::EndDisabled();
+	if (saved)
 	{
 		save();
 	}
-	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 	{
-		ImGui::SetTooltip("%s", STR_C("Writes the model to its file; until then nothing of it is changed on the disk"));
+		ImGui::SetTooltip("%s", STR_C("Writes the changes into the .t3d file of the model; until then nothing of it is changed on the disk"));
 	}
 	ImGui::SameLine();
 	ImGui::BeginDisabled(m_undo.empty());
@@ -1343,14 +1316,14 @@ void eu07m_model_panel::render_header()
 	{
 		ImGui::SetTooltip("%s", STR_C("Makes the change taken back again (Ctrl+Y)"));
 	}
+	ImGui::SameLine();
 	if (m_dirty)
 	{
-		ImGui::SameLine();
-		ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f), "%s", STR_C("Not saved"));
+		ImGui::TextColored(warning_colour, "%s", STR_C("Not saved"));
 	}
-	if (m_submodels.empty())
+	else
 	{
-		ImGui::TextWrapped("%s", STR_C("The model in the game differs from the file: the changes show once the game loads the model again"));
+		ImGui::TextDisabled("%s", STR_C("Nothing to save"));
 	}
 	if (false == m_message.empty())
 	{
@@ -1361,6 +1334,8 @@ void eu07m_model_panel::render_header()
 
 void eu07m_model_panel::render_guide() const
 {
+	// open the first time, so that whoever comes here first sees what to do
+	ImGui::SetNextItemOpen(true, ImGuiCond_FirstUseEver);
 	if (false == ImGui::CollapsingHeader(STR_C("How it works")))
 	{
 		return;
@@ -1369,7 +1344,9 @@ void eu07m_model_panel::render_guide() const
 	ImGui::TextWrapped("%s", STR_C("1. Pick the model: click it in the scenery, or pick a vehicle in the list on the left."));
 	ImGui::TextWrapped("%s", STR_C("2. Click a part of the model in the view. Its settings come up in the inspector."));
 	ImGui::TextWrapped("%s", STR_C("3. Drag the arrows in the view to move the part picked, or the rings to turn it: Move and Turn are in the toolbar."));
+	ImGui::TextWrapped("%s", STR_C("A light: pick Lights in the toolbar, press + Add a bulb or + Add a spot, and click the model where the light is to be."));
 	ImGui::TextWrapped("%s", STR_C("4. Ctrl+Z takes a change back. Nothing goes into the file until Save the changes."));
+	ImGui::TextDisabled("%s", STR_C("For now only models with a .t3d file can be changed; Save writes into that .t3d."));
 	ImGui::Unindent();
 }
 
@@ -1438,6 +1415,7 @@ void eu07m_model_panel::render_lights_page()
 	if (false == any)
 	{
 		ImGui::TextDisabled("%s", STR_C("The model has no light sources yet."));
+		ImGui::TextWrapped("%s", STR_C("Press + Add a bulb or + Add a spot above, then click the model where the light is to be."));
 	}
 }
 
@@ -1561,19 +1539,6 @@ void eu07m_model_panel::render_tree_node(std::uint32_t const Index)
 	ImGui::TreePop();
 }
 
-void eu07m_model_panel::render_animations_page()
-{
-	auto *instance{m_target.instance};
-	if (instance == nullptr)
-	{
-		ImGui::TextWrapped("%s", STR_C("The animations are tried on a model of the scenery."));
-		return;
-	}
-	ImGui::TextWrapped("%s", STR_C("The animations of the model, tried on it in the view. Looped and Plays on its own go into the file."));
-	render_clips(*instance);
-	render_channels(*instance);
-}
-
 void eu07m_model_panel::render_selection()
 {
 	if (m_path.empty())
@@ -1621,24 +1586,27 @@ void eu07m_model_panel::render_selection()
 			ImGui::EndTable();
 		}
 	}
+	if (false == writable(index))
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
+		ImGui::TextWrapped("%s", STR_C("This part can't be changed here: it comes from another file the .t3d includes, or the .t3d gives its name to another part as well."));
+		ImGui::PopStyleColor();
+		ImGui::PopItemWidth();
+		return;
+	}
 	if (light)
 	{
 		render_light_settings(*light);
 	}
 	render_place(index);
-	if (render_remove(index, light.has_value()))
-	{
-		ImGui::PopItemWidth();
-		return;
-	}
-	render_advanced(index);
+	render_remove(index, light.has_value());
 	ImGui::PopItemWidth();
 }
 
 bool eu07m_model_panel::render_remove(std::uint32_t const Index, bool const Light)
 {
 	auto const *target{submodel(Index)};
-	auto const removable{(target != nullptr) && (target->Parent != nullptr) && eu07m::node_removable(m_model, Index)};
+	auto const removable{(target != nullptr) && (target->Parent != nullptr) && writable(Index) && eu07m::node_removable(m_model, Index)};
 	ImGui::Separator();
 	ImGui::BeginDisabled(false == removable);
 	auto const clicked{ImGui::Button(Light ? STR_C("Remove this light (Del)") : STR_C("Remove this part (Del)"))};
@@ -1660,8 +1628,8 @@ void eu07m_model_panel::render_light_settings(std::uint32_t const Component)
 	}
 	payload::light light;
 	std::memcpy(&light, m_model.component_data.data() + record.data_offset, sizeof(light));
-	auto changes{false};
 	ImGui::SeparatorText(STR_C("Light"));
+	auto changes{light_presets(light)};
 	auto const spot{light.kind == payload::light_kind::spot};
 	std::array const kinds{STR_C("Bulb: shines all around"), STR_C("Spot: shines one way")};
 	if (auto const clicked{choice_buttons("##kind", spot ? 1 : 0, kinds)}; clicked && ((*clicked == 1) != spot))
@@ -1739,7 +1707,10 @@ void eu07m_model_panel::render_place(std::uint32_t const Index)
 			ImGui::TreePop();
 		}
 	}
-	ImGui::SeparatorText(STR_C("Seen from"));
+	if (false == ImGui::CollapsingHeader(STR_C("Seen from")))
+	{
+		return;
+	}
 	if (edit_range(node))
 	{
 		changed();
@@ -1750,57 +1721,16 @@ void eu07m_model_panel::render_place(std::uint32_t const Index)
 	}
 }
 
-void eu07m_model_panel::render_advanced(std::uint32_t const Index)
-{
-	if (false == ImGui::CollapsingHeader(STR_C("Advanced: the data of the file")))
-	{
-		return;
-	}
-	ImGui::TextDisabled("%s", STR_C("For those who know the EU07M format"));
-	if (ImGui::Button(STR_C("Add a light to this part")))
-	{
-		add_light(Index, glm::vec3{0.f}, glm::quat{1.f, 0.f, 0.f, 0.f}, false);
-	}
-	for (auto const component : node_components(m_model, Index))
-	{
-		render_component(component);
-	}
-}
-
-void eu07m_model_panel::render_component(std::uint32_t const Index)
-{
-	auto const &record{m_model.components[Index]};
-	auto const label{std::format("{} ({}) #{}##component{}", component_name(record.type), fourcc_text(record.type), Index, Index)};
-	if (false == ImGui::TreeNode(label.c_str()))
-	{
-		return;
-	}
-	ImGui::PushID(static_cast<int>(Index));
-	if (edit_component(m_model, Index))
-	{
-		changed();
-		show_change(Index);
-	}
-	ImGui::PopID();
-	ImGui::TreePop();
-}
-
 void eu07m_model_panel::choose_tool(tool const Tool)
 {
 	m_tool = Tool;
 	m_placing.reset();
 }
 
-bool eu07m_model_panel::has_animations() const
-{
-	auto const *instance{m_target.instance};
-	return (instance != nullptr) && ((false == m_model.clips.empty()) || ((instance->pModel != nullptr) && (false == instance->pModel->channels().empty())));
-}
-
 bool eu07m_model_panel::editable(scene::basic_node const *Node) const
 {
 	auto const *instance{dynamic_cast<TAnimModel const *>(Node)};
-	return Global.modelformat_eu07m && (instance != nullptr) && (instance->pModel != nullptr) && (false == FileCased(instance->pModel->NameGet() + ".ng3d").empty());
+	return (instance != nullptr) && (instance->pModel != nullptr) && (false == FileCased(instance->pModel->NameGet() + ".t3d").empty());
 }
 
 bool eu07m_model_panel::pick_vehicle(std::string_view const Name, int const Part)
@@ -2062,7 +1992,7 @@ void eu07m_model_panel::render_gizmo(glm::dmat4 const &Placement, glm::dvec3 con
 {
 	auto const index{static_cast<std::uint32_t>(m_selected)};
 	auto *target{submodel(index)};
-	if (m_placing || moves_whole() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0))
+	if (m_placing || moves_whole() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0) || (false == writable(index)))
 	{
 		return;
 	}
@@ -2291,6 +2221,11 @@ void eu07m_model_panel::add_light(std::uint32_t const Parent, glm::vec3 const &P
 	{
 		return;
 	}
+	if (false == canHoldLight(Parent))
+	{
+		m_message = STR("A light can't be put on this part: the .t3d can't name it, as it comes from another file or another part has its name. Click another part.");
+		return;
+	}
 	auto before{take(true)};
 	// a name the model doesn't have yet
 	std::string name;
@@ -2397,7 +2332,7 @@ bool eu07m_model_panel::remove_selected()
 	}
 	auto const index{static_cast<std::uint32_t>(m_selected)};
 	auto *target{submodel(index)};
-	if ((target == nullptr) || (target->Parent == nullptr) || (false == eu07m::node_removable(m_model, index)))
+	if ((target == nullptr) || (target->Parent == nullptr) || (false == writable(index)) || (false == eu07m::node_removable(m_model, index)))
 	{
 		return false;
 	}
@@ -2441,86 +2376,211 @@ void eu07m_model_panel::fly_to_vehicle(TDynamicObject const &Vehicle) const
 	}
 }
 
-void eu07m_model_panel::render_clips(TAnimModel &Instance)
-{
-	if (m_model.clips.empty())
-	{
-		return;
-	}
-	ImGui::SeparatorText(STR_C("Animation clips"));
-	for (std::size_t idx = 0; idx < m_model.clips.size(); ++idx)
-	{
-		auto &clip{m_model.clips[idx]};
-		ImGui::PushID(static_cast<int>(idx));
-		auto const name{std::string{m_model.string(clip.name)}};
-		ImGui::TextUnformatted(name.c_str());
-		auto looped{(clip.flags & eu07m::clip_flags::loop) != 0};
-		auto autoplay{(clip.flags & eu07m::clip_flags::autoplay) != 0};
-		if (ImGui::Checkbox(STR_C("Looped"), &looped) | ImGui::Checkbox(STR_C("Plays on its own"), &autoplay))
-		{
-			clip.flags = (looped ? eu07m::clip_flags::loop : 0u) | (autoplay ? eu07m::clip_flags::autoplay : 0u);
-			changed();
-		}
-		// the editor stops the time: the clip is held at the time picked
-		if (ImGui::SliderFloat(STR_C("Time, s"), &m_cliptimes[idx], 0.f, std::max(clip.duration, 0.001f), "%.2f"))
-		{
-			Instance.play_clip(name, 1.f, m_cliptimes[idx]);
-		}
-		ImGui::PopID();
-	}
-	if (ImGui::Button(STR_C("Stop the clips")))
-	{
-		Instance.stop_clips();
-	}
-}
-
-void eu07m_model_panel::render_channels(TAnimModel &Instance)
-{
-	if ((Instance.pModel == nullptr) || Instance.pModel->channels().empty())
-	{
-		return;
-	}
-	ImGui::SeparatorText(STR_C("Channels"));
-	auto const &channels{Instance.pModel->channels()};
-	m_channels.resize(channels.size(), 0.f);
-	for (std::size_t idx = 0; idx < channels.size(); ++idx)
-	{
-		auto const &channel{channels[idx]};
-		ImGui::PushID(static_cast<int>(idx));
-		if (ImGui::SliderFloat(channel.name.c_str(), &m_channels[idx], std::min(channel.minimum, channel.maximum), std::max(channel.minimum, channel.maximum), "%.3f"))
-		{
-			Instance.set_channel(channel.name, m_channels[idx]);
-		}
-		ImGui::PopID();
-	}
-	ImGui::TextDisabled("%s", STR_C("The channels and the clips are tried on the instance; the model as the file had it when it was loaded"));
-}
-
 void eu07m_model_panel::save()
 {
-	if (auto const faults{eu07m::validate(m_model, 1)}; false == faults.empty())
+	if (m_path.empty())
 	{
-		m_message = std::vformat(STR("Not saved: {}"), std::make_format_args(faults.front()));
 		return;
 	}
-	auto const data{eu07m::write(m_model)};
-	auto const temporary{m_path + ".tmp"};
-	std::ofstream file{temporary, std::ios::binary | std::ios::trunc};
-	file.write(reinterpret_cast<char const *>(data.data()), static_cast<std::streamsize>(data.size()));
-	// closed before the check: the buffer is written out there, and a fault of it (a full disk) is seen
-	file.close();
-	std::error_code error;
-	if (false == file.fail())
+	// a file changed on the disk since it was read isn't written over: that change would be lost
+	if (auto const disk{whole_file(m_path)}; (false == disk.has_value()) || (*disk != t3dText.text))
 	{
-		std::filesystem::rename(temporary, m_path, error);
+		m_message = STR("Not saved: the .t3d was changed on the disk since the model was opened here. Open the model again to see that change.");
+		return;
 	}
-	if (file.fail() || error)
+	std::vector<t3d_edit::Edit> edits;
+	std::string appended;
+	std::string fault;
+	auto done{removedEdits(edits, fault)};
+	for (std::uint32_t idx = 0; done && (idx < m_model.nodes.size()); ++idx)
 	{
-		// the model stays as it was, the file cut short goes
-		std::filesystem::remove(temporary, error);
+		done = nodeEdits(idx, edits, appended, fault);
+	}
+	if (done && (false == appended.empty()))
+	{
+		// the lights added go at the end, after the parts they hang on
+		auto const end{t3dText.text.size()};
+		edits.push_back({{end, end}, (t3dText.text.ends_with('\n') ? std::string{} : t3dText.newline) + appended});
+	}
+	std::string text;
+	if (done && (false == t3d_edit::Apply(t3dText.text, edits, text)))
+	{
+		fault = STR("the changes overlap in the file");
+		done = false;
+	}
+	if (false == done)
+	{
+		m_message = std::vformat(STR("Not saved: {}"), std::make_format_args(fault));
+		return;
+	}
+	if (false == write_whole(m_path, text))
+	{
 		m_message = STR("Not saved: the file can't be written");
 		return;
 	}
+	// what the file holds now is where the next save starts from
+	std::string error;
+	t3d_edit::Parse(text, t3dText, error);
+	linkText(true);
 	m_dirty = false;
-	m_message = STR("Saved. The game uses the change once it loads the model again");
+	auto const aside{setBinaryAside()};
+	m_message = STR("Saved into the .t3d. The game shows the change when it loads the model again, the next time the scenery is opened.");
+	if (false == aside.empty())
+	{
+		m_message += ' ';
+		m_message += aside;
+	}
+}
+
+bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<t3d_edit::Edit> &Edits, std::string &Appended, std::string &Fault) const
+{
+	auto const &node{m_model.nodes[Node]};
+	auto const local{eu07m::local_transform(m_model, Node)};
+	auto const light{lightPayload(Node)};
+	auto const found{t3dLinks.find(m_submodels[Node])};
+	if (found == t3dLinks.end())
+	{
+		// added here, and only a light is: written whole, under its parent
+		if ((false == light.has_value()) || (node.parent < 0) || (false == canHoldLight(static_cast<std::uint32_t>(node.parent))))
+		{
+			auto const name{part_name(Node)};
+			Fault = std::vformat(STR("{} can't be written into the .t3d"), std::make_format_args(name));
+			return false;
+		}
+		auto const matrix{childrenTurned(node.parent) ? t3d_edit::AxesTurn() * local : local};
+		Appended += t3d_edit::LightText(m_model.string(m_model.nodes[static_cast<std::size_t>(node.parent)].name), m_model.string(node.name), matrix, t3d_light(*light, nullptr), t3dText.newline);
+		return true;
+	}
+	auto const &link{found->second};
+	auto const moved{different(local, link.local)};
+	auto const ranged{(node.range_min_sq != link.rangeMinSq) || (node.range_max_sq != link.rangeMaxSq)};
+	auto const lit{false == same_light(light, link.light)};
+	if ((false == moved) && (false == ranged) && (false == lit))
+	{
+		return true;
+	}
+	if (false == writable(Node))
+	{
+		auto const name{part_name(Node)};
+		Fault = std::vformat(STR("{} isn't written in the .t3d itself, so its change can't be saved"), std::make_format_args(name));
+		return false;
+	}
+	auto const &record{t3dText.submodels[*link.record]};
+	// the change of the place is the same in the file: the turn the game gave the axes is taken off it and put back
+	if (moved && (false == transform_edits(record, link.turned, local * glm::inverse(link.local), Edits)))
+	{
+		auto const name{part_name(Node)};
+		Fault = std::vformat(STR("the place of {} isn't a number"), std::make_format_args(name));
+		return false;
+	}
+	if (ranged)
+	{
+		std::ranges::move(t3d_edit::RangeEdits(record, node.range_min_sq, node.range_max_sq), std::back_inserter(Edits));
+	}
+	if (lit && light.has_value())
+	{
+		std::ranges::move(t3d_edit::LightEdits(record, t3d_light(*light, &record.settings), t3dText.newline), std::back_inserter(Edits));
+	}
+	return true;
+}
+
+bool eu07m_model_panel::removedEdits(std::vector<t3d_edit::Edit> &Edits, std::string &Fault) const
+{
+	for (auto const &[part, link] : t3dLinks)
+	{
+		if (std::ranges::find(m_submodels, part) != m_submodels.end())
+		{
+			continue;
+		}
+		if (false == link.record.has_value())
+		{
+			Fault = STR("a part taken out isn't written in the .t3d itself");
+			return false;
+		}
+		Edits.push_back({t3dText.submodels[*link.record].whole, std::string{}});
+	}
+	return true;
+}
+
+bool eu07m_model_panel::writable(std::uint32_t const Node) const
+{
+	if (Node >= m_submodels.size())
+	{
+		return false;
+	}
+	if (auto const found{t3dLinks.find(m_submodels[Node])}; found != t3dLinks.end())
+	{
+		return found->second.record.has_value() && found->second.axesKnown;
+	}
+	// a light added here, on a part the file can name
+	auto const parent{m_model.nodes[Node].parent};
+	return (parent >= 0) && canHoldLight(static_cast<std::uint32_t>(parent));
+}
+
+bool eu07m_model_panel::canHoldLight(std::uint32_t const Node) const
+{
+	if (Node >= m_submodels.size())
+	{
+		return false;
+	}
+	auto const found{t3dLinks.find(m_submodels[Node])};
+	if ((found == t3dLinks.end()) || (false == found->second.axesKnown))
+	{
+		return false;
+	}
+	// the light names its parent; the game takes the first part of the name it finds, so the name is to be the only one
+	auto const name{lowered(m_model.string(m_model.nodes[Node].name))};
+	auto const same{std::ranges::count_if(m_model.nodes, [this, &name](eu07m::node_record const &Other) { return lowered(m_model.string(Other.name)) == name; })};
+	auto const animated{(m_submodels[Node]->Flags() & 0x4000) != 0};
+	auto const &link{found->second};
+	return (false == name.empty()) && (same == 1) && ((false == link.turned) || animated || link.record.has_value());
+}
+
+bool eu07m_model_panel::childrenTurned(std::int32_t const Node) const
+{
+	if (Node < 0)
+	{
+		return true;
+	}
+	auto const found{t3dLinks.find(m_submodels[static_cast<std::size_t>(Node)])};
+	return (found != t3dLinks.end()) && found->second.turnsChildren;
+}
+
+std::optional<eu07m::payload::light> eu07m_model_panel::lightPayload(std::uint32_t const Node) const
+{
+	auto const component{light_of(Node)};
+	if (false == component.has_value())
+	{
+		return std::nullopt;
+	}
+	auto const &record{m_model.components[*component]};
+	if ((record.data_size < sizeof(payload::light)) || (std::size_t{record.data_offset} + sizeof(payload::light) > m_model.component_data.size()))
+	{
+		return std::nullopt;
+	}
+	payload::light light;
+	std::memcpy(&light, m_model.component_data.data() + record.data_offset, sizeof(light));
+	return light;
+}
+
+std::string eu07m_model_panel::setBinaryAside() const
+{
+	// the game loads the .e3d in place of the .t3d when it finds one, unless it's told to take the text first
+	if (Global.priorityLoadText3D || (m_source == nullptr))
+	{
+		return {};
+	}
+	auto const binary{FileCased(m_source->NameGet() + ".e3d")};
+	if (binary.empty())
+	{
+		return {};
+	}
+	auto const name{std::filesystem::path{binary}.filename().string()};
+	std::error_code error;
+	std::filesystem::rename(binary, binary + ".bak", error);
+	if (error)
+	{
+		return std::vformat(STR("The game still loads the old {} in its place: delete it, or rename it, to see the change."), std::make_format_args(name));
+	}
+	return std::vformat(STR("The old {0} was renamed to {0}.bak, so that the game loads the .t3d."), std::make_format_args(name));
 }

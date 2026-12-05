@@ -381,7 +381,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modeltool")
 	{
-		// lights, parts, elements or animations
+		// lights, parts or elements
 		std::string name;
 		words >> name;
 		using model_tool = eu07m_model_panel::tool;
@@ -390,8 +390,6 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			tool = model_tool::parts;
 		else if (name == "elements")
 			tool = model_tool::elements;
-		else if (name == "animations")
-			tool = model_tool::animations;
 		ui()->model_panel().choose_tool(tool);
 		WriteLog("SELFTEST modeltool " + name);
 		return selftest_result::handled;
@@ -433,8 +431,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modelimport")
 	{
-		auto const imported{ui()->model_panel().import_model()};
-		WriteLog(std::string{"SELFTEST modelimport"} + (imported ? "" : ": not imported"));
+		// the models are edited in their .t3d for now: nothing is imported
+		WriteLog("SELFTEST modelimport: not imported");
 		return selftest_result::handled;
 	}
 	if (command == "modeladdlight")

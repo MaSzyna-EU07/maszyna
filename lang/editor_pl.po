@@ -17095,3 +17095,90 @@ msgstr "Dopóki jest plik .ng3d, późniejsza aktualizacja pliku .e3d lub .t3d n
 
 msgid "The model %s can't be put in: a scenery doesn't take a space in the name of a file"
 msgstr "Nie można wstawić modelu %s: sceneria nie przyjmuje spacji w nazwie pliku"
+
+msgid "A light can't be put on this part: the .t3d can't name it, as it comes from another file or another part has its name. Click another part."
+msgstr "Na tej części nie można postawić światła: plik .t3d nie może jej wskazać, bo pochodzi z innego pliku albo inna część ma tę samą nazwę. Kliknij inną część."
+
+msgid "A light: pick Lights in the toolbar, press + Add a bulb or + Add a spot, and click the model where the light is to be."
+msgstr "Światło: wybierz Światła na pasku narzędzi, naciśnij + Dodaj żarówkę albo + Dodaj reflektor i kliknij model tam, gdzie ma być światło."
+
+msgid "For now only models with a .t3d file can be changed; Save writes into that .t3d."
+msgstr "Na razie można zmieniać tylko modele, które mają plik .t3d; zapis trafia do tego pliku .t3d."
+
+msgid "Not saved: the .t3d was changed on the disk since the model was opened here. Open the model again to see that change."
+msgstr "Nie zapisano: plik .t3d zmienił się na dysku, odkąd model został tu otwarty. Otwórz model ponownie, żeby zobaczyć tę zmianę."
+
+msgid "Nothing to save"
+msgstr "Nie ma nic do zapisania"
+
+msgid "Press + Add a bulb or + Add a spot above, then click the model where the light is to be."
+msgstr "Naciśnij wyżej + Dodaj żarówkę albo + Dodaj reflektor, a potem kliknij model tam, gdzie ma być światło."
+
+msgid "Ready-made:"
+msgstr "Gotowe:"
+
+msgid "Saved into the .t3d. The game shows the change when it loads the model again, the next time the scenery is opened."
+msgstr "Zapisano w pliku .t3d. Gra pokaże zmianę, gdy ponownie wczyta model, czyli przy następnym otwarciu scenerii."
+
+msgid "The .t3d file of the model can't be read: {}"
+msgstr "Nie można odczytać pliku .t3d modelu: {}"
+
+msgid "The game still loads the old {} in its place: delete it, or rename it, to see the change."
+msgstr "Gra nadal wczytuje w jego miejsce stary plik {}: usuń go albo zmień jego nazwę, żeby zobaczyć zmianę."
+
+msgid "The old {0} was renamed to {0}.bak, so that the game loads the .t3d."
+msgstr "Stary plik {0} przemianowano na {0}.bak, żeby gra wczytywała plik .t3d."
+
+msgid "The parts of the model the game has can't be matched with the model. Open the scenery again and try once more."
+msgstr "Nie udało się dopasować części modelu wczytanego przez grę. Otwórz scenerię ponownie i spróbuj jeszcze raz."
+
+msgid "This model has no .t3d file, only a ready-made one (.e3d or .ng3d). For now only models with a .t3d file can be changed here."
+msgstr "Ten model nie ma pliku .t3d, tylko gotowy plik (.e3d lub .ng3d). Na razie można tu zmieniać tylko modele, które mają plik .t3d."
+
+msgid "This part can't be changed here: it comes from another file the .t3d includes, or the .t3d gives its name to another part as well."
+msgstr "Tej części nie można tu zmienić: pochodzi z innego pliku dołączonego do .t3d albo w pliku .t3d inna część ma tę samą nazwę."
+
+msgid "Writes the changes into the .t3d file of the model; until then nothing of it is changed on the disk"
+msgstr "Zapisuje zmiany w pliku .t3d modelu; do tego czasu nic nie zmienia się na dysku"
+
+msgid "a part taken out isn't written in the .t3d itself"
+msgstr "usuniętej części nie ma w samym pliku .t3d"
+
+msgid "the changes overlap in the file"
+msgstr "zmiany nachodzą na siebie w pliku"
+
+msgid "the file can't be opened"
+msgstr "nie można otworzyć pliku"
+
+msgid "the place of {} isn't a number"
+msgstr "położenie części {} nie jest liczbą"
+
+msgid "{} can't be written into the .t3d"
+msgstr "nie można zapisać {} w pliku .t3d"
+
+msgid "{} isn't written in the .t3d itself, so its change can't be saved"
+msgstr "{} nie jest zapisana w samym pliku .t3d, więc jej zmiany nie można zapisać"
+
+msgid "Street lamp"
+msgstr "Latarnia uliczna"
+
+msgid "A warm lamp shining down on the street around it"
+msgstr "Ciepła lampa świecąca w dół na ulicę wokół"
+
+msgid "Headlamp"
+msgstr "Reflektor czołowy"
+
+msgid "A white beam shining far ahead"
+msgstr "Biała wiązka świecąca daleko przed siebie"
+
+msgid "Signal lamp"
+msgstr "Lampa sygnałowa"
+
+msgid "A small red lamp, seen from far, lighting little around it"
+msgstr "Mała czerwona lampa, widoczna z daleka, słabo oświetla otoczenie"
+
+msgid "Lamp inside"
+msgstr "Lampa wewnątrz"
+
+msgid "A dim warm bulb for a room or a cab"
+msgstr "Słaba ciepła żarówka do pomieszczenia albo kabiny"

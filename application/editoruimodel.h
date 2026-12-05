@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "model/eu07m/eu07m_model.h"
+#include "model/t3dedit.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -32,12 +34,15 @@ namespace scene
 class basic_node;
 }
 
-// the field of work of the models in the editor: an EU07M model of a scenery model or of a vehicle, edited by someone who doesn't
-// know the format. the window of the node bank says what is edited and lets a vehicle be picked, the tool options hold the page of
-// the tool chosen in the toolbar (the lights, the parts of the vehicle, all the parts of the model, the animations), the inspector
-// the settings of the part picked. a click on the model picks its part, a light is put where the model is clicked, and the part
-// picked is moved with a gizmo in the 3d view. what is edited shows on the model at once and is taken back with Ctrl+Z; the file
-// is written on Save. the geometry, the mapping and the materials aren't edited here
+// the field of work of the models in the editor: the model of a scenery model or of a vehicle, edited by someone who doesn't know
+// the formats. for now only a model with a .t3d file is edited, and the changes go back into that .t3d (the .ng3d of EU07M isn't
+// written here yet). the model is held as EU07M while it's edited, made of the model as the game has it; on Save only the values
+// changed are written into the text of the .t3d (t3d_edit), the rest of the file stays as it was. the window of the node bank says
+// what is edited and lets a vehicle be picked, the tool options hold the page of the tool chosen in the toolbar (the lights, the
+// parts of the vehicle, all the parts of the model), the inspector the settings of the part picked. a click on the model picks its
+// part, a light is put where the model is clicked, and the part picked is moved with a gizmo in the 3d view. what is edited shows
+// on the model at once and is taken back with Ctrl+Z; the file is written on Save. the geometry, the mapping and the materials
+// aren't edited here
 class eu07m_model_panel
 {
   public:
@@ -45,8 +50,7 @@ class eu07m_model_panel
 	{
 		lights,
 		parts,
-		elements,
-		animations
+		elements
 	};
 
 	// once a frame, after the windows: the model of the scenery node selected, of the vehicle picked or of the vehicle driven. Active:
@@ -66,7 +70,7 @@ class eu07m_model_panel
 	bool redo();
 	// the part picked taken out with what it draws, when it can be (Del)
 	bool remove_selected();
-	// a scenery model has a file of the format to edit
+	// a scenery model has a file which can be edited here: its .t3d
 	bool editable(scene::basic_node const *Node) const;
 
 	tool current_tool() const { return m_tool; }
@@ -75,7 +79,6 @@ class eu07m_model_panel
 	// the parts and the pantographs held on the vehicle shown let go of: the editor is left, and the simulation goes on with the
 	// vehicle as it sets them itself
 	void release_holds() const;
-	bool has_animations() const;
 	bool marks_shown() const { return m_marks; }
 	void show_marks(bool Shown) { m_marks = Shown; }
 	bool turning() const { return m_gizmo == gizmo::turn; }
@@ -104,8 +107,6 @@ class eu07m_model_panel
 	bool select_node(std::string_view Name);
 	// a light added in the middle of the part picked, as a click there adds it (the self-test of the editor)
 	bool add_test_light(bool Spot);
-	// the model shown, without a file of the format, given one made of it as the game has it; false when it can't be
-	bool import_model();
 	// the vehicle of the name picked, its body (0) or its cab (1), as a click in the list picks it (the self-test of the editor)
 	bool pick_vehicle(std::string_view Name, int Part);
 	// the cab of the vehicle shown, loaded when it isn't yet, as the button does
@@ -145,6 +146,19 @@ class eu07m_model_panel
 		TSubModel *parent{nullptr};
 		TSubModel *previous{nullptr}; // the child of the parent before it, none when it's the first
 	};
+	// how a submodel of the model the game has stands in the .t3d, as it was when the file was read or written last
+	struct T3dLink
+	{
+		std::optional<std::size_t> record; // of the submodel in the text; none when it isn't written in the file itself (an include)
+		                                   // or its name and that of its parent are those of another one too
+		bool turned{false}; // its transform is in the axes of the scenery where the file has those of the model (t3d_edit::AxesTurn)
+		bool axesKnown{true}; // whether it is turned is known: the parts above it are written in the file, or don't pass the turn on
+		bool turnsChildren{false}; // the game turned its children when it loaded the text
+		glm::mat4 local{1.f}; // its transform in its parent as the game had it then
+		float rangeMinSq{0.f};
+		float rangeMaxSq{0.f};
+		std::optional<eu07m::payload::light> light;
+	};
 	// the model as it was before a change: the nodes and the components, or the whole of it when the tree changed
 	struct snapshot
 	{
@@ -159,6 +173,25 @@ class eu07m_model_panel
 	target wanted(scene::basic_node *Selected) const;
 	void open(target const &Target);
 	bool load(TModel3d &Model);
+	// the submodels the game has tied to their places in the text read last; Keep: those tied before keep how their axes stand,
+	// which is as the game loaded them, whatever the file says now
+	void linkText(bool Keep);
+	// whether the game turned the axes of the node, from the node above it
+	void linkAxes(std::uint32_t Node, T3dLink &Link) const;
+	// the changes of the node written as edits of the text, or the text of a light added; false with Fault when it can't be
+	bool nodeEdits(std::uint32_t Node, std::vector<t3d_edit::Edit> &Edits, std::string &Appended, std::string &Fault) const;
+	// the edits which take out the parts taken out since the file was written; false with Fault when one of them isn't in it
+	bool removedEdits(std::vector<t3d_edit::Edit> &Edits, std::string &Fault) const;
+	// the part can be changed and saved: it is written in the .t3d itself, under a name the file doesn't give twice
+	bool writable(std::uint32_t Node) const;
+	// a light can be put on the part: the file can name it as the parent
+	bool canHoldLight(std::uint32_t Node) const;
+	// the children of the node are in the axes of the scenery in the game and in those of the model in the file
+	bool childrenTurned(std::int32_t Node) const;
+	std::optional<eu07m::payload::light> lightPayload(std::uint32_t Node) const;
+	// the old .e3d beside the .t3d put aside, so that the game loads the .t3d saved; what the message of the save is to say of it,
+	// empty when there was none
+	std::string setBinaryAside() const;
 	void render_unsaved_popup();
 	// the body or the cab of the vehicle, or the button which gets in its cab
 	void render_vehicle_part();
@@ -170,15 +203,10 @@ class eu07m_model_panel
 	void render_parts_page() const;
 	void render_elements_page();
 	void render_tree_node(std::uint32_t Index);
-	void render_animations_page();
-	void render_clips(TAnimModel &Instance);
-	void render_channels(TAnimModel &Instance);
 	void render_light_settings(std::uint32_t Component);
 	void render_place(std::uint32_t Index);
 	// the button which takes the part out, greyed with the reason when it can't be; true when it was taken out
 	bool render_remove(std::uint32_t Index, bool Light);
-	void render_advanced(std::uint32_t Index);
-	void render_component(std::uint32_t Index);
 	// over the 3d view: the frame of the part picked, the marks of the light sources and the gizmo
 	void render_view();
 	// the marks of the light sources; a click on one picks its node
@@ -220,9 +248,11 @@ class eu07m_model_panel
 	int m_part{0}; // of a vehicle, the one wanted: 0 the body, 1 the cab
 	scene::basic_node *m_lastselected{nullptr};
 	TModel3d *m_source{nullptr}; // the model shown, as the game has it
-	std::string m_path; // of the .ng3d file, empty when the model has none
+	std::string m_path; // of the .t3d file, empty when the model has none
 	std::string m_problem; // why the model shown can't be edited
 	eu07m::model m_model;
+	t3d_edit::Document t3dText; // of the .t3d, as read or written last
+	std::unordered_map<TSubModel const *, T3dLink> t3dLinks; // the submodels the text had then, taken out since or not
 	std::vector<TSubModel *> m_submodels; // of the nodes of the file, in the model the game has; empty when they don't match
 	std::vector<std::optional<box>> m_boxes; // of the geometry of the nodes, each in its space
 	bool m_dirty{false};
@@ -241,12 +271,9 @@ class eu07m_model_panel
 	bool m_changing{false}; // the press or the drag going on has changed the model, its change is kept
 	std::optional<std::uint32_t> m_pick_after; // the part put back by the change taken back or made again, to be picked
 	std::string m_filter; // of the parts in the list of all of them
-	bool m_importable{false}; // the model shown has no file of the format, one can be made of it
 	bool m_whole{false};
 	bool m_scanned{false}; // the folder of the models was looked through
 	std::vector<std::string> m_files; // of the models, relative to their folder
 	std::vector<std::size_t> m_found; // those of them the search takes
 	std::string m_filesearch;
-	std::vector<float> m_cliptimes; // the times the clips are held at, seconds
-	std::vector<float> m_channels; // the values the channels were set to
 };

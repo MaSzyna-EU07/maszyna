@@ -877,6 +877,8 @@ set(CORE_SOURCES
 "model/eu07m/eu07m_geometry.cpp"
 "model/skinning.cpp"
 "model/clip.cpp"
+# the text of the T3D models as the editor of the models changes it
+"model/t3dedit.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
