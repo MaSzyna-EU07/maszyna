@@ -75,7 +75,7 @@ existing data.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
 - **The AI works an independent brake valve worked by time like a driver** (#599). On a locomotive whose independent
   brake valve sets how fast its cylinder fills rather than the pressure (`LocBrakeHandle=Knorr`: ET21, EU04, EP01,
-  SM03, SM40, SM41, EL204), the AI moves the handle to fill, laps it just above the middle at the pressure it asks for,
+  SM03, SM04, 2LS150, SM40, SM41, EL204), the AI moves the handle to fill, laps it just above the middle at the pressure it asks for,
   and releases only when it asks for no braking. Before, it moved the handle a step at a time from release, so the brake
   came on seconds late. Notices: such locomotives running alone, mostly shunting, brake sooner and stop further before where they stop; an
   ET21 no longer passes a signal at stop it shunts up to. A player who takes over from the AI finds the handle at lap

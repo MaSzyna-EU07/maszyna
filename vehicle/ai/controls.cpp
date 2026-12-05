@@ -1266,13 +1266,15 @@ void TController::restoreIndependentValve()
     independentBrakeAsked.reset();
 }
 
-// handing over, the handle of a valve worked by time stays at lap while it holds a pressure, and the asked position
+// handing over, the handle of a valve worked by time stays at lap while it holds a pressure the AI asks for, and the asked position
 // isn't put back: in the release half of the handle, it would let the cylinder down at once
 void TController::handOverIndependentValve()
 {
     if( false == independentBrakeAsked.has_value() ) { return; }
     occupied->brakes.SetIndependentPosition(
-        time_brake_valve::HandOverPosition( occupied->brakes.independentValve->GetCP() ) );
+        time_brake_valve::HandOverPosition(
+            *independentBrakeAsked * occupied->brakes.config.maxCylinderPressure[ 0 ],
+            occupied->brakes.independentValve->GetCP() ) );
     independentBrakeAsked.reset();
 }
 

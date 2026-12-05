@@ -29,9 +29,9 @@ inline constexpr double pressureTolerance{0.05};
 // asked for keeps what there is rather than lets it all go and fills again
 double HandlePosition(double askedPressure, double pressure);
 
-// the position of the handle when the AI hands over, with pressure [bar] from the valve: lap while it holds a pressure,
-// so that the vehicle stays braked, release with none
-double HandOverPosition(double pressure);
+// the position of the handle when the AI hands over, asking for askedPressure [bar], with pressure [bar] from the valve:
+// lap while it holds a pressure the AI asked for, so that the vehicle stays braked, release with none or none asked for
+double HandOverPosition(double askedPressure, double pressure);
 
 // the position the AI asks for when it takes over, from handlePosition and pressure [bar] of the valve and the
 // maximum cylinder pressure [bar]: the pressure there is while the handle is above the middle, none at or below it
