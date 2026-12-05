@@ -1258,7 +1258,7 @@ void
 basic_event::collect_references( references &References ) const {
 
     for( auto const *node : target_nodes() ) {
-        References.places.push_back( node->location() );
+        References.nodes.push_back( node );
         References.names.push_back( node->name() );
     }
 }
@@ -1268,7 +1268,7 @@ input_event::collect_references( references &References ) const {
 
     basic_event::collect_references( References );
     if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
-        References.places.push_back( source->location() );
+        References.nodes.push_back( source );
         References.names.push_back( source->name() );
     }
 }
@@ -1290,7 +1290,7 @@ sound_event::collect_references( references &References ) const {
     basic_event::collect_references( References );
     for( auto const &target : m_sounds ) {
         if( auto const *sound { std::get<sound_source *>( target ) }; sound != nullptr ) {
-            References.places.push_back( sound->location() );
+            References.nodes.push_back( sound );
             References.names.push_back( sound->name() );
         }
     }
@@ -1301,7 +1301,7 @@ texture_event::collect_references( references &References ) const {
 
     basic_event::collect_references( References );
     if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
-        References.places.push_back( source->location() );
+        References.nodes.push_back( source );
         References.names.push_back( source->name() );
     }
 }

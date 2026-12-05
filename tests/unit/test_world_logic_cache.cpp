@@ -390,3 +390,82 @@ TEST_CASE("the files which give no token count for the cache too: an include of 
 	folder.write("absent.scm", "node 3 0 c model 0 0 0 none 3 endmodel\n");
 	CHECK_FALSE(world_logic_cache::read(cachefile, 1, settings, back).empty());
 }
+
+namespace {
+
+// a statement of the table in the region, none (0) for one of the whole package
+world_logic_cache::statement statement_in(std::uint64_t const Region, bool const Vehicles = false) {
+	world_logic_cache::statement item;
+	item.region = Region;
+	item.vehicles = Vehicles;
+	return item;
+}
+
+world_logic_cache::event_references event_of(std::string Name, std::size_t const Statement, std::vector<std::uint64_t> Regions, std::vector<std::size_t> Children = {}) {
+	world_logic_cache::event_references item;
+	item.name = std::move(Name);
+	item.statement = Statement;
+	item.regions = std::move(Regions);
+	item.children = std::move(Children);
+	return item;
+}
+
+} // namespace
+
+TEST_CASE("an event goes with the regions of the statements that made what it refers to, and what no statement of a region made doesn't place it") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	auto const east{world_logic_cache::statement_region(20000.0, 0.0)};
+	auto const low{std::min(west, east)};
+	auto const high{std::max(west, east)};
+	CHECK(world_logic_cache::event_regions({}).empty());
+	CHECK(world_logic_cache::event_regions({0, 0}).empty());
+	CHECK(world_logic_cache::event_regions({high, 0, low, high}) == std::vector<std::uint64_t>{low, high});
+
+	world_logic_cache::statement_table table;
+	// 0, 1: cells of the two regions; 2-7: the events, of the whole package as recorded; 8: an event put into a region already
+	table.statements = {statement_in(west), statement_in(east), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(east)};
+	std::vector<world_logic_cache::event_references> const events{
+		event_of("sem_west", 2, {west}, {1}),
+		event_of("both", 3, {west, east}, {2}),
+		// the cell of a test, built into the simulation, made by no statement
+		event_of("test_pass", 4, {0}),
+		// a cell of a region and the time of the simulation
+		event_of("by_time", 5, {west, 0}),
+		// an event of the whole package which sets off events in the regions and in the package
+		event_of("line_multi", 6, {}, {0, 2, 6}),
+		// a name more than one statement gives
+		event_of("repeated", std::string::npos, {east}),
+		event_of("sem_east", 7, {east}),
+		event_of("placed", 8, {west}),
+	};
+	auto const placement{world_logic_cache::place_events(table, events)};
+	CHECK(placement.placed == 4);
+	CHECK(table.statements[2].region == west);
+	CHECK(table.statements[3].region == low);
+	CHECK(table.statements[4].region == 0);
+	CHECK(table.statements[5].region == west);
+	CHECK(table.statements[6].region == 0);
+	CHECK(table.statements[7].region == east);
+	// an event in a region already stays there
+	CHECK(table.statements[8].region == east);
+	// "both" binds the two regions by what it refers to; "sem_west" sets off "both", bound already, and "both" sets off "test_pass",
+	// of the whole package, which binds nothing
+	REQUIRE(placement.bindings.size() == 1);
+	CHECK(placement.bindings.front() == world_logic_cache::event_placement::binding{1, false, low, high});
+	CHECK(table.bindings == std::vector<world_logic_cache::region_binding>{{low, high}});
+	// what the event of the whole package sets off in regions waits for them; "test_pass" is of the whole package
+	std::vector<std::pair<std::string, std::uint64_t>> const deferred{{"sem_east", east}, {"sem_west", west}};
+	CHECK(table.deferred_events == deferred);
+}
+
+TEST_CASE("a load by regions starts with the statements of its start regions, then those of the package with the consists among them") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	auto const east{world_logic_cache::statement_region(20000.0, 0.0)};
+	world_logic_cache::statement_table table;
+	table.statements = {statement_in(west), statement_in(0), statement_in(east), statement_in(west, true), statement_in(0), statement_in(east, true), statement_in(west)};
+	CHECK(world_logic_cache::start_statements(table).empty());
+	table.start_regions = {west};
+	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 6, 1, 3, 4});
+	table.start_regions = {std::min(west, east), std::max(west, east)};
+	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 2, 6, 1, 3, 4, 5});
+}

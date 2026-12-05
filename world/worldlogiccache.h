@@ -122,6 +122,45 @@ std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std:
 // the region of the consist of the vehicle of the name among the parked vehicles of the table; none (0) for a vehicle which isn't
 // one of them
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
+// the region of the statement of the index; none (0) for an index past the table, as std::string::npos
+std::uint64_t region_of_statement(statement_table const &Table, std::size_t Index);
+
+// an event recorded, as its placement in the regions sees it: the statement that gave it (npos for a name more than one statement
+// gives), the regions of the statements that made what it refers to (none, 0, for what no statement of a region made: a node of the
+// whole package, a cell built into the simulation, a power source, which are there whatever regions load), and the events it sets
+// off, by their indices among the events
+struct event_references {
+	std::string name;
+	std::size_t statement{std::string::npos};
+	std::vector<std::uint64_t> regions;
+	std::vector<std::size_t> children;
+};
+// what placing the events did: how many it put into regions, and each pair of regions it bound anew, with the index of the event
+// which bound it and whether by the events that event sets off rather than by what it refers to
+struct event_placement {
+	struct binding {
+		std::size_t event{0};
+		bool children{false};
+		std::uint64_t first{0};
+		std::uint64_t second{0};
+
+		friend bool operator==(binding const &, binding const &) = default;
+	};
+	std::size_t placed{0};
+	std::vector<binding> bindings;
+};
+// the regions an event goes into by the regions of the statements that made what it refers to: those regions, sorted, each once,
+// none (0) left out, as what no statement of a region made is always there; empty for an event which stays with the whole package
+std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions);
+// puts the statement of each event of the whole package which refers to something in regions into the first of its event_regions(),
+// binding the others to it; then binds the region of each event put into a region to the regions of the events it sets off. the
+// events in regions which an event of the whole package sets off go into the deferred events of the table: a load by regions keeps
+// their launches until their regions load
+event_placement place_events(statement_table &Table, std::vector<event_references> const &Events);
+// the statements a load by regions starts with, in the order to replay them: those of the start regions in the order of the tape,
+// then those of the whole package in that order, with the consists of the start regions (statement::vehicles) among them, as the
+// vehicles were made in that order with every region loaded. empty for a table with no start regions
+std::vector<std::size_t> start_statements(statement_table const &Table);
 // the table as bytes: the contexts with the bits of their numbers, then the statements, the offsets as differences, then the
 // bindings and the start regions, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
 std::string encode_statements(statement_table const &Table);

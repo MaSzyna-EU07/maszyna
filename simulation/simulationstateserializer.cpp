@@ -274,69 +274,63 @@ bindings_text( std::vector<deserializer_state::binding_source> Sources ) {
     return text;
 }
 
-// puts the statement of each event whose targets lie in regions of the logic into the first of those regions, binding the others to
-// it, so the event loads with what it acts on; an event with no placed target, or whose name more than one statement gives, stays
-// with the whole package. returns: the number of events placed
+// the region of the statement that made the node or sound of the address (of its scene::basic_node); none (0) for one no statement
+// made, as the cells built into the simulation, and for one a statement of the whole package made, as a power source
+std::uint64_t
+region_made_in( deserializer_state const &State, void const *Node ) {
+
+    if( Node == nullptr ) {
+        return 0;
+    }
+    auto const lookup { State.nodestatements.find( Node ) };
+    return ( lookup == State.nodestatements.end() ? 0 : world_logic_cache::region_of_statement( State.statements, lookup->second ) );
+}
+
+std::uint64_t
+node_region( deserializer_state const &State, scene::basic_node const *Node ) {
+
+    return region_made_in( State, static_cast<void const *>( Node ) );
+}
+
+>>>>
+
+// puts the statement of each event which refers to nodes made by statements of regions into the first of those regions, binding the
+// others to it, so the event loads with what it acts on, reads and tests (world_logic_cache::place_events()); an event which refers to
+// nothing in a region, or whose name more than one statement gives, stays with the whole package. the events in regions which the
+// events of the whole package set off are deferred. returns: the number of events placed
 std::size_t
 place_events( deserializer_state &State ) {
 
-    auto &statements { State.statements.statements };
-    // each event recorded, with the regions of the places it refers to and the events it sets off
-    struct placed_event {
-        std::string_view name;
-        std::size_t statement;
-        std::set<std::uint64_t> regions;
-        std::vector<basic_event const *> events;
-    };
-    std::vector<placed_event> events;
-    std::unordered_map<basic_event const *, std::size_t> statementof;
-    for( auto const *event : simulation::Events.sequence() ) {
+    auto const &sequence { simulation::Events.sequence() };
+    std::vector<world_logic_cache::event_references> events;
+    events.reserve( sequence.size() );
+    std::unordered_map<basic_event const *, std::size_t> indexof;
+    for( auto const *event : sequence ) {
         auto const lookup { State.eventstatements.find( event->name() ) };
-        if( lookup == State.eventstatements.end() || lookup->second >= statements.size() ) {
-            continue;
-        }
+        indexof.emplace( event, events.size() );
+        auto &item { events.emplace_back() };
+        item.name = event->name();
+        item.statement = ( lookup == State.eventstatements.end() ? std::string::npos : lookup->second );
+    }
+    for( std::size_t index = 0; index < sequence.size(); ++index ) {
         basic_event::references references;
-        event->collect_references( references );
-        placed_event item { event->name(), lookup->second, {}, std::move( references.events ) };
-        for( auto const &place : references.places ) {
-            item.regions.insert( world_logic_cache::statement_region( place.x, place.z ) );
+        sequence[ index ]->collect_references( references );
+        for( auto const *node : references.nodes ) {
+            events[ index ].regions.push_back( region_made_in( State, node ) );
         }
-        statementof.emplace( event, item.statement );
-        events.push_back( std::move( item ) );
-    }
-    // an event goes into the first region of the places it refers to, binding the others
-    std::size_t placed { 0 };
-    auto const place = [ &State, &statements, &placed ]( placed_event const &Event, std::set<std::uint64_t> const &Regions, std::string_view const Reason ) {
-        for( auto const region : Regions ) {
-            bind_noted( State, *Regions.begin(), region, Reason, Event.name );
-        }
-        statements[ Event.statement ].region = *Regions.begin();
-        ++placed; };
-    for( auto const &item : events ) {
-        if( false == item.regions.empty() && statements[ item.statement ].region == 0 ) {
-            place( item, item.regions, "the places an event refers to" );
-        }
-    }
-    auto const region_of = [ &statementof, &statements ]( basic_event const *Event ) -> std::uint64_t {
-        auto const lookup { statementof.find( Event ) };
-        return ( lookup == statementof.end() ? 0 : statements[ lookup->second ].region ); };
-    // an event in a region comes with the events it sets off. an event of the whole package stays there and binds nothing: the events
-    // it sets off in regions are deferred, their launches kept until their regions load, so an event which sets off events all over
-    // the map doesn't bind the map into one group
-    std::set<std::pair<std::string, std::uint64_t>> deferred;
-    for( auto const &item : events ) {
-        auto const region { statements[ item.statement ].region };
-        for( auto const *child : item.events ) {
-            if( region != 0 ) {
-                bind_noted( State, region, region_of( child ), "the events an event sets off", item.name );
-            }
-            else if( auto const childregion { region_of( child ) }; childregion != 0 ) {
-                deferred.emplace( child->name(), childregion );
+        for( auto const *child : references.events ) {
+            if( auto const lookup { indexof.find( child ) }; lookup != indexof.end() ) {
+                events[ index ].children.push_back( lookup->second );
             }
         }
     }
-    State.statements.deferred_events.assign( deferred.begin(), deferred.end() );
-    return placed;
+    auto const placement { world_logic_cache::place_events( State.statements, events ) };
+    for( auto const &binding : placement.bindings ) {
+        State.bindingsources.push_back( {
+            binding.children ? "the events an event sets off" : "the places an event refers to",
+            events[ binding.event ].name, binding.first, binding.second } );
+    }
+    return placement.placed;
 }
 
 // binds the regions of the nodes of a repeated name when something refers to that name: the target nodes, the sounds and the input
@@ -404,8 +398,8 @@ std::size_t
 bind_references( deserializer_state &State ) {
 
     auto &table { State.statements };
-    auto const region_at = []( scene::basic_node const *Node ) -> std::uint64_t {
-        return ( Node == nullptr ? 0 : world_logic_cache::statement_region( Node->location().x, Node->location().z ) ); };
+    auto const region_at = [ &State ]( scene::basic_node const *Node ) -> std::uint64_t {
+        return node_region( State, Node ); };
     auto const region_of_event = [ &State, &table ]( basic_event const *Event ) -> std::uint64_t {
         if( Event == nullptr ) {
             return 0;
@@ -559,26 +553,7 @@ start_order( world_logic_cache::statement_table const &Table ) {
         WriteLog( "world.regions: the whole logic is loaded, as the scenery is placed on the body (world.planet) and a region loaded later would miss the placement" );
         return order;
     }
-    // the vehicles of the start regions come with the package, in the order of the tape, so with every region loaded the vehicles are
-    // made in the order they always were
-    std::vector<std::size_t> package;
-    for( std::size_t index = 0; index < Table.statements.size(); ++index ) {
-        auto const &item { Table.statements[ index ] };
-        if( item.region == 0 ) {
-            package.push_back( index );
-        }
-        else if( false == std::ranges::binary_search( Table.start_regions, item.region ) ) {
-            continue;
-        }
-        else if( item.vehicles ) {
-            package.push_back( index );
-        }
-        else {
-            order.push_back( index );
-        }
-    }
-    order.insert( order.end(), package.begin(), package.end() );
-    return order;
+    return world_logic_cache::start_statements( Table );
 }
 
 } // namespace
@@ -1031,14 +1006,32 @@ state_serializer::insert_named( Table_ &Table, Item_ *Item ) {
     constexpr bool notes {
         std::is_same_v<Item_, TTrack> || std::is_same_v<Item_, TTraction> || std::is_same_v<Item_, TMemCell>
         || std::is_same_v<Item_, sound_source> || std::is_same_v<Item_, TAnimModel> };
-    return world_logic_cache::insert_noting(
+    auto const inserted { world_logic_cache::insert_noting(
         Table, Item, notes && m_recording != nullptr,
         [ this ]( Item_ const &Earlier, Item_ const &Later ) {
             m_recording->repeatednames.push_back( {
                 "a repeated name", Later.name(),
                 world_logic_cache::statement_region( Earlier.location().x, Earlier.location().z ),
                 world_logic_cache::statement_region( Later.location().x, Later.location().z ) } );
-        } );
+        } ) };
+    if( inserted ) {
+        if constexpr( std::is_convertible_v<Item_ *, scene::basic_node const *> ) {
+            note_statement( static_cast<scene::basic_node const *>( Item ) );
+        }
+        else {
+            note_statement( Item );
+        }
+    }
+    return inserted;
+}
+
+void
+state_serializer::note_statement( void const *Node ) {
+
+    if( m_recording != nullptr ) {
+        // the statement being read is the next one of the table
+        m_recording->nodestatements.try_emplace( Node, m_recording->statements.statements.size() );
+    }
 }
 
 bool
@@ -1821,6 +1814,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         auto *eventlauncher { deserialize_eventlauncher( Input, Scratchpad, nodedata ) };
         if( false == simulation::Events.insert( eventlauncher ) ) {
             ErrorLog( "Bad scenario: duplicate event launcher name \"" + eventlauncher->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
+        }
+        else {
+            note_statement( static_cast<scene::basic_node const *>( eventlauncher ) );
         }
             // event launchers can be either global, or local with limited range of activation
             // each gets assigned different caretaker

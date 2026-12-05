@@ -308,6 +308,100 @@ std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_vi
 	return (lookup != Table.parked_vehicles.end() && lookup->first == Name ? lookup->second : 0);
 }
 
+std::uint64_t region_of_statement(statement_table const &Table, std::size_t const Index) {
+	return (Index < Table.statements.size() ? Table.statements[Index].region : 0);
+}
+
+std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions) {
+	std::erase(Regions, std::uint64_t{0});
+	std::ranges::sort(Regions);
+	auto const [first, last]{std::ranges::unique(Regions)};
+	Regions.erase(first, last);
+	return Regions;
+}
+
+namespace {
+
+// placing the events: the table, the events and what the placement did so far
+struct event_placer {
+	statement_table &table;
+	std::vector<event_references> const &events;
+	event_placement result;
+	std::set<std::pair<std::string, std::uint64_t>> deferred;
+
+	// the region of the statement of the event of the index, none (0) for an event of no statement of its own
+	std::uint64_t region_of(std::size_t const Event) const { return (Event < events.size() ? region_of_statement(table, events[Event].statement) : 0); }
+	// whether the event has a statement of its own, which can go into a region
+	bool placeable(std::size_t const Event) const { return events[Event].statement < table.statements.size(); }
+
+	void bind(std::size_t const Event, bool const Children, std::uint64_t const First, std::uint64_t const Second) {
+		auto const before{table.bindings.size()};
+		bind_regions(table, First, Second);
+		if (table.bindings.size() != before)
+			result.bindings.push_back({Event, Children, First, Second});
+	}
+
+	// an event of the whole package goes into the first region of what it refers to, binding the others
+	void place(std::size_t const Event) {
+		if (false == placeable(Event) || table.statements[events[Event].statement].region != 0)
+			return;
+		auto const regions{event_regions(events[Event].regions)};
+		if (regions.empty())
+			return;
+		for (auto const region : regions)
+			bind(Event, false, regions.front(), region);
+		table.statements[events[Event].statement].region = regions.front();
+		++result.placed;
+	}
+
+	// an event in a region comes with the events it sets off. an event of the whole package stays there and binds nothing: the events
+	// it sets off in regions are deferred, so an event which sets off events all over the map doesn't bind the map into one group
+	void follow_children(std::size_t const Event) {
+		if (false == placeable(Event))
+			return;
+		auto const region{region_of(Event)};
+		for (auto const child : events[Event].children) {
+			auto const childregion{region_of(child)};
+			if (region != 0)
+				bind(Event, true, region, childregion);
+			else if (childregion != 0)
+				deferred.emplace(events[child].name, childregion);
+		}
+	}
+};
+
+} // namespace
+
+event_placement place_events(statement_table &Table, std::vector<event_references> const &Events) {
+	event_placer placer{Table, Events, {}, {}};
+	for (std::size_t index = 0; index < Events.size(); ++index)
+		placer.place(index);
+	for (std::size_t index = 0; index < Events.size(); ++index)
+		placer.follow_children(index);
+	Table.deferred_events.assign(placer.deferred.begin(), placer.deferred.end());
+	return std::move(placer.result);
+}
+
+std::vector<std::size_t> start_statements(statement_table const &Table) {
+	std::vector<std::size_t> order;
+	if (Table.start_regions.empty())
+		return order;
+	std::vector<std::size_t> package;
+	for (std::size_t index = 0; index < Table.statements.size(); ++index) {
+		auto const &item{Table.statements[index]};
+		if (item.region == 0)
+			package.push_back(index);
+		else if (false == std::ranges::binary_search(Table.start_regions, item.region))
+			continue;
+		else if (item.vehicles)
+			package.push_back(index);
+		else
+			order.push_back(index);
+	}
+	order.insert(order.end(), package.begin(), package.end());
+	return order;
+}
+
 std::uint32_t statement_table::context_index(context const &Context) {
 	if (contexts.empty() || !(contexts.back() == Context))
 		contexts.push_back(Context);

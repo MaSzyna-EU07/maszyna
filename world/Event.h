@@ -51,10 +51,10 @@ public:
 // destructor
     virtual ~basic_event();
 // types
-    // what an event refers to by name, for a load by regions: the places and the names of the nodes and sounds it acts on or reads,
-    // and the events it sets off
+    // what an event refers to by name, for a load by regions: the nodes and sounds it acts on or reads, by their addresses (of the
+    // scene::basic_node of a node), with their names, and the events it sets off
     struct references {
-        std::vector<glm::dvec3> places;
+        std::vector<void const *> nodes;
         std::vector<std::string> names;
         std::vector<basic_event const *> events;
     };

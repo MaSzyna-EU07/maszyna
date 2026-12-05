@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace simulation {
@@ -55,6 +56,9 @@ struct deserializer_state {
 	std::vector<binding_source> repeatednames;
 	// the statements isolated ... endisolated recorded, with the regions of their tracks
 	std::vector<std::pair<std::size_t, std::vector<std::uint64_t>>> isolatedstatements;
+	// the statement that made each node (by the address of its scene::basic_node) and each sound recorded: what refers to it goes by
+	// the region of that statement. the nodes made by no statement, as the cells built into the simulation, aren't here
+	std::unordered_map<void const *, std::size_t> nodestatements;
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
 	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
@@ -193,6 +197,9 @@ private:
     // tracks, the traction, the memory cells, the sounds and the model instances. returns: false if the name was taken
     template <typename Table_, typename Item_>
     bool insert_named( Table_ &Table, Item_ *Item );
+    // while the logic cache is recorded: notes the statement being read as the one which made the node, given by the address of its
+    // scene::basic_node, or of a sound
+    void note_statement( void const *Node );
 
 // members
     // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
