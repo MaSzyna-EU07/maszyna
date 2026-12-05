@@ -220,9 +220,12 @@ namespace gl
         // haze come back with the rain fallen since. (the moments the blades were at the ends of their sweep, which the pixel took
         // the one of by the way the blade went, gave the rain of a whole sweep back to the place a blade had just wiped)
         glm::vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+        // the wind swaying the trees of TreeGenX (tree_sway.glsl): xyz the wind in the world, m/s (none with treegenx.wind off), w
+        // the time, seconds, wrapped every trees::sway_period. the same in every pass of a frame
+        glm::vec4 tree_wind;
     };
 
-    static_assert(sizeof(scene_ubs) == 1008 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1024 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -263,7 +266,10 @@ namespace gl
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
         // low poly interiors of the vehicles (gl::scene_ubs::env_params)
         float cab_interior{0.f};
-        UBS_PAD(8);
+        // 1 while a tree of TreeGenX is drawn (TModel3d::sways()): its vertices sway in the wind by their userdata (tree_sway.glsl).
+        // a flag of the draw, not a mark in the vertices: the userdata of other geometry (the blending of the tracks) holds anything
+        float swaying{0.f};
+        UBS_PAD(4);
 
         void set_modelview(const glm::mat4 &mv)
         {

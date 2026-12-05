@@ -331,6 +331,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void setup_shadow_empty_map();
     void setup_shadow_bind_map();
     void setup_shadow_color( glm::vec4 const &Shadowcolor );
+    // the wind swaying the trees of TreeGenX, in the world, and the time they sway by (tree_sway.glsl): once a frame
+    void setup_tree_wind();
     void setup_env_map(gl::cubemap *tex);
 	void setup_environment_light(TEnvironmentType const Environment = e_flat);
     void setup_sunlight_intensity( float const Factor = 1.f);

@@ -468,6 +468,17 @@ struct global_settings {
     // keep them out of the instanced draws) are culled with the instances as well, each one a group of its own, in every pass
     // culled on the gpu, and with 1 drawn from the result. models with billboards stay on the cpu
     bool gfx_gpucull_models = true;
+    // TreeGenX (model/TreeGenXModels.cpp): the share of the leaves of a full tree the trees of the pool carry; the models made are
+    // kept apart for each share
+    float treegenx_share = 1.f;
+    // treegenx.wind: the trees of TreeGenX sway in the wind of the simulation (tree_sway.glsl, opengl 4.6); off, they stand still
+    bool treegenx_wind = true;
+    // the time of the year the trees of TreeGenX are made for: auto (from the date the scenery starts at), spring, summer, autumn, winter
+    std::string treegenx_season{"auto"};
+    // treegenx.generate: the game makes the models of the trees a scenery asks for and doesn't find (models/treegenx/, with
+    // their textures and their binary copies, whatever convertmodels says). no: it writes nothing there, the trees whose
+    // models are there are drawn and the others left out; for a run which mustn't change the game data
+    bool treegenx_generate = true;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway

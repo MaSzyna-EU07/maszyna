@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/walksync.h"
+#include "rendering/common/swayscope.h"
 
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -559,6 +560,9 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				}
 				auto const blending{walk_blending_enabled()};
 				m_indirectchanging = false;
+				// the draws recorded take the block of the model as the walk leaves it: a tree sways in them as in the draws of
+				// the walk itself
+				sway_scope const swaying{model_ubs.swaying, model};
 				::glPushMatrix();
 				::glLoadIdentity();
 				model->Root->fSquareDist = bandmin;
@@ -733,6 +737,8 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 					}
 					auto const blending{Helper.walk_blending_enabled()};
 					Helper.m_indirectchanging = false;
+					// in the block of the helper, which its draws are recorded with
+					sway_scope const swaying{Helper.model_ubs.swaying, model};
 					::glPushMatrix();
 					::glLoadIdentity();
 					model->Root->fSquareDist = bandmin;
@@ -870,6 +876,8 @@ void scene_walk::Replay_Walk(walk_band const &Walk, bool const Shadows)
 		// the parameters of the material go with the shadows too: a material which moves its vertices in a vertex shader of its own
 		// reads them there (vat_speed of mat_vat.vert, without which its shadow stands still); the common shadow programs don't
 		std::memcpy(&draw.ubs.param[0], &walked.param[0], sizeof(draw.ubs.param));
+		// and whether the model sways in the wind, which the walk tells by the model walked: in the shadows as well
+		draw.ubs.swaying = walked.swaying;
 		if (false == Shadows)
 		{
 			draw.ubs.opacity = walked.opacity;
