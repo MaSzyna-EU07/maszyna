@@ -94,402 +94,480 @@ std::string const *step_signature( std::string const &Op );
 // sprawdzenie zapisu argumentów klocka
 bool valid_step( std::string const &Op, std::vector<std::string> const &Words, std::string &Reason );
 
+// ---- rozbiór pliku danych
+
+// stan rozbioru pliku: słowa pliku, bieżące położenie i lista błędów
+struct TokenReader {
+    std::vector<std::string> const &tokens;
+    std::string const &source;
+    std::vector<std::string> &errors;
+    std::size_t index { 0 };
+
+    bool more() const { return index < tokens.size(); }
+    // kolejne słowo pliku; tylko gdy more()
+    std::string const &next() { return tokens[ index++ ]; }
+    void report( std::string const &entry, std::string const &reason ) const {
+        errors.push_back( "Bad cantilever file \"" + source + "\"" + ( entry.empty() ? "" : ", " + entry ) + ": " + reason );
+    }
+    // kolejna liczba wpisu; brak albo zły zapis psują wpis
+    void number( double &value, bool &good ) {
+        if( index >= tokens.size() || false == to_number( tokens[ index ], value ) ) { good = false; return; }
+        ++index;
+    }
+    // kolejne słowo wpisu; brak psuje wpis
+    void text( std::string &value, bool &good ) {
+        if( index < tokens.size() ) { value = tokens[ index++ ]; } else { good = false; }
+    }
+    // ścieżka modelu: kolejne słowo wpisu, z ukośnikami w jedną stronę
+    void path( std::string &value, bool &good ) {
+        text( value, good );
+        std::ranges::replace( value, '\\', '/' );
+    }
+    // kolejne liczby wpisu, do słowa, które liczbą nie jest; lista bez żadnej liczby psuje wpis
+    void numberList( std::vector<double> &values, bool &good ) {
+        double value { 0.0 };
+        while( index < tokens.size() && to_number( tokens[ index ], value ) ) { values.push_back( value ); ++index; }
+        if( values.empty() ) { good = false; }
+    }
+    // pominięcie reszty zepsutego wpisu
+    void skip() {
+        while( index < tokens.size() && !block_ends.contains( tokens[ index ] ) && !block_starts.contains( tokens[ index ] ) ) { ++index; }
+        if( index < tokens.size() && block_ends.contains( tokens[ index ] ) ) { ++index; }
+    }
+};
+
+// jak skończył się rozbiór treści wpisu
+struct BlockState {
+    bool good { true };     // żadnej wartości nie zabrakło i żadna nie była zła
+    bool closed { false };  // wpis doszedł do swojego słowa końcowego
+};
+
+// treść wpisu słowo po słowie, do słowa końcowego. parseKey rozbiera jedno słowo kluczowe z jego wartościami i zwraca
+// false, gdy go nie zna
+template <typename KeyParser>
+BlockState readBlock( TokenReader &reader, std::string const &entry, std::string const &ending, KeyParser const &parseKey, bool const good = true ) {
+    BlockState state { good, false };
+    while( reader.more() && state.good && false == state.closed ) {
+        auto const &key { reader.next() };
+        if( key == ending ) { state.closed = true; }
+        else if( false == parseKey( key, state.good ) ) { reader.report( entry, "unknown keyword \"" + key + "\"" ); state.good = false; --reader.index; }
+    }
+    return state;
+}
+
+// zgłoszenie wpisu zepsutego albo niezamkniętego i pominięcie jego reszty; zła wartość nie jest zgłaszana, gdy ostatni
+// błąd na liście dotyczy tego samego wpisu
+void rejectBlock( TokenReader &reader, BlockState const &state, std::string const &entry, std::string const &ending ) {
+    if( state.good ) { reader.report( entry, "missing \"" + ending + "\"" ); } else if( reader.errors.empty() || reader.errors.back().find( entry ) == std::string::npos ) { reader.report( entry, "bad or missing value" ); }
+    reader.skip();
+}
+
+// to samo dla wpisów bramek, w których zła wartość jest zgłaszana zawsze
+void rejectGantryBlock( TokenReader &reader, BlockState const &state, std::string const &entry, std::string const &ending ) {
+    if( state.good ) { reader.report( entry, "missing \"" + ending + "\"" ); } else { reader.report( entry, "bad or missing value" ); }
+    reader.skip();
+}
+
+void partPoint( TokenReader &reader, cantilever_part &part, bool &good ) {
+    if( false == reader.more() ) { good = false; return; }
+    auto const &name { reader.next() };
+    double y { 0.0 };
+    double z { 0.0 };
+    reader.number( y, good ); reader.number( z, good );
+    part.points[ name ] = { y, z };
+}
+
+// składowa X punktu (wzdłuż toru): pointx <nazwa> <x>
+void partPointX( TokenReader &reader, cantilever_part &part, bool &good ) {
+    if( false == reader.more() ) { good = false; return; }
+    auto const &name { reader.next() };
+    double x { 0.0 };
+    reader.number( x, good );
+    part.points_x[ name ] = x;
+}
+
+void partMember( TokenReader &reader, cantilever_part &part, bool &good ) {
+    cantilever_member member;
+    reader.text( member.part, good );
+    for( auto &value : member.position ) { reader.number( value, good ); }
+    reader.number( member.yaw, good );
+    if( good ) { part.members.push_back( member ); }
+}
+
+bool partKey( TokenReader &reader, cantilever_part &part, std::string const &key, bool &good ) {
+    if( key == "kind" ) { reader.text( part.kind, good ); }
+    else if( key == "length" ) { reader.number( part.length, good ); }
+    else if( key == "clearance" ) { reader.number( part.clearance, good ); }
+    else if( key == "pin" ) { reader.number( part.pin, good ); }
+    else if( key == "radius" ) { reader.number( part.radius, good ); }
+    else if( key == "model" ) { reader.text( part.model, good ); }
+    else if( key == "girth" ) { reader.number( part.girth, good ); }
+    else if( key == "eye" ) { reader.number( part.eye, good ); }
+    else if( key == "hook" ) { reader.number( part.hook[ 0 ], good ); reader.number( part.hook[ 1 ], good ); }
+    else if( key == "end" ) { reader.number( part.end[ 0 ], good ); reader.number( part.end[ 1 ], good ); }
+    else if( key == "point" ) { partPoint( reader, part, good ); }
+    else if( key == "pointx" ) { partPointX( reader, part, good ); }
+    else if( key == "member" ) { partMember( reader, part, good ); }
+    else if( key == "holes" ) { reader.numberList( part.holes, good ); }
+    else { return false; }
+    return true;
+}
+
+void parsePart( TokenReader &reader, std::map<std::string, cantilever_part> &parts ) {
+    if( false == reader.more() ) { reader.report( "", "\"part\" without a name" ); return; }
+    cantilever_part part;
+    part.name = reader.next();
+    auto const entry { "part \"" + part.name + "\"" };
+    auto const state { readBlock( reader, entry, "endpart", [ &reader, &part ]( std::string const &word, bool &valid ) { return partKey( reader, part, word, valid ); } ) };
+    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpart" ); return; }
+    if( parts.contains( part.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
+    parts.emplace( part.name, part );
+}
+
+void registrationItem( TokenReader &reader, cantilever_registration &registration, bool &good ) {
+    cantilever_item item;
+    reader.text( item.part, good );
+    for( auto &value : item.position ) { reader.number( value, good ); }
+    for( auto &value : item.rotation ) { reader.number( value, good ); }
+    if( good ) { registration.items.push_back( item ); }
+}
+
+bool registrationKey( TokenReader &reader, cantilever_registration &registration, std::string const &key, bool &good ) {
+    if( key == "tube" ) { reader.number( registration.tube, good ); }
+    else if( key == "clamp" ) { reader.number( registration.clamp, good ); }
+    else if( key == "item" ) { registrationItem( reader, registration, good ); }
+    else { return false; }
+    return true;
+}
+
+void parseRegistration( TokenReader &reader, std::map<std::string, cantilever_registration> &registrations ) {
+    if( false == reader.more() ) { reader.report( "", "\"registration\" without a name" ); return; }
+    cantilever_registration registration;
+    registration.name = reader.next();
+    auto const entry { "registration \"" + registration.name + "\"" };
+    auto const state { readBlock( reader, entry, "endregistration",
+        [ &reader, &registration ]( std::string const &word, bool &valid ) { return registrationKey( reader, registration, word, valid ); } ) };
+    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endregistration" ); return; }
+    if( registrations.contains( registration.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
+    registrations.emplace( registration.name, registration );
+}
+
+void schemeMount( TokenReader &reader, cantilever_scheme &scheme, std::string const &entry, bool &good ) {
+    auto const which { reader.more() ? reader.next() : std::string() };
+    if( which == "stay" ) { reader.number( scheme.mount_stay, good ); }
+    else if( which == "strut" ) { reader.number( scheme.mount_strut, good ); }
+    else if( which == "steady" ) { reader.number( scheme.mount_steady, good ); scheme.steady_mounted = true; }
+    else { reader.report( entry, "unknown mount \"" + which + "\"" ); good = false; }
+}
+
+void schemeRole( TokenReader &reader, cantilever_scheme &scheme, bool &good ) {
+    if( reader.index + 1 < reader.tokens.size() ) { scheme.roles[ reader.tokens[ reader.index ] ] = reader.tokens[ reader.index + 1 ]; reader.index += 2; } else { good = false; }
+}
+
+bool schemeKey( TokenReader &reader, cantilever_scheme &scheme, std::string const &entry, std::string const &key, bool &good ) {
+    if( key == "reach" ) { reader.number( scheme.reach_min, good ); reader.number( scheme.reach_max, good ); }
+    else if( key == "height" ) { reader.number( scheme.height, good ); }
+    else if( key == "registration" ) { reader.text( scheme.registration, good ); }
+    else if( key == "assembly" ) { reader.text( scheme.assembly, good ); }
+    else if( key == "tube_steps" ) { reader.numberList( scheme.tube_steps, good ); std::ranges::sort( scheme.tube_steps ); }
+    else if( key == "tube_prefer" ) { reader.number( scheme.tube_prefer, good ); }
+    else if( key == "mount" ) { schemeMount( reader, scheme, entry, good ); }
+    else if( key == "role" ) { schemeRole( reader, scheme, good ); }
+    else { return false; }
+    return true;
+}
+
+void parseScheme( TokenReader &reader, std::map<std::pair<int, int>, cantilever_scheme> &schemes ) {
+    cantilever_scheme scheme;
+    auto good { true };
+    double card { 0.0 };
+    double execution { 0.0 };
+    auto const &tokens { reader.tokens };
+    auto const name { ( reader.index < tokens.size() ? tokens[ reader.index ] : std::string() ) + ( reader.index + 1 < tokens.size() ? " " + tokens[ reader.index + 1 ] : std::string() ) };
+    auto const entry { "scheme \"" + name + "\"" };
+    reader.number( card, good );
+    reader.number( execution, good );
+    scheme.card = static_cast<int>( card );
+    scheme.execution = static_cast<int>( execution );
+    auto const state { readBlock( reader, entry, "endscheme",
+        [ &reader, &scheme, &entry ]( std::string const &word, bool &valid ) { return schemeKey( reader, scheme, entry, word, valid ); }, good ) };
+    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endscheme" ); return; }
+    auto const key { std::make_pair( scheme.card, scheme.execution ) };
+    if( schemes.contains( key ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
+    schemes.emplace( key, scheme );
+}
+
+bool poleKey( TokenReader &reader, cantilever_pole &pole, std::string const &key, bool &good ) {
+    if( key == "model" ) { reader.path( pole.model, good ); }
+    else if( key == "foundation" ) { reader.path( pole.foundation, good ); }
+    else if( key == "top" ) { reader.number( pole.top, good ); }
+    else if( key == "length" ) { reader.number( pole.length, good ); }
+    else if( key == "depth" ) { reader.number( pole.depth_top, good ); reader.number( pole.depth_base, good ); }
+    else if( key == "width" ) { reader.number( pole.width, good ); }
+    else if( key == "mount_max" ) { reader.number( pole.mount_max, good ); }
+    else if( key == "mount_min" ) { reader.number( pole.mount_min, good ); pole.has_mount_min = true; }
+    else if( key == "turn" ) { reader.number( pole.turn, good ); }
+    else if( key == "drop" ) { reader.text( pole.drop, good ); }
+    else if( key == "strut" ) { reader.text( pole.strut, good ); }
+    else if( key == "stay" ) { reader.text( pole.stay, good ); }
+    else if( key == "steady" ) { reader.text( pole.steady, good ); }
+    else if( key == "console" ) { reader.text( pole.console, good ); }
+    else if( key == "steady_console" ) { reader.text( pole.steady_console, good ); }
+    else { return false; }
+    return true;
+}
+
+void parsePole( TokenReader &reader, std::map<std::string, cantilever_pole> &poles ) {
+    if( false == reader.more() ) { reader.report( "", "\"pole\" without a name" ); return; }
+    cantilever_pole pole;
+    pole.name = reader.next();
+    auto const entry { "pole \"" + pole.name + "\"" };
+    auto const state { readBlock( reader, entry, "endpole", [ &reader, &pole ]( std::string const &word, bool &valid ) { return poleKey( reader, pole, word, valid ); } ) };
+    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpole" ); return; }
+    if( pole.length <= 0.0 || pole.depth_top <= 0.0 || pole.depth_base <= 0.0 ) {
+        reader.report( entry, R"(needs "length" and both "depth" values above zero)" ); return;
+    }
+    if( poles.contains( pole.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
+    poles.emplace( pole.name, pole );
+}
+
+bool mountKey( TokenReader &reader, cantilever_mount &mount, std::string const &key, bool &good ) {
+    if( key == "back" ) { reader.text( mount.back, good ); }
+    else if( key == "console" ) { mount.console = true; reader.number( mount.console_x[ 0 ], good ); reader.number( mount.console_x[ 1 ], good ); reader.number( mount.console_face, good ); }
+    else if( key == "hinge" ) { reader.text( mount.hinge, good ); reader.number( mount.hinge_eye[ 0 ], good ); reader.number( mount.hinge_eye[ 1 ], good ); }
+    else if( key == "rod" ) { reader.text( mount.rod, good ); }
+    else if( key == "twin" ) { reader.text( mount.twin, good ); }
+    else if( key == "axis" || key == "eye" ) { reader.number( mount.point[ 0 ], good ); reader.number( mount.point[ 1 ], good ); }
+    else { return false; }
+    return true;
+}
+
+void parseMount( TokenReader &reader, std::map<std::string, cantilever_mount> &mounts ) {
+    if( false == reader.more() ) { reader.report( "", "\"mount\" without a name" ); return; }
+    cantilever_mount mount;
+    mount.name = reader.next();
+    auto const entry { "mount \"" + mount.name + "\"" };
+    auto const state { readBlock( reader, entry, "endmount", [ &reader, &mount ]( std::string const &word, bool &valid ) { return mountKey( reader, mount, word, valid ); } ) };
+    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endmount" ); return; }
+    if( mounts.contains( mount.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
+    mounts.emplace( mount.name, mount );
+}
+
+bool mastKey( TokenReader &reader, gantry_mast &mast, std::string const &key, bool &good ) {
+    if( key == "model" ) { reader.path( mast.model, good ); }
+    else if( key == "width" ) { reader.number( mast.width, good ); }
+    else if( key == "length" ) { reader.number( mast.length, good ); }
+    else if( key == "height" ) { reader.number( mast.height, good ); }
+    else if( key == "mount" ) { reader.number( mast.mount_low, good ); reader.number( mast.mount_high, good ); }
+    else if( key == "offset" ) { reader.number( mast.offset, good ); }
+    else if( key == "through" ) { mast.through = true; }
+    else if( key == "end" ) { mast.through = false; }
+    else if( key == "strut" ) { reader.text( mast.strut, good ); }
+    else if( key == "stay" ) { reader.text( mast.stay, good ); }
+    else if( key == "steady" ) { reader.text( mast.steady, good ); }
+    else if( key == "below_beam" ) { reader.number( mast.below_beam, good ); }
+    else { return false; }
+    return true;
+}
+
+// słup bramki z mocowaniami wysięgnika to też słup dla wysięgników (pod tą samą nazwą): bez modelu - stawia go
+// bramka; głębokość w stronę toru to wymiar wzdłuż dźwigara, mocowania najwyżej pod dźwigarem dolnego poziomu
+cantilever_pole gantryPole( gantry_mast const &mast ) {
+    cantilever_pole pole;
+    pole.name = mast.name;
+    pole.gantry = true;
+    pole.top = mast.height;
+    pole.length = mast.height;
+    // ściana słupa od strony toru tam, gdzie kończy się dźwigar (gantry_beam_ends: oś + offset) - zgłoszenie 2026-10-22:
+    // z length (0,60) mocowania stały ~0,18 m przed ścianą słupa
+    auto const depth { mast.offset > 0.0 ? 2.0 * mast.offset : mast.length };
+    pole.depth_top = depth;
+    pole.depth_base = depth;
+    pole.mast_low = mast.mount_low;
+    pole.mast_high = mast.mount_high > 0.0 ? mast.mount_high : mast.mount_low;
+    pole.below_beam = mast.below_beam;
+    pole.mount_max = mast.mount_low - mast.below_beam;
+    pole.strut = mast.strut;
+    pole.stay = mast.stay;
+    pole.steady = mast.steady;
+    return pole;
+}
+
+// konstrukcje bramek: mast <nazwa> model … endmast, beam <nazwa> model … endbeam
+void parseMast( TokenReader &reader, std::map<std::string, gantry_mast> &masts, std::map<std::string, cantilever_pole> &poles ) {
+    if( false == reader.more() ) { reader.report( "", "\"mast\" without a name" ); return; }
+    gantry_mast mast;
+    mast.name = reader.next();
+    auto const entry { "mast \"" + mast.name + "\"" };
+    auto const state { readBlock( reader, entry, "endmast", [ &reader, &mast ]( std::string const &word, bool &valid ) { return mastKey( reader, mast, word, valid ); } ) };
+    if( false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endmast" ); return; }
+    if( mast.model.empty() || mast.mount_low <= 0.0 ) { reader.report( entry, R"(needs "model" and "mount")" ); return; }
+    if( false == masts.emplace( mast.name, mast ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
+    if( mast.strut.empty() || mast.stay.empty() ) { return; }
+    if( false == poles.emplace( mast.name, gantryPole( mast ) ).second ) { reader.report( entry, "has the name of a pole, it can't carry cantilevers" ); }
+}
+
+bool beamKey( TokenReader &reader, gantry_beam &beam, std::string const &key, bool &good ) {
+    if( key == "model" ) { reader.path( beam.model, good ); }
+    else if( key == "span" ) { reader.number( beam.span, good ); }
+    else if( key == "drop" ) { reader.text( beam.drop, good ); }
+    else if( key == "single" ) { beam.single = true; }
+    else { return false; }
+    return true;
+}
+
+void parseBeam( TokenReader &reader, std::map<std::string, gantry_beam> &beams ) {
+    if( false == reader.more() ) { reader.report( "", "\"beam\" without a name" ); return; }
+    gantry_beam beam;
+    beam.name = reader.next();
+    auto const entry { "beam \"" + beam.name + "\"" };
+    auto const state { readBlock( reader, entry, "endbeam", [ &reader, &beam ]( std::string const &word, bool &valid ) { return beamKey( reader, beam, word, valid ); } ) };
+    if( false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endbeam" ); return; }
+    if( beam.model.empty() || beam.span <= 0.0 ) { reader.report( entry, R"(needs "model" and "span")" ); return; }
+    if( false == beams.emplace( beam.name, beam ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); }
+}
+
+// ile argumentów klocka "line" idzie za słowem sposobu
+std::size_t lineDirectionArguments( std::string const &how ) {
+    if( how == "dir" ) { return 2; }
+    if( how == "toward" || how == "along" ) { return 1; }
+    return 0;
+}
+
+// liczba argumentów z opisu klocka; "line" ma po punkcie początkowym jeden z trzech sposobów. false dla nieznanego klocka
+bool stepArgumentCount( TokenReader const &reader, std::string const &op, std::size_t &wanted ) {
+    if( op == "line" ) {
+        wanted = 3;
+        if( reader.index + 2 < reader.tokens.size() ) { wanted += lineDirectionArguments( reader.tokens[ reader.index + 2 ] ); }
+        return true;
+    }
+    auto const signature { step_signature( op ) };
+    if( signature == nullptr ) { return false; }
+    wanted = signature->size();
+    return true;
+}
+
+// argumenty jednego klocka; false, gdy klocek jest nieznany albo źle zapisany (błąd jest wtedy zgłoszony)
+bool readStep( TokenReader &reader, std::string const &entry, cantilever_step &step ) {
+    std::size_t wanted { 0 };
+    if( false == stepArgumentCount( reader, step.op, wanted ) ) { reader.report( entry, "unknown step \"" + step.op + "\"" ); return false; }
+    for( std::size_t word = 0; word < wanted && reader.more(); ++word ) { step.words.push_back( reader.next() ); }
+    if( std::string reason; step.words.size() != wanted || false == valid_step( step.op, step.words, reason ) ) {
+        reader.report( entry, "step \"" + step.op + "\": " + ( reason.empty() ? std::string( "missing arguments" ) : reason ) );
+        return false;
+    }
+    return true;
+}
+
+// pary "repeat" - "endrepeat": "repeat" dostaje indeks kroku za swoim "endrepeat". false dla "endrepeat" bez pary
+bool pairRepeat( cantilever_assembly &assembly, std::vector<std::size_t> &open, std::string const &op ) {
+    if( op == "repeat" ) { open.push_back( assembly.steps.size() ); }
+    if( op == "endrepeat" ) {
+        if( open.empty() ) { return false; }
+        assembly.steps[ open.back() ].end = assembly.steps.size() + 1;
+        open.pop_back();
+    }
+    return true;
+}
+
+// klocki sposobu składania, do słowa "endassembly"
+BlockState readSteps( TokenReader &reader, std::string const &entry, cantilever_assembly &assembly, std::vector<std::size_t> &open ) {
+    BlockState state;
+    while( reader.more() && state.good && false == state.closed ) {
+        cantilever_step step;
+        step.op = reader.next();
+        if( step.op == "endassembly" ) { state.closed = true; }
+        else if( false == readStep( reader, entry, step ) ) { state.good = false; }
+        else if( false == pairRepeat( assembly, open, step.op ) ) { reader.report( entry, R"("endrepeat" without "repeat")" ); state.good = false; }
+        else { assembly.steps.push_back( step ); }
+    }
+    return state;
+}
+
+void parseAssembly( TokenReader &reader, std::map<std::string, cantilever_assembly> &assemblies ) {
+    if( false == reader.more() ) { reader.report( "", "\"assembly\" without a name" ); return; }
+    cantilever_assembly assembly;
+    assembly.name = reader.next();
+    auto const entry { "assembly \"" + assembly.name + "\"" };
+    std::vector<std::size_t> open;
+    auto const state { readSteps( reader, entry, assembly, open ) };
+    if( false == state.good || false == state.closed ) {
+        if( state.good ) { reader.report( entry, "missing \"endassembly\"" ); }
+        reader.skip();
+        return;
+    }
+    if( false == open.empty() ) { reader.report( entry, R"("repeat" without "endrepeat")" ); return; }
+    if( assemblies.contains( assembly.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
+    assemblies.emplace( assembly.name, assembly );
+}
+
+void parseModels( TokenReader &reader, std::string &models ) {
+    if( false == reader.more() ) { reader.report( "", "\"models\" without a path" ); return; }
+    models = reader.next();
+    std::ranges::replace( models, '\\', '/' );
+    if( models.back() != '/' ) { models += '/'; }
+}
+
+bool rulesKey( TokenReader &reader, cantilever_rules &rules, std::string const &key, bool &good ) {
+    if( key == "stay_gap" ) { reader.number( rules.stay_gap_min, good ); reader.number( rules.stay_gap, good ); reader.number( rules.stay_gap_max, good ); }
+    else if( key == "clamp_margin" ) { reader.number( rules.clamp_margin, good ); }
+    else if( key == "cord_clamp_inset" ) { reader.number( rules.cord_clamp_inset, good ); }
+    else if( key == "umbrella_spread" ) { reader.number( rules.umbrella_spread, good ); }
+    else { return false; }
+    return true;
+}
+
+// ustawienia zmieniają się tylko wtedy, gdy cały wpis jest dobry
+void parseRules( TokenReader &reader, cantilever_rules &rules ) {
+    auto changed { rules };
+    auto const state { readBlock( reader, "rules", "endrules", [ &reader, &changed ]( std::string const &word, bool &valid ) { return rulesKey( reader, changed, word, valid ); } ) };
+    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, "rules", "endrules" ); return; }
+    rules = changed;
+}
+
+// spójność: schemat ma wskazywać istniejące części i zestaw ramion
+void checkSchemes( TokenReader const &reader, std::map<std::pair<int, int>, cantilever_scheme> const &schemes, std::map<std::string, cantilever_registration> const &registrations,
+    std::map<std::string, cantilever_assembly> const &assemblies, std::map<std::string, cantilever_part> const &parts ) {
+    for( auto const &scheme : schemes ) {
+        auto const entry { "scheme \"" + std::to_string( scheme.second.card ) + " " + std::to_string( scheme.second.execution ) + "\"" };
+        if( false == scheme.second.registration.empty() && !registrations.contains( scheme.second.registration ) ) { reader.report( entry, "unknown registration \"" + scheme.second.registration + "\"" ); }
+        if( !assemblies.contains( scheme.second.assembly ) ) { reader.report( entry, "unknown assembly \"" + scheme.second.assembly + "\"" ); }
+        for( auto const &role : scheme.second.roles ) {
+            if( !parts.contains( role.second ) ) { reader.report( entry, "role \"" + role.first + "\" uses unknown part \"" + role.second + "\"" ); }
+        }
+    }
+}
+
+// spójność: składniki zestawów ramion mają być częściami katalogu
+void checkMembers( TokenReader const &reader, std::map<std::string, cantilever_part> const &parts ) {
+    for( auto const &part : parts ) {
+        for( auto const &member : part.second.members ) {
+            if( !parts.contains( member.part ) ) { reader.report( "part \"" + part.first + "\"", "member uses unknown part \"" + member.part + "\"" ); }
+        }
+    }
+}
+
 } // namespace
 
 void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::string const &Source, std::vector<std::string> &Errors ) {
 
-    auto const count { Tokens.size() };
-    std::size_t index { 0 };
-    auto const report = [ & ]( std::string const &Entry, std::string const &Reason ) {
-        Errors.push_back( "Bad cantilever file \"" + Source + "\"" + ( Entry.empty() ? "" : ", " + Entry ) + ": " + Reason );
-    };
-    // kolejna liczba wpisu; brak albo zły zapis psują wpis
-    auto const number = [ & ]( double &Value, bool &Good ) {
-        if( index >= count || false == to_number( Tokens[ index ], Value ) ) { Good = false; return; }
-        ++index;
-    };
-    // pominięcie reszty zepsutego wpisu
-    auto const skip = [ & ]() {
-        while( index < count && !block_ends.contains( Tokens[ index ] ) && !block_starts.contains( Tokens[ index ] ) ) { ++index; }
-        if( index < count && block_ends.contains( Tokens[ index ] ) ) { ++index; }
-    };
-
-    while( index < count ) {
-        auto const token { Tokens[ index++ ] };
-
-        if( token == "part" ) {
-            if( index >= count ) { report( "", "\"part\" without a name" ); break; }
-            cantilever_part part;
-            part.name = Tokens[ index++ ];
-            auto const entry { "part \"" + part.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endpart" ) { closed = true; break; }
-                if( key == "kind" ) { if( index < count ) { part.kind = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "length" ) { number( part.length, good ); }
-                else if( key == "clearance" ) { number( part.clearance, good ); }
-                else if( key == "pin" ) { number( part.pin, good ); }
-                else if( key == "radius" ) { number( part.radius, good ); }
-                else if( key == "model" ) { if( index < count ) { part.model = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "girth" ) { number( part.girth, good ); }
-                else if( key == "eye" ) { number( part.eye, good ); }
-                else if( key == "hook" ) { number( part.hook[ 0 ], good ); number( part.hook[ 1 ], good ); }
-                else if( key == "end" ) { number( part.end[ 0 ], good ); number( part.end[ 1 ], good ); }
-                else if( key == "point" ) {
-                    if( index < count ) {
-                        auto const name { Tokens[ index++ ] };
-                        double y { 0.0 };
-                        double z { 0.0 };
-                        number( y, good ); number( z, good );
-                        part.points[ name ] = { y, z };
-                    }
-                    else { good = false; }
-                }
-                else if( key == "pointx" ) {
-                    // składowa X punktu (wzdłuż toru): pointx <nazwa> <x>
-                    if( index < count ) {
-                        auto const name { Tokens[ index++ ] };
-                        double x { 0.0 };
-                        number( x, good );
-                        part.points_x[ name ] = x;
-                    }
-                    else { good = false; }
-                }
-                else if( key == "member" ) {
-                    cantilever_member member;
-                    if( index < count ) { member.part = Tokens[ index++ ]; } else { good = false; }
-                    for( auto &value : member.position ) { number( value, good ); }
-                    number( member.yaw, good );
-                    if( good ) { part.members.push_back( member ); }
-                }
-                else if( key == "holes" ) {
-                    double value { 0.0 };
-                    while( index < count && to_number( Tokens[ index ], value ) ) { part.holes.push_back( value ); ++index; }
-                    if( part.holes.empty() ) { good = false; }
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endpart\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( m_parts.contains( part.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_parts.emplace( part.name, part );
-            continue;
-        }
-
-        if( token == "registration" ) {
-            if( index >= count ) { report( "", "\"registration\" without a name" ); break; }
-            cantilever_registration registration;
-            registration.name = Tokens[ index++ ];
-            auto const entry { "registration \"" + registration.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endregistration" ) { closed = true; break; }
-                if( key == "tube" ) { number( registration.tube, good ); }
-                else if( key == "clamp" ) { number( registration.clamp, good ); }
-                else if( key == "item" ) {
-                    cantilever_item item;
-                    if( index < count ) { item.part = Tokens[ index++ ]; } else { good = false; }
-                    for( auto &value : item.position ) { number( value, good ); }
-                    for( auto &value : item.rotation ) { number( value, good ); }
-                    if( good ) { registration.items.push_back( item ); }
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endregistration\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( m_registrations.contains( registration.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_registrations.emplace( registration.name, registration );
-            continue;
-        }
-
-        if( token == "scheme" ) {
-            cantilever_scheme scheme;
-            auto good { true };
-            double card { 0.0 };
-            double execution { 0.0 };
-            auto const name { ( index < count ? Tokens[ index ] : std::string() ) + ( index + 1 < count ? " " + Tokens[ index + 1 ] : std::string() ) };
-            auto const entry { "scheme \"" + name + "\"" };
-            number( card, good );
-            number( execution, good );
-            scheme.card = static_cast<int>( card );
-            scheme.execution = static_cast<int>( execution );
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endscheme" ) { closed = true; break; }
-                if( key == "reach" ) { number( scheme.reach_min, good ); number( scheme.reach_max, good ); }
-                else if( key == "height" ) { number( scheme.height, good ); }
-                else if( key == "registration" ) { if( index < count ) { scheme.registration = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "assembly" ) { if( index < count ) { scheme.assembly = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "tube_steps" ) {
-                    double value { 0.0 };
-                    while( index < count && to_number( Tokens[ index ], value ) ) { scheme.tube_steps.push_back( value ); ++index; }
-                    if( scheme.tube_steps.empty() ) { good = false; }
-                    std::sort( scheme.tube_steps.begin(), scheme.tube_steps.end() );
-                }
-                else if( key == "tube_prefer" ) { number( scheme.tube_prefer, good ); }
-                else if( key == "mount" ) {
-                    auto const which { index < count ? Tokens[ index++ ] : std::string() };
-                    if( which == "stay" ) { number( scheme.mount_stay, good ); }
-                    else if( which == "strut" ) { number( scheme.mount_strut, good ); }
-                    else if( which == "steady" ) { number( scheme.mount_steady, good ); scheme.steady_mounted = true; }
-                    else { report( entry, "unknown mount \"" + which + "\"" ); good = false; }
-                }
-                else if( key == "role" ) {
-                    if( index + 1 < count ) { scheme.roles[ Tokens[ index ] ] = Tokens[ index + 1 ]; index += 2; } else { good = false; }
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endscheme\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            auto const key { std::make_pair( scheme.card, scheme.execution ) };
-            if( m_schemes.contains( key ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_schemes.emplace( key, scheme );
-            continue;
-        }
-
-        if( token == "pole" || token == "mount" ) {
-            auto const ispole { token == "pole" };
-            if( index >= count ) { report( "", "\"" + token + "\" without a name" ); break; }
-            cantilever_pole pole;
-            cantilever_mount mount;
-            auto const name { Tokens[ index++ ] };
-            pole.name = name;
-            mount.name = name;
-            auto const entry { token + " \"" + name + "\"" };
-            auto const ending { ispole ? std::string( "endpole" ) : std::string( "endmount" ) };
-            auto good { true };
-            auto closed { false };
-            auto const text = [ & ]( std::string &Value ) { if( index < count ) { Value = Tokens[ index++ ]; } else { good = false; } };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == ending ) { closed = true; break; }
-                if( ispole ) {
-                    if( key == "model" ) { text( pole.model ); std::replace( pole.model.begin(), pole.model.end(), '\\', '/' ); }
-                    else if( key == "foundation" ) { text( pole.foundation ); std::replace( pole.foundation.begin(), pole.foundation.end(), '\\', '/' ); }
-                    else if( key == "top" ) { number( pole.top, good ); }
-                    else if( key == "length" ) { number( pole.length, good ); }
-                    else if( key == "depth" ) { number( pole.depth_top, good ); number( pole.depth_base, good ); }
-                    else if( key == "width" ) { number( pole.width, good ); }
-                    else if( key == "mount_max" ) { number( pole.mount_max, good ); }
-                    else if( key == "mount_min" ) { number( pole.mount_min, good ); pole.has_mount_min = true; }
-                    else if( key == "turn" ) { number( pole.turn, good ); }
-                    else if( key == "drop" ) { text( pole.drop ); }
-                    else if( key == "strut" ) { text( pole.strut ); }
-                    else if( key == "stay" ) { text( pole.stay ); }
-                    else if( key == "steady" ) { text( pole.steady ); }
-                    else if( key == "console" ) { text( pole.console ); }
-                    else if( key == "steady_console" ) { text( pole.steady_console ); }
-                    else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-                }
-                else {
-                    if( key == "back" ) { text( mount.back ); }
-                    else if( key == "console" ) { mount.console = true; number( mount.console_x[ 0 ], good ); number( mount.console_x[ 1 ], good ); number( mount.console_face, good ); }
-                    else if( key == "hinge" ) { text( mount.hinge ); number( mount.hinge_eye[ 0 ], good ); number( mount.hinge_eye[ 1 ], good ); }
-                    else if( key == "rod" ) { text( mount.rod ); }
-                    else if( key == "twin" ) { text( mount.twin ); }
-                    else if( key == "axis" || key == "eye" ) { number( mount.point[ 0 ], good ); number( mount.point[ 1 ], good ); }
-                    else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-                }
-            }
-            if( good && closed && ispole && ( pole.length <= 0.0 || pole.depth_top <= 0.0 || pole.depth_base <= 0.0 ) ) {
-                report( entry, R"(needs "length" and both "depth" values above zero)" ); continue;
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"" + ending + "\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( ispole ) {
-                if( m_poles.contains( name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-                m_poles.emplace( name, pole );
-            }
-            else {
-                if( m_mounts.contains( name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-                m_mounts.emplace( name, mount );
-            }
-            continue;
-        }
-
-        if( token == "mast" || token == "beam" ) {
-            // konstrukcje bramek: mast <nazwa> model … endmast, beam <nazwa> model … endbeam
-            auto const ismast { token == "mast" };
-            if( index >= count ) { report( "", "\"" + token + "\" without a name" ); break; }
-            gantry_mast mast;
-            gantry_beam beam;
-            auto const name { Tokens[ index++ ] };
-            mast.name = beam.name = name;
-            auto const entry { token + " \"" + name + "\"" };
-            auto const ending { ismast ? std::string( "endmast" ) : std::string( "endbeam" ) };
-            auto good { true };
-            auto closed { false };
-            auto const text = [ & ]( std::string &Value ) { if( index < count ) { Value = Tokens[ index++ ]; } else { good = false; } };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == ending ) { closed = true; break; }
-                if( key == "model" ) { text( ismast ? mast.model : beam.model ); auto &model { ismast ? mast.model : beam.model }; std::replace( model.begin(), model.end(), '\\', '/' ); }
-                else if( ismast && key == "width" ) { number( mast.width, good ); }
-                else if( ismast && key == "length" ) { number( mast.length, good ); }
-                else if( ismast && key == "height" ) { number( mast.height, good ); }
-                else if( ismast && key == "mount" ) { number( mast.mount_low, good ); number( mast.mount_high, good ); }
-                else if( ismast && key == "offset" ) { number( mast.offset, good ); }
-                else if( ismast && key == "through" ) { mast.through = true; }
-                else if( ismast && key == "end" ) { mast.through = false; }
-                else if( ismast && key == "strut" ) { text( mast.strut ); }
-                else if( ismast && key == "stay" ) { text( mast.stay ); }
-                else if( ismast && key == "steady" ) { text( mast.steady ); }
-                else if( ismast && key == "below_beam" ) { number( mast.below_beam, good ); }
-                else if( false == ismast && key == "span" ) { number( beam.span, good ); }
-                else if( false == ismast && key == "drop" ) { text( beam.drop ); }
-                else if( false == ismast && key == "single" ) { beam.single = true; }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"" + ending + "\"" ); } else { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( ismast ) {
-                if( mast.model.empty() || mast.mount_low <= 0.0 ) { report( entry, R"(needs "model" and "mount")" ); continue; }
-                if( false == m_masts.emplace( name, mast ).second ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-                // słup bramki z mocowaniami wysięgnika to też słup dla wysięgników (pod tą samą nazwą): bez modelu - stawia go
-                // bramka; głębokość w stronę toru to wymiar wzdłuż dźwigara, mocowania najwyżej pod dźwigarem dolnego poziomu
-                if( false == mast.strut.empty() && false == mast.stay.empty() ) {
-                    cantilever_pole pole;
-                    pole.name = name;
-                    pole.gantry = true;
-                    pole.top = mast.height;
-                    pole.length = mast.height;
-                    // ściana słupa od strony toru tam, gdzie kończy się dźwigar (gantry_beam_ends: oś + offset) - zgłoszenie 2026-10-22:
-                    // z length (0,60) mocowania stały ~0,18 m przed ścianą słupa
-                    pole.depth_top = pole.depth_base = mast.offset > 0.0 ? 2.0 * mast.offset : mast.length;
-                    pole.mast_low = mast.mount_low;
-                    pole.mast_high = mast.mount_high > 0.0 ? mast.mount_high : mast.mount_low;
-                    pole.below_beam = mast.below_beam;
-                    pole.mount_max = mast.mount_low - mast.below_beam;
-                    pole.strut = mast.strut;
-                    pole.stay = mast.stay;
-                    pole.steady = mast.steady;
-                    if( false == m_poles.emplace( name, pole ).second ) { report( entry, "has the name of a pole, it can't carry cantilevers" ); }
-                }
-            }
-            else {
-                if( beam.model.empty() || beam.span <= 0.0 ) { report( entry, R"(needs "model" and "span")" ); continue; }
-                if( false == m_beams.emplace( name, beam ).second ) { report( entry, "defined more than once, the first definition stays" ); }
-            }
-            continue;
-        }
-
-        if( token == "assembly" ) {
-            if( index >= count ) { report( "", "\"assembly\" without a name" ); break; }
-            cantilever_assembly assembly;
-            assembly.name = Tokens[ index++ ];
-            auto const entry { "assembly \"" + assembly.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            std::vector<std::size_t> open;
-            while( index < count && good ) {
-                cantilever_step step;
-                step.op = Tokens[ index++ ];
-                if( step.op == "endassembly" ) { closed = true; break; }
-                // liczba argumentów z opisu klocka; "line" ma po punkcie początkowym jeden z trzech sposobów
-                std::size_t wanted { 0 };
-                if( step.op == "line" ) {
-                    wanted = 3;
-                    if( index + 2 < count ) {
-                        auto const &how { Tokens[ index + 2 ] };
-                        wanted += ( how == "dir" ? 2 : ( how == "toward" || how == "along" ? 1 : 0 ) );
-                    }
-                }
-                else {
-                    auto const signature { step_signature( step.op ) };
-                    if( signature == nullptr ) { report( entry, "unknown step \"" + step.op + "\"" ); good = false; break; }
-                    wanted = signature->size();
-                }
-                for( std::size_t word = 0; word < wanted && index < count; ++word ) { step.words.push_back( Tokens[ index++ ] ); }
-                if( std::string reason; step.words.size() != wanted || false == valid_step( step.op, step.words, reason ) ) {
-                    report( entry, "step \"" + step.op + "\": " + ( reason.empty() ? std::string( "missing arguments" ) : reason ) );
-                    good = false; break;
-                }
-                if( step.op == "repeat" ) { open.push_back( assembly.steps.size() ); }
-                if( step.op == "endrepeat" ) {
-                    if( open.empty() ) { report( entry, R"("endrepeat" without "repeat")" ); good = false; break; }
-                    assembly.steps[ open.back() ].end = assembly.steps.size() + 1;
-                    open.pop_back();
-                }
-                assembly.steps.push_back( step );
-            }
-            if( good && closed && false == open.empty() ) { report( entry, R"("repeat" without "endrepeat")" ); continue; }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endassembly\"" ); }
-                skip();
-                continue;
-            }
-            if( m_assemblies.contains( assembly.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_assemblies.emplace( assembly.name, assembly );
-            continue;
-        }
-
-        if( token == "models" ) {
-            if( index >= count ) { report( "", "\"models\" without a path" ); break; }
-            m_models = Tokens[ index++ ];
-            std::replace( m_models.begin(), m_models.end(), '\\', '/' );
-            if( m_models.back() != '/' ) { m_models += '/'; }
-            continue;
-        }
-
-        if( token == "rules" ) {
-            auto good { true };
-            auto closed { false };
-            auto changed { rules };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endrules" ) { closed = true; break; }
-                if( key == "stay_gap" ) { number( changed.stay_gap_min, good ); number( changed.stay_gap, good ); number( changed.stay_gap_max, good ); }
-                else if( key == "clamp_margin" ) { number( changed.clamp_margin, good ); }
-                else if( key == "cord_clamp_inset" ) { number( changed.cord_clamp_inset, good ); }
-                else if( key == "umbrella_spread" ) { number( changed.umbrella_spread, good ); }
-                else { report( "rules", "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( "rules", "missing \"endrules\"" ); } else if( Errors.empty() || Errors.back().find( "rules" ) == std::string::npos ) { report( "rules", "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            rules = changed;
-            continue;
-        }
-
-        report( "", "unexpected token \"" + token + "\"" );
+    TokenReader reader { Tokens, Source, Errors };
+    while( reader.more() ) {
+        auto const &token { reader.next() };
+        if( token == "part" ) { parsePart( reader, m_parts ); }
+        else if( token == "registration" ) { parseRegistration( reader, m_registrations ); }
+        else if( token == "scheme" ) { parseScheme( reader, m_schemes ); }
+        else if( token == "pole" ) { parsePole( reader, m_poles ); }
+        else if( token == "mount" ) { parseMount( reader, m_mounts ); }
+        else if( token == "mast" ) { parseMast( reader, m_masts, m_poles ); }
+        else if( token == "beam" ) { parseBeam( reader, m_beams ); }
+        else if( token == "assembly" ) { parseAssembly( reader, m_assemblies ); }
+        else if( token == "models" ) { parseModels( reader, m_models ); }
+        else if( token == "rules" ) { parseRules( reader, rules ); }
+        else { reader.report( "", "unexpected token \"" + token + "\"" ); }
     }
-
-    // spójność: schemat ma wskazywać istniejące części i zestaw ramion
-    for( auto const &scheme : m_schemes ) {
-        auto const entry { "scheme \"" + std::to_string( scheme.second.card ) + " " + std::to_string( scheme.second.execution ) + "\"" };
-        if( false == scheme.second.registration.empty() && !m_registrations.contains( scheme.second.registration ) ) { report( entry, "unknown registration \"" + scheme.second.registration + "\"" ); }
-        if( !m_assemblies.contains( scheme.second.assembly ) ) { report( entry, "unknown assembly \"" + scheme.second.assembly + "\"" ); }
-        for( auto const &role : scheme.second.roles ) {
-            if( !m_parts.contains( role.second ) ) { report( entry, "role \"" + role.first + "\" uses unknown part \"" + role.second + "\"" ); }
-        }
-    }
-    for( auto const &part : m_parts ) {
-        for( auto const &member : part.second.members ) {
-            if( !m_parts.contains( member.part ) ) { report( "part \"" + part.first + "\"", "member uses unknown part \"" + member.part + "\"" ); }
-        }
-    }
+    checkSchemes( reader, m_schemes, m_registrations, m_assemblies, m_parts );
+    checkMembers( reader, m_parts );
 }
 
 bool cantilever_catalog::load( std::string const &Filename, std::vector<std::string> &Errors ) {
