@@ -45,6 +45,9 @@ struct statement {
 	parser_tape::state start;
 	// the index of its segment
 	std::uint32_t segment{0};
+	// a statement of a trainset (trainset, its vehicles, endtrainset) put into the region of its track, as the consist stands with no
+	// driver: a load by regions makes it with the package, in the order of the tape, when its region is one it starts with
+	bool vehicles{false};
 
 	friend bool operator==(statement const &, statement const &) = default;
 };
@@ -83,6 +86,11 @@ struct statement_table {
 	std::vector<statement> statements;
 	std::vector<context> contexts;
 	std::vector<region_binding> bindings;
+	// the regions a load by regions starts with: those around the vehicles of the scenery, with the regions bound to them; sorted
+	std::vector<std::uint64_t> start_regions;
+	// the events placed in regions which events of the whole package set off, each with its region, sorted by the name: a load by
+	// regions keeps a launch of one whose region isn't loaded until it is
+	std::vector<std::pair<std::string, std::uint64_t>> deferred_events;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one
@@ -92,22 +100,23 @@ struct statement_table {
 std::uint64_t statement_region(double X, double Z);
 // notes that the two regions hold objects of the same name. nothing for one region, or for a statement of the whole package (0)
 void bind_regions(statement_table &Table, std::uint64_t First, std::uint64_t Second);
-// adds the item to its table. when its name is taken and Recording is given, the regions of the earlier item of the name and of
-// this one are noted as bound. returns: false if the name was taken. the table has find(name) and insert(item), the items name()
-// and location()
-template <typename Table_, typename Item_>
-bool insert_binding(Table_ &Table, Item_ *Item, statement_table *Recording) {
-	Item_ const *earlier{Recording != nullptr ? Table.find(Item->name()) : nullptr};
+// adds the item to its table. when its name is taken and Noting is set, Repeated(earlier, item) is called with the earlier item of
+// the name, which keeps it. returns: false if the name was taken. the table has find(name) and insert(item), the items name()
+template <typename Table_, typename Item_, typename Repeated_>
+bool insert_noting(Table_ &Table, Item_ *Item, bool const Noting, Repeated_ const &Repeated) {
+	Item_ const *earlier{Noting ? Table.find(Item->name()) : nullptr};
 	if (true == Table.insert(Item))
 		return true;
 	if (earlier != nullptr && earlier != Item)
-		bind_regions(*Recording, statement_region(earlier->location().x, earlier->location().z), statement_region(Item->location().x, Item->location().z));
+		Repeated(*earlier, *Item);
 	return false;
 }
 // the regions the bindings join, in groups which have to load together: each group sorted, the groups by their first region
 std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Table);
+// the regions with all those bound to any of them by repeated names, sorted, each once. none (0) is left out
+std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions);
 // the table as bytes: the contexts with the bits of their numbers, then the statements, the offsets as differences, then the
-// bindings, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
+// bindings and the start regions, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
 std::string encode_statements(statement_table const &Table);
 // returns false, leaving the table as it was, if the bytes aren't a whole table
 bool decode_statements(std::string_view Bytes, statement_table &Table);

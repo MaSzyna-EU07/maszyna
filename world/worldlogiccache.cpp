@@ -191,8 +191,11 @@ bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uin
 		Offset = 0;
 	Segment = static_cast<std::uint32_t>(segment);
 	Item.segment = Segment;
-	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, index) || index >= Contexts)
+	std::uint64_t vehicles{0};
+	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, vehicles) || vehicles > 1
+	    || !get_varint(Bytes, Position, index) || index >= Contexts)
 		return false;
+	Item.vehicles = vehicles != 0;
 	Offset += delta;
 	Item.offset = Offset;
 	Item.context = static_cast<std::uint32_t>(index);
@@ -207,6 +210,34 @@ bool get_bindings(std::string_view const Bytes, std::size_t &Position, std::vect
 	for (auto &item : Bindings)
 		if (!get_varint(Bytes, Position, item.first) || !get_varint(Bytes, Position, item.second))
 			return false;
+	return true;
+}
+
+bool get_regions(std::string_view const Bytes, std::size_t &Position, std::vector<std::uint64_t> &Regions) {
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, Position, count) || count > Bytes.size())
+		return false;
+	Regions.resize(static_cast<std::size_t>(count));
+	for (auto &item : Regions)
+		if (!get_varint(Bytes, Position, item))
+			return false;
+	return true;
+}
+
+bool get_deferred(std::string_view const Bytes, std::size_t &Position, std::vector<std::pair<std::string, std::uint64_t>> &Events) {
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, Position, count) || count > Bytes.size())
+		return false;
+	Events.resize(static_cast<std::size_t>(count));
+	for (auto &[name, region] : Events) {
+		std::uint64_t length{0};
+		if (!get_varint(Bytes, Position, length) || length > Bytes.size() - Position)
+			return false;
+		name.assign(Bytes.substr(Position, static_cast<std::size_t>(length)));
+		Position += static_cast<std::size_t>(length);
+		if (!get_varint(Bytes, Position, region))
+			return false;
+	}
 	return true;
 }
 
@@ -256,6 +287,22 @@ std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Tab
 	return result;
 }
 
+std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions) {
+	std::erase(Regions, std::uint64_t{0});
+	std::ranges::sort(Regions);
+	// the groups are apart, so what one of them adds touches no other
+	auto const asked{Regions};
+	for (auto const &group : bound_regions(Table)) {
+		auto const touches{std::ranges::any_of(group, [&asked](std::uint64_t const Region) { return std::ranges::binary_search(asked, Region); })};
+		if (touches)
+			Regions.insert(Regions.end(), group.begin(), group.end());
+	}
+	std::ranges::sort(Regions);
+	auto const [first, last]{std::ranges::unique(Regions)};
+	Regions.erase(first, last);
+	return Regions;
+}
+
 std::uint32_t statement_table::context_index(context const &Context) {
 	if (contexts.empty() || !(contexts.back() == Context))
 		contexts.push_back(Context);
@@ -278,6 +325,7 @@ std::string encode_statements(statement_table const &Table) {
 		segment = item.segment;
 		put_varint(bytes, item.offset - previous);
 		put_varint(bytes, item.region);
+		put_varint(bytes, item.vehicles ? 1 : 0);
 		put_varint(bytes, item.context);
 		put_tape_state(bytes, item.start);
 		previous = item.offset;
@@ -286,6 +334,15 @@ std::string encode_statements(statement_table const &Table) {
 	for (auto const &item : Table.bindings) {
 		put_varint(bytes, item.first);
 		put_varint(bytes, item.second);
+	}
+	put_varint(bytes, Table.start_regions.size());
+	for (auto const region : Table.start_regions)
+		put_varint(bytes, region);
+	put_varint(bytes, Table.deferred_events.size());
+	for (auto const &[name, region] : Table.deferred_events) {
+		put_varint(bytes, name.size());
+		bytes += name;
+		put_varint(bytes, region);
 	}
 	return bytes;
 }
@@ -308,7 +365,8 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 	for (auto &item : result.statements)
 		if (!get_statement(Bytes, position, offset, segment, result.contexts.size(), item))
 			return false;
-	if (!get_bindings(Bytes, position, result.bindings))
+	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions)
+	    || !get_deferred(Bytes, position, result.deferred_events))
 		return false;
 	if (position != Bytes.size())
 		return false;

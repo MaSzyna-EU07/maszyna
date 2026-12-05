@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 
 #include <chrono>
+#include <map>
 #include <memory>
 
 namespace simulation {
@@ -26,8 +27,32 @@ struct deserializer_state {
 	parser_tape::writer recorder;
 	// the statements of the scenery on the tape being recorded, with their regions
 	world_logic_cache::statement_table statements;
+	// the statement of each event recorded, by its name; npos for a name more than one statement gives
+	std::unordered_map<std::string, std::size_t> eventstatements;
+	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles, and whether
+	// any of those keeps regions loaded (simulation::keeps_regions)
+	struct recorded_trainset {
+		std::size_t first { 0 };
+		std::size_t last { 0 };
+		std::vector<std::uint64_t> regions;
+		bool keeps { false };
+	};
+	std::vector<recorded_trainset> trainsets;
+	std::size_t trainsetstart { 0 };
+	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
+	struct binding_source {
+		std::string_view reason;
+		std::string name;
+		std::uint64_t first { 0 };
+		std::uint64_t second { 0 };
+	};
+	std::vector<binding_source> bindingsources;
+	// the pairs of regions holding nodes of the same name, bound at the write only when something refers to that name
+	std::vector<binding_source> repeatednames;
+	// the statements isolated ... endisolated recorded, with the regions of their tracks
+	std::vector<std::pair<std::size_t, std::vector<std::uint64_t>>> isolatedstatements;
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
-	// the tape, or of EU07_WORLD_REPLAY_ORDER), the place in it, the segment the reader is on, and the reader
+	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
 	std::vector<world_logic_cache::segment> segments;
 	std::vector<std::size_t> order;
@@ -36,6 +61,8 @@ struct deserializer_state {
 	parser_tape::reader replayer;
 	bool recording { false };
 	bool replaying { false };
+	// loaded by regions (world.regions): some regions were left out, so nothing made of the whole scenery may be written
+	bool partial { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
 	cParser input;
@@ -77,6 +104,9 @@ public:
 	// everything else the included template defines is left out, and takes effect when the saved scenery is loaded.
 	// Context: placement in effect at the location of the directive. returns: number of created models and of skipped statements
 	std::pair<int, int> preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance);
+	// with world.regions: loads from the logic cache the regions around the vehicles which aren't loaded yet, looking once a second of
+	// the simulation time, so every run looks at the same moments. nothing once all are loaded, nor for a scenery loaded whole
+	void update_regions( double Deltatime );
 
 private:
 // methods
@@ -88,6 +118,12 @@ private:
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // replays the statements of the tape in the order of the state
     bool deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
+    // replays the statement of the table of the state, of the given index
+    void replay_statement( deserializer_state &State, std::size_t Index );
+    // with world.regions: keeps the state of a load by regions for the regions left out, if there are any
+    void keep_regions( std::shared_ptr<deserializer_state> const &State );
+    // replays the statements of the regions, in the order of the tape, and initializes what they made
+    void load_regions( std::vector<std::uint64_t> const &Regions );
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );
@@ -137,14 +173,21 @@ private:
     glm::dvec3 transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad );
     void export_nodes_to_stream( std::ostream &, bool Dirty ) const;
     // adds the node to its table. when the name is taken and the logic cache is being recorded, the regions of the two nodes are
-    // noted as bound (world_logic_cache::insert_binding), for the nodes which go into the region as their statement is read: the
+    // noted (world_logic_cache::insert_noting), to be bound if something refers to the name, for the nodes which go into the region as their statement is read: the
     // tracks, the traction, the memory cells, the sounds and the model instances. returns: false if the name was taken
     template <typename Table_, typename Item_>
     bool insert_named( Table_ &Table, Item_ *Item );
 
 // members
-    // the statement table of the logic cache being recorded, while deserialize_continue() runs; nullptr otherwise
-    world_logic_cache::statement_table *m_recording { nullptr };
+    // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
+    deserializer_state *m_recording { nullptr };
+    // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
+    // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
+    struct region_source {
+        std::shared_ptr<deserializer_state> state;
+        std::map<std::uint64_t, std::vector<std::size_t>> waiting;
+        double sincecheck { 0.0 };
+    } m_regions;
 };
 
 } // simulation
