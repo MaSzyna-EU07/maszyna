@@ -172,6 +172,73 @@ vehicle_table::update_coupler_physics() const {
     }
 }
 
+// the constants of the physics of each vehicle and the vehicles next to it, on the threads of worker_pool: a vehicle
+// changes only its own, and the others are looked at where they are, which nothing changes here (the wires of
+// update_traction() don't count). so the results are those of doing the vehicles one after another. then the facts of
+// each vehicle the loops of update() go by (vehicle_facts), once the places of all of them are known. a thread for each
+// VEHICLES_PER_THREAD vehicles, up to all the cores: with fewer, waking the threads takes longer than the work
+void
+vehicle_table::update_neighbours_and_facts() {
+
+    std::size_t constexpr VEHICLES_PER_PART { 16 };
+    std::size_t constexpr VEHICLES_PER_THREAD { 64 };
+    auto const itemcount { m_items.size() };
+    auto const parts { ( itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
+    m_facts.resize( itemcount );
+    auto const part = [ this, itemcount ]( std::size_t const Part ) {
+        auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
+        for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
+            auto *vehicle { m_items[ index ] };
+            vehicle->m_tableindex = static_cast<std::uint32_t>( index );
+            if( false == vehicle->bEnabled ) { continue; }
+            vehicle->physics->ComputeConstans();
+            vehicle->update_neighbours();
+        }
+    };
+    auto const factpart = [ this, itemcount ]( std::size_t const Part ) {
+        auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
+        for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
+            take_facts( index );
+        }
+    };
+    if( auto const threads { std::min( { worker_pool::capacity(), parts, itemcount / VEHICLES_PER_THREAD } ) }; threads > 1 ) {
+        Workers().run( parts, threads, part );
+        Workers().run( parts, threads, factpart );
+        return;
+    }
+    for( std::size_t index = 0; index < parts; ++index ) {
+        part( index );
+    }
+    for( std::size_t index = 0; index < parts; ++index ) {
+        factpart( index );
+    }
+}
+
+// the facts of the vehicle at Index in the table (vehicle_facts), once the places of all of them (m_tableindex) are set
+void
+vehicle_table::take_facts( std::size_t const Index ) {
+
+    auto const itemcount { m_items.size() };
+    auto const *vehicle { m_items[ Index ] };
+    auto const *physics { vehicle->physics };
+    auto &fact { m_facts[ Index ] };
+    fact.active = physics->PhysicActivation() || vehicle->MechInside;
+    fact.loading = ( physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f );
+    for( auto const side : VehicleEnds ) {
+        auto const *neighbour { physics->Neighbours[ side ].vehicle };
+        auto &place { fact.neighbours[ side == VehicleEnd::front ? 0 : 1 ] };
+        place = vehicle_facts::nowhere;
+        if( ( physics->Couplers[ side ].Connected != nullptr )
+         && ( ( neighbour == nullptr ) || ( neighbour->physics != physics->Couplers[ side ].Connected ) ) ) {
+            place = vehicle_facts::unseen;
+            continue;
+        }
+        if( neighbour == nullptr ) { continue; }
+        auto const other { neighbour->m_tableindex };
+        place = ( ( other >= itemcount ) || ( m_items[ other ] != neighbour ) ) ? vehicle_facts::unseen : other;
+    }
+}
+
 // legacy method, calculates changes in simulation state over specified time
 void
 vehicle_table::update( double Deltatime, int Iterationcount ) {
@@ -259,9 +326,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         if( vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
             update_traction( vehicle );
         }
-        vehicle->physics->ComputeConstans();
-        vehicle->update_neighbours();
     }
+    update_neighbours_and_facts();
     update_coupler_physics();
     Timer::subsystem.vehicles_prepare.stop();
     Timer::subsystem.vehicles_forces.start();
@@ -273,8 +339,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     auto constexpr STEPS_PER_THREAD { 128 };
     std::size_t work { 0 };
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        auto const *vehicle { m_items[ index ] };
-        if( vehicle->physics->PhysicActivation() || vehicle->MechInside ) {
+        if( m_facts[ index ].active ) {
             work += ( coarse[ index ] != 0 ? 1 : static_cast<std::size_t>( std::max( Iterationcount, 1 ) ) );
         }
     }
@@ -339,14 +404,18 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     {
         std::size_t index { 0 };
         auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
+        // the vehicles whose hoses exchange their air after the loop are taken right after their update, while their memory
+        // is at hand: only the step of a vehicle itself leaves its hoses to exchange, and nothing else in the loop clears them
+        m_brakepipes.clear();
         for( auto *vehicle : m_items ) {
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
             // Ra 2015-01: tylko tu przelicza sieć trakcyjną
             vehicle->Update( coarsestep ? totaltime : Deltatime, totaltime );
+            collect_brake_pipes( vehicle );
             lap( index++, Timer::subsystem.vehicles_update_kind, mark );
         }
     }
-    update_brake_pipes( Deltatime );
+    exchange_brake_pipes( Deltatime );
     Timer::subsystem.vehicles_update.stop();
 
     report_derailments();
@@ -917,11 +986,37 @@ void
 vehicle_table::update_brake_pipes( double const Deltatime ) {
 
     m_brakepipes.clear();
-    for( auto *vehicle : m_items ) {
-        if( ( true == vehicle->physics->brakePipe.CouplersPending() )
-         || ( true == vehicle->physics->mainPipe.CouplersPending() ) ) {
-            m_brakepipes.push_back( vehicle->physics );
-        }
+    for( auto const *vehicle : m_items ) {
+        collect_brake_pipes( vehicle );
+    }
+    exchange_brake_pipes( Deltatime );
+}
+
+void
+vehicle_table::collect_brake_pipes( TDynamicObject const *Vehicle ) {
+
+    if( ( true == Vehicle->physics->brakePipe.CouplersPending() )
+     || ( true == Vehicle->physics->mainPipe.CouplersPending() ) ) {
+        m_brakepipes.push_back( Vehicle->physics );
+    }
+}
+
+void
+vehicle_table::exchange_brake_pipes( double const Deltatime ) {
+
+    // the clusters of the trains at once, on the threads of worker_pool: a thread for each MEMBERS_PER_THREAD vehicles
+    // exchanged, up to all the cores. with fewer, waking the threads takes longer than the work, so they go one after another
+    if( false == static_cast<bool>( m_hosetrains.run ) ) {
+        m_hosetrains.run = []( std::size_t const Count, std::size_t const Members, std::function<void( std::size_t )> const &Work ) {
+            std::size_t constexpr MEMBERS_PER_THREAD { 64 };
+            if( auto const threads { std::min( { worker_pool::capacity(), Count, Members / MEMBERS_PER_THREAD } ) }; threads > 1 ) {
+                Workers().run( Count, threads, Work );
+                return;
+            }
+            for( std::size_t index = 0; index < Count; ++index ) {
+                Work( index );
+            }
+        };
     }
     physics::UpdatePipeCouplers( m_brakepipes, Deltatime, m_hosetrains );
 }
@@ -950,10 +1045,8 @@ vehicle_table::save_odometers() {
 bool
 vehicle_table::update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads ) {
 
+    // the places of the vehicles in the table (m_tableindex) and what the groups are made of are in vehicle_facts, from update()
     auto const itemcount { m_items.size() };
-    for( std::size_t index = 0; index < itemcount; ++index ) {
-        m_items[ index ]->m_tableindex = static_cast<std::uint32_t>( index );
-    }
     // the groups, by joining the vehicles with the ones they act on. the coupled ones are those next to them
     m_groupparent.resize( itemcount );
     std::iota( std::begin( m_groupparent ), std::end( m_groupparent ), 0u );
@@ -964,19 +1057,12 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         }
         return Index; };
     for( std::size_t index = 0; index < itemcount; ++index ) {
-        auto const *physics { m_items[ index ]->physics };
-        for (auto const end : VehicleEnds) {
-            auto const *neighbour { physics->Neighbours[ end ].vehicle };
-            if( ( physics->Couplers[ end ].Connected != nullptr )
-             && ( ( neighbour == nullptr ) || ( neighbour->physics != physics->Couplers[ end ].Connected ) ) ) {
+        for( auto const other : m_facts[ index ].neighbours ) {
+            // coupled with one it doesn't see next to it, or (shouldn't happen) one not in the table
+            if( other == vehicle_facts::unseen ) {
                 return false;
             }
-            if( neighbour == nullptr ) { continue; }
-            auto const other { neighbour->m_tableindex };
-            if( ( other >= itemcount ) || ( m_items[ other ] != neighbour ) ) {
-                // not in the table, shouldn't happen
-                return false;
-            }
+            if( other == vehicle_facts::nowhere ) { continue; }
             auto const left { root( static_cast<std::uint32_t>( index ) ) };
             auto const right { root( other ) };
             if( left != right ) {
@@ -1002,11 +1088,10 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
     std::size_t largest { 0 };
     for( std::size_t group = 0; group < groupcount; ++group ) {
         largest = std::max( largest, m_groups[ group ].size() );
-        auto const loading { std::any_of(
-            std::begin( m_groups[ group ] ), std::end( m_groups[ group ] ),
+        auto const loading { std::ranges::any_of(
+            m_groups[ group ],
             [ this ]( std::uint32_t const Index ) {
-                auto const *vehicle { m_items[ Index ] };
-                return ( vehicle->physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f ); } ) };
+                return m_facts[ Index ].loading; } ) };
         ( loading ? m_maingroups : m_threadgroups ).push_back( static_cast<std::uint32_t>( group ) );
     }
     std::sort(

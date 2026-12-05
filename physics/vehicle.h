@@ -714,6 +714,9 @@ class Vehicle
 	int HideDirStatusSpeed{1}; // Predkosc od ktorej lampki kierunku sa wylaczane
 	bool isDoubleClickForMeasureNeeded = {false}; // czy rozpoczecie pomiaru odleglosci odbywa sie po podwojnym wcisnienciu przycisku?
 	float DistanceCounterDoublePressPeriod = {1.f}; // czas w jakim nalezy podwojnie wcisnac przycisk, aby rozpoczac pomiar odleglosci
+	// read in every step with the security system (SecuritySystemCheck()), so kept next to it: before the table of the
+	// diesel-electric drive it took a line of the cache which most vehicles read for nothing else
+	bool ShuntMode = false;
 	TSecuritySystem SecuritySystem;
 	int EmergencyBrakeWarningSignal{0}; // combined with basic warningSignal when manual emergency brake is active
 	horn_supply const &HornSupply() const { return hornSupply; } // of the low and high tone horns (warningSignal 1 and 2)
@@ -803,7 +806,6 @@ class Vehicle
 	double const &AnPos() const { return anPos; } // pozycja sterowania dokladnego (analogowego)
 	void SetAnPos(double const Value) { anPos = Value; }
 	bool ShuntModeAllow = false;
-	bool ShuntMode = false;
 
 	TDESchemeTable DElist;
 	TWiperSchemeTable WiperList;

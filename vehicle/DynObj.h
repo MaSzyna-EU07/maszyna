@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
+#include <limits>
 #include <vector>
 #include <memory>
 
@@ -355,7 +356,6 @@ private:
     TAnimValveGear *pValveGear;
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
-    TAnim *pants; // indeks obiektu animującego dla pantografu 0
     TAnim *wipers; // wycieraczki
 	std::vector<double> wiperOutTimer = std::vector<double>(8, 0.0);
 	std::vector<double> wiperParkTimer = std::vector<double>(8, 0.0);
@@ -585,8 +585,6 @@ private:
     TButton btShutters1; // cooling shutters for primary water circuit
     TButton btShutters2; // cooling shutters for auxiliary water circuit
 
-    double dRailLength { 0.0 };
-    std::vector<axle_sounds> m_axlesounds;
     // engine sounds
     powertrain_sounds m_powertrainsounds;
     sound_source sDirectionRelayD { sound_placement::engine }; // przekaznik kierunkowy do przodu
@@ -648,7 +646,6 @@ private:
     sound_source rscurve { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // youBy
     sound_source rsDerailment { sound_placement::external, 2 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // McZapkie-051202
 
-    exchange_data m_exchange; // state of active load exchange procedure, if any
     exchange_sounds m_exchangesounds; // sounds associated with the load exchange
 
     std::vector<doorspeaker_sounds> m_doorspeakers;
@@ -758,6 +755,14 @@ private:
     bool bDisplayCab; // czy wyswietlac kabine w train.cpp
     int iCabs; // maski bitowe modeli kabin
     TTrack *MyTrack; // McZapkie-030303: tor na ktorym stoi, ABu
+    // what Update() reads of every vehicle in every frame, kept here with MyTrack and the drivers: each was alone on a line
+    // of the cache between the sounds and the buttons of the model, which nothing else of the frame reads
+    TAnim *pants; // indeks obiektu animującego dla pantografu 0
+  private:
+    double dRailLength { 0.0 };
+    exchange_data m_exchange; // state of active load exchange procedure, if any
+    std::vector<axle_sounds> m_axlesounds;
+  public:
     int iOverheadMask; // maska przydzielana przez AI pojazdom posiadającym pantograf, aby wymuszały jazdę bezprądową
     TTractionParam tmpTraction;
     double fAdjustment; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
@@ -1196,9 +1201,26 @@ public:
         tracks_changed();
 
 private:
+    // what the loops of update() and update_steps_parallel() over all the vehicles go by, of each vehicle by its place in
+    // the table: taken on the threads of worker_pool along with the neighbours, so that those loops read a short array in
+    // place of the objects of a thousand vehicles. read where they were read before, with nothing changing them between
+    struct vehicle_facts {
+        static constexpr std::uint32_t nowhere { std::numeric_limits<std::uint32_t>::max() }; // no vehicle at that end
+        static constexpr std::uint32_t unseen { nowhere - 1 }; // coupled with one it doesn't see next to it, or one not in the table
+        std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
+        bool active { false }; // its physics on, or the user in it
+        bool loading { false }; // exchanging its load
+    };
+
     // maintenance; removes from tracks consists with vehicles marked as disabled
     bool
         erase_disabled();
+    // the constants of the physics of the vehicles, the vehicles next to them and then their facts, on the threads of worker_pool
+    void
+        update_neighbours_and_facts();
+    // the facts of the vehicle at Index in the table, once the places of all of them are set
+    void
+        take_facts( std::size_t const Index );
     // working space of update_steps_parallel(), kept between the updates: the groups of the vehicles (joined by union find), the
     // group of each root, the groups done on the threads and in the main thread
     std::vector<std::uint32_t> m_groupparent;
@@ -1206,6 +1228,7 @@ private:
     std::vector<std::vector<std::uint32_t>> m_groups;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
+    std::vector<vehicle_facts> m_facts; // by the place of the vehicle in the table, refilled at each update()
 
     // marks the vehicles the physical coupler model covers (couplerphysics yes in eu07.ini): the player's train and
     // the trains it closes in on
@@ -1214,6 +1237,12 @@ private:
     // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
     void
         update_brake_pipes( double const Deltatime );
+    // the vehicle goes into m_brakepipes if its step of the physics left the air of its hoses to exchange
+    void
+        collect_brake_pipes( TDynamicObject const *Vehicle );
+    // the exchange of update_brake_pipes() for the vehicles in m_brakepipes
+    void
+        exchange_brake_pipes( double const Deltatime );
     // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
     void
         report_derailments();

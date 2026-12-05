@@ -3045,8 +3045,11 @@ template <> void global_settings::export_as_text(std::ostream &Output, std::stri
 	Output << Key << " " << (Value ? "yes" : "no") << "\n";
 }
 
-global_settings &GetGlobalSettings()
+std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+
+global_settings &global_settings_detail::make()
 {
 	static global_settings global{};
+	instance.store(&global, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()
 	return global;
 }

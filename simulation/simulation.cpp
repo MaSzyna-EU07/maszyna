@@ -240,6 +240,32 @@ state_manager::update_clocks() {
     Global.fClockAngleDeg[ 5 ] = 36.0 * ( time.wHour / 10 ); // dziesiątki godzin
 }
 
+namespace {
+
+// the weather report of the conditions, put together again only when they or the air temperature it reads change: the
+// scripting interface is brought up to date every frame, and the conditions change seldom
+std::string const &metar_of( weather_conditions const &Conditions ) {
+
+    struct made_of {
+        weather_conditions conditions;
+        float airtemperature { 0.f };
+        std::string report;
+        bool made { false };
+    };
+    static made_of last;
+    if( false == last.made
+     || Conditions != last.conditions
+     || Global.AirTemperature != last.airtemperature ) {
+        last.conditions = Conditions;
+        last.airtemperature = Global.AirTemperature;
+        last.report = to_metar( Conditions );
+        last.made = true;
+    }
+    return last.report;
+}
+
+} // namespace
+
 void
 state_manager::update_scripting_interface() {
 
@@ -276,7 +302,7 @@ state_manager::update_scripting_interface() {
             // a script or an event put a report or weather entries in, the change takes value1 seconds
             simulation::Environment.weather().apply_text( metar->Text(), static_cast<float>( metar->Value1() ) );
         }
-        auto const report { to_metar( simulation::Environment.weather().target() ) };
+        auto const &report { metar_of( simulation::Environment.weather().target() ) };
         if( report != metar->Text() ) {
             metar->UpdateValues( report, 0, 0, basic_event::flags::text );
         }

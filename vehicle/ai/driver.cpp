@@ -87,21 +87,8 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
         // fAccThreshold może podlegać uczeniu się - hamowanie powinno być rejestrowane, a potem analizowane
         // próg opóźnienia dla zadziałania hamulca
         fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
-/*
-        // HACK: emu with induction motors need to start their braking a bit sooner than the ones with series motors
-        if( ( occupied->TrainType() == train_type::emu )
-         && ( mvControlling->EngineType == TEngineType::ElectricInductionMotor ) ) {
-            fAccThreshold += 0.10;
-        }
-*/
     }
-    // TrainParams=NewTrainParams;
-    // if (TrainParams)
-    // asNextStop=TrainParams.NextStop();
-    // else
     TrainParams = TTrainParameters("none"); // rozkład jazdy
-    // OrderCommand="";
-    // OrderValue=0;
     OrdersClear();
 
     if( true == Primary ) {
@@ -280,10 +267,6 @@ double TController::BrakeAccFactor() const
        || occupied->Vel > VelDesired + fVelPlus ) ) {
         Factor += fBrakeReaction * (/*occupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * occupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
     }
-/*
-	if (occupied->TrainType() == train_type::dmu && occupied->Vel > 40 && VelNext<40)
-		Factor *= 1 + 0.25 * ( (1600 - VelNext * VelNext) / (occupied->Vel * occupied->Vel) );
-*/
 	return Factor;
 }
 
@@ -326,19 +309,6 @@ TController::Update( double const Timedelta ) {
 
     if( LastReactionTime < reactiontime ) { return; }
     LastReactionTime -= reactiontime;
-/*
-    // TBD, TODO: put this in an appropriate place, or get rid of it
-    // NOTE: this section moved all cars to the edge of their respective roads
-    // it may have some use eventually for collision avoidance,
-    // but when enabled all the time it produces silly effect
-    if( occupied->Vel > 1.0 ) {
-        // przy prowadzeniu samochodu trzeba każdą oś odsuwać oddzielnie, inaczej kicha wychodzi
-        if (occupied->CategoryFlag & 2) // jeśli samochód
-            // if (fabs(occupied->OffsetTrackH())<occupied->Dim.W) //Ra: szerokość drogi tu powinna być?
-            if (!occupied->ChangeOffsetH(-0.01 * occupied->Vel * dt)) // ruch w poprzek drogi
-                occupied->ChangeOffsetH(0.01 * occupied->Vel * dt); // Ra: co to miało być, to nie wiem
-    }
-*/
     update_hints();
     // main ai update routine
     determine_consist_state();
@@ -424,12 +394,6 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
                         VehicleEnd::front ) ]
                     & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) // któreś ze świateł zapalone?
                 { // od wersji 357 oczekujemy podania komend dla AI przez scenerię
-/*
-                    if( pVehicle->physics->LitLights()[ occupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
-                        OrderNext( DriverOrder::obeyTrain ); // jazda pociągowa
-                    else
-                        OrderNext( DriverOrder::shunt ); // jazda manewrowa
-*/
                     if( occupied->Vel >= 1.0 ) // jeśli jedzie (dla 0.1 ma stać)
                         drivingFlags.stopHere = false; // to ma nie czekać na sygnał, tylko jechać
                     else
@@ -525,38 +489,6 @@ int TController::CrossRoute(TTrack *tr)
     }
     return 0; // nic nie znaleziono?
 };
-/*
-void TController::RouteSwitch(int d)
-{ // ustawienie kierunku jazdy z kabiny
-    d &= 3;
-    if( ( d != 0 )
-     && ( iRouteWanted != d ) ) { // nowy kierunek
-        iRouteWanted = d; // zapamiętanie
-        if( occupied->CategoryFlag & 2 ) {
-            // jeśli samochód
-            for( std::size_t i = 0; i < sSpeedTable.size(); ++i ) {
-                // szukanie pierwszego skrzyżowania i resetowanie kierunku na nim
-                if( true == sSpeedTable[ i ].flags.HasAll(spEnabled | spTrack) ) {
-                    // jeśli pozycja istotna (1) oraz odcinek (2)
-                    if( false == sSpeedTable[ i ].flags.HasAll(spElapsed) ) {
-                        // odcinek nie może być miniętym
-                        if( sSpeedTable[ i ].trTrack->eType == tt_Cross ) // jeśli skrzyżowanie
-                        {
-                            while( sSpeedTable.size() >= i ) {
-                                // NOTE: we're ignoring semaphor flags and not resetting them like we do for train route trimming
-                                // but what if there's street lights?
-                                // TODO: investigate
-                                sSpeedTable.pop_back();
-                            }
-                            iLast = sSpeedTable.size();
-                        }
-                    }
-                }
-            }
-        }
-    }
-};
-*/
 std::string TController::OwnerName() const
 {
     return pVehicle ? pVehicle->physics->Name : "none";
