@@ -34,7 +34,7 @@ std::string normalize_path( std::string Path ) {
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
     static std::set<std::string> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "endsuspension" };
-    return keywords.find( Token ) != keywords.end();
+    return keywords.contains( Token );
 }
 
 } // namespace
@@ -205,7 +205,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                 else { report( line.name, "unexpected token \"" + key + "\" in an anchor" ); good = false; }
             }
             if( false == closed ) { report( line.name, "missing \"endanchor\"" ); good = false; }
-            if( false == haspole || false == hastoward ) { report( line.name, "an anchor needs \"pole\" and \"toward\"" ); good = false; }
+            if( false == haspole || false == hastoward ) { report( line.name, R"(an anchor needs "pole" and "toward")" ); good = false; }
             if( good ) { Output.anchors.push_back( line ); }
             continue;
         }
@@ -292,16 +292,16 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
         if( good ) {
             if( entry.has_at || entry.has_attach || entry.has_rope || entry.has_pole ) {
                 // wpis z punktami podanymi wprost: konstrukcja i przęsła nie są potrzebne, ale punkty muszą być w komplecie
-                if( false == entry.has_at || false == ( entry.has_attach || entry.has_pole ) ) { report( entry.name, "explicit points need \"at\" and either \"attach\" or \"pole\"" ); good = false; }
-                if( entry.has_attach && entry.has_pole ) { report( entry.name, "\"attach\" and \"pole\" can't be used together" ); good = false; }
+                if( false == entry.has_at || false == ( entry.has_attach || entry.has_pole ) ) { report( entry.name, R"(explicit points need "at" and either "attach" or "pole")" ); good = false; }
+                if( entry.has_attach && entry.has_pole ) { report( entry.name, R"("attach" and "pole" can't be used together)" ); good = false; }
                 if( entry.card == 0 ) { report( entry.name, "explicit points need a \"scheme\"" ); good = false; }
-                if( false == entry.umbrella.empty() && false == entry.has_pole ) { report( entry.name, "\"umbrella\" needs a \"pole\"" ); good = false; }
-                if( entry.shared_pole && false == entry.has_pole ) { report( entry.name, "\"shared_pole\" needs a \"pole\"" ); good = false; }
-                if( entry.has_spread && false == entry.has_pole ) { report( entry.name, "\"spread\" needs a \"pole\"" ); good = false; }
+                if( false == entry.umbrella.empty() && false == entry.has_pole ) { report( entry.name, R"("umbrella" needs a "pole")" ); good = false; }
+                if( entry.shared_pole && false == entry.has_pole ) { report( entry.name, R"("shared_pole" needs a "pole")" ); good = false; }
+                if( entry.has_spread && false == entry.has_pole ) { report( entry.name, R"("spread" needs a "pole")" ); good = false; }
             }
             else {
                 if( entry.support.empty() ) { report( entry.name, "missing \"support\"" ); good = false; }
-                if( entry.messenger.empty() && entry.contact.empty() ) { report( entry.name, "no spans listed under \"messenger\" or \"contact\"" ); good = false; }
+                if( entry.messenger.empty() && entry.contact.empty() ) { report( entry.name, R"(no spans listed under "messenger" or "contact")" ); good = false; }
             }
             if( entry.messenger.size() > 2 ) { report( entry.name, "more than two spans listed under \"messenger\"" ); good = false; }
             if( entry.name.empty() || entry.name == "none" ) { entry.name.clear(); }
@@ -471,7 +471,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
             continue;
         }
         if( line == "}" ) {
-            if( data.type.empty() ) { report( "support \"" + model + "\" has no \"type\"" ); }
+            if( data.type.empty() ) { report( "support \"" + model + R"(" has no "type")" ); }
             else if( data.height <= 0.0 || data.width_base <= 0.0 || data.width_top <= 0.0 ) { report( "support \"" + model + "\" needs positive height, width_base and width_top" ); }
             else { m_supports[ normalize_path( model ) ] = data; }
             inside = false;
@@ -490,7 +490,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
         }
         else { report( "unknown key \"" + key + "\"" ); }
     }
-    if( inside ) { report( "support \"" + model + "\" isn't closed with \"}\"" ); }
+    if( inside ) { report( "support \"" + model + R"(" isn't closed with "}")" ); }
     return true;
 }
 

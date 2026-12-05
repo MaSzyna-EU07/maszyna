@@ -532,9 +532,7 @@ opengl46_vaogeometrybank::delete_buffer() {
         if( --m_page->users == 0 ) {
             auto &pages { geometry_pages() };
             auto *const emptied { m_page };
-            pages.erase(
-                std::remove_if( std::begin( pages ), std::end( pages ), [ emptied ]( std::unique_ptr<opengl46_geometry_page> const &Page ) { return Page.get() == emptied; } ),
-                std::end( pages ) );
+            std::erase_if( pages, [ emptied ]( std::unique_ptr<opengl46_geometry_page> const &Page ) { return Page.get() == emptied; } );
         }
         m_page = nullptr;
         m_pagevertexoffset = m_pagevertexcount = m_pageindexoffset = m_pageindexcount = 0;

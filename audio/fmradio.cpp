@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <numbers>
+
 namespace audio
 {
 
@@ -46,7 +48,7 @@ auto const EU07_FMRADIO_LIMITERKNEE{0.9f}; // output level above which the peaks
 // gain of the emitter with the volume knob turned all the way up. regular cab sounds are short and loud,
 // while a broadcast played at nominal gain gets lost in the noise of a running vehicle
 auto const EU07_FMRADIO_LOUDNESS{3.f};
-auto const EU07_FMRADIO_PI{3.14159265358979f};
+auto const EU07_FMRADIO_PI{std::numbers::pi_v<float>};
 
 std::string trim(std::string const &Text)
 {

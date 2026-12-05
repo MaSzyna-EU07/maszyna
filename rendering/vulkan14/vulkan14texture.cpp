@@ -735,7 +735,7 @@ vulkan14_texture::~vulkan14_texture()
 		std::lock_guard<std::mutex> lock(m_resources.pending->mutex);
 		for (auto *list : {&m_resources.pending->textures, &m_resources.pending->made})
 		{
-			list->erase(std::remove(list->begin(), list->end(), this), list->end());
+			std::erase(*list, this);
 		}
 	}
 }
@@ -1178,7 +1178,7 @@ void vulkan14_texture::destroy()
 		{
 			std::lock_guard<std::mutex> lock(m_resources.pending->mutex);
 			auto &list{m_resources.pending->made};
-			list.erase(std::remove(list.begin(), list.end(), this), list.end());
+			std::erase(list, this);
 		}
 		m_madeimage.reset();
 		m_madeupload = uploader::prepared{};

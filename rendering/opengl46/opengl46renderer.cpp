@@ -3866,7 +3866,7 @@ int opengl46_renderer::Prepass_Class( material_handle const Material )
 	auto prepassclass { 0 };
 	for( auto const &shader : m_shaders ) {
 		if( shader.second.get() != material.shader.get() ) { continue; }
-		prepassclass = ( alphatested.count( shader.first ) > 0 ? 2 : solid.count( shader.first ) > 0 ? 1 : 0 );
+		prepassclass = ( alphatested.contains( shader.first ) ? 2 : solid.contains( shader.first ) ? 1 : 0 );
 		break;
 	}
 	m_prepassclasses.emplace( static_cast<gl::program const *>( material.shader.get() ), prepassclass );
@@ -4319,7 +4319,7 @@ gl::program *opengl46_renderer::Multidraw_Program( gl::program const *Program )
 		if( shader.second.get() != Program ) { continue; }
 		try {
 			gl::shader fragment( "mat_" + shader.first + ".frag", "#define MODEL_DRAWS 1\n" );
-			if( m_ownvertexprograms.count( Program ) > 0 ) {
+			if( m_ownvertexprograms.contains( Program ) ) {
 				// the vertex shader of the material itself, in its variant of the multi draws
 				gl::shader vertex( "mat_" + shader.first + ".vert", "#define MODEL_DRAWS 1\n" );
 				variant = std::make_unique<gl::program>( std::vector<std::reference_wrapper<const gl::shader>>{ fragment, vertex } );
@@ -4344,7 +4344,7 @@ gl::program *opengl46_renderer::Material_Shadow_Program( material_handle const M
 	auto const &material { m_materials.material( Material ) };
 	if( ( false == material.is_good ) || ( material.shader == nullptr ) ) { return nullptr; }
 	auto const *program { static_cast<gl::program const *>( material.shader.get() ) };
-	if( m_ownvertexprograms.count( program ) == 0 ) { return nullptr; }
+	if( !m_ownvertexprograms.contains( program ) ) { return nullptr; }
 	auto &programs { m_materialshadowprograms[ Alphatest ? 1 : 0 ] };
 	auto const lookup { programs.find( program ) };
 	if( lookup != programs.end() ) { return lookup->second.get(); }

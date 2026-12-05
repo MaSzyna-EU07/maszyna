@@ -99,7 +99,7 @@ basic_event::event_conditions::deserialize( cParser &Input, std::string_view con
         }
         else {
             // e.g. a name written after trackfree: the track test takes the targets of the event, never a name of its own
-            ErrorLog( std::format( "Bad event: \"{}\" has an unknown word \"{}\" in its condition, it's skipped", Eventname, token ) );
+            ErrorLog( std::format( R"(Bad event: "{}" has an unknown word "{}" in its condition, it's skipped)", Eventname, token ) );
         }
     }
 }

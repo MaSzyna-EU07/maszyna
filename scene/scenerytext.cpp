@@ -288,7 +288,7 @@ std::vector<source_span> node_definitions(std::string const &Text, std::set<std:
 		if (false == complete)
 			break;
 		auto const kind{word(begin, end)};
-		if (Kinds.count(kind) == 0)
+		if (!Kinds.contains(kind))
 			continue;
 		auto const closing{"end" + kind};
 		while (next(begin, end))
