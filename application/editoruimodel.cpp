@@ -251,6 +251,11 @@ std::string node_label(eu07m::model const &Model, std::uint32_t const Node, std:
 	std::vector<char const *> kinds;
 	for (auto const component : Components)
 	{
+		// every part read from a .t3d carries its material; listing it says nothing
+		if (Model.components[component].type == eu07m::component::legacy_material)
+		{
+			continue;
+		}
 		auto const *kind{component_name(Model.components[component].type)};
 		if (std::ranges::find(kinds, kind) == kinds.end())
 		{
@@ -1351,7 +1356,9 @@ void eu07m_model_panel::render_guide() const
 	ImGui::TextWrapped("%s", STR_C("3. Drag the arrows in the view to move the part picked, or the rings to turn it: Move and Turn are in the toolbar."));
 	ImGui::TextWrapped("%s", STR_C("A light: pick Lights in the toolbar, press + Add a bulb or + Add a spot, and click the model where the light is to be."));
 	ImGui::TextWrapped("%s", STR_C("4. Ctrl+Z takes a change back. Nothing goes into the file until Save the changes."));
-	ImGui::TextDisabled("%s", STR_C("For now only models with a .t3d file can be changed; Save writes into that .t3d."));
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	ImGui::TextWrapped("%s", STR_C("For now only models with a .t3d file can be changed; Save writes into that .t3d."));
+	ImGui::PopStyleColor();
 	ImGui::Unindent();
 }
 
