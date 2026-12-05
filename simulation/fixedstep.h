@@ -11,18 +11,19 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
-// the simulation in frames of a fixed length with physics.fixedstep (docs/physics-country-scale.md): the frames drawn come when they
-// come, the frames of the simulation (the physics in its two steps of 10 ms, the cabs, the events, the clocks) every 20 ms of the
+// the simulation in frames of a fixed length with physics.fixedstep: the frames drawn come when they come, the frames of the simulation (the physics in its two steps of 10 ms, the cabs, the events, the clocks) every 20 ms of the
 // simulation, so the simulation goes the same way at any frame rate. a vehicle is drawn between its poses before and after the last
 // frame of the simulation, one such frame behind, so that its movement stays smooth
 namespace simulation::fixed_step {
 
 // the length of a frame of the simulation, seconds: two steps of the physics, as a drawn frame at 50 frames a second gives today
 inline constexpr double frame { 0.02 };
-// the most frames of the simulation in a drawn frame. a drawn frame longer than that (a hitch, a slow machine) leaves the rest in
-// the accumulator, and the next ones catch up, so that one long frame doesn't make the next one longer still
+// the most frames of the simulation in a drawn frame, at the time going at its own speed. a drawn frame longer than that (a hitch, a
+// slow machine) leaves the rest in the accumulator, and the next ones catch up, so that one long frame doesn't make the next one
+// longer still
 inline constexpr int most_frames { 10 };
-// the most time the accumulator keeps, seconds: beyond it the simulation slows down rather than falling ever further behind
+// the most time the accumulator keeps at the time going at its own speed, seconds: beyond it the simulation slows down rather than
+// falling ever further behind
 inline constexpr double most_lag { 1.0 };
 
 // the frames of the simulation of a drawn frame
@@ -30,8 +31,10 @@ struct plan {
 	int frames { 0 }; // frames of the simulation to run in this drawn frame
 	double leftover { 0.0 }; // the time left in the accumulator for the drawn frames after it
 };
-// the frames of the simulation the time of the accumulator and of the drawn frame give
-plan plan_frames(double Accumulator, double Drawn);
+// the frames of the simulation the time of the accumulator and of the drawn frame give. with the time sped up Timespeed times (the
+// time acceleration of the simulation) the drawn frame brings that much more time, and both limits above are that much larger, so
+// that the simulation keeps up with it; back at its own speed the accumulator keeps no more than most_lag again
+plan plan_frames(double Accumulator, double Drawn, double Timespeed = 1.0);
 
 // how far between its poses before and after the last frame of the simulation a vehicle is drawn, 0 to 1: one frame behind, with
 // Leftover seconds waiting for the next frame

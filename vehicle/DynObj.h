@@ -30,7 +30,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/mirrors.h"
 #include "vehicle/doorwings.h"
 #include "scripting/scriptscreenrules.h"
-#include "simulation/fixedstep.h"
 
 #include <array>
 #include <vector>
@@ -222,20 +221,6 @@ public:
     
     glm::dvec3 m_future_movement;
     glm::dvec3 m_future_wheels_angle;
-
-public:
-    // with physics.fixedstep: the pose before the last frame of the simulation, and the pose of the physics kept while the vehicle
-    // is drawn in a pose between the two (simulation/renderposes.h)
-    simulation::fixed_step::pose m_stepbefore;
-    simulation::fixed_step::pose m_physicspose;
-    std::uint64_t m_stepframe { 0 }; // the frame of render_poses the pose before was kept in, 0 none
-    // physics.lod: a vehicle going kinematically moves only in the ticks of its consist. it's drawn going from where it was before
-    // the last tick to where the tick put it, over the time of the tick: one tick behind, and smooth instead of a jump every tick
-    simulation::fixed_step::pose m_tickfrom;
-    simulation::fixed_step::pose m_tickto;
-    double m_tickspan { 0.0 }; // the time of the last tick [s]
-    double m_tickat { 0.0 }; // the time of the simulation it was seen at [s]
-    bool m_hastick { false };
 
 public:
     // parametry położenia pojazdu dostępne publicznie

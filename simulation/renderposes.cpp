@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/Camera.h"
 #include "vehicle/DynObj.h"
+#include "rendering/lightarray.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
@@ -59,35 +60,41 @@ void render_poses::select_near(TCamera const &Camera) {
 	for (std::size_t index = 0; index < vehicles.size(); ++index) {
 		// one the update hasn't seen yet is taken as near
 		if (index >= positions.size() || glm::length2(positions[index] - Camera.Pos) <= rangesquared || vehicles[index] == Camera.m_owner)
-			m_near.emplace_back(vehicles[index]);
+			m_near.emplace_back(static_cast<std::uint32_t>(index));
 	}
 }
 
 void render_poses::before_frame() {
 	++m_frame;
+	auto const &vehicles { Vehicles.sequence() };
+	m_before.resize(vehicles.size());
+	m_physics.resize(vehicles.size());
+	m_stepframe.resize(vehicles.size(), 0);
+	m_ticks.resize(vehicles.size());
 	select_near(Global.pCamera);
-	for (auto *vehicle : m_near) {
-		auto const now { pose_of(*vehicle) };
-		update_tick(*vehicle, now);
-		vehicle->m_stepbefore = now;
-		vehicle->m_stepframe = m_frame;
+	for (auto const index : m_near) {
+		auto const now { pose_of(*vehicles[index]) };
+		update_tick(index, *vehicles[index], now);
+		m_before[index] = now;
+		m_stepframe[index] = m_frame;
 	}
 }
 
 // physics.lod: a vehicle going kinematically moved since the last drawn frame when its pose changed: a tick of its consist. one which
 // wasn't near in the frame before starts without one
-void render_poses::update_tick(TDynamicObject &Vehicle, fixed_step::pose const &Now) const {
-	if (false == Vehicle.IsKinematic() || Vehicle.m_stepframe + 1 != m_frame) {
-		Vehicle.m_hastick = false;
+void render_poses::update_tick(std::size_t const Index, TDynamicObject const &Vehicle, fixed_step::pose const &Now) {
+	auto &tick { m_ticks[Index] };
+	if (false == Vehicle.IsKinematic() || m_stepframe[Index] + 1 != m_frame) {
+		tick.has = false;
 		return;
 	}
-	if (Now.position != Vehicle.m_stepbefore.position) {
+	if (Now.position != m_before[Index].position) {
 		// drawn from where it was before the tick, or where it's drawn now if it was still on its way there, to where it got
-		Vehicle.m_tickfrom = Vehicle.m_hastick ? Vehicle.m_tickto : Vehicle.m_stepbefore;
-		Vehicle.m_tickto = Now;
-		Vehicle.m_tickspan = std::max(Vehicle.KinematicTickTime(), fixed_step::frame);
-		Vehicle.m_tickat = Timer::GetTime();
-		Vehicle.m_hastick = true;
+		tick.from = tick.has ? tick.to : m_before[Index];
+		tick.to = Now;
+		tick.span = std::max(Vehicle.KinematicTickTime(), fixed_step::frame);
+		tick.at = Timer::GetTime();
+		tick.has = true;
 	}
 }
 
@@ -95,38 +102,44 @@ void render_poses::after_frame() {
 	m_framed = true;
 }
 
-void render_poses::apply(double const Leftover, TCamera &Camera) {
+void render_poses::apply(double const Leftover, TCamera &Camera, bool const Rides) {
 	if (m_applied || false == m_framed)
 		return;
 	auto const fraction { fixed_step::drawn_fraction(Leftover) };
 	m_camerapos = Camera.Pos;
 	m_cameralookat = Camera.LookAt;
-	for (auto *vehicle : m_near) {
-		vehicle->m_physicspose = pose_of(*vehicle);
-		if (vehicle->m_stepframe != m_frame)
+	auto const &vehicles { Vehicles.sequence() };
+	// the time of the simulation the vehicles are drawn at, one frame of it behind
+	auto const drawnat { Timer::GetTime() - ( 1.0 - fraction ) * fixed_step::frame };
+	for (auto const index : m_near) {
+		auto *vehicle { vehicles[index] };
+		m_physics[index] = pose_of(*vehicle);
+		if (m_stepframe[index] != m_frame)
 			continue;
-		// the time of the simulation the vehicle is drawn at, one frame of it behind
-		auto const drawnat { Timer::GetTime() - ( 1.0 - fraction ) * fixed_step::frame };
+		auto const &tick { m_ticks[index] };
 		auto const drawn { (
-		    vehicle->m_hastick ?
-		        fixed_step::blend(vehicle->m_tickfrom, vehicle->m_tickto,
-		                          std::clamp((drawnat - vehicle->m_tickat) / vehicle->m_tickspan, 0.0, 1.0)) :
-		        fixed_step::blend(vehicle->m_stepbefore, vehicle->m_physicspose, fraction) ) };
+		    tick.has ?
+		        fixed_step::blend(tick.from, tick.to, std::clamp((drawnat - tick.at) / tick.span, 0.0, 1.0)) :
+		        fixed_step::blend(m_before[index], m_physics[index], fraction) ) };
 		set_pose(*vehicle, drawn);
 		if (vehicle == Camera.m_owner) {
 			// the camera goes with its vehicle: in its cab, or watching it from where it was put against it
-			Camera.Pos = fixed_step::carry(m_camerapos, vehicle->m_physicspose, drawn);
-			Camera.LookAt = fixed_step::carry(m_cameralookat, vehicle->m_physicspose, drawn);
+			if (Rides)
+				Camera.Pos = fixed_step::carry(m_camerapos, m_physics[index], drawn);
+			Camera.LookAt = fixed_step::carry(m_cameralookat, m_physics[index], drawn);
 		}
 	}
+	// only the renderers read the headlights, and the next frame of the simulation puts them where the physics is
+	Lights.update_positions();
 	m_applied = true;
 }
 
 void render_poses::restore(TCamera &Camera) {
 	if (false == m_applied)
 		return;
-	for (auto *vehicle : m_near)
-		set_pose(*vehicle, vehicle->m_physicspose);
+	auto const &vehicles { Vehicles.sequence() };
+	for (auto const index : m_near)
+		set_pose(*vehicles[index], m_physics[index]);
 	Camera.Pos = m_camerapos;
 	Camera.LookAt = m_cameralookat;
 	m_applied = false;

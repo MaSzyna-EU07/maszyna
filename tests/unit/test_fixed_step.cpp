@@ -58,6 +58,22 @@ TEST_CASE("a long drawn frame runs at most so many frames of the simulation, and
 	CHECK(fs::plan_frames(0.0, -1.0).frames == 0);
 }
 
+TEST_CASE("with the time sped up the simulation keeps up with it, and back at its own speed keeps no more lag than before") {
+	// sixty times: a drawn frame of 1/60 s brings a second of the simulation, all of it run in that frame
+	auto const fast{fs::plan_frames(0.0, 1.0, 60.0)};
+	CHECK(fast.frames == 50);
+	CHECK(fast.leftover == doctest::Approx(0.0));
+	// a hitch at that speed is still capped, sixty times higher
+	CHECK(fs::plan_frames(0.0, 120.0, 60.0).frames == 60 * fs::most_frames);
+	CHECK(fs::plan_frames(0.0, 120.0, 60.0).leftover <= 60.0 * fs::most_lag);
+	// back at its own speed with much left in the accumulator: no more than a second of it is kept
+	auto const back{fs::plan_frames(30.0, 1.0 / 60.0, 1.0)};
+	CHECK(back.frames == fs::most_frames);
+	CHECK(back.leftover <= fs::most_lag);
+	// slower than its own speed the limits stay as they are
+	CHECK(fs::plan_frames(0.0, 0.5, 0.5).frames == fs::most_frames);
+}
+
 TEST_CASE("a vehicle is drawn one frame of the simulation behind, between its poses before and after the last one") {
 	CHECK(fs::drawn_fraction(0.0) == doctest::Approx(0.0));
 	CHECK(fs::drawn_fraction(0.5 * fs::frame) == doctest::Approx(0.5));

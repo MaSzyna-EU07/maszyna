@@ -263,7 +263,7 @@ struct subsystem_stopwatches {
     stopwatch loop_tasks; // task queue
     stopwatch loop_frame_start; // gfx_renderer::Frame_Start()
     stopwatch loop_sync; // the continuous commands and the sum of the positions for the network
-    stopwatch loop_poses; // physics.fixedstep: the vehicles put where they are drawn
+    stopwatch loop_poses; // physics.fixedstep: the vehicles put where they are drawn, and the particles (loop_particles) updated after
     stopwatch loop_swap; // the vehicles put back where they are, the swap of the buffers, the events of the mode, the network
     stopwatch mainloop_period; // start to start, the wait for fpslimit included
 };
