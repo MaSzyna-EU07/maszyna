@@ -12,6 +12,7 @@
 #include <DbgHelp.h>
 
 #include "utilities/crashdump_channel.h"
+#include "utilities/dumpscrub.h"
 
 namespace
 {
@@ -69,6 +70,56 @@ BOOL CALLBACK upload_callback(PVOID Parameter, PMINIDUMP_CALLBACK_INPUT const In
 	default:
 		return FALSE;
 	}
+}
+
+// blanks the paths left on the stacks of the written upload dump, which MiniDumpFilterMemory doesn't all remove. mapped
+// rather than read: no memory of the heap of a crashed process is asked for
+DWORD scrub_upload_dump(wchar_t const *Path)
+{
+	auto const file{::CreateFileW(Path, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+	if (file == INVALID_HANDLE_VALUE)
+	{
+		return ::GetLastError();
+	}
+	DWORD error{0};
+	auto const size{::GetFileSize(file, nullptr)};
+	auto const mapping{::CreateFileMappingW(file, nullptr, PAGE_READWRITE, 0, 0, nullptr)};
+	auto *const view{mapping != nullptr ? static_cast<unsigned char *>(::MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 0)) : nullptr};
+	PMINIDUMP_DIRECTORY directory{nullptr};
+	PVOID stream{nullptr};
+	ULONG streamsize{0};
+	if (view == nullptr)
+	{
+		error = ::GetLastError();
+	}
+	else if (FALSE == ::MiniDumpReadDumpStream(view, ThreadListStream, &directory, &stream, &streamsize))
+	{
+		error = ERROR_INVALID_DATA;
+	}
+	else
+	{
+		auto const *threads{static_cast<MINIDUMP_THREAD_LIST const *>(stream)};
+		for (ULONG32 index{0}; index < threads->NumberOfThreads; ++index)
+		{
+			auto const &stack{threads->Threads[index].Stack};
+			// the block starts at the stack pointer, aligned to 8 as the scrubbing needs
+			auto const skip{static_cast<ULONG32>((8 - stack.StartOfMemoryRange % 8) % 8)};
+			if ((stack.Memory.DataSize > skip) && (static_cast<ULONG64>(stack.Memory.Rva) + stack.Memory.DataSize <= size))
+			{
+				crashdump::ScrubPaths(view + stack.Memory.Rva + skip, stack.Memory.DataSize - skip);
+			}
+		}
+	}
+	if (view != nullptr)
+	{
+		::UnmapViewOfFile(view);
+	}
+	if (mapping != nullptr)
+	{
+		::CloseHandle(mapping);
+	}
+	::CloseHandle(file);
+	return error;
 }
 
 } // namespace
@@ -136,8 +187,17 @@ unsigned long crashdump_write_upload_minidump(void *Process, crashdump::channel_
 	callback.CallbackRoutine = upload_callback;
 	callback.CallbackParam = &SkipThreadId;
 	auto const result{::MiniDumpWriteDump(Process, Data.process_id, file, type, Data.exception_pointers != 0 ? &exception : nullptr, nullptr, &callback)};
-	auto const error{result ? 0ul : static_cast<unsigned long>(::GetLastError())};
+	auto error{result ? 0ul : static_cast<unsigned long>(::GetLastError())};
 	::CloseHandle(file);
+	if (result)
+	{
+		error = scrub_upload_dump(Path);
+		if (error != 0)
+		{
+			// a dump which may still name the player's folders isn't offered for sending
+			::DeleteFileW(Path);
+		}
+	}
 	return error;
 }
 #endif
