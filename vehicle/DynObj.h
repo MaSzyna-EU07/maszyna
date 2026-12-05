@@ -799,8 +799,14 @@ private:
     void update_script_destination();
     bool Update(double dt, double dt1);
     // physics.lod: the step of a vehicle of a consist going kinematically, far from everyone (vehicle_table::update()): its driver,
-    // the distance and the stops, without the forces, the clatter, the wheels and the current collectors
+    // the distance and the stops, without the forces, the clatter, the wheels and the current collectors. its axles are moved along
+    // the tracks, and the vehicle is placed by them after the steps of all the vehicles, by PlaceKinematic()
     void UpdateKinematic(double Deltatime);
+    // physics.lod: the vehicle placed by its axles after its kinematic step: its position, its axes and its matrix, which depend
+    // on nothing but the vehicle, so the vehicles of the ticks are placed on many threads at once. true if it runs onto a switch
+    // forked, which UpdateKinematicForks() then looks at, on the main thread
+    bool PlaceKinematic();
+    void UpdateKinematicForks() { update_forks(); }
     // physics.lod: the vehicle goes kinematically, and the time of its last tick [s]
     bool IsKinematic() const { return kinematic.active; }
     double KinematicTickTime() const { return kinematic.time; }
@@ -913,6 +919,11 @@ private:
     // the most triangles of terrain taken around the vehicle off the track
     static constexpr std::size_t off_track_triangles { 400000 };
     bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
+    // physics.lod: the kinematic step moved the axles, and PlaceKinematic() has yet to place the vehicle by them; where it was
+    // before and the time of the step, for its movement
+    bool m_placedue { false };
+    glm::dvec3 m_placefrom {};
+    double m_placetime { 0.0 };
     ByEnd<derailment::stretch> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
     derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
     std::optional<derailment::notice> m_derailment; // of new_derailment(), while the vehicle is off the rails
@@ -1273,6 +1284,12 @@ private:
     void
         update_kinematic_consist( kinematic_decision const &Decision );
     std::vector<kinematic_decision> m_kinematicdecisions; // of the ticks of a step, kept for the memory
+    // the vehicles of the ticks of the update placed by their axles after the steps of all of them, see
+    // TDynamicObject::PlaceKinematic()
+    void
+        place_kinematic_vehicles();
+    std::vector<std::uint32_t> m_placed; // the places of the vehicles of the ticks of the update
+    std::vector<std::uint8_t> m_forked; // of each of them, whether it runs onto a switch forked
     std::uint64_t m_kinematicstep { 0 }; // the steps of update_kinematic_consists()
     int m_kinematicphases { 0 }; // the phases given out to the consists, for the next one
     unsigned int m_kinematiccount { 0 }; // the vehicles going kinematically after the last step

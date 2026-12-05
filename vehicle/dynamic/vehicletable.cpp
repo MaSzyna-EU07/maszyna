@@ -608,6 +608,33 @@ vehicle_table::update_kinematic_consist( kinematic_decision const &Decision ) {
     }
 }
 
+// physics.lod: the vehicles of the ticks placed by their axles, on the threads of worker_pool: a vehicle is placed by nothing but
+// itself. a thread for each VEHICLES_PER_THREAD of them, up to all the cores. those running onto a switch forked are looked at
+// after, one after another in their order
+void
+vehicle_table::place_kinematic_vehicles() {
+
+    std::size_t constexpr VEHICLES_PER_THREAD { 128 };
+    m_forked.assign( m_placed.size(), 0 );
+    auto const place = [ this ]( std::size_t const Index ) {
+        auto const at { m_placed[ Index ] };
+        m_forked[ Index ] = ( m_items[ at ]->PlaceKinematic() ? 1 : 0 );
+        m_positions[ at ] = m_items[ at ]->GetPosition(); };
+    if( auto const threads { std::min( worker_pool::capacity(), m_placed.size() / VEHICLES_PER_THREAD ) }; threads > 1 ) {
+        Workers().run( m_placed.size(), threads, place );
+    }
+    else {
+        for( std::size_t index = 0; index < m_placed.size(); ++index ) {
+            place( index );
+        }
+    }
+    for( std::size_t index = 0; index < m_placed.size(); ++index ) {
+        if( m_forked[ index ] != 0 ) {
+            m_items[ m_placed[ index ] ]->UpdateKinematicForks();
+        }
+    }
+}
+
 void
 vehicle_table::index_new_vehicles() {
 
@@ -925,6 +952,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         // the vehicles whose hoses exchange their air after the loop are taken right after their update, while their memory
         // is at hand: only the step of a vehicle itself leaves its hoses to exchange, and nothing else in the loop clears them
         m_brakepipes.clear();
+        m_placed.clear();
         for( auto *vehicle : m_items ) {
             if( left_alone( coarse, index ) ) { ++index; continue; }
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
@@ -937,6 +965,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
             if( kinematic( coarse, index ) ) {
                 if( coarse[ index ] == kinematic_tick ) {
                     vehicle->UpdateKinematic( vehicle->kinematic.time );
+                    m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
                 }
             }
             else {
@@ -949,6 +978,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
         set_thread_lazy_random_engine( mainengine );
     }
+    place_kinematic_vehicles();
     exchange_brake_pipes( Deltatime );
     Timer::subsystem.vehicles_update.stop();
 

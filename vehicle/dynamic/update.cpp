@@ -206,19 +206,45 @@ void TDynamicObject::UpdateKinematic(double const Deltatime)
     if( Mechanik != nullptr ) {
         Mechanik->MoveDistanceAdd( distance );
     }
-    auto const oldposition { vPosition };
-    Move( distance );
+    // the axles moved along the tracks, as Move() does; the vehicle is placed by them in PlaceKinematic()
+    m_placefrom = vPosition;
+    m_placetime = Deltatime;
+    m_future_movement = {};
+    if( physics->OffTrack.active() ) {
+        // not going kinematically off the track, but should it: on the ground, as Move() has it
+        Move( distance );
+        m_future_movement = ( vPosition - m_placefrom ) / Deltatime * Timer::GetDeltaRenderTime();
+    }
+    else {
+        move_axles( distance );
+        watch_fork_entries( distance );
+        m_placedue = ( distance != 0.0 ) || m_offtrackplaced;
+    }
     if( false == bEnabled ) {
         // left the tracks
         bDynamicRemove = true;
+        m_placedue = false;
         return;
     }
-    m_future_movement = ( vPosition - oldposition ) / Deltatime * Timer::GetDeltaRenderTime();
     ResetdMoveLen();
     if( physics->LoadStatus() ) {
         LoadUpdate();
     }
     update_exchange( Deltatime );
+}
+
+bool TDynamicObject::PlaceKinematic()
+{
+    if( false == m_placedue ) {
+        return false;
+    }
+    m_placedue = false;
+    m_offtrackplaced = false;
+    place_by_axles();
+    m_future_movement = ( vPosition - m_placefrom ) / m_placetime * Timer::GetDeltaRenderTime();
+    return ( m_forkbogies.Switch != nullptr )
+        || ( m_forkends[ VehicleEnd::front ].Switch != nullptr )
+        || ( m_forkends[ VehicleEnd::rear ].Switch != nullptr );
 }
 
 // the shape and the parameters of the track under the vehicle, for its physics
