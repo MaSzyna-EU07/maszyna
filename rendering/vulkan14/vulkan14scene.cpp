@@ -1283,7 +1283,7 @@ void vulkan14_renderer::bind_pass_set()
 void vulkan14_renderer::bind_compute_set(vk14::compute_kernel const &Kernel)
 {
 	auto &scene{m_context->scene};
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	update_pass_sets();
 	std::array<std::uint32_t, vk14::bindings::PASS_DYNAMIC_OFFSETS> const offsets{draw.scene_offset, static_cast<std::uint32_t>(draw.draws_window.base), static_cast<std::uint32_t>(draw.instances_window.base), draw.light_offset, draw.cluster_offset, draw.weather_offset};
 	VkBindDescriptorSetsInfo info{};
@@ -1685,7 +1685,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		{
 			return;
 		}
-		auto &scene{m_context->scene};
+		auto const &scene{m_context->scene};
 		if (draw.probepass)
 		{
 			// the probe of the cab: the programs of the probe, of the same materials, the albedo from the diffuse texture (the white
@@ -1766,7 +1766,7 @@ void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 		return;
 	}
 	auto &draw{*m_draw};
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	if (own != nullptr)
 	{
 		// its textures (the alpha test and the ones its vertex shader reads) and its program
@@ -1817,7 +1817,7 @@ opengl_material const &vulkan14_renderer::walk_material_data(TSubModel const *Su
 
 void vulkan14_renderer::walk_program(walk_shader const Program)
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	using enum walk_shader;
 	switch (Program)
 	{
@@ -2119,7 +2119,7 @@ std::uint32_t vulkan14_renderer::walk_instances(glm::mat4 const *Modelviews, std
 // a new window of the instance ring, which begins with the identity of the draws which aren't instanced
 void vulkan14_renderer::open_instance_window()
 {
-	auto &instances{m_context->scene.instances};
+	auto const &instances{m_context->scene.instances};
 	auto &draw{*m_draw};
 	auto &window{draw.instances_window};
 	auto const alignment{m_context->device.caps().limits.minStorageBufferOffsetAlignment};

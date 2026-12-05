@@ -482,7 +482,7 @@ bool catenary_editor::catenary_snap_span(TTrack *&Track, int &Path, double &Para
 	std::vector tracks{Track};
 	for (int way = 0; way < 2; ++way)
 	{
-		auto *came{Track};
+		TTrack const *came{Track};
 		auto *next{way == 0 ? Track->trNext : Track->trPrev};
 		for (int hop = 0; hop < 8 && next != nullptr && std::find(tracks.begin(), tracks.end(), next) == tracks.end(); ++hop)
 		{
@@ -2014,7 +2014,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 // way in a row they're kept that way, until one goes the other way again
 bool catenary_editor::catenary_propose_toward(bool &Toward)
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	if (false == tool.alternate || tool.last < 0)
 		return false;
 	std::vector<std::size_t> order;

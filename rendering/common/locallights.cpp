@@ -716,7 +716,7 @@ gfx::local_lights::cell_data const &gfx::local_lights::cell_instances(scene::bas
 	return data;
 }
 
-gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry)
+gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry)
 {
 	if (auto lookup{m_sections.find(Section)}; lookup != m_sections.end())
 	{
@@ -774,7 +774,7 @@ std::string gfx::local_lights::info() const
 	       ", gather " + to_string(m_gathertime, 2) + " ms, moth swarms " + std::to_string(Moths.shown()) + "/" + std::to_string(Moths.count());
 }
 
-void gfx::local_lights::draw_debug_ui()
+void gfx::local_lights::draw_debug_ui() const
 {
 	ImGui::TextUnformatted("local lights (need clustered lights)");
 	ImGui::Checkbox("light points of scenery models", &Global.gfx_lights_scenery);

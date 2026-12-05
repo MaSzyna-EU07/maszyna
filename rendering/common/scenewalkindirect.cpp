@@ -604,7 +604,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 	for (std::size_t index = 0; index < groups.size(); ++index)
 	{
 		auto const &group{groups[index]};
-		auto *model{group.key->pModel};
+		auto const *model{group.key->pModel};
 		auto &plan{m_groupplans[index]};
 		plan.skip = (model == nullptr) || (model->Root == nullptr) || ((group.instance == nullptr) && (false == group.sleepers));
 		if (plan.skip)
@@ -828,7 +828,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 void scene_walk::Record_Indirect_Draw(gfx::geometry_handle const &Geometry)
 {
 	// the walk of Walk_Indirect_Draws(): the draw is made later, from the gpu culling, with this state
-	auto &geometry{walk_geometry()};
+	auto const &geometry{walk_geometry()};
 	gfx::indirect_source source;
 	if (walk_indirect_source(Geometry, source))
 	{
@@ -839,7 +839,7 @@ void scene_walk::Record_Indirect_Draw(gfx::geometry_handle const &Geometry)
 
 void scene_walk::Replay_Walk(walk_band const &Walk, bool const Shadows)
 {
-	auto &geometry{walk_geometry()};
+	auto const &geometry{walk_geometry()};
 	for (auto const &walkdraw : Walk.draws)
 	{
 		// the place of the chunk in its bank is asked for again: the bank may have been let go since and made anew, which the

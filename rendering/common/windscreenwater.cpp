@@ -161,7 +161,7 @@ void windscreen_water::assign(bool const Assigned)
 	}
 }
 
-void windscreen_water::rasterize(TSubModel *Submodel, material_handle const Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const
+void windscreen_water::rasterize(TSubModel const *Submodel, material_handle const Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const
 {
 	if ((Submodel->m_material != Material) || (Submodel->eType != GL_TRIANGLES))
 	{

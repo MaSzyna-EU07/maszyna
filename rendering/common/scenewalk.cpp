@@ -714,7 +714,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 			}
 			// opaque parts of vehicles. the kept scenery part of the map of a lamp is drawn without them
 			if( false == m_cubescenery ) {
-				for (auto *path : cell->m_paths)
+				for (auto const *path : cell->m_paths)
 				{
 					for (auto *dynamic : path->Dynamics)
 					{
@@ -746,7 +746,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
             }
             if( Global.reflectiontune.fidelity >= 2 ) {
                 // opaque parts of vehicles, but the one the backend leaves out (the vehicle of the cab, seen from the inside)
-                for( auto *path : cell->m_paths ) {
+                for( auto const *path : cell->m_paths ) {
                     for( auto *dynamic : path->Dynamics ) {
                         if( dynamic == m_shadowskipvehicle ) { continue; }
                         Render( dynamic );
@@ -1692,7 +1692,7 @@ void scene_walk::Render_Timbers( scene::basic_cell::path_sequence::const_iterato
 			}
 		}
 		Bucket.count += Count; };
-	for( auto *track : m_timbertracks ) {
+	for( auto const *track : m_timbertracks ) {
 		auto const &laid = track->m_sleepers3d;
 		// where the instances of the parts, of the whole timbers and of the plain sleepers of the track start on the gpu
 		std::array<std::uint32_t, track_sleepers::part_count> partfirst;
@@ -1757,7 +1757,7 @@ void scene_walk::Flush_Timbers()
 			}
 		}
 		auto const alpha = ( 0x30300030 ^ 0x0F0F000F );
-		for( auto &bucket : m_timberbuckets ) {
+		for( auto const &bucket : m_timberbuckets ) {
 			if( bucket.count == 0 ) { continue; }
 			auto const &beammodel = *bucket.model;
 			auto *model = beammodel.model;
@@ -2796,7 +2796,7 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 				Render_Alpha(instance);
 			}
 			// translucent parts of vehicles
-			for (auto *path : cell->m_paths)
+			for (auto const *path : cell->m_paths)
 			{
 				for (auto *dynamic : path->Dynamics)
 				{
