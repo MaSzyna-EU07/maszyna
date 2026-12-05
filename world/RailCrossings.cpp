@@ -1346,18 +1346,17 @@ bool slipLead( TTrack const *track ) {
 }
 
 // the tracks joined to the Track at the ends of its paths, which make the group of a double slip with it
-void addSlipNeighbours( TTrack const &track, std::string_view const base, std::vector<TTrack const *> &group ) {
+std::vector<TTrack const *> slipNeighbours( TTrack const &track, std::string_view const base ) {
 
+    std::vector<TTrack const *> neighbours;
     for( int path = 0; path < path_count( track ); ++path ) {
         for( int end = 0; end < 2; ++end ) {
-            auto const *other { path_neighbour( track, path, end ) };
-            if( other != nullptr
-             && std::ranges::find( group, other ) == group.end()
-             && ( slipPart( other, base ) || slipLead( other ) ) ) {
-                group.push_back( other );
+            if( auto const *other { path_neighbour( track, path, end ) }; slipPart( other, base ) || slipLead( other ) ) {
+                neighbours.push_back( other );
             }
         }
     }
+    return neighbours;
 }
 
 // the tracks of the double slip the Part belongs to: the parts of the same name and the short plain tracks between them and leading to
@@ -1365,15 +1364,9 @@ void addSlipNeighbours( TTrack const &track, std::string_view const base, std::v
 std::vector<TTrack const *> slipGroup( TTrack const &part ) {
 
     auto const base { slipBase( part ) };
-    std::vector group { &part };
-    std::size_t index { 0 };
-    while( index < group.size() && group.size() < slipGroupSize ) {
-        // the group grows as it's walked, so it's looked up by the index
-        if( auto const *track { group[ index ] }; slipPart( track, base ) ) {
-            addSlipNeighbours( *track, base, group );
-        }
-        ++index;
-    }
+    auto group { rail_clatter::SlipWalk( &part, slipGroupSize,
+        [ &base ]( TTrack const *track ) { return slipNeighbours( *track, base ); },
+        [ &base ]( TTrack const *track ) { return slipPart( track, base ); } ) };
     if( auto const parts { std::ranges::count_if( group, [ &base ]( TTrack const *track ) { return slipPart( track, base ); } ) };
         static_cast<std::size_t>( parts ) < slipParts ) {
         return { &part };

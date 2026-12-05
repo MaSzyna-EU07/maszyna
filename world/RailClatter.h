@@ -130,4 +130,30 @@ Member Representative( std::span<Member const> members, IsPart const &isPart, Na
     return *std::ranges::min_element( parts, {}, name );
 }
 
+// the tracks of a double slip found from its part Start, up to about Limit of them. Neighbours gives the tracks joined to a track that may
+// belong to a slip: its parts and the short plain tracks at them. The walk goes on through the parts, and through a plain track with
+// parts at both its ends, as the parts are joined to each other directly or through such tracks. Not through a track leading to the
+// slip, as the one beyond it may lead to another slip
+template <typename Member, typename Neighbours, typename IsPart>
+std::vector<Member> SlipWalk( Member const start, std::size_t const limit, Neighbours const &neighbours, IsPart const &isPart ) {
+
+    auto const walked { [ &neighbours, &isPart ]( Member const member ) {
+        if( isPart( member ) ) {
+            return true;
+        }
+        auto const joined { neighbours( member ) };
+        return joined.size() == 2 && std::ranges::all_of( joined, isPart ); } };
+    std::vector group { start };
+    std::size_t index { 0 };
+    while( index < group.size() && group.size() < limit ) {
+        // the group grows as it's walked, so it's looked up by the index
+        if( auto const member { group[ index ] }; walked( member ) ) {
+            std::ranges::copy_if( neighbours( member ), std::back_inserter( group ), [ &group ]( Member const other ) {
+                return std::ranges::find( group, other ) == group.end(); } );
+        }
+        ++index;
+    }
+    return group;
+}
+
 } // namespace rail_clatter

@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "world/RailClatter.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <string>
@@ -112,6 +113,29 @@ TEST_CASE("wheel clatter: a double slip has the same representative whichever of
 	// a group without parts falls back to the member of the least name
 	std::vector const alone { &tracks[ 6 ] };
 	CHECK( rail_clatter::Representative( std::span<Member const *const>( alone ), isPart, name ) == &tracks[ 6 ] );
+}
+
+TEST_CASE("wheel clatter: a double slip whose parts are joined through short plain tracks is walked whole from each of its tracks")
+{
+	// as the editor lays it: each part has a lead outside, and its two inner ends meet plain tracks that end at two other parts. Beyond
+	// the lead of part a is a short track that leads to another slip. Each track with the tracks joined to it that may belong to a slip
+	enum Track { a, b, c, d, leadA, leadB, leadC, leadD, ad, bd, ac, bc, beyond };
+	std::vector<std::vector<Track>> const joined {
+		{ leadA, ac, ad }, { leadB, bc, bd }, { leadC, ac, bc }, { leadD, ad, bd },
+		{ a, beyond }, { b }, { c }, { d },
+		{ a, d }, { b, d }, { a, c }, { b, c },
+		{ leadA } };
+	auto const neighbours { [ &joined ]( Track const track ) { return joined[ track ]; } };
+	auto const isPart { []( Track const track ) { return track <= d; } };
+	std::vector const slip { a, b, c, d, leadA, leadB, leadC, leadD, ad, bd, ac, bc };
+	for( auto const track : slip ) {
+		CAPTURE( track );
+		// a plain track is looked up from the part at its end
+		auto const part { isPart( track ) ? track : joined[ track ].front() };
+		auto group { rail_clatter::SlipWalk( part, 16, neighbours, isPart ) };
+		std::ranges::sort( group );
+		CHECK( group == slip );
+	}
 }
 
 TEST_CASE("wheel clatter: a gap is run over going either way, and not on a step short of it")
