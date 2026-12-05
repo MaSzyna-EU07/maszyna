@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-from agentcommon import setting
+from agentcommon import setting  # also makes the output UTF-8
 
 STAMP = re.compile(r"^\[\s*([0-9.]+)\s*\]\s*(.*)$")
 ERROR = re.compile(r"\b(error|failed|failure|fail|exception|crash|cannot|can't|couldn't|unable|not found|missing|invalid)\b", re.IGNORECASE)
@@ -47,7 +47,7 @@ def main():
     path = Path(args.path)
     if path.is_dir():
         path = newest_log(path)
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR: the log the user names, read by a tool they run
 
     grep = re.compile(args.grep, re.IGNORECASE) if args.grep else None
     groups = {"ERRORS": {}, "WARNINGS": {}}

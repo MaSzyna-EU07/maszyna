@@ -14,6 +14,11 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
+# a pipe is written in the ANSI code page by default on Windows, and a character outside it (or the U+FFFD of a byte
+# read with errors="replace") would stop the script instead of being printed
+for stream in (sys.stdout, sys.stderr):
+    stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def setting(name, default=None):
     """The value of the variable EU07_<name>, or the default when it isn't set or is empty."""

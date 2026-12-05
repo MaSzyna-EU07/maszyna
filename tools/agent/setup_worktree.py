@@ -14,7 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from agentcommon import REPO, git, setting
+from agentcommon import REPO, git, setting  # also makes the output UTF-8
 
 
 def submodules(repo):
@@ -86,15 +86,24 @@ def main():
         print("  " + line)
 
     build, config = setting("BUILD_DIR", "build"), setting("BUILD_CONFIG", "RelWithDebInfo")
-    runtime = Path(args.runtime_from) if args.runtime_from else (source / build / "bin" / config if source else None)
-    if runtime and runtime.is_dir():
+    if Path(build).is_absolute():
+        # the same folder for the source and the target: give the build folder relative to the checkout
+        print(f"EU07_BUILD_DIR is absolute ({build}), so the build folder of this worktree isn't known: no DLLs copied. "
+              "Set it relative (such as build), or copy lua51.dll into <build>/bin/<config> by hand")
+        build = None
+    runtime = None
+    if args.runtime_from:
+        runtime = Path(args.runtime_from)
+    elif build is not None and source is not None:
+        runtime = source / build / "bin" / config
+    if build is not None and runtime and runtime.is_dir():
         bin_dir = target / build / "bin" / config
         bin_dir.mkdir(parents=True, exist_ok=True)
         copied = [dll.name for dll in runtime.glob("*.dll") if not (bin_dir / dll.name).exists()]
         for name in copied:
             shutil.copy2(runtime / name, bin_dir / name)
         print(f"DLLs copied into {bin_dir}: {', '.join(copied) if copied else 'none needed'}")
-    elif sys.platform == "win32":
+    elif build is not None and sys.platform == "win32":
         print("no folder to take the DLLs from: put lua51.dll into <build>/bin/<config>, or the unit tests end with 0xC0000135")
     return 1 if any("EMPTY" in line for line in report) else 0
 

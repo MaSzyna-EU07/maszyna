@@ -5,7 +5,7 @@ The whole output goes to a log file, whose path is printed at the end.
   python tools/agent/build.py [--target eu07] [--jobs 8] [--build-dir build] [--config RelWithDebInfo]
   python tools/agent/build.py --from-log build/agent-build.log      # only sums up a log written before
 
-Defaults: EU07_BUILD_DIR (build), EU07_BUILD_CONFIG (RelWithDebInfo), EU07_BUILD_JOBS (the number of processors), EU07_CMAKE.
+Defaults: EU07_BUILD_DIR (build; relative to the checkout, so each worktree builds its own sources), EU07_BUILD_CONFIG (RelWithDebInfo), EU07_BUILD_JOBS (the number of processors), EU07_CMAKE.
 """
 
 import argparse
@@ -14,27 +14,32 @@ import re
 import subprocess
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 from agentcommon import REPO, find_cmake, setting, short
 
 ERROR = re.compile(r"(\berror\b|\bfatal error\b|undefined reference|CMake Error|: FAILED|FAILED:)", re.IGNORECASE)
 WARNING = re.compile(r"(\bwarning\b|CMake Warning)", re.IGNORECASE)
-NOT_A_PROBLEM = re.compile(r"(\b0 error|\b0 warning|-Werror|warnings? (as|being treated)|Wno-|/W[0-4]|errors?\.txt|error\.h\b|_error\.(cpp|h)\b)",
-                           re.IGNORECASE)
+# the MSBuild summary ("0 Error(s)") and the names of files, not problems
+NOT_A_PROBLEM = re.compile(r"(\b0 error|\b0 warning|errors?\.txt|error\.h\b|_error\.(cpp|h)\b)", re.IGNORECASE)
 TESTS = re.compile(r"Unit tests:")
-DOCTEST = re.compile(r"(ERROR|FATAL ERROR|TEST CASE):|values:|\bwith\b expansion:")
+# the report of a failed doctest check: "file.cpp(12): ERROR: CHECK( ... ) is NOT correct!", then its values
+DOCTEST = re.compile(r"\.(cpp|h)(\(\d+\)|:\d+):\s*(ERROR|FATAL ERROR):|^TEST CASE:")
 PROJECT_SUFFIX = re.compile(r"\s*\[[^\]]+\.vcxproj\]\s*$")
 
 
-def generator_of(build_dir):
+def read_cache(build_dir):
+    """The values of CMakeCache.txt, None when the folder isn't configured."""
     cache = build_dir / "CMakeCache.txt"
     if not cache.exists():
         return None
+    values = {}
     for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.startswith("CMAKE_GENERATOR:"):
-            return line.split("=", 1)[1]
-    return ""
+        key, sep, value = line.partition("=")
+        if sep and not line.startswith(("#", "//")):
+            values[key.split(":", 1)[0]] = value
+    return values
 
 
 def clean(line):
@@ -70,7 +75,11 @@ class Summary:
         elif WARNING.search(line):
             self.warnings[line] = self.warnings.get(line, 0) + 1
 
-    def report(self, limit):
+    def report(self, limit, failed=False, log_lines=()):
+        if failed and not self.errors and not any("FAILED" in t or "didn't run" in t for t in self.tests):
+            print("FAILED, and no error line recognised; the end of the log:")
+            for line in list(log_lines)[-30:]:
+                print("  " + clean(line))
         if self.errors:
             print(f"ERRORS ({len(self.errors)}):")
             for line in self.errors[:limit]:
@@ -104,7 +113,8 @@ def main():
 
     summary = Summary()
     if args.from_log:
-        for line in Path(args.from_log).read_text(encoding="utf-8", errors="replace").splitlines():
+        lines = Path(args.from_log).read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR: the log the user names, read by a tool they run
+        for line in lines:
             summary.take(line)
         summary.report(args.limit)
         return 1 if summary.errors else 0
@@ -112,32 +122,41 @@ def main():
     build_dir = Path(args.build_dir)
     if not build_dir.is_absolute():
         build_dir = REPO / build_dir
-    generator = generator_of(build_dir)
-    if generator is None:
+    cache = read_cache(build_dir)
+    if cache is None:
         sys.exit(f"{short(build_dir)} isn't configured (no CMakeCache.txt): configure it with cmake first")
+    # an absolute EU07_BUILD_DIR would build the sources of another checkout from a worktree, and report them as these
+    sources = Path(cache.get("CMAKE_HOME_DIRECTORY", "")).resolve()
+    if sources != REPO:
+        sys.exit(f"{build_dir} builds {sources}, not this checkout ({REPO}): give a build folder of this checkout "
+                 "(EU07_BUILD_DIR relative, such as build)")
+    generator = cache.get("CMAKE_GENERATOR", "")
 
     command = [find_cmake(), "--build", str(build_dir), "--config", args.config]
     for target in args.target or []:
         command += ["--target", target]
     env = dict(os.environ)
     if generator.startswith("Visual Studio"):
-        # one project at a time, the files of a project in parallel: as many compilers as jobs, not jobs squared
-        env["CL"] = f"/MP{args.jobs}"
-        command += ["--", "-m:1", "-nologo", "-v:minimal"]
+        # one project at a time, the files of a project in parallel (the projects have /MP without a number, which
+        # CL_MPCount fills): as many compilers as jobs, not jobs squared. English messages, plain ASCII in the pipe
+        env["VSLANG"] = "1033"
+        command += ["--", "-m:1", f"-p:CL_MPCount={args.jobs}", "-nologo", "-v:minimal"]
     else:
         command += ["--parallel", str(args.jobs)]
 
     log_path = Path(args.log) if args.log else build_dir / "agent-build.log"
     started = time.monotonic()
-    with open(log_path, "w", encoding="utf-8", errors="replace") as log:
-        process = subprocess.Popen(command, cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                   encoding="utf-8", errors="replace")
+    tail = deque(maxlen=30)
+    with open(log_path, "w", encoding="utf-8", errors="replace") as log:  # NOSONAR: the user's own log path
+        process = subprocess.Popen(command, cwd=REPO, env=env, stdout=subprocess.PIPE,  # NOSONAR: cmake as an argument list, no shell
+                                   stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         for line in process.stdout:
             log.write(line)
+            tail.append(line)
             summary.take(line)
         result = process.wait()
 
-    summary.report(args.limit)
+    summary.report(args.limit, failed=result != 0, log_lines=tail)
     minutes, seconds = divmod(int(time.monotonic() - started), 60)
     state = "OK" if result == 0 else f"FAILED (exit {result})"
     print(f"Build {state} in {minutes}m{seconds:02d}s, {args.jobs} jobs, {generator}. Full log: {short(log_path)}")
