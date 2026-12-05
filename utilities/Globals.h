@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/light.h"
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
+#include <atomic>
 #include <map>
 #include <optional>
 
@@ -897,6 +898,21 @@ inline std::string_view name_of( global_settings::derailment_model const Model )
     }
 }
 
-extern global_settings& GetGlobalSettings();
+// the settings are made on the first call of GetGlobalSettings(), from the static objects of the other files too, whatever
+// the order they're made in. after that a pointer to them is kept, which the calls read: the guard of a function-local
+// static took a call and a look at the thread's storage for each use of Global, many times in the step of every vehicle
+namespace global_settings_detail
+{
+// zero until the settings are made: set before any other thread starts
+extern std::atomic<global_settings *> instance; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+// makes the settings on the first call, keeps the pointer to them
+global_settings &make();
+} // namespace global_settings_detail
+
+inline global_settings &GetGlobalSettings()
+{
+	auto *const instance{global_settings_detail::instance.load(std::memory_order_acquire)}; // NOSONAR(cpp:S8417): acquire pairs with the release store of make(), which is all a reader needs; seq_cst would cost a fence on each use of Global
+	return instance != nullptr ? *instance : global_settings_detail::make();
+}
 
 #define Global (GetGlobalSettings())

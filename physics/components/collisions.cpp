@@ -650,7 +650,7 @@ void physics::Vehicle::check_pushed_off(double const dt, double const Distance)
 		}
 		auto const &coupler{Couplers[end]};
 		collision::pushed_end pushed;
-		pushed.other_length = other->physics->Dim.L;
+		pushed.other_length = Neighbours[end].other_length;
 		pushed.crush = coupler.crush;
 		// the steady push of the springs over the step, or the peak of a hit for as long as it lasted: the flange climbs
 		// over the distance the wheels rolled meanwhile, a wheel lifted off the rail goes in a short time, rolling or not
@@ -762,6 +762,11 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 		derailment_monitor.reset();
 		return;
 	}
+	// standing still, with nothing held over a distance: the criteria have nothing to go on (derailment::monitor::idle())
+	if (Distance == 0.0 && derailment_monitor.idle())
+	{
+		return;
+	}
 	derailment::vehicle_state vehicle;
 	vehicle.mass = totalMass - mred;
 	vehicle.axles = nAxles > 0 ? nAxles : 4;
@@ -777,7 +782,7 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 		}
 		// the force of the coupling, or of the buffers touching, along this vehicle: forwards at the front pulls
 		vehicle.ends[NumberOf(end)].compression = (end == VehicleEnd::front ? -1.0 : 1.0) * Couplers[end].CForce;
-		vehicle.ends[NumberOf(end)].other_length = other->physics->Dim.L;
+		vehicle.ends[NumberOf(end)].other_length = Neighbours[end].other_length;
 	}
 	derailment::track_state track;
 	track.radius = Shape.R;
