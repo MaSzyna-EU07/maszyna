@@ -303,8 +303,9 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 		add(icon::pantograph, STR_C("Parts of the vehicle"), STR_C("Pantographs up or down, lamps lit or off, couplers and hoses connected or not"), model_tool::parts);
 	add(icon::parts_tree, STR_C("All parts"), STR_C("All the parts of the model as a tree, with a search by name"), model_tool::elements);
 	auto const turning{panel.turning()};
+	auto const animating{panel.Animating()};
 	// the gizmo of the editor follows them while it moves the whole model
-	Buttons.push_back({icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), false == turning, [this, &panel]() {
+	Buttons.push_back({icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), (false == turning) && (false == animating), [this, &panel]() {
 		                   panel.set_turning(false);
 		                   m_gizmo_op = gizmo_operation::translate;
 	                   }, true});
@@ -312,6 +313,8 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 		                   panel.set_turning(true);
 		                   m_gizmo_op = gizmo_operation::rotate;
 	                   }});
+	Buttons.push_back({icon::animation, STR_C("Animate"), nullptr, STR_C("Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"), animating,
+	                   [&panel]() { panel.SetAnimating(); }});
 	auto const whole{panel.moves_whole()};
 	Buttons.push_back({icon::objects, STR_C("Whole model"), nullptr, STR_C("The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"), whole,
 	                   [this, &panel, whole]() {

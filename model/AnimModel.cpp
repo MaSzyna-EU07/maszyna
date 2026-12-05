@@ -706,7 +706,7 @@ void TAnimModel::on_season_update() {
 
 void TAnimModel::RaPrepare()
 { // ustawia światła i animacje we wzorcu modelu przed renderowaniem egzemplarza
-	if ((pModel != nullptr) && ((iNumLights > 0) || (false == m_animlist.empty())))
+	if ((pModel != nullptr) && ((iNumLights > 0) || (false == m_animlist.empty()) || (false == editorPoses.Empty())))
 	{
 		// the lights and animations of this instance are set in the submodels the other instances share
 		pModel->state_changed();
@@ -781,6 +781,8 @@ void TAnimModel::RaPrepare()
 	for (auto entry : m_animlist) {
 		entry->PrepareModel();
 	}
+	// the parts the editor shows moving, over what animates them
+	editorPoses.Apply();
 }
 
 // the state of the lit and the dark part of a numbered light, as RaPrepare() shows them

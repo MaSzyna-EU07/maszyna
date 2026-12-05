@@ -190,6 +190,8 @@ set(SOURCES
 "world/deer.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
+# the parts of a model the editor shows moving
+"model/partposes.cpp"
 "vehicle/Button.cpp"
 "vehicle/Camera.cpp"
 "vehicle/ai/consist.cpp"

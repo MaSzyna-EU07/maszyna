@@ -17182,3 +17182,66 @@ msgstr "Lampa wewnątrz"
 
 msgid "A dim warm bulb for a room or a cab"
 msgstr "Słaba ciepła żarówka do pomieszczenia albo kabiny"
+
+msgid "Animate"
+msgstr "Animuj"
+
+msgid "Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"
+msgstr "Złap część, która rusza się w grze, i przeciągnij ją w górę albo w dół, żeby zobaczyć, jak się porusza; nic z tego nie trafia do pliku"
+
+msgid "This part doesn't move in the game. Only a part which moves can be dragged with Animate."
+msgstr "Ta część nie rusza się w grze. Narzędziem Animuj można przeciągać tylko części, które się ruszają."
+
+msgid "Movement"
+msgstr "Ruch"
+
+msgid "It moves with {}"
+msgstr "Rusza się razem z: {}"
+
+msgid "This part moves in the game. To see how, pick Animate, grab the part in the view and drag it up or down."
+msgstr "Ta część rusza się w grze. Żeby zobaczyć jak, wybierz Animuj, złap ją w widoku i przeciągnij w górę albo w dół."
+
+msgid "Grab it in the view and drag it up or down; with Shift it goes slowly. Nothing of it goes into the file."
+msgstr "Złap ją w widoku i przeciągnij w górę albo w dół; z Shiftem rusza się wolniej. Nic z tego nie trafia do pliku."
+
+msgid "Slide"
+msgstr "Przesuw"
+
+msgid "As in the game"
+msgstr "Jak w grze"
+
+msgid "Shift, m"
+msgstr "Przesunięcie, m"
+
+msgid "Angle, degrees"
+msgstr "Kąt, stopnie"
+
+msgid "Back to rest"
+msgstr "Wróć do spoczynku"
+
+msgid "All back to rest"
+msgstr "Wszystkie do spoczynku"
+
+msgid "Grab a part which moves and drag it up or down"
+msgstr "Złap ruchomą część i przeciągnij w górę albo w dół"
+
+msgid "Vertical (red)"
+msgstr "Pionowa (czerwona)"
+
+msgid "Vertical (green)"
+msgstr "Pionowa (zielona)"
+
+msgid "Vertical (blue)"
+msgstr "Pionowa (niebieska)"
+
+msgid "Horizontal (red)"
+msgstr "Pozioma (czerwona)"
+
+msgid "Horizontal (green)"
+msgstr "Pozioma (zielona)"
+
+msgid "Horizontal (blue)"
+msgstr "Pozioma (niebieska)"
+
+msgid "Moves in the game"
+msgstr "Rusza się w grze"

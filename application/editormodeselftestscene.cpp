@@ -467,6 +467,23 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST modelmove %.3f %.3f %.3f turn %.1f", offset.x, offset.y, offset.z, turn) + (done ? "" : ": not moved"));
 		return selftest_result::handled;
 	}
+	if (command == "modelanimate")
+	{
+		// Animate chosen in the toolbar: a part which moves is grabbed in the view and dragged up or down
+		ui()->model_panel().SetAnimating();
+		WriteLog("SELFTEST modelanimate");
+		return selftest_result::handled;
+	}
+	if (command == "modelpose")
+	{
+		// the part picked in the model shown, or the one above it which moves in the game, shown moved by a value: degrees, or
+		// metres when it slides, as Animate and a drag in the view move it
+		float value{0.f};
+		words >> value;
+		auto const moved{ui()->model_panel().PoseSelectedForTest(value)};
+		WriteLog(format("SELFTEST modelpose %.2f", value) + (moved.has_value() ? " " + *moved : ": the part doesn't move in the game"));
+		return selftest_result::handled;
+	}
 	if (command == "modelwhere")
 	{
 		// where in the world the part picked in the model shown is

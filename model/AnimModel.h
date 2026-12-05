@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Float3d.h"
 #include "model/Model3d.h"
 #include "model/materialdata.h"
+#include "model/partposes.h"
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
 
@@ -212,6 +213,10 @@ public:
     // sets the channel of the model (EU07M) with the name to Value, kept within its range; the joints and the clips it's bound to
     // follow the next time the instance is drawn. false when the model has no channel of the name
     bool set_channel( std::string_view Name, float Value );
+    // the parts of the model the editor shows moving on this instance (the field of work of the models), set after the
+    // animations of the instance each time it's drawn. a part posed keeps the instance drawn on its own
+    part_poses &EditorPoses() {
+        return editorPoses; }
 
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
@@ -237,6 +242,7 @@ public:
     bool m_rotationscalevalid { false };
     bool m_texturesprefetched { false }; // the renderer had the data of its textures read ahead (gfx.textures.streaming)
     material_data m_materialdata;
+    part_poses editorPoses; // see EditorPoses()
 
     std::string asText; // tekst dla wyświetlacza znakowego
     std::string m_skintoken; // replacable skin the way the definition of the node gave it, kept for the export

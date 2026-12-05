@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "interfaces/IMaterial.h"
 #include "model/materialdata.h"
+#include "model/partposes.h"
 #include "physics/vehicletypes.h"
 #include "physics/derailment.h"
 #include "physics/consistbraking.h"
@@ -1015,7 +1016,11 @@ public:
     int pantograph_of( TSubModel const *Submodel ) const;
     // every hold let go of: the parts and the pantographs are the vehicle's own again (the editor closed, another vehicle picked)
     void release_holds();
+    // the parts of the models of the vehicle (its body, its cab) the editor shows moving, set after the animations of the vehicle
+    // each time it's drawn (ABuLittleUpdate())
+    part_poses &EditorPoses() { return editorPoses; }
   private:
+    part_poses editorPoses; // see EditorPoses()
     struct held_part_entry {
         char const *name;
         AirCoupler TDynamicObject::*part;

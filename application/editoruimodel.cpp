@@ -39,9 +39,11 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -103,7 +105,7 @@ char const *component_name(std::uint32_t const Type)
 	                                              {component::emitter, "Emitter"},
 	                                              {component::model_reference, "Attached model"},
 	                                              {component::collision, "Collision shape"},
-	                                              {component::legacy_animation, "Animation (E3D)"},
+	                                              {component::legacy_animation, "Moves in the game"},
 	                                              {component::legacy_text, "Text (E3D)"},
 	                                              {component::legacy_stars, "Stars (E3D)"},
 	                                              {component::legacy_material, "Material (E3D)"}}};
@@ -854,16 +856,45 @@ eu07m_model_panel::target eu07m_model_panel::wanted(scene::basic_node *Selected)
 	return result;
 }
 
-void eu07m_model_panel::release_holds() const
+void eu07m_model_panel::release_holds()
 {
+	restPoses();
 	if ((m_target.vehicle != nullptr) && vehicle_exists(m_target.vehicle))
 	{
 		m_target.vehicle->release_holds();
 	}
 }
 
+void eu07m_model_panel::set_turning(bool const Turning)
+{
+	// the parts are shown moving only while they're dragged so: the gizmo moves them from where the file has them
+	if (Animating())
+	{
+		restPoses();
+	}
+	m_gizmo = Turning ? gizmo::turn : gizmo::move;
+}
+
+void eu07m_model_panel::SetAnimating()
+{
+	m_gizmo = gizmo::animate;
+	m_whole = false;
+	m_placing.reset();
+}
+
+void eu07m_model_panel::set_whole(bool const Whole)
+{
+	if (Whole && Animating())
+	{
+		set_turning(false);
+	}
+	m_whole = Whole;
+}
+
 void eu07m_model_panel::open(target const &Target)
 {
+	// the parts shown moving go back to rest on what was shown
+	restPoses();
 	// the vehicle shown before has its parts and pantographs back: a hold is only for the vehicle in the panel
 	if (Target.vehicle != m_target.vehicle)
 	{
@@ -1598,6 +1629,11 @@ void eu07m_model_panel::render_selection()
 			ImGui::EndTable();
 		}
 	}
+	// how it moves in the game, shown without changing anything: also for a part the file can't have changed here
+	if (auto const moving{movingPart(index)}; moving.has_value())
+	{
+		renderMotion(*moving);
+	}
 	if (false == writable(index))
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
@@ -1911,7 +1947,7 @@ std::optional<std::uint32_t> eu07m_model_panel::node_at(glm::dvec3 const &Point)
 		{
 			continue;
 		}
-		if (false == inside(*bounds, point_of(glm::inverse(*where * model_space(*target)), Point), pick_margin))
+		if (false == inside(*bounds, point_of(glm::inverse(*where * posedSpace(*target)), Point), pick_margin))
 		{
 			continue;
 		}
@@ -1972,6 +2008,11 @@ void eu07m_model_panel::render_view()
 	if (clicked)
 	{
 		m_tookpress = false;
+		pressAt = glm::vec2{ImGui::GetMousePos().x, ImGui::GetMousePos().y};
+	}
+	if (Animating())
+	{
+		renderPoseDrag();
 	}
 	// what a click is to do now, by the cursor
 	if (m_placing && (false == ImGui::GetIO().WantCaptureMouse))
@@ -1989,12 +2030,16 @@ void eu07m_model_panel::render_view()
 	{
 		return;
 	}
-	auto const space{*where * model_space(*target)};
+	auto const space{*where * posedSpace(*target)};
 	if (auto const &bounds{m_boxes[static_cast<std::size_t>(m_selected)]}; bounds.has_value())
 	{
 		draw_box(drawlist, projection, space, *bounds, overlay_color::selected);
 	}
 	draw_axes(drawlist, projection, space, 0.3);
+	if (Animating())
+	{
+		renderMotionAxis(*where);
+	}
 	render_gizmo(*where, GfxRenderer->Camera_Position());
 }
 
@@ -2012,7 +2057,7 @@ void eu07m_model_panel::render_marks(glm::dmat4 const &Placement, bool const Cli
 		}
 		payload::light light;
 		std::memcpy(&light, m_model.component_data.data() + record.data_offset, sizeof(light));
-		auto const space{Placement * model_space(*submodel(record.target))};
+		auto const space{Placement * posedSpace(*submodel(record.target))};
 		ImVec2 centre;
 		if (false == projection.project(point_of(space, glm::dvec3{0.0}), centre))
 		{
@@ -2041,7 +2086,7 @@ void eu07m_model_panel::render_gizmo(glm::dmat4 const &Placement, glm::dvec3 con
 {
 	auto const index{static_cast<std::uint32_t>(m_selected)};
 	auto *target{submodel(index)};
-	if (m_placing || moves_whole() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0) || (false == writable(index)))
+	if (m_placing || moves_whole() || Animating() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0) || (false == writable(index)))
 	{
 		return;
 	}
@@ -2350,25 +2395,47 @@ bool eu07m_model_panel::pick(scene::basic_node const *Picked)
 	{
 		return false;
 	}
-	if (false == GfxRenderer->Mouse_Hit())
+	auto const [part, point]{pickHit()};
+	if (false == point.has_value())
 	{
 		return m_target.instance != nullptr;
 	}
-	auto const point{glm::dvec3{Global.pCamera.Pos} + GfxRenderer->Mouse_Position()};
-	auto const part{node_at(point)};
 	if ((m_target.vehicle != nullptr) && (false == part.has_value()))
 	{
 		return false;
 	}
 	if (m_placing)
 	{
-		place_light(point, part);
+		place_light(*point, part);
 		return true;
 	}
-	if (part)
+	if (false == part.has_value())
 	{
-		select(*part);
-		m_scrolltoselected = true;
+		return true;
+	}
+	// grabbed to be dragged: the part which moves in the game, the clicked one or the one it hangs on
+	auto const moving{Animating() ? movingPart(*part) : std::nullopt};
+	select(moving.value_or(*part));
+	m_scrolltoselected = true;
+	if (false == Animating())
+	{
+		return true;
+	}
+	if (false == moving.has_value())
+	{
+		m_message = STR("This part doesn't move in the game. Only a part which moves can be dragged with Animate.");
+		return true;
+	}
+	// the pick comes a few frames after the press: the drag starts only while the button is still held
+	if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	{
+		auto const found{motions.find(*moving)};
+		auto const start{found != motions.end() ? found->second : defaultMotion(*moving)};
+		if (found == motions.end())
+		{
+			setMotion(*moving, start);
+		}
+		poseDrag = PoseDrag{*moving, pressAt.y, start.value};
 	}
 	return true;
 }
@@ -2632,4 +2699,470 @@ std::string eu07m_model_panel::setBinaryAside() const
 		return std::vformat(STR("The game still loads the old {} in its place: delete it, or rename it, to see the change."), std::make_format_args(name));
 	}
 	return std::vformat(STR("The old {0} was renamed to {0}.bak, so that the game loads the .t3d."), std::make_format_args(name));
+}
+
+namespace
+{
+// the direction of the axis of the part in the model, unit; none for a degenerate transform
+std::optional<glm::dvec3> axis_direction(glm::dmat4 const &Space, int const Axis)
+{
+	glm::dvec3 const direction{Space[Axis]};
+	if (glm::length(direction) <= 1e-9)
+	{
+		return std::nullopt;
+	}
+	return glm::normalize(direction);
+}
+
+// the axis of the part in words: whether it stands up or lies in the model, and the colour it's drawn in at the part (x red,
+// y green, z blue, as draw_axes() draws them)
+char const *axis_label(glm::dmat4 const &Space, int const Axis)
+{
+	static std::array<std::array<char const *, 3>, 2> const labels{{{"Vertical (red)", "Vertical (green)", "Vertical (blue)"}, {"Horizontal (red)", "Horizontal (green)", "Horizontal (blue)"}}};
+	auto const direction{axis_direction(Space, Axis)};
+	auto const upright{direction.has_value() && (std::abs(direction->y) >= 0.7071)};
+	return STR_C(labels[upright ? 0 : 1][static_cast<std::size_t>(std::clamp(Axis, 0, 2))]);
+}
+
+// the axis of the part which stands most upright in the model: the hinge of a gate or of a door
+int upright_axis(glm::dmat4 const &Space)
+{
+	auto best{1};
+	auto most{-1.0};
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		if (auto const direction{axis_direction(Space, axis)}; direction.has_value() && (std::abs(direction->y) > most))
+		{
+			most = std::abs(direction->y);
+			best = axis;
+		}
+	}
+	return best;
+}
+
+// how far along the ray it enters the box widened by Margin, from where it starts; none when it misses it. Direction needn't be of
+// unit length: the distance is counted in its lengths
+std::optional<double> ray_box(glm::dvec3 const &Origin, glm::dvec3 const &Direction, std::pair<glm::vec3, glm::vec3> const &Box, double const Margin)
+{
+	auto nearest{0.0};
+	auto farthest{std::numeric_limits<double>::max()};
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		auto const low{static_cast<double>(Box.first[axis]) - Margin};
+		auto const high{static_cast<double>(Box.second[axis]) + Margin};
+		if (std::abs(Direction[axis]) < 1e-12)
+		{
+			// along the slab: inside it all the way, or never
+			if ((Origin[axis] < low) || (Origin[axis] > high))
+			{
+				return std::nullopt;
+			}
+			continue;
+		}
+		auto const first{(low - Origin[axis]) / Direction[axis]};
+		auto const second{(high - Origin[axis]) / Direction[axis]};
+		nearest = std::max(nearest, std::min(first, second));
+		farthest = std::min(farthest, std::max(first, second));
+		if (nearest > farthest)
+		{
+			return std::nullopt;
+		}
+	}
+	return nearest;
+}
+
+constexpr float degrees_per_pixel{0.5f};
+constexpr float metres_per_pixel{0.005f};
+constexpr ImU32 hint_colour{IM_COL32(255, 220, 90, 255)};
+
+// a hint beside the cursor, with a dark edge so that it reads on the sky as well as on the ground
+void cursor_hint(ImDrawList &List, ImVec2 const Mouse, char const *Text)
+{
+	ImVec2 const at{Mouse.x + 18.f, Mouse.y + 4.f};
+	List.AddText(ImVec2(at.x + 1.f, at.y + 1.f), IM_COL32(0, 0, 0, 200), Text);
+	List.AddText(at, hint_colour, Text);
+}
+} // namespace
+
+part_poses *eu07m_model_panel::poseHolder() const
+{
+	if ((m_target.vehicle != nullptr) && vehicle_exists(m_target.vehicle))
+	{
+		return &m_target.vehicle->EditorPoses();
+	}
+	if ((m_target.instance != nullptr) && instance_exists(m_target.instance))
+	{
+		return &m_target.instance->EditorPoses();
+	}
+	return nullptr;
+}
+
+bool eu07m_model_panel::animatable(std::uint32_t const Node) const
+{
+	auto const *target{submodel(Node)};
+	// a light point has the flag for its glare, not for a movement
+	if ((target == nullptr) || ((target->Flags() & 0x4000) == 0) || (target->eType == TP_FREESPOTLIGHT))
+	{
+		return false;
+	}
+	// what turns to the camera, the sky and the counters move by rules of their own, not as a part does
+	using enum TAnimType;
+	auto const kind{target->b_Anim};
+	return (kind != at_Billboard) && (kind != at_Sky) && (kind != at_Digital) && (kind != at_DigiClk);
+}
+
+std::optional<std::uint32_t> eu07m_model_panel::movingPart(std::uint32_t const Node) const
+{
+	// the parents come before their children in the nodes
+	for (auto node{static_cast<std::int64_t>(Node)}; (node >= 0) && (node < static_cast<std::int64_t>(m_model.nodes.size())); node = m_model.nodes[static_cast<std::size_t>(node)].parent)
+	{
+		if (animatable(static_cast<std::uint32_t>(node)))
+		{
+			return static_cast<std::uint32_t>(node);
+		}
+	}
+	return std::nullopt;
+}
+
+std::optional<glm::vec3> eu07m_model_panel::gameAxis(std::uint32_t const Node, bool const Slide) const
+{
+	auto const *target{submodel(Node)};
+	if (target == nullptr)
+	{
+		return std::nullopt;
+	}
+	auto const &axis{Slide ? target->v_TransVector : target->v_RotateAxis};
+	glm::vec3 const direction{axis.x, axis.y, axis.z};
+	if (glm::length(direction) <= 1e-6f)
+	{
+		return std::nullopt;
+	}
+	return glm::normalize(direction);
+}
+
+eu07m_model_panel::Motion eu07m_model_panel::defaultMotion(std::uint32_t const Node) const
+{
+	Motion result;
+	auto const *target{submodel(Node)};
+	if (target == nullptr)
+	{
+		return result;
+	}
+	using enum TAnimType;
+	switch (target->b_Anim)
+	{
+	case at_Translate:
+		result.slide = true;
+		break;
+	case at_SecondsJump:
+	case at_MinutesJump:
+	case at_HoursJump:
+	case at_Hours24Jump:
+	case at_Seconds:
+	case at_Minutes:
+	case at_Hours:
+	case at_Hours24:
+	case at_Wind:
+		// the hands of a clock, and what the wind sways, turn about their y
+		result.axis = 1;
+		return result;
+	default:
+		break;
+	}
+	auto const game{gameAxis(Node, result.slide)};
+	if (false == game.has_value())
+	{
+		// what the game hasn't moved yet: a gate, a door turns about its upright axis most often
+		result.axis = upright_axis(model_space(*target));
+		return result;
+	}
+	result.axis = 3;
+	// from where the game has it now, when this instance put it there, so that it doesn't jump when it's grabbed
+	auto const owner{m_target.vehicle != nullptr ? reinterpret_cast<std::uintptr_t>(m_target.vehicle) : reinterpret_cast<std::uintptr_t>(m_target.instance)};
+	if (target->iAnimOwner == owner)
+	{
+		result.value = result.slide ? glm::length(glm::vec3{target->v_TransVector.x, target->v_TransVector.y, target->v_TransVector.z}) : target->f_Angle;
+	}
+	return result;
+}
+
+void eu07m_model_panel::setMotion(std::uint32_t const Node, Motion const &Moved)
+{
+	auto *target{submodel(Node)};
+	auto *holder{poseHolder()};
+	if ((target == nullptr) || (holder == nullptr))
+	{
+		return;
+	}
+	auto const pose{PartPose(Moved.slide, motionAxis(Node, Moved), Moved.value)};
+	holder->Set(*target, pose);
+	motions[Node] = Moved;
+	if (pose == glm::mat4{1.f})
+	{
+		posedParts.erase(target);
+	}
+	else
+	{
+		posedParts[target] = glm::dmat4{pose};
+	}
+	// the instance is drawn on its own while a part of it is moved, as one an event animates
+	if (m_target.instance != nullptr)
+	{
+		m_target.instance->draw_alone();
+	}
+}
+
+glm::vec3 eu07m_model_panel::motionAxis(std::uint32_t const Node, Motion const &Moved) const
+{
+	if (auto const game{gameAxis(Node, Moved.slide)}; (Moved.axis == 3) && game.has_value())
+	{
+		return *game;
+	}
+	glm::vec3 axis{0.f};
+	axis[std::clamp(Moved.axis, 0, 2)] = 1.f;
+	return axis;
+}
+
+void eu07m_model_panel::renderMotionAxis(glm::dmat4 const &Placement) const
+{
+	if (m_selected < 0)
+	{
+		return;
+	}
+	auto const moving{movingPart(static_cast<std::uint32_t>(m_selected))};
+	auto const *part{moving.has_value() ? submodel(*moving) : nullptr};
+	if (part == nullptr)
+	{
+		return;
+	}
+	auto const found{motions.find(*moving)};
+	auto const axis{glm::dvec3{motionAxis(*moving, found != motions.end() ? found->second : defaultMotion(*moving))}};
+	// the hinge, or the rail it slides on, through the origin of the part and over its size
+	auto length{1.0};
+	if ((*moving < m_boxes.size()) && m_boxes[*moving].has_value())
+	{
+		length = std::max(0.5, 0.6 * glm::length(glm::dvec3{m_boxes[*moving]->second - m_boxes[*moving]->first}));
+	}
+	auto const space{Placement * posedSpace(*part)};
+	screen_projection const projection;
+	projection.line(ImGui::GetBackgroundDrawList(ImGui::GetMainViewport()), point_of(space, -axis * length), point_of(space, axis * length), hint_colour, 3.f);
+}
+
+void eu07m_model_panel::restPoses()
+{
+	if (auto *holder{poseHolder()}; holder != nullptr)
+	{
+		holder->Rest();
+	}
+	motions.clear();
+	posedParts.clear();
+	poseDrag.reset();
+}
+
+void eu07m_model_panel::renderMotion(std::uint32_t const Index)
+{
+	ImGui::SeparatorText(STR_C("Movement"));
+	if (static_cast<std::int64_t>(Index) != m_selected)
+	{
+		auto const name{part_name(Index)};
+		ImGui::TextDisabled("%s", std::vformat(STR("It moves with {}"), std::make_format_args(name)).c_str());
+	}
+	if (false == Animating())
+	{
+		ImGui::TextWrapped("%s", STR_C("This part moves in the game. To see how, pick Animate, grab the part in the view and drag it up or down."));
+		if (ImGui::Button(STR_C("Animate")))
+		{
+			SetAnimating();
+		}
+		return;
+	}
+	ImGui::TextWrapped("%s", STR_C("Grab it in the view and drag it up or down; with Shift it goes slowly. Nothing of it goes into the file."));
+	auto const found{motions.find(Index)};
+	auto const before{found != motions.end() ? found->second : defaultMotion(Index)};
+	auto moved{before};
+	std::array const kinds{STR_C("Turn"), STR_C("Slide")};
+	if (auto const clicked{choice_buttons("##motionkind", moved.slide ? 1 : 0, kinds)}; clicked && ((*clicked == 1) != moved.slide))
+	{
+		moved.slide = (*clicked == 1);
+		moved.value = 0.f;
+		moved.axis = gameAxis(Index, moved.slide).has_value() ? 3 : upright_axis(model_space(*submodel(Index)));
+	}
+	// the axes named by how they stand in the model and by their colours at the part; the one the game uses first, when it's known
+	ImGui::TextUnformatted(STR_C("Axis"));
+	if (gameAxis(Index, moved.slide).has_value() && ImGui::RadioButton(STR_C("As in the game"), moved.axis == 3))
+	{
+		moved.axis = 3;
+	}
+	auto const space{model_space(*submodel(Index))};
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		auto const label{std::string{axis_label(space, axis)} + "##motionaxis" + std::to_string(axis)};
+		if (ImGui::RadioButton(label.c_str(), moved.axis == axis))
+		{
+			moved.axis = axis;
+		}
+	}
+	if (moved.slide)
+	{
+		ImGui::SliderFloat(STR_C("Shift, m"), &moved.value, -2.f, 2.f, "%.2f");
+	}
+	else
+	{
+		ImGui::SliderFloat(STR_C("Angle, degrees"), &moved.value, -180.f, 180.f, "%.0f");
+	}
+	if (ImGui::Button(STR_C("Back to rest")))
+	{
+		moved.value = 0.f;
+	}
+	// the others shown moving too: they go back together
+	auto const others{posedParts.size() - (posedParts.contains(submodel(Index)) ? 1 : 0)};
+	if (others > 0)
+	{
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("All back to rest")))
+		{
+			restPoses();
+			return;
+		}
+	}
+	if (moved != before)
+	{
+		setMotion(Index, moved);
+	}
+}
+
+void eu07m_model_panel::renderPoseDrag()
+{
+	auto const mouse{ImGui::GetMousePos()};
+	auto *foreground{ImGui::GetForegroundDrawList()};
+	if (poseDrag.has_value() && (false == ImGui::IsMouseDown(ImGuiMouseButton_Left)))
+	{
+		poseDrag.reset();
+	}
+	if (false == poseDrag.has_value())
+	{
+		if (false == ImGui::GetIO().WantCaptureMouse)
+		{
+			cursor_hint(*foreground, mouse, STR_C("Grab a part which moves and drag it up or down"));
+		}
+		return;
+	}
+	auto const found{motions.find(poseDrag->node)};
+	if (found == motions.end())
+	{
+		poseDrag.reset();
+		return;
+	}
+	auto moved{found->second};
+	// up turns it one way, down the other; Shift slowly, for a fine look
+	auto const pace{ImGui::GetIO().KeyShift ? 0.2f : 1.f};
+	auto const pixels{poseDrag->startY - mouse.y};
+	moved.value = poseDrag->startValue + pixels * pace * (moved.slide ? metres_per_pixel : degrees_per_pixel);
+	if (moved != found->second)
+	{
+		setMotion(poseDrag->node, moved);
+	}
+	auto const text{moved.slide ? std::format("{:.2f} m", moved.value) : std::format("{:.0f}\xc2\xb0", moved.value)};
+	cursor_hint(*foreground, mouse, text.c_str());
+}
+
+glm::dmat4 eu07m_model_panel::posedSpace(TSubModel const &Submodel) const
+{
+	auto const rest{model_space(Submodel)};
+	if (posedParts.empty())
+	{
+		return rest;
+	}
+	// a part shown moving moves what hangs on it in its own space: the ones above the submodel, and itself, from the top one down
+	std::vector<TSubModel const *> chain;
+	for (auto const *part{&Submodel}; part != nullptr; part = part->Parent)
+	{
+		chain.push_back(part);
+	}
+	glm::dmat4 moved{1.0};
+	for (auto const *part : std::views::reverse(chain))
+	{
+		auto const found{posedParts.find(part)};
+		if (found == posedParts.end())
+		{
+			continue;
+		}
+		auto const space{model_space(*part)};
+		moved = moved * space * found->second * glm::inverse(space);
+	}
+	return moved * rest;
+}
+
+std::optional<std::string> eu07m_model_panel::PoseSelectedForTest(float const Value)
+{
+	if ((m_selected < 0) || (m_selected >= static_cast<std::int64_t>(m_model.nodes.size())))
+	{
+		return std::nullopt;
+	}
+	auto const moving{movingPart(static_cast<std::uint32_t>(m_selected))};
+	if (false == moving.has_value())
+	{
+		return std::nullopt;
+	}
+	SetAnimating();
+	auto const found{motions.find(*moving)};
+	auto moved{found != motions.end() ? found->second : defaultMotion(*moving)};
+	moved.value = Value;
+	setMotion(*moving, moved);
+	return std::string{m_model.string(m_model.nodes[*moving].name)};
+}
+
+std::optional<std::pair<std::uint32_t, glm::dvec3>> eu07m_model_panel::nodeOnRay(glm::dvec3 const &Origin, glm::dvec3 const &Direction) const
+{
+	auto const where{placement()};
+	if (false == where.has_value())
+	{
+		return std::nullopt;
+	}
+	std::optional<std::uint32_t> best;
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::uint32_t idx = 0; (idx < m_boxes.size()) && (idx < m_submodels.size()); ++idx)
+	{
+		auto const &bounds{m_boxes[idx]};
+		auto const *target{m_submodels[idx]};
+		// a part hidden now, such as a lamp off, isn't what was clicked
+		if ((false == bounds.has_value()) || (target == nullptr) || (target->iVisible == 0))
+		{
+			continue;
+		}
+		// the ray in the space of the part; the distance along it stays the same
+		auto const inverse{glm::inverse(*where * posedSpace(*target))};
+		auto const distance{ray_box(point_of(inverse, Origin), glm::dvec3{inverse * glm::dvec4{Direction, 0.0}}, *bounds, pick_margin)};
+		if (distance.has_value() && (*distance < nearest))
+		{
+			best = idx;
+			nearest = *distance;
+		}
+	}
+	if (false == best.has_value())
+	{
+		return std::nullopt;
+	}
+	return std::pair{*best, Origin + Direction * nearest};
+}
+
+eu07m_model_panel::PickHit eu07m_model_panel::pickHit() const
+{
+	PickHit result;
+	glm::dvec3 origin;
+	glm::dvec3 direction;
+	screen_projection{}.ray(ImVec2(pressAt.x, pressAt.y), origin, direction);
+	if (auto const hit{nodeOnRay(origin, direction)}; hit.has_value())
+	{
+		result.part = hit->first;
+		result.point = hit->second;
+		return result;
+	}
+	// past all the parts: the ground under the cursor, where a light may still be put, with the part holding that point if one does
+	if (GfxRenderer->Mouse_Hit())
+	{
+		result.point = glm::dvec3{Global.pCamera.Pos} + GfxRenderer->Mouse_Position();
+		result.part = node_at(*result.point);
+	}
+	return result;
 }

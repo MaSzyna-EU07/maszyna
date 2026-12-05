@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "model/eu07m/eu07m_model.h"
+#include "model/partposes.h"
 #include "model/t3dedit.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -42,8 +43,9 @@ class basic_node;
 // what is edited and lets a vehicle be picked, the tool options hold the page of the tool chosen in the toolbar (the lights, the
 // parts of the vehicle, all the parts of the model), the inspector the settings of the part picked. a click on the model picks its
 // part, a light is put where the model is clicked, and the part picked is moved with a gizmo in the 3d view. what is edited shows
-// on the model at once and is taken back with Ctrl+Z; the file is written on Save. the geometry, the mapping and the materials
-// aren't edited here
+// on the model at once and is taken back with Ctrl+Z; the file is written on Save. with Animate a part which moves in the game is
+// grabbed in the view and dragged up or down to see how it moves: that is shown on the instance only (part_poses), never saved, and
+// goes back to rest when another tool is taken. the geometry, the mapping and the materials aren't edited here
 class eu07m_model_panel
 {
   public:
@@ -79,11 +81,14 @@ class eu07m_model_panel
 	bool has_vehicle() const { return m_target.vehicle != nullptr; }
 	// the parts and the pantographs held on the vehicle shown let go of: the editor is left, and the simulation goes on with the
 	// vehicle as it sets them itself
-	void release_holds() const;
+	void release_holds();
 	bool marks_shown() const { return m_marks; }
 	void show_marks(bool Shown) { m_marks = Shown; }
 	bool turning() const { return m_gizmo == gizmo::turn; }
-	void set_turning(bool Turning) { m_gizmo = Turning ? gizmo::turn : gizmo::move; }
+	void set_turning(bool Turning);
+	// a part which moves in the game is grabbed in the view and dragged up or down to see how it moves, in place of the gizmo
+	bool Animating() const { return m_gizmo == gizmo::animate; }
+	void SetAnimating();
 
 	// moves the camera to look at a point of the world, framing a sphere of the radius given
 	std::function<void(glm::dvec3 const &, double)> focus;
@@ -99,7 +104,7 @@ class eu07m_model_panel
 	TDynamicObject *vehicle() const { return m_target.vehicle; }
 	// the model as a whole is moved with the gizmo of the editor, in place of its part picked
 	bool moves_whole() const { return m_whole && (m_target.instance != nullptr); }
-	void set_whole(bool Whole) { m_whole = Whole; }
+	void set_whole(bool Whole);
 	// the gizmo of the part picked is shown in the 3d view, in place of the one of the editor
 	bool gizmo_shown() const { return m_gizmoshown; }
 	// the last press of the left button in the 3d view went to the gizmo or to a mark of a light, not to picking a node
@@ -122,12 +127,37 @@ class eu07m_model_panel
 	// where in the world the part picked is, its origin, the way its -z points (the axis of a spot) and the way its x points; none
 	// when nothing is picked (the self-test of the editor)
 	std::optional<std::array<glm::dvec3, 3>> SelectedPlaceForTest() const;
+	// the part picked, or the part above it which moves, shown moved by Value (degrees, or metres when it slides), as a drag in the
+	// view moves it; the name of the part moved, none when it doesn't move in the game (the self-test of the editor)
+	std::optional<std::string> PoseSelectedForTest(float Value);
 
   private:
 	enum class gizmo : int
 	{
 		move,
-		turn
+		turn,
+		animate
+	};
+	// how a part which moves in the game is shown moving: turned about an axis of its own or slid along it, by Value
+	struct Motion
+	{
+		bool slide{false};
+		int axis{0}; // 0, 1, 2: x, y, z of the part; 3: the axis the game moves it about, when it's known
+		float value{0.f}; // degrees, or metres when it slides
+		bool operator==(Motion const &) const = default;
+	};
+	// what a press in the view hit: the part of the model, and the point of the world
+	struct PickHit
+	{
+		std::optional<std::uint32_t> part;
+		std::optional<glm::dvec3> point;
+	};
+	// the part grabbed in the view and dragged up or down
+	struct PoseDrag
+	{
+		std::uint32_t node{0};
+		float startY{0.f};
+		float startValue{0.f};
 	};
 	using box = std::pair<glm::vec3, glm::vec3>;
 	// what is edited: a scenery model, or the body or the cab of a vehicle
@@ -226,6 +256,11 @@ class eu07m_model_panel
 	std::optional<glm::dmat4> placement() const;
 	// the part of the model at the point of the world: the smallest box of geometry holding it
 	std::optional<std::uint32_t> node_at(glm::dvec3 const &Point) const;
+	// the part whose box of geometry the ray from Origin along Direction meets first, and where it meets it
+	std::optional<std::pair<std::uint32_t, glm::dvec3>> nodeOnRay(glm::dvec3 const &Origin, glm::dvec3 const &Direction) const;
+	// what the press under the cursor hit: the part along the ray under the cursor first, as the depth the renderer reads there holds
+	// the ground alone; else the point of the ground and the part holding it
+	PickHit pickHit() const;
 	// the light source of the node, the first one when it has more
 	std::optional<std::uint32_t> light_of(std::uint32_t Node) const;
 	// the name of the part in words: the part of the vehicle it is, or the name of its node
@@ -246,6 +281,29 @@ class eu07m_model_panel
 	void fly_to(std::uint32_t Node) const;
 	void fly_to_vehicle(TDynamicObject const &Vehicle) const;
 	void save();
+	// the poses of the parts of what is shown: of the scenery model or of the vehicle; none when nothing is shown
+	part_poses *poseHolder() const;
+	// the part moves in the game, so it can be shown moving
+	bool animatable(std::uint32_t Node) const;
+	// the node, or the nearest one above it which moves in the game
+	std::optional<std::uint32_t> movingPart(std::uint32_t Node) const;
+	// the axis the game moves the part about or along, when it has set one
+	std::optional<glm::vec3> gameAxis(std::uint32_t Node, bool Slide) const;
+	Motion defaultMotion(std::uint32_t Node) const;
+	// the part shown moved as Motion says
+	void setMotion(std::uint32_t Node, Motion const &Moved);
+	// the axis the part is turned about or slid along, in its space
+	glm::vec3 motionAxis(std::uint32_t Node, Motion const &Moved) const;
+	// over the 3d view: the axis the part picked moves about or along
+	void renderMotionAxis(glm::dmat4 const &Placement) const;
+	// every part shown moving taken back to rest
+	void restPoses();
+	// the movement of the part picked: in the inspector
+	void renderMotion(std::uint32_t Index);
+	// the part grabbed in the view and dragged: in the 3d view
+	void renderPoseDrag();
+	// the space of the submodel in the space of the model, with the parts shown moving moved
+	glm::dmat4 posedSpace(TSubModel const &Submodel) const;
 
 	bool m_active{false};
 	target m_target; // shown
@@ -283,4 +341,8 @@ class eu07m_model_panel
 	std::vector<std::string> m_files; // of the models, relative to their folder
 	std::vector<std::size_t> m_found; // those of them the search takes
 	std::string m_filesearch;
+	std::unordered_map<std::uint32_t, Motion> motions; // of the parts shown moving, by their nodes
+	std::unordered_map<TSubModel const *, glm::dmat4> posedParts; // the poses of their submodels
+	std::optional<PoseDrag> poseDrag;
+	glm::vec2 pressAt{0.f}; // where the left button came down in the view last: the pick of the press comes a few frames later
 };
