@@ -531,7 +531,6 @@ void TTrain::OnCommand_motoroverloadrelayreset(TTrain *Train, command_data const
 		{
 			WriteLog("Motor Overload Relay Reset button is missing, or wasn't defined");
 		}
-		//        return;
 	}
 
 	if (Command.action == GLFW_PRESS)

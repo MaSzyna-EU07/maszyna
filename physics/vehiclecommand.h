@@ -57,6 +57,7 @@ enum class VehicleCommand
 	mainSwitch, // MainSwitch
 	heatingSwitch, // HeatingSwitch
 	gensetSwitch, // GensetSwitch
+	gensetFuel, // GensetFuel: the fuel in the tank of the genset, of the vehicle given it only
 	pantographValve, // PantValve
 	pantographsValve, // PantsValve
 	pantographsAllDown, // PantAllDown

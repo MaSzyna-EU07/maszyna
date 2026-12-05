@@ -205,13 +205,6 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                 fDist = d; // dlugość odcinka
                 bStopTargetIsPassengerStop = ( v == 0.0 ) && ( point.flags.HasAny(SpeedPointFlag::passengerStop) );
             }
-/*
-            else if ((fAcc > 0) && (v >= 0) && (v > fNext)) {
-                // jeśli nie ma wskazań do hamowania, można podać drogę i prędkość na jej końcu
-                fNext = v; // istotna jest prędkość na końcu tego odcinka
-                fDist = d; // dlugość odcinka (kolejne pozycje mogą wydłużać drogę, jeśli prędkość jest stała)
-            }
-*/
             // we'll pick first scanned target speed as our goal
             // farther scan table points can override it through previous clause, if they require lower acceleration or speed reduction
             else if( a > 0 && a <= fAcc && v >= 0 && fNext < 0 ) {
@@ -371,7 +364,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
             if ( false == Point.bMoved ) {
                 // potentially shift the stop point in accordance with its defined parameters
                 /*
-                // https://rainsted.com/pl/Wersja/18.2.133#Okr.C4.99gi_dla_W4_i_W32
+                https://rainsted.com/pl/Wersja/18.2.133#Okr.C4.99gi_dla_W4_i_W32
                 Pierwszy parametr ujemny - preferowane zatrzymanie czoła składu (np. przed przejściem).
                 Pierwszy parametr dodatni - preferowane zatrzymanie środka składu (np. przy wiacie, przejściu podziemnym).
                 Drugi parametr ujemny - wskazanie zatrzymania dla krótszych składów (W32).
@@ -737,8 +730,8 @@ double TController::point_limit_end( glm::dvec3 const &Heading ) const {
 void TController::latch_point_limit( TSpeedPos const &Point ) {
 
     if( point_limit_latched( Point.evEvent ) ) { return; }
-    m_pointlimits.push_back(
-        point_limit { Point.evEvent, Point.fVelNext, Point.fDist + Point.fPointDist, Point.fPointDist, travel_direction() } );
+    m_pointlimits.emplace_back(
+        Point.evEvent, Point.fVelNext, Point.fDist + Point.fPointDist, Point.fPointDist, travel_direction() );
     if( Global.iWriteLogEnabled & 8 ) {
         WriteLog( "Speed table update for " + OwnerName() + ", latched point limit of " + Point.evEvent->m_name
             + ": " + to_string( Point.fVelNext, 0 ) + " in " + to_string( m_pointlimits.back().distance, 0 ) + " m" );

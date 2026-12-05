@@ -326,26 +326,22 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             btCCtrl1.Turn( true );
             btnOn = true;
         }
-        // else btCCtrl1.TurnOff();
         if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::control))
         {
             btCCtrl2.Turn( true );
             btnOn = true;
         }
-        // else btCCtrl2.TurnOff();
         // McZapkie-181103: mostki przejsciowe
         if (physics->Couplers[0].CouplingFlag.HasAll(Coupling::gangway))
         {
             btCPass1.Turn( true );
             btnOn = true;
         }
-        // else btCPass1.TurnOff();
         if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::gangway))
         {
             btCPass2.Turn( true );
             btnOn = true;
         }
-        // else btCPass2.TurnOff();
         if (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
         { // sygnaly konca pociagu
             if (m_endsignals1.Active()) {
@@ -390,7 +386,6 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             m_endtab1.Turn( true );
             btnOn = true;
         }
-        // else btEndSignalsTab1.TurnOff();
         if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::rearendsignals)) {
             m_endtab2.Turn( true );
             btnOn = true;
@@ -479,7 +474,6 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-        // else btHeadSignals13.TurnOff();
 		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_left) 
             && !HeadlightsBoff && !HighBeamLights)
         {
