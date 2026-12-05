@@ -145,21 +145,41 @@ constexpr double kinematic_entry_speed { 10.0 };
 constexpr double kinematic_standing_time { 60.0 };
 // a consist slower than this [km/h] stands
 constexpr double kinematic_standing_speed { 0.01 };
-// the share of the power of the vehicles (PWR of the .fiz) which speeds a consist going kinematically up: the rest is lost in the drive
-// and to the resistance
-constexpr double kinematic_power_share { 0.8 };
+// the time the brakes of a consist going kinematically take to release, as a time constant [s]: once its driver stops braking they
+// keep slowing it down for a while, as the air brakes do
+constexpr double kinematic_brake_release { 10.0 };
+// the share of the power of the vehicles (PWR of the .fiz) which speeds a consist going kinematically up: of a locomotive, the rest
+// is lost in the drive; the motors of a multiple unit give more than their rated power for a while, which their physics has too
+constexpr double kinematic_power_share { 0.9 };
+constexpr double kinematic_power_share_multiple_unit { 1.2 };
 
-// the power of the train for its mass [W/kg = m2/s3] by the data of its vehicles, 0 if none of them gives a power
-double
-kinematic_power( std::vector<TDynamicObject *> const &Train ) {
+// what speeds a train going kinematically up or slows it down, for its mass
+struct kinematic_forces {
+    double power { 0.0 }; // of its vehicles by their data [W/kg = m2/s3], 0 if none of them gives a power
+    double resistance { 0.0 }; // to its motion, as its vehicles' physics has it at their speed [m/s2]
+    double gravity { 0.0 }; // along its way, by the grade under each vehicle [m/s2], positive downhill
+};
+
+kinematic_forces
+kinematic_train_forces( std::vector<TDynamicObject *> const &Train ) {
 
     auto power { 0.0 };
     auto mass { 0.0 };
+    auto resistance { 0.0 };
+    auto gravity { 0.0 };
     for( auto const *vehicle : Train ) {
-        power += std::max( 0.0, vehicle->physics->Power );
-        mass += vehicle->physics->TotalMass();
+        auto const &physics { *vehicle->physics };
+        power += std::max( 0.0, physics.Power ) * ( physics.is_multiple_unit() ? kinematic_power_share_multiple_unit : kinematic_power_share );
+        mass += physics.TotalMass();
+        resistance += physics.FrictionForce();
+        // the force of the grade along the axis of the vehicle, as its physics has it (TTrackShape::dHtrack), turned to its way
+        auto const way { physics.V() == 0.0 ? 0.0 : std::copysign( 1.0, physics.V() ) };
+        gravity -= physics.TotalMass() * ::g * vehicle->VectorFront().y * way;
     }
-    return ( power > 0.0 && mass > 0.0 ) ? power * 1000.0 * kinematic_power_share / mass : 0.0;
+    if( mass <= 0.0 ) {
+        return {};
+    }
+    return { power * 1000.0 / mass, resistance / mass, gravity / mass };
 }
 // a consist going kinematically is stepped once in this many steps of the table, and its vehicles left alone in the others: the
 // ticks of the consists are spread over the steps
@@ -204,8 +224,8 @@ kinematic_clear( std::vector<TDynamicObject *> const &Train, bool const Standing
 }
 
 // the driver of the vehicle, if it's the AI leading a consist on a plain train run or shunting: not coupling or uncoupling, changing
-// the direction, banking or starting or stopping the engine, which touch other vehicles or need the circuits. a shunting consist goes
-// kinematically only waiting at a stand (kinematic_speed())
+// the direction, banking or starting or stopping the engine, which touch other vehicles or need the circuits. a shunting consist
+// coming up to other vehicles goes by its forces as any other (kinematic_clear())
 TController const *
 kinematic_driver( TDynamicObject const *Vehicle ) {
 
@@ -232,28 +252,33 @@ kinematic_waiting( TController const &Driver, physics::Vehicle const &Occupied )
     return ( Occupied.Vel < kinematic_standing_speed ) && ( Driver.DesiredVelocity() <= 0.0 );
 }
 
-// whether the consist of the driver can go kinematically by its speed: running on a train run, or waiting long enough. Standing: how
-// long it has waited by its forces [s], negative if it doesn't
+// whether the brakes of the train are settled: the pressure in no brake cylinder changing
 bool
-kinematic_speed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing ) {
+kinematic_brakes_settled( std::vector<TDynamicObject *> const &Train ) {
+
+    return std::ranges::all_of( Train, []( TDynamicObject const *Vehicle ) {
+        return std::abs( Vehicle->physics->brakes.cylinderPressureRate ) <= 0.05; } );
+}
+
+// whether the consist of the driver can go kinematically by its speed: running, or waiting long enough. Standing: how
+// long it has waited by its forces [s], negative if it doesn't. Steady: waiting kinematically, its driver hasn't touched the brakes
+// since (the kinematic step keeps them as they are); about to, its brakes are settled
+bool
+kinematic_speed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady ) {
 
     if( Active && Waiting ) {
-        return kinematic_waiting( Driver, Occupied );
-    }
-    if( false == Driver.order_current().HasAny( DriverOrder::obeyTrain ) ) {
-        // shunting, only waiting
-        return ( false == Active ) && ( Standing >= kinematic_standing_time );
+        return Steady && kinematic_waiting( Driver, Occupied );
     }
     if( Occupied.Vel > ( Active ? 0.0 : kinematic_entry_speed ) ) {
         return true;
     }
-    return ( false == Active ) && ( Standing >= kinematic_standing_time );
+    return ( false == Active ) && Steady && ( Standing >= kinematic_standing_time );
 }
 
 // the speed of a consist going kinematically after a step of Deltatime, and its acceleration, along the axis of the vehicle its
 // driver sits in: the speed the driver wants, reached with the acceleration it wants, within what a train does
 std::pair<double, double>
-kinematic_motion( TController const &Driver, physics::Vehicle const &Occupied, double const Power, double const Deltatime ) {
+kinematic_motion( TController const &Driver, physics::Vehicle const &Occupied, kinematic_forces const &Forces, double &Braking, double const Deltatime ) {
 
     auto const velocity { Occupied.V() };
     auto direction { Occupied.DirAbsolute };
@@ -262,9 +287,22 @@ kinematic_motion( TController const &Driver, physics::Vehicle const &Occupied, d
     }
     auto const speed { std::abs( velocity ) };
     auto const limit { std::max( 0.0, Driver.DesiredVelocity() ) / 3.6 };
-    // no faster than the power of the consist speeds its mass up at this speed
-    auto const starting { ( Power > 0.0 && speed > 0.0 ) ? std::min( kinematic_starting, Power / speed ) : kinematic_starting };
-    auto acceleration { std::clamp( Driver.DesiredAcceleration(), -kinematic_braking, starting ) };
+    // no faster than the power of the consist speeds its mass up at this speed against the resistance and the grade, which can slow
+    // it down even at full power
+    auto const powered { ( Forces.power > 0.0 && speed > 0.0 ) ? Forces.power / speed : kinematic_starting };
+    auto const starting { std::min( kinematic_starting, powered - Forces.resistance + Forces.gravity ) };
+    auto const desired { Driver.DesiredAcceleration() };
+    auto acceleration { 0.0 };
+    if( desired < 0.0 ) {
+        // the brakes apply at once
+        Braking = std::max( desired, -kinematic_braking );
+        acceleration = std::min( Braking, starting );
+    }
+    else {
+        // and release in a while
+        Braking *= std::exp( -Deltatime / kinematic_brake_release );
+        acceleration = std::min( desired, starting ) + Braking;
+    }
     if( speed > limit ) {
         acceleration = std::min( acceleration, -kinematic_overspeed_braking );
     }
@@ -407,9 +445,12 @@ vehicle_table::update_kinematic_consist( TDynamicObject &Head, TController const
     else if( state.standingsince < 0.0 ) {
         state.standingsince = now;
     }
+    auto const steady { ( state.active && state.waiting ) ?
+        ( physics->brakes.HandlePositionSmooth() == state.handle ) && ( physics->brakes.IndependentPosition() == state.independent ) :
+        kinematic_brakes_settled( train ) };
     auto const eligible {
         Enabled
-        && kinematic_speed( Driver, *physics, state.active, state.waiting, state.standingsince >= 0.0 ? now - state.standingsince : -1.0 )
+        && kinematic_speed( Driver, *physics, state.active, state.waiting, state.standingsince >= 0.0 ? now - state.standingsince : -1.0, steady )
         && false == std::ranges::any_of( Observers, inreach )
         && std::ranges::all_of( train, kinematic_vehicle )
         && false == std::ranges::any_of( train, others )
@@ -421,12 +462,15 @@ vehicle_table::update_kinematic_consist( TDynamicObject &Head, TController const
     }
     if( false == state.active ) {
         state.waiting = ( physics->Vel < kinematic_standing_speed );
+        state.braking = 0.0;
+        state.handle = physics->brakes.HandlePositionSmooth();
+        state.independent = physics->brakes.IndependentPosition();
     }
     auto const time { state.active ? state.pending : Deltatime };
     state.pending = 0.0;
     state.vehicles = train.size();
     if( time > 0.0 ) {
-        auto const [ speed, acceleration ] { kinematic_motion( Driver, *physics, kinematic_power( train ), time ) };
+        auto const [ speed, acceleration ] { kinematic_motion( Driver, *physics, kinematic_train_forces( train ), state.braking, time ) };
         physics->SetConsistMotionKinematic( speed, acceleration );
     }
     for( auto *vehicle : train ) {

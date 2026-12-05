@@ -37,6 +37,9 @@ http://mozilla.org/MPL/2.0/.
 
 namespace {
 
+// [s] of the test between the lines of test_manager::log_train_samples()
+constexpr double train_sample_interval { 30.0 };
+
 bool is_moving(TDynamicObject const *Vehicle)
 {
 	return std::abs(Vehicle->GetVelocity()) > 0.01;
@@ -177,11 +180,18 @@ void test_manager::update(double const Deltatime)
 	auto const limits { current_limits() };
 	std::optional<test_verdict> verdict;
 	auto passrequested { false };
+	double time { 0.0 };
 	{
 		std::scoped_lock lock { m_lock };
 		auto const requestedbefore { m_progress.passrequested };
 		verdict = evaluate_frame(m_progress, frame, limits);
 		passrequested = m_progress.passrequested && false == requestedbefore;
+		time = m_progress.time;
+	}
+	if (time >= m_nextsample)
+	{
+		log_train_samples(time);
+		m_nextsample += train_sample_interval;
 	}
 	if (verdict.has_value())
 	{
@@ -273,6 +283,18 @@ void test_manager::log_trains() const
 		auto const &physics { *vehicle->physics };
 		WriteLog(std::format("test: train {} ({}), station {} of {}, {:.3f} km run, {:.1f} km/h", driver->TrainName(), physics.Name, driver->StationIndex(), driver->StationCount(),
 		                     physics.DistCounter(), physics.Vel));
+	}
+}
+
+void test_manager::log_train_samples(double const Time) const
+{
+	for (auto const *vehicle : simulation::Vehicles.sequence())
+	{
+		auto const *driver { vehicle->Mechanik };
+		if (driver == nullptr || false == driver->primary())
+			continue;
+		auto const &physics { *vehicle->physics };
+		WriteLog(std::format("test: sample at {:.0f} s, {}, station {}, {:.3f} km run, {:.1f} km/h", Time, physics.Name, driver->StationIndex(), physics.DistCounter(), physics.Vel));
 	}
 }
 

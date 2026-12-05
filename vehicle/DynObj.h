@@ -812,6 +812,9 @@ private:
         double time { 0.0 }; // the time the vehicle goes in the tick [s]
         double standingsince { -1.0 }; // the time its consist stands by its forces with its driver not wanting to go since, or -1 (head)
         bool waiting { false }; // its consist went kinematically standing (head)
+        double braking { 0.0 }; // what its brakes slow its consist down with [m/s2], 0 or negative, as they release (head)
+        double handle { 0.0 }; // the position of the driver's brake valve its consist went kinematically standing with (head)
+        double independent { 0.0 }; // and of the independent brake (head)
     };
     KinematicState kinematic;
     // the steps of Update() (vehicle/dynamic/update.cpp)
