@@ -302,7 +302,7 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 	};
 	add(icon::light, STR_C("Lights"), STR_C("The light sources of the model: change them, add them by a click on the model"), model_tool::lights);
 	if (panel.has_vehicle())
-		add(icon::pantograph, STR_C("Parts of the vehicle"), STR_C("Pantographs up or down, lamps lit or off, couplers and hoses connected or not"), model_tool::parts);
+		add(icon::pantograph, STR_C("Vehicle parts"), STR_C("Pantographs up or down, lamps lit or off, couplers and hoses connected or not"), model_tool::parts);
 	add(icon::parts_tree, STR_C("All parts"), STR_C("All the parts of the model as a tree, with a search by name"), model_tool::elements);
 	auto const turning{panel.turning()};
 	auto const animating{panel.Animating()};
@@ -328,7 +328,7 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 	                   }});
 	Buttons.back().enabled = (dynamic_cast<TAnimModel *>(m_node) != nullptr);
 	auto const marks{panel.marks_shown()};
-	Buttons.push_back({icon::select, STR_C("Marks of the lights"), nullptr, STR_C("The round marks of the light sources in the view; a click on one picks the light"), marks,
+	Buttons.push_back({icon::select, STR_C("Light marks"), nullptr, STR_C("The round marks of the light sources in the view; a click on one picks the light"), marks,
 	                   [&panel, marks]() { panel.show_marks(false == marks); }, true});
 }
 

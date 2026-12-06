@@ -193,7 +193,7 @@ bool edit_rotation(char const *Label, std::array<float, 4> &Rotation)
 bool edit_place(eu07m::node_record &Node)
 {
 	auto changed{ImGui::DragFloat3(STR_C("Position, m"), Node.translation.data(), 0.005f, 0.f, 0.f, "%.3f")};
-	changed |= edit_rotation(STR_C("Rotation, degrees"), Node.rotation);
+	changed |= edit_rotation(STR_C("Rotation, °"), Node.rotation);
 	return changed;
 }
 
@@ -462,7 +462,7 @@ bool edit_colours(t3d_edit::Look &Look)
 	{
 		ImGui::SetTooltip("%s", STR_C("The colour the texture is multiplied by; with no texture the colour of the part (Diffuse)"));
 	}
-	changes |= ImGui::ColorEdit3(STR_C("Colour in the shade"), glm::value_ptr(Look.ambient));
+	changes |= ImGui::ColorEdit3(STR_C("Shade colour"), glm::value_ptr(Look.ambient));
 	changes |= ImGui::ColorEdit3(STR_C("Shine"), glm::value_ptr(Look.specular));
 	return changes;
 }
@@ -479,7 +479,7 @@ bool edit_glow(t3d_edit::Look &Look)
 	{
 		chosen = 1;
 	}
-	std::array const kinds{STR_C("Never glows"), STR_C("Always glows"), STR_C("Glows in the dark")};
+	std::array const kinds{STR_C("Never"), STR_C("Always"), STR_C("In the dark")};
 	std::array<char const *, 3> constexpr written{"false", "true", "0.5"};
 	auto const column{labelColumn()};
 	auto const clicked{choice_buttons("##glow", chosen, kinds)};
@@ -494,7 +494,7 @@ bool edit_glow(t3d_edit::Look &Look)
 		return false;
 	}
 	auto level{std::clamp(t3d_edit::LightLevel(Look.selfIllum), 0.f, 1.f)};
-	auto const changes{ImGui::SliderFloat(STR_C("Glows below the light of"), &level, 0.f, 1.f, "%.2f")};
+	auto const changes{ImGui::SliderFloat(STR_C("Below the light of"), &level, 0.f, 1.f, "%.2f")};
 	if (ImGui::IsItemHovered())
 	{
 		ImGui::SetTooltip("%s", STR_C("The light of the day below which the part glows: 0 the darkest night, 1 the full day"));
@@ -545,7 +545,7 @@ struct anim_kind
 	char const *name;
 };
 constexpr std::array<anim_kind, 14> anim_kinds{{
-    {"false", "Doesn't move by itself"},
+    {"false", "No motion"},
     {"seconds", "Hand of the seconds"},
     {"seconds_jump", "Hand of the seconds, jumping"},
     {"minutes", "Hand of the minutes"},
@@ -568,7 +568,7 @@ bool edit_anim(t3d_edit::Look &Look, bool const Writable)
 	auto const shown{found != anim_kinds.end() ? std::string{STR_C(found->name)} : Look.anim};
 	auto changes{false};
 	ImGui::BeginDisabled(false == Writable);
-	if (ImGui::BeginCombo(STR_C("Motion of its own"), shown.c_str()))
+	if (ImGui::BeginCombo(STR_C("Motion"), shown.c_str()))
 	{
 		for (auto const &kind : anim_kinds)
 		{
@@ -685,17 +685,17 @@ template <typename Pick_> void part_group(TDynamicObject &Vehicle, char const *T
 			Vehicle.hold_part(part, Hold);
 		}
 	};
-	if (ImGui::SmallButton(Lamps ? STR_C("Light them all") : STR_C("Connect them all")))
+	if (ImGui::SmallButton(Lamps ? STR_C("All on") : STR_C("Connect all")))
 	{
 		all(part_hold::on);
 	}
 	ImGui::SameLine();
-	if (ImGui::SmallButton(Lamps ? STR_C("Put them all out") : STR_C("Disconnect them all")))
+	if (ImGui::SmallButton(Lamps ? STR_C("All off") : STR_C("Disconnect all")))
 	{
 		all(part_hold::off);
 	}
 	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("All as the vehicle has them")))
+	if (ImGui::SmallButton(STR_C("As in the vehicle")))
 	{
 		all(part_hold::none);
 	}
@@ -780,7 +780,7 @@ bool edit_beam(payload::light &Light)
 	auto changes{false};
 	auto width{cone_degrees(Light.cos_falloff)};
 	auto middle{std::min(cone_degrees(Light.cos_hotspot), width)};
-	if (ImGui::SliderFloat(STR_C("Width of the beam, degrees"), &width, 1.f, 89.f, "%.0f"))
+	if (ImGui::SliderFloat(STR_C("Beam width, °"), &width, 1.f, 89.f, "%.0f"))
 	{
 		Light.cos_falloff = std::cos(glm::radians(width));
 		Light.cos_hotspot = std::cos(glm::radians(std::min(middle, width)));
@@ -790,7 +790,7 @@ bool edit_beam(payload::light &Light)
 	{
 		ImGui::SetTooltip("%s", STR_C("From the axis of the beam to its edge"));
 	}
-	if (ImGui::SliderFloat(STR_C("Bright middle, degrees"), &middle, 0.f, width, "%.0f"))
+	if (ImGui::SliderFloat(STR_C("Bright middle, °"), &middle, 0.f, width, "%.0f"))
 	{
 		Light.cos_hotspot = std::cos(glm::radians(middle));
 		changes = true;
@@ -1488,7 +1488,7 @@ void eu07m_model_panel::render_unsaved_popup()
 	}
 	auto const name{std::filesystem::path{m_path}.filename().string()};
 	ImGui::TextUnformatted(std::vformat(STR("The model {} has changes which aren't saved."), std::make_format_args(name)).c_str());
-	if (ImGui::Button(STR_C("Save them")))
+	if (ImGui::Button(STR_C("Save")))
 	{
 		save();
 		if (m_pending && (false == m_dirty))
@@ -1504,7 +1504,7 @@ void eu07m_model_panel::render_unsaved_popup()
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button(STR_C("Throw them away")))
+	if (ImGui::Button(STR_C("Discard")))
 	{
 		// the model the game has is taken back to the file too
 		while (undo())
@@ -1518,7 +1518,7 @@ void eu07m_model_panel::render_unsaved_popup()
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button(STR_C("Go on with this one")))
+	if (ImGui::Button(STR_C("Keep editing")))
 	{
 		m_kept = m_pending;
 		m_pending.reset();
@@ -1540,7 +1540,7 @@ void eu07m_model_panel::render_bank()
 		}
 	}
 	ImGui::SeparatorText(STR_C("Vehicles"));
-	if ((place_vehicle != nullptr) && ImGui::Button(STR_C("Put a vehicle on a track...")))
+	if ((place_vehicle != nullptr) && ImGui::Button(STR_C("Place a vehicle...")))
 	{
 		place_vehicle();
 	}
@@ -1592,7 +1592,7 @@ void eu07m_model_panel::render_vehicle_part()
 	if (false == cab)
 	{
 		// the cab is loaded only by getting in: the button does what the game does then
-		if (ImGui::Button(STR_C("Get in the cab")))
+		if (ImGui::Button(STR_C("Enter the cab")))
 		{
 			open_cab();
 		}
@@ -1642,7 +1642,7 @@ void eu07m_model_panel::render_insert()
 	{
 		return;
 	}
-	ImGui::SeparatorText(STR_C("Put a model in the scenery"));
+	ImGui::SeparatorText(STR_C("Add a model"));
 	auto searched{false};
 	if (false == m_scanned)
 	{
@@ -1665,7 +1665,7 @@ void eu07m_model_panel::render_insert()
 	std::array<char, 64> buffer{};
 	std::memcpy(buffer.data(), m_filesearch.data(), std::min(m_filesearch.size(), buffer.size() - 1));
 	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::InputTextWithHint("##modelsearch", STR_C("Look for a model by its name, e.g. latarnia"), buffer.data(), buffer.size()))
+	if (ImGui::InputTextWithHint("##modelsearch", STR_C("Search, e.g. latarnia"), buffer.data(), buffer.size()))
 	{
 		m_filesearch = buffer.data();
 		searched = true;
@@ -1737,7 +1737,7 @@ void eu07m_model_panel::render_header()
 	{
 		ImGui::PushStyleColor(ImGuiCol_Button, save_colour);
 	}
-	auto const saved{ImGui::Button(STR_C("Save the changes"))};
+	auto const saved{ImGui::Button(STR_C("Save"))};
 	if (m_dirty)
 	{
 		ImGui::PopStyleColor();
@@ -1791,7 +1791,7 @@ void eu07m_model_panel::render_header()
 void eu07m_model_panel::renderList()
 {
 	// one header for the lists of the tools, so that it stays open or closed whichever tool is picked
-	std::array const titles{STR_C("Lights"), STR_C("Parts of the vehicle"), STR_C("All parts")};
+	std::array const titles{STR_C("Lights"), STR_C("Vehicle parts"), STR_C("All parts")};
 	auto const title{std::string{titles[static_cast<std::size_t>(m_tool)]} + "###eu07mlist"};
 	if (false == ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 	{
@@ -1816,7 +1816,7 @@ void eu07m_model_panel::render_lights_page()
 	if (m_placing)
 	{
 		ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
-		if (ImGui::Button(STR_C("Give it up")))
+		if (ImGui::Button(STR_C("Cancel")))
 		{
 			m_placing.reset();
 		}
@@ -1824,7 +1824,7 @@ void eu07m_model_panel::render_lights_page()
 	else
 	{
 		ImGui::BeginDisabled(m_submodels.empty());
-		if (ImGui::Button(STR_C("+ Add a bulb")))
+		if (ImGui::Button(STR_C("+ Bulb")))
 		{
 			m_placing = false;
 		}
@@ -1833,7 +1833,7 @@ void eu07m_model_panel::render_lights_page()
 			ImGui::SetTooltip("%s", STR_C("A light which shines all around, as a bulb; then a click on the model puts it there"));
 		}
 		ImGui::SameLine();
-		if (ImGui::Button(STR_C("+ Add a spot")))
+		if (ImGui::Button(STR_C("+ Spot")))
 		{
 			m_placing = true;
 		}
@@ -1844,7 +1844,7 @@ void eu07m_model_panel::render_lights_page()
 		ImGui::EndDisabled();
 	}
 	ImGui::SameLine();
-	ImGui::Checkbox(STR_C("Marks of the lights in the view"), &m_marks);
+	ImGui::Checkbox(STR_C("Light marks"), &m_marks);
 	ImGui::SameLine();
 	ImGui::TextDisabled("(?)");
 	if (ImGui::IsItemHovered())
@@ -1927,7 +1927,7 @@ void eu07m_model_panel::render_elements_page()
 	std::array<char, 64> buffer{};
 	std::memcpy(buffer.data(), m_filter.data(), std::min(m_filter.size(), buffer.size() - 1));
 	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::InputTextWithHint("##filter", STR_C("Look for a part by its name"), buffer.data(), buffer.size()))
+	if (ImGui::InputTextWithHint("##filter", STR_C("Search by name"), buffer.data(), buffer.size()))
 	{
 		m_filter = buffer.data();
 	}
@@ -2067,10 +2067,10 @@ void eu07m_model_panel::renderKind(std::uint32_t const Index) const
 	}
 	else
 	{
-		ImGui::TextDisabled("%s", m_model.nodes[Index].mesh >= 0 ? STR_C("A part of the model") : STR_C("A point of the model, with nothing to see"));
+		ImGui::TextDisabled("%s", m_model.nodes[Index].mesh >= 0 ? STR_C("A part of the model") : STR_C("An empty point"));
 	}
 	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("Show it in the view")))
+	if (ImGui::SmallButton(STR_C("Show")))
 	{
 		fly_to(Index);
 	}
@@ -2087,7 +2087,7 @@ void eu07m_model_panel::renderPreview(std::optional<std::uint32_t> const Picked)
 	{
 		return;
 	}
-	if (false == ImGui::CollapsingHeader(STR_C("Preview, not saved"), ImGuiTreeNodeFlags_DefaultOpen))
+	if (false == ImGui::CollapsingHeader(STR_C("Preview only"), ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		return;
 	}
@@ -2105,7 +2105,7 @@ void eu07m_model_panel::renderPreview(std::optional<std::uint32_t> const Picked)
 
 void eu07m_model_panel::renderChanges(std::optional<std::uint32_t> const Picked)
 {
-	if (false == ImGui::CollapsingHeader(STR_C("Changes, written by Save"), ImGuiTreeNodeFlags_DefaultOpen))
+	if (false == ImGui::CollapsingHeader(STR_C("Changes to save"), ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		return;
 	}
@@ -2170,7 +2170,7 @@ bool eu07m_model_panel::render_remove(std::uint32_t const Index, bool const Ligh
 	auto const removable{(target != nullptr) && (target->Parent != nullptr) && writable(Index) && eu07m::node_removable(m_model, Index)};
 	ImGui::Separator();
 	ImGui::BeginDisabled(false == removable);
-	auto const clicked{ImGui::Button(Light ? STR_C("Remove this light (Del)") : STR_C("Remove this part (Del)"))};
+	auto const clicked{ImGui::Button(Light ? STR_C("Remove (Del)") : STR_C("Remove (Del)"))};
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 	{
@@ -2193,7 +2193,7 @@ void eu07m_model_panel::render_light_settings(std::uint32_t const Component)
 	ImGui::SeparatorText(STR_C("Light"));
 	auto changes{light_presets(light)};
 	auto const spot{light.kind == payload::light_kind::spot};
-	std::array const kinds{STR_C("Bulb: shines all around"), STR_C("Spot: shines one way")};
+	std::array const kinds{STR_C("Bulb"), STR_C("Spot")};
 	if (auto const clicked{choice_buttons("##kind", spot ? 1 : 0, kinds)}; clicked && ((*clicked == 1) != spot))
 	{
 		set_light_kind(light, *clicked == 1 ? payload::light_kind::spot : payload::light_kind::point);
@@ -2248,14 +2248,14 @@ void eu07m_model_panel::render_light_settings(std::uint32_t const Component)
 void eu07m_model_panel::render_place(std::uint32_t const Index)
 {
 	auto &node{m_model.nodes[Index]};
-	ImGui::SeparatorText(STR_C("Place"));
+	ImGui::SeparatorText(STR_C("Position"));
 	if ((node.flags & eu07m::node_flags::matrix) != 0)
 	{
 		ImGui::TextDisabled("%s", STR_C("This part is placed in a way this window doesn't change"));
 	}
 	else
 	{
-		ImGui::TextWrapped("%s", STR_C("Drag the arrows in the view to move it, or the rings to turn it."));
+		ImGui::TextWrapped("%s", STR_C("Arrows move it, rings turn it."));
 		std::array const modes{STR_C("Move"), STR_C("Turn"), STR_C("Pivot")};
 		auto current{0};
 		if (m_gizmo == gizmo::turn)
@@ -3361,11 +3361,11 @@ void eu07m_model_panel::treeDragDrop(std::uint32_t const Index)
 
 void eu07m_model_panel::renderTree(std::uint32_t const Index)
 {
-	ImGui::SeparatorText(STR_C("In the tree"));
+	ImGui::SeparatorText(STR_C("Tree"));
 	renderParent(Index);
 	auto const holds{canHoldLight(Index)};
 	ImGui::BeginDisabled(false == holds);
-	if (ImGui::Button(STR_C("+ Empty point under it")))
+	if (ImGui::Button(STR_C("+ Empty point")))
 	{
 		addEmpty(Index);
 	}
@@ -3378,7 +3378,7 @@ void eu07m_model_panel::renderTree(std::uint32_t const Index)
 	ImGui::SameLine();
 	auto const fault{copyFault(Index)};
 	ImGui::BeginDisabled(fault.has_value());
-	if (ImGui::Button(STR_C("Copy it")))
+	if (ImGui::Button(STR_C("Copy")))
 	{
 		copyPart(Index);
 	}
@@ -4570,14 +4570,18 @@ void eu07m_model_panel::renderPivot(std::uint32_t const Index)
 		return;
 	}
 	ImGui::TextWrapped("%s", STR_C("The arrows in the view move the pivot, the point the part turns about in the game; the part stays where it is. Its vertices are written anew on Save."));
-	if (ImGui::Button(STR_C("Pivot in the middle of the part")) && (Index < m_boxes.size()) && m_boxes[Index].has_value())
+	if (ImGui::Button(STR_C("Pivot to centre")) && (Index < m_boxes.size()) && m_boxes[Index].has_value())
 	{
 		changed();
 		movePivot(Index, 0.5f * (m_boxes[Index]->first + m_boxes[Index]->second));
 	}
 	// a part of the list dropped here: the pivot goes to its origin, as a hinge marked by an empty point
 	ImGui::SameLine();
-	ImGui::Button(STR_C("Drop a part here: the pivot at its origin"));
+	ImGui::Button(STR_C("Drop a part here"));
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("The pivot goes to the origin of the part dropped here"));
+	}
 	if (ImGui::BeginDragDropTarget())
 	{
 		if (auto const *payload{ImGui::AcceptDragDropPayload("EU07M_NODE")}; (payload != nullptr) && (payload->DataSize == sizeof(std::uint32_t)))
@@ -4643,7 +4647,7 @@ void eu07m_model_panel::renderLamps()
 		return;
 	}
 	// the states picked are shown only: kept in the scenery, or given up
-	if (ImGui::Button(STR_C("Keep them in the scenery")) && (set_default_lamps != nullptr) && set_default_lamps(*instance, lampDefaults))
+	if (ImGui::Button(STR_C("Keep")) && (set_default_lamps != nullptr) && set_default_lamps(*instance, lampDefaults))
 	{
 		lampDefaults.clear();
 	}
@@ -4652,11 +4656,11 @@ void eu07m_model_panel::renderLamps()
 		ImGui::SetTooltip("%s", STR_C("The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"));
 	}
 	ImGui::SameLine();
-	if (ImGui::Button(STR_C("Back as in the scenery")))
+	if (ImGui::Button(STR_C("Revert")))
 	{
 		restoreLamps();
 	}
-	hint(STR_C("The lamps marked * are shown only. Keep them in the scenery, and they are written with the scenery when it's saved."));
+	hint(STR_C("Lamps marked * are only shown. Keep writes them with the scenery when it's saved."));
 }
 
 t3d_edit::Submodel const *eu07m_model_panel::t3dRecord(std::uint32_t const Node) const
@@ -4800,7 +4804,7 @@ void eu07m_model_panel::renderLook(std::uint32_t const Index)
 	{
 		return;
 	}
-	ImGui::SeparatorText(STR_C("Look of the part"));
+	ImGui::SeparatorText(STR_C("Look"));
 	auto look{*current};
 	auto changes{editMap(look)};
 	changes |= edit_colours(look);
@@ -5073,9 +5077,9 @@ void eu07m_model_panel::renderMotion(std::uint32_t const Index)
 	}
 	else
 	{
-		ImGui::SliderFloat(STR_C("Angle, degrees"), &moved.value, -180.f, 180.f, "%.0f");
+		ImGui::SliderFloat(STR_C("Angle, °"), &moved.value, -180.f, 180.f, "%.0f");
 	}
-	if (ImGui::Button(STR_C("Back to rest")))
+	if (ImGui::Button(STR_C("Reset")))
 	{
 		moved.value = 0.f;
 	}
@@ -5084,7 +5088,7 @@ void eu07m_model_panel::renderMotion(std::uint32_t const Index)
 	if (others > 0)
 	{
 		ImGui::SameLine();
-		if (ImGui::Button(STR_C("All back to rest")))
+		if (ImGui::Button(STR_C("Reset all")))
 		{
 			restPoses();
 			return;

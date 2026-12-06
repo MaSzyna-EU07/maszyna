@@ -16922,7 +16922,7 @@ msgstr "Automatycznie"
 msgid "Pantograph {}"
 msgstr "Pantograf {}"
 
-msgid "Parts of the vehicle"
+msgid "Vehicle parts"
 msgstr "Części pojazdu"
 
 msgid "Properties"
@@ -17072,8 +17072,8 @@ msgstr "Sprzęgi i węże"
 msgid "Position, m"
 msgstr "Położenie, m"
 
-msgid "Rotation, degrees"
-msgstr "Obrót, stopnie"
+msgid "Rotation, °"
+msgstr "Obrót, °"
 
 msgid "Visible from, m"
 msgstr "Widoczny od, m"
@@ -17111,20 +17111,20 @@ msgstr "Przyciemniona"
 msgid "As the vehicle has it"
 msgstr "Jak w pojeździe"
 
-msgid "Light them all"
+msgid "All on"
 msgstr "Zapal wszystkie"
 
-msgid "Connect them all"
+msgid "Connect all"
 msgstr "Podłącz wszystkie"
 
-msgid "Put them all out"
+msgid "All off"
 msgstr "Zgaś wszystkie"
 
-msgid "Disconnect them all"
+msgid "Disconnect all"
 msgstr "Odłącz wszystkie"
 
-msgid "All as the vehicle has them"
-msgstr "Wszystkie jak w pojeździe"
+msgid "As in the vehicle"
+msgstr "Jak w pojeździe"
 
 msgid "The models of the EU07M format are turned off (modelformat in eu07.ini)"
 msgstr "Modele w formacie EU07M są wyłączone (modelformat w eu07.ini)"
@@ -17141,14 +17141,11 @@ msgstr "Niezapisane zmiany"
 msgid "The model {} has changes which aren't saved."
 msgstr "Model {} ma zmiany, które nie są zapisane."
 
-msgid "Save them"
-msgstr "Zapisz je"
+msgid "Discard"
+msgstr "Odrzuć"
 
-msgid "Throw them away"
-msgstr "Odrzuć je"
-
-msgid "Go on with this one"
-msgstr "Zostań przy tym modelu"
+msgid "Keep editing"
+msgstr "Edytuj dalej"
 
 msgid "Edited model"
 msgstr "Edytowany model"
@@ -17179,9 +17176,6 @@ msgstr "(prowadzony)"
 
 msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list on the left."
 msgstr "Nie ma modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy po lewej."
-
-msgid "Save the changes"
-msgstr "Zapisz zmiany"
 
 msgid "Writes the model to its file; until then nothing of it is changed on the disk"
 msgstr "Zapisuje model do jego pliku; do tego czasu nic nie zmienia się na dysku"
@@ -17216,23 +17210,20 @@ msgstr "Źródła światła modelu. Kliknij jedno, żeby zmienić je w inspektor
 msgid "Click the model where the light is to be. Esc gives it up."
 msgstr "Kliknij model w miejscu, gdzie ma być światło. Esc rezygnuje."
 
-msgid "Give it up"
-msgstr "Zrezygnuj"
-
-msgid "+ Add a bulb"
-msgstr "+ Dodaj żarówkę"
+msgid "+ Bulb"
+msgstr "+ Żarówka"
 
 msgid "A light which shines all around, as a bulb; then a click on the model puts it there"
 msgstr "Światło świecące dookoła, jak żarówka; potem kliknięcie modelu stawia je w tym miejscu"
 
-msgid "+ Add a spot"
-msgstr "+ Dodaj reflektor"
+msgid "+ Spot"
+msgstr "+ Reflektor"
 
 msgid "A light which shines one way, as a headlamp; then a click on the model puts it there, shining towards the camera"
 msgstr "Światło świecące w jedną stronę, jak reflektor; potem kliknięcie modelu stawia je w tym miejscu, świecące w stronę kamery"
 
-msgid "Marks of the lights in the view"
-msgstr "Kółka świateł w widoku"
+msgid "Light marks"
+msgstr "Kółka świateł"
 
 msgid "Lights of the model"
 msgstr "Światła modelu"
@@ -17252,8 +17243,8 @@ msgstr "Pojazd trzyma część tak, jak ją tu ustawisz, dopóki nie wybierzesz 
 msgid "All the parts of the model, as they hang one on another. A click picks one, a double click takes the camera to it."
 msgstr "Wszystkie części modelu, tak jak jedna wisi na drugiej. Kliknięcie wybiera część, dwuklik przenosi do niej kamerę."
 
-msgid "Look for a part by its name"
-msgstr "Szukaj części po nazwie"
+msgid "Search by name"
+msgstr "Szukaj po nazwie"
 
 msgid "The animations are tried on a model of the scenery."
 msgstr "Animacje sprawdza się na modelu ze scenerii."
@@ -17273,23 +17264,20 @@ msgstr "Źródło światła"
 msgid "A part of the model"
 msgstr "Część modelu"
 
-msgid "A point of the model, with nothing to see"
-msgstr "Punkt modelu, bez niczego do zobaczenia"
+msgid "An empty point"
+msgstr "Pusty punkt"
 
-msgid "Show it in the view"
-msgstr "Pokaż w widoku"
-
-msgid "Remove this light (Del)"
-msgstr "Usuń to światło (Del)"
+msgid "Remove (Del)"
+msgstr "Usuń (Del)"
 
 msgid "Light"
 msgstr "Światło"
 
-msgid "Bulb: shines all around"
-msgstr "Żarówka: świeci dookoła"
+msgid "Bulb"
+msgstr "Żarówka"
 
-msgid "Spot: shines one way"
-msgstr "Reflektor: świeci w jedną stronę"
+msgid "Spot"
+msgstr "Reflektor"
 
 msgid "Brightness"
 msgstr "Jasność"
@@ -17303,14 +17291,14 @@ msgstr "Świecąca plamka, m"
 msgid "The size of the glowing ball seen where the light is; 0 shows none"
 msgstr "Wielkość świecącej kuli widocznej w miejscu światła; 0 – bez kuli"
 
-msgid "Width of the beam, degrees"
-msgstr "Szerokość snopu, stopnie"
+msgid "Beam width, °"
+msgstr "Szerokość snopu, °"
 
 msgid "From the axis of the beam to its edge"
 msgstr "Od osi snopu do jego krawędzi"
 
-msgid "Bright middle, degrees"
-msgstr "Jasny środek, stopnie"
+msgid "Bright middle, °"
+msgstr "Jasny środek, °"
 
 msgid "The middle of the beam lit fully; from there to the edge it fades"
 msgstr "Środek snopu świeci w pełni; dalej do krawędzi światło słabnie"
@@ -17327,8 +17315,8 @@ msgstr "Oświetla też ten model"
 msgid "This part is placed in a way this window doesn't change"
 msgstr "Ta część jest ustawiona w sposób, którego to okno nie zmienia"
 
-msgid "Drag the arrows in the view to move it, or the rings to turn it."
-msgstr "Przeciągnij strzałki w widoku, żeby ją przesunąć, albo pierścienie, żeby ją obrócić."
+msgid "Arrows move it, rings turn it."
+msgstr "Strzałki przesuwają, pierścienie obracają."
 
 msgid "Seen from"
 msgstr "Widoczność"
@@ -17381,9 +17369,6 @@ msgstr "Strzałki w widoku przesuwają wybraną część"
 msgid "The rings in the view turn the part picked"
 msgstr "Pierścienie w widoku obracają wybraną część"
 
-msgid "Marks of the lights"
-msgstr "Kółka świateł"
-
 msgid "The round marks of the light sources in the view; a click on one picks the light"
 msgstr "Okrągłe znaczniki źródeł światła w widoku; kliknięcie znacznika wybiera światło"
 
@@ -17414,17 +17399,17 @@ msgstr "Niebieski"
 msgid "This model has no EU07M file yet. Import it to change its lights and parts."
 msgstr "Ten model nie ma jeszcze pliku EU07M. Zaimportuj go, żeby zmieniać jego światła i części."
 
-msgid "Put a vehicle on a track..."
-msgstr "Postaw pojazd na torze..."
+msgid "Place a vehicle..."
+msgstr "Postaw pojazd..."
 
 msgid "The Trainset tool of the tracks: click a track, pick the vehicle and Place it; F7 brings you back here"
 msgstr "Narzędzie Skład w torach: kliknij tor, wybierz pojazd i postaw go; F7 wraca tutaj"
 
-msgid "Put a model in the scenery"
-msgstr "Wstaw model do scenerii"
+msgid "Add a model"
+msgstr "Wstaw model"
 
-msgid "Look for a model by its name, e.g. latarnia"
-msgstr "Szukaj modelu po nazwie, np. latarnia"
+msgid "Search, e.g. latarnia"
+msgstr "Szukaj, np. latarnia"
 
 msgid "A click puts the model in front of the camera; then Whole model in the toolbar moves it"
 msgstr "Kliknięcie stawia model przed kamerą; potem Cały model na pasku narzędzi pozwala go przestawić"
@@ -17456,8 +17441,8 @@ msgstr "Cały model"
 msgid "The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"
 msgstr "Uchwyt przesuwa albo obraca cały model w scenerii, a nie jego część; to zmiana scenerii, zapisywana razem z nią"
 
-msgid "Get in the cab"
-msgstr "Wejdź do kabiny"
+msgid "Enter the cab"
+msgstr "Do kabiny"
 
 msgid "Loads the cab of the vehicle as the game does when you get in, and puts the camera in the seat of the driver"
 msgstr "Wczytuje kabinę pojazdu tak jak gra, gdy do niego wsiadasz, i stawia kamerę na miejscu maszynisty"
@@ -17470,9 +17455,6 @@ msgstr "Nie udało się wczytać kabiny %s, powód jest w logu"
 
 msgid "In the cab of %s; the editor draws it while the cab is edited"
 msgstr "W kabinie %s; edytor rysuje ją, dopóki edytujesz kabinę"
-
-msgid "Remove this part (Del)"
-msgstr "Usuń tę część (Del)"
 
 msgid "Takes it out of the model, with what it draws; Ctrl+Z brings it back"
 msgstr "Usuwa ją z modelu razem z tym, co rysuje; Ctrl+Z ją przywraca"
@@ -17606,14 +17588,14 @@ msgstr "Jak w grze"
 msgid "Shift, m"
 msgstr "Przesunięcie, m"
 
-msgid "Angle, degrees"
-msgstr "Kąt, stopnie"
+msgid "Angle, °"
+msgstr "Kąt, °"
 
-msgid "Back to rest"
-msgstr "Wróć do spoczynku"
+msgid "Reset"
+msgstr "Zeruj"
 
-msgid "All back to rest"
-msgstr "Wszystkie do spoczynku"
+msgid "Reset all"
+msgstr "Zeruj wszystkie"
 
 msgid "Grab a part which moves and drag it up or down"
 msgstr "Złap ruchomą część i przeciągnij w górę albo w dół"
@@ -17722,8 +17704,8 @@ msgstr "Pivota tej części nie da się tu przesunąć: jej wierzchołki nie są
 msgid "The arrows in the view move the pivot, the point the part turns about in the game; the part stays where it is. Its vertices are written anew on Save."
 msgstr "Strzałki w widoku przesuwają pivot, czyli punkt, wokół którego część obraca się w grze; sama część zostaje na miejscu. Przy zapisie jej wierzchołki zapisują się na nowo."
 
-msgid "Pivot in the middle of the part"
-msgstr "Pivot na środek części"
+msgid "Pivot to centre"
+msgstr "Pivot na środek"
 
 msgid "Lamps of the model"
 msgstr "Lampy modelu"
@@ -17734,14 +17716,14 @@ msgstr "Części zapalone i zgaszone (Light_On## i Light_Off##), tak jak ustawia
 msgid "Lamp {}"
 msgstr "Lampa {}"
 
-msgid "Keep them in the scenery"
-msgstr "Zostaw je w scenerii"
+msgid "Keep"
+msgstr "Zostaw"
 
 msgid "The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"
 msgstr "Model zaczyna w scenerii z tymi stanami: zapisują się razem z nim (jego lights), Ctrl+Z to cofa"
 
-msgid "Back as in the scenery"
-msgstr "Przywróć jak w scenerii"
+msgid "Revert"
+msgstr "Przywróć"
 
 msgid "The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"
 msgstr "Strzałki w widoku przesuwają pivot wybranej części, czyli punkt, wokół którego obraca się w grze; sama część zostaje na miejscu"
@@ -17755,8 +17737,8 @@ msgstr "Model zaczyna teraz w scenerii z tymi lampami; Ctrl+Z to cofa"
 msgid "The colour the texture is multiplied by; with no texture the colour of the part (Diffuse)"
 msgstr "Kolor, przez który mnożona jest tekstura; bez tekstury kolor części (Diffuse)"
 
-msgid "Colour in the shade"
-msgstr "Kolor w cieniu"
+msgid "Shade colour"
+msgstr "Kolor cienia"
 
 msgid "Shine"
 msgstr "Połysk"
@@ -17764,17 +17746,17 @@ msgstr "Połysk"
 msgid "Glow"
 msgstr "Świecenie"
 
-msgid "Never glows"
-msgstr "Nie świeci"
+msgid "Never"
+msgstr "Nigdy"
 
-msgid "Always glows"
-msgstr "Zawsze świeci"
+msgid "Always"
+msgstr "Zawsze"
 
-msgid "Glows in the dark"
-msgstr "Świeci po zmroku"
+msgid "In the dark"
+msgstr "Po zmroku"
 
-msgid "Glows below the light of"
-msgstr "Świeci poniżej jasności"
+msgid "Below the light of"
+msgstr "Poniżej jasności"
 
 msgid "The light of the day below which the part glows: 0 the darkest night, 1 the full day"
 msgstr "Jasność dnia, poniżej której część świeci: 0 to najciemniejsza noc, 1 pełny dzień"
@@ -17788,8 +17770,8 @@ msgstr "Szyba"
 msgid "A glass is drawn after the opaque parts, through the transparent places of its texture"
 msgstr "Szyba rysuje się po częściach nieprzezroczystych, prześwitując w przezroczystych miejscach tekstury"
 
-msgid "Doesn't move by itself"
-msgstr "Nie rusza się sama"
+msgid "No motion"
+msgstr "Brak"
 
 msgid "Hand of the seconds"
 msgstr "Wskazówka sekundowa"
@@ -17830,8 +17812,8 @@ msgstr "Licznik cyfrowy"
 msgid "Clock of digits"
 msgstr "Zegar cyfrowy"
 
-msgid "Motion of its own"
-msgstr "Ruch własny"
+msgid "Motion"
+msgstr "Animacja"
 
 msgid "The file has no Anim: line for this part"
 msgstr "Plik nie ma linii Anim: dla tej części"
@@ -17857,20 +17839,17 @@ msgstr "Skóra 3"
 msgid "Skin 4"
 msgstr "Skóra 4"
 
-msgid "Look of the part"
-msgstr "Wygląd części"
-
 msgid "The parts of a vehicle are held on its body: pick Body above."
 msgstr "Części pojazdu ustawia się na nadwoziu: wybierz wyżej Pudło."
 
 msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list below."
 msgstr "Brak modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy na dole."
 
-msgid "Preview, not saved"
-msgstr "Podgląd, nie zapisuje się"
+msgid "Preview only"
+msgstr "Tylko podgląd"
 
-msgid "Changes, written by Save"
-msgstr "Zmiany, zapisuje je Zapisz zmiany"
+msgid "Changes to save"
+msgstr "Zmiany do zapisu"
 
 msgid "Click a part of the model in the view, or pick one in the list above, to change it here."
 msgstr "Kliknij część modelu w widoku albo wybierz ją z listy wyżej, żeby ją tu zmienić."
@@ -17884,11 +17863,11 @@ msgstr "Źródła światła: {}"
 msgid "Changes go to all of them; the values shown are of the first one"
 msgstr "Zmiany trafiają do wszystkich; widoczne wartości są z pierwszego"
 
-msgid "The lamps marked * are shown only. Keep them in the scenery, and they are written with the scenery when it's saved."
-msgstr "Lampy oznaczone * są tylko podglądem. Zostaw je w scenerii, a zapiszą się razem ze scenerią."
+msgid "Lamps marked * are only shown. Keep writes them with the scenery when it's saved."
+msgstr "Lampy z * są tylko pokazane. Zostaw zapisze je razem ze scenerią."
 
-msgid "+ Empty point under it"
-msgstr "+ Pusty punkt pod nią"
+msgid "+ Empty point"
+msgstr "+ Pusty punkt"
 
 msgid "A copy of the part with the parts hung on it, in the same place beside it: move it then"
 msgstr "Kopia części razem z częściami zawieszonymi na niej, w tym samym miejscu obok: potem ją przesuń"
@@ -17905,14 +17884,11 @@ msgstr "Dodano pusty punkt {}. Przeciągnij na niego części na liście, żeby 
 msgid "Copied as {}, in the same place. Drag the arrows in the view to move it"
 msgstr "Skopiowano jako {}, w tym samym miejscu. Przeciągnij strzałki w widoku, żeby ją przesunąć"
 
-msgid "Copy it"
-msgstr "Skopiuj"
-
 msgid "Drag a part from the list of all the parts onto this button: the pivot moves to the point that part is placed at"
 msgstr "Przeciągnij część z listy wszystkich części na ten przycisk: oś obrotu przejdzie do punktu, w którym ta część stoi"
 
-msgid "Drop a part here: the pivot at its origin"
-msgstr "Upuść tu część: oś w jej początku"
+msgid "Drop a part here"
+msgstr "Upuść tu część"
 
 msgid "Drop it on the part it is to hang on"
 msgstr "Upuść ją na część, na której ma wisieć"
@@ -17920,8 +17896,8 @@ msgstr "Upuść ją na część, na której ma wisieć"
 msgid "Hangs on"
 msgstr "Wisi na"
 
-msgid "In the tree"
-msgstr "W drzewie"
+msgid "Tree"
+msgstr "Drzewo"
 
 msgid "It hangs on that part already"
 msgstr "Już wisi na tej części"
@@ -17970,3 +17946,6 @@ msgstr "{} wisi teraz na {}, w tym samym miejscu. Ctrl+Z to cofa"
 
 msgid "A part of a file included with parameters can't be copied"
 msgstr "Części z pliku dołączanego z parametrami nie da się skopiować"
+
+msgid "The pivot goes to the origin of the part dropped here"
+msgstr "Pivot przejdzie do początku upuszczonej części"
