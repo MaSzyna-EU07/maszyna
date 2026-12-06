@@ -153,7 +153,8 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 	if (command == "fastenings")
 	{
 		// the fastenings on the timbers of the track: along the track, the part and where across it, which way its +x goes
-		std::string name, detail;
+		std::string name;
+		std::string detail;
 		words >> name >> detail;
 		auto *track{simulation::Paths.find(name)};
 		auto const beams{track != nullptr ? track_sleepers::place(*track) : std::vector<track_sleepers::beam>{}};
@@ -232,7 +233,10 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 		auto const verbose{mode == "all"};
 		auto const start{std::chrono::steady_clock::now()};
 		auto const rows{track_sleepers::check_fastenings()};
-		std::size_t beams{0}, overlaps{0}, tracks{0}, bare{0};
+		std::size_t beams{0};
+		std::size_t overlaps{0};
+		std::size_t tracks{0};
+		std::size_t bare{0};
 		std::array<std::size_t, track_sleepers::part_count> parts{};
 		for (auto const &row : rows)
 		{

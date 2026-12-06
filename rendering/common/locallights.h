@@ -116,7 +116,7 @@ class local_lights
 	// line for the statistics of the debug panel
 	std::string info() const;
 	// controls and counters for the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   private:
 	struct section_data
@@ -152,7 +152,7 @@ class local_lights
 	cell_data const &cell_instances(scene::basic_cell &Cell, bool const Rebuild);
 	// the instances of the list with light points not yet in Added, appended to Lit
 	void add_lit_instances(std::vector<TAnimModel *> const &Instances, std::unordered_set<TAnimModel const *> &Added, std::vector<TAnimModel *> &Lit);
-	section_data const &section(TModel3d *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry);
+	section_data const &section(TModel3d const *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry);
 	section_data const &model_bounds(TModel3d *Model, gfx::geometrybank_manager const &Geometry);
 
 	std::vector<light> m_lights;

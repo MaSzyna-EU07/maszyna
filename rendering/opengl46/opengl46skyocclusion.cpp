@@ -85,7 +85,8 @@ void opengl46_sky_occlusion::gpu_upload(int const X, int const Y, int const Size
 	if ((m_heights == 0) || (m_occlusion == 0))
 		return;
 	// from the memory of the process: the buffer the texture streaming may have bound and the alignment are put back after
-	GLint unpack{0}, alignment{4};
+	GLint unpack{0};
+	GLint alignment{4};
 	glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
 	glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
 	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);

@@ -177,7 +177,7 @@ class instance_cull
 		return m_ran;
 	}
 	// lines for the debug panel, Label naming the pass. Occlusion: the pass may test occlusion (the main view)
-	std::string info(std::string const &Label = "gpu cull", bool const Occlusion = true);
+	std::string info(std::string const &Label = "gpu cull", bool const Occlusion = true) const;
 
   protected:
 	// what the cullings of all passes share of the record buffer: records placed so far, the generation which tells current places
@@ -251,7 +251,7 @@ class instance_cull
 
 	using group_map = std::unordered_map<scene::basic_cell::instance_bucket_key, group_data, scene::basic_cell::instance_bucket_key_hash>;
 
-	// add_bucket() and add_sleepers()
+	// the common part of add_bucket and add_sleepers
 	void add(scene::basic_cell::instance_bucket_key const &Key, scene::basic_cell::instance_bucket const &Bucket, scene::bounding_area const &Area, bool const Sleepers);
 	// finds a place for the records of a bucket in the record buffer and sends them
 	void place(scene::basic_cell::instance_bucket const &Bucket);

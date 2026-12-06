@@ -270,8 +270,7 @@ void local_shadows::update_cab(TDynamicObject const *Vehicle, TModel3d const *Ca
 			refresh.emplace_back(idx);
 		}
 	}
-	auto const refreshes{static_cast<std::size_t>(level >= 3 ? 4 : 2)};
-	if (refresh.size() > refreshes)
+	if (auto const refreshes{static_cast<std::size_t>(level >= 3 ? 4 : 2)}; refresh.size() > refreshes)
 	{
 		std::partial_sort(std::begin(refresh), std::begin(refresh) + refreshes, std::end(refresh),
 		                  [this, Framestamp](std::size_t const Left, std::size_t const Right) { return Framestamp - m_cabslots[Left].drawnframe > Framestamp - m_cabslots[Right].drawnframe; });
@@ -358,8 +357,7 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	// lamps it would take the first of them for itself, and with it the few drawings of their scenery a frame allows
 	m_flashlightslot = m_flashlightslot || (Global.flashlight && (lamps > 0));
 	auto const count{((lamps > 0) && m_flashlightslot) ? lamps + 1 : lamps};
-	auto const size{count > 0 ? Global.gfx_lights_shadows_lamps_size : 0};
-	if ((static_cast<std::size_t>(count) != m_slots.size()) || (size != m_lampssize))
+	if (auto const size{count > 0 ? Global.gfx_lights_shadows_lamps_size : 0}; (static_cast<std::size_t>(count) != m_slots.size()) || (size != m_lampssize))
 	{
 		allocate_lamps(count, size);
 	}
@@ -586,8 +584,7 @@ glm::vec4 local_shadows::lamp_weights(std::size_t const Slot) const
 std::vector<TDynamicObject *> const &local_shadows::lamp_vehicles(glm::dvec3 const &Camera)
 {
 	m_lampvehicles.clear();
-	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	if (vehiclesrange > 0.0)
+	if (auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)}; vehiclesrange > 0.0)
 	{
 		for (auto *vehicle : simulation::Vehicles.sequence())
 		{
@@ -612,11 +609,10 @@ std::vector<TDynamicObject *> const &local_shadows::slot_vehicles(lamp_slot cons
 std::vector<light_array::light_record const *> const &local_shadows::pick_headlights(light_array const &Lights, opengl_camera const &Camera)
 {
 	m_headlightpicked.clear();
-	auto const count{(Global.gfx_lights_headlights && (std::clamp(Global.gfx_lights_shadows, 0, 3) > 0)) ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0};
-	if (count > 0)
+	if (auto const count{(Global.gfx_lights_headlights && (std::clamp(Global.gfx_lights_shadows, 0, 3) > 0)) ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0}; count > 0)
 	{
 		m_headlightcandidates.clear();
-		auto const camera{Camera.position()};
+		auto const &camera{Camera.position()};
 		auto const range{static_cast<double>(Global.gfx_lights_shadows_headlights_range)};
 		for (auto const &light : Lights.data)
 		{
@@ -624,8 +620,7 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 				continue;
 			// as in the light buffers: by day the light around takes the beam down to nothing
 			auto const luminance{static_cast<float>(Global.fLuminance) * gfx::vehicle_light_level(light.owner)};
-			auto const beam{light.color - glm::vec3{luminance}};
-			if (std::max(beam.r, std::max(beam.g, beam.b)) <= 0.f)
+			if (auto const beam{light.color - glm::vec3{luminance}}; std::max(beam.r, std::max(beam.g, beam.b)) <= 0.f)
 				continue;
 			// the part of the beam the shadows are cast in: from the end of the vehicle to the reach ahead of it
 			auto const &dimensions{light.owner->Dimensions()};
@@ -653,8 +648,7 @@ void local_shadows::update_headlights(std::vector<light_array::light_record cons
 	m_headlightswanted.clear();
 	auto const level{std::clamp(Global.gfx_lights_shadows, 0, 3)};
 	auto const count{level > 0 ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0};
-	auto const size{count > 0 ? setup(level).headlightsize : 0};
-	if ((static_cast<std::size_t>(count) != m_headlightslots.size()) || (size != m_headlightssize))
+	if (auto const size{count > 0 ? setup(level).headlightsize : 0}; (static_cast<std::size_t>(count) != m_headlightslots.size()) || (size != m_headlightssize))
 	{
 		allocate_headlights(count, size);
 	}
@@ -828,7 +822,7 @@ std::string local_shadows::info() const
 	return text;
 }
 
-void local_shadows::draw_debug_ui()
+void local_shadows::draw_debug_ui() const
 {
 	char const *levels[]{"no", "low (512, every 4th frame)", "medium (1024, every 2nd frame)", "high (1024, every frame, softer)"};
 	ImGui::Combo("lamp shadows (gfx.lights.shadows)", &Global.gfx_lights_shadows, levels, IM_ARRAYSIZE(levels));
