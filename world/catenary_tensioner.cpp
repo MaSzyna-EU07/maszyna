@@ -68,6 +68,12 @@ double dot( vec const &A, vec const &B ) { return A.x * B.x + A.y * B.y + A.z * 
 vec cross( vec const &A, vec const &B ) { return { A.y * B.z - A.z * B.y, A.z * B.x - A.x * B.z, A.x * B.y - A.y * B.x }; }
 double length( vec const &A ) { return std::sqrt( dot( A, A ) ); }
 vec unit( vec const &A ) { auto const l { length( A ) }; return l > 1e-12 ? A * ( 1.0 / l ) : vec { 1.0, 0.0, 0.0 }; }
+// składowa wektora: 0 - x, 1 - y, 2 - z
+double component( vec const &A, int const Index ) {
+    if( Index == 0 ) { return A.x; }
+    if( Index == 1 ) { return A.y; }
+    return A.z;
+}
 
 // obrót: kolumny to osie części w układzie urządzenia
 void set_rotation( tensioner_placement &Placement, vec const &X, vec const &Y, vec const &Z ) {
@@ -75,7 +81,7 @@ void set_rotation( tensioner_placement &Placement, vec const &X, vec const &Y, v
     for( int row = 0; row < 3; ++row ) {
         for( int column = 0; column < 3; ++column ) {
             auto const &axis { axes[ column ] };
-            Placement.rotation[ row * 3 + column ] = ( row == 0 ? axis.x : row == 1 ? axis.y : axis.z );
+            Placement.rotation[ row * 3 + column ] = component( axis, row );
         }
     }
 }
@@ -1901,7 +1907,9 @@ void tensioner_rope_solid( tensioner_result &Result, double const Radius, int co
     for( std::size_t k = 0; k < count; ++k ) {
         auto const before { k > 0 ? unit( points[ k ] - points[ k - 1 ] ) : vec {} };
         auto const after { k + 1 < count ? unit( points[ k + 1 ] - points[ k ] ) : vec {} };
-        along[ k ] = k == 0 ? after : k + 1 == count ? before : unit( before + after );
+        if( k == 0 ) { along[ k ] = after; }
+        else if( k + 1 == count ) { along[ k ] = before; }
+        else { along[ k ] = unit( before + after ); }
         auto const reference { k == 0 ? side_of( along[ 0 ] ) : across[ k - 1 ] };
         across[ k ] = unit( reference - along[ k ] * dot( reference, along[ k ] ) );
     }

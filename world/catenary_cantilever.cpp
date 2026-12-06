@@ -1211,7 +1211,8 @@ private:
             suffix( ".up" ) ) { side = 1; name.erase( name.size() - 3 ); }
         else if( suffix( ".down" ) ) { side = -1; name.erase( name.size() - 5 ); }
         auto const &found { line_named( name ) };
-        auto const result { side == 0 ? found.direction : ( side > 0 ? found.normal : found.normal * -1.0 ) };
+        auto const across { side > 0 ? found.normal : found.normal * -1.0 };
+        auto const result { side == 0 ? found.direction : across };
         return ( reverse ? result * -1.0 : result );
     }
     line &make_line( std::string const &Name, vec2 const &Origin, vec2 const &Direction ) {
@@ -2555,7 +2556,9 @@ private:
     // szekla odciągu wisi na uchu mocowania, a izolator na szekli: zaczep izolatora leży o długość szekli dalej wzdłuż odciągu,
     // którego kierunek zależy od złożenia, więc dwa przebiegi
     double shackleLength( std::map<std::string, std::string> const &Overrides ) const {
-        auto const shacklename { Overrides.contains( "stay_shackle" ) ? Overrides.at( "stay_shackle" ) : ( scheme.roles.contains( "stay_shackle" ) ? scheme.roles.at( "stay_shackle" ) : std::string() ) };
+        std::string shacklename;
+        if( Overrides.contains( "stay_shackle" ) ) { shacklename = Overrides.at( "stay_shackle" ); }
+        else if( scheme.roles.contains( "stay_shackle" ) ) { shacklename = scheme.roles.at( "stay_shackle" ); }
         auto const *shackle { shacklename.empty() ? nullptr : catalog.part( shacklename ) };
         return shackle != nullptr ? shackle->length : 0.0;
     }

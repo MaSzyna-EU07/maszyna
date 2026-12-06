@@ -310,8 +310,12 @@ bool pickWithin( catalog_family const &Candidate, PickRequest const &Request, ca
 
 // dlaczego żadna karta grupy nie pasuje
 std::string noCardProblem( PickRequest const &Request ) {
-    auto const text { std::format( "{:.2f}", Request.reach ) };
-    return std::string( "no card of the group covers A = " ) + text + " m" + ( Request.family.empty() ? std::string( Request.curve ? " on a curve" : " on a straight" ) + ( Request.toward ? ", wires towards the pole" : ", wires away from the pole" ) : std::string() );
+    auto problem { std::format( "no card of the group covers A = {:.2f} m", Request.reach ) };
+    if( Request.family.empty() ) {
+        problem += Request.curve ? " on a curve" : " on a straight";
+        problem += Request.toward ? ", wires towards the pole" : ", wires away from the pole";
+    }
+    return problem;
 }
 
 } // namespace
