@@ -134,6 +134,32 @@ struct global_settings {
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan
     bool file_binary_terrain{ true }; // enable binary terrain (de)serialization
+    // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
+    // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
+    // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
+    // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
+    bool world_binary{ false };
+    // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
+    // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
+    // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
+    // stays the same and the rest takes no memory. not in the editor, nor on a curved body. off by default: then nothing changes
+    bool world_chunks{ false };
+    // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
+    // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
+    // worked out for 52 degrees north, 19 east, as always
+    bool sky_camera_place{ true };
+    // world.planet: a scenery read from its .scn is put onto the shared fictional planet as it is read (docs/world-format-eu07.md,
+    // step 7), its zero at the anchor of the grid EU07-424 (latitude 0, longitude 0), the north of the scenery the north of the planet.
+    // a test of the curved body from end to end, not the import of the world format; not in the editor, which would save the
+    // scenery in the axes of the planet. off by default: the scenery stays on the plane, as always
+    bool world_planet{ false };
+    // world.planet.radius: the fictional planet as a sphere of this radius in metres, for a world small enough to go round in a test
+    // (the acceptance test of step 7); 0, the default, the planet on the WGS84 ellipsoid
+    double world_planet_radius{ 0.0 };
+    // world.planet.ecef: the coordinates of the .scn are those of the planet itself (metres from its centre, ECEF) and go in as they
+    // are, with no projection: a scenery made on the body, such as the loop around the equator of the acceptance test, which no flat
+    // scenery can hold without stretching the lengths of its tracks. off by default: the flat scenery projected around its zero
+    bool world_planet_ecef{ false };
     int file_binary_terrain_checksum{ 1 }; // check of a binary terrain file (.btf) against its text: 0 = none, 1 = length of the text, 2 = length and checksum
 	bool file_binary_terrain_state{true};
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load

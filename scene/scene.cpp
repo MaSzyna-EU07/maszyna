@@ -27,11 +27,53 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
+#include "world/worldtiles.h"
+#include "world/worldimport.h"
 #include "vehicle/Train.h"
 
+#include <algorithm>
+#include <atomic>
+#include <filesystem>
 #include <format>
+#include <set>
 
 namespace scene {
+
+namespace {
+
+// world.planet: the vertices of a shape or of lines go onto the body, and the normals turn with the axes of the scenery at its middle
+// (the shape is small against the body, so one turn for all of it). false, with nothing changed, when the scenery stays on the plane
+bool place_on_body( std::vector<world_vertex> &Vertices ) {
+
+    auto const *placement { world_geometry::current_scenery_placement() };
+    if( ( placement == nullptr ) || Vertices.empty() ) {
+        return false;
+    }
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : Vertices ) {
+        middle += vertex.position;
+    }
+    middle /= static_cast<double>( Vertices.size() );
+    glm::mat3 const frame { placement->frame( middle ) };
+    for( auto &vertex : Vertices ) {
+        vertex.position = placement->place( vertex.position );
+        vertex.normal = frame * vertex.normal;
+    }
+    return true;
+}
+
+// the middle of the vertices
+glm::dvec3 middle_of( std::vector<world_vertex> const &Vertices ) {
+
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : Vertices ) {
+        middle += vertex.position;
+    }
+    return middle / static_cast<double>( Vertices.size() );
+}
+
+} // namespace
 
 std::string const EU07_FILEEXTENSION_REGION { ".sbt" };
 std::uint32_t const EU07_FILEHEADER { MAKE_ID4( 'E','U','0','7' ) };
@@ -51,7 +93,7 @@ region_file_name( std::string const &Scenariofile ) {
     }
     erase_extension( filename );
     filename = Global.asCurrentSceneryPath + filename;
-    filename += EU07_FILEEXTENSION_REGION;
+    filename += region_file_extension();
 
     return filename;
 }
@@ -971,6 +1013,7 @@ basic_section::merge( basic_section &&Other ) {
 
     m_area.center = Other.m_area.center;
     m_area.radius = std::max( m_area.radius, Other.m_area.radius );
+    note_radius( m_area.radius );
     m_shapes.insert( m_shapes.end(), std::make_move_iterator( Other.m_shapes.begin() ), std::make_move_iterator( Other.m_shapes.end() ) );
     Other.m_shapes.clear();
     for( std::size_t index { 0 }; index < m_cells.size(); ++index ) {
@@ -998,6 +1041,7 @@ basic_section::insert( shape_node Shape ) {
     m_area.radius = std::max<float>(
         m_area.radius,
 	    static_cast<float>( glm::length( m_area.center - shapedata.area.center ) + Shape.radius() ) );
+    note_radius( m_area.radius );
 
     if( true == shapedata.translucent
      || shapedata.rangesquared_max <= 90000.0
@@ -1105,14 +1149,23 @@ void
 basic_section::center( glm::dvec3 Center ) {
 
     m_area.center = Center;
+    note_radius( m_area.radius );
     // set accordingly center points of the section's partitioning cells
     // NOTE: we should also update origin point for the contained nodes, but in practice we can skip this
     // as all nodes will be added only after the proper center point was set, and won't change
     auto const centeroffset = -( EU07_SECTIONSIZE / EU07_CELLSIZE / 2 * EU07_CELLSIZE ) + EU07_CELLSIZE / 2;
+    // on a curved body the cells are laid out in the local axes of the body at the middle of the section (its tile)
+    auto const tiled { sections_on_tiles() };
+    auto const toworld { tiled ? glm::transpose( world_geometry::local_frame( world_geometry::current_body(), Center ) ) : glm::dmat3 { 1.0 } };
     glm::dvec3 sectioncornercenter { m_area.center + glm::dvec3{ centeroffset, 0, centeroffset } };
     auto row { 0 }, column { 0 };
     for( auto &cell : m_cells ) {
-        cell.center( sectioncornercenter + glm::dvec3{ column * EU07_CELLSIZE, 0.0, row * EU07_CELLSIZE } );
+        if( tiled ) {
+            cell.center( m_area.center + toworld * glm::dvec3 { centeroffset + column * EU07_CELLSIZE, 0.0, centeroffset + row * EU07_CELLSIZE } );
+        }
+        else {
+            cell.center( sectioncornercenter + glm::dvec3{ column * EU07_CELLSIZE, 0.0, row * EU07_CELLSIZE } );
+        }
         if( ++column >= EU07_SECTIONSIZE / EU07_CELLSIZE ) {
             ++row;
             column = 0;
@@ -1124,9 +1177,10 @@ basic_section::center( glm::dvec3 Center ) {
 void
 basic_section::create_geometry() {
 
+    // this is the first thing done with a section about to be drawn or modified, which makes it the moment for the geometry kept in
+    // the region file and in binary terrain files to arrive
+    load_region_blocks();
     if( false == m_terrain.empty() ) {
-        // this is the first thing done with a section about to be drawn or modified, which makes it
-        // the moment for the geometry kept in binary terrain files to arrive
         load_terrain();
     }
 
@@ -1146,6 +1200,114 @@ basic_section::create_geometry() {
     }
     for( auto &cell : m_cells ) {
         cell.create_geometry( m_geometrybank );
+    }
+}
+
+namespace {
+
+// removes a region file which turned out to be damaged, so the next start writes it anew
+void
+remove_damaged_region_file( std::string const &Filename ) {
+
+    std::error_code error;
+    if( true == std::filesystem::remove( Filename, error ) ) {
+        WriteLog( "Bad file: \"" + Filename + "\" removed, it will be made anew from the scenery on the next start" );
+    }
+    else if( error ) {
+        ErrorLog( "Bad file: \"" + Filename + "\" can't be removed, " + error.message() + ". Remove it to have it made anew from the scenery" );
+    }
+}
+
+// the game's own region files found damaged at a section during the session. they're removed with the region, when no section
+// waits on them any more: removed at once, the sections still to load from the file would lose their geometry too
+std::set<std::string> &
+damaged_region_files() {
+
+    static std::set<std::string> files;
+    return files;
+}
+
+// notes a region file found damaged at a section: the game's own goes with the region, a file a scenery names stays
+void
+note_damaged_region_file( region_block const &Block ) {
+
+    if( false == Block.own ) {
+        ErrorLog( "Bad file: \"" + *Block.file + "\" is named by the scenery and stays; remove or replace it to have the section back" );
+        return;
+    }
+    damaged_region_files().insert( *Block.file );
+}
+
+} // namespace
+
+// loads the geometry of the section kept in the region file, if it waits there. a damaged block of the game's own region file has the
+// file removed with the region, as a damaged file is at a whole load, so the next start writes it anew rather than missing the
+// section on every start
+void
+basic_section::load_region_blocks() {
+
+    if( true == m_regionblocks.empty() ) { return; }
+    // the list is emptied first, as loading can lead back here
+    auto const blocks { std::move( m_regionblocks ) };
+    m_regionblocks.clear();
+    for( auto const &block : blocks ) {
+        std::ifstream input( *block.file, std::ios::binary );
+        std::string data( block.size, '\0' );
+        input.seekg( static_cast<std::streamoff>( block.offset ) );
+        input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
+        if( false == input.good() ) {
+            ErrorLog( "Bad file: \"" + *block.file + "\" can't be read at a section, the geometry it holds is missing" );
+            note_damaged_region_file( block );
+            continue;
+        }
+        std::istringstream sectioninput { std::move( data ) };
+        basic_section section;
+        section.deserialize( sectioninput );
+        if( true == sectioninput.fail() ) {
+            ErrorLog( "Bad file: \"" + *block.file + "\" has a section shorter than its content, the geometry it holds is missing" );
+            note_damaged_region_file( block );
+            continue;
+        }
+        merge( std::move( section ) );
+    }
+}
+
+void
+basic_section::defer( region_block Block, bounding_area const &Area ) {
+
+    m_area.center = Area.center;
+    m_area.radius = std::max( m_area.radius, Area.radius );
+    note_radius( m_area.radius );
+    m_regionblocks.emplace_back( std::move( Block ) );
+}
+
+namespace {
+
+std::atomic<float> &
+largest_section_radius() {
+
+    static std::atomic<float> radius { 0.f };
+    return radius;
+}
+
+} // namespace
+
+float
+basic_section::largest_radius() {
+
+    return largest_section_radius().load( std::memory_order_relaxed );
+}
+
+void
+basic_section::note_radius( float const Radius ) {
+
+    auto &largest { largest_section_radius() };
+    auto seen { largest.load( std::memory_order_relaxed ) };
+    // another thread may have raised it meanwhile: compare_exchange_weak takes in seen what it holds now
+    while( Radius > seen ) {
+        if( largest.compare_exchange_weak( seen, Radius, std::memory_order_relaxed ) ) {
+            break;
+        }
     }
 }
 
@@ -1199,8 +1361,12 @@ glm::vec3 basic_section::find_nearest_track_point(const glm::dvec3 &point)
 basic_cell &
 basic_section::cell( glm::dvec3 const &Location, const glm::ivec2 &offset ) {
 
-	auto const column = static_cast<int>( std::floor( ( Location.x - ( m_area.center.x - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.x;
-	auto const row = static_cast<int>( std::floor( ( Location.z - ( m_area.center.z - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.y;
+	// on a curved body the cells are laid out in the local axes of the body at the middle of the section
+	auto const local { sections_on_tiles() ?
+	    world_geometry::local_frame( world_geometry::current_body(), m_area.center ) * ( Location - m_area.center ) + m_area.center :
+	    Location };
+	auto const column = static_cast<int>( std::floor( ( local.x - ( m_area.center.x - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.x;
+	auto const row = static_cast<int>( std::floor( ( local.z - ( m_area.center.z - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.y;
 
     return
         m_cells[
@@ -1210,14 +1376,137 @@ basic_section::cell( glm::dvec3 const &Location, const glm::ivec2 &offset ) {
 
 
 
-basic_region::basic_region() {
+static_assert( section_key {}.face == world_geometry::plane_face, "a key of the plane has the face of the plane" );
 
-    m_sections.fill( nullptr );
+section_key
+section_key_at( glm::dvec3 const &Location ) {
+
+    if( sections_on_tiles() ) {
+        // the tile of the cube under the point, as seen from the centre of the body
+        auto const tile { world_geometry::tile_at( Location, EU07_SECTIONTILELEVEL ) };
+        auto const place { tile.to_face_ij() };
+        return { static_cast<std::int32_t>( place.j ), static_cast<std::int32_t>( place.i ), place.face };
+    }
+    return {
+        static_cast<std::int32_t>( std::floor( Location.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ),
+        static_cast<std::int32_t>( std::floor( Location.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
 }
+
+glm::dvec3
+section_center( section_key const Key ) {
+
+    if( Key.face != world_geometry::plane_face ) {
+        // the middle of the tile on the surface of the body
+        auto const tile { world_geometry::tile_id::from_face_ij( Key.face, EU07_SECTIONTILELEVEL, static_cast<std::uint32_t>( Key.column ), static_cast<std::uint32_t>( Key.row ) ) };
+        return world_geometry::current_body().surface_along( world_geometry::centre_direction( tile ) );
+    }
+    auto const centeroffset = -( EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE ) + EU07_SECTIONSIZE / 2;
+    glm::dvec3 const regioncornercenter { centeroffset, 0, centeroffset };
+    return regioncornercenter + glm::dvec3{ Key.column * EU07_SECTIONSIZE, 0.0, Key.row * EU07_SECTIONSIZE };
+}
+
+section_key
+classic_section_key( std::uint32_t const Index ) {
+
+    return {
+        static_cast<std::int32_t>( Index / EU07_REGIONSIDESECTIONCOUNT ),
+        static_cast<std::int32_t>( Index % EU07_REGIONSIDESECTIONCOUNT ) };
+}
+
+std::uint32_t
+classic_section_index( section_key const Key ) {
+
+    return static_cast<std::uint32_t>( Key.row * EU07_REGIONSIDESECTIONCOUNT + Key.column );
+}
+
+bool
+classic_section( section_key const Key ) {
+
+    return Key.face == world_geometry::plane_face
+        && Key.row >= 0 && Key.row < EU07_REGIONSIDESECTIONCOUNT && Key.column >= 0 && Key.column < EU07_REGIONSIDESECTIONCOUNT;
+}
+
+std::string
+region_file_extension() {
+
+    return region_bounded() ? EU07_FILEEXTENSION_REGION : ".unbounded" + EU07_FILEEXTENSION_REGION;
+}
+
+std::string
+binary_terrain_extension() {
+
+    return region_bounded() ? ".btf" : ".unbounded.btf";
+}
+
+bool
+region_bounded() {
+
+    // a curved body has no square around a zero: its sections are the tiles of the cube
+    return false == Global.world_binary && false == sections_on_tiles();
+}
+
+bool
+sections_on_tiles() {
+
+    return world_geometry::current_body().curved();
+}
+
+namespace {
+
+glm::i64vec3
+tile_cube_corner( glm::dvec3 const &Point ) {
+
+    return glm::i64vec3 { glm::floor( Point / EU07_TILECUBESIZE ) };
+}
+
+std::uint64_t
+tile_cube_key( glm::i64vec3 const &Corner ) {
+
+    // 21 bits a coordinate: +-2^20 cubes of 2 km, more than any body reaches
+    constexpr std::int64_t bias { std::int64_t { 1 } << 20 };
+    constexpr std::uint64_t mask { ( std::uint64_t { 1 } << 21 ) - 1 };
+    return ( ( static_cast<std::uint64_t>( Corner.x + bias ) & mask ) << 42 )
+         | ( ( static_cast<std::uint64_t>( Corner.y + bias ) & mask ) << 21 )
+         | ( static_cast<std::uint64_t>( Corner.z + bias ) & mask );
+}
+
+} // namespace
+
+int
+region_index_low( int const Index ) {
+
+    return region_bounded() ? std::max( 0, Index ) : Index;
+}
+
+int
+region_index_high( int const Index ) {
+
+    return region_bounded() ? std::min( EU07_REGIONSIDESECTIONCOUNT - 1, Index ) : Index;
+}
+
+bool
+section_in_region( int const Row, int const Column ) {
+
+    return false == region_bounded() || classic_section( section_key { Row, Column } );
+}
+
+basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
 
-    for( auto *section : m_sections ) { if( section != nullptr ) { delete section; } }
+    for( auto const &[ key, section ] : m_sections ) { delete section; }
+    // no section waits on a damaged file any more, and the next start writes it anew
+    for( auto const &file : damaged_region_files() ) {
+        remove_damaged_region_file( file );
+    }
+    damaged_region_files().clear();
+}
+
+basic_section *
+basic_region::find_section( section_key const Key ) const {
+
+    auto const found { m_sections.find( Key ) };
+    return found != m_sections.end() ? found->second : nullptr;
 }
 
 // potentially activates event handler with the same name as provided node, and within handler activation range
@@ -1313,7 +1602,7 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
     // file type and version check, and whether the sections add up to the whole file. a file cut short (by a write
     // interrupted with an older version, or a copy) is caught here, while the scenery can still be loaded from the text
     std::ifstream input( filename, std::ios::binary );
-    if( auto const layout { region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, static_cast<std::uint32_t>( m_sections.size() ) ) };
+    if( auto const layout { region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, classic_section_count ) };
         false == layout.empty() ) {
         WriteLog( "Bad file: \"" + filename + "\" " + layout + ", ignored" );
         return false;
@@ -1326,6 +1615,11 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
 void
 basic_region::serialize( std::string const &Scenariofile ) const {
 
+    if( std::ranges::any_of( m_sections, []( auto const &Entry ) { return false == classic_section( Entry.first ); } ) ) {
+        // the indices of the file reach only as far as the classic square
+        WriteLog( "Binary version of the scenery not made: the scenery reaches beyond the square of +-250 km the file can hold" );
+        return;
+    }
     // a file there in another case is written over, not joined by a second one next to it
     auto const filename { FileOnDiskToWrite( region_file_name( Scenariofile ) ) };
 
@@ -1338,21 +1632,13 @@ basic_region::serialize( std::string const &Scenariofile ) const {
         sn_utils::ls_uint32( output, EU07_FILEVERSION_REGION );
         // sections
         // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
-        std::uint32_t sectioncount { 0 };
-        for( auto *section : m_sections ) {
-            if( section != nullptr ) {
-                ++sectioncount;
-            }
-        }
+        auto const sectioncount { static_cast<std::uint32_t>( m_sections.size() ) };
         // section count, followed by section data
         sn_utils::ls_uint32( output, sectioncount );
-        std::uint32_t sectionindex { 0 };
-        for( auto *section : m_sections ) {
+        for( auto const &[ key, section ] : m_sections ) {
             // section data: section index, followed by length of section data, followed by section data
-            if( section != nullptr ) {
-                sn_utils::ls_uint32( output, sectionindex );
-                section->serialize( output ); }
-            ++sectionindex;
+            sn_utils::ls_uint32( output, classic_section_index( key ) );
+            section->serialize( output );
         } } ) };
     if( false == error.empty() ) {
         ErrorLog( "Bad file: binary version of the scenery wasn't written, " + error );
@@ -1361,7 +1647,7 @@ basic_region::serialize( std::string const &Scenariofile ) const {
 
 // restores content of the class from file with specified name. returns: true on success, false otherwise
 bool
-basic_region::deserialize( std::string const &Scenariofile ) {
+basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile ) {
 
     // the file as it's named on the disk, the names the scenery includes come in lowercase
     auto const filename { FileOnDisk( region_file_name( Scenariofile ) ) };
@@ -1373,14 +1659,17 @@ basic_region::deserialize( std::string const &Scenariofile ) {
     // region file version 1
     // file type and version check, and whether the sections add up to the whole file
     std::ifstream input( filename, std::ios::binary );
-    auto const sectionlimit { static_cast<std::uint32_t>( m_sections.size() ) };
+    auto const sectionlimit { classic_section_count };
     auto error { region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, sectionlimit ) };
     if( false == error.empty() ) {
         ErrorLog( "Bad file: \"" + filename + "\" " + error + ", the geometry it holds is missing" );
         return false;
     }
+    if( true == Global.world_binary ) {
+        // the new world format: the file is only looked through, and each section takes its geometry when it comes into use
+        return defer_sections( input, filename, sectionlimit, Ownfile );
+    }
     // sections
-    // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
     // the sections are restored apart from the region, which takes them over only once the whole file was read
     // without a fault: a damaged file leaves nothing of itself behind
     std::vector<std::pair<std::uint32_t, std::unique_ptr<basic_section>>> sections;
@@ -1402,14 +1691,58 @@ basic_region::deserialize( std::string const &Scenariofile ) {
         return false;
     }
     for( auto &[ sectionindex, section ] : sections ) {
-        if( m_sections[ sectionindex ] == nullptr ) {
-            m_sections[ sectionindex ] = section.release();
+        auto const key { classic_section_key( sectionindex ) };
+        auto &target { m_sections[ key ] };
+        if( target == nullptr ) {
+            target = section.release();
+            index_section( key, target );
         }
         else {
-            m_sections[ sectionindex ]->merge( std::move( *section ) );
+            target->merge( std::move( *section ) );
         }
     }
 
+    return true;
+}
+
+// looks through the region file whose layout was checked, and gives each section its place in the file to load its geometry from when
+// it comes into use, with its bounding area at once so it can be culled before. returns: true on success, false otherwise
+bool
+basic_region::defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile ) {
+
+    auto const file { std::make_shared<std::string const>( Filename ) };
+    Input.clear();
+    Input.seekg( 2 * sizeof( std::uint32_t ), std::ios::beg );
+    auto sectioncount { sn_utils::ld_uint32( Input ) };
+    std::size_t deferred { 0 };
+    while( sectioncount-- > 0 ) {
+        std::uint32_t sectionindex { 0 };
+        std::uint32_t sectionsize { 0 };
+        if( auto const error { region_file::read_section_header( Input, Sectionlimit, sectionindex, sectionsize ) }; false == error.empty() ) {
+            ErrorLog( "Bad file: \"" + Filename + "\" " + error + ", the geometry it holds is missing" );
+            return false;
+        }
+        auto const dataoffset { static_cast<std::uint64_t>( Input.tellg() ) };
+        auto const datasize { sectionsize - region_file::section_header_size };
+        // the section data, after the index and the size its header holds, begins with its bounding area
+        bounding_area area;
+        area.deserialize( Input );
+        if( false == Input.good() ) {
+            ErrorLog( "Bad file: \"" + Filename + "\" ends inside a section, the geometry it holds is missing" );
+            return false;
+        }
+        auto const key { classic_section_key( sectionindex ) };
+        auto &target { m_sections[ key ] };
+        if( target == nullptr ) {
+            target = new basic_section();
+            target->center( section_center( key ) );
+            index_section( key, target );
+        }
+        target->defer( region_block { file, dataoffset, datasize, Ownfile }, area );
+        ++deferred;
+        Input.seekg( static_cast<std::streamoff>( dataoffset + datasize ) );
+    }
+    WriteLog( "Region file: \"" + Filename + "\" looked through, " + std::to_string( deferred ) + " sections load their geometry as they come into use" );
     return true;
 }
 
@@ -1417,25 +1750,16 @@ basic_region::deserialize( std::string const &Scenariofile ) {
 void
 basic_region::discard_scene( std::string const &Scenariofile ) const {
 
-    auto const filename { region_file_name( Scenariofile ) };
-    std::error_code error;
-    if( true == std::filesystem::remove( filename, error ) ) {
-        WriteLog( "Bad file: \"" + filename + "\" removed, it will be made anew from the scenery on the next start" );
-    }
-    else if( error ) {
-        ErrorLog( "Bad file: \"" + filename + "\" can't be removed, " + error.message() + ". Remove it to have it made anew from the scenery" );
-    }
+    remove_damaged_region_file( region_file_name( Scenariofile ) );
 }
 
 // sends content of the class in legacy (text) format to provided stream
 void
 basic_region::export_as_text( std::ostream &Output ) const {
 
-    for( auto *section : m_sections ) {
+    for( auto const &[ key, section ] : m_sections ) {
         // text format export dumps only relevant basic objects from non-empty sections
-        if( section != nullptr ) {
-            section->export_as_text( Output );
-        }
+        section->export_as_text( Output );
     }
 }
 
@@ -1539,6 +1863,7 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
                 vertex.position += offset;
             }
         }
+        place_on_body( shape.m_data.vertices );
         // calculate bounding area
         for( auto const &vertex : shape.m_data.vertices ) {
             shape.m_data.area.center += vertex.position;
@@ -1551,10 +1876,15 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
             }
         }
     }
+    else if( place_on_body( shape.m_data.vertices ) ) {
+        // the shapes of the terrain models come in the coordinates of the scenery, and go onto the body as well
+        shape.m_data.area.center = middle_of( shape.m_data.vertices );
+    }
     // move the data into appropriate section(s)
     for( auto &shape : shapes ) {
         // with the potential splitting done we can calculate each chunk's bounding radius
 		shape.invalidate_radius();
+        note_insert( shape.m_data.area.center );
         if( point_inside( shape.m_data.area.center ) ) {
             // NOTE: nodes placed outside of region boundaries are discarded
             section( shape.m_data.area.center ).insert( shape );
@@ -1593,6 +1923,7 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
             vertex.position += offset;
         }
     }
+    place_on_body( Lines.m_data.vertices );
     // calculate bounding area
     for( auto const &vertex : Lines.m_data.vertices ) {
         Lines.m_data.area.center += vertex.position;
@@ -1600,6 +1931,7 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     Lines.m_data.area.center /= Lines.m_data.vertices.size();
     Lines.compute_radius();
     // move the data into appropriate section
+    note_insert( Lines.m_data.area.center );
     if( point_inside( Lines.m_data.area.center ) ) {
         // NOTE: nodes placed outside of region boundaries are discarded
         section( Lines.m_data.area.center ).insert( Lines );
@@ -1705,6 +2037,37 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
 
     Sections.clear();
 
+    if( sections_on_tiles() ) {
+        // the tiles of the cube have no rows and columns across the edges of its faces: the sections near the point are looked for in
+        // the cubes of space their centres can lie in, as far as the radius and the largest section reach
+        auto const reach { static_cast<double>( Radius ) + basic_section::largest_radius() };
+        auto const low { tile_cube_corner( Point - reach ) };
+        auto const high { tile_cube_corner( Point + reach ) };
+        auto const span { high - low + glm::i64vec3 { 1 } };
+        auto const cubes { span.x * span.y * span.z };
+        if( cubes > static_cast<std::int64_t>( m_sections.size() ) ) {
+            // more cubes than sections: each section is looked at once
+            for( auto const &[ key, section ] : m_sections ) {
+                if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
+                    Sections.emplace_back( section );
+                }
+            }
+            return;
+        }
+        std::vector<std::pair<section_key, basic_section *>> found;
+        for( std::int64_t index = 0; index < cubes; ++index ) {
+            gather_tile_sections(
+                tile_cube_key( low + glm::i64vec3 { index / ( span.y * span.z ), index / span.z % span.y, index % span.z } ),
+                Point, Radius, found );
+        }
+        // in the order of their keys, as the whole region gives them
+        std::ranges::sort( found, {}, &std::pair<section_key, basic_section *>::first );
+        for( auto const &[ key, section ] : found ) {
+            Sections.emplace_back( section );
+        }
+        return;
+    }
+
     auto const centerx { static_cast<int>( std::floor( Point.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
     auto const centerz { static_cast<int>( std::floor( Point.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
     auto const sectioncount { 2 * static_cast<int>( std::ceil( Radius / EU07_SECTIONSIZE ) ) };
@@ -1715,13 +2078,10 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
     auto const padding { 0.0 }; // { EU07_SECTIONSIZE * 0.25 }; // TODO: check if we can get away with padding of 0
 
     for( int row = originz; row <= originz + sectioncount; ++row ) {
-        if( row < 0 ) { continue; }
-        if( row >= EU07_REGIONSIDESECTIONCOUNT ) { break; }
         for( int column = originx; column <= originx + sectioncount; ++column ) {
-            if( column < 0 ) { continue; }
-            if( column >= EU07_REGIONSIDESECTIONCOUNT ) { break; }
+            if( false == section_in_region( row, column ) ) { continue; }
 
-            auto *section { m_sections[ row * EU07_REGIONSIDESECTIONCOUNT + column ] };
+            auto *section { find_section( row, column ) };
             if( section != nullptr
              && glm::length2(section->area().center - Point) <= sq(section->area().radius + padding + Radius) ) {
 
@@ -1735,6 +2095,13 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
 bool
 basic_region::point_inside( glm::dvec3 const &Location ) {
 
+    if( false == region_bounded() ) {
+        // as far as the nodes reach; a broken point still stays out, and so does one far beyond any world (a typo such as 1e13),
+        // whose section key wouldn't fit in its integers: a million kilometres, past the Moon
+        constexpr double sanity_bound { 1e9 };
+        return std::isfinite( Location.x ) && std::isfinite( Location.z )
+            && std::abs( Location.x ) < sanity_bound && std::abs( Location.z ) < sanity_bound;
+    }
     double const regionboundary = EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE;
     return Location.x > -regionboundary && Location.x < regionboundary && Location.z > -regionboundary && Location.z < regionboundary;
 }
@@ -1746,6 +2113,10 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
 
     if( Shape.m_data.vertices.size() != 3 ) {
         // tylko gdy jeden trójkąt
+        return false;
+    }
+    if( sections_on_tiles() ) {
+        // the squares of the plane cut nothing on a curved body: the triangle goes to the tile of its middle
         return false;
     }
 
@@ -1921,46 +2292,68 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
 basic_section &
 basic_region::section( glm::dvec3 const &Location ) {
 
-    auto const column { static_cast<int>( std::floor( Location.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
-    auto const row    { static_cast<int>( std::floor( Location.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
+    auto const located { section_key_at( Location ) };
+    // a point beyond the classic square goes to the section at its edge, as it always did, unless the region is unbounded (world.binary)
+    section_key const key {
+        region_index_high( region_index_low( located.row ) ),
+        region_index_high( region_index_low( located.column ) ),
+        located.face };
 
-    auto &section =
-        m_sections[
-              std::clamp( row,    0, EU07_REGIONSIDESECTIONCOUNT - 1 ) * EU07_REGIONSIDESECTIONCOUNT
-            + std::clamp( column, 0, EU07_REGIONSIDESECTIONCOUNT - 1 ) ] ;
+    auto &section { m_sections[ key ] };
 
     if( section == nullptr ) {
         // there's no guarantee the section exists at this point, so check and if needed, create it
         section = new basic_section();
-        // assign center of the section
-        auto const centeroffset = -( EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE ) + EU07_SECTIONSIZE / 2;
-        glm::dvec3 regioncornercenter { centeroffset, 0, centeroffset };
-        section->center( regioncornercenter + glm::dvec3{ column * EU07_SECTIONSIZE, 0.0, row * EU07_SECTIONSIZE } );
+        // assign center of the section. NOTE: the column and the row before the clamp, as it always was
+        section->center( section_center( located ) );
+        index_section( key, section );
     }
 
     return *section;
 }
 
+void
+basic_region::index_section( section_key const &Key, basic_section *Section ) {
+
+    if( false == sections_on_tiles() ) {
+        return;
+    }
+    m_tilecubes[ tile_cube_key( tile_cube_corner( Section->area().center ) ) ].emplace_back( Key, Section );
+}
+
+void
+basic_region::gather_tile_sections( std::uint64_t const Cube, glm::dvec3 const &Point, float const Radius, std::vector<std::pair<section_key, basic_section *>> &Found ) const {
+
+    auto const lookup { m_tilecubes.find( Cube ) };
+    if( lookup == m_tilecubes.end() ) {
+        return;
+    }
+    for( auto const &[ key, section ] : lookup->second ) {
+        if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
+            Found.emplace_back( key, section );
+        }
+    }
+}
+
 void basic_region::create_map_geometry()
 {
+    // made once, when the map is first drawn: until then it would only take memory, and a renderer without the map never draws it
+    if( m_map_geometrybank != null_handle ) { return; }
     m_map_geometrybank = GfxRenderer->Create_Bank();
 
-    for (int row = 0; row < EU07_REGIONSIDESECTIONCOUNT; row++)
-        for (int column = 0; column < EU07_REGIONSIDESECTIONCOUNT; column++)
-        {
-            basic_section *s = m_sections[row * EU07_REGIONSIDESECTIONCOUNT + column];
-            if (s)
-                s->create_map_geometry(m_map_geometrybank);
-        }
+    for( auto const &[ key, section ] : m_sections ) {
+        section->create_map_geometry( m_map_geometrybank );
+    }
 }
 
 // loads all geometry kept in binary terrain files which wasn't needed so far
 void basic_region::load_terrain()
 {
-    for( auto *section : m_sections ) {
-        if( section != nullptr ) {
-            section->load_terrain();
-        }
+    for( auto const &[ key, section ] : m_sections ) {
+        section->load_region_blocks();
+    }
+    for( auto const &[ key, section ] : m_sections ) {
+        section->load_terrain();
     }
 }
 

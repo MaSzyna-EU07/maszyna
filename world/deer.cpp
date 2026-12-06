@@ -30,6 +30,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "physics/vehicle.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
+#include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "scene/heightmapterrain.h"
 #include "utilities/Timer.h"
@@ -173,6 +175,17 @@ struct ground_probe
 	bool water{false}; // the highest surface found is water
 	bool shape_water{false}; // of the shape looked through
 
+	// a surface of the height (in the plan) under the point
+	void surface(double const Height, bool const Water)
+	{
+		if ((Height <= ceiling) && ((false == found) || (Height > height)))
+		{
+			found = true;
+			height = Height;
+			water = Water;
+		}
+	}
+
 	void triangle(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C)
 	{
 		if (double y{0.0}; triangle_height(A, B, C, point.x, point.z, y) && (y <= ceiling) && ((false == found) || (y > height)))
@@ -185,7 +198,7 @@ struct ground_probe
 
 	void geometry(gfx::vertex_array const &Vertices, gfx::index_array const &Indices, glm::dvec3 const &Origin)
 	{
-		auto const vertex{[&Vertices, &Origin](std::size_t const Index) { return Origin + glm::dvec3{Vertices[Index].position}; }};
+		auto const vertex{[&Vertices, &Origin](std::size_t const Index) { return world_geometry::plan_point(Origin + glm::dvec3{Vertices[Index].position}); }};
 		if (Indices.empty())
 		{
 			for (std::size_t index = 0; index + 2 < Vertices.size(); index += 3)
@@ -203,16 +216,18 @@ struct ground_probe
 	void shape(scene::shape_node const &Shape)
 	{
 		auto const &data{Shape.data()};
-		if ((data.area.radius >= 0.f) && (glm::length(glm::dvec2{data.area.center.x - point.x, data.area.center.z - point.z}) > data.area.radius))
+		auto const centre{world_geometry::plan_point(glm::dvec3{data.area.center})};
+		if ((data.area.radius >= 0.f) && (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > data.area.radius))
 		{
 			return;
 		}
 		shape_water = is_water(Shape);
 		if (false == data.vertices.empty())
 		{
+			auto const vertex{[&data](std::size_t const Index) { return world_geometry::plan_point(glm::dvec3{data.vertices[Index].position}); }};
 			for (std::size_t index = 0; index + 2 < data.vertices.size(); index += 3)
 			{
-				triangle(data.vertices[index].position, data.vertices[index + 1].position, data.vertices[index + 2].position);
+				triangle(vertex(index), vertex(index + 1), vertex(index + 2));
 			}
 			return;
 		}
@@ -241,28 +256,30 @@ bool inside(std::vector<glm::dvec2> const &Outline, double const X, double const
 	return result;
 }
 
-// the heightmap terrain under the point, and its bodies of water, as the ground. the chunk there is read from its file if it isn't
-// in memory yet: the deer are put far ahead of the camera, where the terrain isn't loaded for drawing
-void heightmap_ground(glm::dvec3 const &Point, double const Ceiling, ground_probe &Probe)
+// the heightmap terrain under the point of the plan, and its bodies of water, as the ground. the chunk there is read from its file
+// if it isn't in memory yet: the deer are put far ahead of the camera, where the terrain isn't loaded for drawing. the terrain is
+// kept in the axes of the scenery: on a scenery put onto a body the point is located in them, and the heights found there are
+// taken back into the plan; on the plane the plan is the scenery
+void heightmap_ground(glm::dvec3 const &Point, ground_probe &Probe)
 {
-	if ((false == EditorTerrain.active()) || (EditorTerrain.chunk(heightmap::chunk_at(Point.x, Point.z), true) == nullptr))
+	auto const *placement{world_geometry::current_scenery_placement()};
+	auto const scenery{placement != nullptr ? placement->locate(world_geometry::plan_world_point(Point)) : Point};
+	auto const plan_height{[placement, &scenery](double const Height) {
+		return placement != nullptr ? world_geometry::plan_point(placement->place(glm::dvec3{scenery.x, Height, scenery.z})).y : Height;
+	}};
+	if ((false == EditorTerrain.active()) || (EditorTerrain.chunk(heightmap::chunk_at(scenery.x, scenery.z), true) == nullptr))
 	{
 		return;
 	}
-	if (double y{0.0}; EditorTerrain.height_at(Point.x, Point.z, y) && (y <= Ceiling) && ((false == Probe.found) || (y > Probe.height)))
+	if (double y{0.0}; EditorTerrain.height_at(scenery.x, scenery.z, y))
 	{
-		Probe.found = true;
-		Probe.height = y;
-		Probe.water = false;
+		Probe.surface(plan_height(y), false);
 	}
 	for (auto const &water : EditorTerrain.manifest().water)
 	{
-		if ((water.outline.size() >= 3) && (water.level <= Ceiling) && ((false == Probe.found) || (water.level > Probe.height)) &&
-			inside(water.outline, Point.x, Point.z))
+		if ((water.outline.size() >= 3) && inside(water.outline, scenery.x, scenery.z))
 		{
-			Probe.found = true;
-			Probe.height = water.level;
-			Probe.water = true;
+			Probe.surface(plan_height(water.level), true);
 		}
 	}
 }
@@ -275,7 +292,8 @@ struct ground
 	bool water{false};
 };
 
-// the ground under the point, not higher than Ceiling
+// the ground under the point, not higher than Ceiling. the deer go about in the plan (world_geometry::plan_point): the world itself
+// on the plane, the tangent plane at the zero of the scenery on a curved body; the point, the ceiling and the height are in it
 ground ground_at(glm::dvec3 const &Point, double const Ceiling)
 {
 	ground result;
@@ -286,15 +304,17 @@ ground ground_at(glm::dvec3 const &Point, double const Ceiling)
 	ground_probe probe;
 	probe.point = Point;
 	probe.ceiling = Ceiling;
-	for (auto *section : simulation::Region->sections(Point, 1.f))
+	for (auto *section : simulation::Region->sections(world_geometry::plan_world_point(Point), 1.f))
 	{
+		// the geometry the region file keeps for the section, if it waits there, so the ground doesn't depend on what was drawn
+		section->load_region_blocks();
 		for (auto const &shape : section->m_shapes)
 		{
 			probe.shape(shape);
 		}
 		for (auto const &cell : section->m_cells)
 		{
-			if (glm::length(glm::dvec2{cell.m_area.center.x - Point.x, cell.m_area.center.z - Point.z}) > cell.m_area.radius)
+			if (auto const centre{world_geometry::plan_point(glm::dvec3{cell.m_area.center})}; glm::length(glm::dvec2{centre.x - Point.x, centre.z - Point.z}) > cell.m_area.radius)
 			{
 				continue;
 			}
@@ -308,14 +328,14 @@ ground ground_at(glm::dvec3 const &Point, double const Ceiling)
 			}
 		}
 	}
-	heightmap_ground(Point, Ceiling, probe);
+	heightmap_ground(Point, probe);
 	result.found = probe.found;
 	result.height = probe.height;
 	result.water = probe.water;
 	return result;
 }
 
-// a place on a path: the point of its axis and the way along it, level, of length 1
+// a place on a path: the point of its axis and the way along it, level, of length 1; in the plan
 struct path_place
 {
 	glm::dvec3 position{0.0};
@@ -357,7 +377,8 @@ bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance,
 		glm::dvec3 ahead;
 		segment->RaPositionGet(std::clamp(at - 0.5, 0.0, length), behind, rotation);
 		segment->RaPositionGet(std::clamp(at + 0.5, 0.0, length), ahead, rotation);
-		auto way{(ahead - behind) * Direction};
+		Place.position = world_geometry::plan_point(Place.position);
+		auto way{world_geometry::plan_vector(ahead - behind) * Direction};
 		way.y = 0.0;
 		if (glm::length(way) < 1e-6)
 		{
@@ -398,17 +419,19 @@ bool platform_model(TAnimModel const &Instance)
 // a platform about the place: a model of one near it, or the ground beside the track raised to its height. what was found, empty for none
 std::string near_platform(path_place const &Place)
 {
-	for (auto *section : simulation::Region->sections(Place.position, static_cast<float>(Platformsearch)))
+	// the scenery is looked through in the world
+	auto const position{world_geometry::plan_world_point(Place.position)};
+	for (auto *section : simulation::Region->sections(position, static_cast<float>(Platformsearch)))
 	{
 		for (auto const &cell : section->m_cells)
 		{
-			if (glm::length(cell.m_area.center - Place.position) > cell.m_area.radius + Platformsearch)
+			if (glm::length(cell.m_area.center - position) > cell.m_area.radius + Platformsearch)
 			{
 				continue;
 			}
 			// a long platform (a model of 400 m) is placed by its middle: the reach of the model counts as well
-			auto const nearby{[&Place](TAnimModel *Instance) {
-				return (Instance != nullptr) && (glm::length(Instance->location() - Place.position) < Platformrange + Instance->radius()) &&
+			auto const nearby{[&position](TAnimModel *Instance) {
+				return (Instance != nullptr) && (glm::length(Instance->location() - position) < Platformrange + Instance->radius()) &&
 					   platform_model(*Instance);
 			}};
 			for (auto const *instances : {&cell.m_instancesopaque, &cell.m_instancetranslucent})
@@ -462,7 +485,8 @@ float vat_turn(glm::dvec3 const &Heading, vat_clip const &Animation, int const C
 	return static_cast<float>((std::floor(model_yaw(Heading) * 10.0) + spin) / 10.0);
 }
 
-// a deer put in the scenery, not a part of it. Moving: the game moves it, so it's drawn on its own
+// a deer put in the scenery, not a part of it. Moving: the game moves it, so it's drawn on its own. Position in the world; on a
+// scenery put onto a body the model gets the axes of the scenery at its zero, the axes of the plan its heading is in
 TAnimModel *make_deer(vat_clip const &Animation, glm::dvec3 const &Position, float const Turn, float const Pitch, bool const Moving)
 {
 	auto const range{static_cast<int>(std::ceil(Global.deer_distance + 500.0))};
@@ -708,7 +732,7 @@ bool simulation::deer_herd::spawn(TDynamicObject const &Vehicle)
 	// grazing from a moment of its own
 	animal.frame = LocalRandom(0.0, Grazing.frames);
 	animal.time = Timer::GetTime();
-	animal.model = make_deer(Grazing, place.position, vat_turn(animal.heading, Grazing, 0, animal.frame, animal.time), 0.f, false);
+	animal.model = make_deer(Grazing, world_geometry::plan_world_point(place.position), vat_turn(animal.heading, Grazing, 0, animal.frame, animal.time), 0.f, false);
 	if (animal.model == nullptr)
 	{
 		return false;
@@ -730,7 +754,7 @@ void simulation::deer_herd::alarm(deer &Animal, glm::dvec3 const &Train, double 
 	Animal.clip = window;
 	Animal.time = Now + std::max(0.0, wait);
 	// it looks at the train
-	Animal.look = look_clip(Animal.heading, Train - Animal.model->location());
+	Animal.look = look_clip(Animal.heading, world_geometry::plan_vector(Train - Animal.model->location()));
 	Animal.state = deer_state::alarmed;
 }
 
@@ -738,7 +762,7 @@ void simulation::deer_herd::flee(deer &Animal) const
 {
 	// the ground along its way was looked at when it was put there
 	Animal.state = deer_state::fleeing;
-	Animal.start = Animal.model->location();
+	Animal.start = world_geometry::plan_point(Animal.model->location());
 	Animal.moved = Animal.time;
 }
 
@@ -754,6 +778,6 @@ bool simulation::deer_herd::run(deer &Animal, double const Now) const
 	auto const slope{std::clamp(std::atan2(rise, 2.0 * Halfbody) * 180.0 / std::numbers::pi, -Maxpitch, Maxpitch)};
 	Animal.pitch = std::lerp(Animal.pitch, slope, std::clamp((Now - Animal.moved) * Pitchrate, 0.0, 1.0));
 	Animal.moved = Now;
-	move_deer(*Animal.model, position, static_cast<float>(Animal.pitch));
+	move_deer(*Animal.model, world_geometry::plan_world_point(position), static_cast<float>(Animal.pitch));
 	return (Now - Animal.time >= Flighttime);
 }

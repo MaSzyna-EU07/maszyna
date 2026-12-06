@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Event.h"
+#include "world/worldimport.h"
 
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
@@ -619,6 +620,8 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     if( false == Scratchpad.location.offset.empty() ) {
         m_input.location += Scratchpad.location.offset.top();
     }
+    // world.planet: onto the body
+    m_input.location = world_geometry::scenery_point( m_input.location );
 
     std::string token;
     Input.getTokens( 1, false ); // komendy 'case sensitive'

@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/worldgeometry.h"
 #include "world/RoadOrder.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -765,7 +766,8 @@ TController::determine_consist_state() {
         }
         // the brake held for the start counts again once it is being released
         fReady = std::max( ( heldforstart && ( false == uphillStart.IsReleasing() ) ) ? 0.0 : bp, fReady ); // szukanie najbardziej zahamowanego
-        if( ( dy = p->VectorFront().y ) != 0.0 ) {
+        // the share of the front that goes up, against the vertical at the vehicle: its y on the plane, as always
+        if( ( dy = -world_geometry::track_gradient( world_geometry::current_body(), p->VectorFront(), p->GetPosition() ) ) != 0.0 ) {
             // istotne tylko dla pojazdów na pochyleniu
             // ciężar razy składowa styczna grawitacji
             fAccGravity -= vehicle->TotalMassxg * dy * ( p->DirectionGet() == iDirection ? 1 : -1 );

@@ -3045,11 +3045,8 @@ namespace
             dropped += drop ? 1 : 0;
             return drop;
         };
-        for (std::size_t i = 0; i < sq(scene::EU07_REGIONSIDESECTIONCOUNT); ++i)
+        for (auto const &[key, section] : simulation::Region->all_sections())
         {
-            auto *section = simulation::Region->get_section(i);
-            if (section == nullptr)
-                continue;
             section->m_shapes.erase(std::remove_if(section->m_shapes.begin(), section->m_shapes.end(), dropping), section->m_shapes.end());
             for (auto &cell : section->m_cells)
             {

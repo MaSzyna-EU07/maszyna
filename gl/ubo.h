@@ -3,6 +3,7 @@
 #include "object.h"
 #include "bindable.h"
 #include "buffer.h"
+#include "world/worldgeometry.h"
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cstddef>
@@ -220,12 +221,19 @@ namespace gl
         // haze come back with the rain fallen since. (the moments the blades were at the ends of their sweep, which the pixel took
         // the one of by the way the blade went, gave the rain of a whole sweep back to the place a blade had just wiped)
         glm::vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+        // the local frame of the body at the camera of the pass (world_geometry::local_frame): the world space of the scene to the axes
+        // the sky and the weather are worked out in, x to the west, y up, z to the north. the identity on the plane, where the world
+        // space is these axes everywhere (docs/world-format-eu07.md, step 4)
+        glm::mat4 world_frame{1.f};
+        // the world space to the axes the maps of the occlusion of the sky are laid out in (gfx::sky_occlusion): on a curved body the
+        // local axes of the body at an anchor near the camera, the identity on the plane
+        glm::mat4 sky_occlusion_frame{1.f};
         // the wind swaying the trees of TreeGenX (tree_sway.glsl): xyz the wind in the world, m/s (none with treegenx.wind off), w
         // the time, seconds, wrapped every trees::sway_period. the same in every pass of a frame
         glm::vec4 tree_wind;
     };
 
-    static_assert(sizeof(scene_ubs) == 1024 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1152 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -247,6 +255,7 @@ namespace gl
         auto const high{glm::floor(Place / 64.0) * 64.0};
         Ubs.camera_hi = glm::vec4{glm::vec3{high}, 0.f};
         Ubs.camera_lo = glm::vec4{glm::vec3{Place - high}, 0.f};
+        Ubs.world_frame = glm::mat4{glm::mat3{world_geometry::local_frame(world_geometry::current_body(), Place)}};
     }
 
     const size_t MAX_PARAMS = 3;
@@ -722,8 +731,13 @@ namespace gl
         glm::vec4 settling;
         glm::vec4 color;
         glm::vec4 oldcolor;
+        // the local axes of the body at the emitter (x to the west, y up, z to the north) in the world: the velocities of the
+        // particles and the wind are in them. the axes of the world on the plane
+        glm::vec4 axis_x;
+        glm::vec4 axis_y;
+        glm::vec4 axis_z;
     };
-    static_assert(sizeof(particle_smoke_source) == 176, "bad size of particle_smoke_source");
+    static_assert(sizeof(particle_smoke_source) == 224, "bad size of particle_smoke_source");
 
     // layout std430: GLSL particle_draw_s, read by the draws as attributes of instances
     struct particle_draw

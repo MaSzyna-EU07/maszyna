@@ -578,10 +578,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		// models the cells hold which aren't in the scene any more, or are about to be destroyed
 		std::set<TAnimModel const *> const alive{simulation::Instances.sequence().begin(), simulation::Instances.sequence().end()};
 		std::size_t held{0}, gone{0}, retired{0};
-		for (auto const *section : simulation::Region->m_sections)
+		for (auto const &[key, section] : simulation::Region->all_sections())
 		{
-			if (section == nullptr)
-				continue;
 			for (auto const &cell : section->m_cells)
 				for (auto const *sequence : {&cell.m_instancesopaque, &cell.m_instancetranslucent})
 					for (auto const *instance : *sequence)

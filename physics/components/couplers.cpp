@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
+#include "world/worldgeometry.h"
 
 // Ra: tu należy przenosić funcje z physics.pas, które nie są z niego wywoływane.
 // Jeśli jakieś zmienne nie są używane w physics.pas, też można je przenosić.
@@ -37,6 +38,10 @@ const double dEpsilon = 0.01; // 1cm (zależy od typu sprzęgu...)
 
 double physics::Vehicle::Distance(const TLocation &Loc1, const TLocation &Loc2, const TDimension &Dim1, const TDimension &Dim2)
 { // zwraca odległość pomiędzy pojazdami (Loc1) i (Loc2) z uwzględnieneim ich długości (kule!)
+	// on a curved body (world.planet) the vertical isn't the Z of the location, so the distance is taken in all three axes; on the
+	// plane in the plan, as it always was
+	if (world_geometry::current_body().curved())
+		return glm::length(glm::dvec3{Loc2.X - Loc1.X, Loc1.Y - Loc2.Y, Loc2.Z - Loc1.Z}) - 0.5 * (Dim2.L + Dim1.L);
 	return hypot(Loc2.X - Loc1.X, Loc1.Y - Loc2.Y) - 0.5 * (Dim2.L + Dim1.L);
 };
 
