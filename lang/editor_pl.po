@@ -20441,3 +20441,8 @@ msgstr "Wróć do norm linii"
 
 msgid "The limits typed in give way to those of the norms chosen for the line, which they follow again"
 msgstr "Wpisane progi ustępują normom wybranym dla linii i znów za nimi idą"
+
+# scenery editor: the tooltips of the tracks, more
+
+msgid "Adds the event named beside to the chosen list. An event which doesn't exist is kept, and reported"
+msgstr "Dodaje zdarzenie o podanej obok nazwie do wybranej listy. Zdarzenie, którego nie ma, zostaje i jest zgłaszane"

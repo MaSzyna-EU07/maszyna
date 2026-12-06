@@ -171,8 +171,10 @@ void label(screen_projection const &Projection, glm::dvec3 const &Point, std::st
 		return;
 	auto *drawlist{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
 	auto const size{ImGui::CalcTextSize(Text.c_str())};
-	drawlist->AddRectFilled(ImVec2(at.x + 8.f, at.y - 4.f), ImVec2(at.x + 16.f + size.x, at.y + size.y + 4.f), IM_COL32(0, 0, 0, 170), 4.f);
-	drawlist->AddText(ImVec2(at.x + 12.f, at.y), IM_COL32(255, 255, 255, 235), Text.c_str());
+	// to the right of the point, or to its left where it would run over the windows by the 3d view
+	auto const left{at.x + 16.f + size.x > editor_ui::view_max().x ? at.x - 16.f - size.x : at.x + 8.f};
+	drawlist->AddRectFilled(ImVec2(left, at.y - 4.f), ImVec2(left + 8.f + size.x, at.y + size.y + 4.f), IM_COL32(0, 0, 0, 170), 4.f);
+	drawlist->AddText(ImVec2(left + 4.f, at.y), IM_COL32(255, 255, 255, 235), Text.c_str());
 }
 
 // the first line of the file of the turntable controls, which tells it from the files of the scenery made by hand

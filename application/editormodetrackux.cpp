@@ -1287,9 +1287,14 @@ void editor_mode::draw_track_intent() const
 	auto const actionsize{ImGui::CalcTextSize(intent.action.c_str())};
 	auto const detailsize{details.empty() ? ImVec2(0.0f, 0.0f) : ImGui::CalcTextSize(details.c_str())};
 	ImVec2 const size{std::max(actionsize.x, detailsize.x), actionsize.y + (details.empty() ? 0.0f : detailsize.y + 4.0f)};
+	// by the cursor in the 3d view: where it would run over the windows beside the view it goes to the other side of the cursor
+	auto const low{editor_ui::view_min()};
+	auto const high{editor_ui::view_max()};
 	ImVec2 position{io.MousePos.x + 18.0f, io.MousePos.y + 18.0f};
-	position.x = std::min(position.x, io.DisplaySize.x - size.x - 10.0f);
-	position.y = std::min(position.y, io.DisplaySize.y - size.y - 10.0f);
+	if (position.x + size.x + 10.0f > high.x)
+		position.x = std::max(low.x + 10.0f, io.MousePos.x - 18.0f - size.x);
+	if (position.y + size.y + 10.0f > high.y)
+		position.y = std::max(low.y + 10.0f, io.MousePos.y - 18.0f - size.y);
 	foreground->AddRectFilled(ImVec2(position.x - 6.0f, position.y - 4.0f), ImVec2(position.x + size.x + 6.0f, position.y + size.y + 4.0f), IM_COL32(0, 0, 0, 170), 4.0f);
 	foreground->AddText(position, overlay_color::marked, intent.action.c_str());
 	if (false == details.empty())
@@ -1418,7 +1423,10 @@ void editor_mode::render_track_context()
 	ui::command_tooltip(editor_commands::command::tracks_split);
 	ImGui::Separator();
 	if (ImGui::MenuItem(STR_C("Switch"), editor_commands::key_text(editor_commands::command::tracks_switch), false, normal || track->eType == tt_Switch))
+	{
+		select_track(track);
 		show_track_tab(track_tab::turnout);
+	}
 	ui::command_tooltip(editor_commands::command::tracks_switch);
 	if (track->eType == tt_Switch && track->SwitchExtension != nullptr)
 	{
@@ -1427,7 +1435,10 @@ void editor_mode::render_track_context()
 		ui::command_tooltip(editor_commands::command::tracks_throw_switch);
 	}
 	if (ImGui::MenuItem(STR_C("Plan"), editor_commands::key_text(editor_commands::command::tracks_plan), false, normal))
+	{
+		select_track(track);
 		show_track_tab(track_tab::straights);
+	}
 	ui::command_tooltip(editor_commands::command::tracks_plan);
 	if (ImGui::MenuItem(STR_C("Parallel track"), editor_commands::key_text(editor_commands::command::tracks_parallel), false, normal))
 	{
@@ -1449,6 +1460,7 @@ void editor_mode::render_track_context()
 	item_tooltip("Opens the lineside tools to put the hectometre posts along the line, every 100 m from the point clicked");
 	if (ImGui::MenuItem(STR_C("Fouling point markers"), nullptr, false, track->eType == tt_Switch))
 	{
+		select_track(track);
 		show_track_tab(track_tab::lineside);
 		m_fouling.check_selected_switch();
 	}
@@ -1461,6 +1473,7 @@ void editor_mode::render_track_context()
 	ui::command_tooltip(editor_commands::command::tracks_profile);
 	if (ImGui::MenuItem(STR_C("Speed check of the line"), editor_commands::key_text(editor_commands::command::tracks_speed)))
 	{
+		select_track(track);
 		show_track_tab(track_tab::speed);
 		m_speed.check_line();
 	}
@@ -1485,7 +1498,10 @@ void editor_mode::render_track_context()
 			track_set_delete();
 	}
 	else if (ImGui::MenuItem(STR_C("Delete"), "Del"))
+	{
+		select_track(track);
 		delete_selected_track();
+	}
 	item_tooltip("Deletes the track, or all the tracks selected together; Ctrl+Z brings them back");
 	ImGui::EndPopup();
 }

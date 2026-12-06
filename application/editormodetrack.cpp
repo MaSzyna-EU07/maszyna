@@ -33,6 +33,7 @@ http:
 #include "utilities/translation.h"
 
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
 #include "imgui/ImGuizmo.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -773,7 +774,17 @@ void editor_mode::render_track_inspector()
 	if (m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::norms || m_track_tab == track_tab::infra)
 	{
 		auto const *title{track_analysis_title(m_track_tab)};
-		ImGui::SetNextWindowSize(ImVec2(600.0f, std::min(320.0f, io.DisplaySize.y - 80.0f)), ImGuiCond_FirstUseEver);
+		if (editor_ui::islands())
+		{
+			// along the bottom of the 3d view, as the vertical profile and the station schematic: the view stays seen above it
+			auto const low{editor_ui::view_min()};
+			auto const high{editor_ui::view_max()};
+			auto const height{std::clamp((high.y - low.y) * 0.4f, 220.0f, std::max(220.0f, high.y - low.y - 80.0f))};
+			ImGui::SetNextWindowPos(ImVec2(low.x, high.y - height), ImGuiCond_Appearing);
+			ImGui::SetNextWindowSize(ImVec2(std::max(480.0f, high.x - low.x), height), ImGuiCond_Appearing);
+		}
+		else
+			ImGui::SetNextWindowSize(ImVec2(600.0f, std::min(320.0f, io.DisplaySize.y - 80.0f)), ImGuiCond_FirstUseEver);
 		if (ImGui::Begin((std::string{title} + "###trackanalysis").c_str(), nullptr, ImGuiWindowFlags_NoCollapse))
 		{
 			switch (m_track_tab)
@@ -791,6 +802,15 @@ void editor_mode::render_track_inspector()
 	if (m_track_tab == track_tab::profile && m_track_window_open)
 		render_profile_strip();
 	m_srk.render_windows();
+	// the hints and the captions of the view stand above the windows along its bottom, the checks and the station schematic too
+	for (auto const *name : {"###trackanalysis", "###srkstrip"})
+	{
+		auto const *window{ImGui::FindWindowByName(name)};
+		if (window == nullptr || false == window->Active || window->DockIsActive)
+			continue;
+		auto const top{window->Pos.y};
+		m_profile.strip_top = m_profile.strip_top < 0.0f ? top : std::min(m_profile.strip_top, top);
+	}
 }
 
 void editor_mode::render_track_tool_options()
@@ -1721,7 +1741,9 @@ void editor_mode::render_path_events(TTrack &Track)
 	item_tooltip("Name of the event to add to the chosen list; Enter adds it");
 	ImGui::PopItemWidth();
 	ImGui::SameLine();
-	if ((ImGui::Button(STR_C("Add")) || entered) && m_track_event[0] != '\0')
+	auto const add{ImGui::Button(STR_C("Add"))};
+	item_tooltip("Adds the event named beside to the chosen list. An event which doesn't exist is kept, and reported");
+	if ((add || entered) && m_track_event[0] != '\0')
 	{
 		if (false == editable_events)
 		{
@@ -1735,7 +1757,6 @@ void editor_mode::render_path_events(TTrack &Track)
 			m_track_event[0] = '\0';
 		}
 	}
-	item_tooltip("Name of the event to add to the chosen list. An event which doesn't exist is kept, and reported");
 	if (false == m_track_events_missing.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("No such events: %s"), m_track_events_missing.c_str());
 }

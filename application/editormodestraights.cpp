@@ -400,7 +400,8 @@ void editor_mode::render_straight_ui()
 			state.tool_placed = false;
 			state.handle = -1;
 		}
-		item_tooltip(Tooltip);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", Tooltip);
 	};
 	auto const at = [](ImVec2 const Low, ImVec2 const High, float const X, float const Y) { return ImVec2(Low.x + (High.x - Low.x) * X, Low.y + (High.y - Low.y) * Y); };
 	toolbutton(STR_C("Break"), 1, STR_C("Turns the rest of the straight from a point, a curve goes at the break (Ctrl+drag in the view does the same)"), [&](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {

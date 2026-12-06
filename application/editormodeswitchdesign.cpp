@@ -756,6 +756,7 @@ void editor_mode::render_switch_designer()
 		item_tooltip("From the start to the point where the tangents of both tracks meet; with a b differing the curve is made of two arcs; shorter than the tangent of the arc: the blade meets the stock rail at an angle. 0: the tangent of the arc");
 		input("b, m##quickb", "##quickb", designer.quick_b, "%.3f");
 		mark(pointing, value::b);
+		item_tooltip("From the point where the tangents meet to the end of the switch. 0: the tangent of the arc");
 		char const *fits[] = {STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
 		field_row("Rest of the tangents##quickkind");
 		ImGui::Combo("##quickkind", &designer.fit_kind, fits, 4);
@@ -765,7 +766,6 @@ void editor_mode::render_switch_designer()
 			input("R of the first arc##quickfirst", "##quickfirst", designer.quick_first, "%.0f");
 			item_tooltip("The radius of the arc before the straight, when it isn't the one after it; 0: the R");
 		}
-		item_tooltip("From the point where the tangents meet to the end of the switch. 0: the tangent of the arc");
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(1);
 		if (ImGui::Button(STR_C("Fill in"), ImVec2(-FLT_MIN, 0.0f)) && designer.quick_radius >= 10.0 && designer.quick_ratio > 1.0)

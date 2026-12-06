@@ -6979,7 +6979,7 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {"RMB", "Click a track: a menu of what can be done with it"},
 	      {"Del", "Deletes what is selected"},
 	      {"Ctrl + Z", "Undoes the last change; Ctrl+Y brings it back"},
-	      {"Q W E", "Handles on the track to move, turn, lengthen or bend it: the next lesson"}},
+	      {editor_commands::key_text(editor_commands::command::gizmo_translate), "Handles on the track to move, turn, lengthen or bend it: the next lesson"}},
 	     {{first_step::select, "Select a track"}, {first_step::undo, "Undo a change"}},
 	     trial::select},
 	    {"Editing with the gizmo",
