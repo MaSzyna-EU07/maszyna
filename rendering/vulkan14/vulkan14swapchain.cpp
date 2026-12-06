@@ -297,11 +297,11 @@ bool swapchain::build(std::string &Reason)
 		mode.lowLatencyMode = VK_TRUE;
 		mode.lowLatencyBoost = (m_lowlatency > 1 ? VK_TRUE : VK_FALSE);
 		mode.minimumIntervalUs = 0;
-		auto const result{vkSetLatencySleepModeNV(device, m_swapchain, &mode)};
-		m_lowlatencyon = (result == VK_SUCCESS);
+		auto const latencyresult{vkSetLatencySleepModeNV(device, m_swapchain, &mode)};
+		m_lowlatencyon = (latencyresult == VK_SUCCESS);
 		if (false == m_lowlatencyon)
 		{
-			log_warning(m_name + ": reflex can't be turned on (" + result_string(result) + ")");
+			log_warning(m_name + ": reflex can't be turned on (" + result_string(latencyresult) + ")");
 		}
 	}
 	m_format = chosen.format;

@@ -688,7 +688,7 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 	{
 		m_headlightcandidates.clear();
 		auto const &camera{Camera.position()};
-		auto const range{static_cast<double>(Global.gfx_lights_shadows_headlights_range)};
+		auto const reach{static_cast<double>(Global.gfx_lights_shadows_headlights_range)};
 		for (auto const &light : Lights.data)
 		{
 			if (light.intensity == 0.f)
@@ -699,9 +699,9 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 				continue;
 			// the part of the beam the shadows are cast in: from the end of the vehicle to the reach ahead of it
 			auto const &dimensions{light.owner->Dimensions()};
-			auto const radius{range * 0.5 + std::max(dimensions.W, dimensions.H) + 2.0};
-			auto const centre{light.position + glm::dvec3{light.direction} * (range * 0.5 + 2.0)};
-			if (glm::length(centre - camera) - radius > range)
+			auto const radius{reach * 0.5 + std::max(dimensions.W, dimensions.H) + 2.0};
+			auto const centre{light.position + glm::dvec3{light.direction} * (reach * 0.5 + 2.0)};
+			if (glm::length(centre - camera) - radius > reach)
 				continue;
 			if (false == Camera.visible(scene::bounding_area{centre, static_cast<float>(radius)}))
 				continue;
