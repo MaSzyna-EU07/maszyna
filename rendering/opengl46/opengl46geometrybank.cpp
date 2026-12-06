@@ -549,7 +549,10 @@ opengl46_vaogeometrybank::delete_buffer() {
             std::erase_if( pages, [ emptied ]( std::unique_ptr<opengl46_geometry_page> const &Page ) { return Page.get() == emptied; } );
         }
         m_page = nullptr;
-        m_pagevertexoffset = m_pagevertexcount = m_pageindexoffset = m_pageindexcount = 0;
+        m_pagevertexoffset = 0;
+        m_pagevertexcount = 0;
+        m_pageindexoffset = 0;
+        m_pageindexcount = 0;
     }
 	m_vao.reset();
 	m_vertexbuffer.reset();
