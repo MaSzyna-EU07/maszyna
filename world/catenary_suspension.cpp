@@ -22,11 +22,11 @@ bool to_number( std::string const &Text, double &Value ) {
     return false == stream.fail() && stream.eof();
 }
 
-std::string trim( std::string const &Text ) {
+std::string trim( std::string_view Text ) {
     auto const first { Text.find_first_not_of( " \t\r\n" ) };
     if( first == std::string::npos ) { return {}; }
     auto const last { Text.find_last_not_of( " \t\r\n" ) };
-    return Text.substr( first, last - first + 1 );
+    return std::string( Text.substr( first, last - first + 1 ) );
 }
 
 // ścieżka modelu w postaci do porównań: małe litery, ukośniki w jedną stronę
@@ -636,7 +636,7 @@ struct RegistryReader {
         inside = false;
     }
     // <klucz>: <wartość>
-    void set( std::string const &line ) {
+    void set( std::string_view line ) {
         auto const colon { line.find( ':' ) };
         if( colon == std::string::npos ) { report( "expected: <key>: <value>" ); return; }
         auto const key { trim( line.substr( 0, colon ) ) };

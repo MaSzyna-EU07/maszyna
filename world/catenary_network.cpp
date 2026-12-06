@@ -10,6 +10,7 @@
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace catenary {
@@ -18,11 +19,11 @@ namespace {
 
 constexpr double dan { 10.0 }; // naciągi w plikach są w daN, jak w katalogu
 
-std::string trim( std::string const &Text ) {
+std::string trim( std::string_view Text ) {
     auto const first { Text.find_first_not_of( " \t\r\n" ) };
     if( first == std::string::npos ) { return {}; }
     auto const last { Text.find_last_not_of( " \t\r\n" ) };
-    return Text.substr( first, last - first + 1 );
+    return std::string( Text.substr( first, last - first + 1 ) );
 }
 
 std::string strip_comment( std::string const &Line ) {
@@ -67,7 +68,7 @@ type_registry &types() {
     return registry;
 }
 
-void type_registry::directory( std::string const &Path ) {
+void type_registry::directory( std::string_view Path ) {
     std::scoped_lock lock { m_mutex };
     m_directory = Path;
     if( false == m_directory.empty() && m_directory.back() != '/' && m_directory.back() != '\\' ) { m_directory += '/'; }

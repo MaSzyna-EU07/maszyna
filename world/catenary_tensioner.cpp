@@ -94,7 +94,7 @@ vec side_of( vec const &Direction ) {
     return length( side ) > 1e-9 ? unit( side ) : vec { 0.0, 0.0, 1.0 };
 }
 
-tensioner_placement placed( std::string const &Role, std::string const &Part, vec const &At ) {
+tensioner_placement placed( std::string_view Role, std::string_view Part, vec const &At ) {
     tensioner_placement placement;
     placement.role = Role;
     placement.part = Part;
@@ -149,7 +149,7 @@ void tensioner_table::formula_values( double const Temperature, double const Dis
     S = sn - 4.0 * shift;
 }
 
-int tensioner_color( std::string const &Name ) {
+int tensioner_color( std::string_view Name ) {
     if( Name == "zolty" || Name == "1" ) { return 1; }
     if( Name == "szary" || Name == "2" ) { return 2; }
     if( Name == "zolty_pedzel" || Name == "3" ) { return 3; }
@@ -737,15 +737,15 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
     parser.finish();
 }
 
-tensioner_table const *tensioner_catalog::table( std::string const &Name ) const {
+tensioner_table const *tensioner_catalog::table( std::string_view Name ) const {
     for( auto const &entry : m_tables ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
-tensioner_weight const *tensioner_catalog::weight( std::string const &Name ) const {
+tensioner_weight const *tensioner_catalog::weight( std::string_view Name ) const {
     for( auto const &entry : m_weights ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
-tensioner_pulley const *tensioner_catalog::pulley( std::string const &Name ) const {
+tensioner_pulley const *tensioner_catalog::pulley( std::string_view Name ) const {
     for( auto const &entry : m_pulleys ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
@@ -760,7 +760,7 @@ tensioner_device::bracket_set const *tensioner_device::brackets_for( std::string
     return best;
 }
 
-tensioner_lever const *tensioner_catalog::lever( std::string const &Name ) const {
+tensioner_lever const *tensioner_catalog::lever( std::string_view Name ) const {
     for( auto const &entry : m_levers ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
@@ -769,7 +769,7 @@ int tensioner_catalog::code_for( std::string const &Symbol, int const Code ) con
     return ( found != m_networks.end() ? found->second : Code );
 }
 
-tensioner_device const *tensioner_catalog::device( std::string const &Name ) const {
+tensioner_device const *tensioner_catalog::device( std::string_view Name ) const {
     for( auto const &entry : m_devices ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }

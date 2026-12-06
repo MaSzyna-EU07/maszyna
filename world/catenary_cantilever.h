@@ -28,6 +28,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace catenary {
@@ -279,7 +280,7 @@ struct cantilever_result {
     double steady_overhang { 0.0 };     // ile wysięgu pomocniczego wystaje za osią obejmy linki
     double cord_length { 0.0 };         // długość linki między zaczepami
     std::map<std::string, double, std::less<>> values; // wartości nazwane przez klocki (np. "strut.overhang", "stay_clamp.hole")
-    cantilever_placement const *find( std::string const &Role ) const;
+    cantilever_placement const *find( std::string_view Role ) const;
 };
 
 // składa wysięgnik. zwraca false, gdy brakuje danych (części albo zestawu ramion) albo geometria jest niemożliwa;

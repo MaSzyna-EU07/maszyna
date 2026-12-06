@@ -13,6 +13,7 @@
 #include <ranges>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace catenary {
 
@@ -66,7 +67,7 @@ vec2 const upward { 0.0, 1.0 };
 
 // część leżąca w płaszczyźnie wysięgnika: zero w podanym punkcie, obrócona wokół osi X (wzdłuż toru) tak,
 // żeby kierunek spoczynkowy Rest z modelu pokrył się z kierunkiem Direction
-cantilever_placement place( std::string const &Role, std::string const &Part, vec2 const &Origin, vec2 const &Direction, vec2 const &Rest ) {
+cantilever_placement place( std::string_view Role, std::string_view Part, vec2 const &Origin, vec2 const &Direction, vec2 const &Rest ) {
     cantilever_placement placement;
     placement.role = Role;
     placement.part = Part;
@@ -148,7 +149,7 @@ struct BlockState {
 // treść wpisu słowo po słowie, do słowa końcowego. parseKey rozbiera jedno słowo kluczowe z jego wartościami i zwraca
 // false, gdy go nie zna
 template <typename KeyParser>
-BlockState readBlock( TokenReader &reader, std::string const &entry, std::string const &ending, KeyParser const &parseKey, bool const good = true ) {
+BlockState readBlock( TokenReader &reader, std::string const &entry, std::string_view ending, KeyParser const &parseKey, bool const good = true ) {
     BlockState state { good, false };
     while( reader.more() && state.good && false == state.closed ) {
         auto const &key { reader.next() };
@@ -197,7 +198,7 @@ void partMember( TokenReader &reader, cantilever_part &part, bool &good ) {
     if( good ) { part.members.push_back( member ); }
 }
 
-bool partKey( TokenReader &reader, cantilever_part &part, std::string const &key, bool &good ) {
+bool partKey( TokenReader &reader, cantilever_part &part, std::string_view key, bool &good ) {
     if( key == "kind" ) { reader.text( part.kind, good ); }
     else if( key == "length" ) { reader.number( part.length, good ); }
     else if( key == "clearance" ) { reader.number( part.clearance, good ); }
@@ -235,7 +236,7 @@ void registrationItem( TokenReader &reader, cantilever_registration &registratio
     if( good ) { registration.items.push_back( item ); }
 }
 
-bool registrationKey( TokenReader &reader, cantilever_registration &registration, std::string const &key, bool &good ) {
+bool registrationKey( TokenReader &reader, cantilever_registration &registration, std::string_view key, bool &good ) {
     if( key == "tube" ) { reader.number( registration.tube, good ); }
     else if( key == "clamp" ) { reader.number( registration.clamp, good ); }
     else if( key == "item" ) { registrationItem( reader, registration, good ); }
@@ -267,7 +268,7 @@ void schemeRole( TokenReader &reader, cantilever_scheme &scheme, bool &good ) {
     if( reader.index + 1 < reader.tokens.size() ) { scheme.roles[ reader.tokens[ reader.index ] ] = reader.tokens[ reader.index + 1 ]; reader.index += 2; } else { good = false; }
 }
 
-bool schemeKey( TokenReader &reader, cantilever_scheme &scheme, std::string const &entry, std::string const &key, bool &good ) {
+bool schemeKey( TokenReader &reader, cantilever_scheme &scheme, std::string const &entry, std::string_view key, bool &good ) {
     if( key == "reach" ) { reader.number( scheme.reach_min, good ); reader.number( scheme.reach_max, good ); }
     else if( key == "height" ) { reader.number( scheme.height, good ); }
     else if( key == "registration" ) { reader.text( scheme.registration, good ); }
@@ -300,7 +301,7 @@ void parseScheme( TokenReader &reader, std::map<std::pair<int, int>, cantilever_
     schemes.try_emplace( key, scheme );
 }
 
-bool poleKey( TokenReader &reader, cantilever_pole &pole, std::string const &key, bool &good ) {
+bool poleKey( TokenReader &reader, cantilever_pole &pole, std::string_view key, bool &good ) {
     if( key == "model" ) { reader.path( pole.model, good ); }
     else if( key == "foundation" ) { reader.path( pole.foundation, good ); }
     else if( key == "top" ) { reader.number( pole.top, good ); }
@@ -334,7 +335,7 @@ void parsePole( TokenReader &reader, std::map<std::string, cantilever_pole, std:
     poles.try_emplace( pole.name, pole );
 }
 
-bool mountKey( TokenReader &reader, cantilever_mount &mount, std::string const &key, bool &good ) {
+bool mountKey( TokenReader &reader, cantilever_mount &mount, std::string_view key, bool &good ) {
     if( key == "back" ) { reader.text( mount.back, good ); }
     else if( key == "console" ) { mount.console = true; reader.number( mount.console_x[ 0 ], good ); reader.number( mount.console_x[ 1 ], good ); reader.number( mount.console_face, good ); }
     else if( key == "hinge" ) { reader.text( mount.hinge, good ); reader.number( mount.hinge_eye[ 0 ], good ); reader.number( mount.hinge_eye[ 1 ], good ); }
@@ -356,7 +357,7 @@ void parseMount( TokenReader &reader, std::map<std::string, cantilever_mount, st
     mounts.try_emplace( mount.name, mount );
 }
 
-bool mastKey( TokenReader &reader, gantry_mast &mast, std::string const &key, bool &good ) {
+bool mastKey( TokenReader &reader, gantry_mast &mast, std::string_view key, bool &good ) {
     if( key == "model" ) { reader.path( mast.model, good ); }
     else if( key == "width" ) { reader.number( mast.width, good ); }
     else if( key == "length" ) { reader.number( mast.length, good ); }
@@ -410,7 +411,7 @@ void parseMast( TokenReader &reader, std::map<std::string, gantry_mast, std::les
     if( false == poles.try_emplace( mast.name, gantryPole( mast ) ).second ) { reader.report( entry, "has the name of a pole, it can't carry cantilevers" ); }
 }
 
-bool beamKey( TokenReader &reader, gantry_beam &beam, std::string const &key, bool &good ) {
+bool beamKey( TokenReader &reader, gantry_beam &beam, std::string_view key, bool &good ) {
     if( key == "model" ) { reader.path( beam.model, good ); }
     else if( key == "span" ) { reader.number( beam.span, good ); }
     else if( key == "drop" ) { reader.text( beam.drop, good ); }
@@ -431,7 +432,7 @@ void parseBeam( TokenReader &reader, std::map<std::string, gantry_beam, std::les
 }
 
 // ile argumentów klocka "line" idzie za słowem sposobu
-std::size_t lineDirectionArguments( std::string const &how ) {
+std::size_t lineDirectionArguments( std::string_view how ) {
     if( how == "dir" ) { return 2; }
     if( how == "toward" || how == "along" ) { return 1; }
     return 0;
@@ -467,7 +468,7 @@ bool readStep( TokenReader &reader, std::string const &entry, cantilever_step &s
 }
 
 // pary "repeat" - "endrepeat": "repeat" dostaje indeks kroku za swoim "endrepeat". false dla "endrepeat" bez pary
-bool pairRepeat( cantilever_assembly &assembly, std::vector<std::size_t> &open, std::string const &op ) {
+bool pairRepeat( cantilever_assembly &assembly, std::vector<std::size_t> &open, std::string_view op ) {
     if( op == "repeat" ) { open.push_back( assembly.steps.size() ); }
     if( op == "endrepeat" ) {
         if( open.empty() ) { return false; }
@@ -515,7 +516,7 @@ void parseModels( TokenReader &reader, std::string &models ) {
     if( models.back() != '/' ) { models += '/'; }
 }
 
-bool rulesKey( TokenReader &reader, cantilever_rules &rules, std::string const &key, bool &good ) {
+bool rulesKey( TokenReader &reader, cantilever_rules &rules, std::string_view key, bool &good ) {
     if( key == "stay_gap" ) { reader.number( rules.stay_gap_min, good ); reader.number( rules.stay_gap, good ); reader.number( rules.stay_gap_max, good ); }
     else if( key == "clamp_margin" ) { reader.number( rules.clamp_margin, good ); }
     else if( key == "cord_clamp_inset" ) { reader.number( rules.cord_clamp_inset, good ); }
@@ -657,7 +658,7 @@ cantilever_input cantilever_nominal_input( cantilever_scheme const &Scheme, doub
     return input;
 }
 
-cantilever_placement const *cantilever_result::find( std::string const &Role ) const {
+cantilever_placement const *cantilever_result::find( std::string_view Role ) const {
     for( auto const &placement : parts ) { if( placement.role == Role ) { return &placement; } }
     return nullptr;
 }
@@ -667,7 +668,7 @@ namespace {
 // ---- sposób składania: wyrażenia, odwołania do punktów, kierunki
 
 // znane pola części dostępne w wyrażeniach jako <rola>.<pole>
-bool part_field( cantilever_part const &Part, std::string const &Field, double &Value ) {
+bool part_field( cantilever_part const &Part, std::string_view Field, double &Value ) {
     if( Field == "length" ) { Value = Part.length; }
     else if( Field == "clearance" ) { Value = Part.clearance; }
     else if( Field == "pin" ) { Value = Part.pin; }
@@ -700,7 +701,7 @@ std::size_t termEnd( std::string const &Text, std::size_t const start ) {
 }
 
 // składnik ze swoim znakiem; false, gdy jest pusty albo zaczyna się jak liczba, a liczbą nie jest
-bool makeTerm( std::string const &text, double const sign, term &item ) {
+bool makeTerm( std::string_view text, double const sign, term &item ) {
     item.sign = sign;
     item.text = text;
     if( item.text.empty() ) { return false; }
@@ -787,7 +788,7 @@ bool valid_step( std::string const &Op, std::vector<std::string> const &Words, s
     return true;
 }
 
-vec2 rest_axis( std::string const &Axis ) {
+vec2 rest_axis( std::string_view Axis ) {
     if( Axis == "+y" ) { return toward_support; }
     if( Axis == "-y" ) { return toward_track; }
     if( Axis == "+z" ) { return upward; }
@@ -1206,7 +1207,7 @@ private:
         auto const reverse { Text[ 0 ] == '-' };
         auto name { reverse ? Text.substr( 1 ) : Text };
         auto side { 0 };
-        if( auto const suffix = [ & ]( std::string const &Ending ) {
+        if( auto const suffix = [ & ]( std::string_view Ending ) {
                 return name.size() > Ending.size() && name.compare( name.size() - Ending.size(), Ending.size(), Ending ) == 0 && !m_lines.contains( name );
             };
             suffix( ".up" ) ) { side = 1; name.erase( name.size() - 3 ); }
@@ -1278,14 +1279,14 @@ private:
         }
         m_result.parts.push_back( Placement );
     }
-    cantilever_placement *placed( std::string const &Role ) {
+    cantilever_placement *placed( std::string_view Role ) {
         for( auto &placement : m_result.parts ) { if( placement.role == Role ) { return &placement; } }
         return nullptr;
     }
 
     // część w dowolnym kierunku w przestrzeni: oś spoczynkowa Axis (+y -y +z -z) wzdłuż Direction (wektor jednostkowy X Y Z),
     // oś X części możliwie wzdłuż toru
-    cantilever_placement place_3d( std::string const &Role, std::string const &Part, vec2 const &Origin, double const ( &Direction )[ 3 ], std::string const &Axis ) const {
+    cantilever_placement place_3d( std::string_view Role, std::string_view Part, vec2 const &Origin, double const ( &Direction )[ 3 ], std::string const &Axis ) const {
         cantilever_placement placement;
         placement.role = Role;
         placement.part = Part;
@@ -1893,7 +1894,7 @@ private:
     }
 
     // lina od punktu From do ucha (holder) ramienia Arm
-    void putArmRope( std::string const &Role, cantilever_part const &cord, std::array<double, 3> const &from, PlacedArm const &placedArm ) {
+    void putArmRope( std::string_view Role, cantilever_part const &cord, std::array<double, 3> const &from, PlacedArm const &placedArm ) {
         auto const &arm { placedArm.placement };
         auto const *armpart { placedArm.part };
         auto const &[ holdY, holdZ ] { armpart->points.at( "holder" ) };
@@ -1964,7 +1965,7 @@ private:
     }
 
     // obejma linki na ramieniu Arm w jego punkcie "cord_nom", obrócona jak ramię; Eye: ucho obejmy w układzie wysięgnika
-    void putCordClamp( std::string const &Role, cantilever_part const &clamp, PlacedArm const &placedArm, std::array<double, 3> &eye ) {
+    void putCordClamp( std::string_view Role, cantilever_part const &clamp, PlacedArm const &placedArm, std::array<double, 3> &eye ) {
         auto const &arm { placedArm.placement };
         auto const *armpart { placedArm.part };
         auto const &[ nominalY, nominalZ ] { armpart->points.at( "cord_nom" ) };
@@ -2480,7 +2481,7 @@ private:
         return true;
     }
 
-    void add( std::string const &Role, std::string const &Part, std::string const &Model, double const Y, double const Z, double const X = 0.0 ) {
+    void add( std::string_view Role, std::string_view Part, std::string_view Model, double const Y, double const Z, double const X = 0.0 ) {
         cantilever_placement placement;
         placement.role = Role;
         placement.part = Part;

@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace catenary {
@@ -80,7 +81,7 @@ struct tensioner_weight {
 
 // numer koloru ciężaru w modelach (wykonania 1-4, Jan 2026-10-23): 1 żółty, 2 szary ładny, 3 żółty pędzlowany, 4 szary brzydki;
 // przyjmuje nazwę (zolty, szary, zolty_pedzel, szary_brzydki) albo cyfrę; 0 gdy nieznany
-int tensioner_color( std::string const &Name );
+int tensioner_color( std::string_view Name );
 
 struct tensioner_pulley {
     std::string name;
@@ -236,11 +237,11 @@ class tensioner_catalog {
 public:
     bool load( std::string const &Filename, std::vector<std::string> &Errors );
     void parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors );
-    tensioner_table const *table( std::string const &Name ) const;
-    tensioner_weight const *weight( std::string const &Name ) const;
-    tensioner_pulley const *pulley( std::string const &Name ) const;
-    tensioner_lever const *lever( std::string const &Name ) const;
-    tensioner_device const *device( std::string const &Name ) const;
+    tensioner_table const *table( std::string_view Name ) const;
+    tensioner_weight const *weight( std::string_view Name ) const;
+    tensioner_pulley const *pulley( std::string_view Name ) const;
+    tensioner_lever const *lever( std::string_view Name ) const;
+    tensioner_device const *device( std::string_view Name ) const;
     std::vector<tensioner_device> const &devices() const { return m_devices; }
     std::map<std::string, double, std::less<>> const &part_lengths() const { return m_lengths; } // długości części liniowych (pręt)
     // numer typu sieci dla urządzeń: sieć bez własnych danych bierze dane innej (wpis "network <symbol> as <kod>"), inaczej jej kod

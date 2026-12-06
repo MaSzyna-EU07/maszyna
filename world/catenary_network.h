@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "world/catenary_solver.h"
@@ -36,7 +37,7 @@ struct network_definition {
 class type_registry {
 public:
     // katalog z plikami traction_<symbol>.txt i traction_tables.txt
-    void directory( std::string const &Path );
+    void directory( std::string_view Path );
     // odbiorca komunikatów o błędach w danych
     std::function<void( std::string const & )> on_error;
     // zwraca opis typu albo nullptr, gdy pliku nie ma lub jest niekompletny. Wskaźnik pozostaje ważny do końca programu
