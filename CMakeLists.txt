@@ -848,6 +848,7 @@ set(CORE_SOURCES
 "physics/jointjolt.cpp"
 "vehicle/derailmotion.cpp"
 "vehicle/flankcontact.cpp"
+"vehicle/roadcontact.cpp"
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
 "world/switchfork.cpp"

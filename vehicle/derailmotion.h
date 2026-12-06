@@ -210,6 +210,8 @@ glm::dvec3 velocity_at(contact_body const &Body, glm::dvec3 const &Point);
 // the impulse [N s] on the second body of the contact (the first gets the opposite one): it stops the two closing in on
 // each other at the point, parting them with the restitution, and the friction holds them sliding along each other
 glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second);
+// the same with the Restitution [-] of the hit given
+glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second, double Restitution);
 // the change of the velocity [m/s] and of the yaw rate [rad/s] of the body by the impulse at the point
 std::pair<glm::dvec3, double> impulse_change(contact_body const &Body, glm::dvec3 const &Impulse, glm::dvec3 const &Point);
 

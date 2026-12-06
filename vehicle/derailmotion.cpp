@@ -333,6 +333,10 @@ glm::dvec3 velocity_at(contact_body const &Body, glm::dvec3 const &Point) {
 }
 
 glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second) {
+	return contact_impulse(Contact, First, Second, contact_restitution);
+}
+
+glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second, double const Restitution) {
 	auto const &normal{Contact.normal};
 	auto const relative{velocity_at(Second, Contact.point) - velocity_at(First, Contact.point)};
 	auto const closing{glm::dot(relative, normal)};
@@ -344,7 +348,7 @@ glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, co
 	if (inverse <= 0.0) {
 		return glm::dvec3{0.0};
 	}
-	auto const push{-(1.0 + contact_restitution) * closing / inverse};
+	auto const push{-(1.0 + Restitution) * closing / inverse};
 	glm::dvec3 result{normal * push};
 	// the friction of the sides sliding along each other, no more than stops the sliding
 	auto const sliding{relative - normal * closing};
