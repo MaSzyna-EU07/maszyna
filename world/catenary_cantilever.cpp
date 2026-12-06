@@ -84,7 +84,7 @@ void roll_quarter( cantilever_placement &Placement ) {
     auto const sine { Placement.rotation[ 7 ] };
     // kolumny: X = -( dawne Z ), Y bez zmian, Z = dawne X
     double const rolled[ 9 ] { 0.0, 0.0, 1.0,  sine, cosine, 0.0,  -cosine, sine, 0.0 };
-    std::copy( std::begin( rolled ), std::end( rolled ), std::begin( Placement.rotation ) );
+    std::ranges::copy( rolled, std::begin( Placement.rotation ) );
 }
 
 std::set<std::string> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly" };
@@ -898,7 +898,7 @@ std::vector<double> holePairs( cantilever_part const &Part ) {
         if( found == Part.points.end() ) { break; }
         marks.push_back( -found->second.first );
     }
-    std::sort( marks.begin(), marks.end() );
+    std::ranges::sort( marks );
     for( std::size_t index = 0; index + 1 < marks.size(); ++index ) { pairs.push_back( 0.5 * ( marks[ index ] + marks[ index + 1 ] ) ); }
     return pairs;
 }
@@ -1247,7 +1247,7 @@ private:
                 auto const cosine { std::cos( angle ) };
                 auto const sine { std::sin( angle ) };
                 double const rotation[ 9 ] { cosine, -sine, 0.0,  sine, cosine, 0.0,  0.0, 0.0, 1.0 };
-                std::copy( std::begin( rotation ), std::end( rotation ), std::begin( placement.rotation ) );
+                std::ranges::copy( rotation, std::begin( placement.rotation ) );
                 turn( placement );
                 put( placement );
                 // zaczep przewodu każdego ramienia zestawu (zero modelu ramienia) - dane dla edytora
@@ -1295,11 +1295,11 @@ private:
         for( auto &value : x ) { value /= size; }
         double y[ 3 ], z[ 3 ];
         if( Axis[ 1 ] == 'z' ) {
-            std::copy( std::begin( main ), std::end( main ), std::begin( z ) );
+            std::ranges::copy( main, std::begin( z ) );
             y[ 0 ] = z[ 1 ] * x[ 2 ] - z[ 2 ] * x[ 1 ]; y[ 1 ] = z[ 2 ] * x[ 0 ] - z[ 0 ] * x[ 2 ]; y[ 2 ] = z[ 0 ] * x[ 1 ] - z[ 1 ] * x[ 0 ];
         }
         else {
-            std::copy( std::begin( main ), std::end( main ), std::begin( y ) );
+            std::ranges::copy( main, std::begin( y ) );
             z[ 0 ] = x[ 1 ] * y[ 2 ] - x[ 2 ] * y[ 1 ]; z[ 1 ] = x[ 2 ] * y[ 0 ] - x[ 0 ] * y[ 2 ]; z[ 2 ] = x[ 0 ] * y[ 1 ] - x[ 1 ] * y[ 0 ];
         }
         for( int row = 0; row < 3; ++row ) {
@@ -1606,7 +1606,7 @@ private:
             marks.push_back( -mark->second.first );
         }
         if( marks.size() < 2 ) { fail( "part \"" + holder.name + "\" has fewer than two \"" + w[ 3 ] + "_N\" points" ); }
-        std::sort( marks.begin(), marks.end() );
+        std::ranges::sort( marks );
         auto best { 0.5 * ( marks[ 0 ] + marks[ 1 ] ) };
         auto pair { 1 };
         for( std::size_t index = 1; index + 1 < marks.size(); ++index ) {
@@ -1970,8 +1970,8 @@ private:
         clampplacement.role = Role;
         clampplacement.part = clamp.name;
         clampplacement.model.clear();
-        std::fill( std::begin( clampplacement.scale ), std::end( clampplacement.scale ), 1.0 );
-        std::copy( std::begin( at ), std::end( at ), std::begin( clampplacement.position ) );
+        std::ranges::fill( clampplacement.scale, 1.0 );
+        std::ranges::copy( at, std::begin( clampplacement.position ) );
         put( clampplacement );
         placedPoint( clampplacement, 0.0, 0.0, clamp.eye, eye );
     }
@@ -2144,8 +2144,8 @@ private:
             cantilever_placement placement;
             placement.role = "registration";
             placement.part = item.part;
-            std::copy( std::begin( item.position ), std::end( item.position ), std::begin( placement.position ) );
-            std::copy( std::begin( item.rotation ), std::end( item.rotation ), std::begin( placement.rotation ) );
+            std::ranges::copy( item.position, std::begin( placement.position ) );
+            std::ranges::copy( item.rotation, std::begin( placement.rotation ) );
             m_result.parts.push_back( placement );
         }
     }
@@ -2224,7 +2224,7 @@ std::vector<double> tube_raises( cantilever_scheme const &Scheme ) {
     if( Scheme.tube_steps.empty() ) { return { 0.0 }; }
     auto raises { Scheme.tube_steps };
     // od najbliższego preferowanemu; przy równej odległości niższe
-    std::stable_sort( raises.begin(), raises.end(), [ & ]( double const Left, double const Right ) {
+    std::ranges::stable_sort( raises, [ & ]( double const Left, double const Right ) {
         return std::abs( Left - Scheme.tube_prefer ) < std::abs( Right - Scheme.tube_prefer ) - 1e-9; } );
     return raises;
 }
@@ -2355,7 +2355,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
     for( auto const *role : { "stay", "strut", "steady" } ) { consider( role, role, 1 ); }
     consider( "strut", "stay", 1 );     // 4670: śruby po stronie ukośnika
     consider( "stay", "strut", 0 );
-    std::stable_sort( candidates.begin(), candidates.end(), []( candidate const &L, candidate const &R ) { return L.gap < R.gap; } );
+    std::ranges::stable_sort( candidates, []( candidate const &L, candidate const &R ) { return L.gap < R.gap; } );
     for( auto const &pair : candidates ) {
         if( FirstSide.shared.contains( pair.first ) || SecondSide.shared.contains( pair.second ) ) { continue; }
         double a;
@@ -2526,7 +2526,7 @@ private:
                 auto const c { std::cos( angle ) };
                 auto const s { std::sin( angle ) };
                 double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-                std::copy( std::begin( turned ), std::end( turned ), poleParts.back().rotation );
+                std::ranges::copy( turned, poleParts.back().rotation );
             }
             // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
             if( false == pole.foundation.empty() ) { add( "foundation", pole.name + "_foundation", pole.foundation, distance, railHead, poleX ); }

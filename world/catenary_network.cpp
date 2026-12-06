@@ -229,7 +229,7 @@ private:
             auto const pairs { lookup != values.end() ? to_numbers( lookup->second ) : std::vector<double>{} };
             if( pairs.empty() || pairs.size() % 2 != 0 ) { fail( "entry \"y_length\" needs pairs of numbers: minimum span and Y length" ); }
             for( std::size_t index = 0; index + 1 < pairs.size(); index += 2 ) { type.y_length_by_span.emplace_back( pairs[ index ], pairs[ index + 1 ] ); }
-            std::sort( type.y_length_by_span.begin(), type.y_length_by_span.end(), []( auto const &Left, auto const &Right ) { return Left.first > Right.first; } );
+            std::ranges::sort( type.y_length_by_span, []( auto const &Left, auto const &Right ) { return Left.first > Right.first; } );
             if( type.y_tension >= type.messenger_tension ) { fail( R"("y_tension" has to be lower than "catenary_tension")" ); }
         }
     }
@@ -298,13 +298,13 @@ std::vector<double> type_registry::hanger_gaps( std::string const &Table, double
             if( span - previous->first < nearest->first - span ) { nearest = previous; }
         }
         auto const &gaps { nearest->second };
-        return rule_gaps( Length, gaps.front(), *std::max_element( gaps.begin(), gaps.end() ) );
+        return rule_gaps( Length, gaps.front(), *std::ranges::max_element( gaps ) );
     }
     auto gaps { row->second };
     // różnicę do rozpiętości całkowitej przejmują po równo największe (środkowe) odstępy
     auto const difference { Length - std::accumulate( gaps.begin(), gaps.end(), 0.0 ) };
-    auto const largest { *std::max_element( gaps.begin(), gaps.end() ) };
-    auto const count { std::count_if( gaps.begin(), gaps.end(), [ & ]( double const Gap ) { return std::abs( Gap - largest ) < 1e-6; } ) };
+    auto const largest { *std::ranges::max_element( gaps ) };
+    auto const count { std::ranges::count_if( gaps, [ & ]( double const Gap ) { return std::abs( Gap - largest ) < 1e-6; } ) };
     for( auto &gap : gaps ) {
         if( std::abs( gap - largest ) < 1e-6 ) { gap += difference / static_cast<double>( count ); }
     }

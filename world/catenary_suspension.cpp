@@ -31,7 +31,7 @@ std::string trim( std::string const &Text ) {
 
 // ścieżka modelu w postaci do porównań: małe litery, ukośniki w jedną stronę
 std::string normalize_path( std::string Path ) {
-    std::transform( Path.begin(), Path.end(), Path.begin(), []( unsigned char const Character ) { return static_cast<char>( Character == '\\' ? '/' : std::tolower( Character ) ); } );
+    std::ranges::transform( Path, Path.begin(), []( unsigned char const Character ) { return static_cast<char>( Character == '\\' ? '/' : std::tolower( Character ) ); } );
     return Path;
 }
 

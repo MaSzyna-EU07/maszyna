@@ -149,7 +149,7 @@ private:
             if( words[ k ] == "execution" ) { group.execution_user = ( words[ k + 1 ] != "reach" ); }
             else { report( "group \"" + id + "\": unknown keyword \"" + words[ k ] + "\"" ); }
         }
-        if( std::none_of( entries.categories.begin(), entries.categories.end(), [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
+        if( std::ranges::none_of( entries.categories, [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
             report( "group \"" + id + "\" is in category \"" + group.category + "\" which isn't defined before it" );
         }
         entries.groups.push_back( group );
@@ -244,14 +244,14 @@ catalog_family const *structure_catalog::family( std::string const &Id ) const {
 
 catalog_family const *structure_catalog::family_of( int const Card ) const {
     for( auto const &family : m_families ) {
-        if( std::find( family.cards.begin(), family.cards.end(), Card ) != family.cards.end() ) { return &family; }
+        if( std::ranges::find( family.cards, Card ) != family.cards.end() ) { return &family; }
     }
     return nullptr;
 }
 
 catalog_polegroup const *structure_catalog::polegroup_of( std::string const &Pole ) const {
     for( auto const &polegroup : m_polegroups ) {
-        if( std::find( polegroup.poles.begin(), polegroup.poles.end(), Pole ) != polegroup.poles.end() ) { return &polegroup; }
+        if( std::ranges::find( polegroup.poles, Pole ) != polegroup.poles.end() ) { return &polegroup; }
     }
     return nullptr;
 }
