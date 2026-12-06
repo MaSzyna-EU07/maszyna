@@ -507,6 +507,15 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST daytime %d", minute));
 		return selftest_result::handled;
 	}
+	if (command == "fog")
+	{
+		// the visibility, metres, as the window of the weather and the time sets it
+		float visibility{0.f};
+		words >> visibility;
+		Global.fFogEnd = std::clamp(visibility, 10.0f, 50000.0f);
+		WriteLog(format("SELFTEST fog %.0f", Global.fFogEnd));
+		return selftest_result::handled;
+	}
 	if (command == "modellamp")
 	{
 		// a state of a lamp of the scenery model shown picked, as in the list of its lamps
