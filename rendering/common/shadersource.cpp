@@ -514,7 +514,7 @@ std::string shader_variant_of(std::string const &Defines, bool &Plain)
 
 std::uint64_t shader_file_hash(std::string_view const Text)
 {
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (std::size_t i = 0; i < Text.size(); ++i)
 	{
 		auto const c{Text[i]};
@@ -523,7 +523,7 @@ std::uint64_t shader_file_hash(std::string_view const Text)
 			continue;
 		}
 		hash ^= static_cast<std::uint8_t>(c);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return hash;
 }

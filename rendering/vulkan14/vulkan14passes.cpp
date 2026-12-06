@@ -146,9 +146,9 @@ bool pass_list::create(device const &Device, std::uint32_t Frames, std::string &
 	std::vector<VkQueueFamilyProperties> families(count);
 	vkGetPhysicalDeviceQueueFamilyProperties(Device.physical(), &count, families.data());
 	auto const bits{(Device.families().graphics < count) ? families[Device.families().graphics].timestampValidBits : 64u};
-	m_mask = (bits >= 64 ? ~0ull : ((1ull << bits) - 1));
+	m_mask = (bits >= 64 ? ~0ULL : ((1ULL << bits) - 1));
 	auto const asyncbits{(Device.families().compute < count) ? families[Device.families().compute].timestampValidBits : 64u};
-	m_asyncmask = (asyncbits >= 64 ? ~0ull : ((1ull << asyncbits) - 1));
+	m_asyncmask = (asyncbits >= 64 ? ~0ULL : ((1ULL << asyncbits) - 1));
 
 	m_frames.resize(Frames);
 	for (std::uint32_t i = 0; i < Frames; ++i)

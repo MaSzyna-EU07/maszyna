@@ -325,7 +325,7 @@ void imgui_backend::drawLists(command_stream *Commands, ImDrawData const *drawda
 	auto const clipoffset{drawdata->DisplayPos};
 	std::uint32_t vertexoffset{0};
 	std::uint32_t indexoffset{0};
-	std::uint64_t pushed{~0ull};
+	std::uint64_t pushed{~0ULL};
 	for (int list = 0; list < drawdata->CmdListsCount; ++list)
 	{
 		auto const *commands{drawdata->CmdLists[list]};
