@@ -16,8 +16,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <numbers>
 
-#include <numbers>
-
 namespace
 {
 
