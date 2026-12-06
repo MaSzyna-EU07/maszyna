@@ -164,6 +164,7 @@ set(SOURCES
 "world/Road.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"
+"world/WayCrossing.cpp"
 "world/RoadPoint.cpp"
 "world/powerline_node.cpp"
 "world/Traction.cpp"

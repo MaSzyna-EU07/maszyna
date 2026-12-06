@@ -34,6 +34,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
+	# and where the tracks and the roads cross, for the road collisions
+	"${CMAKE_SOURCE_DIR}/world/WayCrossing.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
