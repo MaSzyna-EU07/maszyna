@@ -279,8 +279,8 @@ opengl46_vaogeometrybank::shared_info() {
         indexcapacity += page->indexcapacity;
         vertices += page->vertexcapacity;
         indices += page->indexcapacity;
-        for( auto const &part : page->freevertices ) { vertices -= part.second; }
-        for( auto const &part : page->freeindices ) { indices -= part.second; }
+        for( auto const &[partoffset, partsize] : page->freevertices ) { vertices -= partsize; }
+        for( auto const &[partoffset, partsize] : page->freeindices ) { indices -= partsize; }
         parts += page->freevertices.size();
     }
     auto const mib = []( std::size_t const Bytes ) { return std::format( "{} MiB", ( Bytes + ( 1u << 19 ) ) >> 20 ); };

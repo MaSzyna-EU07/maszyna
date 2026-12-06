@@ -785,9 +785,9 @@ void deletion_queue::flush()
 		std::scoped_lock lock(m_mutex);
 		entries.swap(m_entries);
 	}
-	for (auto const &entry : entries)
+	for (auto const &[value, deleter] : entries)
 	{
-		entry.second();
+		deleter();
 	}
 }
 

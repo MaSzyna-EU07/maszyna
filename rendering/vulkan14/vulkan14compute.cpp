@@ -259,9 +259,9 @@ std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint
 		}
 	}
 	std::vector<VkDescriptorSetLayoutBinding> bindings;
-	for (auto const &entry : result)
+	for (auto const &[number, layoutbinding] : result)
 	{
-		bindings.push_back(entry.second);
+		bindings.push_back(layoutbinding);
 	}
 	return bindings;
 }
