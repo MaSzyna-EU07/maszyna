@@ -476,7 +476,7 @@ void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime
 }
 
 // the permit, the state and the requests of a door, and whether it and its step open or close
-void physics::door_data::UpdateRequests(basic_door &door, StepInputs const &Inputs, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol)
+void physics::door_data::UpdateRequests(basic_door &door, StepInputs const &Inputs, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol) const
 {
 	// revoke permit if...
 	door.open_permit = true == door.open_permit // ...we already have one...
@@ -549,7 +549,7 @@ float physics::door_data::OpenDuration(basic_door const &door, bool const localo
 }
 
 // a door and its step moved as they open or close
-void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime)
+void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime) const
 {
 	// doors
 	if (true == door.is_opening)
