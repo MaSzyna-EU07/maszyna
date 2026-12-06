@@ -193,3 +193,67 @@ TEST_CASE("t3d edit: the includes of a text") {
 	CHECK(t3d_edit::FileKey("./Dynamic\\PKP\\A.t3d") == "dynamic/pkp/a.t3d");
 	CHECK(t3d_edit::FileKey("/models/x.T3D") == "models/x.t3d");
 }
+namespace {
+
+// a door of two triangles as a legacy mesh, the second written with its normals (the mask -1), then a part under it
+std::string const door{
+    "Parent: none\nType: Mesh\nName: drzwi\nAnim: rotate\n"
+    "Ambient: 255 255 255\nDiffuse: 200 200 200\nSpecular: 0 0 0\nSelfIllum: false\n"
+    "Wire: false\nWireSize: 1\nOpacity: 100\nMap: drzwi.dds\n"
+    "MaxDistance: -1\nMinDistance: 0\nTransform:\n"
+    "  1 0 0 0\n  0 1 0 0\n  0 0 1 0\n  0.5 0 0 1\n"
+    "NumVerts: 6\n"
+    "1 0 0 0 0.0 0.0\n1.0 0 0 1 0\n0 2 0 0 1\n"
+    "-1 1 0 0 0 0 1 1 0\n1 2 0 0 0 1 1 1\n0 2 0 0 0 1 0 1\n"
+    "Parent: drzwi\nType: Mesh\nName: klamka\nAnim: false\n"
+    "Ambient: 255 255 255\nDiffuse: 200 200 200\nSpecular: 0 0 0\nSelfIllum: false\n"
+    "Wire: false\nWireSize: 1\nOpacity: 100\nMap: drzwi.dds\n"
+    "MaxDistance: -1\nMinDistance: 0\nTransform:\n"
+    "  1 0 0 0\n  0 1 0 0\n  0 0 1 0\n  0.9 1 0 1\n"
+    "NumIndices: 3\n0 1 2\nNumVerts: 3\n"
+    "0 0 0 0 0 1 0 0 1 0 0 1\n0.1 0 0 0 0 1 1 0 1 0 0 1\n0 0.1 0 0 0 1 0 1 1 0 0 1\n"};
+
+} // namespace
+
+TEST_CASE("t3d edit: the positions of the vertices of a mesh are found, legacy and indexed") {
+	auto const document{parsed(door)};
+	REQUIRE(document.submodels.size() == 2);
+	auto const &legacy{document.submodels[0]};
+	REQUIRE(legacy.geometry);
+	REQUIRE(legacy.points.size() == 6);
+	CHECK(legacy.points[1] == glm::vec3{1.f, 0.f, 0.f});
+	CHECK(legacy.points[3] == glm::vec3{1.f, 0.f, 0.f});
+	CHECK(legacy.points[5] == glm::vec3{0.f, 2.f, 0.f});
+	auto const &indexed{document.submodels[1]};
+	REQUIRE(indexed.geometry);
+	REQUIRE(indexed.points.size() == 3);
+	CHECK(indexed.points[2] == glm::vec3{0.f, 0.1f, 0.f});
+}
+
+TEST_CASE("t3d edit: the vertices moved write only the positions, and only the axes moved") {
+	auto const document{parsed(door)};
+	auto const moved{applied(door, t3d_edit::PositionEdits(document.submodels[0], glm::vec3{-0.5f, 0.f, 0.f}))};
+	auto const again{parsed(moved)};
+	REQUIRE(again.submodels[0].points.size() == 6);
+	for (std::size_t idx = 0; idx < 6; ++idx) {
+		CHECK(again.submodels[0].points[idx].x == doctest::Approx(document.submodels[0].points[idx].x - 0.5f));
+		CHECK(again.submodels[0].points[idx].y == doctest::Approx(document.submodels[0].points[idx].y));
+	}
+	// the mapping, the normals, the masks and the second part stay byte for byte
+	CHECK(moved.find("-1 0.5 0 0 0 0 1 1 0\n") != std::string::npos);
+	CHECK(moved.find("1 -0.5 0 0 0.0 0.0\n") != std::string::npos);
+	CHECK(moved.substr(moved.find("Parent: drzwi")) == door.substr(door.find("Parent: drzwi")));
+	// nothing moved, nothing written
+	CHECK(t3d_edit::PositionEdits(document.submodels[0], glm::vec3{0.f}).empty());
+}
+
+TEST_CASE("t3d edit: a mesh whose vertices run short has no positions to move") {
+	auto text{door};
+	text.erase(text.find("0 2 0 0 0 1 0 1\n"), 16);
+	text.erase(text.find("Parent: drzwi"));
+	auto const document{parsed(text)};
+	REQUIRE(document.submodels.size() == 1);
+	CHECK(document.submodels[0].complete);
+	CHECK_FALSE(document.submodels[0].geometry);
+	CHECK(t3d_edit::PositionEdits(document.submodels[0], glm::vec3{1.f, 0.f, 0.f}).empty());
+}

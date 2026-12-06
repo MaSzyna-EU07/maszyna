@@ -574,6 +574,7 @@ editor_mode::editor_mode() {
 	ui()->set_edit_model([this]() { choose_work_area(work_area::models); });
 	ui()->model_panel().place_model = [this](std::string const &File) { place_model_file(File); };
 	ui()->model_panel().enter_cab = [this](TDynamicObject &Vehicle) { return enter_cab(Vehicle); };
+	ui()->model_panel().set_default_lamps = [this](TAnimModel &Model, std::vector<float> const &Before) { return setDefaultLamps(Model, Before); };
 	ui()->model_panel().place_vehicle = [this]() {
 		// the Trainset tool of the tracks: a click on a track, the vehicle picked, Place
 		choose_work_area(work_area::tracks);
@@ -1084,6 +1085,13 @@ void editor_mode::undo_one()
         return;
     }
 
+    if (snap.action == EditorSnapshot::Action::Lamps)
+    {
+        swapLamps(snap);
+        g_redo.push_back(std::move(snap));
+        return;
+    }
+
     if (snap.action == EditorSnapshot::Action::Bend)
     {
         restore_bend(snap, true);
@@ -1259,6 +1267,13 @@ void editor_mode::redo_one()
     if (snap.action == EditorSnapshot::Action::Kilometrage)
     {
         restore_kilometrage(snap);
+        m_history.push_back(std::move(snap));
+        return;
+    }
+
+    if (snap.action == EditorSnapshot::Action::Lamps)
+    {
+        swapLamps(snap);
         m_history.push_back(std::move(snap));
         return;
     }
@@ -6006,6 +6021,36 @@ bool editor_mode::modelsClick(scene::basic_node *Node)
 	auto const name{name_of(*Node)};
 	ui()->set_status(std::vformat(STR("{}: only its model is edited here, the node itself isn't selected"), std::make_format_args(name)));
 	return true;
+}
+
+bool editor_mode::setDefaultLamps(TAnimModel &Model, std::vector<float> const &Before)
+{
+	if (Model.from_template() || (false == scene::Layers.editable(&Model)))
+	{
+		ui()->set_status(STR("The lamps can't be made the default of this model: it comes from a template or a locked layer of the scenery"), true);
+		return false;
+	}
+	push_snapshot(&Model, EditorSnapshot::Action::Lamps);
+	m_history.back().lamps = Before;
+	Model.mark_dirty();
+	ui()->set_status(STR("The model starts with these lamps in the scenery now; Ctrl+Z takes it back"));
+	return true;
+}
+
+void editor_mode::swapLamps(EditorSnapshot &Snapshot)
+{
+	auto *const model{dynamic_cast<TAnimModel *>(find_node_by_any(Snapshot.node_ptr, Snapshot.uuid.to_string(), Snapshot.node_name))};
+	if (model == nullptr)
+	{
+		return;
+	}
+	std::vector<float> const current(model->lsLights.begin(), model->lsLights.begin() + model->iNumLights);
+	for (int idx = 0; (idx < model->iNumLights) && (static_cast<std::size_t>(idx) < Snapshot.lamps.size()); ++idx)
+	{
+		model->LightSet(idx, Snapshot.lamps[static_cast<std::size_t>(idx)]);
+	}
+	Snapshot.lamps = current;
+	model->mark_dirty();
 }
 
 editor_mode::work_area editor_mode::current_work_area() const

@@ -304,6 +304,108 @@ class submodel_reader
 		}
 		m_result.matrix = glm::make_mat4(values.data());
 		m_result.complete = true;
+		if (m_result.type == "mesh")
+		{
+			geometry();
+		}
+	}
+
+	// the count after a key, when the key is the one given
+	std::optional<std::size_t> counted(std::string_view const Key)
+	{
+		if ((false == has(2)) || (false == is(m_tokens[m_at], Key)))
+		{
+			return std::nullopt;
+		}
+		auto const count{number_of(m_tokens[m_at + 1].text)};
+		if ((false == count.has_value()) || (*count < 0.f))
+		{
+			return std::nullopt;
+		}
+		skip(2);
+		return static_cast<std::size_t>(*count);
+	}
+
+	// the position of a vertex, then what follows it: with Indexed the normal, the mapping and the tangent, else the normal when the
+	// mask of its triangle says it's written, and the mapping
+	bool position(bool const Indexed, float const Mask)
+	{
+		if (false == has(3))
+		{
+			return false;
+		}
+		std::array<Span, 3> spans;
+		glm::vec3 point{0.f};
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			auto const &token{take()};
+			auto const value{number_of(token.text)};
+			if (false == value.has_value())
+			{
+				return false;
+			}
+			spans[static_cast<std::size_t>(axis)] = token.span;
+			point[axis] = *value;
+		}
+		std::size_t rest{2};
+		if (Indexed)
+		{
+			rest = 9;
+		}
+		else if (Mask == -1.f)
+		{
+			rest = 5;
+		}
+		if (false == has(rest))
+		{
+			return false;
+		}
+		skip(rest);
+		m_result.positions.push_back(spans);
+		m_result.points.push_back(point);
+		return true;
+	}
+
+	// the vertices of a mesh, read as TSubModel::Load reads them
+	void geometry()
+	{
+		if (has(2) && is(m_tokens[m_at], "userdata:"))
+		{
+			skip(2);
+		}
+		auto const indices{counted("numindices:").value_or(0)};
+		if (false == has(indices))
+		{
+			return;
+		}
+		skip(indices);
+		auto vertices{counted("numverts:")};
+		if (false == vertices.has_value())
+		{
+			vertices = counted("numverts");
+		}
+		if (false == vertices.has_value())
+		{
+			return;
+		}
+		m_result.positions.reserve(*vertices);
+		m_result.points.reserve(*vertices);
+		auto mask{0.f};
+		for (std::size_t idx = 0; idx < *vertices; ++idx)
+		{
+			// a triangle without indices starts with the mask of its surface
+			if ((indices == 0) && (idx % 3 == 0))
+			{
+				mask = has(1) ? number_of(take().text).value_or(0.f) : 0.f;
+			}
+			if (false == position(indices > 0, mask))
+			{
+				m_result.positions.clear();
+				m_result.points.clear();
+				return;
+			}
+		}
+		m_result.geometry = true;
 	}
 
 	std::span<Token const> m_tokens;
@@ -601,6 +703,26 @@ std::vector<Edit> RangeEdits(Submodel const &Record, float const MinSq, float co
 	}
 	range_edit(edits, Record.maxDistance, Record.maxValue > 0.f ? Record.maxValue : farthest, MaxSq);
 	range_edit(edits, Record.minDistance, Record.minValue, MinSq);
+	return edits;
+}
+
+std::vector<Edit> PositionEdits(Submodel const &Record, glm::vec3 const &Offset)
+{
+	std::vector<Edit> edits;
+	if (false == Record.geometry)
+	{
+		return edits;
+	}
+	for (std::size_t idx = 0; idx < Record.points.size(); ++idx)
+	{
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			if (Offset[axis] != 0.f)
+			{
+				edits.push_back({Record.positions[idx][static_cast<std::size_t>(axis)], Number(Record.points[idx][axis] + Offset[axis])});
+			}
+		}
+	}
 	return edits;
 }
 

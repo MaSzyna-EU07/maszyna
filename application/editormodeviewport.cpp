@@ -306,8 +306,9 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 	add(icon::parts_tree, STR_C("All parts"), STR_C("All the parts of the model as a tree, with a search by name"), model_tool::elements);
 	auto const turning{panel.turning()};
 	auto const animating{panel.Animating()};
+	auto const pivoting{panel.Pivoting()};
 	// the gizmo of the editor follows them while it moves the whole model
-	Buttons.push_back({icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), (false == turning) && (false == animating), [this, &panel]() {
+	Buttons.push_back({icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), (false == turning) && (false == animating) && (false == pivoting), [this, &panel]() {
 		                   panel.set_turning(false);
 		                   m_gizmo_op = gizmo_operation::translate;
 	                   }, true});
@@ -315,6 +316,8 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 		                   panel.set_turning(true);
 		                   m_gizmo_op = gizmo_operation::rotate;
 	                   }});
+	Buttons.push_back({icon::local_space, STR_C("Pivot"), nullptr, STR_C("The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"), pivoting,
+	                   [&panel]() { panel.SetPivoting(); }});
 	Buttons.push_back({icon::animation, STR_C("Animate"), nullptr, STR_C("Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"), animating,
 	                   [&panel]() { panel.SetAnimating(); }});
 	auto const whole{panel.moves_whole()};

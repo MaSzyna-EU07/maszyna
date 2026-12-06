@@ -789,6 +789,62 @@ bool light_presets(payload::light &Light)
 	return changed;
 }
 
+// the states of a lamp of a scenery model (TAnimModel::lsLights) to pick from, as the scenery and the events write them
+struct lamp_state
+{
+	float value;
+	char const *name;
+};
+
+constexpr std::array<lamp_state, 6> lamp_states{{
+    {0.f, "Off"},
+    {1.f, "Lit"},
+    {1.5f, "Blinking"},
+    {-1.5f, "Blinking, the other way"},
+    {3.f, "Lit when it's dark"},
+    {4.f, "Lit when it's dark, off late at night"},
+}};
+
+std::string lamp_state_name(float const Value)
+{
+	if (auto const found{std::ranges::find(lamp_states, Value, &lamp_state::value)}; found != lamp_states.end())
+	{
+		return STR_C(found->name);
+	}
+	auto const text{t3d_edit::Number(Value)};
+	return std::vformat(STR("Other ({})"), std::make_format_args(text));
+}
+
+// the vertices of the mesh of the node moved by Offset
+void shift_mesh(eu07m::model &Model, std::uint32_t const Node, glm::vec3 const &Offset)
+{
+	auto const mesh{Model.nodes[Node].mesh};
+	if ((mesh < 0) || (static_cast<std::size_t>(mesh) >= Model.meshes.size()))
+	{
+		return;
+	}
+	auto const &record{Model.meshes[mesh]};
+	auto const last{std::min<std::size_t>(std::size_t{record.primitive_first} + record.primitive_count, Model.primitives.size())};
+	for (auto idx = std::size_t{record.primitive_first}; idx < last; ++idx)
+	{
+		auto const &primitive{Model.primitives[idx]};
+		auto const end{std::min<std::size_t>(std::size_t{primitive.base_vertex} + primitive.vertex_count, Model.positions.size())};
+		for (auto vertex = std::size_t{primitive.base_vertex}; vertex < end; ++vertex)
+		{
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				Model.positions[vertex][static_cast<std::size_t>(axis)] += Offset[axis];
+			}
+		}
+	}
+}
+
+glm::vec3 shift_of(std::unordered_map<TSubModel const *, glm::vec3> const &Shifts, TSubModel const *Part)
+{
+	auto const found{Shifts.find(Part)};
+	return found != Shifts.end() ? found->second : glm::vec3{0.f};
+}
+
 } // namespace
 
 void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
@@ -894,6 +950,7 @@ eu07m_model_panel::target eu07m_model_panel::wanted(scene::basic_node *Selected)
 
 void eu07m_model_panel::release_holds()
 {
+	restoreLamps();
 	restPoses();
 	if ((m_target.vehicle != nullptr) && vehicle_exists(m_target.vehicle))
 	{
@@ -918,6 +975,17 @@ void eu07m_model_panel::SetAnimating()
 	m_placing.reset();
 }
 
+void eu07m_model_panel::SetPivoting()
+{
+	if (Animating())
+	{
+		restPoses();
+	}
+	m_gizmo = gizmo::pivot;
+	m_whole = false;
+	m_placing.reset();
+}
+
 void eu07m_model_panel::set_whole(bool const Whole)
 {
 	if (Whole && Animating())
@@ -929,8 +997,9 @@ void eu07m_model_panel::set_whole(bool const Whole)
 
 void eu07m_model_panel::open(target const &Target)
 {
-	// the parts shown moving go back to rest on what was shown
+	// the parts shown moving go back to rest on what was shown, and so do the lamps
 	restPoses();
+	restoreLamps();
 	// the vehicle shown before has its parts and pantographs back: a hold is only for the vehicle in the panel
 	if (Target.vehicle != m_target.vehicle)
 	{
@@ -953,6 +1022,8 @@ void eu07m_model_panel::open(target const &Target)
 	m_selected = -1;
 	m_dirty = false;
 	m_message.clear();
+	pivotShift.clear();
+	savedPivots.clear();
 	auto *source{Target.instance != nullptr ? Target.instance->pModel : vehicle_model(Target.vehicle, Target.part)};
 	if (source != nullptr)
 	{
@@ -1541,6 +1612,7 @@ void eu07m_model_panel::render_lights_page()
 		ImGui::TextDisabled("%s", STR_C("The model has no light sources yet."));
 		ImGui::TextWrapped("%s", STR_C("Press + Add a bulb or + Add a spot above, then click the model where the light is to be."));
 	}
+	renderLamps();
 }
 
 void eu07m_model_panel::render_parts_page() const
@@ -1823,10 +1895,27 @@ void eu07m_model_panel::render_place(std::uint32_t const Index)
 	else
 	{
 		ImGui::TextWrapped("%s", STR_C("Drag the arrows in the view to move it, or the rings to turn it."));
-		std::array const modes{STR_C("Move"), STR_C("Turn")};
-		if (auto const clicked{choice_buttons("##gizmo", m_gizmo == gizmo::turn ? 1 : 0, modes)})
+		std::array const modes{STR_C("Move"), STR_C("Turn"), STR_C("Pivot")};
+		auto current{0};
+		if (m_gizmo == gizmo::turn)
+		{
+			current = 1;
+		}
+		else if (m_gizmo == gizmo::pivot)
+		{
+			current = 2;
+		}
+		if (auto const clicked{choice_buttons("##gizmo", current, modes)}; clicked.has_value() && (*clicked == 2))
+		{
+			SetPivoting();
+		}
+		else if (clicked.has_value())
 		{
 			set_turning(*clicked == 1);
+		}
+		if (Pivoting())
+		{
+			renderPivot(Index);
 		}
 		if (ImGui::TreeNode(STR_C("Exact values")))
 		{
@@ -2175,7 +2264,8 @@ void eu07m_model_panel::render_gizmo(glm::dmat4 const &Placement, glm::dvec3 con
 {
 	auto const index{static_cast<std::uint32_t>(m_selected)};
 	auto *target{submodel(index)};
-	if (m_placing || moves_whole() || Animating() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0) || (false == writable(index)))
+	if (m_placing || moves_whole() || Animating() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0) || (false == writable(index)) ||
+	    (Pivoting() && (false == canPivot(index))))
 	{
 		return;
 	}
@@ -2197,6 +2287,16 @@ void eu07m_model_panel::render_gizmo(glm::dmat4 const &Placement, glm::dvec3 con
 	}
 	if (false == ImGuizmo::IsUsing())
 	{
+		return;
+	}
+	if (Pivoting())
+	{
+		// where the arrows took the pivot, in the space of the part as it stands
+		auto const offset{glm::vec3{glm::inverse(model * model_space(*target)) * glm::dvec4{glm::dvec3{glm::vec3{matrix[3]}}, 1.0}}};
+		if (glm::length(offset) > 1e-5f)
+		{
+			movePivot(index, offset);
+		}
 		return;
 	}
 	// back to the space of the parent of the node
@@ -2256,6 +2356,7 @@ eu07m_model_panel::snapshot eu07m_model_panel::take(bool const Whole) const
 	result.components = m_model.components;
 	result.component_data = m_model.component_data;
 	result.clips = m_model.clips;
+	result.pivots = pivotShift;
 	if (Whole)
 	{
 		result.whole = m_model;
@@ -2294,6 +2395,16 @@ void eu07m_model_panel::restore(snapshot const &Snapshot)
 			m_source->SetEditorRange(*target, m_model.nodes[idx].range_min_sq, m_model.nodes[idx].range_max_sq);
 		}
 	}
+	// the pivots moved since back where they were: the vertices of the game, and those of the model held unless it came back whole
+	for (std::uint32_t idx = 0; (idx < m_submodels.size()) && (idx < m_model.nodes.size()); ++idx)
+	{
+		auto const back{shift_of(pivotShift, m_submodels[idx]) - shift_of(Snapshot.pivots, m_submodels[idx])};
+		if (glm::length(back) > 0.f)
+		{
+			shiftVertices(idx, back, false == Snapshot.whole.has_value());
+		}
+	}
+	pivotShift = Snapshot.pivots;
 }
 
 void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward)
@@ -2665,6 +2776,7 @@ bool eu07m_model_panel::writeTexts(std::vector<std::pair<std::size_t, std::strin
 		// what the file holds now is where the next save starts from
 		std::string error;
 		t3d_edit::Parse(text, t3dFiles[file].text, error);
+		pivotsWritten(file);
 		placed.push_back(t3dFiles[file].name);
 	}
 	if (false == failed.has_value())
@@ -2711,7 +2823,9 @@ bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<std::vec
 	auto const moved{different(local, link.local)};
 	auto const ranged{(node.range_min_sq != link.rangeMinSq) || (node.range_max_sq != link.rangeMaxSq)};
 	auto const lit{false == same_light(light, link.light)};
-	if ((false == moved) && (false == ranged) && (false == lit))
+	auto const pivot{shift_of(pivotShift, m_submodels[Node]) - shift_of(savedPivots, m_submodels[Node])};
+	auto const pivoted{glm::length(pivot) > 0.f};
+	if ((false == moved) && (false == ranged) && (false == lit) && (false == pivoted))
 	{
 		return true;
 	}
@@ -2738,6 +2852,18 @@ bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<std::vec
 	if (lit && light.has_value())
 	{
 		std::ranges::move(t3d_edit::LightEdits(record, t3d_light(*light, &record.settings), file.newline), std::back_inserter(changes));
+	}
+	if (pivoted)
+	{
+		if (false == record.geometry)
+		{
+			auto const name{part_name(Node)};
+			Fault = std::vformat(STR("the vertices of {} can't be read in its file, so its pivot can't be saved"), std::make_format_args(name));
+			return false;
+		}
+		// the vertices go the other way than the pivot; where the game turned them, they're turned back to the axes of the file
+		auto const turn{link.turnsChildren ? t3d_edit::AxesTurn() : glm::mat4{1.f}};
+		std::ranges::move(t3d_edit::PositionEdits(record, glm::vec3{turn * glm::vec4{-pivot, 0.f}}), std::back_inserter(changes));
 	}
 	return true;
 }
@@ -3196,6 +3322,165 @@ void eu07m_model_panel::renderMotionAxis(glm::dmat4 const &Placement) const
 	auto const space{Placement * posedSpace(*part)};
 	screen_projection const projection;
 	projection.line(ImGui::GetBackgroundDrawList(ImGui::GetMainViewport()), point_of(space, -axis * length), point_of(space, axis * length), hint_colour, 3.f);
+}
+
+bool eu07m_model_panel::canPivot(std::uint32_t const Node) const
+{
+	if ((Node >= m_submodels.size()) || (false == writable(Node)) || ((m_model.nodes[Node].flags & eu07m::node_flags::matrix) != 0))
+	{
+		return false;
+	}
+	auto const found{t3dLinks.find(m_submodels[Node])};
+	if ((found == t3dLinks.end()) || (false == found->second.record.has_value()))
+	{
+		return false;
+	}
+	auto const &link{found->second};
+	auto const &record{t3dFiles[link.file].text.submodels[*link.record]};
+	// a transform the game put into the vertices when it loaded the model (convertmodels) leaves no space of the part to move them in
+	if ((false == record.geometry) || ((false == record.identity) && (false == different(link.local, glm::mat4{1.f}))))
+	{
+		return false;
+	}
+	// the children move back by as much, so their places are written too
+	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+	{
+		if ((m_model.nodes[idx].parent == static_cast<std::int32_t>(Node)) && ((false == writable(idx)) || ((m_model.nodes[idx].flags & eu07m::node_flags::matrix) != 0)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool eu07m_model_panel::shiftVertices(std::uint32_t const Node, glm::vec3 const &Offset, bool const Held)
+{
+	auto *target{submodel(Node)};
+	if ((target == nullptr) || (m_source == nullptr) || (false == m_source->ShiftEditorVertices(*target, Offset)))
+	{
+		return false;
+	}
+	if (Held)
+	{
+		shift_mesh(m_model, Node, Offset);
+	}
+	if (Node < m_boxes.size())
+	{
+		m_boxes[Node] = node_box(m_model, Node);
+	}
+	return true;
+}
+
+bool eu07m_model_panel::movePivot(std::uint32_t const Node, glm::vec3 const &Offset)
+{
+	if ((false == canPivot(Node)) || (false == shiftVertices(Node, -Offset, true)))
+	{
+		m_message = STR("The pivot of this part can't be moved: the game doesn't keep its vertices to change, or the file doesn't write them so that they can be.");
+		return false;
+	}
+	pivotShift[m_submodels[Node]] += Offset;
+	// the transform goes to the pivot and the children come back by as much, so that nothing moves where it's drawn
+	eu07m::set_transform(m_model.nodes[Node], eu07m::local_transform(m_model, Node) * glm::translate(glm::mat4{1.f}, Offset));
+	moved(Node);
+	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+	{
+		if (m_model.nodes[idx].parent != static_cast<std::int32_t>(Node))
+		{
+			continue;
+		}
+		eu07m::set_transform(m_model.nodes[idx], glm::translate(glm::mat4{1.f}, -Offset) * eu07m::local_transform(m_model, idx));
+		moved(idx);
+	}
+	return true;
+}
+
+void eu07m_model_panel::pivotsWritten(std::size_t const File)
+{
+	for (auto const &[part, link] : t3dLinks)
+	{
+		if (link.record.has_value() && (link.file == File))
+		{
+			savedPivots[part] = shift_of(pivotShift, part);
+		}
+	}
+}
+
+void eu07m_model_panel::renderPivot(std::uint32_t const Index)
+{
+	if (false == canPivot(Index))
+	{
+		ImGui::TextDisabled("%s", STR_C("The pivot of this part can't be moved here: its vertices aren't written in its file so that they can be changed."));
+		return;
+	}
+	ImGui::TextWrapped("%s", STR_C("The arrows in the view move the pivot, the point the part turns about in the game; the part stays where it is. Its vertices are written anew on Save."));
+	if (ImGui::Button(STR_C("Pivot in the middle of the part")) && (Index < m_boxes.size()) && m_boxes[Index].has_value())
+	{
+		changed();
+		movePivot(Index, 0.5f * (m_boxes[Index]->first + m_boxes[Index]->second));
+	}
+}
+
+void eu07m_model_panel::renderLamps()
+{
+	auto *const instance{m_target.instance};
+	if ((instance == nullptr) || (instance->iNumLights <= 0))
+	{
+		return;
+	}
+	ImGui::SeparatorText(STR_C("Lamps of the model"));
+	ImGui::TextWrapped("%s", STR_C("The parts lit and dark (Light_On## and Light_Off##), as the scenery sets them at the start and the events change them. A state picked here is shown only, till it's made the default of the model in the scenery."));
+	for (int idx = 0; idx < instance->iNumLights; ++idx)
+	{
+		ImGui::PushID(idx);
+		auto const value{instance->lsLights[static_cast<std::size_t>(idx)]};
+		auto const label{std::vformat(STR("Lamp {}"), std::make_format_args(idx))};
+		if (ImGui::BeginCombo(label.c_str(), lamp_state_name(value).c_str()))
+		{
+			for (auto const &state : lamp_states)
+			{
+				if (ImGui::Selectable(STR_C(state.name), state.value == value) && (state.value != value))
+				{
+					if (lampDefaults.empty())
+					{
+						lampDefaults.assign(instance->lsLights.begin(), instance->lsLights.begin() + instance->iNumLights);
+					}
+					instance->LightSet(idx, state.value);
+				}
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::PopID();
+	}
+	if (lampDefaults.empty())
+	{
+		return;
+	}
+	if (ImGui::Button(STR_C("Make it the default")) && (set_default_lamps != nullptr) && set_default_lamps(*instance, lampDefaults))
+	{
+		lampDefaults.clear();
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"));
+	}
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("As in the scenery")))
+	{
+		restoreLamps();
+	}
+}
+
+void eu07m_model_panel::restoreLamps()
+{
+	auto *const instance{m_target.instance};
+	if ((false == lampDefaults.empty()) && (instance != nullptr) && instance_exists(instance))
+	{
+		for (int idx = 0; (idx < instance->iNumLights) && (static_cast<std::size_t>(idx) < lampDefaults.size()); ++idx)
+		{
+			instance->LightSet(idx, lampDefaults[static_cast<std::size_t>(idx)]);
+		}
+	}
+	lampDefaults.clear();
 }
 
 void eu07m_model_panel::restPoses()

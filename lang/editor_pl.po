@@ -17691,3 +17691,63 @@ msgstr "Środek zapisany w pliku scenerii"
 
 msgid "{}: only its model is edited here, the node itself isn't selected"
 msgstr "{}: edytowany jest tu tylko jego model, sam węzeł nie zostaje zaznaczony"
+
+msgid "Blinking"
+msgstr "Miga"
+
+msgid "Blinking, the other way"
+msgstr "Miga na zmianę"
+
+msgid "Lit when it's dark"
+msgstr "Świeci po zmroku"
+
+msgid "Lit when it's dark, off late at night"
+msgstr "Świeci po zmroku, w nocy gaśnie"
+
+msgid "Other ({})"
+msgstr "Inny ({})"
+
+msgid "Pivot"
+msgstr "Pivot"
+
+msgid "the vertices of {} can't be read in its file, so its pivot can't be saved"
+msgstr "nie da się odczytać wierzchołków części {} w jej pliku, więc jej pivota nie można zapisać"
+
+msgid "The pivot of this part can't be moved: the game doesn't keep its vertices to change, or the file doesn't write them so that they can be."
+msgstr "Pivota tej części nie da się przesunąć: gra nie trzyma jej wierzchołków do zmiany albo plik nie zapisuje ich tak, żeby się dało."
+
+msgid "The pivot of this part can't be moved here: its vertices aren't written in its file so that they can be changed."
+msgstr "Pivota tej części nie da się tu przesunąć: jej wierzchołki nie są zapisane w pliku tak, żeby można je było zmienić."
+
+msgid "The arrows in the view move the pivot, the point the part turns about in the game; the part stays where it is. Its vertices are written anew on Save."
+msgstr "Strzałki w widoku przesuwają pivot, czyli punkt, wokół którego część obraca się w grze; sama część zostaje na miejscu. Przy zapisie jej wierzchołki zapisują się na nowo."
+
+msgid "Pivot in the middle of the part"
+msgstr "Pivot na środek części"
+
+msgid "Lamps of the model"
+msgstr "Lampy modelu"
+
+msgid "The parts lit and dark (Light_On## and Light_Off##), as the scenery sets them at the start and the events change them. A state picked here is shown only, till it's made the default of the model in the scenery."
+msgstr "Części zapalone i zgaszone (Light_On## i Light_Off##), tak jak ustawia je sceneria na starcie i zmieniają zdarzenia. Wybrany tu stan jest tylko podglądem, dopóki nie ustawisz go jako domyślnego dla modelu w scenerii."
+
+msgid "Lamp {}"
+msgstr "Lampa {}"
+
+msgid "Make it the default"
+msgstr "Ustaw jako domyślne"
+
+msgid "The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"
+msgstr "Model zaczyna w scenerii z tymi stanami: zapisują się razem z nim (jego lights), Ctrl+Z to cofa"
+
+msgid "As in the scenery"
+msgstr "Jak w scenerii"
+
+msgid "The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"
+msgstr "Strzałki w widoku przesuwają pivot wybranej części, czyli punkt, wokół którego obraca się w grze; sama część zostaje na miejscu"
+
+msgid "The lamps can't be made the default of this model: it comes from a template or a locked layer of the scenery"
+msgstr "Tych lamp nie można ustawić jako domyślnych dla tego modelu: pochodzi z szablonu albo z zablokowanej warstwy scenerii"
+
+msgid "The model starts with these lamps in the scenery now; Ctrl+Z takes it back"
+msgstr "Model zaczyna teraz w scenerii z tymi lampami; Ctrl+Z to cofa"

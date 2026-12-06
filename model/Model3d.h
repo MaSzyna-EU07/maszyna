@@ -420,6 +420,9 @@ public:
 	void SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local);
 	// the squared distances from which and up to which the submodel is drawn; 0 as the upper one is the default of a submodel
 	void SetEditorRange(TSubModel &Submodel, float MinSq, float MaxSq);
+	// for the editor, which moves the pivot of a part: the vertices of the submodel moved by Offset in its space, on the gpu and in
+	// the copy the model keeps. false when the renderer has none of them, or can't replace them
+	bool ShiftEditorVertices(TSubModel &Submodel, glm::vec3 const &Offset);
 	// for the editor: the submodel taken out of the children of its parent, where it's no longer drawn; it stays where it's kept.
 	// returns the child before it, none when it was the first one or has no parent (then it isn't taken out)
 	TSubModel *UnlinkEditorSubmodel(TSubModel &Submodel);

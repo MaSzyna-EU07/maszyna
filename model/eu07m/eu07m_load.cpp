@@ -806,6 +806,27 @@ void TModel3d::SetEditorRange(TSubModel &Submodel, float const MinSq, float cons
 	submodels_changed();
 }
 
+bool TModel3d::ShiftEditorVertices(TSubModel &Submodel, glm::vec3 const &Offset) {
+	auto const &geometry{Submodel.m_geometry.handle};
+	if (geometry == 0)
+		return false;
+	gfx::vertex_array vertices{GfxRenderer->Vertices(geometry)};
+	if (vertices.empty())
+		return false;
+	for (auto &vertex : vertices)
+		vertex.position += Offset;
+	gfx::userdata_array userdata{Submodel.Userdata};
+	gfx::index_array indices{GfxRenderer->Indices(geometry)};
+	auto const replaced{indices.empty() ? GfxRenderer->Replace(vertices, userdata, geometry, Submodel.eType < TP_ROTATOR ? Submodel.eType : GL_POINTS)
+	                                    : GfxRenderer->Replace_Indexed(indices, vertices, userdata, geometry)};
+	if (false == replaced)
+		return false;
+	for (auto &vertex : Submodel.Vertices)
+		vertex.position += Offset;
+	submodels_changed();
+	return true;
+}
+
 TSubModel *TModel3d::UnlinkEditorSubmodel(TSubModel &Submodel) {
 	auto *parent{Submodel.Parent};
 	if (parent == nullptr)

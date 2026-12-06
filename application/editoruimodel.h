@@ -93,6 +93,9 @@ class eu07m_model_panel
 	// a part which moves in the game is grabbed in the view and dragged up or down to see how it moves, in place of the gizmo
 	bool Animating() const { return m_gizmo == gizmo::animate; }
 	void SetAnimating();
+	// the arrows in the view move the point the part picked turns about, its pivot; the part stays where it is
+	bool Pivoting() const { return m_gizmo == gizmo::pivot; }
+	void SetPivoting();
 
 	// moves the camera to look at a point of the world, framing a sphere of the radius given
 	std::function<void(glm::dvec3 const &, double)> focus;
@@ -103,6 +106,9 @@ class eu07m_model_panel
 	// loads the cab of the vehicle the way the game does when someone gets in, and puts the camera in the seat of the driver;
 	// false when the vehicle has no cab of its own
 	std::function<bool(TDynamicObject &)> enter_cab;
+	// the states of the lamps of the scenery model made those its node starts with in the scenery (its lights), a change of the
+	// scenery taken back with Ctrl+Z of the editor; Before are the states it had. false when the node can't be changed
+	std::function<bool(TAnimModel &, std::vector<float> const &Before)> set_default_lamps;
 	// the cab of the vehicle shown is edited: the editor draws it, the camera may be in it
 	bool shows_cab() const { return m_active && (m_target.vehicle != nullptr) && (m_target.part == 1); }
 	TDynamicObject *vehicle() const { return m_target.vehicle; }
@@ -140,7 +146,8 @@ class eu07m_model_panel
 	{
 		move,
 		turn,
-		animate
+		animate,
+		pivot
 	};
 	// how a part which moves in the game is shown moving: turned about an axis of its own or slid along it, by Value
 	struct Motion
@@ -210,6 +217,7 @@ class eu07m_model_panel
 		std::vector<eu07m::clip_record> clips;
 		std::optional<eu07m::model> whole;
 		tree_change change;
+		std::unordered_map<TSubModel const *, glm::vec3> pivots; // see pivotShift
 	};
 
 	target wanted(scene::basic_node *Selected) const;
@@ -262,6 +270,22 @@ class eu07m_model_panel
 	void render_tree_node(std::uint32_t Index);
 	void render_light_settings(std::uint32_t Component);
 	void render_place(std::uint32_t Index);
+	// the pivot of the part: how it's moved, and the button which puts it in the middle of the part
+	void renderPivot(std::uint32_t Index);
+	// the lamps of the scenery model (its numbered lights): the state of each shown, and made the default of its node
+	void renderLamps();
+	// the lamps shown as they were before a state was picked here
+	void restoreLamps();
+	// the part can have its pivot moved: its vertices are written in the file and the game has them, and so are its children
+	bool canPivot(std::uint32_t Node) const;
+	// the pivot of the part moved by Offset in its space: its vertices move the other way, in the model the game has and in the model
+	// held, and its transform and those of its children follow, so that nothing moves where it's drawn
+	bool movePivot(std::uint32_t Node, glm::vec3 const &Offset);
+	// the vertices of the part moved by Offset in its space, in the model the game has and in the model held; false when the game
+	// has none it can change
+	bool shiftVertices(std::uint32_t Node, glm::vec3 const &Offset, bool Held);
+	// the file of t3dFiles was written: the pivots of the parts it writes are now as it has them
+	void pivotsWritten(std::size_t File);
 	// the button which takes the part out, greyed with the reason when it can't be; true when it was taken out
 	bool render_remove(std::uint32_t Index, bool Light);
 	// over the 3d view: the frame of the part picked, the marks of the light sources and the gizmo
@@ -373,5 +397,10 @@ class eu07m_model_panel
 	std::unordered_map<std::uint32_t, Motion> motions; // of the parts shown moving, by their nodes
 	std::unordered_map<TSubModel const *, glm::dmat4> posedParts; // the poses of their submodels
 	std::optional<PoseDrag> poseDrag;
+	// how far the pivot of each part was moved since the model was opened, in its space as the game has it, and how far of it the files
+	// had when they were written last
+	std::unordered_map<TSubModel const *, glm::vec3> pivotShift;
+	std::unordered_map<TSubModel const *, glm::vec3> savedPivots;
+	std::vector<float> lampDefaults; // the states of the lamps of the scenery model before one was picked here; empty when none was
 	glm::vec2 pressAt{0.f}; // where the left button came down in the view last: the pick of the press comes a few frames later
 };

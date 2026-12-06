@@ -89,6 +89,10 @@ struct Submodel
 	bool degrees{false}; // the cones written in degrees of the whole cone, not as cosines of its half
 	Light settings; // as read
 	std::array<bool, static_cast<std::size_t>(LightOption::count)> present{}; // the optional settings the file has
+	// a mesh: the positions of its vertices, in the space of its transform, and their places; found only when all of them are
+	bool geometry{false};
+	std::vector<std::array<Span, 3>> positions;
+	std::vector<glm::vec3> points;
 };
 
 // an include of another file, as the file writes it
@@ -136,6 +140,9 @@ std::string MatrixText(glm::mat4 const &Matrix, std::string_view Newline);
 std::vector<Edit> LightEdits(Submodel const &Record, Light const &Settings, std::string_view Newline);
 // the edits of the distances it is seen from, given squared as the game keeps them
 std::vector<Edit> RangeEdits(Submodel const &Record, float MinSq, float MaxSq);
+// the edits which move all the vertices of a mesh by Offset, in the space of its transform (the positions only): with its transform
+// moved the other way the mesh stays where it is, and turns about another point. none when its vertices weren't all found
+std::vector<Edit> PositionEdits(Submodel const &Record, glm::vec3 const &Offset);
 // the text of a new light point, from its Parent: to the end of its transform, with the line end after it
 std::string LightText(std::string_view Parent, std::string_view Name, glm::mat4 const &Matrix, Light const &Settings, std::string_view Newline);
 
