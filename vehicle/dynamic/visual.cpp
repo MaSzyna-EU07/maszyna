@@ -67,6 +67,13 @@ void TDynamicObject::ABuSetModelShake(glm::dvec3 mShake)
 // ABu 29.01.05 przeklejone z render i renderalpha: *********************
 void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
 { // ABu290105: pozbierane i uporzadkowane powtarzajace
+    // the bent submodels hidden the last time, shown again before the vehicle is set up anew
+    restore_flexes();
+    // bent only near enough to be seen bending: farther, the submodels of the model are drawn as made
+    m_flexesnear = ObjSqrDist < flex_reach * flex_reach;
+    // the chains a little farther still, so that one shared with the next vehicle moves whenever either is near; left
+    // alone farther, they start again where made when the vehicle comes near (max_chain_gap)
+    m_chainsnear = ObjSqrDist < chain_reach * chain_reach;
     // sie rzeczy z Render i RenderAlpha
     // dodatkowy warunek, if (ObjSqrDist<...) zeby niepotrzebnie nie zmianiec w
     // obiektach,
@@ -104,6 +111,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
         }
         update_slottedlevers();
+        update_bones();
 
         if( mdModel != nullptr
          && ObjSqrDist < 50 * 50 ) {
@@ -305,6 +313,16 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                 }
 
                 auto const dist { safe_clamp( physics->Couplers[ i ].Dist / 2.0, -physics->Couplers[ i ].DmaxB, 0.0 ) };
+                // on a curve the buffers on the inside press in more than those on the outside, which may stand clear
+                if( auto const pressed { Global.gfx_buffers_curve ? buffers_pressed( i ) : std::nullopt } ) {
+                    if( smBuforLewy[ i ] ) {
+                        smBuforLewy[ i ]->SetTranslate( glm::vec3( ( *pressed )[ 0 ], 0, 0 ) );
+                    }
+                    if( smBuforPrawy[ i ] ) {
+                        smBuforPrawy[ i ]->SetTranslate( glm::vec3( ( *pressed )[ 1 ], 0, 0 ) );
+                    }
+                    continue;
+                }
 
                 if( dist >= 0.0 ) { continue; }
 
@@ -320,14 +338,26 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
         // Winger 160204 - podnoszenie pantografow
 
         // przewody sterowania ukrotnionego
+        // where both vehicles have _xon, their cables are modelled whole from socket to socket in _on: the coupling owner
+        // (render flag) displays _on and the other one _xon, so the cables are drawn once; otherwise _on as ever
         if (physics->Couplers[0].CouplingFlag.HasAll(Coupling::control))
         {
-            btCCtrl1.Turn( true );
+            if( physics->Couplers[ VehicleEnd::front ].Render || false == control_cables_shared( NumberOf( VehicleEnd::front ) ) ) {
+                btCCtrl1.TurnOn();
+            }
+            else {
+                btCCtrl1.TurnxOn();
+            }
             btnOn = true;
         }
         if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::control))
         {
-            btCCtrl2.Turn( true );
+            if( physics->Couplers[ VehicleEnd::rear ].Render || false == control_cables_shared( NumberOf( VehicleEnd::rear ) ) ) {
+                btCCtrl2.TurnOn();
+            }
+            else {
+                btCCtrl2.TurnxOn();
+            }
             btnOn = true;
         }
         // McZapkie-181103: mostki przejsciowe
@@ -622,6 +652,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             JointCabs ? false : // internal view, all cabs share the model so hide them 'all'
             simulation::Train->iCabn != cabidx; // internal view, hide occupied cab and show others
     }
+    // the bent submodels are drawn from the copies of the vehicle's own, not from the shared model
+    hide_flexes();
 }
 
 void
