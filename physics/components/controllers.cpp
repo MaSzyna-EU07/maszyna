@@ -1022,25 +1022,25 @@ void physics::Vehicle::EIMICFromSteps(double dt)
 	switch (mainCtrlPos)
 	{
 	case 0: // B+
-		eimic -= std::clamp(1.0 + eimic, 0.0, dt * 0.14); // odejmuj do -1
+		eimic -= std::clamp(1.0 + eimic, 0.0, dt * eimicStepsRate); // odejmuj do -1
 		break;
 	case 1: // B
-		eimic -= std::clamp(0.0 + eimic, 0.0, dt * 0.14); // odejmuj do 0
+		eimic -= std::clamp(0.0 + eimic, 0.0, dt * eimicStepsRate); // odejmuj do 0
 		break;
 	case 2: // B-
 	case 3: // 0
 	case 4: // T-
-		eimic -= std::clamp(0.0 + eimic, 0.0, dt * 0.14); // odejmuj do 0
-		eimic += std::clamp(0.0 - eimic, 0.0, dt * 0.14); // dodawaj do 0
+		eimic -= std::clamp(0.0 + eimic, 0.0, dt * eimicStepsRate); // odejmuj do 0
+		eimic += std::clamp(0.0 - eimic, 0.0, dt * eimicStepsRate); // dodawaj do 0
 		break;
 	case 5: // T
-		eimic += std::clamp(0.0 - eimic, 0.0, dt * 0.14); // dodawaj do 0
+		eimic += std::clamp(0.0 - eimic, 0.0, dt * eimicStepsRate); // dodawaj do 0
 		break;
 	case 6: // T+
-		eimic += std::clamp(1.0 - eimic, 0.0, dt * 0.14); // dodawaj do 1
+		eimic += std::clamp(1.0 - eimic, 0.0, dt * eimicStepsRate); // dodawaj do 1
 		break;
 	case 7: // TMax
-		eimic += std::clamp(1.0 - eimic, 0.0, dt * 0.14); // dodawaj do 1, max
+		eimic += std::clamp(1.0 - eimic, 0.0, dt * eimicStepsRate); // dodawaj do 1, max
 		break;
 	default:
 		break;

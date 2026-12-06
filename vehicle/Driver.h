@@ -448,6 +448,8 @@ private:
     void adjust_desired_speed_for_braking_curve( double const Vel );
     void adjust_desired_speed_for_target_speed( double const Range );
     void adjust_desired_speed_for_current_speed();
+    void slowDownAboveDesiredSpeed( double const vel, double const stopAcceleration, double const overAcceleration );
+    void adjustDesiredSpeedDownhill( double const vel );
     void adjust_desired_speed_for_braking_test();
     void control_tractive_and_braking_force();
     void control_releaser();

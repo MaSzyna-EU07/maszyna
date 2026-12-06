@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/downhillhold.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -676,6 +677,130 @@ TController::adjust_desired_speed_for_target_speed( double const Range ) {
     }
 }
 
+// time [s] at the present power that the power of the vehicle adds once the AI asks for none (HandOffTime()). a
+// controller that runs the power down rather than setting it to none keeps part of it on meanwhile: the four-position
+// one (EIMCtrlType 2, the Elf) from its delay on at its own pace, the stepped one (EIMCtrlType 1, the TRAXX) at once
+// at a steady pace. the others take it off in a moment. the vehicle is the one the driver sits in: its controller is
+// the one that runs eimic down (CheckEIMIC()), also where the powered vehicle is another one
+static double
+powerHandOffTime( physics::Vehicle const &vehicle ) {
+    switch( vehicle.EIMCtrlType ) {
+        case 1:
+            return downhill_hold::HandOffTime( vehicle.eimic, physics::Vehicle::eimicStepsRate, 0.0 );
+        case 2: {
+            // the delay starts once the controller is moved from power; at the hold position, part of it may be over
+            auto const holdposition { 2 + vehicle.EIMCtrlEmergencyPositions() };
+            auto const switched {
+                ( vehicle.MainCtrlPos() <= holdposition )
+             && ( vehicle.MainCtrlActualPos == vehicle.MainCtrlPos() ) };
+            return downhill_hold::HandOffTime(
+                vehicle.eimic,
+                vehicle.CtrlDelay,
+                downhill_hold::RemainingDelay( vehicle.InitialCtrlDelay(), vehicle.lineContactors.TimeSinceSwitch(), switched ) );
+        }
+        default:
+            return 0.0;
+    }
+}
+
+// above the speed aimed for, vel [km/h]: with none to aim for, down at stopAcceleration [m/s2]; more than fVelPlus
+// above it, down at overAcceleration [m/s2]; less, no more than coasting
+void
+TController::slowDownAboveDesiredSpeed( double const vel, double const stopAcceleration, double const overAcceleration ) {
+
+    if( vel <= VelDesired ) {
+        return;
+    }
+    if( VelDesired == 0.0 ) {
+        // jesli stoj, to hamuj, ale i tak juz za pozno :)
+        AccDesired = std::min( AccDesired, stopAcceleration ); // hamuj solidnie
+        return;
+    }
+    if( vel > VelDesired + fVelPlus ) {
+        // hamuj tak średnio
+        AccDesired = std::min( AccDesired, overAcceleration );
+        return;
+    }
+    // o 5 km/h to olej (zacznij luzować)
+    AccDesired = std::min(
+        AccDesired, // but don't override decceleration for VelNext
+        std::max( 0.0, AccPreferred ) );
+}
+
+// going sharply downhill, vel [km/h]: hold the speed in a band below the limit, from the speed forecast for when the
+// brake has responded
+void
+TController::adjustDesiredSpeedDownhill( double const vel ) {
+
+    // going sharply downhill we may need to start braking sooner than usual
+    // try to estimate increase of current velocity before engaged brakes start working
+    // look ahead for as long as the brake takes to respond, since that is how long the
+    // present acceleration will last whatever is done with the handle now; a pneumatic
+    // brake applies and releases on its own time scale, which in G is tens of seconds
+    // only the part of it that lasts: counted in, the power shows a train still below the limit as about to
+    // exceed it, and the demand swings between the brake and the power with every update
+    // only an electro-pneumatic brake acts again in a moment: not in the running brake test, where it brakes on air
+    // (ForcePNBrake, as IncBrake() has it), and not a vehicle with a brake of its own only (Individual), which keeps
+    // the whole horizon as before
+    auto const quickbrake { ( BrakeSystem == TBrakeSystem::ElectroPneumatic ) && ( false == ForcePNBrake ) };
+    auto const lastingAcceleration { downhill_hold::LastingAcceleration( AbsAccS, fAccGravity ) };
+    auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, lastingAcceleration, fBrake_a0[ 0 ] ) };
+    // and only for as long as it lasts: an electro-pneumatic or electric brake acts again within a second or two
+    auto const speedestimate { downhill_hold::ForecastSpeed(
+        vel, AbsAccS, lastingAcceleration, downhill_hold::LastingTime( horizon, quickbrake ), horizon,
+        powerHandOffTime( *occupied ) ) };
+    // already below a lower limit ahead, the train has no business speeding up towards it
+    auto holdlimit { VelDesired };
+    if( ( VelNext > 0.0 )
+     && ( VelNext < holdlimit )
+     && ( vel <= VelNext + fVelPlus )
+     && ( ActualProximityDist < std::max( 2.0 * fBrakeDist, 500.0 ) ) ) {
+        holdlimit = VelNext;
+    }
+    // hold a band just below the limit; the steeper the descent the harder the train pulls
+    // away once the brake eases, so the band widens with the gradient (about 3 km/h at 20 per mille)
+    // an electro-pneumatic or electric brake responds at once and needs far less room
+    auto const holdspeed { holdlimit - (
+        BrakeSystem == TBrakeSystem::Pneumatic ?
+            std::clamp( fAccGravity * 15.0, 1.0, 3.0 ) :
+            std::clamp( fAccGravity * 7.5, 1.0, 1.5 ) ) };
+    // the predicted difference is to be made up over the time the brake takes to respond, not at once: with a
+    // slow brake, a demand sized to remove it at once comes on as a deep application, which then takes as
+    // long to let go, and the train ends up well below the speed it was to hold
+    auto const holdgain { std::min( 0.04, 1.0 / ( 3.6 * std::max( 1.0, horizon ) ) ) };
+    if( ( speedestimate > VelDesired )
+     && ( VelDesired == 0.0 ) ) {
+        // jesli stoj, to hamuj, ale i tak juz za pozno :)
+        AccDesired = std::min( AccDesired, -0.85 ); // hamuj solidnie
+    }
+    else {
+        // one continuous law on both sides of the target, proportional to the predicted
+        // difference: a demand that jumps to the braking threshold above the target and to
+        // full acceleration below it alternates, with a brake that responds in seconds,
+        // between a hard application and a full release
+        AccDesired = std::min(
+            AccDesired, // but don't override decceleration for VelNext
+            std::clamp(
+                EU07_AI_NOACCELERATION - holdgain * ( speedestimate - holdspeed ),
+                -0.05 + fAccThreshold,
+                std::max( EU07_AI_NOACCELERATION, AccPreferred ) ) );
+        // HACK: for cargo trains with high braking threshold ensure we cross that threshold
+        auto const crossthreshold { IsCargoTrain && fBrake_a0[ 0 ] > 0.2 && speedestimate > holdlimit };
+        AccDesired -= ( crossthreshold ? std::clamp( fBrake_a0[ 0 ] - 0.2, 0.0, 0.15 ) : 0.0 );
+    }
+    // final tweaks
+    if( vel > EU07_AI_NOMOVEMENT ) {
+        // going downhill also take into account impact of gravity
+        AccDesired -= fAccGravity;
+        // from here on AccDesired is what the brake alone has to deliver, which is what
+        // IncBrake() sizes the handle position for; AbsAccS already contains the gravity,
+        // so the comparisons with it have to add this part back
+        fAccDesiredGravity = fAccGravity;
+        // HACK: if the max allowed speed was exceeded something went wrong; brake harder
+        AccDesired -= 0.15 * std::clamp( vel - VelDesired, 0.0, 5.0 );
+    }
+}
+
 void
 TController::adjust_desired_speed_for_current_speed() {
     // decisions based on current speed
@@ -683,85 +808,10 @@ TController::adjust_desired_speed_for_current_speed() {
 
     if( is_train() ) {
         // on flats or uphill we can be less careful
-        if( vel > VelDesired ) {
-            // jesli jedzie za szybko do AKTUALNEGO
-            if( VelDesired == 0.0 ) {
-                // jesli stoj, to hamuj, ale i tak juz za pozno :)
-                AccDesired = std::min( AccDesired, -0.85 ); // hamuj solidnie
-            }
-            else {
-                // slow down, not full stop
-                if( vel > VelDesired + fVelPlus ) {
-                    // hamuj tak średnio
-                    AccDesired = std::min( AccDesired, -0.05 + fAccThreshold );
-                }
-                else {
-                    // o 5 km/h to olej (zacznij luzować)
-                    AccDesired = std::min(
-                        AccDesired, // but don't override decceleration for VelNext
-                        std::max( 0.0, AccPreferred ) );
-                }
-            }
-        }
+        slowDownAboveDesiredSpeed( vel, -0.85, -0.05 + fAccThreshold );
 
         if( fAccGravity > 0.025 ) {
-            // going sharply downhill we may need to start braking sooner than usual
-            // try to estimate increase of current velocity before engaged brakes start working
-            // look ahead for as long as the brake takes to respond, since that is how long the
-            // present acceleration will last whatever is done with the handle now; a pneumatic
-            // brake applies and releases on its own time scale, which in G is tens of seconds
-            auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ) };
-            auto const speedestimate = vel + 3.6 * horizon * AbsAccS;
-            // already below a lower limit ahead, the train has no business speeding up towards it
-            auto holdlimit { VelDesired };
-            if( ( VelNext > 0.0 )
-             && ( VelNext < holdlimit )
-             && ( vel <= VelNext + fVelPlus )
-             && ( ActualProximityDist < std::max( 2.0 * fBrakeDist, 500.0 ) ) ) {
-                holdlimit = VelNext;
-            }
-            // hold a band just below the limit; the steeper the descent the harder the train pulls
-            // away once the brake eases, so the band widens with the gradient (about 3 km/h at 20 per mille)
-            // an electro-pneumatic or electric brake responds at once and needs far less room
-            auto const holdspeed { holdlimit - (
-                BrakeSystem == TBrakeSystem::Pneumatic ?
-                    std::clamp( fAccGravity * 15.0, 1.0, 3.0 ) :
-                    std::clamp( fAccGravity * 7.5, 1.0, 1.5 ) ) };
-            // the predicted difference is to be made up over the time the brake takes to respond, not at once: with a
-            // slow brake, a demand sized to remove it at once comes on as a deep application, which then takes as
-            // long to let go, and the train ends up well below the speed it was to hold
-            auto const holdgain { std::min( 0.04, 1.0 / ( 3.6 * std::max( 1.0, horizon ) ) ) };
-            if( ( speedestimate > VelDesired )
-             && ( VelDesired == 0.0 ) ) {
-                // jesli stoj, to hamuj, ale i tak juz za pozno :)
-                AccDesired = std::min( AccDesired, -0.85 ); // hamuj solidnie
-            }
-            else {
-                // one continuous law on both sides of the target, proportional to the predicted
-                // difference: a demand that jumps to the braking threshold above the target and to
-                // full acceleration below it alternates, with a brake that responds in seconds,
-                // between a hard application and a full release
-                AccDesired = std::min(
-                    AccDesired, // but don't override decceleration for VelNext
-                    std::clamp(
-                        EU07_AI_NOACCELERATION - holdgain * ( speedestimate - holdspeed ),
-                        -0.05 + fAccThreshold,
-                        std::max( EU07_AI_NOACCELERATION, AccPreferred ) ) );
-                // HACK: for cargo trains with high braking threshold ensure we cross that threshold
-                auto const crossthreshold { IsCargoTrain && fBrake_a0[ 0 ] > 0.2 && speedestimate > holdlimit };
-                AccDesired -= ( crossthreshold ? std::clamp( fBrake_a0[ 0 ] - 0.2, 0.0, 0.15 ) : 0.0 );
-            }
-            // final tweaks
-            if( vel > EU07_AI_NOMOVEMENT ) {
-                // going downhill also take into account impact of gravity
-                AccDesired -= fAccGravity;
-                // from here on AccDesired is what the brake alone has to deliver, which is what
-                // IncBrake() sizes the handle position for; AbsAccS already contains the gravity,
-                // so the comparisons with it have to add this part back
-                fAccDesiredGravity = fAccGravity;
-                // HACK: if the max allowed speed was exceeded something went wrong; brake harder
-                AccDesired -= 0.15 * std::clamp( vel - VelDesired, 0.0, 5.0 );
-            }
+            adjustDesiredSpeedDownhill( vel );
         }
         // HACK: limit acceleration for cargo trains, to reduce probability of breaking couplers on sudden jolts
 		auto MaxAcc{ 0.5 * occupied->Couplers[occupied->DirAbsolute >= 0 ? VehicleEnd::rear : VehicleEnd::front].FmaxC / fMass };
@@ -773,26 +823,7 @@ TController::adjust_desired_speed_for_current_speed() {
     }
     else {
         // for cars the older version works better
-        if( vel > VelDesired ) {
-            // jesli jedzie za szybko do AKTUALNEGO
-            if( VelDesired == 0.0 ) {
-                // jesli stoj, to hamuj, ale i tak juz za pozno :)
-                AccDesired = std::min( AccDesired, -0.9 ); // hamuj solidnie
-            }
-            else {
-                // slow down, not full stop
-                if( vel > VelDesired + fVelPlus ) {
-                    // hamuj tak średnio
-                    AccDesired = std::min( AccDesired, -fBrake_a0[ 0 ] * 0.5 );
-                }
-                else {
-                    // o 5 km/h to olej (zacznij luzować)
-                    AccDesired = std::min(
-                        AccDesired, // but don't override decceleration for VelNext
-                        std::max( 0.0, AccPreferred ) );
-                }
-            }
-        }
+        slowDownAboveDesiredSpeed( vel, -0.9, -fBrake_a0[ 0 ] * 0.5 );
     }
 
     // NOTE: as a stop-gap measure the routine is limited to trains only while car calculations seem off
