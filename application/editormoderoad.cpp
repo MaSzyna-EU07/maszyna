@@ -227,6 +227,25 @@ glm::dvec3 path_direction(segment_data const &Path, double const T)
 	return 3.0 * u * u * (p1 - p0) + 6.0 * u * T * (p2 - p1) + 3.0 * T * T * (p3 - p2);
 }
 
+// shows the memory cell of a level crossing, with the first value of it to be tried out right here
+void renderCrossingCell(TMemCell &Cell, roadpoint_node const &Point)
+{
+	ImGui::Text("\"%s\": %g %g", Cell.name().c_str(), Cell.Value1(), Cell.Value2());
+	ImGui::SameLine();
+	ImGui::TextUnformatted(Point.closed() ? STR_C("The entry is closed") : STR_C("The entry is open"));
+	// the value can be tried out right here; the scenery isn't changed by it
+	int control{Cell.Value1() > 0.0 ? 1 : Cell.Value1() < 0.0 ? 2 : 0};
+	auto const before{control};
+	ImGui::RadioButton(STR_C("By the trains"), &control, 0);
+	ImGui::SameLine();
+	ImGui::RadioButton(STR_C("Closed"), &control, 1);
+	ImGui::SameLine();
+	ImGui::RadioButton(STR_C("Kept open"), &control, 2);
+	item_tooltip("Sets the first value of the memory cell, the way an event of the scenery would. It isn't saved with the scenery");
+	if (control != before)
+		Cell.UpdateValues("", control == 1 ? 1.0 : control == 2 ? -1.0 : 0.0, 0.0, basic_event::flags::value1);
+}
+
 }
 
 void editor_mode::update_road_tool()
@@ -565,20 +584,7 @@ bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoin
 			}
 			else
 			{
-				ImGui::Text("\"%s\": %g %g", cell->name().c_str(), cell->Value1(), cell->Value2());
-				ImGui::SameLine();
-				ImGui::TextUnformatted(Point->closed() ? STR_C("The entry is closed") : STR_C("The entry is open"));
-				// the value can be tried out right here; the scenery isn't changed by it
-				int control{cell->Value1() > 0.0 ? 1 : cell->Value1() < 0.0 ? 2 : 0};
-				auto const before{control};
-				ImGui::RadioButton(STR_C("By the trains"), &control, 0);
-				ImGui::SameLine();
-				ImGui::RadioButton(STR_C("Closed"), &control, 1);
-				ImGui::SameLine();
-				ImGui::RadioButton(STR_C("Kept open"), &control, 2);
-				item_tooltip("Sets the first value of the memory cell, the way an event of the scenery would. It isn't saved with the scenery");
-				if (control != before)
-					cell->UpdateValues("", control == 1 ? 1.0 : control == 2 ? -1.0 : 0.0, 0.0, basic_event::flags::value1);
+				renderCrossingCell(*cell, *Point);
 			}
 		}
 		break;
@@ -1025,8 +1031,7 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 			auto const t{road != nullptr ? editor_road::nearest_parameter(road->definition(), tool.mouse) : 0.0};
 			auto const centre{road != nullptr ? road->definition().point(t) : junction->definition().centre};
 			// seen from the junction the road comes from where it's being led from
-			glm::dvec2 const from{tool.point.x - centre.x, tool.point.z - centre.z};
-			if (false == (road != nullptr ? editor_road::branch_from(*road, t, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error) :
+			if (glm::dvec2 const from{tool.point.x - centre.x, tool.point.z - centre.z}; false == (road != nullptr ? editor_road::branch_from(*road, t, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error) :
 			                                editor_road::branch_from(*junction, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error)))
 				return plan;
 			plan.hasend = true;

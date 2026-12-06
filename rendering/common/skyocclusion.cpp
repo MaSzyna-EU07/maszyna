@@ -220,7 +220,7 @@ sky_occlusion::~sky_occlusion()
 	if (m_thread.joinable())
 	{
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			m_quit = true;
 		}
 		m_wake.notify_all();
@@ -295,7 +295,7 @@ void sky_occlusion::stop()
 	if (m_thread.joinable())
 	{
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			m_quit = true;
 		}
 		m_wake.notify_all();
@@ -378,8 +378,7 @@ void sky_occlusion::apply(tile_result &Result)
 
 void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera, glm::vec3 const &Keylight)
 {
-	auto const level{std::clamp(Global.gfx_skyvisibility, 0, 3)};
-	if ((level != m_level) || ((m_side > 0) && ((m_sun != Global.gfx_skyvisibility_sun) || (m_tunnels != Global.gfx_skyvisibility_tunnels))))
+	if (auto const level{std::clamp(Global.gfx_skyvisibility, 0, 3)}; (level != m_level) || ((m_side > 0) && ((m_sun != Global.gfx_skyvisibility_sun) || (m_tunnels != Global.gfx_skyvisibility_tunnels))))
 	{
 		stop();
 		if (level > 0)
@@ -399,7 +398,7 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	{
 		std::deque<tile_result> results;
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			results.swap(m_results);
 		}
 		for (auto &result : results)
@@ -456,7 +455,7 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	std::sort(wanted.begin(), wanted.end());
 	int queued{0};
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		queued = static_cast<int>(m_jobs.size());
 	}
 	auto const bulk{empty > tiles * tiles / 2};
@@ -493,16 +492,13 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 		{
 			m_checkslot = (m_checkslot + 1) % m_slots.size();
 			auto &target{m_slots[m_checkslot]};
-			if ((target.state == slot_state::ready) && (false == target.regather))
-			{
-				if (signature(Region, target.tile) != target.signature)
-					target.regather = true;
-			}
+			if ((target.state == slot_state::ready) && (false == target.regather) && (signature(Region, target.tile) != target.signature))
+				target.regather = true;
 		}
 	}
 
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		if (reassigned)
 		{
 			for (int index = 0; index < tiles * tiles; ++index)
@@ -684,8 +680,7 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 		auto const minx{std::min(A.x, std::min(B.x, C.x))};
 		auto const maxx{std::max(A.x, std::max(B.x, C.x))};
 		auto const minz{std::min(A.z, std::min(B.z, C.z))};
-		auto const maxz{std::max(A.z, std::max(B.z, C.z))};
-		if ((maxx < corner.x) || (minx > opposite.x) || (maxz < corner.y) || (minz > opposite.y))
+		if (auto const maxz{std::max(A.z, std::max(B.z, C.z))}; (maxx < corner.x) || (minx > opposite.x) || (maxz < corner.y) || (minz > opposite.y))
 			return;
 		// whether it faces down: the side of the normals of its vertices (the side it's seen from), its winding taken where they
 		// don't tell
@@ -767,7 +762,7 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 	}
 }
 
-void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points)
+void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const
 {
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	auto const reach{static_cast<double>(TUNNEL_MASK_REACH)};
@@ -778,13 +773,12 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 	std::vector<TTrack const *> done;
 	auto const &found{Region->sections(center, static_cast<float>(tilesize * 0.75 + reach))};
 	std::vector<scene::basic_section *> const sections{found.begin(), found.end()};
-	for (auto *section : sections)
+	for (auto const *section : sections)
 	{
-		for (auto &cell : section->m_cells)
+		for (auto const &cell : section->m_cells)
 		{
 			auto const &area{cell.area()};
-			auto const radius{static_cast<double>(area.radius)};
-			if ((area.center.x + radius < low.x) || (area.center.x - radius > high.x) || (area.center.z + radius < low.y) || (area.center.z - radius > high.y))
+			if (auto const radius{static_cast<double>(area.radius)}; (area.center.x + radius < low.x) || (area.center.x - radius > high.x) || (area.center.z + radius < low.y) || (area.center.z - radius > high.y))
 				continue;
 			for (auto const *path : cell.m_paths)
 			{
@@ -843,8 +837,7 @@ void sky_occlusion::gather_submodel(TSubModel *Submodel, std::uint32_t const Alp
 				auto const minx{std::min(pa.x, std::min(pb.x, pc.x))};
 				auto const maxx{std::max(pa.x, std::max(pb.x, pc.x))};
 				auto const minz{std::min(pa.z, std::min(pb.z, pc.z))};
-				auto const maxz{std::max(pa.z, std::max(pb.z, pc.z))};
-				if ((maxx < Corner.x) || (minx > Far.x) || (maxz < Corner.y) || (minz > Far.y))
+				if (auto const maxz{std::max(pa.z, std::max(pb.z, pc.z))}; (maxx < Corner.x) || (minx > Far.x) || (maxz < Corner.y) || (minz > Far.y))
 					continue;
 				glm::vec3 const normal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
 				auto const geometric{glm::cross(glm::vec3{pb - pa}, glm::vec3{pc - pa})};
@@ -869,7 +862,7 @@ bool sky_occlusion::worker_slot_valid(glm::ivec2 const &Tile) const
 
 void sky_occlusion::work()
 {
-	std::unique_lock<std::mutex> lock{m_mutex};
+	std::unique_lock lock{m_mutex};
 	while (false == m_quit)
 	{
 		m_wake.wait(lock, [this]() {
@@ -976,7 +969,7 @@ void sky_occlusion::work()
 }
 
 // the triangles laid out over the texels of the tile from above: the highest of them and the lowest of those facing down
-void sky_occlusion::rasterize(raster_job &Job)
+void sky_occlusion::rasterize(raster_job const &Job)
 {
 	auto const px{m_layout.tile_texels};
 	auto const texel{m_layout.texel()};
@@ -1051,7 +1044,7 @@ void sky_occlusion::filter(int const Slot)
 	std::vector<glm::ivec2> tiles;
 	std::vector<bool> raster;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		tile = m_workertiles[Slot];
 		tiles = m_workertiles;
 		raster = m_workerraster;
@@ -1059,7 +1052,8 @@ void sky_occlusion::filter(int const Slot)
 	auto const px{m_layout.tile_texels};
 	auto const margin{2};
 	auto const span{px + 2 * margin};
-	std::vector<float> top(static_cast<std::size_t>(span) * span), ceiling(top.size());
+	std::vector<float> top(static_cast<std::size_t>(span) * span);
+	std::vector<float> ceiling(top.size());
 	for (int z = -margin; z < px + margin; ++z)
 	{
 		for (int x = -margin; x < px + margin; ++x)
@@ -1082,7 +1076,8 @@ void sky_occlusion::filter(int const Slot)
 		}
 	}
 	// erosion then dilation of the top (the least of the largest), dilation then erosion of the ceiling
-	std::vector<float> top2(top.size(), NONE_TOP), ceiling2(top.size(), NONE_CEILING);
+	std::vector<float> top2(top.size(), NONE_TOP);
+	std::vector<float> ceiling2(top.size(), NONE_CEILING);
 	for (int z = 1; z < span - 1; ++z)
 	{
 		for (int x = 1; x < span - 1; ++x)
@@ -1137,7 +1132,7 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 	glm::vec3 keylight;
 	bool sun;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		tile = m_workertiles[Slot];
 		tiles = m_workertiles;
 		raster = m_workerraster;
@@ -1149,7 +1144,8 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 	auto const margin{static_cast<int>(std::ceil(std::max(m_layout.reach, m_layout.sun_reach) / texel)) + 1};
 	auto const span{px + 2 * margin};
 	// the heights around the tile, nothing where the tiles aren't known
-	std::vector<float> top(static_cast<std::size_t>(span) * span), ceiling(top.size());
+	std::vector<float> top(static_cast<std::size_t>(span) * span);
+	std::vector<float> ceiling(top.size());
 	for (int z = -margin; z < px + margin; ++z)
 	{
 		for (int x = -margin; x < px + margin; ++x)
@@ -1215,8 +1211,7 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 				auto const sz{Z + static_cast<int>(std::lround(direction.y * distance / texel))};
 				auto const index{at(sx, sz)};
 				auto const t{top[index]};
-				auto const c{ceiling[index]};
-				if (has_ceiling(c) && (c > Origin + 0.05f))
+				if (auto const c{ceiling[index]}; has_ceiling(c) && (c > Origin + 0.05f))
 					high = std::min(high, (c - Origin) / distance);
 				else if (t > Origin)
 					low = std::max(low, (t - Origin) / distance);
@@ -1359,7 +1354,7 @@ std::string sky_occlusion::info() const
 	std::uint32_t done;
 	{
 		auto &mutex{const_cast<std::mutex &>(m_mutex)};
-		std::lock_guard<std::mutex> lock{mutex};
+		std::scoped_lock lock{mutex};
 		workertime = m_workertime;
 		done = m_workertiles_done;
 	}

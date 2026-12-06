@@ -54,6 +54,8 @@ class roadpoint_node; // przejazd kolejowy albo miejsce, w którym pojazdy drogo
 class roadpoint_table;
 class TrackPoint; // a point of the train protection on a track: an SHP resonator, a balise
 class TrackPointTable;
+class powerline_node; // a conductor of a power line hung from point to point (world/powerline_node.h)
+class powerline_table;
 struct dictionary_source;
 class trainset_desc;
 class scenery_desc;

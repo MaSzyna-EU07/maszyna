@@ -31,6 +31,7 @@ extern char **environ;
 #include "application/editorprojection.h"
 
 #include "application/application.h"
+#include "editor/editorGeoreference.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/editorModelSets.hpp"
@@ -2617,6 +2618,8 @@ void editor_mode::render_orthophoto_ui()
                 config.east = m_orthophoto_origin_edit.y;
                 changed = true;
                 persist = true;
+                // the same as "The middle the scenery file gives" of the terrain model: the heights fitted at the place before mean nothing here
+                nmt_place_scenery({config.east, config.north});
             }
         }
     }
@@ -3335,7 +3338,8 @@ bool editor_mode::save()
     // of the layer it was made on (the scenario file when that layer can't take it)
     std::vector<std::string> catenarynew;
     auto const same_file = [](std::string const &A, std::string const &B) {
-        auto a{std::filesystem::path(A).lexically_normal().generic_string()}, b{std::filesystem::path(B).lexically_normal().generic_string()};
+        auto a{std::filesystem::path(A).lexically_normal().generic_string()};
+        auto b{std::filesystem::path(B).lexically_normal().generic_string()};
         std::transform(a.begin(), a.end(), a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
         std::transform(b.begin(), b.end(), b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
         return a == b;
@@ -3409,8 +3413,7 @@ bool editor_mode::save()
     infra_store();
     for (auto const &file : catenary_scene_new_files())
     {
-        auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))};
-        if (layer > 1 && scene::Layers.accepts(layer))
+        if (auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))}; layer > 1 && scene::Layers.accepts(layer))
             statements[scene::Layers.resolve(layer)].emplace_back("catenary " + file + " endcatenary");
         else
             rootstatements.emplace_back("catenary " + file + " endcatenary");
@@ -3880,7 +3883,8 @@ void editor_mode::render_grass_ui()
             m_grass_edit_of = m_grass_kind;
         }
         auto &kind = m_grass_edit;
-        bool changed = false, active = false;
+        bool changed = false;
+        bool active = false;
         auto const field = [&](bool const Edited) {
             changed |= ImGui::IsItemDeactivatedAfterEdit() || (Edited && false == ImGui::IsItemActive());
             active |= ImGui::IsItemActive();
@@ -4178,6 +4182,25 @@ void editor_mode::drop_model_instances()
     ui()->set_status(status);
 }
 
+namespace
+{
+
+// Rainsted writes the origin of the scenery as: //$g <system> <easting> <northing>, in kilometres. The origin read from
+// what follows the mark, as northing and easting in metres
+std::optional<glm::dvec2> georeference_origin(std::string const &Text)
+{
+    std::istringstream words(Text);
+    std::string system;
+    double east{0.0};
+    double north{0.0};
+    if (false == static_cast<bool>(words >> system >> east >> north) || system.find("1992") == std::string::npos)
+        return std::nullopt;
+    auto const scale = (east < 10000.0 && north < 10000.0) ? 1000.0 : 1.0;
+    return glm::dvec2{north * scale, east * scale};
+}
+
+} // namespace
+
 void editor_mode::read_georeference()
 {
     if (m_georeference_read)
@@ -4185,51 +4208,42 @@ void editor_mode::read_georeference()
     m_georeference_read = true;
     m_georeference = false;
     m_georeference_line.clear();
-    // the name of the scenery is kept in lower case, the file may have capitals in its name
-    std::filesystem::path file{Global.asCurrentSceneryPath + Global.SceneryFile};
-    std::error_code error;
-    if (false == std::filesystem::exists(file, error))
-    {
-        for (std::filesystem::directory_iterator entry{Global.asCurrentSceneryPath, error}, end; entry != end; entry.increment(error))
-        {
-            std::string name;
-            try
-            {
-                name = entry->path().filename().string();
-            }
-            catch (std::exception const &)
-            {
-                continue;
-            }
-            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-            if (name == Global.SceneryFile)
-            {
-                file = entry->path();
-                break;
-            }
-        }
-    }
-    std::ifstream stream(file);
+    // the scenery file first, then the files it includes near its top: a scenery made of an include (the IRT one) keeps its
+    // origin in the included file. The name of the scenery is kept in lower case, the file may have capitals in its name
+    std::vector<std::filesystem::path> files{FileOnDisk(Global.asCurrentSceneryPath + Global.SceneryFile)};
+    for (std::size_t index = 0; index < files.size() && false == m_georeference; ++index)
+        read_georeference(files, index);
+}
+
+// looks for the origin in the first lines of a file of the scenery; the files the scenery file itself includes are added
+// to the ones to look in (one level down only)
+void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, std::size_t const Index)
+{
+    std::ifstream stream(Files[Index]);
+    georeference::IncludeScanner includes;
     std::string line;
     for (int count = 0; count < 200 && std::getline(stream, line); ++count)
     {
+        auto const name{includes.Take(line)};
         auto const mark = line.find("//$g");
         if (mark == std::string::npos)
+        {
+            if (Index == 0 && Files.size() < 8 && false == name.empty())
+                Files.emplace_back(FileOnDisk(Global.asCurrentSceneryPath + name));
             continue;
-        // Rainsted writes the origin of the scenery as: //$g <system> <easting> <northing>, in kilometres
-        std::istringstream words(line.substr(mark + 4));
-        std::string system;
-        double east{0.0};
-        double north{0.0};
-        if (false == static_cast<bool>(words >> system >> east >> north) || system.find("1992") == std::string::npos)
+        }
+        auto const origin{georeference_origin(line.substr(mark + 4))};
+        if (false == origin.has_value())
             continue;
-        auto const scale = (east < 10000.0 && north < 10000.0) ? 1000.0 : 1.0;
-        m_georeference_origin = {north * scale, east * scale};
+        m_georeference_origin = *origin;
         m_georeference_line = line.substr(mark);
         if (false == m_georeference_line.empty() && m_georeference_line.back() == '\r')
             m_georeference_line.pop_back();
+        // a line out of an included file names it, as the panels show it
+        if (Index > 0)
+            m_georeference_line += " (" + Files[Index].filename().string() + ")";
         m_georeference = true;
-        break;
+        return;
     }
 }
 
@@ -5365,7 +5379,9 @@ void editor_mode::render_fill_area_list()
         return;
     }
     // the buttons act after the list is drawn: they change the list
-    std::string edit, remove, show;
+    std::string edit;
+    std::string remove;
+    std::string show;
     if (ImGui::BeginTable("fillareas", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, std::min(10, static_cast<int>(areas.size()) + 1) * ImGui::GetFrameHeightWithSpacing())))
     {
         ImGui::TableSetupScrollFreeze(0, 1);

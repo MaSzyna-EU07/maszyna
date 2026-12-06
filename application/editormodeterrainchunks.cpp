@@ -147,18 +147,20 @@ void editor_mode::render_terrain_chunks_window()
 
 	// the state of a chunk and what's drawn of it, as it's now
 	auto const state_of = [&](terrain_chunk_row const &Row, editor_terrain const *Chunk) {
+		using enum chunk_state;
 		if (false == Row.stored)
-			return chunk_state::added;
+			return added;
 		if (Chunk == nullptr)
-			return chunk_state::stored;
-		return Chunk->modified() ? chunk_state::edited : chunk_state::loaded;
+			return stored;
+		return Chunk->modified() ? edited : loaded;
 	};
 	auto const drawn_of = [](editor_terrain const *Chunk) -> std::size_t { return Chunk != nullptr ? Chunk->triangles() : 0; };
 
 	// summary, of all the chunks whatever the filter
 	std::vector<editor_terrain *> resident;
 	m_streamer.collect(resident);
-	std::size_t drawn{0}, unsaved{0};
+	std::size_t drawn{0};
+	std::size_t unsaved{0};
 	for (auto const *chunk : resident)
 	{
 		drawn += drawn_of(chunk);
@@ -198,8 +200,7 @@ void editor_mode::render_terrain_chunks_window()
 		ImGui::SetTooltip("%s", STR_C("Shows the chunk the camera is over in the list"));
 	ImGui::TextDisabled("%s", STR_C("Double click: the camera goes to the chunk"));
 
-	auto const flags{ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit};
-	if (ImGui::BeginTable("##terrainchunks", column_count, flags, ImVec2(0.0f, 0.0f)))
+	if (auto const flags{ImGuiTableFlags_Resizable | ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit}; ImGui::BeginTable("##terrainchunks", column_count, flags, ImVec2(0.0f, 0.0f)))
 	{
 		ImGui::TableSetupScrollFreeze(0, 1);
 		ImGui::TableSetupColumn(STR_C("Chunk"), ImGuiTableColumnFlags_DefaultSort, 0.0f, column_chunk);
@@ -210,15 +211,12 @@ void editor_mode::render_terrain_chunks_window()
 		ImGui::TableSetupColumn(STR_C("State"), ImGuiTableColumnFlags_WidthStretch, 0.0f, column_state);
 		ImGui::TableHeadersRow();
 
-		if (auto *specs{ImGui::TableGetSortSpecs()}; specs != nullptr && specs->SpecsCount > 0)
+		if (auto *specs{ImGui::TableGetSortSpecs()}; specs != nullptr && specs->SpecsCount > 0 && specs->SpecsDirty)
 		{
-			if (specs->SpecsDirty)
-			{
-				list.sortcolumn = specs->Specs[0].ColumnUserID;
-				list.descending = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
-				specs->SpecsDirty = false;
-				list.resort = true;
-			}
+			list.sortcolumn = specs->Specs[0].ColumnUserID;
+			list.descending = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+			specs->SpecsDirty = false;
+			list.resort = true;
 		}
 		if (list.resort)
 		{
@@ -253,7 +251,8 @@ void editor_mode::render_terrain_chunks_window()
 				if (A.first != B.first)
 					return descending ? B.first < A.first : A.first < B.first;
 				// the same value: by the place of the chunk, the same way
-				auto const &a{rows[A.second].key}, &b{rows[B.second].key};
+				auto const &a{rows[A.second].key};
+				auto const &b{rows[B.second].key};
 				return descending ? b < a : a < b;
 			});
 			std::vector<terrain_chunk_row> sorted;
@@ -288,8 +287,7 @@ void editor_mode::render_terrain_chunks_window()
 					ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(90, 140, 220, 60));
 				ImGui::TableSetColumnIndex(column_chunk);
 				auto const chosen{list.chosen && *list.chosen == row.key};
-				auto const label{format("%d, %d##chunk%d_%d", row.key.first, row.key.second, row.key.first, row.key.second)};
-				if (ImGui::Selectable(label.c_str(), chosen, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
+				if (auto const label{format("%d, %d##chunk%d_%d", row.key.first, row.key.second, row.key.first, row.key.second)}; ImGui::Selectable(label.c_str(), chosen, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
 				{
 					list.chosen = row.key;
 					if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))

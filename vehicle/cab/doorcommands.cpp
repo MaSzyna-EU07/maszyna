@@ -302,14 +302,11 @@ void TTrain::OnCommand_dooropenleft(TTrain *Train, command_data const &Command)
 			Train->ggDoorLeftButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->ggDoorLeftOnButton.SubModel != nullptr)
 	{
 		// visual feedback
-		if (Train->ggDoorLeftOnButton.SubModel != nullptr)
-		{
-			// two separate impulse switches
-			Train->ggDoorLeftOnButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
+		// two separate impulse switches
+		Train->ggDoorLeftOnButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
 }
 
@@ -476,14 +473,11 @@ void TTrain::OnCommand_dooropenright(TTrain *Train, command_data const &Command)
 			Train->ggDoorRightButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->ggDoorRightOnButton.SubModel != nullptr)
 	{
 		// visual feedback
-		if (Train->ggDoorRightOnButton.SubModel != nullptr)
-		{
-			// two separate impulse switches
-			Train->ggDoorRightOnButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
+		// two separate impulse switches
+		Train->ggDoorRightOnButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
 }
 

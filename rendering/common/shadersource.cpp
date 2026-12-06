@@ -137,7 +137,8 @@ std::vector<std::string> take_directive(std::string &Text, std::size_t const Sta
 
 void parse_texture_entries(std::string &Text, shader_source &Source)
 {
-	std::size_t start{0}, arguments{0};
+	std::size_t start{0};
+	std::size_t arguments{0};
 	while ((start = find_directive(Text, "texture", start, arguments)) != std::string::npos)
 	{
 		auto const args{take_directive(Text, start, arguments)};
@@ -191,7 +192,8 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 
 void parse_param_entries(std::string &Text, shader_source &Source)
 {
-	std::size_t start{0}, arguments{0};
+	std::size_t start{0};
+	std::size_t arguments{0};
 	while ((start = find_directive(Text, "param", start, arguments)) != std::string::npos)
 	{
 		auto const args{take_directive(Text, start, arguments)};
@@ -250,8 +252,7 @@ std::size_t count_lines(std::string const &Text, std::size_t const End)
 // the number of the file in the list of the files of the source, added when it isn't there
 std::size_t file_number(shader_source &Source, std::string const &File)
 {
-	auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)};
-	if (lookup != Source.files.end())
+	if (auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)}; lookup != Source.files.end())
 	{
 		return static_cast<std::size_t>(lookup - Source.files.begin());
 	}
@@ -365,7 +366,9 @@ manifest_data const &manifest_of(std::string const &Directory)
 			continue;
 		}
 		std::istringstream stream(line);
-		std::string binary, source, hash;
+		std::string binary;
+		std::string source;
+		std::string hash;
 		if (stream >> binary >> source >> hash)
 		{
 			try
@@ -399,36 +402,38 @@ std::string shader_binary_dir(shader_api const Api)
 
 shader_stage shader_stage_of(std::string const &Name)
 {
+	using enum shader_stage;
 	if (ends_with(Name, ".vert"))
 	{
-		return shader_stage::vertex;
+		return vertex;
 	}
 	if (ends_with(Name, ".frag"))
 	{
-		return shader_stage::fragment;
+		return fragment;
 	}
 	if (ends_with(Name, ".geom"))
 	{
-		return shader_stage::geometry;
+		return geometry;
 	}
 	if (ends_with(Name, ".comp"))
 	{
-		return shader_stage::compute;
+		return compute;
 	}
 	throw shader_exception("unknown shader " + Name);
 }
 
 char const *shader_stage_define(shader_stage const Stage)
 {
+	using enum shader_stage;
 	switch (Stage)
 	{
-	case shader_stage::vertex:
+	case vertex:
 		return "STAGE_VERTEX";
-	case shader_stage::fragment:
+	case fragment:
 		return "STAGE_FRAGMENT";
-	case shader_stage::geometry:
+	case geometry:
 		return "STAGE_GEOMETRY";
-	case shader_stage::compute:
+	case compute:
 		return "STAGE_COMPUTE";
 	}
 	return "STAGE_VERTEX";
@@ -448,7 +453,10 @@ std::string shader_variant_of(std::string const &Defines, bool &Plain)
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value, rest;
+		std::string directive;
+		std::string name;
+		std::string value;
+		std::string rest;
 		if (false == static_cast<bool>(linestream >> directive))
 		{
 			continue;
@@ -586,7 +594,7 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 		return {};
 	}
 	// the sources the binary was compiled from, as the manifest has them: a binary older than its sources isn't taken
-	std::lock_guard<std::mutex> lock(manifest_mutex);
+	std::scoped_lock lock(manifest_mutex);
 	auto const &manifest{manifest_of(directory)};
 	auto const entry{manifest.entries.find(name)};
 	if ((entry == manifest.entries.end()) && Source.has_source)
@@ -650,7 +658,9 @@ std::unordered_map<std::string, std::string> shader_file_defines(shader_api cons
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value;
+		std::string directive;
+		std::string name;
+		std::string value;
 		if ((linestream >> directive >> name) && (directive == "#define"))
 		{
 			std::getline(linestream, value);
@@ -696,7 +706,9 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value;
+		std::string directive;
+		std::string name;
+		std::string value;
 		if (!(linestream >> directive >> name >> value) || (directive != "#define"))
 		{
 			continue;

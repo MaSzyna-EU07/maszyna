@@ -112,12 +112,6 @@ void physics::Vehicle::OilPumpCheck(double const Timestep)
 // water pump breaker state toggle
 bool physics::Vehicle::WaterPumpBreakerSwitch(bool State, range_t const Notify)
 {
-	/*
-	    if( FuelPump.start_type == start::automatic ) {
-	        // automatic fuel pump ignores 'manual' state commands
-	        return false;
-	    }
-	*/
 	bool const initialstate{WaterPump.breaker};
 
 	WaterPump.breaker = State;
@@ -365,7 +359,6 @@ void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment
 void physics::Vehicle::DieselElectricTractionForce(double tmp)
 {
 	double PosRatio;
-	//       tmpV:=V*CabActive*DirActive;
 	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute}; //*CabActive*DirActive;
 	auto tempUmax = 0.0;
 	auto tempImax = 0.0;
@@ -543,15 +536,8 @@ void physics::Vehicle::DieselElectricGenerator(double const tmp, double const te
 	}
 
 	EnginePower = EngineVoltage * Im / 1000.0;
-	/*
-	                // power curve drop
-	                // NOTE: disabled for the time being due to side-effects
-	                if( ( tmpV > 1 ) && ( EnginePower < tmp ) ) {
-	                    ft = std::lerp(
-	                        ft, EnginePower / tmp,
-	                        std::clamp( tmpV - 1.0, 0.0, 1.0 ) );
-	                }
-	*/
+	// not done for now due to side effects: a power curve drop, ft = lerp(ft, EnginePower / tmp, clamp(tmpV - 1, 0, 1))
+	// while tmpV > 1 and EnginePower < tmp
 }
 
 // the current of a diesel-electric vehicle's traction motors giving the moment [N m] of one motor
@@ -663,7 +649,7 @@ bool physics::Vehicle::dizel_EngageSwitch(double state)
 // *************************************************************************************************
 bool physics::Vehicle::dizel_EngageChange(double dt)
 {
-	double engagespeed = 0; // OK:boolean;
+	double engagespeed = 0;
 	bool DEC;
 
 	DEC = false;
@@ -680,14 +666,11 @@ bool physics::Vehicle::dizel_EngageChange(double dt)
 			DEC = true;
 			diesel.clutchPressure = diesel.clutchState;
 		}
-		// else OK:=false; //już jest false
 	}
 	else
 	{
 		diesel.clutchPressure = diesel.clutchPressure + engagespeed * dt * (diesel.clutchState - diesel.clutchPressure);
-		// OK:=false;
 	}
-	// dizel_EngageChange:=OK;
 	return DEC;
 }
 
@@ -854,10 +837,8 @@ bool physics::Vehicle::dizel_StartupCheck()
 	if (false == FuelPump.is_active || (EngineType == TEngineType::DieselEngine && RList[mainCtrlPos].R == 0.0))
 	{
 		engineisready = false;
-		//        if( FuelPump.start_type == start_t::manual ) {
-		// with manual pump control startup procedure is done only once per starter switch press
+		// the startup procedure is done once per starter switch press, whatever the fuel pump control (the manual-only check was dropped)
 		diesel.startupRequested = false;
-		//        }
 	}
 	// test the oil pump
 	if (false == OilPump.is_active || OilPump.pressure < OilPump.pressure_minimum)

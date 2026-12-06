@@ -276,7 +276,8 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
     }
     else if( asReplacableTexture != "none" ) {
         // the same skin is typically shared by lots of instances, and locating its files takes a couple dozen disk lookups.
-        // NOTE: only located skins are kept, so a missing one is still searched for each time, the way it used to be
+        // NOTE: only located skins are kept here. A missing one is searched for again, but TextureTest() keeps its misses for the
+        // scenario, so that search is cheap and no negative cache is needed on top of it
         static std::unordered_map<std::string, material_data> skins;
         auto const skinkey { Global.asCurrentTexturePath + '|' + asReplacableTexture };
         auto const lookup { skins.find( skinkey ) };
@@ -312,6 +313,15 @@ TAnimModel::is_keyword( std::string const &Token ) const {
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
+    if( true == Global.test.skip_assets() && false == ter ) {
+        // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
+        // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
+        // and the model is read for them when the first of these events gets its part (AddContainer()). with no light
+        // submodels known the lights events change nothing, there's nothing they'd be seen on
+        m_skintoken = texture;
+        m_deferredmodel = name;
+        return;
+    }
     if (!Init( name, texture ))
     {
         if (name != "notload")
@@ -582,6 +592,11 @@ void TAnimModel::draw_alone() {
 
 std::shared_ptr<TAnimContainer> TAnimModel::AddContainer(std::string const &Name)
 { // dodanie sterowania submodelem dla egzemplarza
+    if( ( pModel == nullptr ) && ( false == m_deferredmodel.empty() ) ) {
+        // the model of a test run without the assets, read now for its part an event animates (its layout only, see
+        // TModel3d::LoadFromBinFile())
+        pModel = TModelsManager::GetModel( std::exchange( m_deferredmodel, std::string{} ) );
+    }
     if (!pModel)
 		return nullptr;
     TSubModel *tsb = pModel->GetFromName(Name);

@@ -19,21 +19,7 @@ http://mozilla.org/MPL/2.0/.
 namespace physics
 {
 
-/* TODO: implement
-    // communication cable, exchanging control signals with adjacent vehicle
-    struct jumper_cable {
-    // types
-        using flag_pair = std::pair<bool, bool>;
-    // members
-        // booleans
-        // std::array<bool, 1> flags {};
-        // boolean pairs, exchanged data is swapped when connected to a matching end (front to front or back to back)
-        // TBD, TODO: convert to regular bool array for efficiency once it's working?
-        std::array<flag_pair, 1> flag_pairs {};
-        // integers
-        // std::array<int, 1> values {};
-    };
-*/
+// TODO: implement jumper_cable, the control cable exchanging signals with the adjacent vehicle (paired flags swap ends when front meets front or back meets back)
 // basic approximation of a generic device
 // TBD: inheritance or composition?
 struct basic_device
@@ -99,15 +85,44 @@ struct genset_device : public basic_device
 	double start_time{8.0}; // GensetStartTime, from the start request to running at idle [s]
 	double spinup_time{3.0}; // GensetSpinUpTime, time constant of the revolutions [s]
 	double traction_share{1.0}; // GensetPmaxRatio, part of the power the traction may take
+	double fuel_rate{250.0}; // GensetNomFuelConsRate, fuel burnt for its electric output [g/kWh]
+	double fuel_capacity{0.0}; // GensetFuelCapacity, its tank [l]; 0 = no tank, it never runs dry
 	// state
 	double timer{0.0}; // of the start [s]
 	bool is_cranking{false};
+	double target{0.0}; // the revolutions it heads for [rev/s]
+	double fuel_level{0.0}; // in its tank [l]
+	enum class fault_t
+	{
+		none,
+		fuel // ran dry
+	};
+	fault_t fault{fault_t::none}; // holds it stopped until its start request is taken back, with fuel in the tank
 	// ld outputs
 	double revolutions{0.0}; // [rev/s]
 	double voltage{0.0}; // [V]
+	double output{0.0}; // the electric power it gives the traction of its vehicle [kW]
+	double fuel_flow{0.0}; // [l/h]
+	double fuel_used{0.0}; // since the vehicle was loaded [l]
 	bool fitted() const { return power > 0.0; }
 	// the power the genset gives at its present revolutions [kW]
 	double available_power() const { return revolutions_max > 0.0 ? power * std::clamp(revolutions / revolutions_max, 0.0, 1.0) : 0.0; }
+	bool has_tank() const { return fuel_capacity > 0.0; }
+	bool has_fuel() const { return false == has_tank() || fuel_level > 0.0; }
+	// a tenth of the tank or less left
+	bool fuel_reserve() const { return has_tank() && fuel_level <= 0.1 * fuel_capacity; }
+	// the share of its power it gives, 0-1
+	double load() const { return power > 0.0 ? std::clamp(output / power, 0.0, 1.0) : 0.0; }
+	// the revolutions [rpm] its engine sound is mixed by, and the share of the volume factor of the sound, as a
+	// diesel-electric's: a quarter by the load, three quarters by the revolutions
+	double sound_rpm() const { return revolutions * 60.0; }
+	double sound_share() const { return revolutions_max > 0.0 ? 0.25 * load() + 0.75 * std::clamp(revolutions / revolutions_max, 0.0, 1.0) : 0.0; }
+	// its share of the climb from idle to full revolutions still ahead, 0-1
+	double rise() const { return is_active && revolutions_max > revolutions_idle ? std::clamp((target - revolutions) / (revolutions_max - revolutions_idle), 0.0, 1.0) : 0.0; }
+	// the smoke: how dark (the fill of a diesel engine, which the smoke sources of the model take), and the share of
+	// the spawn rate it adds; none unless it runs
+	double smoke_fill() const { return is_active ? std::clamp(0.2 + 0.35 * rise() + 0.5 * load(), 0.05, 1.0) : 0.0; }
+	double smoke_load() const { return is_active ? 0.2 + 0.8 * load() : 0.0; }
 };
 // basic approximation of a water pump
 struct water_pump : public basic_device
