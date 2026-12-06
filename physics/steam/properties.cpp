@@ -376,8 +376,10 @@ fluid superheated_from_energy_and_volume(double const Energy, double const Volum
 	auto pressure{Guess > 0.0 ? Guess : std::clamp(461.5 * 500.0 / Volume, pressure_min, pressure_max)};
 	auto superheat{50.0};
 	auto converged{false};
-	for (auto iteration{0}; iteration < iterations && !converged; ++iteration)
+	auto iteration{0};
+	while (iteration < iterations && !converged)
 	{
+		++iteration;
 		auto const here{superheated_residuals(pressure, superheat, Energy, Volume)};
 		converged = std::abs(here.volume) < 1.0e-9 && std::abs(here.energy) < 1.0e-7;
 		if (converged)

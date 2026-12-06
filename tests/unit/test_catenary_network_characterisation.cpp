@@ -91,8 +91,10 @@ std::string loaded(std::string const &Folder, std::string const &Tables, std::ve
 		auto const *definition{registry.find(symbol)};
 		text += "== " + symbol + "\n" + (definition != nullptr ? dump(*definition) : "  none\n");
 		for (auto error : errors) {
-			for (auto at{error.find(prefix)}; at != std::string::npos; at = error.find(prefix, at)) {
+			auto at{error.find(prefix)};
+			while (at != std::string::npos) {
 				error.replace(at, prefix.size(), "<data>/");
+				at = error.find(prefix, at);
 			}
 			text += "  error " + error + "\n";
 		}

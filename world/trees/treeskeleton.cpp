@@ -365,8 +365,10 @@ class grower
 		// the reach widens while no branch feels any point: a crown of clumps far from the stems still gets its branches
 		auto reach{influence};
 		auto const farthest{std::max(influence, 2.5f * (m_plan.crown_radius + m_plan.height))};
-		for (int round = 0; round < 500 && false == Attractors.empty() && nodes().size() < nodes_most; ++round)
+		int round = 0;
+		while (round < 500 && false == Attractors.empty() && nodes().size() < nodes_most)
 		{
+			++round;
 			pull.assign(nodes().size(), glm::vec3{0.f});
 			pulled.assign(nodes().size(), 0);
 			auto felt{false};
@@ -705,10 +707,12 @@ class grower
 		auto const per_stem{stems.size() == 1 ? 3 : 2};
 		for (auto const stem : stems)
 		{
-			for (int piece = 0; piece < per_stem && bones.size() < bones_most; ++piece)
+			int piece = 0;
+			while (piece < per_stem && bones.size() < bones_most)
 			{
 				pieces[stem].push_back(static_cast<int>(bones.size()));
 				bones.emplace_back();
+				++piece;
 			}
 		}
 		for (auto const branch : branches)

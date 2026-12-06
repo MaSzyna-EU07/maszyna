@@ -89,7 +89,8 @@ hit_outcome run_into(physics::Vehicle &Vehicle, VehicleEnd const End, double con
 	test::log_capture const log;
 	auto const steps{static_cast<int>(Seconds / Dt)};
 	auto done{false};
-	for (auto index{0}; index < steps && false == done; ++index) {
+	auto index{0};
+	while (index < steps && false == done) {
 		contact.gap = Gap;
 		Vehicle.buffer_stop_contact(Dt);
 		if (result.reported.empty() && contact.reported) {
@@ -97,6 +98,7 @@ hit_outcome run_into(physics::Vehicle &Vehicle, VehicleEnd const End, double con
 		}
 		Gap -= direction * Vehicle.V() * Dt;
 		done = Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) || (contact.pending.has_value() && direction * Vehicle.V() <= 0.0 && Gap > 0.2);
+		++index;
 	}
 	// once more, off the rails or off the stop
 	contact.gap = Gap;

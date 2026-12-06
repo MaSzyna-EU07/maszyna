@@ -108,7 +108,8 @@ walked walk(TTrack const &Switch, int const Path)
 	auto path{Path};
 	auto direction{1.0};
 	auto done{0.0};
-	for (int guard = 0; guard < 64 && track != nullptr && done < traceLength; ++guard)
+	int guard = 0;
+	while (guard < 64 && track != nullptr && done < traceLength)
 	{
 		auto const *segment{track->path_segment(path)};
 		if (segment == nullptr || segment->GetLength() <= 0.0)
@@ -125,6 +126,7 @@ walked walk(TTrack const &Switch, int const Path)
 		auto const end{direction > 0.0 ? 0 : 1};
 		path = next->eType == tt_Switch ? way_onto(*next, track, end) : 0;
 		track = next;
+		++guard;
 	}
 	return result;
 }

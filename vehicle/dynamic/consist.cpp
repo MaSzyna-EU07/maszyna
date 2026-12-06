@@ -105,13 +105,15 @@ addBrakePipes( TDynamicObject *vehicle, int coupler, double &pressureSum, double
 
     // ograniczenie do 300 na wypadek zapętlenia składu
     // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-    for (int i = 0; i < 300 && vehicle != nullptr; ++i)
+    int i = 0;
+    while (i < 300 && vehicle != nullptr)
     {
         pressureSum += vehicle->physics->brakePipe.Pressure() * vehicle->physics->Dim.L;
         lengthSum += vehicle->physics->Dim.L;
         if ((vehicle->physics->Couplers[coupler].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
             return; // nic nie ma już dalej podłączone
         vehicle = nextAlongCouplings( vehicle, coupler );
+        ++i;
     }
 }
 
