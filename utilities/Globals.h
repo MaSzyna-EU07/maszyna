@@ -153,6 +153,10 @@ struct global_settings {
     // with what the events changed of it kept, and loads anew when a vehicle comes near (simulation/regionrelease.h). not while a
     // script of the scenery runs. off: the regions loaded stay, as before
     bool world_regions_release{ true };
+    // the vehicles and the events draw from engines of their own, seeded from the frame and keyed by their names, rather than from
+    // the one of the run: in a test run without the assets, and with world.regions, where which of them are loaded (and since when)
+    // mustn't change what the others draw
+    bool own_draws() const { return test.skip_assets() || ( world_binary && world_regions ); }
     // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
     // worked out for 52 degrees north, 19 east, as always

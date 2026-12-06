@@ -2461,7 +2461,7 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
 void
 event_manager::update() {
 
-    auto const owndraws { Global.test.skip_assets() };
+    auto const owndraws { Global.own_draws() };
     if( owndraws ) {
         ++m_drawframe;
         m_drawruns.clear();
@@ -2761,7 +2761,7 @@ event_manager::CheckQuery() {
         if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
-            if( Global.test.skip_assets() ) {
+            if( Global.own_draws() ) {
                 // a test run without the assets: the run draws from an engine of its own, see m_drawframe
                 lazy_random_engine engine;
                 engine.seed[ 0 ] = own_draw_seed( m_drawframe, 3 );

@@ -210,6 +210,13 @@ existing data.
   shared with outside tracks. Nothing is let go of while a Lua script of the scenery runs. The log gets the lines
   `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
   synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
+- **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,
+  seeded from the run's seed and the frame and keyed by their names, as a test run without the assets already did; a
+  vehicle or a trainset loading draws from one keyed by the name of its vehicle. Before, a consist standing with no
+  driver in a region not loaded left out its draws, and every other vehicle got other random values (on
+  l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
+  are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
+  changes them.
 
 ## Data keys that need new data
 

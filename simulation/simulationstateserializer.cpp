@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
+#include "utilities/lazyrandom.h"
 #include "utilities/uuid.hpp"
 #include "version_info.h"
 #include <set>
@@ -1869,6 +1870,32 @@ state_serializer::deserialize_light( cParser &Input, scene::scratch_data &Scratc
 
 namespace {
 
+// with world.regions, the draws of Random() a vehicle or a trainset makes as it loads come from an engine of its own, keyed by the
+// name of the vehicle: which vehicles the regions loaded ahead of it, and whether it loads at the start or with its region later,
+// don't change what it draws, nor what the others draw after it
+class own_load_draws {
+public:
+    own_load_draws( std::string_view const Name, std::uint32_t const Phase ) {
+        if( false == ( Global.world_binary && Global.world_regions ) ) { return; }
+        // frame 0: the engines of the frames of the run (vehicle_table, event_manager) start at frame 1
+        m_engine.seed[ 0 ] = own_draw_seed( 0, Phase );
+        m_engine.seed[ 1 ] = own_draw_key( Name );
+        m_previous = thread_lazy_random_engine();
+        set_thread_lazy_random_engine( &m_engine );
+        m_active = true;
+    }
+    ~own_load_draws() {
+        if( m_active ) { set_thread_lazy_random_engine( m_previous ); }
+    }
+    own_load_draws( own_load_draws const & ) = delete;
+    own_load_draws &operator=( own_load_draws const & ) = delete;
+
+private:
+    lazy_random_engine m_engine;
+    lazy_random_engine *m_previous { nullptr };
+    bool m_active { false };
+};
+
 // moves the parser past the next token equal to Token straight in the text, the way skip_until() gets there token by token,
 // for the definitions a test run without the assets leaves out (the terrain, the decoration, the geometry of the switches in
 // the files included with parameters). returns: false, the parser left where it was, if the text can't be taken that way
@@ -1962,7 +1989,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     // type-based deserialization. not elegant but it'll do
     if( nodedata.type == "dynamic" ) {
 
-        auto *vehicle { deserialize_dynamic( Input, Scratchpad, nodedata ) };
+        auto *vehicle { [ this, &Input, &Scratchpad, &nodedata ]() {
+            own_load_draws const draws { nodedata.name, 5 };
+            return deserialize_dynamic( Input, Scratchpad, nodedata ); }() };
         // vehicle import can potentially fail
         if( vehicle == nullptr ) { return; }
 
@@ -2973,6 +3002,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
         return;
     }
 
+    own_load_draws const draws { Scratchpad.trainset.vehicles.front()->name(), 6 };
     std::size_t vehicleindex { 0 };
     for( auto *vehicle : Scratchpad.trainset.vehicles ) {
         // go through list of vehicles in the trainset, coupling them together and checking for potential driver
