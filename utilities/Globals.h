@@ -422,7 +422,8 @@ struct global_settings {
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
 	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be
-	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
+	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any, but with new and
+	// physics.collisions.road (below)
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
 	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,

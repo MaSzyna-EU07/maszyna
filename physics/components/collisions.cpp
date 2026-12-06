@@ -139,6 +139,10 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	// the legacy one, and so do the collisions of the road vehicles (the traffic of a scenery), with the legacy rule
 	auto const rails{TestFlag(CategoryFlag, 1) && TestFlag(othervehicle->CategoryFlag, 1)};
 	auto const crushing{Global.collisions == global_settings::collision_model::physical && rails};
+	// physics.collisions.road: two road vehicles on a lane, one running into the other: a bump keeps the legacy exchange of the
+	// momentum, a hit past the safe speed (the wreck speed of vehicle/roadcontact.h, 15 km/h too) makes wrecks of both
+	auto const roads{Global.collisions == global_settings::collision_model::physical && Global.collisions_road && false == TestFlag(CategoryFlag, 1) &&
+	                 false == TestFlag(othervehicle->CategoryFlag, 1)};
 	if (crushing && (thiscoupler.hit_handled || crush_hit(End, dt)))
 	{
 		return;
@@ -204,12 +208,18 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 			{
 				WriteLog("Bad driving: " + Name + " and " + othervehicle->Name + " collided with velocity " + to_string(velocitydifference, 0) + " km/h");
 			}
+			if (roads)
+			{
+				auto const why{std::format("{} and {} on a lane at {:.0f} km/h", Name, othervehicle->Name, velocitydifference)};
+				WreckOnRoad(why);
+				othervehicle->WreckOnRoad(why);
+			}
 
-			if (velocitydifference > SafeCollisionVelocity * (totalMass / othervehicle->totalMass))
+			if (false == roads && velocitydifference > SafeCollisionVelocity * (totalMass / othervehicle->totalMass))
 			{
 				Derail(COLLISION);
 			}
-			if (velocitydifference > SafeCollisionVelocity * (othervehicle->totalMass / totalMass))
+			if (false == roads && velocitydifference > SafeCollisionVelocity * (othervehicle->totalMass / totalMass))
 			{
 				othervehicle->Derail(COLLISION);
 			}
