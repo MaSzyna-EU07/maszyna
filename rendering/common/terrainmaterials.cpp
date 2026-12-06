@@ -87,6 +87,7 @@ enum class TextureState
 // reads and makes a texture which isn't ready; attempts: the frames the layer has waited for its textures
 TextureState prepareTexture(texture_source &source, int &attempts)
 {
+	using enum TextureState;
 	// a texture which is on the card already may have dropped its data after the upload (create() would refuse it then),
 	// one released by the sweep or never read has to be read first
 	if (source.data_state == resource_state::none)
@@ -95,15 +96,15 @@ TextureState prepareTexture(texture_source &source, int &attempts)
 		source.load();
 	}
 	if (source.data_state == resource_state::failed)
-		return TextureState::missing;
+		return missing;
 	if (false == source.create())
 	{
 		if (++attempts < copy_attempts)
-			return TextureState::awaited;
+			return awaited;
 		WriteLog("heightmap terrain: texture \"" + source.name + "\" isn't ready, the terrain goes without it");
-		return TextureState::missing; // waited long enough, the layer goes without it
+		return missing; // waited long enough, the layer goes without it
 	}
-	return TextureState::ready;
+	return ready;
 }
 
 } // namespace
