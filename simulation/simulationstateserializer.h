@@ -10,13 +10,34 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/parser.h"
+#include "world/worldlogiccache.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
+
+#include <chrono>
+#include <memory>
 
 namespace simulation {
 
 struct deserializer_state {
 	std::string scenariofile;
+	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of
+	// the tape it replays and their reader
+	parser_tape::writer recorder;
+	// the statements of the scenery on the tape being recorded, with their regions
+	world_logic_cache::statement_table statements;
+	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
+	// the tape, or of EU07_WORLD_REPLAY_ORDER), the place in it, the segment the reader is on, and the reader
+	world_logic_cache::statement_table replaytable;
+	std::vector<world_logic_cache::segment> segments;
+	std::vector<std::size_t> order;
+	std::size_t ordercursor { 0 };
+	std::size_t replaysegment { static_cast<std::size_t>( -1 ) };
+	parser_tape::reader replayer;
+	bool recording { false };
+	bool replaying { false };
+	// the settings the tape depends on besides the files (world/worldlogiccache.h)
+	world_logic_cache::load_settings cachesettings;
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;
@@ -26,6 +47,9 @@ struct deserializer_state {
 
 	deserializer_state(std::string const &File, cParser::buffertype const Type, const std::string &Path, bool const Loadtraction)
 	    : scenariofile(File), input(File, Type, Path, Loadtraction) { }
+	// replays the segments of the logic cache instead of reading the files
+	deserializer_state(std::string const &File, std::vector<world_logic_cache::segment> &&Segments)
+	    : scenariofile(File), segments(std::move(Segments)), replaying(true), input(replayer) { }
 };
 
 class state_serializer {
@@ -60,6 +84,14 @@ public:
 
 private:
 // methods
+    // the hash of this build for the logic cache
+    static std::uint64_t logic_cache_engine();
+    // the state of a scenery load: from its files, or from the tape of its logic cache (world.binary)
+    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain );
+    // the statement the keyword begins
+    void deserialize_statement( deserializer_state &State, std::string const &Token );
+    // replays the statements of the tape in the order of the state
+    bool deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );
@@ -101,7 +133,7 @@ private:
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
 	// makes model instance defined by a scenery file a part of the simulation
-	void insert_model( TAnimModel *Instance, cParser const &Input, std::size_t Line, scene::source_span const &Span );
+	bool insert_model( TAnimModel *Instance, cParser const &Input, std::size_t Line, scene::source_span const &Span );
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     sound_source * deserialize_sound( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     void init_time();
@@ -110,6 +142,15 @@ private:
     // transforms provided location by specifed rotation and offset
     glm::dvec3 transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad );
     void export_nodes_to_stream( std::ostream &, bool Dirty ) const;
+    // adds the node to its table. when the name is taken and the logic cache is being recorded, the regions of the two nodes are
+    // noted as bound (world_logic_cache::insert_binding), for the nodes which go into the region as their statement is read: the
+    // tracks, the traction, the memory cells, the sounds and the model instances. returns: false if the name was taken
+    template <typename Table_, typename Item_>
+    bool insert_named( Table_ &Table, Item_ *Item );
+
+// members
+    // the statement table of the logic cache being recorded, while deserialize_continue() runs; nullptr otherwise
+    world_logic_cache::statement_table *m_recording { nullptr };
 };
 
 } // simulation

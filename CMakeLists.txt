@@ -295,6 +295,9 @@ set(SOURCES
 "world/station.cpp"
 "application/application.cpp"
 "simulation/simulationtime.cpp"
+"simulation/memoryreport.cpp"
+"simulation/scenerychunks.cpp"
+"simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
@@ -409,6 +412,7 @@ set(SOURCES
 "scene/sceneterrain.cpp"
 "scene/heightmapterrain.cpp"
 "scene/scenemodelentries.cpp"
+"scene/scenerychunks.cpp"
 "simulation/simulationenvironment.cpp"
 "simulation/simulationstateserializer.cpp"
 "rendering/precipitation.cpp"
@@ -856,6 +860,8 @@ set(CORE_SOURCES
 "physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
+# the tape a scenery parser records and replays, for the cache of the world format
+"utilities/parsertape.cpp"
 "utilities/utilities.cpp"
 "utilities/workerpool.cpp"
 "utilities/hardwareinfo.cpp"
@@ -909,6 +915,15 @@ set(CORE_SOURCES
 "world/powerline_reader.cpp"
 "world/powerline_line.cpp"
 "world/eventconditions.cpp"
+# the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
+"world/worldgeometry.cpp"
+"world/worldtiles.cpp"
+# and the import of a flat scenery onto a curved body
+"world/worldimport.cpp"
+# and its cache files: the header, the name table, the directory of tiles and the tile blocks
+"world/worldcache.cpp"
+# and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
+"world/worldlogiccache.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"
@@ -919,6 +934,12 @@ set(CORE_SOURCES
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings)
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
+	# allows by default (docs/world-format-eu07.md, section 6). eu07_core passes eu07_settings on to what links it, so
+	# this reaches the whole game and the tests, not only eu07_core
+	target_compile_options(eu07_settings INTERFACE -ffp-contract=off)
+endif()
 set_target_properties(eu07_core PROPERTIES
 	ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	FOLDER "libraries")

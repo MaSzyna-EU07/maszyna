@@ -9,6 +9,7 @@
 #include "model/AnimModel.h"
 #include "application/application.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
 #include "simulation/scenerystations.h"
 #include "world/stationnames.h"
 #include "utilities/utilities.h"
@@ -135,17 +136,18 @@ void paint_paths(path_painter &Painter, std::vector<gfx::geometrybank_handle> co
 }
 
 // where the camera goes for a point of the map: over the track nearest to it, as high as a man's eyes over the rails, or at the
-// height the camera has where no track is near
+// height the camera has where no track is near. the point is of the plan the map is drawn in, and goes onto the body (the
+// point itself on the plane)
 glm::dvec3 teleport_target(glm::vec3 const &Point)
 {
 	// [m] of the eyes over the rails
 	constexpr double eye_height{1.8};
 	if (simulation::Region != nullptr)
 	{
-		if (glm::vec3 const nearest{simulation::Region->find_nearest_track_point(Point)}; false == glm::isnan(nearest.x))
-			return {Point.x, nearest.y + eye_height, Point.z};
+		if (glm::vec3 const nearest{simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{Point}))}; false == glm::isnan(nearest.x))
+			return world_geometry::plan_on_body(glm::dvec3{Point.x, world_geometry::height_above_body(glm::dvec3{nearest}) + eye_height, Point.z});
 	}
-	return {Point.x, Global.pCamera.Pos.y, Point.z};
+	return world_geometry::plan_on_body(glm::dvec3{Point.x, world_geometry::height_above_body(Global.pCamera.Pos), Point.z});
 }
 
 // updates the lamp opacities of a model; other renderers (vulkan) leave those of the last frame drawn
@@ -229,7 +231,7 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 float ui::map_panel::get_vehicle_rotation()
 {
 	const TDynamicObject *vehicle = simulation::Train->Dynamic();
-	glm::vec3 front = glm::dvec3(vehicle->VectorFront()) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
+	glm::vec3 front = world_geometry::plan_vector(glm::dvec3(vehicle->VectorFront())) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
 	glm::vec2 north_ptr(0.0f, 1.0f);
 	return glm::atan(front.z, front.x) - glm::atan(north_ptr.y, north_ptr.x);
 }
@@ -245,12 +247,11 @@ void ui::map_panel::collect_paths(glm::mat4 const &transform)
     m_colored_paths.highlighted.clear();
 	m_section_handles.clear();
 
-	for (int row = 0; row < scene::EU07_REGIONSIDESECTIONCOUNT; row++)
+	// every section the region has, row by row as the grid of 500 x 500 went
+	for (auto const &[key, section] : simulation::Region->all_sections())
 	{
-		for (int column = 0; column < scene::EU07_REGIONSIDESECTIONCOUNT; column++)
 		{
-			scene::basic_section *section = simulation::Region->get_section(row * scene::EU07_REGIONSIDESECTIONCOUNT + column);
-			if (section && frustum.sphere_inside(section->area().center, section->area().radius) > 0.f)
+			if (frustum.sphere_inside(world_geometry::plan_point(section->area().center), section->area().radius) > 0.f)
 			{
 				const gfx::geometrybank_handle handle = section->get_map_geometry();
 				if (handle != null_handle)
@@ -437,7 +438,8 @@ void ui::map_panel::go_to(station &Station)
 	if (Station.stops.empty())
 		return;
 	// the stops of the station one after another, at each click
-	glm::dvec3 const &stop{Station.stops[Station.next % Station.stops.size()]};
+	// in the plan the map is drawn in: the stop itself on the plane
+	auto const stop{world_geometry::plan_point(Station.stops[Station.next % Station.stops.size()])};
 	++Station.next;
 	Global.CameraTeleport = teleport_target(glm::vec3{stop});
 	// the map panned by hand goes over to the station; the other modes follow the camera or the vehicle anyway
@@ -457,7 +459,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		if (label.empty() || label == "none")
 			label = ToUpper(vehicle->name());
 
-		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(vehicle->GetPosition()), 1.0f);
+		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(world_geometry::plan_point(vehicle->GetPosition())), 1.0f);
 		if (glm::abs(ndc_pos.x) > 1.0f || glm::abs(ndc_pos.z) > 1.0f)
 			continue;
 
@@ -478,6 +480,8 @@ void ui::map_panel::render_contents()
         is_open = false;
         return;
     }
+    // the lines of the tracks, made the first time the map is drawn
+    simulation::Region->create_map_geometry();
 
 	{
 		float prev_zoom = zoom;
@@ -530,7 +534,7 @@ void ui::map_panel::render_contents()
 
 		transform = glm::rotate(transform, rotation, glm::vec3(0.0f, 1.0f, 0.0f));
 
-		glm::dvec3 position = simulation::Train->Dynamic()->GetPosition();
+		glm::dvec3 position = world_geometry::plan_point(simulation::Train->Dynamic()->GetPosition());
 		translate = glm::vec2(position.x, position.z) * -zoom;
 	}
 	if (mode == MODE_CAMERA)
@@ -545,7 +549,7 @@ void ui::map_panel::render_contents()
 
 		transform = glm::rotate(transform, rotation, glm::vec3(0.0f, 1.0f, 0.0f));
 
-		glm::dvec3 position = Global.pCamera.Pos;
+		glm::dvec3 position = world_geometry::plan_point(Global.pCamera.Pos);
 		translate = glm::vec2(position.x, position.z) * -zoom;
 	}
 
@@ -614,9 +618,8 @@ void ui::map_panel::render_contents()
         if (FreeFlyModeFlag && ImGui::IsMouseClicked(2)) {
             glm::vec3 world_pos = glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f);
 
-            Global.FreeCameraInit[0].x = world_pos.x;
-            Global.FreeCameraInit[0].y = Global.pCamera.Pos.y;
-            Global.FreeCameraInit[0].z = world_pos.z;
+            // picked in the plan, put on the body at the height the camera has above it
+            Global.FreeCameraInit[0] = world_geometry::plan_on_body(glm::dvec3{world_pos.x, world_geometry::height_above_body(Global.pCamera.Pos), world_pos.z});
         }
 		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 		{
@@ -645,9 +648,10 @@ void ui::map_panel::render_contents()
 					handle_map_object_click(*this, objects.begin()->second);
 				else
 				{
-					glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_pos);
+					glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{world_pos.x, 0.0, world_pos.z}));
+					auto const nearestplan{glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}))};
 					if (!glm::isnan(nearest.x)
-					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearest.x, nearest.z)) < 60.0f)
+					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearestplan.x, nearestplan.z)) < 60.0f)
 						register_popup(std::make_unique<obstacle_insert_window>(*this, std::move(nearest)));
 				}
 			}
@@ -909,7 +913,7 @@ void ui::obstacle_insert_window::render_content()
 
 			auto obstacle = std::make_shared<map::obstacle>();
 			obstacle->name = entry.first;
-			obstacle->location = m_position;
+			obstacle->location = world_geometry::plan_point(m_position);
 			obstacle->model_name = name;
 
 			std::vector<gfx::basic_vertex> vertices;
