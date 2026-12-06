@@ -113,7 +113,8 @@ def main():
 
     summary = Summary()
     if args.from_log:
-        lines = Path(args.from_log).read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR: the log the user names, read by a tool they run
+        # Sonar S8707: a false positive, the log the user names, read by a tool they run
+        lines = Path(args.from_log).read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR
         for line in lines:
             summary.take(line)
         summary.report(args.limit)
@@ -147,8 +148,9 @@ def main():
     log_path = Path(args.log) if args.log else build_dir / "agent-build.log"
     started = time.monotonic()
     tail = deque(maxlen=30)
-    with open(log_path, "w", encoding="utf-8", errors="replace") as log:  # NOSONAR: the user's own log path
-        process = subprocess.Popen(command, cwd=REPO, env=env, stdout=subprocess.PIPE,  # NOSONAR: cmake as an argument list, no shell
+    # Sonar S8707 and S8705: false positives, the user's own log path, and cmake started as an argument list, with no shell
+    with open(log_path, "w", encoding="utf-8", errors="replace") as log:  # NOSONAR
+        process = subprocess.Popen(command, cwd=REPO, env=env, stdout=subprocess.PIPE,  # NOSONAR
                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         for line in process.stdout:
             log.write(line)

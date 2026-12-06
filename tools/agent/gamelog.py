@@ -47,7 +47,8 @@ def main():
     path = Path(args.path)
     if path.is_dir():
         path = newest_log(path)
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR: the log the user names, read by a tool they run
+    # Sonar S8707: a false positive, the log the user names, read by a tool they run
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR
 
     grep = re.compile(args.grep, re.IGNORECASE) if args.grep else None
     groups = {"ERRORS": {}, "WARNINGS": {}}

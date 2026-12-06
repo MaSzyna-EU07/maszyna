@@ -153,6 +153,9 @@ def main():
     out = Path(args.out).resolve() if args.out else Path(tempfile.gettempdir()) / f"eu07-selftest-{stamp}"
     if out.is_relative_to(game):
         sys.exit("--out has to be outside the game folder")
+    if out.is_dir() and any(out.iterdir()):
+        # checked before anything is copied into the game folder; a folder of an earlier run would mix with this one
+        sys.exit(f"--out {out} is not empty")
     out.mkdir(parents=True, exist_ok=True)
 
     shots = game / f"zz_agent_shots_{stamp}"  # relative in the settings: a path with spaces wouldn't parse
@@ -238,6 +241,12 @@ def main():
             # the copy and what the game made of it (the binary cache .sbt)
             for own in scenery_dir.glob(f"{copy.stem}.*"):
                 own.unlink(missing_ok=True)
+            # the heightmap terrain the editor saves for the copy (editorTerrainStreamer: terrain/<scenery stem>)
+            terrain = game / "terrain" / copy.stem
+            if terrain.is_dir():
+                if args.allow_save:
+                    shutil.copytree(terrain, out / "saved" / "terrain" / copy.stem, dirs_exist_ok=True)
+                shutil.rmtree(terrain, ignore_errors=True)
             changed = [p for p in changed if not p.name.startswith(copy.stem + ".")]
         for shot in shots.glob("*"):
             move_out(shot, out / shot.name)

@@ -18,7 +18,8 @@ python tools/agent/selftest.py --script <case.txt> --scenery <file under scenery
 - Give the shell call a timeout longer than `--timeout` (the default of a Bash call is 120 s), or run it in the background.
 - A `save` patches the files the scenery includes, not only the copy. A script with `save` (or `layermerge`,
   `terrainconvert`, `btfcheck`) runs only with `--allow-save`: the included files are backed up and put back afterwards,
-  what the run wrote is in `<out>/saved/`. A changed scenery file the script couldn't put back is listed as NOT restored.
+  what the run wrote is in `<out>/saved/`, the terrain the editor saved for the copy (`terrain/<copy>/`) too, before it is
+  deleted. A changed scenery file the script couldn't put back is listed as NOT restored. `--out` has to be empty or new.
 - Commands: the comment at the top of `application/editormodeselftest.cpp` (grep it, don't read the file whole). Leave
   `wait 15` after a `screenshot` before any click, and end the script with `quit`.
 - Look at the screenshots with Read only as needed; crop or name the region you check.
