@@ -122,12 +122,36 @@ bool letter(char const c)
 	return (byte >= 0x80) || (std::isalpha(byte) != 0);
 }
 
-// a part of the list in a word of the name (the words are what is between the characters which aren't letters: the slashes of the
-// folders, _, -, ., the digits). the word starts with the part and goes on by at most a few letters, the endings (trawa, stawy,
-// rzeki, trawnik), not a word which only has it inside or goes on into another one (podstawa, przekaznik, polerowany)
-template <std::size_t Count> bool hasAny(std::string_view const name, std::array<std::string_view, Count> const &parts)
+// a part of the list anywhere in the name: the names which keep the insects away (an exclusion which matches too much costs nothing,
+// one which matches too little puts insects on the snow)
+template <std::size_t Count> bool containsAny(std::string_view const name, std::array<std::string_view, Count> const &parts)
 {
+	return std::ranges::any_of(parts, [name](std::string_view const part) { return name.find(part) != std::string_view::npos; });
+}
+
+// a part in a word of the name. a long part anywhere in it (grassdarkgreen, kostkagrass, waterlilies); a short one, the polish
+// stems, at its start only (not podstawa, zastaw, przekaznik), and pole, staw, rzek and laka going on by at most a few letters, the
+// endings (stawy, rzeki, polem), not into another word (polerowany)
+bool partOf(std::string_view const word, std::string_view const part)
+{
+	constexpr std::size_t shortPart{4};
 	constexpr std::size_t ending{4};
+	std::array<std::string_view, 4> constexpr stems{"pole", "staw", "rzek", "laka"};
+	if (part.size() > shortPart)
+	{
+		return word.find(part) != std::string_view::npos;
+	}
+	if (false == word.starts_with(part))
+	{
+		return false;
+	}
+	return (std::ranges::find(stems, part) == stems.end()) || (word.size() <= part.size() + ending);
+}
+
+// a part of the list in a word of the name (the words are what is between the characters which aren't letters: the slashes of
+// the folders, _, -, ., the digits)
+template <std::size_t Count> bool inAWord(std::string_view const name, std::array<std::string_view, Count> const &parts)
+{
 	std::size_t start{0};
 	while (start < name.size())
 	{
@@ -141,8 +165,7 @@ template <std::size_t Count> bool hasAny(std::string_view const name, std::array
 			++end;
 		}
 		auto const word{name.substr(start, end - start)};
-		if ((false == word.empty()) &&
-		    std::ranges::any_of(parts, [word](std::string_view const part) { return word.starts_with(part) && (word.size() <= part.size() + ending); }))
+		if ((false == word.empty()) && std::ranges::any_of(parts, [word](std::string_view const part) { return partOf(word, part); }))
 		{
 			return true;
 		}
@@ -157,26 +180,26 @@ std::string lowered(std::string name)
 	return name;
 }
 
-// the kind of a material by the words of the name of its file: -1 neither, 0 grass, 1 water. not the snow, nor the names of the
-// words which only start alike (nastawnia, przewody, driver, topola); the banks of the water are grass, the plowed fields nothing
+// the kind of a material by the name of its file: -1 neither, 0 grass, 1 water. not the snow, nor the names which only have the
+// words in them (nastawnia, przewody, driver, topola, watertower); the banks of the water are grass, the plowed fields nothing
 int materialKind(std::string_view const name)
 {
-	std::array<std::string_view, 8> constexpr notInsects{"snow", "snieg", "zima", "winter", "nastaw", "przewod", "driver", "topol"};
+	std::array<std::string_view, 9> constexpr notInsects{"snow", "snieg", "zima", "winter", "nastaw", "przewod", "driver", "topol", "tower"};
 	std::array<std::string_view, 11> constexpr water{"water", "woda", "wody", "rzek", "river", "staw", "jezior", "lake", "pond", "bagn", "swamp"};
 	std::array<std::string_view, 2> constexpr banks{"bank", "brzeg"};
 	std::array<std::string_view, 6> constexpr grass{"grass", "traw", "laka", "meadow", "field", "pole"};
 	std::array<std::string_view, 2> constexpr plowed{"plowed", "orane"};
-	if (hasAny(name, notInsects))
+	if (containsAny(name, notInsects))
 	{
 		return -1;
 	}
-	if (hasAny(name, water))
+	if (inAWord(name, water))
 	{
-		return hasAny(name, banks) ? 0 : 1;
+		return containsAny(name, banks) ? 0 : 1;
 	}
-	if (hasAny(name, grass))
+	if (inAWord(name, grass))
 	{
-		return hasAny(name, plowed) ? -1 : 0;
+		return containsAny(name, plowed) ? -1 : 0;
 	}
 	return -1;
 }
@@ -187,15 +210,15 @@ int modelKind(std::string_view const name)
 	std::array<std::string_view, 4> constexpr winter{"snow", "snieg", "zima", "winter"};
 	std::array<std::string_view, 4> constexpr reeds{"sitow", "trzcin", "reed", "palka"};
 	std::array<std::string_view, 9> constexpr grass{"grass", "traw", "turzyc", "laka", "meadow", "chwast", "zboz", "kwiat", "flower"};
-	if (hasAny(name, winter))
+	if (containsAny(name, winter))
 	{
 		return -1;
 	}
-	if (hasAny(name, reeds))
+	if (inAWord(name, reeds))
 	{
 		return 1;
 	}
-	return hasAny(name, grass) ? 0 : -1;
+	return inAWord(name, grass) ? 0 : -1;
 }
 
 // the share of the insects in a season of the year
