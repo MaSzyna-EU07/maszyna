@@ -393,6 +393,8 @@ void TDynamicObject::begin_off_track() {
     shape.width = physics->Dim.W > 0.5 ? physics->Dim.W : 3.0;
     // a height up to 2 m in the definition is the height of the floor, the older meaning of the key
     shape.height = physics->Dim.H > 2.0 ? physics->Dim.H : 4.0;
+    shape.centre_of_gravity = physics->centre_of_gravity();
+    shape.contact_spacing = derailment::contact_spacing( physics->TrackW );
     if( false == TestFlag( physics->CategoryFlag, 1 ) ) {
         // a road vehicle (a wreck of a road collision): no buffers, which the footprint takes off the length, and its own
         // height, of a car under 2 m
@@ -405,8 +407,6 @@ void TDynamicObject::begin_off_track() {
         shape.contact_spacing = 0.85 * shape.width;
         shape.centre_of_gravity = 0.38 * shape.height;
     }
-    shape.centre_of_gravity = physics->centre_of_gravity();
-    shape.contact_spacing = derailment::contact_spacing( physics->TrackW );
     shape.base = std::max( static_cast<double>( fAxleDist ), 1.0 );
     shape.mass = physics->TotalMass();
 
