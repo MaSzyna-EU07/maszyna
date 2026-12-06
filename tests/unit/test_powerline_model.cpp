@@ -134,16 +134,17 @@ TEST_CASE("power line model: a steel pole on a flange stands on its foundation, 
 	auto const [shaftLow, shaftHigh]{heights(mesh(flange.model, "pole"))};
 	CHECK(shaftLow == doctest::Approx(0.0));
 	CHECK(shaftHigh == doctest::Approx(8.0));
-	// the top of the foundation level with the ground, 0.3 m square, drawn down into it; the plate round the bolts on it
+	// the top of the foundation 2 cm over the ground (not in its plane), 0.3 m square, drawn down into it; the plate round the
+	// bolts on it
 	auto const &foundation{mesh(flange.model, "foundation")};
 	auto const [footLow, footHigh]{heights(foundation)};
 	CHECK(footLow == doctest::Approx(-0.5));
-	CHECK(footHigh == doctest::Approx(0.0));
+	CHECK(footHigh == doctest::Approx(0.02));
 	CHECK(std::abs(widest(foundation)) == doctest::Approx(0.15));
 	auto const &plate{mesh(flange.model, "fittings")};
 	auto const [plateLow, plateHigh]{heights(plate)};
-	CHECK(plateLow == doctest::Approx(0.0));
-	CHECK(plateHigh == doctest::Approx(0.02));
+	CHECK(plateLow == doctest::Approx(0.02));
+	CHECK(plateHigh == doctest::Approx(0.04));
 	CHECK(std::abs(widest(plate)) == doctest::Approx(0.15)); // 200 mm between the bolts and 50 mm past them each way
 	// a flange pole isn't set in the ground: a depth of the editor is refused, none at all taken
 	auto const deeper{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "S-80PC-3", .depth = 1.0})};
@@ -190,6 +191,24 @@ TEST_CASE("power line model: a steel pole carries its arms on its head, its shaf
 	}
 	auto const concrete{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::lighting, .code = "EOP10,5/2,5"})};
 	CHECK(mesh(pole.model, "pole").colour != mesh(concrete.model, "pole").colour);
+}
+
+TEST_CASE("power line model: a park pole lower than the clearance over the ground carries its luminaire on its head")
+{
+	// the four steel poles under 4 m, on a flange and set in the ground: the clearance over the ground is for what hangs beside a
+	// pole, not for the lamp on the head of one carrying no conductors
+	auto const catalogue{realCatalogue()};
+	auto const lowest{catalogue.ClearanceHeight("fittings_ground").value()};
+	for (auto const *const code : {"SSO60/30/3P", "SSO60/35/3P", "SSO60/30/3", "SSO60/35/3"})
+	{
+		INFO(code);
+		auto const pole{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = code, .lamps = {{"W1-50/0", "SGS102-150", 0.0}}})};
+		REQUIRE(pole.error.empty());
+		CHECK(pole.height < lowest);
+		REQUIRE(pole.feet.size() == 1);
+		CHECK(pole.feet.front().y == doctest::Approx(pole.height));
+		CHECK(pole.model.Lights().size() == 1);
+	}
 }
 
 TEST_CASE("power line model: a ZN pole is open between its branches")

@@ -696,13 +696,14 @@ void Catalog::addEmbedment(Line &Entry)
 {
 	Embedment embedment;
 	embedment.info = Entry.info();
-	if (auto const family{familyOf(embedment.info.code)}; family.has_value())
+	// a steel pole is set as deep as its maker says (pole_steel depth=), so an embedment of its family would be read past
+	if (auto const family{familyOf(embedment.info.code)}; family.has_value() && *family != PoleFamily::steel)
 	{
 		embedment.family = *family;
 	}
 	else
 	{
-		Entry.error(std::format("embedment {}: the family is spun, zn, lighting or steel", embedment.info.code));
+		Entry.error(std::format("embedment {}: the family is spun, zn or lighting", embedment.info.code));
 	}
 	embedment.depth = Entry.positive("depth", 1.0);
 	if (Entry.failed)

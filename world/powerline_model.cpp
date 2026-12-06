@@ -41,6 +41,9 @@ double constexpr buriedShown{0.5};
 // this far past them each way, and this thick (metres)
 double constexpr plateMargin{0.05};
 double constexpr plateThickness{0.02};
+// how far the top of the foundation of a flange pole stands over the ground, as such foundations do: not in its plane, where
+// the two would flicker against each other (metres)
+double constexpr foundationProud{0.02};
 // sides of a round pole and of a tube of an arm
 int constexpr poleSides{16};
 int constexpr tubeSides{8};
@@ -157,14 +160,15 @@ void squareBlock(t3d::Builder const &Builder, double const Side, double const Bo
 	               glm::dvec3{half, Top, -half}, glm::dvec3{half, Top, half}, glm::dvec3{-half, Top, half}});
 }
 
-// the foot of a steel pole on a flange: the square top of its foundation level with the ground, drawn down into it as far as
-// the butt of a pole set in the ground is, and the plate on it round the bolts
+// the foot of a steel pole on a flange: the square top of its foundation a little over the ground, drawn down into it as far
+// as the butt of a pole set in the ground is, and the plate on it round the bolts. The shaft still starts at the ground, inside
+// the foundation, so the pole stands as high as its maker says
 void buildFlange(t3d::Model &Model, SteelPole const &Pole)
 {
 	t3d::Builder const foundation{Model.Mesh("foundation", "pole", {}, concrete), 1.0};
-	squareBlock(foundation, Pole.plinth, -buriedShown, 0.0);
+	squareBlock(foundation, Pole.plinth, -buriedShown, foundationProud);
 	t3d::Builder const plate{Model.Mesh("fittings", "pole", {}, steel), 1.0};
-	squareBlock(plate, Pole.bolts + 2.0 * plateMargin, 0.0, plateThickness);
+	squareBlock(plate, Pole.bolts + 2.0 * plateMargin, foundationProud, foundationProud + plateThickness);
 }
 
 // a block of the pole between two heights (y from the ground), the section of each end given
@@ -433,7 +437,13 @@ std::optional<double> clearance(Catalog const &Catalogue, std::string_view Key, 
 	return height;
 }
 
-// the lamps of the pole, each on its arm on the side of the pole (a lighting pole without fittings: on its head), clear
+// the lamps stand on the head of the pole: a lighting or a steel pole carrying no conductors
+bool lampsOnHead(PoleSpec const &Spec, BuiltPole const &Pole)
+{
+	return (Spec.family == PoleFamily::lighting || Spec.family == PoleFamily::steel) && Pole.attachments.empty();
+}
+
+// the lamps of the pole, each on its arm on the side of the pole (on its head when lampsOnHead()), clear
 // below the conductors; false and the error of the pole set when one can't be
 bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile const &Profile, BuiltPole &Pole)
 {
@@ -446,7 +456,7 @@ bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile cons
 		Pole.error = "the photometry isn't in the catalogue";
 		return false;
 	}
-	auto const onHead{(Spec.family == PoleFamily::lighting || Spec.family == PoleFamily::steel) && Pole.attachments.empty()};
+	auto const onHead{lampsOnHead(Spec, Pole)};
 	// the highest the top of an arm with its luminaire may be: clear below the lowest conductor
 	std::optional<double> clearTop;
 	if (false == Pole.attachments.empty())
@@ -487,10 +497,12 @@ bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile cons
 	return true;
 }
 
-// nothing fixed to the pole is lower over the ground than the clearance of the catalogue
-bool clearOfGround(Catalog const &Catalogue, std::string const &Code, BuiltPole &Pole)
+// nothing fixed to the pole is lower over the ground than the clearance of the catalogue. The lamps on the head of a pole
+// carrying no conductors are left out: the clearance is for what hangs beside a pole over where things pass, and a park pole
+// carries its lamp at 3 m
+bool clearOfGround(Catalog const &Catalogue, PoleSpec const &Spec, BuiltPole &Pole)
 {
-	if (Pole.attachments.empty() && Pole.feet.empty())
+	if (Pole.attachments.empty() && (Pole.feet.empty() || lampsOnHead(Spec, Pole)))
 	{
 		return true;
 	}
@@ -502,7 +514,7 @@ bool clearOfGround(Catalog const &Catalogue, std::string const &Code, BuiltPole 
 	auto const below = [&lowest](glm::dvec3 const &Point) { return Point.y < *lowest; };
 	if (std::ranges::any_of(Pole.attachments, below) || std::ranges::any_of(Pole.feet, below))
 	{
-		Pole.error = std::format("the pole {} set {} m deep has its fittings lower than {} m over the ground", Code, Pole.depth, *lowest);
+		Pole.error = std::format("the pole {} set {} m deep has its fittings lower than {} m over the ground", Spec.code, Pole.depth, *lowest);
 		return false;
 	}
 	return true;
@@ -616,7 +628,7 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked)
 	{
 		built = buildCrossarm(pole.model, Catalogue, spec.fittingCode, pole);
 	}
-	built = built && buildLamps(Catalogue, spec, *profile, pole) && clearOfGround(Catalogue, spec.code, pole) && finiteText(pole);
+	built = built && buildLamps(Catalogue, spec, *profile, pole) && clearOfGround(Catalogue, spec, pole) && finiteText(pole);
 	if (false == built)
 	{
 		pole.model = t3d::Model{};

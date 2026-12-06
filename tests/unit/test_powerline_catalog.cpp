@@ -389,6 +389,17 @@ TEST_CASE("power line catalogue: counts are whole numbers, not rounded into one"
 	CHECK(catalogue.ZnPoles()[1].openings == 0);
 }
 
+TEST_CASE("power line catalogue: an embedment of the steel poles is reported, as a steel pole is set as deep as its maker says")
+{
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource("embedment steel depth=1.5 src=a\n"
+	                           "embedment spun depth=2.0 src=a\n"));
+	REQUIRE(catalogue.Errors().size() == 1);
+	CHECK(catalogue.Errors().front().text.find("spun, zn or lighting") != std::string::npos);
+	CHECK_FALSE(catalogue.EmbedmentDepth(powerline::PoleFamily::steel).has_value());
+	CHECK(catalogue.EmbedmentDepth(powerline::PoleFamily::spun).value() == doctest::Approx(2.0));
+}
+
 TEST_CASE("power line catalogue: a steel pole without its mount, on a foundation its bolts don't fit, or narrower at the foot is reported")
 {
 	auto const tail{std::string{" height=8 top=60 base=160 wall=3 mass=70 src=a\n"}};
