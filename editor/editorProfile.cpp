@@ -250,7 +250,7 @@ class Checker
 	std::vector<issue> run();
 
   private:
-	void add(bool const Error, int const Point, double const Chainage, std::string Text) { result.push_back({Error, Point, Chainage, std::move(Text)}); }
+	void add(bool const Error, int const Point, double const Chainage, std::string Text) { result.emplace_back(Error, Point, Chainage, std::move(Text)); }
 	void spacingAndGrades();
 	void changesOfGrade();
 	void breakOnSwitches(std::size_t const K);
@@ -1143,7 +1143,7 @@ void GroundFit::holdHeights()
 	{
 		auto const at{std::clamp((bound.chainage - origin) / step, 0.0, static_cast<double>(nodes - 1))};
 		auto const within{std::min(nodes - 2, static_cast<std::size_t>(at))};
-		bounds.push_back({within, at - static_cast<double>(within), std::min(bound.low, bound.high), std::max(bound.low, bound.high), bound.yielding});
+		bounds.emplace_back(within, at - static_cast<double>(within), std::min(bound.low, bound.high), std::max(bound.low, bound.high), bound.yielding);
 	}
 	// the bounds which contradict each other about one place, as of two crossovers into lines fitted apart in height, hold as far
 	// as both can: the line keeps between them. Held both, it would tear itself apart over them

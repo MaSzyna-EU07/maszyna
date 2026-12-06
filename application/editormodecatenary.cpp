@@ -1082,7 +1082,7 @@ void catenary_editor::catenary_gantry_shift(glm::dvec2 const &Shift)
 	}
 	if (record)
 		for (auto const &[index, before] : hangers)
-			tool.undo.push_back({tool.group, false, index, before, std::nullopt, false});
+			tool.undo.emplace_back(tool.group, false, index, before, std::nullopt, false);
 	for (auto const &[span, before] : spans)
 	{
 		auto moved{before};
@@ -1651,7 +1651,7 @@ void catenary_editor::catenary_apply(catenary_spot const &Spot)
 	// dragging a slider changes it many times: all of that is taken back at once
 	if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || last.group != tool.slider_group || tool.slider != 1 || last.chain || last.index != index || last.removed || false == last.before.has_value())
 	{
-		tool.undo.push_back({++tool.group, false, index, *current, std::nullopt, false});
+		tool.undo.emplace_back(++tool.group, false, index, *current, std::nullopt, false);
 		tool.slider_group = tool.group;
 		tool.slider = 1;
 	}
@@ -1713,7 +1713,7 @@ void catenary_editor::catenary_copy(std::vector<std::size_t> const &Targets)
 		data.has_spread = current->has_spread;
 		data.shared_pole = current->shared_pole;
 		std::ranges::copy(current->spread, data.spread);
-		tool.undo.push_back({tool.group, false, index, *current, std::nullopt, false});
+		tool.undo.emplace_back(tool.group, false, index, *current, std::nullopt, false);
 		catenary_scene_update(index, data);
 		tool.spots[index] = spot;
 		tool.spots[index].data = data;
@@ -1761,7 +1761,7 @@ bool catenary_editor::catenary_restagger(std::size_t const Index, double const S
 	data.has_spread = current->has_spread;
 	data.shared_pole = current->shared_pole;
 	std::ranges::copy(current->spread, data.spread);
-	tool.undo.push_back({Group, false, Index, *current, std::nullopt, false});
+	tool.undo.emplace_back(Group, false, Index, *current, std::nullopt, false);
 	catenary_scene_update(Index, data);
 	tool.spots[Index] = spot;
 	tool.spots[Index].data = data;
@@ -1885,7 +1885,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 	if (chain == nullptr || members.size() < 2)
 		return report;
 	auto const network{chain->type.empty() ? panel_network() : chain->type};
-	auto const add = [&](std::size_t const Pole, std::string const &Text, bool const Error) { report.issues.push_back({Pole, Text, Error}); };
+	auto const add = [&](std::size_t const Pole, std::string const &Text, bool const Error) { report.issues.emplace_back(Pole, Text, Error); };
 	auto const named = [](std::size_t const Index) {
 		auto const *data{catenary_scene_get(Index)};
 		return data != nullptr && false == data->name.empty() ? data->name : std::string{"-"};
@@ -2164,7 +2164,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 	auto const index{catenary_scene_add(file, data)};
 	tool.spots[index] = Spot;
 	tool.spots[index].data = data;
-	tool.undo.push_back({tool.group, false, index, std::nullopt, std::nullopt, false});
+	tool.undo.emplace_back(tool.group, false, index, std::nullopt, std::nullopt, false);
 	tool.selected = -1;
 	// the swap and the span typed were for this pole
 	tool.zigzag_flip = false;
@@ -2181,7 +2181,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 		if (auto const *chain{catenary_chain_get(static_cast<std::size_t>(insert.chain))}; chain != nullptr && insert.after + 1 < chain->suspensions.size())
 		{
 			auto changed{*chain};
-			tool.undo.push_back({tool.group, true, static_cast<std::size_t>(insert.chain), std::nullopt, *chain, false});
+			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(insert.chain), std::nullopt, *chain, false);
 			changed.suspensions.insert(changed.suspensions.begin() + static_cast<std::ptrdiff_t>(insert.after + 1), data.name);
 			auto const name{changed.name};
 			catenary_chain_update(static_cast<std::size_t>(insert.chain), changed);
@@ -2199,14 +2199,14 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 		if (previousdata.name.empty())
 		{
 			// a pole from before the editor had no name, a chain needs it
-			tool.undo.push_back({tool.group, false, static_cast<std::size_t>(tool.last), previousdata, std::nullopt, false});
+			tool.undo.emplace_back(tool.group, false, static_cast<std::size_t>(tool.last), previousdata, std::nullopt, false);
 			previousdata.name = catenary_scene_new_name(file);
 			catenary_scene_update(static_cast<std::size_t>(tool.last), previousdata);
 		}
 		if (auto const *chain{tool.chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(tool.chain)) : nullptr}; chain != nullptr && catenary_chain_file(static_cast<std::size_t>(tool.chain)) == file)
 		{
 			auto changed{*chain};
-			tool.undo.push_back({tool.group, true, static_cast<std::size_t>(tool.chain), std::nullopt, *chain, false});
+			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(tool.chain), std::nullopt, *chain, false);
 			if (tool.append)
 				changed.suspensions.push_back(data.name);
 			else
@@ -2225,7 +2225,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 			created.suspensions = {previousdata.name, data.name};
 			tool.chain = static_cast<int>(catenary_chain_add(file, created));
 			tool.append = true;
-			tool.undo.push_back({tool.group, true, static_cast<std::size_t>(tool.chain), std::nullopt, std::nullopt, false});
+			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(tool.chain), std::nullopt, std::nullopt, false);
 		}
 		tool.chain_selected = tool.chain;
 	}
@@ -2314,7 +2314,7 @@ void catenary_editor::catenary_anchor_cantilever_place(catenary_spot const &Spot
 	auto const added{catenary_scene_add(file, data)};
 	tool.spots[added] = Spot;
 	tool.spots[added].data = data;
-	tool.undo.push_back({tool.group, false, added, std::nullopt, std::nullopt, false});
+	tool.undo.emplace_back(tool.group, false, added, std::nullopt, std::nullopt, false);
 	// the anchor on the pole of the cantilever: the cantilever stands it now, the anchor goes with it
 	catenary_change change;
 	change.group = tool.group;
@@ -2343,7 +2343,7 @@ void catenary_editor::catenary_umbrella_place(catenary_spot const &Spot)
 	++tool.group;
 	auto const file{catenary_scene_file_of(from)};
 	auto sourcedata{*source};
-	tool.undo.push_back({tool.group, false, from, sourcedata, std::nullopt, false});
+	tool.undo.emplace_back(tool.group, false, from, sourcedata, std::nullopt, false);
 	if (sourcedata.name.empty())
 		sourcedata.name = catenary_scene_new_name(file); // a pole from before the editor had no name
 	// a name of the umbrella no other suspension has
@@ -2370,7 +2370,7 @@ void catenary_editor::catenary_umbrella_place(catenary_spot const &Spot)
 	auto const index{catenary_scene_add(file, data)};
 	tool.spots[index] = Spot;
 	tool.spots[index].data = data;
-	tool.undo.push_back({tool.group, false, index, std::nullopt, std::nullopt, false});
+	tool.undo.emplace_back(tool.group, false, index, std::nullopt, std::nullopt, false);
 	catenary_select(static_cast<int>(index));
 	tool.status = format(STR_C("Umbrella %s: the second cantilever (card %d execution %d, A = %.2f m) on pole %s of %s; hang its wires with the button below or C"), name.c_str(), Spot.card, data.execution, Spot.reach, data.pole_type.c_str(), sourcedata.name.c_str());
 	if (catenary_scene_parts(index) == 0)
@@ -2447,7 +2447,7 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	}
 	++tool.group;
 	auto const file{catenary_scene_file_of(Index)};
-	tool.undo.push_back({tool.group, false, Index, sourcedata, std::nullopt, false});
+	tool.undo.emplace_back(tool.group, false, Index, sourcedata, std::nullopt, false);
 	auto first{spots[0].data};
 	first.name = sourcedata.name.empty() ? catenary_scene_new_name(file) : sourcedata.name;
 	first.range_max = sourcedata.range_max;
@@ -2476,7 +2476,7 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	auto const added{catenary_scene_add(file, second)};
 	tool.spots[added] = spots[1];
 	tool.spots[added].data = second;
-	tool.undo.push_back({tool.group, false, added, std::nullopt, std::nullopt, false});
+	tool.undo.emplace_back(tool.group, false, added, std::nullopt, std::nullopt, false);
 	catenary_select(static_cast<int>(added));
 	tool.status = format(STR_C("Spread cantilevers %s on console %s: %s and %s, %.2f m apart; give each its chain, \"Messenger held by\" splits the messenger and the wires between them"),
 	                     name.c_str(), console->name.c_str(), first.name.c_str(), second.name.c_str(), console->console_x[0] - console->console_x[1]);
@@ -2521,7 +2521,7 @@ void catenary_editor::catenary_third_create(std::size_t const Index)
 	auto const added{catenary_scene_add(file, data)};
 	tool.spots[added] = spot;
 	tool.spots[added].data = data;
-	tool.undo.push_back({tool.group, false, added, std::nullopt, std::nullopt, false});
+	tool.undo.emplace_back(tool.group, false, added, std::nullopt, std::nullopt, false);
 	catenary_select(static_cast<int>(added));
 	tool.status = format(STR_C("Cantilever %s in the axis of pole %s (card %d execution %d): set its card (a messenger only one: 1002-1015, 1290-1297), hang it in a chain, an umbrella to the other track can go on it too"),
 	                     data.name.c_str(), data.pole_type.c_str(), data.card, data.execution);
@@ -2605,7 +2605,7 @@ void catenary_editor::catenary_pair_move(std::size_t const Selected, glm::dvec3 
 	for (auto const &[index, spot] : moved)
 	{
 		if (record)
-			tool.undo.push_back({group, false, index, *catenary_scene_get(index), std::nullopt, false});
+			tool.undo.emplace_back(group, false, index, *catenary_scene_get(index), std::nullopt, false);
 		catenary_scene_update(index, spot.data);
 		tool.spots[index] = spot;
 	}
@@ -2631,7 +2631,7 @@ void catenary_editor::catenary_umbrella_break(std::size_t const Index)
 		if (data == nullptr || data->umbrella != name)
 			continue;
 		auto changed{*data};
-		tool.undo.push_back({tool.group, false, index, changed, std::nullopt, false});
+		tool.undo.emplace_back(tool.group, false, index, changed, std::nullopt, false);
 		changed.umbrella.clear();
 		changed.has_spread = false; // a cantilever off its console pair stands by the pole as one of its own
 		changed.shared_pole = changed.shared_pole || placed; // the pole stands once
@@ -2690,7 +2690,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 		auto data{*catenary_scene_get(Index)};
 		if (false == data.name.empty())
 			return data.name;
-		tool.undo.push_back({tool.group, false, Index, data, std::nullopt, false});
+		tool.undo.emplace_back(tool.group, false, Index, data, std::nullopt, false);
 		data.name = catenary_scene_new_name(file);
 		catenary_scene_update(Index, data);
 		return data.name;
@@ -2720,12 +2720,12 @@ void catenary_editor::catenary_connect(std::size_t const To)
 				changed.middle_device = other.middle_device;
 				std::ranges::copy(other.middle_heights, changed.middle_heights);
 			}
-			tool.undo.push_back({tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false});
+			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
 			catenary_chain_remove(static_cast<std::size_t>(cb));
 		}
 		else
 			changed.suspensions.push_back(nameb);
-		tool.undo.push_back({tool.group, true, static_cast<std::size_t>(ca), std::nullopt, *chaina, false});
+		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(ca), std::nullopt, *chaina, false);
 		catenary_chain_update(static_cast<std::size_t>(ca), changed);
 		result = ca;
 	}
@@ -2737,7 +2737,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 			changed.suspensions.insert(changed.suspensions.begin(), namea);
 		else
 			changed.suspensions.push_back(namea);
-		tool.undo.push_back({tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false});
+		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
 		catenary_chain_update(static_cast<std::size_t>(cb), changed);
 		result = cb;
 	}
@@ -2752,7 +2752,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 		created.type = tool.networks.empty() ? std::string{} : tool.networks[std::clamp(tool.network, 0, static_cast<int>(tool.networks.size()) - 1)];
 		created.suspensions = {namea, nameb};
 		result = static_cast<int>(catenary_chain_add(file, created));
-		tool.undo.push_back({tool.group, true, static_cast<std::size_t>(result), std::nullopt, std::nullopt, false});
+		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(result), std::nullopt, std::nullopt, false);
 	}
 	tool.chain_selected = result;
 	// the next click goes on from this pole
@@ -3037,7 +3037,7 @@ void catenary_editor::catenary_chain_apply()
 		changed.type = tool.networks[std::clamp(tool.network, 0, static_cast<int>(tool.networks.size()) - 1)];
 	if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || last.group != tool.slider_group || tool.slider != 2 || false == last.chain || last.index != index || false == last.chain_before.has_value())
 	{
-		tool.undo.push_back({++tool.group, true, index, std::nullopt, *chain, false});
+		tool.undo.emplace_back(++tool.group, true, index, std::nullopt, *chain, false);
 		tool.slider_group = tool.group;
 		tool.slider = 2;
 	}
@@ -3091,7 +3091,7 @@ bool catenary_editor::catenary_delete_selected()
 		if (data != nullptr && false == current->name.empty() && catenary_chain_file(chain) == catenary_scene_file_of(index)
 		    && (std::find(data->suspensions.begin(), data->suspensions.end(), current->name) != data->suspensions.end()
 		        || std::any_of(data->messenger_from.begin(), data->messenger_from.end(), [&](auto const &Pair) { return Pair.first == current->name || Pair.second == current->name; })))
-			tool.undo.push_back({tool.group, true, chain, std::nullopt, *data, false});
+			tool.undo.emplace_back(tool.group, true, chain, std::nullopt, *data, false);
 	}
 	// the other cantilever of its umbrella stays alone
 	if (false == current->umbrella.empty())
@@ -3101,7 +3101,7 @@ bool catenary_editor::catenary_delete_selected()
 			if (other == index || data == nullptr || data->umbrella != current->umbrella)
 				continue;
 			auto changed{*data};
-			tool.undo.push_back({tool.group, false, other, changed, std::nullopt, false});
+			tool.undo.emplace_back(tool.group, false, other, changed, std::nullopt, false);
 			changed.umbrella.clear(); // a spread one stays alone on its console
 			catenary_scene_update(other, changed);
 			if (auto found{tool.spots.find(other)}; found != tool.spots.end())
@@ -3118,7 +3118,7 @@ bool catenary_editor::catenary_delete_selected()
 		if (auto const standing{std::any_of(rest.begin(), rest.end(), [](std::size_t const Other) { auto const *data{catenary_scene_get(Other)}; return data != nullptr && false == data->shared_pole; })}; false == rest.empty() && false == standing)
 		{
 			auto changed{*catenary_scene_get(rest.front())};
-			tool.undo.push_back({tool.group, false, rest.front(), changed, std::nullopt, false});
+			tool.undo.emplace_back(tool.group, false, rest.front(), changed, std::nullopt, false);
 			changed.shared_pole = false;
 			catenary_scene_update(rest.front(), changed);
 			if (auto found{tool.spots.find(rest.front())}; found != tool.spots.end())
@@ -3146,7 +3146,7 @@ bool catenary_editor::catenary_delete_selected()
 			catenary_anchor_update(other, alone);
 		}
 	current = catenary_scene_get(index);
-	tool.undo.push_back({tool.group, false, index, *current, std::nullopt, true});
+	tool.undo.emplace_back(tool.group, false, index, *current, std::nullopt, true);
 	catenary_scene_remove(index);
 	tool.selected = -1;
 	if (tool.last == static_cast<int>(index))
@@ -3512,7 +3512,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		{
 			// one undo step for one drag of a slider
 			if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || false == last.chain || last.index != Chain || false == ImGui::IsMouseDragging(0))
-				tool.undo.push_back({++tool.group, true, Chain, std::nullopt, *chain, false});
+				tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
 			catenary_chain_update(Chain, changed);
 			chain = catenary_chain_get(Chain);
 			if (chain == nullptr)
@@ -4501,7 +4501,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 						{
 							auto changed{*data};
 							changed.pole_type = pole.first;
-							tool.undo.push_back({++tool.group, false, static_cast<std::size_t>(tool.selected), *data, std::nullopt, false});
+							tool.undo.emplace_back(++tool.group, false, static_cast<std::size_t>(tool.selected), *data, std::nullopt, false);
 							catenary_scene_update(static_cast<std::size_t>(tool.selected), changed);
 							if (auto found{tool.spots.find(static_cast<std::size_t>(tool.selected))}; found != tool.spots.end())
 								found->second.data = changed;
@@ -4681,7 +4681,7 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 				if (ImGui::Button(STR_C("Messenger only: the wires straight past it")))
 				{
 					auto changed{*chain};
-					tool.undo.push_back({++tool.group, true, Chain, std::nullopt, *chain, false});
+					tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
 					auto const before{list[position - 1]};
 					auto const after{list[position + 1]};
 					auto &pairs{changed.messenger_from};
@@ -4720,7 +4720,7 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 			if (ImGui::Selectable(text.c_str(), name == holder) && name != holder)
 			{
 				auto changed{*chain};
-				tool.undo.push_back({++tool.group, true, Chain, std::nullopt, *chain, false});
+				tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
 				auto &pairs{changed.messenger_from};
 				std::erase_if(pairs, [&](auto const &Pair) { return Pair.first == data->name; });
 				if (name != data->name)
@@ -4915,7 +4915,7 @@ void catenary_editor::render_catenary_ui()
 								auto const *before{catenary_scene_get(index)};
 								if (before == nullptr)
 									continue;
-								tool.undo.push_back({tool.group, false, index, *before, std::nullopt, false});
+								tool.undo.emplace_back(tool.group, false, index, *before, std::nullopt, false);
 								auto data{*before};
 								data.pole[1] = from.y + (to.y - from.y) * t;
 								// the shortest drop which still reaches down to the lowest mount of the cantilever
@@ -5118,7 +5118,7 @@ void catenary_editor::render_catenary_ui()
 						auto const u{to - from};
 						if (auto const t{std::clamp(glm::dot(point - from, u) / std::max(glm::dot(u, u), 1e-9), 0.0, 1.0)}; pole == nullptr || pole->drop.empty() || glm::distance(point, from + u * t) > 0.3)
 							continue;
-						tool.undo.push_back({tool.group, false, index, *data, std::nullopt, false});
+						tool.undo.emplace_back(tool.group, false, index, *data, std::nullopt, false);
 						auto skinned{*data};
 						skinned.skin = tool.gantry_skin;
 						catenary_scene_update(index, skinned);
@@ -5549,7 +5549,7 @@ void catenary_editor::catenary_drag_update()
 				tool.undo.push_back(change);
 			}
 			for (auto const &[index, before] : tool.drag_drops)
-				tool.undo.push_back({tool.drag_undo, false, index, before, std::nullopt, false});
+				tool.undo.emplace_back(tool.drag_undo, false, index, before, std::nullopt, false);
 		}
 		for (auto const &[span, before] : tool.drag_group)
 		{
@@ -5903,27 +5903,27 @@ std::string catenary_editor::catenary_mode_name() const
 void catenary_editor::catenary_key_hints(std::vector<key_hint> &Hints) const
 {
 	Hints = {{"LMB by a track", "places a pole on that side, with the card for its distance"}, {"LMB on a pole", "selects it: the settings then change it at once"}};
-	Hints.push_back({"LMB on a tensioning device", "selects the anchor and its chain"});
-	Hints.push_back({"Drag a tensioning device", "moves the anchor pole along the track"});
-	Hints.push_back({"LMB under a span", "puts the pole into the chain between the two poles"});
+	Hints.emplace_back("LMB on a tensioning device", "selects the anchor and its chain");
+	Hints.emplace_back("Drag a tensioning device", "moves the anchor pole along the track");
+	Hints.emplace_back("LMB under a span", "puts the pole into the chain between the two poles");
 	if (m_catenary.chaining && m_catenary.last >= 0 && m_catenary.selected < 0)
-		Hints.push_back({"Esc", "ends the chain: the next pole starts a new one"});
+		Hints.emplace_back("Esc", "ends the chain: the next pole starts a new one");
 	if (m_catenary.selected < 0 && m_catenary.page == 0)
 	{
-		Hints.push_back({"X", "swaps the next pole: short <-> long cantilever"});
-		Hints.push_back({"M", "the next span: at the cursor / recommended / own"});
+		Hints.emplace_back("X", "swaps the next pole: short <-> long cantilever");
+		Hints.emplace_back("M", "the next span: at the cursor / recommended / own");
 	}
 	if (m_catenary.selected >= 0)
 	{
 		if (m_catenary.umbrella_from >= 0)
-			Hints.push_back({"LMB by the other track", "the second cantilever of the umbrella on this pole"});
-		Hints.push_back({"C", "the chain goes on from the selected pole"});
-		Hints.push_back({"X", "swaps the selected pole: short <-> long cantilever"});
-		Hints.push_back({"Del", "removes the selected pole"});
-		Hints.push_back({"Esc", "lets go of the selected pole"});
+			Hints.emplace_back("LMB by the other track", "the second cantilever of the umbrella on this pole");
+		Hints.emplace_back("C", "the chain goes on from the selected pole");
+		Hints.emplace_back("X", "swaps the selected pole: short <-> long cantilever");
+		Hints.emplace_back("Del", "removes the selected pole");
+		Hints.emplace_back("Esc", "lets go of the selected pole");
 	}
 	else if (m_catenary.anchor_selected >= 0)
-		Hints.push_back({"Del", "removes the selected anchor"});
+		Hints.emplace_back("Del", "removes the selected anchor");
 }
 
 bool catenary_editor::catenary_on_key(int const Key, int const Action, int const Mods)
