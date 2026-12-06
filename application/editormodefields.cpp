@@ -288,14 +288,22 @@ void editor_mode::cut_out_field()
 }
 
 
-void editor_mode::render_waves_options()
+namespace
 {
-	auto &waves{m_waves};
-	ImGui::SeparatorText(STR_C("Waves of the ground"));
-	ImGui::Checkbox(STR_C("Make the ground under the surface wavy"), &waves.on);
-	item_tooltip("The heights of the terrain within the outline get the waves chosen below, fading in from the edge: a field ploughed into furrows, a meadow of gentle hills, a hollow. Ctrl+Z takes them back with the surface");
-	if (false == waves.on)
-		return;
+// the kind of the waves chosen in the list, with the sizes it usually has; Waves: editor_mode::terrain_waves
+template <typename Waves> void chooseWaveKind(Waves &waves, int const i)
+{
+	waves.kind = i;
+	// the sizes a kind usually has
+	static float const heights[]{0.6f, 0.25f, 0.2f, 1.0f, -0.8f, 0.3f, 0.6f};
+	static float const lengths[]{40.0f, 1.5f, 3.0f, 60.0f, 0.0f, 6.0f, 25.0f};
+	waves.height = heights[i];
+	if (lengths[i] > 0.0f)
+		waves.length = lengths[i];
+}
+
+template <typename Waves> void renderWaveKinds(Waves &waves)
+{
 	char const *const kinds[]{STR_C("Rolling hills"), STR_C("Furrows of a field"), STR_C("Bumps and molehills"), STR_C("Long waves"), STR_C("A hollow or a mound"),
 	                          STR_C("A grid of hummocks"), STR_C("Strips of fields")};
 	char const *const tips[]{STR_C("Gentle hills of all sizes, as a meadow or a pasture has them"), STR_C("Ridges and furrows side by side, along the angle below, as a ploughed field or the beds of a garden"),
@@ -304,25 +312,64 @@ void editor_mode::render_waves_options()
 	                         STR_C("Waves along the angle and across it at once: hummocks in rows, as a drained meadow or an orchard on ridges"),
 	                         STR_C("Long strips along the angle, each a little higher or lower than the next, with banks between them: the fields of a village cut up between farms")};
 	ImGui::SetNextItemWidth(180.0f);
-	if (ImGui::BeginCombo(STR_C("Kind##waves"), kinds[std::clamp(waves.kind, 0, static_cast<int>(terrain_waves::count) - 1)]))
+	if (ImGui::BeginCombo(STR_C("Kind##waves"), kinds[std::clamp(waves.kind, 0, static_cast<int>(Waves::count) - 1)]))
 	{
-		for (int i = 0; i < terrain_waves::count; ++i)
+		for (int i = 0; i < Waves::count; ++i)
 		{
 			if (ImGui::Selectable(kinds[i], i == waves.kind))
-			{
-				waves.kind = i;
-				// the sizes a kind usually has
-				static float const heights[]{0.6f, 0.25f, 0.2f, 1.0f, -0.8f, 0.3f, 0.6f};
-				static float const lengths[]{40.0f, 1.5f, 3.0f, 60.0f, 0.0f, 6.0f, 25.0f};
-				waves.height = heights[i];
-				if (lengths[i] > 0.0f)
-					waves.length = lengths[i];
-			}
+				chooseWaveKind(waves, i);
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", tips[i]);
 		}
 		ImGui::EndCombo();
 	}
+}
+
+// the profile of the waves, for the kinds which have one
+template <typename Waves> void renderWaveProfile(Waves &waves)
+{
+	char const *const shapes[]{STR_C("Rounded"), STR_C("Sharp ridges"), STR_C("Sharp valleys"), STR_C("Terraces"), STR_C("Flat tops")};
+	char const *const shape_tips[]{STR_C("Every wave a gentle curve, as before"), STR_C("Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"),
+	                               STR_C("Bottoms pointed: drainage ditches, gullies cut by water, the furrow left by a plough"),
+	                               STR_C("The slopes broken into flat steps: terraced fields on a hillside, a quarry, the shelves of a vineyard"),
+	                               STR_C("Tops and bottoms cut flat with steep sides between: beds of a garden, fields on raised strips, plateaus")};
+	ImGui::SetNextItemWidth(180.0f);
+	if (ImGui::BeginCombo(STR_C("Profile##waves"), shapes[std::clamp(waves.shape, 0, static_cast<int>(Waves::profiles) - 1)]))
+	{
+		for (int i = 0; i < Waves::profiles; ++i)
+		{
+			if (ImGui::Selectable(shapes[i], i == waves.shape))
+				waves.shape = i;
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", shape_tips[i]);
+		}
+		ImGui::EndCombo();
+	}
+	item_tooltip("The cross-section of a wave; the rounded one makes the fields look soft, the others give them edges");
+	if (waves.shape != Waves::smooth)
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::SliderFloat(STR_C("Sharpness##waves"), &waves.sharpness, 0.0f, 1.0f, "%.2f");
+		item_tooltip("0: the profile barely changed from the rounded one; 1: its edges and corners as sharp as they get");
+	}
+	if (waves.shape == Waves::terraces)
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::SliderInt(STR_C("Steps##waves"), &waves.steps, 2, 12);
+		item_tooltip("How many flat steps a slope is broken into, from the bottom of a wave to its top");
+	}
+}
+} // namespace
+
+void editor_mode::render_waves_options()
+{
+	auto &waves{m_waves};
+	ImGui::SeparatorText(STR_C("Waves of the ground"));
+	ImGui::Checkbox(STR_C("Make the ground under the surface wavy"), &waves.on);
+	item_tooltip("The heights of the terrain within the outline get the waves chosen below, fading in from the edge: a field ploughed into furrows, a meadow of gentle hills, a hollow. Ctrl+Z takes them back with the surface");
+	if (false == waves.on)
+		return;
+	renderWaveKinds(waves);
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::DragFloat(STR_C("Height (m)##waves"), &waves.height, 0.01f, -5.0f, 5.0f, "%.2f");
 	item_tooltip("From the bottom of a wave to its top; for the hollow how deep its middle goes, negative: a mound");
@@ -343,38 +390,7 @@ void editor_mode::render_waves_options()
 			waves.angle = m_paint_rotation;
 	}
 	if (waves.kind != terrain_waves::hollow)
-	{
-		char const *const shapes[]{STR_C("Rounded"), STR_C("Sharp ridges"), STR_C("Sharp valleys"), STR_C("Terraces"), STR_C("Flat tops")};
-		char const *const shape_tips[]{STR_C("Every wave a gentle curve, as before"), STR_C("Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"),
-		                               STR_C("Bottoms pointed: drainage ditches, gullies cut by water, the furrow left by a plough"),
-		                               STR_C("The slopes broken into flat steps: terraced fields on a hillside, a quarry, the shelves of a vineyard"),
-		                               STR_C("Tops and bottoms cut flat with steep sides between: beds of a garden, fields on raised strips, plateaus")};
-		ImGui::SetNextItemWidth(180.0f);
-		if (ImGui::BeginCombo(STR_C("Profile##waves"), shapes[std::clamp(waves.shape, 0, static_cast<int>(terrain_waves::profiles) - 1)]))
-		{
-			for (int i = 0; i < terrain_waves::profiles; ++i)
-			{
-				if (ImGui::Selectable(shapes[i], i == waves.shape))
-					waves.shape = i;
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", shape_tips[i]);
-			}
-			ImGui::EndCombo();
-		}
-		item_tooltip("The cross-section of a wave; the rounded one makes the fields look soft, the others give them edges");
-		if (waves.shape != terrain_waves::smooth)
-		{
-			ImGui::SetNextItemWidth(120.0f);
-			ImGui::SliderFloat(STR_C("Sharpness##waves"), &waves.sharpness, 0.0f, 1.0f, "%.2f");
-			item_tooltip("0: the profile barely changed from the rounded one; 1: its edges and corners as sharp as they get");
-		}
-		if (waves.shape == terrain_waves::terraces)
-		{
-			ImGui::SetNextItemWidth(120.0f);
-			ImGui::SliderInt(STR_C("Steps##waves"), &waves.steps, 2, 12);
-			item_tooltip("How many flat steps a slope is broken into, from the bottom of a wave to its top");
-		}
-	}
+		renderWaveProfile(waves);
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::SliderFloat(STR_C("Roughness##waves"), &waves.roughness, 0.0f, 1.0f, "%.2f");
 	item_tooltip("Clods and hummocks of about 3 m over the whole surface, up to 20 cm high: a ploughed field, a trodden pasture.\n"
