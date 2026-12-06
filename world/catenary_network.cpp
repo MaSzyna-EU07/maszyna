@@ -478,8 +478,8 @@ public:
         if( type.messenger_count > 1 ) { polyline( lowerMessenger( start, end ), element_kind::messenger ); }
         polyline( end, element_kind::y_rope );
         // zaciski linki Y na linie nośnej
-        if( false == start.empty() ) { output.fittings.push_back( { start.back(), along, fitting_kind::y_clamp } ); }
-        if( false == end.empty() ) { output.fittings.push_back( { end.front(), along, fitting_kind::y_clamp } ); }
+        if( false == start.empty() ) { output.fittings.emplace_back( start.back(), along, fitting_kind::y_clamp ); }
+        if( false == end.empty() ) { output.fittings.emplace_back( end.front(), along, fitting_kind::y_clamp ); }
     }
 
     // wieszaki, przy dwóch przewodach jezdnych na przemian
@@ -493,14 +493,14 @@ public:
             auto const &plan { atstart ? Ystart : Yend };
             auto const upper { hanger.on_y ? yRope( hanger.x, top, plan, false == atstart ) : rope( hanger.x, top ) };
             auto const lower { contact( hanger.x, shift ) };
-            output.elements.push_back( { upper, lower, element_kind::hanger } );
-            output.fittings.push_back( { upper, along, fitting_kind::rope_clamp } );
-            output.fittings.push_back( { lower, along, fitting_kind::wire_clamp } );
+            output.elements.emplace_back( upper, lower, element_kind::hanger );
+            output.fittings.emplace_back( upper, along, fitting_kind::rope_clamp );
+            output.fittings.emplace_back( lower, along, fitting_kind::wire_clamp );
             // przy dwóch linach nośnych: łącznik między liną dolną a górną w każdym punkcie wieszaka,
             // poza strefą przy podwieszeniu, gdzie dolna lina odchodzi od górnej i sama niesie wieszaki
             if( type.messenger_count > 1 && false == hanger.on_y && type.messenger_stack > 0.0 ) {
                 auto const above { rope( hanger.x, top + type.messenger_stack ) };
-                output.elements.push_back( { upper, above, element_kind::link } );
+                output.elements.emplace_back( upper, above, element_kind::link );
                 output.fittings.push_back( { { upper.x, 0.5 * ( upper.y + above.y ), upper.z }, along, fitting_kind::link_clamp } );
             }
         }
@@ -555,7 +555,7 @@ private:
 
     void polyline( std::vector<vec3> const &Line, element_kind const Kind ) {
         for( std::size_t index = 0; index + 1 < Line.size(); ++index ) {
-            output.elements.push_back( { Line[ index ], Line[ index + 1 ], Kind } );
+            output.elements.emplace_back( Line[ index ], Line[ index + 1 ], Kind );
         }
     }
 

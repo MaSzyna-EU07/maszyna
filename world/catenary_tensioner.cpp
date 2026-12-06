@@ -865,7 +865,7 @@ struct Mounting {
         bool tooShort { false };
         auto const way { aim( input, from, target, tooShort ) };
         if( tooShort && false == warned ) {
-            result.warnings.push_back( "the last suspension is behind or too close to the anchor, the wires are pulled level" );
+            result.warnings.emplace_back( "the last suspension is behind or too close to the anchor, the wires are pulled level" );
             warned = true;
         }
         return way;
@@ -1267,7 +1267,7 @@ void restOnGround( tensioner_input const &input, tensioner_result &result, Trave
         position.s = input.ground;
         result.grounded = true;
         result.tension = 0.0;
-        result.warnings.push_back( "the weights rest on the ground: the network has no tension from the device" );
+        result.warnings.emplace_back( "the weights rest on the ground: the network has no tension from the device" );
     }
     result.b = position.b;
     result.s = position.s;
@@ -1368,7 +1368,7 @@ bool placePulleys( tensioner_catalog const &catalog, tensioner_device const &dev
     wheels.radius = 0.5 * parts.pulley->diameter + 0.5 * device.rope_diameter;
     wheels.smallRadius = series ? 0.5 * wheels.smallPulley->diameter + 0.5 * device.rope_diameter : wheels.radius;
     if( series ? wheels.movingAxle.x - wheels.fixedSmall.x < 2.0 * wheels.smallRadius : wheels.movingAxle.x - wheels.fixedAxle.x < 2.0 * wheels.radius ) {
-        result.warnings.push_back( "the pulleys overlap: the network pulled the moving one to the structure" );
+        result.warnings.emplace_back( "the pulleys overlap: the network pulled the moving one to the structure" );
     }
     auto const travel { travelFromTable( *parts.table, site.input, b ) };
     if( series ) { placeSeriesPulleys( device, parts, wheels, travel, result ); }
@@ -1490,7 +1490,7 @@ void placeSeriesSafety( tensioner_device const &device, Pulleys const &wheels, d
             if( false == device.series_bar.empty() ) { result.parts.push_back( placed_along( role + ".bar", device.series_bar, lowa, lowb - lowa ) ); }
         }
     }
-    else { result.warnings.push_back( "the pulleys are further apart than the safety arms reach" ); }
+    else { result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
 }
 
 // zabezpieczenie: ramiona z osi obu rolek do wspólnej dolnej śruby, para po obu stronach rolek
@@ -1506,7 +1506,7 @@ void placeSafety( tensioner_device const &device, Pulleys const &wheels, double 
             result.parts.push_back( placed_along( role + ".moving", device.safety_moving, wheels.movingAxle + offset, bolt - ( wheels.movingAxle + offset ) ) );
         }
     }
-    else { result.warnings.push_back( "the pulleys are further apart than the safety arms reach" ); }
+    else { result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
 }
 
 // model dźwigni (Jan): zero w otworze osi II, otwory na drutach odsunięte w -X modelu, czyli w stronę drutów;
@@ -1780,11 +1780,11 @@ void placeGuide( tensioner_device const &device, Mounting const &site, Column co
     copyPoint( at, result.guide_mount );
     copyPoint( at, result.guide_end );
     result.guide_end[ 2 ] += device.guide_length;
-    if( at.x < 0.0 ) { result.warnings.push_back( "the guide mounts are behind the face of the structure" ); }
+    if( at.x < 0.0 ) { result.warnings.emplace_back( "the guide mounts are behind the face of the structure" ); }
     if( axis.onFrame && device.frame_owner ) { placeFrames( device, *site.brackets, result ); }
     if( false == axis.onFrame || device.frame_owner ) { placeGuideBrackets( site, axis.onFrame ? 0.0 : at.y ); }
     if( false == device.ring.empty() && ( ringz < device.guide_bottom || ringz > device.guide_bottom + device.guide_length ) ) {
-        result.warnings.push_back( "the guide ring is off the guide" );
+        result.warnings.emplace_back( "the guide ring is off the guide" );
     }
     // mocowania prowadnicy w układzie urządzenia
     for( auto *point : { result.guide_mount, result.guide_end } ) {
@@ -1800,13 +1800,13 @@ void placeStack( tensioner_device const &device, DeviceParts const &parts, Mount
     auto const rodlength { parts.rodLength };
     auto const hangerlength { lengthOf( device.hanger ) };
     vec const ropeend { axis.x, axis.y, s + rodlength + hangerlength };
-    if( ropeend.z > position.height - 0.05 ) { result.warnings.push_back( "the weights would hang above the pulley: rod or hangers too long for the table" ); }
+    if( ropeend.z > position.height - 0.05 ) { result.warnings.emplace_back( "the weights would hang above the pulley: rod or hangers too long for the table" ); }
     ropePoint( result, axis.onBrackets ? site.frame.onStructure( ropeend ) : ropeend );
     auto const stackfrom { result.parts.size() };
     place_chain( device.hanger, "hanger", ropeend, downward, result );
     result.parts.push_back( placed( "rod", parts.rodName, vec { axis.x, axis.y, s } ) );
     auto const z { placeWeights( hung, site.input, axis, s, result ) };
-    if( z > s + rodlength ) { result.warnings.push_back( "the stack is higher than the rod" ); }
+    if( z > s + rodlength ) { result.warnings.emplace_back( "the stack is higher than the rod" ); }
     auto const ringz { device.ring_at < 0.0 ? z : s + std::min( device.ring_at, z - s ) };
     // prowadnica tylko na uchwytach konstrukcji (bez nich nie ma jej gdzie przykręcić) - wtedy też bez pierścienia
     if( false == axis.onBrackets ) { return; }

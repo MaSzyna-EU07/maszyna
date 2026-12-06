@@ -24,7 +24,7 @@ class cable {
 public:
     cable( double Length, double Ystart, double Yend ) : m_length( Length ), m_ystart( Ystart ), m_yend( Yend ) {}
     // strefy muszą pokrywać całą długość bez przerw, w kolejności rosnącego x
-    void add_zone( double X0, double X1, double Tension, double Weight ) { m_zones.push_back( { X0, X1, Tension, Weight } ); }
+    void add_zone( double X0, double X1, double Tension, double Weight ) { m_zones.emplace_back( X0, X1, Tension, Weight ); }
     void add_load( double X, double Force ) { m_loads.push_back( { X, Force } ); }
     void solve() {
         std::ranges::sort( m_loads, []( point_load const &L, point_load const &R ) { return L.x < R.x; } );
@@ -51,7 +51,7 @@ public:
             auto const d { x1 - x0 };
             sumcoefficient += d / zone.tension;
             sumconstant += ( -loadleft * d - 0.5 * zone.weight * d * d ) / zone.tension;
-            m_segments.push_back( { x0, x1, zone.tension, zone.weight, loadleft } );
+            m_segments.emplace_back( x0, x1, zone.tension, zone.weight, loadleft );
             loadleft += zone.weight * d;
         }
         // dodatnie y w górę, lina opada gdy R - W > 0, stąd znak minus

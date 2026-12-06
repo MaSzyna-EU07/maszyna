@@ -1744,13 +1744,13 @@ private:
     // o -z pod jego osią. Obrót bryły wokół zaczepu dolnego tak, żeby ucho wypadło o długość pręta przed zaczepem górnym
     BarJoints barJoints( cantilever_part const &barpart ) {
         BarJoints joints;
-        if( barpart.points.contains( "eye" ) ) { joints.push_back( { "eye", namedPoint( barpart, "eye" ) } ); }
+        if( barpart.points.contains( "eye" ) ) { joints.emplace_back( "eye", namedPoint( barpart, "eye" ) ); }
         for( int index = 1; index < 20; ++index ) {
             auto const name { std::format( "hole_{}", index ) };
             if( !barpart.points.contains( name ) ) { break; }
-            joints.push_back( { name, namedPoint( barpart, name ) } );
+            joints.emplace_back( name, namedPoint( barpart, name ) );
         }
-        if( joints.empty() ) { joints.push_back( { "length", vec2 { -barpart.length, 0.0 } } ); }
+        if( joints.empty() ) { joints.emplace_back( "length", vec2 { -barpart.length, 0.0 } ); }
         return joints;
     }
 
@@ -2351,7 +2351,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
         if( false == height( First, A, a ) || false == height( Second, B, b ) ) { return; }
         auto const gap { std::abs( a - b ) };
         if( gap > Catalog.rules.umbrella_spread + 1e-9 ) { return; }
-        candidates.push_back( { gap, A, B, Nutside } );
+        candidates.emplace_back( gap, A, B, Nutside );
     };
     for( auto const *role : { "stay", "strut", "steady" } ) { consider( role, role, 1 ); }
     consider( "strut", "stay", 1 );     // 4670: śruby po stronie ukośnika
