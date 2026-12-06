@@ -1335,6 +1335,16 @@ void TTrain::updateBrakeControllers()
 }
 
 // updates the direction, the brake setting, the door and the compressor switches and buttons
+// the handles on the drives of the wipers (wiperNdrive:) turned with the wipers
+void TTrain::updateWiperDriveGauges()
+{
+	for (auto wiper{0}; wiper < std::ssize(wiperDriveGauges); ++wiper)
+	{
+		wiperDriveGauges[wiper].UpdateValue(static_cast<float>(occupied->wipers.Position(wiper)));
+		wiperDriveGauges[wiper].Update();
+	}
+}
+
 void TTrain::updateCabSwitches(bool const lowvoltagepower)
 {
 	ggDirForwardButton.Update(lowvoltagepower);
@@ -1346,6 +1356,7 @@ void TTrain::updateCabSwitches(bool const lowvoltagepower)
 	ggBrakeProfileR.Update();
 	ggBrakeOperationModeCtrl.Update();
 	ggWiperSw.Update();
+	updateWiperDriveGauges();
 	ggMaxCurrentCtrl.UpdateValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
 	ggMaxCurrentCtrl.Update();
 	ggAutoRelayButton.UpdateValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
