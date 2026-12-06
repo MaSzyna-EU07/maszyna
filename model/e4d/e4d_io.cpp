@@ -69,19 +69,19 @@ std::uint64_t hash_bytes(std::span<std::byte const> const Data, std::uint64_t co
 	auto hash{Seed};
 	for (auto const byte : Data) {
 		hash ^= std::to_integer<std::uint64_t>(byte);
-		hash *= 0x100000001b3ull;
+		hash *= 0x100000001b3ULL;
 	}
 	return hash;
 }
 
 std::uint64_t hash_name(std::string_view const Name) {
-	std::uint64_t hash{0xcbf29ce484222325ull};
+	std::uint64_t hash{0xcbf29ce484222325ULL};
 	for (auto const character : Name) {
 		auto byte{static_cast<unsigned char>(character)};
 		if (byte >= 'A' && byte <= 'Z')
 			byte = static_cast<unsigned char>(byte - 'A' + 'a');
 		hash ^= byte;
-		hash *= 0x100000001b3ull;
+		hash *= 0x100000001b3ULL;
 	}
 	return hash;
 }

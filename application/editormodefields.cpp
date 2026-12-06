@@ -76,9 +76,9 @@ namespace
 // value noise of the waves, 0..1, smooth, the same for the same place: the waves of the ground don't change as it's cut again
 double wave_hash(std::int64_t const X, std::int64_t const Z)
 {
-	auto h{static_cast<std::uint64_t>(X) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(Z) * 0xC2B2AE3D27D4EB4Full};
+	auto h{static_cast<std::uint64_t>(X) * 0x9E3779B97F4A7C15ULL ^ static_cast<std::uint64_t>(Z) * 0xC2B2AE3D27D4EB4FULL};
 	h ^= h >> 31;
-	h *= 0xBF58476D1CE4E5B9ull;
+	h *= 0xBF58476D1CE4E5B9ULL;
 	h ^= h >> 29;
 	return static_cast<double>(h & 0xffffff) / static_cast<double>(0xffffff);
 }

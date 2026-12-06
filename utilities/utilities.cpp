@@ -206,9 +206,9 @@ std::uint32_t own_draw_seed(std::uint64_t const Frame, std::uint32_t const Phase
 {
 	// splitmix64
 	auto value{(static_cast<std::uint64_t>(Global.random_seed) << 32) ^ (Frame * 8 + Phase)};
-	value += 0x9e3779b97f4a7c15ull;
-	value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
-	value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
+	value += 0x9e3779b97f4a7c15ULL;
+	value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+	value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
 	return static_cast<std::uint32_t>(value ^ (value >> 31));
 }
 

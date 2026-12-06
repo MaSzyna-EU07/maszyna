@@ -1895,7 +1895,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 	auto const members{catenary_chain_members(Chain)};
 	// what the check depends on: the places of the wires, the chain and the settings
 	std::size_t signature{members.size()};
-	auto const mix = [&](std::size_t const Value) { signature ^= Value + 0x9e3779b97f4a7c15ull + (signature << 6) + (signature >> 2); };
+	auto const mix = [&](std::size_t const Value) { signature ^= Value + 0x9e3779b97f4a7c15ULL + (signature << 6) + (signature >> 2); };
 	auto const mix_length = [&](double const Value) { mix(static_cast<std::size_t>(std::llround(Value * 1000.0))); };
 	for (auto const member : members)
 	{

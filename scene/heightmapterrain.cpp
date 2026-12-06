@@ -204,9 +204,9 @@ double soft_max(double const A, double const B, double const K)
 double natural_noise(double const X, double const Z, double const Scale, int const Channel)
 {
 	auto const hash = [](std::int64_t const Ix, std::int64_t const Iz) {
-		auto h{static_cast<std::uint64_t>(Ix) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(Iz) * 0xC2B2AE3D27D4EB4Full};
+		auto h{static_cast<std::uint64_t>(Ix) * 0x9E3779B97F4A7C15ULL ^ static_cast<std::uint64_t>(Iz) * 0xC2B2AE3D27D4EB4FULL};
 		h ^= h >> 31;
-		h *= 0xBF58476D1CE4E5B9ull;
+		h *= 0xBF58476D1CE4E5B9ULL;
 		h ^= h >> 29;
 		return static_cast<double>(h & 0xffffff) / static_cast<double>(0xffffff) * 2.0 - 1.0;
 	};

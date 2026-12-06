@@ -135,7 +135,7 @@ class payload_reader {
 };
 
 // FNV-1a 64
-std::uint64_t hash_bytes(std::span<std::byte const> Data, std::uint64_t Seed = 0xcbf29ce484222325ull);
+std::uint64_t hash_bytes(std::span<std::byte const> Data, std::uint64_t Seed = 0xcbf29ce484222325ULL);
 // FNV-1a 64 of the name in ASCII lowercase, the key of the name index
 std::uint64_t hash_name(std::string_view Name);
 
