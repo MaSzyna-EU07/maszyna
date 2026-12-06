@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
+#include "model/TreeGenXModels.h"
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
 #include "world/catenary_scene.h"
@@ -206,6 +207,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
     // podwieszenia sieci trakcyjnej poprzedniej scenerii
     catenary_scene_clear();
+    // the trees of TreeGenX the previous scenery asked for, and the time of the year they were made for
+    treegenx::reset();
 
     // TODO: move initialization to separate routine so we can reuse it
     SafeDelete( Region );
