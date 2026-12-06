@@ -234,11 +234,7 @@ std::string TSpeedPos::GetName() const
     if( flags & SpeedPointFlag::track ) // jeśli tor
         return trTrack->name();
     else if( flags & SpeedPointFlag::event ) // jeśli event
-        return
-            evEvent->m_name
-            + " [" + std::to_string( static_cast<int>( evEvent->input_value( 1 ) ) )
-            + ", " + std::to_string( static_cast<int>( evEvent->input_value( 2 ) ) )
-            + "]";
+        return std::format( "{} [{}, {}]", evEvent->m_name, static_cast<int>( evEvent->input_value( 1 ) ), static_cast<int>( evEvent->input_value( 2 ) ) );
     else
         return "";
 }

@@ -5,9 +5,9 @@
 
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <string>
 
 using test::definition;
@@ -43,9 +43,7 @@ std::uint64_t bits(double const Value) {
 
 // the value with all its digits, for the message
 std::string exact(double const Value) {
-	char text[64];
-	std::snprintf(text, sizeof(text), "%.17g", Value);
-	return text;
+	return std::format("{:.17g}", Value);
 }
 
 // a generator of its own (splitmix64), for the same numbers on every platform

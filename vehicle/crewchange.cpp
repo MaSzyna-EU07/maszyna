@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/handover.h"
 #include "physics/vehicle.h"
 
+#include <format>
+
 namespace crew {
 
 namespace {
@@ -101,7 +103,7 @@ void remove_driver(TDynamicObject &Vehicle) {
 			++released;
 		}
 	}
-	WriteLog("Crew: [" + Vehicle.name() + "] the driver was in charge of " + std::to_string(released) + (released == 1 ? " vehicle" : " vehicles"));
+	WriteLog(std::format("Crew: [{}] the driver was in charge of {}{}", Vehicle.name(), released, released == 1 ? " vehicle" : " vehicles"));
 	delete leaving;
 }
 
@@ -119,7 +121,7 @@ void change(request const &Request, TDynamicObject const *Activator) {
 		return;
 	}
 	if (Request.flags != 0) {
-		WriteLog("Crew: [" + name + "] flags " + std::to_string(Request.flags) + " ignored, none is defined yet");
+		WriteLog(std::format("Crew: [{}] flags {} ignored, none is defined yet", name, Request.flags));
 	}
 	auto const decision{decide(Request, state_of(*vehicle))};
 	WriteLog("Crew: [" + name + "] " + std::string{describe(decision)});

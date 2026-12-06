@@ -1525,7 +1525,7 @@ void TController::TablePurger()
     SemNextStopIndex = semnextstopindex;
 
     if( Global.iWriteLogEnabled & 8 ) {
-        WriteLog( "Speed table garbage collection for " + OwnerName() + " cut away " + std::to_string( trimcount ) + ( trimcount == 1 ? " record" : " records" ) );
+        WriteLog( std::format( "Speed table garbage collection for {} cut away {}{}", OwnerName(), trimcount, trimcount == 1 ? " record" : " records" ) );
     }
     // update the data
     std::swap( sSpeedTable, trimmedtable );

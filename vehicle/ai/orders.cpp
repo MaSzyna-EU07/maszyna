@@ -248,8 +248,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
         {
             if (ConversionError == -8)
                 ErrorLog("Missed timetable: " + newCommand);
-            WriteLog("Cannot load timetable file " + newCommand + "\r\nError " +
-                     std::to_string(ConversionError) + " in position " + std::to_string(TrainParams.StationCount));
+            WriteLog(std::format("Cannot load timetable file {}\r\nError {} in position {}", newCommand, ConversionError, TrainParams.StationCount));
             newCommand = ""; // puste, dla wymiennej tekstury
         }
         else
@@ -794,7 +793,7 @@ void TController::OrdersDump( std::string const Neworder, bool const Verbose )
     if( false == Verbose ) { return; }
     for (int b = 0; b < maxorders; ++b)
     {
-        WriteLog( ( OrderPos == b ? ">" : " " ) + (std::to_string(b) + ": " + Order2Str(OrderList[b])));
+        WriteLog( std::format( "{}{}: {}", OrderPos == b ? ">" : " ", b, Order2Str(OrderList[b]) ) );
         if (b && OrderList[b] == DriverOrder::waitForOrders) // z wyjątkiem pierwszej pozycji
 		                                          // jeśli końcowa komenda
 			break;
@@ -825,11 +824,7 @@ void TController::ordersInitTimetableStops() {
         t = TrainParams.TimeTable + i;
         if (DebugModeFlag) {
             // normalnie nie ma po co tego wypisywa?
-            WriteLog(
-                t->StationName
-                + " " + std::to_string(t->Ah) + ":" + std::to_string(t->Am)
-                + ", " + std::to_string(t->Dh) + ":" + std::to_string(t->Dm)
-                + " " + t->StationWare);
+            WriteLog( std::format( "{} {}:{:f}, {}:{:f} {}", t->StationName, t->Ah, t->Am, t->Dh, t->Dm, t->StationWare ) );
         }
         if ( contains( t->StationWare, '@' ) )
         { // zmiana kierunku i dalsza jazda wg rozk?adu

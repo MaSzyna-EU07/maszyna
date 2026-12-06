@@ -294,14 +294,12 @@ std::string TController::NextStop() const
     auto const *t{ TrainParams.TimeTable + TrainParams.StationIndex };
     if( t->Ah >= 0 ) {
         // przyjazd
-        nextstop += "  przyj." + std::to_string( t->Ah ) + ":"
-      + to_minutes_str( t->Am, true, 3 );
+        nextstop += std::format( "  przyj.{}:{}", t->Ah, to_minutes_str( t->Am, true, 3 ) );
 
     }
     if( t->Dh >= 0 ) {
         // jeśli jest godzina odjazdu
-        nextstop += " odj." + std::to_string( t->Dh ) + ":"
-      + to_minutes_str( t->Dm, true, 3 );
+        nextstop += std::format( " odj.{}:{}", t->Dh, to_minutes_str( t->Dm, true, 3 ) );
     }
     return nextstop;
 };

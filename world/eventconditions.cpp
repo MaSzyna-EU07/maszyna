@@ -148,8 +148,8 @@ basic_event::event_conditions::export_as_text( std::ostream &Output ) const {
                 << "memcompareex "
                 << to_string( memcompare_pass ) << ' '
                 << ( ( flags & flags::text )   == 0 ? "*" : to_string( memcompare_text_operator )   + ' ' + memcompare_text ) << ' '
-                << ( ( flags & flags::value1 ) == 0 ? "*" : to_string( memcompare_value1_operator ) + ' ' + std::to_string( memcompare_value1 ) ) << ' '
-                << ( ( flags & flags::value2 ) == 0 ? "*" : to_string( memcompare_value2_operator ) + ' ' + std::to_string( memcompare_value2 ) ) << ' ';
+                << ( ( flags & flags::value1 ) == 0 ? "*" : std::format( "{} {:f}", to_string( memcompare_value1_operator ), memcompare_value1 ) ) << ' '
+                << ( ( flags & flags::value2 ) == 0 ? "*" : std::format( "{} {:f}", to_string( memcompare_value2_operator ), memcompare_value2 ) ) << ' ';
         }
     }
 }
