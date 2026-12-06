@@ -1,0 +1,377 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include "model/eu07m/eu07m_model.h"
+#include "model/partposes.h"
+#include "model/t3dedit.h"
+#include "model/t3dusers.h"
+
+#include <glm/gtc/quaternion.hpp>
+#include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+class TAnimModel;
+class TDynamicObject;
+class TModel3d;
+class TSubModel;
+namespace scene
+{
+class basic_node;
+}
+
+// the field of work of the models in the editor: the model of a scenery model or of a vehicle, edited by someone who doesn't know
+// the formats. for now only a model with a .t3d file is edited, and the changes go back into that .t3d and the .t3d files it includes
+// (the .ng3d of EU07M isn't written here yet); a part of a file included says how many other models include that file too. the model is held as EU07M while it's edited, made of the model as the game has it; on Save only the values
+// changed are written into the text of the .t3d (t3d_edit), the rest of the file stays as it was. the window of the node bank says
+// what is edited and lets a vehicle be picked, the tool options hold the page of the tool chosen in the toolbar (the lights, the
+// parts of the vehicle, all the parts of the model), the inspector the settings of the part picked. a click on the model picks its
+// part, a light is put where the model is clicked, and the part picked is moved with a gizmo in the 3d view. what is edited shows
+// on the model at once and is taken back with Ctrl+Z; the file is written on Save. with Animate a part which moves in the game is
+// grabbed in the view and dragged up or down to see how it moves: that is shown on the instance only (part_poses), never saved, and
+// goes back to rest when another tool is taken. the geometry, the mapping and the materials aren't edited here
+class eu07m_model_panel
+{
+  public:
+	enum class tool : int
+	{
+		lights,
+		parts,
+		elements
+	};
+
+	// once a frame, after the windows: the model of the scenery node selected, of the vehicle picked or of the vehicle driven. Active:
+	// the field of work of the models is the one in use; only then is the model shown changed, and the 3d view drawn over
+	void update(scene::basic_node *Selected, bool Active);
+	// what is edited, and the vehicles to pick from: in the window of the node bank
+	void render_bank();
+	// the page of the tool chosen: in the tool options window
+	void render_tools();
+	// the settings of the part picked: in the inspector
+	void render_selection();
+	// the left button in the 3d view came down on Picked (none: nothing of the scenery, or a vehicle). true when the press picked a
+	// part of the model shown or put a light on it, then it doesn't select anything in the scenery
+	bool pick(scene::basic_node const *Picked);
+	// the last change of the model taken back, or made again; false when there's none
+	bool undo();
+	bool redo();
+	// the part picked taken out with what it draws, when it can be (Del)
+	bool remove_selected();
+	// a scenery model has a file which can be edited here: its .t3d
+	bool editable(scene::basic_node const *Node) const;
+	// a scenery model the surroundings can't select (of a template, of a locked layer, out of the reach of moving) shown here all
+	// the same: its model is edited, the node stays as it is
+	void PickInstance(TAnimModel &Instance);
+
+	tool current_tool() const { return m_tool; }
+	void choose_tool(tool Tool);
+	bool has_vehicle() const { return m_target.vehicle != nullptr; }
+	// the parts and the pantographs held on the vehicle shown let go of: the editor is left, and the simulation goes on with the
+	// vehicle as it sets them itself
+	void release_holds();
+	bool marks_shown() const { return m_marks; }
+	void show_marks(bool Shown) { m_marks = Shown; }
+	bool turning() const { return m_gizmo == gizmo::turn; }
+	void set_turning(bool Turning);
+	// a part which moves in the game is grabbed in the view and dragged up or down to see how it moves, in place of the gizmo
+	bool Animating() const { return m_gizmo == gizmo::animate; }
+	void SetAnimating();
+
+	// moves the camera to look at a point of the world, framing a sphere of the radius given
+	std::function<void(glm::dvec3 const &, double)> focus;
+	// puts a model of the file (relative to the folder of the models) in the scenery, in front of the camera, and selects it
+	std::function<void(std::string const &)> place_model;
+	// takes the editor to the tool which puts a vehicle on a track
+	std::function<void()> place_vehicle;
+	// loads the cab of the vehicle the way the game does when someone gets in, and puts the camera in the seat of the driver;
+	// false when the vehicle has no cab of its own
+	std::function<bool(TDynamicObject &)> enter_cab;
+	// the cab of the vehicle shown is edited: the editor draws it, the camera may be in it
+	bool shows_cab() const { return m_active && (m_target.vehicle != nullptr) && (m_target.part == 1); }
+	TDynamicObject *vehicle() const { return m_target.vehicle; }
+	// the model as a whole is moved with the gizmo of the editor, in place of its part picked
+	bool moves_whole() const { return m_whole && (m_target.instance != nullptr) && (m_target.instance != pickedInstance); }
+	void set_whole(bool Whole);
+	// the gizmo of the part picked is shown in the 3d view, in place of the one of the editor
+	bool gizmo_shown() const { return m_gizmoshown; }
+	// the last press of the left button in the 3d view went to the gizmo or to a mark of a light, not to picking a node
+	bool took_press() const { return m_tookpress; }
+	// picks the first node of the name in the model shown; false when it has none (the self-test of the editor)
+	bool select_node(std::string_view Name);
+	// a light added in the middle of the part picked, as a click there adds it (the self-test of the editor)
+	bool add_test_light(bool Spot);
+	// the vehicle of the name picked, its body (0) or its cab (1), as a click in the list picks it (the self-test of the editor)
+	bool pick_vehicle(std::string_view Name, int Part);
+	// the cab of the vehicle shown, loaded when it isn't yet, as the button does
+	bool open_cab();
+	// the model written to its file, as Save the changes does; false when it isn't (the self-test of the editor)
+	bool save_model();
+	// the brightness of the light source picked, as its slider sets it; false when no light is picked (the self-test of the editor)
+	bool set_brightness(float Brightness);
+	// the part picked turned by Turn degrees about the vertical through it and moved by Offset in the world, as the gizmo turns and
+	// moves it; false when it can't be (the self-test of the editor)
+	bool MoveSelectedForTest(glm::dvec3 const &Offset, double Turn);
+	// where in the world the part picked is, its origin, the way its -z points (the axis of a spot) and the way its x points; none
+	// when nothing is picked (the self-test of the editor)
+	std::optional<std::array<glm::dvec3, 3>> SelectedPlaceForTest() const;
+	// the part picked, or the part above it which moves, shown moved by Value (degrees, or metres when it slides), as a drag in the
+	// view moves it; the name of the part moved, none when it doesn't move in the game (the self-test of the editor)
+	std::optional<std::string> PoseSelectedForTest(float Value);
+
+  private:
+	enum class gizmo : int
+	{
+		move,
+		turn,
+		animate
+	};
+	// how a part which moves in the game is shown moving: turned about an axis of its own or slid along it, by Value
+	struct Motion
+	{
+		bool slide{false};
+		int axis{0}; // 0, 1, 2: x, y, z of the part; 3: the axis the game moves it about, when it's known
+		float value{0.f}; // degrees, or metres when it slides
+		bool operator==(Motion const &) const = default;
+	};
+	// what a press in the view hit: the part of the model, and the point of the world
+	struct PickHit
+	{
+		std::optional<std::uint32_t> part;
+		std::optional<glm::dvec3> point;
+	};
+	// the part grabbed in the view and dragged up or down
+	struct PoseDrag
+	{
+		std::uint32_t node{0};
+		float startY{0.f};
+		float startValue{0.f};
+	};
+	using box = std::pair<glm::vec3, glm::vec3>;
+	// what is edited: a scenery model, or the body or the cab of a vehicle
+	struct target
+	{
+		TAnimModel *instance{nullptr};
+		TDynamicObject *vehicle{nullptr};
+		int part{0}; // of the vehicle: 0 the body, 1 the cab
+		bool operator==(target const &) const = default;
+	};
+	// a change of the tree of the nodes: a light added or taken out, as the model the game has is to follow it
+	struct tree_change
+	{
+		enum class kind : int
+		{
+			none,
+			added,
+			removed
+		};
+		kind what{kind::none};
+		std::uint32_t index{0}; // of the node
+		TSubModel *submodel{nullptr};
+		TSubModel *parent{nullptr};
+		TSubModel *previous{nullptr}; // the child of the parent before it, none when it's the first
+	};
+	// how a submodel of the model the game has stands in the .t3d, as it was when the file was read or written last
+	struct T3dLink
+	{
+		std::optional<std::size_t> record; // of the submodel in the text of its file; none when no file read has it, or its name and
+		                                   // that of its parent are those of another one too
+		std::size_t file{0}; // of t3dFiles, the one which writes it
+		bool turned{false}; // its transform is in the axes of the scenery where the file has those of the model (t3d_edit::AxesTurn)
+		bool axesKnown{true}; // whether it is turned is known: the parts above it are written in the file, or don't pass the turn on
+		bool turnsChildren{false}; // the game turned its children when it loaded the text
+		glm::mat4 local{1.f}; // its transform in its parent as the game had it then
+		float rangeMinSq{0.f};
+		float rangeMaxSq{0.f};
+		std::optional<eu07m::payload::light> light;
+	};
+	// the model as it was before a change: the nodes and the components, or the whole of it when the tree changed
+	struct snapshot
+	{
+		std::vector<eu07m::node_record> nodes;
+		std::vector<eu07m::component_record> components;
+		std::vector<std::byte> component_data;
+		std::vector<eu07m::clip_record> clips;
+		std::optional<eu07m::model> whole;
+		tree_change change;
+	};
+
+	target wanted(scene::basic_node *Selected) const;
+	void open(target const &Target);
+	bool load(TModel3d &Model);
+	// the submodels the game has tied to their places in the text read last; Keep: those tied before keep how their axes stand,
+	// which is as the game loaded them, whatever the file says now
+	void linkText(bool Keep);
+	// whether the game turned the axes of the node, from the node above it
+	void linkAxes(std::uint32_t Node, T3dLink &Link) const;
+	// the files the file of t3dFiles includes read after it, and those they include, as the game reads them
+	void readIncludes(std::size_t File, int Depth);
+	// the changes of the node written as edits of the text of its file (Edits by the files of t3dFiles), or the text of a light added
+	// to the .t3d of the model; false with Fault when it can't be
+	bool nodeEdits(std::uint32_t Node, std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Appended, std::string &Fault) const;
+	// the edits which take out the parts taken out since the files were written; false with Fault when one of them isn't in them
+	bool removedEdits(std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Fault) const;
+	// the file of t3dFiles which writes the part; none when no file read has it
+	std::optional<std::size_t> fileOf(std::uint32_t Node) const;
+	// the file a part picked comes from, when another file than the .t3d of the model, and the models which include it too
+	void renderSource(std::uint32_t Node);
+	// the texts of the files of t3dFiles with their Edits put in (a file with none left out, but for the .t3d of the model when
+	// nothing changed at all); false with the message saying why when one can't be made or was changed on the disk since
+	bool editedTexts(std::vector<std::vector<t3d_edit::Edit>> const &Edits, std::vector<std::pair<std::size_t, std::string>> &Written);
+	// the texts of editedTexts written into their files, which are read again from them; false with the message saying which file
+	// couldn't be written, and which were (when one was replaced before the fault, the parts are read again from the files)
+	bool writeTexts(std::vector<std::pair<std::size_t, std::string>> const &Written);
+	// what a save which wrote the files of t3dFiles given says
+	std::string savedMessage(std::vector<std::pair<std::size_t, std::string>> const &Written) const;
+	// the part can be changed and saved: one of the files read writes it, under a name no other part of the model has
+	bool writable(std::uint32_t Node) const;
+	// a light can be put on the part: the file can name it as the parent
+	bool canHoldLight(std::uint32_t Node) const;
+	// the children of the node are in the axes of the scenery in the game and in those of the model in the file
+	bool childrenTurned(std::int32_t Node) const;
+	std::optional<eu07m::payload::light> lightPayload(std::uint32_t Node) const;
+	// the old .e3d beside the .t3d put aside, so that the game loads the .t3d saved; what the message of the save is to say of it,
+	// empty when there was none
+	std::string setBinaryAside() const;
+	void render_unsaved_popup();
+	// the body or the cab of the vehicle, or the button which gets in its cab
+	void render_vehicle_part();
+	// the models of the folder of the models to put in the scenery
+	void render_insert();
+	void render_header();
+	void render_guide() const;
+	void render_lights_page();
+	void render_parts_page() const;
+	void render_elements_page();
+	void render_tree_node(std::uint32_t Index);
+	void render_light_settings(std::uint32_t Component);
+	void render_place(std::uint32_t Index);
+	// the button which takes the part out, greyed with the reason when it can't be; true when it was taken out
+	bool render_remove(std::uint32_t Index, bool Light);
+	// over the 3d view: the frame of the part picked, the marks of the light sources and the gizmo
+	void render_view();
+	// the marks of the light sources; a click on one picks its node
+	void render_marks(glm::dmat4 const &Placement, bool Clicked);
+	void render_gizmo(glm::dmat4 const &Placement, glm::dvec3 const &Camera);
+	void select(std::uint32_t Node);
+	// the submodel of the node in the model the game has, or none when that model doesn't match the file
+	TSubModel *submodel(std::uint32_t Node) const;
+	// where the model is drawn: its space in the world
+	std::optional<glm::dmat4> placement() const;
+	// the part of the model at the point of the world: the smallest box of geometry holding it
+	std::optional<std::uint32_t> node_at(glm::dvec3 const &Point) const;
+	// the part whose box of geometry the ray from Origin along Direction meets first, and where it meets it
+	std::optional<std::pair<std::uint32_t, glm::dvec3>> nodeOnRay(glm::dvec3 const &Origin, glm::dvec3 const &Direction) const;
+	// what the press under the cursor hit: the part along the ray under the cursor first, as the depth the renderer reads there holds
+	// the ground alone; else the point of the ground and the part holding it
+	PickHit pickHit() const;
+	// the light source of the node, the first one when it has more
+	std::optional<std::uint32_t> light_of(std::uint32_t Node) const;
+	// the name of the part in words: the part of the vehicle it is, or the name of its node
+	std::string part_name(std::uint32_t Node) const;
+	// the change of a component shown on the model the game has
+	void show_change(std::uint32_t Index) const;
+	void moved(std::uint32_t Node);
+	// a change made: the model before it kept to be taken back, once a press of the mouse or a drag
+	void changed();
+	snapshot take(bool Whole) const;
+	void restore(snapshot const &Snapshot);
+	void apply_tree(tree_change const &Change, bool Forward);
+	void push_change(snapshot Snapshot);
+	// after a change taken back or made again: the lights shown as they are, the next change kept from here
+	void settled();
+	void add_light(std::uint32_t Parent, glm::vec3 const &Position, glm::quat const &Rotation, bool Spot);
+	void place_light(glm::dvec3 const &Point, std::optional<std::uint32_t> Part);
+	void fly_to(std::uint32_t Node) const;
+	void fly_to_vehicle(TDynamicObject const &Vehicle) const;
+	void save();
+	// the poses of the parts of what is shown: of the scenery model or of the vehicle; none when nothing is shown
+	part_poses *poseHolder() const;
+	// the part moves in the game, so it can be shown moving
+	bool animatable(std::uint32_t Node) const;
+	// the node, or the nearest one above it which moves in the game
+	std::optional<std::uint32_t> movingPart(std::uint32_t Node) const;
+	// the axis the game moves the part about or along, when it has set one
+	std::optional<glm::vec3> gameAxis(std::uint32_t Node, bool Slide) const;
+	Motion defaultMotion(std::uint32_t Node) const;
+	// the part shown moved as Motion says
+	void setMotion(std::uint32_t Node, Motion const &Moved);
+	// the axis the part is turned about or slid along, in its space
+	glm::vec3 motionAxis(std::uint32_t Node, Motion const &Moved) const;
+	// over the 3d view: the axis the part picked moves about or along
+	void renderMotionAxis(glm::dmat4 const &Placement) const;
+	// every part shown moving taken back to rest
+	void restPoses();
+	// the movement of the part picked: in the inspector
+	void renderMotion(std::uint32_t Index);
+	// the part grabbed in the view and dragged: in the 3d view
+	void renderPoseDrag();
+	// the space of the submodel in the space of the model, with the parts shown moving moved
+	glm::dmat4 posedSpace(TSubModel const &Submodel) const;
+
+	bool m_active{false};
+	target m_target; // shown
+	std::optional<target> m_pending; // asked for while the one shown has changes not saved
+	std::optional<target> m_kept; // the one shown kept although another was asked for: it isn't asked again until another one is
+	TDynamicObject *m_pickedvehicle{nullptr}; // in the window of the node bank
+	TAnimModel *pickedInstance{nullptr}; // clicked, though it isn't selected (PickInstance())
+	int m_part{0}; // of a vehicle, the one wanted: 0 the body, 1 the cab
+	scene::basic_node *m_lastselected{nullptr};
+	TModel3d *m_source{nullptr}; // the model shown, as the game has it
+	std::string m_path; // of the .t3d file, empty when the model has none
+	std::string m_problem; // why the model shown can't be edited
+	eu07m::model m_model;
+	// a .t3d file the model is read from, as read or written last
+	struct T3dFile
+	{
+		std::string path; // on the disk
+		std::string name; // as the game names it, from its folder (t3d_edit::FileKey)
+		t3d_edit::Document text;
+	};
+	std::vector<T3dFile> t3dFiles; // the .t3d of the model first, then the files it includes; empty when the model has none
+	t3d_edit::IncludeIndex includeIndex; // which files of the game include which, read when a part of a file included is first picked
+	std::unordered_map<TSubModel const *, T3dLink> t3dLinks; // the submodels the text had then, taken out since or not
+	std::vector<TSubModel *> m_submodels; // of the nodes of the file, in the model the game has; empty when they don't match
+	std::vector<std::optional<box>> m_boxes; // of the geometry of the nodes, each in its space
+	bool m_dirty{false};
+	std::string m_message;
+	std::int64_t m_selected{-1}; // the node picked
+	bool m_scrolltoselected{false};
+	tool m_tool{tool::lights};
+	gizmo m_gizmo{gizmo::move};
+	bool m_marks{true}; // the light sources marked in the 3d view
+	bool m_gizmoshown{false};
+	bool m_tookpress{false};
+	std::optional<bool> m_placing; // a light to be put where the model is clicked: a spot or a point light
+	std::vector<snapshot> m_undo;
+	std::vector<snapshot> m_redo;
+	snapshot m_before; // the model when no press or drag was going on
+	bool m_changing{false}; // the press or the drag going on has changed the model, its change is kept
+	std::optional<std::uint32_t> m_pick_after; // the part put back by the change taken back or made again, to be picked
+	std::string m_filter; // of the parts in the list of all of them
+	bool m_whole{false};
+	bool m_scanned{false}; // the folder of the models was looked through
+	std::vector<std::string> m_files; // of the models, relative to their folder
+	std::vector<std::size_t> m_found; // those of them the search takes
+	std::string m_filesearch;
+	std::unordered_map<std::uint32_t, Motion> motions; // of the parts shown moving, by their nodes
+	std::unordered_map<TSubModel const *, glm::dmat4> posedParts; // the poses of their submodels
+	std::optional<PoseDrag> poseDrag;
+	glm::vec2 pressAt{0.f}; // where the left button came down in the view last: the pick of the press comes a few frames later
+};

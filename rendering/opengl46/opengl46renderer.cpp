@@ -8,6 +8,8 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/shadersource.h"
 #include "utilities/color.h"
@@ -31,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46geometrybank.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
+#include "rendering/common/skincache.h"
 #include "vehicle/DynObj.h"
 #include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
@@ -506,6 +509,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 void opengl46_renderer::Shutdown()
 {
+    // the loads of the streamed geometry end before the banks they're for go
+    gfx::geometry_streamer::instance().stop();
     vr.reset();
 }
 
@@ -783,6 +788,8 @@ bool opengl46_renderer::Render()
 		++m_instancerecordsversion;
 		m_nodestateversion = scene::node_state_version;
 	}
+	// the skinned submodels worked out by the walks of the last frame go to the geometry, before the walks of this one
+	gfx::skin_cache::instance().flush(m_framestamp);
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -3302,6 +3309,39 @@ gfx::geometry_handle opengl46_renderer::Insert(gfx::vertex_array &Vertices, gfx:
 	gfx::calculate_tangents(Vertices, gfx::index_array(), Type);
 
 	return m_geometry.create_chunk(Vertices, Userdata, Geometry, Type);
+}
+
+// the streaming of the geometry (modelstreaming): the banks of the streamed models get their data as basic_vertex, made by the threads
+// of the streamer
+std::vector<std::string> opengl46_renderer::Memory_Report()
+{
+	return gfx::memory_report( &m_textures, m_geometry );
+}
+
+bool opengl46_renderer::Streams_Geometry() const
+{
+	// only the models of the .ng3d files are streamed: with modelformat legacy there's nothing to stream
+	return Global.modelformat_eu07m && Global.modelstreaming;
+}
+
+void opengl46_renderer::Stream_Bank( gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source )
+{
+	m_geometry.stream( Bank, std::move( Source ) );
+}
+
+gfx::geometry_handle opengl46_renderer::Insert_Streamed( gfx::geometrybank_handle const &Bank, int const Type )
+{
+	return m_geometry.create_chunk_streamed( Bank, Type );
+}
+
+void opengl46_renderer::Pin_Bank( gfx::geometrybank_handle const &Bank )
+{
+	m_geometry.pin( Bank );
+}
+
+void opengl46_renderer::Touch_Bank( gfx::geometrybank_handle const &Bank, float const Priority )
+{
+	m_geometry.touch( Bank, Priority );
 }
 
 // replaces data of specified chunk with the supplied vertex data, starting from specified offset

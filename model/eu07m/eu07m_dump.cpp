@@ -9,11 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 
-#include "model/e4d/e4d_dump.h"
+#include "model/eu07m/eu07m_dump.h"
 
+#include <array>
 #include <format>
+#include <string_view>
 
-namespace e4d {
+namespace eu07m {
 
 std::string fourcc_name(std::uint32_t const Id) {
 	std::string text(4, ' ');
@@ -52,6 +54,8 @@ void dump_counts(model const &Model, std::string &Output) {
 	    Model.indices32.size(), Model.weights.size(), Model.weights_wide.size(), Model.vertex_userdata.size(), Model.bindings.size());
 	Output += std::format("skins: {} ({} joints), vertex groups: {}, components: {} ({} bytes), bounds: {}, name index: {}\n", Model.skins.size(), Model.skin_joints.size(),
 	    Model.vertex_groups.size(), Model.components.size(), Model.component_data.size(), Model.bounds.size(), Model.name_index.size());
+	if (false == Model.geometry_references.empty())
+		Output += std::format("geometry in the store of the family: {} primitives\n", Model.geometry_references.size());
 	for (auto const &section : Model.unknown)
 		Output += std::format("unknown section {}: {} bytes\n", fourcc_name(section.id), section.data.size());
 }
@@ -99,6 +103,24 @@ void dump_model_components(model const &Model, std::string &Output) {
 	}
 }
 
+void dump_clips(model const &Model, std::string &Output) {
+	constexpr std::array<std::string_view, 3> paths{"translation", "rotation", "scale"};
+	constexpr std::array<std::string_view, 3> interpolations{"step", "linear", "cubic"};
+	for (std::uint32_t idx = 0; idx < Model.clips.size(); ++idx) {
+		auto const &clip{Model.clips[idx]};
+		Output += std::format("clip {} {} {:.3f} s{}{}\n", idx, quoted(Model, clip.name), clip.duration, (clip.flags & clip_flags::loop) != 0 ? " loop" : "",
+		    (clip.flags & clip_flags::autoplay) != 0 ? " autoplay" : "");
+		for (auto track = clip.track_first; track < clip.track_first + clip.track_count && track < Model.clip_tracks.size(); ++track) {
+			auto const &record{Model.clip_tracks[track]};
+			auto const path{static_cast<std::size_t>(record.path)};
+			auto const interpolation{static_cast<std::size_t>(record.interpolation)};
+			auto const node{record.node < Model.nodes.size() ? quoted(Model, Model.nodes[record.node].name) : std::string{"?"}};
+			Output += std::format("  node {} {} {} {}, {} keys\n", record.node, node, path < paths.size() ? paths[path] : "?", interpolation < interpolations.size() ? interpolations[interpolation] : "?",
+			    record.key_count);
+		}
+	}
+}
+
 } // namespace
 
 std::string dump(model const &Model) {
@@ -106,6 +128,7 @@ std::string dump(model const &Model) {
 	dump_counts(Model, output);
 	dump_nodes(Model, output);
 	dump_model_components(Model, output);
+	dump_clips(Model, output);
 	if (false == Model.bounds.empty()) {
 		auto const &whole{Model.bounds.back()};
 		output += std::format("bounds: ({:.3f} {:.3f} {:.3f}) - ({:.3f} {:.3f} {:.3f}), radius {:.3f}\n", whole.min[0], whole.min[1], whole.min[2], whole.max[0], whole.max[1], whole.max[2],
@@ -114,4 +137,4 @@ std::string dump(model const &Model) {
 	return output;
 }
 
-} // namespace e4d
+} // namespace eu07m
