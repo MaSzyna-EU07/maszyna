@@ -14,6 +14,8 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "stdafx.h"
 #include "model/Model3d.h"
+#include "model/TreeGenXModels.h"
+#include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -29,6 +31,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include <bit>
 #include <filesystem>
 #include <initializer_list>
+#include <system_error>
 
 //---------------------------------------------------------------------------
 
@@ -1949,6 +1952,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 	auto const name{FileName};
 	// cache the file name, in case someone wants it later
 	m_filename = name;
+	m_sways = trees::is_tree_model(m_filename);
 
 	asBinary = name + ".e3d";
 	// the files as they're named on the disk, the name given is in lowercase
@@ -2102,7 +2106,7 @@ void TSubModel::serialize(std::ostream &s, std::vector<TSubModel *> &models, std
 		s.put(0);
 }
 
-void TModel3d::SaveToBinFile(std::string const &FileName)
+bool TModel3d::SaveToBinFile(std::string const &FileName)
 {
 	WriteLog("saving e3d model..");
 
@@ -2220,8 +2224,11 @@ void TModel3d::SaveToBinFile(std::string const &FileName)
 	s.seekp(e3d_spos);
 	sn_utils::ls_uint32(s, (uint32_t)(4 + end - e3d_spos));
 	s.close();
+	// a write which failed on the way (the disk full) leaves its mark on the stream till here
+	auto const written{false == s.fail()};
 
 	WriteLog("..done.");
+	return written;
 }
 
 void TSubModel::deserialize(std::istream &s)
@@ -3302,6 +3309,29 @@ void TModel3d::pin_geometry()
 		GfxRenderer->Pin_Bank(m_geometrybank);
 	}
 }
+namespace
+{
+
+// the binary copy of a model the game made itself (a tree of TreeGenX), which nothing else can make again: written under another
+// name and given its own once the whole of it is there. a copy cut short (the disk full, the game stopped on the way) is so
+// never taken for the model: the text model stays to be read, and the copy is made again the next time
+void save_whole(TModel3d &Model, std::string const &FileName)
+{
+	auto const part{FileName + ".part"};
+	std::error_code error;
+	if (Model.SaveToBinFile(part))
+	{
+		std::filesystem::rename(part, FileName, error);
+		if (!error)
+		{
+			return;
+		}
+	}
+	std::filesystem::remove(part, error);
+	ErrorLog("Bad file: the binary copy \"" + FileName + "\" couldn't be written, the text model stays in use", logtype::file);
+}
+
+} // namespace
 
 void TModel3d::Init()
 { // obrócenie początkowe układu współrzędnych, dla
@@ -3342,9 +3372,26 @@ void TModel3d::Init()
 
 		assign_variant_groups();
 
-		if (Global.iConvertModels & 1 && false == asBinary.empty())
+		// the trees of TreeGenX (model/TreeGenXModels.cpp) are made by the game itself, as text: their binary copy is kept whatever
+		// convertmodels says, so they're made and read as text only once. with treegenx.generate off the game writes nothing
+		// of the trees on its own, their copy neither (convertmodels still makes it, as of any text model)
+		if (auto const made_tree{Global.treegenx_generate && treegenx::is_tree(m_filename)}; made_tree && false == asBinary.empty())
 		{
-			SaveToBinFile(asBinary);
+			save_whole(*this, asBinary);
+			asBinary = "";
+		}
+		else if (Global.iConvertModels & 1 && false == asBinary.empty())
+		{
+			// a tree is written whole with treegenx.generate off too: a cut copy would be taken for it once it's on again,
+			// and the text model deleted
+			if (treegenx::is_tree(m_filename))
+			{
+				save_whole(*this, asBinary);
+			}
+			else
+			{
+				SaveToBinFile(asBinary);
+			}
 			asBinary = ""; // zablokowanie powtórnego zapisu
 		}
 	}

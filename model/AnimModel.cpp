@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
+#include "model/TreeGenXModels.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "world/Event.h"
@@ -27,7 +28,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
-#include "vehicle/DynObj.h"
 
 std::list<std::weak_ptr<TAnimContainer>> TAnimModel::acAnimList;
 
@@ -1076,7 +1076,8 @@ TAnimModel::radius_() const {
 
     if( pModel == nullptr ) { return 0.f; }
     float const max_scale = std::max( { m_scale.x, m_scale.y, m_scale.z } );
-    return pModel->bounding_radius() * max_scale;
+    // what the wind can take a tree of TreeGenX beyond its bounds isn't scaled with the node
+    return pModel->bounding_radius() * max_scale + pModel->sway_reach();
 }
 
 // serialize() subclass details, sends content of the subclass to provided stream
@@ -1123,6 +1124,10 @@ TAnimModel::export_as_text_( std::ostream &Output ) const {
     if( modelfile.find( paths::models ) == 0 ) {
         // don't include 'models/' in the path
         modelfile.erase( 0, std::string{ paths::models }.size() );
+    }
+    // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
+    if( auto const variant { treegenx::variant_of( ToLower( pModel ? pModel->NameGet() : std::string{} ) ) }; false == variant.empty() ) {
+        modelfile = variant + ".t3d";
     }
     Output << modelfile << ' ';
     // texture

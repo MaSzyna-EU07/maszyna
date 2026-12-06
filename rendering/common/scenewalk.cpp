@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/walksync.h"
+#include "rendering/common/swayscope.h"
 #include "utilities/color.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -1269,6 +1270,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	if( Instances.empty() ) { return; }
 	// the first instance drawn prepares the model the instances share, held till the bands are drawn (walk_sync)
 	gfx::walk_sync::model_hold hold { Model };
+	sway_scope const swaying { model_ubs.swaying, Model };
 
 	// LOD: a submodel is drawn only while fSquareDist lies inside its [fSquareMinDist, fSquareMaxDist)
 	// range, so the distinct range bounds split distance into bands with constant LOD. The bucket
@@ -2176,6 +2178,7 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	Model->Root->pRoot = Model;
 
 	// render
+	sway_scope const swaying{model_ubs.swaying, Model};
 	Render(Model->Root);
 
 	// post-render cleanup
