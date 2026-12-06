@@ -268,8 +268,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     //    pojazdy stojące nie potrzebują aktualizacji, chyba że np. ktoś im zmieni nastawę hamulca
     //    oddzielną listę można by zrobić na pojazdy z napędem, najlepiej posortowaną wg typu napędu
     // what the update goes through, for the debug panel. the counts are of the last call in the frame
-    // a test run without the assets draws from engines of the vehicles' own, see m_owndraws
-    m_owndraws = Global.test.skip_assets();
+    // a test run without the assets, and world.regions, draw from engines of the vehicles' own, see m_owndraws
+    m_owndraws = Global.own_draws();
     ++m_drawframe;
     auto &counts { Timer::subsystem.vehicles };
     counts.all = static_cast<unsigned int>( m_items.size() );
