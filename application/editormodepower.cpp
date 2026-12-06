@@ -83,9 +83,9 @@ template <typename List> std::vector<std::string> codes_of(List const &Items)
 	return codes;
 }
 
-// a combo of the codes, of those Listed says (all when it's empty); true when another one is chosen. The one chosen is
-// shown even when it isn't listed
-bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chosen, std::vector<bool> const &Listed = {})
+// a combo of the codes, of those Listed says (all when it's empty), those Marked says in the colour of what can't be done;
+// true when another one is chosen. The one chosen is shown even when it isn't listed
+bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chosen, std::vector<bool> const &Listed = {}, std::vector<bool> const &Marked = {})
 {
 	if (Codes.empty())
 	{
@@ -93,15 +93,26 @@ bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chos
 		return false;
 	}
 	Chosen = std::clamp(Chosen, 0, static_cast<int>(Codes.size()) - 1);
+	auto const marked = [&Marked](int const Index) { return static_cast<std::size_t>(Index) < Marked.size() && Marked[static_cast<std::size_t>(Index)]; };
 	auto changed{false};
-	if (ImGui::BeginCombo(Id, Codes[Chosen].c_str()))
+	if (marked(Chosen))
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::invalid));
+	auto const open{ImGui::BeginCombo(Id, Codes[Chosen].c_str())};
+	if (marked(Chosen))
+		ImGui::PopStyleColor();
+	if (open)
 	{
 		for (int index = 0; index < static_cast<int>(Codes.size()); ++index)
 		{
 			if (false == Listed.empty() && false == Listed[static_cast<std::size_t>(index)])
 				continue;
 			auto const chosen{index == Chosen};
-			if (ImGui::Selectable(Codes[index].c_str(), chosen) && false == chosen)
+			if (marked(index))
+				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::invalid));
+			auto const picked{ImGui::Selectable(Codes[index].c_str(), chosen)};
+			if (marked(index))
+				ImGui::PopStyleColor();
+			if (picked && false == chosen)
 			{
 				Chosen = index;
 				changed = true;
@@ -177,6 +188,8 @@ bool editable(scene::basic_node const &Node, std::string &Reason)
 	return scene::Layers.editable(&Node, &Reason);
 }
 
+std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3> const &Fixings, powerline::PoleSpec const &Spec);
+
 } // namespace
 
 // --- the choice of the tool options ---
@@ -231,12 +244,38 @@ void power_editor::check_choice()
 		return;
 	}
 	auto const text{powerline::PoleText(powerline::PoleEntry{.spec = powerline::Normalized(*spec)}, glm::dvec3{0.0})};
-	if (text == m_checked)
+	if (text != m_checked)
+	{
+		m_checked = text;
+		auto const built{powerline::BuildPole(PowerlineCatalogue(), *spec)};
+		m_problem = built.error;
+		m_chosen_fixings = built.attachments;
+		m_end_problems.clear();
+		for (auto const &wire : PowerlineCatalogue().Conductors())
+			m_end_problems.push_back(end_problem(wire, m_chosen_fixings, *spec));
+	}
+	check_weak_poles(*spec);
+}
+
+void power_editor::check_weak_poles(powerline::PoleSpec const &Spec)
+{
+	auto const *wire{chosen_conductor()};
+	auto const key{wire != nullptr && Spec.fitting != powerline::Fitting::none ? m_checked + wire->info.code : std::string{}};
+	if (key == m_weak_checked)
 		return;
-	m_checked = text;
-	auto const built{powerline::BuildPole(PowerlineCatalogue(), *spec)};
-	m_problem = built.error;
-	m_chosen_fixings = built.attachments;
+	m_weak_checked = key;
+	m_weak_poles.clear();
+	if (key.empty())
+		return;
+	// each pole of the family, of the same fitting, as the end of a line of the conductor
+	for (auto const &code : family_codes(PowerlineCatalogue(), m_choice.family))
+	{
+		auto other{Spec};
+		other.code = code;
+		other.lamps.clear();
+		auto const built{powerline::BuildPole(PowerlineCatalogue(), other)};
+		m_weak_poles.push_back(built.error.empty() && false == end_problem(*wire, built.attachments, other).empty());
+	}
 }
 
 // --- the nodes ---
@@ -524,6 +563,35 @@ std::optional<bending> bending_of(std::vector<powerline::Pull> const &Pulls, pow
 	if (along / strength->along >= across / strength->across)
 		return bending{along, strength->along};
 	return bending{across, strength->across};
+}
+
+// m, the spans a line is checked in for its ends: from the shortest to the longest of a low voltage line, by a step
+int constexpr kShortestSpan{10};
+int constexpr kLongestSpan{70};
+int constexpr kSpanStep{5};
+
+// why a line of the conductor can't start or end on a pole of the Spec, its conductor on each of its Fixings (in its own
+// axes, from its foot): even in the span the conductor pulls the least in, the pole would be bent with more than it bears.
+// Empty when it can, or when its maker gives no strength
+std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3> const &Fixings, powerline::PoleSpec const &Spec)
+{
+	if (Fixings.empty())
+		return {};
+	std::optional<bending> least;
+	for (int span = kShortestSpan; span <= kLongestSpan; span += kSpanStep)
+	{
+		span_wire const wire{Wire, glm::dvec3{0.0}, glm::dvec3{0.0}, glm::dvec3{0.0}, false, std::vector{static_cast<double>(span)}};
+		auto const tension{greatest_tension(wire)};
+		std::vector<powerline::Pull> pulls;
+		for (auto const &fixing : Fixings)
+			pulls.push_back(powerline::Pull{1.0, 0.0, tension, fixing.y});
+		if (auto const bent{bending_of(pulls, Spec, 0.0)}; bent.has_value() && (false == least.has_value() || bent->force < least->force))
+			least = bent;
+	}
+	if (false == least.has_value() || least->force <= least->bears)
+		return {};
+	return format(STR_C("At the end of a line this conductor bends the pole with %.2f kN even in the lightest span, it bears %.2f kN: a line of it can't start or end here, a stronger pole is needed there"),
+	              least->force / 1000.0, least->bears / 1000.0);
 }
 
 } // namespace
@@ -965,7 +1033,14 @@ bool power_editor::on_key(int const Key, int const Action, int const Mods)
 	if ((Key == GLFW_KEY_ESCAPE || Key == GLFW_KEY_ENTER) && false == m_run_poles.empty())
 	{
 		end_run();
-		status(STR("The line ends; the next pole starts a new one"));
+		status(STR("The line ends; the next pole starts a new one. Esc once more: the select tool"));
+		return true;
+	}
+	// with no line going on, Esc puts the pole or the conductor away: the select tool picks the poles and the lines
+	if (Key == GLFW_KEY_ESCAPE && m_tool != tool::select)
+	{
+		choose_tool(tool::select);
+		status(STR("The select tool: LMB picks a pole or a line, Del deletes it"));
 		return true;
 	}
 	return false;
@@ -1075,11 +1150,46 @@ void power_editor::remove_pole(powerpole_node &Pole)
 	}
 }
 
+bool power_editor::delete_at_hand()
+{
+	if (m_tool == tool::select)
+		return false;
+	auto *pole{m_hover_pole};
+	if (pole == nullptr && false == m_run_placed.empty())
+		pole = m_run_placed.back();
+	if (pole == nullptr)
+		return false;
+	std::string reason;
+	if (false == editable(*pole, reason))
+	{
+		status(format(STR_C("\"%s\" can't be edited: %s"), pole->name().c_str(), reason.c_str()), true);
+		return true;
+	}
+	++m_group;
+	auto const last{false == m_run_poles.empty() && m_run_poles.back() == pole};
+	remove_pole(*pole);
+	if (false == last)
+	{
+		end_run();
+		status(STR("The pole is deleted, Ctrl+Z brings it back; the line ends: the next pole starts a new one"));
+		return true;
+	}
+	// the last pole of the run taken away: the run goes on from the pole before it, its lines as they're left
+	m_run_poles.pop_back();
+	if (false == m_run_placed.empty() && m_run_placed.back() == pole)
+		m_run_placed.pop_back();
+	std::erase_if(m_run, [](powerline_node const *Line) { return false == shown(Line); });
+	if (m_run_poles.size() < 2)
+		m_run.clear();
+	status(STR("The last pole is deleted, Ctrl+Z brings it back; the line goes on from the pole before it"));
+	return true;
+}
+
 bool power_editor::delete_selected()
 {
 	auto *node{m_selected_pole != nullptr ? static_cast<scene::basic_node *>(m_selected_pole) : static_cast<scene::basic_node *>(m_selected_line)};
 	if (node == nullptr)
-		return false;
+		return delete_at_hand();
 	std::string reason;
 	if (false == editable(*node, reason))
 	{
@@ -1296,7 +1406,7 @@ void power_editor::render_low_page()
 		return;
 	case tool::wire:
 		render_wire_options();
-		ImGui::TextWrapped("%s", STR_C("LMB on the poles one after another hangs the conductor between them; Enter or Esc ends the line."));
+		ImGui::TextWrapped("%s", STR_C("LMB on the poles one after another hangs the conductor between them; Enter or Esc ends the line, Esc once more takes the select tool; Del deletes the pole under the cursor."));
 		return;
 	}
 }
@@ -1319,8 +1429,8 @@ void power_editor::render_pole_options()
 		}
 		item_tooltip("The family of the pole, as its maker gives it: the spun prestressed E and the two-branch ZN poles carry the lines, the EOP and the steel poles the lamps");
 		field_row("Pole##powercode");
-		code_combo("##powercode", family_codes(catalogue, m_choice.family), m_choice.code);
-		item_tooltip("The type of the pole in the catalogue: its length in m and its strength");
+		code_combo("##powercode", family_codes(catalogue, m_choice.family), m_choice.code, {}, m_weak_poles);
+		item_tooltip("The type of the pole in the catalogue: its length in m and its strength. In red: too weak to start or end a line of the conductor below");
 		field_row("Fitting##powerfitting");
 		std::array<char const *, 3> const fittings{STR_C("None"), STR_C("Clamp of a bundle"), STR_C("Crossarm")};
 		ImGui::Combo("##powerfitting", &m_choice.fitting, fittings.data(), static_cast<int>(fittings.size()));
@@ -1383,7 +1493,7 @@ void power_editor::render_pole_options()
 		ImGui::PopStyleColor();
 	}
 	ImGui::Checkbox(STR_C("Carry the conductor on"), &m_carry);
-	item_tooltip("Each pole put down gets the conductor hung from the pole before it; LMB on an existing pole runs the line on to it. Enter or Esc ends the line");
+	item_tooltip("Each pole put down gets the conductor hung from the pole before it; LMB on an existing pole runs the line on to it. Enter or Esc ends the line, Esc once more takes the select tool; Del deletes the pole under the cursor, or the last one put down");
 }
 
 void power_editor::render_wire_options()
@@ -1393,14 +1503,28 @@ void power_editor::render_wire_options()
 	if (begin_fields("##powerwire", 0.40f))
 	{
 		field_row("Conductor##powerconductor");
-		code_combo("##powerconductor", codes_of(catalogue.Conductors()), m_conductor);
-		item_tooltip("The conductor of the catalogue: AsXSn, the insulated bundle of the low voltage lines (cores x section in mm2), or AFL, the bare steel-aluminium conductor");
+		// the pole of the options is checked as the end of a line of each conductor: with the pole tool alone
+		auto const ends{m_tool == tool::pole};
+		std::vector<bool> weak;
+		if (ends)
+		{
+			for (auto const &problem : m_end_problems)
+				weak.push_back(false == problem.empty());
+		}
+		code_combo("##powerconductor", codes_of(catalogue.Conductors()), m_conductor, {}, weak);
+		item_tooltip("The conductor of the catalogue: AsXSn, the insulated bundle of the low voltage lines (cores x section in mm2), or AFL, the bare steel-aluminium conductor. In red: the pole above can't start or end a line of it");
 		if (auto const *wire{chosen_conductor()}; wire != nullptr)
 		{
 			field_row("Diameter##powerdiameter");
 			ImGui::Text("%.1f mm, %.0f kg/km", wire->diameter * 1000.0, wire->massPerMetre * 1000.0);
 		}
 		ImGui::EndTable();
+	}
+	if (auto const index{static_cast<std::size_t>(std::max(m_conductor, 0))}; m_tool == tool::pole && index < m_end_problems.size() && false == m_end_problems[index].empty())
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::invalid));
+		ImGui::TextWrapped("%s", m_end_problems[index].c_str());
+		ImGui::PopStyleColor();
 	}
 }
 
@@ -1655,6 +1779,48 @@ bool power_editor::selftest(std::string const &Command, std::istringstream &Word
 		Words >> model >> code;
 		if (auto const added{m_wizard.add_guessed(model, code)}; false == added.empty())
 			take_added_luminaire(added);
+		return true;
+	}
+	if (Command == "powertool")
+	{
+		std::string name;
+		Words >> name;
+		choose_page(page::low);
+		auto chosen{tool::select};
+		if (name == "pole")
+			chosen = tool::pole;
+		else if (name == "wire")
+			chosen = tool::wire;
+		choose_tool(chosen);
+		WriteLog(format("SELFTEST powertool: %s", name.c_str()));
+		return true;
+	}
+	if (Command == "powerchoose")
+	{
+		// the family of the next pole (0 E, 1 ZN, 2 EOP, 3 steel), its code and the conductor, by their codes
+		std::string code;
+		std::string conductor;
+		Words >> m_choice.family >> code >> conductor;
+		auto const codes{family_codes(PowerlineCatalogue(), m_choice.family)};
+		if (auto const found{std::ranges::find(codes, code)}; found != codes.end())
+			m_choice.code = static_cast<int>(std::distance(codes.begin(), found));
+		auto const wires{codes_of(PowerlineCatalogue().Conductors())};
+		if (auto const found{std::ranges::find(wires, conductor)}; found != wires.end())
+			m_conductor = static_cast<int>(std::distance(wires.begin(), found));
+		m_choice.fitting = static_cast<int>(powerline::Fitting::clamp);
+		m_choice.lamp = false;
+		check_choice();
+		WriteLog(format("SELFTEST powerchoose: %s %s", codes.empty() ? "-" : codes[static_cast<std::size_t>(m_choice.code)].c_str(), conductor.c_str()));
+		return true;
+	}
+	if (Command == "powerstate")
+	{
+		auto const index{static_cast<std::size_t>(std::max(m_conductor, 0))};
+		WriteLog(format("SELFTEST powerstate: end problem [%s], weak poles %zu of %zu", index < m_end_problems.size() ? m_end_problems[index].c_str() : "-",
+		                static_cast<std::size_t>(std::ranges::count(m_weak_poles, true)), m_weak_poles.size()));
+		WriteLog(format("SELFTEST powerstate: tool %d, run %zu poles, %zu placed, hover %s, selected %s, poles %zu", static_cast<int>(m_tool), m_run_poles.size(), m_run_placed.size(),
+		                m_hover_pole != nullptr ? m_hover_pole->name().c_str() : "none", m_selected_pole != nullptr ? m_selected_pole->name().c_str() : "none",
+		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerPoles.sequence(), [](powerpole_node const *Pole) { return false == Pole->editorRemoved; }))));
 		return true;
 	}
 	if (Command == "powerwizard")
