@@ -530,7 +530,7 @@ bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile cons
 		std::optional<LampModel> taken;
 		if (LampModels && false == parts.luminaire->model.empty() && i + 1 < MostLights)
 		{
-			taken = LampModels(parts.luminaire->model);
+			taken = LampModels(*parts.luminaire);
 		}
 		buildLamp(Pole.model, parts, spec, i, foot, Catalogue.Light()->referenceIntensity, taken);
 	}

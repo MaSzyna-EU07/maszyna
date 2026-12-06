@@ -30,7 +30,8 @@ namespace e3d
 {
 
 // the text of the binary model Data, its roots under Root; nullopt, with Error saying why, for a file it can't read or
-// what it can't write as text (vertices packed into halves, text displays)
-std::optional<std::string> AsText(std::span<std::byte const> Data, std::string_view Root, std::string &Error);
+// what it can't write as text (vertices packed into halves, text displays). Module: the model is a module made to be
+// taken in, whose roots get their (p2) back; a model of its own (false) keeps the noughts of its transforms as they are
+std::optional<std::string> AsText(std::span<std::byte const> Data, std::string_view Root, std::string &Error, bool Module = true);
 
 } // namespace e3d

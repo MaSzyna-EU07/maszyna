@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class cParser;
@@ -27,6 +28,17 @@ class TAnimModel;
 // the catalogue of the game data (data/powerline_catalog.txt), read once, the first time it's asked for: the poles of the
 // scenery are made of it, and the editor offers what it holds
 powerline::Catalog const &PowerlineCatalogue();
+// reads the catalogue anew, with the catalogues beside the models: PowerlineCatalogue() is the new one afterwards. What was
+// taken of the one before stays valid
+void ReloadPowerlineCatalogue();
+// the text of a model of the game (models/<Model>.t3d, or the one made of models/<Model>.e3d as a model of its own, not a
+// module); nullopt, with Error saying why, where the game has neither or the binary one can't be written as text
+std::optional<std::string> PowerlineModelText(std::string_view Model, std::string &Error);
+// the catalogue beside the model, in its folder: models/<folder>/powerline_catalog.txt
+std::string BesideCatalogueOf(std::string_view Model);
+// adds the luminaire to the catalogue beside its model, with its source where the catalogue hasn't it, and reads the
+// catalogue anew; false, with Error saying why, where its code is taken, its line isn't right or the file can't be written
+bool AddBesideLuminaire(powerline::Source const &Source, powerline::Luminaire const &Lamp, std::string &Error);
 
 // the model of a pole: its file, in models/, and where the conductors are fixed on it, in the axes of the pole
 struct PoleModelFile

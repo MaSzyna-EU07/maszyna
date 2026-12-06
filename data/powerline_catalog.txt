@@ -33,6 +33,11 @@
 #                  to 1, optional: the share of the flux of the lamp the luminaire gives out); model (in models/, optional: the
 #                  model of the scenery it's drawn with), skin (its texture, optional), colour (RRGGBB, optional: the
 #                  light where it isn't of its cct)
+#                  A model which isn't a module (a lamp of a set of models) is hung on the arm by fit_axis (+x, -x, +y
+#                  or -y: its axis from its spigot to its far end, laid along the arm), fit_spigot (x/y/z mm in its axes:
+#                  the point on the end of the arm), fit_lit and fit_unlit (its parts shown with the light on and off,
+#                  optional); its own lights are left out. The editor's window "Add a luminaire of a model" writes
+#                  such an entry to the catalogue beside the model
 #   clamp          drop, offset m (below the top of the pole, out of its face); width, height, depth mm
 #   crossarm       drop, length m; section mm; positions (of the insulators along the arm, from the pole) m, a/b/c;
 #                  insulator, insulator_diameter mm

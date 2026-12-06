@@ -174,6 +174,26 @@ enum class FluxKind
 	lamp // what its lamp gives; the luminaire gives less by its light output ratio
 };
 
+// which way a model of a luminaire which isn't a module lies in its own axes: the axis from its spigot to its far end
+enum class FitAxis
+{
+	plus_x,
+	minus_x,
+	plus_y,
+	minus_y
+};
+
+// how a model of the game which isn't made as a module of a luminaire is hung on the end of an arm (fit_axis= and the
+// keys after it): turned round its upright till its axis runs along the arm, its spigot on the end of the arm. Its lit
+// part shows with the light on, its unlit one with the light off (none: the model is the same either way)
+struct LampFit
+{
+	FitAxis axis{FitAxis::plus_x};
+	std::array<double, 3> spigot{}; // m, in the axes of the model (its z up)
+	std::string lit; // the name of the part, as the model writes it
+	std::string unlit;
+};
+
 struct Luminaire
 {
 	EntryInfo info;
@@ -201,6 +221,8 @@ struct Luminaire
 	// the street lamps of models/elektryczne/latarnie_cnodax are. Empty: the body is drawn as a box of its size
 	std::string model;
 	std::string skin; // the texture handed to the module as (p4), when it takes one
+	// the model isn't a module but a model of its own, hung on the arm as this says (a set's luminaire added in the editor)
+	std::optional<LampFit> fit;
 	// the colour of its light (0..255), where its lamp isn't of the colour of its colour temperature (mercury: greenish)
 	std::optional<std::array<int, 3>> colour;
 };
@@ -395,5 +417,13 @@ class Catalog
 	bool read{false}; // Parse() has been: the catalogue is read once
 	bool beside{false}; // a catalogue beside the models is read: sources and luminaires only
 };
+
+// fit_axis= of the axis: +x, -x, +y, -y
+std::string_view FitAxisText(FitAxis Axis);
+// the line of a catalogue the source is read from (a quote in its texts made an apostrophe)
+std::string SourceLine(Source const &Entry);
+// the line of a catalogue the luminaire is read from: its sizes and its spigot in whole millimetres, the keys it has
+// nothing for left out
+std::string LuminaireLine(Luminaire const &Entry);
 
 } // namespace powerline

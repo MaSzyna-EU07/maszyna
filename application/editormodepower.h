@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "application/editorpowerwizard.h"
 #include "application/editormode.h"
 #include "world/powerline_line.h"
 #include "world/powerline_poleentry.h"
@@ -25,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <random>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class powerline_node;
@@ -111,6 +113,7 @@ struct power_editor
 	bool m_model_luminaires{false};
 	int m_dragged_lamp{-1}; // the lamp whose heading is being dragged, -1: none
 	float m_heading_dragged{0.0f}; // degrees, its heading as it's dragged: the model is made once it's let go
+	power_luminaire_wizard m_wizard; // the window adding a luminaire of a model of the game
 
 	// what hanging the run on to a pole would do: why it can't be hung (empty: it can) and what it then holds against
 	struct span_verdict
@@ -217,5 +220,7 @@ struct power_editor
 	// the luminaire of the catalogue chosen in a combo, those with models listed when m_model_luminaires is set, and the
 	// switch of it beside it
 	void luminaire_choice(char const *Id, int &Chosen);
+	// the luminaire of the code, just added to the catalogue, chosen for the next pole and the lamp added
+	void take_added_luminaire(std::string_view Code);
 	void render_line_selection(powerline_node &Line);
 };
