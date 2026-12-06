@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeselftest.h"
+#include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
 #include "editor/norms/norms.hpp"
 
@@ -579,6 +580,8 @@ void editor_mode::render_crossing_fix()
 			{
 				if (ImGui::Button(STR_C("Level the tracks into one plane")))
 					ui()->set_status(crossing_level_tracks(), false);
+				item_tooltip("Raises the one track by its grade line to the plane of the heads of the other, as written under it, then lays the crossing;\n"
+				             "one step of the history, Ctrl+Z takes it back");
 				ImGui::TextDisabled("%s", format(STR_C("Track %s up by %.3f m by its grade line: level %.0f m either way of the crossing, ramps of %.0f m beyond; the road over both without a break (annex 5 pt 1)"),
 				                                 entry.moved->name().c_str(), entry.raise, entry.flat, entry.ramp)
 				                              .c_str());
@@ -591,6 +594,8 @@ void editor_mode::render_crossing_fix()
 				                                   : format(STR_C("Lower the cant at the crossing to %.0f mm"), entry.cant)};
 				if (ImGui::Button(label.c_str()))
 					ui()->set_status(crossing_lower_for_breaks(), false);
+				item_tooltip("The cants of both tracks lowered alike to this many mm, over their curves with their ramps, so the break stays within 5%;\n"
+				             "the speed of their tracks is limited to what the lower cant takes, in km/h. Then the crossing is laid; Ctrl+Z takes it back");
 			}
 			ImGui::PopTextWrapPos();
 		}
@@ -613,8 +618,13 @@ void editor_mode::render_crossing_fix()
 		if (ImGui::Begin(STR_C("Level crossing##crossingfix"), &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
 		{
 			ImGui::RadioButton(STR_C("CBP: the concrete panels of PKP PLK, made of the drawings of Id-111"), &m_crossing.system, 0);
+			item_tooltip("Rows of 3 m panels long enough for the road, their joints over the sleepers; on curves of R 600 m and more");
 			ImGui::RadioButton(STR_C("The models of the game (przejazdy/plyty_przejazd_wew_2_seg, _zew_2_seg)"), &m_crossing.system, 1);
-			if (ImGui::Button(STR_C("Lay the crossing panels (inner and outer, bent along the tracks)")))
+			item_tooltip("The panel models shipped with the game: the inner one between the rails, the outer ones outside each rail");
+			auto const lay{ImGui::Button(STR_C("Lay the crossing panels (inner and outer, bent along the tracks)"))};
+			item_tooltip("Panels on each track under the road: the inner one between the rails, the outer ones outside each rail, each bent along the track\n"
+			             "so it follows its curve, its grade and its cant; the road leaves its surface out under them. Ctrl+Z takes them back");
+			if (lay)
 			{
 				auto const done{m_crossing.system == 0 ? crossing_lay_panels(*m_crossing.laid, "cbp", {})
 				                                       : crossing_lay_panels(*m_crossing.laid, "przejazdy/plyty_przejazd_wew_2_seg", "przejazdy/plyty_przejazd_zew_2_seg")};
@@ -677,6 +687,8 @@ void editor_mode::render_crossing_fix()
 			auto const done{crossing_lower_cant()};
 			ui()->set_status(done, false);
 		}
+		item_tooltip("The cant of the track lowered to this many mm over the curve it lies in, its ramps scaled with it, and the speed of its tracks\n"
+		             "limited to what the cant left takes, in km/h. Then the crossing is laid; Ctrl+Z takes it back");
 		ImGui::TextDisabled("%s", STR_C("Or move the road to where the cant of the track is lower: the crossing is laid as the road gets there"));
 		ImGui::PopTextWrapPos();
 	}

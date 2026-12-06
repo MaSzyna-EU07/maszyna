@@ -940,6 +940,7 @@ void editor_mode::render_road_profile_window()
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Read again##roadprofile")))
 		road_profile_sample();
+	item_tooltip("Reads the heights of the road and of the ground under it anew, after they were changed outside of this window");
 	ImGui::SameLine();
 	char const *const exaggerations[]{STR_C("fit to the window"), "1 : 1", "1 : 2", "1 : 5", "1 : 10", "1 : 20", "1 : 50"};
 	int const factors[]{0, 1, 2, 5, 10, 20, 50};
@@ -1168,13 +1169,17 @@ void editor_mode::render_road_profile_window()
 			sum += view.node_heights[i];
 		}
 	ImGui::SeparatorText(STR_C("Selected nodes##roadprofile"));
-	if (ImGui::SmallButton(STR_C("Select all##roadprofile")))
+	auto const selectall{ImGui::SmallButton(STR_C("Select all##roadprofile"))};
+	item_tooltip("Selects every node of the road, in the graph and in the view");
+	if (selectall)
 	{
 		std::fill(view.selected.begin(), view.selected.end(), 1);
 		road_profile_select_points();
 	}
 	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("Select none##roadprofile")))
+	auto const selectnone{ImGui::SmallButton(STR_C("Select none##roadprofile"))};
+	item_tooltip("Clears the selection of the nodes, in the graph and in the view");
+	if (selectnone)
 	{
 		std::fill(view.selected.begin(), view.selected.end(), 0);
 		road_profile_select_points();
@@ -1187,19 +1192,24 @@ void editor_mode::render_road_profile_window()
 	char const *const operations[]{STR_C("Level##roadop"), STR_C("One grade"), STR_C("Vertical curve"), STR_C("Over the ground"), STR_C("Up or down by"), STR_C("Even out")};
 	ImGui::SetNextItemWidth(200.0f);
 	ImGui::Combo(STR_C("What to make of them##roadprofile"), &view.op, operations, IM_ARRAYSIZE(operations));
+	item_tooltip("Level: all at one height. One grade: a straight grade through them. Vertical curve: a rounding between the grades on both sides.\n"
+	             "Over the ground: each at a height over the terrain. Up or down by: each moved by a step. Even out: by the grade and the radii below.\n"
+	             "Done with the button under it");
 	switch (view.op)
 	{
 	case 0:
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::InputFloat(STR_C("Height (m)##roadlevel"), &view.level, 0.1f, 1.0f, "%.2f");
+		item_tooltip("All the selected nodes at this height, with no grade at them");
 		view.level = typed(view.level, -10000.0f, 10000.0f, 0.0f);
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("their average")) && count > 0)
 			view.level = std::round(sum / static_cast<float>(count) * 100.0f) / 100.0f;
-		item_tooltip("All the selected nodes at this height, with no grade at them");
+		item_tooltip("Puts the average height of the selected nodes into the field, rounded to a centimetre");
 		break;
 	case 1:
 		ImGui::Checkbox(STR_C("From the first selected node to the last##roadgrade"), &view.grade_ends);
+		item_tooltip("The grade runs straight from the height of the first selected node to the height of the last; off: the grade typed below, from the first node on");
 		if (false == view.grade_ends)
 		{
 			ImGui::SetNextItemWidth(120.0f);
@@ -1236,6 +1246,7 @@ void editor_mode::render_road_profile_window()
 	ImGui::BeginDisabled(count == 0);
 	if (change_button(STR_C("Apply to the selected nodes##roadprofile")))
 		road_profile_operation();
+	item_tooltip("Makes the chosen change to the selected nodes; Ctrl+Z takes it back");
 	ImGui::EndDisabled();
 
 	ImGui::SeparatorText(STR_C("The whole road##roadprofile"));
@@ -1254,15 +1265,19 @@ void editor_mode::render_road_profile_window()
 		}
 		item_tooltip("Sets the steepest grade and the smallest radii of the vertical curves about as the rules have them for that class");
 	}
-	if (ImGui::TreeNode(STR_C("Grade and radii##roadprofile")))
+	auto const limitsopen{ImGui::TreeNode(STR_C("Grade and radii##roadprofile"))};
+	item_tooltip("The steepest grade and the smallest radii Even out keeps to, set by the class of the road or by hand");
+	if (limitsopen)
 	{
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::DragFloat(STR_C("Steepest grade (%)##road"), &tool.maxgrade, 0.1f, 0.5f, 20.0f, "%.1f");
+		item_tooltip("The steepest grade Even out leaves on the road, in per cent (0.5 to 20 %)");
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::DragFloat(STR_C("Crest radius (m)##road"), &tool.crest, 50.0f, 50.0f, 50000.0f, "%.0f");
 		item_tooltip("The smallest radius of the vertical curve over a hilltop: the larger, the farther a driver sees over it");
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::DragFloat(STR_C("Dip radius (m)##road"), &tool.sag, 50.0f, 50.0f, 50000.0f, "%.0f");
+		item_tooltip("The smallest radius of the vertical curve in a dip, in metres (50 to 50000 m)");
 		ImGui::TreePop();
 	}
 	if (change_button(STR_C("Even out the whole road")))
