@@ -1143,7 +1143,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     float sun_NdotL = pow(NdotL, SUN_NDOTL_SHARPNESS);
 #endif
     // the clouds hold back the sun (the moon at night) where their shadow falls
-    float cloudsun = cloud_shadow(mat3(inv_view) * f_pos.xyz);
+    float cloudsun = cloud_shadow(mat3(world_frame) * (mat3(inv_view) * f_pos.xyz));
     // Sun HDR scale -> SUN_DIFFUSE_SCALE, the same for the diffuse and the specular light
     cloudsun *= skyoccl.y;
     vec3 sunlight = lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * cloudsun);

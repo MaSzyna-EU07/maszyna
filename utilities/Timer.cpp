@@ -167,6 +167,24 @@ void UpdateTimers(bool pause)
     }
 };
 
+double GetSinceUpdate()
+{
+	if (fixed_step() > 0.0)
+		return 0.0;
+	std::uint64_t now{0};
+	std::uint64_t frequency{1};
+#ifdef _WIN32
+	QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER *>(&frequency));
+	QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER *>(&now));
+#elif __unix__
+	timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	now = static_cast<std::uint64_t>(ts.tv_sec) * 1000000000 + static_cast<std::uint64_t>(ts.tv_nsec);
+	frequency = 1000000000;
+#endif
+	return (now > count ? static_cast<double>(now - count) / static_cast<double>(frequency) : 0.0);
+}
+
 }; // namespace timer
 
 //---------------------------------------------------------------------------

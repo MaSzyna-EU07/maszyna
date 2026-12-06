@@ -88,6 +88,9 @@ class shadow_fit
 	// world to the space of the light of the cascades: x and y across the maps, z along the light
 	static glm::vec3 light_vector(glm::vec3 const &Sun);
 	static glm::mat3 light_rotation(glm::vec3 const &Sun);
+	// the up of the view of the shadow pass: +y on the plane, the vertical of the body at the camera on a curved body, where the
+	// sun comes in the axes of the world (docs/world-format-eu07.md, step 4)
+	static glm::vec3 light_up();
 	// the distances the fixed cascades of the sun shadows go from and to (shadowtune)
 	static std::array<float, gl::MAX_CASCADES + 1> fixed_splits();
 	// why the cascades can't be fitted to the depth of a viewport, null if they can. Postprocessing: the viewport has the images

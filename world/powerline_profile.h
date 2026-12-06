@@ -10,8 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 // Power lines: the shape of a concrete pole along its length, from its entry in the catalogue (world/powerline_catalog.h).
-// The heights are measured from the butt (the bottom end, in the ground) up; how deep the pole stands is the catalogue's
-// embedment of its family. Code independent of the rest of the simulator (the standard library only).
+// The heights are measured from the butt (the bottom end, in the ground; of a steel pole on a flange its plate) up; how deep
+// the pole stands is the catalogue's embedment of its family, or the maker's own of a steel pole. Code independent of the rest of the simulator (the standard library only).
 
 #include "world/powerline_catalog.h"
 
@@ -49,6 +49,7 @@ class PoleProfile
 	static PoleProfile Of(SpunPole const &Pole);
 	static PoleProfile Of(ZnPole const &Pole);
 	static PoleProfile Of(LightingPole const &Pole);
+	static PoleProfile Of(SteelPole const &Pole);
 
 	PoleFamily Family() const
 	{

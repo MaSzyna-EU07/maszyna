@@ -105,6 +105,12 @@ class fm_radio
 	void setup_speaker(fmradio_type const Type);
 	// fills the staging area with next piece of the receiver output
 	void generate_chunk(control_block const &Control, std::size_t const Samplecount);
+	// the parts of generate_chunk(), in the order it goes through them
+	float tuneCarrier(float frequency);
+	float receiveStation(float carrier, std::size_t samplecount);
+	void mixChunk(float reception, float carrier, std::size_t samplecount);
+	void applySpeaker(fmradio_type type);
+	void limitChunk(std::size_t samplecount);
 	bool create_emitter();
 	// stops the playback and takes back all sound buffers
 	void reset_emitter();
