@@ -280,14 +280,14 @@ struct PickRequest {
 // schemat karty Card z pasmem A obejmującym odległość: w wybranym wykonaniu, a gdy takiego nie ma - w innym
 bool pickScheme( int const card, catalog_family const &Candidate, PickRequest const &Request, catalog_pick &Pick ) {
     cantilever_scheme const *other { nullptr };
-    for( auto const &entry : Request.cantilevers.schemes() ) {
-        if( entry.first.first != card || false == inBand( entry.second, Request.reach ) ) { continue; }
-        if( false == Request.executionUser || entry.second.execution == Request.execution ) {
+    for( auto const &[ cardExecution, scheme ] : Request.cantilevers.schemes() ) {
+        if( cardExecution.first != card || false == inBand( scheme, Request.reach ) ) { continue; }
+        if( false == Request.executionUser || scheme.execution == Request.execution ) {
             Pick.family = &Candidate;
-            Pick.scheme = &entry.second;
+            Pick.scheme = &scheme;
             return true;
         }
-        if( other == nullptr ) { other = &entry.second; }
+        if( other == nullptr ) { other = &scheme; }
     }
     if( other != nullptr ) {
         Pick.family = &Candidate;

@@ -10,6 +10,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <locale>
+#include <ranges>
 #include <set>
 #include <sstream>
 
@@ -530,21 +531,21 @@ void parseRules( TokenReader &reader, cantilever_rules &rules ) {
 // spójność: schemat ma wskazywać istniejące części i zestaw ramion
 void checkSchemes( TokenReader const &reader, std::map<std::pair<int, int>, cantilever_scheme> const &schemes, std::map<std::string, cantilever_registration> const &registrations,
     std::map<std::string, cantilever_assembly> const &assemblies, std::map<std::string, cantilever_part> const &parts ) {
-    for( auto const &scheme : schemes ) {
-        auto const entry { std::format( "scheme \"{} {}\"", scheme.second.card, scheme.second.execution ) };
-        if( false == scheme.second.registration.empty() && !registrations.contains( scheme.second.registration ) ) { reader.report( entry, "unknown registration \"" + scheme.second.registration + "\"" ); }
-        if( !assemblies.contains( scheme.second.assembly ) ) { reader.report( entry, "unknown assembly \"" + scheme.second.assembly + "\"" ); }
-        for( auto const &role : scheme.second.roles ) {
-            if( !parts.contains( role.second ) ) { reader.report( entry, "role \"" + role.first + "\" uses unknown part \"" + role.second + "\"" ); }
+    for( auto const &scheme : std::views::values( schemes ) ) {
+        auto const entry { std::format( "scheme \"{} {}\"", scheme.card, scheme.execution ) };
+        if( false == scheme.registration.empty() && !registrations.contains( scheme.registration ) ) { reader.report( entry, "unknown registration \"" + scheme.registration + "\"" ); }
+        if( !assemblies.contains( scheme.assembly ) ) { reader.report( entry, "unknown assembly \"" + scheme.assembly + "\"" ); }
+        for( auto const &[ role, partName ] : scheme.roles ) {
+            if( !parts.contains( partName ) ) { reader.report( entry, "role \"" + role + "\" uses unknown part \"" + partName + "\"" ); }
         }
     }
 }
 
 // spójność: składniki zestawów ramion mają być częściami katalogu
 void checkMembers( TokenReader const &reader, std::map<std::string, cantilever_part> const &parts ) {
-    for( auto const &part : parts ) {
-        for( auto const &member : part.second.members ) {
-            if( !parts.contains( member.part ) ) { reader.report( "part \"" + part.first + "\"", "member uses unknown part \"" + member.part + "\"" ); }
+    for( auto const &[ partName, part ] : parts ) {
+        for( auto const &member : part.members ) {
+            if( !parts.contains( member.part ) ) { reader.report( "part \"" + partName + "\"", "member uses unknown part \"" + member.part + "\"" ); }
         }
     }
 }
@@ -1039,7 +1040,7 @@ public:
         m_points[ "stay_mount" ] = to_vec( Input.stay_mount );
         m_points[ "steady_mount" ] = to_vec( Input.steady_mount );
         if( Registration != nullptr ) { m_points[ "registration" ] = { Registration->clamp, Registration->tube }; }
-        for( auto const &point : Input.points ) { m_points[ point.first ] = to_vec( point.second ); }
+        for( auto const &[ pointName, inputPoint ] : Input.points ) { m_points[ pointName ] = to_vec( inputPoint ); }
     }
 
     bool run( std::vector<cantilever_step> const &Steps ) {
@@ -1726,8 +1727,8 @@ private:
         m_points[ "strut_eye" ] = lug;
         m_points[ "saddle" ] = strutpin + rotate( base + flatmin, tilt ) + along * slide;
         // wszystkie nazwane punkty ukośnika w układzie wysięgnika: strut.<punkt> (np. strut.hole_2 - uchwyt linki 4230)
-        for( auto const &named : strutpart.points ) {
-            m_points[ "strut." + named.first ] = strutpin + rotate( base + vec2 { named.second.first, named.second.second }, tilt );
+        for( auto const &[ pointName, pointYZ ] : strutpart.points ) {
+            m_points[ "strut." + pointName ] = strutpin + rotate( base + vec2 { pointYZ.first, pointYZ.second }, tilt );
         }
         make_line( "strut_insulator", strutpin, rotate( legdir, tilt ) );
         make_line( "tee", strutpin + rotate( base, tilt ), along );
@@ -1797,12 +1798,12 @@ private:
         m_points[ "stay_pin" ] = stay;
         m_points[ "stay_start" ] = barzero;
         m_points[ "saddle" ] = vec2 { rope.y, barz + flatmin.z };
-        for( auto const &named : strutpart.points ) {
-            m_points[ "strut." + named.first ] = strutpin + rotate( base + vec2 { named.second.first, named.second.second }, tilt );
+        for( auto const &[ pointName, pointYZ ] : strutpart.points ) {
+            m_points[ "strut." + pointName ] = strutpin + rotate( base + vec2 { pointYZ.first, pointYZ.second }, tilt );
         }
         // nazwane punkty pręta w układzie wysięgnika: stay.<punkt> (np. stay.hole_1 - uchwyt linki 4230 na końcu pręta)
-        for( auto const &named : barpart.points ) {
-            m_points[ "stay." + named.first ] = barzero + vec2 { named.second.first, named.second.second };
+        for( auto const &[ pointName, pointYZ ] : barpart.points ) {
+            m_points[ "stay." + pointName ] = barzero + vec2 { pointYZ.first, pointYZ.second };
         }
         make_line( "strut_insulator", strutpin, rotate( axis, tilt ) );
         make_line( "tee", strutpin + rotate( base, tilt ), rotate( toward_track, tilt ) );
@@ -1892,12 +1893,12 @@ private:
     void putArmRope( std::string const &Role, cantilever_part const &cord, std::array<double, 3> const &from, PlacedArm const &placedArm ) {
         auto const &arm { placedArm.placement };
         auto const *armpart { placedArm.part };
-        auto const &hold { armpart->points.at( "holder" ) };
+        auto const &[ holdY, holdZ ] { armpart->points.at( "holder" ) };
         auto const foundx { armpart->points_x.find( "holder" ) };
         auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
         double to[ 3 ];
         for( int row = 0; row < 3; ++row ) {
-            to[ row ] = arm.position[ row ] + arm.rotation[ row * 3 + 0 ] * holdx + arm.rotation[ row * 3 + 1 ] * hold.first + arm.rotation[ row * 3 + 2 ] * hold.second;
+            to[ row ] = arm.position[ row ] + arm.rotation[ row * 3 + 0 ] * holdx + arm.rotation[ row * 3 + 1 ] * holdY + arm.rotation[ row * 3 + 2 ] * holdZ;
         }
         double d[ 3 ] { to[ 0 ] - from[ 0 ], to[ 1 ] - from[ 1 ], to[ 2 ] - from[ 2 ] };
         auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
@@ -1963,10 +1964,10 @@ private:
     void putCordClamp( std::string const &Role, cantilever_part const &clamp, PlacedArm const &placedArm, std::array<double, 3> &eye ) {
         auto const &arm { placedArm.placement };
         auto const *armpart { placedArm.part };
-        auto const &nominal { armpart->points.at( "cord_nom" ) };
+        auto const &[ nominalY, nominalZ ] { armpart->points.at( "cord_nom" ) };
         auto const foundx { armpart->points_x.find( "cord_nom" ) };
         std::array<double, 3> at;
-        placedPoint( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominal.first, nominal.second, at );
+        placedPoint( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominalY, nominalZ, at );
         auto clampplacement { arm };
         clampplacement.role = Role;
         clampplacement.part = clamp.name;
@@ -2545,8 +2546,8 @@ private:
     // zwis na bramce: mocowania nie mogą zejść poniżej jego końca
     void noteLowMounts() {
         if( pole.has_mount_min ) {
-            for( auto const &height : heights ) {
-                if( height.second < pole.mount_min - 1e-6 ) { notes.push_back( height.first + " mount " + to_text( pole.mount_min - height.second ) + " m below the lowest mount position of the pole" ); }
+            for( auto const &[ mountRole, mountHeight ] : heights ) {
+                if( mountHeight < pole.mount_min - 1e-6 ) { notes.push_back( mountRole + " mount " + to_text( pole.mount_min - mountHeight ) + " m below the lowest mount position of the pole" ); }
             }
         }
     }
@@ -2609,7 +2610,7 @@ private:
 
     bool finish( bool const solved ) {
         for( auto const &note : notes ) { result.warnings.push_back( "cantilever " + label + ": " + note ); }
-        for( auto const &height : heights ) { result.values[ "mount." + height.first ] = height.second; }
+        for( auto const &[ mountRole, mountHeight ] : heights ) { result.values[ "mount." + mountRole ] = mountHeight; }
         if( false == solved ) { return false; }
         // wysięgnik pomocniczy bez ukośnika i odciągu (0167, 0169 - tylko zaczep na wysokości przewodu): bez ich mocowań na słupie
         if( !scheme.roles.contains( "strut" ) && !scheme.roles.contains( "stay" ) ) {

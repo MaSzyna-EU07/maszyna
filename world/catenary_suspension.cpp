@@ -501,7 +501,7 @@ std::string write_suspension( suspension const &Entry ) {
     if( false == Entry.messenger.empty() ) { text += " messenger" + join( Entry.messenger ); }
     if( false == Entry.contact.empty() ) { text += " contact" + join( Entry.contact ); }
     if( false == Entry.insulators.empty() ) { text += " insulators " + Entry.insulators; }
-    for( auto const &replacement : Entry.overrides ) { text += " override " + replacement.first + " " + replacement.second; }
+    for( auto const &[ overrideRole, overridePart ] : Entry.overrides ) { text += " override " + overrideRole + " " + overridePart; }
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     if( Entry.has_at ) { text += " at " + point( Entry.at ); }
     if( Entry.has_rope ) { text += " rope " + point( Entry.rope ); }
@@ -514,8 +514,8 @@ std::string write_suspension( suspension const &Entry ) {
 }
 
 std::string const &messenger_holder( chain const &Chain, std::string const &Listed ) {
-    for( auto const &pair : Chain.messenger_from ) {
-        if( pair.first == Listed && false == pair.second.empty() ) { return pair.second; }
+    for( auto const &[ wireName, holderName ] : Chain.messenger_from ) {
+        if( wireName == Listed && false == holderName.empty() ) { return holderName; }
     }
     return Listed;
 }
@@ -542,7 +542,7 @@ std::string write_chain( chain const &Entry ) {
         text += " middle " + Entry.middle + ( Entry.middle_device != "0406" ? " middle_device " + Entry.middle_device : std::string() );
         if( Entry.middle_heights[ 0 ] > 0.0 || Entry.middle_heights[ 1 ] > 0.0 ) { text += " middle_height " + number( Entry.middle_heights[ 0 ] ) + " " + number( Entry.middle_heights[ 1 ] ); }
     }
-    for( auto const &pair : Entry.messenger_from ) { text += " messenger_from " + pair.first + " " + pair.second; }
+    for( auto const &[ wireName, holderName ] : Entry.messenger_from ) { text += " messenger_from " + wireName + " " + holderName; }
     text += " suspensions";
     for( auto const &name : Entry.suspensions ) { text += " " + name; }
     return text + " endchain";

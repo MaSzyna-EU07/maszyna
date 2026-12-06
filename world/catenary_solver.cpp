@@ -3,13 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <ranges>
 #include <stdexcept>
 
 namespace catenary {
 
 double network_type::y_length( double const Span ) const {
-    for( auto const &entry : y_length_by_span ) {
-        if( Span >= entry.first ) { return entry.second; }
+    for( auto const &[ minSpan, yLength ] : y_length_by_span ) {
+        if( Span >= minSpan ) { return yLength; }
     }
     return 0.0;
 }
@@ -390,12 +391,12 @@ void join_y( network_type const &Type, span_result &Span, double const Length, b
     auto const total { mine.reach + Neighbour.reach };
     cable rope { total, mine.junction, Neighbour.junction };
     rope.add_zone( 0.0, total, Type.y_tension, Type.y_mass * gravity );
-    for( auto const &load : mine.loads ) { rope.add_load( mine.reach - load.first, load.second ); }
-    for( auto const &load : Neighbour.loads ) { rope.add_load( mine.reach + load.first, load.second ); }
+    for( auto const &[ loadOffset, loadForce ] : mine.loads ) { rope.add_load( mine.reach - loadOffset, loadForce ); }
+    for( auto const &[ loadOffset, loadForce ] : Neighbour.loads ) { rope.add_load( mine.reach + loadOffset, loadForce ); }
     rope.solve();
     // punkty linki w tym przęśle: oś podwieszenia, wieszaki, zacisk
     std::vector stations { 0.0, mine.reach };
-    for( auto const &load : mine.loads ) { stations.push_back( load.first ); }
+    for( auto const loadOffset : std::views::keys( mine.loads ) ) { stations.push_back( loadOffset ); }
     std::ranges::sort( stations );
     stations.erase( std::ranges::unique( stations, []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ).begin(), stations.end() );
     std::vector<point2> points;
