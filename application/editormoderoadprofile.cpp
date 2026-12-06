@@ -186,7 +186,8 @@ chain_profile build_profile(road_node *Road)
 	profile.order = ordered_chain(editor_road::chain(*Road));
 	for (auto const &entry : profile.order)
 		profile.states.push_back(entry.road->definition());
-	std::vector<double> sums, counts;
+	std::vector<double> sums;
+	std::vector<double> counts;
 	auto const node = [&](glm::dvec3 const &Position, double const Run) {
 		profile.positions.push_back(Position);
 		profile.runs.push_back(Run);
@@ -258,7 +259,8 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 		auto const list{parts(Profile.states[ref.entry].axis)};
 		auto const a{absolute(*list[ref.part])};
 		auto const forward{ref.first == ref.node0};
-		auto const s0{Profile.runs[ref.first]}, s1{Profile.runs[later]};
+		auto const s0{Profile.runs[ref.first]};
+		auto const s1{Profile.runs[later]};
 		int constexpr steps{32};
 		std::vector<double> along{0.0};
 		std::vector<glm::dvec3> points{bezier(a, forward ? 0.0 : 1.0)};
@@ -289,11 +291,13 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t const First, std::size_t const Last, double const Grade, double const Crest, double const Sag,
                     std::vector<double> &Heights, std::vector<double> &Grades)
 {
-	std::vector<double> runs, heights;
+	std::vector<double> runs;
+	std::vector<double> heights;
 	sample_between(Profile, First, Last, runs, heights);
 	if (runs.size() < 3)
 		return {Grade, false};
-	auto const from{Profile.runs[First]}, to{Profile.runs[Last]};
+	auto const from{Profile.runs[First]};
+	auto const to{Profile.runs[Last]};
 	auto const length{to - from};
 	if (length < 1.0)
 		return {Grade, false};
@@ -320,7 +324,8 @@ road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t con
 		return design[i] + (design[i + 1] - design[i]) * (x - static_cast<double>(i));
 	};
 	auto const grade_at = [&](double const S) {
-		auto const a{std::max(from, S - ds)}, b{std::min(to, S + ds)};
+		auto const a{std::max(from, S - ds)};
+		auto const b{std::min(to, S + ds)};
 		return b - a > 1e-9 ? (height_at(b) - height_at(a)) / (b - a) : 0.0;
 	};
 	for (std::size_t k = First; k <= Last; ++k)
@@ -588,7 +593,8 @@ void editor_mode::road_profile_smooth()
 		grades.front() = profile.grades.front();
 	if (end_joined(profile, grades.size() - 1))
 		grades.back() = profile.grades.back();
-	double moved{0.0}, steepest{0.0};
+	double moved{0.0};
+	double steepest{0.0};
 	for (std::size_t i = 0; i < heights.size(); ++i)
 	{
 		moved = std::max(moved, std::abs(heights[i] - profile.heights[i]));
@@ -629,7 +635,9 @@ void editor_mode::road_profile_operation()
 	auto profile{build_profile(view.road)};
 	if (profile.empty() || view.selected.size() != profile.runs.size())
 		return;
-	std::size_t first{profile.runs.size()}, last{0}, count{0};
+	std::size_t first{profile.runs.size()};
+	std::size_t last{0};
+	std::size_t count{0};
 	for (std::size_t i = 0; i < view.selected.size(); ++i)
 		if (view.selected[i] != 0)
 		{
@@ -829,7 +837,8 @@ void editor_mode::road_profile_sample()
 	view.node_runs.assign(profile.runs.begin(), profile.runs.end());
 	view.node_heights.assign(profile.heights.begin(), profile.heights.end());
 	view.node_positions = profile.positions;
-	std::vector<double> runs, heights;
+	std::vector<double> runs;
+	std::vector<double> heights;
 	std::vector<glm::dvec3> points;
 	sample_between(profile, 0, profile.runs.size() - 1, runs, heights, &points);
 	for (std::size_t i = 0; i < runs.size(); ++i)
@@ -952,7 +961,8 @@ void editor_mode::render_road_profile_window()
 	auto *draw{ImGui::GetWindowDrawList()};
 	draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(25, 28, 32, 255));
 	auto const length{std::max(1.0f, view.node_runs.back())};
-	float low{std::numeric_limits<float>::max()}, high{-low};
+	float low{std::numeric_limits<float>::max()};
+	float high{-low};
 	for (auto const h : view.heights)
 	{
 		low = std::min(low, h);
@@ -1154,7 +1164,8 @@ void editor_mode::render_road_profile_window()
 
 	// what's done to the selected nodes
 	std::size_t count{0};
-	std::size_t first{view.selected.size()}, last{0};
+	std::size_t first{view.selected.size()};
+	std::size_t last{0};
 	float sum{0.0f};
 	for (std::size_t i = 0; i < view.selected.size(); ++i)
 		if (view.selected[i] != 0)

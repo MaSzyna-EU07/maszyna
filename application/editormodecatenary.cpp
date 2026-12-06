@@ -3499,7 +3499,8 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				if (ImGui::Selectable(labels[k].c_str(), static_cast<int>(k) == chosen))
 				{
 					changed.middle = k == 0 ? std::string{} : chain->suspensions[k];
-					changed.middle_heights[0] = changed.middle_heights[1] = 0.0;
+					changed.middle_heights[0] = 0.0;
+					changed.middle_heights[1] = 0.0;
 					edited = true;
 				}
 			ImGui::EndCombo();
@@ -3544,7 +3545,8 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			}
 			if ((chain->middle_heights[0] > 0.0 || chain->middle_heights[1] > 0.0) && ImGui::Button(STR_C("Anchor rope at the messenger")))
 			{
-				changed.middle_heights[0] = changed.middle_heights[1] = 0.0;
+				changed.middle_heights[0] = 0.0;
+				changed.middle_heights[1] = 0.0;
 				edited = true;
 			}
 		}
