@@ -276,7 +276,9 @@ void norms_tool::render_class()
 	std::array<char const *, 2> const tracks{STR_C("main track"), STR_C("siding")};
 	auto const vmin{line.vmin > 0.0 ? line.vmin : norms::slow_speed(line.kind, line.vmax)};
 	auto const summary{format(STR_C("Line class: %.0f km/h, slow trains %.0f km/h, %s, %s"), line.vmax, vmin, kinds[static_cast<std::size_t>(line.kind)], tracks[static_cast<std::size_t>(line.track)])};
-	if (false == ImGui::TreeNode("##normsclass", "%s", summary.c_str()))
+	auto const open{ImGui::TreeNode("##normsclass", "%s", summary.c_str())};
+	item_tooltip("The class of the line the limits of the profile are taken for: its speed, its traffic, its track and its load");
+	if (false == open)
 		return;
 	if (begin_fields_fitted("##normsclassfields", 0.55f, {"Line speed (km/h)", "Slow trains (km/h)", "Traffic", "Track", "Load (Tg a year)"}))
 	{
@@ -290,10 +292,12 @@ void norms_tool::render_class()
 		auto kind{static_cast<int>(line.kind)};
 		if (ImGui::Combo("##normstraffic", &kind, kinds.data(), static_cast<int>(kinds.size())))
 			line.kind = static_cast<norms::traffic>(kind);
+		item_tooltip("The trains on the line; it sets the speed of the slow trains when that is 0");
 		field_row("Track");
 		auto track{static_cast<int>(line.track)};
 		if (ImGui::Combo("##normstrack", &track, tracks.data(), static_cast<int>(tracks.size())))
 			line.track = static_cast<norms::track_kind>(track);
+		item_tooltip("Whether the tracks are a main track or a siding: the norms set some limits apart for each");
 		field_row("Load (Tg a year)");
 		ImGui::InputDouble("##normsload", &line.load, 0.0, 0.0, "%.0f");
 		item_tooltip("The tonnage over the track a year, for the cant excess of ST-T1-A6 tab. 9.8");
@@ -303,9 +307,11 @@ void norms_tool::render_class()
 	line.vmin = std::clamp(line.vmin, 0.0, line.vmax);
 	line.load = std::clamp(line.load, 0.0, 100.0);
 	ImGui::Checkbox(STR_C("The speed of the tracks where they have one"), &options.track_speeds);
+	item_tooltip("A track with a speed limit of its own is checked at that speed, the others at the line speed");
 	bool platform{(line.features & norms::feature::platform) != 0};
 	if (ImGui::Checkbox(STR_C("Tracks at a platform"), &platform))
 		line.features = platform ? line.features | norms::feature::platform : line.features & ~norms::feature::platform;
+	item_tooltip("The tracks run along a platform: the stricter limits of the radius, the cant and the grade there apply");
 	ImGui::TextDisabled("%s", STR_C("Change the class, then Check again"));
 	ImGui::TreePop();
 }
@@ -327,10 +333,21 @@ void norms_tool::render_results()
 			ImGui::TableSetupColumn(nullptr, column == 5 ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_None);
 		ImGui::TableSetupScrollFreeze(0, 1);
 		ImGui::TableNextRow();
-		for (auto const *header : {"Path", "Tier", "Parameter", "Value", "Limit", "Source"})
+		struct column_header
+		{
+			char const *label;
+			char const *tooltip;
+		};
+		for (auto const &header : {column_header{"Path", "The track where the value is beyond the norm"},
+		                           column_header{"Tier", "How far beyond the norm: above the recommended value, a warning or beyond the hard limit"},
+		                           column_header{"Parameter", "What of the geometry is checked"},
+		                           column_header{"Value", "The value on the track, in the unit of the parameter"},
+		                           column_header{"Limit", "The limit of the norm it went beyond, in the unit of the parameter"},
+		                           column_header{"Source", "The norm and its table or clause the limit comes from"}})
 		{
 			ImGui::TableNextColumn();
-			ImGui::TextDisabled("%s", STR_C(header));
+			ImGui::TextDisabled("%s", STR_C(header.label));
+			item_tooltip(header.tooltip);
 		}
 		ImGuiListClipper clipper;
 		clipper.Begin(static_cast<int>(listed_rows.size()));
@@ -376,7 +393,9 @@ void norms_tool::render_options()
 	ImGui::PushTextWrapPos(0.0f);
 	ImGui::TextDisabled("%s", STR_C("Checks the geometry of the tracks against the norms of a profile: what is beyond them is listed, nothing is changed"));
 	ImGui::PopTextWrapPos();
-	segmented("normsscope", state.scope, {{0, STR_C("Line through the selected path")}, {1, STR_C("Whole scenery")}});
+	segmented("normsscope", state.scope,
+	          {{0, STR_C("Line through the selected path"), "Checks the line the selected track is on, up to 5 km each way"},
+	           {1, STR_C("Whole scenery"), "Checks every line of the scenery and the diverging tracks of its switches"}});
 	render_class();
 	if (false == state.queue.empty())
 	{
@@ -385,6 +404,7 @@ void norms_tool::render_options()
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("Cancel")))
 			state.queue.resize(state.next);
+		item_tooltip("Stops the check; what was found so far stays listed");
 	}
 	else
 	{
@@ -402,6 +422,7 @@ void norms_tool::render_options()
 	if (state.history != m_history.history_revision())
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
 	ImGui::Checkbox(STR_C("Above the recommended values too"), &state.notes);
+	item_tooltip("Lists also the values within the limits but beyond the recommended ones, as notes");
 	render_results();
 }
 

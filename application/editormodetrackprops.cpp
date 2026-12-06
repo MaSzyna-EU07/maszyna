@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeselftest.h"
 #include "application/editormodeshared.h"
 #include "application/editorcommandmenu.h"
+#include "editor/editorCommands.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorTrackPresets.hpp"
@@ -40,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <limits>
 #include <map>
@@ -1193,6 +1195,7 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 	}
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	auto const entered{ImGui::InputTextWithHint("##filter", STR_C("find a texture"), filter.data(), filter.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
+	item_tooltip("Shows only the textures whose names hold all the words typed; Enter chooses the first one found");
 	auto const words{words_of(lowered(filter.data()))};
 	auto const matches = [&](std::string const &Lowered) {
 		return std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return Lowered.find(Word) != std::string::npos; });
@@ -1645,7 +1648,9 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 		if (false == any_in(Part, true))
 			return;
 		ImGui::PushID(Id);
-		if (ImGui::TreeNode(STR_C("More settings")))
+		auto const open{ImGui::TreeNode(STR_C("More settings"))};
+		item_tooltip("The properties of this section set less often");
+		if (open)
 		{
 			rows(Part, true);
 			ImGui::TreePop();
@@ -1665,27 +1670,49 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 	else
 		ImGui::TextDisabled("%s", STR_C("Saved in the file"));
 
-	if (ImGui::CollapsingHeader(STR_C("Traffic"), ImGuiTreeNodeFlags_DefaultOpen))
+	auto const traffic_open{ImGui::CollapsingHeader(STR_C("Traffic"), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("What the trains meet on the track: its speed limit, its surroundings, the overhead line and the track circuits");
+	if (traffic_open)
 	{
 		rows(section::traffic, false);
 		more("traffic", section::traffic);
 	}
-	if ((any_in(section::look, false) || any_in(section::look, true) || any_in(section::look_bed, false) || any_in(section::look_sleepers, false)) && ImGui::CollapsingHeader(STR_C("Look"), ImGuiTreeNodeFlags_DefaultOpen))
+	bool look_open{false};
+	if (any_in(section::look, false) || any_in(section::look, true) || any_in(section::look_bed, false) || any_in(section::look_sleepers, false))
+	{
+		look_open = ImGui::CollapsingHeader(STR_C("Look"), ImGuiTreeNodeFlags_DefaultOpen);
+		item_tooltip("How the track is drawn: its rails, trackbed, frogs and sleepers");
+	}
+	if (look_open)
 	{
 		rows(section::look, false);
 		more("look", section::look);
-		if (any_in(section::look_bed, false) && ImGui::TreeNode(STR_C("Shape of the trackbed")))
+		bool bed_open{false};
+		if (any_in(section::look_bed, false))
+		{
+			bed_open = ImGui::TreeNode(STR_C("Shape of the trackbed"));
+			item_tooltip("The height, width and slope of the drawn trackbed, and the length its texture repeats after");
+		}
+		if (bed_open)
 		{
 			rows(section::look_bed, false);
 			ImGui::TreePop();
 		}
-		if (any_in(section::look_sleepers, false) && ImGui::TreeNode(STR_C("Sleeper models")))
+		bool sleepers_open{false};
+		if (any_in(section::look_sleepers, false))
+		{
+			sleepers_open = ImGui::TreeNode(STR_C("Sleeper models"));
+			item_tooltip("The 3D sleepers laid along the track in place of the drawn trackbed: their model, skin and placement");
+		}
+		if (sleepers_open)
 		{
 			rows(section::look_sleepers, false);
 			ImGui::TreePop();
 		}
 	}
-	if (ImGui::CollapsingHeader(STR_C("Ride and sound")))
+	auto const ride_open{ImGui::CollapsingHeader(STR_C("Ride and sound"))};
+	item_tooltip("How the vehicles ride on the track and how it sounds: the friction, the rail joints, the unevenness, the quality and the gauge");
+	if (ride_open)
 		rows(section::ride, false);
 }
 
@@ -1696,7 +1723,7 @@ void editor_mode::copy_track_style(TTrack const &Track)
 	style.values = values_of_track(Track);
 	style.picking = false;
 	style.reveal = true;
-	ui()->set_status(format(STR_C("Taken from %s: the inspector lists what it changes on the selected tracks, Ctrl+Shift+V sets what's ticked"), style.from.c_str()), false);
+	ui()->set_status(format(STR_C("Taken from %s: the inspector lists what it changes on the selected tracks, %s sets what's ticked"), style.from.c_str(), editor_commands::key_text(editor_commands::command::tracks_paste_properties)), false);
 }
 
 bool editor_mode::track_style_takes(std::string const &Key) const
@@ -1805,7 +1832,11 @@ std::size_t editor_mode::apply_track_preset(int const Id, std::vector<TTrack *> 
 
 void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 {
-	if (Tracks.empty() || false == ImGui::TreeNode(STR_C("Presets")))
+	if (Tracks.empty())
+		return;
+	auto const open{ImGui::TreeNode(STR_C("Presets"))};
+	item_tooltip("Saved sets of the properties of a track, to put on other tracks with the choice of what they overwrite; kept next to the user's settings");
+	if (false == open)
 		return;
 	auto &panel{m_track_presets};
 	auto const &presets{EditorTrackPresets.presets()};
@@ -1871,6 +1902,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 	}
 	ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Rename")).x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x);
 	auto const entered{ImGui::InputText("##presetname", panel.name, IM_ARRAYSIZE(panel.name), ImGuiInputTextFlags_EnterReturnsTrue)};
+	item_tooltip("The name of the preset; Enter or Rename gives it to the preset");
 	ImGui::PopItemWidth();
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Rename")) || entered)
@@ -1879,6 +1911,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		panel.nameid = 0; // reload, the name could have been adjusted to stay unique
 		selected = EditorTrackPresets.find(id);
 	}
+	item_tooltip("Gives the preset the name typed; a name taken already is changed to stay unique");
 
 	// what it overwrites, of the groups it has values of
 	ImGui::TextDisabled("%s", STR_C("Overwrites:"));
@@ -1896,6 +1929,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		if (column % 2 == 1)
 			ImGui::SameLine(half);
 		changed |= ImGui::Checkbox(STR_C(kGroupLabels[group]), &groups[group]);
+		item_tooltip("Ticked, the preset puts these properties on the tracks; unticked, the tracks keep theirs");
 		++column;
 	}
 	ImGui::PopID();
@@ -1922,6 +1956,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Delete"), ImVec2(width, 0.0f)))
 		ImGui::OpenPopup("##deletepreset");
+	item_tooltip("Deletes the preset, after a question; the tracks keep what it put on them");
 	if (ImGui::BeginPopup("##deletepreset"))
 	{
 		ImGui::Text(STR_C("Delete preset \"%s\"?"), selected->name.c_str());
@@ -1931,9 +1966,11 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 			panel.selected = 0;
 			ImGui::CloseCurrentPopup();
 		}
+		item_tooltip("Deletes the preset for good");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Cancel")))
 			ImGui::CloseCurrentPopup();
+		item_tooltip("Keeps the preset");
 		ImGui::EndPopup();
 	}
 	ImGui::TreePop();
@@ -1968,7 +2005,9 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 		ImGui::SetNextItemOpen(true);
 		style.reveal = false;
 	}
-	if (false == ImGui::CollapsingHeader(format("%s###trackfrom", STR_C("From another track or a preset")).c_str()))
+	auto const open{ImGui::CollapsingHeader(format("%s###trackfrom", STR_C("From another track or a preset")).c_str())};
+	item_tooltip("Takes the properties of another track, or of a saved preset, and sets the ones you tick on the selected tracks");
+	if (false == open)
 		return;
 	if (style.picking)
 	{
@@ -2019,6 +2058,7 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 			auto take{track_style_takes(property.key)};
 			if (ImGui::Checkbox("##take", &take))
 				style.ticks[property.key] = take;
+			item_tooltip("Ticked, the button below sets this property of the track taken on the selected tracks");
 			auto const help = [&]() {
 				if (false == ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
 					return;
@@ -2056,7 +2096,8 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 				paste_track_style(Tracks);
 			ImGui::EndDisabled();
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-				ImGui::SetTooltip("%s", STR_C(ticked == 0 ? "Tick what's to be set first" : "Sets what's ticked on the selected tracks, in one step of the undo; Ctrl+Shift+V does the same"));
+				ImGui::SetTooltip("%s", ticked == 0 ? STR_C("Tick what's to be set first")
+				                                    : ui::with_key(STR_C("Sets what's ticked on the selected tracks, in one step of the undo; the same as the key"), editor_commands::command::tracks_paste_properties));
 		}
 		if (forget)
 		{
@@ -2109,7 +2150,9 @@ void editor_mode::render_track_set_header(std::vector<TTrack *> const &Tracks)
 	ImGui::TextDisabled("%s", STR_C("What is set below goes to all of them"));
 
 	// the list: hovering a row shows the track in the view, a click flies to it, a double click keeps it alone
-	if (ImGui::TreeNode(STR_C("List of the selected tracks")))
+	auto const listed{ImGui::TreeNode(STR_C("List of the selected tracks"))};
+	item_tooltip("The selected tracks one by one, with their type and length in m; a track can be looked at or taken out of the selection here");
+	if (listed)
 	{
 		auto const rows{std::min<std::size_t>(Tracks.size(), 10)};
 		ImGui::BeginChild("##selectedtracks", ImVec2(0.0f, ImGui::GetFrameHeightWithSpacing() * static_cast<float>(rows) + 8.0f), ImGuiChildFlags_Borders);
@@ -2158,12 +2201,15 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 	auto const single{Tracks.size() == 1};
 	auto const open{ImGui::CollapsingHeader(format("%s  (?)###trackselect%d", STR_C("Selection"), single ? 1 : 2).c_str(), single ? 0 : ImGuiTreeNodeFlags_DefaultOpen)};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Shift+click: add or take out a track\n"
-		                              "Ctrl+click: the same\n"
-		                              "Drag on the ground: select the tracks in a box, with Shift: add them\n"
-		                              "Ctrl+Shift+click: the whole run of joined tracks\n"
-		                              "Esc: clear the selection, Del: delete the selected tracks\n"
-		                              "Ctrl+Shift+C / Ctrl+Shift+V: take the properties of a track, set them on the selected ones"));
+		ImGui::SetTooltip("%s", std::format("{}\n{} / {}: {}",
+		                                    STR_C("Shift+click: add or take out a track\n"
+		                                          "Ctrl+click: the same\n"
+		                                          "Drag on the ground: select the tracks in a box, with Shift: add them\n"
+		                                          "Ctrl+Shift+click: the whole run of joined tracks\n"
+		                                          "Esc: clear the selection, Del: delete the selected tracks"),
+		                                    editor_commands::key_text(editor_commands::command::tracks_take_properties), editor_commands::key_text(editor_commands::command::tracks_paste_properties),
+		                                    STR_C("take the properties of a track, set them on the selected ones"))
+		                            .c_str());
 	if (false == open)
 		return;
 	auto const width{button_width(2)};
@@ -2197,6 +2243,7 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 				select_tracks(found);
 				ui()->set_status(format(STR_C("%s: %s selected in the scenery"), STR_C(labels[i]), tracks_count(found.size()).c_str()), false);
 			}
+			item_tooltip("Selects all the tracks of the scenery which have this property as one of the selected tracks has; the number is how many");
 		}
 		ImGui::EndPopup();
 	}

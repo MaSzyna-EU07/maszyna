@@ -673,7 +673,7 @@ void km_tool::render_options()
 		{
 			if (ImGui::Button(STR_C("Remove the point"), ImVec2(-1.0f, 0.0f)))
 				remove();
-			item_tooltip("One step of undo");
+			item_tooltip("Takes the chosen point of the km out of the scenery; the km of the line is counted again from the points left. One step of undo");
 		}
 	}
 
@@ -724,7 +724,9 @@ void km_tool::render_options()
 	{
 		auto const *axis{kilometrage::axis_of(line)};
 		auto const count{static_cast<std::size_t>(std::count_if(marks.begin(), marks.end(), [&](kilometrage::mark const &Mark) { return Mark.line == line; }))};
-		if (false == ImGui::CollapsingHeader(format("%s %s (%zu)###kmline%s", STR_C("Line"), line.c_str(), count, line.c_str()).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+		auto const listed{ImGui::CollapsingHeader(format("%s %s (%zu)###kmline%s", STR_C("Line"), line.c_str(), count, line.c_str()).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
+		item_tooltip("The points of the km of this railway line, with the length of each stretch between them in the scenery and by the km");
+		if (false == listed)
 			continue;
 		if (axis == nullptr)
 		{
@@ -772,6 +774,7 @@ void km_tool::render_options()
 			ImGui::TableNextColumn();
 			if (ImGui::Selectable((mark_text(mark) + "##kmmark" + std::to_string(anchor.mark)).c_str(), static_cast<int>(anchor.mark) == m_edited, ImGuiSelectableFlags_SpanAllColumns))
 				show(anchor.mark);
+			item_tooltip("Picks the point to change it and flies the camera to it");
 			if (i == 0)
 				continue;
 			auto const &previous{axis->anchors[i - 1]};

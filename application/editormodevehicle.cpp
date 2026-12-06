@@ -253,7 +253,9 @@ void vehicle_tool::render_options()
 	}
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::InputTextWithHint("##vehiclesearch", STR_C("search: name, series, skin"), tool.search, sizeof(tool.search));
+	item_tooltip("Lists only the vehicles whose name, series or skin holds this text");
 	ImGui::Checkbox(STR_C("Only the ones with a cab"), &tool.controllable_only);
+	item_tooltip("Lists only the vehicles that can be driven from a cab");
 	std::string const text{ToLower(tool.search)};
 	std::vector<std::pair<std::shared_ptr<ui::vehicle_desc>, std::shared_ptr<ui::skin_set>>> listed;
 	std::size_t total{0};
@@ -288,6 +290,7 @@ void vehicle_tool::render_options()
 			if (ImGui::IsMouseDoubleClicked(0))
 				tool.consist.push_back({vehicle, skin, false});
 		}
+		item_tooltip("Picks this vehicle; a double click adds it to the end of the train");
 		if (ImGui::IsItemVisible())
 		{
 			auto &draw{*ImGui::GetWindowDrawList()};
@@ -395,6 +398,7 @@ void vehicle_tool::render_options()
 			tool.consist.clear();
 			tool.picked = -1;
 		}
+		item_tooltip("Takes all the vehicles out of the train");
 	}
 
 	ImGui::SeparatorText(STR_C("On the track"));
@@ -404,7 +408,10 @@ void vehicle_tool::render_options()
 	segmented("driver", tool.driver,
 	          {{0, STR_C("With a driver, to drive"), "The train can be driven or run by the AI at once"}, {1, STR_C("Nobody, parked"), "The vehicles stand braked, without a crew"}});
 	toggle_chips("vehiclewrite", {{STR_C("Write to the scenery as a trainset"), &tool.write, "On: the trainset is written to the scenery on save (Ctrl+S). Off: only to drive now, gone when the scenery is loaded again"}});
-	if (tool.write && ImGui::TreeNode(STR_C("More settings")))
+	auto const more{tool.write && ImGui::TreeNode(STR_C("More settings"))};
+	if (tool.write)
+		item_tooltip("The timetable of the trainset written to the scenery and its speed at the start");
+	if (more)
 	{
 		if (begin_fields("##vehiclefields", 0.45f))
 		{
@@ -413,6 +420,7 @@ void vehicle_tool::render_options()
 			item_tooltip("The timetable the train runs by; none: no timetable, it waits for orders");
 			field_row("Speed at the start (km/h)");
 			ImGui::DragScalar("##vehiclevelocity", ImGuiDataType_Double, &tool.velocity, 1.0f, nullptr, nullptr, "%.0f");
+			item_tooltip("The speed the trainset runs at when the scenery starts, 0 to 400 km/h. Drag or double click to type");
 			tool.velocity = std::clamp(tool.velocity, 0.0, 400.0);
 			ImGui::EndTable();
 		}
@@ -431,6 +439,7 @@ void vehicle_tool::render_options()
 			Global.editor_enter_vehicle = tool.placed;
 			tool.leave = true;
 		}
+		item_tooltip("Places the trainset as Place does and takes you into it to drive it");
 	}
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());

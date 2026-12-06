@@ -387,6 +387,7 @@ void editor_mode::render_model_turnout(TTrack &Track)
 	auto &distance{model().turnout_move};
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
 	ImGui::InputDouble("##modelturnoutmove", &distance, 0.0, 0.0, "%.1f m");
+	item_tooltip("How far Move takes the turnout along its line, in m; above 0 toward the end of its main track");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Move")) && std::abs(distance) > 0.005)
 	{

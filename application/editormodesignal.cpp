@@ -124,6 +124,15 @@ char const *const kOtherPath{"On this side the signal would stand on the other p
 char const *const kKinds[] = {"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
 char const *const kKindLabels[] = {"Semaphore", "Automatic block", "Warning signal", "Shunting signal", "Stop signal", "Substitute signal", "Repeater", "Level crossing disc"};
 int const kKindCount{8};
+std::array<char const *, kKindCount> const kKindTooltips{
+    "Semaphores and main light signals: the templates of this kind are shown below",
+    "Signals of an automatic line block: the templates of this kind are shown below",
+    "Warning signals, repeating ahead what the signal after them shows: the templates of this kind are shown below",
+    "Shunting signals: the templates of this kind are shown below",
+    "Stop signals and discs: the templates of this kind are shown below",
+    "Substitute signals: the templates of this kind are shown below",
+    "Repeaters: the templates of this kind are shown below",
+    "Level crossing discs: the templates of this kind are shown below"};
 
 int kind_index(std::string const &Kind)
 {
@@ -1711,6 +1720,7 @@ bool editor_mode::render_signal_indicators(signal_standing const &Found)
 		}
 		ImGui::SameLine();
 		auto const drop{ImGui::SmallButton(STR_C("Remove"))};
+		item_tooltip("Takes this indicator off the signal. Ctrl+Z brings it back");
 		ImGui::PopID();
 		if (swap.has_value())
 			return signal_indicators_swap(Found, std::min(index, *swap), std::max(index, *swap));
@@ -2874,6 +2884,7 @@ void editor_mode::render_signal_palette()
 	auto &tool{m_signal};
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::InputTextWithHint("##signalfilter", STR_C("filter: name, w24, sbl..."), tool.filter, sizeof(tool.filter));
+	item_tooltip("Shows only the templates of the chosen kind whose name or description holds this text");
 	auto const filter{ToLower(tool.filter)};
 	auto const *current{signal_current()};
 	std::vector<std::vector<int>> groups;
@@ -3352,6 +3363,8 @@ void editor_mode::render_signal_ui()
 		}
 	if (false == kinds.empty() && std::none_of(kinds.begin(), kinds.end(), [&](segment_option const &Option) { return Option.value == tool.kind; }))
 		tool.kind = kinds.front().value;
+	for (auto &option : kinds)
+		option.tooltip = kKindTooltips[option.value];
 	choice_chips("signalkinds", tool.kind, kinds);
 	render_signal_palette();
 	auto const *armed{signal_current()};
@@ -3440,6 +3453,7 @@ void editor_mode::render_signal_ui()
 					ImGui::SameLine();
 				if (ImGui::SmallButton(plate.c_str()))
 					std::snprintf(tool.plate, sizeof(tool.plate), "%s", plate.c_str());
+				item_tooltip("A plate texture of textures/tabl starting with what is typed: a click puts it in the field");
 				if (++shown >= 18)
 					break;
 			}

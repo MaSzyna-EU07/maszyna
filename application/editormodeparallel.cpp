@@ -46,6 +46,7 @@ bool side_picker(int &Side, double const Spacing)
 	auto const height{row * 3.0f};
 	auto const top{ImGui::GetCursorScreenPos()};
 	ImGui::InvisibleButton("##side", ImVec2(width, height));
+	item_tooltip("The side of the new track: a click on the row above the line puts it on the left, below on the right, looking along the arrow");
 	auto const hovered{ImGui::IsItemHovered()};
 	auto const mouse{ImGui::GetIO().MousePos};
 	auto const middle{std::round(top.y + row * 1.5f)};
@@ -404,7 +405,10 @@ void parallel_tool::render_parallel_controls(bool const Scope)
 	item_tooltip("Spacing of the axes of the tracks; the usual ones beside it");
 	tool.spacing = std::clamp(tool.spacing, 1.5, 100.0);
 	ImGui::SameLine();
+	ImGui::BeginGroup();
 	value_chips("spacings", tool.spacing, {kSpacings[0], kSpacings[1], kSpacings[2], kSpacings[3], kSpacings[4], kSpacings[5]}, "%.2f");
+	ImGui::EndGroup();
+	item_tooltip("The usual spacings of the axes of the tracks in m, picked with a click");
 }
 
 void parallel_tool::render_options()
@@ -441,7 +445,9 @@ void parallel_tool::render_set_options()
 	auto *target{parallel_target()};
 	if (source == nullptr || target == nullptr)
 		return;
-	if (false == ImGui::CollapsingHeader(STR_C("Make parallel"), ImGuiTreeNodeFlags_DefaultOpen))
+	auto const open{ImGui::CollapsingHeader(STR_C("Make parallel"), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("Moves the second selected track to the spacing set from the first one, a straight, with its curves");
+	if (false == open)
 		return;
 	ImGui::TextWrapped("%s", STR_C("The first selected track must be a straight"));
 	ImGui::TextWrapped("%s", format(STR_C("%s stays, %s moves to this spacing with its curves"), name_of(*source).c_str(), name_of(*target).c_str()).c_str());
@@ -452,8 +458,12 @@ void parallel_tool::render_set_options()
 	parallel_update();
 	if (false == tool.error.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", tool.error.c_str());
-	else if (false == tool.pieces.empty() && ImGui::Button(format(STR_C("Set %s to %.2f m"), name_of(*target).c_str(), tool.spacing).c_str()))
-		parallel_apply();
+	else if (false == tool.pieces.empty())
+	{
+		if (ImGui::Button(format(STR_C("Set %s to %.2f m"), name_of(*target).c_str(), tool.spacing).c_str()))
+			parallel_apply();
+		item_tooltip("Moves this track to the spacing set from the first selected one, on the side chosen; Ctrl+Z takes it back");
+	}
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
 }

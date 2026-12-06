@@ -614,7 +614,10 @@ void hekto_tool::render_options()
 {
 	auto &tool{m_hekto};
 	auto *selected{m_selection.selected_track()};
-	if (tool.track == nullptr || (selected != nullptr && selected != tool.track && ImGui::SmallButton(STR_C("Along the line of the selected path"))))
+	auto const restart{tool.track == nullptr || (selected != nullptr && selected != tool.track && ImGui::SmallButton(STR_C("Along the line of the selected path")))};
+	if (tool.track != nullptr && selected != nullptr && selected != tool.track)
+		item_tooltip("The posts go along the line through the path selected now, not the one they were checked along");
+	if (restart)
 	{
 		if (selected == nullptr)
 		{
@@ -646,6 +649,8 @@ void hekto_tool::render_options()
 			tool.own_km = false;
 			tool.dirty = true;
 		}
+		if (false == tool.line_set.empty())
+			item_tooltip("The posts go by the km of the line as the Kilometrage tool sets them, its jumps too, instead of the km typed here");
 		if (tool.line_set.empty())
 		{
 			// no km of the line yet: the one typed below is of the posts alone
@@ -658,6 +663,7 @@ void hekto_tool::render_options()
 		{
 			field_row("Kilometre at the point (km)");
 			changed(ImGui::InputDouble("##hektokilometre", &tool.km, 0.0, 0.0, "%.3f"));
+			item_tooltip("The km of the line at the point clicked, in km: the posts count from it");
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(1);
 			if (ImGui::Button(STR_C("Read from the posts"), ImVec2(-FLT_MIN, 0.0f)))
@@ -665,26 +671,31 @@ void hekto_tool::render_options()
 				tool.km_read = false;
 				tool.dirty = true;
 			}
+			item_tooltip("The km at the point and the way it grows read from the posts standing along the line");
 			ImGui::EndTable();
 		}
 		ImGui::TextDisabled("%s", STR_C("The kilometrage grows"));
-		changed(segmented("growth", tool.growth, {{1, STR_C("along the line")}, {-1, STR_C("against it")}}));
+		changed(segmented("growth", tool.growth, {{1, STR_C("along the line"), "The km grow one way along the line, as the km of the posts drawn in the view show"}, {-1, STR_C("against it"), "The km grow the other way along the line"}}));
 	}
 	ImGui::TextDisabled("%s", STR_C("Side, looking where it grows"));
-	changed(segmented("side", tool.side, {{1, STR_C("on the right")}, {-1, STR_C("on the left")}, {0, STR_C("alternately"), "The even hectometres on the right, the odd ones on the left"}}));
-	if (ImGui::TreeNode(STR_C("More settings")))
+	changed(segmented("side", tool.side, {{1, STR_C("on the right"), "All the posts on the right of the line, looking the way the km grow"}, {-1, STR_C("on the left"), "All the posts on the left of the line, looking the way the km grow"}, {0, STR_C("alternately"), "The even hectometres on the right, the odd ones on the left"}}));
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The look of the posts, how they are turned, how far from the axis they stand and how far along the line they are checked");
+	if (more)
 	{
 		ImGui::TextDisabled("%s", STR_C("Look"));
-		segmented("hektostyle", tool.style, {{0, STR_C("new")}, {1, STR_C("old")}, {2, STR_C("rotten")}, {3, STR_C("mixed"), "New, old and rotten ones at random, mostly new"}});
+		segmented("hektostyle", tool.style, {{0, STR_C("new"), "The models of new posts: przytorowe/slupek_hekto_nowy_*.inc"}, {1, STR_C("old"), "The models of old posts: przytorowe/slupek_hekto_stary_*.inc"}, {2, STR_C("rotten"), "The models of rotten posts: przytorowe/slupek_hekto_zgnity_*.inc"}, {3, STR_C("mixed"), "New, old and rotten ones at random, mostly new"}});
 		ImGui::TextDisabled("%s", STR_C("Turned by (deg)"));
-		if (segmented("hektoturn", tool.turn, {{0, "0"}, {90, "90"}, {180, "180"}, {270, "270"}}))
+		if (segmented("hektoturn", tool.turn, {{0, "0", "No extra turn: the posts turned along the line, to the way the km grow"}, {90, "90", "Each post turned by 90 degrees more"}, {180, "180", "Each post turned round, by 180 degrees more"}, {270, "270", "Each post turned by 270 degrees more"}}))
 			tool.dirty = true;
 		if (begin_fields("##hektofields", 0.6f))
 		{
 			field_row("From the axis (m)");
 			changed(ImGui::InputDouble("##hektooffset", &tool.offset, 0.0, 0.0, "%.2f"));
+			item_tooltip("How far from the axis of the track the posts stand, 1.5 to 30 m");
 			field_row("Along the line each way (m)");
 			changed(ImGui::InputDouble("##hektoreach", &tool.reach, 0.0, 0.0, "%.0f"));
+			item_tooltip("How far along the line from the point the posts are checked and placed, each way, 100 m to 100 km");
 			field_row("Tolerance (m)");
 			changed(ImGui::InputDouble("##hektotolerance", &tool.tolerance, 0.0, 0.0, "%.1f"));
 			item_tooltip("A post standing farther than this from its place counts as wrong");
@@ -712,6 +723,7 @@ void hekto_tool::render_options()
 	{
 		if (main_button(format(STR_P("Place %d post", "Place %d posts", static_cast<long long>(missing)), static_cast<int>(missing)).c_str(), ImVec2(-1.0f, tall_button_height())))
 			hekto_place();
+		item_tooltip("Places a hectometre post at each hectometre of the line that has none standing by its place");
 	}
 	if (duplicates > 0)
 	{
@@ -728,6 +740,7 @@ void hekto_tool::render_options()
 				ImGui::SameLine();
 			if (ImGui::Button(format(STR_P("Move %d wrong post to its place", "Move %d wrong posts to their places", static_cast<long long>(wrong)), static_cast<int>(wrong)).c_str()))
 				hekto_fix();
+			item_tooltip("Moves each post standing farther from its place than the tolerance onto its place");
 		}
 		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, std::min(6, static_cast<int>(wrong + duplicates)) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
 		for (auto const &post : tool.found)
@@ -739,6 +752,7 @@ void hekto_tool::render_options()
 			{
 				m_view.fly_to(post.post.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 20.0);
 			}
+			item_tooltip("Flies the camera to this post");
 		}
 		ImGui::EndChild();
 	}
@@ -967,7 +981,7 @@ void fouling_tool::render_options()
 		if (Changed)
 			tool.dirty = true;
 	};
-	changed(segmented("foulingscope", tool.scope, {{0, STR_C("The selected switch")}, {1, STR_C("Around the camera")}, {2, STR_C("Whole scenery")}}));
+	changed(segmented("foulingscope", tool.scope, {{0, STR_C("The selected switch"), "The W17 markers of the switch selected only"}, {1, STR_C("Around the camera"), "The W17 markers of the switches within the distance set in More settings from the camera"}, {2, STR_C("Whole scenery"), "The W17 markers of all the switches of the scenery"}}));
 	fouling_update();
 	if (false == tool.error.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", tool.error.c_str());
@@ -981,6 +995,7 @@ void fouling_tool::render_options()
 		{
 			if (main_button(format(STR_P("Place %d marker", "Place %d markers", static_cast<long long>(missing)), static_cast<int>(missing)).c_str(), ImVec2(-1.0f, tall)))
 				place();
+			item_tooltip("Places a W17 fouling point marker at each fouling point that has none standing by it");
 		}
 		if (wrong > 0)
 		{
@@ -989,6 +1004,7 @@ void fouling_tool::render_options()
 			if (ImGui::Button(format(STR_P("Move %d wrong marker to its place", "Move %d wrong markers to their places", static_cast<long long>(wrong)), static_cast<int>(wrong)).c_str(), ImVec2(-1.0f, tall)))
 				fix();
 			ImGui::PopStyleColor(2);
+			item_tooltip("Moves each marker standing farther from its fouling point than the tolerance onto its place");
 		}
 		if (missing + wrong > 0)
 		{
@@ -1004,9 +1020,11 @@ void fouling_tool::render_options()
 				ImGui::PushID(i);
 				if (ImGui::SmallButton(STR_C("Place")))
 					place(i);
+				item_tooltip("Places the W17 marker of this fouling point alone");
 				ImGui::SameLine();
 				if (ImGui::Selectable(format(STR_C("%s: no W17"), point.track->name().c_str()).c_str()))
 					m_view.fly_to(point.position, look, 25.0);
+				item_tooltip("Flies the camera to this fouling point");
 				ImGui::PopID();
 			}
 			for (int i = 0; i < static_cast<int>(tool.found.size()); ++i)
@@ -1017,15 +1035,19 @@ void fouling_tool::render_options()
 				ImGui::PushID(1000000 + i);
 				if (ImGui::SmallButton(STR_C("Fix")))
 					fix(i);
+				item_tooltip("Moves this marker alone onto its fouling point");
 				ImGui::SameLine();
 				if (ImGui::Selectable(format(STR_C("%s: W17 %.1f m off, %+.2f m high"), tool.points[found.point].track->name().c_str(), found.error, found.height_error).c_str()))
 					m_view.fly_to(found.marker.location, look, 25.0);
+				item_tooltip("Flies the camera to this marker");
 				ImGui::PopID();
 			}
 			ImGui::EndChild();
 		}
 	}
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The spacing of the axes the markers stand at, the tolerances, the height, the model of the marker and how it is turned");
+	if (more)
 	{
 		if (begin_fields("##foulingfields", 0.6f))
 		{
@@ -1033,6 +1055,7 @@ void fouling_tool::render_options()
 			{
 				field_row("Around the camera (m)");
 				changed(ImGui::InputDouble("##foulingreach", &tool.reach, 0.0, 0.0, "%.0f"));
+				item_tooltip("The switches this near the camera are checked, 50 m to 50 km");
 			}
 			field_row("Spacing of the axes (m)");
 			changed(ImGui::InputDouble("##foulingspacing", &tool.spacing, 0.0, 0.0, "%.2f"));
@@ -1043,11 +1066,12 @@ void fouling_tool::render_options()
 			item_tooltip("A marker standing farther than this from its place counts as wrong");
 			ImGui::EndTable();
 		}
-		changed(segmented("foulingheight", tool.height_mode, {{0, STR_C("On the ground")}, {1, STR_C("Over the rail heads")}}));
+		changed(segmented("foulingheight", tool.height_mode, {{0, STR_C("On the ground"), "Each marker stands on the ground under its place"}, {1, STR_C("Over the rail heads"), "Each marker stands at the height of the rail heads of the two tracks, raised by the value below"}}));
 		if (tool.height_mode == 1 && begin_fields("##foulingheights", 0.6f))
 		{
 			field_row("by (m)");
 			changed(ImGui::InputDouble("##foulingby", &tool.height, 0.0, 0.0, "%.3f"));
+			item_tooltip("How much higher than the rail heads the marker stands, in m; below them when less than 0");
 			field_row("Height tolerance (m)");
 			changed(ImGui::InputDouble("##foulingheighttolerance", &tool.height_tolerance, 0.0, 0.0, "%.3f"));
 			item_tooltip("A marker higher or lower than its place by more than this counts as wrong");
@@ -1058,7 +1082,7 @@ void fouling_tool::render_options()
 		segmented("foulingmodel", tool.model,
 		          {{0, "w17", "Round post (ip/pkp/w17.inc)"}, {1, "w17_new", "Round post, taller than w17 (ip/pkp/w17_new.inc)"}, {2, "w17_old", "Square post (ip/pkp/w17_old.inc)"}, {3, STR_C("I-beam"), "Post of an HEB I-beam (ip/pkp/w17_dwuteo.inc)"}});
 		ImGui::TextDisabled("%s", STR_C("Turned by (deg)"));
-		if (segmented("foulingturn", tool.turn, {{0, "0"}, {90, "90"}, {180, "180"}, {270, "270"}}))
+		if (segmented("foulingturn", tool.turn, {{0, "0", "No extra turn: the markers turned along the tracks at the switch"}, {90, "90", "Each marker turned by 90 degrees more"}, {180, "180", "Each marker turned round, by 180 degrees more"}, {270, "270", "Each marker turned by 270 degrees more"}}))
 			tool.dirty = true;
 		ImGui::TreePop();
 	}

@@ -2971,7 +2971,7 @@ void editor_mode::render_orthophoto_ui()
             changed |= ImGui::SliderFloat("##orthophotoopacity", &config.opacity, 0.0f, 1.0f, "%.2f");
             persist |= ImGui::IsItemDeactivatedAfterEdit();
             if (config.in_scene && ImGui::IsItemHovered())
-                ImGui::SetTooltip(STR_C("In the scene the opacity is part of the textures: the tiles are read again from the cache\n"
+                ImGui::SetTooltip("%s", STR_C("In the scene the opacity is part of the textures: the tiles are read again from the cache\n"
                                   "shortly after the slider stops, which takes a moment."));
             field_row("Photo year");
             if (orthophoto_year_combo(config.year))
@@ -2990,7 +2990,7 @@ void editor_mode::render_orthophoto_ui()
         if (false == config.hires)
             ImGui::TextDisabled("%s", STR_C("With the view zoomed in to 15 cm a pixel they come by themselves next to the camera"));
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
+            ImGui::SetTooltip("%s", STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
                               "Areas it doesn't cover use the standard imagery. Each 4K tile takes ~85 MB of video memory."));
 
         ImGui::Separator();
@@ -3002,7 +3002,7 @@ void editor_mode::render_orthophoto_ui()
         if (ImGui::Button(STR_C("Clear cache")))
             m_orthophoto.clear_cache();
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(STR_C("Deletes downloaded tiles from disk. They are fetched again around the camera."));
+            ImGui::SetTooltip("%s", STR_C("Deletes downloaded tiles from disk. They are fetched again around the camera."));
         ImGui::TreePop();
     }
 

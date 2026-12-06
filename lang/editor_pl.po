@@ -19431,3 +19431,1013 @@ msgstr "Model z folderu models gięty wzdłuż zaznaczonego toru albo powtarzany
 
 msgid "In a new, empty scenery the first track laid asks whether you want the real ground of the place or a flat plane"
 msgstr "W nowej, pustej scenerii pierwszy układany tor pyta, czy chcesz prawdziwy teren tego miejsca, czy płaską powierzchnię"
+
+# scenery editor: the tooltips of the tracks
+
+msgid "Adds a piece of track, a straight or a curve, to the free end of the selected track, of the length and the radius set here"
+msgstr "Dokłada odcinek toru, prostą albo łuk, na wolnym końcu zaznaczonego toru, o długości i promieniu ustawionych tutaj"
+
+msgid "Adds a curve to the left at the free end, of the length and the radius above; the new piece gets selected"
+msgstr "Dokłada łuk w lewo na wolnym końcu, o długości i promieniu podanych wyżej; nowy tor zostaje zaznaczony"
+
+msgid "Adds a curve to the right at the free end, of the length and the radius above; the new piece gets selected"
+msgstr "Dokłada łuk w prawo na wolnym końcu, o długości i promieniu podanych wyżej; nowy tor zostaje zaznaczony"
+
+msgid "Common speeds in km/h: a click sets the speed of the new track"
+msgstr "Typowe prędkości w km/h: kliknięcie ustawia prędkość nowego toru"
+
+msgid "A click opens the curves of the line one by one, with what each breaks of the norms, and folds them again"
+msgstr "Kliknięcie rozwija łuki linii jeden po drugim, z tym, co każdy narusza w normach, i zwija je z powrotem"
+
+msgid "Lays the track through the points clicked, as in the preview"
+msgstr "Układa tor przez kliknięte punkty, tak jak na podglądzie"
+
+msgid "The speed taken from the track joined, the radius of a track dragged from a free end, the longest path, the textures and pieces added at a free end"
+msgstr "Prędkość brana z dołączonego toru, promień toru przeciąganego z wolnego końca, najdłuższy tor, tekstury i odcinki dokładane na wolnym końcu"
+
+msgid "Common radii in m: a click sets the radius of the curve"
+msgstr "Typowe promienie w m: kliknięcie ustawia promień łuku"
+
+msgid "A line laid longer than this is cut into paths no longer than this, from 5 to 1000 m"
+msgstr "Linia dłuższa niż tyle jest dzielona na tory nie dłuższe niż tyle, od 5 do 1000 m"
+
+msgid "Shows the rest of what was told of the line laid, and hides it again"
+msgstr "Pokazuje resztę uwag o ułożonej linii i chowa je z powrotem"
+
+msgid "How far Move takes the turnout along its line, in m; above 0 toward the end of its main track"
+msgstr "O ile Przesuń przenosi rozjazd wzdłuż jego linii, w m; powyżej 0 w stronę końca toru zasadniczego"
+
+msgid "The side of the new track: a click on the row above the line puts it on the left, below on the right, looking along the arrow"
+msgstr "Strona nowego toru: kliknięcie w wiersz nad linią kładzie go po lewej, pod nią po prawej, patrząc wzdłuż strzałki"
+
+msgid "The usual spacings of the axes of the tracks in m, picked with a click"
+msgstr "Typowe rozstawy osi torów w m, wybierane kliknięciem"
+
+msgid "Moves the second selected track to the spacing set from the first one, a straight, with its curves"
+msgstr "Przesuwa drugi zaznaczony tor na ustawiony rozstaw od pierwszego, prostego, razem z jego łukami"
+
+msgid "Moves this track to the spacing set from the first selected one, on the side chosen; Ctrl+Z takes it back"
+msgstr "Przesuwa ten tor na ustawiony rozstaw od pierwszego zaznaczonego, po wybranej stronie; Ctrl+Z cofa"
+
+msgid "Ends the tracing and lays the paths by the curve fitted to the points"
+msgstr "Kończy odrysowywanie i układa tory według łuku dopasowanego do punktów"
+
+msgid "Ends the tracing and brings the curve back as it was before it"
+msgstr "Kończy odrysowywanie i przywraca łuk taki, jaki był przed nim"
+
+msgid "Takes back the last point clicked; the curve is fitted again to the rest"
+msgstr "Cofa ostatni kliknięty punkt; łuk jest dopasowywany od nowa do pozostałych"
+
+msgid "The speed the curves are designed for, the shape of the transition curves and the limits of the norms"
+msgstr "Prędkość, na którą projektowane są łuki, kształt krzywych przejściowych i granice norm"
+
+msgid "Keeps the plan of all the lines of the scenery as straights, arcs and transition curves, so the tools can edit them"
+msgstr "Zapisuje plan wszystkich linii scenerii jako proste, łuki i krzywe przejściowe, żeby narzędzia mogły je edytować"
+
+msgid "The curvature along the line: an arc is a plateau at 1/R, a transition curve a ramp. Drag a plateau up or down for its radius, a ramp sideways for its length in m; the wheel changes them in steps"
+msgstr "Krzywizna wzdłuż linii: łuk to półka na wysokości 1/R, krzywa przejściowa to rampa. Przeciągnij półkę w górę lub w dół, by zmienić promień, rampę w bok, by zmienić jej długość w m; kółko zmienia je skokowo"
+
+msgid "Common design speeds in km/h, picked with a click"
+msgstr "Typowe prędkości projektowe w km/h, wybierane kliknięciem"
+
+msgid "The limits the curves of this line are designed and checked against"
+msgstr "Granice, według których łuki tej linii są projektowane i sprawdzane"
+
+msgid "Distance between the axes of the two rails in mm, which the cant is measured over; 1500 for the standard gauge"
+msgstr "Odległość między osiami obu szyn w mm, na której mierzy się przechyłkę; 1500 dla toru normalnego"
+
+msgid "The largest sideways acceleration in m/s2 the cant leaves uncompensated at the design speed"
+msgstr "Największe przyspieszenie poprzeczne w m/s², którego przechyłka nie równoważy przy prędkości projektowej"
+
+msgid "The largest cant in mm a curve may get"
+msgstr "Największa przechyłka w mm, jaką może dostać łuk"
+
+msgid "How fast in mm/s the cant may rise under a train running at the design speed along the ramp"
+msgstr "Jak szybko w mm/s może rosnąć przechyłka pod pociągiem jadącym rampą z prędkością projektową"
+
+msgid "The steepest cant ramp is 1:(k*V), V the design speed in km/h: a larger k makes the ramps longer"
+msgstr "Najbardziej stroma rampa przechyłkowa to 1:(k*V), V to prędkość projektowa w km/h: większe k wydłuża rampy"
+
+msgid "How fast in m/s3 the uncompensated acceleration may grow along the transition curve at the design speed"
+msgstr "Jak szybko w m/s³ może rosnąć przyspieszenie niezrównoważone wzdłuż krzywej przejściowej przy prędkości projektowej"
+
+msgid "The shortest straight between two curves, in seconds of travel at the design speed"
+msgstr "Najkrótsza prosta między dwoma łukami, w sekundach jazdy z prędkością projektową"
+
+msgid "The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it"
+msgstr "Część kąta łuku przypadająca na ten łuk względem udziałów pozostałych łuków; obok w procentach"
+
+msgid "Radius of this arc of the compound curve, in m"
+msgstr "Promień tego łuku w łuku koszowym, w m"
+
+msgid "Length in m of the transition curve between this arc and the one before it; 0: they meet directly"
+msgstr "Długość w m krzywej przejściowej między tym łukiem a poprzednim; 0: stykają się bezpośrednio"
+
+msgid "Where the cant rises at the ends of the curve: along its transition curves, or moved off them"
+msgstr "Gdzie rośnie przechyłka na końcach łuku: wzdłuż jego krzywych przejściowych albo przesunięta poza nie"
+
+msgid "The deflection, the tangents and the arc of the curve, what it gives at the design speed, and the turn the longer way"
+msgstr "Kąt zwrotu, styczne i łuk, co daje przy prędkości projektowej, oraz skręt dłuższą drogą"
+
+msgid "The length of the design against the length of the paths now, and how many paths it needs"
+msgstr "Długość projektu wobec obecnej długości torów i ile torów potrzebuje"
+
+msgid "The straights, the transition curves and the arcs of the design one by one, with their km, length and radius in m"
+msgstr "Proste, krzywe przejściowe i łuki projektu po kolei, z kilometrażem, długością i promieniem w m"
+
+msgid "Lays the paths of the line again by this design; Ctrl+Z takes it back"
+msgstr "Układa tory linii od nowa według tego projektu; Ctrl+Z cofa"
+
+msgid "Goes through all the paths of the scenery and lists the straights made of straight paths in one line, as set below"
+msgstr "Przegląda wszystkie tory scenerii i wypisuje proste złożone z prostych torów w jednej linii, według ustawień poniżej"
+
+msgid "How far the paths may turn and stand off the common axis to still make one straight, and the shortest one listed"
+msgstr "Jak bardzo tory mogą skręcać i odstawać od wspólnej osi, żeby nadal tworzyć jedną prostą, oraz najkrótsza wypisywana"
+
+msgid "Lists only the straights with a path whose name holds this text"
+msgstr "Wypisuje tylko proste z torem, którego nazwa zawiera ten tekst"
+
+msgid "Selects the path in the middle of this straight and takes the camera to it"
+msgstr "Zaznacza tor w środku tej prostej i przenosi do niego kamerę"
+
+msgid "Common radii in m; 0: automatic, from the speed of the line"
+msgstr "Typowe promienie w m; 0: automatyczny, z prędkości linii"
+
+msgid "Length of the transition curves at both ends of each curve, in m"
+msgstr "Długość krzywych przejściowych na obu końcach każdego łuku, w m"
+
+msgid "Empties the group: each straight moves by itself again"
+msgstr "Opróżnia grupę: każda prosta znów rusza się osobno"
+
+msgid "The ends, the length and the azimuth of the straight typed as numbers"
+msgstr "Końce, długość i azymut prostej wpisywane liczbami"
+
+msgid "The start of the straight in the scenery, x, y (height) and z in m; Apply ends moves it there"
+msgstr "Początek prostej w scenerii, x, y (wysokość) i z w m; Zastosuj końce przenosi go tam"
+
+msgid "The end of the straight in the scenery, x, y (height) and z in m; Apply ends moves it there"
+msgstr "Koniec prostej w scenerii, x, y (wysokość) i z w m; Zastosuj końce przenosi go tam"
+
+msgid "Moves the ends of the straight to the points typed above; the curves at them follow"
+msgstr "Przenosi końce prostej do punktów wpisanych wyżej; łuki przy nich podążają"
+
+msgid "Length of the straight in m; Set from the start applies it"
+msgstr "Długość prostej w m; Ustaw od początku ją stosuje"
+
+msgid "Gives the straight the length typed: its start stays, its end moves along it"
+msgstr "Nadaje prostej wpisaną długość: początek zostaje, koniec przesuwa się wzdłuż niej"
+
+msgid "Direction of the straight in degrees, 0 along +z, 90 along +x; Turn around the start applies it"
+msgstr "Kierunek prostej w stopniach, 0 wzdłuż +z, 90 wzdłuż +x; Obróć wokół początku go stosuje"
+
+msgid "Turns the straight around its start to the azimuth typed, its length kept"
+msgstr "Obraca prostą wokół początku do wpisanego azymutu, z zachowaniem długości"
+
+msgid "What this part of the diverging track is: a straight, an arc or a transition curve"
+msgstr "Czym jest ta część toru zwrotnego: prostą, łukiem albo krzywą przejściową"
+
+msgid "Adds a straight of 5 m at the end of the diverging track"
+msgstr "Dokłada prostą 5 m na końcu toru zwrotnego"
+
+msgid "Adds an arc of 20 m at the end of the diverging track, of the radius the last part ends with"
+msgstr "Dokłada łuk 20 m na końcu toru zwrotnego, o promieniu, którym kończy się ostatnia część"
+
+msgid "Adds a transition curve of 10 m at the end of the diverging track, from a straight to the radius the last part ends with"
+msgstr "Dokłada krzywą przejściową 10 m na końcu toru zwrotnego, od prostej do promienia, którym kończy się ostatnia część"
+
+msgid "Shows this template of the catalogue on the right; copied to own templates, it can be changed"
+msgstr "Pokazuje ten szablon z katalogu po prawej; skopiowany do własnych szablonów może być zmieniany"
+
+msgid "Opens this own template on the right to be changed"
+msgstr "Otwiera ten własny szablon po prawej do zmiany"
+
+msgid "Measures a switch off the orthophoto: click its points in the view, in the top view (%s) they're best seen. The orthophoto is turned on in the layers"
+msgstr "Mierzy rozjazd z ortofotomapy: kliknij jego punkty w widoku, najlepiej widać je w widoku z góry (%s). Ortofotomapę włącza się w warstwach"
+
+msgid "Takes back the last point clicked; Backspace does the same"
+msgstr "Cofa ostatni kliknięty punkt; Backspace robi to samo"
+
+msgid "Makes a new own template of the switch measured from the points clicked"
+msgstr "Tworzy nowy własny szablon rozjazdu zmierzonego z klikniętych punktów"
+
+msgid "Makes a copy of this catalogue template among the own templates, where it can be changed"
+msgstr "Tworzy kopię tego szablonu z katalogu wśród własnych szablonów, gdzie można ją zmieniać"
+
+msgid "The name of the template, as the switch tool lists it"
+msgstr "Nazwa szablonu, pod którą wypisuje go narzędzie rozjazdów"
+
+msgid "Radius of the diverging track in m, the sharpest of the curve; 10 at least"
+msgstr "Promień toru zwrotnego w m, najmniejszy w łuku; co najmniej 10"
+
+msgid "The angle of the switch as 1:n, as 1:9 or 1:12: the diverging track leaves the main one by 1 m sideways for each n m along it"
+msgstr "Skos rozjazdu jako 1:n, np. 1:9 albo 1:12: tor zwrotny odchodzi od zasadniczego o 1 m w bok na każde n m wzdłuż"
+
+msgid "Of the second switch: from its start to the tip of its blade, in m"
+msgstr "Drugiego rozjazdu: od jego początku do ostrza iglicy, w m"
+
+msgid "Of the second switch: the angle at which its blade meets the stock rail, in degrees; 0: tangential"
+msgstr "Drugiego rozjazdu: kąt, pod którym jego iglica styka się z opornicą, w stopniach; 0: stycznie"
+
+msgid "Of the second switch, with the blade angle 0: the tip of its blade from its start, in m"
+msgstr "Drugiego rozjazdu, przy kącie iglicy 0: ostrze iglicy od jego początku, w m"
+
+msgid "The rail, the blades, the length of the main track and a and b of the catalogue"
+msgstr "Szyna, iglice, długość toru zasadniczego oraz a i b z katalogu"
+
+msgid "Length of the straight blade, in m"
+msgstr "Długość prostej iglicy, w m"
+
+msgid "The gap between the running edges of the stock rail and the blade at its heel, in m"
+msgstr "Odstęp między krawędziami tocznymi opornicy i iglicy przy jej nasadzie, w m"
+
+msgid "Selects this drive and takes the camera to it; its file and its distance from the camera in m in brackets"
+msgstr "Zaznacza ten napęd i przenosi do niego kamerę; w nawiasie jego plik i odległość od kamery w m"
+
+msgid "The drive of the next switch goes on the side of its diverging track"
+msgstr "Napęd następnego rozjazdu staje po stronie jego toru zwrotnego"
+
+msgid "The drive of the next switch goes on the side away from its diverging track"
+msgstr "Napęd następnego rozjazdu staje po stronie przeciwnej do jego toru zwrotnego"
+
+msgid "Lists the templates of the catalogue for this rail"
+msgstr "Wypisuje szablony z katalogu dla tej szyny"
+
+msgid "Picks the usual switch of the rail for this speed on the diverging track, in km/h"
+msgstr "Wybiera typowy rozjazd tej szyny dla tej prędkości na torze zwrotnym, w km/h"
+
+msgid "Opens the list of the templates to pick one"
+msgstr "Otwiera listę szablonów, żeby wybrać jeden"
+
+msgid "Every template of this kind: the switches of the scenery, the own templates, then the catalogue rail by rail"
+msgstr "Wszystkie szablony tego rodzaju: rozjazdy ze scenerii, własne szablony, potem katalog szyna po szynie"
+
+msgid "The connections of tracks, the name and the drive of the next switch, the templates from the scenery, the timbers and the template editor"
+msgstr "Połączenia torów, nazwa i napęd następnego rozjazdu, szablony ze scenerii, podrozjazdnice i edytor szablonów"
+
+msgid "Sets a rail profile on this track and on all the tracks with the same rails and no profile"
+msgstr "Ustawia profil szyny na tym torze i na wszystkich torach z takimi samymi szynami i bez profilu"
+
+msgid "Sets this rail profile on all the tracks listed, in one step of the undo"
+msgstr "Ustawia ten profil szyny na wszystkich wymienionych torach, jednym krokiem cofania"
+
+msgid "Switches aren't a part of a line: %s edits the switch, Esc goes back to Select"
+msgstr "Rozjazdy nie są częścią linii: %s edytuje rozjazd, Esc wraca do Zaznaczania"
+
+msgid "The straights of the whole scenery, found from chains of straight paths in one line, listed to pick one and edit it"
+msgstr "Proste całej scenerii, znalezione z ciągów prostych torów w jednej linii, wypisane, żeby wybrać jedną i ją edytować"
+
+msgid "Gives the path the name typed"
+msgstr "Nadaje torowi wpisaną nazwę"
+
+msgid "Drops the name typed and puts the present name of the path back in the field"
+msgstr "Porzuca wpisaną nazwę i wstawia z powrotem do pola obecną nazwę toru"
+
+msgid "Takes the camera to the track which already has this name"
+msgstr "Przenosi kamerę do toru, który ma już tę nazwę"
+
+msgid "The name, the number and the record of the switch, its drive, its frog and how it slides along its track"
+msgstr "Nazwa, numer i zapis rozjazdu, jego napęd, krzyżownica i przesuwanie wzdłuż toru"
+
+msgid "How far to slide the switch, in m; + goes towards the frog, - back"
+msgstr "O ile przesunąć rozjazd, w m; + w stronę krzyżownicy, - do tyłu"
+
+msgid "Places the drive chosen above by the switch, so the events of its name throw it in the game"
+msgstr "Stawia wybrany wyżej napęd przy rozjeździe, żeby zdarzenia o jego nazwie przestawiały go w grze"
+
+msgid "The events the path sets off as the vehicles run on it, with their number"
+msgstr "Zdarzenia, które tor wyzwala, gdy jeżdżą po nim pojazdy, z ich liczbą"
+
+msgid "Takes this event off the path; not while vehicles stand on it"
+msgstr "Usuwa to zdarzenie z toru; nie gdy stoją na nim pojazdy"
+
+msgid "The list the new event goes to: event0 a vehicle with a crew standing, event1 and event2 running towards the start or the end; eventall the same for any vehicle"
+msgstr "Lista, do której trafia nowe zdarzenie: event0 stojący pojazd z obsadą, event1 i event2 jazda w stronę początku albo końca; eventall to samo dla każdego pojazdu"
+
+msgid "Name of the event to add to the chosen list; Enter adds it"
+msgstr "Nazwa zdarzenia do dodania do wybranej listy; Enter dodaje"
+
+msgid "The ends and the control vectors of each path, in m, typed or dragged; its cant and radius; how a dragged end snaps"
+msgstr "Końce i wektory sterujące każdego toru, w m, wpisywane albo przeciągane; jego przechyłka i promień; przyciąganie przeciąganego końca"
+
+msgid "The cant at both ends of the path in mm and the radius it keeps in the scenery, in m"
+msgstr "Przechyłka na obu końcach toru w mm i promień zapisany w scenerii, w m"
+
+msgid "How close a dragged free end has to come to another one to join it, and what joining it does"
+msgstr "Jak blisko przeciągany wolny koniec musi podejść do innego, żeby się z nim połączyć, i co robi połączenie"
+
+msgid "a parallel track"
+msgstr "tor równoległy"
+
+msgid "split here"
+msgstr "podziel tutaj"
+
+msgid "Click: the start of the measure. %s or Esc: done"
+msgstr "LPM: początek pomiaru. %s albo Esc: koniec"
+
+msgid "Click: the Parallel tool (%s) with this track"
+msgstr "LPM: narzędzie Równoległy (%s) z tym torem"
+
+msgid "Click: start on the ground beside this track. Shift+click: a parallel track to it, %s: a switch into it"
+msgstr "LPM: początek na terenie obok tego toru. Shift+LPM: tor równoległy do niego, %s: rozjazd w nim"
+
+msgid "Click: a new measure. %s or Esc: done"
+msgstr "LPM: nowy pomiar. %s albo Esc: koniec"
+
+msgid "Selects all the tracks of the scenery which have one property the same as the track clicked"
+msgstr "Zaznacza wszystkie tory scenerii, które mają jedną właściwość taką samą jak kliknięty tor"
+
+msgid "Selects all the tracks of the scenery which have this the same as the track clicked; their number shows in the status bar"
+msgstr "Zaznacza wszystkie tory scenerii, które mają to samo co kliknięty tor; ich liczba pojawia się na pasku stanu"
+
+msgid "Opens the lineside tools to place a vehicle on this track at the point clicked"
+msgstr "Otwiera narzędzia przytorowe, żeby postawić pojazd na tym torze w klikniętym miejscu"
+
+msgid "Opens the lineside tools to put the hectometre posts along the line, every 100 m from the point clicked"
+msgstr "Otwiera narzędzia przytorowe, żeby postawić słupki hektometrowe wzdłuż linii, co 100 m od klikniętego miejsca"
+
+msgid "Checks the W17 fouling point markers of this switch in the lineside tools; for a switch only"
+msgstr "Sprawdza wskaźniki ukresu W17 tego rozjazdu w narzędziach przytorowych; tylko dla rozjazdu"
+
+msgid "Adds this track to the tracks selected together, or takes it out of them"
+msgstr "Dodaje ten tor do torów zaznaczonych razem albo go z nich usuwa"
+
+msgid "Takes the camera to the track, at the point clicked"
+msgstr "Przenosi kamerę do toru, w kliknięte miejsce"
+
+msgid "Copies the name of the track to the clipboard"
+msgstr "Kopiuje nazwę toru do schowka"
+
+msgid "Deletes the track, or all the tracks selected together; Ctrl+Z brings them back"
+msgstr "Usuwa tor albo wszystkie tory zaznaczone razem; Ctrl+Z je przywraca"
+
+msgid "Selects this track and takes the camera to its middle"
+msgstr "Zaznacza ten tor i przenosi kamerę na jego środek"
+
+msgid "Which joined paths the spread takes, by their rails, trackbed and speed, and how far it goes along the tracks"
+msgstr "Które połączone tory obejmuje zaznaczanie, według szyn, podsypki i prędkości, i jak daleko sięga wzdłuż torów"
+
+msgid "Lit: the spread takes only the paths with the same rails as the one clicked"
+msgstr "Zapalone: zaznaczanie obejmuje tylko tory z takimi samymi szynami jak kliknięty"
+
+msgid "Lit: the spread takes only the paths with the same trackbed as the one clicked"
+msgstr "Zapalone: zaznaczanie obejmuje tylko tory z taką samą podsypką jak kliknięty"
+
+msgid "Lit: the spread takes only the paths with the same speed as the one clicked"
+msgstr "Zapalone: zaznaczanie obejmuje tylko tory z taką samą prędkością jak kliknięty"
+
+msgid "The positions the bridge stops at, by their angle in degrees, and whether a track goes out of each end of the bridge there"
+msgstr "Położenia, w których zatrzymuje się pomost, według kąta w stopniach, i czy z każdego końca pomostu wychodzi tam tor"
+
+msgid "How far from the rim the tracks are led in and found, the radius of their curves and the angle step of a new track"
+msgstr "Jak daleko od krawędzi tory są doprowadzane i wyszukiwane, promień ich łuków i krok kąta nowego toru"
+
+msgid "How far from the rim, in m, a click makes a track out of the turntable and the free ends are looked for; 5 to 500"
+msgstr "Jak daleko od krawędzi, w m, kliknięcie tworzy tor wychodzący z obrotnicy i szukane są wolne końce; od 5 do 500"
+
+msgid "Radius in m of the curves a free end is led to the rim with"
+msgstr "Promień w m łuków, którymi wolny koniec jest doprowadzany do krawędzi"
+
+msgid "A new track out of the turntable turns by whole steps of this many degrees from the bridge; 0: any angle"
+msgstr "Nowy tor z obrotnicy obraca się o całe kroki tylu stopni od pomostu; 0: dowolny kąt"
+
+msgid "Lists the free ends of the tracks within the reach of the rim, with how each would be led to the turntable"
+msgstr "Wypisuje wolne końce torów w zasięgu od krawędzi, z tym, jak każdy zostałby doprowadzony do obrotnicy"
+
+msgid "Leads the free ends ticked in the list to the rim, straight or with a curve, as each line says"
+msgstr "Doprowadza zaznaczone na liście wolne końce do krawędzi, prosto albo łukiem, jak mówi każdy wiersz"
+
+msgid "Ticked, this free end is led to the turntable with the others"
+msgstr "Zaznaczony wolny koniec jest doprowadzany do obrotnicy razem z innymi"
+
+msgid "Takes the camera to this free end; the way it would be led is lit in the view"
+msgstr "Przenosi kamerę do tego wolnego końca; droga, którą zostałby doprowadzony, jest podświetlona w widoku"
+
+msgid "Name of the bridge track of the new turntable, ASCII only; empty: the next free obr1, obr2..."
+msgstr "Nazwa toru pomostu nowej obrotnicy, tylko ASCII; puste: kolejna wolna obr1, obr2..."
+
+msgid "Takes this indicator off the signal. Ctrl+Z brings it back"
+msgstr "Zdejmuje ten wskaźnik z semafora. Ctrl+Z przywraca go"
+
+msgid "Shows only the templates of the chosen kind whose name or description holds this text"
+msgstr "Pokazuje tylko szablony wybranego rodzaju, których nazwa lub opis zawiera ten tekst"
+
+msgid "A plate texture of textures/tabl starting with what is typed: a click puts it in the field"
+msgstr "Tekstura tablicy z textures/tabl zaczynająca się od wpisanego tekstu: kliknięcie wstawia ją do pola"
+
+msgid "Semaphores and main light signals: the templates of this kind are shown below"
+msgstr "Semafory kształtowe i świetlne: szablony tego rodzaju są pokazane niżej"
+
+msgid "Signals of an automatic line block: the templates of this kind are shown below"
+msgstr "Semafory samoczynnej blokady liniowej: szablony tego rodzaju są pokazane niżej"
+
+msgid "Warning signals, repeating ahead what the signal after them shows: the templates of this kind are shown below"
+msgstr "Tarcze ostrzegawcze, zapowiadające to, co pokazuje semafor za nimi: szablony tego rodzaju są pokazane niżej"
+
+msgid "Shunting signals: the templates of this kind are shown below"
+msgstr "Tarcze manewrowe: szablony tego rodzaju są pokazane niżej"
+
+msgid "Stop signals and discs: the templates of this kind are shown below"
+msgstr "Tarcze zaporowe: szablony tego rodzaju są pokazane niżej"
+
+msgid "Substitute signals: the templates of this kind are shown below"
+msgstr "Sygnały zastępcze: szablony tego rodzaju są pokazane niżej"
+
+msgid "Repeaters: the templates of this kind are shown below"
+msgstr "Powtarzacze: szablony tego rodzaju są pokazane niżej"
+
+msgid "Level crossing discs: the templates of this kind are shown below"
+msgstr "Tarcze ostrzegawcze przejazdowe: szablony tego rodzaju są pokazane niżej"
+
+msgid "Opens this station as a schematic and shows its first switch in the view"
+msgstr "Otwiera tę stację jako schemat i pokazuje jej pierwszy rozjazd w widoku"
+
+msgid "The switches of the station with their type and their km, or their distance along the station without a kilometrage"
+msgstr "Rozjazdy stacji z ich typem i kilometrem, a bez kilometrażu z odległością wzdłuż stacji"
+
+msgid "Selects the switch and shows it in the view"
+msgstr "Zaznacza rozjazd i pokazuje go w widoku"
+
+msgid "What the signals placed lack, checked again after each change: the SHP resonators, the lengths of the station tracks, the lights of the signals"
+msgstr "Czego brakuje postawionym semaforom, sprawdzane po każdej zmianie: rezonatory SHP, długości torów stacyjnych, światła semaforów"
+
+msgid "The station tracks with their useful length each way, in m, and the longest train they take"
+msgstr "Tory stacyjne z długością użyteczną w każdą stronę, w m, i najdłuższym pociągiem, jaki mieszczą"
+
+msgid "The signals of the station and its lines whose lights don't fit their routes, or whose SHP resonator is missing, and each main signal of the station"
+msgstr "Semafory stacji i jej szlaków, których światła nie pasują do przebiegów albo którym brakuje rezonatora SHP, oraz każdy semafor stacyjny"
+
+msgid "No block signals along the line: a warning disc ToA the braking distance before the entry signal"
+msgstr "Bez semaforów odstępowych na szlaku: tarcza ostrzegawcza ToA na drodze hamowania przed semaforem wjazdowym"
+
+msgid "Cuts the tracks of the station at the joints of the track circuits and names the circuits, as the same button of the Station tool does. One step of undo"
+msgstr "Tnie tory stacji na złączach obwodów torowych i nazywa obwody, tak jak ten sam przycisk narzędzia Stacja. Jeden krok cofania"
+
+msgid "Places the signals of the station, as Set the signals above does. One step of undo"
+msgstr "Stawia semafory stacji, tak jak Ustaw semafory powyżej. Jeden krok cofania"
+
+msgid "Flies the camera to the place of this problem"
+msgstr "Przenosi kamerę na miejsce tego problemu"
+
+msgid "The points of the km of this railway line, with the length of each stretch between them in the scenery and by the km"
+msgstr "Punkty kilometrażu tej linii kolejowej z długością każdego odcinka między nimi w scenerii i według kilometrażu"
+
+msgid "Picks the point to change it and flies the camera to it"
+msgstr "Wybiera punkt do zmiany i przenosi do niego kamerę"
+
+msgid "The posts go along the line through the path selected now, not the one they were checked along"
+msgstr "Słupki idą wzdłuż linii przez ścieżkę zaznaczoną teraz, nie przez tę, wzdłuż której je sprawdzano"
+
+msgid "The posts go by the km of the line as the Kilometrage tool sets them, its jumps too, instead of the km typed here"
+msgstr "Słupki idą według kilometrażu linii ustawionego narzędziem Kilometraż, z jego skokami, zamiast kilometra wpisanego tutaj"
+
+msgid "The km of the line at the point clicked, in km: the posts count from it"
+msgstr "Kilometr linii w klikniętym punkcie, w km: od niego liczą się słupki"
+
+msgid "The km at the point and the way it grows read from the posts standing along the line"
+msgstr "Kilometr w punkcie i kierunek jego wzrostu odczytane ze słupków stojących wzdłuż linii"
+
+msgid "The km grow one way along the line, as the km of the posts drawn in the view show"
+msgstr "Kilometraż rośnie w jedną stronę linii, jak pokazują kilometry słupków narysowane w widoku"
+
+msgid "The km grow the other way along the line"
+msgstr "Kilometraż rośnie w drugą stronę linii"
+
+msgid "All the posts on the right of the line, looking the way the km grow"
+msgstr "Wszystkie słupki po prawej stronie linii, patrząc w stronę wzrostu kilometrażu"
+
+msgid "All the posts on the left of the line, looking the way the km grow"
+msgstr "Wszystkie słupki po lewej stronie linii, patrząc w stronę wzrostu kilometrażu"
+
+msgid "The look of the posts, how they are turned, how far from the axis they stand and how far along the line they are checked"
+msgstr "Wygląd słupków, ich obrót, odległość od osi i jak daleko wzdłuż linii są sprawdzane"
+
+msgid "The models of new posts: przytorowe/slupek_hekto_nowy_*.inc"
+msgstr "Modele nowych słupków: przytorowe/slupek_hekto_nowy_*.inc"
+
+msgid "The models of old posts: przytorowe/slupek_hekto_stary_*.inc"
+msgstr "Modele starych słupków: przytorowe/slupek_hekto_stary_*.inc"
+
+msgid "The models of rotten posts: przytorowe/slupek_hekto_zgnity_*.inc"
+msgstr "Modele zgniłych słupków: przytorowe/slupek_hekto_zgnity_*.inc"
+
+msgid "No extra turn: the posts turned along the line, to the way the km grow"
+msgstr "Bez dodatkowego obrotu: słupki obrócone wzdłuż linii, w stronę wzrostu kilometrażu"
+
+msgid "Each post turned by 90 degrees more"
+msgstr "Każdy słupek obrócony o dodatkowe 90 stopni"
+
+msgid "Each post turned round, by 180 degrees more"
+msgstr "Każdy słupek odwrócony, o dodatkowe 180 stopni"
+
+msgid "Each post turned by 270 degrees more"
+msgstr "Każdy słupek obrócony o dodatkowe 270 stopni"
+
+msgid "How far from the axis of the track the posts stand, 1.5 to 30 m"
+msgstr "Jak daleko od osi toru stoją słupki, od 1,5 do 30 m"
+
+msgid "How far along the line from the point the posts are checked and placed, each way, 100 m to 100 km"
+msgstr "Jak daleko wzdłuż linii od punktu słupki są sprawdzane i stawiane, w każdą stronę, od 100 m do 100 km"
+
+msgid "Places a hectometre post at each hectometre of the line that has none standing by its place"
+msgstr "Stawia słupek hektometrowy na każdym hektometrze linii, przy którym żaden nie stoi"
+
+msgid "Moves each post standing farther from its place than the tolerance onto its place"
+msgstr "Przesuwa na miejsce każdy słupek stojący dalej od niego niż tolerancja"
+
+msgid "Flies the camera to this post"
+msgstr "Przenosi kamerę do tego słupka"
+
+msgid "The W17 markers of the switch selected only"
+msgstr "Tylko wskaźniki W17 zaznaczonego rozjazdu"
+
+msgid "The W17 markers of the switches within the distance set in More settings from the camera"
+msgstr "Wskaźniki W17 rozjazdów w odległości od kamery ustawionej w Więcej ustawień"
+
+msgid "The W17 markers of all the switches of the scenery"
+msgstr "Wskaźniki W17 wszystkich rozjazdów scenerii"
+
+msgid "Places a W17 fouling point marker at each fouling point that has none standing by it"
+msgstr "Stawia wskaźnik ukresu W17 przy każdym ukresie, przy którym żaden nie stoi"
+
+msgid "Moves each marker standing farther from its fouling point than the tolerance onto its place"
+msgstr "Przesuwa na miejsce każdy wskaźnik stojący dalej od swojego ukresu niż tolerancja"
+
+msgid "Places the W17 marker of this fouling point alone"
+msgstr "Stawia wskaźnik W17 tylko tego ukresu"
+
+msgid "Flies the camera to this fouling point"
+msgstr "Przenosi kamerę do tego ukresu"
+
+msgid "Moves this marker alone onto its fouling point"
+msgstr "Przesuwa tylko ten wskaźnik na jego ukres"
+
+msgid "Flies the camera to this marker"
+msgstr "Przenosi kamerę do tego wskaźnika"
+
+msgid "The spacing of the axes the markers stand at, the tolerances, the height, the model of the marker and how it is turned"
+msgstr "Rozstaw osi, przy którym stoją wskaźniki, tolerancje, wysokość, model wskaźnika i jego obrót"
+
+msgid "The switches this near the camera are checked, 50 m to 50 km"
+msgstr "Sprawdzane są rozjazdy w tej odległości od kamery, od 50 m do 50 km"
+
+msgid "Each marker stands on the ground under its place"
+msgstr "Każdy wskaźnik stoi na gruncie pod swoim miejscem"
+
+msgid "Each marker stands at the height of the rail heads of the two tracks, raised by the value below"
+msgstr "Każdy wskaźnik stoi na wysokości główek szyn obu torów, podniesiony o wartość poniżej"
+
+msgid "How much higher than the rail heads the marker stands, in m; below them when less than 0"
+msgstr "O ile wyżej od główek szyn stoi wskaźnik, w m; poniżej nich, gdy mniej niż 0"
+
+msgid "No extra turn: the markers turned along the tracks at the switch"
+msgstr "Bez dodatkowego obrotu: wskaźniki obrócone wzdłuż torów przy rozjeździe"
+
+msgid "Each marker turned by 90 degrees more"
+msgstr "Każdy wskaźnik obrócony o dodatkowe 90 stopni"
+
+msgid "Each marker turned round, by 180 degrees more"
+msgstr "Każdy wskaźnik odwrócony, o dodatkowe 180 stopni"
+
+msgid "Each marker turned by 270 degrees more"
+msgstr "Każdy wskaźnik obrócony o dodatkowe 270 stopni"
+
+msgid "Lists only the vehicles whose name, series or skin holds this text"
+msgstr "Pokazuje tylko pojazdy, których nazwa, seria lub malowanie zawiera ten tekst"
+
+msgid "Lists only the vehicles that can be driven from a cab"
+msgstr "Pokazuje tylko pojazdy, którymi można jechać z kabiny"
+
+msgid "Picks this vehicle; a double click adds it to the end of the train"
+msgstr "Wybiera ten pojazd; podwójne kliknięcie dodaje go na koniec składu"
+
+msgid "Takes all the vehicles out of the train"
+msgstr "Usuwa wszystkie pojazdy ze składu"
+
+msgid "The speed the trainset runs at when the scenery starts, 0 to 400 km/h. Drag or double click to type"
+msgstr "Prędkość, z jaką skład jedzie na starcie scenerii, od 0 do 400 km/h. Przeciągnij albo kliknij dwukrotnie, by wpisać"
+
+msgid "The timetable of the trainset written to the scenery and its speed at the start"
+msgstr "Rozkład jazdy składu zapisywanego do scenerii i jego prędkość na starcie"
+
+msgid "Places the trainset as Place does and takes you into it to drive it"
+msgstr "Stawia skład jak Postaw i przenosi cię do niego, by nim jechać"
+
+msgid "How far the point of the outline is from the track axis (a road: from the edge of the carriageway), in m"
+msgstr "Jak daleko punkt obrysu jest od osi toru (droga: od krawędzi jezdni), w m"
+
+msgid "How high the point of the outline is above the rail top (a road: above the road), in m"
+msgstr "Jak wysoko punkt obrysu jest nad główką szyny (droga: nad jezdnią), w m"
+
+msgid "Removes this point from the outline"
+msgstr "Usuwa ten punkt z obrysu"
+
+msgid "Forgets the models the scan of the whole scenery found"
+msgstr "Zapomina modele znalezione przy sprawdzaniu całej scenerii"
+
+msgid "Shows the previous model of the list in the view"
+msgstr "Pokazuje w widoku poprzedni model z listy"
+
+msgid "Shows the next model of the list in the view"
+msgstr "Pokazuje w widoku następny model z listy"
+
+msgid "A model entering the gauge, by how deep in cm: a click shows it in the view"
+msgstr "Model wchodzący w skrajnię, z głębokością w cm: kliknięcie pokazuje go w widoku"
+
+msgid "The points of the outline of the gauge, to be changed: the left half is the mirror of it"
+msgstr "Punkty obrysu skrajni do zmiany: lewa połowa jest jego lustrzanym odbiciem"
+
+msgid "All the outlines of the gauges back as the editor gives them, the changes to any of them lost"
+msgstr "Wszystkie obrysy skrajni wracają do postaci z edytora, zmiany w każdym z nich przepadają"
+
+msgid "Draws in the view the objects bound and the ones found, each with a line from its path to it"
+msgstr "Rysuje w widoku obiekty powiązane i znalezione, każdy z linią od jego ścieżki"
+
+msgid "The paths along which the objects are looked for: the selected one, the line through it, the route of the vertical profile open, or all of them"
+msgstr "Ścieżki, wzdłuż których szukane są obiekty: zaznaczona, linia przez nią, trasa otwartego profilu podłużnego albo wszystkie"
+
+msgid "How far along the line and how far from the axis the objects are looked for, and the rules sorting them into groups by their names"
+msgstr "Jak daleko wzdłuż linii i od osi szukane są obiekty oraz reguły dzielące je na grupy według nazw"
+
+msgid "How far the line runs each way from the selected path, 10 m to 20 km"
+msgstr "Jak daleko linia biegnie w każdą stronę od zaznaczonej ścieżki, od 10 m do 20 km"
+
+msgid "Objects this near the axis of a path are found, 0.5 to 50 m"
+msgstr "Znajdowane są obiekty w tej odległości od osi ścieżki, od 0,5 do 50 m"
+
+msgid "Which group each object found goes to, by the parts of its name"
+msgstr "Do której grupy trafia każdy znaleziony obiekt, według części jego nazwy"
+
+msgid "Parts of the names, separated by spaces: an object whose name holds one of them goes to this group"
+msgstr "Części nazw rozdzielone spacjami: obiekt, którego nazwa zawiera jedną z nich, trafia do tej grupy"
+
+msgid "The rules back as the editor gives them, the changes lost"
+msgstr "Reguły wracają do postaci z edytora, zmiany przepadają"
+
+msgid "Lists the objects near the paths of the scope, each with the path it would be bound to"
+msgstr "Wypisuje obiekty przy ścieżkach zakresu, każdy ze ścieżką, z którą zostałby powiązany"
+
+msgid "Binds the objects ticked to their paths: they follow the changes of the track from now on"
+msgstr "Wiąże zaznaczone obiekty z ich ścieżkami: od teraz podążają za zmianami toru"
+
+msgid "Ticks all the objects shown that aren't bound yet"
+msgstr "Zaznacza wszystkie pokazane obiekty, które nie są jeszcze powiązane"
+
+msgid "Unticks all the objects shown"
+msgstr "Odznacza wszystkie pokazane obiekty"
+
+msgid "All the objects found"
+msgstr "Wszystkie znalezione obiekty"
+
+msgid "Ticks the objects of this group shown that aren't bound yet"
+msgstr "Zaznacza pokazane obiekty tej grupy, które nie są jeszcze powiązane"
+
+msgid "Unticks the objects of this group shown"
+msgstr "Odznacza pokazane obiekty tej grupy"
+
+msgid "Ticked: bound to its path by Bind the chosen"
+msgstr "Zaznaczony: zostanie powiązany ze ścieżką przez Powiąż wybrane"
+
+msgid "The objects bound to the paths of the scope, to be unbound"
+msgstr "Obiekty powiązane ze ścieżkami zakresu, do odwiązania"
+
+msgid "All the objects listed stop following the track; they stay where they stand"
+msgstr "Wszystkie wypisane obiekty przestają podążać za torem; zostają tam, gdzie stoją"
+
+msgid "This object stops following the track; it stays where it stands"
+msgstr "Ten obiekt przestaje podążać za torem; zostaje tam, gdzie stoi"
+
+msgid "Looks through the tracks of the scene again and lists anew those whose names have characters outside of ASCII"
+msgstr "Przegląda ponownie tory sceny i wypisuje od nowa te, których nazwy mają znaki spoza ASCII"
+
+msgid "Goes up to the folder above this one"
+msgstr "Przechodzi do folderu wyżej"
+
+msgid "Reads the files of this folder again and lets go of the images read, so a texture changed on the disk shows as it is now"
+msgstr "Wczytuje ponownie pliki tego folderu i zwalnia wczytane obrazy, więc tekstura zmieniona na dysku pokaże się taka, jaka jest teraz"
+
+msgid "Shows only the textures and materials whose names hold this text, in any case"
+msgstr "Pokazuje tylko tekstury i materiały, których nazwy zawierają ten tekst, bez względu na wielkość liter"
+
+msgid "The size of the previews, in px"
+msgstr "Rozmiar podglądów, w px"
+
+msgid "Opens this folder"
+msgstr "Otwiera ten folder"
+
+msgid "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"
+msgstr "Sprawdza zaznaczony tor i linię, na której leży, do 5 km w każdą stronę, z rozjazdami na jej końcach"
+
+msgid "Checks every track of the scenery"
+msgstr "Sprawdza wszystkie tory scenerii"
+
+msgid "Stops the check; the paths checked so far stay listed"
+msgstr "Przerywa sprawdzanie; sprawdzone dotąd tory zostają na liście"
+
+msgid "The limits the speed is checked against: the unbalanced acceleration, the cant ramps and how fast the cant and the curvature may change"
+msgstr "Granice, względem których sprawdzana jest prędkość: niezrównoważone przyspieszenie, rampy przechyłkowe i jak szybko mogą się zmieniać przechyłka i krzywizna"
+
+msgid "The sideways acceleration a passenger may feel in a curve, beyond what the cant takes up, in m/s2"
+msgstr "Przyspieszenie boczne, jakie pasażer może odczuć w łuku ponad to, co przejmuje przechyłka, w m/s2"
+
+msgid "How fast the cant may change under a running train, in mm/s"
+msgstr "Jak szybko może się zmieniać przechyłka pod jadącym pociągiem, w mm/s"
+
+msgid "The steepest cant ramp allowed at a speed V in km/h is 1:(k*V); a larger k asks for a gentler ramp"
+msgstr "Najbardziej stroma rampa przechyłkowa dozwolona przy prędkości V w km/h to 1:(k*V); większe k wymaga łagodniejszej rampy"
+
+msgid "How fast the unbalanced acceleration may change, in m/s3; it limits the speed on the curves without the transitions"
+msgstr "Jak szybko może się zmieniać niezrównoważone przyspieszenie, w m/s3; ogranicza prędkość na łukach bez krzywych przejściowych"
+
+msgid "Lists also the paths whose speed is within what their geometry allows"
+msgstr "Wypisuje też tory, których prędkość mieści się w tym, na co pozwala ich geometria"
+
+msgid "The track checked; of a switch, its main or its branch track"
+msgstr "Sprawdzany tor; w rozjeździe jego tor zasadniczy lub zwrotny"
+
+msgid "The speed limit set on the path, in km/h"
+msgstr "Ograniczenie prędkości ustawione na torze, w km/h"
+
+msgid "The highest speed the geometry of the path allows, in km/h"
+msgstr "Największa prędkość, na jaką pozwala geometria toru, w km/h"
+
+msgid "The safe speed rounded down to 10 km/h (5 km/h below 40), as it would be set"
+msgstr "Bezpieczna prędkość zaokrąglona w dół do 10 km/h (poniżej 40 do 5 km/h), tak jak zostałaby ustawiona"
+
+msgid "What limits the safe speed"
+msgstr "Co ogranicza bezpieczną prędkość"
+
+msgid "The radius in m and the cant in mm where the speed is limited"
+msgstr "Promień w m i przechyłka w mm tam, gdzie prędkość jest ograniczona"
+
+msgid "Lowers the speed limit of this path to its suggested speed; Ctrl+Z brings it back"
+msgstr "Obniża ograniczenie prędkości tego toru do proponowanej prędkości; Ctrl+Z je przywraca"
+
+msgid "Checks the tracks within the distance set in the thresholds from the camera"
+msgstr "Sprawdza tory w odległości od kamery ustawionej w progach"
+
+msgid "Stops the check; the faults found so far stay listed"
+msgstr "Przerywa sprawdzanie; znalezione dotąd usterki zostają na liście"
+
+msgid "How large a fault at a joint has to be to be listed, and what else the check looks for"
+msgstr "Jak duża musi być usterka na styku, by trafiła na listę, i czego jeszcze szuka sprawdzanie"
+
+msgid "How far from the camera the tracks are checked, in m"
+msgstr "Jak daleko od kamery sprawdzane są tory, w m"
+
+msgid "The ends of two joined paths further apart than this are a step, in m"
+msgstr "Końce dwóch połączonych torów oddalone bardziej niż o tyle to uskok, w m"
+
+msgid "Two joined paths turned against each other in the plan by more than this are a kink, in degrees"
+msgstr "Dwa połączone tory skręcone względem siebie w planie o więcej niż tyle to załamanie, w stopniach"
+
+msgid "Two joined paths whose cant differs at the joint by more than this are a cant jump, in mm"
+msgstr "Dwa połączone tory, których przechyłka różni się na styku o więcej niż tyle, to skok przechyłki, w mm"
+
+msgid "Two joined paths whose grade differs at the joint by more than this are a grade break, in per mille"
+msgstr "Dwa połączone tory, których pochylenie różni się na styku o więcej niż tyle, to załom pochylenia, w promilach"
+
+msgid "Lists also the ends of the tracks joined to nothing, with no other end near them"
+msgstr "Wypisuje też końce torów niepołączone z niczym, bez innego końca w pobliżu"
+
+msgid "Compares the height of the tracks with the terrain model (NMT) as well, by the threshold set above"
+msgstr "Porównuje też wysokość torów z numerycznym modelem terenu (NMT), według progu ustawionego wyżej"
+
+msgid "Lists only the faults of one kind"
+msgstr "Wypisuje tylko usterki jednego rodzaju"
+
+msgid "Fixes this fault: the plain path moves or turns to meet the other one; Ctrl+Z takes it back"
+msgstr "Naprawia tę usterkę: zwykły tor przesuwa się lub obraca, by spotkać się z drugim; Ctrl+Z to cofa"
+
+msgid "The class of the line the limits of the profile are taken for: its speed, its traffic, its track and its load"
+msgstr "Klasa linii, dla której brane są granice profilu: jej prędkość, ruch, rodzaj toru i obciążenie"
+
+msgid "The trains on the line; it sets the speed of the slow trains when that is 0"
+msgstr "Pociągi na linii; ustala prędkość pociągów wolnych, gdy jest ona równa 0"
+
+msgid "Whether the tracks are a main track or a siding: the norms set some limits apart for each"
+msgstr "Czy tory są głównymi czy bocznymi: normy ustalają niektóre granice osobno dla każdego z nich"
+
+msgid "A track with a speed limit of its own is checked at that speed, the others at the line speed"
+msgstr "Tor z własnym ograniczeniem prędkości jest sprawdzany przy tej prędkości, pozostałe przy prędkości linii"
+
+msgid "The tracks run along a platform: the stricter limits of the radius, the cant and the grade there apply"
+msgstr "Tory biegną wzdłuż peronu: obowiązują tam ostrzejsze granice promienia, przechyłki i pochylenia"
+
+msgid "The track where the value is beyond the norm"
+msgstr "Tor, na którym wartość wykracza poza normę"
+
+msgid "How far beyond the norm: above the recommended value, a warning or beyond the hard limit"
+msgstr "Jak daleko poza normą: ponad wartość zalecaną, ostrzeżenie albo poza granicą bezwzględną"
+
+msgid "What of the geometry is checked"
+msgstr "Który parametr geometrii jest sprawdzany"
+
+msgid "The value on the track, in the unit of the parameter"
+msgstr "Wartość na torze, w jednostce parametru"
+
+msgid "The limit of the norm it went beyond, in the unit of the parameter"
+msgstr "Przekroczona granica normy, w jednostce parametru"
+
+msgid "The norm and its table or clause the limit comes from"
+msgstr "Norma i jej tabela lub punkt, z których pochodzi granica"
+
+msgid "Checks the line the selected track is on, up to 5 km each way"
+msgstr "Sprawdza linię, na której leży zaznaczony tor, do 5 km w każdą stronę"
+
+msgid "Checks every line of the scenery and the diverging tracks of its switches"
+msgstr "Sprawdza wszystkie linie scenerii i tory zwrotne jej rozjazdów"
+
+msgid "Stops the check; what was found so far stays listed"
+msgstr "Przerywa sprawdzanie; to, co znaleziono dotąd, zostaje na liście"
+
+msgid "Lists also the values within the limits but beyond the recommended ones, as notes"
+msgstr "Wypisuje też wartości mieszczące się w granicach, ale wykraczające poza zalecane, jako uwagi"
+
+msgid "Converts the triangles of this file; a file which couldn't be read can't be chosen"
+msgstr "Zamienia trójkąty tego pliku; pliku, którego nie udało się odczytać, nie można wybrać"
+
+msgid "The triangles of this material are the ground and become heightmap terrain; the others stay in the files as they are"
+msgstr "Trójkąty tego materiału są gruntem i staną się terenem z mapy wysokości; pozostałe zostają w plikach bez zmian"
+
+msgid "Makes heightmap terrain of the ground triangles of the chosen files and materials; at least one of each has to be ticked"
+msgstr "Tworzy teren z mapy wysokości z trójkątów gruntu wybranych plików i materiałów; trzeba zaznaczyć co najmniej jeden plik i jeden materiał"
+
+msgid "Closes the conversion without changing anything"
+msgstr "Zamyka zamianę bez żadnych zmian"
+
+msgid "Makes a formation and slopes in the heightmap terrain along the route, at the heights of the grade line"
+msgstr "Tworzy torowisko i skarpy w terenie z mapy wysokości wzdłuż trasy, na wysokościach niwelety"
+
+msgid "How deep under the track the formation lies, in m"
+msgstr "Jak głęboko pod torem leży torowisko, w m"
+
+msgid "The slopes of the embankments and the cuttings"
+msgstr "Skarpy nasypów i wykopów"
+
+msgid "How steep the slopes are: 1 m up for each n m across; a larger n gives gentler slopes"
+msgstr "Jak strome są skarpy: 1 m w górę na każde n m w poprzek; większe n daje łagodniejsze skarpy"
+
+msgid "How far across from the formation a slope may reach before it stops where it is, in m"
+msgstr "Jak daleko w poprzek od torowiska może sięgać skarpa, zanim się urwie, w m"
+
+msgid "Removes the design kept for this route from its scenery file on save; the track stays as it lies"
+msgstr "Usuwa przy zapisie projekt tej trasy z jej pliku scenerii; tor zostaje tak, jak leży"
+
+msgid "The point of the grade line selected in the plot: its place, height, grades and vertical curve"
+msgstr "Punkt niwelety zaznaczony na wykresie: jego położenie, wysokość, pochylenia i łuk pionowy"
+
+msgid "All the points of the grade line; a click selects one"
+msgstr "Wszystkie punkty niwelety; kliknięcie zaznacza punkt"
+
+msgid "What of the grade line is beyond the limits: the errors in red, the warnings in yellow"
+msgstr "Co w niwelecie wykracza poza granice: błędy na czerwono, ostrzeżenia na żółto"
+
+msgid "Opens the grade line of the whole line the selected track lies on"
+msgstr "Otwiera niweletę całej linii, na której leży zaznaczony tor"
+
+msgid "The grade lines designed earlier and kept in the scenery files; choose one to open it along its route"
+msgstr "Niwelety zaprojektowane wcześniej i zapisane w plikach scenerii; wybierz jedną, by otworzyć ją wzdłuż jej trasy"
+
+msgid "Opens this design along its route: the file it is kept in, its length in m and its points"
+msgstr "Otwiera ten projekt wzdłuż jego trasy: plik, w którym jest zapisany, jego długość w m i punkty"
+
+msgid "The grade lines designed earlier and kept in the scenery files, with the file, the length in m, the points and the ends"
+msgstr "Niwelety zaprojektowane wcześniej i zapisane w plikach scenerii: plik, długość w m, punkty i końce"
+
+msgid "Opens this design along its route"
+msgstr "Otwiera ten projekt wzdłuż jego trasy"
+
+msgid "The chainage the plot counts from at the start of the route, in m; the track doesn't change"
+msgstr "Kilometraż, od którego wykres liczy na początku trasy, w m; tor się nie zmienia"
+
+msgid "The speed the vertical curves are designed for, in km/h: the required radius grows with its square"
+msgstr "Prędkość, dla której projektowane są łuki pionowe, w km/h: wymagany promień rośnie z jej kwadratem"
+
+msgid "The limits the grade line is checked against: the grades, the vertical curves and the tolerance at the fixed points"
+msgstr "Granice, względem których sprawdzana jest niweleta: pochylenia, łuki pionowe i tolerancja w punktach stałych"
+
+msgid "The steepest grade allowed on the route, in per mille"
+msgstr "Największe pochylenie dozwolone na trasie, w promilach"
+
+msgid "Sets every point of the grade line to auto: its vertical curve gets the radius the limits require"
+msgstr "Ustawia każdy punkt niwelety na auto: jego łuk pionowy dostaje promień wymagany przez granice"
+
+msgid "Moves the plot to the place of this remark, and selects its point if it has one; x: an error, !: a warning"
+msgstr "Przesuwa wykres do miejsca tej uwagi i zaznacza jej punkt, jeśli go ma; x: błąd, !: ostrzeżenie"
+
+msgid "Where along the route the point lies, in m; it stays at least 0.5 m from the points beside it"
+msgstr "Gdzie wzdłuż trasy leży punkt, w m; pozostaje co najmniej 0,5 m od sąsiednich punktów"
+
+msgid "The height of the grade line at this point, in m"
+msgstr "Wysokość niwelety w tym punkcie, w m"
+
+msgid "The grade from the point before up to this one, in per mille; changed, this point goes up or down"
+msgstr "Pochylenie od poprzedniego punktu do tego, w promilach; po zmianie ten punkt idzie w górę lub w dół"
+
+msgid "The grade from this point to the next one, in per mille; changed, the next point goes up or down"
+msgstr "Pochylenie od tego punktu do następnego, w promilach; po zmianie następny punkt idzie w górę lub w dół"
+
+msgid "Adds a point halfway between this one and the next"
+msgstr "Dodaje punkt w połowie drogi między tym a następnym"
+
+msgid "Removes this point from the grade line"
+msgstr "Usuwa ten punkt z niwelety"
+
+msgid "The number of the point along the route"
+msgstr "Numer punktu wzdłuż trasy"
+
+msgid "The chainage of the point"
+msgstr "Kilometraż punktu"
+
+msgid "The height of the grade line at the point, in m"
+msgstr "Wysokość niwelety w punkcie, w m"
+
+msgid "The radius of the vertical curve at the point, in m"
+msgstr "Promień łuku pionowego w punkcie, w m"
+
+msgid "Selects this point and shows it in the plot"
+msgstr "Zaznacza ten punkt i pokazuje go na wykresie"
+
+msgid "Shows in the plot the heights of the track as it lies now"
+msgstr "Pokazuje na wykresie wysokości toru, tak jak leży teraz"
+
+msgid "Shows in the plot the ground under the route as it is now in the scenery"
+msgstr "Pokazuje na wykresie teren pod trasą, taki jak teraz w scenerii"
+
+msgid "Shows under the plot a strip with the curvature of the route in the plan: its curves to either side and the straights between"
+msgstr "Pokazuje pod wykresem pasek z krzywizną trasy w planie: jej łuki w obie strony i proste między nimi"
+
+msgid "Shows only the textures whose names hold all the words typed; Enter chooses the first one found"
+msgstr "Pokazuje tylko tekstury, których nazwy zawierają wszystkie wpisane słowa; Enter wybiera pierwszą znalezioną"
+
+msgid "The properties of this section set less often"
+msgstr "Rzadziej ustawiane właściwości tej sekcji"
+
+msgid "What the trains meet on the track: its speed limit, its surroundings, the overhead line and the track circuits"
+msgstr "To, co pociągi napotykają na torze: ograniczenie prędkości, otoczenie, sieć trakcyjna i obwody torowe"
+
+msgid "How the track is drawn: its rails, trackbed, frogs and sleepers"
+msgstr "Jak tor jest rysowany: szyny, podsypka, krzyżownice i podkłady"
+
+msgid "The height, width and slope of the drawn trackbed, and the length its texture repeats after"
+msgstr "Wysokość, szerokość i skarpa rysowanej podsypki oraz długość, po której powtarza się jej tekstura"
+
+msgid "The 3D sleepers laid along the track in place of the drawn trackbed: their model, skin and placement"
+msgstr "Podkłady 3D układane wzdłuż toru w miejsce rysowanej podsypki: ich model, skóra i rozmieszczenie"
+
+msgid "How the vehicles ride on the track and how it sounds: the friction, the rail joints, the unevenness, the quality and the gauge"
+msgstr "Jak pojazdy jadą po torze i jak on brzmi: tarcie, styki szyn, nierówności, jakość i rozstaw"
+
+msgid "Taken from %s: the inspector lists what it changes on the selected tracks, %s sets what's ticked"
+msgstr "Pobrano z %s: inspektor wypisuje, co zmieni na zaznaczonych torach, %s ustawia to, co zaznaczone"
+
+msgid "Saved sets of the properties of a track, to put on other tracks with the choice of what they overwrite; kept next to the user's settings"
+msgstr "Zapisane zestawy właściwości toru do nadawania innym torom, z wyborem tego, co nadpisują; trzymane obok ustawień użytkownika"
+
+msgid "The name of the preset; Enter or Rename gives it to the preset"
+msgstr "Nazwa zestawu; Enter lub Zmień nazwę nadaje ją zestawowi"
+
+msgid "Gives the preset the name typed; a name taken already is changed to stay unique"
+msgstr "Nadaje zestawowi wpisaną nazwę; nazwa już zajęta zostaje zmieniona, by była niepowtarzalna"
+
+msgid "Ticked, the preset puts these properties on the tracks; unticked, the tracks keep theirs"
+msgstr "Zaznaczone: zestaw nadaje torom te właściwości; odznaczone: tory zachowują swoje"
+
+msgid "Deletes the preset, after a question; the tracks keep what it put on them"
+msgstr "Usuwa zestaw, po pytaniu; tory zachowują to, co im nadał"
+
+msgid "Deletes the preset for good"
+msgstr "Usuwa zestaw na stałe"
+
+msgid "Keeps the preset"
+msgstr "Zachowuje zestaw"
+
+msgid "Takes the properties of another track, or of a saved preset, and sets the ones you tick on the selected tracks"
+msgstr "Pobiera właściwości innego toru lub zapisanego zestawu i ustawia zaznaczone z nich na zaznaczonych torach"
+
+msgid "Ticked, the button below sets this property of the track taken on the selected tracks"
+msgstr "Zaznaczone: przycisk poniżej ustawia tę właściwość pobranego toru na zaznaczonych torach"
+
+msgid "Sets what's ticked on the selected tracks, in one step of the undo; the same as the key"
+msgstr "Ustawia to, co zaznaczone, na zaznaczonych torach, w jednym kroku cofania; to samo co klawisz"
+
+msgid "The selected tracks one by one, with their type and length in m; a track can be looked at or taken out of the selection here"
+msgstr "Zaznaczone tory po kolei, z rodzajem i długością w m; tutaj można obejrzeć tor lub wyjąć go z zaznaczenia"
+
+msgid "Shift+click: add or take out a track\nCtrl+click: the same\nDrag on the ground: select the tracks in a box, with Shift: add them\nCtrl+Shift+click: the whole run of joined tracks\nEsc: clear the selection, Del: delete the selected tracks"
+msgstr "Shift+klik: dodaj lub wyjmij tor\nCtrl+klik: to samo\nPrzeciągnięcie po terenie: zaznacz tory w prostokącie, z Shift: dodaj je\nCtrl+Shift+klik: cały ciąg połączonych torów\nEsc: wyczyść zaznaczenie, Del: usuń zaznaczone tory"
+
+msgid "take the properties of a track, set them on the selected ones"
+msgstr "pobierz właściwości toru, ustaw je na zaznaczonych"
+
+msgid "Selects all the tracks of the scenery which have this property as one of the selected tracks has; the number is how many"
+msgstr "Zaznacza wszystkie tory scenerii, które mają tę właściwość taką, jak jeden z zaznaczonych torów; liczba mówi, ile ich jest"
+
+msgid "Takes the chosen point of the km out of the scenery; the km of the line is counted again from the points left. One step of undo"
+msgstr "Usuwa wybrany punkt kilometrażu ze scenerii; kilometraż linii liczy się na nowo z pozostałych punktów. Jeden krok cofania"
+
+msgid "Back to the norms of the line"
+msgstr "Wróć do norm linii"
+
+msgid "The limits typed in give way to those of the norms chosen for the line, which they follow again"
+msgstr "Wpisane progi ustępują normom wybranym dla linii i znów za nimi idą"

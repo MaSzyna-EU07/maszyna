@@ -628,12 +628,20 @@ editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 		intent.action = Action != nullptr ? STR(Action) : std::string{};
 		return intent;
 	};
+	// the same with the key of a command of the table in place of the %s of the text
+	auto const make_keyed = [&intent](kind const What, char const *Action, editor_commands::command const Key) {
+		intent.what = What;
+		intent.action = format(STR_C(Action), editor_commands::key_text(Key));
+		return intent;
+	};
 	auto *selected{selected_track()};
 
 	if (m_tape.active)
 	{
 		intent.position = m_tape.mouse;
-		return make(kind::measure, m_tape.points.size() == 1 ? "Click: the end of the measure" : "Click: the start of the measure. M or Esc: done");
+		if (m_tape.points.size() == 1)
+			return make(kind::measure, "Click: the end of the measure");
+		return make_keyed(kind::measure, "Click: the start of the measure. %s or Esc: done", editor_commands::command::tracks_tape);
 	}
 	if (m_lay.active)
 	{
@@ -655,8 +663,8 @@ editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 				intent.track = under.track;
 				intent.path = under.path;
 				if (shift)
-					return make(kind::select, "Click: the Parallel tool (Ctrl+Shift+N) with this track");
-				return make(kind::lay, "Click: start on the ground beside this track. Shift+click: a parallel track to it, T: a switch into it");
+					return make_keyed(kind::select, "Click: the Parallel tool (%s) with this track", editor_commands::command::tracks_parallel);
+				return make_keyed(kind::lay, "Click: start on the ground beside this track. Shift+click: a parallel track to it, %s: a switch into it", editor_commands::command::tracks_switch);
 			}
 		return make(kind::lay, lay.points.empty() ? "Click: start of the new track" : "Click: lay the track to here");
 	}
@@ -1027,7 +1035,7 @@ std::string editor_mode::tape_readout() const
 	text += "\n" + format(STR_C("height %+.2f m"), rise) + (plan > 0.01 ? format(STR_C("   grade %+.1f per mille"), rise / plan * 1000.0) : std::string{});
 	text += "\n" + format(STR_C("azimuth %.1f deg"), azimuth);
 	if (tape.points.size() >= 2)
-		text += "\n" + STR("Click: a new measure. M or Esc: done");
+		text += "\n" + format(STR_C("Click: a new measure. %s or Esc: done"), editor_commands::key_text(editor_commands::command::tracks_tape));
 	return text;
 }
 
@@ -1386,68 +1394,90 @@ void editor_mode::render_track_context()
 		copy_track_style(*track);
 	if (ui::command_menu_item(editor_commands::command::tracks_paste_properties, false == m_track_style.values.empty()))
 		paste_track_style(tracks);
-	if (ImGui::BeginMenu(STR_C("Select alike")))
+	auto const alike{ImGui::BeginMenu(STR_C("Select alike"))};
+	item_tooltip("Selects all the tracks of the scenery which have one property the same as the track clicked");
+	if (alike)
 	{
 		char const *const keys[] = {"rails", "trackbed", "speed", "environment", "circuits"};
 		char const *const labels[] = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits"};
 		for (std::size_t i = 0; i < std::size(keys); ++i)
+		{
 			if (ImGui::MenuItem(STR_C(labels[i])))
 			{
 				auto const found{similar_tracks(track_property_index(keys[i]), {track})};
 				select_tracks(found);
 				ui()->set_status(format(STR_P("%s: %d track selected in the scenery", "%s: %d tracks selected in the scenery", static_cast<long long>(found.size())), STR_C(labels[i]), static_cast<int>(found.size())), false);
 			}
+			item_tooltip("Selects all the tracks of the scenery which have this the same as the track clicked; their number shows in the status bar");
+		}
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
 	if (ImGui::MenuItem(STR_C("Split here, a break of the grade"), editor_commands::key_text(editor_commands::command::tracks_split), false, normal))
 		split_track_at(*track, point);
+	ui::command_tooltip(editor_commands::command::tracks_split);
 	ImGui::Separator();
 	if (ImGui::MenuItem(STR_C("Switch"), editor_commands::key_text(editor_commands::command::tracks_switch), false, normal || track->eType == tt_Switch))
 		show_track_tab(track_tab::turnout);
-	if (track->eType == tt_Switch && track->SwitchExtension != nullptr && ImGui::MenuItem(STR_C("Throw it over"), "H"))
-		throw_switch(*track);
+	ui::command_tooltip(editor_commands::command::tracks_switch);
+	if (track->eType == tt_Switch && track->SwitchExtension != nullptr)
+	{
+		if (ImGui::MenuItem(STR_C("Throw it over"), editor_commands::key_text(editor_commands::command::tracks_throw_switch)))
+			throw_switch(*track);
+		ui::command_tooltip(editor_commands::command::tracks_throw_switch);
+	}
 	if (ImGui::MenuItem(STR_C("Plan"), editor_commands::key_text(editor_commands::command::tracks_plan), false, normal))
 		show_track_tab(track_tab::straights);
+	ui::command_tooltip(editor_commands::command::tracks_plan);
 	if (ImGui::MenuItem(STR_C("Parallel track"), editor_commands::key_text(editor_commands::command::tracks_parallel), false, normal))
 	{
 		select_track(track);
 		show_track_tab(track_tab::parallel);
 	}
+	ui::command_tooltip(editor_commands::command::tracks_parallel);
 	if (ImGui::MenuItem(STR_C("Place a vehicle here")))
 	{
 		show_track_tab(track_tab::lineside);
 		m_vehicle.start(*track, point);
 	}
+	item_tooltip("Opens the lineside tools to place a vehicle on this track at the point clicked");
 	if (ImGui::MenuItem(STR_C("Hectometre posts from here")))
 	{
 		show_track_tab(track_tab::lineside);
 		m_hekto.start(*track, point);
 	}
+	item_tooltip("Opens the lineside tools to put the hectometre posts along the line, every 100 m from the point clicked");
 	if (ImGui::MenuItem(STR_C("Fouling point markers"), nullptr, false, track->eType == tt_Switch))
 	{
 		show_track_tab(track_tab::lineside);
 		m_fouling.check_selected_switch();
 	}
-	if (ImGui::MenuItem(STR_C("Vertical profile of the line"), "P"))
+	item_tooltip("Checks the W17 fouling point markers of this switch in the lineside tools; for a switch only");
+	if (ImGui::MenuItem(STR_C("Vertical profile of the line"), editor_commands::key_text(editor_commands::command::tracks_profile)))
 	{
 		show_track_tab(track_tab::profile);
 		profile_open_run(*track);
 	}
-	if (ImGui::MenuItem(STR_C("Speed check of the line"), "V"))
+	ui::command_tooltip(editor_commands::command::tracks_profile);
+	if (ImGui::MenuItem(STR_C("Speed check of the line"), editor_commands::key_text(editor_commands::command::tracks_speed)))
 	{
 		show_track_tab(track_tab::speed);
 		m_speed.check_line();
 	}
+	ui::command_tooltip(editor_commands::command::tracks_speed);
 	ImGui::Separator();
 	if (ImGui::MenuItem(track_selected(track) ? STR_C("Take out of the selection") : STR_C("Add to the selection"), STR_C("Shift+LMB")))
 		track_set_toggle(*track);
+	item_tooltip("Adds this track to the tracks selected together, or takes it out of them");
 	if (ImGui::MenuItem(STR_C("Look at it")))
 		focus_track(*track, context.target.path, point);
-	if (ImGui::MenuItem(STR_C("Ride along it"), "Y"))
+	item_tooltip("Takes the camera to the track, at the point clicked");
+	if (ImGui::MenuItem(STR_C("Ride along it"), editor_commands::key_text(editor_commands::command::ride_start)))
 		m_ride.enter(track, context.target.path, point, camera_look(), true);
+	ui::command_tooltip(editor_commands::command::ride_start);
 	if (ImGui::MenuItem(STR_C("Copy the name"), nullptr, false, false == track->name().empty()))
 		ImGui::SetClipboardText(track->name().c_str());
+	item_tooltip("Copies the name of the track to the clipboard");
 	ImGui::Separator();
 	if (many)
 	{
@@ -1456,6 +1486,7 @@ void editor_mode::render_track_context()
 	}
 	else if (ImGui::MenuItem(STR_C("Delete"), "Del"))
 		delete_selected_track();
+	item_tooltip("Deletes the track, or all the tracks selected together; Ctrl+Z brings them back");
 	ImGui::EndPopup();
 }
 
@@ -1469,6 +1500,7 @@ void editor_mode::render_track_search()
 	}
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::InputTextWithHint("##findtrack", STR_C("Find a track by its name (Ctrl+F)"), search.text, sizeof(search.text));
+	ui::command_tooltip(editor_commands::command::find_track);
 	std::string const text{ToLower(search.text)};
 	if (text.empty())
 	{
@@ -1512,6 +1544,7 @@ void editor_mode::render_track_search()
 			ui()->set_node(m_node);
 			focus_track(*track, 0, bezier{track->m_paths.front()}.point(0.5));
 		}
+		item_tooltip("Selects this track and takes the camera to its middle");
 		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x * 0.6f);
 		ImGui::TextDisabled("%s, %.1f m", STR_C(track_type_name(*track)), track->Length());
 	}
@@ -1857,10 +1890,14 @@ void editor_mode::render_track_spread_ui()
 		ImGui::PopID();
 	}
 	ImGui::PushID("spread");
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("Which joined paths the spread takes, by their rails, trackbed and speed, and how far it goes along the tracks");
+	if (more)
 	{
 		ImGui::TextDisabled("%s", STR_C("Only to the paths like the clicked one:"));
-		toggle_chips("spreadsame", {{STR_C("rails"), &spread.same_rails}, {STR_C("trackbed"), &spread.same_bed}, {STR_C("speed"), &spread.same_speed}});
+		toggle_chips("spreadsame", {{STR_C("rails"), &spread.same_rails, "Lit: the spread takes only the paths with the same rails as the one clicked"},
+		                            {STR_C("trackbed"), &spread.same_bed, "Lit: the spread takes only the paths with the same trackbed as the one clicked"},
+		                            {STR_C("speed"), &spread.same_speed, "Lit: the spread takes only the paths with the same speed as the one clicked"}});
 		if (begin_fields("##spreadfields", 0.55f))
 		{
 			field_row("Reach along the track (m)");

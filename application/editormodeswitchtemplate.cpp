@@ -526,7 +526,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 			int pick{static_cast<int>(std::find(rails.begin(), rails.end(), tool.rail_pick) - rails.begin())};
 			std::vector<segment_option> options;
 			for (std::size_t i = 0; i < rails.size(); ++i)
-				options.push_back({static_cast<int>(i), rails[i].c_str()});
+				options.push_back({static_cast<int>(i), rails[i].c_str(), "Lists the templates of the catalogue for this rail"});
 			ImGui::SameLine();
 			if (choice_chips("##rails", pick, options))
 				tool.rail_pick = rails[pick];
@@ -569,7 +569,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		std::vector<segment_option> options;
 		auto label{labels.begin()};
 		for (auto const &[value, index] : speeds)
-			options.push_back({value, (label++)->c_str()});
+			options.push_back({value, (label++)->c_str(), "Picks the usual switch of the rail for this speed on the diverging track, in km/h"});
 		if (choice_chips("##speeds", speed, options))
 			picked = speeds[speed];
 	}
@@ -581,7 +581,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		auto summary{Unlisted.empty() ? std::string{STR_C("Pick a template")} : Unlisted};
 		if (known)
 			summary = template_summary(templates[Chosen]);
-		auto const tooltip{known ? template_tooltip(templates[Chosen]) : std::string{}};
+		auto const tooltip{known ? template_tooltip(templates[Chosen]) : std::string{STR_C("Opens the list of the templates to pick one")}};
 		if (editor_flow::summary_line("##chosen", summary, *open, tooltip.c_str()))
 			*open = !*open;
 		if (false == *open && (known || false == Unlisted.empty()))
@@ -618,7 +618,9 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 	if (false == Popup)
 		ImGui::EndChild();
 	// all of them: the switches of the scenery, the own templates, then the catalogue rail by rail
-	if (ImGui::TreeNode(STR_C("All templates")))
+	auto const all{ImGui::TreeNode(STR_C("All templates"))};
+	item_tooltip("Every template of this kind: the switches of the scenery, the own templates, then the catalogue rail by rail");
+	if (all)
 	{
 		auto const whole_group = [](editor_track::switch_template const &Template) {
 			return Template.source != nullptr ? std::string{STR("From the scenery")} : Template.own ? std::string{STR("Own templates")} : "PLK " + (Template.rail == "-" ? std::string{} : Template.rail);

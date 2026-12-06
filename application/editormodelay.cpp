@@ -1066,7 +1066,9 @@ void editor_mode::render_extend_ui()
 	extend_tool tool;
 	if (false == chosen_free_end(tool))
 		return;
-	if (false == ImGui::CollapsingHeader(STR_C("Continue from the free end")))
+	auto const open{ImGui::CollapsingHeader(STR_C("Continue from the free end"))};
+	item_tooltip("Adds a piece of track, a straight or a curve, to the free end of the selected track, of the length and the radius set here");
+	if (false == open)
 		return;
 	if (begin_fields("##extendfields", 0.3f))
 	{
@@ -1099,9 +1101,11 @@ void editor_mode::render_extend_ui()
 	ImGui::SameLine(0.0f, gap);
 	if (piece("##extendleft", STR_C("Curve left"), 1))
 		extend_add(1);
+	item_tooltip("Adds a curve to the left at the free end, of the length and the radius above; the new piece gets selected");
 	ImGui::SameLine(0.0f, gap);
 	if (piece("##extendright", STR_C("Curve right"), -1))
 		extend_add(-1);
+	item_tooltip("Adds a curve to the right at the free end, of the length and the radius above; the new piece gets selected");
 }
 
 int editor_mode::wheel_step(double const Offset, bool const Gesture)
@@ -3349,7 +3353,10 @@ void editor_mode::render_lay_settings()
 		item_tooltip("Speed limit of the new paths, and the design speed of the transition curves and of the cant; the speed of the track joined comes first, and none higher than the radius allows");
 		ImGui::EndTable();
 	}
+	ImGui::BeginGroup();
 	value_chips("speeds", tool.style.velocity, {40.0, 60.0, 80.0, 100.0, 120.0, 160.0}, "%.0f");
+	ImGui::EndGroup();
+	item_tooltip("Common speeds in km/h: a click sets the speed of the new track");
 	tool.style.velocity = std::clamp(tool.style.velocity, 0.0, 400.0);
 	if (auto const [from, to]{laying_ends()}; from != nullptr || to != nullptr)
 		ImGui::TextDisabled("%s", design_speed_of(from, to).c_str());
@@ -3382,7 +3389,10 @@ void editor_mode::render_lay_quality()
 	ImGui::TextWrapped("%s", line.c_str());
 	auto const badge{quality.below == 0 ? std::string{STR_C("meets the norms")}
 	                                    : format(STR_P("%zu curve below the norms for %.0f km/h", "%zu curves below the norms for %.0f km/h", static_cast<long long>(quality.below)), quality.below, quality.speed)};
+	ImGui::BeginGroup();
 	editor_flow::quality_badge("##layquality", badge.c_str(), quality.below == 0, STR_C("details"), tool.details_open);
+	ImGui::EndGroup();
+	item_tooltip("A click opens the curves of the line one by one, with what each breaks of the norms, and folds them again");
 }
 
 void editor_mode::render_lay_details()
@@ -3466,7 +3476,9 @@ void editor_mode::render_lay_buttons()
 	auto &tool{m_lay};
 	// the points clicked are no track until they're laid: Enter lays them, a single point is none; a line traced refused none either
 	ImGui::BeginDisabled(tool.points.size() < 2 || (tool.plan.traced.has_value() && tool.plan.traced->refused));
-	if (main_button(STR_C("Lay  (Enter)"), ImVec2(0.0f, 0.0f)))
+	auto const lay{main_button(STR_C("Lay  (Enter)"), ImVec2(0.0f, 0.0f))};
+	item_tooltip("Lays the track through the points clicked, as in the preview");
+	if (lay)
 	{
 		// the cursor is over the panel: no free end under it to join
 		tool.mouse_snap = {};
@@ -3482,7 +3494,9 @@ void editor_mode::render_lay_buttons()
 void editor_mode::render_lay_more()
 {
 	auto &tool{m_lay};
-	if (false == ImGui::TreeNode(STR_C("More settings")))
+	auto const open{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The speed taken from the track joined, the radius of a track dragged from a free end, the longest path, the textures and pieces added at a free end");
+	if (false == open)
 		return;
 	ImGui::Checkbox(STR_C("This speed also on from a track with a speed of its own"), &tool.own_speed);
 	item_tooltip("Off: a track laid on from another one, or joined to it, is designed for the speed of that track and takes it.\nOn: it's designed for the speed above and the new tracks get it.\nWhile laying: Ctrl+Shift+wheel");
@@ -3494,13 +3508,17 @@ void editor_mode::render_lay_more()
 		item_tooltip("Drag to change, Ctrl+click to type the value. While dragging: Ctrl+wheel");
 		ImGui::EndTable();
 	}
+	ImGui::BeginGroup();
 	value_chips("radii", tool.radius, {190.0, 300.0, 500.0, 800.0, 1200.0, 2000.0}, "%.0f");
+	ImGui::EndGroup();
+	item_tooltip("Common radii in m: a click sets the radius of the curve");
 	tool.radius = std::max(10.0, tool.radius);
 	ImGui::Spacing();
 	if (begin_fields("##laypiece"))
 	{
 		field_row("Longest path (m)");
 		ImGui::DragScalar("##piece", ImGuiDataType_Double, &tool.piece_length, 1.0f, nullptr, nullptr, "%.0f");
+		item_tooltip("A line laid longer than this is cut into paths no longer than this, from 5 to 1000 m");
 		ImGui::EndTable();
 	}
 	tool.piece_length = std::clamp(tool.piece_length, 5.0, 1000.0);
@@ -3611,6 +3629,7 @@ void editor_mode::render_lay_status(lay_state const State)
 		return;
 	same_line_if_fits(ImGui::CalcTextSize(STR_C("notes")).x + ImGui::GetFontSize() * 1.2f);
 	editor_flow::fold_link("##laynotes", STR_C("notes"), tool.notes_open);
+	item_tooltip("Shows the rest of what was told of the line laid, and hides it again");
 	if (false == tool.notes_open)
 		return;
 	ImGui::Indent();
@@ -3662,6 +3681,7 @@ void editor_mode::render_laid_summary()
 	ImGui::BeginDisabled(scene::Layers.empty());
 	if (ImGui::Button(STR_C("Save  (Ctrl+S)")))
 		save();
+	ui::command_tooltip(editor_commands::command::save);
 	ImGui::EndDisabled();
 	ImGui::Spacing();
 	if (m_track_tab == track_tab::lay)

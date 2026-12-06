@@ -243,8 +243,16 @@ inline void gesture_rows(std::vector<std::pair<char const *, char const *>> cons
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((height - line) * 0.5f));
 		if (false == gesture_keys_only(Rows[i].first))
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", STR_C(Rows[i].first));
-			ImGui::SameLine();
+			// the words of the gesture, and what it does beside them while that has room for a few words: in a narrow window it
+			// goes under them, from the same column
+			auto const left{ImGui::GetCursorPosX()};
+			auto const *keys{STR_C(Rows[i].first)};
+			auto const room{ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(keys).x - ImGui::GetStyle().ItemSpacing.x};
+			ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", keys);
+			if (room >= font * 9.0f)
+				ImGui::SameLine();
+			else
+				ImGui::SetCursorPosX(left);
 		}
 		ImGui::TextWrapped("%s", STR_C(Rows[i].second));
 	}

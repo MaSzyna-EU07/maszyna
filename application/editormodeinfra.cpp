@@ -1629,6 +1629,7 @@ void editor_mode::render_infra_body()
 		                  "models and includes turn with the path and stay upright. The move is a part of the undo step of the change."));
 	ImGui::SameLine();
 	ImGui::Checkbox(STR_C("Show in 3D"), &state.show);
+	item_tooltip("Draws in the view the objects bound and the ones found, each with a line from its path to it");
 	ImGui::Text(STR_C("Objects bound in the scenery: %d"), infra_bound_count());
 	if (false == m_bindings_unresolved.empty())
 	{
@@ -1676,18 +1677,25 @@ void editor_mode::render_infra_search()
 	char const *const scopes[] = {STR_C("Selected path"), STR_C("Line through the selected path"), STR_C("Route of the vertical profile"), STR_C("Whole scenery")};
 	ImGui::SetNextItemWidth(260.f);
 	ImGui::Combo(STR_C("Look along"), &state.scope, scopes, IM_ARRAYSIZE(scopes));
-	if (ImGui::TreeNode(STR_C("More settings")))
+	item_tooltip("The paths along which the objects are looked for: the selected one, the line through it, the route of the vertical profile open, or all of them");
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("How far along the line and how far from the axis the objects are looked for, and the rules sorting them into groups by their names");
+	if (more)
 	{
 		if (state.scope == 1)
 		{
 			ImGui::SetNextItemWidth(120.f);
 			ImGui::InputFloat(STR_C("Reach each way, m"), &state.reach, 100.f, 500.f, "%.0f");
+			item_tooltip("How far the line runs each way from the selected path, 10 m to 20 km");
 			state.reach = std::clamp(state.reach, 10.f, 20000.f);
 		}
 		ImGui::SetNextItemWidth(120.f);
 		ImGui::InputFloat(STR_C("Corridor each side of the axis, m"), &state.corridor, 0.5f, 2.f, "%.1f");
+		item_tooltip("Objects this near the axis of a path are found, 0.5 to 50 m");
 		state.corridor = std::clamp(state.corridor, 0.5f, 50.f);
-		if (ImGui::TreeNode(STR_C("Rules for names of the files")))
+		auto const rules{ImGui::TreeNode(STR_C("Rules for names of the files"))};
+		item_tooltip("Which group each object found goes to, by the parts of its name");
+		if (rules)
 		{
 			ImGui::TextDisabled("%s", STR_C("Parts of the names, separated by spaces; the first rule which matches decides"));
 			for (std::size_t i = 0; i < state.rules.size(); ++i)
@@ -1698,9 +1706,11 @@ void editor_mode::render_infra_search()
 				ImGui::SetNextItemWidth(360.f);
 				if (ImGui::InputText((std::string{STR_C(infra::name(rule.group))} + "##rule" + std::to_string(i)).c_str(), buffer, sizeof(buffer)))
 					rule.keywords = buffer;
+				item_tooltip("Parts of the names, separated by spaces: an object whose name holds one of them goes to this group");
 			}
 			if (ImGui::SmallButton(STR_C("Default rules")))
 				state.rules = infra::default_rules();
+			item_tooltip("The rules back as the editor gives them, the changes lost");
 			ImGui::TextDisabled("%s", STR_C("Includes are matched by the template name and its //$e description, models by the file and node name;\n"
 			                          "traction is always the catenary, memory cells and event launchers the logic"));
 			ImGui::TreePop();
@@ -1709,6 +1719,7 @@ void editor_mode::render_infra_search()
 	}
 	if (ImGui::Button(STR_C("Find objects")))
 		infra_recognize();
+	item_tooltip("Lists the objects near the paths of the scope, each with the path it would be bound to");
 
 }
 
@@ -1741,19 +1752,22 @@ void editor_mode::render_infra_candidates()
 	ImGui::SameLine();
 	if (ImGui::Button(format(STR_C("Bind the chosen (%d)"), chosen).c_str()))
 		infra_bind_chosen();
+	item_tooltip("Binds the objects ticked to their paths: they follow the changes of the track from now on");
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("All")))
 		choose({}, true);
+	item_tooltip("Ticks all the objects shown that aren't bound yet");
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("None")))
 		choose({}, false);
+	item_tooltip("Unticks all the objects shown");
 
 	if (state.read > 0 || state.unread > 0)
 	{
 		std::string const labels[]{format("%s (%d)", STR_C("All"), static_cast<int>(candidates.size())), format("%s (%d)", STR_C("Read by a path"), state.read),
 		                           format("%s (%d)", STR_C("Nearer to another path"), state.overruled), format("%s (%d)", STR_C("Not read"), state.unread)};
 		choice_chips("infrafilter", state.filter,
-		             {{0, labels[0].c_str()},
+		             {{0, labels[0].c_str(), "All the objects found"},
 		              {1, labels[1].c_str(),
 		               "The memory cell of the object is read by a getvalues event of a path, listed by the path, inside a multiple\n"
 		               "event or written loose as <path>:event<n>. The object is bound to the thread of that path, not to the nearest one"},
@@ -1777,9 +1791,11 @@ void editor_mode::render_infra_candidates()
 		ImGui::SameLine();
 		if (ImGui::SmallButton((std::string{STR_C("all##g")} + infra::name(group)).c_str()))
 			choose(group, true);
+		item_tooltip("Ticks the objects of this group shown that aren't bound yet");
 		ImGui::SameLine();
 		if (ImGui::SmallButton((std::string{STR_C("none##g")} + infra::name(group)).c_str()))
 			choose(group, false);
+		item_tooltip("Unticks the objects of this group shown");
 		if (false == open)
 			continue;
 		ImGuiListClipper clipper;
@@ -1795,7 +1811,10 @@ void editor_mode::render_infra_candidates()
 				if (candidate.bound)
 					ImGui::TextDisabled(STR_C("[bound]"));
 				else
+				{
 					ImGui::Checkbox("##chosen", &candidate.chosen);
+					item_tooltip("Ticked: bound to its path by Bind the chosen");
+				}
 				ImGui::SameLine();
 				if (ImGui::Selectable(candidate.binding.label.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(candidate.binding.label.c_str()).x, 0.f)) && anchor.at.track != nullptr)
 					focus_track(*anchor.at.track, anchor.at.path, anchor.foot);
@@ -1841,7 +1860,9 @@ void editor_mode::render_infra_candidates()
 
 void editor_mode::render_infra_bound()
 {
-	if (ImGui::TreeNode(STR_C("Bound objects along the scope")))
+	auto const open{ImGui::TreeNode(STR_C("Bound objects along the scope"))};
+	item_tooltip("The objects bound to the paths of the scope, to be unbound");
+	if (open)
 	{
 		auto const scope{infra_scope()};
 		std::unordered_set<TTrack const *> const tracks(scope.begin(), scope.end());
@@ -1858,6 +1879,7 @@ void editor_mode::render_infra_bound()
 				infra_unbind(along);
 				along.clear();
 			}
+			item_tooltip("All the objects listed stop following the track; they stay where they stand");
 		}
 		std::optional<std::size_t> unbind;
 		ImGui::BeginChild("##infrabound", ImVec2(0.f, 160.f), true);
@@ -1872,6 +1894,7 @@ void editor_mode::render_infra_bound()
 				ImGui::PushID(static_cast<int>(index));
 				if (ImGui::SmallButton(STR_C("unbind")))
 					unbind = index;
+				item_tooltip("This object stops following the track; it stays where it stands");
 				ImGui::SameLine();
 				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(binding.lost ? IM_COL32(255, 80, 70, 255) : colour(binding.group)));
 				ImGui::Text("%s%s", binding.label.c_str(), binding.lost ? STR_C("  (no path to follow)") : "");

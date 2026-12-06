@@ -95,6 +95,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 			set_kind(part, static_cast<part_kind>(kind));
 			changed = true;
 		}
+		item_tooltip("What this part of the diverging track is: a straight, an arc or a transition curve");
 		mark(Pointing, Pointed + i);
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(90.0f);
@@ -163,6 +164,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 			Parts.push_back({5.0, 0.0, 0.0});
 			changed = true;
 		}
+		item_tooltip("Adds a straight of 5 m at the end of the diverging track");
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("+ Arc")))
 		{
@@ -170,12 +172,14 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 			Parts.push_back({20.0, r, r});
 			changed = true;
 		}
+		item_tooltip("Adds an arc of 20 m at the end of the diverging track, of the radius the last part ends with");
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("+ Transition curve")))
 		{
 			Parts.push_back({10.0, 0.0, radius > 0.0 ? radius : 300.0});
 			changed = true;
 		}
+		item_tooltip("Adds a transition curve of 10 m at the end of the diverging track, from a straight to the radius the last part ends with");
 	}
 	if (false == Editable)
 		ImGui::EndDisabled();
@@ -574,19 +578,25 @@ void editor_mode::render_switch_designer()
 	ImGui::TextDisabled("%s", STR_C("Catalogue (read only)"));
 	item_tooltip("The catalogue switches start tangentially at the joint before the blades: without the pre-blade stretch and the angle of the blade, which a copy can be given");
 	for (int i = 0; i < static_cast<int>(designer.catalogue.size()); ++i)
+	{
 		if (ImGui::Selectable((switch_name_translated(designer.catalogue[i].name) + "##catalogue" + std::to_string(i)).c_str(), designer.from_catalogue && designer.selected == i))
 		{
 			designer.from_catalogue = true;
 			designer.selected = i;
 		}
+		item_tooltip("Shows this template of the catalogue on the right; copied to own templates, it can be changed");
+	}
 	ImGui::Separator();
 	ImGui::TextDisabled("%s", STR_C("Own templates"));
 	for (int i = 0; i < static_cast<int>(designer.own.size()); ++i)
+	{
 		if (ImGui::Selectable((designer.own[i].name + "##own" + std::to_string(i)).c_str(), false == designer.from_catalogue && designer.selected == i))
 		{
 			designer.from_catalogue = false;
 			designer.selected = i;
 		}
+		item_tooltip("Opens this own template on the right to be changed");
+	}
 	if (designer.own.empty())
 		ImGui::TextDisabled("%s", STR_C("(none yet)"));
 	if (ImGui::Button(STR_C("New")))
@@ -608,7 +618,9 @@ void editor_mode::render_switch_designer()
 		if (designer.picking)
 			designer.clicks.clear();
 	}
-	item_tooltip("Measures a switch off the orthophoto: click its points in the view, in the top view (F7) they're best seen. The orthophoto is turned on in the layers");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", format(STR_C("Measures a switch off the orthophoto: click its points in the view, in the top view (%s) they're best seen. The orthophoto is turned on in the layers"),
+		                               editor_commands::key_text(editor_commands::command::top_view)).c_str());
 	if (designer.clicks.size() >= 3)
 	{
 		ImGui::Checkbox(STR_C("Show on the view"), &designer.on_view);
@@ -632,7 +644,9 @@ void editor_mode::render_switch_designer()
 				m_orthophoto_window = true;
 			item_tooltip("The photo to click the switch off isn't turned on");
 		}
-		if (ImGui::SmallButton(STR_C("Back")) && false == designer.clicks.empty())
+		auto const back{ImGui::SmallButton(STR_C("Back"))};
+		item_tooltip("Takes back the last point clicked; Backspace does the same");
+		if (back && false == designer.clicks.empty())
 		{
 			designer.clicks.pop_back();
 			switch_designer_measure();
@@ -640,8 +654,12 @@ void editor_mode::render_switch_designer()
 		if (false == designer.measured_text.empty())
 			ImGui::TextWrapped("%s", designer.measured_text.c_str());
 		ImGui::SameLine();
-		if (designer.clicks.size() >= 4 && ImGui::SmallButton(STR_C("Make the template")))
-			switch_designer_finish();
+		if (designer.clicks.size() >= 4)
+		{
+			if (ImGui::SmallButton(STR_C("Make the template")))
+				switch_designer_finish();
+			item_tooltip("Makes a new own template of the switch measured from the points clicked");
+		}
 	}
 	ImGui::EndChild();
 	ImGui::SameLine();
@@ -661,7 +679,9 @@ void editor_mode::render_switch_designer()
 	auto pointing{designer.pointed_test};
 	if (false == editable)
 	{
-		if (ImGui::Button(STR_C("Copy to own templates")))
+		auto const copying{ImGui::Button(STR_C("Copy to own templates"))};
+		item_tooltip("Makes a copy of this catalogue template among the own templates, where it can be changed");
+		if (copying)
 		{
 			auto copy{entry};
 			copy.own = true;
@@ -694,6 +714,7 @@ void editor_mode::render_switch_designer()
 			entry.name = name;
 			changed = true;
 		}
+		item_tooltip("The name of the template, as the switch tool lists it");
 		char const *types[] = {STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
 		char const *codes[] = {"Rz", "Rpd", "Rpj", "Rps"};
 		int type{entry.type == "Rpd" ? 1 : entry.type == "Rpj" ? 2 : entry.type == "Rps" ? 3 : 0};
@@ -726,8 +747,10 @@ void editor_mode::render_switch_designer()
 	{
 		input("R##quickradius", "##quickradius", designer.quick_radius, "%.0f");
 		mark(pointing, value::radius);
+		item_tooltip("Radius of the diverging track in m, the sharpest of the curve; 10 at least");
 		input("1:n##quickratio", "##quickratio", designer.quick_ratio, "%.2f");
 		mark(pointing, value::ratio);
+		item_tooltip("The angle of the switch as 1:n, as 1:9 or 1:12: the diverging track leaves the main one by 1 m sideways for each n m along it");
 		input("a, m##quicka", "##quicka", designer.quick_a, "%.3f");
 		mark(pointing, value::a);
 		item_tooltip("From the start to the point where the tangents of both tracks meet; with a b differing the curve is made of two arcs; shorter than the tangent of the arc: the blade meets the stock rail at an angle. 0: the tangent of the arc");
@@ -795,18 +818,21 @@ void editor_mode::render_switch_designer()
 					entry.lead2 = std::max(0.0, lead2);
 					changed = true;
 				}
+				item_tooltip("Of the second switch: from its start to the tip of its blade, in m");
 				auto entry2{entry.entry2 >= 0.0 ? entry.entry2 : entry.entry};
 				if (input("Blade angle, deg##designentry2", "##designentry2", entry2, "%.4f"))
 				{
 					entry.entry2 = std::max(0.0, entry2);
 					changed = true;
 				}
+				item_tooltip("Of the second switch: the angle at which its blade meets the stock rail, in degrees; 0: tangential");
 				auto tip2{entry.tip2 >= 0.0 ? entry.tip2 : entry.tip};
 				if (input("Tip of a tangent blade, m##designtip2", "##designtip2", tip2, "%.3f"))
 				{
 					entry.tip2 = std::max(0.0, tip2);
 					changed = true;
 				}
+				item_tooltip("Of the second switch, with the blade angle 0: the tip of its blade from its start, in m");
 				ImGui::EndTable();
 			}
 			int unused{-1};
@@ -820,7 +846,9 @@ void editor_mode::render_switch_designer()
 	}
 	if (false == editable)
 		ImGui::EndDisabled();
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The rail, the blades, the length of the main track and a and b of the catalogue");
+	if (more)
 	{
 		if (false == editable)
 			ImGui::BeginDisabled();
@@ -858,7 +886,9 @@ void editor_mode::render_switch_designer()
 			if (begin_fields("##bladefields", 0.5f))
 			{
 				input("l, m##bladelength", "##bladelength", designer.blade_length, "%.2f");
+				item_tooltip("Length of the straight blade, in m");
 				input("z, m##bladegap", "##bladegap", designer.blade_gap, "%.3f");
+				item_tooltip("The gap between the running edges of the stock rail and the blade at its heel, in m");
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(1);
 				if (ImGui::Button(STR_C("Angle from l and z"), ImVec2(-FLT_MIN, 0.0f)) && designer.blade_length > 0.1 && designer.blade_gap > 0.0 && designer.blade_gap < designer.blade_length)

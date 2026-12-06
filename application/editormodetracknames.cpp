@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "application/editormode.h"
+#include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorTrack.hpp"
@@ -90,6 +91,7 @@ void editor_mode::render_track_names_window()
 	ImGui::TextWrapped("%s", STR_C("These names work as they are and nothing here changes them. New names given in the editor are ASCII only. To give one of these tracks an ASCII name, rename it in the track properties: the memory cells and the includes which name it go along, the events named after it are listed there. A track named by a parameter of an include (From an include: yes) can't be renamed there: change that parameter in the line of the scenery which puts the include."));
 	if (ImGui::SmallButton(STR_C("Check again")))
 		check_track_names(false);
+	item_tooltip("Looks through the tracks of the scene again and lists anew those whose names have characters outside of ASCII");
 	ImGui::SameLine();
 	ImGui::TextDisabled(STR_C("Tracks: %zu"), m_track_names.size());
 	if (auto constexpr flags{ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable}; ImGui::BeginTable("##tracknamesascii", 5, flags))

@@ -1480,8 +1480,10 @@ void editor_mode::render_route_trace()
 	}
 	if (main_button(STR_C("Apply   Enter"), ImVec2(-1.0f, 0.0f)))
 		route_trace_end(true);
+	item_tooltip("Ends the tracing and lays the paths by the curve fitted to the points");
 	if (ImGui::Button(STR_C("Drop   Esc")))
 		route_trace_end(false);
+	item_tooltip("Ends the tracing and brings the curve back as it was before it");
 	same_line_if_fits(STR_C("Take out the last point   Backspace"));
 	ImGui::BeginDisabled(trace.points.empty());
 	if (ImGui::Button(STR_C("Take out the last point   Backspace")))
@@ -1489,6 +1491,7 @@ void editor_mode::render_route_trace()
 		trace.points.pop_back();
 		route_trace_fit();
 	}
+	item_tooltip("Takes back the last point clicked; the curve is fitted again to the rest");
 	ImGui::EndDisabled();
 }
 
@@ -1680,7 +1683,9 @@ void editor_mode::render_route_ui()
 	render_route_trace();
 	render_route_stored();
 	changed |= render_route_vertices();
-	if (ImGui::CollapsingHeader(STR_C("Design speed and limits")))
+	auto const limits{ImGui::CollapsingHeader(STR_C("Design speed and limits"))};
+	item_tooltip("The speed the curves are designed for, the shape of the transition curves and the limits of the norms");
+	if (limits)
 		changed |= render_route_parameters();
 	if (changed)
 		route_update();
@@ -1688,7 +1693,9 @@ void editor_mode::render_route_ui()
 	ImGui::Separator();
 	render_route_result();
 
-	if (ImGui::CollapsingHeader(STR_C("Digitize the whole scenery")))
+	auto const digitize{ImGui::CollapsingHeader(STR_C("Digitize the whole scenery"))};
+	item_tooltip("Keeps the plan of all the lines of the scenery as straights, arcs and transition curves, so the tools can edit them");
+	if (digitize)
 	{
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextDisabled("%s", STR_C("Keeps the plan of the lines in the scenery as straights, arcs and transitions, so the tools can edit them; the paths stay as they are"));
@@ -2020,6 +2027,8 @@ bool editor_mode::render_route_band()
 		gesture_rows({{"Drag", part == 1 ? "up or down: the radius" : "sideways: the length"}, {"Wheel", part == 1 ? "the radius by 5%" : "the length by 5 m"}});
 		ImGui::EndTooltip();
 	}
+	else if (part == 0 && false == dragging)
+		item_tooltip("The curvature along the line: an arc is a plateau at 1/R, a transition curve a ramp. Drag a plateau up or down for its radius, a ramp sideways for its length in m; the wheel changes them in steps");
 	return changed;
 }
 
@@ -2031,7 +2040,10 @@ bool editor_mode::render_route_parameters()
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	changed |= ImGui::InputDouble("##designspeed", &design.speed, 10.0, 20.0, "%.0f");
 	item_tooltip("Speed the cant, the transitions and the recommended radius are designed for");
+	ImGui::BeginGroup();
 	changed |= value_chips("designspeeds", design.speed, {60.0, 80.0, 100.0, 120.0, 160.0, 200.0}, "%.0f");
+	ImGui::EndGroup();
+	item_tooltip("Common design speeds in km/h, picked with a click");
 	design.speed = std::max(1.0, design.speed);
 	ImGui::TextDisabled("%s", STR_C("Transition curve"));
 	int shape = static_cast<int>(design.shape);
@@ -2043,22 +2055,25 @@ bool editor_mode::render_route_parameters()
 		changed = true;
 	}
 
-	if (ImGui::TreeNode(STR_C("Norms")))
+	auto const open{ImGui::TreeNode(STR_C("Norms"))};
+	item_tooltip("The limits the curves of this line are designed and checked against");
+	if (open)
 	{
 		auto &norms{design.norms};
 		if (begin_fields("##routelimits", 0.6f))
 		{
-			auto const limit = [&](char const *Label, char const *Id, double &Value, char const *Format) {
+			auto const limit = [&changed](char const *Label, char const *Id, double &Value, char const *Format, char const *Tooltip) {
 				field_row(Label);
 				changed |= ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
+				item_tooltip(Tooltip);
 			};
-			limit("Rail axes distance (mm)", "##gauge", norms.gauge, "%.0f");
-			limit("Unbalanced acceleration (m/s2)", "##unbalanced", norms.unbalanced, "%.2f");
-			limit("Maximum cant (mm)", "##cantmax", norms.cant_max, "%.0f");
-			limit("Cant change rate (mm/s)", "##cantrate", norms.cant_rate, "%.0f");
-			limit("Cant ramp 1:(k*V), k", "##ramp", norms.ramp_factor, "%.1f");
-			limit("Unbalanced acc. change rate (m/s3)", "##jerk", norms.jerk, "%.2f");
-			limit("Straight between curves (s of travel)", "##tangent", norms.tangent_min_time, "%.1f");
+			limit("Rail axes distance (mm)", "##gauge", norms.gauge, "%.0f", "Distance between the axes of the two rails in mm, which the cant is measured over; 1500 for the standard gauge");
+			limit("Unbalanced acceleration (m/s2)", "##unbalanced", norms.unbalanced, "%.2f", "The largest sideways acceleration in m/s2 the cant leaves uncompensated at the design speed");
+			limit("Maximum cant (mm)", "##cantmax", norms.cant_max, "%.0f", "The largest cant in mm a curve may get");
+			limit("Cant change rate (mm/s)", "##cantrate", norms.cant_rate, "%.0f", "How fast in mm/s the cant may rise under a train running at the design speed along the ramp");
+			limit("Cant ramp 1:(k*V), k", "##ramp", norms.ramp_factor, "%.1f", "The steepest cant ramp is 1:(k*V), V the design speed in km/h: a larger k makes the ramps longer");
+			limit("Unbalanced acc. change rate (m/s3)", "##jerk", norms.jerk, "%.2f", "How fast in m/s3 the uncompensated acceleration may grow along the transition curve at the design speed");
+			limit("Straight between curves (s of travel)", "##tangent", norms.tangent_min_time, "%.1f", "The shortest straight between two curves, in seconds of travel at the design speed");
 			ImGui::EndTable();
 		}
 		norms.gauge = std::max(100.0, norms.gauge);
@@ -2259,6 +2274,7 @@ bool editor_mode::render_route_vertex(int const Index)
 			return edited;
 		};
 		changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), 1).c_str(), ImGuiDataType_Double, &vertex.share, 0.01f, nullptr, nullptr, "%.2f");
+		item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
 		mark(part::arc, 0);
 		ImGui::SameLine();
 		ImGui::TextDisabled("%.0f%%", percent(vertex.share));
@@ -2271,6 +2287,7 @@ bool editor_mode::render_route_vertex(int const Index)
 			ImGui::PushID(k);
 			ImGui::Separator();
 			radiichanged |= ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f");
+			item_tooltip("Radius of this arc of the compound curve, in m");
 			mark(part::arc, k + 1);
 			ImGui::SameLine();
 			if (ImGui::SmallButton("x"))
@@ -2278,9 +2295,11 @@ bool editor_mode::render_route_vertex(int const Index)
 			item_tooltip("Takes this radius out of the curve");
 			mark(part::arc, k + 1);
 			changed |= ImGui::DragScalar(format(STR_C("Transition R%d-R%d (m)"), k + 1, k + 2).c_str(), ImGuiDataType_Double, &arc.transition, 1.0f, nullptr, nullptr, "%.0f");
+			item_tooltip("Length in m of the transition curve between this arc and the one before it; 0: they meet directly");
 			settled |= ImGui::IsItemDeactivatedAfterEdit();
 			mark(part::between, k + 1);
 			changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), k + 2).c_str(), ImGuiDataType_Double, &arc.share, 0.01f, nullptr, nullptr, "%.2f");
+			item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
 			mark(part::arc, k + 1);
 			ImGui::SameLine();
 			ImGui::TextDisabled("%.0f%%", percent(arc.share));
@@ -2347,7 +2366,10 @@ bool editor_mode::render_route_vertex(int const Index)
 		}
 	}
 	// the cant ramps at the ends of the curve: along its transitions, or where they're put, off a switch laid on a transition say
-	if (false == vertex.spirals && ImGui::TreeNode(STR_C("Cant ramps")))
+	auto const ramps_open{false == vertex.spirals && ImGui::TreeNode(STR_C("Cant ramps"))};
+	if (false == vertex.spirals)
+		item_tooltip("Where the cant rises at the ends of the curve: along its transition curves, or moved off them");
+	if (ramps_open)
 	{
 		std::vector<alignment::result::cant_ramp> ramps;
 		for (auto const &ramp : route.result.ramps)
@@ -2387,7 +2409,9 @@ bool editor_mode::render_route_vertex(int const Index)
 		ramp("out", STR_C("Ramp out along the transition curve"), vertex.ramp_out_offset, vertex.ramp_out_length, 1, part::exit);
 		ImGui::TreePop();
 	}
-	if (ImGui::TreeNode(STR_C("Details")))
+	auto const details{ImGui::TreeNode(STR_C("Details"))};
+	item_tooltip("The deflection, the tangents and the arc of the curve, what it gives at the design speed, and the turn the longer way");
+	if (details)
 	{
 		for (auto const &curve : route.result.curves)
 		{
@@ -2421,7 +2445,10 @@ void editor_mode::render_route_result()
 		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", warning.c_str());
 
 	ImGui::PushID("routeresult");
-	if (result.length > 0.0 && ImGui::TreeNode(STR_C("Details")))
+	auto const details{result.length > 0.0 && ImGui::TreeNode(STR_C("Details"))};
+	if (result.length > 0.0)
+		item_tooltip("The length of the design against the length of the paths now, and how many paths it needs");
+	if (details)
 	{
 		auto const pieces{alignment::minimum_pieces(result, design)};
 		ImGui::Text(STR_P("Length %.2f m (now %.2f m), %zu element", "Length %.2f m (now %.2f m), %zu elements", result.elements.size()), result.length, route.chain.length, result.elements.size());
@@ -2429,7 +2456,9 @@ void editor_mode::render_route_result()
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
-	if (ImGui::TreeNode(STR_C("Elements")))
+	auto const elements{ImGui::TreeNode(STR_C("Elements"))};
+	item_tooltip("The straights, the transition curves and the arcs of the design one by one, with their km, length and radius in m");
+	if (elements)
 	{
 		ImGui::TextDisabled(STR_C("Straight available beyond the ends: %.2f / %.2f m"), design.start_reserve, design.end_reserve);
 		static char const *const kinds[] = {"straight", "transition", "arc", "transition", "transition between arcs"};
@@ -2440,7 +2469,9 @@ void editor_mode::render_route_result()
 
 	if (result.valid)
 	{
-		if (main_button(STR_C("Apply to the scenery"), ImVec2(-1.0f, 28.0f)))
+		auto const apply{main_button(STR_C("Apply to the scenery"), ImVec2(-1.0f, 28.0f))};
+		item_tooltip("Lays the paths of the line again by this design; Ctrl+Z takes it back");
+		if (apply)
 		{
 			route_apply();
 			first_step_done(first_step::plan_apply);

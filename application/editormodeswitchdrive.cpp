@@ -420,6 +420,7 @@ void editor_mode::render_stray_drives()
 				select_include(drive.instance);
 				fly_to(drive.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 25.0);
 			}
+			item_tooltip("Selects this drive and takes the camera to it; its file and its distance from the camera in m in brackets");
 		}
 		ImGui::TreePop();
 	}
@@ -645,7 +646,8 @@ bool editor_mode::render_switch_drive_choice()
 	ImGui::EndTable();
 	item_tooltip("Templates described with category: switch drive, the side of the switch and of the drive, and a parameter with the role track for the name of the switch.\nIts events <name>+ and <name>- switch it with the keys by the switch and in the map during the game");
 	if (tool.drive >= 0)
-		changed |= segmented("driveside", tool.drive_side, {{0, STR_C("diverging side")}, {1, STR_C("other side")}});
+		changed |= segmented("driveside", tool.drive_side,
+		                     {{0, STR_C("diverging side"), "The drive of the next switch goes on the side of its diverging track"}, {1, STR_C("other side"), "The drive of the next switch goes on the side away from its diverging track"}});
 	return changed;
 }
 

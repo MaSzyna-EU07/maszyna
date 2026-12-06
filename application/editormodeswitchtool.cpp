@@ -214,7 +214,9 @@ void editor_mode::render_switch_ui()
 	}
 
 	ImGui::PushID("switchmore");
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The connections of tracks, the name and the drive of the next switch, the templates from the scenery, the timbers and the template editor");
+	if (more)
 	{
 		if (kind == switch_kind::single || kind == switch_kind::connection)
 			render_connection_options();
@@ -402,6 +404,7 @@ void editor_mode::render_rail_profile_hint(TTrack &Track)
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Set...##railprofile")))
 		ImGui::OpenPopup("##railprofileset");
+	item_tooltip("Sets a rail profile on this track and on all the tracks with the same rails and no profile");
 	if (false == ImGui::BeginPopup("##railprofileset"))
 		return;
 	auto const material{Track.m_material1};
@@ -416,7 +419,9 @@ void editor_mode::render_rail_profile_hint(TTrack &Track)
 	{
 		if (&label != &profiles[0].first)
 			ImGui::SameLine();
-		if (false == ImGui::Button(label))
+		auto const chosen{ImGui::Button(label)};
+		item_tooltip("Sets this rail profile on all the tracks listed, in one step of the undo");
+		if (false == chosen)
 			continue;
 		auto const changed{tracks_apply(tracks, [&](TTrack &Other) { Other.rail_profile(name); return true; }, true, "Rail profile")};
 		m_switch.status = format(STR_C("Rail profile %s set on %d tracks"), label, static_cast<int>(changed));
