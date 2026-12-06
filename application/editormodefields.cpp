@@ -288,14 +288,22 @@ void editor_mode::cut_out_field()
 }
 
 
-void editor_mode::render_waves_options()
+namespace
 {
-	auto &waves{m_waves};
-	ImGui::SeparatorText(STR_C("Waves of the ground"));
-	ImGui::Checkbox(STR_C("Make the ground under the surface wavy"), &waves.on);
-	item_tooltip("The heights of the terrain within the outline get the waves chosen below, fading in from the edge: a field ploughed into furrows, a meadow of gentle hills, a hollow. Ctrl+Z takes them back with the surface");
-	if (false == waves.on)
-		return;
+// the kind of the waves chosen in the list, with the sizes it usually has; Waves: editor_mode::terrain_waves
+template <typename Waves> void chooseWaveKind(Waves &waves, int const i)
+{
+	waves.kind = i;
+	// the sizes a kind usually has
+	static float const heights[]{0.6f, 0.25f, 0.2f, 1.0f, -0.8f, 0.3f, 0.6f};
+	static float const lengths[]{40.0f, 1.5f, 3.0f, 60.0f, 0.0f, 6.0f, 25.0f};
+	waves.height = heights[i];
+	if (lengths[i] > 0.0f)
+		waves.length = lengths[i];
+}
+
+template <typename Waves> void renderWaveKinds(Waves &waves)
+{
 	char const *const kinds[]{STR_C("Rolling hills"), STR_C("Furrows of a field"), STR_C("Bumps and molehills"), STR_C("Long waves"), STR_C("A hollow or a mound"),
 	                          STR_C("A grid of hummocks"), STR_C("Strips of fields")};
 	char const *const tips[]{STR_C("Gentle hills of all sizes, as a meadow or a pasture has them"), STR_C("Ridges and furrows side by side, along the angle below, as a ploughed field or the beds of a garden"),
@@ -304,25 +312,64 @@ void editor_mode::render_waves_options()
 	                         STR_C("Waves along the angle and across it at once: hummocks in rows, as a drained meadow or an orchard on ridges"),
 	                         STR_C("Long strips along the angle, each a little higher or lower than the next, with banks between them: the fields of a village cut up between farms")};
 	ImGui::SetNextItemWidth(180.0f);
-	if (ImGui::BeginCombo(STR_C("Kind##waves"), kinds[std::clamp(waves.kind, 0, static_cast<int>(terrain_waves::count) - 1)]))
+	if (ImGui::BeginCombo(STR_C("Kind##waves"), kinds[std::clamp(waves.kind, 0, static_cast<int>(Waves::count) - 1)]))
 	{
-		for (int i = 0; i < terrain_waves::count; ++i)
+		for (int i = 0; i < Waves::count; ++i)
 		{
 			if (ImGui::Selectable(kinds[i], i == waves.kind))
-			{
-				waves.kind = i;
-				// the sizes a kind usually has
-				static float const heights[]{0.6f, 0.25f, 0.2f, 1.0f, -0.8f, 0.3f, 0.6f};
-				static float const lengths[]{40.0f, 1.5f, 3.0f, 60.0f, 0.0f, 6.0f, 25.0f};
-				waves.height = heights[i];
-				if (lengths[i] > 0.0f)
-					waves.length = lengths[i];
-			}
+				chooseWaveKind(waves, i);
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", tips[i]);
 		}
 		ImGui::EndCombo();
 	}
+}
+
+// the profile of the waves, for the kinds which have one
+template <typename Waves> void renderWaveProfile(Waves &waves)
+{
+	char const *const shapes[]{STR_C("Rounded"), STR_C("Sharp ridges"), STR_C("Sharp valleys"), STR_C("Terraces"), STR_C("Flat tops")};
+	char const *const shape_tips[]{STR_C("Every wave a gentle curve, as before"), STR_C("Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"),
+	                               STR_C("Bottoms pointed: drainage ditches, gullies cut by water, the furrow left by a plough"),
+	                               STR_C("The slopes broken into flat steps: terraced fields on a hillside, a quarry, the shelves of a vineyard"),
+	                               STR_C("Tops and bottoms cut flat with steep sides between: beds of a garden, fields on raised strips, plateaus")};
+	ImGui::SetNextItemWidth(180.0f);
+	if (ImGui::BeginCombo(STR_C("Profile##waves"), shapes[std::clamp(waves.shape, 0, static_cast<int>(Waves::profiles) - 1)]))
+	{
+		for (int i = 0; i < Waves::profiles; ++i)
+		{
+			if (ImGui::Selectable(shapes[i], i == waves.shape))
+				waves.shape = i;
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", shape_tips[i]);
+		}
+		ImGui::EndCombo();
+	}
+	item_tooltip("The cross-section of a wave; the rounded one makes the fields look soft, the others give them edges");
+	if (waves.shape != Waves::smooth)
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::SliderFloat(STR_C("Sharpness##waves"), &waves.sharpness, 0.0f, 1.0f, "%.2f");
+		item_tooltip("0: the profile barely changed from the rounded one; 1: its edges and corners as sharp as they get");
+	}
+	if (waves.shape == Waves::terraces)
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::SliderInt(STR_C("Steps##waves"), &waves.steps, 2, 12);
+		item_tooltip("How many flat steps a slope is broken into, from the bottom of a wave to its top");
+	}
+}
+} // namespace
+
+void editor_mode::render_waves_options()
+{
+	auto &waves{m_waves};
+	ImGui::SeparatorText(STR_C("Waves of the ground"));
+	ImGui::Checkbox(STR_C("Make the ground under the surface wavy"), &waves.on);
+	item_tooltip("The heights of the terrain within the outline get the waves chosen below, fading in from the edge: a field ploughed into furrows, a meadow of gentle hills, a hollow. Ctrl+Z takes them back with the surface");
+	if (false == waves.on)
+		return;
+	renderWaveKinds(waves);
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::DragFloat(STR_C("Height (m)##waves"), &waves.height, 0.01f, -5.0f, 5.0f, "%.2f");
 	item_tooltip("From the bottom of a wave to its top; for the hollow how deep its middle goes, negative: a mound");
@@ -343,38 +390,7 @@ void editor_mode::render_waves_options()
 			waves.angle = m_paint_rotation;
 	}
 	if (waves.kind != terrain_waves::hollow)
-	{
-		char const *const shapes[]{STR_C("Rounded"), STR_C("Sharp ridges"), STR_C("Sharp valleys"), STR_C("Terraces"), STR_C("Flat tops")};
-		char const *const shape_tips[]{STR_C("Every wave a gentle curve, as before"), STR_C("Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"),
-		                               STR_C("Bottoms pointed: drainage ditches, gullies cut by water, the furrow left by a plough"),
-		                               STR_C("The slopes broken into flat steps: terraced fields on a hillside, a quarry, the shelves of a vineyard"),
-		                               STR_C("Tops and bottoms cut flat with steep sides between: beds of a garden, fields on raised strips, plateaus")};
-		ImGui::SetNextItemWidth(180.0f);
-		if (ImGui::BeginCombo(STR_C("Profile##waves"), shapes[std::clamp(waves.shape, 0, static_cast<int>(terrain_waves::profiles) - 1)]))
-		{
-			for (int i = 0; i < terrain_waves::profiles; ++i)
-			{
-				if (ImGui::Selectable(shapes[i], i == waves.shape))
-					waves.shape = i;
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", shape_tips[i]);
-			}
-			ImGui::EndCombo();
-		}
-		item_tooltip("The cross-section of a wave; the rounded one makes the fields look soft, the others give them edges");
-		if (waves.shape != terrain_waves::smooth)
-		{
-			ImGui::SetNextItemWidth(120.0f);
-			ImGui::SliderFloat(STR_C("Sharpness##waves"), &waves.sharpness, 0.0f, 1.0f, "%.2f");
-			item_tooltip("0: the profile barely changed from the rounded one; 1: its edges and corners as sharp as they get");
-		}
-		if (waves.shape == terrain_waves::terraces)
-		{
-			ImGui::SetNextItemWidth(120.0f);
-			ImGui::SliderInt(STR_C("Steps##waves"), &waves.steps, 2, 12);
-			item_tooltip("How many flat steps a slope is broken into, from the bottom of a wave to its top");
-		}
-	}
+		renderWaveProfile(waves);
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::SliderFloat(STR_C("Roughness##waves"), &waves.roughness, 0.0f, 1.0f, "%.2f");
 	item_tooltip("Clods and hummocks of about 3 m over the whole surface, up to 20 cm high: a ploughed field, a trodden pasture.\n"
@@ -388,96 +404,104 @@ void editor_mode::render_waves_options()
 	item_tooltip("Metres inside the outline over which the waves grow from nothing, so the ground around meets the surface without a step");
 }
 
-bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
+namespace
 {
-	if (Outline.size() < 3 || (std::abs(m_waves.height) < 0.001f && m_waves.roughness < 0.001f))
-		return false;
-	auto const waves{m_waves};
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
-	for (auto const &point : Outline)
+// whether the point is within the outline, and how far it is from its edge
+bool insideBy(std::vector<glm::dvec2> const &outline, glm::dvec2 const &point, double &distance)
+{
+	bool inside{false};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++)
 	{
-		low = glm::min(low, point);
-		high = glm::max(high, point);
+		auto const &a{outline[i]};
+		auto const &b{outline[j]};
+		if ((a.y > point.y) != (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x)
+			inside = !inside;
+		auto const run{b - a};
+		auto const run2{glm::dot(run, run)};
+		auto const t{run2 > 1e-12 ? std::clamp(glm::dot(point - a, run) / run2, 0.0, 1.0) : 0.0};
+		nearest = std::min(nearest, glm::length(point - (a + run * t)));
 	}
-	auto const centre{(low + high) * 0.5};
-	auto const radians{glm::radians(static_cast<double>(waves.angle))};
-	glm::dvec2 const along{std::cos(radians), std::sin(radians)};
-	glm::dvec2 const across{-along.y, along.x};
-	auto const length{std::max(0.5, static_cast<double>(waves.length))};
-	auto const variation{std::clamp(static_cast<double>(waves.variation), 0.0, 1.0)};
-	auto const edge{std::max(0.0, static_cast<double>(waves.edge))};
-	// for the hollow: how far in the middle of it is, the most distance from the edge found in the outline
+	distance = nearest;
+	return inside;
+}
+
+// for the hollow: how far in the middle of it is, the most distance from the edge found in the outline, the edge at least
+double deepestInside(std::vector<glm::dvec2> const &outline, glm::dvec2 const &low, glm::dvec2 const &high, double const edge)
+{
 	double deepest{edge};
-	auto const inside_by = [&](glm::dvec2 const &Point, double &Distance) {
-		bool inside{false};
-		auto nearest{std::numeric_limits<double>::max()};
-		for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
-		{
-			auto const &a{Outline[i]};
-			auto const &b{Outline[j]};
-			if ((a.y > Point.y) != (b.y > Point.y) && Point.x < (b.x - a.x) * (Point.y - a.y) / (b.y - a.y) + a.x)
-				inside = !inside;
-			auto const run{b - a};
-			auto const run2{glm::dot(run, run)};
-			auto const t{run2 > 1e-12 ? std::clamp(glm::dot(Point - a, run) / run2, 0.0, 1.0) : 0.0};
-			nearest = std::min(nearest, glm::length(Point - (a + run * t)));
-		}
-		Distance = nearest;
-		return inside;
-	};
-	if (waves.kind == terrain_waves::hollow)
+	// a coarse look for the middle, every few metres
+	auto const step{std::max(1.0, std::max(high.x - low.x, high.y - low.y) / 60.0)};
+	auto const rows{static_cast<int>(std::floor((high.y - low.y) / step))};
+	auto const columns{static_cast<int>(std::floor((high.x - low.x) / step))};
+	for (int row = 0; row <= rows; ++row)
+		for (int column = 0; column <= columns; ++column)
+			if (double distance; insideBy(outline, {low.x + column * step, low.y + row * step}, distance))
+				deepest = std::max(deepest, distance);
+	return deepest;
+}
+
+// the waves of the ground within an outline, as apply_waves works them out of the settings before it reshapes the terrain,
+// and the height they move a point of the terrain by. Waves: editor_mode::terrain_waves
+template <typename Waves> struct WaveShaper
+{
+	Waves waves;
+	std::vector<glm::dvec2> const &outline;
+	glm::dvec2 centre;
+	glm::dvec2 along;
+	glm::dvec2 across;
+	double length;
+	double variation;
+	double edge;
+	double deepest;
+	double sharp;
+	double steps;
+	double rough;
+	double half;
+
+	double shape(glm::dvec2 const &point) const
 	{
-		// a coarse look for the middle, every few metres
-		auto const step{std::max(1.0, std::max(high.x - low.x, high.y - low.y) / 60.0)};
-		auto const rows{static_cast<int>(std::floor((high.y - low.y) / step))};
-		auto const columns{static_cast<int>(std::floor((high.x - low.x) / step))};
-		for (int row = 0; row <= rows; ++row)
-			for (int column = 0; column <= columns; ++column)
-				if (double distance; inside_by({low.x + column * step, low.y + row * step}, distance))
-					deepest = std::max(deepest, distance);
-	}
-	auto const shape = [&](glm::dvec2 const &Point) -> double {
-		auto const u{glm::dot(Point - centre, across)}; // across the furrows and the ridges
-		auto const v{glm::dot(Point - centre, along)};
+		auto const u{glm::dot(point - centre, across)}; // across the furrows and the ridges
+		auto const v{glm::dot(point - centre, along)};
 		switch (waves.kind)
 		{
-		case terrain_waves::hills:
-			return wave_fractal(Point.x / length, Point.y / length, variation > 0.0 ? 3 : 1) * 2.0 - 1.0;
-		case terrain_waves::furrows:
+		case Waves::hills:
+			return wave_fractal(point.x / length, point.y / length, variation > 0.0 ? 3 : 1) * 2.0 - 1.0;
+		case Waves::furrows:
 		{
 			// the furrows wander a little sideways and change their depth along the field
 			auto const wander{(wave_noise(v / (length * 12.0), u / (length * 40.0)) - 0.5) * length * variation};
 			auto const depth{1.0 - variation * 0.5 * wave_noise(v / (length * 8.0) + 3.1, u / (length * 8.0))};
 			return std::sin(glm::two_pi<double>() * (u + wander) / length) * depth;
 		}
-		case terrain_waves::bumps:
+		case Waves::bumps:
 		{
-			auto const n{wave_fractal(Point.x / length, Point.y / length, 2)};
+			auto const n{wave_fractal(point.x / length, point.y / length, 2)};
 			auto const threshold{0.55 - 0.15 * variation};
 			auto const t{std::clamp((n - threshold) / (1.0 - threshold), 0.0, 1.0)};
 			return t * t * 2.0; // 0..2 of the half height: the ground between the bumps stays as it is
 		}
-		case terrain_waves::waves:
+		case Waves::waves:
 		{
 			auto const shift{(wave_noise(v / (length * 3.0), 0.37) - 0.5) * length * variation};
 			auto const size{1.0 - variation * 0.6 * wave_noise(u / (length * 2.0), v / (length * 2.0) + 5.7)};
 			return std::sin(glm::two_pi<double>() * (u + shift) / length) * size;
 		}
-		case terrain_waves::grid:
+		case Waves::grid:
 		{
 			auto const shift{(wave_noise(u / (length * 4.0), v / (length * 4.0) + 1.3) - 0.5) * length * variation};
 			auto const a{std::sin(glm::two_pi<double>() * (u + shift) / length)};
 			auto const b{std::sin(glm::two_pi<double>() * (v - shift) / length)};
 			return a * b;
 		}
-		case terrain_waves::strips:
+		case Waves::strips:
 		{
 			// strips of about the length across, each of its own height, the banks between them as steep as the sharpness
 			auto const width{length * (1.0 + variation * 0.6 * (wave_noise(v / (length * 10.0), 2.9) - 0.5))};
 			auto const place{u / width};
 			auto const strip{std::floor(place)};
 			auto const in{place - strip};
-			auto const level = [&](double const S) { return wave_noise(S * 0.731 + 0.17, 4.4) * 2.0 - 1.0; };
+			auto const level = [](double const S) { return wave_noise(S * 0.731 + 0.17, 4.4) * 2.0 - 1.0; };
 			auto const bank{0.5 * (0.35 - 0.3 * static_cast<double>(waves.sharpness))}; // share of the strip each side of the edge
 			auto const here{level(strip)};
 			if (in < bank)
@@ -497,28 +521,28 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 		default:
 			return 0.0;
 		}
-	};
+	}
+
 	// the cross-section of a wave: the value -1..1 of the shape bent to the profile chosen
-	auto const sharp{std::clamp(static_cast<double>(waves.sharpness), 0.0, 1.0)};
-	auto const steps{static_cast<double>(std::clamp(waves.steps, 2, 12))};
-	auto const profile = [&](double S) -> double {
-		S = std::clamp(S, -1.0, 1.0);
+	double profile(double s) const
+	{
+		s = std::clamp(s, -1.0, 1.0);
 		switch (waves.shape)
 		{
-		case terrain_waves::ridges:
-		case terrain_waves::valleys:
+		case Waves::ridges:
+		case Waves::valleys:
 		{
 			// the sine straightened into a triangle (straight sides, corners at the top and the bottom) as far as it's sharp,
 			// then the valleys widened under pointed ridges, or the other way round
-			auto const triangle{std::asin(S) * 2.0 / glm::pi<double>()};
-			auto const t{(S + (triangle - S) * sharp) * 0.5 + 0.5};
+			auto const triangle{std::asin(s) * 2.0 / glm::pi<double>()};
+			auto const t{(s + (triangle - s) * sharp) * 0.5 + 0.5};
 			auto const power{1.0 + 2.0 * sharp};
-			auto const bent{waves.shape == terrain_waves::ridges ? std::pow(t, power) : 1.0 - std::pow(1.0 - t, power)};
+			auto const bent{waves.shape == Waves::ridges ? std::pow(t, power) : 1.0 - std::pow(1.0 - t, power)};
 			return bent * 2.0 - 1.0;
 		}
-		case terrain_waves::terraces:
+		case Waves::terraces:
 		{
-			auto const q{(S * 0.5 + 0.5) * steps};
+			auto const q{(s * 0.5 + 0.5) * steps};
 			auto const step{std::floor(q)};
 			auto const in{q - step};
 			// the ramp between the flat steps narrows with the sharpness
@@ -527,33 +551,35 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 			t = t * t * (3.0 - 2.0 * t);
 			return std::clamp((step + t) / steps, 0.0, 1.0) * 2.0 - 1.0;
 		}
-		case terrain_waves::plateaus:
+		case Waves::plateaus:
 		{
 			// cut flat above and below: the sides steeper the sharper
 			auto const gain{1.0 + sharp * 6.0};
-			return std::tanh(S * gain) / std::tanh(gain);
+			return std::tanh(s * gain) / std::tanh(gain);
 		}
 		default:
-			return S;
+			return s;
 		}
-	};
-	auto const rough{std::clamp(static_cast<double>(waves.roughness), 0.0, 1.0)};
-	auto const shaped = [&](glm::dvec2 const &Point) -> double {
+	}
+
+	double shaped(glm::dvec2 const &point) const
+	{
 		double value;
-		if (waves.kind == terrain_waves::bumps)
-			value = profile(shape(Point) - 1.0) + 1.0; // the bumps stand on untouched ground: shaped from -1 up
-		else if (waves.kind == terrain_waves::strips)
-			value = shape(Point); // the strips have their own banks
+		if (waves.kind == Waves::bumps)
+			value = profile(shape(point) - 1.0) + 1.0; // the bumps stand on untouched ground: shaped from -1 up
+		else if (waves.kind == Waves::strips)
+			value = shape(point); // the strips have their own banks
 		else
-			value = profile(shape(Point));
+			value = profile(shape(point));
 		return value;
-	};
-	auto const half{static_cast<double>(waves.height) * 0.5};
+	}
+
 	// a grid point every 5 m can't carry waves of 3 m or clods: the chunks under the surface made as fine as they have to be
 	// (the shortest wave three points, a clod of 3 m every metre), never coarser than they are
+	float spacingNeeded() const
 	{
 		auto finest{5.0};
-		if (waves.kind != terrain_waves::hollow && std::abs(waves.height) >= 0.001f)
+		if (waves.kind != Waves::hollow && std::abs(waves.height) >= 0.001f)
 			finest = std::min(finest, length / 3.0);
 		if (rough > 0.0)
 			finest = std::min(finest, 1.0);
@@ -561,54 +587,113 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 		for (auto const spacing : heightmap::spacings)
 			if (spacing <= finest + 1e-6)
 				target = spacing;
-		auto const first{heightmap::chunk_at(low.x, low.y)}, last{heightmap::chunk_at(high.x, high.y)};
-		bool finer{false};
-		for (int cx = std::min(first.first, last.first); cx <= std::max(first.first, last.first); ++cx)
-			for (int cz = std::min(first.second, last.second); cz <= std::max(first.second, last.second); ++cz)
-			{
-				auto const centre{heightmap::chunk_corner({cx, cz}) + glm::dvec2{heightmap::chunk_size * 0.5}};
-				auto const *chunk{m_streamer.terrain_at(centre.x, centre.y)};
-				if (chunk != nullptr && chunk->data().spacing() > target + 1e-3 && m_streamer.spacing(cx, cz, target))
-					finer = true;
-			}
-		if (finer)
-		{
-			// as after Point spacing: the tiles of the ground made from the old grid
-			forget_ground_in(heightmap::chunk_corner(first), heightmap::chunk_corner(last) + glm::dvec2{heightmap::chunk_size});
-		}
+		return target;
 	}
-	return m_streamer.reshape(low, high, [&](double const X, double const Z, float &Height) {
-		glm::dvec2 const point{X, Z};
+
+	// the height of the terrain at x, z moved by the waves; false where they leave it as it is
+	bool raise(double const x, double const z, float &height) const
+	{
+		glm::dvec2 const point{x, z};
 		double distance;
-		if (false == inside_by(point, distance))
+		if (false == insideBy(outline, point, distance))
 			return false;
 		auto fade{edge > 0.0 ? std::clamp(distance / edge, 0.0, 1.0) : 1.0};
 		fade = fade * fade * (3.0 - 2.0 * fade);
 		double offset;
-		if (waves.kind == terrain_waves::hollow)
+		if (waves.kind == Waves::hollow)
 		{
 			// lowered most in the middle, a smooth bowl to the edge, a little uneven
 			auto t{std::clamp(distance / std::max(deepest, 0.5), 0.0, 1.0)};
 			t = t * t * (3.0 - 2.0 * t);
-			auto const uneven{1.0 + variation * 0.3 * (wave_noise(X / 10.0, Z / 10.0) * 2.0 - 1.0)};
+			auto const uneven{1.0 + variation * 0.3 * (wave_noise(x / 10.0, z / 10.0) * 2.0 - 1.0)};
 			offset = -static_cast<double>(waves.height) * t * uneven;
 		}
 		else
 			offset = shaped(point) * half * fade;
 		// clods and hummocks of about 3 m, up to 20 cm, whatever the waves (the grid made a point a metre for them)
 		if (rough > 0.0)
-			offset += (wave_fractal(X / 3.0 + 17.0, Z / 3.0 - 5.0, 3) * 2.0 - 1.0) * 0.2 * rough * fade;
+			offset += (wave_fractal(x / 3.0 + 17.0, z / 3.0 - 5.0, 3) * 2.0 - 1.0) * 0.2 * rough * fade;
 		if (std::abs(offset) < 1e-4)
 			return false;
-		Height += static_cast<float>(offset);
+		height += static_cast<float>(offset);
 		return true;
-	});
+	}
+};
+
+// the waves as the settings have them, within the outline whose box is low..high
+template <typename Waves> WaveShaper<Waves> waveShaper(Waves const &waves, std::vector<glm::dvec2> const &outline, glm::dvec2 const &low, glm::dvec2 const &high)
+{
+	auto const centre{(low + high) * 0.5};
+	auto const radians{glm::radians(static_cast<double>(waves.angle))};
+	glm::dvec2 const along{std::cos(radians), std::sin(radians)};
+	glm::dvec2 const across{-along.y, along.x};
+	auto const length{std::max(0.5, static_cast<double>(waves.length))};
+	auto const variation{std::clamp(static_cast<double>(waves.variation), 0.0, 1.0)};
+	auto const edge{std::max(0.0, static_cast<double>(waves.edge))};
+	// for the hollow: how far in the middle of it is, the most distance from the edge found in the outline
+	double deepest{edge};
+	if (waves.kind == Waves::hollow)
+		deepest = deepestInside(outline, low, high, edge);
+	auto const sharp{std::clamp(static_cast<double>(waves.sharpness), 0.0, 1.0)};
+	auto const steps{static_cast<double>(std::clamp(waves.steps, 2, 12))};
+	auto const rough{std::clamp(static_cast<double>(waves.roughness), 0.0, 1.0)};
+	auto const half{static_cast<double>(waves.height) * 0.5};
+	return {.waves = waves,
+	        .outline = outline,
+	        .centre = centre,
+	        .along = along,
+	        .across = across,
+	        .length = length,
+	        .variation = variation,
+	        .edge = edge,
+	        .deepest = deepest,
+	        .sharp = sharp,
+	        .steps = steps,
+	        .rough = rough,
+	        .half = half};
+}
+
+// the chunks from first to last made as fine as the target where they're coarser; true if any was
+bool refineChunks(terrain_streamer &streamer, heightmap::chunk_key const &first, heightmap::chunk_key const &last, float const target)
+{
+	bool finer{false};
+	for (int cx = std::min(first.first, last.first); cx <= std::max(first.first, last.first); ++cx)
+		for (int cz = std::min(first.second, last.second); cz <= std::max(first.second, last.second); ++cz)
+		{
+			auto const centre{heightmap::chunk_corner({cx, cz}) + glm::dvec2{heightmap::chunk_size * 0.5}};
+			auto const *chunk{streamer.terrain_at(centre.x, centre.y)};
+			if (chunk != nullptr && chunk->data().spacing() > target + 1e-3 && streamer.spacing(cx, cz, target))
+				finer = true;
+		}
+	return finer;
+}
+} // namespace
+
+bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
+{
+	if (Outline.size() < 3 || (std::abs(m_waves.height) < 0.001f && m_waves.roughness < 0.001f))
+		return false;
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
+	for (auto const &point : Outline)
+	{
+		low = glm::min(low, point);
+		high = glm::max(high, point);
+	}
+	auto const shaper{waveShaper(m_waves, Outline, low, high)};
+	auto const first{heightmap::chunk_at(low.x, low.y)};
+	auto const last{heightmap::chunk_at(high.x, high.y)};
+	if (refineChunks(m_streamer, first, last, shaper.spacingNeeded()))
+	{
+		// as after Point spacing: the tiles of the ground made from the old grid
+		forget_ground_in(heightmap::chunk_corner(first), heightmap::chunk_corner(last) + glm::dvec2{heightmap::chunk_size});
+	}
+	return m_streamer.reshape(low, high, [&shaper](double const X, double const Z, float &Height) { return shaper.raise(X, Z, Height); });
 }
 
 bool editor_mode::paint_patch(heightmap::surface_patch const &Patch)
 {
-	auto const &layers{m_streamer.manifest().layers};
-	if (Patch.outline.size() < 3 || layers.empty())
+	if (auto const &layers{m_streamer.manifest().layers}; Patch.outline.size() < 3 || layers.empty())
 		return false;
 	// the material as the palette has it, turned and repeated as the surface wants it: another entry of the palette when it differs
 	std::uint16_t layer{0};
@@ -652,70 +737,107 @@ bool editor_mode::grass_choice(char const *Label, int &Choice)
 	return changed;
 }
 
-void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared)
+namespace
 {
-	// the ones changed, and the painted ones over them they touch: the transitions between them made again
-	std::vector<char> paint(All.size(), 0);
-	double constexpr cell{100.0};
-	auto const key = [](double const X, double const Z) {
-		return (static_cast<std::int64_t>(std::floor(X / cell)) << 32) ^ (static_cast<std::int64_t>(std::floor(Z / cell)) & 0xffffffff);
-	};
-	auto const cell_of = [](double const Value) { return static_cast<std::int64_t>(std::floor(Value / cell)); };
-	std::unordered_map<std::int64_t, std::vector<std::size_t>> grid;
-	if (false == Changed.empty() || false == Cleared.empty())
-		for (std::size_t i = 0; i < All.size(); ++i)
+// the painted surfaces by the squares of 100 m their reach goes into, for the ones touching an area to be found
+struct ReachGrid
+{
+	static double constexpr cell{100.0};
+	std::vector<heightmap::surface_patch> const &all;
+	std::unordered_map<std::int64_t, std::vector<std::size_t>> grid{};
+
+	static std::int64_t key(double const x, double const z)
+	{
+		return (static_cast<std::int64_t>(std::floor(x / cell)) << 32) ^ (static_cast<std::int64_t>(std::floor(z / cell)) & 0xffffffff);
+	}
+	static std::int64_t cellOf(double const value) { return static_cast<std::int64_t>(std::floor(value / cell)); }
+
+	void fill()
+	{
+		for (std::size_t i = 0; i < all.size(); ++i)
 		{
-			if (false == All[i].paint)
+			if (false == all[i].paint)
 				continue;
-			glm::dvec2 low, high;
-			reach_of(All[i], low, high);
-			for (auto z{cell_of(low.y)}; z <= cell_of(high.y); ++z)
-				for (auto x{cell_of(low.x)}; x <= cell_of(high.x); ++x)
+			glm::dvec2 low;
+			glm::dvec2 high;
+			reach_of(all[i], low, high);
+			for (auto z{cellOf(low.y)}; z <= cellOf(high.y); ++z)
+				for (auto x{cellOf(low.x)}; x <= cellOf(high.x); ++x)
 					grid[key(static_cast<double>(x) * cell, static_cast<double>(z) * cell)].push_back(i);
 		}
-	auto const touching = [&](glm::dvec2 const &Low, glm::dvec2 const &High, auto const &Take) {
-		for (auto z{cell_of(Low.y)}; z <= cell_of(High.y); ++z)
-			for (auto x{cell_of(Low.x)}; x <= cell_of(High.x); ++x)
+	}
+
+	// of the surfaces of a square, the ones whose reach overlaps the area
+	template <typename Take> void takeOverlapping(std::vector<std::size_t> const &others, glm::dvec2 const &areaLow, glm::dvec2 const &areaHigh, Take const &take) const
+	{
+		for (auto const other : others)
+		{
+			glm::dvec2 low;
+			glm::dvec2 high;
+			reach_of(all[other], low, high);
+			if (low.x <= areaHigh.x && high.x >= areaLow.x && low.y <= areaHigh.y && high.y >= areaLow.y)
+				take(other);
+		}
+	}
+
+	template <typename Take> void touching(glm::dvec2 const &areaLow, glm::dvec2 const &areaHigh, Take const &take) const
+	{
+		for (auto z{cellOf(areaLow.y)}; z <= cellOf(areaHigh.y); ++z)
+			for (auto x{cellOf(areaLow.x)}; x <= cellOf(areaHigh.x); ++x)
 			{
 				auto const lookup{grid.find(key(static_cast<double>(x) * cell, static_cast<double>(z) * cell))};
 				if (lookup == grid.end())
 					continue;
-				for (auto const other : lookup->second)
-				{
-					glm::dvec2 low, high;
-					reach_of(All[other], low, high);
-					if (low.x <= High.x && high.x >= Low.x && low.y <= High.y && high.y >= Low.y)
-						Take(other);
-				}
+				takeOverlapping(lookup->second, areaLow, areaHigh, take);
 			}
-	};
-	for (auto const index : Changed)
+	}
+};
+
+// the surfaces to paint again, in the order they go on in: the ones changed and the painted ones over them they touch, and
+// the painted ones the cleared ones touched
+std::vector<std::size_t> paintOrder(std::vector<heightmap::surface_patch> const &all, std::vector<std::size_t> const &changed, std::vector<heightmap::surface_patch> const &cleared)
+{
+	// the ones changed, and the painted ones over them they touch: the transitions between them made again
+	std::vector<char> paint(all.size(), 0);
+	ReachGrid reaches{all};
+	if (false == changed.empty() || false == cleared.empty())
+		reaches.fill();
+	for (auto const index : changed)
 	{
-		if (index >= All.size() || false == All[index].paint)
+		if (index >= all.size() || false == all[index].paint)
 			continue;
 		paint[index] = 1;
-		glm::dvec2 low, high;
-		reach_of(All[index], low, high);
-		auto const priority{paint_priority(All[index])};
+		glm::dvec2 low;
+		glm::dvec2 high;
+		reach_of(all[index], low, high);
+		auto const priority{paint_priority(all[index])};
 		// over it: higher in the order, or the same and later in the list
-		touching(low, high, [&](std::size_t const Other) {
-			auto const other{paint_priority(All[Other])};
+		reaches.touching(low, high, [&all, &paint, priority, index](std::size_t const Other) {
+			auto const other{paint_priority(all[Other])};
 			if (other > priority || (other == priority && Other > index))
 				paint[Other] = 1;
 		});
 	}
-	for (auto const &gone : Cleared)
+	for (auto const &gone : cleared)
 	{
-		glm::dvec2 low, high;
+		glm::dvec2 low;
+		glm::dvec2 high;
 		reach_of(gone, low, high);
 		// what was under it shows again; all the painted ones it touched get their edges back
-		touching(low, high, [&](std::size_t const Other) { paint[Other] = 1; });
+		reaches.touching(low, high, [&paint](std::size_t const Other) { paint[Other] = 1; });
 	}
 	std::vector<std::size_t> order;
-	for (std::size_t i = 0; i < All.size(); ++i)
+	for (std::size_t i = 0; i < all.size(); ++i)
 		if (paint[i] != 0)
 			order.push_back(i);
-	std::stable_sort(order.begin(), order.end(), [&](std::size_t const A, std::size_t const B) { return paint_priority(All[A]) < paint_priority(All[B]); });
+	std::stable_sort(order.begin(), order.end(), [&](std::size_t const A, std::size_t const B) { return paint_priority(all[A]) < paint_priority(all[B]); });
+	return order;
+}
+} // namespace
+
+void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared)
+{
+	auto const order{paintOrder(All, Changed, Cleared)};
 	m_streamer.patches(All);
 	for (auto const &gone : Cleared)
 	{
@@ -736,6 +858,176 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 	forget_ground();
 }
 
+namespace
+{
+// the words of the filter of the list of the fields, in lower case
+std::vector<std::string> filterWords(char const *filter)
+{
+	std::vector<std::string> words;
+	{
+		std::istringstream split{std::string{filter}};
+		std::string word;
+		while (split >> word)
+		{
+			std::transform(word.begin(), word.end(), word.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			words.push_back(word);
+		}
+	}
+	return words;
+}
+
+// the fields the filter shows, by their place in the list
+std::vector<int> const &shownPatches(std::vector<heightmap::surface_patch> const &patches, char const *filter, std::vector<std::string> const &words)
+{
+	// filtered again only when the filter or the list changes: tens of thousands of names a frame cost a frame
+	static std::vector<int> shown;
+	static std::string shown_filter;
+	static void const *shown_revision{nullptr};
+	static std::size_t shown_count{0};
+	if (shown_filter != filter || shown_revision != static_cast<void const *>(patches.data()) || shown_count != patches.size())
+	{
+		shown_filter = filter;
+		shown_revision = static_cast<void const *>(patches.data());
+		shown_count = patches.size();
+		shown.clear();
+		shown.reserve(patches.size());
+		for (int i = 0; i < static_cast<int>(patches.size()); ++i)
+		{
+			auto name{patches[i].name};
+			std::transform(name.begin(), name.end(), name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			if (std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
+				shown.push_back(i);
+		}
+	}
+	return shown;
+}
+
+// the material of the palette entry chosen to the fields shown, in the copy of the list; their places in it go to changed
+void giveMaterial(std::vector<heightmap::surface_patch> &all, std::vector<std::size_t> &changed, std::vector<int> const &shown, heightmap::layer_def const &chosen)
+{
+	for (auto const index : shown)
+	{
+		all[index].material = chosen.material;
+		all[index].size = chosen.size;
+		all[index].rotation = chosen.rotation;
+		changed.push_back(static_cast<std::size_t>(index));
+	}
+}
+
+// the field at the place i of the list chosen
+void choosePatch(std::size_t const i, int &selected, std::string &reoutline)
+{
+	if (static_cast<int>(i) != selected)
+		reoutline.clear(); // another field chosen: the outline put back no longer stands for the one before
+	selected = static_cast<int>(i);
+}
+
+// the list of the fields shown, the one clicked chosen; gives the place of the field a texture was dropped on, by
+// materialDrop, with the texture
+template <typename MaterialDrop>
+std::optional<std::pair<std::size_t, std::string>> renderPatchEntries(std::vector<heightmap::surface_patch> const &patches, std::vector<int> const &shown, int &selected, std::string &reoutline,
+                                                                    MaterialDrop const &materialDrop)
+{
+	std::optional<std::pair<std::size_t, std::string>> dropped;
+	if (false == ImGui::BeginListBox("##patches", ImVec2(-FLT_MIN, std::min(8.0f, static_cast<float>(shown.size()) + 0.5f) * ImGui::GetTextLineHeightWithSpacing())))
+		return dropped;
+	ImGuiListClipper clipper;
+	clipper.Begin(static_cast<int>(shown.size()));
+	while (clipper.Step())
+		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+		{
+			auto const i{static_cast<std::size_t>(shown[row])};
+			ImGui::PushID(static_cast<int>(i));
+			if (auto const material = patches[i].material.empty() ? std::string(STR_C("default material")) : patches[i].material; ImGui::Selectable(format(STR_C("%s, %zu points, %s"), patches[i].name.c_str(), patches[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == selected))
+				choosePatch(i, selected, reoutline);
+			// a texture dropped on an entry becomes the material of that surface
+			if (std::string name; materialDrop(name))
+				dropped = std::make_pair(i, name);
+			ImGui::PopID();
+		}
+	ImGui::EndListBox();
+	return dropped;
+}
+
+// the material of the field typed in; true when it was entered
+bool renderPatchMaterial(heightmap::surface_patch &patch)
+{
+	bool changed{false};
+	char buffer[256];
+	std::snprintf(buffer, sizeof(buffer), "%s", patch.material.c_str());
+	ImGui::SetNextItemWidth(220.0f);
+	if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
+		patch.material = buffer, changed = true;
+	return changed;
+}
+
+// the material of the palette entry chosen, the repeat and the turn of the texture, the edge of a painted field or the lift
+// of one of its own; true when any of them was changed
+bool renderPatchValues(heightmap::surface_patch &patch, std::vector<heightmap::layer_def> const &layers, int const layer)
+{
+	bool changed{false};
+	ImGui::SameLine();
+	ImGui::BeginDisabled(layers.empty());
+	if (ImGui::Button(STR_C("From the palette##patch")))
+	{
+		auto const &chosen = layers[std::clamp(layer, 0, static_cast<int>(layers.size()) - 1)];
+		patch.material = chosen.material;
+		patch.size = chosen.size;
+		patch.rotation = chosen.rotation;
+		changed = true;
+	}
+	ImGui::EndDisabled();
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::DragFloat(STR_C("Repeat (m)##patch"), &patch.size, 0.1f, 0.0f, 500.0f, patch.size > 0.0f ? "%.1f" : STR_C("of the material"));
+	changed |= ImGui::IsItemDeactivatedAfterEdit();
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::SliderFloat(STR_C("Turned by (deg)##patch"), &patch.rotation, -180.0f, 180.0f, "%.0f");
+	changed |= ImGui::IsItemDeactivatedAfterEdit();
+	if (patch.paint)
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::DragFloat(STR_C("Transition (m)##patch"), &patch.feather, 0.05f, 0.0f, 20.0f, patch.feather > 0.0f ? "%.2f" : STR_C("sharp"));
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::DragFloat(STR_C("Noise of the edge (m)##patch"), &patch.noise, 0.05f, 0.0f, 10.0f, patch.noise > 0.0f ? "%.2f" : STR_C("none"));
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::DragFloat(STR_C("Waves of the noise (m)##patch"), &patch.noise_scale, 0.1f, 0.5f, 50.0f, "%.1f");
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+	}
+	else
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::DragFloat(STR_C("Lift (m)##patch"), &patch.lift, 0.01f, -5.0f, 5.0f, "%.2f");
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Metres the surface lies over the heights taken from the terrain"));
+	}
+	return changed;
+}
+
+// the button putting the outline of the field back as the outline being drawn, on the ground
+void renderOutlineAgain(heightmap::surface_patch const &patch, terrain_streamer const &streamer, std::vector<glm::dvec3> &outline, std::string &reoutline)
+{
+	if (ImGui::Button(STR_C("Outline it again##patch")))
+	{
+		outline.clear();
+		for (auto const &point : patch.outline)
+		{
+			// on the ground: a field following the terrain has no heights of its own
+			double height{0.0};
+			if (false == streamer.height_at(point.x, point.y, height))
+				patch.height(point.x, point.y, height);
+			outline.emplace_back(point.x, height, point.y);
+		}
+		// cutting it out again changes this field, not a new one
+		reoutline = patch.name;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Puts the outline of the field back as the outline being drawn; cut out again, it changes this field"));
+}
+} // namespace
+
 void editor_mode::render_patches_list()
 {
     auto const &patches = m_streamer.patches();
@@ -746,36 +1038,8 @@ void editor_mode::render_patches_list()
     static char filter[96]{};
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##patchfilter", STR_C("Filter by name, words apart by spaces..."), filter, sizeof(filter));
-    std::vector<std::string> words;
-    {
-        std::istringstream split{std::string{filter}};
-        std::string word;
-        while (split >> word)
-        {
-            std::transform(word.begin(), word.end(), word.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-            words.push_back(word);
-        }
-    }
-    // filtered again only when the filter or the list changes: tens of thousands of names a frame cost a frame
-    static std::vector<int> shown;
-    static std::string shown_filter;
-    static void const *shown_revision{nullptr};
-    static std::size_t shown_count{0};
-    if (shown_filter != filter || shown_revision != static_cast<void const *>(patches.data()) || shown_count != patches.size())
-    {
-        shown_filter = filter;
-        shown_revision = static_cast<void const *>(patches.data());
-        shown_count = patches.size();
-        shown.clear();
-        shown.reserve(patches.size());
-        for (int i = 0; i < static_cast<int>(patches.size()); ++i)
-        {
-            auto name{patches[i].name};
-            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-            if (std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
-                shown.push_back(i);
-        }
-    }
+    auto const words{filterWords(filter)};
+    auto const &shown{shownPatches(patches, filter, words)};
     if (false == words.empty())
     {
         ImGui::TextDisabled(STR_C("%zu shown"), shown.size());
@@ -787,13 +1051,7 @@ void editor_mode::render_patches_list()
             auto const &chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
             auto all{patches};
             std::vector<std::size_t> changed;
-            for (auto const index : shown)
-            {
-                all[index].material = chosen.material;
-                all[index].size = chosen.size;
-                all[index].rotation = chosen.rotation;
-                changed.push_back(static_cast<std::size_t>(index));
-            }
+            giveMaterial(all, changed, shown, chosen);
             repaint_patches(std::move(all), changed);
             m_terrain_status = format(STR_C("%s given to %zu surfaces, Ctrl+Z takes it back"), chosen.material.c_str(), shown.size());
             ImGui::EndDisabled();
@@ -803,31 +1061,7 @@ void editor_mode::render_patches_list()
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("%s", STR_C("The material chosen in the palette, with its repeat and rotation, to all the surfaces the filter shows"));
     }
-    std::optional<std::pair<std::size_t, std::string>> dropped;
-    if (ImGui::BeginListBox("##patches", ImVec2(-FLT_MIN, std::min(8.0f, static_cast<float>(shown.size()) + 0.5f) * ImGui::GetTextLineHeightWithSpacing())))
-    {
-        ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(shown.size()));
-        while (clipper.Step())
-        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-        {
-            auto const i{static_cast<std::size_t>(shown[row])};
-            ImGui::PushID(static_cast<int>(i));
-            auto const material = patches[i].material.empty() ? std::string(STR_C("default material")) : patches[i].material;
-            if (ImGui::Selectable(format(STR_C("%s, %zu points, %s"), patches[i].name.c_str(), patches[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_patch_selected))
-            {
-                if (static_cast<int>(i) != m_patch_selected)
-                    m_patch_reoutline.clear(); // another field chosen: the outline put back no longer stands for the one before
-                m_patch_selected = static_cast<int>(i);
-            }
-            // a texture dropped on an entry becomes the material of that surface
-            std::string name;
-            if (material_drop(name))
-                dropped = std::make_pair(i, name);
-            ImGui::PopID();
-        }
-        ImGui::EndListBox();
-    }
+    auto const dropped{renderPatchEntries(patches, shown, m_patch_selected, m_patch_reoutline, [](std::string &Name) { return material_drop(Name); })};
     if (dropped)
     {
         auto changed{patches};
@@ -846,54 +1080,12 @@ void editor_mode::render_patches_list()
         m_patch_edited = m_patch_selected;
     }
     auto &patch{m_patch_edit};
-    bool changed{false};
-    char buffer[256];
-    std::snprintf(buffer, sizeof(buffer), "%s", patch.material.c_str());
-    ImGui::SetNextItemWidth(220.0f);
-    if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
-        patch.material = buffer, changed = true;
-    std::string name;
-    if (material_drop(name))
+    bool changed{renderPatchMaterial(patch)};
+    if (std::string name; material_drop(name))
         patch.material = name, changed = true;
-    ImGui::SameLine();
-    auto const &layers = m_streamer.manifest().layers;
-    ImGui::BeginDisabled(layers.empty());
-    if (ImGui::Button(STR_C("From the palette##patch")))
-    {
-        auto const &chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
-        patch.material = chosen.material;
-        patch.size = chosen.size;
-        patch.rotation = chosen.rotation;
-        changed = true;
-    }
-    ImGui::EndDisabled();
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::DragFloat(STR_C("Repeat (m)##patch"), &patch.size, 0.1f, 0.0f, 500.0f, patch.size > 0.0f ? "%.1f" : STR_C("of the material"));
-    changed |= ImGui::IsItemDeactivatedAfterEdit();
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat(STR_C("Turned by (deg)##patch"), &patch.rotation, -180.0f, 180.0f, "%.0f");
-    changed |= ImGui::IsItemDeactivatedAfterEdit();
+    changed |= renderPatchValues(patch, m_streamer.manifest().layers, m_terrain_layer);
     if (patch.paint)
-    {
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Transition (m)##patch"), &patch.feather, 0.05f, 0.0f, 20.0f, patch.feather > 0.0f ? "%.2f" : STR_C("sharp"));
-        changed |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Noise of the edge (m)##patch"), &patch.noise, 0.05f, 0.0f, 10.0f, patch.noise > 0.0f ? "%.2f" : STR_C("none"));
-        changed |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Waves of the noise (m)##patch"), &patch.noise_scale, 0.1f, 0.5f, 50.0f, "%.1f");
-        changed |= ImGui::IsItemDeactivatedAfterEdit();
         changed |= grass_choice(STR_C("3D grass under it##patch"), patch.grass);
-    }
-    else
-    {
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Lift (m)##patch"), &patch.lift, 0.01f, -5.0f, 5.0f, "%.2f");
-        changed |= ImGui::IsItemDeactivatedAfterEdit();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Metres the surface lies over the heights taken from the terrain"));
-    }
     if (changed)
     {
         patch.size = std::max(0.0f, patch.size);
@@ -905,22 +1097,7 @@ void editor_mode::render_patches_list()
         repaint_patches(std::move(all), {static_cast<std::size_t>(m_patch_selected)});
         return;
     }
-    if (ImGui::Button(STR_C("Outline it again##patch")))
-    {
-        m_paint_outline.clear();
-        for (auto const &point : patch.outline)
-        {
-            // on the ground: a field following the terrain has no heights of its own
-            double height{0.0};
-            if (false == m_streamer.height_at(point.x, point.y, height))
-                patch.height(point.x, point.y, height);
-            m_paint_outline.emplace_back(point.x, height, point.y);
-        }
-        // cutting it out again changes this field, not a new one
-        m_patch_reoutline = patch.name;
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Puts the outline of the field back as the outline being drawn; cut out again, it changes this field"));
+    renderOutlineAgain(patch, m_streamer, m_paint_outline, m_patch_reoutline);
     ImGui::SameLine();
     if (ImGui::Button(STR_C("Give back to the terrain##patch")))
     {

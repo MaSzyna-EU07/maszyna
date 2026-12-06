@@ -113,7 +113,7 @@ void gpu_particles::destroy()
 	m_device = VK_NULL_HANDLE;
 }
 
-std::shared_ptr<buffer> gpu_particles::make_buffer(VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name)
+std::shared_ptr<buffer> gpu_particles::make_buffer(VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) const
 {
 	auto result{std::make_shared<buffer>()};
 	if (false == result->create(*m_memory, std::max<VkDeviceSize>(Size, 16), Usage, memory_kind::device, Name))
@@ -254,7 +254,7 @@ void gpu_particles::gpu_simulate(smoke_simulation const &Simulation, std::vector
 	compute_barrier(commands);
 }
 
-void gpu_particles::reset_command(command_stream *const Commands, buffer const &Command)
+void gpu_particles::reset_command(command_stream *const Commands, buffer const &Command) const
 {
 	std::uint32_t const command[4]{4, 0, 0, 0};
 	update_buffer(Commands, Command, command, sizeof(command), 0);

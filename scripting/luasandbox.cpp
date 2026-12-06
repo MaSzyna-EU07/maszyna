@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/luasandbox.h"
 
 #include "scripting/scriptscreenrules.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
@@ -134,7 +135,12 @@ std::optional<std::string> read_file(std::filesystem::path const &Folder, std::s
 	}
 	// a folder or a device (CON, NUL, COM1...) isn't a regular file. in the code page of the system, as the game opens
 	// its files
-	auto const path{Folder / with_forward_slashes(Path)};
+	auto path{Folder / with_forward_slashes(Path)};
+#ifndef _WIN32
+	// named in another case on the disk, as the game finds its other files (on Windows the name is found as it is, and
+	// the folder of the player's files may be named outside of the code page)
+	path = FileOnDisk(path.string());
+#endif
 	std::error_code error;
 	if (false == std::filesystem::is_regular_file(path, error))
 	{
@@ -313,6 +319,32 @@ bool is_safe_write_path(std::string_view const Path)
 	return names <= max_data_depth + 1;
 }
 
+// adds up the bytes and the number of the files the data folder holds, none when there is no folder yet.
+// false when the folder can't be read; the error is left as the reading left it
+bool measureDataFolder(std::filesystem::path const &folder, std::error_code &error, std::uintmax_t &held, std::size_t &files)
+{
+	namespace fs = std::filesystem;
+	if (false == fs::is_directory(folder, error))
+	{
+		return true;
+	}
+	for (fs::recursive_directory_iterator entry{folder, error}, end; !error && entry != end; entry.increment(error))
+	{
+		std::error_code entryerror;
+		if (entry->symlink_status(entryerror).type() == fs::file_type::regular)
+		{
+			auto const size{entry->file_size(entryerror)};
+			held += entryerror ? 0 : size;
+			++files;
+		}
+	}
+	if (error)
+	{
+		return false;
+	}
+	return true;
+}
+
 std::optional<std::string> write_data_file(std::filesystem::path const &Folder, std::string_view const Path, std::string_view const Contents)
 {
 	namespace fs = std::filesystem;
@@ -351,22 +383,9 @@ std::optional<std::string> write_data_file(std::filesystem::path const &Folder, 
 	// what the folder holds, and will hold with the file in place of what was there
 	std::uintmax_t held{0};
 	std::size_t files{0};
-	if (fs::is_directory(Folder, error))
+	if (false == measureDataFolder(Folder, error, held, files))
 	{
-		for (fs::recursive_directory_iterator entry{Folder, error}, end; !error && entry != end; entry.increment(error))
-		{
-			std::error_code entryerror;
-			if (entry->symlink_status(entryerror).type() == fs::file_type::regular)
-			{
-				auto const size{entry->file_size(entryerror)};
-				held += entryerror ? 0 : size;
-				++files;
-			}
-		}
-		if (error)
-		{
-			return name + ": the data folder can't be read";
-		}
+		return name + ": the data folder can't be read";
 	}
 	if (files + (exists ? 0 : 1) > max_data_files)
 	{

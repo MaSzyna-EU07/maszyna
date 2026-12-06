@@ -80,10 +80,12 @@ double nearest_parameter(TTrack const &Track, int const Path, glm::dvec3 const &
 	}
 	// on a long path a step of the search is metres: refined around the best one, so that a point square to the track (a pole
 	// given by another cantilever on it) gets its own foot on the track and not one a metre off
-	auto low{std::max(0.0, parameter - 1.0 / 256.0)}, high{std::min(1.0, parameter + 1.0 / 256.0)};
+	auto low{std::max(0.0, parameter - 1.0 / 256.0)};
+	auto high{std::min(1.0, parameter + 1.0 / 256.0)};
 	for (int k = 0; k < 40; ++k)
 	{
-		auto const a{low + (high - low) / 3.0}, b{high - (high - low) / 3.0};
+		auto const a{low + (high - low) / 3.0};
+		auto const b{high - (high - low) / 3.0};
 		if (geometry::plan_distance(curve.point(a), Point) < geometry::plan_distance(curve.point(b), Point))
 			high = b;
 		else
@@ -167,7 +169,8 @@ double pole_top(catenary::suspension const &Data)
 // neighbouring track are 4 m and more away)
 struct span_check
 {
-	std::size_t from{0}, to{0};
+	std::size_t from{0};
+	std::size_t to{0};
 	double length{0.0};
 	double radius{0.0};
 	double limit{0.0};
@@ -249,8 +252,7 @@ std::vector<span_check> spans_around(glm::dvec3 const &Camera, std::string const
 				auto otheracross{across_of(b)};
 				if (glm::dot(otheracross, across) < 0.0)
 					otheracross = -otheracross;
-				auto const bisector{glm::normalize(across + otheracross)};
-				if (std::abs(glm::dot(chord, bisector)) > kSameLine)
+				if (auto const bisector{glm::normalize(across + otheracross)}; std::abs(glm::dot(chord, bisector)) > kSameLine)
 					continue;
 				best = length;
 				found = j;
@@ -270,7 +272,8 @@ std::vector<span_check> spans_around(glm::dvec3 const &Camera, std::string const
 // distance on the screen from the mouse to the segment between two points, the largest float if it's behind the camera
 float mouse_to_segment(screen_projection const &Projection, glm::dvec3 const &A, glm::dvec3 const &B)
 {
-	ImVec2 a, b;
+	ImVec2 a;
+	ImVec2 b;
 	if (false == Projection.project(A, a) || false == Projection.project(B, b))
 		return std::numeric_limits<float>::max();
 	auto const &mouse{ImGui::GetIO().MousePos};
@@ -299,7 +302,8 @@ struct without_gantry
 // two mast points of gantries are one mast (a gantry of many spans) when they're this close in the plan
 bool same_mast(double const *A, double const *B)
 {
-	auto const dx{A[0] - B[0]}, dz{A[2] - B[2]};
+	auto const dx{A[0] - B[0]};
+	auto const dz{A[2] - B[2]};
 	return dx * dx + dz * dz < 0.0025;
 }
 
@@ -475,10 +479,10 @@ bool catenary_editor::catenary_snap_span(TTrack *&Track, int &Path, double &Para
 	if (target <= 1.0 || glm::length(cursor - from) - target > 0.5 * target)
 		return false;
 	// the track under the cursor and the ones joined to it, a few each way (a line is often made of short paths)
-	std::vector<TTrack *> tracks{Track};
+	std::vector tracks{Track};
 	for (int way = 0; way < 2; ++way)
 	{
-		auto *came{Track};
+		TTrack const *came{Track};
 		auto *next{way == 0 ? Track->trNext : Track->trPrev};
 		for (int hop = 0; hop < 8 && next != nullptr && std::find(tracks.begin(), tracks.end(), next) == tracks.end(); ++hop)
 		{
@@ -511,7 +515,8 @@ bool catenary_editor::catenary_snap_span(TTrack *&Track, int &Path, double &Para
 				auto const current{gap(t)};
 				if ((previous <= 0.0) != (current <= 0.0))
 				{
-					auto low{static_cast<double>(k - 1) / samples}, high{t};
+					auto low{static_cast<double>(k - 1) / samples};
+					auto high{t};
 					for (int i = 0; i < 40; ++i)
 					{
 						auto const middle{0.5 * (low + high)};
@@ -589,7 +594,8 @@ bool catenary_editor::catenary_spot_at(TTrack &Track, int const Path, glm::dvec3
 	auto const stagger{zigzag_stagger(Spot.curve)};
 	catenary_compose(Spot, m_catenary.clearance, stagger, Spot.toward);
 	// a gantry is selected: the cantilever hangs on a drop on its beam
-	glm::dvec3 from, to;
+	glm::dvec3 from;
+	glm::dvec3 to;
 	double bottom{0.0};
 	auto const *catalog{catenary_scene_catalog()};
 	if (m_catenary.gantry_placing || m_catenary.gantry_selected < 0 || catalog == nullptr || false == catenary_gantry_beam(static_cast<std::size_t>(m_catenary.gantry_selected), from, to, bottom))
@@ -734,7 +740,8 @@ void catenary_editor::catenary_file_follow()
 std::size_t catenary_editor::catenary_layer_of(std::string const &File)
 {
 	auto const same = [](std::string const &A, std::string const &B) {
-		auto a{std::filesystem::path(A).lexically_normal().generic_string()}, b{std::filesystem::path(B).lexically_normal().generic_string()};
+		auto a{std::filesystem::path(A).lexically_normal().generic_string()};
+		auto b{std::filesystem::path(B).lexically_normal().generic_string()};
 		std::transform(a.begin(), a.end(), a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		std::transform(b.begin(), b.end(), b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		return a == b;
@@ -1024,8 +1031,7 @@ bool catenary_editor::catenary_find_target(place_target &Target) const
 				bezier const curve{track->m_paths[path]};
 				// the curve lies within the box of its control points
 				auto const low{glm::min(glm::min(plan_of(curve.p0), plan_of(curve.p1)), glm::min(plan_of(curve.p2), plan_of(curve.p3)))};
-				auto const high{glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3)))};
-				if (ground.x < low.x - best || ground.x > high.x + best || ground.z < low.y - best || ground.z > high.y + best)
+				if (auto const high{glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3)))}; ground.x < low.x - best || ground.x > high.x + best || ground.z < low.y - best || ground.z > high.y + best)
 					continue;
 				auto const parameter{nearest_parameter(*track, path, ground)};
 				auto const axis{curve.point(parameter)};
@@ -1149,9 +1155,9 @@ int catenary_editor::catenary_gantry_hit() const
 	int result{-1};
 	for (std::size_t index = 0; index < catenary_gantry_size(); ++index)
 	{
-		glm::dvec3 from, to;
-		double bottom{0.0};
-		if (false == catenary_gantry_beam(index, from, to, bottom) || glm::distance(from, glm::dvec3{Global.pCamera.Pos}) > kCatenaryRange)
+		glm::dvec3 from;
+		glm::dvec3 to;
+		if (double bottom{0.0}; false == catenary_gantry_beam(index, from, to, bottom) || glm::distance(from, glm::dvec3{Global.pCamera.Pos}) > kCatenaryRange)
 			continue;
 		auto const distance{mouse_to_segment(projection, from, to)};
 		if (distance < best)
@@ -1214,23 +1220,21 @@ bool catenary_editor::catenary_on_mast(catenary::gantry const &Gantry, double co
 // or a switch path passes within kSwitchRange of its foot (also a switch on the neighbouring track)
 bool catenary_editor::catenary_switch_error(std::string const &Pole, glm::dvec3 const &Foot, TTrack const *Track) const
 {
-	auto const *group{catenary_scene_structures().polegroup_of(Pole)};
-	if (group == nullptr || false == group->no_switch)
+	if (auto const *group{catenary_scene_structures().polegroup_of(Pole)}; group == nullptr || false == group->no_switch)
 		return false;
 	if (Track != nullptr && Track->eType == tt_Switch)
 		return true;
-	auto const &tracks{simulation::Paths.sequence()};
-	if (tracks.size() != m_switch_tracks)
+	if (auto const &tracks{simulation::Paths.sequence()}; tracks.size() != switchCache->tracks)
 	{
-		m_switch_tracks = tracks.size();
-		m_switch_paths.clear();
-		m_switch_checks.clear();
+		switchCache->tracks = tracks.size();
+		switchCache->paths.clear();
+		switchCache->checks.clear();
 		for (auto const *track : tracks)
 			if (track != nullptr && track->eType == tt_Switch)
 				for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-					m_switch_paths.emplace_back(track, path);
+					switchCache->paths.emplace_back(track, path);
 	}
-	for (auto const &[track, path] : m_switch_paths)
+	for (auto const &[track, path] : switchCache->paths)
 	{
 		if (track->m_editorremoved)
 			continue;
@@ -1249,7 +1253,7 @@ bool catenary_editor::catenary_switch_error(std::size_t const Index) const
 	if (data == nullptr || false == data->has_pole)
 		return false;
 	auto const foot{pole_of(*data)};
-	auto &check{m_switch_checks[Index]};
+	auto &check{switchCache->checks[Index]};
 	if (check.pole != data->pole_type || check.foot != foot)
 	{
 		check.pole = data->pole_type;
@@ -1536,11 +1540,12 @@ int catenary_editor::catenary_anchor_hit() const
 			auto const *pole{catalog != nullptr ? catalog->pole(anchor->pole_type) : nullptr};
 			distance = mouse_to_segment(projection, foot, foot + glm::dvec3{0.0, pole != nullptr && pole->top > 0.0 ? pole->top : 8.0, 0.0});
 		}
-		double shape[4][3];
-		if (catenary_anchor_shape(index, shape))
+		if (double shape[4][3]; catenary_anchor_shape(index, shape))
 		{
-			glm::dvec3 const face{shape[0][0], shape[0][1], shape[0][2]}, lever{shape[1][0], shape[1][1], shape[1][2]};
-			glm::dvec3 const top{shape[2][0], shape[2][1], shape[2][2]}, bottom{shape[3][0], shape[3][1], shape[3][2]};
+			glm::dvec3 const face{shape[0][0], shape[0][1], shape[0][2]};
+			glm::dvec3 const lever{shape[1][0], shape[1][1], shape[1][2]};
+			glm::dvec3 const top{shape[2][0], shape[2][1], shape[2][2]};
+			glm::dvec3 const bottom{shape[3][0], shape[3][1], shape[3][2]};
 			if (glm::distance(face, camera) > kCatenaryRange)
 				continue;
 			distance = std::min({distance, mouse_to_segment(projection, face, lever), mouse_to_segment(projection, top, bottom)});
@@ -1560,8 +1565,7 @@ void catenary_editor::catenary_select(int const Index)
 	tool.anchor_selected = -1;
 	tool.selected = Index;
 	tool.probed = false;
-	auto const *data{Index >= 0 ? catenary_scene_get(static_cast<std::size_t>(Index)) : nullptr};
-	if (data == nullptr)
+	if (auto const *data{Index >= 0 ? catenary_scene_get(static_cast<std::size_t>(Index)) : nullptr}; data == nullptr)
 	{
 		tool.selected = -1;
 		return;
@@ -1647,8 +1651,7 @@ void catenary_editor::catenary_apply(catenary_spot const &Spot)
 	data.shared_pole = current->shared_pole;
 	std::copy(std::begin(current->spread), std::end(current->spread), data.spread);
 	// dragging a slider changes it many times: all of that is taken back at once
-	auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
-	if (tool.undo.empty() || last.group != tool.slider_group || tool.slider != 1 || last.chain || last.index != index || last.removed || false == last.before.has_value())
+	if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || last.group != tool.slider_group || tool.slider != 1 || last.chain || last.index != index || last.removed || false == last.before.has_value())
 	{
 		tool.undo.push_back({++tool.group, false, index, *current, std::nullopt, false});
 		tool.slider_group = tool.group;
@@ -1666,7 +1669,8 @@ void catenary_editor::catenary_copy(std::vector<std::size_t> const &Targets)
 {
 	auto &tool{m_catenary};
 	++tool.group;
-	std::size_t copied{0}, failed{0};
+	std::size_t copied{0};
+	std::size_t failed{0};
 	for (auto const index : Targets)
 	{
 		if (static_cast<int>(index) == tool.selected)
@@ -1783,8 +1787,7 @@ void catenary_editor::catenary_flip()
 		}
 		auto const curve{spot->curve};
 		auto const magnitude{std::abs(offset) < 0.01 ? zigzag_stagger(curve) : std::abs(offset)};
-		auto const toward{offset < 0.0};
-		if (catenary_restagger(index, magnitude, toward, curve, ++tool.group))
+		if (auto const toward{offset < 0.0}; catenary_restagger(index, magnitude, toward, curve, ++tool.group))
 		{
 			catenary_take_settings(index);
 			tool.status = format(toward ? STR_C("Swapped: stagger %.2f m towards the pole (short cantilever)") : STR_C("Swapped: stagger %.2f m away from the pole (long cantilever)"), magnitude);
@@ -1812,7 +1815,8 @@ void catenary_editor::catenary_zigzag_chain(std::size_t const Chain, std::size_t
 	if (catenary_chain_get(Chain) == nullptr || From >= members.size())
 		return;
 	auto const group{++tool.group};
-	std::size_t changed{0}, failed{0};
+	std::size_t changed{0};
+	std::size_t failed{0};
 	for (auto k{From}; k < members.size(); ++k)
 	{
 		auto const index{members[k]};
@@ -1875,7 +1879,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 	mix_length(tool.zigzag_curve);
 	mix_length(tool.zigzag_straight);
 	mix(std::hash<std::string>{}(panel_network()));
-	auto &report{m_chain_reports[Chain]};
+	auto &report{(*m_chain_reports)[Chain]};
 	if (report.signature == signature && signature != 0)
 		return report;
 	report = chain_report{};
@@ -1899,8 +1903,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 		if (false == tool.zigzag)
 			continue;
 		auto const curve{track_curve(*spot) && spot->inward != 0};
-		auto const limit{zigzag_limit(curve)};
-		if (std::abs(offset) > limit + 0.005)
+		if (auto const limit{zigzag_limit(curve)}; std::abs(offset) > limit + 0.005)
 			add(member, format(STR_C("%s: stagger %.2f m, more than the %.2f m allowed (Iet-107 %s)"), named(member).c_str(), std::abs(offset), limit, curve || tool.speed_class == 1 ? "7.4.2.1" : "3.4.4.3"), true);
 		if (curve && std::abs(offset) >= kZigzagEpsilon && (offset > 0.0) != (spot->side != spot->inward))
 			add(member, format(STR_C("%s: on a curve the wires go to its outside (Iet-107 3.4.4.4)"), named(member).c_str()), true);
@@ -1916,7 +1919,8 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 			spans.push_back(0.0);
 			continue;
 		}
-		auto const wa{wire_of(*a)}, wb{wire_of(*b)};
+		auto const wa{wire_of(*a)};
+		auto const wb{wire_of(*b)};
 		auto const chord{plan_of(wb) - plan_of(wa)};
 		auto const length{glm::length(chord)};
 		spans.push_back(length);
@@ -1933,14 +1937,14 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 		auto const *sb{catenary_spot_view(members[k + 1])};
 		if (sa == nullptr || sb == nullptr)
 			continue;
-		auto const curve{(track_curve(*sa) && sa->inward != 0) || (track_curve(*sb) && sb->inward != 0)};
-		if (false == curve)
+		if (auto const curve{(track_curve(*sa) && sa->inward != 0) || (track_curve(*sb) && sb->inward != 0)}; false == curve)
 		{
 			if (tool.speed_class == 1 && std::abs(length - kFastSpan) > kFastSpanTolerance + 0.05)
 				add(members[k + 1], format(STR_C("Span %s - %s: %.1f m, outside 62 +-4 m (Iet-107 7.4.3.1)"), named(members[k]).c_str(), named(members[k + 1]).c_str(), length), false);
 			// the full cycle of the staggers in two spans: the wires at both ends on the two sides of the track axis
 			auto const right{right_of(chord / length)};
-			double za{0.0}, zb{0.0};
+			double za{0.0};
+			double zb{0.0};
 			if (lateral_of(members[k], right, za) && lateral_of(members[k + 1], right, zb) && std::min(std::abs(za), std::abs(zb)) >= kZigzagEpsilon && (za > 0.0) == (zb > 0.0))
 				add(members[k + 1], format(STR_C("Span %s - %s: no zigzag, the wires on the same side of the track axis at both poles (Iet-107 4.6.4.3)"), named(members[k]).c_str(), named(members[k + 1]).c_str()), true);
 			continue;
@@ -1974,7 +1978,8 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 	// neighbouring spans no more than 10 % apart
 	for (std::size_t k = 1; k < spans.size(); ++k)
 	{
-		auto const longer{std::max(spans[k - 1], spans[k])}, shorter{std::min(spans[k - 1], spans[k])};
+		auto const longer{std::max(spans[k - 1], spans[k])};
+		auto const shorter{std::min(spans[k - 1], spans[k])};
 		if (shorter > 1.0 && (longer - shorter) / longer > kNeighbourSpans + 0.001)
 			add(members[k], format(STR_C("%s: the spans %.1f and %.1f m on both sides differ by %.0f %% (Iet-107 4.6.1.2: up to 10 %%)"), named(members[k]).c_str(), spans[k - 1], spans[k], 100.0 * (longer - shorter) / longer), false);
 	}
@@ -1986,8 +1991,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 			add(members[where], format(STR_C("Middle anchor at %s: the spans %.1f and %.1f m on both sides of it, up to 2 m apart (Iet-107 4.6.3.3)"), chain->middle.c_str(), spans[where - 1], spans[where]), false);
 	}
 	// the tension section
-	auto const section{kSectionLength[std::clamp(tool.speed_class, 0, 1)]};
-	if (report.length > section)
+	if (auto const section{kSectionLength[std::clamp(tool.speed_class, 0, 1)]}; report.length > section)
 		add(std::numeric_limits<std::size_t>::max(), format(STR_C("Tension section %.0f m, longer than %.0f m (Iet-107 %s)"), report.length, section, tool.speed_class == 1 ? "7.4.5.1" : "4.6.3.1"), false);
 	if (chain->middle.empty())
 	{
@@ -2010,7 +2014,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 // way in a row they're kept that way, until one goes the other way again
 bool catenary_editor::catenary_propose_toward(bool &Toward)
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	if (false == tool.alternate || tool.last < 0)
 		return false;
 	std::vector<std::size_t> order;
@@ -2049,8 +2053,7 @@ bool catenary_editor::catenary_propose_toward(bool &Toward)
 
 bool catenary_editor::catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const
 {
-	auto const &tool{m_catenary};
-	if (false == tool.insert_spans || false == Spot.data.has_at || (tool.page == 1 && tool.gantry_selected >= 0))
+	if (auto const &tool{m_catenary}; false == tool.insert_spans || false == Spot.data.has_at || (tool.page == 1 && tool.gantry_selected >= 0))
 		return false;
 	auto const wire{plan_of(wire_of(Spot.data))};
 	glm::dvec3 const camera{Global.pCamera.Pos};
@@ -2067,14 +2070,14 @@ bool catenary_editor::catenary_insert_at(catenary_spot const &Spot, chain_insert
 			auto const *b{catenary_scene_get(members[k + 1])};
 			if (a == nullptr || b == nullptr || false == a->has_at || false == b->has_at || glm::distance(wire_of(*a), camera) > kCatenaryRange)
 				continue;
-			auto const pa{plan_of(wire_of(*a))}, pb{plan_of(wire_of(*b))};
+			auto const pa{plan_of(wire_of(*a))};
+			auto const pb{plan_of(wire_of(*b))};
 			auto const span{pb - pa};
 			auto const length{glm::length(span)};
 			if (length < 2.0 * kInsertEnds)
 				continue;
-			auto const along{glm::dot(wire - pa, span / length)};
 			// not at the ends: a pole there is the pole of the end, or the next one past it
-			if (along < kInsertEnds || along > length - kInsertEnds)
+			if (auto const along{glm::dot(wire - pa, span / length)}; along < kInsertEnds || along > length - kInsertEnds)
 				continue;
 			auto const aside{std::abs(glm::dot(wire - pa, glm::dvec2{-span.y, span.x} / length))};
 			if (aside < best)
@@ -2108,8 +2111,7 @@ bool catenary_editor::catenary_chain_continue(std::size_t const Pole)
 	if (data == nullptr || false == data->has_at)
 		return false;
 	std::size_t position{0};
-	auto const chain{catenary_chain_of(Pole, position)};
-	if (chain >= 0)
+	if (auto const chain{catenary_chain_of(Pole, position)}; chain >= 0)
 	{
 		auto const members{catenary_chain_members(static_cast<std::size_t>(chain))};
 		auto const atend{position + 1 == members.size()};
@@ -2193,8 +2195,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 		return;
 	}
 	// the span from the last pole: a new chain of the two, or one more pole of the chain
-	auto const *previous{tool.chaining && tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr};
-	if (previous != nullptr && catenary_scene_file_of(static_cast<std::size_t>(tool.last)) == file)
+	if (auto const *previous{tool.chaining && tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr}; previous != nullptr && catenary_scene_file_of(static_cast<std::size_t>(tool.last)) == file)
 	{
 		auto previousdata{*previous};
 		if (previousdata.name.empty())
@@ -2204,8 +2205,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 			previousdata.name = catenary_scene_new_name(file);
 			catenary_scene_update(static_cast<std::size_t>(tool.last), previousdata);
 		}
-		auto const *chain{tool.chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(tool.chain)) : nullptr};
-		if (chain != nullptr && catenary_chain_file(static_cast<std::size_t>(tool.chain)) == file)
+		if (auto const *chain{tool.chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(tool.chain)) : nullptr}; chain != nullptr && catenary_chain_file(static_cast<std::size_t>(tool.chain)) == file)
 		{
 			auto changed{*chain};
 			tool.undo.push_back({tool.group, true, static_cast<std::size_t>(tool.chain), std::nullopt, *chain, false});
@@ -2265,8 +2265,7 @@ bool catenary_editor::catenary_umbrella_spot(TTrack &Track, int const Path, cate
 		return true;
 	// the second cantilever goes the other way from the pole than the first one
 	auto const mine{plan_of(wire_of(Spot.data)) - plan_of(foot)};
-	auto const other{plan_of(wire_of(*source)) - plan_of(foot)};
-	if (glm::dot(mine, other) > 0.0)
+	if (auto const other{plan_of(wire_of(*source)) - plan_of(foot)}; glm::dot(mine, other) > 0.0)
 	{
 		Spot.card = 0;
 		Spot.problem = STR("This track is on the same side of the pole as its cantilever: the second cantilever of an umbrella goes to a track on the other side");
@@ -2408,7 +2407,7 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	auto const *pole{current != nullptr && catalog != nullptr ? catalog->pole(current->pole_type) : nullptr};
 	// a cantilever without strut and stay (spread steady arms 0167) goes on the beam 4690, the others on the console 4890
 	auto const *scheme{current != nullptr && catalog != nullptr ? catalog->scheme(current->card, current->execution) : nullptr};
-	auto const steadyonly{scheme != nullptr && scheme->roles.count("strut") == 0 && scheme->roles.count("stay") == 0};
+	auto const steadyonly{scheme != nullptr && !scheme->roles.contains("strut") && !scheme->roles.contains("stay")};
 	auto const consolename{pole == nullptr ? std::string{} : steadyonly && false == pole->steady_console.empty() ? pole->steady_console : pole->console};
 	auto const *console{false == consolename.empty() && catalog != nullptr ? catalog->mount(consolename) : nullptr};
 	if (current == nullptr || found == nullptr || false == current->has_pole || false == current->umbrella.empty())
@@ -2668,7 +2667,8 @@ void catenary_editor::catenary_connect(std::size_t const To)
 		tool.status = STR("The poles are in different files: a chain can't join them");
 		return;
 	}
-	std::size_t pa{0}, pb{0};
+	std::size_t pa{0};
+	std::size_t pb{0};
 	auto const ca{catenary_chain_of(from, pa)};
 	auto const cb{catenary_chain_of(To, pb)};
 	auto const *chaina{ca >= 0 ? catenary_chain_get(static_cast<std::size_t>(ca)) : nullptr};
@@ -2678,10 +2678,10 @@ void catenary_editor::catenary_connect(std::size_t const To)
 		tool.status = STR("Both poles are in this chain already");
 		return;
 	}
-	auto const end = [](catenary::chain const *Chain, std::size_t const Position) {
-		return Chain == nullptr || Position == 0 || Position + 1 == Chain->suspensions.size();
-	};
-	if (false == end(chaina, pa) || false == end(chainb, pb))
+	if (auto const end = [](catenary::chain const *Chain, std::size_t const Position) {
+			return Chain == nullptr || Position == 0 || Position + 1 == Chain->suspensions.size();
+		};
+		false == end(chaina, pa) || false == end(chainb, pb))
 	{
 		tool.status = STR("The pole is in the middle of a chain: the spans go on from the ends of a chain only");
 		return;
@@ -2767,7 +2767,8 @@ void catenary_editor::catenary_connect(std::size_t const To)
 // what hangs on a span of a gantry: the drops on its beam and the cantilevers straight on its masts
 void catenary_editor::catenary_gantry_hangers(std::size_t const Gantry, std::vector<std::pair<std::size_t, catenary::suspension>> &Hangers) const
 {
-	glm::dvec3 from, to;
+	glm::dvec3 from;
+	glm::dvec3 to;
 	double bottom{0.0};
 	auto const *catalog{catenary_scene_catalog()};
 	auto const *gantry{catenary_gantry_get(Gantry)};
@@ -2929,8 +2930,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 		tool.gantry_first.reset();
 		tool.status = format(STR_C("Gantry %s with beam %s placed; LMB over a track puts a drop with a cantilever on it"), gantry.name.c_str(), beam.c_str());
 		double face{0.0};
-		glm::dvec2 away{0.0};
-		if (false == gantry.masts[1].empty() && catenary_mast_face(gantry.masts[1], second, face, away))
+		if (glm::dvec2 away{0.0}; false == gantry.masts[1].empty() && catenary_mast_face(gantry.masts[1], second, face, away))
 			tool.status += format(STR_C(" (second mast %.2f m from the track axis)"), face);
 		return;
 	}
@@ -3037,8 +3037,7 @@ void catenary_editor::catenary_chain_apply()
 	changed.state = kStateValues[std::clamp(tool.state, 0, 2)];
 	if (false == tool.networks.empty())
 		changed.type = tool.networks[std::clamp(tool.network, 0, static_cast<int>(tool.networks.size()) - 1)];
-	auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
-	if (tool.undo.empty() || last.group != tool.slider_group || tool.slider != 2 || false == last.chain || last.index != index || false == last.chain_before.has_value())
+	if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || last.group != tool.slider_group || tool.slider != 2 || false == last.chain || last.index != index || false == last.chain_before.has_value())
 	{
 		tool.undo.push_back({++tool.group, true, index, std::nullopt, *chain, false});
 		tool.slider_group = tool.group;
@@ -3118,8 +3117,7 @@ bool catenary_editor::catenary_delete_selected()
 		for (auto const other : pole_sharers(index))
 			if (other != index)
 				rest.push_back(other);
-		auto const standing{std::any_of(rest.begin(), rest.end(), [](std::size_t const Other) { auto const *data{catenary_scene_get(Other)}; return data != nullptr && false == data->shared_pole; })};
-		if (false == rest.empty() && false == standing)
+		if (auto const standing{std::any_of(rest.begin(), rest.end(), [](std::size_t const Other) { auto const *data{catenary_scene_get(Other)}; return data != nullptr && false == data->shared_pole; })}; false == rest.empty() && false == standing)
 		{
 			auto changed{*catenary_scene_get(rest.front())};
 			tool.undo.push_back({tool.group, false, rest.front(), changed, std::nullopt, false});
@@ -3258,8 +3256,7 @@ void catenary_editor::render_catenary_chain_ui()
 	if (ImGui::Combo(STR_C("Material"), &tool.material, kMaterials, 2))
 		changed = true;
 	std::string const statenames[] = {STR(kStates[0]), STR(kStates[1]), STR(kStates[2])};
-	char const *const states[] = {statenames[0].c_str(), statenames[1].c_str(), statenames[2].c_str()};
-	if (ImGui::Combo(STR_C("Wires"), &tool.state, states, 3))
+	if (char const *const states[] = {statenames[0].c_str(), statenames[1].c_str(), statenames[2].c_str()}; ImGui::Combo(STR_C("Wires"), &tool.state, states, 3))
 		changed = true;
 	ImGui::InputText(STR_C("Power source"), tool.power, sizeof(tool.power));
 	if (ImGui::IsItemDeactivatedAfterEdit())
@@ -3478,8 +3475,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				if (chain->middle_device == cards[k])
 					insulated = k;
 			std::string const kinds[] = {STR("with insulation (card 0406)"), STR("without insulation (card 0408)"), STR("insulated on one side (card 0418)"), STR("to the beam of a gantry (card 0416)")};
-			char const *const items[] = {kinds[0].c_str(), kinds[1].c_str(), kinds[2].c_str(), kinds[3].c_str()};
-			if (ImGui::Combo(STR_C("Middle anchor kind"), &insulated, items, 4))
+			if (char const *const items[] = {kinds[0].c_str(), kinds[1].c_str(), kinds[2].c_str(), kinds[3].c_str()}; ImGui::Combo(STR_C("Middle anchor kind"), &insulated, items, 4))
 			{
 				changed.middle_device = cards[std::clamp(insulated, 0, 3)];
 				edited = true;
@@ -3517,8 +3513,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		if (edited)
 		{
 			// one undo step for one drag of a slider
-			auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
-			if (tool.undo.empty() || false == last.chain || last.index != Chain || false == ImGui::IsMouseDragging(0))
+			if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || false == last.chain || last.index != Chain || false == ImGui::IsMouseDragging(0))
 				tool.undo.push_back({++tool.group, true, Chain, std::nullopt, *chain, false});
 			catenary_chain_update(Chain, changed);
 			chain = catenary_chain_get(Chain);
@@ -3545,8 +3540,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			// the contact wires apart from the messenger (0405 + 0404, or the two halves of a split one): on another pole
 			if (catenary_anchor_of(*chain, file, start) < catenary_anchor_size())
 			{
-				auto const picking{tool.anchor_pick == static_cast<int>(Chain) && tool.anchor_pick_start == start && tool.anchor_pick_contact};
-				if (ImGui::SmallButton(picking ? STR_C("Stop picking the pole") : STR_C("Contact wires anchored apart: on another pole")))
+				if (auto const picking{tool.anchor_pick == static_cast<int>(Chain) && tool.anchor_pick_start == start && tool.anchor_pick_contact}; ImGui::SmallButton(picking ? STR_C("Stop picking the pole") : STR_C("Contact wires anchored apart: on another pole")))
 				{
 					tool.anchor_pick = picking ? -1 : static_cast<int>(Chain);
 					tool.anchor_pick_start = start;
@@ -3582,8 +3576,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("An anchor pole 24 m past the last pole, in line with it, with the weight tensioning device; the last span hangs without droppers"));
 			ImGui::SameLine();
-			auto const picking{tool.anchor_pick == static_cast<int>(Chain) && tool.anchor_pick_start == start};
-			if (ImGui::Button(picking ? STR_C("Stop picking the pole") : STR_C("to an existing pole")))
+			if (auto const picking{tool.anchor_pick == static_cast<int>(Chain) && tool.anchor_pick_start == start}; ImGui::Button(picking ? STR_C("Stop picking the pole") : STR_C("to an existing pole")))
 			{
 				tool.anchor_pick = picking ? -1 : static_cast<int>(Chain);
 				tool.anchor_pick_start = start;
@@ -3665,11 +3658,9 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			}
 			// away from the track or towards it: square to the axis of the track nearest to it, at the same place along it
 			double face{0.0};
-			glm::dvec2 away{0.0};
-			if (catenary_mast_face({}, glm::dvec3{data.pole[0], data.pole[1], data.pole[2]}, face, away))
+			if (glm::dvec2 away{0.0}; catenary_mast_face({}, glm::dvec3{data.pole[0], data.pole[1], data.pole[2]}, face, away))
 			{
-				auto wanted{static_cast<float>(face)};
-				if (ImGui::DragFloat(STR_C("Anchor pole from the track axis (m)"), &wanted, 0.01f, 1.5f, 15.0f, "%.2f") && std::abs(wanted - face) > 1e-4)
+				if (auto wanted{static_cast<float>(face)}; ImGui::DragFloat(STR_C("Anchor pole from the track axis (m)"), &wanted, 0.01f, 1.5f, 15.0f, "%.2f") && std::abs(wanted - face) > 1e-4)
 				{
 					data.pole[0] += away.x * (static_cast<double>(wanted) - face);
 					data.pole[2] += away.y * (static_cast<double>(wanted) - face);
@@ -3679,8 +3670,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 					ImGui::SetTooltip("%s", STR_C("From the axis of the nearest track to the axis of the anchor pole: it moves square to the track, away from it or towards it; the tensioning device turns after the wires. Drag or Ctrl+click to type"));
 			}
 			// a cantilever on the anchor pole (a pole which anchors one section and carries the wires of another one)
-			auto const placing{tool.anchor_cantilever == static_cast<int>(index)};
-			if (ImGui::Button(placing ? STR_C("Stop placing the cantilever") : STR_C("A cantilever on the anchor pole")))
+			if (auto const placing{tool.anchor_cantilever == static_cast<int>(index)}; ImGui::Button(placing ? STR_C("Stop placing the cantilever") : STR_C("A cantilever on the anchor pole")))
 			{
 				tool.anchor_cantilever = placing ? -1 : static_cast<int>(index);
 				tool.connect_from = -1;
@@ -3693,8 +3683,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		}
 		if (data.on.empty() && ImGui::BeginCombo(STR_C("Anchor pole"), data.pole_type.c_str()))
 		{
-			auto chosen{static_cast<int>(std::find(tool.poles.begin(), tool.poles.end(), data.pole_type) - tool.poles.begin())};
-			if (grouped_items(tool.poles, chosen) && chosen >= 0 && chosen < static_cast<int>(tool.poles.size()))
+			if (auto chosen{static_cast<int>(std::find(tool.poles.begin(), tool.poles.end(), data.pole_type) - tool.poles.begin())}; grouped_items(tool.poles, chosen) && chosen >= 0 && chosen < static_cast<int>(tool.poles.size()))
 			{
 				data.pole_type = tool.poles[chosen];
 				edited = true;
@@ -3705,8 +3694,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			ImGui::TextDisabled("%s", STR_C("Distance from the middle anchor: along the chain"));
 		else if (false == fixed)
 		{
-			auto distance{static_cast<float>(data.distance)};
-			if (ImGui::SliderFloat(STR_C("From the middle anchor (m)"), &distance, 50.0f, 900.0f, "%.0f"))
+			if (auto distance{static_cast<float>(data.distance)}; ImGui::SliderFloat(STR_C("From the middle anchor (m)"), &distance, 50.0f, 900.0f, "%.0f"))
 			{
 				data.distance = distance;
 				edited = true;
@@ -3752,16 +3740,14 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		{
 			if (false == fixed)
 			{
-				auto missing{data.missing};
-				if (ImGui::SliderInt(STR_C("Weights missing"), &missing, 0, 10))
+				if (auto missing{data.missing}; ImGui::SliderInt(STR_C("Weights missing"), &missing, 0, 10))
 				{
 					data.missing = missing;
 					edited = true;
 				}
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("%s", STR_C("Stolen from the top of the stack: about 100 daN less tension each"));
-				auto elongation{static_cast<float>(data.elongation * 100.0)};
-				if (ImGui::SliderFloat(STR_C("Wires stretched since regulated (cm)"), &elongation, 0.0f, 60.0f, "%.0f"))
+				if (auto elongation{static_cast<float>(data.elongation * 100.0)}; ImGui::SliderFloat(STR_C("Wires stretched since regulated (cm)"), &elongation, 0.0f, 60.0f, "%.0f"))
 				{
 					data.elongation = elongation / 100.0;
 					edited = true;
@@ -3770,8 +3756,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 					ImGui::SetTooltip("%s", STR_C("Creep and wear of an old network: the weights hang 4 times this much lower; on the ground the network loses its tension"));
 			}
 			auto const *solved{catenary_anchor_result(index)};
-			auto height{static_cast<float>(data.height > 0.0 ? data.height : (solved != nullptr && solved->height > 0.0 ? solved->height : 6.70))};
-			if (ImGui::SliderFloat(fixed ? STR_C("Contact wire anchor above the rail heads (m)") : STR_C("Pulleys above the rail heads (m)"), &height, 4.5f, 9.0f, "%.2f"))
+			if (auto height{static_cast<float>(data.height > 0.0 ? data.height : (solved != nullptr && solved->height > 0.0 ? solved->height : 6.70))}; ImGui::SliderFloat(fixed ? STR_C("Contact wire anchor above the rail heads (m)") : STR_C("Pulleys above the rail heads (m)"), &height, 4.5f, 9.0f, "%.2f"))
 			{
 				data.height = height;
 				edited = true;
@@ -3781,8 +3766,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				                              : STR_C("Height of the pulley axles on the mast; the weights move up or down with them. The mounting table gives 6.70 m. Drag or Ctrl+click to type"));
 			if (fixed)
 			{
-				auto rope{static_cast<float>(data.rope_height > 0.0 ? data.rope_height : (solved != nullptr && solved->rope_height > 0.0 ? solved->rope_height : 7.40))};
-				if (ImGui::SliderFloat(STR_C("Messenger anchor above the rail heads (m)"), &rope, 5.0f, 10.0f, "%.2f"))
+				if (auto rope{static_cast<float>(data.rope_height > 0.0 ? data.rope_height : (solved != nullptr && solved->rope_height > 0.0 ? solved->rope_height : 7.40))}; ImGui::SliderFloat(STR_C("Messenger anchor above the rail heads (m)"), &rope, 5.0f, 10.0f, "%.2f"))
 				{
 					data.rope_height = rope;
 					edited = true;
@@ -3801,8 +3785,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		if (edited)
 		{
 			// one undo step for one drag of a slider
-			auto const &lastchange{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
-			if (tool.undo.empty() || false == lastchange.anchor || lastchange.index != index || false == ImGui::IsMouseDragging(0))
+			if (auto const &lastchange{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || false == lastchange.anchor || lastchange.index != index || false == ImGui::IsMouseDragging(0))
 			{
 				catenary_change change;
 				change.group = ++tool.group;
@@ -3968,8 +3951,7 @@ bool catenary_editor::render_catenary_catalog_ui()
 	}
 	// the family: by the track and the stagger, or the one chosen
 	auto const *family{structures.family(tool.catalog_family)};
-	auto const automatic{STR("by the track and the stagger")};
-	if (ImGui::BeginCombo(STR_C("Family"), family != nullptr ? family->title.c_str() : automatic.c_str()))
+	if (auto const automatic{STR("by the track and the stagger")}; ImGui::BeginCombo(STR_C("Family"), family != nullptr ? family->title.c_str() : automatic.c_str()))
 	{
 		if (ImGui::Selectable(automatic.c_str(), family == nullptr))
 		{
@@ -4055,8 +4037,7 @@ void catenary_editor::render_catenary_chain_state()
 		std::size_t position{0};
 		auto const chain{catenary_chain_of(pole, position)};
 		auto const *data{catenary_chain_get(chain >= 0 ? static_cast<std::size_t>(chain) : catenary_chain_size())};
-		auto const middle{data != nullptr && position != 0 && position + 1 != data->suspensions.size()};
-		if (middle)
+		if (auto const middle{data != nullptr && position != 0 && position + 1 != data->suspensions.size()}; middle)
 		{
 			ImGui::TextDisabled("%s", format(STR_C("In the middle of chain %s (pole %zu of %zu)"), data->name.c_str(), position + 1, data->suspensions.size()).c_str());
 			return;
@@ -4121,14 +4102,11 @@ void catenary_editor::render_catenary_chain_state()
 		if (catenary_anchor_of(*chain, catenary_chain_file(index), start) >= catenary_anchor_size())
 		{
 			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Anchor here and end")))
+			if (ImGui::Button(STR_C("Anchor here and end")) && catenary_anchor_create(index, start, -1))
 			{
-				if (catenary_anchor_create(index, start, -1))
-				{
-					catenary_chain_end();
-					tool.chain_selected = static_cast<int>(index);
-					tool.status = STR("Anchored and ended: the anchor pole is 24 m past the last pole; its settings are on the Wires page");
-				}
+				catenary_chain_end();
+				tool.chain_selected = static_cast<int>(index);
+				tool.status = STR("Anchored and ended: the anchor pole is 24 m past the last pole; its settings are on the Wires page");
 			}
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("An anchor pole 24 m past the last pole, in line with it, with the weight tensioning device; the chain is ended"));
@@ -4140,8 +4118,7 @@ void catenary_editor::render_catenary_chain_state()
 void catenary_editor::render_catenary_wires_ui()
 {
 	auto &tool{m_catenary};
-	auto const *data{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr};
-	if (data == nullptr)
+	if (auto const *data{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr}; data == nullptr)
 		ImGui::TextDisabled("%s", STR_C("LMB on a pole selects it: the wires can then be hung from it to the next poles; LMB on a span selects its chain"));
 	else
 	{
@@ -4206,8 +4183,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("To the outside of the curve at every pole, up to 0.30 m (Iet-107 7.4.2.1); the span on the curve no longer than lets the wires be tangent to the track axis in its middle: 2 sqrt(2 R z)"));
 		// what the next pole gets
-		auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr};
-		if (last != nullptr && last->has_at)
+		if (auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr}; last != nullptr && last->has_at)
 		{
 			auto const name{last->name.empty() ? std::string{"-"} : last->name};
 			ImGui::TextColored(tool.zigzag_flip ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s",
@@ -4401,8 +4377,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 	else
 		render_catenary_zigzag_ui();
 	std::string const bendnames[] = {STR("by the track"), STR("straight"), STR("arc")};
-	char const *const bends[] = {bendnames[0].c_str(), bendnames[1].c_str(), bendnames[2].c_str()};
-	if (ImGui::Combo(STR_C("Cards for"), &tool.bend, bends, 3))
+	if (char const *const bends[] = {bendnames[0].c_str(), bendnames[1].c_str(), bendnames[2].c_str()}; ImGui::Combo(STR_C("Cards for"), &tool.bend, bends, 3))
 		changed = true;
 	if (false == catenary_scene_structures().empty())
 		changed |= render_catenary_catalog_ui();
@@ -4562,7 +4537,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("%s", STR_C("Two cantilevers on one pole or drop, to the tracks on both sides of it; on adjustable mounts (band round the pole) they share the double mounts 4640-4670 at one height"));
 				auto const *ownscheme{catalog->scheme(data->card, data->execution)};
-				auto const steadyonly{ownscheme != nullptr && ownscheme->roles.count("strut") == 0 && ownscheme->roles.count("stay") == 0};
+				auto const steadyonly{ownscheme != nullptr && !ownscheme->roles.contains("strut") && !ownscheme->roles.contains("stay")};
 				if (auto const *own{catalog->pole(data->pole_type)}; own != nullptr && (steadyonly ? false == own->steady_console.empty() : false == own->console.empty()))
 				{
 					ImGui::SameLine();
@@ -4612,8 +4587,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 			render_catenary_chain_state();
 			// copying to the neighbours in the chain
 			std::size_t position{0};
-			auto const chain{catenary_chain_of(static_cast<std::size_t>(tool.selected), position)};
-			if (chain >= 0)
+			if (auto const chain{catenary_chain_of(static_cast<std::size_t>(tool.selected), position)}; chain >= 0)
 			{
 				auto const members{catenary_chain_members(static_cast<std::size_t>(chain))};
 				ImGui::TextUnformatted(STR_C("Copy to:"));
@@ -4710,9 +4684,10 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 				{
 					auto changed{*chain};
 					tool.undo.push_back({++tool.group, true, Chain, std::nullopt, *chain, false});
-					auto const before{list[position - 1]}, after{list[position + 1]};
+					auto const before{list[position - 1]};
+					auto const after{list[position + 1]};
 					auto &pairs{changed.messenger_from};
-					pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [&](auto const &Pair) { return Pair.first == before || Pair.first == after || Pair.first == data->name; }), pairs.end());
+					std::erase_if(pairs, [&](auto const &Pair) { return Pair.first == before || Pair.first == after || Pair.first == data->name; });
 					pairs.emplace_back(before, data->name);
 					pairs.emplace_back(after, data->name);
 					changed.suspensions.erase(changed.suspensions.begin() + static_cast<std::ptrdiff_t>(position));
@@ -4739,8 +4714,7 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 	if (names.size() < 2 && holder == data->name)
 		return;
 	ImGui::PushItemWidth(160.0f);
-	auto const label{holder == data->name ? format(STR_C("%s (this one)"), holder.c_str()) : holder};
-	if (ImGui::BeginCombo(STR_C("Messenger held by"), label.c_str()))
+	if (auto const label{holder == data->name ? format(STR_C("%s (this one)"), holder.c_str()) : holder}; ImGui::BeginCombo(STR_C("Messenger held by"), label.c_str()))
 	{
 		for (auto const &name : names)
 		{
@@ -4750,7 +4724,7 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 				auto changed{*chain};
 				tool.undo.push_back({++tool.group, true, Chain, std::nullopt, *chain, false});
 				auto &pairs{changed.messenger_from};
-				pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [&](auto const &Pair) { return Pair.first == data->name; }), pairs.end());
+				std::erase_if(pairs, [&](auto const &Pair) { return Pair.first == data->name; });
 				if (name != data->name)
 					pairs.emplace_back(data->name, name);
 				tool.status = name == data->name ? STR("The messenger goes through this cantilever again")
@@ -4909,14 +4883,14 @@ void catenary_editor::render_catenary_ui()
 						// the drops on the beam: where along it they hang, to hang them again on it at its new level
 						std::vector<std::pair<std::size_t, catenary::suspension>> hangers;
 						catenary_gantry_hangers(selected, hangers);
-						glm::dvec3 from, to;
+						glm::dvec3 from;
+						glm::dvec3 to;
 						double bottom{0.0};
 						catenary_gantry_beam(selected, from, to, bottom);
 						std::vector<std::pair<std::size_t, double>> along;
 						for (auto const &[index, data] : hangers)
 						{
-							auto const *pole{catalog->pole(data.pole_type)};
-							if (pole == nullptr || pole->gantry)
+							if (auto const *pole{catalog->pole(data.pole_type)}; pole == nullptr || pole->gantry)
 								continue; // the cantilevers on the masts follow the beam by themselves
 							auto const u{plan_of(to) - plan_of(from)};
 							along.emplace_back(index, std::clamp(glm::dot(plan_of(glm::dvec3{data.pole[0], 0.0, data.pole[2]}) - plan_of(from), u) / std::max(glm::dot(u, u), 1e-9), 0.0, 1.0));
@@ -5068,8 +5042,7 @@ void catenary_editor::render_catenary_ui()
 				// the heights of the masts: their zero is at the rail heads; the foundation head (variants -1...-4) takes the ground.
 				// both together, and each by itself no more than 0.20 m from the other
 				auto const heighten = [&](catenary::gantry const &Changed) {
-					auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
-					if (tool.undo.empty() || last.group != tool.slider_group || tool.slider != 3 || false == last.gantry || last.index != static_cast<std::size_t>(tool.gantry_selected) || false == last.gantry_before.has_value())
+					if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || last.group != tool.slider_group || tool.slider != 3 || false == last.gantry || last.index != static_cast<std::size_t>(tool.gantry_selected) || false == last.gantry_before.has_value())
 					{
 						catenary_change change;
 						change.group = ++tool.group;
@@ -5105,8 +5078,7 @@ void catenary_editor::render_catenary_ui()
 					auto height{static_cast<float>(gantry->points[mast][1])};
 					ImGui::PushItemWidth(120.0f);
 					ImGui::PushID(mast);
-					auto const label{format(STR_C("Mast %d at the height (m)"), mast + 1)};
-					if (ImGui::DragFloat(label.c_str(), &height, 0.01f, -1000.0f, 5000.0f, "%.2f"))
+					if (auto const label{format(STR_C("Mast %d at the height (m)"), mast + 1)}; ImGui::DragFloat(label.c_str(), &height, 0.01f, -1000.0f, 5000.0f, "%.2f"))
 					{
 						auto changed{*gantry};
 						auto const other{gantry->points[1 - mast][1]};
@@ -5134,7 +5106,8 @@ void catenary_editor::render_catenary_ui()
 					change.index = static_cast<std::size_t>(tool.gantry_selected);
 					change.gantry_before = *gantry;
 					tool.undo.push_back(change);
-					glm::dvec3 from, to;
+					glm::dvec3 from;
+					glm::dvec3 to;
 					double bottom{0.0};
 					catenary_gantry_beam(static_cast<std::size_t>(tool.gantry_selected), from, to, bottom);
 					for (std::size_t index = 0; index < catenary_scene_size(); ++index)
@@ -5145,8 +5118,7 @@ void catenary_editor::render_catenary_ui()
 						auto const *pole{catalog->pole(data->pole_type)};
 						auto const point{glm::dvec3{data->pole[0], data->pole[1], data->pole[2]}};
 						auto const u{to - from};
-						auto const t{std::clamp(glm::dot(point - from, u) / std::max(glm::dot(u, u), 1e-9), 0.0, 1.0)};
-						if (pole == nullptr || pole->drop.empty() || glm::distance(point, from + u * t) > 0.3)
+						if (auto const t{std::clamp(glm::dot(point - from, u) / std::max(glm::dot(u, u), 1e-9), 0.0, 1.0)}; pole == nullptr || pole->drop.empty() || glm::distance(point, from + u * t) > 0.3)
 							continue;
 						tool.undo.push_back({tool.group, false, index, *data, std::nullopt, false});
 						auto skinned{*data};
@@ -5182,8 +5154,7 @@ void catenary_editor::render_catenary_ui()
 				if (auto const *beam{tool.gantry_hang == 0 ? catalog->beam(gantry->beam) : nullptr}; beam != nullptr)
 				{
 					ImGui::PushItemWidth(160.0f);
-					auto const automatic{STR("the shortest which fits")};
-					if (ImGui::BeginCombo(STR_C("Drop"), tool.drop_choice.empty() ? automatic.c_str() : tool.drop_choice.c_str()))
+					if (auto const automatic{STR("the shortest which fits")}; ImGui::BeginCombo(STR_C("Drop"), tool.drop_choice.empty() ? automatic.c_str() : tool.drop_choice.c_str()))
 					{
 						if (ImGui::Selectable(automatic.c_str(), tool.drop_choice.empty()))
 							tool.drop_choice.clear();
@@ -5242,7 +5213,8 @@ void catenary_editor::draw_catenary_overlay() const
 	auto const *catalog{catenary_scene_catalog()};
 	for (std::size_t index = 0; index < catenary_gantry_size(); ++index)
 	{
-		glm::dvec3 from, to;
+		glm::dvec3 from;
+		glm::dvec3 to;
 		double bottom{0.0};
 		auto const *gantry{catenary_gantry_get(index)};
 		if (gantry == nullptr || false == catenary_gantry_beam(index, from, to, bottom) || glm::distance(from, camera) > kCatenaryRange)
@@ -5324,8 +5296,10 @@ void catenary_editor::draw_catenary_overlay() const
 				drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), overlay_color::invalid, (anchor->name + "  " + STR("doesn't assemble")).c_str());
 			continue;
 		}
-		glm::dvec3 const face{shape[0][0], shape[0][1], shape[0][2]}, lever{shape[1][0], shape[1][1], shape[1][2]};
-		glm::dvec3 const top{shape[2][0], shape[2][1], shape[2][2]}, bottom{shape[3][0], shape[3][1], shape[3][2]};
+		glm::dvec3 const face{shape[0][0], shape[0][1], shape[0][2]};
+		glm::dvec3 const lever{shape[1][0], shape[1][1], shape[1][2]};
+		glm::dvec3 const top{shape[2][0], shape[2][1], shape[2][2]};
+		glm::dvec3 const bottom{shape[3][0], shape[3][1], shape[3][2]};
 		if (glm::distance(face, camera) > kCatenaryRange)
 			continue;
 		auto const *result{catenary_anchor_result(index)};
@@ -5341,8 +5315,7 @@ void catenary_editor::draw_catenary_overlay() const
 			auto const *pole{catalog != nullptr ? catalog->pole(anchor->pole_type) : nullptr};
 			projection.line(drawlist, foot, foot + glm::dvec3{0.0, pole != nullptr && pole->top > 0.0 ? pole->top : 8.0, 0.0}, colour, width);
 		}
-		ImVec2 point;
-		if (projection.project(lever, point))
+		if (ImVec2 point; projection.project(lever, point))
 			drawlist->AddCircleFilled(point, width + 1.5f, colour);
 		if ((selected || hovered || warned) && projection.project(top + glm::dvec3{0.0, 0.4, 0.0}, head))
 		{
@@ -5416,7 +5389,8 @@ void catenary_editor::draw_catenary_overlay() const
 				bezier const axis{spot.track->m_paths[spot.path]};
 				auto const length{std::max(axis.plan_length(), 1.0)};
 				auto const reach{std::min(120.0 / length, 1.0)};
-				auto const from{std::max(0.0, spot.parameter - reach)}, to{std::min(1.0, spot.parameter + reach)};
+				auto const from{std::max(0.0, spot.parameter - reach)};
+				auto const to{std::min(1.0, spot.parameter + reach)};
 				auto const steps{std::clamp(static_cast<int>((to - from) * length / 2.0), 2, 160)};
 				glm::dvec3 const lift{0.0, kRailTop, 0.0};
 				auto previous{axis.point(from) + lift};
@@ -5452,7 +5426,8 @@ void catenary_editor::draw_catenary_overlay() const
 			{
 				// the counter of the span from the last pole: its length against the recommended and the longest one, and against
 				// the span before (Iet-107 4.6.1.2: neighbouring spans no more than 10 % apart)
-				auto const from{wire_of(*previous)}, to{wire_of(spot.data)};
+				auto const from{wire_of(*previous)};
+				auto const to{wire_of(spot.data)};
 				auto const length{glm::length(plan_of(to) - plan_of(from))};
 				auto const *before{catenary_spot_view(static_cast<std::size_t>(tool.last))};
 				auto radius{track_curve(spot) ? spot.radius : 0.0};
@@ -5507,8 +5482,7 @@ void catenary_editor::catenary_drag_update()
 		catenary_release();
 		return;
 	}
-	auto const &mouse{ImGui::GetIO().MousePos};
-	if (glm::length(glm::vec2{mouse.x, mouse.y} - tool.pressed) <= kDragStart)
+	if (auto const &mouse{ImGui::GetIO().MousePos}; glm::length(glm::vec2{mouse.x, mouse.y} - tool.pressed) <= kDragStart)
 		return;
 	if (tool.dragging == 1)
 	{
@@ -5528,8 +5502,7 @@ void catenary_editor::catenary_drag_update()
 		}
 		auto const *catalog{catenary_scene_catalog()};
 		auto const *own{catalog != nullptr ? catalog->pole(current->pole_type) : nullptr};
-		auto const drop{own != nullptr && false == own->drop.empty()};
-		if (drop || (own != nullptr && own->gantry))
+		if (auto const drop{own != nullptr && false == own->drop.empty()}; drop || (own != nullptr && own->gantry))
 			return; // a drop, or a cantilever on a mast, goes with its gantry
 		spot.curve = tool.bend == 2 || (tool.bend == 0 && spot.radius > 0.0 && spot.radius < kCurveRadius);
 		catenary_compose(spot, tool.clearance, tool.stagger, tool.toward);
@@ -5556,7 +5529,8 @@ void catenary_editor::catenary_drag_update()
 	if (tool.dragging == 2 && false == tool.drag_group.empty() && tool.gantry_selected >= 0)
 	{
 		auto const now{e.cursor_ground()};
-		auto dx{now.x - tool.drag_start.x}, dz{now.z - tool.drag_start.z};
+		auto dx{now.x - tool.drag_start.x};
+		auto dz{now.z - tool.drag_start.z};
 		// held at its distance from the track: the first mast only along the track
 		if (glm::dvec3 place; tool.gantry_snap && tool.drag_axis > 0.0 && catenary_along_track(tool.drag_anchor + glm::dvec3{dx, 0.0, dz}, tool.drag_axis, place))
 		{
@@ -5616,8 +5590,7 @@ void catenary_editor::catenary_anchor_drag()
 	auto target{tool.drag_anchor + glm::dvec3{now.x - tool.drag_start.x, 0.0, now.z - tool.drag_start.z}};
 	// along the track: the same distance from its axis, at the height of its rail heads there
 	glm::dvec3 place;
-	double rail{0.0};
-	if (tool.drag_axis > 0.0 && catenary_along_track(target, tool.drag_axis, place, &rail))
+	if (double rail{0.0}; tool.drag_axis > 0.0 && catenary_along_track(target, tool.drag_axis, place, &rail))
 		target = {place.x, rail, place.z};
 	if (glm::length(plan_of(target) - plan_of(glm::dvec3{anchor->pole[0], anchor->pole[1], anchor->pole[2]})) < 1e-4)
 		return;
@@ -5733,8 +5706,7 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 	auto const selected{static_cast<std::size_t>(tool.gantry_selected)};
 	// the new places of the spans: this one, and in a gantry of many spans the others joined with it
 	std::vector<std::pair<std::size_t, catenary::gantry>> moves;
-	auto const group{gantry_group(selected)};
-	if (group.size() > 1 && (Turn != 0.0 || Square))
+	if (auto const group{gantry_group(selected)}; group.size() > 1 && (Turn != 0.0 || Square))
 	{
 		// turned or squared: the whole gantry around its middle, by the angle this span turns
 		auto const before{plan_of(second) - plan_of(first)};
@@ -5743,7 +5715,8 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 		// around the first mast of the gantry: the first mast of its first span (they're all in one line, at one angle)
 		auto const firstspan{*std::min_element(group.begin(), group.end())};
 		glm::dvec2 const middle{catenary_gantry_get(firstspan)->points[0][0], catenary_gantry_get(firstspan)->points[0][2]};
-		auto const c{std::cos(angle)}, si{std::sin(angle)};
+		auto const c{std::cos(angle)};
+		auto const si{std::sin(angle)};
 		for (auto const span : group)
 		{
 			auto turned{*catenary_gantry_get(span)};
@@ -5768,8 +5741,7 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 			// the spans joined at this mast, and everything joined with them except through this span
 			for (std::size_t other = 0; other < catenary_gantry_size(); ++other)
 			{
-				auto const *candidate{catenary_gantry_get(other)};
-				if (candidate == nullptr || other == selected || false == (same_mast(candidate->points[0], gantry->points[k]) || same_mast(candidate->points[1], gantry->points[k])))
+				if (auto const *candidate{catenary_gantry_get(other)}; candidate == nullptr || other == selected || false == (same_mast(candidate->points[0], gantry->points[k]) || same_mast(candidate->points[1], gantry->points[k])))
 					continue;
 				for (auto const span : gantry_group(other, selected))
 				{
@@ -5786,9 +5758,8 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 			}
 		}
 	}
-	auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
 	// turning in small steps is taken back at once
-	if (Turn == 0.0 || tool.undo.empty() || last.group != tool.slider_group || tool.slider != 4 || false == last.gantry || last.index != selected || false == last.gantry_before.has_value())
+	if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; Turn == 0.0 || tool.undo.empty() || last.group != tool.slider_group || tool.slider != 4 || false == last.gantry || last.index != selected || false == last.gantry_before.has_value())
 	{
 		++tool.group;
 		tool.slider_group = Turn == 0.0 ? 0 : tool.group;
@@ -5863,8 +5834,7 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 	// a cantilever on the pole of an anchor: by any track
 	if (m_catenary.anchor_cantilever >= 0)
 	{
-		catenary_spot spot;
-		if (targeted && catenary_anchor_cantilever_spot(*m_target.track, m_target.path, spot))
+		if (catenary_spot spot; targeted && catenary_anchor_cantilever_spot(*m_target.track, m_target.path, spot))
 		{
 			Intent.track = m_target.track;
 			Intent.path = m_target.path;

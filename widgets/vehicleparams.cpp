@@ -61,11 +61,12 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 
 	if (ImGui::BeginChild("mini", ImVec2(x, y)))
 	{
+		using enum VehicleEnd;
 		ImGui::Image((ImTextureID)(intptr_t)(tex.get_id()), ImVec2(x, y), ImVec2(0, 1), ImVec2(1, 0));
 
-		if (physics.pantographs[VehicleEnd::rear].is_active)
+		if (physics.pantographs[rear].is_active)
 			draw_infobutton("╨╨╨", ImVec2(126, 10));
-		if (physics.pantographs[VehicleEnd::front].is_active)
+		if (physics.pantographs[front].is_active)
 			draw_infobutton("╨╨╨", ImVec2(290, 10));
 
 		if (physics.lowVoltage.IsBatteryOn())
@@ -80,17 +81,17 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 		if (physics.WarningSignal())
 			draw_infobutton(STR_C("horn"), ImVec2(361, 11));
 
-		if (physics.LitLights()[VehicleEnd::front] & light::redmarker_left)
+		if (physics.LitLights()[front] & light::redmarker_left)
 			draw_infobutton("o", ImVec2(490, 71), ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
-		else if (physics.LitLights()[VehicleEnd::front] & light::headlight_left)
+		else if (physics.LitLights()[front] & light::headlight_left)
 			draw_infobutton("O", ImVec2(490, 71), ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 
-		if (physics.LitLights()[VehicleEnd::front] & light::redmarker_right)
+		if (physics.LitLights()[front] & light::redmarker_right)
 			draw_infobutton("o", ImVec2(443, 71), ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
-		else if (physics.LitLights()[VehicleEnd::front] & light::headlight_right)
+		else if (physics.LitLights()[front] & light::headlight_right)
 			draw_infobutton("O", ImVec2(443, 71), ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 
-		if (physics.LitLights()[VehicleEnd::front] & light::headlight_upper)
+		if (physics.LitLights()[front] & light::headlight_upper)
 			draw_infobutton("O", ImVec2(467, 18), ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 	}
 	ImGui::EndChild();

@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -457,6 +456,23 @@ void physics::Vehicle::PowerCouplersVoltage(Coupling const kind, double const ab
 	}
 }
 
+namespace
+{
+// the current a vehicle without a power source of its own draws through the coupler, where the couplers have voltage
+void drawThroughCoupler(power_coupling &coupling, power_coupling const &connectedothercoupling, double const current, int const couplervoltage)
+{
+	if (couplervoltage != 0.0)
+	{
+		// ...ale jest cos na sprzegach:
+		coupling.current = current * coupling.voltage / couplervoltage; // obciążenie rozkladane stosownie do napiec
+		if (true == coupling.is_live)
+		{
+			coupling.current += connectedothercoupling.current;
+		}
+	}
+}
+} // namespace
+
 // the current drawn through the couplers, shared by their voltages, or added to the vehicle's own
 void physics::Vehicle::PowerCouplersCurrent(Coupling const kind, bool const localpowersource)
 {
@@ -488,15 +504,7 @@ void physics::Vehicle::PowerCouplersCurrent(Coupling const kind, bool const loca
 		if (false == localpowersource)
 		{
 			// bez napiecia...
-			if (couplervoltage != 0.0)
-			{
-				// ...ale jest cos na sprzegach:
-				coupling->current = (*totalcurrent + extracurrent) * coupling->voltage / couplervoltage; // obciążenie rozkladane stosownie do napiec
-				if (true == coupling->is_live)
-				{
-					coupling->current += connectedothercoupling->current;
-				}
-			}
+			drawThroughCoupler(*coupling, *connectedothercoupling, *totalcurrent + extracurrent, couplervoltage);
 		}
 		else
 		{
@@ -542,7 +550,6 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 			                                             // TODO: add support for desired voltage selector
 			                         absrevolutions < generator.revolutions_min ?
 			                                             generator.voltage_min * absrevolutions / generator.revolutions_min :
-			                                             //                    absrevolutions > generator.revolutions_max ? generator.voltage_max * absrevolutions / generator.revolutions_max :
 			                                             std::lerp(generator.voltage_min, generator.voltage_max,
 			                                                         std::clamp((absrevolutions - generator.revolutions_min) / (generator.revolutions_max - generator.revolutions_min), 0.0, 1.0))) *
 			                    sign(generator.revolutions);
@@ -600,6 +607,37 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 }
 
+namespace
+{
+// what the valve of a pantograph depends on beside itself
+struct PantographSupply
+{
+	physics::LowVoltageSupply const &lowVoltage;
+	physics::PantographCircuit const &pantographCircuit;
+	physics::LineBreaker const &lineBreaker;
+	bool airValveActive; // the valve of the air of the pantographs
+};
+
+// the valve of the pantograph, and whether the pantograph works with it
+void updatePantograph(physics::basic_pantograph &pantograph, bool const pantographexists, PantographSupply const &supply)
+{
+	using enum start_t;
+
+	auto &valve{pantograph.valve};
+	auto const lowvoltagepower{valve.solenoid ? supply.lowVoltage.Is24vAvailable() || supply.lowVoltage.Is110vAvailable() : true};
+	auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
+	auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
+
+	valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
+	                  && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state, without it just pass through
+	                  && (manualcontrol && lowvoltagepower ? false == supply.pantographCircuit.AllDown() : true) &&
+	                  (supply.lineBreaker.IsClosed() || false == supply.lineBreaker.config.pantographsRequireIt) // fed through the closed line breaker, where it comes first
+	                  && (valve.is_active || (manualcontrol && lowvoltagepower && valve.is_enabled) || (autostart && lowvoltagepower)); // shouldn't ever get this far but, eh
+
+	pantograph.is_active = valve.is_active && supply.airValveActive && pantographexists;
+}
+} // namespace
+
 void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 {
 	using enum start_t;
@@ -620,38 +658,36 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 	size_t pant_id = 0;
 	for (auto &pantograph : pantographs)
 	{
-
-		auto &valve{pantograph.valve};
-		auto const lowvoltagepower{valve.solenoid ? lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable() : true};
-		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
-		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
-
-		valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
-		                  && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state, without it just pass through
-		                  && (manualcontrol && lowvoltagepower ? false == pantographCircuit.AllDown() : true) &&
-		                  (lineBreaker.IsClosed() || false == lineBreaker.config.pantographsRequireIt) // fed through the closed line breaker, where it comes first
-		                  && (valve.is_active || (manualcontrol && lowvoltagepower && valve.is_enabled) || (autostart && lowvoltagepower)); // shouldn't ever get this far but, eh
-
 		auto const pantographexists{EnginePowerSource.SourceType == TPowerSource::CurrentCollector && EnginePowerSource.CollectorParameters.PhysicalLayout & 1 << pant_id};
 
-		pantograph.is_active = valve.is_active && pantographAir.valve.is_active && pantographexists;
+		updatePantograph(pantograph, pantographexists, {lowVoltage, pantographCircuit, lineBreaker, pantographAir.valve.is_active});
 
 		pant_id++;
 	}
 }
 
-// the genset of a dual-mode vehicle: started on request with the battery on, it cranks for start_time, then runs at
-// idle and up to full revolutions with the traction demand; stopped, it coasts down. regulated voltage from idle up
-void physics::Vehicle::GensetCheck(double const Deltatime)
+namespace
 {
-	if (false == Genset.fitted())
+// the share of its power at the present revolutions a running genset burns fuel for idling, and the density of the
+// fuel [g/l], as LoadFIZ_DList() takes it for NomFuelConsRate
+constexpr double gensetIdleFuelShare{0.08};
+constexpr double gensetFuelDensity{850.0};
+
+// a running or cranking genset still asked to run, with its tank emptied under it (GensetFuel 0, say), stops as one
+// that ran dry does: with the fuel fault, which holds it until the start request is taken back. Returns whether it did
+bool gensetLostFuel(physics::genset_device &Genset, bool const Asked)
+{
+	if (false == Asked || Genset.fault != physics::genset_device::fault_t::none || Genset.has_fuel() || false == (Genset.is_active || Genset.is_cranking))
 	{
-		return;
+		return false;
 	}
-	auto &genset{Genset};
-	auto const wasactive{genset.is_active};
-	auto const lowvoltagepower{lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()};
-	auto const requested{lowvoltagepower && false == genset.is_disabled && (genset.start_type == start_t::automatic ? GensetSelected() : genset.is_enabled)};
+	Genset.fault = physics::genset_device::fault_t::fuel;
+	return true;
+}
+
+// started on request, the genset cranks for its start time, then runs; not requested it stops
+void gensetStartStop(physics::genset_device &genset, bool const requested, double const deltatime)
+{
 	if (false == requested)
 	{
 		genset.is_active = false;
@@ -661,35 +697,106 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	else if (false == genset.is_active)
 	{
 		genset.is_cranking = true;
-		genset.timer += Deltatime;
+		genset.timer += deltatime;
 		if (genset.timer >= genset.start_time)
 		{
 			genset.is_cranking = false;
 			genset.is_active = true;
 		}
 	}
-	// revolutions: the start brings them up to idle in start_time; running they follow the traction demand, stopped
-	// they coast down to 0, both with the time constant spinup_time
+}
+
+// the revolutions of the genset by the given traction demand (0-1)
+void gensetRevolutions(physics::genset_device &genset, bool const wasactive, double const demand, double const deltatime)
+{
 	if (genset.is_cranking)
 	{
+		genset.target = genset.revolutions_idle;
 		genset.revolutions = std::max(genset.revolutions, genset.revolutions_idle * std::min(1.0, genset.timer / std::max(genset.start_time, 0.01)));
 	}
 	else if (genset.is_active && false == wasactive)
 	{
+		genset.target = genset.revolutions_idle;
 		genset.revolutions = std::max(genset.revolutions, genset.revolutions_idle);
 	}
 	else
 	{
-		auto const demand{GensetSelected() && lineBreaker.IsClosed() ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
 		auto const target{genset.is_active ? genset.revolutions_idle + (genset.revolutions_max - genset.revolutions_idle) * demand : 0.0};
-		genset.revolutions += (target - genset.revolutions) * std::min(1.0, Deltatime / genset.spinup_time);
+		genset.target = target;
+		genset.revolutions += (target - genset.revolutions) * std::min(1.0, deltatime / genset.spinup_time);
 		if (genset.revolutions < 0.001)
 		{
 			genset.revolutions = 0.0;
 		}
 	}
+}
+
+// the voltage of the genset, the power it gives of what the traction takes of it [kW], and the fuel it burns for that.
+// Returns whether its tank ran dry in the step
+bool gensetOutput(physics::genset_device &genset, bool const feedstraction, double const tractionpower, double const deltatime)
+{
 	// no excitation while cranking; running or coasting down, regulated from idle up, proportional below it
 	genset.voltage = genset.is_cranking ? 0.0 : genset.voltage_nominal * std::clamp(genset.revolutions / genset.revolutions_idle, 0.0, 1.0);
+	// what it gives: the traction of its own vehicle on the genset (by the current of the step before), at most its
+	// power at the present revolutions. what the cars it feeds through the high voltage line take isn't counted
+	genset.output = feedstraction && genset.is_active ? std::clamp(tractionpower, 0.0, genset.available_power()) : 0.0;
+	// the fuel: by what it gives, and at least what it burns idling
+	genset.fuel_flow = genset.is_active ? genset.fuel_rate * std::max(genset.output, gensetIdleFuelShare * genset.available_power()) / gensetFuelDensity : 0.0;
+	auto const burnt{genset.fuel_flow * deltatime / 3600.0};
+	genset.fuel_used += burnt;
+	if (genset.has_tank())
+	{
+		genset.fuel_level = std::max(0.0, genset.fuel_level - burnt);
+		if (genset.fuel_level <= 0.0 && genset.is_active)
+		{
+			// ran dry: it coasts down from the next step, and the undervoltage trip opens the line breaker
+			genset.fault = physics::genset_device::fault_t::fuel;
+			genset.is_active = false;
+			return true;
+		}
+	}
+	return false;
+}
+} // namespace
+
+// the genset of a dual-mode vehicle: started on request with the battery on, it cranks for start_time, then runs at
+// idle and up to full revolutions with the traction demand; stopped, it coasts down. regulated voltage from idle up.
+// it burns fuel by what it gives, and with a tank it stops when the tank runs dry, until it's asked to start again
+void physics::Vehicle::GensetCheck(double const Deltatime)
+{
+	if (false == Genset.fitted())
+	{
+		return;
+	}
+	auto &genset{Genset};
+	auto const wasactive{genset.is_active};
+	auto const lowvoltagepower{lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()};
+	auto const asked{lowvoltagepower && false == genset.is_disabled && (genset.start_type == start_t::automatic ? GensetSelected() : genset.is_enabled)};
+	// a fault holds it stopped until the start request is taken back (the switch off, or the selector away from it
+	// where it starts on its own), with fuel in the tank again
+	if (genset.fault != genset_device::fault_t::none && false == asked && genset.has_fuel())
+	{
+		genset.fault = genset_device::fault_t::none;
+	}
+	if (gensetLostFuel(genset, asked))
+	{
+		WriteLog("Genset of " + Name + ": out of fuel");
+	}
+	auto const requested{asked && genset.fault == genset_device::fault_t::none && genset.has_fuel()};
+	gensetStartStop(genset, requested, Deltatime);
+	// revolutions: the start brings them up to idle in start_time; running they follow the traction demand, stopped
+	// they coast down to 0, both with the time constant spinup_time
+	auto const feedstraction{GensetSelected() && lineBreaker.IsClosed()};
+	auto const demand{feedstraction ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
+	gensetRevolutions(genset, wasactive, demand, Deltatime);
+	if (gensetOutput(genset, feedstraction, 0.001 * EngineVoltage * Itot, Deltatime))
+	{
+		WriteLog("Genset of " + Name + ": out of fuel");
+	}
+	// its smoke, by the fill of a diesel engine which the smoke sources of the model take. No diesel engine here to
+	// share it with: the vehicle's setup drops GensetPower on anything but an induction motor vehicle fed from the line
+	// (physics::Vehicle::CheckLocomotiveParameters()), so no drive of its own works out this fill
+	diesel.fill = genset.smoke_fill();
 
 	if (genset.is_active != wasactive)
 	{
@@ -932,6 +1039,18 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 	}
 
 	return Genset.is_enabled != initialstate;
+}
+
+// the fuel in the tank of the genset of a dual-mode vehicle, as a scenery sets it (GensetFuel); false without a genset
+// or without a tank. a genset which ran dry starts again once it's asked to anew
+bool physics::Vehicle::GensetFuel(double const Litres)
+{
+	if (false == Genset.fitted() || false == Genset.has_tank())
+	{
+		return false;
+	}
+	Genset.fuel_level = std::clamp(Litres, 0.0, Genset.fuel_capacity);
+	return true;
 }
 
 // the voltage of the vehicle's own source the traction selector picks: the catenary through the pantographs, or the

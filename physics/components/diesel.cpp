@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -112,12 +111,6 @@ void physics::Vehicle::OilPumpCheck(double const Timestep)
 // water pump breaker state toggle
 bool physics::Vehicle::WaterPumpBreakerSwitch(bool State, range_t const Notify)
 {
-	/*
-	    if( FuelPump.start_type == start::automatic ) {
-	        // automatic fuel pump ignores 'manual' state commands
-	        return false;
-	    }
-	*/
 	bool const initialstate{WaterPump.breaker};
 
 	WaterPump.breaker = State;
@@ -365,7 +358,6 @@ void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment
 void physics::Vehicle::DieselElectricTractionForce(double tmp)
 {
 	double PosRatio;
-	//       tmpV:=V*CabActive*DirActive;
 	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute}; //*CabActive*DirActive;
 	auto tempUmax = 0.0;
 	auto tempImax = 0.0;
@@ -543,15 +535,8 @@ void physics::Vehicle::DieselElectricGenerator(double const tmp, double const te
 	}
 
 	EnginePower = EngineVoltage * Im / 1000.0;
-	/*
-	                // power curve drop
-	                // NOTE: disabled for the time being due to side-effects
-	                if( ( tmpV > 1 ) && ( EnginePower < tmp ) ) {
-	                    ft = std::lerp(
-	                        ft, EnginePower / tmp,
-	                        std::clamp( tmpV - 1.0, 0.0, 1.0 ) );
-	                }
-	*/
+	// not done for now due to side effects: a power curve drop, ft = lerp(ft, EnginePower / tmp, clamp(tmpV - 1, 0, 1))
+	// while tmpV > 1 and EnginePower < tmp
 }
 
 // the current of a diesel-electric vehicle's traction motors giving the moment [N m] of one motor
@@ -663,7 +648,7 @@ bool physics::Vehicle::dizel_EngageSwitch(double state)
 // *************************************************************************************************
 bool physics::Vehicle::dizel_EngageChange(double dt)
 {
-	double engagespeed = 0; // OK:boolean;
+	double engagespeed = 0;
 	bool DEC;
 
 	DEC = false;
@@ -680,14 +665,11 @@ bool physics::Vehicle::dizel_EngageChange(double dt)
 			DEC = true;
 			diesel.clutchPressure = diesel.clutchState;
 		}
-		// else OK:=false; //już jest false
 	}
 	else
 	{
 		diesel.clutchPressure = diesel.clutchPressure + engagespeed * dt * (diesel.clutchState - diesel.clutchPressure);
-		// OK:=false;
 	}
-	// dizel_EngageChange:=OK;
 	return DEC;
 }
 
@@ -854,10 +836,8 @@ bool physics::Vehicle::dizel_StartupCheck()
 	if (false == FuelPump.is_active || (EngineType == TEngineType::DieselEngine && RList[mainCtrlPos].R == 0.0))
 	{
 		engineisready = false;
-		//        if( FuelPump.start_type == start_t::manual ) {
-		// with manual pump control startup procedure is done only once per starter switch press
+		// the startup procedure is done once per starter switch press, whatever the fuel pump control (the manual-only check was dropped)
 		diesel.startupRequested = false;
-		//        }
 	}
 	// test the oil pump
 	if (false == OilPump.is_active || OilPump.pressure < OilPump.pressure_minimum)
@@ -1064,6 +1044,171 @@ double physics::Vehicle::dizel_GovernorRevolutions(int const mcp, double &realfi
 	return nreg;
 }
 
+namespace
+{
+
+// the moment of the engine and those its clutches hold, as dizel_Momentum() works them out
+struct ClutchMoments
+{
+	double engine{0.0}; // of the engine, less what it takes to turn it
+	double clutch{0.0}; // the main clutch (the gearbox)
+	double lockup{0.0}; // the lockup clutch of the torque converter
+	double hydro{0.0}; // the torque converter gives
+};
+
+// the moment of the engine at its revolutions and fill, by its table or the approximation without one
+double engineMoment(DieselEngine &diesel, double const enrot, double const fill)
+{
+	if (diesel.momentTable.size() > 1)
+	{
+		return TableInterpolation(diesel.momentTable, enrot) * fill - diesel.standingMoment;
+	}
+	return (diesel.maxMoment - (diesel.maxMoment - diesel.maxRevolutionsMoment) * square((enrot - diesel.maxMomentRevolutions) / (diesel.maxMomentRevolutions - diesel.maxRevolutions))) * fill - diesel.standingMoment;
+}
+
+// the clutches slip: the moment they pass on to the gearbox, and the revolutions of the engine after the step
+double slippingMoment(DieselEngine &diesel, TorqueConverter &torqueConverter, double &enrot, ClutchMoments const &moments, double const n, double const dt)
+{
+	double enMoment = 0;
+	double gearMoment = 0;
+	diesel.clutchSlip = enrot - diesel.previousRevolutions;
+
+	if (moments.clutch > moments.lockup)
+	{
+		if (moments.clutch > moments.lockup + abs(moments.hydro))
+		{
+			torqueConverter.revolutionsOut = n;
+			gearMoment = moments.lockup + abs(moments.hydro) * sign(diesel.clutchSlip);
+			enMoment = moments.engine - (moments.lockup + abs(torqueConverter.torqueIn)) * sign(diesel.clutchSlip);
+		}
+		else
+		{
+			torqueConverter.revolutionsOut = enrot - (n - enrot) * (moments.clutch - moments.lockup) / moments.hydro; // slizganie proporcjonalne, zeby przetwornik nadrabial
+			gearMoment = moments.clutch * sign(diesel.clutchSlip);
+			enMoment = moments.engine - gearMoment;
+		}
+	}
+	else
+	{
+		torqueConverter.revolutionsOut = enrot;
+		gearMoment = moments.clutch*sign(diesel.clutchSlip);
+		enMoment = moments.engine - gearMoment;
+	}
+	double const eps = enMoment / diesel.shaftInertia;
+	double newn = enrot + eps * dt;
+	if ((newn - n) * (enrot - diesel.previousRevolutions) < 0 && moments.clutch > 0.1) // przejscie przez zero - slizgalo sie i przestało
+		newn = n;
+	if (newn * enrot <= 0 && eps * enrot < 0) // przejscie przez zero obrotow
+		newn = 0;
+	enrot = newn;
+	return gearMoment;
+}
+
+// the clutches hold: the whole moment goes on to the gearbox, the engine follows it as far as the clutches make it
+double heldMoment(DieselEngine &diesel, TorqueConverter const &torqueConverter, double &enrot, ClutchMoments const &moments, double const n, double const dt)
+{
+	diesel.clutchSlip = 0;
+	double const enrot_min = enrot - (std::min(moments.clutch, moments.lockup + abs(torqueConverter.torqueIn)) - moments.engine) / diesel.shaftInertia * dt;
+	double const enrot_max = enrot + (std::min(moments.clutch, moments.lockup + abs(torqueConverter.torqueIn)) + moments.engine) / diesel.shaftInertia * dt;
+	enrot = safe_clamp(n, enrot_min, enrot_max);
+	return moments.engine;
+}
+
+// the moment the clutches pass on to the gearbox, and the revolutions of the engine after the step
+double clutchedMoment(DieselEngine &diesel, TorqueConverter &torqueConverter, double &enrot, ClutchMoments const &moments, double const n, double const dt)
+{
+	// sprawdzanie dociskow poszczegolnych sprzegiel
+	if (abs(moments.engine) > std::min(moments.clutch, moments.lockup + abs(torqueConverter.torqueIn)) || abs(diesel.previousRevolutions - enrot) > 0.1) // slizga sie z powodu roznic predkosci albo przekroczenia momentu
+	{
+		return slippingMoment(diesel, torqueConverter, enrot, moments, n, dt);
+	}
+	// nie slizga sie (jeszcze)
+	return heldMoment(diesel, torqueConverter, enrot, moments, n, dt);
+}
+
+// the specific heat of the cooling water in dizel_Heat()
+constexpr double Cw{4.189};
+constexpr int kurek07{1}; // unknown/unimplemented device TBD, TODO: identify and implement?
+
+// what the water circuits of the cooling take of the vehicle in a step of dizel_Heat()
+struct CoolingStep
+{
+	double dt{0.0};
+	double rpm{0.0}; // of the engine
+	double velocity{0.0}; // of the vehicle [km/h]
+	bool fansPowered{false}; // the line breaker closed and the battery up: the fans may run
+};
+
+// the fluids too cold or too hot for the engine, each with the hysteresis of its thermostat, and the malfunction flag
+void updateTemperatureFlags(EngineHeat &heat, bool const lineBreakerClosed)
+{
+	heat.water.is_cold = heat.water.config.temp_min > 0 && heat.temperatura1 < heat.water.config.temp_min - (lineBreakerClosed ? 5 : 0);
+	heat.water.is_hot = heat.water.config.temp_max > 0 && heat.temperatura1 > heat.water.config.temp_max - (heat.water.is_hot ? 8 : 0);
+	heat.water_aux.is_cold = heat.water_aux.config.temp_min > 0 && heat.temperatura2 < heat.water_aux.config.temp_min - (lineBreakerClosed ? 5 : 0);
+	heat.water_aux.is_hot = heat.water_aux.config.temp_max > 0 && heat.temperatura2 > heat.water_aux.config.temp_max - (heat.water_aux.is_hot ? 8 : 0);
+	heat.oil.is_cold = heat.oil.config.temp_min > 0 && heat.To < heat.oil.config.temp_min - (lineBreakerClosed ? 5 : 0);
+	heat.oil.is_hot = heat.oil.config.temp_max > 0 && heat.To > heat.oil.config.temp_max - (heat.oil.is_hot ? 8 : 0);
+	// engine overheat check
+	heat.engine_is_hot = heat.engine_max_temp > 0 && heat.Ts > heat.engine_max_temp - (heat.engine_is_hot ? 8 : 0);
+
+	auto const PT = false == heat.water.is_cold && false == heat.water.is_hot && false == heat.water_aux.is_cold && false == heat.water_aux.is_hot &&
+	                false == heat.oil.is_cold && false == heat.oil.is_hot && false == heat.engine.is_hot /* && ( false == awaria_termostatow ) */
+	    /* || PTp */;
+	auto const PPT = false == PT /* && ( false == PPTp ) */;
+	heat.PA = /* ( ( !zamkniecie or niedomkniecie ) and !WBD ) || */ PPT /* || nurnik || ( woda < 7 ) */;
+}
+
+// the auxiliary water circuit: its fan and shutters, the heat it takes from the oil and gives off
+void auxiliaryWaterCircuit(EngineHeat &heat, CoolingStep const &step, double const gw2, bool const circuitsLinked)
+{
+	// auxiliary water circuit setup
+	heat.water_aux.is_warm = true == heat.cooling ||
+	                         (step.fansPowered && heat.water_aux.config.temp_cooling > 0 && heat.temperatura2 > heat.water_aux.config.temp_cooling - (heat.water_aux.is_warm ? 8 : 0));
+	auto const PTC2{(heat.water_aux.is_warm /*or PTC2p*/ ? 1 : 0)};
+	heat.rpmwz2 = static_cast<float>(PTC2 * (heat.fan_speed >= 0 ? step.rpm * heat.fan_speed : heat.fan_speed * -1));
+	heat.zaluzje2 = heat.water_aux.config.shutters ? PTC2 == 1 : true; // no shutters is an equivalent to having them open
+	auto const zaluzje2{(heat.zaluzje2 ? 1 : 0)};
+	// auxiliary water circuit heat transfer values
+	auto const kf2{kurek07 * (heat.kw * (0.3 + 0.7 * zaluzje2) * heat.rpmw2 + heat.kv * (0.3 + 0.7 * zaluzje2) * step.velocity / 3.6) + 2};
+	auto const dTs2{heat.kfo2 * (heat.To - heat.Tsr2) / (gw2 * Cw)};
+	// przy otwartym kurku B ma³y obieg jest dogrzewany przez du¿y - stosujemy przy korzystaniu z podgrzewacza oraz w zimie
+	auto const Qch2{-kf2 * (heat.Tsr2 - heat.Te) + 80 * (true == circuitsLinked ? 1 : 0) * (heat.Twy - heat.Tsr2)};
+	auto const dTch2{Qch2 / (gw2 * Cw)};
+	// auxiliary water circuit heat transfers finalization
+	// NOTE: since primary circuit doesn't read data from the auxiliary one, we can pretty safely finalize auxiliary updates before touching the primary circuit
+	auto const Twe2{heat.Twy2 + dTch2 * step.dt};
+	heat.Twy2 = static_cast<float>(Twe2 + dTs2 * step.dt);
+	heat.Tsr2 = static_cast<float>(0.5 * (heat.Twy2 + Twe2));
+	heat.temperatura2 = heat.Twy2;
+}
+
+// the primary water circuit: its flow, its fan and shutters, the heat it takes from the engine and gives off
+void primaryWaterCircuit(EngineHeat &heat, CoolingStep const &step, double const gw, int const Qp)
+{
+	// primary water circuit setup
+	heat.water.is_flowing = heat.water.config.temp_flow < 0 || heat.temperatura1 > heat.water.config.temp_flow - (heat.water.is_flowing ? 5 : 0);
+	auto const obieg{(heat.water.is_flowing ? 1 : 0)};
+	heat.water.is_warm =
+	    true == heat.cooling || (step.fansPowered && heat.water.config.temp_cooling > 0 && heat.temperatura1 > heat.water.config.temp_cooling - (heat.water.is_warm ? 8 : 0));
+	auto const PTC1{(heat.water.is_warm /*or PTC1p*/ ? 1 : 0)};
+	heat.rpmwz = static_cast<float>(PTC1 * (heat.fan_speed >= 0 ? step.rpm * heat.fan_speed : heat.fan_speed * -1));
+	heat.zaluzje1 = heat.water.config.shutters ? PTC1 == 1 : true; // no shutters is an equivalent to having them open
+	auto const zaluzje1{(heat.zaluzje1 ? 1 : 0)};
+	// primary water circuit heat transfer values
+	auto const kf{obieg * kurek07 * (heat.kw * (0.3 + 0.7 * zaluzje1) * heat.rpmw + heat.kv * (0.3 + 0.7 * zaluzje1) * step.velocity / 3.6 + 3) + 2};
+	auto const dTs{(heat.auxiliary_water_circuit ? heat.kfs * (heat.Ts - heat.Tsr) / (gw * Cw) :
+	                                               (heat.kfs * (heat.Ts - heat.Tsr) + heat.kfo2 * (heat.To - heat.Tsr)) / (gw * Cw))};
+	auto const Qch{-kf * (heat.Tsr - heat.Te) + Qp};
+	auto const dTch{Qch / (gw * Cw)};
+	// primary water circuit heat transfers finalization
+	auto const Twe{heat.Twy + dTch * step.dt};
+	heat.Twy = static_cast<float>(Twe + dTs * step.dt);
+	heat.Tsr = static_cast<float>(0.5 * (heat.Twy + Twe));
+	heat.temperatura1 = heat.Twy;
+}
+
+} // namespace
+
 // *************************************************************************************************
 // Q: 20160715
 // Oblicza moment siły wytwarzany przez silnik spalinowy
@@ -1071,10 +1216,7 @@ double physics::Vehicle::dizel_GovernorRevolutions(int const mcp, double &realfi
 double physics::Vehicle::dizel_Momentum(double Fill, double n, double dt)
 { // liczy moment sily wytwarzany przez silnik spalinowy}
 	double Moment = 0;
-	double enMoment = 0;
 	double gearMoment = 0;
-	double eps = 0;
-	double newn = 0;
 	double friction = 0;
 	double TorqueH = 0;
 	double TorqueL = 0;
@@ -1088,14 +1230,7 @@ double physics::Vehicle::dizel_Momentum(double Fill, double n, double dt)
 
 	if (enrot > 0)
 	{
-		if (diesel.momentTable.size() > 1)
-		{
-			Moment = TableInterpolation(diesel.momentTable, enrot) * Fill - diesel.standingMoment;
-		}
-		else
-		{
-			Moment = (diesel.maxMoment - (diesel.maxMoment - diesel.maxRevolutionsMoment) * square((enrot - diesel.maxMomentRevolutions) / (diesel.maxMomentRevolutions - diesel.maxRevolutions))) * Fill - diesel.standingMoment;
-		}
+		Moment = engineMoment(diesel, enrot, Fill);
 		motorMoment = Moment;
 		diesel.fuelConsumptionActual = diesel.fuelConsumption * enrot * Fill;
 		diesel.fuelConsumedTotal += diesel.fuelConsumptionActual * dt / 3600.0;
@@ -1134,48 +1269,8 @@ double physics::Vehicle::dizel_Momentum(double Fill, double n, double dt)
 		TorqueL = 1 + TorqueC * 2; // zabezpieczenie, polaczenie trwale
 	}
 
-	// sprawdzanie dociskow poszczegolnych sprzegiel
-	if (abs(Moment) > std::min(TorqueC, TorqueL + abs(torqueConverter.torqueIn)) || abs(diesel.previousRevolutions - enrot) > 0.1) // slizga sie z powodu roznic predkosci albo przekroczenia momentu
-	{
-		diesel.clutchSlip = enrot - diesel.previousRevolutions;
-
-		if (TorqueC > TorqueL)
-		{
-			if (TorqueC > TorqueL + abs(TorqueH))
-			{
-				torqueConverter.revolutionsOut = n;
-				gearMoment = TorqueL + abs(TorqueH) * sign(diesel.clutchSlip);
-				enMoment = Moment - (TorqueL + abs(torqueConverter.torqueIn)) * sign(diesel.clutchSlip);
-			}
-			else
-			{
-				torqueConverter.revolutionsOut = enrot - (n - enrot) * (TorqueC - TorqueL) / TorqueH; // slizganie proporcjonalne, zeby przetwornik nadrabial
-				gearMoment = TorqueC * sign(diesel.clutchSlip);
-				enMoment = Moment - gearMoment;
-			}
-		}
-		else
-		{
-			torqueConverter.revolutionsOut = enrot;
-			gearMoment = TorqueC*sign(diesel.clutchSlip);
-			enMoment = Moment - gearMoment;
-		}
-		eps = enMoment / diesel.shaftInertia;
-		newn = enrot + eps * dt;
-		if ((newn - n) * (enrot - diesel.previousRevolutions) < 0 && TorqueC > 0.1) // przejscie przez zero - slizgalo sie i przestało
-			newn = n;
-		if (newn * enrot <= 0 && eps * enrot < 0) // przejscie przez zero obrotow
-			newn = 0;
-		enrot = newn;
-	}
-	else // nie slizga sie (jeszcze)
-	{
-		diesel.clutchSlip = 0;
-		gearMoment = Moment;
-		double enrot_min = enrot - (std::min(TorqueC, TorqueL + abs(torqueConverter.torqueIn)) - Moment) / diesel.shaftInertia * dt;
-		double enrot_max = enrot + (std::min(TorqueC, TorqueL + abs(torqueConverter.torqueIn)) + Moment) / diesel.shaftInertia * dt;
-		enrot = safe_clamp(n, enrot_min, enrot_max);
-	}
+	ClutchMoments const moments{Moment, TorqueC, TorqueL, TorqueH};
+	gearMoment = clutchedMoment(diesel, torqueConverter, enrot, moments, n, dt);
 	if (retarder.present && retarder.placement == 1)
 		gearMoment -= dizel_MomentumRetarder(torqueConverter.revolutionsOut, dt);
 
@@ -1335,7 +1430,6 @@ void physics::Vehicle::dizel_Heat(double const dt)
 
 	auto const qs{44700.0};
 	auto const Cs{11000.0};
-	auto const Cw{4.189};
 	auto const Co{1.885};
 	auto const gwmin{400.0};
 	auto const gwmax{4000.0};
@@ -1355,20 +1449,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	auto const gw2 = engineon * std::lerp(gwmin2, gwmax2, revolutionsfactor) + waterpump * 1000 + engineoff * 200;
 	auto const gwO = std::lerp(gwmin, gwmax, revolutionsfactor);
 
-	diesel.heat.water.is_cold = diesel.heat.water.config.temp_min > 0 && diesel.heat.temperatura1 < diesel.heat.water.config.temp_min - (lineBreaker.IsClosed() ? 5 : 0);
-	diesel.heat.water.is_hot = diesel.heat.water.config.temp_max > 0 && diesel.heat.temperatura1 > diesel.heat.water.config.temp_max - (diesel.heat.water.is_hot ? 8 : 0);
-	diesel.heat.water_aux.is_cold = diesel.heat.water_aux.config.temp_min > 0 && diesel.heat.temperatura2 < diesel.heat.water_aux.config.temp_min - (lineBreaker.IsClosed() ? 5 : 0);
-	diesel.heat.water_aux.is_hot = diesel.heat.water_aux.config.temp_max > 0 && diesel.heat.temperatura2 > diesel.heat.water_aux.config.temp_max - (diesel.heat.water_aux.is_hot ? 8 : 0);
-	diesel.heat.oil.is_cold = diesel.heat.oil.config.temp_min > 0 && diesel.heat.To < diesel.heat.oil.config.temp_min - (lineBreaker.IsClosed() ? 5 : 0);
-	diesel.heat.oil.is_hot = diesel.heat.oil.config.temp_max > 0 && diesel.heat.To > diesel.heat.oil.config.temp_max - (diesel.heat.oil.is_hot ? 8 : 0);
-	// engine overheat check
-	diesel.heat.engine_is_hot = diesel.heat.engine_max_temp > 0 && diesel.heat.Ts > diesel.heat.engine_max_temp - (diesel.heat.engine_is_hot ? 8 : 0);
-
-	auto const PT = false == diesel.heat.water.is_cold && false == diesel.heat.water.is_hot && false == diesel.heat.water_aux.is_cold && false == diesel.heat.water_aux.is_hot &&
-	                false == diesel.heat.oil.is_cold && false == diesel.heat.oil.is_hot && false == diesel.heat.engine.is_hot /* && ( false == awaria_termostatow ) */
-	    /* || PTp */;
-	auto const PPT = false == PT /* && ( false == PPTp ) */;
-	diesel.heat.PA = /* ( ( !zamkniecie or niedomkniecie ) and !WBD ) || */ PPT /* || nurnik || ( woda < 7 ) */;
+	updateTemperatureFlags(diesel.heat, lineBreaker.IsClosed());
 
 	// engine heat transfers
 	auto const Ge{engineon * (0.21 * diesel.heat.powerfactor * EnginePower + 12) / 3600};
@@ -1394,52 +1475,12 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	*/
 	auto const Qp = (true == WaterHeater.is_active && true == WaterPump.is_active && diesel.heat.Twy < 60 && diesel.heat.Twy2 < 60 ? 1 : 0) * 1000;
 
-	auto const kurek07{1}; // unknown/unimplemented device TBD, TODO: identify and implement?
-
+	CoolingStep const step{dt, rpm, Vel, true == lineBreaker.IsClosed() && lowVoltage.BatteryVoltage() > 0.75 * lowVoltage.config.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */};
 	if (true == diesel.heat.auxiliary_water_circuit)
 	{
-		// auxiliary water circuit setup
-		diesel.heat.water_aux.is_warm = true == diesel.heat.cooling ||
-		                               (true == lineBreaker.IsClosed() && lowVoltage.BatteryVoltage() > 0.75 * lowVoltage.config.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
-		                                && diesel.heat.water_aux.config.temp_cooling > 0 && diesel.heat.temperatura2 > diesel.heat.water_aux.config.temp_cooling - (diesel.heat.water_aux.is_warm ? 8 : 0));
-		auto const PTC2{(diesel.heat.water_aux.is_warm /*or PTC2p*/ ? 1 : 0)};
-		diesel.heat.rpmwz2 = static_cast<float>(PTC2 * (diesel.heat.fan_speed >= 0 ? rpm * diesel.heat.fan_speed : diesel.heat.fan_speed * -1));
-		diesel.heat.zaluzje2 = diesel.heat.water_aux.config.shutters ? PTC2 == 1 : true; // no shutters is an equivalent to having them open
-		auto const zaluzje2{(diesel.heat.zaluzje2 ? 1 : 0)};
-		// auxiliary water circuit heat transfer values
-		auto const kf2{kurek07 * (diesel.heat.kw * (0.3 + 0.7 * zaluzje2) * diesel.heat.rpmw2 + diesel.heat.kv * (0.3 + 0.7 * zaluzje2) * Vel / 3.6) + 2};
-		auto const dTs2{diesel.heat.kfo2 * (diesel.heat.To - diesel.heat.Tsr2) / (gw2 * Cw)};
-		// przy otwartym kurku B ma³y obieg jest dogrzewany przez du¿y - stosujemy przy korzystaniu z podgrzewacza oraz w zimie
-		auto const Qch2{-kf2 * (diesel.heat.Tsr2 - diesel.heat.Te) + 80 * (true == waterCircuitsLink ? 1 : 0) * (diesel.heat.Twy - diesel.heat.Tsr2)};
-		auto const dTch2{Qch2 / (gw2 * Cw)};
-		// auxiliary water circuit heat transfers finalization
-		// NOTE: since primary circuit doesn't read data from the auxiliary one, we can pretty safely finalize auxiliary updates before touching the primary circuit
-		auto const Twe2{diesel.heat.Twy2 + dTch2 * dt};
-		diesel.heat.Twy2 = static_cast<float>(Twe2 + dTs2 * dt);
-		diesel.heat.Tsr2 = static_cast<float>(0.5 * (diesel.heat.Twy2 + Twe2));
-		diesel.heat.temperatura2 = diesel.heat.Twy2;
+		auxiliaryWaterCircuit(diesel.heat, step, gw2, waterCircuitsLink);
 	}
-	// primary water circuit setup
-	diesel.heat.water.is_flowing = diesel.heat.water.config.temp_flow < 0 || diesel.heat.temperatura1 > diesel.heat.water.config.temp_flow - (diesel.heat.water.is_flowing ? 5 : 0);
-	auto const obieg{(diesel.heat.water.is_flowing ? 1 : 0)};
-	diesel.heat.water.is_warm =
-	    true == diesel.heat.cooling || (true == lineBreaker.IsClosed() && lowVoltage.BatteryVoltage() > 0.75 * lowVoltage.config.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
-	                                   && diesel.heat.water.config.temp_cooling > 0 && diesel.heat.temperatura1 > diesel.heat.water.config.temp_cooling - (diesel.heat.water.is_warm ? 8 : 0));
-	auto const PTC1{(diesel.heat.water.is_warm /*or PTC1p*/ ? 1 : 0)};
-	diesel.heat.rpmwz = static_cast<float>(PTC1 * (diesel.heat.fan_speed >= 0 ? rpm * diesel.heat.fan_speed : diesel.heat.fan_speed * -1));
-	diesel.heat.zaluzje1 = diesel.heat.water.config.shutters ? PTC1 == 1 : true; // no shutters is an equivalent to having them open
-	auto const zaluzje1{(diesel.heat.zaluzje1 ? 1 : 0)};
-	// primary water circuit heat transfer values
-	auto const kf{obieg * kurek07 * (diesel.heat.kw * (0.3 + 0.7 * zaluzje1) * diesel.heat.rpmw + diesel.heat.kv * (0.3 + 0.7 * zaluzje1) * Vel / 3.6 + 3) + 2};
-	auto const dTs{(diesel.heat.auxiliary_water_circuit ? diesel.heat.kfs * (diesel.heat.Ts - diesel.heat.Tsr) / (gw * Cw) :
-	                                                     (diesel.heat.kfs * (diesel.heat.Ts - diesel.heat.Tsr) + diesel.heat.kfo2 * (diesel.heat.To - diesel.heat.Tsr)) / (gw * Cw))};
-	auto const Qch{-kf * (diesel.heat.Tsr - diesel.heat.Te) + Qp};
-	auto const dTch{Qch / (gw * Cw)};
-	// primary water circuit heat transfers finalization
-	auto const Twe{diesel.heat.Twy + dTch * dt};
-	diesel.heat.Twy = static_cast<float>(Twe + dTs * dt);
-	diesel.heat.Tsr = static_cast<float>(0.5 * (diesel.heat.Twy + Twe));
-	diesel.heat.temperatura1 = diesel.heat.Twy;
+	primaryWaterCircuit(diesel.heat, step, gw, Qp);
 	/*
 	    fuelConsumed = fuelConsumed + ( Ge * 0.5 );
 

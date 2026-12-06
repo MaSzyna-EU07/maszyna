@@ -321,9 +321,16 @@ void TTrain::OnCommand_tractionmodegenset(TTrain *Train, command_data const &Com
 	}
 }
 
-// the start request of the genset of a dual-mode vehicle, a two-state switch
+// the start request of the genset of a dual-mode vehicle: a two-state switch (genset_sw:), or push buttons, which
+// latch the request (genset_on_bt:, genset_off_bt:, or genset_sw: of the push type, which only starts it)
 void TTrain::OnCommand_gensettoggle(TTrain *Train, command_data const &Command)
 {
+	if (Train->ggGensetButton.type() == TGaugeType::push)
+	{
+		// a push button: no off position, so it always asks for the start
+		OnCommand_gensetenable(Train, Command);
+		return;
+	}
 	if (Command.action != GLFW_PRESS)
 	{
 		return;
@@ -340,13 +347,34 @@ void TTrain::OnCommand_gensettoggle(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_gensetenable(TTrain *Train, command_data const &Command)
 {
+	// only the controls the cab has: an update of one it hasn't plays the fallback sound, which a switch moved
+	// with it would play a second time. a cab with neither still sounds the switch once
+	auto const hasbutton{Train->ggGensetOnButton.SubModel != nullptr};
+	auto const updateswitch{Train->ggGensetButton.SubModel != nullptr || false == hasbutton};
+	if (Command.action == GLFW_RELEASE)
+	{
+		// the push buttons spring back, the request stays
+		if (hasbutton)
+		{
+			Train->ggGensetOnButton.UpdateValue(0.0, Train->dsbSwitch);
+		}
+		if (updateswitch && Train->ggGensetButton.type() == TGaugeType::push)
+		{
+			Train->ggGensetButton.UpdateValue(0.0, Train->dsbSwitch);
+		}
+		return;
+	}
 	if (Command.action != GLFW_PRESS)
 	{
 		return;
 	}
+	if (hasbutton)
+	{
+		Train->ggGensetOnButton.UpdateValue(1.0, Train->dsbSwitch);
+	}
 	// ignored by a genset which starts on its own: then the switch doesn't move
 	Train->controlled->GensetSwitch(true, range_t::consist);
-	if (Train->controlled->Genset.is_enabled)
+	if (updateswitch && (Train->controlled->Genset.is_enabled || Train->ggGensetButton.type() == TGaugeType::push))
 	{
 		Train->ggGensetButton.UpdateValue(1.0, Train->dsbSwitch);
 	}
@@ -354,12 +382,27 @@ void TTrain::OnCommand_gensetenable(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_gensetdisable(TTrain *Train, command_data const &Command)
 {
+	// as for the start: only the controls the cab has
+	auto const hasbutton{Train->ggGensetOffButton.SubModel != nullptr};
+	auto const updateswitch{Train->ggGensetButton.SubModel != nullptr || false == hasbutton};
+	if (Command.action == GLFW_RELEASE)
+	{
+		if (hasbutton)
+		{
+			Train->ggGensetOffButton.UpdateValue(0.0, Train->dsbSwitch);
+		}
+		return;
+	}
 	if (Command.action != GLFW_PRESS)
 	{
 		return;
 	}
+	if (hasbutton)
+	{
+		Train->ggGensetOffButton.UpdateValue(1.0, Train->dsbSwitch);
+	}
 	Train->controlled->GensetSwitch(false, range_t::consist);
-	if (false == Train->controlled->Genset.is_enabled)
+	if (updateswitch && false == Train->controlled->Genset.is_enabled && Train->ggGensetButton.type() != TGaugeType::push)
 	{
 		Train->ggGensetButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -774,16 +817,6 @@ void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &C
 			Train->ggConverterLocalButton.UpdateValue(1.0, Train->dsbSwitch);
 			// effect
 			Train->occupied->converter.SetLocalSwitch(true);
-			/*
-			            if( true == Train->controlled->ConverterSwitch( true, range::local ) ) {
-			                // side effects
-			                // control the compressor, if it's paired with the converter
-			                if( Train->controlled->CompressorPower == 2 ) {
-			                    // hunter-091012: tak jest poprawnie
-			                    Train->controlled->CompressorSwitch( true, range::local );
-			                }
-			            }
-			*/
 		}
 		else
 		{
@@ -792,21 +825,6 @@ void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &C
 			Train->ggConverterLocalButton.UpdateValue(0.0, Train->dsbSwitch);
 			// effect
 			Train->occupied->converter.SetLocalSwitch(false);
-			/*
-			            if( true == Train->controlled->ConverterSwitch( false, range::local ) ) {
-			                // side effects
-			                // control the compressor, if it's paired with the converter
-			                if( Train->controlled->CompressorPower == 2 ) {
-			                    // hunter-091012: tak jest poprawnie
-			                    Train->controlled->CompressorSwitch( false, range::local );
-			                }
-			                // if there's no (low voltage) power source left, drop pantographs
-			                if( false == Train->controlled->Battery ) {
-			                    Train->controlled->PantFront( false, range::local );
-			                    Train->controlled->PantRear( false, range::local );
-			                }
-			            }
-			*/
 		}
 	}
 }
@@ -820,7 +838,6 @@ void TTrain::OnCommand_converteroverloadrelayreset(TTrain *Train, command_data c
 		{
 			WriteLog("Converter Overload Relay Reset button is missing, or wasn't defined");
 		}
-		//        return;
 	}
 
 	if (Command.action == GLFW_PRESS)
@@ -856,17 +873,8 @@ void TTrain::OnCommand_compressortoggle(TTrain *Train, command_data const &Comma
 			OnCommand_compressordisable(Train, Command);
 		}
 	}
-	/*
-	    // disabled because we don't have yet support for compressor switch type definition
-	    else if( Command.action == GLFW_RELEASE ) {
-	        // on button release...
-	        if( Train->occupied->CompSwitchType == "impulse" ) {
-	            // ...return switches to start position if applicable
-	            Train->ggCompressorButton.UpdateValue( 0.0, Train->dsbSwitch );
-	            Train->ggCompressorOffButton.UpdateValue( 0.0, Train->dsbSwitch );
-	        }
-	    }
-	*/
+	// no release branch that returns an impulse type switch to its start position: there is no compressor switch type
+	// definition yet
 }
 
 void TTrain::OnCommand_compressorenable(TTrain *Train, command_data const &Command)
@@ -904,11 +912,6 @@ void TTrain::OnCommand_compressordisable(TTrain *Train, command_data const &Comm
 	{
 		// visual feedback
 		Train->ggCompressorButton.UpdateValue(0.0, Train->dsbSwitch);
-		/*
-		        if( Train->ggCompressorOffButton.SubModel != nullptr ) {
-		            Train->ggCompressorOffButton.UpdateValue( 1.0, Train->dsbSwitch );
-		        }
-		*/
 		Train->occupied->CompressorSwitch(false);
 	}
 	else if (Command.action == GLFW_RELEASE)

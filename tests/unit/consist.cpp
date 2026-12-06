@@ -58,6 +58,7 @@ void consist::update_neighbours() {
 			neighbour.vehicle = reinterpret_cast<TDynamicObject *>(m_objects[other].data()); // NOSONAR see m_objects
 			neighbour.vehicle_end = NumberOf(otherend);
 			neighbour.distance = static_cast<float>(distance);
+			neighbour.other_length = otherPhysics.Dim.L;
 		}
 	}
 }
@@ -94,13 +95,18 @@ void consist::step(track const &Track, double Dt) {
 	update_brake_pipes(Dt);
 }
 
-void consist::update_brake_pipes(double Dt) const {
+void consist::update_brake_pipes(double Dt) {
 	// vehicle_table::update_brake_pipes()
 	std::vector<physics::Vehicle *> vehicles;
 	for (auto const &vehicle : m_vehicles) {
 		vehicles.push_back(&vehicle->physics());
 	}
-	physics::Vehicle::UpdatePipeCouplers(vehicles, Dt);
+	if (m_keephosetrains) {
+		physics::UpdatePipeCouplers(vehicles, Dt, m_hosetrains);
+	}
+	else {
+		physics::Vehicle::UpdatePipeCouplers(vehicles, Dt);
+	}
 }
 
 void consist::run(double Seconds, track const &Track, double Dt) {

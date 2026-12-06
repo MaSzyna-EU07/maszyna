@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <system_error>
 
@@ -137,7 +138,8 @@ std::vector<std::string> take_directive(std::string &Text, std::size_t const Sta
 
 void parse_texture_entries(std::string &Text, shader_source &Source)
 {
-	std::size_t start{0}, arguments{0};
+	std::size_t start{0};
+	std::size_t arguments{0};
 	while ((start = find_directive(Text, "texture", start, arguments)) != std::string::npos)
 	{
 		auto const args{take_directive(Text, start, arguments)};
@@ -191,7 +193,8 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 
 void parse_param_entries(std::string &Text, shader_source &Source)
 {
-	std::size_t start{0}, arguments{0};
+	std::size_t start{0};
+	std::size_t arguments{0};
 	while ((start = find_directive(Text, "param", start, arguments)) != std::string::npos)
 	{
 		auto const args{take_directive(Text, start, arguments)};
@@ -250,13 +253,68 @@ std::size_t count_lines(std::string const &Text, std::size_t const End)
 // the number of the file in the list of the files of the source, added when it isn't there
 std::size_t file_number(shader_source &Source, std::string const &File)
 {
-	auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)};
-	if (lookup != Source.files.end())
+	if (auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)}; lookup != Source.files.end())
 	{
 		return static_cast<std::size_t>(lookup - Source.files.begin());
 	}
 	Source.files.emplace_back(File);
 	return Source.files.size() - 1;
+}
+
+// the character which ends the name of a file in an include, by the one it starts with: > for <, " for ". '\0' for any other
+char includeClose(char const open)
+{
+	if (open == '<')
+	{
+		return '>';
+	}
+	return (open == '"') ? '"' : '\0';
+}
+
+// the file a line includes: the line starts with #include (blanks before it allowed), and the name comes in "" or in <>.
+// nothing for any other line
+std::optional<std::string> includedFile(std::string_view const line)
+{
+	auto position{line.find_first_not_of(" \t")};
+	if ((position == std::string_view::npos) || (line.compare(position, 8, "#include") != 0))
+	{
+		return std::nullopt;
+	}
+	position = line.find_first_not_of(" \t", position + 8);
+	if (position == std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+	auto const close{includeClose(line[position])};
+	auto const end{(close != '\0') ? line.find(close, position + 1) : std::string_view::npos};
+	if (end == std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+	std::string filename{line.substr(position + 1, end - position - 1)};
+	if (filename == "common")
+	{
+		// the name the shaders used for the block of the game before it became a file
+		filename = "common.glsl";
+	}
+	return filename;
+}
+
+void expand_includes(std::string &Text, std::size_t Number, std::string const &Basedir, shader_source &Source, int Depth);
+
+// adds the content of an included file to the text, its own includes expanded (at the depth given), after the #line directive
+// which starts the numbers of its lines
+void appendIncluded(std::string &result, std::string const &filename, std::string const &basedir, shader_source &source, int const depth)
+{
+	auto const number{file_number(source, filename)};
+	auto content{read_file(basedir + filename)};
+	expand_includes(content, number, basedir, source, depth);
+	result += "#line 1 " + std::to_string(number) + "\n";
+	result += content;
+	if ((false == content.empty()) && (content.back() != '\n'))
+	{
+		result += '\n';
+	}
 }
 
 // replaces the includes of Text (the content of the file number Number) with the content of the files they name, with #line
@@ -280,39 +338,12 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 			lineend = Text.size();
 		}
 		std::string_view const line{Text.data() + linestart, lineend - linestart};
-		auto position{line.find_first_not_of(" \t")};
-		bool included{false};
-		if ((position != std::string_view::npos) && (line.compare(position, 8, "#include") == 0))
+		if (auto const filename{includedFile(line)}; filename.has_value())
 		{
-			position = line.find_first_not_of(" \t", position + 8);
-			if (position != std::string_view::npos)
-			{
-				auto const open{line[position]};
-				auto const close{(open == '<') ? '>' : (open == '"') ? '"' : '\0'};
-				auto const end{(close != '\0') ? line.find(close, position + 1) : std::string_view::npos};
-				if (end != std::string_view::npos)
-				{
-					std::string filename{line.substr(position + 1, end - position - 1)};
-					if (filename == "common")
-					{
-						// the name the shaders used for the block of the game before it became a file
-						filename = "common.glsl";
-					}
-					auto const number{file_number(Source, filename)};
-					auto content{read_file(Basedir + filename)};
-					expand_includes(content, number, Basedir, Source, Depth + 1);
-					result += "#line 1 " + std::to_string(number) + "\n";
-					result += content;
-					if ((false == content.empty()) && (content.back() != '\n'))
-					{
-						result += '\n';
-					}
-					result += "#line " + std::to_string(linenumber + 1) + " " + std::to_string(Number);
-					included = true;
-				}
-			}
+			appendIncluded(result, *filename, Basedir, Source, Depth + 1);
+			result += "#line " + std::to_string(linenumber + 1) + " " + std::to_string(Number);
 		}
-		if (false == included)
+		else
 		{
 			result.append(line);
 		}
@@ -365,7 +396,9 @@ manifest_data const &manifest_of(std::string const &Directory)
 			continue;
 		}
 		std::istringstream stream(line);
-		std::string binary, source, hash;
+		std::string binary;
+		std::string source;
+		std::string hash;
 		if (stream >> binary >> source >> hash)
 		{
 			try
@@ -399,36 +432,38 @@ std::string shader_binary_dir(shader_api const Api)
 
 shader_stage shader_stage_of(std::string const &Name)
 {
+	using enum shader_stage;
 	if (ends_with(Name, ".vert"))
 	{
-		return shader_stage::vertex;
+		return vertex;
 	}
 	if (ends_with(Name, ".frag"))
 	{
-		return shader_stage::fragment;
+		return fragment;
 	}
 	if (ends_with(Name, ".geom"))
 	{
-		return shader_stage::geometry;
+		return geometry;
 	}
 	if (ends_with(Name, ".comp"))
 	{
-		return shader_stage::compute;
+		return compute;
 	}
 	throw shader_exception("unknown shader " + Name);
 }
 
 char const *shader_stage_define(shader_stage const Stage)
 {
+	using enum shader_stage;
 	switch (Stage)
 	{
-	case shader_stage::vertex:
+	case vertex:
 		return "STAGE_VERTEX";
-	case shader_stage::fragment:
+	case fragment:
 		return "STAGE_FRAGMENT";
-	case shader_stage::geometry:
+	case geometry:
 		return "STAGE_GEOMETRY";
-	case shader_stage::compute:
+	case compute:
 		return "STAGE_COMPUTE";
 	}
 	return "STAGE_VERTEX";
@@ -448,7 +483,10 @@ std::string shader_variant_of(std::string const &Defines, bool &Plain)
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value, rest;
+		std::string directive;
+		std::string name;
+		std::string value;
+		std::string rest;
 		if (false == static_cast<bool>(linestream >> directive))
 		{
 			continue;
@@ -586,7 +624,7 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 		return {};
 	}
 	// the sources the binary was compiled from, as the manifest has them: a binary older than its sources isn't taken
-	std::lock_guard<std::mutex> lock(manifest_mutex);
+	std::scoped_lock lock(manifest_mutex);
 	auto const &manifest{manifest_of(directory)};
 	auto const entry{manifest.entries.find(name)};
 	if ((entry == manifest.entries.end()) && Source.has_source)
@@ -650,7 +688,9 @@ std::unordered_map<std::string, std::string> shader_file_defines(shader_api cons
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value;
+		std::string directive;
+		std::string name;
+		std::string value;
 		if ((linestream >> directive >> name) && (directive == "#define"))
 		{
 			std::getline(linestream, value);
@@ -696,7 +736,9 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value;
+		std::string directive;
+		std::string name;
+		std::string value;
 		if (!(linestream >> directive >> name >> value) || (directive != "#define"))
 		{
 			continue;

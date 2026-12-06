@@ -15,7 +15,7 @@ layout(binding = SCENE_AO_TEX) uniform sampler2D scene_ao;
 // itself with again (gl::cab_probe_data)
 layout(binding = CAB_PROBE_TEX) uniform samplerCube cab_probe_light;
 layout(binding = CAB_PROBE_ALBEDO_TEX) uniform samplerCube cab_probe_albedo;
-layout(std430, binding = CAB_PROBE_SSBO_BINDING) readonly buffer cab_probe_ssbo
+layout(std140, binding = CAB_PROBE_UBO_BINDING) uniform cab_probe_ubo
 {
     vec4 cab_probe_sh[9];
 };
@@ -725,7 +725,7 @@ vec3 material_diffuse()
     return (value > 0.0 ? diffusecolor * (param[1].x / value) : vec3(0.0));
 }
 
-// directional part of the sky ambient light (sky_ssbo, bands 1 and 2 of the spherical harmonics) for a world space direction
+// directional part of the sky ambient light (sky_ubo, bands 1 and 2 of the spherical harmonics) for a world space direction
 vec3 sky_ambient_directional(vec3 n)
 {
     return sky_ambient_sh[1].rgb * (0.488603 * n.y)
@@ -1089,6 +1089,11 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         // inside the cab the cab is what the surroundings are, where the probe holds it
         if (cabprobe && (cab_probe_params.y > 0.0))
             envcolor = cab_probe_reflection(envcolor, fragnormal, env_roughness, cabambient);
+        // not in the occupied cab: it is drawn after the depth the rays are traced through, so a ray from its glass or a shiny part
+        // of its desk passes through the cab to the scenery outside, and takes the colour of the last frame there, the inside of
+        // the cab, the view out or the glass itself, jumping from one to another as the camera moves (the glass blinks seen from
+        // the side). its probe holds what it reflects
+        bool outofcab = (cab_interior < 0.5) || (cab_interior > 1.5);
 #ifdef PBR_COAT
         // the varnish reflects the surroundings as well. the scene is traced once, for the layer which shows more of it; the
         // other one reflects the environment map alone
@@ -1100,13 +1105,13 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         }
         float baseweight = cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) * coat_through;
         float coatweight = cubemap_share * dot(coat_spec, vec3(1.0 / 3.0));
-        bool tracing = (ssr_params.x > 0.0) || (ssr_params2.z > 0.0);
+        bool tracing = outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0));
         if (tracing && (coatweight >= baseweight) && (coatweight > REFLECTION_SCENE_WEIGHT))
             coat_scenecolor = reflection_scene(fragnormal, coat_roughness);
         else if (tracing && (baseweight > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness);
 #else
-        if (((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) > REFLECTION_SCENE_WEIGHT))
+        if (outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness);
 #endif
     }
@@ -1138,7 +1143,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     float sun_NdotL = pow(NdotL, SUN_NDOTL_SHARPNESS);
 #endif
     // the clouds hold back the sun (the moon at night) where their shadow falls
-    float cloudsun = cloud_shadow(mat3(inv_view) * f_pos.xyz);
+    float cloudsun = cloud_shadow(mat3(world_frame) * (mat3(inv_view) * f_pos.xyz));
     // Sun HDR scale -> SUN_DIFFUSE_SCALE, the same for the diffuse and the specular light
     cloudsun *= skyoccl.y;
     vec3 sunlight = lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * cloudsun);

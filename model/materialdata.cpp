@@ -16,22 +16,58 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/Globals.h"
 
+#include <mutex>
+#include <unordered_map>
+
+namespace {
+
+// every vehicle of a type looks for the same destination signs and skins, and a miss costs a check of each path with each
+// extension, so the answers are kept while a scenario loads and runs
+struct texture_lookups {
+    std::mutex mutex;
+    std::unordered_map<std::string, std::string> found;
+};
+
+texture_lookups &
+textureLookups() {
+    static texture_lookups lookups;
+    return lookups;
+}
+
+} // namespace
+
 // Ra 2015-01: sprawdzenie dostępności tekstury o podanej nazwie
 std::string
 TextureTest( std::string const &Name ) {
-
+    auto &lookups { textureLookups() };
+    auto key { Global.asCurrentTexturePath + '|' + Name };
+    std::scoped_lock const lock { lookups.mutex };
+    if( auto const known { lookups.found.find( key ) }; known != lookups.found.end() ) {
+        return known->second;
+    }
     auto const lookup {
         FileExists(
             { Global.asCurrentTexturePath + Name, Name, paths::textures + Name },
-            { ".mat", ".dds", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
+            { ".mat", ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
 
-    return lookup.first + lookup.second;
+    return lookups.found.try_emplace( std::move( key ), lookup.first + lookup.second ).first->second;
+}
+
+void
+ClearTextureTests() {
+    auto &lookups { textureLookups() };
+    std::scoped_lock const lock { lookups.mutex };
+    lookups.found.clear();
 }
 
 // assigns specified texture or a group of textures to replacable texture slots
 void
 material_data::assign( std::string const &Replacableskin ) {
 
+    if( true == Global.test.skip_assets() ) {
+        // a test run without the assets (test.noassets) has no textures, there's no point looking for the files of the skins
+        return;
+    }
     // a template puts its parameter after a folder ("tabl/(p6)"): a texture made by a script given there keeps its scheme
     if( auto const scheme { Replacableskin.find( "/make:" ) };
         scheme != std::string::npos

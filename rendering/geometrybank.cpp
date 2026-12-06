@@ -480,7 +480,8 @@ geometry_bank::count_memory( memory_count &Vertices, memory_count &Indices, memo
         Indices.bytes += memory_of( chunk.indices );
         Userdata.bytes += memory_of( chunk.userdata );
     }
-    Indices.count = Userdata.count = Vertices.count;
+    Userdata.count = Vertices.count;
+    Indices.count = Userdata.count;
 }
 
 // what the banks keep in the process, for the debug panel

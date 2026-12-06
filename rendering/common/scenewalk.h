@@ -158,6 +158,9 @@ class scene_walk
 	scene::basic_cell::instance_sequence const &Single_Instances(scene::basic_cell const &Cell) const;
 	// whether none of the instances of a bucket can pass the culling of the current pass, by the bounds of their records
 	bool Bucket_Culled(scene::basic_cell::instance_bucket const &Bucket) const;
+	// whether the current pass draws an instance whose model has light points (Lightpoints) however small it is in the view,
+	// so that its lamps are seen from afar (Global.gfx_lights_freespot_far)
+	bool Keeps_Light_Points(bool const Lightpoints) const;
 	// the sphere around the locations of the visible instances of a bucket, with a margin for the precision of the records
 	static scene::bounding_area Bucket_Area(scene::basic_cell::instance_bucket const &Bucket);
 	bool Render(TDynamicObject *Dynamic);
@@ -359,6 +362,9 @@ class scene_walk
 	void Expire_Indirect_Records();
 	// a scenery is being loaded: the tracks and the models the records were made for may be gone
 	void Clear_Indirect_Records();
+	// the node is about to be deleted: the records of the model drawn on its own let go of it, so that an instance made later at
+	// its address doesn't get them
+	void Forget_Indirect_Records(scene::basic_node const *Node);
 
 	// members
 	renderpass_config m_renderpass; // parameters for current render pass

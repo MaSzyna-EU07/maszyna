@@ -180,6 +180,33 @@ struct pattern_item
 	char quantifier{0}; // '*', '+', '-', '?' or none
 };
 
+// the item at a '%' that takes more than a character with its class: %b, %f and a back reference.
+// adds it to the items and moves past it; false for anything else, which is a single character
+bool percentItem(std::string_view const pattern, std::size_t &idx, std::vector<pattern_item> &items)
+{
+	auto const next{pattern[idx + 1]};
+	if (next == 'b')
+	{
+		items.emplace_back(pattern_item::kind::scan, idx, idx + 4);
+		idx += 4;
+		return true;
+	}
+	if (next == 'f')
+	{
+		auto const after{idx + 2 < pattern.size() && pattern[idx + 2] == '[' ? set_end(pattern, idx + 2) : idx + 2};
+		items.emplace_back(pattern_item::kind::frontier, idx, after);
+		idx = after;
+		return true;
+	}
+	if (next >= '0' && next <= '9')
+	{
+		items.emplace_back(pattern_item::kind::scan, idx, idx + 2);
+		idx += 2;
+		return true;
+	}
+	return false;
+}
+
 std::vector<pattern_item> pattern_items(std::string_view const Pattern, std::size_t idx)
 {
 	std::vector<pattern_item> items;
@@ -188,36 +215,20 @@ std::vector<pattern_item> pattern_items(std::string_view const Pattern, std::siz
 		auto const character{Pattern[idx]};
 		if (character == '(' || character == ')')
 		{
-			items.push_back({pattern_item::kind::paren, idx, idx + 1});
+			items.emplace_back(pattern_item::kind::paren, idx, idx + 1);
 			++idx;
 			continue;
 		}
 		if (character == '$' && idx + 1 == Pattern.size())
 		{
-			items.push_back({pattern_item::kind::end_anchor, idx, idx + 1});
+			items.emplace_back(pattern_item::kind::end_anchor, idx, idx + 1);
 			break;
 		}
 		std::size_t end{idx + 1};
 		if (character == '%' && idx + 1 < Pattern.size())
 		{
-			auto const next{Pattern[idx + 1]};
-			if (next == 'b')
+			if (percentItem(Pattern, idx, items))
 			{
-				items.push_back({pattern_item::kind::scan, idx, idx + 4});
-				idx += 4;
-				continue;
-			}
-			if (next == 'f')
-			{
-				auto const after{idx + 2 < Pattern.size() && Pattern[idx + 2] == '[' ? set_end(Pattern, idx + 2) : idx + 2};
-				items.push_back({pattern_item::kind::frontier, idx, after});
-				idx = after;
-				continue;
-			}
-			if (next >= '0' && next <= '9')
-			{
-				items.push_back({pattern_item::kind::scan, idx, idx + 2});
-				idx += 2;
 				continue;
 			}
 			end = idx + 2;
@@ -248,22 +259,24 @@ enum class rest_match
 
 rest_match match_with(std::string_view const Pattern, pattern_item const &Item, rest_match const Rest)
 {
+	using enum rest_match;
+	using enum pattern_item::kind;
 	switch (Item.type)
 	{
 	case pattern_item::kind::paren:
 		return Rest;
 	case pattern_item::kind::end_anchor:
-		return rest_match::at_end;
+		return at_end;
 	case pattern_item::kind::single:
 		if (Item.quantifier == '*' || Item.quantifier == '-' || Item.quantifier == '?')
 		{
 			// matches nothing as well; '.' repeated goes on to the end of the subject
 			auto const dot{Item.quantifier != '?' && Item.end - Item.begin == 1 && Pattern[Item.begin] == '.'};
-			return dot && Rest == rest_match::at_end ? rest_match::always : Rest;
+			return dot && Rest == at_end ? always : Rest;
 		}
-		return rest_match::maybe;
+		return maybe;
 	default:
-		return rest_match::maybe;
+		return maybe;
 	}
 }
 

@@ -12,12 +12,18 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationstateserializer.h"
 #include "utilities/Classes.h"
 #include "world/Event.h"
-#include "vehicle/Train.h"
 #include "rendering/particles.h"
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
 #endif
+
+namespace bufferstop {
+struct notice;
+}
+namespace derailment {
+struct notice;
+}
 
 namespace simulation {
 
@@ -43,6 +49,10 @@ public:
 	// places the vehicles, given as their node statements, as a trainset on the path. returns: the vehicles made
 	std::vector<TDynamicObject *>
 	    insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
+	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), at the start of the next
+	// update of the simulation. a script can ask for it while the vehicles are being updated, or while the scenery loads
+	void
+	    queue_trainsets(std::string Definition);
 	// create eventlauncher from node string
 	TEventLauncher *
 	    create_eventlauncher(const std::string &src, const std::string &name, const glm::dvec3 &position);
@@ -72,10 +82,40 @@ public:
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
+    // the vehicle derailed: the log, the black box, the test mode, and the scenery which asked for it. the scenery's
+    // memory cells __simulation.derailment and <vehicle>:derailed get the notice (derailment::cell_text(), value 1 the
+    // speed [km/h], value 2 the code of the cause) at once, then its events of those names run, the vehicle their
+    // activator. __simulation.derailment holds the last derailment of a frame, its event runs once, for the first:
+    // an event of one vehicle reads the cell of that vehicle. a scenery declares those it wants: nothing is made at the
+    // start, where a node made would take a draw of the random numbers and change every run
+    void
+        report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice );
+    // name of the memory cell and of the event of a derailment of any vehicle
+    static constexpr std::string_view derailment_name { "__simulation.derailment" };
+    // the vehicle hit a buffer stop (physics/bufferstop.h): the scenery's memory cells __simulation.bufferstop and
+    // <track>:bufferstop get the notice (bufferstop::cell_text(), value 1 the speed [km/h], value 2 the code of the
+    // outcome) at once, then its events of those names run, the vehicle their activator. as for a derailment, the
+    // scenery declares those it wants, nothing is made otherwise
+    void
+        report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice );
+    // name of the memory cell and of the event of a hit on any buffer stop
+    static constexpr std::string_view bufferstop_name { "__simulation.bufferstop" };
+    // the vehicle ran through the switch (world/switchfork.h) at the Speed [km/h]: the scenery which asked for it. its
+    // memory cell __simulation.runthrough gets "<switch> <vehicle>", value 1 the speed, value 2 the way the blades were
+    // pushed over to, then its event of that name runs, the vehicle its activator. the events <switch>:forced+ and
+    // <switch>:forced- of the scenery run as they always did. as with the derailment, nothing is made at the start
+    void
+        report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double Speed );
+    static constexpr std::string_view run_through_name { "__simulation.runthrough" };
 
 private:
+// methods
+    // places the trainsets queued since the last update
+    void
+        place_queued_trainsets();
 // members
     state_serializer m_serializer;
+    std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
         std::shared_ptr<TMemCell> weather, time, date;
         // the weather report last written to __simulation.metar, to tell when something else changed it
@@ -94,6 +134,8 @@ extern road_table Roads;
 extern sweep_table Sweeps;
 extern junction_table Junctions;
 extern roadpoint_table Roadpoints;
+extern powerline_table PowerLines;
+extern powerpole_table PowerPoles;
 extern traction_table Traction;
 extern powergridsource_table Powergrid;
 extern instance_table Instances;

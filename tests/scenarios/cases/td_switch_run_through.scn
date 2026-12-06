@@ -1,0 +1,43 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a switch run through ("rozprucie zwrotnicy", world/switchfork.h): a train leaves track 1 of Stacja1 through zwr02,
+// trailing, from its frog end, with the switch thrown back to track 2 (position 0) as it starts, so its wheels push
+// the blades over. zwr02 (see td_switch_thrown.scn): points at z 1436 (tdo_n145, the line, z 1436-1536), the ways end at
+// z 1402 (tor2k, track 2, position 0; tdo_n1744, track 1, position 1). The route of track 1 (keyctrl04) sets it to
+// position 1 and opens the exit signal of track 1.
+{{trainsets}}
+
+// the route of track 1, at 10:34
+{{route}}
+
+// the throw against the train (vars.throw), once: an event hung on the tracks of the case (track_events) sets it off
+node -1 0 autotest_thrown memcell 0 0 0 thrown 0 0 none endmemcell
+event autotest_throw multiple 0 autotest_thrown {{throw}} autotest_throw_done condition memcompare * 0 * endevent
+event autotest_throw_done UpdateValues 0 autotest_thrown * 1 * endevent
+// the scenery told of the run-through: the simulator writes "<switch> <vehicle>", the speed and the way the blades were
+// pushed to (1, track 1) to the memory cell __simulation.runthrough, then runs its event, which checks the cell
+node -1 0 __simulation.runthrough memcell 0 0 0 none 0 0 none endmemcell
+node -1 0 autotest_told memcell 0 0 0 none 0 0 none endmemcell
+event __simulation.runthrough multiple 0 __simulation.runthrough autotest_runthrough_told condition memcompare zwr02* * 1 endevent
+event autotest_runthrough_told UpdateValues 0 autotest_told told * * endevent
+// a throw of the switch once it has been run through, by an event like a signaller's lever (vars.throw_after)
+event autotest_throw_after multiple 0 none {{throw_after}} endevent
+
+// a driver of a trainset of velocity 0 sleeps until it gets an order: event0 of its track gives it vars.order, once
+node -1 0 autotest_ordered memcell 0 0 0 ordered 0 0 none endmemcell
+event autotest_wake multiple 0 autotest_ordered autotest_order autotest_order_given condition memcompare * 0 * endevent
+event autotest_order PutValues 0 none 0 0 0 {{order}} endevent
+event autotest_order_given UpdateValues 0 autotest_ordered * 1 * endevent
+
+// a signal at stop on the line past zwr02 for a train running out of the station: the memory cell stands beside the
+// track at z 1500 and event2 of tdo_n145 reads it (track_events). The train stops with its head before it, clear of the
+// switch. Standing there (event0 of tdo_n145) its driver is told once to change direction: it backs over zwr02 from its
+// points, onto track 1. Back on tdo_n1744 (event1/event2) the test passes
+node -1 0 autotest_stop memcell 0.396825 0.2 1500.0 SetVelocity 0 0 none endmemcell
+event autotest_stop_info getvalues 0 autotest_stop endevent
+node -1 0 autotest_reversed memcell 0 0 0 reversed 0 0 none endmemcell
+event autotest_reverse multiple 2 autotest_reversed autotest_reverse_order autotest_reverse_done condition memcompare * 0 * endevent
+event autotest_reverse_order PutValues 0 none 0 0 0 Change_direction 0 0 endevent
+event autotest_reverse_done UpdateValues 0 autotest_reversed * 1 * endevent
+event autotest_back multiple 0 autotest_reversed autotest_pass_back condition memcompare * 1 * endevent
+event autotest_pass_back UpdateValues 0 __test.result backed_over_the_switch 1 * endevent
+event autotest_pass_running UpdateValues 0 __test.result ran_clear_of_the_switch 1 * endevent
