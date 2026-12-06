@@ -206,7 +206,7 @@ inline knots::line wing_shares( rail_cut const *Before, rail_cut const *After, g
     auto const stock { Stock.y > Stock.x };
     // whole along the low section, none along the stock rail, between along the forged ends
     auto const share = [&]( double const At ) {
-        auto const low { [through, going, coming, lowto, lowfrom, At]() -> double {
+        auto const low { [through, going, coming, lowto, lowfrom, At]() {
             if( through ) {
                 return 1.0; }
             auto const fromgoing { going ? std::clamp( ( lowto + wing_forged - At ) / wing_forged, 0.0, 1.0 ) : 0.0 };

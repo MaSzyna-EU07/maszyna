@@ -354,7 +354,7 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 	// the first step, the ends at one place
 	std::optional<double> start;
 	auto const gap = [&]() { return (running->Loc().X - lying->Loc().X) - start.value_or(running->Loc().X - lying->Loc().X); };
-	pair.neighbours_found = [&]() {
+	pair.neighbours_found = [&start, &running, &lying]() {
 		if (false == start.has_value()) {
 			start = running->Loc().X - lying->Loc().X;
 		}

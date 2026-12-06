@@ -207,7 +207,7 @@ std::optional<definition> read_attribute(std::string_view const Value) {
 	}
 	switch (*type) {
 	case kind::buffered:
-		if (first) {
+		if (first.has_value()) {
 			stop.buffer_energy = *first * 1000.0;
 		}
 		break;
@@ -218,7 +218,7 @@ std::optional<definition> read_attribute(std::string_view const Value) {
 		break;
 	}
 	case kind::friction:
-		if (first) {
+		if (first.has_value()) {
 			stop.elements = std::max(1, static_cast<int>(std::lround(*first)));
 		}
 		stop.runout = second.value_or(stop.runout);
@@ -227,7 +227,7 @@ std::optional<definition> read_attribute(std::string_view const Value) {
 	default:
 		break;
 	}
-	if (setback) {
+	if (setback.has_value()) {
 		stop.setback = *setback;
 		if (*type == kind::friction) {
 			// the track ends where the run-out does: a face nearer the end leaves less of it

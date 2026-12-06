@@ -33,7 +33,7 @@ struct elf {
 		for (auto const units : Units) {
 			for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
 				auto cardefinition{definition::fiz(car)};
-				if (HoldingBrakeDelay) {
+				if (HoldingBrakeDelay.has_value()) {
 					cardefinition.set("Cntrl", "SBDReleaseDelay", *HoldingBrakeDelay);
 				}
 				if (units != data::plain) {
@@ -77,8 +77,10 @@ struct elf {
 	// the driver moves the controller notch by notch, which the cab sends on to the coupled vehicles
 	void set_controller(int Position) {
 		while (cab().MainCtrlPos() < Position && cab().IncMainCtrl(1)) {
+			// the condition takes the step
 		}
 		while (cab().MainCtrlPos() > Position && cab().DecMainCtrl(1)) {
+			// the condition takes the step
 		}
 	}
 	void wait(double Seconds) { test::drive(test::driving(unit), line, Seconds); }

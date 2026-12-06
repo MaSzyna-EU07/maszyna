@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <span>
 
@@ -727,7 +728,7 @@ std::size_t tree_mesh::triangles() const
 mesh_part const *tree_mesh::find(part const Kind) const
 {
 	auto const found{std::ranges::find(parts, Kind, &mesh_part::kind)};
-	return found == parts.end() ? nullptr : &*found;
+	return found == parts.end() ? nullptr : std::to_address(found);
 }
 
 tree_mesh build_mesh(skeleton const &Skeleton, species const &Species, instance const &Tree, int const Level, float const Share, bool const Bare)

@@ -200,7 +200,7 @@ TCommandType TController::BackwardScan( double const Range )
     basic_event *e = nullptr; // event potencjalnie od semafora
     // opcjonalnie może być skanowanie od "wskaźnika" z przodu, np. W5, Tm=Ms1, koniec toru wg
     // drugiej osi w kierunku ruchu
-    auto const *scantrack{BackwardTraceRoute(scandist, scandir, pVehicles[VehicleEnd::front], e)};
+    BackwardTraceRoute(scandist, scandir, pVehicles[VehicleEnd::front], e);
     auto const dir{(double)startdir *
                    pVehicles[VehicleEnd::front]->VectorFront()}; // wektor w kierunku jazdy/szukania
 
@@ -329,7 +329,7 @@ TController::scan_obstacles( double const Range ) {
     // HACK: vehicle order in the consist is based on intended travel direction
     // if our actual travel direction doesn't match that, we should be scanning from the other end of the consist
     // we cast to int to avoid getting confused by microstutters
-    auto const *frontvehicle { pVehicles[ ( static_cast<int>( occupied->V() ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
+    auto const *frontvehicle { pVehicles[ static_cast<int>( occupied->V() ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ] };
 
     int routescandirection;
     // for moving vehicle determine heading from velocity; for standing fall back on the set direction
@@ -443,7 +443,7 @@ TController::check_route_behind( double const Range ) {
             }
             iDirectionOrder = -iDirection; // zmiana kierunku jazdy
             // zmiana kierunku bez psucia kolejnych komend
-            OrderCurrentSet( (OrderCurrentGet() | changeDirection) );
+            OrderCurrentSet( OrderCurrentGet() | changeDirection );
         }
     }
 }

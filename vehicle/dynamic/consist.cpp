@@ -476,16 +476,14 @@ TDynamicObject::FindPantographCarrier() {
 
 void TDynamicObject::ParamSet(int what, int into)
 { // ustawienie lokalnego parametru (what) na stan (into)
-    switch (what & 0xFF00)
+    if ((what & 0xFF00) == 0x0100) // to np. są drzwi, bity 0..7 określają numer 1..254 albo maskę
     {
-    case 0x0100: // to np. są drzwi, bity 0..7 określają numer 1..254 albo maskę
         // dla 8 różnych
         if (what & 1) // na razie mamy lewe oraz prawe, czyli używamy maskę 1=lewe,
             // 2=prawe, 3=wszystkie
             doorParamSet( physics->Doors.instances[VehicleSide::left].is_open, into );
         if (what & 2) // prawe działają niezależnie od lewych
             doorParamSet( physics->Doors.instances[VehicleSide::right].is_open, into );
-        break;
     }
 };
 

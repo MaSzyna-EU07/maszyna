@@ -373,7 +373,7 @@ class grower
 			pulled.assign(nodes().size(), 0);
 			auto felt{false};
 			std::erase_if(Attractors,
-			              [&](glm::vec3 const &Attractor)
+			              [this, &points, &reach, &felt, &kill, &pull, &pulled](glm::vec3 const &Attractor)
 			              {
 				              auto const nearest{points.nearest(Attractor, reach, nodes())};
 				              if (nearest < 0)

@@ -184,21 +184,16 @@ void TController::tableUpdateTrackEnd( TableUpdateState &state, TSpeedPos const 
 // takes the position for the target of the driving, if it asks for more than the positions before it
 void TController::tableUpdateTarget( TableUpdateState &state, TSpeedPos const &point ) {
     using enum SpeedPointFlag;
-    if( state.acceleration <= state.targetAcceleration
-     && ( state.velocity < state.targetVelocity || state.targetVelocity < 0 ) ) { // filter out consecutive, farther out blocks with the same speed limit; they'd make us accelerate slower due to their lower a value
+    if( ( state.acceleration <= state.targetAcceleration
+       && ( state.velocity < state.targetVelocity || state.targetVelocity < 0 ) ) // filter out consecutive, farther out blocks with the same speed limit; they'd make us accelerate slower due to their lower a value
+     // we'll pick first scanned target speed as our goal
+     // farther scan table points can override it through previous clause, if they require lower acceleration or speed reduction
+     || ( state.acceleration > 0 && state.acceleration <= state.targetAcceleration && state.velocity >= 0 && state.targetVelocity < 0 ) ) {
         // mniejsze przyspieszenie to mniejsza możliwość rozpędzenia się albo konieczność hamowania
         // jeśli droga wolna, to może być a>1.0 i się tu nie załapuje
         state.targetAcceleration = state.acceleration; // zalecane przyspieszenie (nie musi być uwzględniane przez AI)
         state.targetVelocity = state.velocity; // istotna jest prędkość na końcu tego odcinka
         state.targetDistance = state.distance; // dlugość odcinka
-        bStopTargetIsPassengerStop = ( state.velocity == 0.0 ) && ( point.flags.HasAny(passengerStop) );
-    }
-    // we'll pick first scanned target speed as our goal
-    // farther scan table points can override it through previous clause, if they require lower acceleration or speed reduction
-    else if( state.acceleration > 0 && state.acceleration <= state.targetAcceleration && state.velocity >= 0 && state.targetVelocity < 0 ) {
-        state.targetAcceleration = state.acceleration;
-        state.targetVelocity = state.velocity;
-        state.targetDistance = state.distance;
         bStopTargetIsPassengerStop = ( state.velocity == 0.0 ) && ( point.flags.HasAny(passengerStop) );
     }
 }
@@ -1149,7 +1144,7 @@ void TController::tableUpdateOutsideStation( double &velocity, TSpeedPos const &
                 auto scandistance{ point.fDist + fLength - fMaxProximityDist };
                 auto *scanvehicle{ pVehicles[ VehicleEnd::rear ] };
                 auto scandirection{ scanvehicle->DirectionGet() * scanvehicle->RaDirectionGet() };
-                auto const *foundtrack = BackwardTraceRoute( scandistance, scandirection, scanvehicle, foundevent, -1, VehicleEnd::front, false );
+                BackwardTraceRoute( scandistance, scandirection, scanvehicle, foundevent, -1, VehicleEnd::front, false );
             }
             if( foundevent == nullptr ) {
                 drivingFlags.trackEnd = true; // to dalsza jazda trwale ograniczona (W5, koniec toru)
@@ -1409,6 +1404,7 @@ void TController::tableUpdateEventCommand( double &velocity, TCommandType &comma
         //jeśli jakiś event pasywny ale nie ograniczenie
         if( command != TCommandType::cm_Unknown )
         {
+            // an earlier command counts first
         }
         else
         {

@@ -716,7 +716,8 @@ void TController::OrderCheck()
 
     if( OrderCurrentGet() != obeyTrain ) {
         // reset light hints
-        m_lighthints[ VehicleEnd::front ] = m_lighthints[ VehicleEnd::rear ] = -1;
+        m_lighthints[ VehicleEnd::rear ] = -1;
+        m_lighthints[ VehicleEnd::front ] = -1;
     }
     if( OrderCurrentGet() & ( shunt | looseShunt | connect | obeyTrain | bank ) ) {
         CheckVehicles(); // sprawdzić światła
@@ -1041,7 +1042,7 @@ void TController::updateConnectAttach( physics::Vehicle *vehicleParameters, int 
         auto coupleriscompatible{true};
         if (auto const &coupler{vehicleParameters->Couplers[couplingEnd]}; coupler.type() != TCouplerType::Automatic)
         {
-            auto const &othercoupler = neighbour.vehicle->physics->Couplers[(neighbour.vehicle_end != 2 ? neighbour.vehicle_end : coupler.ConnectedNr)];
+            auto const &othercoupler = neighbour.vehicle->physics->Couplers[neighbour.vehicle_end != 2 ? neighbour.vehicle_end : coupler.ConnectedNr];
             if (othercoupler.type() == TCouplerType::Automatic)
             {
                 coupleriscompatible = false;
@@ -1190,7 +1191,7 @@ void TController::updateDisconnectUncouple() {
 // 2nd stage of the uncoupling: the consist braked, then its direction changed
 void TController::updateDisconnectBrake() {
     // store initial consist direction
-    if( !iDirectionBackup ) {
+    if( !iDirectionBackup.has_value() ) {
         iDirectionBackup = iDirection;
     }
     if( false == IsConsistBraked ) {
@@ -1209,7 +1210,7 @@ void TController::updateDisconnectBrake() {
 // 4th and 5th stage of the uncoupling: the direction from before it restored, then the next order
 void TController::updateDisconnectFinish() {
     // 4th stage: restore initial direction
-    if( iDirectionBackup ) {
+    if( iDirectionBackup.has_value() ) {
         iDirectionOrder = iDirectionBackup.value();
         iDirectionBackup.reset();
     }
@@ -1247,7 +1248,7 @@ TController::UpdateDisconnect() {
             updateDisconnectUncouple();
         }
         // 2nd stage: apply consist brakes and change direction
-        if( ( false == drivingFlags.press ) ) {
+        if( false == drivingFlags.press ) {
             updateDisconnectBrake();
         }
     } // odczepianie

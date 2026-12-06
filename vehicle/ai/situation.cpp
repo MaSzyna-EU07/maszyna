@@ -236,6 +236,7 @@ void TController::controlPantographsMoving( int const shuntPantographSetup, bool
 void TController::controlPantographsIdle( bool const useRegularPantographLayout ) {
     if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
     {
+        // the pantographs stay as they are
     }
     else
     {
