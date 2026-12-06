@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <functional>
 #include <limits>
+#include <ranges>
 
 namespace
 {
@@ -464,12 +465,12 @@ void catenary_editor::catenary_scan()
 	tool.poles.clear();
 	if (auto const *catalog{catenary_scene_catalog()}; catalog != nullptr)
 	{
-		for (auto const &pole : catalog->poles())
-			if (pole.second.drop.empty() && false == pole.second.gantry)
-				tool.poles.push_back(pole.first);
+		for (auto const &[type, pole] : catalog->poles())
+			if (pole.drop.empty() && false == pole.gantry)
+				tool.poles.push_back(type);
 		tool.masts.clear();
-		for (auto const &mast : catalog->masts())
-			tool.masts.push_back(mast.first);
+		for (auto const &type : catalog->masts() | std::views::keys)
+			tool.masts.push_back(type);
 	}
 	// the first group of the described catalogue to start with: the tubular swinging ones, if they're there
 	if (auto const &structures{catenary_scene_structures()}; false == structures.empty() && structures.group(tool.catalog_group) == nullptr)
@@ -1157,12 +1158,12 @@ bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3
 	auto const offsets{tool.gantry_single ? firstOffset : firstOffset + secondOffset - 0.20};
 	auto best{std::numeric_limits<double>::max()};
 	double span{0.0};
-	for (auto const &beam : catalog->beams())
-		if (beam.second.single == tool.gantry_single && std::abs(beam.second.span + offsets - distance) < best)
+	for (auto const &[type, beam] : catalog->beams())
+		if (beam.single == tool.gantry_single && std::abs(beam.span + offsets - distance) < best)
 		{
-			best = std::abs(beam.second.span + offsets - distance);
-			span = beam.second.span;
-			Beam = beam.first;
+			best = std::abs(beam.span + offsets - distance);
+			span = beam.span;
+			Beam = type;
 		}
 	if (span <= 0.0)
 		return false;

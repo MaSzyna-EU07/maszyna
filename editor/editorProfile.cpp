@@ -367,12 +367,12 @@ void Checker::gradesOverSwitches()
 
 void Checker::fixedPoints()
 {
-	for (auto const &fixed : facts.fixed)
+	for (auto const &[at, height] : facts.fixed)
 	{
-		auto const departure{elevation(design, fixed.first) - fixed.second};
+		auto const departure{elevation(design, at) - height};
 		if (std::abs(departure) > design.norms.fixed_tolerance)
 		{
-			add(true, -1, fixed.first, format(STR_C("At %s the grade line departs %.3f m from a fixed point"), format_chainage(fixed.first).c_str(), departure));
+			add(true, -1, at, format(STR_C("At %s the grade line departs %.3f m from a fixed point"), format_chainage(at).c_str(), departure));
 			break;
 		}
 	}

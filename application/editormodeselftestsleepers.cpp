@@ -44,6 +44,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <ranges>
 #include <sstream>
 #include "application/editormodeselftest.h"
 
@@ -214,9 +215,8 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 			stops.emplace(std::make_pair(std::lround(std::floor(at.x / cell)), std::lround(std::floor(at.z / cell))), at);
 		}
 		std::vector<std::string> steps;
-		for (auto const &stop : stops)
+		for (auto const &at : stops | std::views::values)
 		{
-			auto const &at{stop.second};
 			steps.push_back(format("camera %.2f %.2f %.2f %.2f %.2f %.2f", at.x, at.y + 60.0, at.z + 1.0, at.x, at.y, at.z));
 			steps.push_back("wait " + std::to_string(frames));
 		}

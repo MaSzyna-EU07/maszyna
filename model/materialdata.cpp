@@ -45,12 +45,12 @@ TextureTest( std::string const &Name ) {
     if( auto const known { lookups.found.find( key ) }; known != lookups.found.end() ) {
         return known->second;
     }
-    auto const lookup {
+    auto const [path, extension] {
         FileExists(
             { Global.asCurrentTexturePath + Name, Name, paths::textures + Name },
             { ".mat", ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
 
-    return lookups.found.try_emplace( std::move( key ), lookup.first + lookup.second ).first->second;
+    return lookups.found.try_emplace( std::move( key ), path + extension ).first->second;
 }
 
 void

@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <ranges>
 #include <tuple>
 
 namespace
@@ -215,8 +216,8 @@ template <typename ChunkList> void sortRows(ChunkList &list, terrain_streamer &s
 	});
 	decltype(list.rows) sorted;
 	sorted.reserve(list.rows.size());
-	for (auto const &entry : order)
-		sorted.push_back(list.rows[entry.second]);
+	for (auto const index : order | std::views::values)
+		sorted.push_back(list.rows[index]);
 	list.rows = std::move(sorted);
 	list.resort = false;
 }
