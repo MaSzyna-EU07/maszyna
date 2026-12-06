@@ -69,7 +69,7 @@ public:
     // how many times banks were given their data. the walks kept by the gpu culling, made while a bank had none, are made anew when
     // it changes
     auto adoptions() const -> std::uint64_t {
-        return m_adoptions.load( std::memory_order_acquire ); }
+        return m_adoptions.load(); }
 
     struct statistics {
         std::size_t resident { 0 }; // banks with their data
@@ -106,7 +106,7 @@ private:
 
 // members
     mutable std::mutex m_mutex;
-    std::condition_variable_any m_wake; // a request for the threads
+    std::condition_variable_any m_wake; // a request for the threads // NOSONAR: its wait takes the std::stop_token of the threads, which std::condition_variable has no overload for
     std::condition_variable m_idle; // a load done
     queue_map m_queue;
     std::unordered_map<geometry_bank *, queue_map::iterator> m_queued;

@@ -48,7 +48,7 @@ geometry_streamer::~geometry_streamer() {
 std::uint32_t
 geometry_streamer::now() {
 
-    return instance().m_now.load( std::memory_order_relaxed );
+    return instance().m_now.load();
 }
 
 void
@@ -130,7 +130,7 @@ geometry_streamer::hand_over_one( result &Result ) {
         return;
     }
     ++m_loaded;
-    m_adoptions.fetch_add( 1, std::memory_order_acq_rel );
+    m_adoptions.fetch_add( 1 );
     std::scoped_lock lock { m_mutex };
     m_resident.push_back( &bank );
 }
@@ -164,7 +164,7 @@ geometry_streamer::hand_over( std::size_t const Bytes, std::chrono::steady_clock
 void
 geometry_streamer::update() {
 
-    m_now.store( static_cast<std::uint32_t>( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - m_start ).count() ), std::memory_order_relaxed );
+    m_now.store( static_cast<std::uint32_t>( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - m_start ).count() ) );
     hand_over( frame_bytes, frame_time );
     report_failures();
     sweep();
@@ -196,7 +196,7 @@ geometry_streamer::pending() const {
 void
 geometry_streamer::register_resident( geometry_bank &Bank ) {
 
-    m_adoptions.fetch_add( 1, std::memory_order_acq_rel );
+    m_adoptions.fetch_add( 1 );
     std::scoped_lock lock { m_mutex };
     ++m_loaded;
     m_resident.push_back( &Bank );

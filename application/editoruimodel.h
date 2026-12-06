@@ -403,7 +403,7 @@ class eu07m_model_panel
 	// the file of t3dFiles was written: the pivots of the parts it writes are now as it has them
 	void pivotsWritten(std::size_t File);
 	// the button which takes the part out, greyed with the reason when it can't be; true when it was taken out
-	bool render_remove(std::uint32_t Index, bool Light);
+	bool render_remove(std::uint32_t Index);
 	// over the 3d view: the frame of the part picked, the marks of the light sources and the gizmo
 	void render_view();
 	// the marks of the light sources; a click on one picks its node

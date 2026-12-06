@@ -133,7 +133,7 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	bool m_failed{false};
 	std::chrono::steady_clock::time_point m_failedat{};
 	VkDeviceSize m_bytes{0};
-	// the buffers are made or updated by one of the threads drawing from the bank at a time (gfx::geometry_bank::m_buildmutex)
+	// the buffers are made or updated by one of the threads drawing from the bank at a time (gfx::geometry_bank::build_mutex())
 };
 
 } // namespace vk14

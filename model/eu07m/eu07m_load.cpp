@@ -554,7 +554,7 @@ class streamed_geometry : public gfx::geometry_source {
 		}
 		if (result.content_hash != m_hash) {
 			// read again it would fail the same way: the bank isn't tried again (FailsForGood())
-			m_replaced.store(true, std::memory_order_relaxed);
+			m_replaced.store(true);
 			Error = "the file was replaced while the game runs, the model stays hidden until the next start or until it's loaded again";
 			return false;
 		}
@@ -573,7 +573,7 @@ class streamed_geometry : public gfx::geometry_source {
 		return m_path;
 	}
 	bool FailsForGood() const override {
-		return m_replaced.load(std::memory_order_relaxed);
+		return m_replaced.load();
 	}
 
   private:

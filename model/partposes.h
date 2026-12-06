@@ -30,7 +30,7 @@ class part_poses
 	// every part posed taken back to rest
 	void Rest();
 	// no part is posed, or on its way back to rest
-	bool Empty() const { return false == any.load(std::memory_order_relaxed); }
+	bool Empty() const { return false == any.load(); }
 	// the poses set on their submodels for the instance drawn (TSubModel::iInstance); the parts back at rest are let go of after it
 	void Apply();
 

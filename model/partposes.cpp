@@ -29,7 +29,7 @@ void part_poses::Set(TSubModel &Part, glm::mat4 const &Pose)
 	{
 		entries.emplace_back(&Part, Pose);
 	}
-	any.store(true, std::memory_order_relaxed);
+	any.store(true);
 }
 
 void part_poses::Rest()
@@ -56,7 +56,7 @@ void part_poses::Apply()
 	}
 	// a part at rest stays there, with nothing more set on it, till its own animation sets it again
 	std::erase_if(entries, [](entry const &Posed) { return Posed.pose == glm::mat4{1.f}; });
-	any.store(false == entries.empty(), std::memory_order_relaxed);
+	any.store(false == entries.empty());
 }
 
 glm::mat4 PartPose(bool const Slide, glm::vec3 const &Axis, float const Value)

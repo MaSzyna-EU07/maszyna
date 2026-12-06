@@ -327,7 +327,7 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	{
 		return false;
 	}
-	std::scoped_lock lock(m_buildmutex);
+	std::scoped_lock lock(build_mutex());
 	// a bank of the compact layout whose programs can't be had is made anew of basic_vertex
 	if (m_layoutdirty || (m_compact && (false == compact_layout_usable())))
 	{

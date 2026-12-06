@@ -2141,7 +2141,7 @@ void eu07m_model_panel::renderChanges(std::optional<std::uint32_t> const Picked)
 	}
 	render_place(index);
 	renderTree(index);
-	render_remove(index, light.has_value());
+	render_remove(index);
 }
 
 void eu07m_model_panel::renderHolds(TSubModel const &Target)
@@ -2164,13 +2164,13 @@ void eu07m_model_panel::renderHolds(TSubModel const &Target)
 	ImGui::EndTable();
 }
 
-bool eu07m_model_panel::render_remove(std::uint32_t const Index, bool const Light)
+bool eu07m_model_panel::render_remove(std::uint32_t const Index)
 {
 	auto const *target{submodel(Index)};
 	auto const removable{(target != nullptr) && (target->Parent != nullptr) && writable(Index) && eu07m::node_removable(m_model, Index)};
 	ImGui::Separator();
 	ImGui::BeginDisabled(false == removable);
-	auto const clicked{ImGui::Button(Light ? STR_C("Remove (Del)") : STR_C("Remove (Del)"))};
+	auto const clicked{ImGui::Button(STR_C("Remove (Del)"))};
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 	{

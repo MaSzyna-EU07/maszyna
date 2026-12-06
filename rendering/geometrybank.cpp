@@ -566,7 +566,7 @@ void
 geometry_bank::stream_from( std::shared_ptr<geometry_source const> Source ) {
 
     m_source = std::move( Source );
-    m_residency.store( m_source != nullptr ? residency::absent : residency::resident, std::memory_order_release );
+    m_residency.store( m_source != nullptr ? residency::absent : residency::resident );
 }
 
 // an empty chunk of a streamed bank, filled with the data of the bank
@@ -596,13 +596,13 @@ void
 geometry_bank::touch( float const Priority ) {
 
     if( false == streamed() ) { return; }
-    m_lastused.store( geometry_streamer::now(), std::memory_order_relaxed );
+    m_lastused.store( geometry_streamer::now() );
     auto current { state() };
     // a bank whose load failed is asked for again once in a while: a read error that passes (an antivirus, a lock of the file)
     // doesn't leave the model undrawn till a restart
     if( ( current == residency::failed ) && retry_due_() ) {
         auto expected { residency::failed };
-        if( m_residency.compare_exchange_strong( expected, residency::absent, std::memory_order_acq_rel ) ) {
+        if( m_residency.compare_exchange_strong( expected, residency::absent ) ) {
             current = residency::absent;
         }
     }
@@ -616,30 +616,30 @@ geometry_bank::touch( float const Priority ) {
 void
 geometry_bank::note_failure_() {
 
-    m_failedat.store( geometry_streamer::now(), std::memory_order_relaxed );
-    m_failures.fetch_add( 1, std::memory_order_relaxed );
-    m_epoch.fetch_add( 1, std::memory_order_acq_rel );
-    m_residency.store( residency::failed, std::memory_order_release );
+    m_failedat.store( geometry_streamer::now() );
+    m_failures.fetch_add( 1 );
+    m_epoch.fetch_add( 1 );
+    m_residency.store( residency::failed );
 }
 
 bool
 geometry_bank::retry_due_() const {
 
     if( ( m_source != nullptr ) && m_source->FailsForGood() ) { return false; }
-    auto const failures { m_failures.load( std::memory_order_relaxed ) };
+    auto const failures { m_failures.load() };
     auto const doublings { std::min<std::uint32_t>( failures > 0 ? failures - 1 : 0, 6 ) };
     auto const wait { std::min<std::uint32_t>( 5'000u << doublings, 300'000u ) };
     // the clock of the streamer counts milliseconds; the difference holds across its wrap
-    return ( geometry_streamer::now() - m_failedat.load( std::memory_order_relaxed ) ) >= wait;
+    return ( geometry_streamer::now() - m_failedat.load() ) >= wait;
 }
 
 // the streamer: a load begun for an absent bank
 bool
 geometry_bank::begin_load( float const Priority ) {
 
-    m_priority.store( Priority, std::memory_order_relaxed );
+    m_priority.store( Priority );
     auto expected { residency::absent };
-    return m_residency.compare_exchange_strong( expected, residency::loading, std::memory_order_acq_rel );
+    return m_residency.compare_exchange_strong( expected, residency::loading );
 }
 
 // the data taken by the chunks, with the locks held
@@ -657,12 +657,12 @@ geometry_bank::take_( bank_data &Data ) {
         chunk.userdata.swap( data.userdata );
         bytes += memory_of( chunk.indices ) + memory_of( chunk.positions ) + memory_of( chunk.attributes ) + memory_of( chunk.vertices ) + memory_of( chunk.userdata );
     }
-    m_databytes.store( bytes, std::memory_order_relaxed );
-    m_lastused.store( geometry_streamer::now(), std::memory_order_relaxed );
-    m_failures.store( 0, std::memory_order_relaxed );
+    m_databytes.store( bytes );
+    m_lastused.store( geometry_streamer::now() );
+    m_failures.store( 0 );
     // a load begun before is of no use now
-    m_epoch.fetch_add( 1, std::memory_order_acq_rel );
-    m_residency.store( residency::resident, std::memory_order_release );
+    m_epoch.fetch_add( 1 );
+    m_residency.store( residency::resident );
     adopted_();
 }
 
@@ -703,9 +703,9 @@ geometry_bank::evict() {
         gfx::vertex_array().swap( chunk.vertices );
         gfx::userdata_array().swap( chunk.userdata );
     }
-    m_databytes.store( 0, std::memory_order_relaxed );
-    m_epoch.fetch_add( 1, std::memory_order_acq_rel );
-    m_residency.store( residency::absent, std::memory_order_release );
+    m_databytes.store( 0 );
+    m_epoch.fetch_add( 1 );
+    m_residency.store( residency::absent );
     release_();
 }
 
@@ -716,7 +716,7 @@ geometry_bank::load_now( bool const Pin ) {
     if( false == streamed() ) { return; }
     std::scoped_lock loadlock { m_loadmutex };
     if( Pin ) {
-        m_pinned.store( true, std::memory_order_relaxed );
+        m_pinned.store( true );
     }
     // a failed bank is read again here as touch() would ask for it again: once in a while
     if( auto const current { state() }; ( current == residency::resident ) || ( ( current == residency::failed ) && ( false == retry_due_() ) ) ) { return; }

@@ -1089,7 +1089,7 @@ public:
     // cab have set its levers
     void ApplyEditorPoses() const { editorPoses.Apply(); }
   private:
-    mutable part_poses editorPoses; // see EditorPoses(); changed by the drawing, which sees the vehicle const
+    mutable part_poses editorPoses; // see EditorPoses(); changed by the drawing, which sees the vehicle const // NOSONAR: set and read on the thread drawing alone, as the animations of the vehicle are
     struct held_part_entry {
         char const *name;
         AirCoupler TDynamicObject::*part;

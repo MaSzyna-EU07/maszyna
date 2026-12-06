@@ -241,7 +241,7 @@ public:
     auto streamed() const -> bool {
         return m_source != nullptr; }
     auto state() const -> gfx::residency {
-        return m_residency.load( std::memory_order_acquire ); }
+        return m_residency.load(); }
     // a bank about to be drawn: a streamed one is noted as used, and asked of the streamer when its data isn't there (the lower the
     // Priority, the sooner). returns: whether it can be drawn. any thread
     auto ready( float const Priority = 0.f ) -> bool;
@@ -257,20 +257,20 @@ public:
     auto fail_load( std::uint32_t const Epoch ) -> bool;
     // the loads failed one after another since the bank last had its data: the first one is logged, those trying again aren't
     auto failures() const -> std::uint32_t {
-        return m_failures.load( std::memory_order_relaxed ); }
+        return m_failures.load(); }
     // the data of a streamed bank let go of, unless it's kept for good. the bank is asked for again when it's drawn
     void evict();
     auto epoch() const -> std::uint32_t {
-        return m_epoch.load( std::memory_order_acquire ); }
+        return m_epoch.load(); }
     auto requested_priority() const -> float {
-        return m_priority.load( std::memory_order_relaxed ); }
+        return m_priority.load(); }
     auto last_used() const -> std::uint32_t {
-        return m_lastused.load( std::memory_order_relaxed ); }
+        return m_lastused.load(); }
     auto pinned() const -> bool {
-        return m_pinned.load( std::memory_order_relaxed ); }
+        return m_pinned.load(); }
     // the bytes of the data of the chunks, as the bank took them
     auto data_bytes() const -> std::size_t {
-        return m_databytes.load( std::memory_order_relaxed ); }
+        return m_databytes.load(); }
     auto source() const -> std::shared_ptr<geometry_source const> const & {
         return m_source; }
     // the layout the data of the streamed bank is to come in
@@ -282,7 +282,7 @@ protected:
     struct geometry_chunk {
         unsigned int type; // kind of geometry used by the chunk
         // geometry data. for a chunk of the compact layout it's made from the compact streams when it's read first (vertices())
-        mutable gfx::vertex_array vertices;
+        mutable gfx::vertex_array vertices; // NOSONAR: made under geometry_bank::m_decodemutex, which guards the chunks of a bank together
         gfx::index_array indices; // index data
 		gfx::userdata_array userdata;
         // the compact layout (create_compact()): the positions and the attributes, empty for a chunk of basic_vertex
@@ -322,11 +322,9 @@ protected:
 
 // members:
     geometrychunk_sequence m_chunks;
-    // the vertices of the compact chunks made when they're first read, by one of the threads reading them at a time
-    mutable std::mutex m_decodemutex;
     // the buffers made of the chunks by one of the threads drawing the bank at a time (vulkan), and the data of a streamed bank taken
     // or let go of meanwhile by none of them
-    mutable std::mutex m_buildmutex;
+    std::mutex &build_mutex() const { return m_buildmutex; }
 
 private:
 // methods:
@@ -353,6 +351,9 @@ private:
     std::atomic<bool> m_pinned { false };
     std::atomic<std::size_t> m_databytes { 0 };
     mutable std::mutex m_loadmutex; // load_now() by one thread at a time
+    // the vertices of the compact chunks made when they're first read, by one of the threads reading them at a time
+    mutable std::mutex m_decodemutex;
+    mutable std::mutex m_buildmutex; // see build_mutex()
 
 private:
 // methods:
