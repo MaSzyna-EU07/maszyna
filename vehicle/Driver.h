@@ -434,6 +434,13 @@ private:
     void UpdateConnect();
     void UpdateDisconnect();
     int unit_count( int const Threshold ) const;
+    // the parts of UpdateConnect() and UpdateDisconnect()
+    void updateConnectAttach( physics::Vehicle *vehicleParameters, int const couplingEnd, neighbour_data const &neighbour );
+    TDynamicObject *findVehicleToUncouple( int &decoupledEnd ) const;
+    void uncoupleVehicle( TDynamicObject *decoupledVehicle, int const decoupledEnd );
+    void updateDisconnectUncouple();
+    void updateDisconnectBrake();
+    void updateDisconnectFinish();
     void UpdateChangeDirection();
     void UpdateLooseShunt();
     void UpdateObeyTrain();
@@ -643,6 +650,23 @@ private:
     void OrdersClear();
     void OrdersDump( std::string const Neworder, bool const Verbose = true );
     std::string Order2Str( DriverOrders Order ) const;
+    // the parts of PutCommand() and OrdersInit()
+    void startTimetable( std::string &newCommand );
+    void putCommandTimetable( std::string &newCommand, double const newValue1, double const newValue2, glm::dvec3 const *newLocation );
+    void putCommandSetVelocity( double const newValue1, double const newValue2, glm::dvec3 const *newLocation, TStopReason const reason );
+    void putCommandShuntVelocity( double const newValue1, double const newValue2, glm::dvec3 const *newLocation, TStopReason const reason );
+    void putCommandWaitForOrders( double const newValue1 );
+    void putCommandChangeDirection( double const newValue1, glm::dvec3 const *newLocation );
+    void putCommandShuntCouple( std::string_view const newCommand, double const newValue1, double const newValue2 );
+    void putCommandShuntUncouple();
+    void putCommandShunt( std::string_view const newCommand, double const newValue1, double const newValue2 );
+    void putCommandJumpToOrder( double const newValue1 );
+    void putCommandWarningSignal( double const newValue1, double const newValue2, glm::dvec3 const *newLocation );
+    void putCommandRadioChannel( double const newValue1 );
+    void putCommandSetSignal( double const newValue1, double const newValue2 );
+    bool putOrderCommand( std::string_view const newCommand, double const newValue1, double const newValue2, glm::dvec3 const *newLocation );
+    void ordersInitTimetableStart( double const velocity );
+    void ordersInitTimetableStops();
 // members
     std::string m_assignment;
     glm::dvec3 vCommandLocation; // polozenie wskaznika, sygnalizatora lub innego obiektu do ktorego odnosi sie komenda // NOTE: not used
@@ -747,6 +771,7 @@ private:
     int TableDirection() { return iTableDirection; }
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
     bool IsOccupiedByAnotherConsist( TTrack *Track, double const Distance = 0 );
+    bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
     basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
     void SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos );
