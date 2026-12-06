@@ -278,7 +278,7 @@ TEST_CASE("trees: the text model has every level of detail and drops the leaves 
 	                 {
 		                 auto const tree{tree_of(Species, 1, 0.f)};
 		                 auto const skeleton{trees::grow(Species, tree)};
-		                 std::vector<trees::tree_mesh> const levels{trees::build_mesh(skeleton, Species, tree, 0), trees::build_mesh(skeleton, Species, tree, 1)};
+		                 std::vector const levels{trees::build_mesh(skeleton, Species, tree, 0), trees::build_mesh(skeleton, Species, tree, 1)};
 		                 std::ostringstream out;
 		                 trees::export_settings settings;
 		                 settings.time = Time;

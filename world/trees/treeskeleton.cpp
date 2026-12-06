@@ -526,7 +526,7 @@ class grower
 	{
 		auto random{m_random.fork(0x7319U)};
 		auto const count{nodes().size()};
-		std::vector<int> children(count, 0);
+		std::vector children(count, 0);
 		for (auto const &point : nodes())
 			if (point.parent >= 0)
 				++children[point.parent];
@@ -583,8 +583,8 @@ class grower
 	void smooth()
 	{
 		auto const count{nodes().size()};
-		std::vector<int> children(count, 0);
-		std::vector<int> child(count, -1);
+		std::vector children(count, 0);
+		std::vector child(count, -1);
 		for (std::size_t index = 0; index < count; ++index)
 		{
 			if (auto const parent{nodes()[index].parent}; parent >= 0)
@@ -614,7 +614,7 @@ class grower
 	{
 		constexpr float tip{0.0035f};
 		auto const count{nodes().size()};
-		std::vector<float> area(count, 0.f);
+		std::vector area(count, 0.f);
 		for (std::size_t index = count; index-- > 0;)
 		{
 			auto &point{nodes()[index]};
@@ -640,7 +640,7 @@ class grower
 	{
 		auto &points{nodes()};
 		auto const count{points.size()};
-		std::vector<int> next(count, -1);
+		std::vector next(count, -1);
 		for (std::size_t index = 0; index < count; ++index)
 		{
 			auto const parent{points[index].parent};

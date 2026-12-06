@@ -256,7 +256,7 @@ std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset)
 std::vector<double> SpanStresses(LineDefinition const &Line, double const Temperature)
 {
 	auto const &points{Line.points};
-	std::vector<double> stresses(points.size() > 1 ? points.size() - 1 : 0, 0.0);
+	std::vector stresses(points.size() > 1 ? points.size() - 1 : 0, 0.0);
 	std::size_t first{0};
 	for (std::size_t i = 0; i < stresses.size(); ++i)
 	{

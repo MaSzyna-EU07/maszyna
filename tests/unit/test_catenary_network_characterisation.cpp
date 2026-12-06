@@ -313,7 +313,7 @@ std::string drawn(std::vector<Drawing> const &Cases) {
 	return text;
 }
 
-std::vector<double> const gaps60{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
+std::vector const gaps60{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
 
 std::vector<Drawing> wireCases() {
 	std::vector<Drawing> cases;
@@ -349,7 +349,7 @@ std::vector<Drawing> yCases() {
 
 std::vector<Drawing> ropeCases() {
 	std::vector<Drawing> cases;
-	std::vector<double> const gaps{2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5};
+	std::vector const gaps{2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5};
 	auto const straight{between({0.0, 5.0, 0.0}, {70.0, 5.2, 0.0}, 1.4, 1.4)};
 	cases.emplace_back("two messenger wires", twoRopeNet(), gaps, straight);
 	cases.emplace_back("two messenger wires, the lower one let go at the first support", twoRopeNet(), gaps, straight, false, true);
@@ -373,7 +373,7 @@ std::vector<Drawing> ropeCases() {
 std::string drawnRound(catenary::network_definition const &Definition) {
 	auto const first{between({0.0, 5.0, 0.0}, {60.0, 5.0, 0.0}, 1.7, 1.7)};
 	auto const second{between({60.0, 5.0, 0.0}, {108.0, 5.2, 36.0}, 1.7, 1.6)};
-	std::vector<double> const gaps{3.0, 3.5, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 5.5, 3.0};
+	std::vector const gaps{3.0, 3.5, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 5.5, 3.0};
 	catenary::span_solution firstSolution;
 	catenary::span_solution secondSolution;
 	if (std::string error; false == catenary::solve_span_points(Definition, gaps60, first, true, true, firstSolution, error) ||

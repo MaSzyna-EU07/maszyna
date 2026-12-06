@@ -150,7 +150,7 @@ std::vector<Case> plainCases() {
 
 std::vector<Case> yCases() {
 	std::vector<Case> cases;
-	std::vector<double> const gaps{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
+	std::vector const gaps{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
 	cases.emplace_back("a Y rope at both supports", withY(), span(60.0, gaps), 4.0);
 	auto one{span(60.0, gaps)};
 	one.y_at_start = false;
@@ -181,7 +181,7 @@ std::vector<Case> yCases() {
 
 std::vector<Case> refusedCases() {
 	std::vector<Case> cases;
-	std::vector<double> const gaps{5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0};
+	std::vector const gaps{5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0};
 	cases.emplace_back("no length", plain(), span(0.0, gaps));
 	cases.emplace_back("a negative length and no hangers", plain(), span(-60.0, {}));
 	cases.emplace_back("no hangers", plain(), span(60.0, {}));
