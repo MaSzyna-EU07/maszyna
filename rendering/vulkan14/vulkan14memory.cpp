@@ -465,7 +465,7 @@ MemoryCount allocator::Count(std::string_view const Group, std::uint32_t const M
 	if (lookup == tallyGroups.end())
 	{
 		auto &made{tallies.emplace_back(group)};
-		lookup = tallyGroups.emplace(std::move(group), &made).first;
+		lookup = tallyGroups.try_emplace(std::move(group), &made).first;
 	}
 	auto *tally{lookup->second};
 	tally->bytes += Bytes;

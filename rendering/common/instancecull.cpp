@@ -112,7 +112,7 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 		group_data const group{static_cast<std::uint32_t>(m_grouplist.size()), m_entries, lodcount + 1, distancemin, distancemax};
 		m_grouplist.push_back({lodfirst, lodcount, m_entries, 0});
 		m_entries += group.entrycount;
-		lookup = groupmap.emplace(Key, group).first;
+		lookup = groupmap.try_emplace(Key, group).first;
 		if (m_setup.drawing)
 		{
 			// any instance of the group serves; it's only prepared and asked for its material

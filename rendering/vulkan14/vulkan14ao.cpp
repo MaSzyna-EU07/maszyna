@@ -94,7 +94,7 @@ bool vulkan14_renderer::init_ao(std::string &Reason)
 		scene.ao_apply->name = "quad.vert + postfx_ssao_apply.frag";
 		for (auto const *name : {"postfx_ssao.frag", "postfx_ssao_blur.frag"})
 		{
-			scene.post_fragments.emplace(name, ctx.shaders.get(name));
+			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
 	}
 	catch (gfx::shader_exception const &e)

@@ -195,7 +195,7 @@ bool vulkan14_renderer::init_sky(std::string &Reason)
 		sky.stars = program("stars.vert", "stars.frag", vk14::vertex_kind::star);
 		for (auto const *name : {"postfx_bloom_down.frag", "postfx_bloom_up.frag"})
 		{
-			scene.post_fragments.emplace(name, ctx.shaders.get(name));
+			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
 	}
 	catch (gfx::shader_exception const &e)
