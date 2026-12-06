@@ -81,7 +81,7 @@ void log_error(std::string const &Name, std::string const &Message)
 }
 
 // the position of the next directive Magic ("texture", "param") of the materials: #pragma <magic>(...), or the older #<magic> (...)
-std::size_t find_directive(std::string const &Text, std::string const &Magic, std::size_t const From, std::size_t &Arguments)
+std::size_t find_directive(std::string_view const Text, std::string_view const Magic, std::size_t const From, std::size_t &Arguments)
 {
 	auto start{From};
 	while ((start = Text.find('#', start)) != std::string::npos)
@@ -246,7 +246,7 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 	}
 }
 
-std::size_t count_lines(std::string const &Text, std::size_t const End)
+std::size_t count_lines(std::string_view const Text, std::size_t const End)
 {
 	return static_cast<std::size_t>(std::count(Text.begin(), Text.begin() + std::min(End, Text.size()), '\n'));
 }
@@ -528,7 +528,7 @@ std::uint64_t shader_file_hash(std::string_view const Text)
 	return hash;
 }
 
-shader_source preprocess_shader(shader_api const Api, std::string const &Name, std::string const &Defines, std::string const &Preamble, bool const Allowmissing, std::string const &Basedir)
+shader_source preprocess_shader(shader_api const Api, std::string const &Name, std::string const &Defines, std::string_view const Preamble, bool const Allowmissing, std::string const &Basedir)
 {
 	shader_source source;
 	source.api = Api;
