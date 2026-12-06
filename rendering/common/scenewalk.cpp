@@ -1016,8 +1016,8 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 	for( auto const &bucket : Cell->m_instancebuckets_opaque ) {
 		auto const &instancebucket { bucket.second };
 		if( auto const stale = [ & ]() {
-				return ( instancebucket.recordsversion != m_instancerecordsversion )
-				    || ( instancebucket.records.size() != instancebucket.instances.size() ); };
+				return ( instancebucket.cache->recordsversion != m_instancerecordsversion )
+				    || ( instancebucket.cache->records.size() != instancebucket.instances.size() ); };
 			stale() ) {
 			// the records the passes share are made by one walk at a time (walk_sync)
 			gfx::walk_sync::change change;
@@ -1028,7 +1028,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 		if( m_instancecullpass && bucket_has_lights( instancebucket ) ) {
 			// the culling of the gpu takes the light states of the instances from their records. only the first pass of the frame has
 			// them to refresh (Refresh_Light_Records() checks again under the lock), so the others don't stop the walkers for it
-			gfx::walk_sync::change change { instancebucket.lightsframe.load( std::memory_order_relaxed ) != m_framestamp };
+			gfx::walk_sync::change change { instancebucket.cache->lightsframe.load( std::memory_order_relaxed ) != m_framestamp };
 			Refresh_Light_Records( instancebucket );
 		}
 		if( buckettests && Bucket_Culled( instancebucket ) ) {
@@ -1038,16 +1038,17 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 		// the backend may draw the instances of the bucket itself (the gpu culling of the opengl renderer); the lod bands drawn go
 		// by the distances the locations of the instances can be at: of their own bounds, or of the cell, which holds them too
 		if( false == walk_bucket( bucket.first, instancebucket, buckettests, Cell->m_area ) ) { continue; }
-		auto const &records { instancebucket.records };
+		auto const &cache { *instancebucket.cache };
+		auto const &records { cache.records };
 		std::vector<queued_instance> *dest { nullptr }; // looked up when there's something to put in it
 		for( std::size_t idx = 0; idx < records.size(); ++idx ) {
 			if( userecords ) {
 				auto const &record { records[ idx ] };
-				auto const center { instancebucket.recordorigin + glm::dvec3{ record.position } };
+				auto const center { cache.recordorigin + glm::dvec3{ record.position } };
 				if( auto const distancesquared { glm::length2( center - cameraposition ) }; distancesquared > distancetested ) {
 					auto const scaleddistancesquared { distancesquared * distancescale };
 					if( scaleddistancesquared > distancelimit ) { continue; }
-					if( scaleddistancesquared + distanceoffset >= slack * std::min( instancebucket.lodrangesquared, record.rangesquaredmax ) ) { continue; }
+					if( scaleddistancesquared + distanceoffset >= slack * std::min( cache.lodrangesquared, record.rangesquaredmax ) ) { continue; }
 				}
 				if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ center, record.radius } ) ) { continue; }
 			}
@@ -1069,24 +1070,26 @@ bool scene_walk::bucket_has_lights( scene::basic_cell::instance_bucket const &Bu
 void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket )
 {
 	// once a frame, by the first pass which gets to the bucket
-	if( ( Bucket.records.size() != Bucket.instances.size() ) || ( Bucket.lightsframe.load( std::memory_order_relaxed ) == m_framestamp ) ) { return; }
-	Bucket.lightsframe.store( m_framestamp, std::memory_order_relaxed );
+	auto &cache { *Bucket.cache };
+	if( ( cache.records.size() != Bucket.instances.size() ) || ( cache.lightsframe.load( std::memory_order_relaxed ) == m_framestamp ) ) { return; }
+	cache.lightsframe.store( m_framestamp, std::memory_order_relaxed );
 	for( std::size_t idx = 0; idx < Bucket.instances.size(); ++idx ) {
 		auto *instance { Bucket.instances[ idx ] };
 		if( instance == nullptr ) { continue; }
 		// the timers of blinking lights go by the frames (once a frame, whichever pass gets here first)
 		instance->RaAnimate( m_framestamp );
 		auto const bits { instance->instance_light_bits() };
-		auto &word { Bucket.records[ idx ].rotationscale[ 0 ].w };
+		auto &word { cache.records[ idx ].rotationscale[ 0 ].w };
 		if( std::bit_cast<std::uint32_t>( word ) != bits ) {
 			word = std::bit_cast<float>( bits );
-			Bucket.gpustale = true;
+			cache.gpustale = true;
 		}
 	}
 }
 
 void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin )
 {
+	auto &cache { *Bucket.cache };
 	// a submodel is drawn only closer than its fSquareMaxDist, see Render( TSubModel * ). past the largest of these
 	// there's nothing of the model left to draw, which makes it another limit of the range of its instances
 	auto lodrangesquared { ( Model != nullptr && Model->Root != nullptr ) ? 0.f : std::numeric_limits<float>::max() };
@@ -1100,17 +1103,17 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 		m_instance_lodpending.push_back( submodel->Child );
 		m_instance_lodpending.push_back( submodel->Next );
 	}
-	Bucket.lodrangesquared = lodrangesquared;
-	Bucket.recordorigin = Origin;
+	cache.lodrangesquared = lodrangesquared;
+	cache.recordorigin = Origin;
 
 	auto const tofloat = []( double const Value ) {
 		return static_cast<float>( std::min( Value, static_cast<double>( std::numeric_limits<float>::max() ) ) ); };
 
-	Bucket.records.clear();
-	Bucket.records.reserve( Bucket.instances.size() );
+	cache.records.clear();
+	cache.records.reserve( Bucket.instances.size() );
 	// the light points of the model are seen from afar, however small its instances are in the view (Keeps_Light_Points())
 	auto const lightpoints { ( Model != nullptr ) && Model->HasLightPoints() };
-	Bucket.recordlightpoints = lightpoints;
+	cache.recordlightpoints = lightpoints;
 	// the range of the bucket: past it none of its instances is drawn, by its own range or by the submodels of the model
 	auto rangesquared { 0.f };
 	for( auto *instance : Bucket.instances ) {
@@ -1134,44 +1137,44 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 			record.rotationscale[ 0 ].w = std::bit_cast<float>( instance->instance_light_bits() );
 		}
 		// an empty slot keeps its record without flags, and isn't drawn
-		Bucket.records.emplace_back( record );
+		cache.records.emplace_back( record );
 	}
-	Bucket.rangesquared = std::min( rangesquared, lodrangesquared );
+	cache.rangesquared = std::min( rangesquared, lodrangesquared );
 
 	// bounds of the visible instances, for Bucket_Culled(): the centre of the box around their locations, and the spheres
 	// around it which hold the locations and the instances whole. the gpu leaves out the ones which aren't visible
 	glm::dvec3 low { std::numeric_limits<double>::max() };
 	glm::dvec3 high { std::numeric_limits<double>::lowest() };
 	auto radiusmax { 0.f };
-	for( auto const &record : Bucket.records ) {
+	for( auto const &record : cache.records ) {
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
 		glm::dvec3 const position { record.position };
 		low = glm::min( low, position );
 		high = glm::max( high, position );
 		radiusmax = std::max( radiusmax, record.radius );
 	}
-	Bucket.recordlocationradius = 0.f;
-	Bucket.recordradius = -1.f;
-	Bucket.recordradiusmax = radiusmax;
+	cache.recordlocationradius = 0.f;
+	cache.recordradius = -1.f;
+	cache.recordradiusmax = radiusmax;
 	if( low.x <= high.x ) {
 		auto const center { 0.5 * ( low + high ) };
 		auto locationradius { 0.0 };
 		auto radius { 0.0 };
-		for( auto const &record : Bucket.records ) {
+		for( auto const &record : cache.records ) {
 			if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
 			auto const distance { glm::length( glm::dvec3{ record.position } - center ) };
 			locationradius = std::max( locationradius, distance );
 			radius = std::max( radius, distance + record.radius );
 		}
-		Bucket.recordcenter = Origin + center;
-		Bucket.recordlocationradius = static_cast<float>( locationradius );
-		Bucket.recordradius = static_cast<float>( radius );
+		cache.recordcenter = Origin + center;
+		cache.recordlocationradius = static_cast<float>( locationradius );
+		cache.recordradius = static_cast<float>( radius );
 	}
 	else {
-		Bucket.recordcenter = Origin;
+		cache.recordcenter = Origin;
 	}
-	Bucket.recordsversion = m_instancerecordsversion;
-	Bucket.gpustale = true;
+	cache.recordsversion = m_instancerecordsversion;
+	cache.gpustale = true;
 }
 
 // the opaque instances of a scene cell drawn each on its own. an instance stops being drawn with the others of its model by an event
@@ -1180,24 +1183,25 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 // through it doesn't see it change
 scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene::basic_cell const &Cell ) const
 {
-	if( auto const stale = [ this, &Cell ]() {
-			return ( Cell.m_instancessingleversion != m_instancerecordsversion )
-			    || ( Cell.m_instancessinglesource != Cell.m_instancesopaque.size() ); };
+	auto &single { *Cell.m_instancessingle };
+	if( auto const stale = [ this, &Cell, &single ]() {
+			return ( single.version != m_instancerecordsversion )
+			    || ( single.source != Cell.m_instancesopaque.size() ); };
 		stale() ) {
 		// the lists the passes share are made by one walk at a time (walk_sync)
 		gfx::walk_sync::change change;
 		if( stale() ) {
-			Cell.m_instancessingle.clear();
+			single.instances.clear();
 			for( auto *instance : Cell.m_instancesopaque ) {
 				if( false == instance->m_instanceable ) {
-					Cell.m_instancessingle.emplace_back( instance );
+					single.instances.emplace_back( instance );
 				}
 			}
-			Cell.m_instancessinglesource = Cell.m_instancesopaque.size();
-			Cell.m_instancessingleversion = m_instancerecordsversion;
+			single.source = Cell.m_instancesopaque.size();
+			single.version = m_instancerecordsversion;
 		}
 	}
-	return Cell.m_instancessingle;
+	return single.instances;
 }
 
 bool scene_walk::Keeps_Light_Points( bool const Lightpoints ) const
@@ -1213,14 +1217,15 @@ bool scene_walk::Keeps_Light_Points( bool const Lightpoints ) const
 // only buckets which the culling would leave out whole
 bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket ) const
 {
-	if( Bucket.recordradius < 0.f ) { return true; }
+	auto const &cache { *Bucket.cache };
+	if( cache.recordradius < 0.f ) { return true; }
 
 	auto const slack { 1.001 };
 	auto const margin { 0.5 }; // metres
 	// the planes of the frustum in world coordinates, the ones the gpu culling moves to the camera of the pass
 	auto const &planes { m_renderpass.pass_camera.frustum().planes() };
-	auto const &center { Bucket.recordcenter };
-	auto const radius { slack * Bucket.recordradius + margin };
+	auto const &center { cache.recordcenter };
+	auto const radius { slack * cache.recordradius + margin };
 	for( auto const *plane : planes ) {
 		if( plane[ 0 ] * center.x + plane[ 1 ] * center.y + plane[ 2 ] * center.z + plane[ 3 ] <= -radius ) { return true; }
 	}
@@ -1229,15 +1234,15 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	// distance factor, test the plain distance against their own range and add the fidelity offset
 	auto const reflections { m_renderpass.draw_mode == rendermode::reflections };
 	auto const &distancecamera { m_renderpass.draw_mode == rendermode::shadows ? m_renderpass.viewport_camera : m_renderpass.pass_camera };
-	auto const nearest { std::max( 0.0, glm::length( center - distancecamera.position() ) - ( slack * Bucket.recordlocationradius + margin ) ) };
+	auto const nearest { std::max( 0.0, glm::length( center - distancecamera.position() ) - ( slack * cache.recordlocationradius + margin ) ) };
 	auto const zoom { static_cast<double>( Global.ZoomFactor ) };
 	auto const scaledsquared { nearest * nearest * ( reflections ? 1.0 : 1.0 / ( zoom * zoom * static_cast<double>( Global.fDistanceFactor ) ) ) };
 	if( reflections && ( scaledsquared > slack * sq( static_cast<double>( Global.reflectiontune.range_instances ) ) ) ) { return true; }
 	auto const distancesquared { scaledsquared + ( reflections ? sq( static_cast<double>( EU07_REFLECTIONFIDELITYOFFSET ) ) : 0.0 ) };
-	if( distancesquared >= slack * Bucket.rangesquared ) { return true; }
+	if( distancesquared >= slack * cache.rangesquared ) { return true; }
 	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
-	if( auto const radiusmax { static_cast<double>( Bucket.recordradiusmax ) }; ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( Bucket.recordlightpoints ) ) ) { return true; }
+	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
 
 	return false;
 }
@@ -1246,7 +1251,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 // from it set the lod bands the gpu culling can put them in
 scene::bounding_area scene_walk::Bucket_Area( scene::basic_cell::instance_bucket const &Bucket )
 {
-	return scene::bounding_area{ Bucket.recordcenter, static_cast<float>( 1.001 * Bucket.recordlocationradius + 0.5 ) };
+	return scene::bounding_area{ Bucket.cache->recordcenter, static_cast<float>( 1.001 * Bucket.cache->recordlocationradius + 0.5 ) };
 }
 
 // True GPU-instanced render path for a group of TAnimModel instances sharing the same
@@ -1321,12 +1326,12 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	auto const lit { ( frontinstance != nullptr ) && frontinstance->has_lights() };
 
 	for( auto const &queued : Instances ) {
-		auto const &record { queued.bucket->records[ queued.index ] };
+		auto const &record { queued.bucket->cache->records[ queued.index ] };
 		// instances which lost their instanceable status after being bucketed (animation or skin
 		// assigned by an event) are drawn by the per-node path
 		if( ( record.flags & scene::basic_cell::instance_instanceable ) == 0 ) { continue; }
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
-		glm::dvec3 const location { queued.bucket->recordorigin + glm::dvec3{ record.position } };
+		glm::dvec3 const location { queued.bucket->cache->recordorigin + glm::dvec3{ record.position } };
 		if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ location, record.radius } ) ) { continue; }
 
 		double distancesquared;

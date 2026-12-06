@@ -51,6 +51,47 @@ void place_light( light_array::light_record &Light ) {
     }
 }
 
+// the intensity, the state and the colour of the light set of a vehicle with its low voltage on
+void lightPowered( light_array::light_record &light ) {
+
+    // with power on, the intensity depends on the state of activated switches
+    // first we cross-check the list of enabled lights with the lights installed in the vehicle...
+    auto const lights { light.owner->LightsSwitchedOn( static_cast<VehicleEnd>( light.index ) ) & light.owner->LightList( static_cast<VehicleEnd>( light.index ) ) };
+    // ...then check their individual state
+    light.count = 0
+        + ( ( lights & light::headlight_left  ) ? 1 : 0 )
+        + ( ( lights & light::headlight_right ) ? 1 : 0 )
+        + ( ( lights & light::headlight_upper ) ? 1 : 0 )
+        + ( ( lights & light::highbeamlight_left ) ? 1: 0)
+        + ( ( lights & light::highbeamlight_right ) ? 1 : 0);
+
+    // set intensity
+    if( light.count > 0 ) {
+		bool isEnabled = EndOf( light.index ) == VehicleEnd::front ? !light.owner->HeadlightsAoff : !light.owner->HeadlightsBoff;
+
+		light.intensity = std::max(0.0f, std::log((float)light.count + 1.0f));
+		auto const multiplier{light.owner->HeadlightsMultiplier()};
+		if (isEnabled)
+			light.intensity *= static_cast<float>(multiplier);
+		else
+			light.intensity = 0.0f;
+
+        // TBD, TODO: intensity can be affected further by other factors
+        light.state = {
+            ( ( lights & light::headlight_left | light::highbeamlight_left ) ? 1.f : 0.f ),
+            ( ( lights & light::headlight_upper ) ? 1.f : 0.f ), 
+            ( ( lights & light::headlight_right | light::highbeamlight_right) ? 1.f : 0.f ) };
+
+        light.color = light.owner->HeadlightsColor();
+
+		light.state *= multiplier;
+    }
+    else {
+        light.intensity = 0.0f;
+        light.state = glm::vec3{ 0.f };
+    }
+}
+
 } // namespace
 
 void
@@ -70,42 +111,7 @@ light_array::update() {
         place_light( light );
         // determine intensity of this light set
         if( true == light.owner->LowVoltagePowered() ) {
-            // with power on, the intensity depends on the state of activated switches
-            // first we cross-check the list of enabled lights with the lights installed in the vehicle...
-            auto const lights { light.owner->LightsSwitchedOn( static_cast<VehicleEnd>( light.index ) ) & light.owner->LightList( static_cast<VehicleEnd>( light.index ) ) };
-            // ...then check their individual state
-            light.count = 0
-                + ( ( lights & light::headlight_left  ) ? 1 : 0 )
-                + ( ( lights & light::headlight_right ) ? 1 : 0 )
-                + ( ( lights & light::headlight_upper ) ? 1 : 0 )
-                + ( ( lights & light::highbeamlight_left ) ? 1: 0)
-                + ( ( lights & light::highbeamlight_right ) ? 1 : 0);
-
-            // set intensity
-            if( light.count > 0 ) {
-				bool isEnabled = EndOf( light.index ) == VehicleEnd::front ? !light.owner->HeadlightsAoff : !light.owner->HeadlightsBoff;
-
-				light.intensity = std::max(0.0f, std::log((float)light.count + 1.0f));
-				auto const multiplier{light.owner->HeadlightsMultiplier()};
-				if (isEnabled)
-					light.intensity *= static_cast<float>(multiplier);
-				else
-					light.intensity = 0.0f;
-
-                // TBD, TODO: intensity can be affected further by other factors
-                light.state = {
-                    ( ( lights & light::headlight_left | light::highbeamlight_left ) ? 1.f : 0.f ),
-                    ( ( lights & light::headlight_upper ) ? 1.f : 0.f ), 
-                    ( ( lights & light::headlight_right | light::highbeamlight_right) ? 1.f : 0.f ) };
-
-                light.color = light.owner->HeadlightsColor();
-
-				light.state *= multiplier;
-            }
-            else {
-                light.intensity = 0.0f;
-                light.state = glm::vec3{ 0.f };
-            }
+            lightPowered( light );
         }
         else {
             // with battery off the lights are off

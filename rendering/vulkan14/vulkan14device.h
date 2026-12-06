@@ -111,6 +111,15 @@ class device
   private:
 	static queue_families find_queue_families(VkInstance Instance, VkPhysicalDevice Physical, VkSurfaceKHR Surface, std::uint32_t &TimestampBits);
 	static std::uint64_t score(capabilities const &Caps);
+	// parts of create(). the extensions the device is made with beside the swapchain: of the portability subset, of the memory budget
+	// and what a library asks for (Wanted, their names kept in wantednames for the call which makes the device)
+	void addExtensions(std::vector<std::string> const &Wanted, std::vector<char const *> &extensions, std::vector<std::string> &wantednames, feature_chain &enabled);
+	// reflex, where the device has it: its extensions, and the feature of the present ids asked of the device
+	void addLowLatency(std::vector<char const *> &extensions, VkPhysicalDevicePresentIdFeaturesKHR &presentid);
+	// the checkpoints and the fault info for the report of a lost device, where the device has them
+	void addFaultReport(std::vector<char const *> &extensions, VkPhysicalDeviceFaultFeaturesEXT &fault);
+	// what the device was made with, to the log
+	void logCreated() const;
 
 	VkPhysicalDevice m_physical{VK_NULL_HANDLE};
 	VkDevice m_device{VK_NULL_HANDLE};

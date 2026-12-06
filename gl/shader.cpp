@@ -184,15 +184,15 @@ GLuint gl::shader::source_object() const
 {
     if (false == m_binary)
         return *this;
-    if (m_source_object == 0)
-        m_source_object = compile_source(preprocess(name, m_defines, false));
-    return m_source_object;
+    if (*m_source_object == 0)
+        *m_source_object = compile_source(preprocess(name, m_defines, false));
+    return *m_source_object;
 }
 
 gl::shader::~shader()
 {
-    if (m_source_object != 0)
-        glDeleteShader(m_source_object);
+    if (*m_source_object != 0)
+        glDeleteShader(*m_source_object);
     glDeleteShader(*this);
 }
 
