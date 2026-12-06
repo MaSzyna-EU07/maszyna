@@ -591,9 +591,13 @@ void AtpTool::forget(scene::basic_node const *Node)
 
 void AtpTool::select(TrackPoint *Point)
 {
-	// another point is edited from what it always sends
+	// another point is edited from what it always sends, nothing of it picked
 	if (Point != selected)
+	{
 		etcsVariant.clear();
+		pick.reset();
+		checkedAll = false;
+	}
 	selected = Point;
 	if (Point == nullptr)
 		return;
@@ -661,6 +665,17 @@ std::string AtpTool::Hover(TTrack const *Track, glm::dvec3 const &Point, bool &V
 {
 	Valid = false;
 	target = nullptr;
+	pickAt.reset();
+	if (pick.has_value() && selected != nullptr)
+	{
+		// a place of the content of the selected group picked on the route ahead of it
+		hovered = nullptr;
+		pickAt = Track != nullptr ? pickDistance(Track, Point) : std::nullopt;
+		Valid = pickAt.has_value();
+		if (Valid)
+			return format(STR_C("Click: %.0f m ahead of the group %s"), *pickAt, selected->name().c_str());
+		return STR("Pick a place on the route ahead of the selected group, as its switches are set; the button again gives it up");
+	}
 	// a point under the mouse is selected rather than another put by it
 	hovered = pointUnderMouse();
 	if (hovered != nullptr)
@@ -685,6 +700,17 @@ std::string AtpTool::Hover(TTrack const *Track, glm::dvec3 const &Point, bool &V
 void AtpTool::Click()
 {
 	refused = false;
+	if (pick.has_value())
+	{
+		if (pickAt.has_value() && selected != nullptr)
+		{
+			ApplyEtcsPick(etcsDraft, *pick, std::round(*pickAt));
+			WriteEtcsBalise(etcsDraft, draft, etcsVariant);
+			pick.reset();
+			commit();
+		}
+		return;
+	}
 	if (hovered != nullptr)
 	{
 		select(hovered);
@@ -1134,6 +1160,7 @@ void AtpTool::draw_overlay() const
 		if ((point == selected || distance < kLabelRange) && projection.project(point->Place() + glm::dvec3{0.0, kStake + 0.5, 0.0}, screen))
 			drawLabel(drawlist, screen, colour, point->name());
 	}
+	drawSpans(drawlist);
 	// the selected point is tied to its signal by a line
 	if (auto const *signal{selected != nullptr && selected->Track() != nullptr ? signalNamed(selected->Definition().signal) : nullptr}; signal != nullptr)
 		projection.line(drawlist, selected->Place() + glm::dvec3{0.0, kStake, 0.0}, signal->position + glm::dvec3{0.0, 3.0, 0.0}, kSelected, 1.5f);
@@ -1247,6 +1274,16 @@ void AtpTool::renderSignals()
 	item_tooltip("Each signal of the kinds chosen gets a balise group of level 1 the distance given before it, unless it has one already: it gives the trains the authority of the route the signal opens. One step of the history");
 }
 
+std::optional<double> AtpTool::distanceToSignal(TrackPoint const &Point, standing_signal const &Signal) const
+{
+	if (Point.Track() == nullptr)
+		return std::nullopt;
+	for (auto const way : waysOf(Point.Definition().facing))
+		if (auto const distance{distanceTo({Point.Track(), -1, Point.Offset(), way}, Signal, kBindReach)}; distance.has_value())
+			return distance;
+	return std::nullopt;
+}
+
 void AtpTool::renderBinding()
 {
 	if (draft.signal.empty())
@@ -1300,6 +1337,7 @@ void AtpTool::renderSelected()
 		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR_C("It lies on no track"));
 	else
 		ImGui::TextUnformatted(format(STR_C("On the track %s, %.1f m from its start"), track->name().empty() ? STR_C("(no name)") : track->name().c_str(), selected->Offset()).c_str());
+	renderProblems();
 	auto changed{false};
 	if (track != nullptr)
 	{
@@ -1336,8 +1374,9 @@ void AtpTool::renderSelected()
 	if (draft.system == physics::AtpSystem::etcs)
 	{
 		changed = renderVariants() || changed;
+		renderPreview();
 		// the telegram field by field: the data of the point follow it
-		if (RenderEtcsBalise(etcsDraft, false == draft.signal.empty(), false == etcsVariant.empty()))
+		if (RenderEtcsBalise(etcsDraft, false == draft.signal.empty(), false == etcsVariant.empty(), pick))
 		{
 			WriteEtcsBalise(etcsDraft, draft, etcsVariant);
 			changed = true;
@@ -1578,13 +1617,26 @@ void AtpTool::renderList()
 		auto label{point->Track() == nullptr ? std::format("{} ({})", point->name(), STR("on no track")) : std::format("{} ({}, {})", point->name(), physics::AtpSystemName(definition.system), TrackPointFacingName(definition.facing))};
 		if (false == definition.signal.empty())
 			label += std::format(" - {}", definition.signal);
+		if (definition.system == physics::AtpSystem::etcs)
+			label += std::format(": {}", EtcsBaliseSummary(definition));
+		// the points found with problems as they were checked last: red with an error, orange with warnings
+		auto const found{std::ranges::find(checked, point, [](auto const &Entry) { return Entry.first; })};
+		auto const marked{checkedAll && found != checked.end()};
+		if (marked)
+		{
+			auto const error{std::ranges::any_of(found->second, &AtpProblem::error)};
+			ImGui::PushStyleColor(ImGuiCol_Text, error ? ImVec4(1.0f, 0.45f, 0.35f, 1.0f) : ImVec4(1.0f, 0.7f, 0.3f, 1.0f));
+		}
 		if (ImGui::Selectable(label.c_str(), point == selected))
 		{
 			select(point);
 			focus(*point);
 		}
+		if (marked)
+			ImGui::PopStyleColor();
 	}
 	ImGui::EndChild();
+	renderCheckAll();
 }
 
 namespace
@@ -1641,6 +1693,26 @@ void AtpTool::selftestSystem(std::map<std::string, std::string> const &Values)
 		transitionDistance = std::atoi(distance.c_str());
 	if (auto const rbc{selftestValue(Values, "rbc")}; false == rbc.empty())
 		transitionRbc = std::atoi(rbc.c_str());
+}
+
+void AtpTool::selftestPick(std::map<std::string, std::string> const &Values)
+{
+	// atppick list=condition|tsr|mode|border index=<n> end=0|1 track=<name> at=<m along it>: the place of the content of the selected
+	// group picked there, as a click on the track does
+	auto const *track{simulation::Paths.find(selftestValue(Values, "track"))};
+	if (selected == nullptr || track == nullptr)
+	{
+		WriteLog("SELFTEST atppick: no point selected or no such track");
+		return;
+	}
+	std::map<std::string, EtcsPick::List, std::less<>> const lists{
+	    {"condition", EtcsPick::List::condition}, {"tsr", EtcsPick::List::restriction}, {"mode", EtcsPick::List::modeArea}, {"border", EtcsPick::List::levelBorder}};
+	auto const list{lists.find(selftestValue(Values, "list"))};
+	pick = EtcsPick{list != lists.end() ? list->second : EtcsPick::List::condition, std::atoi(selftestValue(Values, "index").c_str()), selftestValue(Values, "end") == "1"};
+	pickAt = pickDistance(track, pointAt(*track, std::atof(selftestValue(Values, "at").c_str())));
+	WriteLog(pickAt.has_value() ? std::format("SELFTEST atppick: {:.1f} m ahead of {}", *pickAt, selected->name()) : std::string{"SELFTEST atppick: off the route ahead"});
+	Click();
+	WriteLog("SELFTEST atppick: " + TrackPointText(selected->Definition()));
 }
 
 void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
@@ -1752,6 +1824,10 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 	}
 	else if (Command == "atpcount")
 		selftestCount();
+	else if (Command == "atpcheck")
+		selftestCheck();
+	else if (Command == "atppick")
+		selftestPick(values);
 	else
 		return editor_selftest_result::unhandled;
 	return editor_selftest_result::handled;

@@ -372,6 +372,7 @@ set(SOURCES
 "application/editormodekm.cpp"
 "application/editormodeatp.cpp"
 "application/editormodeatpetcs.cpp"
+"application/editormodeatpcheck.cpp"
 "application/editormodejoints.cpp"
 "application/editormodeparallel.cpp"
 "application/editormodelineside.cpp"

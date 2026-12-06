@@ -17002,3 +17002,132 @@ msgstr "roboty, zamkniete..."
 
 msgid "Without a memory cell the group sends only what it always sends"
 msgstr "Bez komórki pamięci grupa wysyła tylko to, co zawsze"
+
+msgid "Click: %.0f m ahead of the group %s"
+msgstr "Kliknij: %.0f m przed grupą %s"
+
+msgid "Pick a place on the route ahead of the selected group, as its switches are set; the button again gives it up"
+msgstr "Wskaż miejsce na przebiegu przed zaznaczoną grupą, przy obecnym ułożeniu zwrotnic; ponowne kliknięcie przycisku rezygnuje"
+
+msgid "Picks the place by a click on the tracks ahead of the group, along the route the switches are set to; once more gives it up"
+msgstr "Wskazuje miejsce kliknięciem na torze przed grupą, wzdłuż przebiegu, na który są ułożone zwrotnice; ponowne kliknięcie rezygnuje"
+
+msgid "authority"
+msgstr "zezwolenie"
+
+msgid "%s at %.0f m"
+msgstr "%s za %.0f m"
+
+msgid "conditions: %zu"
+msgstr "warunki: %zu"
+
+msgid "TSR: %zu"
+msgstr "ograniczenia: %zu"
+
+msgid "mode areas: %zu"
+msgstr "obszary trybów: %zu"
+
+msgid "text"
+msgstr "tekst"
+
+msgid "variants: %zu"
+msgstr "warianty: %zu"
+
+msgid "nothing"
+msgstr "nic"
+
+msgid " (the variant %s)"
+msgstr " (wariant %s)"
+
+msgid "%s ends %.0f m ahead, past the end of the route ahead (%.0f m)%s"
+msgstr "%s kończy się %.0f m przed grupą, za końcem przebiegu (%.0f m)%s"
+
+msgid "Two conditions \"%s\" overlap%s"
+msgstr "Dwa warunki \"%s\" nakładają się%s"
+
+msgid "no limit from %.0f m"
+msgstr "bez ograniczenia od %.0f m"
+
+msgid "%.0f km/h from %.0f m"
+msgstr "%.0f km/h od %.0f m"
+
+msgid "%+.0f per mille from %.0f m"
+msgstr "%+.0f promili od %.0f m"
+
+msgid "TSR %.0f km/h: %.0f - %.0f m"
+msgstr "Ograniczenie %.0f km/h: %.0f - %.0f m"
+
+msgid "Text: %s"
+msgstr "Tekst: %s"
+
+msgid "The memory cell %s isn't in the scenery"
+msgstr "Komórki pamięci %s nie ma w scenerii"
+
+msgid "The event %s isn't in the scenery"
+msgstr "Eventu %s nie ma w scenerii"
+
+msgid "The signal %s it belongs to isn't found among the signals of the scenery: the point won't move with it"
+msgstr "Nie znaleziono sygnalizatora %s, do którego należy, wśród sygnalizatorów scenerii: punkt nie będzie się z nim przesuwał"
+
+msgid "The signal %s it belongs to isn't ahead of it on the tracks"
+msgstr "Sygnalizator %s, do którego należy, nie stoi przed nim na torach"
+
+msgid "It has variants but no memory cell: it sends only what it always sends"
+msgstr "Ma warianty, ale nie ma komórki pamięci: wysyła tylko to, co zawsze"
+
+msgid "It sends nothing: no authority, no level transition, no announcements"
+msgstr "Nic nie wysyła: ani zezwolenia, ani zmiany poziomu, ani zapowiedzi"
+
+msgid "It's read both ways: a train running against it takes what it sends for its own way ahead. Make it face the trains it is for"
+msgstr "Jest odczytywana w obu kierunkach: pociąg jadący w przeciwną stronę weźmie to, co wysyła, za swoją drogę przed sobą. Skieruj ją na pociągi, dla których jest"
+
+msgid "It gives the authority of the route ahead but belongs to no signal: bind it to the signal it stands at"
+msgstr "Daje zezwolenie na jazdę przebiegu, ale nie należy do żadnego sygnalizatora: przywiąż ją do sygnalizatora, przy którym stoi"
+
+msgid "No problems found"
+msgstr "Nie znaleziono problemów"
+
+msgid "What a train reads here"
+msgstr "Co odczytuje tu pociąg"
+
+msgid "What a train running over the group gets from it now: the route ahead as its switches are set and its signals show in the editor, and what the group adds, of the variant edited"
+msgstr "Co dostaje teraz pociąg przejeżdżający przez grupę: przebieg przed nią przy obecnym ułożeniu zwrotnic i wskazaniach sygnalizatorów w edytorze oraz to, co dodaje grupa, w edytowanym wariancie"
+
+msgid "Authority: %.0f m, to a signal at stop"
+msgstr "Zezwolenie: %.0f m, do sygnalizatora wskazującego stój"
+
+msgid "Authority: %.0f m, to the end of the route looked at"
+msgstr "Zezwolenie: %.0f m, do końca sprawdzanego przebiegu"
+
+msgid "Speeds: %s"
+msgstr "Prędkości: %s"
+
+msgid "Gradients: %s"
+msgstr "Pochylenia: %s"
+
+msgid "No authority"
+msgstr "Brak zezwolenia"
+
+msgid ", RBC %s"
+msgstr ", RBC %s"
+
+msgid "Level %s from %.0f m%s"
+msgstr "Poziom %s od %.0f m%s"
+
+msgid "Check all the points"
+msgstr "Sprawdź wszystkie punkty"
+
+msgid "Each point of the scenery checked: its cell, events and signal there, and of a balise group what it sends against the tracks ahead of it"
+msgstr "Sprawdza każdy punkt scenerii: czy jest jego komórka, eventy i sygnalizator, a w grupie balis to, co wysyła, względem torów przed nią"
+
+msgid "Points with errors: %d, with warnings only: %d"
+msgstr "Punkty z błędami: %d, tylko z ostrzeżeniami: %d"
+
+msgid "RMB: select the point and show it"
+msgstr "PPM: zaznacz punkt i pokaż go"
+
+msgid "EoA"
+msgstr "EoA"
+
+msgid "Pick##track"
+msgstr "Wskaż##track"

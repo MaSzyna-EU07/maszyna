@@ -13,12 +13,15 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeatpetcs.h"
 #include "application/editormodeshared.h"
 
+#include "editor/editorFormat.hpp"
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include "world/TrackPointDefinition.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -72,6 +75,20 @@ bool atPlace(EtcsTrackConditionKind const Kind)
 	return Kind == EtcsTrackConditionKind::tractionSystem || Kind == EtcsTrackConditionKind::currentLimit;
 }
 
+// a button which starts picking the place on the tracks, or gives it up when it's picked already
+void pickButton(char const *Id, std::optional<EtcsPick> &Pick, EtcsPick const &What)
+{
+	ImGui::SameLine();
+	auto const active{Pick == What};
+	if (active)
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.55f, 0.1f, 1.0f));
+	if (ImGui::SmallButton(std::format("{}##{}", STR_C("Pick##track"), Id).c_str()))
+		Pick = active ? std::nullopt : std::optional<EtcsPick>{What};
+	if (active)
+		ImGui::PopStyleColor();
+	item_tooltip("Picks the place by a click on the tracks ahead of the group, along the route the switches are set to; once more gives it up");
+}
+
 bool renderAuthority(EtcsBaliseContent &Content, bool const BoundToSignal)
 {
 	ImGui::SeparatorText(STR_C("Movement authority"));
@@ -106,7 +123,7 @@ physics::EtcsLevel levelOfIndex(int const Index)
 	return levels[std::clamp(Index, 0, 3)];
 }
 
-bool renderLevelOrder(EtcsBaliseContent &Content)
+bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 {
 	ImGui::SeparatorText(STR_C("Level transition"));
 	auto ordered{Content.levelOrder.has_value()};
@@ -132,6 +149,7 @@ bool renderLevelOrder(EtcsBaliseContent &Content)
 		changed = true;
 	}
 	changed = numberField(STR_C("m to the border"), order.distance, 0.0, 5000.0, "%.0f") || changed;
+	pickButton("border", Pick, {EtcsPick::List::levelBorder, 0, false});
 	if (order.level != physics::EtcsLevel::level2)
 		return changed;
 	ImGui::SetNextItemWidth(kNumberWidth);
@@ -176,7 +194,7 @@ bool renderConditionValue(physics::EtcsTrackCondition &Condition)
 }
 
 // a condition of the list: its kind, where it is, its value. Erase: set when it's to go
-bool renderCondition(physics::EtcsTrackCondition &Condition, bool &Erase)
+bool renderCondition(physics::EtcsTrackCondition &Condition, bool &Erase, std::optional<EtcsPick> &Pick, int const Index)
 {
 	auto const labels{conditionLabels()};
 	auto kind{static_cast<int>(Condition.kind)};
@@ -189,15 +207,16 @@ bool renderCondition(physics::EtcsTrackCondition &Condition, bool &Erase)
 	ImGui::SameLine();
 	Erase = ImGui::SmallButton("x");
 	changed = numberField(STR_C("m from the group"), Condition.start, 0.0, 10000.0, "%.0f") || changed;
+	pickButton("start", Pick, {EtcsPick::List::condition, Index, false});
 	if (false == atPlace(Condition.kind))
 	{
-		ImGui::SameLine();
 		changed = numberField(STR_C("m long"), Condition.length, 0.0, 10000.0, "%.0f") || changed;
+		pickButton("end", Pick, {EtcsPick::List::condition, Index, true});
 	}
 	return renderConditionValue(Condition) || changed;
 }
 
-bool renderConditions(EtcsBaliseContent &Content)
+bool renderConditions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 {
 	ImGui::SeparatorText(STR_C("Track conditions"));
 	item_tooltip("What the trains are to do over a stretch ahead of the group (packets 39, 40, 67, 68, 69): the ETCS announces it on the DMI as the train comes near, and a train whose interface carries them out lowers the pantographs or opens the main switch by itself. "
@@ -208,7 +227,7 @@ bool renderConditions(EtcsBaliseContent &Content)
 	{
 		ImGui::PushID(i);
 		auto erase{false};
-		changed = renderCondition(Content.conditions[i], erase) || changed;
+		changed = renderCondition(Content.conditions[i], erase, Pick, i) || changed;
 		if (erase)
 			erased = i;
 		ImGui::PopID();
@@ -230,7 +249,7 @@ bool renderConditions(EtcsBaliseContent &Content)
 	return changed;
 }
 
-bool renderRestrictions(EtcsBaliseContent &Content)
+bool renderRestrictions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 {
 	ImGui::SeparatorText(STR_C("Temporary speed restrictions"));
 	item_tooltip("A speed the trains keep over a stretch ahead of the group, until the whole train is past it (packet 65): the speed of a restriction signed W 8, W 9 and W 14. "
@@ -246,8 +265,9 @@ bool renderRestrictions(EtcsBaliseContent &Content)
 		if (ImGui::SmallButton("x"))
 			erased = i;
 		changed = numberField(STR_C("m from the group##tsr"), restriction.start, 0.0, 10000.0, "%.0f") || changed;
-		ImGui::SameLine();
+		pickButton("start", Pick, {EtcsPick::List::restriction, i, false});
 		changed = numberField(STR_C("m long##tsr"), restriction.length, 1.0, 20000.0, "%.0f") || changed;
+		pickButton("end", Pick, {EtcsPick::List::restriction, i, true});
 		ImGui::PopID();
 	}
 	if (erased >= 0)
@@ -263,7 +283,7 @@ bool renderRestrictions(EtcsBaliseContent &Content)
 	return changed;
 }
 
-bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase)
+bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase, std::optional<EtcsPick> &Pick, int const Index)
 {
 	std::array const modes{STR_C("On sight (OS)"), STR_C("Shunting (SH)")};
 	auto mode{Area.mode == physics::EtcsMode::shunting ? 1 : 0};
@@ -278,15 +298,16 @@ bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase)
 	ImGui::SameLine();
 	Erase = ImGui::SmallButton("x");
 	changed = numberField(STR_C("m from the group##mode"), Area.start, 0.0, 10000.0, "%.0f") || changed;
+	pickButton("start", Pick, {EtcsPick::List::modeArea, Index, false});
 	if (Area.mode == physics::EtcsMode::onSight)
 	{
-		ImGui::SameLine();
 		changed = numberField(STR_C("m long##mode"), Area.length, 1.0, 10000.0, "%.0f") || changed;
+		pickButton("end", Pick, {EtcsPick::List::modeArea, Index, true});
 	}
 	return changed;
 }
 
-bool renderModeAreas(EtcsBaliseContent &Content)
+bool renderModeAreas(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 {
 	ImGui::SeparatorText(STR_C("Mode profile"));
 	item_tooltip("Where the trains in full supervision change to on sight, as on a partly occupied track or on the substitute signal Sz, or to shunting, at the speed given (packet 80). "
@@ -297,7 +318,7 @@ bool renderModeAreas(EtcsBaliseContent &Content)
 	{
 		ImGui::PushID(i);
 		auto erase{false};
-		changed = renderModeArea(Content.modeAreas[i], erase) || changed;
+		changed = renderModeArea(Content.modeAreas[i], erase, Pick, i) || changed;
 		if (erase)
 			erased = i;
 		ImGui::PopID();
@@ -335,12 +356,85 @@ bool renderText(EtcsBaliseContent &Content)
 
 } // namespace
 
-bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant)
+bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant, std::optional<EtcsPick> &Pick)
 {
 	auto changed{false == Variant && renderAuthority(Content, BoundToSignal)};
-	changed = renderLevelOrder(Content) || changed;
-	changed = renderConditions(Content) || changed;
-	changed = renderRestrictions(Content) || changed;
-	changed = renderModeAreas(Content) || changed;
+	changed = renderLevelOrder(Content, Pick) || changed;
+	changed = renderConditions(Content, Pick) || changed;
+	changed = renderRestrictions(Content, Pick) || changed;
+	changed = renderModeAreas(Content, Pick) || changed;
 	return renderText(Content) || changed;
+}
+
+namespace
+{
+
+// the stretch of an entry with the place picked: its start, the length kept, or its end
+void pickStretch(double &Start, double &Length, bool const End, double const Distance)
+{
+	if (End)
+		Length = std::max(Distance - Start, 0.0);
+	else
+		Start = Distance;
+}
+
+} // namespace
+
+void ApplyEtcsPick(EtcsBaliseContent &Content, EtcsPick const &Pick, double const Distance)
+{
+	auto const index{static_cast<std::size_t>(std::max(Pick.index, 0))};
+	switch (Pick.list)
+	{
+	case EtcsPick::List::condition:
+		if (index < Content.conditions.size())
+			pickStretch(Content.conditions[index].start, Content.conditions[index].length, Pick.end, Distance);
+		break;
+	case EtcsPick::List::restriction:
+		if (index < Content.restrictions.size())
+			pickStretch(Content.restrictions[index].start, Content.restrictions[index].length, Pick.end, Distance);
+		break;
+	case EtcsPick::List::modeArea:
+		if (index < Content.modeAreas.size())
+			pickStretch(Content.modeAreas[index].start, Content.modeAreas[index].length, Pick.end, Distance);
+		break;
+	case EtcsPick::List::levelBorder:
+		if (Content.levelOrder.has_value())
+			Content.levelOrder->distance = Distance;
+		break;
+	}
+}
+
+char const *EtcsTrackConditionLabel(physics::EtcsTrackConditionKind const Kind)
+{
+	auto const labels{conditionLabels()};
+	return labels[std::min(static_cast<std::size_t>(Kind), labels.size() - 1)];
+}
+
+std::string EtcsBaliseSummary(TrackPointDefinition const &Point)
+{
+	auto const content{ReadEtcsBalise(Point)};
+	std::vector<std::string> parts;
+	if (content.authority)
+		parts.emplace_back(STR("authority"));
+	if (content.levelOrder.has_value())
+	{
+		std::array const levels{"L0", "L1", "L2", "SHP"};
+		parts.push_back(format(STR_C("%s at %.0f m"), levels[levelIndex(content.levelOrder->level)], content.levelOrder->distance));
+	}
+	if (false == content.conditions.empty())
+		parts.push_back(format(STR_C("conditions: %zu"), content.conditions.size()));
+	if (false == content.restrictions.empty())
+		parts.push_back(format(STR_C("TSR: %zu"), content.restrictions.size()));
+	if (false == content.modeAreas.empty())
+		parts.push_back(format(STR_C("mode areas: %zu"), content.modeAreas.size()));
+	if (false == content.text.empty())
+		parts.emplace_back(STR("text"));
+	if (auto const variants{EtcsBaliseVariants(Point).size()}; variants > 0)
+		parts.push_back(format(STR_C("variants: %zu"), variants));
+	if (parts.empty())
+		return STR("nothing");
+	std::string summary;
+	for (auto const &part : parts)
+		summary += (summary.empty() ? "" : ", ") + part;
+	return summary;
 }

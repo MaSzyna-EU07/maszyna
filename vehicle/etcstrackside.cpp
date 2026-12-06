@@ -255,6 +255,63 @@ void addAnnouncements(EtcsBaliseContent const &Content, double const Ahead, phys
 
 } // namespace
 
+std::vector<RouteStretch> RouteStretches(RoutePlace const &Place, double const Reach)
+{
+	std::vector<RouteStretch> stretches;
+	auto at{Place};
+	auto walked{0.0};
+	// a ring of tracks runs on only as far as the reach, a track of no length can't hold it up for long
+	std::size_t constexpr mostStretches{10000};
+	while (at.track != nullptr && stretches.size() < mostStretches)
+	{
+		auto const length{segmentOf(*at.track, at.path)->GetLength()};
+		auto const room{at.way > 0 ? length - at.offset : at.offset};
+		auto const run{std::clamp(Reach - walked, 0.0, std::max(room, 0.0))};
+		auto const to{at.offset + at.way * run};
+		stretches.emplace_back(at.track, at.path, at.offset, to, walked);
+		walked += run;
+		at.offset = to;
+		if (walked >= Reach - 1e-6 || false == stepOn(at))
+			break;
+	}
+	return stretches;
+}
+
+double RouteLength(std::vector<RouteStretch> const &Stretches)
+{
+	if (Stretches.empty())
+		return 0.0;
+	auto const &last{Stretches.back()};
+	return last.start + std::abs(last.to - last.from);
+}
+
+std::optional<glm::dvec3> RoutePoint(std::vector<RouteStretch> const &Stretches, double const Distance)
+{
+	for (auto const &stretch : Stretches)
+	{
+		auto const run{std::abs(stretch.to - stretch.from)};
+		if (Distance < stretch.start - 1e-6 || Distance > stretch.start + run + 1e-6)
+			continue;
+		auto const way{stretch.to >= stretch.from ? 1.0 : -1.0};
+		return pointOn(*segmentOf(*stretch.track, stretch.path), stretch.from + way * std::clamp(Distance - stretch.start, 0.0, run));
+	}
+	return std::nullopt;
+}
+
+std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, TTrack const *Track, glm::dvec3 const &Point)
+{
+	for (auto const &stretch : Stretches)
+	{
+		if (stretch.track != Track)
+			continue;
+		auto const offset{offsetOn(*segmentOf(*stretch.track, stretch.path), Point)};
+		if (offset < std::min(stretch.from, stretch.to) - 0.5 || offset > std::max(stretch.from, stretch.to) + 0.5)
+			continue;
+		return stretch.start + std::abs(offset - stretch.from);
+	}
+	return std::nullopt;
+}
+
 physics::EtcsMessage RouteAhead(RouteRequest const &Request)
 {
 	physics::EtcsMessage message;

@@ -13,8 +13,36 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
+#include <string>
+
 #include "world/EtcsBalise.h"
 
+// a place of the content picked by a click on the tracks ahead of the group: the start or the end of an entry of one of its lists,
+// or the border of its level transition
+struct EtcsPick
+{
+	enum class List
+	{
+		condition,
+		restriction,
+		modeArea,
+		levelBorder
+	};
+	List list{List::condition};
+	int index{0};
+	bool end{false};
+
+	bool operator==(EtcsPick const &) const = default;
+};
+
 // the content edited. BoundToSignal: the point belongs to a signal; Variant: the content is of a variant, which has no authority of
-// its own. returns: true once a field was changed
-bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant);
+// its own; Pick: set as a place is to be picked on the tracks, reset when the picking is given up. returns: true once a field was
+// changed
+bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant, std::optional<EtcsPick> &Pick);
+// the place picked Distance [m] ahead of the group given to the content
+void ApplyEtcsPick(EtcsBaliseContent &Content, EtcsPick const &Pick, double const Distance);
+// the name of a track condition, with the signs of the PKP PLK which stand at it, in the language of the editor
+char const *EtcsTrackConditionLabel(physics::EtcsTrackConditionKind const Kind);
+// what the group sends in short, for a list of the points: "authority, L2 at 300 m, conditions: 2..."
+std::string EtcsBaliseSummary(TrackPointDefinition const &Point);

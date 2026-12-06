@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "application/editormodeatpetcs.h"
 #include "application/editortool.h"
 #include "world/EtcsBalise.h"
 #include "world/TrackPointDefinition.h"
@@ -23,6 +24,14 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 class TrackPoint;
+struct ImDrawList;
+
+// what is wrong with a point of the train protection: an error, which keeps it from working as it is meant to, or a warning
+struct AtpProblem
+{
+	bool error{false};
+	std::string text;
+};
 
 // what a step of the history of the points of the train protection changed
 struct TrackPointChanges
@@ -128,6 +137,14 @@ class AtpTool final : public editor_tool
 	std::string etcsVariant; // the variant of the content edited, none for what is always sent
 	std::array<char, 64> pickFilter{}; // of the list of the names of the scenery picked from
 	std::array<char, 32> newVariant{};
+	// a place of the content of the selected balise group picked on the tracks, and the distance under the mouse
+	std::optional<EtcsPick> pick;
+	std::optional<double> pickAt;
+	// [m] ahead of the selected group, the end of the authority it gives, as the preview found it
+	std::optional<double> previewEnd;
+	// the points with problems, as all of them were checked last
+	std::vector<std::pair<TrackPoint *, std::vector<AtpProblem>>> checked;
+	bool checkedAll{false};
 	double draftOffset{0.0}; // of the draft along its track
 	std::string status;
 	bool refused{false};
@@ -172,6 +189,23 @@ class AtpTool final : public editor_tool
 	bool renderEvents();
 	// a name typed, or picked from those of the scenery: of the events, or of the memory cells. returns: true once it changed
 	bool nameField(char const *Label, std::string &Value, bool const Events);
+	// what is wrong with the point, as its definition given would be (editormodeatpcheck.cpp)
+	std::vector<AtpProblem> problemsOf(TrackPoint const &Point, TrackPointDefinition const &Definition) const;
+	void referenceProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, std::vector<AtpProblem> &Problems) const;
+	void etcsProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, std::vector<AtpProblem> &Problems) const;
+	// [m] along the tracks from the point to where the trains it faces read the signal; none if it isn't ahead of it
+	std::optional<double> distanceToSignal(TrackPoint const &Point, standing_signal const &Signal) const;
+	// the problems of the selected point as it's edited
+	void renderProblems() const;
+	// what a train running over the selected balise group reads there: the route ahead as it's set now, what the group adds
+	void renderPreview();
+	// all the points checked at once, those with problems listed
+	void checkAll();
+	void renderCheckAll();
+	// the stretches of the content of the selected balise group drawn along the route ahead of it
+	void drawSpans(ImDrawList *Drawlist) const;
+	// [m] along the route ahead of the selected group to the place of the track nearest the point; none off the route
+	std::optional<double> pickDistance(TTrack const *Track, glm::dvec3 const &Point) const;
 	bool renderData(std::vector<std::pair<std::string, std::string>> &Data);
 	void focus(TrackPoint const &Point);
 	void selftestPlace(std::map<std::string, std::string> const &Values);
@@ -179,6 +213,9 @@ class AtpTool final : public editor_tool
 	void selftestSystem(std::map<std::string, std::string> const &Values);
 	void selftestMove(std::map<std::string, std::string> const &Values);
 	void selftestCount() const;
+	void selftestPick(std::map<std::string, std::string> const &Values);
+	// atpcheck: the problems of every point told in the log, as Check all the points finds them
+	void selftestCheck();
 
 	static TrackPoint *create(TrackPointDefinition const &Definition);
 	static void apply(TrackPoint &Point, TrackPointDefinition const &Definition);

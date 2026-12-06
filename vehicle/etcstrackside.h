@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
 #include <string_view>
+#include <vector>
 
 #include "physics/atp.h"
 #include "world/TrackPointDefinition.h"
@@ -47,6 +49,26 @@ struct RouteRequest
 // what the route set ahead allows: the authority up to the first signal at stop, the end of the tracks or of what was looked
 // at, the speeds and the gradients up to there
 physics::EtcsMessage RouteAhead(RouteRequest const &Request);
+
+// a stretch of a track the route set runs along
+struct RouteStretch
+{
+	TTrack *track{nullptr};
+	int path{-1}; // of a switch, the path the route runs; -1 for a plain track
+	double from{0.0}; // [m] along the path, where the route comes onto it
+	double to{0.0}; // [m] along the path, where it leaves it
+	double start{0.0}; // [m] along the route from the place to where the stretch starts
+};
+
+// the stretches of the route set ahead of the place (the switches as they're set now), as far as Reach or the end of the tracks
+std::vector<RouteStretch> RouteStretches(RoutePlace const &Place, double const Reach);
+// [m] how far the route the stretches are of runs, from the place
+double RouteLength(std::vector<RouteStretch> const &Stretches);
+// the place on the axis of the route Distance [m] from its start; none beyond its end
+std::optional<glm::dvec3> RoutePoint(std::vector<RouteStretch> const &Stretches, double const Distance);
+// [m] along the route from its start to the place of the track nearest to the point given; none where the route doesn't run
+// along that track
+std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, TTrack const *Track, glm::dvec3 const &Point);
 
 // what a balise group of the ETCS read at the place tells the train: the level transition its data orders (data level, distance,
 // rbc) and, at a signal (one it belongs to, or of the kind "signal"), the authority of the route ahead with "stop if in staff
