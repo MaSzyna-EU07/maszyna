@@ -1357,9 +1357,12 @@ debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
 void
 debug_panel::update_section_scenario( std::vector<text_line> &Output ) const {
 
-    auto textline =
-        "vehicles: " + to_string( Timer::subsystem.sim_dynamics.average(), 2 ) + " msec"
-        + " update total: " + to_string( Timer::subsystem.sim_total.average(), 2 ) + " msec";
+    // the vehicles with the physics on, by the count of vehicle_table::update(), which the debug text of the renderer shows too
+    auto const &counts { Timer::subsystem.vehicleslast };
+    std::string textline { std::format(
+        "vehicles: {:.2f} msec (AI: {:.2f} msec) events: {:.2f} msec update total: {:.2f} msec\nvehicles active: {} of {} enabled",
+        Timer::subsystem.sim_dynamics.average(), Timer::subsystem.vehicles_ai.average(), Timer::subsystem.sim_events.average(),
+        Timer::subsystem.sim_total.average(), counts.active, counts.enabled ) };
 
     Output.emplace_back( textline, Global.UITextColor );
     // current luminance level
