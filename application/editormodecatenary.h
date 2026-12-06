@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_cantilever.h"
 #include "utilities/detachedcache.h"
 
+#include <array>
 #include <limits>
 #include <map>
 #include <optional>
@@ -107,7 +108,7 @@ struct catenary_editor
 		bool anchor_pick_contact{false}; // ... the contact wires only (anchored apart from the messenger)
 		int anchor_selected{-1}; // the anchor picked in the view: its chain is shown, the panel marks it, Del removes it
 		bool anchor_scroll{false}; // the panel scrolls to the anchor picked in the view, once
-		char power[64]{"none"};
+		std::array<char, 64> power{'n', 'o', 'n', 'e'};
 		float voltage{3000.0f};
 		int material{0}; // 0 cu, 1 al
 		int state{0}; // 0 new, 1 worn, 2 tarnished (state 0, 2, 1 in the entry)

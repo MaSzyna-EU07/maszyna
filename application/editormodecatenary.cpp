@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -57,12 +58,12 @@ double const kSwitchRange{8.0}; // m from a pole to a switch path: the pole stan
 // Iet-107 (PKP PLK, wytyczne projektowania sieci trakcyjnej): the largest stagger on a straight up to 160 km/h and above it
 // (3.4.4.3, 7.4.2.1 a), on a curve (7.4.2.1 b), the normal span above 160 km/h (62 m +-4, 4.6.1.2, 7.4.3.1), neighbouring spans
 // no more than 10 % apart (4.6.1.2), the longest tension section (4.6.3.1, 7.4.5.1) and the spans by the middle anchor (4.6.3.3)
-double const kZigzagStraight[2]{0.30, 0.20};
+std::array<double, 2> const kZigzagStraight{0.30, 0.20};
 double const kZigzagCurve{0.30};
 double const kFastSpan{62.0};
 double const kFastSpanTolerance{4.0};
 double const kNeighbourSpans{0.10};
-double const kSectionLength[2]{1450.0, 1400.0};
+std::array<double, 2> const kSectionLength{1450.0, 1400.0};
 double const kMiddleSpans{2.0};
 double const kZigzagEpsilon{0.05}; // m: a stagger this small counts as the wires over the track axis
 double const kMidspanInside{0.10}; // m: the wires inside the track axis of a curve in the middle of a span, more is too long a span
@@ -118,8 +119,10 @@ double path_radius(TTrack const &Track, int const Path, double const Parameter)
 	auto const before{curve.point(std::max(0.0, Parameter - step))};
 	auto const at{curve.point(Parameter)};
 	auto const after{curve.point(std::min(1.0, Parameter + step))};
-	double a[2]{before.x, before.z}, b[2]{at.x, at.z}, c[2]{after.x, after.z};
-	return catenary::plan_radius(a, b, c);
+	std::array const a{before.x, before.z};
+	std::array const b{at.x, at.z};
+	std::array const c{after.x, after.z};
+	return catenary::plan_radius(a.data(), b.data(), c.data());
 }
 
 // the pole the suspension stands on, or the point it's attached at
@@ -289,11 +292,11 @@ float mouse_to_segment(screen_projection const &Projection, glm::dvec3 const &A,
 	return dx * dx + dy * dy;
 }
 
-char const *const kExecutions[] = {"1 - two contact wires, light arms, hk 1.70", "2 - two contact wires, heavy arms, hk 1.70", "3 - one contact wire, heavy arms, hk 1.70",
+std::array<char const *, 5> const kExecutions = {"1 - two contact wires, light arms, hk 1.70", "2 - two contact wires, heavy arms, hk 1.70", "3 - one contact wire, heavy arms, hk 1.70",
                                    "4 - one contact wire, heavy arms, hk 1.30", "5 - one contact wire, light arms, hk 1.70"};
 char const *const kMaterials[] = {"cu", "al"};
 // replaceable textures of the gantries (the masts, beams and drops have none of their own)
-char const *const kGantrySkins[] = {"siec_trakcyjna/bramki_new1", "siec_trakcyjna/bramki_new2", "siec_trakcyjna/bramki_old1", "siec_trakcyjna/bramki_old2", "siec_trakcyjna/bramki_old3"};
+std::array<char const *, 5> const kGantrySkins = {"siec_trakcyjna/bramki_new1", "siec_trakcyjna/bramki_new2", "siec_trakcyjna/bramki_old1", "siec_trakcyjna/bramki_old2", "siec_trakcyjna/bramki_old3"};
 
 // a pole worked on by itself: for that while no gantry counts as selected (otherwise the spot would hang on a drop)
 struct without_gantry
@@ -405,8 +408,8 @@ bool grouped_items(std::vector<std::string> const &Names, int &Chosen, std::func
 }
 
 // the states of the wires in the panel, and as they're written in the entries
-char const *const kStates[] = {"new", "worn", "tarnished"};
-int const kStateValues[] = {0, 2, 1};
+std::array<char const *, 3> const kStates = {"new", "worn", "tarnished"};
+std::array const kStateValues = {0, 2, 1};
 
 // the chain the other way round: what is at its ends (the anchors, the holders of the middle anchor's rope) changes ends with the list
 void reverse_chain(catenary::chain &Chain)
@@ -939,8 +942,9 @@ bool catenary_editor::catenary_gantry_beam(std::size_t const Index, glm::dvec3 &
 	if (first == nullptr || (second == nullptr && false == single) || beam == nullptr)
 		return false;
 	// each end on the mount of its own mast; a single element from the face of its mast for its length
-	double from[3], to[3];
-	gantry_beam_ends(*gantry, *first, second, beam->span, from, to);
+	std::array<double, 3> from;
+	std::array<double, 3> to;
+	gantry_beam_ends(*gantry, *first, second, beam->span, from.data(), to.data());
 	From = {from[0], from[1], from[2]};
 	To = {to[0], to[1], to[2]};
 	Bottom = From.y;
@@ -2258,7 +2262,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 		{
 			catenary::chain created;
 			created.name = catenary_scene_new_chain_name(file);
-			created.power = tool.power;
+			created.power = tool.power.data();
 			created.voltage = tool.voltage;
 			created.material = kMaterials[std::clamp(tool.material, 0, 1)];
 			created.state = kStateValues[std::clamp(tool.state, 0, 2)];
@@ -2470,7 +2474,7 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	glm::dvec3 const xaxis{-out.y, 0.0, out.x};
 	double offset{0.0};
 	stagger_of(Index, offset);
-	catenary_spot spots[2];
+	std::array<catenary_spot, 2> spots;
 	for (int k = 0; k < 2; ++k)
 	{
 		auto const point{foot + xaxis * console->console_x[k]};
@@ -2792,7 +2796,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	{
 		catenary::chain created;
 		created.name = catenary_scene_new_chain_name(file);
-		created.power = tool.power;
+		created.power = tool.power.data();
 		created.voltage = tool.voltage;
 		created.material = kMaterials[std::clamp(tool.material, 0, 1)];
 		created.state = kStateValues[std::clamp(tool.state, 0, 2)];
@@ -3076,7 +3080,7 @@ void catenary_editor::catenary_chain_apply()
 	if (chain == nullptr)
 		return;
 	auto changed{*chain};
-	changed.power = tool.power;
+	changed.power = tool.power.data();
 	changed.voltage = tool.voltage;
 	changed.material = kMaterials[std::clamp(tool.material, 0, 1)];
 	changed.state = kStateValues[std::clamp(tool.state, 0, 2)];
@@ -3300,10 +3304,10 @@ void catenary_editor::render_catenary_chain_ui()
 	}
 	if (ImGui::Combo(STR_C("Material"), &tool.material, kMaterials, 2))
 		changed = true;
-	std::string const statenames[] = {STR(kStates[0]), STR(kStates[1]), STR(kStates[2])};
+	std::array const statenames = {STR(kStates[0]), STR(kStates[1]), STR(kStates[2])};
 	if (char const *const states[] = {statenames[0].c_str(), statenames[1].c_str(), statenames[2].c_str()}; ImGui::Combo(STR_C("Wires"), &tool.state, states, 3))
 		changed = true;
-	ImGui::InputText(STR_C("Power source"), tool.power, sizeof(tool.power));
+	ImGui::InputText(STR_C("Power source"), tool.power.data(), tool.power.size());
 	if (ImGui::IsItemDeactivatedAfterEdit())
 		changed = true;
 	if (ImGui::InputFloat(STR_C("Voltage (V)"), &tool.voltage, 0.0f, 0.0f, "%.0f"))
@@ -3354,8 +3358,8 @@ namespace
 {
 
 // the colours of the weights as the models have them (executions 1-4)
-char const *const kWeightColors[] = {"zolty", "szary", "zolty_pedzel", "szary_brzydki"};
-char const *const kWeightColorNames[] = {"yellow", "grey", "yellow, brushed", "grey, shabby"};
+std::array<char const *, 4> const kWeightColors = {"zolty", "szary", "zolty_pedzel", "szary_brzydki"};
+std::array<char const *, 4> const kWeightColorNames = {"yellow", "grey", "yellow, brushed", "grey, shabby"};
 
 int weight_color_index(std::string const &Name)
 {
@@ -3515,12 +3519,12 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			ImGui::SetTooltip("%s", STR_C("The anchor rope is clamped on the messenger 1 m on each side of this pole and goes to the poles next to it; in the middle of both spans a V ties it to the contact wire. The weight anchors measure their distance from it"));
 		if (false == chain->middle.empty())
 		{
-			char const *const cards[] = {"0406", "0408", "0418", "0416"};
+			std::array<char const *, 4> const cards = {"0406", "0408", "0418", "0416"};
 			int insulated{0};
 			for (int k = 0; k < 4; ++k)
 				if (chain->middle_device == cards[k])
 					insulated = k;
-			std::string const kinds[] = {STR("with insulation (card 0406)"), STR("without insulation (card 0408)"), STR("insulated on one side (card 0418)"), STR("to the beam of a gantry (card 0416)")};
+			std::array const kinds = {STR("with insulation (card 0406)"), STR("without insulation (card 0408)"), STR("insulated on one side (card 0418)"), STR("to the beam of a gantry (card 0416)")};
 			if (char const *const items[] = {kinds[0].c_str(), kinds[1].c_str(), kinds[2].c_str(), kinds[3].c_str()}; ImGui::Combo(STR_C("Middle anchor kind"), &insulated, items, 4))
 			{
 				changed.middle_device = cards[std::clamp(insulated, 0, 3)];
@@ -3749,7 +3753,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("Half-section length (from the middle or fixed anchor): the weights and the pulley move with the air temperature this much more"));
 		}
-		std::string const colornames[] = {STR(kWeightColorNames[0]), STR(kWeightColorNames[1]), STR(kWeightColorNames[2]), STR(kWeightColorNames[3])};
+		std::array const colornames = {STR(kWeightColorNames[0]), STR(kWeightColorNames[1]), STR(kWeightColorNames[2]), STR(kWeightColorNames[3])};
 		char const *const colors[] = {colornames[0].c_str(), colornames[1].c_str(), colornames[2].c_str(), colornames[3].c_str()};
 		if (false == fixed)
 		{
@@ -3769,8 +3773,8 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		if (false == fixed)
 		{
 			// the insulators of the chains to the wires: resin 7150 or the old roller ESN-2025
-			static char const *const values[] = {"", "new", "old", "messenger", "contact"};
-			std::string const names[] = {STR("by the wires (roller ones when tarnished)"), STR("resin 7150"), STR("roller ESN-2025 on both"), STR("roller on the messenger only"), STR("roller on the contact wires only")};
+			static std::array<char const *, 5> const values = {"", "new", "old", "messenger", "contact"};
+			std::array const names = {STR("by the wires (roller ones when tarnished)"), STR("resin 7150"), STR("roller ESN-2025 on both"), STR("roller on the messenger only"), STR("roller on the contact wires only")};
 			char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str()};
 			int chosen{0};
 			for (int i = 0; i < 5; ++i)
@@ -4423,7 +4427,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 	}
 	else
 		render_catenary_zigzag_ui();
-	std::string const bendnames[] = {STR("by the track"), STR("straight"), STR("arc")};
+	std::array const bendnames = {STR("by the track"), STR("straight"), STR("arc")};
 	if (char const *const bends[] = {bendnames[0].c_str(), bendnames[1].c_str(), bendnames[2].c_str()}; ImGui::Combo(STR_C("Cards for"), &tool.bend, bends, 3))
 		changed = true;
 	if (false == catenary_scene_structures().empty())
@@ -6043,7 +6047,7 @@ bool catenary_editor::catenary_on_key(int const Key, int const Action, int const
 	if (Key == GLFW_KEY_M && tool.page == 0 && tool.selected < 0)
 	{
 		tool.span_step = (tool.span_step + 1) % 3;
-		char const *const steps[] = {"The next pole where the cursor is", "The next pole at the recommended span from the last one", "The next pole at the span set in the panel"};
+		std::array<char const *, 3> const steps = {"The next pole where the cursor is", "The next pole at the recommended span from the last one", "The next pole at the span set in the panel"};
 		tool.status = STR(steps[tool.span_step]);
 		return true;
 	}

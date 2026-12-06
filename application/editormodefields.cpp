@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <limits>
@@ -295,8 +296,8 @@ template <typename Waves> void chooseWaveKind(Waves &waves, int const i)
 {
 	waves.kind = i;
 	// the sizes a kind usually has
-	static float const heights[]{0.6f, 0.25f, 0.2f, 1.0f, -0.8f, 0.3f, 0.6f};
-	static float const lengths[]{40.0f, 1.5f, 3.0f, 60.0f, 0.0f, 6.0f, 25.0f};
+	static std::array const heights{0.6f, 0.25f, 0.2f, 1.0f, -0.8f, 0.3f, 0.6f};
+	static std::array const lengths{40.0f, 1.5f, 3.0f, 60.0f, 0.0f, 6.0f, 25.0f};
 	waves.height = heights[i];
 	if (lengths[i] > 0.0f)
 		waves.length = lengths[i];
@@ -304,9 +305,9 @@ template <typename Waves> void chooseWaveKind(Waves &waves, int const i)
 
 template <typename Waves> void renderWaveKinds(Waves &waves)
 {
-	char const *const kinds[]{STR_C("Rolling hills"), STR_C("Furrows of a field"), STR_C("Bumps and molehills"), STR_C("Long waves"), STR_C("A hollow or a mound"),
+	std::array<char const *, 7> const kinds{STR_C("Rolling hills"), STR_C("Furrows of a field"), STR_C("Bumps and molehills"), STR_C("Long waves"), STR_C("A hollow or a mound"),
 	                          STR_C("A grid of hummocks"), STR_C("Strips of fields")};
-	char const *const tips[]{STR_C("Gentle hills of all sizes, as a meadow or a pasture has them"), STR_C("Ridges and furrows side by side, along the angle below, as a ploughed field or the beds of a garden"),
+	std::array<char const *, 7> const tips{STR_C("Gentle hills of all sizes, as a meadow or a pasture has them"), STR_C("Ridges and furrows side by side, along the angle below, as a ploughed field or the beds of a garden"),
 	                         STR_C("Small mounds scattered about, as molehills or tussocks"), STR_C("Long even waves across the angle below, as a field rolling over a hill or dunes"),
 	                         STR_C("The middle lowered (a negative height raises it): a hollow by a pond, a dip in a field, or a mound"),
 	                         STR_C("Waves along the angle and across it at once: hummocks in rows, as a drained meadow or an orchard on ridges"),
@@ -328,8 +329,8 @@ template <typename Waves> void renderWaveKinds(Waves &waves)
 // the profile of the waves, for the kinds which have one
 template <typename Waves> void renderWaveProfile(Waves &waves)
 {
-	char const *const shapes[]{STR_C("Rounded"), STR_C("Sharp ridges"), STR_C("Sharp valleys"), STR_C("Terraces"), STR_C("Flat tops")};
-	char const *const shape_tips[]{STR_C("Every wave a gentle curve, as before"), STR_C("Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"),
+	std::array<char const *, 5> const shapes{STR_C("Rounded"), STR_C("Sharp ridges"), STR_C("Sharp valleys"), STR_C("Terraces"), STR_C("Flat tops")};
+	std::array<char const *, 5> const shape_tips{STR_C("Every wave a gentle curve, as before"), STR_C("Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"),
 	                               STR_C("Bottoms pointed: drainage ditches, gullies cut by water, the furrow left by a plough"),
 	                               STR_C("The slopes broken into flat steps: terraced fields on a hillside, a quarry, the shelves of a vineyard"),
 	                               STR_C("Tops and bottoms cut flat with steep sides between: beds of a garden, fields on raised strips, plateaus")};
@@ -953,13 +954,13 @@ std::optional<std::pair<std::size_t, std::string>> renderPatchEntries(std::vecto
 bool renderPatchMaterial(heightmap::surface_patch &patch)
 {
 	bool changed{false};
-	char buffer[256];
-	auto const written{std::format_to_n(buffer, static_cast<std::ptrdiff_t>(sizeof(buffer)) - 1, "{}", patch.material)};
+	std::array<char, 256> buffer;
+	auto const written{std::format_to_n(buffer.data(), static_cast<std::ptrdiff_t>(buffer.size()) - 1, "{}", patch.material)};
 	*written.out = '\0';
 	ImGui::SetNextItemWidth(220.0f);
-	if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
+	if (ImGui::InputText(STR_C("Material##patch"), buffer.data(), buffer.size(), ImGuiInputTextFlags_EnterReturnsTrue))
 	{
-		patch.material = buffer;
+		patch.material = buffer.data();
 		changed = true;
 	}
 	return changed;
@@ -1039,11 +1040,11 @@ void editor_mode::render_patches_list()
         return;
     ImGui::Text(STR_C("Fields: %zu"), patches.size());
     // a filter by name, for the many cut along the tracks (e.g. "nasyp", "L132 torowisko")
-    static char filter[96]{};
+    static std::array<char, 96> filter{};
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##patchfilter", STR_C("Filter by name, words apart by spaces..."), filter, sizeof(filter));
-    auto const words{filterWords(filter)};
-    auto const &shown{shownPatches(patches, filter, words)};
+    ImGui::InputTextWithHint("##patchfilter", STR_C("Filter by name, words apart by spaces..."), filter.data(), filter.size());
+    auto const words{filterWords(filter.data())};
+    auto const &shown{shownPatches(patches, filter.data(), words)};
     if (false == words.empty())
     {
         ImGui::TextDisabled(STR_C("%zu shown"), shown.size());
