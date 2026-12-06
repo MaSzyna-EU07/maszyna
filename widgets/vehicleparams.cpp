@@ -6,6 +6,8 @@
 #include "vehicle/Train.h"
 #include "physics/vehicle.h"
 
+#include <format>
+
 namespace
 {
 
@@ -207,7 +209,7 @@ void ui::vehicleparams_panel::render_contents()
 	                    "cooling fans: %.0f+%.0f"),
 	              // controllers
 	              physics.MainCtrlPos(), physics.MainCtrlActualPos,
-	              std::string(isdieselinshuntmode ? to_string(physics.AnPos(), 2) + STR(" (shunt mode)") : std::to_string(physics.ScndCtrlPos()) + "(" + std::to_string(physics.ScndCtrlActualPos) + ")").c_str(),
+	              std::string(isdieselinshuntmode ? to_string(physics.AnPos(), 2) + STR(" (shunt mode)") : std::format("{}({})", physics.ScndCtrlPos(), physics.ScndCtrlActualPos)).c_str(),
 	              // engine
 	              physics.EnginePower, std::abs(physics.TrainType() == train_type::emu ? physics.ShowCurrent(0) : physics.Im),
 	              // revolutions

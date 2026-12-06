@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <limits>
 #include <optional>
 #include <sstream>
@@ -954,7 +954,8 @@ bool renderPatchMaterial(heightmap::surface_patch &patch)
 {
 	bool changed{false};
 	char buffer[256];
-	std::snprintf(buffer, sizeof(buffer), "%s", patch.material.c_str());
+	auto const written{std::format_to_n(buffer, static_cast<std::ptrdiff_t>(sizeof(buffer)) - 1, "{}", patch.material)};
+	*written.out = '\0';
 	ImGui::SetNextItemWidth(220.0f);
 	if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
 		patch.material = buffer, changed = true;

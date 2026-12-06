@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <asio.hpp>
 
 #include <algorithm>
+#include <format>
 
 #define DR_MP3_IMPLEMENTATION
 #define DR_MP3_NO_STDIO
@@ -640,7 +641,7 @@ radio_session::result radio_session::play(std::string Url)
 		}
 		if (response.status != 200)
 		{
-			return fail("server replied with status " + std::to_string(response.status));
+			return fail(std::format("server replied with status {}", response.status));
 		}
 
 		auto const contenttype{lowercase(response.header("content-type"))};
@@ -895,7 +896,7 @@ void radio_stream::run(std::stop_token Stoptoken, std::string Url, std::uint32_t
 		failures = (delivered ? 0 : failures + 1);
 		auto const pause{std::chrono::seconds{std::min(15, 1 << std::min(failures, 4))}};
 		status(state::waiting, Generation);
-		post("radio stream: next connection attempt in " + std::to_string(pause.count()) + " s");
+		post(std::format("radio stream: next connection attempt in {} s", pause.count()));
 		auto const deadline{std::chrono::steady_clock::now() + pause};
 		while (false == Stoptoken.stop_requested() && std::chrono::steady_clock::now() < deadline)
 		{

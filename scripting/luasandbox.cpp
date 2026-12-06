@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <utility>
@@ -174,8 +175,7 @@ std::optional<std::string> run_script_file(lua_State *L, std::string const &Fold
 	auto const code{read_script_file(Folder, Path)};
 	if (false == code.has_value())
 	{
-		return name + ": not found, not a file, larger than " + std::to_string(max_script_file) +
-		       " bytes, or outside the folder (an absolute path, a drive or '..')";
+		return std::format("{}: not found, not a file, larger than {} bytes, or outside the folder (an absolute path, a drive or '..')", name, max_script_file);
 	}
 	if (false == load_text_chunk(L, *code, name) || 0 != lua_pcall(L, 0, 0, 0))
 	{
@@ -355,12 +355,11 @@ std::optional<std::string> write_data_file(std::filesystem::path const &Folder, 
 	}
 	if (false == is_safe_write_path(Path))
 	{
-		return name + ": not a path to write to (a relative path of portable names, at most " + std::to_string(max_data_path) +
-		       " bytes and " + std::to_string(max_data_depth) + " folders deep, without '..')";
+		return std::format("{}: not a path to write to (a relative path of portable names, at most {} bytes and {} folders deep, without '..')", name, max_data_path, max_data_depth);
 	}
 	if (Contents.size() > max_data_file)
 	{
-		return name + ": larger than " + std::to_string(max_data_file) + " bytes";
+		return std::format("{}: larger than {} bytes", name, max_data_file);
 	}
 	auto const target{Folder / with_forward_slashes(Path)};
 	std::error_code error;
@@ -389,11 +388,11 @@ std::optional<std::string> write_data_file(std::filesystem::path const &Folder, 
 	}
 	if (files + (exists ? 0 : 1) > max_data_files)
 	{
-		return name + ": the data folder holds " + std::to_string(max_data_files) + " files already";
+		return std::format("{}: the data folder holds {} files already", name, max_data_files);
 	}
 	if (held - std::min(replaced, held) + Contents.size() > max_data_folder)
 	{
-		return name + ": the data folder would hold more than " + std::to_string(max_data_folder) + " bytes";
+		return std::format("{}: the data folder would hold more than {} bytes", name, max_data_folder);
 	}
 	fs::create_directories(target.parent_path(), error);
 	if (error)

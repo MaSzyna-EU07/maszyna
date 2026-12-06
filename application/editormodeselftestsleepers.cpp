@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <format>
 #include <map>
 #include <ranges>
 #include <sstream>
@@ -218,7 +219,7 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 		for (auto const &at : stops | std::views::values)
 		{
 			steps.push_back(format("camera %.2f %.2f %.2f %.2f %.2f %.2f", at.x, at.y + 60.0, at.z + 1.0, at.x, at.y, at.z));
-			steps.push_back("wait " + std::to_string(frames));
+			steps.push_back(std::format("wait {}", frames));
 		}
 		m_selftest.lines.insert(m_selftest.lines.begin() + static_cast<std::ptrdiff_t>(m_selftest.next), steps.begin(), steps.end());
 		WriteLog(format("SELFTEST fastentour: %zu stops of %.0f m", stops.size(), cell));

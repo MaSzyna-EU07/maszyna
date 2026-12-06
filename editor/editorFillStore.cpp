@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstdlib>
+#include <format>
 #include <set>
 #include <sstream>
 
@@ -181,7 +182,7 @@ void load()
 			reader.readLine(text);
 	}
 	if (false == g_areas.empty())
-		WriteLog("Editor: " + std::to_string(g_areas.size()) + " filled area(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} filled area(s) read from the scenery", g_areas.size()), logtype::generic);
 }
 
 std::vector<area> const &areas()
@@ -202,7 +203,7 @@ std::string next_id()
 	load();
 	for (std::size_t number = g_areas.size() + 1;; ++number)
 	{
-		auto const id{"fill" + std::to_string(number)};
+		auto const id{std::format("fill{}", number)};
 		if (find(id) == nullptr && simulation::Instances.find(model_name(id, 0)) == nullptr)
 			return id;
 	}
@@ -237,7 +238,7 @@ void forget(std::string const &Id)
 
 std::string model_name(std::string const &Id, std::size_t const Number)
 {
-	return Id + "_" + std::to_string(Number);
+	return std::format("{}_{}", Id, Number);
 }
 
 bool owns(std::string const &Id, std::string const &Name)

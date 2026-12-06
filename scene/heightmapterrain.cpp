@@ -1615,7 +1615,6 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 	if (false == file.is_open())
 		return false;
 	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ... (tabs between the fields)\n";
-	char number[64];
 	for (auto const &patch : Patches)
 	{
 		if (false == patch.follow)
@@ -1624,8 +1623,7 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 		     << patch.feather << '\t' << patch.noise << '\t' << patch.noise_scale << '\t';
 		for (std::size_t i = 0; i < patch.outline.size(); ++i)
 		{
-			std::snprintf(number, sizeof(number), "%s%.2f %.2f", i > 0 ? " " : "", patch.outline[i].x, patch.outline[i].y);
-			file << number;
+			file << std::format("{}{:.2f} {:.2f}", i > 0 ? " " : "", patch.outline[i].x, patch.outline[i].y);
 		}
 		if (false == patch.shape.empty() || patch.grass != -2)
 			file << '\t' << patch.shape;

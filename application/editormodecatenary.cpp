@@ -32,9 +32,12 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <limits>
 #include <ranges>
+#include <span>
+#include <string_view>
 
 namespace
 {
@@ -426,6 +429,13 @@ bool file_takes_entries(std::string const &File)
 	return included || catenary_file_name_valid(File);
 }
 
+// Text copied into a text field of the panel, cut to its size as snprintf cuts it
+void copyText(std::span<char> const Target, std::string_view const Text)
+{
+	auto const written{std::format_to_n(Target.data(), static_cast<std::ptrdiff_t>(Target.size()) - 1, "{}", Text)};
+	*written.out = '\0';
+}
+
 // the state of the wires as the panel lists it, from the one of the chain
 int panelWireState(int const State)
 {
@@ -490,7 +500,7 @@ void catenary_editor::catenary_scan()
 	{
 		auto const files{catenary_scene_files()};
 		auto name{files.empty() ? std::filesystem::path{Global.SceneryFile}.stem().string() + "_siec.scm" : files.front()};
-		std::snprintf(tool.file, sizeof(tool.file), "%s", name.c_str());
+		copyText(tool.file, name);
 	}
 }
 
@@ -755,7 +765,7 @@ void catenary_editor::catenary_file_follow()
 	// the new poles go into the file of the active layer, as its node entries; not while a chain goes on (a chain is in one
 	// file) nor when the user gave the file
 	if (false == tool.file_own && tool.last < 0 && tool.selected < 0)
-		std::snprintf(tool.file, sizeof(tool.file), "%s", scene::Layers.layer(active).name.c_str());
+		copyText(tool.file, scene::Layers.layer(active).name);
 	if (tool.file[0] == '\0')
 		return;
 	// the file of a layer takes the entries straight; another one is a catenary file of its own (catenary <file> endcatenary),
@@ -2156,7 +2166,7 @@ bool catenary_editor::catenary_chain_continue(std::size_t const Pole)
 	else
 		tool.chain = -1; // a new chain from this pole
 	// the next poles go to the file of this one: a chain is in one file
-	std::snprintf(tool.file, sizeof(tool.file), "%s", catenary_scene_file_of(Pole).c_str());
+	copyText(tool.file, catenary_scene_file_of(Pole));
 	tool.last = static_cast<int>(Pole);
 	tool.chaining = true;
 	tool.connect_from = -1;
@@ -2381,7 +2391,7 @@ void catenary_editor::catenary_umbrella_place(catenary_spot const &Spot)
 	std::string name;
 	for (int k = 1; name.empty(); ++k)
 	{
-		auto const candidate{"parasol_" + sourcedata.name + (k > 1 ? "_" + std::to_string(k) : std::string{})};
+		auto const candidate{std::format("parasol_{}{}", sourcedata.name, k > 1 ? std::format("_{}", k) : std::string{})};
 		auto used{false};
 		for (std::size_t index = 0; index < catenary_scene_size() && false == used; ++index)
 			if (auto const *data{catenary_scene_get(index)}; data != nullptr && data->umbrella == candidate)
@@ -3040,7 +3050,7 @@ void catenary_editor::catenary_chain_show(int const Chain)
 	if (auto const *chain{Chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(Chain)) : nullptr}; chain != nullptr)
 	{
 		// the panel shows what the chain has
-		std::snprintf(tool.power, sizeof(tool.power), "%s", chain->power.c_str());
+		copyText(tool.power, chain->power);
 		tool.voltage = static_cast<float>(chain->voltage);
 		tool.material = chain->material == "al" ? 1 : 0;
 		tool.state = panelWireState(chain->state);
@@ -4860,13 +4870,13 @@ void catenary_editor::render_catenary_ui()
 			}
 			ImGui::SameLine();
 			if (tool.gantry_skin[0] == '\0')
-				std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", kGantrySkins[0]);
+				copyText(tool.gantry_skin, kGantrySkins[0]);
 			ImGui::PushItemWidth(200.0f);
 			if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
 			{
 				for (auto const *skin : kGantrySkins)
 					if (ImGui::Selectable(skin, std::string{skin} == tool.gantry_skin))
-						std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", skin);
+						copyText(tool.gantry_skin, skin);
 				ImGui::EndCombo();
 			}
 			ImGui::PopItemWidth();
@@ -5027,7 +5037,7 @@ void catenary_editor::render_catenary_ui()
 						auto const out{glm::normalize(plan_of(from) - plan_of(other))};
 						tool.gantry_track = glm::dvec2{out.y, -out.x};
 						tool.gantry_square = true;
-						std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", gantry->skin.c_str());
+						copyText(tool.gantry_skin, gantry->skin);
 						if (auto const found{std::find(tool.masts.begin(), tool.masts.end(), gantry->masts[k])}; found != tool.masts.end())
 							tool.mast_first = static_cast<int>(found - tool.masts.begin());
 						tool.status = STR("LMB: the next mast of the gantry, as far as the nearest beam spans (the mast type: the second one above)");
@@ -5047,7 +5057,7 @@ void catenary_editor::render_catenary_ui()
 						auto const out{glm::normalize(plan_of(from) - plan_of(other))};
 						tool.gantry_track = glm::dvec2{out.y, -out.x};
 						tool.gantry_square = true;
-						std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", gantry->skin.c_str());
+						copyText(tool.gantry_skin, gantry->skin);
 						if (auto const found{std::find(tool.masts.begin(), tool.masts.end(), gantry->masts[k])}; found != tool.masts.end())
 							tool.mast_first = static_cast<int>(found - tool.masts.begin());
 						tool.status = STR("LMB: as far as the single element should reach, in line with this span");

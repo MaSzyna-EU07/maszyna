@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 #include <numbers>
 
 namespace audio
@@ -202,7 +203,7 @@ void fm_radio::load_stations()
 		auto const frequencystart{line.rfind(';')};
 		if (nameend == std::string::npos || frequencystart == nameend)
 		{
-			ErrorLog("fm radio: malformed entry in line " + std::to_string(linenumber) + " of the station list, expected \"name; address; frequency\"", logtype::sound);
+			ErrorLog(std::format("fm radio: malformed entry in line {} of the station list, expected \"name; address; frequency\"", linenumber), logtype::sound);
 			continue;
 		}
 		station entry;
@@ -213,12 +214,12 @@ void fm_radio::load_stations()
 		entry.frequency = static_cast<float>(std::atof(frequency.c_str()));
 		if (entry.url.empty() || entry.frequency < EU07_FMRADIO_BANDSTART || entry.frequency > EU07_FMRADIO_BANDEND)
 		{
-			ErrorLog("fm radio: station \"" + entry.name + "\" in line " + std::to_string(linenumber) + " of the station list has no address or its frequency is outside of 87.5-108 MHz range", logtype::sound);
+			ErrorLog(std::format("fm radio: station \"{}\" in line {} of the station list has no address or its frequency is outside of 87.5-108 MHz range", entry.name, linenumber), logtype::sound);
 			continue;
 		}
 		m_stations.emplace_back(entry);
 	}
-	WriteLog(m_stations.empty() ? "fm radio: the station list is empty, the receiver will pick up only noise" : "fm radio: " + std::to_string(m_stations.size()) + " station(s) on the list", logtype::sound);
+	WriteLog(m_stations.empty() ? "fm radio: the station list is empty, the receiver will pick up only noise" : std::format("fm radio: {} station(s) on the list", m_stations.size()), logtype::sound);
 }
 
 // returns index of the station which can be received at specified frequency, or -1
@@ -255,7 +256,7 @@ void fm_radio::update_tuning(control_block const &Control, double const Deltatim
 	if (candidate != -1 && candidate != m_station && m_candidatetime >= EU07_FMRADIO_SETTLETIME)
 	{
 		m_station = candidate;
-		WriteLog("fm radio: tuned to \"" + m_stations[m_station].name + "\", " + std::to_string(m_stations[m_station].frequency) + " MHz", logtype::sound);
+		WriteLog(std::format("fm radio: tuned to \"{}\", {:f} MHz", m_stations[m_station].name, m_stations[m_station].frequency), logtype::sound);
 		m_stream.open(m_stations[m_station].url);
 		m_buffering = true;
 		m_inputphase = 0.0;
