@@ -254,11 +254,11 @@ void opengl46_vaogeometrybank::setup_buffer()
 void
 opengl46_vaogeometrybank::setup_attrib(size_t offset)
 {
-    m_vao->setup_attrib( *m_vertexbuffer, 0, 3, GL_FLOAT, sizeof( basic_vertex ), offsetof(basic_vertex, position) + offset * sizeof( basic_vertex ) );
+    m_vao->setup_attrib( *m_vertexbuffer, 0, 3, GL_FLOAT, sizeof( basic_vertex ), static_cast<int>( offsetof(basic_vertex, position) + offset * sizeof( basic_vertex ) ) );
     // NOTE: normal and color streams share the data
-    m_vao->setup_attrib( *m_vertexbuffer, 1, 3, GL_FLOAT, sizeof( basic_vertex ), offsetof(basic_vertex, normal) + offset * sizeof( basic_vertex ) );
-    m_vao->setup_attrib( *m_vertexbuffer, 2, 2, GL_FLOAT, sizeof( basic_vertex ), offsetof(basic_vertex, texture) + offset * sizeof( basic_vertex ) );
-	m_vao->setup_attrib( *m_vertexbuffer, 3, 4, GL_FLOAT, sizeof( basic_vertex ), offsetof(basic_vertex, tangent) + offset * sizeof( basic_vertex ) );
+    m_vao->setup_attrib( *m_vertexbuffer, 1, 3, GL_FLOAT, sizeof( basic_vertex ), static_cast<int>( offsetof(basic_vertex, normal) + offset * sizeof( basic_vertex ) ) );
+    m_vao->setup_attrib( *m_vertexbuffer, 2, 2, GL_FLOAT, sizeof( basic_vertex ), static_cast<int>( offsetof(basic_vertex, texture) + offset * sizeof( basic_vertex ) ) );
+	m_vao->setup_attrib( *m_vertexbuffer, 3, 4, GL_FLOAT, sizeof( basic_vertex ), static_cast<int>( offsetof(basic_vertex, tangent) + offset * sizeof( basic_vertex ) ) );
 }
 
 // a line for the debug panel: the pages of the shared buffers and how much of them the banks take
@@ -315,9 +315,9 @@ opengl46_vaogeometrybank::upload_chunk( chunk_record &Record, geometry_chunk con
     m_vao->bind();
     // we may potentially need to upload new buffer data before we can draw it
     if( Record.index_count > 0 ) {
-        m_indexbuffer->upload( gl::buffer::ELEMENT_ARRAY_BUFFER, Chunk.indices.data(), Record.index_offset * sizeof( gfx::basic_index ), Record.index_count * sizeof( gfx::basic_index ) );
+        m_indexbuffer->upload( gl::buffer::ELEMENT_ARRAY_BUFFER, Chunk.indices.data(), static_cast<int>( Record.index_offset * sizeof( gfx::basic_index ) ), Record.index_count * sizeof( gfx::basic_index ) );
     }
-    m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.vertices.data(), Record.vertex_offset * sizeof( gfx::basic_vertex ), Record.vertex_count * sizeof( gfx::basic_vertex ) );
+    m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.vertices.data(), static_cast<int>( Record.vertex_offset * sizeof( gfx::basic_vertex ) ), Record.vertex_count * sizeof( gfx::basic_vertex ) );
     if( Record.has_userdata ) {
         m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.userdata.data(),
             static_cast<int>( m_vertex_count * sizeof( gfx::basic_vertex ) + Record.vertex_offset * sizeof( gfx::vertex_userdata ) ),
@@ -335,7 +335,7 @@ opengl46_vaogeometrybank::draw_group_() const {
 
 void opengl46_vaogeometrybank::setup_userdata(size_t offset) {
 	const size_t offset_evaluated = m_vertex_count * sizeof(basic_vertex) + offset * sizeof( vertex_userdata );
-	m_vao->setup_attrib( *m_vertexbuffer, 4, 4, GL_FLOAT, sizeof( vertex_userdata ), offsetof(vertex_userdata, data) + offset_evaluated );}
+	m_vao->setup_attrib( *m_vertexbuffer, 4, 4, GL_FLOAT, sizeof( vertex_userdata ), static_cast<int>( offsetof(vertex_userdata, data) + offset_evaluated ) );}
 
 // draw() subclass details
 // NOTE: units and stream parameters are unused, but they're part of (legacy) interface
@@ -357,13 +357,13 @@ opengl46_vaogeometrybank::draw_( gfx::geometry_handle const &Geometry, gfx::stre
         bind_vao();
         ::glDrawRangeElementsBaseVertex(
             chunk.type,
-            0, chunkrecord.vertex_count,
-            chunkrecord.index_count, GL_UNSIGNED_INT, reinterpret_cast<void const *>( chunkrecord.index_offset * sizeof( gfx::basic_index ) ),
-            chunkrecord.vertex_offset );
+            0, static_cast<GLuint>( chunkrecord.vertex_count ),
+            static_cast<GLsizei>( chunkrecord.index_count ), GL_UNSIGNED_INT, reinterpret_cast<void const *>( chunkrecord.index_offset * sizeof( gfx::basic_index ) ),
+            static_cast<GLint>( chunkrecord.vertex_offset ) );
     }
     else {
         bind_vao();
-        ::glDrawArrays( chunk.type, chunkrecord.vertex_offset, chunkrecord.vertex_count );
+        ::glDrawArrays( chunk.type, static_cast<GLint>( chunkrecord.vertex_offset ), static_cast<GLsizei>( chunkrecord.vertex_count ) );
     }
     auto const vertexcount { ( chunkrecord.index_count > 0 ? chunkrecord.index_count : chunkrecord.vertex_count ) };
     switch( chunk.type ) {
@@ -392,15 +392,15 @@ opengl46_vaogeometrybank::draw_instanced_( gfx::geometry_handle const &Geometry,
         bind_vao();
         ::glDrawElementsInstancedBaseVertexBaseInstance(
             chunk.type,
-            chunkrecord.index_count, GL_UNSIGNED_INT,
+            static_cast<GLsizei>( chunkrecord.index_count ), GL_UNSIGNED_INT,
             reinterpret_cast<void const *>( chunkrecord.index_offset * sizeof( gfx::basic_index ) ),
             inst_count,
-            chunkrecord.vertex_offset,
+            static_cast<GLint>( chunkrecord.vertex_offset ),
             BaseInstance );
     }
     else {
         bind_vao();
-        ::glDrawArraysInstancedBaseInstance( chunk.type, chunkrecord.vertex_offset, chunkrecord.vertex_count, inst_count, BaseInstance );
+        ::glDrawArraysInstancedBaseInstance( chunk.type, static_cast<GLint>( chunkrecord.vertex_offset ), static_cast<GLsizei>( chunkrecord.vertex_count ), inst_count, BaseInstance );
     }
 
     auto const vertexcount { ( chunkrecord.index_count > 0 ? chunkrecord.index_count : chunkrecord.vertex_count ) };
