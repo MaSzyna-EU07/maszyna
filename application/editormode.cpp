@@ -6627,6 +6627,48 @@ void editor_mode::open_kilometrage()
 namespace
 {
 
+// the commands whose keys the texts of the tutorial and of the shortcuts name, each by its {name}: the key comes from the table,
+// so a key changed there changes in the texts too
+std::array<std::pair<std::string_view, editor_commands::command>, 15> const named_commands{{
+    {"{top_view}", editor_commands::command::top_view},
+    {"{area_tracks}", editor_commands::command::area_tracks},
+    {"{area_terrain}", editor_commands::command::area_terrain},
+    {"{ride_start}", editor_commands::command::ride_start},
+    {"{ride_way}", editor_commands::command::ride_way},
+    {"{tracks_lay}", editor_commands::command::tracks_lay},
+    {"{tracks_switch}", editor_commands::command::tracks_switch},
+    {"{tracks_kilometrage}", editor_commands::command::tracks_kilometrage},
+    {"{tracks_posts}", editor_commands::command::tracks_posts},
+    {"{tracks_parallel}", editor_commands::command::tracks_parallel},
+    {"{tracks_plan}", editor_commands::command::tracks_plan},
+    {"{tracks_profile}", editor_commands::command::tracks_profile},
+    {"{gizmo_translate}", editor_commands::command::gizmo_translate},
+    {"{gizmo_rotate}", editor_commands::command::gizmo_rotate},
+    {"{gizmo_scale}", editor_commands::command::gizmo_scale},
+}};
+
+// the text with the keys of the table put in for the {names} of their commands
+std::string with_command_keys(std::string Text)
+{
+	for (auto const &[name, id] : named_commands)
+	{
+		std::string const key{editor_commands::key_text(id)};
+		auto at{Text.find(name)};
+		while (at != std::string::npos)
+		{
+			Text.replace(at, name.size(), key);
+			at = Text.find(name, at + key.size());
+		}
+	}
+	return Text;
+}
+
+// the text translated, then the keys put in
+std::string translated_with_keys(char const *Text)
+{
+	return with_command_keys(STR_C(Text));
+}
+
 void tutorial_input(char const *Keys, char const *Text, float const Column)
 {
 	auto &list{*ImGui::GetWindowDrawList()};
@@ -6652,7 +6694,7 @@ void tutorial_input(char const *Keys, char const *Text, float const Column)
 	ImGui::Dummy(ImVec2(std::max(x, Column), height));
 	ImGui::SameLine();
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((height - ImGui::GetTextLineHeight()) * 0.5f));
-	ImGui::TextWrapped("%s", STR_C(Text));
+	ImGui::TextWrapped("%s", translated_with_keys(Text).c_str());
 }
 
 // the strip of the profile: the ground, the track as it lies, the grade line over them with a point of it dragged up and down,
@@ -7038,10 +7080,10 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {editor_commands::key_text(editor_commands::command::top_view), "Switches between the view from above, like a map, and the normal 3D view"},
 	      {"wheel", "Zooms in and out at the mouse pointer"},
 	      {"MMB + move", "Press the wheel down and drag to move the view, from above and in 3D"},
-	      {editor_commands::key_text(editor_commands::command::ride_start), "Rides the camera along the track under the mouse pointer, as from a train; Ctrl+Shift+Y again gets off. The tools keep working on the way"},
-	      {"RMB + W S A D", "While riding: W and S drive, Shift faster; A and D jump to the next track on the left or right; Z picks the way at the next switch"},
+	      {editor_commands::key_text(editor_commands::command::ride_start), "Rides the camera along the track under the mouse pointer, as from a train; {ride_start} again gets off. The tools keep working on the way"},
+	      {"RMB + W S A D", "While riding: W and S drive, Shift faster; A and D jump to the next track on the left or right; {ride_way} picks the way at the next switch"},
 	      {editor_commands::key_text(editor_commands::command::fly_to), "Flies to what you have selected"}},
-	     {{first_step::look, "Look around with the right mouse button held"}, {first_step::top, "Press F7: from above to 3D, or back"}, {first_step::ride, "Ride along a track with Ctrl+Shift+Y"}},
+	     {{first_step::look, "Look around with the right mouse button held"}, {first_step::top, "Press {top_view}: from above to 3D, or back"}, {first_step::ride, "Ride along a track with {ride_start}"}},
 	     trial::top},
 	    {"Laying track",
 	     "lay",
@@ -7052,7 +7094,7 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {"Enter", "Lays the track along the line. To carry on, click its end"},
 	      {"Backspace", "Removes the last point you clicked"},
 	      {"Esc", "Throws away the points not laid yet, but only when pressed twice within 3 seconds: the first press just warns. With no points left, Esc stops laying"}},
-	     {{first_step::tracks, "Open Tracks (F3)"}, {first_step::lay, "Turn laying on (Ctrl+Shift+L)"}, {first_step::laid, "Click a few points and press Enter"}},
+	     {{first_step::tracks, "Open Tracks ({area_tracks})"}, {first_step::lay, "Turn laying on ({tracks_lay})"}, {first_step::laid, "Click a few points and press Enter"}},
 	     trial::lay},
 	    {"Laying from the photo",
 	     // the clip of the curves showed Tab: none till one of the photo traced is recorded
@@ -7128,12 +7170,12 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	     tutorial_signal_sketch},
 	    {"A whole line, step by step",
 	     nullptr,
-	     {{"1", "Lay the tracks of the line (Ctrl+Shift+L), and the switches (Ctrl+Shift+T) where the stations are"},
-	      {"2", "Kilometrage (Ctrl+Shift+X): click a track where you know the km, by a post or at a station. One point is enough: the posts, the stations and the block signals count from it"},
+	     {{"1", "Lay the tracks of the line ({tracks_lay}), and the switches ({tracks_switch}) where the stations are"},
+	      {"2", "Kilometrage ({tracks_kilometrage}): click a track where you know the km, by a post or at a station. One point is enough: the posts, the stations and the block signals count from it"},
 	      {"3", "Station (under More): click a switch of the station, then give its name, its code and the number of the line"},
 	      {"4", "Station signals (under More): Set the signals puts up the entry, exit and shunting signals of the whole station at once"},
 	      {"5", "Line block (under More): the block signals on the line out of each station, once the stations are set"},
-	      {"6", "Posts (Ctrl+Shift+B): click the line, then Place the posts, every 100 m along all of it"},
+	      {"6", "Posts ({tracks_posts}): click the line, then Place the posts, every 100 m along all of it"},
 	      {"7", "Save with Ctrl+S, put a train on the track and drive: the last lesson"}},
 	     {},
 	     trial::station},
@@ -7157,7 +7199,7 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {"LMB", "Click a point of the track to put the handles there: Q then moves that point only, W turns the whole track around it"},
 	      {"Ctrl", "Hold it while dragging to move in even steps"},
 	      {"Esc", "Lets go of the point; the arrow button above the view hides the handles again"}},
-	     {{first_step::gizmo, "Show the handles with Q, W or E"}, {first_step::vector, "Bend a track by one of its points, or move it with the handles"}},
+	     {{first_step::gizmo, "Show the handles with {gizmo_translate}, {gizmo_rotate} or {gizmo_scale}"}, {first_step::vector, "Bend a track by one of its points, or move it with the handles"}},
 	     trial::select},
 	    {"The grade line",
 	     nullptr,
@@ -7180,12 +7222,12 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {"LMB", "Step 1, Location: show where the scenery is, with a click on the map or by typing the place"},
 	      {"LMB", "Step 2, before there are tracks: Load around the camera brings the ground of that spot from geoportal.gov.pl"},
 	      {"LMB", "Step 2, once there are tracks: Tracks onto the terrain puts the tracks not fitted yet onto the real ground; Terrain under the tracks brings the ground up or down to them; The terrain of the model only loads the ground along them and leaves the tracks alone"},
-	      {editor_commands::key_text(editor_commands::command::area_tracks), "The terrain to some of the tracks only: select them (F3), Terrain in the inspector"},
+	      {editor_commands::key_text(editor_commands::command::area_tracks), "The terrain to some of the tracks only: select them ({area_tracks}), Terrain in the inspector"},
 	      {"LMB", "A new track partly under the ground: the message above the view has Fit the ground to the track; one click builds the bank or the cutting along it"},
 	      {"", "A line you shaped by hand in Profile stays as it is, even when all the tracks are fitted anew, unless you tick that the ones edited by hand go too"},
 	      {"", "Tracks close side by side (under 5.1 m apart) get one common line of heights; a track crossing others where the ground is low on both sides goes under them"},
 	      {"Ctrl + Z", "Takes the changes back"}},
-	     {{first_step::terrain, "Open Terrain (F5)"}, {first_step::nmt, "Load the terrain model"}},
+	     {{first_step::terrain, "Open Terrain ({area_terrain})"}, {first_step::nmt, "Load the terrain model"}},
 	     trial::terrain,
 	     tutorial_terrain_sketch},
 	    {"Sceneries made before",
@@ -7413,10 +7455,11 @@ void editor_mode::render_tutorial_steps(tutorial_lesson const &Lesson)
 		bool const reached{m_first_steps_done[static_cast<std::size_t>(entry.step)]};
 		ImGui::TextColored(reached ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", reached ? "[x]" : "[ ]");
 		ImGui::SameLine();
+		auto const text{translated_with_keys(entry.text)};
 		if (reached)
-			ImGui::TextDisabled("%s", STR_C(entry.text));
+			ImGui::TextDisabled("%s", text.c_str());
 		else
-			ImGui::TextWrapped("%s", STR_C(entry.text));
+			ImGui::TextWrapped("%s", text.c_str());
 	}
 }
 
@@ -7427,7 +7470,7 @@ void editor_mode::render_ground_warning(tutorial_lesson const &Lesson)
 		return;
 	auto const expected{m_streamer.resident() > 0 || ((m_nmt_state.grow || nmt_area()) && m_nmt.placed())};
 	if (expected && false == GfxRenderer->Mouse_Hit())
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", STR_C("There is no ground under the mouse: the track will lie flat at height 0. Terrain model: F5"));
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", format(STR_C("There is no ground under the mouse: the track will lie flat at height 0. Terrain model: %s"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
 }
 
 bool editor_mode::render_first_steps_card()
@@ -7499,7 +7542,7 @@ void editor_mode::render_tutorial_trial(tutorial_lesson const &Lesson)
 	if (Lesson.action == trial::terrain)
 	{
 		ImGui::BeginDisabled(current_work_area() == work_area::terrain);
-		if (ImGui::Button(STR_C("Terrain (F5)")))
+		if (ImGui::Button((format(STR_C("Terrain (%s)"), editor_commands::key_text(editor_commands::command::area_terrain)) + "###groundterrain").c_str()))
 			choose_work_area(work_area::terrain);
 		ImGui::EndDisabled();
 		return;
@@ -7725,7 +7768,7 @@ void editor_mode::render_shortcuts_window()
 	      {"RMB held, E / Q; wheel", "Higher / lower"}}},
 	    {"Gizmo",
 	     {{"Ctrl held while dragging", "Snap to the step set in the gizmo settings"},
-	      {"Tool options, Gizmo, Off", "Hides the gizmo, so nothing moves by chance; in the tracks it is hidden until Ctrl+Shift+Q, W or E"}}},
+	      {"Tool options, Gizmo, Off", "Hides the gizmo, so nothing moves by chance; in the tracks it is hidden until {gizmo_translate}, {gizmo_rotate} or {gizmo_scale}"}}},
 	    {"Surroundings",
 	     {{"LMB", "Select a model, or place one in the insert and brush modes"},
 	      {"Shift+LMB", "Add a model to the selection, or take it out"},
@@ -7735,7 +7778,7 @@ void editor_mode::render_shortcuts_window()
 	     {{"Esc", "Select tool; cancels what's going on first"},
 	      {"Shift+LMB", "Add a track to the selection, drag: a box"},
 	      {"RMB on a track", "What can be done with it"},
-	      {"Ctrl+Shift+L, LMB, LMB...", "Lay track: with the photo on, points along the middle of the track seen on it, its straights and curves recognised; without it, each click a bend of the straights, eased with a large curve. Enter lays them; a click on a free end goes on from it"},
+	      {"{tracks_lay}, LMB, LMB...", "Lay track: with the photo on, points along the middle of the track seen on it, its straights and curves recognised; without it, each click a bend of the straights, eased with a large curve. Enter lays them; a click on a free end goes on from it"},
 	      {"Tab while laying", "From the photo or the bends, for the points clicked so far and on"},
 	      {"Enter, LMB... while laying from the photo", "The line laid goes on from its end with the next clicks; Esc ends it"},
 	      {"Drag from a free end", "Lead a track out of it: a straight, an arc and a straight; onto another free end: join the two"},
@@ -7743,22 +7786,22 @@ void editor_mode::render_shortcuts_window()
 	      {"Shift+wheel", "Dragging over another free end: another way to join"},
 	      {"0-9 while laying", "Type the length of the next straight, Enter puts the point"},
 	      {"Alt held while laying", "The direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track; the first click with Alt goes onto the axis of the track"},
-	      {"Shift+LMB on a track while laying", "The Parallel tool (Ctrl+Shift+N) with it"},
+	      {"Shift+LMB on a track while laying", "The Parallel tool ({tracks_parallel}) with it"},
 	      {"Enter / Backspace", "Laying track: lay the points clicked / take back the last point"},
 	      {"Esc twice while laying", "Drop the points clicked and not laid yet"}}},
 	    {"Plan",
-	     {{"Ctrl+Shift+G, LMB on a curve", "Its design: the vertex and the radius to drag in the view, the curvature in the panel"},
+	     {{"{tracks_plan}, LMB on a curve", "Its design: the vertex and the radius to drag in the view, the curvature in the panel"},
 	      {"Drag a plateau of the curvature band", "The radius of that arc"},
 	      {"Drag a ramp sideways", "The length of the transition curve"},
 	      {"Wheel over the band", "The radius by 5%, a transition by 5 m"},
 	      {"Apply to the scenery", "Lay the paths by the design; Ctrl+Z takes it back"}}},
 	    {"Trainset",
-	     {{"Ctrl+Shift+B, Trainset, LMB on a track", "Where the train stands"},
+	     {{"{tracks_posts}, Trainset, LMB on a track", "Where the train stands"},
 	      {"LMB LMB on the list", "Adds the vehicle to the train"},
 	      {"LMB on a vehicle of the train", "Moves it, turns it around or takes it out"},
 	      {"Place and drive", "Puts the train on the track and gives the cab at once"}}},
 	    {"Vertical profile",
-	     {{"Ctrl+Shift+P, LMB on a track", "The grade line of its whole line, in the strip under the view"},
+	     {{"{tracks_profile}, LMB on a track", "The grade line of its whole line, in the strip under the view"},
 	      {"Shift+LMB box", "The route between the outermost of the tracks, through the switches"},
 	      {"LMB + move on a point", "Change the grade before and after it"},
 	      {"LMB LMB on the line", "Add a point"},
@@ -7787,7 +7830,7 @@ void editor_mode::render_shortcuts_window()
 		if (ImGui::Button(STR_C("Tutorial")))
 			m_first_steps_open = true;
 		auto const wanted{lowered(filter)};
-		auto const matches = [&wanted](shortcut const &Item) { return wanted.empty() || lowered(STR_C(Item.keys)).find(wanted) != std::string::npos || lowered(STR_C(Item.action)).find(wanted) != std::string::npos; };
+		auto const matches = [&wanted](shortcut const &Item) { return wanted.empty() || lowered(translated_with_keys(Item.keys)).find(wanted) != std::string::npos || lowered(translated_with_keys(Item.action)).find(wanted) != std::string::npos; };
 		auto const picture{std::round(ImGui::GetTextLineHeight() * 1.15f)};
 		command_shortcut_rows(wanted, picture);
 		ImGui::SeparatorText(STR_C("The mouse and the keys inside the tools"));
@@ -7805,7 +7848,9 @@ void editor_mode::render_shortcuts_window()
 				if (false == matches(item))
 					continue;
 				ImGui::TableNextColumn();
-				auto const words{gesture_picture(item.keys)};
+				// the picture drawn of the keys as written (English), the keys of the commands put in
+				auto const keys{with_command_keys(item.keys)};
+				auto const words{gesture_picture(keys)};
 				if (false == words.empty())
 				{
 					auto const at{ImGui::GetCursorScreenPos()};
@@ -7814,14 +7859,14 @@ void editor_mode::render_shortcuts_window()
 					ImGui::SameLine();
 					ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((picture - ImGui::GetTextLineHeight()) * 0.5f));
 				}
-				if (words.empty() || false == gesture_keys_only(item.keys))
-					ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "%s", STR_C(item.keys));
+				if (words.empty() || false == gesture_keys_only(keys))
+					ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "%s", translated_with_keys(item.keys).c_str());
 				else
 					ImGui::NewLine();
 				ImGui::TableNextColumn();
 				if (false == words.empty())
 					ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((picture - ImGui::GetTextLineHeight()) * 0.5f));
-				ImGui::TextWrapped("%s", STR_C(item.action));
+				ImGui::TextWrapped("%s", translated_with_keys(item.action).c_str());
 			}
 			ImGui::EndTable();
 		}
