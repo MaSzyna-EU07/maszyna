@@ -417,8 +417,17 @@ private:
     void control_wheelslip();
     void control_pantographs();
     void control_pantographs_setup( int const Setup );
+    // the parts of control_pantographs()
+    void raisePantographBehind( bool const useRegularPantographLayout );
+    void lowerPantographAhead( bool const useRegularPantographLayout );
+    void controlPantographsRaised( int const shuntPantographSetup, bool const useRegularPantographLayout );
+    void controlPantographsMoving( int const shuntPantographSetup, bool const useRegularPantographLayout );
+    void controlPantographsIdle( bool const useRegularPantographLayout );
     void control_horns( double const Timedelta );
     void control_security_system( double const Timedelta );
+    // the parts of control_security_system()
+    void controlRadioStop( double const timeDelta );
+    void controlRadioRestore( double const timeDelta );
     void control_handles();
     void control_lights();
     void sync_lights_selector();
