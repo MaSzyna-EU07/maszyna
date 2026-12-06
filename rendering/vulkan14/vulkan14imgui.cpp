@@ -194,7 +194,7 @@ std::uint64_t imgui_backend::Update_Image(std::uint64_t const Id, std::uint8_t c
 		if (current->target != target)
 		{
 			// the old image goes once the frames which drew it are done
-			m_resources->deletions->push(m_resources->uploads->current_value(), [old = current->target]() {});
+			m_resources->deletions->push(m_resources->uploads->current_value(), [old = current->target]() { /* destroyed with the capture once the frames in flight are done */ });
 		}
 		m_resources->images->replace(Image, target, sampler);
 		return Image;

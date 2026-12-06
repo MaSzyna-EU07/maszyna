@@ -150,7 +150,7 @@ bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const 
 	if (Buffer)
 	{
 		// the frames in flight may still read it
-		environment.deletions->push(environment.uploads->current_value(), [old = std::move(Buffer)]() {});
+		environment.deletions->push(environment.uploads->current_value(), [old = std::move(Buffer)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	Buffer = std::move(replacement);
 	return true;
@@ -172,7 +172,7 @@ void instance_cull::resize_record_buffer(std::int64_t const Size)
 		return;
 	}
 	// the passes culled before in the frame keep the old buffer, with its records
-	environment.deletions->push(environment.uploads->current_value(), [old = std::move(shared.records)]() {});
+	environment.deletions->push(environment.uploads->current_value(), [old = std::move(shared.records)]() { /* destroyed with the capture once the frames in flight are done */ });
 	shared.records = std::move(replacement);
 	shared.pending.clear();
 	shared.parts.clear();

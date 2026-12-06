@@ -199,7 +199,7 @@ class instance_cull
 	// sends records to their place in the record buffer
 	virtual void send_records(std::uint32_t const First, scene::basic_cell::instance_record const *Records, std::uint32_t const Count) = 0;
 	// the buffer is started over without growing: the records go to the places of the buffer from its start again
-	virtual void restart_records() {}
+	virtual void restart_records() { /* nothing to do where the records sent before stay in place */ }
 	// the counters of the pass (INSTANCE_COUNTER_HEADER + READBACK_ENTRIES words) go back to the cpu, and the oldest of them which
 	// arrived: false when none did
 	virtual void push_counts() = 0;

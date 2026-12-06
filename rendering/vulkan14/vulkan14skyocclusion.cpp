@@ -85,7 +85,7 @@ void sky_occlusion_maps::let_go()
 	if ((m_deletions != nullptr) && (m_heights || m_occlusion))
 	{
 		// the frames in flight may still read them
-		m_deletions->push(m_value, [heights = std::move(m_heights), occlusion = std::move(m_occlusion)]() {});
+		m_deletions->push(m_value, [heights = std::move(m_heights), occlusion = std::move(m_occlusion)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	m_heights.reset();
 	m_occlusion.reset();
@@ -151,7 +151,7 @@ void sky_occlusion_maps::flush(command_stream *Commands)
 	transition(Commands, *m_occlusion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, READ_STAGES, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	if (m_deletions != nullptr)
 	{
-		m_deletions->push(m_value, [staging]() {});
+		m_deletions->push(m_value, [staging]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	m_squares.clear();
 	m_data.clear();

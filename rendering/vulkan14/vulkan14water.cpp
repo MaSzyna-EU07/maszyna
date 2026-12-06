@@ -208,7 +208,7 @@ void windscreen_water::gpu_setup(std::size_t const Slot, std::vector<glm::vec4> 
 	copy.pRegions = &region;
 	commands->copy_buffer2(&copy);
 	compute_barrier(commands);
-	m_deletions->push(m_uploads->current_value(), [staging]() {});
+	m_deletions->push(m_uploads->current_value(), [staging]() { /* destroyed with the capture once the frames in flight are done */ });
 }
 
 void windscreen_water::update_rain_cells(float const Time, float const Rain)

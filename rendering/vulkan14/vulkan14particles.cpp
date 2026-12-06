@@ -130,7 +130,7 @@ void gpu_particles::let_go(std::shared_ptr<buffer> &Buffer)
 	if ((Buffer != nullptr) && (m_deletions != nullptr))
 	{
 		// the frames in flight may still read it
-		m_deletions->push(m_uploads->current_value(), [old = std::move(Buffer)]() {});
+		m_deletions->push(m_uploads->current_value(), [old = std::move(Buffer)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	Buffer.reset();
 }
