@@ -50,6 +50,20 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
+	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
+	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
+	# and the suspensions and the supports of the catenary
+	"${CMAKE_SOURCE_DIR}/world/catenary_suspension.cpp"
+	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
+	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
+	# and the catalogue of the structures of the catenary, with the choice of a card from it
+	"${CMAKE_SOURCE_DIR}/world/catenary_catalog.cpp"
+	# and the solver of the spans of the catenary
+	"${CMAKE_SOURCE_DIR}/world/catenary_solver.cpp"
+	# and the types of the catenary with the wires and fittings of a span
+	"${CMAKE_SOURCE_DIR}/world/catenary_network.cpp"
+	# and the shader files made ready to compile: their includes, the directives of the materials
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
