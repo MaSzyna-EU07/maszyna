@@ -416,7 +416,7 @@ void command_stream::leave_state(std::size_t const Piece, merged_state &State) c
 			auto const &other{Other.stream->payload<constants_call>(Other.call).info};
 			return (other.offset == info.offset) && (other.size == info.size) && (other.stageFlags == info.stageFlags);
 		});
-		State.pushes.push_back(state_ref{stream, push, Piece});
+		State.pushes.emplace_back(stream, push, Piece);
 	}
 }
 

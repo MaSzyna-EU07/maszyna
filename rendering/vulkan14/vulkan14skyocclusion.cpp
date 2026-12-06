@@ -102,7 +102,7 @@ void sky_occlusion_maps::gpu_upload(int const X, int const Y, int const Size, fl
 	m_data.resize(offset + texels * (4 * sizeof(float) + 4 * sizeof(std::uint16_t)));
 	std::memcpy(m_data.data() + offset, Heights, texels * 4 * sizeof(float));
 	std::memcpy(m_data.data() + offset + texels * 4 * sizeof(float), Occlusion, texels * 4 * sizeof(std::uint16_t));
-	m_squares.push_back(square{X, Y, Size, offset});
+	m_squares.emplace_back(X, Y, Size, offset);
 }
 
 void sky_occlusion_maps::flush(command_stream *Commands)

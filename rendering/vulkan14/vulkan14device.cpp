@@ -169,11 +169,11 @@ void noteMissingQueues(capabilities &caps, queue_families const &families, std::
 {
 	if (families.graphics == queue_families::invalid)
 	{
-		caps.missing.push_back("no queue family both draws and shows images in a window");
+		caps.missing.emplace_back("no queue family both draws and shows images in a window");
 	}
 	else if (timestampbits == 0)
 	{
-		caps.missing.push_back("the graphics queue has no timestamps (needed for the gpu times of the passes)");
+		caps.missing.emplace_back("the graphics queue has no timestamps (needed for the gpu times of the passes)");
 	}
 }
 
