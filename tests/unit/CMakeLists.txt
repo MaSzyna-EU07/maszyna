@@ -52,6 +52,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
+	# and the suspensions and the supports of the catenary
+	"${CMAKE_SOURCE_DIR}/world/catenary_suspension.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
