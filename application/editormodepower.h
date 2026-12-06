@@ -143,10 +143,14 @@ struct power_editor
 	void click();
 	void render_tool_options();
 	void render_selection();
-	bool delete_selected();
+	// WholeLines: a pole goes with the whole lines hung on it, otherwise with its spans (a line through it parts in two)
+	bool delete_selected(bool WholeLines = false);
 	// with nothing selected, the pole or the conductor tool deletes the pole under the cursor, or the last one its line put
 	// down; false when there's none
-	bool delete_at_hand();
+	bool delete_at_hand(bool WholeLines = false);
+	// a click elsewhere in the editor met the model of a pole (made by the pole, not edited by itself): the power lines become
+	// the field of work with the pole selected. False when the node isn't the model of a pole
+	bool pick_instance(scene::basic_node const *Node);
 	// Del has something to delete: the selected pole or line, or the pole at hand of the pole or the conductor tool
 	bool can_delete() const
 	{
@@ -219,7 +223,7 @@ struct power_editor
 	// the pole of the run put down by the tool turned along the line, between the poles before and after it
 	void turn_along(std::size_t Index);
 	void select(powerpole_node *Pole, powerline_node *Line);
-	void remove_pole(powerpole_node &Pole);
+	void remove_pole(powerpole_node &Pole, bool WholeLines);
 	void remove_line(powerline_node &Line);
 	void status(std::string const &Text, bool Error = false) const;
 

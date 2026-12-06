@@ -637,6 +637,8 @@ editor_mode::editor_mode() {
 	ui()->set_scene_select([this](scene::basic_node *Node, bool const Focus) {
 		if (Focus)
 			start_focus(Node);
+		if (power_pick_instance(Node))
+			return;
 		std::string reason;
 		if (Node->from_template() || false == scene::Layers.editable(Node, &reason))
 		{
@@ -9087,6 +9089,9 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
                     // selects the include of the template as a whole
                     // a part of the catenary: the catenary tool takes what it belongs to (moved or deleted as a node it would part
                     // from the catenary which keeps it)
+                    // the model of a power pole: the power lines tool takes the pole
+                    if (node && mode == nodebank_panel::MODIFY && power_pick_instance(node))
+                        return;
                     if (node && node->m_catenary && mode == nodebank_panel::MODIFY)
                     {
                         if (false == catenary_pick_part(node))

@@ -639,7 +639,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		else
 		{
 			auto const code{selftest_key_code(key)};
-			on_key(code, 0, action == "press" ? GLFW_PRESS : GLFW_RELEASE, mods == "ctrl" ? GLFW_MOD_CONTROL : 0);
+			auto held{0};
+			if (mods == "ctrl")
+				held = GLFW_MOD_CONTROL;
+			else if (mods == "shift")
+				held = GLFW_MOD_SHIFT;
+			on_key(code, 0, action == "press" ? GLFW_PRESS : GLFW_RELEASE, held);
 		}
 		WriteLog(format("SELFTEST key %s %s %s: camera %.2f %.2f %.2f, key S %d, right button %d", key.c_str(), action.c_str(), mods.c_str(), Camera.Pos.x, Camera.Pos.y, Camera.Pos.z, static_cast<int>(input::keys[GLFW_KEY_S]), m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT)));
 		return selftest_result::handled;

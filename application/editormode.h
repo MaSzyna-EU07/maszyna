@@ -3676,6 +3676,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_power_tool_options();
 	void render_power_selection();
 	bool power_delete_selected(); // false: nothing of its own selected
+	bool power_pick_instance(scene::basic_node const *Node); // true: the node is the model of a pole, selected in the tool
 	bool power_undo(); // false: nothing of its own to take back
 	bool power_has_undo() const;
 	bool power_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool

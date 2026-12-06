@@ -22134,8 +22134,23 @@ msgstr "Dodano:"
 msgid "At the end of a line this conductor bends the pole with %.2f kN even in the lightest span, it bears %.2f kN: a line of it can't start or end here, a stronger pole is needed there"
 msgstr "Na końcu linii ten przewód zgina słup siłą %.2f kN nawet przy najlżejszym przęśle, a słup znosi %.2f kN: linii z tego przewodu nie da się tu zacząć ani skończyć, potrzebny jest mocniejszy słup"
 
-msgid "The pole is deleted, Ctrl+Z brings it back; the line ends: the next pole starts a new one"
-msgstr "Słup usunięty, Ctrl+Z go przywraca; linia się kończy: następny słup zaczyna nową"
+msgid "The pole is deleted, its spans with it: a line through it parts in two. Ctrl+Z brings it back"
+msgstr "Słup usunięty razem z przęsłami do niego: linia przez niego biegnąca dzieli się na dwie. Ctrl+Z go przywraca"
+
+msgid "The pole is deleted with the lines hung on it, Ctrl+Z brings them back"
+msgstr "Słup usunięty razem z liniami na nim zawieszonymi, Ctrl+Z je przywraca"
+
+msgid "Delete with its lines"
+msgstr "Usuń z liniami"
+
+msgid "The pole goes with its spans: a line through it parts in two (Del)"
+msgstr "Usuwa słup z przęsłami do niego: linia przez niego biegnąca dzieli się na dwie (Del)"
+
+msgid "The pole goes with the whole lines hung on it (Shift+Del)"
+msgstr "Usuwa słup razem z całymi liniami na nim zawieszonymi (Shift+Del)"
+
+msgid "A power pole: it's selected in the Power lines tool. Del deletes it with its spans, Shift+Del with its lines"
+msgstr "Słup energetyczny: zaznaczony w narzędziu Energetyka. Del usuwa go z przęsłami, Shift+Del z liniami"
 
 msgid "The last pole is deleted, Ctrl+Z brings it back; the line goes on from the pole before it"
 msgstr "Ostatni słup usunięty, Ctrl+Z go przywraca; linia biegnie dalej od słupa przed nim"
