@@ -64,7 +64,7 @@ scenery_memory count_scenery() {
 
     scenery_memory memory;
     if( simulation::Region == nullptr ) { return memory; }
-    for( auto const *section : simulation::Region->m_sections ) {
+    for( auto const &[ key, section ] : simulation::Region->all_sections() ) {
         if( section == nullptr ) { continue; }
         for( auto const &shape : section->m_shapes ) {
             ++memory.shapes.count;

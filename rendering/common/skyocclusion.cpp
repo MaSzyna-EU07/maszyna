@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 #include "world/trees/treepool.h"
 
 namespace gfx
@@ -67,6 +68,9 @@ double const KEYLIGHT_MOVED{0.99999}; // ~0.26 degree
 float const TUNNEL_MASK_FULL{20.f};
 float const TUNNEL_MASK_REACH{35.f};
 double const TUNNEL_MASK_STEP{2.0};
+// on a curved body the anchor of the map space moves to the camera when the camera goes this far from it, metres. the maps are seen
+// from above along the vertical of the body at the anchor, which differs from the one at the camera by 1.6 mrad at most then
+double const ANCHOR_REACH{10000.0};
 
 sky_occlusion *g_current{nullptr};
 
@@ -333,6 +337,52 @@ void sky_occlusion::clear()
 	m_region = nullptr;
 }
 
+bool sky_occlusion::anchor_moved(glm::dvec3 const &Camera) const
+{
+	auto const curved{world_geometry::current_body().curved()};
+	if (curved != m_curved)
+		return true;
+	return curved && (glm::length(Camera - m_anchor) > ANCHOR_REACH);
+}
+
+void sky_occlusion::set_anchor(glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	m_curved = body.curved();
+	m_anchor = (m_curved ? Camera : glm::dvec3{0.0});
+	m_frame = (m_curved ? world_geometry::local_frame(body, Camera) : glm::dmat3{1.0});
+}
+
+glm::dvec3 sky_occlusion::to_map(glm::dvec3 const &World) const
+{
+	if (false == m_curved)
+		return World;
+	return m_frame * (World - m_anchor);
+}
+
+glm::dvec3 sky_occlusion::to_map_direction(glm::dvec3 const &World) const
+{
+	if (false == m_curved)
+		return World;
+	return m_frame * World;
+}
+
+glm::dvec3 sky_occlusion::from_map(glm::dvec3 const &Map) const
+{
+	if (false == m_curved)
+		return Map;
+	return glm::transpose(m_frame) * Map + m_anchor;
+}
+
+glm::dmat4 sky_occlusion::map_transform() const
+{
+	if (false == m_curved)
+		return glm::dmat4{1.0};
+	glm::dmat4 transform{m_frame};
+	transform[3] = glm::dvec4{-(m_frame * m_anchor), 1.0};
+	return transform;
+}
+
 int sky_occlusion::slot_of(glm::ivec2 const &Tile) const
 {
 	return wrap(Tile.y, m_layout.tiles) * m_layout.tiles + wrap(Tile.x, m_layout.tiles);
@@ -387,10 +437,11 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	}
 	if ((m_side <= 0) || (Region == nullptr))
 		return;
-	if (Region != m_region)
+	if ((Region != m_region) || anchor_moved(Camera))
 	{
 		clear();
 		m_region = Region;
+		set_anchor(Camera);
 		if (m_side <= 0)
 			return;
 	}
@@ -410,9 +461,10 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 
 	auto const tiles{m_layout.tiles};
 	auto const tilesize{static_cast<double>(m_layout.tile)};
-	glm::ivec2 const cameratile{static_cast<int>(std::floor(Camera.x / tilesize)), static_cast<int>(std::floor(Camera.z / tilesize))};
+	auto const camera{to_map(Camera)};
+	glm::ivec2 const cameratile{static_cast<int>(std::floor(camera.x / tilesize)), static_cast<int>(std::floor(camera.z / tilesize))};
 	m_cameratile = cameratile;
-	m_camera = Camera;
+	m_camera = camera;
 	// the tiles of the square around the camera: the slot of each holds the one of the tiles of the square it falls on
 	glm::ivec2 const first{cameratile.x - tiles / 2, cameratile.y - tiles / 2};
 	bool reassigned{false};
@@ -432,7 +484,8 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	}
 
 	// the key light, when it moved enough
-	auto keylight{glm::length(Keylight) > 0.f ? glm::normalize(Keylight) : glm::vec3{0.f, 1.f, 0.f}};
+	glm::vec3 const maplight{to_map_direction(glm::dvec3{Keylight})};
+	auto keylight{glm::length(maplight) > 0.f ? glm::normalize(maplight) : glm::vec3{0.f, 1.f, 0.f}};
 	auto const keylightmoved{glm::dot(glm::dvec3{keylight}, glm::dvec3{m_keylight}) < KEYLIGHT_MOVED};
 	if (keylightmoved)
 		m_keylight = keylight;
@@ -541,13 +594,15 @@ void sky_occlusion::setup_scene(gl::scene_ubs &Scene, glm::dvec3 const &Camera) 
 		return;
 	}
 	auto const size{static_cast<double>(m_layout.tile) * m_layout.tiles};
+	auto const camera{to_map(Camera)};
 	// w: 1 with the maps, 2 when the fog reads them too
-	Scene.sky_occlusion_origin = glm::vec4{static_cast<float>(wrap(Camera.x, size)), static_cast<float>(wrap(Camera.z, size)), static_cast<float>(Camera.y), Global.gfx_skyvisibility_fog ? 2.f : 1.f};
+	Scene.sky_occlusion_origin = glm::vec4{static_cast<float>(wrap(camera.x, size)), static_cast<float>(wrap(camera.z, size)), static_cast<float>(camera.y), Global.gfx_skyvisibility_fog ? 2.f : 1.f};
 	// the square reaches at least this far from the camera it follows on every side
 	auto const reach{m_layout.tile * static_cast<float>(m_layout.tiles / 2 - 1)};
 	Scene.sky_occlusion_params = glm::vec4{static_cast<float>(size), static_cast<float>(m_side), reach * 0.8f, reach * 0.2f};
 	// the camera of the pass may be another one (an extra view): what is away from the camera the maps follow fades out
-	Scene.sky_occlusion_center = glm::vec4{static_cast<float>(m_camera.x - Camera.x), static_cast<float>(m_camera.z - Camera.z), 0.f, 0.f};
+	Scene.sky_occlusion_center = glm::vec4{static_cast<float>(m_camera.x - camera.x), static_cast<float>(m_camera.z - camera.z), 0.f, 0.f};
+	Scene.sky_occlusion_frame = glm::mat4{glm::mat3{m_frame}};
 }
 
 void sky_occlusion::clear_scene(gl::scene_ubs &Scene)
@@ -555,26 +610,28 @@ void sky_occlusion::clear_scene(gl::scene_ubs &Scene)
 	Scene.sky_occlusion_origin = glm::vec4{0.f};
 	Scene.sky_occlusion_params = glm::vec4{0.f};
 	Scene.sky_occlusion_center = glm::vec4{0.f};
+	Scene.sky_occlusion_frame = glm::mat4{1.f};
 }
 
 glm::vec2 sky_occlusion::sample(glm::dvec3 const &Position) const
 {
 	if (m_side <= 0)
 		return {1.f, 1.f};
+	auto const place{to_map(Position)};
 	// faded out towards the edges of the square, as the shading does
 	auto const reach{m_layout.tile * static_cast<float>(m_layout.tiles / 2 - 1)};
-	auto const distance{static_cast<float>(std::max(std::abs(Position.x - m_camera.x), std::abs(Position.z - m_camera.z)))};
+	auto const distance{static_cast<float>(std::max(std::abs(place.x - m_camera.x), std::abs(place.z - m_camera.z)))};
 	auto const fade{std::clamp((distance - reach * 0.8f) / (reach * 0.2f), 0.f, 1.f)};
 	if (fade >= 1.f)
 		return {1.f, 1.f};
 	auto const texel{static_cast<double>(m_layout.texel())};
-	auto const u{Position.x / texel - 0.5};
-	auto const v{Position.z / texel - 0.5};
+	auto const u{place.x / texel - 0.5};
+	auto const v{place.z / texel - 0.5};
 	auto const i0{static_cast<std::int64_t>(std::floor(u))};
 	auto const j0{static_cast<std::int64_t>(std::floor(v))};
 	auto const fu{static_cast<float>(u - static_cast<double>(i0))};
 	auto const fv{static_cast<float>(v - static_cast<double>(j0))};
-	auto const height{static_cast<float>(Position.y)};
+	auto const height{static_cast<float>(place.y)};
 	glm::vec2 result{0.f};
 	for (int j = 0; j < 2; ++j)
 	{
@@ -599,10 +656,11 @@ std::uint64_t sky_occlusion::signature(scene::basic_region *Region, glm::ivec2 c
 	glm::dvec2 const opposite{corner + glm::dvec2{tilesize}};
 	glm::dvec3 const center{corner.x + 0.5 * tilesize, 0.0, corner.y + 0.5 * tilesize};
 	auto const overlaps = [&](scene::bounding_area const &Area, double const Radius) {
-		return (Area.center.x + Radius >= corner.x) && (Area.center.x - Radius <= opposite.x) && (Area.center.z + Radius >= corner.y) && (Area.center.z - Radius <= opposite.y);
+		auto const centre{to_map(Area.center)};
+		return (centre.x + Radius >= corner.x) && (centre.x - Radius <= opposite.x) && (centre.z + Radius >= corner.y) && (centre.z - Radius <= opposite.y);
 	};
 	std::uint64_t hash{0x5ca1ab1e};
-	auto const &found{Region->sections(center, static_cast<float>(tilesize * 0.75))};
+	auto const &found{Region->sections(from_map(center), static_cast<float>(tilesize * 0.75))};
 	std::vector<scene::basic_section *> const sections{found.begin(), found.end()};
 	for (auto *section : sections)
 	{
@@ -674,26 +732,32 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 	glm::dvec2 const opposite{corner + glm::dvec2{tilesize}};
 	glm::dvec3 const center{corner.x + 0.5 * tilesize, 0.0, corner.y + 0.5 * tilesize};
 	auto const overlaps = [&](scene::bounding_area const &Area, double const Radius) {
-		return (Area.center.x + Radius >= corner.x) && (Area.center.x - Radius <= opposite.x) && (Area.center.z + Radius >= corner.y) && (Area.center.z - Radius <= opposite.y);
+		auto const centre{to_map(Area.center)};
+		return (centre.x + Radius >= corner.x) && (centre.x - Radius <= opposite.x) && (centre.z + Radius >= corner.y) && (centre.z - Radius <= opposite.y);
 	};
 	auto const add = [&](glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::vec3 const &Normal) {
+		// in the map space
+		auto const a{to_map(A)};
+		auto const b{to_map(B)};
+		auto const c{to_map(C)};
+		glm::vec3 const normal{to_map_direction(glm::dvec3{Normal})};
 		// the bounds of the triangle against the tile
-		auto const minx{std::min(A.x, std::min(B.x, C.x))};
-		auto const maxx{std::max(A.x, std::max(B.x, C.x))};
-		auto const minz{std::min(A.z, std::min(B.z, C.z))};
-		if (auto const maxz{std::max(A.z, std::max(B.z, C.z))}; (maxx < corner.x) || (minx > opposite.x) || (maxz < corner.y) || (minz > opposite.y))
+		auto const minx{std::min(a.x, std::min(b.x, c.x))};
+		auto const maxx{std::max(a.x, std::max(b.x, c.x))};
+		auto const minz{std::min(a.z, std::min(b.z, c.z))};
+		if (auto const maxz{std::max(a.z, std::max(b.z, c.z))}; (maxx < corner.x) || (minx > opposite.x) || (maxz < corner.y) || (minz > opposite.y))
 			return;
 		// whether it faces down: the side of the normals of its vertices (the side it's seen from), its winding taken where they
 		// don't tell
-		auto const geometric{glm::cross(glm::vec3{B - A}, glm::vec3{C - A})};
+		auto const geometric{glm::cross(glm::vec3{b - a}, glm::vec3{c - a})};
 		auto down{false};
-		if (std::abs(Normal.y) > 0.1f)
-			down = (Normal.y < 0.f);
+		if (std::abs(normal.y) > 0.1f)
+			down = (normal.y < 0.f);
 		else
 			down = (geometric.y < 0.f);
-		Triangles.push_back(triangle{glm::vec3{static_cast<float>(A.x - corner.x), static_cast<float>(A.y), static_cast<float>(A.z - corner.y)},
-		                             glm::vec3{static_cast<float>(B.x - corner.x), static_cast<float>(B.y), static_cast<float>(B.z - corner.y)},
-		                             glm::vec3{static_cast<float>(C.x - corner.x), static_cast<float>(C.y), static_cast<float>(C.z - corner.y)}, down});
+		Triangles.push_back(triangle{glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
+		                             glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
+		                             glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down});
 	};
 	auto const shape = [&](scene::shape_node &Shape) {
 		auto const &data{Shape.data()};
@@ -726,7 +790,7 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 			}
 		}
 	};
-	auto const &sections{Region->sections(center, static_cast<float>(tilesize * 0.75))};
+	auto const &sections{Region->sections(from_map(center), static_cast<float>(tilesize * 0.75))};
 	std::vector<scene::basic_section *> const sectionlist{sections.begin(), sections.end()};
 	for (auto *section : sectionlist)
 	{
@@ -746,7 +810,9 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 				if (false == overlaps(instance->m_area, static_cast<double>(instance->radius())))
 					continue;
 				// placed as the walk of the scene places it: translated, turned about y, x, z, scaled
-				auto transform{glm::translate(glm::dmat4{1.0}, instance->location())};
+				auto transform{glm::translate(map_transform(), instance->location())};
+				if (instance->has_basis())
+					transform = transform * glm::dmat4{instance->basis()};
 				auto const &angle{instance->vAngle};
 				if (angle.y != 0.f)
 					transform = glm::rotate(transform, glm::radians(static_cast<double>(angle.y)), glm::dvec3{0.0, 1.0, 0.0});
@@ -772,14 +838,15 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 	glm::dvec2 const high{corner + glm::dvec2{tilesize + reach}};
 	glm::dvec3 const center{corner.x + 0.5 * tilesize, 0.0, corner.y + 0.5 * tilesize};
 	std::vector<TTrack const *> done;
-	auto const &found{Region->sections(center, static_cast<float>(tilesize * 0.75 + reach))};
+	auto const &found{Region->sections(from_map(center), static_cast<float>(tilesize * 0.75 + reach))};
 	std::vector<scene::basic_section *> const sections{found.begin(), found.end()};
 	for (auto const *section : sections)
 	{
 		for (auto const &cell : section->m_cells)
 		{
 			auto const &area{cell.area()};
-			if (auto const radius{static_cast<double>(area.radius)}; (area.center.x + radius < low.x) || (area.center.x - radius > high.x) || (area.center.z + radius < low.y) || (area.center.z - radius > high.y))
+			auto const centre{to_map(area.center)};
+			if (auto const radius{static_cast<double>(area.radius)}; (centre.x + radius < low.x) || (centre.x - radius > high.x) || (centre.z + radius < low.y) || (centre.z - radius > high.y))
 				continue;
 			for (auto const *path : cell.m_paths)
 			{
@@ -792,7 +859,7 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 				auto const steps{std::max(1, static_cast<int>(std::ceil(segment.GetLength() / TUNNEL_MASK_STEP)))};
 				for (int step = 0; step <= steps; ++step)
 				{
-					auto const point{segment.FastGetPoint(static_cast<double>(step) / steps)};
+					auto const point{to_map(segment.FastGetPoint(static_cast<double>(step) / steps))};
 					if ((point.x < low.x) || (point.x > high.x) || (point.z < low.y) || (point.z > high.y))
 						continue;
 					Points.emplace_back(static_cast<float>(point.x - corner.x), static_cast<float>(point.z - corner.y));
@@ -1392,7 +1459,7 @@ void sky_occlusion::draw_debug_ui()
 	auto const size{std::min(m_side, 256)};
 	auto const step{static_cast<double>(m_layout.tile) * m_layout.tiles / size};
 	m_previewrgba.resize(static_cast<std::size_t>(size) * size * 4);
-	auto const camera{Global.pCamera.Pos};
+	auto const camera{to_map(Global.pCamera.Pos)};
 	auto const texel{static_cast<double>(m_layout.texel())};
 	for (int row = 0; row < size; ++row)
 	{
@@ -1462,7 +1529,8 @@ float vehicle_light_level(TDynamicObject const *Vehicle)
 	if (occlusion == nullptr)
 		return 1.f;
 	// at the height of the windows
-	auto const light{occlusion->sample(Vehicle->GetPosition() + glm::dvec3{0.0, 1.5, 0.0})};
+	auto const position{Vehicle->GetPosition()};
+	auto const light{occlusion->sample(position + 1.5 * world_geometry::current_body().up(position))};
 	return std::clamp(0.35f * light.x + 0.65f * light.y, 0.f, 1.f);
 }
 

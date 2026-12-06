@@ -859,7 +859,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		// what the process and its parts keep in memory (rendering/common/memoryreport.h), a line of the log for each part
 		std::string label;
 		words >> label;
-		for (auto const &line : GfxRenderer->Memory_Report())
+		for (auto const &line : GfxRenderer->Memory_Lines())
 			WriteLog(std::format("SELFTEST memory {}: {}", label, line));
 		return selftest_result::handled;
 	}

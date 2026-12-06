@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "simulation/simulation.h"
 #include "rendering/geometrybank.h"
+#include "world/worldgeometry.h"
 
 namespace
 {
@@ -109,10 +110,22 @@ glm::vec3 light_axis(glm::mat4 const &Transform, glm::dmat4 const &Placement)
 	return (glm::length2(axis) > 0.f ? glm::normalize(axis) : glm::vec3{0.f, -1.f, 0.f});
 }
 
-// whether a light with the axis shines downwards, the way a lamp lights the ground under it
-bool shines_down(glm::vec3 const &Axis)
+// whether a light with the axis, at the place, shines downwards, the way a lamp lights the ground under it. on a curved body down is
+// against the vertical of the body at the light, on the plane against the world y
+bool shines_down(glm::vec3 const &Axis, glm::dvec3 const &Place)
 {
-	return (Axis.y <= -LAMP_DOWN_COS);
+	auto const &body{world_geometry::current_body()};
+	if (false == body.curved())
+	{
+		return (Axis.y <= -LAMP_DOWN_COS);
+	}
+	return (glm::dot(Axis, glm::vec3{body.up(Place)}) <= -LAMP_DOWN_COS);
+}
+
+// the place of a light point, in the world
+glm::dvec3 light_place(glm::mat4 const &Transform, glm::dmat4 const &Placement)
+{
+	return glm::dvec3{Placement * glm::dvec4{glm::dvec3{Transform[3]}, 1.0}};
 }
 
 // the cosines of the outer and inner half angles of the cone of a light, the outer one widened to gfx_lights_freespot_mincone when
@@ -224,33 +237,7 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 
 		if ((darkness > 0.f) && (range > 0.f) && Global.gfx_lights_scenery)
 		{
-			auto const freespotbrightness{Global.gfx_lights_freespot_intensity * darkness};
-			// sections of the region within the range, the same way the render picks them
-			auto const camerax{static_cast<int>(std::floor(Camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
-			auto const cameraz{static_cast<int>(std::floor(Camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
-			auto const reach{static_cast<int>(std::ceil(range / scene::EU07_SECTIONSIZE))};
-			for (int row = std::max(0, cameraz - reach); row <= std::min(scene::EU07_REGIONSIDESECTIONCOUNT - 1, cameraz + reach); ++row)
-			{
-				for (int column = std::max(0, camerax - reach); column <= std::min(scene::EU07_REGIONSIDESECTIONCOUNT - 1, camerax + reach); ++column)
-				{
-					auto *section{Region.m_sections[row * scene::EU07_REGIONSIDESECTIONCOUNT + column]};
-					if (section == nullptr)
-					{
-						continue;
-					}
-					for (auto &cell : section->m_cells)
-					{
-						if ((false == cell.m_active) || (glm::length(cell.m_area.center - Camera) > range + cell.m_area.radius))
-						{
-							continue;
-						}
-						for (auto *instance : cell_instances(cell, rebuild).instances)
-						{
-							gather_instance(instance, Camera, freespotbrightness, Framestamp);
-						}
-					}
-				}
-			}
+			gather_scenery(Camera, Region, range, Global.gfx_lights_freespot_intensity * darkness, rebuild, Framestamp);
 		}
 
 		if ((darkness > 0.f) && (range > 0.f) && Global.gfx_lights_vehicles)
@@ -278,6 +265,51 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 
 	auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()};
 	m_gathertime = (m_gathertime == 0.0 ? elapsed : m_gathertime * 0.95 + elapsed * 0.05);
+}
+
+// the lamps of the scenery within the range: the sections of the region there, the same way the render picks them
+void gfx::local_lights::gather_scenery(glm::dvec3 const &Camera, scene::basic_region &Region, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp)
+{
+	if (scene::sections_on_tiles())
+	{
+		// on a curved body the sections are keyed by the tiles of the cube, which have no rows and columns across the edges of its faces
+		std::vector<scene::basic_section *> sections;
+		Region.sections(Camera, Range, sections);
+		for (auto *section : sections)
+		{
+			gather_section(*section, Camera, Range, Brightness, Rebuild, Framestamp);
+		}
+		return;
+	}
+	auto const camerax{static_cast<int>(std::floor(Camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
+	auto const cameraz{static_cast<int>(std::floor(Camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
+	auto const reach{static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE))};
+	for (int row = scene::region_index_low(cameraz - reach); row <= scene::region_index_high(cameraz + reach); ++row)
+	{
+		for (int column = scene::region_index_low(camerax - reach); column <= scene::region_index_high(camerax + reach); ++column)
+		{
+			if (auto *section{Region.find_section(row, column)}; section != nullptr)
+			{
+				gather_section(*section, Camera, Range, Brightness, Rebuild, Framestamp);
+			}
+		}
+	}
+}
+
+// the lamps of the cells of the section within the range
+void gfx::local_lights::gather_section(scene::basic_section &Section, glm::dvec3 const &Camera, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp)
+{
+	for (auto &cell : Section.m_cells)
+	{
+		if ((false == cell.m_active) || (glm::length(cell.m_area.center - Camera) > Range + cell.m_area.radius))
+		{
+			continue;
+		}
+		for (auto *instance : cell_instances(cell, Rebuild).instances)
+		{
+			gather_instance(instance, Camera, Brightness, Framestamp);
+		}
+	}
 }
 
 // the flashlight of the player (Global.flashlight): a cone of neutral white light where the camera looks, from the right hand, by
@@ -548,7 +580,7 @@ void gfx::local_lights::walk(TSubModel *Submodel, glm::mat4 const &Transform, gl
 		}
 		// closer than its glare is seen from only a lamp shining downwards lights, not a signal, unless its model lights up close
 		if ((TSubModel::fSquareDist < submodel->fSquareMinDist) && (submodel->eType == TP_FREESPOTLIGHT) && ((m_walkowner == nullptr) || (false == m_walkowner->LightsUpClose())) &&
-		    (false == shines_down(light_axis(transform, Placement))))
+		    (false == shines_down(light_axis(transform, Placement), light_place(transform, Placement))))
 		{
 			continue;
 		}
@@ -587,7 +619,7 @@ void gfx::local_lights::add_light_point(TSubModel const &Submodel, glm::mat4 con
 	                       Submodel.DiffuseOverride};
 	auto const direction{light_axis(Transform, Placement)};
 	// a lamp of the scenery shining downwards: brighter by gfx_lights_lamps_gain, its cone widened to gfx_lights_freespot_mincone
-	auto const lamp{(m_walkowner != nullptr) && shines_down(direction)};
+	auto const lamp{(m_walkowner != nullptr) && shines_down(direction, light_place(Transform, Placement))};
 	auto const gain{lamp ? Global.gfx_lights_lamps_gain : 1.f};
 	auto const lightcolor{to_linear(diffuse) * (Brightness * gain * Submodel.fHotspotPower * Submodel.fVisible * std::min(Submodel.f4Emision.a, 1.f))};
 	if (max_component(lightcolor) <= LIGHT_THRESHOLD)
@@ -596,7 +628,7 @@ void gfx::local_lights::add_light_point(TSubModel const &Submodel, glm::mat4 con
 	}
 
 	light lightpoint;
-	lightpoint.position = glm::dvec3{Placement * glm::dvec4{glm::dvec3{Transform[3]}, 1.0}};
+	lightpoint.position = light_place(Transform, Placement);
 	lightpoint.direction = direction;
 	lightpoint.color = lightcolor;
 	// the cone of the glare: where the point is seen from is where it shines. the glare goes from no brightness at the falloff

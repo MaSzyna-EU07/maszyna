@@ -86,7 +86,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::geometry_handle Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
 	// the compact streams stay as they are: the bank of an EU07M model keeps them on the gpu, 28 bytes a vertex
 	gfx::geometry_handle Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
-	std::vector<std::string> Memory_Report() override;
+	std::vector<std::string> Memory_Lines() override;
 	// the streaming of the geometry (modelstreaming)
 	bool Streams_Geometry() const override;
 	void Stream_Bank(gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source) override;

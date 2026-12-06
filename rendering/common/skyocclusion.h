@@ -62,7 +62,11 @@ namespace gfx
 // - the light around a vehicle (the headlights fade by day, the light of its interior, the cab lamp) is taken from the same maps
 //   on the cpu (vehicle_light_level()), with no delay.
 // the maps are toroidal: the texel of a world position is its world texel index modulo the size of the map, so a tile which comes
-// into the square takes the place of the one which left it on the other side and nothing is moved
+// into the square takes the place of the one which left it on the other side and nothing is moved.
+// on a curved body (docs/world-format-eu07.md, step 4) "seen from above" means along the vertical of the body: the maps are laid out
+// in the map space, the local axes of the body (west, up, north) at an anchor near the camera, and a position of the world is turned
+// into it before anything else. when the camera goes far from the anchor, the anchor moves to it and the square is worked out anew,
+// as after a jump of the camera. on the plane the map space is the world space
 class sky_occlusion
 {
   public:
@@ -95,7 +99,8 @@ class sky_occlusion
 
 	// the frame: the square follows the camera (world space), tiles come in and go out, what the thread worked out goes to the
 	// textures. Keylight: the direction towards the key light (the sun, the moon at night), world space; it is followed when it
-	// moved enough. called by the renderer once a frame, before the passes which read the maps, with the region of the scenery
+	// moved enough. called by the renderer once a frame, before the passes which read the maps, with the region of the scenery.
+	// below, the tiles, the triangles and the heights are in the map space
 	void update(scene::basic_region *Region, glm::dvec3 const &Camera, glm::vec3 const &Keylight);
 	// the fields of the block of the scene the shading reads the maps with, for a pass seen from Camera (world space); zero when
 	// there are no maps
@@ -175,6 +180,15 @@ class sky_occlusion
 
 	void start(int const Level);
 	void stop();
+	// the map space: whether the maps are to be laid out about a new anchor (the body changed, or the camera went far from the
+	// anchor on a curved body), the anchor set at the camera, a point and a direction of the world in the map space
+	bool anchor_moved(glm::dvec3 const &Camera) const;
+	void set_anchor(glm::dvec3 const &Camera);
+	glm::dvec3 to_map(glm::dvec3 const &World) const;
+	glm::dvec3 to_map_direction(glm::dvec3 const &World) const;
+	glm::dvec3 from_map(glm::dvec3 const &Map) const;
+	// the world space to the map space, for the places of the models
+	glm::dmat4 map_transform() const;
 	// the slot of a world tile
 	int slot_of(glm::ivec2 const &Tile) const;
 	// the triangles of the scenery over a tile
@@ -206,7 +220,11 @@ class sky_occlusion
 	bool m_tunnels{true};
 	std::vector<slot> m_slots;
 	glm::ivec2 m_cameratile{0};
-	glm::dvec3 m_camera{0.0};
+	glm::dvec3 m_camera{0.0}; // map space
+	// the map space: on a curved body the local axes of the body at the anchor (rows west, up, north) about the anchor
+	bool m_curved{false};
+	glm::dvec3 m_anchor{0.0};
+	glm::dmat3 m_frame{1.0};
 	glm::vec3 m_keylight{0.f, 1.f, 0.f}; // the direction the thread was given last
 	// the copy of the maps the cpu samples (sample()): the heights, and the occlusion as floats
 	std::vector<glm::vec4> m_heights;
