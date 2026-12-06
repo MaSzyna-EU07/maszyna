@@ -249,21 +249,36 @@ namespace gl
     // then (wiper_bugs_out, wiper_bugs_return), which give the glass under the blade its insects (mat_bugs_windscreen): taken in the
     // frames the blade goes by the end, kept while it rests at one (the moment made anew in every frame of the rest gave a place
     // which took it a new set of insects in every frame: they flickered where the blades go, until a blade moved). Last: the place
-    // of the blade in the frame before, -1 for none yet
-    inline void wiper_moments(scene_ubs &Scene, glm::length_t const Wiper, double const Position, double const Last, float const Time, float const Bugs)
+    // of the blade in the frame before, -1 for none yet. A blade at rest keeps its place exactly (the park 0, the far end 1); a
+    // change below a millionth counts as rest all the same
+    inline void wiper_moments(scene_ubs &Scene, glm::length_t const Wiper, double const Position, double const Last, float const Bugs)
     {
-        if ((Last >= 0.0) && (Position == Last))
+        constexpr double rest{1e-6};
+        if ((Last >= 0.0) && (std::abs(Position - Last) < rest))
             return;
         if (Position < .025)
         {
-            Scene.wiper_timer_out[Wiper] = Time;
+            Scene.wiper_timer_out[Wiper] = Scene.time;
             Scene.wiper_bugs_out[Wiper] = Bugs;
         }
         if (Position > .975)
         {
-            Scene.wiper_timer_return[Wiper] = Time;
+            Scene.wiper_timer_return[Wiper] = Scene.time;
             Scene.wiper_bugs_return[Wiper] = Bugs;
         }
+    }
+
+    // blade Wiper of the vehicle the camera is in, for the glasses of this frame: the places of its sweep it went over since the
+    // frame before get the rain fallen now (wiper_pass_mark), its place goes to scene_ubs::wiper_pos (+1 on its way Back) and the
+    // moments it left its ends are kept (wiper_moments). Position: dWiperPos; Last: its place in the frame before, -1 for none
+    // yet. Gives back its place now, the Last of the next frame
+    inline double wiper_blade(scene_ubs &Scene, glm::length_t const Wiper, double const Position, bool const Back, double const Last, float const Rain, float const Bugs)
+    {
+        auto const position{wiper_place(Position)};
+        wiper_pass_mark(Scene, Wiper, (Last < 0.0) ? position : Last, position, Rain);
+        Scene.wiper_pos[Wiper] = static_cast<float>(((position > 0.0) && Back) ? position + 1.0 : position);
+        wiper_moments(Scene, Wiper, position, Last, Bugs);
+        return position;
     }
 
     // the camera of a pass in the world for the scene block (scene_ubs::camera_hi, camera_lo)

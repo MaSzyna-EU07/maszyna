@@ -1755,17 +1755,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 					if (i < owner->dWiperPos.size())
 					{
 						int index = cabactive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
-						// the places of its sweep the blade went over since the last frame get the rain fallen now
-						auto const position{gl::wiper_place(owner->dWiperPos[index])};
-						auto const last{m_wiperlastpos[i]};
-						gl::wiper_pass_mark(scene_ubs, i, (last < 0.0) ? position : last, position, static_cast<float>(m_wiperrain));
-						m_wiperlastpos[i] = position;
-						scene_ubs.wiper_pos[i] = position;
-						if (position > 0. && owner->wiperDirection[index])
-						{
-							scene_ubs.wiper_pos[i] += 1.;
-						}
-						gl::wiper_moments(scene_ubs, i, position, last, scene_ubs.time, static_cast<float>(m_wiperbugs));
+						// the blade for the glasses: the rain where it went, its place, the moments it left its ends
+						m_wiperlastpos[i] = gl::wiper_blade(scene_ubs, i, owner->dWiperPos[index], owner->wiperDirection[index], m_wiperlastpos[i], static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
 					}
 					else
 					{
