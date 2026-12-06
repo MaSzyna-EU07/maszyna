@@ -648,7 +648,8 @@ format of `.eu07` (section 7) becomes the source, and `.scn` comes from an expor
   means compiling again.
 - It replaces `.sbt`. The game still reads existing `.sbt` when there is no `.eu07`, but with `.eu07` on it doesn't write new ones.
 
-**Distribution.** Where the compiled files live is not settled, for `.eu07` nor for the models (open decision D3). #521 had a rule:
+**Distribution.** Settled on 07.12.2026 (D3 (a)): the caches are only in the packages, built by the release tool, and the SVN keeps
+the sources. Before that it was open, for `.eu07` and for the models alike. #521 had a rule:
 the SVN keeps the sources (`.t3d`), and the compiled format is only in the distribution, built by one command, so nobody uploads
 compiled files by hand. EU07M, which goes in instead of #521, doesn't state that rule: `docs/eu07m-format.md` on `feat/eu07m-gref`
 says nothing about the SVN or the release, and #545 leaves packing the converted models in the SVN as a separate step, not part of the
@@ -798,8 +799,8 @@ applied to this project.
   An existing scenery stays on the plane body. Per-vehicle random streams: open decision D2 (`docs/physics-country-scale.md`).
 - **The plane body gives today's numbers.** The vertical (0, 1, 0) everywhere and unit rotations of the tiles, so the physics, the
   editor and the renderer compute exactly what they compute today.
-- **No requirements on the SVN.** The source and the cache are made locally from `.scn`. Whether the packages carry ready caches
-  built by the release tool, or the SVN carries them too, is open decision D3 (section 10). `.scn` stays next to them until E3.
+- **No requirements on the SVN.** The source and the cache are made locally from `.scn`. The caches go only into the packages,
+  built by the release tool, never into the SVN (D3 (a), settled 07.12.2026, section 10). `.scn` stays next to them until E3.
   Order: first a game release that reads `.eu07`, then any compiled files in the packages.
 - **The 26.11 release doesn't read `.eu07`.** In E1 and E2 `.scn` stays the format of exchange and release. E3 comes only when all
   supported releases read `.eu07`, and the export to `.scn` stays for good.
@@ -875,8 +876,8 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    `TEventLauncher`, `road_node`, `sweep_node`, the events, `sound_source`) that keeps their comments and unknown tokens; the package
    file and the split into layers and regions, with the positions by D1 (a); a reader that gives the same scene, checked by a round
    trip `.scn` → source → cache and by physics logs bit for bit; the surroundings as instances, with `.inc` templates as template
-   instances; the railway geometry from `//$h`; a command-line entry of the compiler for the release packages. D3 is settled before
-   that entry.
+   instances; the railway geometry from `//$h`; a command-line entry of the compiler for the release packages, which puts the caches only into the
+   packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default.
 2. **The GPU data of the cache and the streaming of the image layers** (section 8), after EU07M (#596) with its compact vertex,
    starting with the measurements of section 14 on Wrzosy; then the import of the terrain files into the height layer.
 3. **E2, the double save** of the editor (section 10).
@@ -991,7 +992,7 @@ Open decisions for the maintainers (each with its options and consequences in th
 | --- | --- | --- | --- |
 | D1 | Positions of the logic read from `.scn` | (a) exact, int64 µm where the value converts back and double elsewhere, the gate of step 2 bit for bit; (b) compact int64 µm nodes with int32 µm offsets, the gate a tolerance and a change of behaviour. Proposed: (a) on the plane, (b) on a sphere | section 5 |
 | D2 | Per-vehicle random streams | moved with the physics | `docs/physics-country-scale.md` |
-| D3 | Caches and the SVN, for `.eu07` and EU07M alike | (a) the SVN keeps the sources, the release tool builds the caches into the packages; (b) caches in the SVN too | section 10 |
+| D3 | Caches and the SVN, for `.eu07` and EU07M alike | **settled 07.12.2026: (a)**, the SVN keeps the sources and the release tool builds the caches into the packages only; (b), caches in the SVN too, is dropped | section 10 |
 | D4 | The order-dependent rules of loading under region streaming | (a) the compiler settles them in the order of the file and the cache keeps the outcome (proposed); (b) regions load in the order of the file only, which ties streaming to it | section 13 |
 
 Still to settle:
