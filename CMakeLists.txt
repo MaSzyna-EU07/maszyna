@@ -923,6 +923,8 @@ set(CORE_SOURCES
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
 "world/EtcsBalise.cpp"
+# the movement authority the track side of the ETCS makes of the route ahead, which the unit tests check
+"vehicle/etcsroute.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"

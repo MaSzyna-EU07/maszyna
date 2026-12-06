@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "vehicle/odometer.h"
 #include "vehicle/pulleemode.h"
+#include "world/MemCell.h"
+#include "utilities/utilities.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
 #include <chrono>
@@ -244,8 +246,7 @@ void TDynamicObject::updateEtcsRadio()
             etcsLogged = now;
         }
     }
-    auto const radio{physics->atp.Etcs().RadioSession()};
-    if (false == radio && false == physics->atp.Etcs().WantsInfill())
+    if (false == physics->atp.Etcs().RadioSession())
     {
         etcsRadioTimer = 0.0;
         return;
@@ -257,15 +258,26 @@ void TDynamicObject::updateEtcsRadio()
     auto request{etcsRouteRequest()};
     if (request.place.track == nullptr)
         return;
-    if (false == radio)
+    // the radio block centre as the scenery has it: the cell etcs_rbc_<number>, if there is one, off for a centre out of order
+    // (no messages: the train loses the contact), stop for the emergency stop of all its trains (Ir-1b 18, 20)
+    if (auto const *cell{simulation::Memory.find(std::format("etcs_rbc_{}", physics->atp.Etcs().RadioBlockCentre()))}; cell != nullptr)
     {
-        // the infill of level 1 tells what the balise group at the signal ahead will: its route
-        physics->AtpInfill(etcstrackside::RouteAhead(request));
-        return;
+        auto const state{ToLower(cell->Text())};
+        if (state == "off")
+            return;
+        if (state == "stop")
+        {
+            physics::EtcsMessage stop;
+            stop.emergencyStop = true;
+            physics->AtpRadio(stop);
+            return;
+        }
     }
-    // the interlocking ahead as the radio block centre knows it: many blocks, many kilometres
+    // the interlocking ahead as the radio block centre knows it: many blocks, many kilometres, past a signal at stop which
+    // lets the train on after it stopped in on sight
     request.reach = 8000.0;
     request.signals = 8;
+    request.radio = true;
     physics->AtpRadio(etcstrackside::RouteAhead(request));
 }
 

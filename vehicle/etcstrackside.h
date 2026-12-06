@@ -20,34 +20,13 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "physics/atp.h"
+#include "vehicle/etcsroute.h"
 #include "world/TrackPointDefinition.h"
-
-class TTrack;
 
 namespace etcstrackside
 {
 
-// a place on the tracks and the way the train runs from it
-struct RoutePlace
-{
-	TTrack *track{nullptr};
-	int path{-1}; // of a switch, the path the train is on; -1 for the one it's set to
-	double offset{0.0}; // [m] along the path from its start
-	int way{1}; // 1 towards the end of the path, -1 towards its start
-};
-
-struct RouteRequest
-{
-	RoutePlace place;
-	double ahead{0.0}; // [m] the head of the train is ahead of the place: the distances of the message are from the head
-	double reach{4000.0}; // [m] the route is looked at so far
-	int signals{3}; // the authority reaches over so many signals showing proceed at most
-	double releaseSpeed{15.0}; // [km/h] near the end of the authority
-	double overlap{50.0}; // [m] the danger point beyond the end
-};
-
-// what the route set ahead allows: the authority up to the first signal at stop, the end of the tracks or of what was looked
-// at, the speeds and the gradients up to there
+// what the route set ahead allows, as RouteMessage() makes it of the route walked
 physics::EtcsMessage RouteAhead(RouteRequest const &Request);
 
 // a stretch of a track the route set runs along

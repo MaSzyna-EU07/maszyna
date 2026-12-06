@@ -69,6 +69,8 @@ class EtcsTrackConditions
 	// the train moved on: the phases of the conditions, those left behind forgotten
 	void Update(EtcsTrainPlace const &Place);
 	EtcsConditionOrders Orders() const;
+	// the train is in a radio hole: no message of the radio block centre reaches it (3.12.1.3)
+	bool InRadioHole() const;
 	// the conditions the DMI shows, as the last update left them, from the nearest on; within Reach [m] ahead of the head
 	std::vector<EtcsConditionState> States(double const Reach) const;
 	// the traction system in force from the last change the head passed: -1 for none told

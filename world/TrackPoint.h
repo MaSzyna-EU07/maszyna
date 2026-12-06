@@ -63,8 +63,8 @@ class TrackPoint : public scene::basic_node
 	void Hide();
 	// puts the model given in the scene in place of the one of the point, until it's shown again (a model being edited)
 	void Preview(TrackPointModel const &Look);
-	// the model put in the scene, nullptr for none
-	TAnimModel const *Model() const { return model; }
+	// the node is one of the models of the point put in the scene
+	bool Shows(scene::basic_node const *Node) const;
 	// members
 	bool m_editorremoved{false}; // removed in the editor; kept around so the removal can be undone
 
@@ -81,7 +81,7 @@ class TrackPoint : public scene::basic_node
 	glm::dvec3 place{0.0};
 	glm::dvec3 way{0.0, 0.0, 1.0};
 	TMemCell *memcell{nullptr};
-	TAnimModel *model{nullptr}; // made by the game, not a part of the scenery
+	std::vector<TAnimModel *> models; // made by the game, not a part of the scenery: one, or one for each balise of a group
 };
 
 // the points of the train protection present in the scene

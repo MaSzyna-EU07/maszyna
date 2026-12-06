@@ -16808,8 +16808,8 @@ msgstr "Należy do sygnalizatora, ale nie daje zezwolenia na jazdę"
 msgid "Release speed (km/h)"
 msgstr "Prędkość zwolnienia (km/h)"
 
-msgid "The speed the train may approach the end of the authority at, close to it: 15 km/h; 0 to work it out on board"
-msgstr "Prędkość, z jaką pociąg może się zbliżać do końca zezwolenia w jego pobliżu: 15 km/h; 0, by wyliczył ją pokład"
+msgid "The speed the train may approach the end of the authority at, close to it: 20 km/h, the national value V_NVREL of the PKP PLK; 0 to work it out on board"
+msgstr "Prędkość, z jaką pociąg może zbliżać się do końca zezwolenia, tuż przed nim: 20 km/h, wartość krajowa V_NVREL PKP PLK; 0, aby liczyć ją na pokładzie"
 
 msgid "Overlap (m)"
 msgstr "Droga ochronna (m)"
@@ -16916,8 +16916,8 @@ msgstr "km/h##mode"
 msgid "Mode profile"
 msgstr "Profil trybów"
 
-msgid "Where the trains in full supervision change to on sight, as on a partly occupied track or on the substitute signal Sz, or to shunting, at the speed given (packet 80). The driver acknowledges the mode; without it the service brake applies after 5 s"
-msgstr "Gdzie pociągi w trybie FS przechodzą na jazdę na widoczność, jak na częściowo zajęty tor lub na sygnał zastępczy Sz, albo na manewry, z podaną prędkością (pakiet 80). Maszynista potwierdza tryb; bez tego po 5 s działa hamowanie służbowe"
+msgid "Where the trains in full supervision change to on sight, as on a partly occupied track or on the substitute signal Sz, to shunting, or to limited supervision, the level 1 LS the signs W ETCS 1-3 mark, at the speed given (packet 80). The driver acknowledges the mode; without it the service brake applies after 5 s"
+msgstr "Gdzie pociągi w trybie FS przechodzą na jazdę na widoczność, jak na częściowo zajęty tor lub na sygnał zastępczy Sz, na manewry albo na nadzór ograniczony, poziom 1 LS oznaczony wskaźnikami W ETCS 1-3, z podaną prędkością (pakiet 80). Maszynista potwierdza tryb; bez tego po 5 s działa hamowanie służbowe"
 
 msgid "Add an area"
 msgstr "Dodaj obszar"
@@ -16930,9 +16930,6 @@ msgstr "Tekst, który DMI pokazuje maszyniście, gdy pociąg mija grupę (pakiet
 
 msgid "Announcements of the track ahead"
 msgstr "Zapowiedzi toru przed grupą"
-
-msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given. One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected"
-msgstr "Grupa balis przy sygnalizatorze należy do sygnalizatora przed nią i daje pociągom na poziomie 1 zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Grupa z rozkazem każe pociągom przejść na poziom po podanej odległości. Grupa zapowiedzi mówi pociągom o torze przed nimi: warunki torowe (odcinki neutralne, opuszczanie pantografów, sygnał Rp 1), ograniczenia prędkości, tekst; wypełnia się je po postawieniu i zaznaczeniu grupy"
 
 msgid "With the model of the balise"
 msgstr "Z modelem balisy"
@@ -17173,3 +17170,147 @@ msgstr "Punkt kliknięty na mapie to miejsce, gdzie teraz stoi kamera: z tego us
 
 msgid "The middle the scenery file gives"
 msgstr "Środek zapisany w pliku scenerii"
+
+msgid "m acknowledged before the border"
+msgstr "m przed granicą potwierdzenie"
+
+msgid "A transition from SHP, and to SHP or level 0, is acknowledged by the driver: the DMI shows the announcement as the order comes and asks for the acknowledgement once the train is so far before the border (L_ACKLEVELTR). The whole distance asks for it at once. Not acknowledged 5 s past the border, the service brake applies"
+msgstr "Przejście z SHP oraz na SHP lub poziom 0 maszynista potwierdza: DMI pokazuje zapowiedź od razu po odczycie rozkazu, a o potwierdzenie prosi, gdy pociąg jest tyle przed granicą (L_ACKLEVELTR). Cała odległość oznacza prośbę od razu. Bez potwierdzenia 5 s za granicą włącza się hamowanie służbowe"
+
+msgid "Balises in the group: %d"
+msgstr "Balis w grupie: %d"
+
+msgid "Worked out from what the group sends, and drawn one by one 3 m apart, the way the trains it faces run"
+msgstr "Wyliczone z tego, co grupa wysyła, i rysowane co 3 m w kierunku jazdy pociągów, dla których jest grupa"
+
+msgid "at least two: missing the group could be dangerous (SUBSET-091 ETCS_TR07)"
+msgstr "co najmniej dwie: pominięcie grupy mogłoby być niebezpieczne (SUBSET-091 ETCS_TR07)"
+
+msgid "two: a fixed balise and one switched by the signal or the cell"
+msgstr "dwie: balisa stała i przełączana przez semafor lub komórkę"
+
+msgid "its content takes about %d bits, 830 a balise"
+msgstr "jej treść zajmuje ok. %d bitów, po 830 na balisę"
+
+msgid "number##tsr"
+msgstr "numer##tsr"
+
+msgid "NID_TSR: a restriction of the same number replaces it, a group revoking the number takes it away (packet 66). 0 for none: it replaces a restriction it overlaps"
+msgstr "NID_TSR: ograniczenie o tym samym numerze je zastępuje, grupa odwołująca numer je znosi (pakiet 66). 0 bez numeru: zastępuje ograniczenie, które nakrywa"
+
+msgid "number revoked##tsr"
+msgstr "odwołany numer##tsr"
+
+msgid "Revoke a restriction"
+msgstr "Odwołaj ograniczenie"
+
+msgid "The restriction of the number given is taken away as the train passes the group (packet 66), the works over"
+msgstr "Ograniczenie o podanym numerze znika, gdy pociąg mija grupę (pakiet 66): po zakończeniu robót"
+
+msgid "Limited supervision (LS)"
+msgstr "Nadzór ograniczony (LS)"
+
+msgid "Important"
+msgstr "Ważny"
+
+msgid "Shown in bold with the sound; an auxiliary one comes without the sound (Q_TEXTCLASS)"
+msgstr "Pokazywany pogrubiony, z dźwiękiem; pomocniczy przychodzi bez dźwięku (Q_TEXTCLASS)"
+
+msgid "Not acknowledged"
+msgstr "Bez potwierdzenia"
+
+msgid "Acknowledged"
+msgstr "Do potwierdzenia"
+
+msgid "Acknowledged, else the service brake"
+msgstr "Do potwierdzenia, inaczej hamowanie służbowe"
+
+msgid "Acknowledged, else the emergency brake"
+msgstr "Do potwierdzenia, inaczej hamowanie nagłe"
+
+msgid "Q_TEXTCONFIRM: the driver acknowledges it; not acknowledged by its end, the brake given applies till it is"
+msgstr "Q_TEXTCONFIRM: maszynista go potwierdza; niepotwierdzony do swojego końca uruchamia podane hamowanie aż do potwierdzenia"
+
+msgid "Over a length"
+msgstr "Na długości"
+
+msgid "L_TEXTDISPLAY: shown until the train ran so far from the group; without it until acknowledged, or for 30 s"
+msgstr "L_TEXTDISPLAY: pokazywany, aż pociąg przejedzie tyle od grupy; bez tego do potwierdzenia albo przez 30 s"
+
+msgid "m##textlength"
+msgstr "m##textlength"
+
+msgid "TSR revoked: %zu"
+msgstr "odwołane ograniczenia: %zu"
+
+msgid "TSR %d revoked"
+msgstr "Ograniczenie %d odwołane"
+
+msgid "Stop if in staff responsible"
+msgstr "Zatrzymanie w trybie SR (pakiet 137)"
+
+msgid "The overlap of %.0f m is short for a route entered faster than 60 km/h: 100 m, Ie-4 § 13"
+msgstr "Droga ochronna %.0f m jest za krótka dla przebiegu z wjazdem powyżej 60 km/h: 100 m, Ie-4 § 13"
+
+msgid "The restriction %.0f km/h starts %.0f m ahead, more than twice the braking distance of %.0f m, Ie-30 § 6"
+msgstr "Ograniczenie %.0f km/h zaczyna się %.0f m dalej, więcej niż dwie drogi hamowania po %.0f m, Ie-30 § 6"
+
+msgid "The restriction %.0f km/h starts %.0f m ahead, within the braking distance of %.0f m: the group of Ie-30 § 6 is to be that far before it at least"
+msgstr "Ograniczenie %.0f km/h zaczyna się %.0f m dalej, w drodze hamowania %.0f m: grupa z Ie-30 § 6 ma stać co najmniej tyle przed nim"
+
+msgid "An infill group %.0f m before its signal: it tells of it from 600 m at least, Ie-4 § 59"
+msgstr "Grupa infill %.0f m przed swoim semaforem: ma o nim informować z co najmniej 600 m, Ie-4 § 59"
+
+msgid "No infill group before the signal %s: a train learns it cleared only at this group, braking to it (Ie-4 § 59)"
+msgstr "Brak grupy infill przed semaforem %s: pociąg dowiaduje się o zmianie sygnału dopiero przy tej grupie, hamując do niej (Ie-4 § 59)"
+
+msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given. One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected. A stop marker is no balise group: the radio block centre of level 2 ends the authority at the last one before a block with a vehicle on it, where the line has them"
+msgstr "Grupa balis przy semaforze należy do semafora przed nią i daje pociągom w poziomie 1 zezwolenie na jazdę przebiegiem, który semafor otwiera. Grupa z rozkazem każe pociągom zmienić poziom po podanej odległości. Grupa zapowiedzi informuje o torze przed pociągiem: warunki torowe (sekcje neutralne, opuszczenie pantografów, sygnał Rp1), ograniczenia prędkości, tekst; wypełnia się je po postawieniu i zaznaczeniu grupy. Wskaźnik zatrzymania nie jest grupą balis: RBC poziomu 2 kończy zezwolenie na ostatnim wskaźniku przed odstępem zajętym przez pojazd, na linii, która je ma"
+
+msgid "A stop marker of level 2 (W ETCS 10, 11)"
+msgstr "Wskaźnik zatrzymania poziomu 2 (W ETCS 10, 11)"
+
+msgid "number##lx"
+msgstr "numer##lx"
+
+msgid "Protected##lx"
+msgstr "Strzeżony##lx"
+
+msgid "Q_LXSTATUS: a protected crossing is passed as the line; the variant of the cell for the crossing at fault sends it not protected"
+msgstr "Q_LXSTATUS: przejazd strzeżony pociąg mija jak linię; wariant komórki dla przejazdu w usterce wysyła go jako niestrzeżony"
+
+msgid "km/h##lx"
+msgstr "km/h##lx"
+
+msgid "m from the group##lx"
+msgstr "m od grupy##lx"
+
+msgid "m long##lx"
+msgstr "m długości##lx"
+
+msgid "Stop before it##lx"
+msgstr "Zatrzymanie przed nim##lx"
+
+msgid "Q_STOPLX: the train stops in the area so long before the crossing, then passes it at its speed"
+msgstr "Q_STOPLX: pociąg zatrzymuje się w obszarze o tej długości przed przejazdem, potem mija go z jego prędkością"
+
+msgid "m area##lx"
+msgstr "m obszaru##lx"
+
+msgid "Level crossings"
+msgstr "Przejazdy kolejowo-drogowe"
+
+msgid "A level crossing not protected (packet 88): its start is the end of the authority till the train slowed down to its speed, or stopped before it where that's asked for, then it passes it at the speed, Ir-1b § 25"
+msgstr "Przejazd niestrzeżony (pakiet 88): jego początek jest końcem zezwolenia, aż pociąg zwolni do jego prędkości albo zatrzyma się przed nim, gdy tego wymaga; potem mija go z tą prędkością, Ir-1b § 25"
+
+msgid "Add a level crossing"
+msgstr "Dodaj przejazd"
+
+msgid "level crossings: %zu"
+msgstr "przejazdy: %zu"
+
+msgid "Level crossing %d protected"
+msgstr "Przejazd %d strzeżony"
+
+msgid "Level crossing %d not protected, %.0f km/h: %.0f - %.0f m"
+msgstr "Przejazd %d niestrzeżony, %.0f km/h: %.0f - %.0f m"

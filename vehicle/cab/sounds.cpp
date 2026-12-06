@@ -457,18 +457,19 @@ void TTrain::updateEtcsSounds()
 	if (etcsInformation >= 0 && information != etcsInformation)
 		playOnce(etcsInfoSound, sound_flags::exclusive);
 	etcsInformation = information;
-	// S1 once as the speed goes over the permitted one
+	// S1 once as the speed goes over the permitted one braking to a target, not over the ceiling speed (ERA_ERTMS_015560 14.3.2)
 	auto const &supervision{etcs.Supervision()};
-	auto const overspeed{supervision.status >= physics::EtcsSupervisionStatus::overspeed};
+	auto const overspeed{supervision.status >= physics::EtcsSupervisionStatus::overspeed && supervision.monitoring == physics::EtcsMonitoring::target};
 	if (overspeed && false == etcsOverspeed)
 		playOnce(etcsOverspeedSound, sound_flags::exclusive);
 	etcsOverspeed = overspeed;
-	// S2 as long as the warning lasts
+	// S2 as long as the warning status lasts (14.3.3)
 	if (false == etcsWarningSound.has_value())
 		return;
-	if (supervision.warning && false == etcsWarningSound->is_playing())
+	auto const warning{supervision.status == physics::EtcsSupervisionStatus::warning};
+	if (warning && false == etcsWarningSound->is_playing())
 		playOnce(etcsWarningSound, sound_flags::exclusive | sound_flags::looping);
-	else if (false == supervision.warning && etcsWarningSound->is_playing())
+	else if (false == warning && etcsWarningSound->is_playing())
 		etcsWarningSound->stop();
 }
 

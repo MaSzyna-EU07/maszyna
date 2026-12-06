@@ -317,11 +317,6 @@ bool physics::Vehicle::AtpRadio(EtcsMessage const &Message)
 	return atp.EtcsRadio(Message);
 }
 
-bool physics::Vehicle::AtpInfill(EtcsMessage const &Message)
-{
-	return atp.EtcsInfill(Message);
-}
-
 void physics::Vehicle::AtpDmi(EtcsRequest const Request, int const Value)
 {
 	atp.EtcsRequest(Request, Value);

@@ -196,6 +196,9 @@ class AtpTool final : public editor_tool
 	std::vector<AtpProblem> problemsOf(TrackPoint const &Point, TrackPointDefinition const &Definition) const;
 	void referenceProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, std::vector<AtpProblem> &Problems) const;
 	void etcsProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, std::vector<AtpProblem> &Problems) const;
+	// what the PKP PLK asks of a group of the speed of its track: the overlap (Ie-4), the place before a temporary restriction
+	// (Ie-30), an infill group before its signal (Ie-4 § 59)
+	void plkProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, EtcsBaliseContent const &Content, std::vector<AtpProblem> &Problems) const;
 	// [m] along the tracks from the point to where the trains it faces read the signal; none if it isn't ahead of it
 	std::optional<double> distanceToSignal(TrackPoint const &Point, standing_signal const &Signal) const;
 	// the problems of the selected point as it's edited

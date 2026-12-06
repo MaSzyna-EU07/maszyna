@@ -36,7 +36,7 @@ struct ModeName
 	std::string_view name;
 };
 
-constexpr std::array<ModeName, 13> kModeNames{{{EtcsMode::noPower, "NP"},
+constexpr std::array<ModeName, 14> kModeNames{{{EtcsMode::noPower, "NP"},
                                                {EtcsMode::standBy, "SB"},
                                                {EtcsMode::staffResponsible, "SR"},
                                                {EtcsMode::fullSupervision, "FS"},
@@ -48,7 +48,8 @@ constexpr std::array<ModeName, 13> kModeNames{{{EtcsMode::noPower, "NP"},
                                                {EtcsMode::unfitted, "UN"},
                                                {EtcsMode::isolation, "IS"},
                                                {EtcsMode::systemFailure, "SF"},
-                                               {EtcsMode::nonLeading, "NL"}}};
+                                               {EtcsMode::nonLeading, "NL"},
+                                               {EtcsMode::limitedSupervision, "LS"}}};
 
 struct CategoryName
 {

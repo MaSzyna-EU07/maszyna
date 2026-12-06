@@ -100,7 +100,7 @@ bool renderAuthority(EtcsBaliseContent &Content, bool const BoundToSignal)
 	if (false == Content.authority)
 		return changed;
 	changed = numberField(STR_C("Release speed (km/h)"), Content.releaseSpeed, 0.0, 40.0, "%.0f") || changed;
-	item_tooltip("The speed the train may approach the end of the authority at, close to it: 15 km/h; 0 to work it out on board");
+	item_tooltip("The speed the train may approach the end of the authority at, close to it: 20 km/h, the national value V_NVREL of the PKP PLK; 0 to work it out on board");
 	changed = numberField(STR_C("Overlap (m)"), Content.overlap, 0.0, 300.0, "%.0f") || changed;
 	item_tooltip("The danger point beyond the end of the authority: the overlap behind the signal, 50 m, 100 m for an entry faster than 60 km/h (Ie-4)");
 	return changed;
@@ -123,7 +123,15 @@ physics::EtcsLevel levelOfIndex(int const Index)
 	return levels[std::clamp(Index, 0, 3)];
 }
 
-bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
+// a group ordering level 1 gives the authority the train takes before the border, so it enters level 1 in full supervision: ticked
+// for it, to be unticked where another group gives the authority
+void authorityForLevel1(EtcsBaliseContent &Content, bool const Variant)
+{
+	if (false == Variant && Content.levelOrder.has_value() && Content.levelOrder->level == physics::EtcsLevel::level1)
+		Content.authority = true;
+}
+
+bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick, bool const Variant)
 {
 	ImGui::SeparatorText(STR_C("Level transition"));
 	auto ordered{Content.levelOrder.has_value()};
@@ -134,6 +142,7 @@ bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 			Content.levelOrder.emplace();
 		else
 			Content.levelOrder.reset();
+		authorityForLevel1(Content, Variant);
 		changed = true;
 	}
 	item_tooltip("The trains change to the level given past the border, the distance given ahead of the group (packet 41), as the signs W ETCS 4/5 (level 1), 7/8 (level 2) and 6/9 (leaving the ETCS) mark it. "
@@ -146,10 +155,19 @@ bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 	if (comboField(STR_C("Level##transition"), level, levels, 160.0f))
 	{
 		order.level = levelOfIndex(level);
+		authorityForLevel1(Content, Variant);
 		changed = true;
 	}
 	changed = numberField(STR_C("m to the border"), order.distance, 0.0, 5000.0, "%.0f") || changed;
 	pickButton("border", Pick, {EtcsPick::List::levelBorder, 0, false});
+	// the window of the acknowledgement: the whole distance stands for "as the order comes"
+	auto window{order.acknowledge < 0.0 ? order.distance : order.acknowledge};
+	if (numberField(STR_C("m acknowledged before the border"), window, 0.0, 5000.0, "%.0f"))
+	{
+		order.acknowledge = window >= order.distance ? -1.0 : window;
+		changed = true;
+	}
+	item_tooltip("A transition from SHP, and to SHP or level 0, is acknowledged by the driver: the DMI shows the announcement as the order comes and asks for the acknowledgement once the train is so far before the border (L_ACKLEVELTR). The whole distance asks for it at once. Not acknowledged 5 s past the border, the service brake applies");
 	if (order.level != physics::EtcsLevel::level2)
 		return changed;
 	ImGui::SetNextItemWidth(kNumberWidth);
@@ -249,6 +267,39 @@ bool renderConditions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 	return changed;
 }
 
+// the numbers of the temporary restrictions the group revokes (packet 66)
+bool renderRevoked(EtcsBaliseContent &Content)
+{
+	auto changed{false};
+	auto erased{-1};
+	for (int i = 0; i < static_cast<int>(Content.revokedRestrictions.size()); ++i)
+	{
+		ImGui::PushID(1000 + i);
+		auto id{static_cast<double>(Content.revokedRestrictions[i])};
+		if (numberField(STR_C("number revoked##tsr"), id, 1.0, 254.0, "%.0f"))
+		{
+			Content.revokedRestrictions[i] = static_cast<int>(id);
+			changed = true;
+		}
+		ImGui::SameLine();
+		if (ImGui::SmallButton("x"))
+			erased = i;
+		ImGui::PopID();
+	}
+	if (erased >= 0)
+	{
+		Content.revokedRestrictions.erase(Content.revokedRestrictions.begin() + erased);
+		changed = true;
+	}
+	if (ImGui::SmallButton(STR_C("Revoke a restriction")))
+	{
+		Content.revokedRestrictions.push_back(1);
+		changed = true;
+	}
+	item_tooltip("The restriction of the number given is taken away as the train passes the group (packet 66), the works over");
+	return changed;
+}
+
 bool renderRestrictions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 {
 	ImGui::SeparatorText(STR_C("Temporary speed restrictions"));
@@ -268,6 +319,13 @@ bool renderRestrictions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pic
 		pickButton("start", Pick, {EtcsPick::List::restriction, i, false});
 		changed = numberField(STR_C("m long##tsr"), restriction.length, 1.0, 20000.0, "%.0f") || changed;
 		pickButton("end", Pick, {EtcsPick::List::restriction, i, true});
+		auto id{static_cast<double>(restriction.id)};
+		if (numberField(STR_C("number##tsr"), id, 0.0, 254.0, "%.0f"))
+		{
+			restriction.id = static_cast<int>(id);
+			changed = true;
+		}
+		item_tooltip("NID_TSR: a restriction of the same number replaces it, a group revoking the number takes it away (packet 66). 0 for none: it replaces a restriction it overlaps");
 		ImGui::PopID();
 	}
 	if (erased >= 0)
@@ -280,28 +338,29 @@ bool renderRestrictions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pic
 		Content.restrictions.emplace_back(500.0, 300.0, 40.0);
 		changed = true;
 	}
-	return changed;
+	return renderRevoked(Content) || changed;
 }
 
 bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase, std::optional<EtcsPick> &Pick, int const Index)
 {
-	std::array const modes{STR_C("On sight (OS)"), STR_C("Shunting (SH)")};
-	auto mode{Area.mode == physics::EtcsMode::shunting ? 1 : 0};
+	std::array const modes{STR_C("On sight (OS)"), STR_C("Shunting (SH)"), STR_C("Limited supervision (LS)")};
+	std::array const kinds{physics::EtcsMode::onSight, physics::EtcsMode::shunting, physics::EtcsMode::limitedSupervision};
+	auto mode{static_cast<int>(std::ranges::find(kinds, Area.mode) - kinds.begin()) % static_cast<int>(kinds.size())};
 	auto changed{false};
-	if (comboField("##mode", mode, modes, 160.0f))
+	if (comboField("##mode", mode, modes, 200.0f))
 	{
-		Area.mode = mode == 1 ? physics::EtcsMode::shunting : physics::EtcsMode::onSight;
+		Area.mode = kinds[static_cast<std::size_t>(mode)];
 		changed = true;
 	}
 	ImGui::SameLine();
-	changed = numberField(STR_C("km/h##mode"), Area.speed, 5.0, 60.0, "%.0f") || changed;
+	changed = numberField(STR_C("km/h##mode"), Area.speed, 5.0, Area.mode == physics::EtcsMode::limitedSupervision ? 160.0 : 60.0, "%.0f") || changed;
 	ImGui::SameLine();
 	Erase = ImGui::SmallButton("x");
 	changed = numberField(STR_C("m from the group##mode"), Area.start, 0.0, 10000.0, "%.0f") || changed;
 	pickButton("start", Pick, {EtcsPick::List::modeArea, Index, false});
-	if (Area.mode == physics::EtcsMode::onSight)
+	if (Area.mode != physics::EtcsMode::shunting)
 	{
-		changed = numberField(STR_C("m long##mode"), Area.length, 1.0, 10000.0, "%.0f") || changed;
+		changed = numberField(STR_C("m long##mode"), Area.length, 1.0, 100000.0, "%.0f") || changed;
 		pickButton("end", Pick, {EtcsPick::List::modeArea, Index, true});
 	}
 	return changed;
@@ -310,8 +369,9 @@ bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase, std::optional<Etcs
 bool renderModeAreas(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 {
 	ImGui::SeparatorText(STR_C("Mode profile"));
-	item_tooltip("Where the trains in full supervision change to on sight, as on a partly occupied track or on the substitute signal Sz, or to shunting, at the speed given (packet 80). "
-	             "The driver acknowledges the mode; without it the service brake applies after 5 s");
+	item_tooltip("Where the trains in full supervision change to on sight, as on a partly occupied track or on the substitute signal Sz, to shunting, or to limited "
+	             "supervision, the level 1 LS the signs W ETCS 1-3 mark, at the speed given (packet 80). The driver acknowledges the mode; without it the service brake "
+	             "applies after 5 s");
 	auto changed{false};
 	auto erased{-1};
 	for (int i = 0; i < static_cast<int>(Content.modeAreas.size()); ++i)
@@ -340,30 +400,136 @@ bool renderModeAreas(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 	return changed;
 }
 
+bool renderCrossing(physics::EtcsLevelCrossing &Crossing, bool &Erase, std::optional<EtcsPick> &Pick, int const Index)
+{
+	auto id{static_cast<double>(Crossing.id)};
+	auto changed{false};
+	if (numberField(STR_C("number##lx"), id, 0.0, 255.0, "%.0f"))
+	{
+		Crossing.id = static_cast<int>(id);
+		changed = true;
+	}
+	ImGui::SameLine();
+	changed = ImGui::Checkbox(STR_C("Protected##lx"), &Crossing.isProtected) || changed;
+	item_tooltip("Q_LXSTATUS: a protected crossing is passed as the line; the variant of the cell for the crossing at fault sends it not protected");
+	ImGui::SameLine();
+	Erase = ImGui::SmallButton("x");
+	if (Crossing.isProtected)
+		return changed;
+	changed = numberField(STR_C("km/h##lx"), Crossing.speed, 5.0, 160.0, "%.0f") || changed;
+	changed = numberField(STR_C("m from the group##lx"), Crossing.start, 0.0, 10000.0, "%.0f") || changed;
+	pickButton("start", Pick, {EtcsPick::List::crossing, Index, false});
+	changed = numberField(STR_C("m long##lx"), Crossing.length, 1.0, 1000.0, "%.0f") || changed;
+	pickButton("end", Pick, {EtcsPick::List::crossing, Index, true});
+	auto stop{Crossing.stopArea >= 0.0};
+	if (ImGui::Checkbox(STR_C("Stop before it##lx"), &stop))
+	{
+		Crossing.stopArea = stop ? 50.0 : -1.0;
+		changed = true;
+	}
+	item_tooltip("Q_STOPLX: the train stops in the area so long before the crossing, then passes it at its speed");
+	if (stop)
+	{
+		ImGui::SameLine();
+		changed = numberField(STR_C("m area##lx"), Crossing.stopArea, 0.0, 500.0, "%.0f") || changed;
+	}
+	return changed;
+}
+
+bool renderCrossings(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
+{
+	ImGui::SeparatorText(STR_C("Level crossings"));
+	item_tooltip("A level crossing not protected (packet 88): its start is the end of the authority till the train slowed down to its speed, or stopped before it where that's asked for, then it passes it at the speed, Ir-1b § 25");
+	auto changed{false};
+	auto erased{-1};
+	for (int i = 0; i < static_cast<int>(Content.levelCrossings.size()); ++i)
+	{
+		ImGui::PushID(2000 + i);
+		auto erase{false};
+		changed = renderCrossing(Content.levelCrossings[i], erase, Pick, i) || changed;
+		if (erase)
+			erased = i;
+		ImGui::PopID();
+	}
+	if (erased >= 0)
+	{
+		Content.levelCrossings.erase(Content.levelCrossings.begin() + erased);
+		changed = true;
+	}
+	if (ImGui::SmallButton(STR_C("Add a level crossing")))
+	{
+		physics::EtcsLevelCrossing crossing;
+		crossing.id = 1;
+		crossing.start = 500.0;
+		crossing.length = 20.0;
+		crossing.speed = 20.0;
+		Content.levelCrossings.push_back(crossing);
+		changed = true;
+	}
+	return changed;
+}
+
+// how the text is shown: important or auxiliary, acknowledged or not, over a length
+bool renderTextValues(physics::EtcsTrackText &Text)
+{
+	auto changed{ImGui::Checkbox(STR_C("Important"), &Text.important)};
+	item_tooltip("Shown in bold with the sound; an auxiliary one comes without the sound (Q_TEXTCLASS)");
+	ImGui::SameLine();
+	std::array const confirms{STR_C("Not acknowledged"), STR_C("Acknowledged"), STR_C("Acknowledged, else the service brake"), STR_C("Acknowledged, else the emergency brake")};
+	changed = comboField("##textconfirm", Text.confirm, confirms, 260.0f) || changed;
+	item_tooltip("Q_TEXTCONFIRM: the driver acknowledges it; not acknowledged by its end, the brake given applies till it is");
+	auto shown{Text.length >= 0.0};
+	if (ImGui::Checkbox(STR_C("Over a length"), &shown))
+	{
+		Text.length = shown ? 1000.0 : -1.0;
+		changed = true;
+	}
+	item_tooltip("L_TEXTDISPLAY: shown until the train ran so far from the group; without it until acknowledged, or for 30 s");
+	if (shown)
+	{
+		ImGui::SameLine();
+		changed = numberField(STR_C("m##textlength"), Text.length, 0.0, 30000.0, "%.0f") || changed;
+	}
+	return changed;
+}
+
 bool renderText(EtcsBaliseContent &Content)
 {
 	ImGui::SeparatorText(STR_C("Text message"));
 	std::array<char, 256> buffer{};
-	Content.text.copy(buffer.data(), std::min(Content.text.size(), buffer.size() - 1));
+	Content.text.text.copy(buffer.data(), std::min(Content.text.text.size(), buffer.size() - 1));
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::InputText("##etcstext", buffer.data(), buffer.size());
 	item_tooltip("A text the DMI shows the driver as the train passes the group (packet 72): a crossing, works on the track. Empty for none");
-	if (false == ImGui::IsItemDeactivatedAfterEdit())
-		return false;
-	Content.text = buffer.data();
-	return true;
+	auto changed{false};
+	if (ImGui::IsItemDeactivatedAfterEdit())
+	{
+		Content.text.text = buffer.data();
+		changed = true;
+	}
+	if (Content.text.text.empty())
+		return changed;
+	return renderTextValues(Content.text) || changed;
 }
 
 } // namespace
 
 bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant, std::optional<EtcsPick> &Pick)
 {
-	auto changed{false == Variant && renderAuthority(Content, BoundToSignal)};
-	changed = renderLevelOrder(Content, Pick) || changed;
-	changed = renderConditions(Content, Pick) || changed;
-	changed = renderRestrictions(Content, Pick) || changed;
-	changed = renderModeAreas(Content, Pick) || changed;
-	return renderText(Content) || changed;
+	// each section in an id scope of its own: their rows, numbered alike, have the same buttons (x, Pick)
+	auto const section = [](char const *Id, auto const &Render) {
+		ImGui::PushID(Id);
+		auto const result{Render()};
+		ImGui::PopID();
+		return result;
+	};
+	auto changed{false == Variant && section("authority", [&Content, BoundToSignal]() { return renderAuthority(Content, BoundToSignal); })};
+	changed = section("level", [&Content, &Pick, Variant]() { return renderLevelOrder(Content, Pick, Variant); }) || changed;
+	changed = section("conditions", [&Content, &Pick]() { return renderConditions(Content, Pick); }) || changed;
+	changed = section("restrictions", [&Content, &Pick]() { return renderRestrictions(Content, Pick); }) || changed;
+	changed = section("modes", [&Content, &Pick]() { return renderModeAreas(Content, Pick); }) || changed;
+	changed = section("crossings", [&Content, &Pick]() { return renderCrossings(Content, Pick); }) || changed;
+	return section("text", [&Content]() { return renderText(Content); }) || changed;
 }
 
 namespace
@@ -397,12 +563,28 @@ void ApplyEtcsPick(EtcsBaliseContent &Content, EtcsPick const &Pick, double cons
 		if (index < Content.modeAreas.size())
 			pickStretch(Content.modeAreas[index].start, Content.modeAreas[index].length, Pick.end, Distance);
 		break;
+	case EtcsPick::List::crossing:
+		if (index < Content.levelCrossings.size())
+			pickStretch(Content.levelCrossings[index].start, Content.levelCrossings[index].length, Pick.end, Distance);
+		break;
 	case EtcsPick::List::levelBorder:
 		if (Content.levelOrder.has_value())
 			Content.levelOrder->distance = Distance;
 		break;
 	default: break;
 	}
+}
+
+void RenderEtcsBaliseGroup(TrackPointDefinition const &Point)
+{
+	auto const size{EtcsBaliseCount(Point)};
+	ImGui::TextUnformatted(format(STR_C("Balises in the group: %d"), size.count).c_str());
+	item_tooltip("Worked out from what the group sends, and drawn one by one 3 m apart, the way the trains it faces run");
+	if (size.critical)
+		ImGui::BulletText("%s", STR_C("at least two: missing the group could be dangerous (SUBSET-091 ETCS_TR07)"));
+	else if (size.switchable)
+		ImGui::BulletText("%s", STR_C("two: a fixed balise and one switched by the signal or the cell"));
+	ImGui::BulletText("%s", format(STR_C("its content takes about %d bits, 830 a balise"), size.bits).c_str());
 }
 
 char const *EtcsTrackConditionLabel(physics::EtcsTrackConditionKind const Kind)
@@ -428,7 +610,11 @@ std::string EtcsBaliseSummary(TrackPointDefinition const &Point)
 		parts.push_back(format(STR_C("TSR: %zu"), content.restrictions.size()));
 	if (false == content.modeAreas.empty())
 		parts.push_back(format(STR_C("mode areas: %zu"), content.modeAreas.size()));
-	if (false == content.text.empty())
+	if (false == content.levelCrossings.empty())
+		parts.push_back(format(STR_C("level crossings: %zu"), content.levelCrossings.size()));
+	if (false == content.revokedRestrictions.empty())
+		parts.push_back(format(STR_C("TSR revoked: %zu"), content.revokedRestrictions.size()));
+	if (false == content.text.text.empty())
 		parts.emplace_back(STR("text"));
 	if (auto const variants{EtcsBaliseVariants(Point).size()}; variants > 0)
 		parts.push_back(format(STR_C("variants: %zu"), variants));

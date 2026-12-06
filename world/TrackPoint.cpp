@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/Event.h"
+#include "world/EtcsBalise.h"
 #include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
@@ -244,30 +245,44 @@ void TrackPoint::showModel(TrackPointModel const &Look)
 	if (frame >= 360.0)
 		frame -= 360.0;
 	auto const entry{std::format("node {} 0 none model 0 0 0 0 {} {} endmodel", kModelRange, look.file, look.skin.empty() ? std::string{"none"} : look.skin)};
-	auto const at{place + glm::rotateY(look.offset, glm::radians(frame))};
-	auto *instance{simulation::State.create_model(entry, "none", at)};
-	if (instance == nullptr)
-		return;
-	// not a part of the scenery: no layer of it, not saved, not edited; the point is
-	scene::Layers.count(instance->layer(), scene::layer_item::model, -1);
-	instance->layer(null_handle);
-	instance->m_dirty = false;
-	instance->m_generated = true;
-	simulation::Region->erase(instance);
-	instance->Angles(glm::vec3{static_cast<float>(look.rotation.x), static_cast<float>(frame + look.rotation.y), static_cast<float>(look.rotation.z)});
-	instance->Scale(glm::vec3{look.scale});
-	simulation::Region->insert(instance);
+	// a balise group has a model for each of its balises, the way the trains it faces run from the point on
+	auto const count{definition.system == physics::AtpSystem::etcs ? EtcsBaliseCount(definition).count : 1};
+	auto const ahead{glm::dot(Facing(), way) >= 0.0 ? 1.0 : -1.0};
+	auto const &segment{*track->CurrentSegment()};
+	for (int i = 0; i < count; ++i)
+	{
+		auto const along{std::clamp(offset + ahead * kEtcsBaliseSpacing * i, 0.0, segment.GetLength())};
+		auto const at{pointAt(segment, along) + glm::rotateY(look.offset, glm::radians(frame))};
+		auto *instance{simulation::State.create_model(entry, "none", at)};
+		if (instance == nullptr)
+			continue;
+		// not a part of the scenery: no layer of it, not saved, not edited; the point is
+		scene::Layers.count(instance->layer(), scene::layer_item::model, -1);
+		instance->layer(null_handle);
+		instance->m_dirty = false;
+		instance->m_generated = true;
+		simulation::Region->erase(instance);
+		instance->Angles(glm::vec3{static_cast<float>(look.rotation.x), static_cast<float>(frame + look.rotation.y), static_cast<float>(look.rotation.z)});
+		instance->Scale(glm::vec3{look.scale});
+		simulation::Region->insert(instance);
+		models.push_back(instance);
+	}
 	++scene::node_state_version;
-	model = instance;
+}
+
+bool TrackPoint::Shows(scene::basic_node const *Node) const
+{
+	return Node != nullptr && std::ranges::find(models, Node) != models.end();
 }
 
 void TrackPoint::Hide()
 {
-	if (model == nullptr)
+	if (models.empty())
 		return;
-	simulation::State.delete_model(model);
+	for (auto *instance : models)
+		simulation::State.delete_model(instance);
+	models.clear();
 	++scene::node_state_version;
-	model = nullptr;
 }
 
 float TrackPoint::radius_() const
@@ -338,6 +353,6 @@ TrackPoint *TrackPointTable::OfModel(scene::basic_node const *Node) const
 {
 	if (Node == nullptr)
 		return nullptr;
-	auto const found{std::ranges::find_if(m_items, [Node](TrackPoint const *Point) { return Point != nullptr && Point->Model() == Node; })};
+	auto const found{std::ranges::find_if(m_items, [Node](TrackPoint const *Point) { return Point != nullptr && Point->Shows(Node); })};
 	return found != m_items.end() ? *found : nullptr;
 }

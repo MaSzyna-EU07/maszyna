@@ -121,7 +121,7 @@ TEST_CASE("etcs: the supervision of a train braking to the end of its authority"
 	physics::EtcsBrakeModel model;
 	model.train = passengerTrain();
 	physics::EtcsSupervisor supervisor;
-	std::vector<physics::EtcsTarget> targets{{physics::EtcsTarget::Kind::endOfAuthority, 3000.0, 0.0}, {physics::EtcsTarget::Kind::supervisedLocation, 3000.0, 0.0}};
+	std::vector<physics::EtcsTarget> targets{{physics::EtcsTarget::Kind::endOfAuthority, 3000.0, 0.0, true}, {physics::EtcsTarget::Kind::supervisedLocation, 3000.0, 0.0, true}};
 	supervisor.Prepare(model, targets, {});
 	physics::EtcsSupervisionInput input;
 	input.profile = {{0.0, 120.0}};
@@ -144,15 +144,25 @@ TEST_CASE("etcs: the supervision of a train braking to the end of its authority"
 		CHECK(late.status == physics::EtcsSupervisionStatus::intervention);
 		CHECK(late.serviceBrake);
 	}
-	SUBCASE("at the release speed right before it") {
-		input.front = 2950.0;
-		input.speed = 10.0;
+	SUBCASE("at the release speed right before it: the release speed its EBI, no service brake (3.13.9.4.1)") {
+		input.front = 2990.0;
+		input.speed = 14.0;
 		input.releaseSpeed = 15.0;
-		input.releaseFrom = 2850.0;
 		auto const result{supervisor.Supervise(input)};
-		CHECK(result.permitted == doctest::Approx(15.0));
+		CHECK(result.monitoring == physics::EtcsMonitoring::release);
 		CHECK(result.releaseSpeed == doctest::Approx(15.0));
+		CHECK(result.status == physics::EtcsSupervisionStatus::indication);
 		CHECK_FALSE(result.serviceBrake);
+		CHECK_FALSE(result.emergencyBrake);
+		input.speed = 16.0;
+		CHECK(supervisor.Supervise(input).emergencyBrake);
+	}
+	SUBCASE("the release speed shown all the way of the target speed monitoring") {
+		input.front = 1800.0;
+		input.releaseSpeed = 15.0;
+		auto const result{supervisor.Supervise(input)};
+		CHECK(result.monitoring == physics::EtcsMonitoring::target);
+		CHECK(result.releaseSpeed == doctest::Approx(15.0));
 	}
 }
 
@@ -167,13 +177,15 @@ TEST_CASE("etcs: the start of a mission in level 1, the full supervision and the
 	CHECK(unit.Display().brakeTest == physics::EtcsBrakeTest::due);
 	unit.Request(physics::EtcsRequest::driverId, 1234);
 	unit.Request(physics::EtcsRequest::level, 1);
-	unit.Request(physics::EtcsRequest::trainRunningNumber, 12345);
+	// the train data, then the train running number (SUBSET-026 5.4.3.2 S12, S13)
 	CHECK(unit.Display().start == physics::EtcsStartStep::trainData);
 	unit.Request(physics::EtcsRequest::brakeRegime, 1);
 	unit.Request(physics::EtcsRequest::brakePercentage, 120);
 	unit.Request(physics::EtcsRequest::trainLength, 300);
 	unit.Request(physics::EtcsRequest::maxSpeed, 160);
 	unit.Request(physics::EtcsRequest::confirmTrainData, 0);
+	REQUIRE(unit.Display().start == physics::EtcsStartStep::trainRunningNumber);
+	unit.Request(physics::EtcsRequest::trainRunningNumber, 12345);
 	REQUIRE(unit.Display().start == physics::EtcsStartStep::start);
 	unit.Request(physics::EtcsRequest::start, 0);
 	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::staffResponsible);
@@ -201,6 +213,9 @@ TEST_CASE("etcs: the start of a mission in level 1, the full supervision and the
 	CHECK(unit.Mode() == physics::EtcsMode::postTrip);
 	run(1.0, 0.0);
 	CHECK_FALSE(run.last.emergencyBrake);
+	// Start offers the staff responsible mode (4.4.14.1.6)
+	unit.Request(physics::EtcsRequest::start, 0);
+	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::staffResponsible);
 	// the override takes it on in the staff responsible mode, past a signal at stop
 	unit.Request(physics::EtcsRequest::overrideEndOfAuthority, 0);
 	CHECK(unit.Mode() == physics::EtcsMode::staffResponsible);
@@ -212,25 +227,6 @@ TEST_CASE("etcs: the start of a mission in level 1, the full supervision and the
 	atStop.etcs = stop;
 	unit.Read(atStop);
 	CHECK(unit.Mode() == physics::EtcsMode::staffResponsible);
-}
-
-TEST_CASE("etcs: the infill of level 1 extends the authority of a train braking to a signal, never shortens it") {
-	auto unit{onboard()};
-	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
-	Run run{unit};
-	run(1.0, 0.0);
-	REQUIRE(unit.Read(balise(3000.0, 100.0)));
-	CHECK_FALSE(unit.WantsInfill()); // far from the end
-	run(60.0, 100.0);
-	REQUIRE(unit.WantsInfill()); // 1333 m before it
-	physics::EtcsMessage shorter;
-	shorter.authority = physics::EtcsMovementAuthority{500.0, 0.0, 15.0};
-	CHECK_FALSE(unit.Infill(shorter));
-	physics::EtcsMessage longer{*balise(4000.0, 100.0).etcs};
-	CHECK(unit.Infill(longer));
-	run(0.1, 100.0);
-	CHECK(unit.Display().supervision.targetDistance > 3900.0);
-	CHECK_FALSE(unit.WantsInfill());
 }
 
 TEST_CASE("etcs: the national system SHP and the transitions to it and back to level 1") {
@@ -249,8 +245,8 @@ TEST_CASE("etcs: the national system SHP and the transitions to it and back to l
 	telegram.etcs = order;
 	REQUIRE(unit.Read(telegram));
 	CHECK(unit.Display().announcedLevel == physics::EtcsLevel::level1);
-	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::levelTransition);
-	unit.Request(physics::EtcsRequest::acknowledge, 0);
+	// out of the national system to level 1 not acknowledged (SUBSET-026 5.10.4.1)
+	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::none);
 	run(15.0, 80.0);
 	REQUIRE(unit.Level() == physics::EtcsLevel::level1);
 	CHECK(unit.Mode() == physics::EtcsMode::fullSupervision); // the authority of level 1 read before the border
@@ -360,26 +356,37 @@ TEST_CASE("etcs: a vehicle with the ETCS leaves SHP out while the ETCS supervise
 	CHECK(plain->atp.ShpActive());
 }
 
-TEST_CASE("etcs: over the permitted speed the overspeed, then the warning without a brake, then the emergency brake") {
+TEST_CASE("etcs: over the permitted speed the overspeed, the warning, the service brake, the emergency brake (A.3.1, table 5)") {
 	auto unit{onboard()};
 	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
 	Run run{unit};
 	run(1.0, 0.0);
 	REQUIRE(unit.Read(balise(3000.0, 100.0)));
-	// 100 km/h: up to 5 km/h over the overspeed is shown, nothing more
-	run(1.0, 104.0);
+	// 100 km/h: the warning 4 km/h over, the service brake 5.5 km/h over, the emergency brake 7.5 km/h over
+	run(1.0, 103.0);
 	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::overspeed);
 	CHECK_FALSE(run.last.tractionCutOff);
-	// 6 to 10 km/h over: the warning sounds, the train neither brakes nor loses the traction
-	run(1.0, 108.0);
+	run(1.0, 105.0);
 	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::warning);
 	CHECK_FALSE(run.last.serviceBrake);
-	CHECK_FALSE(run.last.emergencyBrake);
 	CHECK_FALSE(run.last.tractionCutOff);
-	run(1.0, 110.0);
+	// the warning lasts till the speed is back at the permitted one
+	run(1.0, 102.0);
+	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::warning);
+	run(1.0, 100.0);
+	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::normal);
+	run(1.0, 106.0);
+	CHECK(run.last.serviceBrake);
 	CHECK_FALSE(run.last.emergencyBrake);
-	// past 10 km/h over: the emergency brake and the traction cut off
-	run(1.0, 111.0);
-	CHECK(run.last.emergencyBrake);
 	CHECK(run.last.tractionCutOff);
+	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::intervention);
+	// the service brake till the speed is back at the permitted one, the intervention as long
+	run(1.0, 101.0);
+	CHECK(run.last.serviceBrake);
+	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::intervention);
+	run(1.0, 99.0);
+	CHECK_FALSE(run.last.serviceBrake);
+	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::normal);
+	run(1.0, 108.0);
+	CHECK(run.last.emergencyBrake);
 }

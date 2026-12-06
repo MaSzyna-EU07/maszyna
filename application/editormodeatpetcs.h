@@ -27,6 +27,7 @@ struct EtcsPick
 		condition,
 		restriction,
 		modeArea,
+		crossing,
 		levelBorder,
 		routeVia // the track a variant of the route is for
 	};
@@ -45,5 +46,7 @@ bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool
 void ApplyEtcsPick(EtcsBaliseContent &Content, EtcsPick const &Pick, double const Distance);
 // the name of a track condition, with the signs of the PKP PLK which stand at it, in the language of the editor
 char const *EtcsTrackConditionLabel(physics::EtcsTrackConditionKind const Kind);
+// how many balises the group has, and why
+void RenderEtcsBaliseGroup(TrackPointDefinition const &Point);
 // what the group sends in short, for a list of the points: "authority, L2 at 300 m, conditions: 2..."
 std::string EtcsBaliseSummary(TrackPointDefinition const &Point);

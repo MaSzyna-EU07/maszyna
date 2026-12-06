@@ -84,8 +84,6 @@ class Atp
 	void EtcsRequest(physics::EtcsRequest const Request, int const Value);
 	// a message of the radio block centre. returns: true if the ETCS takes it
 	bool EtcsRadio(EtcsMessage const &Message);
-	// the authority of the infill of level 1 (EtcsOnboard::Infill()). returns: true if the ETCS takes it
-	bool EtcsInfill(EtcsMessage const &Message) { return EtcsEquipped() && etcs.Infill(Message); }
 	// the test of the vehicle starts a mission directly
 	void EtcsStartForTest(EtcsLevel const Level, EtcsTrainData const &Train) { etcs.StartForTest(Level, Train); }
 

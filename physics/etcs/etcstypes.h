@@ -48,7 +48,8 @@ enum class EtcsMode
 	unfitted, // UN: level 0
 	isolation, // IS: the system cut off by its switch
 	systemFailure, // SF
-	nonLeading // NL: a locomotive in the train, not leading
+	nonLeading, // NL: a locomotive in the train, not leading
+	limitedSupervision // LS: an area of the mode profile; the driver obeys the signals, the system supervises the speeds only
 };
 
 // the categories of the train the driver enters, as the Vectron offers them
@@ -89,13 +90,13 @@ struct EtcsGradientStep
 	double gradient{0.0}; // [per mille], positive uphill
 };
 
-// an area of a mode the track gives ahead: on sight or shunting
+// an area of a mode the track gives ahead (packet 80): on sight, shunting or limited supervision
 struct EtcsModeArea
 {
 	EtcsMode mode{EtcsMode::onSight};
 	double start{0.0}; // [m] on the odometer
 	double length{0.0}; // [m]
-	double speed{30.0}; // [km/h] in the area
+	double speed{40.0}; // [km/h] in the area, of on sight as the PKP PLK has it (Ir-1b 2.26)
 };
 
 // the track conditions (SUBSET-026 3.12.1, packets 39, 40, 67, 68): what the train is to do over a stretch of the track
@@ -132,6 +133,31 @@ struct EtcsSpeedRestriction
 	double start{0.0}; // [m]
 	double length{0.0}; // [m]
 	double speed{0.0}; // [km/h]
+	// NID_TSR: a restriction of the same one replaces it, packet 66 revokes it; 0 for none: it replaces a restriction it overlaps
+	int id{0};
+};
+
+// a level crossing (packet 88): one not protected is passed at its speed, after the train stopped before it where that's asked
+// for (SUBSET-026 3.12.5, 5.16)
+struct EtcsLevelCrossing
+{
+	int id{0}; // NID_LX: a crossing of the same one replaces it
+	double start{0.0}; // [m]
+	double length{0.0}; // [m]
+	bool isProtected{false};
+	double speed{0.0}; // [km/h] V_LX, of one not protected
+	double stopArea{-1.0}; // [m] L_STOPLX in rear of its start the train stops in; negative: no stop asked for
+};
+
+// a text message of the track (packet 72)
+struct EtcsTrackText
+{
+	std::string text;
+	bool important{false}; // Q_TEXTCLASS: shown in bold with the sound, not as an auxiliary one
+	// Q_TEXTCONFIRM: 0 not acknowledged, 1 acknowledged, 2 the service brake, 3 the emergency brake till it is, once the train
+	// ran the length it is shown over
+	int confirm{0};
+	double length{-1.0}; // [m] L_TEXTDISPLAY: shown until the train ran so far; negative: until acknowledged, or 30 s
 };
 
 // a level the track orders the train to change to, at a place
@@ -140,6 +166,9 @@ struct EtcsLevelTransition
 	EtcsLevel level{EtcsLevel::level1};
 	double at{0.0}; // [m] on the odometer, where the border lies
 	std::string rbc; // the radio block centre to call, for level 2
+	// [m] in rear of the border the driver is asked to acknowledge a transition which needs it from (L_ACKLEVELTR); negative: as
+	// the order comes
+	double acknowledgeWindow{-1.0};
 };
 
 // the movement authority: how far the train may go, at what speed it may reach that end
@@ -159,16 +188,18 @@ struct EtcsMessage
 	std::string source; // the balise group or the radio block centre, for the log
 	bool fromRadio{false};
 	std::optional<EtcsMovementAuthority> authority;
-	bool shortened{false}; // the authority given replaces a longer one (the signal went to stop)
 	std::vector<EtcsSpeedStep> speedProfile; // the static speed profile from the place on, to the end of the authority
 	std::vector<EtcsGradientStep> gradients;
 	std::vector<EtcsModeArea> modeAreas;
 	std::vector<EtcsTrackCondition> conditions;
 	std::vector<EtcsSpeedRestriction> restrictions;
+	std::vector<int> revokedRestrictions; // NID_TSR of the restrictions revoked (packet 66)
+	std::vector<EtcsLevelCrossing> levelCrossings;
 	std::optional<EtcsLevelTransition> levelTransition;
 	bool stopIfInStaffResponsible{false}; // a balise group at a signal at stop: a train in SR passing it trips
-	bool signalAtStop{false}; // the signal of the balise group shows stop: a train in FS passing it is past its authority
-	std::string text; // a text message for the driver
+	EtcsTrackText text; // a text message for the driver, none for an empty text
+	// the radio block centre: an unconditional emergency stop (message 16); its next message without it revokes it (message 18)
+	bool emergencyStop{false};
 };
 
 // how the train runs against the supervised speeds

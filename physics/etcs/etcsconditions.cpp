@@ -156,6 +156,11 @@ EtcsConditionOrders EtcsTrackConditions::Orders() const
 	return orders;
 }
 
+bool EtcsTrackConditions::InRadioHole() const
+{
+	return std::ranges::any_of(conditions, [](Stored const &Entry) { return Entry.condition.kind == radioHole && Entry.phase == EtcsConditionPhase::inForce; });
+}
+
 std::vector<EtcsConditionState> EtcsTrackConditions::States(double const Reach) const
 {
 	std::vector<EtcsConditionState> states;

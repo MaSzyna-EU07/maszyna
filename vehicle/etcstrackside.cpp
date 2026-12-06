@@ -13,7 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/etcstrackside.h"
 
 #include "utilities/utilities.h"
+#include "simulation/simulation.h"
 #include "world/EtcsBalise.h"
+#include "world/TrackPoint.h"
 
 #include "world/Event.h"
 #include "world/Segment.h"
@@ -31,8 +33,6 @@ namespace etcstrackside
 namespace
 {
 
-double constexpr kUnlimited{500.0}; // [km/h] a speed no train reaches: no limit
-double constexpr kSignalNear{100.0}; // [m] a signal so near the balise group is the one it belongs to
 
 TSegment const *segmentOf(TTrack const &Track, int const Path)
 {
@@ -92,50 +92,7 @@ bool stepOn(RoutePlace &At)
 	return true;
 }
 
-// a speed in force from a place of the route, of one of its layers
-struct Step
-{
-	double at;
-	double speed;
-};
-
-double speedAt(std::vector<Step> const &Layer, double const At)
-{
-	auto speed{kUnlimited};
-	for (auto const &step : Layer)
-	{
-		if (step.at > At)
-			break;
-		speed = step.speed;
-	}
-	return speed;
-}
-
-// an event of the route which tells the speed: a signal or a speed limit
-struct RouteEvent
-{
-	double at;
-	TCommandType command;
-	double value1;
-	double value2;
-};
-
-// what is found along the route
-struct Route
-{
-	std::vector<Step> trackSpeeds;
-	std::vector<Step> eventSpeeds;
-	std::vector<Step> signalSpeeds;
-	std::vector<physics::EtcsGradientStep> gradients;
-	double end{0.0}; // [m] of the authority
-	bool ended{false};
-	bool stopsAtSignal{false};
-	double firstSignal{-1.0}; // [m] of the first signal ahead
-	bool firstSignalStop{false};
-	int signals{0};
-};
-
-// the events of the track for the way the train runs, ahead of where it is, by their place
+// the events of the track for the way the train runs, ahead of where it is, by their place: the signals and the speeds
 std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double const Walked)
 {
 	std::vector<RouteEvent> events;
@@ -155,60 +112,67 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 		auto const at{offsetOn(segment, event->input_location())};
 		if (at < low - 0.5 || at > high + 0.5)
 			continue;
-		events.push_back({Walked + std::abs(at - At.offset), command, event->input_value(1), event->input_value(2)});
+		auto const kind{command == TCommandType::cm_SetVelocity ? RouteEvent::Kind::signal : RouteEvent::Kind::speed};
+		events.emplace_back(Walked + std::abs(at - At.offset), kind, event->input_value(1), event->input_value(2));
 	}
 	std::ranges::sort(events, {}, &RouteEvent::at);
 	return events;
 }
 
-// an event taken into the route. returns: false once the authority ends at it
-bool take(Route &Route, RouteEvent const &Event, int const Signals)
+// the stop markers of level 2 on the track for the way the train runs, ahead of where it is
+void markersOf(RouteFacts &Facts, RoutePlace const &At, double const To, double const Walked)
 {
-	if (Event.command != TCommandType::cm_SetVelocity)
+	auto const *points{simulation::TrackPoints.On(At.track)};
+	if (points == nullptr)
+		return;
+	auto const low{std::min(At.offset, To)};
+	auto const high{std::max(At.offset, To)};
+	for (auto const *point : *points)
 	{
-		Route.eventSpeeds.push_back({Event.at, Event.value1 > 0.0 ? Event.value1 : kUnlimited});
-		return true;
+		auto const &definition{point->Definition()};
+		if (definition.system != physics::AtpSystem::etcs || definition.kind != kEtcsMarkerKind || false == point->ReadBy(At.way > 0))
+			continue;
+		if (point->Offset() < low - 0.5 || point->Offset() > high + 0.5)
+			continue;
+		Facts.events.emplace_back(Walked + std::abs(point->Offset() - At.offset), RouteEvent::Kind::marker, 0.0, 0.0);
 	}
-	++Route.signals;
-	// SetVelocity 0 ... is a signal at stop, an automatic block one included
-	auto const stop{Event.value1 == 0.0};
-	if (Route.firstSignal < 0.0)
-	{
-		Route.firstSignal = Event.at;
-		Route.firstSignalStop = stop;
-	}
-	if (stop || Route.signals > Signals)
-	{
-		Route.end = Event.at;
-		Route.ended = true;
-		Route.stopsAtSignal = stop;
-		return false;
-	}
-	Route.signalSpeeds.push_back({Event.at, Event.value1 > 0.0 ? Event.value1 : kUnlimited});
-	return true;
 }
 
-// the stretch of a track the route runs along taken into it. returns: false once the authority ends on it
-bool alongTrack(Route &Route, RoutePlace const &At, double const To, double const Walked, int const Signals)
+// the stretch of a track the route runs along taken into the facts
+void alongTrack(RouteFacts &Facts, RoutePlace const &At, double const To, double const Walked)
 {
 	auto *track{At.track};
 	auto const velocity{track->VelocityGet()};
-	Route.trackSpeeds.push_back({Walked, velocity > 0.0 ? velocity : kUnlimited});
+	Facts.trackSpeeds.emplace_back(Walked, velocity > 0.0 ? velocity : 0.0);
 	auto const &segment{*segmentOf(*track, At.path)};
 	if (auto const run{std::abs(To - At.offset)}; run > 1.0)
 	{
 		// in whole per mille, as the track tells it: a new gradient only where it changes
 		auto const rise{pointOn(segment, To).y - pointOn(segment, At.offset).y};
 		auto const gradient{std::round(rise / run * 1000.0)};
-		if (Route.gradients.empty() || Route.gradients.back().gradient != gradient)
-			Route.gradients.push_back({Walked, gradient});
+		if (Facts.gradients.empty() || Facts.gradients.back().gradient != gradient)
+			Facts.gradients.push_back({Walked, gradient});
 	}
-	return std::ranges::all_of(eventsOf(At, To, Walked), [&Route, Signals](RouteEvent const &Event) { return take(Route, Event, Signals); });
+	auto const events{eventsOf(At, To, Walked)};
+	Facts.events.insert(Facts.events.end(), events.begin(), events.end());
+	markersOf(Facts, At, To, Walked);
+	// a vehicle on a track ahead; the one the head is on holds the train itself
+	if (Walked > 0.0 && false == track->IsEmpty())
+		Facts.events.emplace_back(Walked, RouteEvent::Kind::occupied, 0.0, 0.0);
+	std::ranges::stable_sort(Facts.events, {}, &RouteEvent::at);
 }
 
-Route walkRoute(RouteRequest const &Request)
+// a signal at stop beyond the one of the group was found, or for the radio block centre an occupied track: nothing past it is told
+bool endedBeyondGroup(RouteFacts const &Facts, bool const Radio)
 {
-	Route route;
+	return std::ranges::any_of(Facts.events, [Radio](RouteEvent const &Event) {
+		return (Event.AtStop() && false == Event.LetsOn() && Event.at >= kSignalNear) || (Radio && Event.kind == RouteEvent::Kind::occupied);
+	});
+}
+
+RouteFacts walkRoute(RouteRequest const &Request)
+{
+	RouteFacts facts;
 	auto at{Request.place};
 	auto walked{0.0};
 	while (at.track != nullptr)
@@ -217,16 +181,14 @@ Route walkRoute(RouteRequest const &Request)
 		auto const room{at.way > 0 ? length - at.offset : at.offset};
 		auto const run{std::clamp(Request.reach - walked, 0.0, std::max(room, 0.0))};
 		auto const to{at.offset + at.way * run};
-		if (false == alongTrack(route, at, to, walked, Request.signals))
-			return route;
+		alongTrack(facts, at, to, walked);
 		walked += run;
 		at.offset = to;
-		if (walked >= Request.reach - 1e-6 || false == stepOn(at))
+		if (endedBeyondGroup(facts, Request.radio) || walked >= Request.reach - 1e-6 || false == stepOn(at))
 			break;
 	}
-	route.end = walked;
-	route.ended = true;
-	return route;
+	facts.length = walked;
+	return facts;
 }
 
 // a stretch [from, from + length] of the balise group made one from the head of the train, which is Ahead of the group: false
@@ -239,7 +201,8 @@ bool fromHead(double &Start, double &Length, double const Ahead)
 	return end - Ahead >= 0.0;
 }
 
-// what the group announces over the track ahead: the track conditions, the temporary restrictions, the mode areas, a text
+// what the group announces over the track ahead: the track conditions, the temporary restrictions and those revoked, the mode
+// areas, a text
 void addAnnouncements(EtcsBaliseContent const &Content, double const Ahead, physics::EtcsMessage &Message)
 {
 	for (auto condition : Content.conditions)
@@ -251,6 +214,10 @@ void addAnnouncements(EtcsBaliseContent const &Content, double const Ahead, phys
 	for (auto area : Content.modeAreas)
 		if (fromHead(area.start, area.length, Ahead))
 			Message.modeAreas.push_back(area);
+	Message.revokedRestrictions = Content.revokedRestrictions;
+	for (auto crossing : Content.levelCrossings)
+		if (crossing.isProtected || fromHead(crossing.start, crossing.length, Ahead))
+			Message.levelCrossings.push_back(crossing);
 	Message.text = Content.text;
 }
 
@@ -417,37 +384,9 @@ std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, 
 
 physics::EtcsMessage RouteAhead(RouteRequest const &Request)
 {
-	physics::EtcsMessage message;
 	if (Request.place.track == nullptr)
-		return message;
-	auto const route{walkRoute(Request)};
-	auto const fromHead = [&Request](double const At) { return std::max(At - Request.ahead, 0.0); };
-	physics::EtcsMovementAuthority authority;
-	authority.endOfAuthority = fromHead(route.end);
-	authority.releaseSpeed = Request.releaseSpeed;
-	authority.dangerPoint = route.stopsAtSignal ? Request.overlap : 0.0;
-	message.authority = authority;
-	// the speed in force: the least of the track, the speed events and the signals passed
-	std::vector<double> places{0.0};
-	for (auto const *layer : {&route.trackSpeeds, &route.eventSpeeds, &route.signalSpeeds})
-		for (auto const &step : *layer)
-			if (step.at < route.end)
-				places.push_back(step.at);
-	std::ranges::sort(places);
-	auto last{-1.0};
-	for (auto const place : places)
-	{
-		auto const speed{std::min({speedAt(route.trackSpeeds, place), speedAt(route.eventSpeeds, place), speedAt(route.signalSpeeds, place)})};
-		if (speed == last)
-			continue;
-		message.speedProfile.push_back({fromHead(place), speed});
-		last = speed;
-	}
-	for (auto const &step : route.gradients)
-		message.gradients.push_back({fromHead(step.start), step.gradient});
-	message.signalAtStop = route.firstSignalStop && route.firstSignal >= 0.0 && route.firstSignal < kSignalNear;
-	message.stopIfInStaffResponsible = message.signalAtStop;
-	return message;
+		return {};
+	return RouteMessage(walkRoute(Request), Request);
 }
 
 physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequest const &Request, std::string_view const Variant)
@@ -461,15 +400,13 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 	auto const content{ReadEtcsBalise(Balise, variants)};
 	auto const ordered{content.levelOrder.has_value() ? std::optional<physics::EtcsLevel>{content.levelOrder->level} : std::nullopt};
 	physics::EtcsMessage message;
-	// at a signal, and where level 1 begins, the authority of the route ahead: the train takes it before the border
-	if (content.authority || ordered == physics::EtcsLevel::level1)
+	// at a signal: the authority of the route ahead; a train in the national system takes it before the border of level 1
+	if (content.authority)
 	{
 		auto request{Request};
-		if (content.authority)
-		{
-			request.releaseSpeed = content.releaseSpeed;
-			request.overlap = content.overlap;
-		}
+		request.releaseSpeed = content.releaseSpeed;
+		request.overlap = content.overlap;
+		request.group = true;
 		message = RouteAhead(request);
 	}
 	addAnnouncements(content, Request.ahead, message);
@@ -480,6 +417,7 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 	transition.at = std::max(content.levelOrder->distance - Request.ahead, 0.0);
 	if (*ordered == physics::EtcsLevel::level2)
 		transition.rbc = std::to_string(content.levelOrder->rbc);
+	transition.acknowledgeWindow = content.levelOrder->acknowledge;
 	message.levelTransition = transition;
 	return message;
 }

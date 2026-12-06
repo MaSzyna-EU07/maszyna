@@ -13,13 +13,22 @@ http://mozilla.org/MPL/2.0/.
 //
 //   kind signal, or a signal the point belongs to   the movement authority of the route the signal opens (packets 12, 21, 27),
 //                                                   "stop if in staff responsible" at a signal at stop (137)
-//   data release <km/h>, data overlap <m>           the release speed and the overlap of that authority (15 km/h, 50 m)
-//   data level 0|1|2|shp, data distance <m>,        a level transition order (41), the session with the radio block centre (42)
-//   data rbc <id>
+//   data release <km/h>, data overlap <m>           the release speed and the overlap of that authority (the national value
+//                                                   V_NVREL 20 km/h, 50 m)
+//   data level 0|1|2|shp, data distance <m>,        a level transition order (41), the session with the radio block centre (42),
+//   data rbc <id>, data ack <m>                     the acknowledgement asked for so far in rear of the border (L_ACKLEVELTR),
+//                                                   as the order comes without it
 //   data condition <kind>:<from m>:<length m>[:v]   a track condition (39, 40, 67, 68), the value of those which take one
-//   data tsr <km/h>:<from m>:<length m>             a temporary speed restriction (65)
-//   data mode os|sh:<from m>:<length m>[:<km/h>]    a mode profile (80): on sight or shunting
-//   data text "<text>"                              a text message (72), shown as the train passes the group
+//   data tsr <km/h>:<from m>:<length m>[:<id>]      a temporary speed restriction (65), with its number NID_TSR
+//   data tsrrevoke <id>                             the restriction of the number revoked (66)
+//   data mode os|sh|ls:<from m>:<length m>[:<km/h>] a mode profile (80): on sight (40 km/h), shunting (25 km/h) or limited
+//                                                   supervision (100 km/h)
+//   data text "<text>"                              a text message (72), shown as the train passes the group,
+//   data textclass 1, data textconfirm 1|2|3,       important (bold, with the sound), to be acknowledged (2: or the service
+//   data textlength <m>                             brake, 3: the emergency brake, at its end), shown over the length
+//   data lx <id>:<from m>:<length m>:<km/h>[:<m>]   a level crossing not protected (88), passed at the speed, after a stop in
+//                                                   the area so long before it where that's given
+//   data lxprotected <id>                           the level crossing protected: its earlier information taken back
 //
 // the distances are from the balise group, the way the trains it faces run. a condition, a restriction, a mode area and a text
 // may come more than once.
@@ -42,6 +51,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+#include "physics/etcs/etcscurves.h"
 #include "physics/etcs/etcstypes.h"
 
 struct TrackPointDefinition;
@@ -51,18 +61,21 @@ struct EtcsBaliseLevelOrder
 	physics::EtcsLevel level{physics::EtcsLevel::level1};
 	double distance{300.0}; // [m] to the border
 	int rbc{1}; // of level 2
+	double acknowledge{-1.0}; // [m] in rear of the border the driver acknowledges from; negative: as the order comes
 };
 
 struct EtcsBaliseContent
 {
 	bool authority{false}; // of the route ahead: a group at a signal
-	double releaseSpeed{15.0};
+	double releaseSpeed{physics::etcsvalues::releaseSpeed};
 	double overlap{50.0};
 	std::optional<EtcsBaliseLevelOrder> levelOrder;
 	std::vector<physics::EtcsTrackCondition> conditions;
 	std::vector<physics::EtcsSpeedRestriction> restrictions;
 	std::vector<physics::EtcsModeArea> modeAreas;
-	std::string text;
+	std::vector<int> revokedRestrictions; // NID_TSR
+	std::vector<physics::EtcsLevelCrossing> levelCrossings;
+	physics::EtcsTrackText text;
 };
 
 // what the group transmits while its cell selects the Variant (none: only what is always sent), read from its point; what
@@ -83,6 +96,26 @@ std::vector<std::string> EtcsBaliseVariants(TrackPointDefinition const &Point);
 void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Point, std::string_view const Variant = {});
 // all the entries of the variant taken out of the data of the point
 void RemoveEtcsBaliseVariant(TrackPointDefinition &Point, std::string_view const Variant);
+
+// the kind of a point of the system etcs which is an ETCS stop marker (W ETCS 10, W ETCS 11 of Ie-1), not a balise group: the
+// radio block centre ends the authority at the last one before an occupied block
+std::string_view constexpr kEtcsMarkerKind{"marker"};
+
+// how many balises a group has
+struct EtcsBaliseGroupSize
+{
+	int count{1};
+	bool critical{false}; // missing it could be dangerous: a temporary restriction, a level transition (SUBSET-091 ETCS_TR07)
+	bool switchable{false}; // the encoder of a signal, or variants: a fixed and a switched balise
+	int bits{0}; // the content takes about so many bits of the telegrams, the largest of its variants with what is always sent
+};
+
+// the balises of the group: two where SUBSET-091 ETCS_TR07 asks for them or the group is switched, and as many as its content
+// takes at the 830 bits of the user data of a long telegram (SUBSET-036), eight at most (SUBSET-026 3.4.1)
+EtcsBaliseGroupSize EtcsBaliseCount(TrackPointDefinition const &Point);
+// [m] between the balises of a group: as the PKP PLK lays those of a temporary restriction (Ie-30), within the 12 m of
+// SUBSET-040 4.1.1.2
+double constexpr kEtcsBaliseSpacing{3.0};
 
 // the names of the track conditions in the scenery files, and the conditions of the names
 std::string_view EtcsTrackConditionName(physics::EtcsTrackConditionKind const Kind);

@@ -162,6 +162,15 @@ double EtcsGradientAt(std::vector<EtcsGradientStep> const &Gradients, double con
 	return gradient;
 }
 
+double EtcsLowestGradient(std::vector<EtcsGradientStep> const &Gradients, double const Rear, double const Front)
+{
+	auto lowest{EtcsGradientAt(Gradients, Rear)};
+	for (auto const &step : Gradients)
+		if (step.start > Rear && step.start <= Front)
+			lowest = std::min(lowest, step.gradient);
+	return lowest;
+}
+
 double EtcsBrakeModel::EmergencyDeceleration(double const Speed) const
 {
 	return EtcsBasicDeceleration(Speed, train.brakePercentage);
@@ -204,12 +213,13 @@ EtcsBrakingCurve EtcsBrakingCurve::Build(EtcsBrakeModel const &Model, std::vecto
 	auto location{Foot};
 	auto speed{FootSpeed};
 	curve.points.push_back({location, speed});
-	// from the foot back, a step of the speed at a time: the deceleration of the middle of the step, of the gradient there
+	// from the foot back, a step of the speed at a time: the deceleration of the middle of the step, of the lowest gradient under
+	// the train with its head there
 	while (speed < TopSpeed)
 	{
 		auto const next{speed + kSpeedStep};
 		auto const middle{speed + 0.5 * kSpeedStep};
-		auto const gradient{EtcsGradientAt(Gradients, location)};
+		auto const gradient{EtcsLowestGradient(Gradients, location - Model.train.length, location)};
 		auto const deceleration{std::max(Safe ? Model.SafeDeceleration(middle, gradient) : Model.ExpectedDeceleration(middle, gradient), kLeastDeceleration)};
 		location -= (metres(next) * metres(next) - metres(speed) * metres(speed)) / (2.0 * deceleration);
 		speed = next;
@@ -302,68 +312,116 @@ EtcsSupervisor::Limits EtcsSupervisor::limitsOf(Curve const &Target, EtcsSupervi
 	auto const display{(speed + 0.5 * gain1) * traction + (speed + gain1 + 0.5 * gain2) * remaining};
 	auto const gained{kmh(gain1 + gain2)};
 	auto const speedAt = [&curve, &Input, gained, display](double const Ahead, double const Floor) { return std::max(curve.SpeedAt(Input.front + Ahead + display) - gained, Floor); };
+	// over the target speed the limits of the ceiling supervision of the lower speed (3.13.9.2)
 	auto const targetSpeed{Target.target.speed};
 	auto const floorOf = [targetSpeed, toStop](double const Margin) { return toStop ? 0.0 : targetSpeed + Margin; };
-	// over the target speed the margins of the ceiling: the warning, then the emergency brake, no service brake
-	limits.ebiSpeed = speedAt(0.0, floorOf(etcsvalues::ceilingEmergencyMargin));
-	limits.sbiSpeed = speedAt(speed * serviceBuildUp, floorOf(etcsvalues::ceilingEmergencyMargin));
-	limits.warningSpeed = speedAt(speed * (serviceBuildUp + etcsvalues::tWarning), floorOf(etcsvalues::ceilingWarningMargin));
+	limits.ebiSpeed = speedAt(0.0, floorOf(EtcsEbiMargin(targetSpeed)));
+	limits.sbiSpeed = speedAt(speed * serviceBuildUp, floorOf(EtcsSbiMargin(targetSpeed)));
+	limits.warningSpeed = speedAt(speed * (serviceBuildUp + etcsvalues::tWarning), floorOf(EtcsWarningMargin(targetSpeed)));
 	limits.permittedSpeed = speedAt(speed * (serviceBuildUp + etcsvalues::tDriver), targetSpeed);
 	return limits;
+}
+
+double EtcsSupervisor::releaseStart(double const Release) const
+{
+	EtcsSupervisionInput input;
+	input.speed = Release;
+	auto start{std::numeric_limits<double>::max()};
+	for (auto const &target : curves)
+		if (target.target.release)
+			start = std::min(start, limitsOf(target, input).sbi);
+	return start;
+}
+
+double EtcsSupervisor::ReleaseSpeed() const
+{
+	auto const of = [this](EtcsTarget::Kind const Kind) { return std::ranges::find_if(curves, [Kind](Curve const &Entry) { return Entry.target.kind == Kind && Entry.target.release; }); };
+	auto const end{of(EtcsTarget::Kind::endOfAuthority)};
+	auto const supervised{of(EtcsTarget::Kind::supervisedLocation)};
+	if (end == curves.end() || supervised == curves.end() || supervised->target.location <= end->target.location)
+		return 0.0;
+	// the highest speed whose EBI of the supervised location lies at the end of the authority or beyond, by halving
+	auto low{0.0};
+	auto high{200.0};
+	EtcsSupervisionInput input;
+	for (int i = 0; i < 40; ++i)
+	{
+		input.speed = 0.5 * (low + high);
+		if (limitsOf(*supervised, input).ebi >= end->target.location)
+			low = input.speed;
+		else
+			high = input.speed;
+	}
+	return std::floor(low);
+}
+
+EtcsSupervisionStatus EtcsNextStatus(EtcsSupervisionStatus const Previous, EtcsSupervision const &Now, double const Speed, bool const BrakeCommanded)
+{
+	using enum EtcsSupervisionStatus;
+	if (Now.serviceBrake || Now.emergencyBrake || (Previous == intervention && BrakeCommanded))
+		return intervention;
+	// the release speed monitoring knows the indication and the intervention only
+	if (Now.monitoring == EtcsMonitoring::release)
+		return indication;
+	auto const above{Speed > Now.permitted};
+	if (Speed > Now.warningSpeed || (above && Previous == warning))
+		return warning;
+	if (above)
+		return overspeed;
+	return Now.monitoring == EtcsMonitoring::ceiling ? normal : indication;
 }
 
 EtcsSupervision EtcsSupervisor::Supervise(EtcsSupervisionInput const &Input) const
 {
 	EtcsSupervision result;
 	auto const ceiling{Input.profile.empty() ? 0.0 : Input.profile.front().speed};
+	// the ceiling supervision limits over the permitted speed (3.13.9.2, table 5)
 	result.permitted = ceiling;
-	// over the ceiling no service brake: the warning, then the emergency brake
-	result.warningSpeed = ceiling + etcsvalues::ceilingWarningMargin;
-	result.ebi = ceiling + etcsvalues::ceilingEmergencyMargin;
-	result.sbi = result.ebi;
+	result.warningSpeed = ceiling + EtcsWarningMargin(ceiling);
+	result.sbi = ceiling + EtcsSbiMargin(ceiling);
+	result.ebi = ceiling + EtcsEbiMargin(ceiling);
+	auto const release{Input.releaseSpeed};
+	auto const inRelease{release > 0.0 && Input.front >= releaseStart(release)};
 	auto shown{std::numeric_limits<double>::max()};
-	auto inRelease{false};
 	for (auto const &target : curves)
 	{
 		auto const endOfMovement{target.target.kind != EtcsTarget::Kind::speedDecrease};
 		if (target.target.location < Input.front && false == endOfMovement)
 			continue;
-		auto limits{limitsOf(target, Input)};
-		// near the end of the authority the release speed is the least the train may run at
-		if (endOfMovement && Input.releaseSpeed > 0.0)
-		{
-			limits.permittedSpeed = std::max(limits.permittedSpeed, Input.releaseSpeed);
-			limits.warningSpeed = std::max(limits.warningSpeed, Input.releaseSpeed);
-			limits.sbiSpeed = std::max(limits.sbiSpeed, Input.releaseSpeed);
-			limits.ebiSpeed = std::max(limits.ebiSpeed, Input.releaseSpeed);
-			inRelease = inRelease || Input.front >= Input.releaseFrom;
-		}
+		auto const limits{limitsOf(target, Input)};
 		result.permitted = std::min(result.permitted, limits.permittedSpeed);
-		result.warningSpeed = std::min(result.warningSpeed, limits.warningSpeed);
-		result.sbi = std::min(result.sbi, limits.sbiSpeed);
-		result.ebi = std::min(result.ebi, limits.ebiSpeed);
+		if (target.target.release && inRelease)
+		{
+			// near the end the release speed is its EBI, with no SBI, warning or permitted speed of its own (3.13.9.4.1)
+			result.ebi = std::min(result.ebi, release);
+		}
+		else
+		{
+			result.warningSpeed = std::min(result.warningSpeed, limits.warningSpeed);
+			result.sbi = std::min(result.sbi, limits.sbiSpeed);
+			result.ebi = std::min(result.ebi, limits.ebiSpeed);
+		}
 		// the target shown is the one which allows the least now, the nearer one of two the same
 		if (target.target.speed >= ceiling || limits.permittedSpeed >= shown)
 			continue;
 		shown = limits.permittedSpeed;
 		result.targetSpeed = target.target.speed;
+		result.targetLocation = target.target.location;
 		result.targetDistance = std::max(target.target.location - Input.front, 0.0);
 		result.indicationDistance = limits.indication - Input.front;
 		result.targetMonitoring = Input.front >= limits.indication;
 	}
 	if (inRelease)
-		result.releaseSpeed = Input.releaseSpeed;
+		result.monitoring = EtcsMonitoring::release;
+	else if (result.targetMonitoring)
+		result.monitoring = EtcsMonitoring::target;
+	result.targetMonitoring = result.monitoring != EtcsMonitoring::ceiling;
+	if (result.targetMonitoring)
+		result.releaseSpeed = release;
 	result.emergencyBrake = Input.speed > result.ebi;
 	result.serviceBrake = Input.speed > result.sbi;
-	result.warning = Input.speed > result.warningSpeed;
-	if (result.emergencyBrake || result.serviceBrake)
-		result.status = EtcsSupervisionStatus::intervention;
-	else if (result.warning)
-		result.status = EtcsSupervisionStatus::warning;
-	else if (Input.speed > result.permitted)
-		result.status = EtcsSupervisionStatus::overspeed;
-	else if (result.targetMonitoring)
-		result.status = EtcsSupervisionStatus::indication;
+	result.warning = false == inRelease && Input.speed > result.warningSpeed;
+	result.status = EtcsNextStatus(EtcsSupervisionStatus::normal, result, Input.speed, false);
 	return result;
 }
 

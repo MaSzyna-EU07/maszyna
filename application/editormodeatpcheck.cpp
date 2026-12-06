@@ -113,10 +113,13 @@ std::vector<Span> spansOf(EtcsBaliseContent const &Content)
 	}
 	for (auto const &restriction : Content.restrictions)
 		spans.emplace_back(restriction.start, restriction.start + restriction.length, std::format("TSR {:.0f}", restriction.speed), kRestriction, false);
+	for (auto const &crossing : Content.levelCrossings)
+		if (false == crossing.isProtected)
+			spans.emplace_back(crossing.start, crossing.start + crossing.length, std::format("LX {:.0f}", crossing.speed), kRestriction, false);
 	for (auto const &area : Content.modeAreas)
 	{
 		auto const shunting{area.mode == physics::EtcsMode::shunting};
-		spans.emplace_back(area.start, shunting ? area.start : area.start + area.length, std::format("{} {:.0f}", shunting ? "SH" : "OS", area.speed), kModeArea, shunting);
+		spans.emplace_back(area.start, shunting ? area.start : area.start + area.length, std::format("{} {:.0f}", physics::EtcsModeName(area.mode), area.speed), kModeArea, shunting);
 	}
 	return spans;
 }
@@ -130,7 +133,7 @@ EtcsBaliseContent contentOf(TrackPointDefinition const &Definition, std::string 
 bool sendsAnything(EtcsBaliseContent const &Content)
 {
 	return Content.authority || Content.levelOrder.has_value() || false == Content.conditions.empty() || false == Content.restrictions.empty() || false == Content.modeAreas.empty() ||
-	       false == Content.text.empty();
+	       false == Content.revokedRestrictions.empty() || false == Content.levelCrossings.empty() || false == Content.text.text.empty();
 }
 
 // two conditions of a kind over the same track
@@ -150,6 +153,19 @@ bool overlapping(std::vector<physics::EtcsTrackCondition> const &Conditions, Etc
 	}
 	return false;
 }
+
+// [m] the braking distance of the line at the speed, as Ie-4 § 8 takes it
+double brakingDistance(double const Speed)
+{
+	if (Speed <= 60.0)
+		return 400.0;
+	if (Speed <= 100.0)
+		return 700.0;
+	return Speed <= 140.0 ? 1000.0 : 1300.0;
+}
+
+double constexpr kOverlapFast{100.0}; // [m] the overlap of a route entered faster than 60 km/h, Ie-4 § 13
+double constexpr kInfillLeast{600.0}; // [m] an infill group tells of its signal from so far before it at least, Ie-4 § 59
 
 void problemsOfContent(EtcsBaliseContent const &Content, std::string const &Variant, double const Route, std::vector<AtpProblem> &Problems)
 {
@@ -205,9 +221,20 @@ void previewAnnouncements(physics::EtcsMessage const &Message)
 	for (auto const &restriction : Message.restrictions)
 		ImGui::BulletText("%s", format(STR_C("TSR %.0f km/h: %.0f - %.0f m"), restriction.speed, restriction.start, restriction.start + restriction.length).c_str());
 	for (auto const &area : Message.modeAreas)
-		ImGui::BulletText("%s %.0f km/h: %.0f - %.0f m", area.mode == physics::EtcsMode::shunting ? "SH" : "OS", area.speed, area.start, area.start + area.length);
-	if (false == Message.text.empty())
-		ImGui::BulletText("%s", format(STR_C("Text: %s"), Message.text.c_str()).c_str());
+		ImGui::BulletText("%s %.0f km/h: %.0f - %.0f m", physics::EtcsModeName(area.mode).data(), area.speed, area.start, area.start + area.length);
+	for (auto const &crossing : Message.levelCrossings)
+	{
+		if (crossing.isProtected)
+			ImGui::BulletText("%s", format(STR_C("Level crossing %d protected"), crossing.id).c_str());
+		else
+			ImGui::BulletText("%s", format(STR_C("Level crossing %d not protected, %.0f km/h: %.0f - %.0f m"), crossing.id, crossing.speed, crossing.start, crossing.start + crossing.length).c_str());
+	}
+	for (auto const id : Message.revokedRestrictions)
+		ImGui::BulletText("%s", format(STR_C("TSR %d revoked"), id).c_str());
+	if (Message.stopIfInStaffResponsible)
+		ImGui::BulletText("%s", STR_C("Stop if in staff responsible"));
+	if (false == Message.text.text.empty())
+		ImGui::BulletText("%s", format(STR_C("Text: %s"), Message.text.text.c_str()).c_str());
 }
 
 // a label with a shadow, so it reads over any background
@@ -286,6 +313,9 @@ void AtpTool::referenceProblems(TrackPoint const &Point, TrackPointDefinition co
 
 void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, std::vector<AtpProblem> &Problems) const
 {
+	// a stop marker sends nothing: it's a sign
+	if (Definition.kind == kEtcsMarkerKind)
+		return;
 	auto const variants{EtcsBaliseVariants(Definition)};
 	auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })};
 	if (byCell && Definition.memcell.empty())
@@ -310,8 +340,49 @@ void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &
 		Problems.emplace_back(false, STR("It sends nothing: no authority, no level transition, no announcements"));
 	else if (Definition.facing == TrackPointFacing::both)
 		Problems.emplace_back(false, STR("It's read both ways: a train running against it takes what it sends for its own way ahead. Make it face the trains it is for"));
-	if (always.authority && Definition.signal.empty())
+	auto const level1{always.levelOrder.has_value() && always.levelOrder->level == physics::EtcsLevel::level1};
+	if (always.authority && Definition.signal.empty() && false == level1)
 		Problems.emplace_back(false, STR("It gives the authority of the route ahead but belongs to no signal: bind it to the signal it stands at"));
+	plkProblems(Point, Definition, always, Problems);
+}
+
+void AtpTool::plkProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, EtcsBaliseContent const &Content, std::vector<AtpProblem> &Problems) const
+{
+	auto const velocity{Point.Track()->velocity_limit()};
+	auto const speed{velocity > 0.0 ? velocity : 160.0};
+	if (Content.authority && speed > 60.0 && Content.overlap < kOverlapFast)
+		Problems.emplace_back(false, format(STR_C("The overlap of %.0f m is short for a route entered faster than 60 km/h: 100 m, Ie-4 § 13"), Content.overlap));
+	// a temporary restriction told from no farther than twice the braking distance and no nearer than once, Ie-30 § 6
+	auto const braking{brakingDistance(speed)};
+	for (auto const &restriction : Content.restrictions)
+	{
+		if (restriction.start > 2.0 * braking)
+			Problems.emplace_back(false, format(STR_C("The restriction %.0f km/h starts %.0f m ahead, more than twice the braking distance of %.0f m, Ie-30 § 6"), restriction.speed, restriction.start, braking));
+		else if (restriction.start < braking)
+			Problems.emplace_back(false, format(STR_C("The restriction %.0f km/h starts %.0f m ahead, within the braking distance of %.0f m: the group of Ie-30 § 6 is to be that far before it at least"), restriction.speed, restriction.start, braking));
+	}
+	if (false == Content.authority || Definition.signal.empty())
+		return;
+	auto const *signal{signalNamed(Definition.signal)};
+	auto const distance{signal != nullptr ? distanceToSignal(Point, *signal) : std::nullopt};
+	if (false == distance.has_value())
+		return;
+	if (*distance > etcstrackside::kSignalNear)
+	{
+		if (*distance < kInfillLeast)
+			Problems.emplace_back(false, format(STR_C("An infill group %.0f m before its signal: it tells of it from 600 m at least, Ie-4 § 59"), *distance));
+		return;
+	}
+	// the group at the signal: one before it tells the train the signal cleared, or it learns only here, braking to it
+	auto const infill = [this, &Definition, &Point](TrackPoint const *Other) {
+		if (Other == nullptr || Other == &Point || Other->m_editorremoved || Other->Definition().signal != Definition.signal)
+			return false;
+		auto const *standing{signalNamed(Definition.signal)};
+		auto const away{standing != nullptr ? distanceToSignal(*Other, *standing) : std::nullopt};
+		return away.has_value() && *away > etcstrackside::kSignalNear;
+	};
+	if (std::ranges::none_of(simulation::TrackPoints.sequence(), infill))
+		Problems.emplace_back(false, format(STR_C("No infill group before the signal %s: a train learns it cleared only at this group, braking to it (Ie-4 § 59)"), Definition.signal.c_str()));
 }
 
 void AtpTool::renderProblems() const

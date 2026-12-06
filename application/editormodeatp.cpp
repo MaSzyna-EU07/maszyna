@@ -58,6 +58,13 @@ double constexpr kHead{0.9}; // [m] the length of its head
 double constexpr kShaft{0.11}; // [m] half the width of its shaft
 double constexpr kBarb{0.42}; // [m] half the width of its head
 double constexpr kThick{0.12}; // [m] half its thickness
+
+// [m] the overlap of the route a group at a signal on the track gives: 100 m entered faster than 60 km/h, 50 m slower, Ie-4 § 13
+double overlapAt(TTrack const &Track)
+{
+	auto const speed{Track.velocity_limit()};
+	return speed <= 0.0 || speed > 60.0 ? 100.0 : 50.0;
+}
 double constexpr kBindReach{1500.0}; // [m] ahead of a point, the farthest the signal it's bound to is looked for
 double constexpr kShiftReach{60.0}; // [m] a point placed at a signal goes farther back, off a switch, at most
 double constexpr kSignalsPeriod{2.0}; // [s] the signals are looked at again after
@@ -1015,6 +1022,7 @@ void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track
 	{
 		// at a signal: the authority of the route it opens
 		content.authority = true;
+		content.overlap = overlapAt(Track);
 		bind(Definition, Track, Offset);
 	}
 	else if (baliseKind == 1)
@@ -1025,8 +1033,12 @@ void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track
 		order.distance = transitionDistance;
 		order.rbc = transitionRbc;
 		content.levelOrder = order;
+		// into level 1 the train takes the authority before the border, from this group
+		content.authority = order.level == physics::EtcsLevel::level1;
 	}
 	WriteEtcsBalise(content, Definition);
+	if (baliseKind == 3)
+		Definition.kind = kEtcsMarkerKind;
 }
 
 void AtpTool::placeAtSignals()
@@ -1073,7 +1085,12 @@ void AtpTool::placeAtSignals()
 		definition.system = newSystem;
 		definition.signal = signal.name;
 		if (false == shp)
-			definition.kind = "signal";
+		{
+			EtcsBaliseContent content;
+			content.authority = true;
+			content.overlap = overlapAt(*at.track);
+			WriteEtcsBalise(content, definition);
+		}
 		if (withModel)
 			definition.model = defaultModel(newSystem);
 		fitToCant(definition, *at.track, at.offset);
@@ -1242,11 +1259,13 @@ void AtpTool::renderNew()
 
 void AtpTool::renderBalise()
 {
-	std::array<char const *, 3> const kinds{STR_C("At a signal: the authority of its route"), STR_C("The order of a level transition"), STR_C("Announcements of the track ahead")};
+	std::array<char const *, 4> const kinds{STR_C("At a signal: the authority of its route"), STR_C("The order of a level transition"), STR_C("Announcements of the track ahead"),
+	                                        STR_C("A stop marker of level 2 (W ETCS 10, 11)")};
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::Combo("##atpbalise", &baliseKind, kinds.data(), static_cast<int>(kinds.size()));
 	item_tooltip("A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given. "
-	             "One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected");
+	             "One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected. "
+	             "A stop marker is no balise group: the radio block centre of level 2 ends the authority at the last one before a block with a vehicle on it, where the line has them");
 	if (baliseKind != 1)
 		return;
 	std::array<char const *, 4> const levels{STR_C("Level 0"), STR_C("Level 1"), STR_C("Level 2"), STR_C("SHP (national system)")};
@@ -1397,6 +1416,7 @@ void AtpTool::renderSelected()
 	if (draft.system == physics::AtpSystem::etcs)
 	{
 		changed = renderVariants() || changed;
+		RenderEtcsBaliseGroup(draft);
 		renderPreview();
 		// the telegram field by field: the data of the point follow it
 		if (RenderEtcsBalise(etcsDraft, false == draft.signal.empty(), false == etcsVariant.empty(), pick))

@@ -94,7 +94,7 @@ TEST_CASE("etcs: the content of a balise group, written into the data of its poi
 	area.length = 300.0;
 	area.speed = 25.0;
 	content.modeAreas.push_back(area);
-	content.text = "Roboty na torze";
+	content.text.text = "Roboty na torze";
 
 	TrackPointDefinition point;
 	point.system = physics::AtpSystem::etcs;
@@ -125,7 +125,7 @@ TEST_CASE("etcs: the content of a balise group, written into the data of its poi
 	REQUIRE(again.modeAreas.size() == 1);
 	CHECK(again.modeAreas[0].mode == physics::EtcsMode::onSight);
 	CHECK(again.modeAreas[0].speed == 25.0);
-	CHECK(again.text == "Roboty na torze");
+	CHECK(again.text.text == "Roboty na torze");
 
 	// a group of a signal which gives no authority says so; one without anything of the ETCS gives nothing
 	TrackPointDefinition bound;
@@ -234,7 +234,7 @@ TEST_CASE("etcs: a temporary speed restriction in the speed profile until the wh
 	run(1.0, 0.0);
 	auto telegram{balise(3000.0, 120.0)};
 	telegram.etcs->restrictions.push_back({500.0, 200.0, 40.0});
-	telegram.etcs->text = "Roboty na torze";
+	telegram.etcs->text.text = "Roboty na torze";
 	REQUIRE(unit.Read(telegram));
 	auto const speeds{unit.Display().speeds};
 	REQUIRE(speeds.size() == 4);
@@ -290,7 +290,7 @@ TEST_CASE("etcs: the variants of a switchable balise group, selected by the text
 	for (auto const *variant : {"", "closed"}) {
 		auto const always{ReadEtcsBalise(point, variant)};
 		CHECK(always.restrictions.size() == 1);
-		CHECK(always.text == "always");
+		CHECK(always.text.text == "always");
 		CHECK_FALSE(always.levelOrder.has_value());
 		CHECK(always.conditions.empty());
 	}
@@ -298,21 +298,21 @@ TEST_CASE("etcs: the variants of a switchable balise group, selected by the text
 	auto const works{ReadEtcsBalise(point, "works")};
 	REQUIRE(works.restrictions.size() == 2);
 	CHECK(works.restrictions[1].speed == 40.0);
-	CHECK(works.text == "Roboty");
+	CHECK(works.text.text == "Roboty");
 	REQUIRE(works.levelOrder.has_value());
 	CHECK(works.levelOrder->level == physics::EtcsLevel::level2);
-	CHECK(works.releaseSpeed == 15.0);
+	CHECK(works.releaseSpeed == physics::etcsvalues::releaseSpeed);
 	CHECK(ReadEtcsBalise(point, "neutral").conditions.size() == 1);
 
 	// the editor edits a variant alone, and writes it back without touching the rest
 	auto edited{ReadEtcsBaliseVariant(point, "works")};
 	CHECK(edited.restrictions.size() == 1);
 	edited.restrictions.clear();
-	edited.text = "Roboty torowe";
+	edited.text.text = "Roboty torowe";
 	WriteEtcsBalise(edited, point, "works");
 	CHECK(ReadEtcsBalise(point, "works").restrictions.size() == 1);
-	CHECK(ReadEtcsBalise(point, "works").text == "Roboty torowe");
-	CHECK(ReadEtcsBalise(point).text == "always");
+	CHECK(ReadEtcsBalise(point, "works").text.text == "Roboty torowe");
+	CHECK(ReadEtcsBalise(point).text.text == "always");
 	CHECK(ReadEtcsBalise(point, "neutral").conditions.size() == 1);
 	RemoveEtcsBaliseVariant(point, "works");
 	CHECK(EtcsBaliseVariants(point) == std::vector<std::string>{"neutral"});
@@ -338,9 +338,57 @@ TEST_CASE("etcs: the variants of the route of a balise group, sent as the route 
 	REQUIRE(second.conditions.size() == 3);
 	CHECK(second.conditions[1].value == 2);
 	CHECK(second.conditions[2].start == 600.0);
-	CHECK(second.text == "Roboty");
+	CHECK(second.text.text == "Roboty");
 	auto const first{ReadEtcsBalise(point, std::vector<std::string>{EtcsRouteVariant("t_1")})};
 	REQUIRE(first.conditions.size() == 2);
 	CHECK(first.conditions[1].length == 250.0);
 	CHECK(EtcsBaliseVariants(point) == std::vector<std::string>{"route:t_1", "route:t_2", "works"});
+}
+
+TEST_CASE("etcs: a level transition announced at once, its acknowledgement asked for in the window before the border") {
+	auto unit{onboard()};
+	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
+	REQUIRE(unit.Mode() == physics::EtcsMode::staffResponsible);
+	Run run{unit};
+	run(1.0, 0.0);
+	physics::EtcsMessage order;
+	order.levelTransition = physics::EtcsLevelTransition{physics::EtcsLevel::ntc, 300.0, {}, 100.0};
+	physics::AtpTelegram telegram;
+	telegram.system = physics::AtpSystem::etcs;
+	telegram.etcs = order;
+	REQUIRE(unit.Read(telegram));
+	// the announcement shown, the acknowledgement not asked for until 200 m on
+	CHECK(unit.Display().announcedLevel == physics::EtcsLevel::ntc);
+	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::none);
+	run(15.0, 36.0);
+	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::none);
+	run(6.0, 36.0);
+	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::levelTransition);
+	unit.Request(physics::EtcsRequest::acknowledge, 0);
+	run(12.0, 36.0);
+	CHECK(unit.Level() == physics::EtcsLevel::ntc);
+	CHECK_FALSE(run.last.serviceBrake);
+}
+
+TEST_CASE("etcs: the balises of a group, as many as SUBSET-091 and its content ask for") {
+	TrackPointDefinition point;
+	point.system = physics::AtpSystem::etcs;
+	point.data = {{"text", "Roboty"}};
+	CHECK(EtcsBaliseCount(point).count == 1);
+	// a temporary restriction, a level transition: two
+	point.data = {{"tsr", "40:500:300"}};
+	CHECK(EtcsBaliseCount(point).count == 2);
+	CHECK(EtcsBaliseCount(point).critical);
+	point.data = {{"level", "1"}, {"distance", "300"}, {"ack", "150"}};
+	CHECK(EtcsBaliseCount(point).count == 2);
+	CHECK(ReadEtcsBalise(point).levelOrder->acknowledge == 150.0);
+	// the encoder of a signal: a fixed and a switched balise
+	point.data.clear();
+	point.kind = "signal";
+	CHECK(EtcsBaliseCount(point).switchable);
+	CHECK(EtcsBaliseCount(point).count == 2);
+	// a content the telegrams of two balises don't hold
+	point.kind = "info";
+	point.data = {{"text", std::string(250, 'x')}};
+	CHECK(EtcsBaliseCount(point).count == 3);
 }

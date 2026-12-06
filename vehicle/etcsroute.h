@@ -1,0 +1,96 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the movement authority of the ETCS as the track side makes it up from what lies along the route set ahead of the train: the
+// signals with what their memory cells show, the speed events, the speeds and the gradients of the tracks. vehicle/etcstrackside.h
+// walks the tracks for it
+
+#pragma once
+
+#include <vector>
+
+#include "physics/etcs/etcscurves.h"
+#include "physics/etcs/etcstypes.h"
+
+class TTrack;
+
+namespace etcstrackside
+{
+
+// a place on the tracks and the way the train runs from it
+struct RoutePlace
+{
+	TTrack *track{nullptr};
+	int path{-1}; // of a switch, the path the train is on; -1 for the one it's set to
+	double offset{0.0}; // [m] along the path from its start
+	int way{1}; // 1 towards the end of the path, -1 towards its start
+};
+
+struct RouteRequest
+{
+	RoutePlace place;
+	double ahead{0.0}; // [m] the head of the train is ahead of the place: the distances of the message are from the head
+	double reach{4000.0}; // [m] the route is looked at so far
+	int signals{3}; // the authority reaches over so many signals showing proceed at most
+	double releaseSpeed{physics::etcsvalues::releaseSpeed}; // [km/h] near the end of the authority, the national value
+	double overlap{50.0}; // [m] the danger point beyond the end
+	// the radio block centre asks: the authority runs on past a signal at stop which lets a train on after it stopped (SetVelocity
+	// 0 v, an automatic block signal, a substitute signal), in on sight to the next signal; on a line with the stop markers of
+	// level 2 it ends at the last marker before a track with a vehicle on it (Ie-1 W ETCS 10, 11)
+	bool radio{false};
+	// a balise group at a signal asks: its own signal, the first one within kSignalNear, at stop gives no authority but "stop if in
+	// staff responsible"; one which lets a train on after it stopped gives the authority to the next signal in on sight (Ir-1a 7.3,
+	// 7.7)
+	bool group{false};
+};
+
+// a signal or a speed event the route runs past, [m] from the place
+struct RouteEvent
+{
+	enum class Kind
+	{
+		signal, // SetVelocity v1 v2: v1 0 at stop, v2 not 0 then: the train may go on after it stopped, at v2 (-1 any)
+		speed, // SectionVelocity, RoadVelocity: v1 from there on, 0 for none
+		marker, // an ETCS stop marker (W ETCS 10, 11): the end of a block of level 2, a signal or none
+		occupied // a track with a vehicle on it starts
+	};
+	double at{0.0};
+	Kind kind{Kind::signal};
+	double value1{0.0};
+	double value2{0.0};
+
+	// a signal at stop: the authority ends at it
+	bool AtStop() const { return kind == Kind::signal && value1 == 0.0; }
+	// a signal at stop which lets a train on after it stopped: SetVelocity 0 v (an automatic block signal, a substitute signal)
+	bool LetsOn() const { return AtStop() && value2 != 0.0; }
+};
+
+// a speed in force from a place of the route, [m] from the place; 0 for none
+struct RouteSpeed
+{
+	double at{0.0};
+	double speed{0.0};
+};
+
+// what the walk along the route set ahead found, from the place on
+struct RouteFacts
+{
+	std::vector<RouteSpeed> trackSpeeds;
+	std::vector<RouteEvent> events; // by their place
+	std::vector<physics::EtcsGradientStep> gradients;
+	double length{0.0}; // [m] walked: the end of the tracks, or of the reach
+};
+
+// [m] a signal so near the balise group is the one it belongs to
+double constexpr kSignalNear{100.0};
+
+// the message the facts of the route make: the authority up to the first signal at stop, the end of the tracks or of what was
+// looked at, the speeds and the gradients up to there
+physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &Request);
+} // namespace etcstrackside

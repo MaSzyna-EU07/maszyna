@@ -44,7 +44,8 @@ std::string gradientsText(std::vector<physics::EtcsGradientStep> const &Steps)
 	return text;
 }
 
-// "<id>:<code>:<1 important>;...": a text message of the track is the code "text:<its text>", without semicolons
+// "<id>:<code>:<class>;...", the class 0 auxiliary, 1 important, 2 to be acknowledged: a text message of the track is the code
+// "text:<its text>", without semicolons
 std::string messagesText(std::vector<physics::EtcsTextMessage> const &Messages)
 {
 	std::string text;
@@ -52,7 +53,10 @@ std::string messagesText(std::vector<physics::EtcsTextMessage> const &Messages)
 	{
 		auto code{message.code};
 		std::ranges::replace(code, ';', ',');
-		text += std::format("{}:{}:{};", message.id, code, message.important ? 1 : 0);
+		auto kind{message.important ? 1 : 0};
+		if (message.acknowledge)
+			kind = 2;
+		text += std::format("{}:{}:{};", message.id, code, kind);
 	}
 	return text;
 }
@@ -105,6 +109,7 @@ void InsertEtcsState(dictionary_source &Dict, physics::Atp const &Atp)
 	Dict.insert("etcs_ack_level", levelText(display.acknowledgedLevel));
 	Dict.insert("etcs_status", static_cast<int>(supervision.status));
 	Dict.insert("etcs_target_monitoring", supervision.targetMonitoring);
+	Dict.insert("etcs_monitoring", static_cast<int>(supervision.monitoring)); // 0 CSM, 1 TSM, 2 RSM
 	Dict.insert("etcs_v_permitted", supervision.permitted);
 	Dict.insert("etcs_v_warning", supervision.warningSpeed);
 	Dict.insert("etcs_v_sbi", supervision.sbi);
@@ -136,6 +141,9 @@ void InsertEtcsState(dictionary_source &Dict, physics::Atp const &Atp)
 	Dict.insert("etcs_conditions", conditionsText(display.conditions));
 	Dict.insert("etcs_conditions_auto", display.conditionsAutomatic);
 	Dict.insert("etcs_shp_active", Atp.ShpActive());
+	Dict.insert("etcs_sr_speed", display.staffResponsibleSpeed);
+	Dict.insert("etcs_sr_distance", display.staffResponsibleDistance);
+	Dict.insert("etcs_lx", display.levelCrossingNotProtected);
 }
 
 } // namespace vehicle_cab

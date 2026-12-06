@@ -1415,8 +1415,6 @@ class Vehicle
 	bool AtpRead(AtpTelegram const &Telegram);
 	// a message of the radio block centre of the ETCS. returns: true if the ETCS takes it
 	bool AtpRadio(EtcsMessage const &Message);
-	// the authority of the infill of level 1 of the ETCS. returns: true if the ETCS takes it
-	bool AtpInfill(EtcsMessage const &Message);
 	// what the DMI of the ETCS hands over
 	void AtpDmi(EtcsRequest const Request, int const Value);
 
