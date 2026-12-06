@@ -339,7 +339,10 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
         try {
             if( attempt == 2 || Hangergaps.empty() ) { result = solve_free_span( type, length, input.height_start, input.height_end ); }
             else {
-                if( attempt == 1 ) { input.y_at_start = input.y_at_end = false; }
+                if( attempt == 1 ) {
+                    input.y_at_end = false;
+                    input.y_at_start = false;
+                }
                 result = solve_span( type, input, 4.0 );
             }
             solved = true;

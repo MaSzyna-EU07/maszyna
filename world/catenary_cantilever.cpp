@@ -2329,7 +2329,8 @@ void spread_mounts( cantilever_pole const &Pole, cantilever_result const &First,
         if( a == First.values.end() || b == Second.values.end() ) { continue; }
         auto shared { 0.5 * ( a->second + b->second ) };
         if( Pole.mount_max != 0.0 ) { shared = std::min( shared, std::max( Pole.mount_max, std::min( a->second, b->second ) ) ); }
-        FirstSide.shared[ role ] = SecondSide.shared[ role ] = shared;
+        SecondSide.shared[ role ] = shared;
+        FirstSide.shared[ role ] = shared;
     }
 }
 
@@ -2369,7 +2370,8 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
         // średnia nie wychodzi ponad najwyższe położenie mocowania na słupie (odciąg ścięty do mount_max po jednej stronie)
         auto shared { 0.5 * ( a + b ) };
         if( Pole.mount_max != 0.0 ) { shared = std::min( shared, std::max( Pole.mount_max, std::min( a, b ) ) ); }
-        FirstSide.shared[ pair.first ] = SecondSide.shared[ pair.second ] = shared;
+        SecondSide.shared[ pair.second ] = shared;
+        FirstSide.shared[ pair.first ] = shared;
         if( pair.nutside == 0 ) { FirstSide.nuts.insert( pair.first ); }
         else { SecondSide.nuts.insert( pair.second ); }
     }
