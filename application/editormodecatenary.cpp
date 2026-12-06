@@ -1659,9 +1659,9 @@ void catenary_editor::catenary_take_settings(std::size_t const Index)
 	tool.toward = offset >= 0.0;
 	tool.height = static_cast<float>(data->at[1] - railhead);
 	// its system height: own when it differs from the card's
-	if (auto const *catalog{catenary_scene_catalog()}; catalog != nullptr && data->has_rope)
+	if (auto const *cantileverCatalog{catenary_scene_catalog()}; cantileverCatalog != nullptr && data->has_rope)
 	{
-		auto const *scheme{catalog->scheme(data->card, data->execution)};
+		auto const *scheme{cantileverCatalog->scheme(data->card, data->execution)};
 		auto const hk{data->rope[1] - data->at[1]};
 		tool.system_height = scheme != nullptr && std::abs(hk - scheme->height) > 0.005 ? static_cast<float>(hk) : 0.0f;
 	}
@@ -4540,12 +4540,12 @@ void catenary_editor::render_catenary_cantilever_ui()
 					for (auto const &pole : catalog->poles())
 						if (pole.second.drop == own->drop && ImGui::Selectable(format("%s  %.1f m", pole.first.c_str(), pole.second.length).c_str(), pole.first == data->pole_type))
 						{
-							auto changed{*data};
-							changed.pole_type = pole.first;
+							auto retyped{*data};
+							retyped.pole_type = pole.first;
 							tool.undo.emplace_back(++tool.group, false, static_cast<std::size_t>(tool.selected), *data, std::nullopt, false);
-							catenary_scene_update(static_cast<std::size_t>(tool.selected), changed);
+							catenary_scene_update(static_cast<std::size_t>(tool.selected), retyped);
 							if (auto found{tool.spots.find(static_cast<std::size_t>(tool.selected))}; found != tool.spots.end())
-								found->second.data = changed;
+								found->second.data = retyped;
 							tool.probed = false;
 						}
 					ImGui::EndCombo();
@@ -5755,7 +5755,7 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 		auto const angle{std::atan2(before.x * after.y - before.y * after.x, glm::dot(before, after))};
 		// around the first mast of the gantry: the first mast of its first span (they're all in one line, at one angle)
 		auto const firstspan{*std::ranges::min_element(group)};
-		glm::dvec2 const middle{catenary_gantry_get(firstspan)->points[0][0], catenary_gantry_get(firstspan)->points[0][2]};
+		glm::dvec2 const pivot{catenary_gantry_get(firstspan)->points[0][0], catenary_gantry_get(firstspan)->points[0][2]};
 		auto const c{std::cos(angle)};
 		auto const si{std::sin(angle)};
 		for (auto const span : group)
@@ -5763,9 +5763,9 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 			auto turned{*catenary_gantry_get(span)};
 			for (auto &point : turned.points)
 			{
-				glm::dvec2 const p{point[0] - middle.x, point[2] - middle.y};
-				point[0] = middle.x + p.x * c - p.y * si;
-				point[2] = middle.y + p.x * si + p.y * c;
+				glm::dvec2 const p{point[0] - pivot.x, point[2] - pivot.y};
+				point[0] = pivot.x + p.x * c - p.y * si;
+				point[2] = pivot.y + p.x * si + p.y * c;
 			}
 			moves.emplace_back(span, turned);
 		}

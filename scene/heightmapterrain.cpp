@@ -847,16 +847,16 @@ bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Err
 					patch.paint = paint.as<bool>();
 					patch.follow = patch.follow || patch.paint;
 				}
-				if (auto const node{entry["feather"]})
-					patch.feather = std::max(0.f, node.as<float>());
-				if (auto const node{entry["noise"]})
-					patch.noise = std::max(0.f, node.as<float>());
-				if (auto const node{entry["noise_scale"]})
-					patch.noise_scale = std::max(0.5f, node.as<float>());
-				if (auto const node{entry["shape"]})
-					patch.shape = node.as<std::string>();
-				if (auto const node{entry["grass"]})
-					patch.grass = std::max(-2, node.as<int>());
+				if (auto const field{entry["feather"]})
+					patch.feather = std::max(0.f, field.as<float>());
+				if (auto const field{entry["noise"]})
+					patch.noise = std::max(0.f, field.as<float>());
+				if (auto const field{entry["noise_scale"]})
+					patch.noise_scale = std::max(0.5f, field.as<float>());
+				if (auto const field{entry["shape"]})
+					patch.shape = field.as<std::string>();
+				if (auto const field{entry["grass"]})
+					patch.grass = std::max(-2, field.as<int>());
 				if (patch.follow && !entry["grid"] && !entry["spacing"])
 					patch.spacing = 2.0;
 				if (auto const spacing{entry["spacing"]})
@@ -1347,10 +1347,10 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 		reader input{data.data(), data.size()};
 		std::uint16_t samples{0};
 		input.get(samples);
-		auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1)};
+		auto const holeCount{static_cast<std::size_t>(samples + 1) * (samples + 1)};
 		chunk->holes = samples;
-		chunk->hole_mask.resize(count);
-		if (samples == 0 || input.left() != count || false == input.get(chunk->hole_mask.data(), count))
+		chunk->hole_mask.resize(holeCount);
+		if (samples == 0 || input.left() != holeCount || false == input.get(chunk->hole_mask.data(), holeCount))
 			return fail("damaged holes");
 	}
 	if (grass != nullptr)
@@ -1363,9 +1363,9 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 		for (auto &kind : chunk->grass_kinds)
 			input.get(kind);
 		chunk->grass = samples;
-		auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1) * chunk->grass_count()};
-		chunk->grass_density.resize(count);
-		if (samples == 0 || input.left() != count || false == input.get(chunk->grass_density.data(), count))
+		auto const grassCount{static_cast<std::size_t>(samples + 1) * (samples + 1) * chunk->grass_count()};
+		chunk->grass_density.resize(grassCount);
+		if (samples == 0 || input.left() != grassCount || false == input.get(chunk->grass_density.data(), grassCount))
 			return fail("damaged grass");
 	}
 	return chunk;
