@@ -78,6 +78,17 @@ void record_file(std::string const &Name)
 	}
 }
 
+// an include opened, in the recording being made, if any; true if it went in
+bool record_include(std::string_view const Parent, std::string_view const File, parser_tape::include_entry const &Entry)
+{
+	if (active_recorder == nullptr)
+	{
+		return false;
+	}
+	active_recorder->tape->include(Parent, File, Entry);
+	return true;
+}
+
 // lends the recorder to the parsers of the included files for the time of one read, and takes it back
 class recorder_scope
 {
@@ -213,6 +224,10 @@ cParser::~cParser()
 		// wrap up the node group holding content of processed file
 		scene::Groups.close();
 		record_side_effect(parser_tape::entry_kind::group_close);
+	}
+	if (true == mRecordedInclude)
+	{
+		record_side_effect(parser_tape::entry_kind::include_end);
 	}
 	if (true == mLayerFile)
 	{
@@ -613,6 +628,7 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 		// an include of the outermost file: where the runs of the map and of the scenario part on the tape (world_logic_cache::split_tape)
 		m_recorder->tape->mark_include();
 	}
+	auto const parentname{Name()};
 	mIncludeParser = std::make_shared<cParser>(
 		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, readParameters(srcParser)
 	);
@@ -620,6 +636,21 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	mIncludeParser->autoclear(m_autoclear);
 	// the file is a part of the scenery whether it gives tokens or not (an include of includes, an empty one, a missing one)
 	record_file(mIncludeParser->Name());
+	{
+		// the directive and the file it opened, for the source of the world format, which copies the files (world/worldsource.h)
+		auto const site{include_site()};
+		parser_tape::include_entry entry;
+		entry.placed = false == site.fixed;
+		if (entry.placed)
+		{
+			entry.begin = site.span.begin;
+			entry.end = site.span.end;
+		}
+		entry.templated = mIncludeParser->mIncFile;
+		entry.parameters = false == mIncludeParser->parameters.empty();
+		entry.empty = mIncludeParser->mSize <= 0;
+		mIncludeParser->mRecordedInclude = record_include(parentname, mIncludeParser->Name(), entry);
+	}
 
 	if (mIncludeParser->mSize <= 0) {
 		ErrorLog("Bad include: can't open file \"" + includefile + "\"");
