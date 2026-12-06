@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/uilayer.h"
 
+#include <format>
 #include <utility>
 
 #include "utilities/Globals.h"
@@ -17,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
+#include "application/uifonts.h"
 #include "application/application.h"
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
@@ -126,6 +128,14 @@ bool ui_layer::char_callback(unsigned int c)
 bool ui_layer::scroll_callback(double xoffset, double yoffset)
 {
 	ImGui_ImplGlfw_ScrollCallback(m_window, xoffset, yoffset);
+	// a line a second in the log of where a scroll went, for a wheel or a touchpad that seems to do nothing
+	static double logged{-10.0};
+	if (auto const now{glfwGetTime()}; now - logged > 1.0)
+	{
+		logged = now;
+		auto const *hovered{ImGui::GetCurrentContext() != nullptr ? ImGui::GetCurrentContext()->HoveredWindow : nullptr};
+		WriteLog("scroll " + std::to_string(xoffset) + " " + std::to_string(yoffset) + ", taken by the ui: " + (m_imguiio->WantCaptureMouse ? "yes" : "no") + ", over: " + (hovered != nullptr ? hovered->Name : "the view"));
+	}
 	return m_imguiio->WantCaptureMouse;
 }
 
@@ -179,6 +189,40 @@ void create_viewport_window(ImGuiViewport *Viewport)
 	if (Viewport->PlatformHandleRaw != nullptr)
 		::SetWindowLongPtr(static_cast<HWND>(Viewport->PlatformHandleRaw), GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(ImGui::GetMainViewport()->PlatformHandleRaw));
 #endif
+}
+
+// the common ideographs, and the ones of the texts of the translation and of the trivia of the loading screen past them.
+// kept for good: the atlas reads them when it is built
+ImWchar const *common_cjk_ranges(ImFontAtlas &Atlas)
+{
+	static ImVector<ImWchar> ranges;
+	if (ranges.empty())
+	{
+		ImFontGlyphRangesBuilder builder;
+		builder.AddRanges(Atlas.GetGlyphRangesChineseSimplifiedCommon());
+		auto const translated{Translations.translated_texts()};
+		builder.AddText(translated.data(), translated.data() + translated.size());
+		std::ifstream file("lang/trivia_" + Global.asLang + ".json", std::ios::binary);
+		std::string const trivia{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+		builder.AddText(trivia.data(), trivia.data() + trivia.size());
+		builder.BuildRanges(&ranges);
+	}
+	return ranges.Data;
+}
+
+// the CJK glyphs the language needs, from the file, merged into the font added last. a language written in the latin
+// script gets none: the whole set takes most of the atlas and the time it is built in
+void merge_cjk_glyphs(ImFontAtlas &Atlas, char const *File, float const Size)
+{
+	auto const glyphs{ui_fonts::cjk_glyphs_for(Global.asLang, Size)};
+	if (glyphs == ui_fonts::cjk_glyphs::latinOnly || false == FileExists(File))
+		return;
+	ImFontConfig config;
+	config.MergeMode = true;
+	config.PixelSnapH = true;
+	config.OversampleH = 1;
+	config.OversampleV = 1;
+	Atlas.AddFontFromFileTTF(File, Size, &config, glyphs == ui_fonts::cjk_glyphs::full ? Atlas.GetGlyphRangesChineseFull() : common_cjk_ranges(Atlas));
 }
 } // namespace
 
@@ -306,79 +350,47 @@ bool ui_layer::init(GLFWwindow *Window)
     {
         0x0020, 0x00FF, // Basic Latin + Latin Supplement
         0x0100, 0x017F, // Latin Extended-A
+        0x02C7, 0x02DD, // spacing modifier letters, the caron, breve, dot, ogonek and double acute of cp1250
+        0x2000, 0x206F, // General Punctuation: dashes, quotes, ellipsis, per mille, bullet
         0x2070, 0x2079, // superscript
+        0x20AC, 0x20AC, // euro sign
+        0x2122, 0x2122, // trade mark sign
         0x2500, 0x256C, // box drawings
+        0xFFFD, 0xFFFD, // replacement character, the glyph imgui shows for a missing one
         0,
     };
 
-    ImFontConfig config;
-	// config.FontDataOwnedByAtlas = false;  // Avoid duplicate release of font data
+	// an atlas of any height, not rounded up to a power of two: with the chinese glyphs up to almost half of it would be empty
+	m_imguiio->Fonts->Flags |= ImFontAtlasFlags_NoPowerOfTwoHeight;
 
-	if (FileExists("fonts/dejavusans.ttf")) {
-		// Load basic font first
-		font_default = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusans.ttf", Global.ui_fontsize, &config, &ranges[0]);
-		
-		// Add support for Chinese character ranges
-		if (font_default) {
-			ImFontConfig chinese_config;
-			chinese_config.MergeMode = true;
-			chinese_config.PixelSnapH = true;
-			chinese_config.OversampleH = 1;
-			chinese_config.OversampleV = 1;
-			// Use NotoSansSC-Regular.ttf font file
-			if (FileExists("fonts/NotoSansSC-Regular.ttf")) {
-				const ImWchar* chinese_ranges = m_imguiio->Fonts->GetGlyphRangesChineseFull();
-				m_imguiio->Fonts->AddFontFromFileTTF("fonts/NotoSansSC-Regular.ttf", Global.ui_fontsize, &chinese_config, chinese_ranges);
-			}
-		}
+	// a test run without the assets (test.noassets) shows its interface to nobody: the font of imgui will do. the fonts of the
+	// game take the best part of a second to rasterize, with the chinese glyphs
+	auto const gamefonts{false == Global.test.skip_assets()};
+	if (gamefonts && FileExists("fonts/dejavusans.ttf"))
+	{
+		font_default = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusans.ttf", Global.ui_fontsize, nullptr, &ranges[0]);
+		if (font_default)
+			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", Global.ui_fontsize);
 	}
-	
-	if (FileExists("fonts/dejavusansmono.ttf")) {
-		ImFontConfig mono_config;
-		mono_config.GlyphRanges = &ranges[0]; // Basic Latin characters
-		font_mono = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusansmono.ttf", Global.ui_fontsize, &mono_config, &ranges[0]);
-		
-		// Add Chinese character support for monospace font as well
-		if (font_mono) {
-			ImFontConfig chinese_mono_config;
-			chinese_mono_config.OversampleH = 1;
-			chinese_mono_config.OversampleV = 1;
-			chinese_mono_config.MergeMode = true;
-			chinese_mono_config.PixelSnapH = true;
-			
-			// Use NotoSansSC-Regular.ttf for monospace font as well
-			if (FileExists("fonts/NotoSansSC-Regular.ttf")) {
-				const ImWchar* chinese_ranges = m_imguiio->Fonts->GetGlyphRangesChineseFull();
-				m_imguiio->Fonts->AddFontFromFileTTF("fonts/NotoSansSC-Regular.ttf", Global.ui_fontsize, &chinese_mono_config, chinese_ranges);
-			}
-		}
+	if (gamefonts && FileExists("fonts/dejavusansmono.ttf"))
+	{
+		font_mono = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusansmono.ttf", Global.ui_fontsize, nullptr, &ranges[0]);
+		if (font_mono)
+			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", Global.ui_fontsize);
 	}
 	for (auto const *bold : {"fonts/dejavusans-bold.ttf", "fonts/DejaVuSans-Bold.ttf"})
 	{
-		if (font_bold == nullptr && FileExists(bold))
+		if (gamefonts && font_bold == nullptr && FileExists(bold))
 		{
 			ImFontConfig bold_config;
 			font_bold = m_imguiio->Fonts->AddFontFromFileTTF(bold, Global.ui_fontsize * 1.25f, &bold_config, &ranges[0]);
 		}
 	}
-	if (FileExists("fonts/bahnschrift.ttf")) {
-		ImFontConfig loading_config;
-		font_loading = m_imguiio->Fonts->AddFontFromFileTTF("fonts/bahnschrift.ttf", 48, &loading_config, &ranges[0]);
-		
-		// Add Chinese character support for loading font as well
-		if (font_loading) {
-			ImFontConfig chinese_loading_config;
-			chinese_loading_config.OversampleH = 1;
-			chinese_loading_config.OversampleV = 1;
-			chinese_loading_config.MergeMode = true;
-			chinese_loading_config.PixelSnapH = true;
-			
-			// Use NotoSansMonoCJKsc-Regular.ttf for loading font
-			if (FileExists("fonts/NotoSansMonoCJKsc-Regular.ttf")) {
-				const ImWchar* chinese_ranges = m_imguiio->Fonts->GetGlyphRangesChineseFull();
-				m_imguiio->Fonts->AddFontFromFileTTF("fonts/NotoSansMonoCJKsc-Regular.ttf", 48, &chinese_loading_config, chinese_ranges);
-			}
-		}
+	if (gamefonts && FileExists("fonts/bahnschrift.ttf"))
+	{
+		font_loading = m_imguiio->Fonts->AddFontFromFileTTF("fonts/bahnschrift.ttf", 48, nullptr, &ranges[0]);
+		if (font_loading)
+			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansMonoCJKsc-Regular.ttf", 48.f);
 	}
 
 	if (!font_default && !font_mono)
@@ -389,10 +401,17 @@ bool ui_layer::init(GLFWwindow *Window)
 		font_mono = font_default;
 	if (!font_loading)
 		font_loading = font_default;
+	// built here rather than by the renderer, to tell its size in the log
+	if (m_imguiio->Fonts->Build())
+		WriteLog(std::format("ui: font atlas {}x{} for language {}", m_imguiio->Fonts->TexWidth, m_imguiio->Fonts->TexHeight, Global.asLang));
 
 	imgui_style();
 
-    ImGui_ImplGlfw_InitForOpenGL(m_window, false);
+    // a window without an opengl context belongs to the vulkan renderer
+    if (glfwGetWindowAttrib(m_window, GLFW_CLIENT_API) == GLFW_NO_API)
+        ImGui_ImplGlfw_InitForVulkan(m_window, false);
+    else
+        ImGui_ImplGlfw_InitForOpenGL(m_window, false);
 
     if (!GfxRenderer->GetImguiRenderer() || !GfxRenderer->GetImguiRenderer()->Init())
 	  {
@@ -428,9 +447,15 @@ bool ui_layer::init(GLFWwindow *Window)
 
 void ui_layer::shutdown()
 {
-	ImGui::EndFrame();
+	// the frame begun last, if there was one: the test mode begins none (eu07_application::begin_ui_frame())
+	if (GImGui != nullptr && GImGui->WithinFrameScope)
+		ImGui::EndFrame();
 
-	GfxRenderer->GetImguiRenderer()->Shutdown();
+	// the vulkan renderer is gone by now (its backend of imgui went with it)
+	if (auto *renderer{GfxRenderer->GetImguiRenderer()})
+	{
+		renderer->Shutdown();
+	}
 	ImGui_ImplGlfw_Shutdown();
 	ImGui::DestroyContext();
 }
@@ -553,7 +578,15 @@ void ui_layer::begin_ui_frame()
 void ui_layer::begin_ui_frame_internal()
 {
 	GfxRenderer->GetImguiRenderer()->BeginFrame();
-	ImGui_ImplGlfw_NewFrame();
+	// a test run without the assets (test.noassets) shows its interface to nobody and takes no input: the part of the frame of the
+	// window system (its size, the mouse, the keyboard, the gamepads; a twentieth of a frame of a big scenery) is taken once, the
+	// frames after it keep what it gave
+	static bool platformframe{false};
+	if (false == Global.test.skip_assets() || false == platformframe)
+	{
+		ImGui_ImplGlfw_NewFrame();
+		platformframe = true;
+	}
 	ImGui::NewFrame();
 }
 

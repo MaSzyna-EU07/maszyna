@@ -15,6 +15,8 @@ driverkeyboard_input::init() {
 
     default_bindings();
     recall_bindings();
+    // the flashlight came after the players wrote their bindings: it takes no key from a command of their file
+    yield_default( user_command::flashlighttoggle );
 	bind();
 
     return true;
@@ -103,6 +105,12 @@ driverkeyboard_input::default_bindings() {
         { fuelpumptoggle, {GLFW_KEY_F, ""} },
         // fuelpumpenable,
         // fuelpumpdisable,
+        { tractionmodetoggle, {GLFW_KEY_G | keymodifier::shift, ""} },
+        // tractionmodecatenary,
+        // tractionmodegenset,
+        { gensettoggle, {GLFW_KEY_G | keymodifier::control, ""} },
+        // gensetenable,
+        // gensetdisable,
         { oilpumptoggle, {GLFW_KEY_F | keymodifier::shift, ""} },
         // oilpumpenable,
         // oilpumpdisable,
@@ -263,6 +271,8 @@ driverkeyboard_input::default_bindings() {
         // interiorlightenable,
         // interiorlightdisable,
         { interiorlightdimtoggle, {GLFW_KEY_APOSTROPHE | keymodifier::control, ""} },
+        // Ctrl+Shift+F: no command has it in the eu07_input-keyboard.ini the game ships with (Ctrl+Shift+L there is motorconnectorsclose)
+        { flashlighttoggle, {GLFW_KEY_F | keymodifier::control | keymodifier::shift, ""} },
         // interiorlightdimenable,
         // interiorlightdimdisable,
         // compartmentlightstoggle,
@@ -328,7 +338,8 @@ driverkeyboard_input::default_bindings() {
 	    { vehiclemovebackwards, {GLFW_KEY_RIGHT_BRACKET | keymodifier::control, "Move the train backwards (Debug Mode only)"} },
 	    { vehicleboost, {GLFW_KEY_TAB | keymodifier::control, "Boost the train (Debug Mode only)"} },
 	    { debugtoggle, {GLFW_KEY_F12 | keymodifier::control | keymodifier::shift, "Toggle Debug Mode"} },
-	    { pausetoggle, {GLFW_KEY_ESCAPE, "Pause the game"} }
+	    { pausetoggle, {GLFW_KEY_ESCAPE, "Pause the game"} },
+	    { snapshotsave, {GLFW_KEY_F9 | keymodifier::control | keymodifier::shift, "Save a snapshot of the simulation"} }
     };
 }
 

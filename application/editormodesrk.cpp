@@ -1443,22 +1443,29 @@ void srk_tool::render_station()
 	auto const &layout{*m_layout};
 	if (begin_fields("##srkstation"))
 	{
-		auto const text = [&](char const *Label, char const *Id, std::string const &Value, char const *Hint, auto const &Set) {
+		// Ascii: the value goes into the names the editor gives (editor_track::name_valid), so a letter outside of ASCII is dropped as it's typed
+		auto const text = [this](char const *Label, char const *Id, std::string const &Value, char const *Hint, auto const &Set, bool const Ascii = false) {
 			field_row(Label);
 			std::array<char, 128> buffer{};
 			Value.copy(buffer.data(), buffer.size() - 1);
-			if (ImGui::InputTextWithHint(Id, Hint, buffer.data(), buffer.size()))
+			bool dropped{false};
+			if (ImGui::InputTextWithHint(Id, Hint, buffer.data(), buffer.size(), Ascii ? ImGuiInputTextFlags_CallbackCharFilter : ImGuiInputTextFlags_None, ascii_only_filter, &dropped))
 			{
 				Set(std::string{buffer.data()});
 				m_changed = true;
 			}
+			if (dropped)
+			{
+				begin_status();
+				refuse(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
+			}
 		};
 		auto const *entry{m_record >= 0 ? &m_records[m_record] : nullptr};
-		text("Name", "##srkname", entry != nullptr ? entry->name : std::string{}, example("Biała Podlaska").c_str(), [&](std::string const &Value) { record_of_open().name = Value; });
-		text("Code", "##srkcode", entry != nullptr ? entry->code : std::string{}, example("BPd").c_str(), [&](std::string const &Value) { record_of_open().code = word_of(Value) == "-" ? std::string{} : word_of(Value); });
+		text("Name", "##srkname", entry != nullptr ? entry->name : std::string{}, example("Biała Podlaska").c_str(), [this](std::string const &Value) { record_of_open().name = Value; });
+		text("Code", "##srkcode", entry != nullptr ? entry->code : std::string{}, example("BPd").c_str(), [this](std::string const &Value) { record_of_open().code = word_of(Value) == "-" ? std::string{} : word_of(Value); }, true);
 		item_tooltip("The abbreviation of the station: the names of its switches, track circuits and signals begin with it");
 		auto const line_hint{line_of_open()};
-		text("Line", "##srkline", entry != nullptr ? entry->line : std::string{}, line_hint.empty() ? example("2").c_str() : line_hint.c_str(), [&](std::string const &Value) { record_of_open().line = word_of(Value) == "-" ? std::string{} : word_of(Value); });
+		text("Line", "##srkline", entry != nullptr ? entry->line : std::string{}, line_hint.empty() ? example("2").c_str() : line_hint.c_str(), [this](std::string const &Value) { record_of_open().line = word_of(Value) == "-" ? std::string{} : word_of(Value); });
 		item_tooltip("The number of the railway line the station lies on, as the block sections between the stations are named after it");
 		double known{0.0};
 		if (km_of_line((layout.from + layout.to) * 0.5, known))
@@ -1470,7 +1477,7 @@ void srk_tool::render_station()
 		else
 		{
 			auto const hint{layout.kilometrage && km_of_open((layout.from + layout.to) * 0.5, known) ? format("%.3f", known) : example("189.563")};
-			text("Km", "##srkkm", entry != nullptr ? entry->km : std::string{}, hint.c_str(), [&](std::string const &Value) {
+			text("Km", "##srkkm", entry != nullptr ? entry->km : std::string{}, hint.c_str(), [this](std::string const &Value) {
 				auto km{word_of(Value)};
 				std::replace(km.begin(), km.end(), ',', '.');
 				record_of_open().km = km == "-" ? std::string{} : km;
@@ -5110,8 +5117,11 @@ void srk_tool::render_canvas(float const Height)
 		auto const metres{(last - first) / size.x * 90.0};
 		double step{10.0};
 		for (auto const candidate : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0})
-			if ((step = candidate) >= metres)
+		{
+			step = candidate;
+			if (step >= metres)
 				break;
+		}
 		// the km of the station where it has them, else the chainage; the shortened stretches skip the marks too near
 		double km_from{0.0};
 		double km_to{0.0};

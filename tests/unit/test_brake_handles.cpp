@@ -6,7 +6,7 @@
 #include "drive.h"
 #include "consist.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 using test::definition;
 using test::vehicle;
@@ -24,7 +24,7 @@ std::vector<test::channel> handle_channels() {
 
 // the vehicles with a driver's brake handle
 bool has_handle(vehicle &Vehicle) {
-	return Vehicle->BrakeCtrlPosNo > 1;
+	return Vehicle->brakes.config.handlePositions > 1;
 }
 
 void hold(vehicle &Vehicle, test::trace &Trace, std::string const &Event, double Position, double Seconds) {
@@ -35,9 +35,9 @@ void hold(vehicle &Vehicle, test::trace &Trace, std::string const &Event, double
 
 // every position of the driver's handle, recorded in the trace
 void every_position(vehicle &Vehicle, test::trace &Trace) {
-	Vehicle.hold_main_reservoir(std::max(Vehicle->MaxCompressor, 8.0));
-	REQUIRE(Vehicle->Handle != nullptr);
-	auto &handle{*Vehicle->Handle};
+	Vehicle.hold_main_reservoir(std::max(Vehicle->air.compressor.config.maxPressure, 8.0));
+	REQUIRE(Vehicle->brakes.driverValve != nullptr);
+	auto &handle{*Vehicle->brakes.driverValve};
 	Vehicle.record(Trace);
 
 	hold(Vehicle, Trace, "running", handle.GetPos(bh_RP), 90.0);
@@ -102,16 +102,16 @@ TEST_CASE("brake handles: the local brake handle of every real vehicle") {
 		if (false == has_handle(real)) {
 			continue;
 		}
-		real.hold_main_reservoir(std::max(real->MaxCompressor, 8.0));
+		real.hold_main_reservoir(std::max(real->air.compressor.config.maxPressure, 8.0));
 		test::trace trace{"local brake/" + path, handle_channels(), 100};
 		real.record(trace);
-		REQUIRE(real->Handle != nullptr);
-		real->BrakeLevelSet(real->Handle->GetPos(bh_RP));
+		REQUIRE(real->brakes.driverValve != nullptr);
+		real->BrakeLevelSet(real->brakes.driverValve->GetPos(bh_RP));
 		trace.mark("charge");
 		real.run(60.0);
 		for (auto const position : {0.25, 0.5, 1.0, 0.5, 0.0}) {
 			trace.mark(std::format("local {:f}", position));
-			real->LocalBrakePosA = position;
+			real->brakes.SetIndependentPosition(position);
 			real.run(15.0);
 		}
 		trace.check();
@@ -133,22 +133,22 @@ TEST_CASE("brake handles: the overload and the high pressure buttons of the MHZ 
 		vehicle real{definition, 0.0, "test", 1};
 		real->BatterySwitch(true);
 		real->CabActivisation();
-		real.hold_main_reservoir(std::max(real->MaxCompressor, 8.0));
+		real.hold_main_reservoir(std::max(real->air.compressor.config.maxPressure, 8.0));
 		test::trace trace{"brake handles/buttons/" + name, handle_channels(), 100};
 		real.record(trace);
-		REQUIRE(real->Handle != nullptr);
-		auto &handle{*real->Handle};
+		REQUIRE(real->brakes.driverValve != nullptr);
+		auto &handle{*real->brakes.driverValve};
 		driven_at(real, trace, "running", handle.GetPos(bh_RP), 60.0);
-		auto const running{real->PipePress};
+		auto const running{real->brakePipe.Pressure()};
 		handle.SetUniversalFlag(TUniversalBrake::ub_Overload);
 		driven_at(real, trace, "overload button", handle.GetPos(bh_RP), 30.0);
 		handle.SetUniversalFlag(0);
-		auto const overloaded{real->PipePress};
+		auto const overloaded{real->brakePipe.Pressure()};
 		driven_at(real, trace, "overload decaying", handle.GetPos(bh_RP), 240.0);
-		auto const decayed{real->PipePress};
+		auto const decayed{real->brakePipe.Pressure()};
 		handle.SetUniversalFlag(TUniversalBrake::ub_HighPressure);
 		driven_at(real, trace, "high pressure button, filling stroke", handle.GetPos(bh_FS), 10.0);
-		auto const filled{real->PipePress};
+		auto const filled{real->brakePipe.Pressure()};
 		handle.SetUniversalFlag(0);
 		driven_at(real, trace, "running", handle.GetPos(bh_RP), 120.0);
 		CHECK(running == doctest::Approx(5.0).epsilon(0.01));
@@ -171,12 +171,12 @@ void ready_knorr_ep(test::consist &Unit) {
 	Unit.add(definition::fiz("en57_v1/6bai"), 1);
 	Unit.add(definition::fiz("en57_v1/5bgb"));
 	auto &cab{Unit[0]};
-	REQUIRE(cab->BrakeHandle == TBrakeHandle::St113);
-	REQUIRE(cab->Handle != nullptr);
+	REQUIRE(cab->brakes.config.driverValveType == TBrakeHandle::St113);
+	REQUIRE(cab->brakes.driverValve != nullptr);
 	cab->BatterySwitch(true);
 	cab->CabActivisation();
 	cab.hold_brake_pipe(5.0);
-	cab->BrakeLevelSet(cab->Handle->GetPos(bh_RP));
+	cab->BrakeLevelSet(cab->brakes.driverValve->GetPos(bh_RP));
 	Unit.run(60.0);
 }
 
@@ -187,7 +187,7 @@ double ep_brake(test::consist &Unit, double Position, double Seconds) {
 	Unit.run(0.1);
 	cab->SwitchEPBrake(1);
 	Unit.run(Seconds);
-	return cab->BrakePress;
+	return cab->brakes.cylinderPressure;
 }
 
 // the EP force the St113 handle of the cab car gives in the given position
@@ -195,7 +195,7 @@ double ep_at(test::consist &Unit, double Position) {
 	auto &cab{Unit[0]};
 	cab->BrakeLevelSet(Position);
 	Unit.run(0.1);
-	return cab->Handle->GetEP();
+	return cab->brakes.driverValve->GetEP();
 }
 
 } // namespace
@@ -204,13 +204,13 @@ TEST_CASE("brake handles: the positions of the Knorr St113 EP brake") {
 	test::consist unit;
 	ready_knorr_ep(unit);
 	auto &cab{unit[0]};
-	REQUIRE(cab->Handle != nullptr);
-	auto &handle{*cab->Handle};
+	REQUIRE(cab->brakes.driverValve != nullptr);
+	auto &handle{*cab->brakes.driverValve};
 	// the keys: Num 6 running, Num 8 the first position on, Num 5 the middle of the handle
 	CHECK(handle.GetPos(bh_RP) == doctest::Approx(0.0));
 	CHECK(ep_at(unit, 0.0) == doctest::Approx(-1.0)); // EP release
 	CHECK(ep_at(unit, 1.0) == doctest::Approx(1.0)); // EP brake
-	CHECK(ep_at(unit, cab->BrakeCtrlPosNo / 2) == doctest::Approx(0.0)); // lap, Num 5
+	CHECK(ep_at(unit, cab->brakes.config.handlePositions / 2) == doctest::Approx(0.0)); // lap, Num 5
 	CHECK(ep_at(unit, handle.GetPos(bh_FB)) == doctest::Approx(0.0));
 	CHECK(ep_at(unit, handle.GetPos(bh_EPR)) == doctest::Approx(-1.0));
 	CHECK(ep_at(unit, handle.GetPos(bh_EPB)) == doctest::Approx(1.0));
@@ -254,14 +254,92 @@ TEST_CASE("brake handles: the Knorr St113 EP brake needs the control of the cab 
 	cab->DirectionBackward();
 	unit.run(0.1);
 	CHECK(cab->EpForce == doctest::Approx(0.0));
-	auto const held{cab->BrakePress};
+	auto const held{cab->brakes.cylinderPressure};
 	unit.run(5.0);
-	CHECK(cab->BrakePress < held + 0.05);
-	CHECK(cab->BrakePress > 0.2);
+	CHECK(cab->brakes.cylinderPressure < held + 0.05);
+	CHECK(cab->brakes.cylinderPressure > 0.2);
 	// and doesn't release either, until the control is powered again
 	CHECK(ep_brake(unit, 0.0, 5.0) > 0.2);
 	cab->SwitchEPBrake(0);
 	cab->DirectionForward();
 	unit.run(0.1);
 	CHECK(ep_brake(unit, 0.0, 10.0) < 0.1);
+}
+
+// the Knorr St113 of the EN57 (TSt113, derived from TH14K1) over a service application, lap and release: its
+// control chamber (GetCP), the brake pipe and the cylinder, against the values the code gave when the test was
+// written, at 1e-9. a change of the handle's code which shouldn't alter anything has to keep them
+namespace {
+
+struct st113_sample {
+	double cp; // the handle's control chamber
+	double pipe; // the brake pipe
+	double cylinder;
+	double ep; // the EP intensity the handle gives
+};
+
+std::vector<st113_sample> st113_run() {
+	test::reseed_random();
+	vehicle real{definition::fiz("en57_v1/6bai")};
+	REQUIRE(real->brakes.config.driverValveType == TBrakeHandle::St113);
+	REQUIRE(real->brakes.driverValve != nullptr);
+	real.hold_main_reservoir(std::max(real->air.compressor.config.maxPressure, 8.0));
+	auto &handle{*real->brakes.driverValve};
+	std::vector<st113_sample> samples;
+	auto const sample{[&] { samples.emplace_back(handle.GetCP(), real->brakePipe.Pressure(), real->brakes.cylinderPressure, handle.GetEP()); }};
+	auto const hold{[&](double Position, std::initializer_list<double> Seconds) {
+		real->BrakeLevelSet(Position);
+		for (auto const seconds : Seconds) {
+			real.run(seconds);
+			sample();
+		}
+	}};
+	sample(); // before the first step: the chamber as Init left it
+	hold(handle.GetPos(bh_RP), {1.0, 30.0, 30.0}); // charged in the running position
+	hold(handle.GetPos(bh_MB), {1.0, 5.0}); // the first step of the service brake
+	hold(handle.GetPos(bh_FB), {1.0, 2.0, 5.0, 10.0}); // full service
+	hold(handle.GetPos(bh_NP), {5.0}); // lap
+	hold(handle.GetPos(bh_RP), {1.0, 5.0, 10.0, 30.0}); // released
+	hold(handle.GetPos(bh_EB), {1.0, 5.0}); // emergency
+	hold(handle.GetPos(bh_FS), {1.0, 3.0}); // filling stroke
+	hold(handle.GetPos(bh_RP), {10.0, 60.0}); // released again
+	return samples;
+}
+
+} // namespace
+
+TEST_CASE("brake handles: the pressures of the Knorr St113 of the EN57 over an application and a release") {
+	// {control chamber, brake pipe, cylinder, EP} after each hold of st113_run(), as the code gave them
+	std::vector<st113_sample> const expected{
+	    {0, 3.5, 6, 0},
+	    {4.9984786171489723, 4.9985239614132073, 3.8589217414374479, -1},
+	    {4.9987671731417445, 4.9988125312381184, 9.6079198677899244e-17, -1},
+	    {4.9991258752288621, 4.9991713394295099, 9.6079198677899244e-17, -1},
+	    {4.9533680060376426, 4.9530025463238161, 9.6079198677899244e-17, 0},
+	    {4.8311329228109479, 4.8310446333333399, 9.6079198677899244e-17, 0},
+	    {4.7310321436160523, 4.7325637973526726, 9.6079198677899244e-17, 0},
+	    {4.5872331917154092, 4.5890657213751611, 9.6079198677899244e-17, 0},
+	    {4.1778305377419631, 4.1793406294291415, 1.6739519661380537, 0},
+	    {3.355298669598576, 3.3569433138107754, 2.5006765921012648, 0},
+	    {3.340608574818968, 3.3406062128010463, 2.5006765921012648, 0},
+	    {4.9982940431020717, 4.9983393759288948, 1.805897475684926, -1},
+	    {4.9983349224059745, 4.9983802579817755, 0.096548127644583259, -1},
+	    {4.9984201641741199, 4.9984655050733862, 0.062980447840665657, -1},
+	    {4.9987011353434028, 4.998746490639209, 9.2221356484789066e-17, -1},
+	    {0.005419548331438478, 0.0049542946616295885, 2.0688047473966584, 0},
+	    {1.1051369154140042e-16, 1.1051359148828238e-16, 2.5210994451474482, 0},
+	    {7.9894372542519436, 7.9895176172361353, 1.9107481967960043, 0},
+	    {7.9894891501326404, 7.9895615214846529, 0.36406880055594204, 0},
+	    {6.2299691431411732, 6.2285260180794131, 0.068969473862745739, -1},
+	    {4.9988917107669719, 4.9989370736220264, 1.0102243333979078e-16, -1},
+	};
+	auto const samples{st113_run()};
+	REQUIRE(samples.size() == expected.size());
+	for (std::size_t i = 0; i < samples.size(); ++i) {
+		CAPTURE(i);
+		CHECK(samples[i].cp == doctest::Approx(expected[i].cp).epsilon(1e-9));
+		CHECK(samples[i].pipe == doctest::Approx(expected[i].pipe).epsilon(1e-9));
+		CHECK(samples[i].cylinder == doctest::Approx(expected[i].cylinder).epsilon(1e-9));
+		CHECK(samples[i].ep == doctest::Approx(expected[i].ep).epsilon(1e-9));
+	}
 }

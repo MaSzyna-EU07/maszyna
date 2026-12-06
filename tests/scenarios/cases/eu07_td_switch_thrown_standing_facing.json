@@ -1,0 +1,72 @@
+{
+  "description": "Switch thrown under a standing train, which then leaves facing through it (#289 review 2b): an EU07 with three coaches stands cold across zwr01 on td.scn, the locomotive on track 2, the last coaches over the switch, which is set to track 2. 5 s after the start the switch is thrown to track 1; then the driver gets the order to go, into the station, facing through the switch. The axles on the switch keep the way to track 2, the last coach's rear bogie comes to the points after the throw and takes track 1: physics.derailment monitor tells in the log that the coach derails. The AI scans its route from the last vehicle along the way its axles run on, to track 2 where the locomotive is, never through track 1; the test passes when the locomotive runs onto tdo_n109, the last track before the exit signal of track 2. (Shunting, the AI runs past that signal at stop by a few metres, with nothing thrown and on staging as well, so the case doesn't wait for the stop.)",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_switch_thrown.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none tor2p 50.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "route": "",
+    "throw": "zwr01_1 zwr01_V40",
+    "trigger": [
+      "event autotest_throw_later multiple 5 none autotest_throw endevent",
+      "node -1 0 autotest_throw_launcher eventlauncher 0 0 0 -1 none 1034 autotest_throw_later end"
+    ],
+    "order": "Shunt -1 0"
+  },
+  "track_events": {
+    "tor2p": "event0 autotest_wake_after_throw",
+    "tdo_n109": [
+      "event1 autotest_pass_running",
+      "event2 autotest_pass_running"
+    ]
+  },
+  "test_config": [
+    "test.timeout 400",
+    "test.standstill 120",
+    "test.no_movement_before_pass no"
+  ],
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 200
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}",
+      "exclude": "{{vehicle}}_c3",
+      "max_offset": 0.6
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Switch \"zwr01\" thrown under \\S+_c3: running forked, its rear bogie took way 1, the front one way 0"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment monitor: \\S+_c3 derailed running forked, its bogies on the two ways of switch \"zwr01\""
+    },
+    {
+      "type": "log_contains",
+      "pattern": "tracing through track tdo_n109"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "tracing through track tor1p"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving"
+    }
+  ],
+  "ini": [
+    "debuglog 11"
+  ]
+}

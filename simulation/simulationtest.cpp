@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 
 #include "application/application.h"
+#include "physics/derailment.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -49,6 +50,16 @@ double elapsed_wall_time()
 
 namespace simulation {
 
+namespace {
+
+// the limits of the settings, as they are now: the scenery may change them
+test_limits current_limits()
+{
+	return test_limits { Global.test.timeout, Global.test.standstill, Global.test.pass_on_standstill, Global.test.no_movement_before_pass, Global.test.fail_on_derailment };
+}
+
+} // namespace
+
 test_manager &test()
 {
 	static test_manager instance;
@@ -61,11 +72,6 @@ void apply_test_mode_settings()
 	Global.editor_session = false;
 	Global.local_start_vehicle = "ghostview";
 	Global.GfxRenderer = "null";
-	Global.NvRenderer = false;
-	// the flags of the gfxrenderer line read from the settings go with it: the legacy one picks the colours of the sky,
-	// and with them the light level the lamps and the AI go by, so a test run would depend on the renderer of the ini
-	Global.LegacyRenderer = false;
-	Global.BasicRenderer = false;
 	Global.bSoundEnabled = false;
 	Global.python_enabled = false;
 	Global.bInactivePause = false;
@@ -73,7 +79,6 @@ void apply_test_mode_settings()
 	Global.fullscreen_windowed = false;
 	Global.VSync = false;
 	Global.iMultisampling = 0;
-	Global.gfx_usegles = false;
 	Global.minframetime = std::chrono::duration<float>(0.0f);
 	Global.extra_viewports.clear();
 	Global.headtrack_conf.joy.clear();
@@ -95,9 +100,17 @@ void apply_test_mode_settings()
 #endif
 	Global.iMultiplayer = 0;
 	Global.exec_on_exit.clear();
+	if (Global.test.skip_assets())
+	{
+		// without the assets (test.noassets) there's nothing for the screens of the vehicles to show, nor anybody to see them
+		Global.luascreens_enabled = false;
+		Global.wasm_enabled = false;
+	}
 	// and the same way every time, unless given another seed (-seed, or randomseed in the settings)
-	if (!Global.random_seed)
+	if (false == Global.random_seed_given) {
 		Global.random_seed = seed_of("test");
+		Global.random_seed_given = true;
+	}
 	// the real time limit, which the scenery may set too
 	test().watch_wall_clock(wall_clock_limit(Global.test.wall_timeout, Global.test.timeout));
 }
@@ -137,6 +150,14 @@ void test_manager::start()
 	}
 	// a pause set by the scenery or the settings would never be lifted, nobody is there to press the key
 	Global.iPause = 0;
+	if (Global.test.skip_assets())
+	{
+		// without the assets the draws of Random() start anew, and the vehicles draw from engines of their own (vehicle_table::update()):
+		// what the loading drew, and how many vehicles it made (the road ones, test.roadtraffic), doesn't change what the trains draw
+		Global.random_engine.seed(Global.random_seed);
+		simulation::Vehicles.restart_draws();
+		simulation::Events.restart_draws();
+	}
 	auto tested { std::string("every vehicle") };
 	if (false == Global.test.vehicles.empty())
 	{
@@ -145,11 +166,14 @@ void test_manager::start()
 			tested += " " + name;
 	}
 	auto const walllimit { m_walllimit.load() };
-	WriteLog(std::format("test: started, testing {}, timeout {:.0f} s, real time limit {}, standstill {:.0f} s{}{}{}", tested, Global.test.timeout,
+	auto const step { test_frame_step(Global.test.step) };
+	WriteLog(std::format("test: started, testing {}, timeout {:.0f} s, real time limit {}, standstill {:.0f} s{}{}{}{}{}", tested, Global.test.timeout,
 	                     walllimit > 0.0 ? std::format("{:.0f} s", walllimit) : std::string("none"), Global.test.standstill,
 	                     Global.test.pass_on_standstill ? ", standstill passes" : "",
 	                     Global.test.fail_if_stop_overran ? "" : ", signals passed at danger allowed",
-	                     Global.test.no_movement_before_pass ? "" : ", pass without waiting for a stop"));
+	                     Global.test.no_movement_before_pass ? "" : ", pass without waiting for a stop",
+	                     Global.test.fail_on_derailment ? ", a derailment fails" : "",
+	                     step != default_test_frame_step ? std::format(", frames of {:.3f} s (test.step)", step) : std::string{}));
 }
 
 void test_manager::update(double const Deltatime)
@@ -164,7 +188,7 @@ void test_manager::update(double const Deltatime)
 		frame.reason = cell->Text();
 	}
 
-	auto const limits { test_limits { Global.test.timeout, Global.test.standstill, Global.test.pass_on_standstill, Global.test.no_movement_before_pass } };
+	auto const limits { current_limits() };
 	std::optional<test_verdict> verdict;
 	auto passrequested { false };
 	{
@@ -192,8 +216,40 @@ bool test_manager::tested_trains_at_rest() const
 	// the consists as they are now: a train the tested one couples to joins it, one it leaves behind doesn't
 	return std::ranges::none_of(Global.test.vehicles, [](std::string const &Name) {
 		auto *vehicle { simulation::Vehicles.find(Name) };
-		return vehicle != nullptr && vehicle->find_vehicle(coupling::coupler, is_moving) != nullptr;
+		return vehicle != nullptr && vehicle->find_vehicle(Coupling::coupler, is_moving) != nullptr;
 	});
+}
+
+bool test_manager::tested(TDynamicObject const &Vehicle) const
+{
+	if (Global.test.vehicles.empty())
+		return true;
+	return std::ranges::any_of(Global.test.vehicles, [&Vehicle](std::string const &Name) {
+		auto *vehicle { simulation::Vehicles.find(Name) };
+		return vehicle != nullptr && vehicle->find_vehicle(Coupling::coupler, [&Vehicle](TDynamicObject const *Other) { return Other == &Vehicle; }) != nullptr;
+	});
+}
+
+void test_manager::vehicle_derailed(TDynamicObject const &Vehicle, derailment::notice const &Notice)
+{
+	if (false == Global.test.enabled || false == m_started || m_finished)
+		return;
+	auto const istested { tested(Vehicle) };
+	auto const description { derailment::describe(Notice) };
+	std::optional<test_verdict> verdict;
+	double time { 0.0 };
+	{
+		std::scoped_lock lock { m_lock };
+		verdict = evaluate_derailment(m_progress, istested, description, current_limits());
+		time = m_progress.time;
+	}
+	if (verdict.has_value())
+	{
+		finish(verdict->result, verdict->reason);
+		return;
+	}
+	if (istested)
+		WriteLog(std::format("test: {} at {:.1f} s, allowed by test.fail_on_derailment", description, time));
 }
 
 void test_manager::signal_passed_at_danger(std::string_view const Vehicle, std::string_view const Signal)
@@ -226,7 +282,8 @@ bool test_manager::conclude(test_result const Result, std::string_view const Rea
 	m_result = Result;
 	m_finished = true;
 
-	auto const line { std::format("test: {} (exit code {}) after {:.1f} s of simulation time: {}", to_string(Result), static_cast<int>(Result), m_progress.time, Reason) };
+	auto const line { std::format("test: {} (exit code {}) after {:.1f} s of simulation time: {}", to_string(Result), static_cast<int>(Result), m_progress.time,
+	                              verdict_reason(test_verdict { Result, std::string(Reason) }, m_progress)) };
 	if (Result == test_result::pass)
 		WriteLog(line);
 	else

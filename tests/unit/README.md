@@ -68,7 +68,7 @@ TEST_CASE("brakes: service braking stops a heavier wagon too") {
   physics iterations a frame. With a cab (`vehicle{definition, 0.0, "name", 1}`) it has a driver.
 - `consist` (`consist.h`) couples vehicles into a train and steps them together, coupler forces,
   air, control and power passing between them. The physics reaches a neighbour through its
-  `TDynamicObject`, for its `MoverParameters` only; the tests have a stand-in of it with just that.
+  `TDynamicObject`, for its `physics` only; the tests have a stand-in of it with just that.
 - `drive.h` has the driver's part, made of the AI's steps: `start_up()` (battery, pumps,
   pantographs, line breaker, converter, compressor), `drive()` (running, acknowledging the
   vigilance), `release_brakes()`, `drive_cycle()` (a whole run from start-up to a stop).

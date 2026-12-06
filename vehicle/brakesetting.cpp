@@ -10,8 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/brakesetting.h"
 
-#include "McZapkie/MOVER.h"
-#include "McZapkie/hamulce.h"
+#include "physics/vehicle.h"
+#include "physics/brakes.h"
 #include "vehicle/Driver.h"
 
 #include <algorithm>
@@ -21,8 +21,9 @@ namespace brake_setting {
 
 namespace {
 
-// the limits of Cw-1 §19.2 and §19.3 for the wagons of a freight train (the "skład pociągu", without
-// the locomotives)
+// the limits of Cw-1 §19.2 and §19.3 for the length and mass of a freight train (the "skład pociągu"): its
+// wagons and the locomotives hauled dead, without the working ones (Cw-1 §6 counts the mass of the train
+// "zwykle bez uwzględnienia czynnego pojazdu z napędem")
 constexpr double freight_p_max_length{500.0}; // [m]
 constexpr double freight_p_max_mass{1300000.0}; // [kg]
 constexpr double freight_p_all_max_length{300.0}; // [m]
@@ -46,18 +47,24 @@ int pick(int const Delays, int const Wanted, int const Fallback) {
 	return 0;
 }
 
-// the wagons of the train by the fastest setting they have
+// the wagons of the train by the fastest setting they have, and the length and mass of the train for Cw-1 §19.2
+// and §19.3: the wagons and the locomotives hauled dead. a dead locomotive isn't a wagon though: it doesn't make
+// the train a freight or a passenger one (Cw-1 §18.3), nor is it one of the five wagons kept on G (Cw-1 §19.3b)
 struct wagon_counts {
 	int r{0}; // with R: passenger cars of fast trains
 	int g{0}; // with G but no R: freight wagons
 	int p{0}; // the rest: passenger cars with P only
 	int r_cut_out{0}; // of those with R, the ones with their brake cut out
-	double length{0.0}; // [m]
-	double mass{0.0}; // [kg]
+	double length{0.0}; // of the wagons and the dead locomotives [m]
+	double mass{0.0}; // of the wagons and the dead locomotives [kg]
 
 	explicit wagon_counts(std::vector<vehicle> const &Consist) {
 		for (auto const &item : Consist) {
 			if (item.powered) {
+				if (item.hauled) {
+					length += item.length;
+					mass += item.mass;
+				}
 				continue;
 			}
 			length += item.length;
@@ -173,8 +180,12 @@ std::vector<int> choose(std::vector<vehicle> const &Consist, bool const Train) {
 	return settings;
 }
 
-bool runs_as_train(int const Orders) {
-	return (Orders & (Obey_train | Bank)) != 0;
+bool runs_as_train(DriverOrders const Orders) {
+	return Orders.HasAny(DriverOrder::obeyTrain | DriverOrder::bank);
+}
+
+bool inspects_train(DriverOrders const Orders, bool const Coupled) {
+	return Orders.HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank) || (Orders.HasAny(DriverOrder::connect) && false == Coupled);
 }
 
 bool at_standstill(double const Velocity) {
@@ -244,27 +255,33 @@ std::vector<int> choose_legacy(std::vector<vehicle> const &Consist) {
 	return settings;
 }
 
-bool is_cut_out(TMoverParameters const &Vehicle) {
-	return (Vehicle.Hamulec->GetBrakeStatus() & b_dmg) == b_dmg;
+bool is_cut_out(physics::Vehicle const &Vehicle) {
+	return (Vehicle.brakes.distributor->GetBrakeStatus() & b_dmg) == b_dmg;
 }
 
-vehicle describe(TMoverParameters const &Vehicle, bool const Driven) {
+vehicle describe(physics::Vehicle const &Vehicle, bool const Driven, bool const Working) {
 	vehicle described;
-	described.delays = Vehicle.BrakeDelays;
-	// a locomotive has Power > 1, though it may be a dead one at the end of the train
+	described.delays = Vehicle.brakes.config.availableDelays;
+	// a locomotive has Power > 1, a working one or one hauled dead: the dead one counts into the length and mass
+	// of the train, but it's no wagon still
 	described.powered = Vehicle.Power >= 1.0;
+	described.hauled = described.powered && false == Working;
 	described.length = Vehicle.Dim.L;
-	described.mass = Vehicle.TotalMass;
-	described.cut_out = is_cut_out(Vehicle) && false == Vehicle.BrakeCutOutByInspector;
+	described.mass = Vehicle.TotalMass();
+	described.cut_out = is_cut_out(Vehicle) && false == Vehicle.brakes.cutOutByInspector;
 	described.driven = Driven;
 	return described;
 }
 
-bool apply(TMoverParameters &Vehicle, int const Setting, bool const Standstill) {
-	auto &brake{*Vehicle.Hamulec};
-	if (Vehicle.BrakeCutOutByInspector && false == is_cut_out(Vehicle)) {
+bool works(bool const Driven, bool const CrewDrives, bool const MultipleControl) {
+	return Driven || CrewDrives || MultipleControl;
+}
+
+bool apply(physics::Vehicle &Vehicle, int const Setting, bool const Standstill) {
+	auto &brake{*Vehicle.brakes.distributor};
+	if (Vehicle.brakes.cutOutByInspector && false == is_cut_out(Vehicle)) {
 		// someone put the brake back in the meantime, it's theirs now
-		Vehicle.BrakeCutOutByInspector = false;
+		Vehicle.brakes.cutOutByInspector = false;
 	}
 	if (Setting == cut_out) {
 		if (is_cut_out(Vehicle)) {
@@ -280,13 +297,13 @@ bool apply(TMoverParameters &Vehicle, int const Setting, bool const Standstill) 
 		// distributor, cut off the brake pipe, has no air left to brake with and lets the cylinders go
 		brake.ForceEmptiness();
 		brake.SetBrakeStatus(brake.GetBrakeStatus() | b_dmg);
-		Vehicle.BrakeCutOutByInspector = true;
+		Vehicle.brakes.cutOutByInspector = true;
 		return false;
 	}
-	if (Vehicle.BrakeCutOutByInspector) {
+	if (Vehicle.brakes.cutOutByInspector) {
 		// open the cut-out cock: the distributor charges from the brake pipe again
 		brake.SetBrakeStatus(brake.GetBrakeStatus() & ~b_dmg);
-		Vehicle.BrakeCutOutByInspector = false;
+		Vehicle.brakes.cutOutByInspector = false;
 	}
 	if (Setting != 0) {
 		Vehicle.BrakeDelaySwitch(Setting);

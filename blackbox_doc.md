@@ -411,7 +411,7 @@ moved more than 0.5 m or turned more than 0.05 rad.
 |---------|------------------------------------------------------------------------------|
 | `f64`   | t                                                                            |
 | `u8`    | mode: 0 from the cab, 1 an outside view of the user's train, 2 the free camera, 3 the debug camera |
-| `u8`    | the outside view: 0 the front of the train, 1 its rear, 2 a bogie, 3 drive-by; 0 in the other modes |
+| `u8`    | the outside view: 0 the front of the train, 1 its rear, 2 a bogie, 3 drive-by, 4 the orbit around a vehicle, 5 the shunting view from above, 6 beside a coupling, 7 trackside; 0 in the other modes |
 | `u32`   | number of the vehicle the camera goes with, 0 for none                       |
 | `dvec3` | position                                                                     |
 | `f32`   | heading [rad] of where it looks, as that of a vehicle: towards (sin, cos) in (x, z) |
@@ -549,6 +549,36 @@ vehicles of a coupling see it; the one with the lower number tells it.
 What is coupled: 0x01 the coupler, 0x02 the brake pipe, 0x04 the control (multiple unit), 0x08 the high
 voltage, 0x10 the gangway, 0x20 the main reservoir pipe, 0x40 the train heating, 0x80 a coupling not to be
 undone in shunting (between the cars of a unit).
+
+### 0x38 derailment
+
+A vehicle derails, with any `physics.derailment` in `eu07.ini`: written as it happens (phase 2), with what
+derailed it and the track (one that derailed before the recording started, in the first frame, at the first look). With `physics.derailment new` the vehicle then leaves the track, doesn't follow it
+any more and moves on the ground by itself until it stops: written when it leaves the track (phase 0), and
+when it comes to rest off it (phase 1), looked at every second. A vehicle put back on the rails and derailed
+again is written again. In phase 2 the fields of the motion on the ground are those of the vehicle on the
+track: no offset, no roll, nothing travelled.
+
+| type    | field                                                                          |
+|---------|--------------------------------------------------------------------------------|
+| `f64`   | t                                                                              |
+| `u32`   | number of the vehicle                                                          |
+| `u8`    | 0 it left the track, 1 it came to rest off it, 2 it derailed                   |
+| `u8`    | what derailed it: 1 the flange climbed the rail, 2 it overturned in a curve, 3 the end of the track, 4 a coupling of a vehicle off the track pulled it off, 5 a collision |
+| `dvec3` | position of the vehicle                                                        |
+| `f32`   | heading [rad] of its front, from +z towards +x                                 |
+| `f32`   | speed [km/h], positive along its front                                         |
+| `f32`   | offset [m] from the axis of the track at the place nearest to it, to the left of its front positive |
+| `f32`   | roll [rad] of its body, to the left positive: about 1.57 on its side           |
+| `f32`   | distance [m] it went on the ground since it left the rails                     |
+| `u8`    | 1 lying on its side, 0 upright                                                 |
+| `u8`    | what derailed it, finer: the code of the cause of the memory cell `__simulation.derailment` (tests/scenarios/README.md): 1 the flange climbed, 2 overturned, 3 the end of the track, 4 pulled off, 5 a collision (the legacy model), 6 a buckle, 7 overriding, 8 pushed off, 9 too fast in a curve (the legacy draw), 10 the gauge, 11 a track of another kind, 12 a trailed switch, 13 something else, 14 it ran through a switch set the other way too fast, 15 a switch run through before split it (both `physics.derailment new`, 15 with `physics.derailment.runthrough yes`, world/switchfork.h), 16 a flank collision. In phases 0 and 1 too |
+| `str`   | name of the track it derailed on, empty for a track without a name                |
+
+The last two came later: a reader of an older file finds the record shorter. The finer cause is 0 when the
+simulator didn't know it yet. The cause before them stays one of 1-5, the closest one: a buckle 1 or 2, the
+way the vehicle went; overriding and pushing off 5; a trailed switch, the legacy draw in a curve, the gauge,
+the kind of track and something else, and the two of a switch run through, 1.
 
 ### 0x3F end
 

@@ -4,7 +4,7 @@
 #include "drive.h"
 #include "vehicle.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 // the line contactors interlocked with the fans of the traction motors (eu07/maszyna#460): on the ET42 the fans of a
 // section run off its own converter, and with them switched off the line contactors of that section don't close.
@@ -22,10 +22,10 @@ vehicle ready(std::string_view const Interlock) {
 		loaded.set("Cntrl", "LineContactorsInterlock", std::string{Interlock});
 	}
 	vehicle locomotive{loaded};
-	locomotive->Mains = true;
+	locomotive->lineBreaker.Close();
 	locomotive->DirActive = 1;
-	locomotive->PipePress = 5.0;
-	locomotive->BrakePress = 0.0;
+	locomotive->brakePipe.SetPressure(5.0);
+	locomotive->brakes.cylinderPressure = 0.0;
 	return locomotive;
 }
 
@@ -34,15 +34,15 @@ test::track const line{0.15, 0.0, test::catenary_3kv};
 } // namespace
 
 TEST_CASE("line contactors interlock: read from the Cntrl. section, none by default") {
-	CHECK(ready("")->LineContactorsInterlock == line_contactors_interlock::none);
-	CHECK(ready("Converter")->LineContactorsInterlock == line_contactors_interlock::converter);
-	CHECK(ready("MotorBlowers")->LineContactorsInterlock == line_contactors_interlock::motor_blowers);
-	CHECK(ready("Something")->LineContactorsInterlock == line_contactors_interlock::none);
+	CHECK(ready("")->lineContactors.config.interlock == line_contactors_interlock::none);
+	CHECK(ready("Converter")->lineContactors.config.interlock == line_contactors_interlock::converter);
+	CHECK(ready("MotorBlowers")->lineContactors.config.interlock == line_contactors_interlock::motor_blowers);
+	CHECK(ready("Something")->lineContactors.config.interlock == line_contactors_interlock::none);
 }
 
 TEST_CASE("line contactors interlock: without one the converter and the blowers don't matter, as before") {
 	auto locomotive{ready("")};
-	locomotive->ConverterFlag = false;
+	locomotive->converter.SetRunningForTest(false);
 	for (auto &blower : locomotive->MotorBlowers) {
 		blower.is_active = false;
 	}
@@ -51,21 +51,22 @@ TEST_CASE("line contactors interlock: without one the converter and the blowers 
 
 TEST_CASE("line contactors interlock: on the converter, they close only with the vehicle's own converter running") {
 	auto locomotive{ready("Converter")};
-	locomotive->ConverterFlag = false;
-	locomotive->Power110vIsAvailable = true; // the 110 V from the other section doesn't run this one's fans
+	locomotive->converter.SetRunningForTest(false);
+	locomotive->lowVoltage.Set110vAvailableForTest(true); // the 110 V from the other section doesn't run this one's fans
 	CHECK_FALSE(locomotive->MotorConnectorsCheck());
-	locomotive->ConverterFlag = true;
+	locomotive->converter.SetRunningForTest(true);
 	CHECK(locomotive->MotorConnectorsCheck());
-	locomotive->Mains = false; // the other conditions still hold
+	locomotive->lineBreaker.Open(); // the other conditions still hold
 	CHECK_FALSE(locomotive->MotorConnectorsCheck());
 }
 
 TEST_CASE("line contactors interlock: on the motor blowers, they close only with all of them running") {
+	using enum VehicleEnd;
 	auto locomotive{ready("MotorBlowers")};
-	locomotive->MotorBlowers[end::front].is_active = true;
-	locomotive->MotorBlowers[end::rear].is_active = false;
+	locomotive->MotorBlowers[front].is_active = true;
+	locomotive->MotorBlowers[rear].is_active = false;
 	CHECK_FALSE(locomotive->MotorConnectorsCheck());
-	locomotive->MotorBlowers[end::rear].is_active = true;
+	locomotive->MotorBlowers[rear].is_active = true;
 	CHECK(locomotive->MotorConnectorsCheck());
 }
 
@@ -80,10 +81,10 @@ TEST_CASE("line contactors interlock: a blower starting with the speed needs to 
 		blower.is_enabled = true; // switched on by the driver
 		blower.is_active = false; // the vehicle stands
 	}
-	REQUIRE(locomotive->MotorBlowers[end::front].start_type == start_t::manual);
+	REQUIRE(locomotive->MotorBlowers[VehicleEnd::front].start_type == start_t::manual);
 	CHECK(locomotive->MotorConnectorsCheck());
 
-	auto &rear{locomotive->MotorBlowers[end::rear]};
+	auto &rear{locomotive->MotorBlowers[VehicleEnd::rear]};
 	SUBCASE("switched off, it holds the contactors open") {
 		rear.is_disabled = true;
 		CHECK_FALSE(locomotive->MotorConnectorsCheck());
@@ -95,16 +96,16 @@ TEST_CASE("line contactors interlock: a blower starting with the speed needs to 
 	SUBCASE("off the converter, it needs the 110 V") {
 		rear.start_type = start_t::converter;
 		rear.is_enabled = false; // nothing for the driver to switch on
-		locomotive->Power110vIsAvailable = false;
+		locomotive->lowVoltage.Set110vAvailableForTest(false);
 		CHECK_FALSE(locomotive->MotorConnectorsCheck());
-		locomotive->Power110vIsAvailable = true;
+		locomotive->lowVoltage.Set110vAvailableForTest(true);
 		CHECK(locomotive->MotorConnectorsCheck());
 	}
 	SUBCASE("off the battery, it needs the 24 V") {
 		rear.start_type = start_t::battery;
-		locomotive->Power24vIsAvailable = false;
+		locomotive->lowVoltage.Set24vAvailableForTest(false);
 		CHECK_FALSE(locomotive->MotorConnectorsCheck());
-		locomotive->Power24vIsAvailable = true;
+		locomotive->lowVoltage.Set24vAvailableForTest(true);
 		CHECK(locomotive->MotorConnectorsCheck());
 	}
 	SUBCASE("one without a start velocity still has to run") {
@@ -117,23 +118,23 @@ TEST_CASE("line contactors interlock: a blower starting with the speed needs to 
 
 namespace {
 
-bool blowers_run(TMoverParameters const &Mover) {
-	return Mover.MotorBlowers[end::front].is_active && Mover.MotorBlowers[end::rear].is_active;
+bool blowers_run(physics::Vehicle const &Physics) {
+	return Physics.MotorBlowers[VehicleEnd::front].is_active && Physics.MotorBlowers[VehicleEnd::rear].is_active;
 }
 
 // the driver's first power position, held until the line contactors close (their delay, the pressure switch)
 bool close_line_contactors(test::driven const &Driven) {
 	Driven.controlling.IncMainCtrl(1);
-	for (int i = 0; i < 30 && false == Driven.controlling.StLinFlag; ++i) {
+	for (int i = 0; i < 30 && false == Driven.controlling.lineContactors.IsClosed(); ++i) {
 		test::drive(Driven, line, 1.0);
 	}
-	return Driven.controlling.StLinFlag;
+	return Driven.controlling.lineContactors.IsClosed();
 }
 
 // the brakes released and the cylinders empty enough for the pressure switch to let the vehicle start
 void release(test::driven const &Driven) {
 	test::release_brakes(Driven.cab);
-	for (int i = 0; i < 90 && (Driven.controlling.BrakePress > 0.1 || Driven.controlling.PipePress < 4.8); ++i) {
+	for (int i = 0; i < 90 && (Driven.controlling.brakes.cylinderPressure > 0.1 || Driven.controlling.brakePipe.Pressure() < 4.8); ++i) {
 		test::drive(Driven, line, 1.0);
 	}
 }
@@ -153,58 +154,58 @@ TEST_CASE("line contactors interlock: with blowers starting with the speed the v
 	                 .set("Engine", "MotorBlowersStartVelocity", 5.0)
 	                 .set("Engine", "MotorBlowersSustainTime", 10.0),
 	             0.0, "test", 1};
-	auto &mover{eu07.mover()};
-	REQUIRE(mover.LineContactorsInterlock == line_contactors_interlock::motor_blowers);
-	REQUIRE(mover.MotorBlowers[end::front].min_start_velocity == doctest::Approx(5.0));
-	REQUIRE(mover.MotorBlowers[end::rear].sustain_time == doctest::Approx(10.0));
+	auto &physics{eu07.physics()};
+	REQUIRE(physics.lineContactors.config.interlock == line_contactors_interlock::motor_blowers);
+	REQUIRE(physics.MotorBlowers[VehicleEnd::front].min_start_velocity == doctest::Approx(5.0));
+	REQUIRE(physics.MotorBlowers[VehicleEnd::rear].sustain_time == doctest::Approx(10.0));
 	auto driven{test::driving(eu07)};
 	REQUIRE(test::start_up(driven, line));
 	release(driven);
 
 	// standing, the blowers don't run; the line contactors close all the same and the motors take current
 	REQUIRE(std::abs(eu07.speed()) < 0.1);
-	REQUIRE_FALSE(blowers_run(mover));
+	REQUIRE_FALSE(blowers_run(physics));
 	CHECK(close_line_contactors(driven));
-	CHECK(std::abs(mover.Im) > 0.5);
+	CHECK(std::abs(physics.Im) > 0.5);
 
 	// the blowers come on once the vehicle moves
 	for (int i = 0; i < 6; ++i) {
-		mover.IncMainCtrl(1);
+		physics.IncMainCtrl(1);
 		test::drive(driven, line, 2.0);
 	}
 	for (int i = 0; i < 60 && eu07.speed() < 10.0; ++i) {
 		test::drive(driven, line, 1.0);
 	}
 	REQUIRE(eu07.speed() >= 10.0);
-	CHECK(blowers_run(mover));
-	CHECK(mover.StLinFlag);
+	CHECK(blowers_run(physics));
+	CHECK(physics.lineContactors.IsClosed());
 
 	// a stop longer than the blowers keep running for
-	while (mover.DecMainCtrl(1)) {
+	while (physics.DecMainCtrl(1)) {
 		// down to zero
 	}
-	driven.cab.BrakeLevelSet(driven.cab.Handle->GetPos(bh_FB));
+	driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_FB));
 	for (int i = 0; i < 120 && std::abs(eu07.speed()) > 0.1; ++i) {
 		test::drive(driven, line, 1.0);
 	}
 	REQUIRE(std::abs(eu07.speed()) <= 0.1);
 	test::drive(driven, line, 15.0);
-	REQUIRE_FALSE(blowers_run(mover));
-	REQUIRE_FALSE(mover.StLinFlag);
+	REQUIRE_FALSE(blowers_run(physics));
+	REQUIRE_FALSE(physics.lineContactors.IsClosed());
 
 	// and the vehicle starts again
 	release(driven);
 	CHECK(close_line_contactors(driven));
-	CHECK(std::abs(mover.Im) > 0.5);
+	CHECK(std::abs(physics.Im) > 0.5);
 	for (int i = 0; i < 6; ++i) {
-		mover.IncMainCtrl(1);
+		physics.IncMainCtrl(1);
 		test::drive(driven, line, 2.0);
 	}
 	for (int i = 0; i < 60 && eu07.speed() < 10.0; ++i) {
 		test::drive(driven, line, 1.0);
 	}
 	CHECK(eu07.speed() >= 10.0);
-	CHECK(blowers_run(mover));
+	CHECK(blowers_run(physics));
 }
 
 TEST_CASE("line contactors interlock: a blower starting with the speed, switched off on the way, opens the contactors") {
@@ -214,44 +215,44 @@ TEST_CASE("line contactors interlock: a blower starting with the speed, switched
 	                 .set("Engine", "MotorBlowersStartVelocity", 5.0)
 	                 .set("Engine", "MotorBlowersSustainTime", 10.0),
 	             0.0, "test", 1};
-	auto &mover{eu07.mover()};
+	auto &physics{eu07.physics()};
 	auto driven{test::driving(eu07)};
 	REQUIRE(test::start_up(driven, line));
 	release(driven);
 	REQUIRE(close_line_contactors(driven));
 
 	// the switch of the rear blower: off, the contactors open and stay open, standing as well as later
-	REQUIRE(mover.MotorBlowersSwitchOff(true, end::rear));
+	REQUIRE(physics.MotorBlowersSwitchOff(true, VehicleEnd::rear));
 	test::drive(driven, line, 2.0);
-	CHECK_FALSE(mover.StLinFlag);
-	CHECK(std::abs(mover.Im) < 0.5);
-	while (mover.DecMainCtrl(1)) {
+	CHECK_FALSE(physics.lineContactors.IsClosed());
+	CHECK(std::abs(physics.Im) < 0.5);
+	while (physics.DecMainCtrl(1)) {
 		// down to zero
 	}
 	test::drive(driven, line, 2.0);
 	CHECK_FALSE(close_line_contactors(driven));
 
 	// back on, the vehicle starts
-	REQUIRE(mover.MotorBlowersSwitchOff(false, end::rear));
-	while (mover.DecMainCtrl(1)) {
+	REQUIRE(physics.MotorBlowersSwitchOff(false, VehicleEnd::rear));
+	while (physics.DecMainCtrl(1)) {
 		// down to zero
 	}
 	test::drive(driven, line, 2.0);
 	CHECK(close_line_contactors(driven));
-	CHECK(std::abs(mover.Im) > 0.5);
+	CHECK(std::abs(physics.Im) > 0.5);
 }
 
 TEST_CASE("line contactors interlock: held by the local converter switch only where they wait for that converter") {
 	// what the AI driver looks at to switch the converter of a section back on (TController, the converteron hint)
 	auto interlocked{ready("Converter")};
 	CHECK_FALSE(interlocked->LineContactorsHeldByLocalConverterSwitch());
-	interlocked->ConverterAllowLocal = false;
+	interlocked->converter.SetLocalSwitch(false);
 	CHECK(interlocked->LineContactorsHeldByLocalConverterSwitch());
 
 	for (auto const *other : {"", "MotorBlowers"}) {
 		CAPTURE(other);
 		auto locomotive{ready(other)};
-		locomotive->ConverterAllowLocal = false;
+		locomotive->converter.SetLocalSwitch(false);
 		CHECK_FALSE(locomotive->LineContactorsHeldByLocalConverterSwitch());
 	}
 }
@@ -262,16 +263,16 @@ TEST_CASE("line contactors interlock: the ET42 section with its fans switched of
 	et42.add(definition::fiz("et42_v2/112e-b").set("Cntrl", "LineContactorsInterlock", "Converter"));
 	auto driven{test::driving(et42)};
 	REQUIRE(test::start_up(driven, line));
-	auto &front{et42[0].mover()};
-	auto &rear{et42[1].mover()};
-	REQUIRE(front.ConverterFlag);
-	REQUIRE(rear.ConverterFlag);
+	auto &front{et42[0].physics()};
+	auto &rear{et42[1].physics()};
+	REQUIRE(front.converter.IsRunning());
+	REQUIRE(rear.converter.IsRunning());
 
 	// the fans of the rear section switched off with its own switch, the 110 V of the front one still reaches it
-	rear.ConverterAllowLocal = false;
+	rear.converter.SetLocalSwitch(false);
 	test::drive(driven, line, 2.0);
-	REQUIRE_FALSE(rear.ConverterFlag);
-	CHECK(rear.Power110vIsAvailable);
+	REQUIRE_FALSE(rear.converter.IsRunning());
+	CHECK(rear.lowVoltage.Is110vAvailable());
 
 	test::release_brakes(driven.cab);
 	for (int i = 0; i < 3 && driven.cab.DirActive <= 0; ++i) {
@@ -280,36 +281,36 @@ TEST_CASE("line contactors interlock: the ET42 section with its fans switched of
 	test::drive(driven, line, 20.0);
 	driven.controlling.IncMainCtrl(1);
 	// as the AI does, it waits at the first position for the contactors (their delay, the pressure switch)
-	for (int i = 0; i < 90 && false == front.StLinFlag; ++i) {
+	for (int i = 0; i < 90 && false == front.lineContactors.IsClosed(); ++i) {
 		test::drive(driven, line, 1.0);
 	}
-	CHECK(front.StLinFlag);
-	CHECK_FALSE(rear.StLinFlag);
+	CHECK(front.lineContactors.IsClosed());
+	CHECK_FALSE(rear.lineContactors.IsClosed());
 
 	// the fans back on, the section starts too
-	rear.ConverterAllowLocal = true;
+	rear.converter.SetLocalSwitch(true);
 	test::drive(driven, line, 10.0);
-	REQUIRE(rear.ConverterFlag);
-	CHECK(rear.StLinFlag);
+	REQUIRE(rear.converter.IsRunning());
+	CHECK(rear.lineContactors.IsClosed());
 
 	// and the fans switched off on the way open its line contactors again
-	rear.ConverterAllowLocal = false;
+	rear.converter.SetLocalSwitch(false);
 	test::drive(driven, line, 2.0);
-	CHECK_FALSE(rear.StLinFlag);
-	CHECK(front.StLinFlag);
+	CHECK_FALSE(rear.lineContactors.IsClosed());
+	CHECK(front.lineContactors.IsClosed());
 }
 
 TEST_CASE("louvres: closed until the main reservoir reaches the pressure that opens them") {
 	vehicle et22{definition::fiz("et22_v3/201e-w")};
 	CHECK(et22->LouvresOpenPressure == doctest::Approx(5.0)); // by default
-	et22->Compressor = 4.9;
+	et22->air.SetPressureForTest(4.9);
 	CHECK(et22->LouvresClosed());
-	et22->Compressor = 5.0;
+	et22->air.SetPressureForTest(5.0);
 	CHECK_FALSE(et22->LouvresClosed());
 
 	vehicle given{definition::fiz("et22_v3/201e-w").set("Cntrl", "LouvresOpenPressure", 4.0)};
-	given->Compressor = 4.5;
+	given->air.SetPressureForTest(4.5);
 	CHECK_FALSE(given->LouvresClosed());
-	given->Compressor = 3.9;
+	given->air.SetPressureForTest(3.9);
 	CHECK(given->LouvresClosed());
 }

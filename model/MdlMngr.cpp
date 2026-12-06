@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/MdlMngr.h"
 
 #include "model/Model3d.h"
+#include "model/TreeGenXModels.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
@@ -39,6 +40,29 @@ TMdlContainer::LoadModel(std::string const &Name, bool const Dynamic) {
 
 TModelsManager::modelcontainer_sequence TModelsManager::m_models { 1, TMdlContainer{} };
 TModelsManager::stringmodelcontainerindex_map TModelsManager::m_modelsmap;
+
+// what the loaded models keep in memory, for the debug panel
+TModelsManager::memory_data
+TModelsManager::memory() {
+
+    memory_data result;
+    std::vector<TSubModel const *> pending;
+    for( auto const &container : m_models ) {
+        if( container.Model == nullptr ) { continue; }
+        ++result.models;
+        pending.assign( 1, container.Model->Root );
+        while( false == pending.empty() ) {
+            auto const *submodel { pending.back() };
+            pending.pop_back();
+            if( submodel == nullptr ) { continue; }
+            ++result.submodels.count;
+            result.submodels.bytes += memory_of( submodel->Vertices ) + memory_of( submodel->Userdata ) + memory_of( submodel->Indices );
+            pending.push_back( submodel->Child );
+            pending.push_back( submodel->Next );
+        }
+    }
+    return result;
+}
 
 // wczytanie modelu do tablicy
 TModel3d *
@@ -90,6 +114,14 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
     }
     erase_extension( filename );
     filename = ToLower( filename );
+    // a tree of TreeGenX: the model of its variant for the time of the year, made the first time
+    auto tree { false };
+    if( auto const resolved { treegenx::resolve( filename ) }; resolved != filename ) {
+        // its textures are made beside the model, in the folder of the time of the year
+        Global.asCurrentTexturePath = std::string{ paths::models } + resolved.substr( 0, resolved.rfind( '/' ) + 1 );
+        filename = resolved;
+        tree = true;
+    }
 	std::string postfix;
 	if (uid != 0)
 		postfix = "^^" + std::to_string(uid);
@@ -106,6 +138,10 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
 
     if( std::string disklookup { find_on_disk( filename ) }; false == disklookup.empty() ) {
 		model = LoadModel( disklookup, disklookup + postfix, Dynamic ); // model nie znaleziony, to wczytać
+        if( tree && ( model != nullptr ) ) {
+            // the wind takes the crown beyond the bounds of the model: its instances are culled with as much to spare
+            model->sway_reach( treegenx::sway_reach( *model ) );
+        }
     }
     else {
         // there's nothing matching in the databank nor on the disk, report failure...

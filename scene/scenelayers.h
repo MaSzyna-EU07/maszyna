@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "scene/scenenode.h"
+#include "scene/scenerytext.h"
 
 #include <filesystem>
 #include <limits>
@@ -48,18 +49,6 @@ struct layer_context
 	// reverse of to_local()
 	glm::dvec3 to_world(glm::dvec3 Location) const;
 	bool matches(layer_context const &Other) const;
-};
-
-// location of a piece of text in a scenery file, as byte offsets
-struct source_span
-{
-	std::streamoff begin{-1};
-	std::streamoff end{-1};
-
-	bool valid() const
-	{
-		return begin >= 0 && end > begin;
-	}
 };
 
 // include directive bringing a scenery file into another one
@@ -143,6 +132,14 @@ struct shape_source
 	source_span span;
 	material_handle material{null_handle};
 	bool erased{false}; // the definition goes from the file on save
+};
+
+// node definitions the editor writes all at once for a layer (the catenary): on save the definitions "node ... <kind> ... end<kind>"
+// of these kinds are taken out of the files of the given layers and the given lines go into them instead, like the new definitions
+struct node_blocks
+{
+	std::set<std::string> kinds; // node types, lower case
+	std::map<layer_handle, std::vector<std::string>> lines;
 };
 
 struct save_result
@@ -350,8 +347,10 @@ class node_layers
 
 	// writes changes made in the editor to the scenery files: changed, created and deleted model instances and
 	// memory cells, and layer changes. the files are left intact unless the whole operation can be performed.
-	// Rootstatements: additional statements to place at the end of the scenario file; Statements: the same for other layers
-	save_result save(std::vector<std::string> const &Rootstatements = {}, std::vector<std::string> const &Trailingstatements = {}, std::map<layer_handle, std::vector<std::string>> const &Statements = {});
+	// Rootstatements: additional statements to place at the end of the scenario file
+	// Layerstatements: additional statements to place in the files of specified layers, the same way
+	// Blocks: node definitions written anew as a whole, see node_blocks
+	save_result save(std::vector<std::string> const &Rootstatements = {}, std::vector<std::string> const &Trailingstatements = {}, std::map<layer_handle, std::vector<std::string>> const &Layerstatements = {}, node_blocks const *Blocks = nullptr);
 	std::string check_sources() const;
 
   private:
