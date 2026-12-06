@@ -54,10 +54,10 @@ private:
     std::mutex m_mutex;
     std::string m_directory { "data/" };
     bool m_tablesloaded { false };
-    std::map<std::string, wire_data> m_wires;
-    std::map<std::string, std::map<int, std::vector<double>>> m_spacing;
-    std::map<std::string, std::unique_ptr<network_definition>> m_types; // nullptr = typ błędny, już zgłoszony
-    std::map<std::string, bool> m_reported;
+    std::map<std::string, wire_data, std::less<>> m_wires;
+    std::map<std::string, std::map<int, std::vector<double>>, std::less<>> m_spacing;
+    std::map<std::string, std::unique_ptr<network_definition>, std::less<>> m_types; // nullptr = typ błędny, już zgłoszony
+    std::map<std::string, bool, std::less<>> m_reported;
 };
 
 // wspólny katalog typów

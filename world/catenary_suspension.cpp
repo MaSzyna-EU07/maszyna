@@ -37,7 +37,7 @@ std::string normalize_path( std::string Path ) {
 
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "endsuspension" };
+    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "endsuspension" };
     return keywords.contains( Token );
 }
 
@@ -392,7 +392,7 @@ void checkPoints( EntryReader &entry, suspension const &line ) {
     if( line.has_spread && false == line.has_pole ) { entry.bad( R"("spread" needs a "pole")" ); }
 }
 
-void checkSuspension( EntryReader &entry, suspension &line, std::set<std::string> &names ) {
+void checkSuspension( EntryReader &entry, suspension &line, std::set<std::string, std::less<>> &names ) {
     if( line.has_at || line.has_attach || line.has_rope || line.has_pole ) { checkPoints( entry, line ); }
     else {
         if( line.support.empty() ) { entry.bad( "missing \"support\"" ); }
@@ -404,7 +404,7 @@ void checkSuspension( EntryReader &entry, suspension &line, std::set<std::string
 }
 
 // treść wpisu do endsuspension
-void readSuspension( TokenReader &reader, suspension &line, bool const good, std::set<std::string> &names, suspension_file &output ) {
+void readSuspension( TokenReader &reader, suspension &line, bool const good, std::set<std::string, std::less<>> &names, suspension_file &output ) {
     EntryReader entry { reader, line.name, "endsuspension", good };
     while( entry.nextKey() ) {
         if( false == is_keyword( entry.key ) ) {
@@ -420,7 +420,7 @@ void readSuspension( TokenReader &reader, suspension &line, bool const good, std
 }
 
 // wpis "node <max> <min> <nazwa> <rodzaj> ...", od słowa za "node"
-void readNode( TokenReader &reader, std::set<std::string> &names, suspension_file &output ) {
+void readNode( TokenReader &reader, std::set<std::string, std::less<>> &names, suspension_file &output ) {
     auto const &tokens { reader.tokens };
     auto &index { reader.index };
     suspension entry;
@@ -453,7 +453,7 @@ std::string missingSuspension( chain const &line, std::vector<suspension> const 
 void parse_suspensions( std::vector<std::string> const &Tokens, std::string const &Source, suspension_file &Output, std::vector<std::string> &Errors ) {
 
     TokenReader reader { Tokens, Source, Errors };
-    std::set<std::string> names;
+    std::set<std::string, std::less<>> names;
     auto complete { true };
 
     while( complete && reader.more() ) {
@@ -610,7 +610,7 @@ namespace {
 struct RegistryReader {
     std::string const &filename;
     std::vector<std::string> &errors;
-    std::map<std::string, support_data> &supports;
+    std::map<std::string, support_data, std::less<>> &supports;
     std::string model;
     support_data data;
     bool inside { false };

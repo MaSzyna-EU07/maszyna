@@ -500,7 +500,7 @@ DeviceKeyword const *deviceKeywordOf( std::string_view const word, std::size_t c
 
 // wpisy poza tablicą i urządzeniem
 
-void parseNetwork( Words const &words, std::map<std::string, int> &networks, LineErrors const &errors ) {
+void parseNetwork( Words const &words, std::map<std::string, int, std::less<>> &networks, LineErrors const &errors ) {
     double code;
     if( false == number_of( words[ 3 ], code ) ) { errors.report( "bad network code \"" + words[ 3 ] + "\"" ); return; }
     networks[ words[ 1 ] ] = static_cast<int>( code );
@@ -619,7 +619,7 @@ void parseLever( Words const &words, std::vector<tensioner_lever> &levers, LineE
     levers.push_back( lever );
 }
 
-void parsePart( Words const &words, std::map<std::string, double> &lengths, LineErrors const &errors ) {
+void parsePart( Words const &words, std::map<std::string, double, std::less<>> &lengths, LineErrors const &errors ) {
     if( double value; number_of( words[ 3 ], value ) ) { lengths[ words[ 1 ] ] = value; }
     else { errors.report( "part " + words[ 1 ] + ": bad length" ); }
 }
@@ -662,8 +662,8 @@ struct CatalogParser {
     std::vector<tensioner_pulley> &pulleys;
     std::vector<tensioner_lever> &levers;
     std::vector<tensioner_device> &devices;
-    std::map<std::string, double> &lengths;
-    std::map<std::string, int> &networks;
+    std::map<std::string, double, std::less<>> &lengths;
+    std::map<std::string, int, std::less<>> &networks;
     LineErrors errors;
     tensioner_table *table { nullptr };
     tensioner_device *device { nullptr };

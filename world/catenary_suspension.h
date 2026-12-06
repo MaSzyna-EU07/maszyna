@@ -179,7 +179,7 @@ public:
     std::size_t size() const { return m_supports.size(); }
 
 private:
-    std::map<std::string, support_data> m_supports;
+    std::map<std::string, support_data, std::less<>> m_supports;
 };
 
 } // namespace catenary

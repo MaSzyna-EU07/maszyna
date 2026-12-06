@@ -52,9 +52,9 @@ struct cantilever_part {
     double hook[ 2 ] { 0.0, 0.0 };  // punkt, którym część wisi na uchu uchwytu 4050 (Y, Z w układzie części): uchwyt liny, hak wysięgu 6011
     double end[ 2 ] { 0.0, 0.0 };   // uchwyt liny: punkt mocowania linki (Y, Z w układzie części)
     std::vector<double> holes;      // końcówka odciągu: odległości otworów od osi ucha
-    std::map<std::string, std::pair<double, double>> points; // nazwane punkty modelu (Y, Z w układzie części), np. holder, eye, slide_min
+    std::map<std::string, std::pair<double, double>, std::less<>> points; // nazwane punkty modelu (Y, Z w układzie części), np. holder, eye, slide_min
     std::vector<cantilever_member> members; // zestaw ramion z osobnych modeli: składniki stawiane zamiast samego zestawu
-    std::map<std::string, double> points_x; // składowa X (wzdłuż toru) nazwanych punktów, gdy model ją ma (ramiona 6207/6208: obejma 4210, ucho)
+    std::map<std::string, double, std::less<>> points_x; // składowa X (wzdłuż toru) nazwanych punktów, gdy model ją ma (ramiona 6207/6208: obejma 4210, ucho)
     std::string model;              // inny plik modelu niż numer katalogowy (lina 9832-2 = model linki 4490-00), pusty - jak name
     double girth { 1.0 };           // część rozciągana (linka): skala w poprzek osi (grubsza lina z modelu cieńszej linki)
 };
@@ -91,7 +91,7 @@ struct cantilever_scheme {
                                     // ramion; dolny zaczep ukośnika idzie w górę razem z rurą. Solver bierze najniższe, przy którym
                                     // wysięgnik składa się bez ostrzeżeń (albo z najmniejszą ich liczbą), próbując od najbliższego
     double tube_prefer { 0.0 };     // podniesieniu preferowanemu (np. położeniu ze złożeń)
-    std::map<std::string, std::string> roles; // rola -> część
+    std::map<std::string, std::string, std::less<>> roles; // rola -> część
 };
 
 // ustawienia montażowe, wspólne dla wszystkich schematów
@@ -218,28 +218,28 @@ public:
     cantilever_scheme const *scheme_for_reach( int Card, int Execution, double Reach ) const;
     gantry_mast const *mast( std::string const &Name ) const;
     gantry_beam const *beam( std::string const &Name ) const;
-    std::map<std::string, gantry_mast> const &masts() const { return m_masts; }
-    std::map<std::string, gantry_beam> const &beams() const { return m_beams; }
+    std::map<std::string, gantry_mast, std::less<>> const &masts() const { return m_masts; }
+    std::map<std::string, gantry_beam, std::less<>> const &beams() const { return m_beams; }
     // katalog modeli części względem katalogu modeli symulatora, z ukośnikiem na końcu (wpis "models" w pliku danych)
     std::string const &models() const { return m_models; }
     std::size_t part_count() const { return m_parts.size(); }
     std::size_t scheme_count() const { return m_schemes.size(); }
     std::size_t registration_count() const { return m_registrations.size(); }
     std::map<std::pair<int, int>, cantilever_scheme> const &schemes() const { return m_schemes; }
-    std::map<std::string, cantilever_part> const &parts() const { return m_parts; }
-    std::map<std::string, cantilever_pole> const &poles() const { return m_poles; }
+    std::map<std::string, cantilever_part, std::less<>> const &parts() const { return m_parts; }
+    std::map<std::string, cantilever_pole, std::less<>> const &poles() const { return m_poles; }
     cantilever_rules rules;
 
 private:
     std::string m_models { "siec_trakcyjna/components/" };
-    std::map<std::string, cantilever_part> m_parts;
-    std::map<std::string, cantilever_registration> m_registrations;
+    std::map<std::string, cantilever_part, std::less<>> m_parts;
+    std::map<std::string, cantilever_registration, std::less<>> m_registrations;
     std::map<std::pair<int, int>, cantilever_scheme> m_schemes;
-    std::map<std::string, cantilever_pole> m_poles;
-    std::map<std::string, cantilever_mount> m_mounts;
-    std::map<std::string, cantilever_assembly> m_assemblies;
-    std::map<std::string, gantry_mast> m_masts;
-    std::map<std::string, gantry_beam> m_beams;
+    std::map<std::string, cantilever_pole, std::less<>> m_poles;
+    std::map<std::string, cantilever_mount, std::less<>> m_mounts;
+    std::map<std::string, cantilever_assembly, std::less<>> m_assemblies;
+    std::map<std::string, gantry_mast, std::less<>> m_masts;
+    std::map<std::string, gantry_beam, std::less<>> m_beams;
 };
 
 // punkt w płaszczyźnie wysięgnika
@@ -252,7 +252,7 @@ struct cantilever_input {
     cantilever_point steady_mount;      // zaczep izolatora wysięgu pomocniczego; tylko dla schematów z trzema zaczepami
     cantilever_point messenger;         // oś liny nośnej
     std::map<std::string, std::string> overrides; // podmiany części: rola -> część
-    std::map<std::string, cantilever_point> points; // dodatkowe punkty wejściowe dla sposobu składania (nazwa -> punkt)
+    std::map<std::string, cantilever_point, std::less<>> points; // dodatkowe punkty wejściowe dla sposobu składania (nazwa -> punkt)
 };
 
 // nominalne dane podwieszenia: zaczepy na wysokościach ze schematu, w odległości Reach od osi przewodów,
@@ -278,7 +278,7 @@ struct cantilever_result {
     double stay_gap { 0.0 };            // odstęp uchwytu odciągu od uchwytu głównego wzdłuż ukośnika
     double steady_overhang { 0.0 };     // ile wysięgu pomocniczego wystaje za osią obejmy linki
     double cord_length { 0.0 };         // długość linki między zaczepami
-    std::map<std::string, double> values; // wartości nazwane przez klocki (np. "strut.overhang", "stay_clamp.hole")
+    std::map<std::string, double, std::less<>> values; // wartości nazwane przez klocki (np. "strut.overhang", "stay_clamp.hole")
     cantilever_placement const *find( std::string const &Role ) const;
 };
 
@@ -298,8 +298,8 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
 // szyny; mocowanie z listy Shared idzie na podaną wysokość jako połówka mocowania dwustronnego (bez tyłu; role z Nuts dostają
 // połówkę z nakrętkami, czyli "twin" mocowania). Wysokości wyliczone przez solver trafiają do Result.values jako "mount.<rola>".
 struct cantilever_umbrella {
-    std::map<std::string, double> shared;   // rola mocowania -> wspólna wysokość osi śrub nad główką szyny
-    std::set<std::string> nuts;             // role mocowań, które po tej stronie są połówką z nakrętkami
+    std::map<std::string, double, std::less<>> shared;   // rola mocowania -> wspólna wysokość osi śrub nad główką szyny
+    std::set<std::string, std::less<>> nuts;             // role mocowań, które po tej stronie są połówką z nakrętkami
     bool pole { true };                     // czy stawiać słup (stawia go tylko jedna strona)
     // wysięgniki rozstawione: oba po tej samej stronie słupa, na konsolach (konsola słupa), mocowania -06 na wspólnych
     // wysokościach z shared; płaszczyzna wysięgnika przechodzi przez punkt mocowania na konsoli, oś słupa leży w X = ConsoleX

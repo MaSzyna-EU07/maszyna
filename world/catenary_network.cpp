@@ -130,8 +130,8 @@ namespace {
 
 // tabele przewodów i rozstawu wieszaków, z których korzysta opis typu
 struct TypeTables {
-    std::map<std::string, wire_data> const &wires;
-    std::map<std::string, std::map<int, std::vector<double>>> const &spacing;
+    std::map<std::string, wire_data, std::less<>> const &wires;
+    std::map<std::string, std::map<int, std::vector<double>>, std::less<>> const &spacing;
 };
 
 // wpisy pliku typu sieci i opis typu składany z nich; błędy idą do Report
@@ -255,7 +255,7 @@ private:
     std::string const &filename;
     TypeTables tables;
     std::function<void( std::string const & )> report;
-    std::map<std::string, std::string> values;
+    std::map<std::string, std::string, std::less<>> values;
     bool good { true };
 };
 

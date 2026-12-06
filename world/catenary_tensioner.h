@@ -94,7 +94,7 @@ struct tensioner_pulley {
 
 struct tensioner_lever {
     std::string name;
-    std::map<std::string, std::pair<double, double>> holes; // nazwa otworu -> (wzdłuż osi od otworu I, odsunięcie w bok)
+    std::map<std::string, std::pair<double, double>, std::less<>> holes; // nazwa otworu -> (wzdłuż osi od otworu I, odsunięcie w bok)
 };
 
 // część liniowa w łańcuchu
@@ -242,7 +242,7 @@ public:
     tensioner_lever const *lever( std::string const &Name ) const;
     tensioner_device const *device( std::string const &Name ) const;
     std::vector<tensioner_device> const &devices() const { return m_devices; }
-    std::map<std::string, double> const &part_lengths() const { return m_lengths; } // długości części liniowych (pręt)
+    std::map<std::string, double, std::less<>> const &part_lengths() const { return m_lengths; } // długości części liniowych (pręt)
     // numer typu sieci dla urządzeń: sieć bez własnych danych bierze dane innej (wpis "network <symbol> as <kod>"), inaczej jej kod
     int code_for( std::string const &Symbol, int Code ) const;
 
@@ -252,8 +252,8 @@ private:
     std::vector<tensioner_pulley> m_pulleys;
     std::vector<tensioner_lever> m_levers;
     std::vector<tensioner_device> m_devices;
-    std::map<std::string, double> m_lengths;
-    std::map<std::string, int> m_networks;
+    std::map<std::string, double, std::less<>> m_lengths;
+    std::map<std::string, int, std::less<>> m_networks;
 };
 
 struct tensioner_input {

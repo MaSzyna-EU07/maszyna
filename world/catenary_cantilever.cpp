@@ -89,8 +89,8 @@ void roll_quarter( cantilever_placement &Placement ) {
     std::ranges::copy( rolled, std::begin( Placement.rotation ) );
 }
 
-std::set<std::string> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly" };
-std::set<std::string> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly" };
+std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly" };
+std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly" };
 
 // opis argumentów klocka sposobu składania; nullptr dla nieznanego
 std::string const *step_signature( std::string const &Op );
@@ -216,7 +216,7 @@ bool partKey( TokenReader &reader, cantilever_part &part, std::string const &key
     return true;
 }
 
-void parsePart( TokenReader &reader, std::map<std::string, cantilever_part> &parts ) {
+void parsePart( TokenReader &reader, std::map<std::string, cantilever_part, std::less<>> &parts ) {
     if( false == reader.more() ) { reader.report( "", "\"part\" without a name" ); return; }
     cantilever_part part;
     part.name = reader.next();
@@ -243,7 +243,7 @@ bool registrationKey( TokenReader &reader, cantilever_registration &registration
     return true;
 }
 
-void parseRegistration( TokenReader &reader, std::map<std::string, cantilever_registration> &registrations ) {
+void parseRegistration( TokenReader &reader, std::map<std::string, cantilever_registration, std::less<>> &registrations ) {
     if( false == reader.more() ) { reader.report( "", "\"registration\" without a name" ); return; }
     cantilever_registration registration;
     registration.name = reader.next();
@@ -320,7 +320,7 @@ bool poleKey( TokenReader &reader, cantilever_pole &pole, std::string const &key
     return true;
 }
 
-void parsePole( TokenReader &reader, std::map<std::string, cantilever_pole> &poles ) {
+void parsePole( TokenReader &reader, std::map<std::string, cantilever_pole, std::less<>> &poles ) {
     if( false == reader.more() ) { reader.report( "", "\"pole\" without a name" ); return; }
     cantilever_pole pole;
     pole.name = reader.next();
@@ -345,7 +345,7 @@ bool mountKey( TokenReader &reader, cantilever_mount &mount, std::string const &
     return true;
 }
 
-void parseMount( TokenReader &reader, std::map<std::string, cantilever_mount> &mounts ) {
+void parseMount( TokenReader &reader, std::map<std::string, cantilever_mount, std::less<>> &mounts ) {
     if( false == reader.more() ) { reader.report( "", "\"mount\" without a name" ); return; }
     cantilever_mount mount;
     mount.name = reader.next();
@@ -397,7 +397,7 @@ cantilever_pole gantryPole( gantry_mast const &mast ) {
 }
 
 // konstrukcje bramek: mast <nazwa> model … endmast, beam <nazwa> model … endbeam
-void parseMast( TokenReader &reader, std::map<std::string, gantry_mast> &masts, std::map<std::string, cantilever_pole> &poles ) {
+void parseMast( TokenReader &reader, std::map<std::string, gantry_mast, std::less<>> &masts, std::map<std::string, cantilever_pole, std::less<>> &poles ) {
     if( false == reader.more() ) { reader.report( "", "\"mast\" without a name" ); return; }
     gantry_mast mast;
     mast.name = reader.next();
@@ -419,7 +419,7 @@ bool beamKey( TokenReader &reader, gantry_beam &beam, std::string const &key, bo
     return true;
 }
 
-void parseBeam( TokenReader &reader, std::map<std::string, gantry_beam> &beams ) {
+void parseBeam( TokenReader &reader, std::map<std::string, gantry_beam, std::less<>> &beams ) {
     if( false == reader.more() ) { reader.report( "", "\"beam\" without a name" ); return; }
     gantry_beam beam;
     beam.name = reader.next();
@@ -491,7 +491,7 @@ BlockState readSteps( TokenReader &reader, std::string const &entry, cantilever_
     return state;
 }
 
-void parseAssembly( TokenReader &reader, std::map<std::string, cantilever_assembly> &assemblies ) {
+void parseAssembly( TokenReader &reader, std::map<std::string, cantilever_assembly, std::less<>> &assemblies ) {
     if( false == reader.more() ) { reader.report( "", "\"assembly\" without a name" ); return; }
     cantilever_assembly assembly;
     assembly.name = reader.next();
@@ -533,8 +533,8 @@ void parseRules( TokenReader &reader, cantilever_rules &rules ) {
 }
 
 // spójność: schemat ma wskazywać istniejące części i zestaw ramion
-void checkSchemes( TokenReader const &reader, std::map<std::pair<int, int>, cantilever_scheme> const &schemes, std::map<std::string, cantilever_registration> const &registrations,
-    std::map<std::string, cantilever_assembly> const &assemblies, std::map<std::string, cantilever_part> const &parts ) {
+void checkSchemes( TokenReader const &reader, std::map<std::pair<int, int>, cantilever_scheme> const &schemes, std::map<std::string, cantilever_registration, std::less<>> const &registrations,
+    std::map<std::string, cantilever_assembly, std::less<>> const &assemblies, std::map<std::string, cantilever_part, std::less<>> const &parts ) {
     for( auto const &scheme : std::views::values( schemes ) ) {
         auto const entry { std::format( "scheme \"{} {}\"", scheme.card, scheme.execution ) };
         if( false == scheme.registration.empty() && !registrations.contains( scheme.registration ) ) { reader.report( entry, "unknown registration \"" + scheme.registration + "\"" ); }
@@ -546,7 +546,7 @@ void checkSchemes( TokenReader const &reader, std::map<std::pair<int, int>, cant
 }
 
 // spójność: składniki zestawów ramion mają być częściami katalogu
-void checkMembers( TokenReader const &reader, std::map<std::string, cantilever_part> const &parts ) {
+void checkMembers( TokenReader const &reader, std::map<std::string, cantilever_part, std::less<>> const &parts ) {
     for( auto const &[ partName, part ] : parts ) {
         for( auto const &member : part.members ) {
             if( !parts.contains( member.part ) ) { reader.report( "part \"" + partName + "\"", "member uses unknown part \"" + member.part + "\"" ); }
@@ -735,7 +735,7 @@ bool is_name( std::string const &Text ) {
 
 // rodzaje argumentów klocków: n nazwa nowego symbolu, p punkt (nazwa albo <człon>@<wyrażenie>), l człon, e wyrażenie,
 // E wyrażenie albo "-", r rola (z ? na początku: opcjonalna), R rola albo "-", d kierunek, a oś spoczynkowa części, i liczba całkowita
-std::map<std::string, std::string> const step_arguments {
+std::map<std::string, std::string, std::less<>> const step_arguments {
     { "point", "np" }, { "shift", "npee" }, { "side", "nlee" }, { "line", "np" }, { "hang", "rpp" },
     { "tangent", "nppen" }, { "level", "lnpe" }, { "project", "lnpee" }, { "limit", "lnee" }, { "window", "lnEE" },
     { "chain", "lnpeernEEE" }, { "place", "rpda" }, { "roll", "rR" }, { "stretch", "rppa" }, { "registration", "" },
@@ -799,7 +799,7 @@ struct line {
     vec2 origin;
     vec2 direction;
     vec2 normal;                        // prostopadła skierowana w górę
-    std::map<std::string, double> stations;
+    std::map<std::string, double, std::less<>> stations;
     vec2 at( double const Distance ) const { return origin + direction * Distance; }
 };
 
@@ -2157,7 +2157,7 @@ private:
 
     void execute( cantilever_step const &Step ) {
         using Handler = void ( assembler::* )( std::vector<std::string> const & );
-        static std::map<std::string, Handler> const handlers {
+        static std::map<std::string, Handler, std::less<>> const handlers {
             { "point", &assembler::stepPoint }, { "shift", &assembler::stepShift }, { "side", &assembler::stepSide }, { "line", &assembler::stepLine },
             { "hang", &assembler::stepHang }, { "hangat", &assembler::stepHangat }, { "hangto", &assembler::stepHangto }, { "tangent", &assembler::stepTangent },
             { "level", &assembler::stepLevel }, { "across", &assembler::stepAcross }, { "project", &assembler::stepProject }, { "limit", &assembler::stepLimit },
@@ -2177,8 +2177,8 @@ private:
     cantilever_registration const *m_registration;
     cantilever_result &m_result;
     std::string m_label;
-    std::map<std::string, vec2> m_points;
-    std::map<std::string, line> m_lines;
+    std::map<std::string, vec2, std::less<>> m_points;
+    std::map<std::string, line, std::less<>> m_lines;
 
 public:
     // kierunek członu, gdy istnieje (do wyników zgodnych z dawnym solverem)
@@ -2311,7 +2311,7 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
 namespace {
 bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
     double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
-    std::map<std::string, cantilever_point> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result );
+    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result );
 }
 
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
@@ -2340,7 +2340,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
 
     FirstSide.shared.clear(); FirstSide.nuts.clear();
     SecondSide.shared.clear(); SecondSide.nuts.clear();
-    std::map<std::string, std::string const *> const roles { { "stay", &Pole.stay }, { "strut", &Pole.strut }, { "steady", &Pole.steady } };
+    std::map<std::string, std::string const *, std::less<>> const roles { { "stay", &Pole.stay }, { "strut", &Pole.strut }, { "steady", &Pole.steady } };
     auto const height = [ & ]( cantilever_result const &Result, std::string const &Role, double &Height ) {
         if( auto const *mount { Catalog.mount( *roles.at( Role ) ) }; mount == nullptr || mount->twin.empty() ) { return false; }
         auto const found { Result.values.find( "mount." + Role ) };
@@ -2389,7 +2389,7 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
         scheme.tube_steps.clear();
         scheme.tube_prefer = 0.0;
         scheme.mount_strut += Raise - Scheme.tube_prefer;
-        std::map<std::string, cantilever_point> points;
+        std::map<std::string, cantilever_point, std::less<>> points;
         if( registration != nullptr && Raise != 0.0 ) { points[ "registration" ] = { registration->clamp, registration->tube + Raise }; }
         return solve_on_pole_once( Catalog, scheme, Pole, Distance, RailHead, Messenger, Overrides, points, Umbrella, Attempt ); } );
 }
@@ -2406,7 +2406,7 @@ public:
           // oś słupa wzdłuż toru: przy wysięgnikach rozstawionych przesunięta od płaszczyzny wysięgnika
           poleX( Umbrella.spread ? Umbrella.console_x : 0.0 ) {}
 
-    bool solve( cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides, std::map<std::string, cantilever_point> const &Points ) {
+    bool solve( cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides, std::map<std::string, cantilever_point, std::less<>> const &Points ) {
         if( false == findConsoles() ) { return false; }
         auto const *strut { mountPart( onConsole( pole.strut ), "strut" ) };
         auto const *stay { mountPart( onConsole( pole.stay ), "stay" ) };
@@ -2640,15 +2640,15 @@ private:
     std::string label;
     bool steadyOnly;
     double poleX;
-    std::map<std::string, cantilever_mount const *> consoles;
+    std::map<std::string, cantilever_mount const *, std::less<>> consoles;
     std::vector<cantilever_placement> poleParts;
     std::vector<std::string> notes;
-    std::map<std::string, double> heights;
+    std::map<std::string, double, std::less<>> heights;
 };
 
 bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
     double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
-    std::map<std::string, cantilever_point> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
+    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
     Result = cantilever_result();
     PoleSide side { Catalog, Scheme, Pole, Distance, RailHead, Umbrella, Result };
