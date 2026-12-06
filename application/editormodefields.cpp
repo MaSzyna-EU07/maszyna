@@ -404,97 +404,104 @@ void editor_mode::render_waves_options()
 	item_tooltip("Metres inside the outline over which the waves grow from nothing, so the ground around meets the surface without a step");
 }
 
-bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
+namespace
 {
-	if (Outline.size() < 3 || (std::abs(m_waves.height) < 0.001f && m_waves.roughness < 0.001f))
-		return false;
-	auto const waves{m_waves};
-	glm::dvec2 low{std::numeric_limits<double>::max()};
-	glm::dvec2 high{-std::numeric_limits<double>::max()};
-	for (auto const &point : Outline)
+// whether the point is within the outline, and how far it is from its edge
+bool insideBy(std::vector<glm::dvec2> const &outline, glm::dvec2 const &point, double &distance)
+{
+	bool inside{false};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++)
 	{
-		low = glm::min(low, point);
-		high = glm::max(high, point);
+		auto const &a{outline[i]};
+		auto const &b{outline[j]};
+		if ((a.y > point.y) != (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x)
+			inside = !inside;
+		auto const run{b - a};
+		auto const run2{glm::dot(run, run)};
+		auto const t{run2 > 1e-12 ? std::clamp(glm::dot(point - a, run) / run2, 0.0, 1.0) : 0.0};
+		nearest = std::min(nearest, glm::length(point - (a + run * t)));
 	}
-	auto const centre{(low + high) * 0.5};
-	auto const radians{glm::radians(static_cast<double>(waves.angle))};
-	glm::dvec2 const along{std::cos(radians), std::sin(radians)};
-	glm::dvec2 const across{-along.y, along.x};
-	auto const length{std::max(0.5, static_cast<double>(waves.length))};
-	auto const variation{std::clamp(static_cast<double>(waves.variation), 0.0, 1.0)};
-	auto const edge{std::max(0.0, static_cast<double>(waves.edge))};
-	// for the hollow: how far in the middle of it is, the most distance from the edge found in the outline
+	distance = nearest;
+	return inside;
+}
+
+// for the hollow: how far in the middle of it is, the most distance from the edge found in the outline, the edge at least
+double deepestInside(std::vector<glm::dvec2> const &outline, glm::dvec2 const &low, glm::dvec2 const &high, double const edge)
+{
 	double deepest{edge};
-	auto const inside_by = [&](glm::dvec2 const &Point, double &Distance) {
-		bool inside{false};
-		auto nearest{std::numeric_limits<double>::max()};
-		for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
-		{
-			auto const &a{Outline[i]};
-			auto const &b{Outline[j]};
-			if ((a.y > Point.y) != (b.y > Point.y) && Point.x < (b.x - a.x) * (Point.y - a.y) / (b.y - a.y) + a.x)
-				inside = !inside;
-			auto const run{b - a};
-			auto const run2{glm::dot(run, run)};
-			auto const t{run2 > 1e-12 ? std::clamp(glm::dot(Point - a, run) / run2, 0.0, 1.0) : 0.0};
-			nearest = std::min(nearest, glm::length(Point - (a + run * t)));
-		}
-		Distance = nearest;
-		return inside;
-	};
-	if (waves.kind == terrain_waves::hollow)
+	// a coarse look for the middle, every few metres
+	auto const step{std::max(1.0, std::max(high.x - low.x, high.y - low.y) / 60.0)};
+	auto const rows{static_cast<int>(std::floor((high.y - low.y) / step))};
+	auto const columns{static_cast<int>(std::floor((high.x - low.x) / step))};
+	for (int row = 0; row <= rows; ++row)
+		for (int column = 0; column <= columns; ++column)
+			if (double distance; insideBy(outline, {low.x + column * step, low.y + row * step}, distance))
+				deepest = std::max(deepest, distance);
+	return deepest;
+}
+
+// the waves of the ground within an outline, as apply_waves works them out of the settings before it reshapes the terrain,
+// and the height they move a point of the terrain by. Waves: editor_mode::terrain_waves
+template <typename Waves> struct WaveShaper
+{
+	Waves waves;
+	std::vector<glm::dvec2> const &outline;
+	glm::dvec2 centre;
+	glm::dvec2 along;
+	glm::dvec2 across;
+	double length;
+	double variation;
+	double edge;
+	double deepest;
+	double sharp;
+	double steps;
+	double rough;
+	double half;
+
+	double shape(glm::dvec2 const &point) const
 	{
-		// a coarse look for the middle, every few metres
-		auto const step{std::max(1.0, std::max(high.x - low.x, high.y - low.y) / 60.0)};
-		auto const rows{static_cast<int>(std::floor((high.y - low.y) / step))};
-		auto const columns{static_cast<int>(std::floor((high.x - low.x) / step))};
-		for (int row = 0; row <= rows; ++row)
-			for (int column = 0; column <= columns; ++column)
-				if (double distance; inside_by({low.x + column * step, low.y + row * step}, distance))
-					deepest = std::max(deepest, distance);
-	}
-	auto const shape = [&](glm::dvec2 const &Point) -> double {
-		auto const u{glm::dot(Point - centre, across)}; // across the furrows and the ridges
-		auto const v{glm::dot(Point - centre, along)};
+		auto const u{glm::dot(point - centre, across)}; // across the furrows and the ridges
+		auto const v{glm::dot(point - centre, along)};
 		switch (waves.kind)
 		{
-		case terrain_waves::hills:
-			return wave_fractal(Point.x / length, Point.y / length, variation > 0.0 ? 3 : 1) * 2.0 - 1.0;
-		case terrain_waves::furrows:
+		case Waves::hills:
+			return wave_fractal(point.x / length, point.y / length, variation > 0.0 ? 3 : 1) * 2.0 - 1.0;
+		case Waves::furrows:
 		{
 			// the furrows wander a little sideways and change their depth along the field
 			auto const wander{(wave_noise(v / (length * 12.0), u / (length * 40.0)) - 0.5) * length * variation};
 			auto const depth{1.0 - variation * 0.5 * wave_noise(v / (length * 8.0) + 3.1, u / (length * 8.0))};
 			return std::sin(glm::two_pi<double>() * (u + wander) / length) * depth;
 		}
-		case terrain_waves::bumps:
+		case Waves::bumps:
 		{
-			auto const n{wave_fractal(Point.x / length, Point.y / length, 2)};
+			auto const n{wave_fractal(point.x / length, point.y / length, 2)};
 			auto const threshold{0.55 - 0.15 * variation};
 			auto const t{std::clamp((n - threshold) / (1.0 - threshold), 0.0, 1.0)};
 			return t * t * 2.0; // 0..2 of the half height: the ground between the bumps stays as it is
 		}
-		case terrain_waves::waves:
+		case Waves::waves:
 		{
 			auto const shift{(wave_noise(v / (length * 3.0), 0.37) - 0.5) * length * variation};
 			auto const size{1.0 - variation * 0.6 * wave_noise(u / (length * 2.0), v / (length * 2.0) + 5.7)};
 			return std::sin(glm::two_pi<double>() * (u + shift) / length) * size;
 		}
-		case terrain_waves::grid:
+		case Waves::grid:
 		{
 			auto const shift{(wave_noise(u / (length * 4.0), v / (length * 4.0) + 1.3) - 0.5) * length * variation};
 			auto const a{std::sin(glm::two_pi<double>() * (u + shift) / length)};
 			auto const b{std::sin(glm::two_pi<double>() * (v - shift) / length)};
 			return a * b;
 		}
-		case terrain_waves::strips:
+		case Waves::strips:
 		{
 			// strips of about the length across, each of its own height, the banks between them as steep as the sharpness
 			auto const width{length * (1.0 + variation * 0.6 * (wave_noise(v / (length * 10.0), 2.9) - 0.5))};
 			auto const place{u / width};
 			auto const strip{std::floor(place)};
 			auto const in{place - strip};
-			auto const level = [&](double const S) { return wave_noise(S * 0.731 + 0.17, 4.4) * 2.0 - 1.0; };
+			auto const level = [](double const S) { return wave_noise(S * 0.731 + 0.17, 4.4) * 2.0 - 1.0; };
 			auto const bank{0.5 * (0.35 - 0.3 * static_cast<double>(waves.sharpness))}; // share of the strip each side of the edge
 			auto const here{level(strip)};
 			if (in < bank)
@@ -514,28 +521,28 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 		default:
 			return 0.0;
 		}
-	};
+	}
+
 	// the cross-section of a wave: the value -1..1 of the shape bent to the profile chosen
-	auto const sharp{std::clamp(static_cast<double>(waves.sharpness), 0.0, 1.0)};
-	auto const steps{static_cast<double>(std::clamp(waves.steps, 2, 12))};
-	auto const profile = [&](double S) -> double {
-		S = std::clamp(S, -1.0, 1.0);
+	double profile(double s) const
+	{
+		s = std::clamp(s, -1.0, 1.0);
 		switch (waves.shape)
 		{
-		case terrain_waves::ridges:
-		case terrain_waves::valleys:
+		case Waves::ridges:
+		case Waves::valleys:
 		{
 			// the sine straightened into a triangle (straight sides, corners at the top and the bottom) as far as it's sharp,
 			// then the valleys widened under pointed ridges, or the other way round
-			auto const triangle{std::asin(S) * 2.0 / glm::pi<double>()};
-			auto const t{(S + (triangle - S) * sharp) * 0.5 + 0.5};
+			auto const triangle{std::asin(s) * 2.0 / glm::pi<double>()};
+			auto const t{(s + (triangle - s) * sharp) * 0.5 + 0.5};
 			auto const power{1.0 + 2.0 * sharp};
-			auto const bent{waves.shape == terrain_waves::ridges ? std::pow(t, power) : 1.0 - std::pow(1.0 - t, power)};
+			auto const bent{waves.shape == Waves::ridges ? std::pow(t, power) : 1.0 - std::pow(1.0 - t, power)};
 			return bent * 2.0 - 1.0;
 		}
-		case terrain_waves::terraces:
+		case Waves::terraces:
 		{
-			auto const q{(S * 0.5 + 0.5) * steps};
+			auto const q{(s * 0.5 + 0.5) * steps};
 			auto const step{std::floor(q)};
 			auto const in{q - step};
 			// the ramp between the flat steps narrows with the sharpness
@@ -544,33 +551,35 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 			t = t * t * (3.0 - 2.0 * t);
 			return std::clamp((step + t) / steps, 0.0, 1.0) * 2.0 - 1.0;
 		}
-		case terrain_waves::plateaus:
+		case Waves::plateaus:
 		{
 			// cut flat above and below: the sides steeper the sharper
 			auto const gain{1.0 + sharp * 6.0};
-			return std::tanh(S * gain) / std::tanh(gain);
+			return std::tanh(s * gain) / std::tanh(gain);
 		}
 		default:
-			return S;
+			return s;
 		}
-	};
-	auto const rough{std::clamp(static_cast<double>(waves.roughness), 0.0, 1.0)};
-	auto const shaped = [&](glm::dvec2 const &Point) -> double {
+	}
+
+	double shaped(glm::dvec2 const &point) const
+	{
 		double value;
-		if (waves.kind == terrain_waves::bumps)
-			value = profile(shape(Point) - 1.0) + 1.0; // the bumps stand on untouched ground: shaped from -1 up
-		else if (waves.kind == terrain_waves::strips)
-			value = shape(Point); // the strips have their own banks
+		if (waves.kind == Waves::bumps)
+			value = profile(shape(point) - 1.0) + 1.0; // the bumps stand on untouched ground: shaped from -1 up
+		else if (waves.kind == Waves::strips)
+			value = shape(point); // the strips have their own banks
 		else
-			value = profile(shape(Point));
+			value = profile(shape(point));
 		return value;
-	};
-	auto const half{static_cast<double>(waves.height) * 0.5};
+	}
+
 	// a grid point every 5 m can't carry waves of 3 m or clods: the chunks under the surface made as fine as they have to be
 	// (the shortest wave three points, a clod of 3 m every metre), never coarser than they are
+	float spacingNeeded() const
 	{
 		auto finest{5.0};
-		if (waves.kind != terrain_waves::hollow && std::abs(waves.height) >= 0.001f)
+		if (waves.kind != Waves::hollow && std::abs(waves.height) >= 0.001f)
 			finest = std::min(finest, length / 3.0);
 		if (rough > 0.0)
 			finest = std::min(finest, 1.0);
@@ -578,49 +587,108 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 		for (auto const spacing : heightmap::spacings)
 			if (spacing <= finest + 1e-6)
 				target = spacing;
-		auto const first{heightmap::chunk_at(low.x, low.y)};
-		auto const last{heightmap::chunk_at(high.x, high.y)};
-		bool finer{false};
-		for (int cx = std::min(first.first, last.first); cx <= std::max(first.first, last.first); ++cx)
-			for (int cz = std::min(first.second, last.second); cz <= std::max(first.second, last.second); ++cz)
-			{
-				auto const centre{heightmap::chunk_corner({cx, cz}) + glm::dvec2{heightmap::chunk_size * 0.5}};
-				auto const *chunk{m_streamer.terrain_at(centre.x, centre.y)};
-				if (chunk != nullptr && chunk->data().spacing() > target + 1e-3 && m_streamer.spacing(cx, cz, target))
-					finer = true;
-			}
-		if (finer)
-		{
-			// as after Point spacing: the tiles of the ground made from the old grid
-			forget_ground_in(heightmap::chunk_corner(first), heightmap::chunk_corner(last) + glm::dvec2{heightmap::chunk_size});
-		}
+		return target;
 	}
-	return m_streamer.reshape(low, high, [&](double const X, double const Z, float &Height) {
-		glm::dvec2 const point{X, Z};
+
+	// the height of the terrain at x, z moved by the waves; false where they leave it as it is
+	bool raise(double const x, double const z, float &height) const
+	{
+		glm::dvec2 const point{x, z};
 		double distance;
-		if (false == inside_by(point, distance))
+		if (false == insideBy(outline, point, distance))
 			return false;
 		auto fade{edge > 0.0 ? std::clamp(distance / edge, 0.0, 1.0) : 1.0};
 		fade = fade * fade * (3.0 - 2.0 * fade);
 		double offset;
-		if (waves.kind == terrain_waves::hollow)
+		if (waves.kind == Waves::hollow)
 		{
 			// lowered most in the middle, a smooth bowl to the edge, a little uneven
 			auto t{std::clamp(distance / std::max(deepest, 0.5), 0.0, 1.0)};
 			t = t * t * (3.0 - 2.0 * t);
-			auto const uneven{1.0 + variation * 0.3 * (wave_noise(X / 10.0, Z / 10.0) * 2.0 - 1.0)};
+			auto const uneven{1.0 + variation * 0.3 * (wave_noise(x / 10.0, z / 10.0) * 2.0 - 1.0)};
 			offset = -static_cast<double>(waves.height) * t * uneven;
 		}
 		else
 			offset = shaped(point) * half * fade;
 		// clods and hummocks of about 3 m, up to 20 cm, whatever the waves (the grid made a point a metre for them)
 		if (rough > 0.0)
-			offset += (wave_fractal(X / 3.0 + 17.0, Z / 3.0 - 5.0, 3) * 2.0 - 1.0) * 0.2 * rough * fade;
+			offset += (wave_fractal(x / 3.0 + 17.0, z / 3.0 - 5.0, 3) * 2.0 - 1.0) * 0.2 * rough * fade;
 		if (std::abs(offset) < 1e-4)
 			return false;
-		Height += static_cast<float>(offset);
+		height += static_cast<float>(offset);
 		return true;
-	});
+	}
+};
+
+// the waves as the settings have them, within the outline whose box is low..high
+template <typename Waves> WaveShaper<Waves> waveShaper(Waves const &waves, std::vector<glm::dvec2> const &outline, glm::dvec2 const &low, glm::dvec2 const &high)
+{
+	auto const centre{(low + high) * 0.5};
+	auto const radians{glm::radians(static_cast<double>(waves.angle))};
+	glm::dvec2 const along{std::cos(radians), std::sin(radians)};
+	glm::dvec2 const across{-along.y, along.x};
+	auto const length{std::max(0.5, static_cast<double>(waves.length))};
+	auto const variation{std::clamp(static_cast<double>(waves.variation), 0.0, 1.0)};
+	auto const edge{std::max(0.0, static_cast<double>(waves.edge))};
+	// for the hollow: how far in the middle of it is, the most distance from the edge found in the outline
+	double deepest{edge};
+	if (waves.kind == Waves::hollow)
+		deepest = deepestInside(outline, low, high, edge);
+	auto const sharp{std::clamp(static_cast<double>(waves.sharpness), 0.0, 1.0)};
+	auto const steps{static_cast<double>(std::clamp(waves.steps, 2, 12))};
+	auto const rough{std::clamp(static_cast<double>(waves.roughness), 0.0, 1.0)};
+	auto const half{static_cast<double>(waves.height) * 0.5};
+	return {.waves = waves,
+	        .outline = outline,
+	        .centre = centre,
+	        .along = along,
+	        .across = across,
+	        .length = length,
+	        .variation = variation,
+	        .edge = edge,
+	        .deepest = deepest,
+	        .sharp = sharp,
+	        .steps = steps,
+	        .rough = rough,
+	        .half = half};
+}
+
+// the chunks from first to last made as fine as the target where they're coarser; true if any was
+bool refineChunks(terrain_streamer &streamer, heightmap::chunk_key const &first, heightmap::chunk_key const &last, float const target)
+{
+	bool finer{false};
+	for (int cx = std::min(first.first, last.first); cx <= std::max(first.first, last.first); ++cx)
+		for (int cz = std::min(first.second, last.second); cz <= std::max(first.second, last.second); ++cz)
+		{
+			auto const centre{heightmap::chunk_corner({cx, cz}) + glm::dvec2{heightmap::chunk_size * 0.5}};
+			auto const *chunk{streamer.terrain_at(centre.x, centre.y)};
+			if (chunk != nullptr && chunk->data().spacing() > target + 1e-3 && streamer.spacing(cx, cz, target))
+				finer = true;
+		}
+	return finer;
+}
+} // namespace
+
+bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
+{
+	if (Outline.size() < 3 || (std::abs(m_waves.height) < 0.001f && m_waves.roughness < 0.001f))
+		return false;
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
+	for (auto const &point : Outline)
+	{
+		low = glm::min(low, point);
+		high = glm::max(high, point);
+	}
+	auto const shaper{waveShaper(m_waves, Outline, low, high)};
+	auto const first{heightmap::chunk_at(low.x, low.y)};
+	auto const last{heightmap::chunk_at(high.x, high.y)};
+	if (refineChunks(m_streamer, first, last, shaper.spacingNeeded()))
+	{
+		// as after Point spacing: the tiles of the ground made from the old grid
+		forget_ground_in(heightmap::chunk_corner(first), heightmap::chunk_corner(last) + glm::dvec2{heightmap::chunk_size});
+	}
+	return m_streamer.reshape(low, high, [&shaper](double const X, double const Z, float &Height) { return shaper.raise(X, Z, Height); });
 }
 
 bool editor_mode::paint_patch(heightmap::surface_patch const &Patch)
