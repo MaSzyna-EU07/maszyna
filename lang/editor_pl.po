@@ -21848,3 +21848,6 @@ msgstr "Poprzedni słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: tam mocn
 
 msgid "As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"
 msgstr "Jako koniec linii ten słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: linia idzie od niego dalej albo na końcu potrzebny jest mocniejszy słup"
+
+msgid "An overhead low voltage line doesn't cross the catenary (Iet-107, 2.4.2): under an electrified track it goes as a cable"
+msgstr "Napowietrzna linia nN nie może krzyżować się z siecią trakcyjną (Iet-107, pkt 2.4.2): pod torem zelektryfikowanym idzie kablem"
