@@ -519,10 +519,8 @@ struct ContactRun {
 		if (pressed.loading && pressed.force > pressed.yield) {
 			giveWay(pressed);
 		}
-		else if (pressed.loading && deflection >= travel - 1e-9) {
-			if (hitFrames(pressed)) {
-				return false;
-			}
+		else if (pressed.loading && deflection >= travel - 1e-9 && hitFrames(pressed)) {
+			return false;
 		}
 		result.force = std::max(result.force, pressed.force);
 		absorb(pressed, step);

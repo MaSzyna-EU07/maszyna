@@ -738,15 +738,12 @@ void TTrain::OnCommand_convertertoggle(TTrain *Train, command_data const &Comman
 			OnCommand_converterdisable(Train, Command);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->occupied->converter.config.switchType == "impulse")
 	{
 		// on button release...
-		if (Train->occupied->converter.config.switchType == "impulse")
-		{
-			// ...return switches to start position if applicable
-			Train->ggConverterButton.UpdateValue(0.0, Train->dsbSwitch);
-			Train->ggConverterOffButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
+		// ...return switches to start position if applicable
+		Train->ggConverterButton.UpdateValue(0.0, Train->dsbSwitch);
+		Train->ggConverterOffButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
 }
 
@@ -832,12 +829,9 @@ void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &C
 void TTrain::OnCommand_converteroverloadrelayreset(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->ggConverterFuseButton.SubModel == nullptr)
+	if (Train->ggConverterFuseButton.SubModel == nullptr && Command.action == GLFW_PRESS)
 	{
-		if (Command.action == GLFW_PRESS)
-		{
-			WriteLog("Converter Overload Relay Reset button is missing, or wasn't defined");
-		}
+		WriteLog("Converter Overload Relay Reset button is missing, or wasn't defined");
 	}
 
 	if (Command.action == GLFW_PRESS)

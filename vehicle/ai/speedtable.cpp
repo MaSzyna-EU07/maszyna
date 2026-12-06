@@ -231,9 +231,7 @@ bool TController::tableUpdatePointSpeed( TableUpdateState &state, TSpeedPos cons
     auto const isPointLimit { point.flags.HasAll(pointSpeed) };
     state.distance = point.fDist + point.fPointDist;
 
-    if( state.velocity >= 0.0 ) {
-        if( tableUpdatePointAcceleration( state, point, isPointLimit, railwayTrackEnd ) ) { return true; }
-    }
+    if( state.velocity >= 0.0 && tableUpdatePointAcceleration( state, point, isPointLimit, railwayTrackEnd ) ) { return true; }
     // track can potentially end, which creates another virtual point of interest with speed limit of 0 at the end of it
     // TBD, TODO: when tracing the route create a dedicated table entry for it, to simplify the code?
     if( railwayTrackEnd ) {
@@ -269,9 +267,7 @@ bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const i
 
     auto &point { sSpeedTable[ idx ] };
 
-    if( point.flags.HasAll(passengerStop) ) {
-        if( TableUpdateStopPoint( state.command, point, state.signalDistance ) ) { return false; }
-    }
+    if( point.flags.HasAll(passengerStop) && TableUpdateStopPoint( state.command, point, state.signalDistance ) ) { return false; }
     state.velocity = point.fVelNext; // odczyt prędkości do zmiennej pomocniczej
     if( point.flags.HasAll(switchTrack) ) {
         // zwrotnice są usuwane z tabelki dopiero po zjechaniu z nich
@@ -283,10 +279,8 @@ bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const i
         return false;
     }
 
-    if( auto const railwayTrackEnd { true == point.flags.HasAll(trackEnd) && is_train() }; state.velocity >= 0.0 // pozycje z prędkością -1 można spokojnie pomijać
-     || railwayTrackEnd ) {
-        if( tableUpdatePointSpeed( state, point, railwayTrackEnd ) ) { return false; }
-    } // if (v>=0.0)
+    if( auto const railwayTrackEnd { true == point.flags.HasAll(trackEnd) && is_train() }; ( state.velocity >= 0.0 // pozycje z prędkością -1 można spokojnie pomijać
+     || railwayTrackEnd ) && tableUpdatePointSpeed( state, point, railwayTrackEnd ) ) { return false; }
     // finding a point which doesn't impose speed limit means any potential active speed limit can't extend through entire scan table
     // NOTE: we test actual speed value for the given point, as events may receive (v = -1) as a way to disable them in irrelevant modes
     if( point.fVelNext < 0 && false == point.flags.HasAny(switchTrack | passengerStop | pointSpeed) ) {
@@ -614,9 +608,7 @@ bool TController::tableUpdateStandingAtStop( TCommandType &command, TSpeedPos &p
         // w razie przełączenia na AI ma nie podciągać do W4, gdy użytkownik zatrzymał za daleko
         drivingFlags.stopCloser = false;
     }
-    if (TrainParams.UpdateMTable( simulation::Time, asNextStop) ) {
-        if( tableUpdateStationArrival( point ) ) { return true; }
-    }
+    if (TrainParams.UpdateMTable( simulation::Time, asNextStop) && tableUpdateStationArrival( point ) ) { return true; }
 
     if (OrderCurrentGet() & ( DriverOrder::shunt | DriverOrder::looseShunt )) {
         OrderNext(DriverOrder::obeyTrain); // uruchomić jazdę pociągową
@@ -1453,13 +1445,9 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
     }
 
     // sprawdzanie eventów pasywnych miniętych
-    if( Point.fDist < 0.0 ) {
-        if( tableUpdatePassedEvent( Point, Pointindex ) ) { return true; }
-    }
+    if( Point.fDist < 0.0 && tableUpdatePassedEvent( Point, Pointindex ) ) { return true; }
     // check signals ahead
-    if( Point.fDist > 0.0 ) {
-        if( tableUpdateEventAhead( Point, Pointindex ) ) { return true; }
-    }
+    if( Point.fDist > 0.0 && tableUpdateEventAhead( Point, Pointindex ) ) { return true; }
     if( tableUpdateEventKind( Velocity, Point, Signaldistance, Pointindex ) ) { return true; }
 
     //sprawdzenie eventów pasywnych przed nami

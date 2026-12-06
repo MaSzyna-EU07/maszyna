@@ -766,14 +766,11 @@ bool physics::Vehicle::dizel_GearShiftRequest(double const VelUp, double const V
 				OK = true;
 			}
 		}
-		else if (Vel < VelDown)
+		else if (Vel < VelDown && ScndCtrlActualPos > 0)
 		{
 			// shift down
-			if (ScndCtrlActualPos > 0)
-			{
-				diesel.automaticGearShift = -1;
-				OK = true;
-			}
+			diesel.automaticGearShift = -1;
+			OK = true;
 		}
 	}
 	return OK;
