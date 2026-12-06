@@ -337,7 +337,8 @@ struct tensioner_result {
     bool grounded { false };                // ciężary oparte o grunt: sieć bez naciągu od urządzenia
     // mocowania prowadnicy do wsporników na konstrukcji (dolne i górne, układ urządzenia); has_guide = false bez prowadnicy
     bool has_guide { false };
-    double guide_mount[ 3 ] { 0.0, 0.0, 0.0 }, guide_end[ 3 ] { 0.0, 0.0, 0.0 };
+    double guide_mount[ 3 ] { 0.0, 0.0, 0.0 };
+    double guide_end[ 3 ] { 0.0, 0.0, 0.0 };
     std::vector<std::string> warnings;
 };
 

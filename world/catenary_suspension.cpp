@@ -426,7 +426,7 @@ void readNode( TokenReader &reader, std::set<std::string> &names, suspension_fil
     suspension entry;
     auto const good { to_number( tokens[ index ], entry.range_max ) && to_number( tokens[ index + 1 ], entry.range_min ) };
     entry.name = tokens[ index + 2 ];
-    auto const type { tokens[ index + 3 ] };
+    auto const &type { tokens[ index + 3 ] };
     index += 4;
     if( false == good ) { reader.report( entry.name, "visibility range isn't a number" ); }
     if( type == "chain" ) { readChain( reader, entry, good, output ); }

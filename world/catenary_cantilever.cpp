@@ -1285,7 +1285,7 @@ private:
 
     // część w dowolnym kierunku w przestrzeni: oś spoczynkowa Axis (+y -y +z -z) wzdłuż Direction (wektor jednostkowy X Y Z),
     // oś X części możliwie wzdłuż toru
-    cantilever_placement place_3d( std::string const &Role, std::string const &Part, vec2 const &Origin, double const ( &Direction )[ 3 ], std::string const &Axis ) {
+    cantilever_placement place_3d( std::string const &Role, std::string const &Part, vec2 const &Origin, double const ( &Direction )[ 3 ], std::string const &Axis ) const {
         cantilever_placement placement;
         placement.role = Role;
         placement.part = Part;
@@ -1297,7 +1297,8 @@ private:
         double x[ 3 ] { 1.0 - main[ 0 ] * main[ 0 ], -main[ 0 ] * main[ 1 ], -main[ 0 ] * main[ 2 ] };
         auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
         for( auto &value : x ) { value /= size; }
-        double y[ 3 ], z[ 3 ];
+        double y[ 3 ];
+        double z[ 3 ];
         if( Axis[ 1 ] == 'z' ) {
             std::ranges::copy( main, std::begin( z ) );
             y[ 0 ] = z[ 1 ] * x[ 2 ] - z[ 2 ] * x[ 1 ]; y[ 1 ] = z[ 2 ] * x[ 0 ] - z[ 0 ] * x[ 2 ]; y[ 2 ] = z[ 0 ] * x[ 1 ] - z[ 1 ] * x[ 0 ];
@@ -2258,7 +2259,7 @@ bool solve_cantilever( cantilever_catalog const &Catalog, cantilever_scheme cons
 
     if( Scheme.tube_steps.empty() ) { return solve_cantilever_once( Catalog, Scheme, Input, Result ); }
     auto const *registration { Catalog.registration( Scheme.registration ) };
-    return solve_with_raises( Scheme, Result, [ & ]( double const Raise, cantilever_result &Attempt ) {
+    return solve_with_raises( Scheme, Result, [ &Catalog, &Scheme, &Input, registration ]( double const Raise, cantilever_result &Attempt ) {
         auto input { Input };
         if( registration != nullptr ) { input.points[ "registration" ] = { registration->clamp, registration->tube + Raise }; }
         // zaczepy w schemacie odpowiadają podniesieniu preferowanemu
@@ -2382,7 +2383,7 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
     cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
     auto const *registration { Catalog.registration( Scheme.registration ) };
-    return solve_with_raises( Scheme, Result, [ & ]( double const Raise, cantilever_result &Attempt ) {
+    return solve_with_raises( Scheme, Result, [ &Catalog, &Scheme, &Pole, Distance, RailHead, &Messenger, &Overrides, &Umbrella, registration ]( double const Raise, cantilever_result &Attempt ) {
         // schemat bez regulacji, z dolnym zaczepem ukośnika podniesionym razem z rurą wysięgu
         auto scheme { Scheme };
         scheme.tube_steps.clear();

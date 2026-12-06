@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <memory>
 #include <numbers>
 #include <fstream>
 #include <sstream>
@@ -463,7 +464,7 @@ constexpr std::array chainKeywords {
 
 ChainKeyword const *chainKeywordOf( std::string_view const word ) {
     auto const found { std::ranges::find( chainKeywords, word, &ChainKeyword::word ) };
-    return found != chainKeywords.end() ? &*found : nullptr;
+    return found != chainKeywords.end() ? std::to_address( found ) : nullptr;
 }
 
 // pozostałe wpisy urządzenia: słowo kluczowe, najmniejsza liczba słów wiersza i funkcja, która go czyta
@@ -494,7 +495,7 @@ constexpr std::array deviceKeywords {
 // wpis urządzenia o tym słowie kluczowym, gdy wiersz ma dość słów; nullptr dla nieznanego albo za krótkiego
 DeviceKeyword const *deviceKeywordOf( std::string_view const word, std::size_t const count ) {
     auto const found { std::ranges::find_if( deviceKeywords, [ word, count ]( DeviceKeyword const &entry ) { return entry.word == word && count >= entry.words; } ) };
-    return found != deviceKeywords.end() ? &*found : nullptr;
+    return found != deviceKeywords.end() ? std::to_address( found ) : nullptr;
 }
 
 // wpisy poza tablicą i urządzeniem
@@ -1917,7 +1918,7 @@ void tensioner_rope_solid( tensioner_result &Result, double const Radius, int co
     }
     auto const ring = [ & ]( std::size_t const Point, int const Side, vec &Position, vec &Normal ) {
         auto const angle { 2.0 * kPi * ( Side % sides ) / sides };
-        auto const u { across[ Point ] };
+        auto const &u { across[ Point ] };
         auto const v { cross( along[ Point ], u ) };
         Normal = u * std::cos( angle ) + v * std::sin( angle );
         Position = points[ Point ] + Normal * Radius;

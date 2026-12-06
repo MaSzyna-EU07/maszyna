@@ -73,7 +73,7 @@ catenary_span_create( std::string const &Name, double const RangeMax, double con
             neighbours.push_back( matching );
         }
     }
-    if( auto &section { simulation::Region->section( span->location() ) }; section.m_geometrycreated ) {
+    if( auto const &section { simulation::Region->section( span->location() ) }; section.m_geometrycreated ) {
         span->create_geometry( section.m_geometrybank );
     }
     // sąsiedzi mają teraz z tej strony przęsło (np. wspólną linkę Y): ich linie i bryły od nowa
