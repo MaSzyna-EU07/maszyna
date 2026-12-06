@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <limits>
 #include <map>
+#include <system_error>
 
 namespace
 {
@@ -55,11 +56,14 @@ powerline::Catalog const &gameCatalogue()
 	return catalogue;
 }
 
-// the model is there: as the T3D made of it, or as the binary one convertmodels made of that
+// the model is there: as the T3D made of it, or as the binary one convertmodels made of that. Asked of the disk itself, not
+// through FileCased(): in a test run its cache keeps a "no", and the lookup of the model just made would get it. The name comes
+// from the code in lowercase, so there's no other case to look for
 bool modelThere(std::string const &File)
 {
 	auto const stem{std::string{paths::models} + File.substr(0, File.size() - std::string_view{".t3d"}.size())};
-	return false == FileCased(stem + ".t3d").empty() || false == FileCased(stem + ".e3d").empty();
+	std::error_code error;
+	return std::filesystem::exists(stem + ".t3d", error) || std::filesystem::exists(stem + ".e3d", error);
 }
 
 } // namespace

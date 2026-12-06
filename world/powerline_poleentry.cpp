@@ -62,9 +62,13 @@ bool readFamily(PoleReader &Reader, PoleEntry &Pole)
 	{
 		Pole.spec.family = PoleFamily::lighting;
 	}
+	else if (name == "steel")
+	{
+		Pole.spec.family = PoleFamily::steel;
+	}
 	else
 	{
-		Reader.error = std::format("the family is spun, zn or lighting, not \"{}\"", name);
+		Reader.error = std::format("the family is spun, zn, lighting or steel, not \"{}\"", name);
 		return false;
 	}
 	return true;
@@ -205,6 +209,8 @@ std::string FamilyName(PoleFamily const Family)
 		return "zn";
 	case PoleFamily::lighting:
 		return "lighting";
+	case PoleFamily::steel:
+		return "steel";
 	case PoleFamily::spun:
 		break;
 	}

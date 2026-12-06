@@ -91,6 +91,38 @@ struct LightingPole
 	double doorBottom{0.0}; // m above the butt
 };
 
+// how a steel pole stands: bolted by the plate at its foot to a foundation, or set straight in the ground
+enum class SteelMount
+{
+	flange,
+	buried
+};
+
+// a round steel lighting pole: a galvanised tube tapering evenly from the foot to the top
+struct SteelPole
+{
+	EntryInfo info;
+	SteelMount mount{SteelMount::flange};
+	double height{0.0}; // m above the foundation (on a flange) or above the ground (set in it), as the makers give it
+	double depth{0.0}; // m in the ground of one set in it, the maker's; 0 on a flange
+	double topDiameter{0.0}; // m
+	double baseDiameter{0.0}; // m, at its foot: the plate, or the butt in the ground
+	double wall{0.0}; // m, the thickness of the tube
+	double mass{0.0}; // kg
+	double moment{0.0}; // N m, the bending moment it bears at the foot; 0: the source doesn't give it
+	double doorHeight{0.0}; // m; 0: the source doesn't give the door
+	double doorWidth{0.0}; // m
+	double doorBottom{0.0}; // m above the foundation or the ground
+	std::string foundation; // the foundation it's bolted to, the maker's type
+	double plinth{0.0}; // m, the side of the square top of the foundation
+	double bolts{0.0}; // m, between the anchor bolts of the foundation, square
+	// m, the whole tube from the foot to the top
+	double Length() const
+	{
+		return height + depth;
+	}
+};
+
 // an arm for a luminaire: a tube up the head of the pole, a bend, then the reach at its tilt
 struct Arm
 {
@@ -169,7 +201,8 @@ enum class PoleFamily
 {
 	spun,
 	zn,
-	lighting
+	lighting,
+	steel
 };
 
 struct Embedment
@@ -247,6 +280,10 @@ class Catalog
 	{
 		return lightingList;
 	}
+	std::vector<SteelPole> const &SteelPoles() const
+	{
+		return steelList;
+	}
 	std::vector<Arm> const &Arms() const
 	{
 		return armList;
@@ -292,6 +329,7 @@ class Catalog
 	SpunPole const *FindSpun(std::string_view Code) const;
 	ZnPole const *FindZn(std::string_view Code) const;
 	LightingPole const *FindLighting(std::string_view Code) const;
+	SteelPole const *FindSteel(std::string_view Code) const;
 	Arm const *FindArm(std::string_view Code) const;
 	Conductor const *FindConductor(std::string_view Code) const;
 	Luminaire const *FindLuminaire(std::string_view Code) const;
@@ -310,6 +348,7 @@ class Catalog
 	void addSpun(Line &Entry);
 	void addZn(Line &Entry);
 	void addLighting(Line &Entry);
+	void addSteel(Line &Entry);
 	void addArm(Line &Entry);
 	void addConductor(Line &Entry);
 	void addLuminaire(Line &Entry);
@@ -325,6 +364,7 @@ class Catalog
 	std::vector<SpunPole> spunList;
 	std::vector<ZnPole> znList;
 	std::vector<LightingPole> lightingList;
+	std::vector<SteelPole> steelList;
 	std::vector<Arm> armList;
 	std::vector<Conductor> conductorList;
 	std::vector<Luminaire> luminaireList;

@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 // Power lines: a pole of the scenery, its entry.
-//   node <max> <min> <name> powerpole <x> <y> <z> <yaw> family <spun|zn|lighting> code <code> [depth <m>]
+//   node <max> <min> <name> powerpole <x> <y> <z> <yaw> family <spun|zn|lighting|steel> code <code> [depth <m>]
 //     [fitting <clamp|crossarm> <code>] [lamp <arm> <luminaire> <heading> [tilt <deg>] [roll <deg>] [turn <deg>]]...
 //     [material <texture>] [lights <state>]
 //   endpowerpole
