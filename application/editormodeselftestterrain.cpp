@@ -85,6 +85,9 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		WriteLog(format("SELFTEST orthophoto at %.0f %.0f, radius %d, %s%s", config.north, config.east, config.radius, config.drape ? "fitted" : "flat", config.in_scene ? ", in the scene" : ""));
 		return selftest_result::handled;
 	}
+	// the window adding a luminaire is drawn in the work area of the power lines
+	if (command == "powerwizard")
+		choose_work_area(work_area::power);
 	if (command.starts_with("power") && power_tool().selftest(command, words))
 		return selftest_result::handled;
 	if (command == "toolbar")

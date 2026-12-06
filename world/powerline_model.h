@@ -92,8 +92,9 @@ struct LampModel
 	std::optional<glm::dvec3> lamp;
 	std::string file;
 };
-// the model of a luminaire as the game has it; nullopt when it hasn't it as text
-using ModelThere = std::function<std::optional<LampModel>(std::string const &Model)>;
+// the model of a luminaire (its Luminaire::model, hung as its fit says where it has one) as the game has it; nullopt when
+// it hasn't it as text
+using ModelThere = std::function<std::optional<LampModel>(Luminaire const &Lamp)>;
 // the most lights of an instance of a model of the scenery, Light_On00 to Light_On07 (TAnimModel)
 std::size_t constexpr MostLights{8};
 // the model of the pole (made of the Normalized() spec); an error when anything it names isn't in the catalogue or the pole

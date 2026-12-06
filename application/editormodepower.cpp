@@ -119,7 +119,7 @@ void models_switch(char const *Label, bool &Models)
 {
 	field_row(Label);
 	ImGui::Checkbox(std::strstr(Label, "##"), &Models);
-	item_tooltip("The luminaires of the PRL drawn with the models of the scenery (models/elektryczne/latarnie_cnodax) are listed too. Where the game hasn't the model as text, the luminaire is a box of its size");
+	item_tooltip("The luminaires drawn with the models of the scenery are listed too: those of the PRL (models/elektryczne/latarnie_cnodax) and those a set of models brings in its catalogue. Where the game hasn't the model, the luminaire is a box of its size");
 }
 
 // the turn of a pole (degrees, as an instance is turned) which lays its x axis, the run of the line, along Direction
@@ -1258,6 +1258,8 @@ void power_editor::draw_overlay() const
 
 void power_editor::render_tool_options()
 {
+	if (auto const added{m_wizard.render()}; false == added.empty())
+		take_added_luminaire(added);
 	switch (m_page)
 	{
 	case page::low:
@@ -1344,6 +1346,10 @@ void power_editor::render_pole_options()
 			models_switch("Also the models (nodes)##powermodels", m_model_luminaires);
 			field_row("Luminaire##powerluminaire");
 			luminaire_choice("##powerluminaire", m_choice.luminaire);
+			field_row("Another model##powerwizardopen");
+			if (ImGui::Button(STR_C("Add a luminaire of a model...")))
+				m_wizard.open();
+			item_tooltip("A window which adds a luminaire drawn with a model of the game which isn't one of the catalogue (a lamp of a set of models): it measures the model, hangs it on the arm and writes the luminaire to the catalogue beside the model");
 			field_row("Other side##powerside");
 			ImGui::Checkbox("##powerside", &m_choice.other_side);
 			item_tooltip("The arm reaches out to the other side of the line");
@@ -1542,6 +1548,19 @@ void power_editor::luminaire_choice(char const *Id, int &Chosen)
 }
 
 
+void power_editor::take_added_luminaire(std::string_view const Code)
+{
+	// the catalogue is read anew with the luminaire: the places of the luminaires in its list may have changed
+	auto const &luminaires{PowerlineCatalogue().Luminaires()};
+	auto const found{std::ranges::find(luminaires, Code, [](powerline::Luminaire const &Lamp) { return Lamp.info.code; })};
+	auto const index{found == luminaires.end() ? 0 : static_cast<int>(std::distance(luminaires.begin(), found))};
+	m_choice.luminaire = index;
+	m_added_luminaire = index;
+	m_model_luminaires = true;
+	m_checked.clear();
+	status(m_wizard.last_status());
+}
+
 void power_editor::render_added_lamp(powerpole_node &Pole)
 {
 	auto const &catalogue{PowerlineCatalogue()};
@@ -1627,6 +1646,23 @@ bool power_editor::selftest(std::string const &Command, std::istringstream &Word
 		Words >> point.x >> point.y >> point.z;
 		select(pole_nearest(point), nullptr);
 		WriteLog(format("SELFTEST powerselect: %s", m_selected_pole != nullptr ? m_selected_pole->name().c_str() : "none"));
+		return true;
+	}
+	if (Command == "powerfit")
+	{
+		std::string model;
+		std::string code;
+		Words >> model >> code;
+		if (auto const added{m_wizard.add_guessed(model, code)}; false == added.empty())
+			take_added_luminaire(added);
+		return true;
+	}
+	if (Command == "powerwizard")
+	{
+		std::string model;
+		Words >> model;
+		m_wizard.show(model);
+		WriteLog(format("SELFTEST powerwizard: %s", model.c_str()));
 		return true;
 	}
 	if (Command == "powerdump")

@@ -640,9 +640,9 @@ TEST_CASE("power line model: a luminaire with a model of the game takes it in on
 	spec.lamps.push_back({.arm = "W1-150/5", .luminaire = "ORZ-3KL", .heading = 0.0});
 	spec.lamps.push_back({.arm = "W1-150/5", .luminaire = "SGS102-150", .heading = 180.0});
 	std::vector<std::string> asked;
-	auto const there = [&asked](std::string const &Model)
+	auto const there = [&asked](powerline::Luminaire const &Lamp)
 	{
-		asked.push_back(Model);
+		asked.push_back(Lamp.model);
 		return std::optional{powerline::LampModel{.lamp = glm::dvec3{0.6, 0.02, -0.06}}};
 	};
 	auto const pole{powerline::BuildPole(catalogue, spec, there)};
@@ -676,11 +676,11 @@ TEST_CASE("power line model: a luminaire with a model of the game takes it in on
 	CHECK(mount->frame->position.z > 1.0);
 	CHECK(mount->frame->along.z > 0.9);
 	// without the model in the game, or asked of nothing: a box, no include
-	auto const box{powerline::BuildPole(catalogue, spec, [](std::string const &) { return std::optional<powerline::LampModel>{}; })};
+	auto const box{powerline::BuildPole(catalogue, spec, [](powerline::Luminaire const &) { return std::optional<powerline::LampModel>{}; })};
 	CHECK(box.model.Inclusions().empty());
 	CHECK(powerline::BuildPole(catalogue, spec).model.Inclusions().empty());
 	// the text made of a binary model, where the game has that alone, is the one taken in
-	auto const made{powerline::BuildPole(catalogue, spec, [](std::string const &) { return std::optional{powerline::LampModel{.file = "models/generated/powerline/e3d/l/o.t3d"}}; })};
+	auto const made{powerline::BuildPole(catalogue, spec, [](powerline::Luminaire const &) { return std::optional{powerline::LampModel{.file = "models/generated/powerline/e3d/l/o.t3d"}}; })};
 	REQUIRE(made.model.Inclusions().size() == 1);
 	CHECK(made.model.Inclusions().front().file == "models/generated/powerline/e3d/l/o.t3d");
 	// the model is another one, so its file is

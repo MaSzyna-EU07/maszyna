@@ -21933,5 +21933,200 @@ msgstr "Także modele (nodes)##powermodels"
 msgid "Also the models (nodes)##addedmodels"
 msgstr "Także modele (nodes)##addedmodels"
 
-msgid "The luminaires of the PRL drawn with the models of the scenery (models/elektryczne/latarnie_cnodax) are listed too. Where the game hasn't the model as text, the luminaire is a box of its size"
-msgstr "Na liście są też peerelowskie oprawy rysowane modelami scenerii (models/elektryczne/latarnie_cnodax). Gdy gra nie ma modelu jako tekstu (.t3d), oprawa jest prostopadłościanem swoich wymiarów"
+msgid "The luminaires drawn with the models of the scenery are listed too: those of the PRL (models/elektryczne/latarnie_cnodax) and those a set of models brings in its catalogue. Where the game hasn't the model, the luminaire is a box of its size"
+msgstr "Na liście są też oprawy rysowane modelami scenerii: peerelowskie (models/elektryczne/latarnie_cnodax) i te, które zestaw modeli przynosi w swoim katalogu. Gdy gra nie ma modelu, oprawa jest prostopadłościanem swoich wymiarów"
+
+msgid "Another model##powerwizardopen"
+msgstr "Inny model##powerwizardopen"
+
+msgid "Add a luminaire of a model..."
+msgstr "Dodaj oprawę z modelu..."
+
+msgid "A window which adds a luminaire drawn with a model of the game which isn't one of the catalogue (a lamp of a set of models): it measures the model, hangs it on the arm and writes the luminaire to the catalogue beside the model"
+msgstr "Okno, które dodaje oprawę rysowaną modelem gry spoza katalogu (lampą z zestawu modeli): mierzy model, wiesza go na wysięgniku i zapisuje oprawę do katalogu obok modelu"
+
+msgid "Add a luminaire of a model"
+msgstr "Dodaj oprawę z modelu"
+
+msgid "The model"
+msgstr "Model"
+
+msgid "A model of the game which isn't made as a luminaire of the power lines: its name in models/, typed, then picked from the list."
+msgstr "Model gry, który nie jest zrobiony jako oprawa energetyki: wpisz jego nazwę w models/ i wybierz go z listy."
+
+msgid "a part of its name, e.g. latarnia"
+msgstr "część nazwy, np. latarnia"
+
+msgid "The model in models/, without its extension (.t3d or .e3d): Enter reads the one of exactly this name, the list below shows those whose names hold what's typed"
+msgstr "Model w models/, bez rozszerzenia (.t3d albo .e3d): Enter wczytuje model o dokładnie tej nazwie, lista poniżej pokazuje te, których nazwy zawierają wpisany tekst"
+
+msgid "Read: models/%s (%d parts)"
+msgstr "Wczytano: models/%s (części: %d)"
+
+msgid "No model in models/ has that in its name."
+msgstr "Żaden model w models/ nie ma tego w nazwie."
+
+msgid "The models whose names hold what's typed (at most 40): a click reads and measures the model"
+msgstr "Modele, których nazwy zawierają wpisany tekst (najwyżej 40): kliknięcie wczytuje i mierzy model"
+
+msgid "How it hangs on the arm"
+msgstr "Jak wisi na wysięgniku"
+
+msgid "Its axis along the arm##powerwizardaxis"
+msgstr "Oś wzdłuż wysięgnika##powerwizardaxis"
+
+msgid "The axis of the model which runs from its spigot to its far end: hung, it runs along the arm, away from the pole. The model is only turned round its upright (its z)"
+msgstr "Oś modelu biegnąca od trzonka do jego dalszego końca: po zawieszeniu biegnie wzdłuż wysięgnika, od słupa. Model jest obracany tylko wokół pionu (swojej osi z)"
+
+msgid "Spigot (mm)##powerwizardspigot"
+msgstr "Trzonek (mm)##powerwizardspigot"
+
+msgid "The point of the model the end of the arm goes into, x y z in mm in the axes of the model"
+msgstr "Punkt modelu, w który wchodzi koniec wysięgnika: x y z w mm, w osiach modelu"
+
+msgid "Lit part##powerwizardlit"
+msgstr "Część świecąca##powerwizardlit"
+
+msgid "The part of the model shown with the light on (a glowing bowl), with the parts under it; (none): the model looks the same day and night. The light comes out under its middle"
+msgstr "Część modelu widoczna przy włączonym świetle (świecący klosz), razem z częściami pod nią; (brak): model wygląda tak samo w dzień i w nocy. Światło wychodzi spod jej środka"
+
+msgid "Unlit part##powerwizardunlit"
+msgstr "Część zgaszona##powerwizardunlit"
+
+msgid "The part of the model shown with the light off, in place of the lit one; (none): no such part"
+msgstr "Część modelu widoczna przy wyłączonym świetle, zamiast świecącej; (brak): nie ma takiej części"
+
+msgid "Guess again"
+msgstr "Zgadnij jeszcze raz"
+
+msgid "The axis, the spigot and the lit parts guessed anew: along the longer side of the model, from the end nearer to its origin; the parts named light_on and light_off"
+msgstr "Oś, trzonek i części świecące zgadnięte od nowa: wzdłuż dłuższego boku modelu, od końca bliższego jego początkowi układu; części o nazwach light_on i light_off"
+
+msgid "The model has no points to measure."
+msgstr "Model nie ma punktów do zmierzenia."
+
+msgid "Measured: %.0f mm long, %.0f mm wide, %.0f mm high; the spigot %.0f mm from its near end, the light %.0f mm along the arm and %.0f mm below the spigot"
+msgstr "Zmierzono: długość %.0f mm, szerokość %.0f mm, wysokość %.0f mm; trzonek %.0f mm od bliższego końca, światło %.0f mm wzdłuż wysięgnika i %.0f mm poniżej trzonka"
+
+msgid "The luminaire"
+msgstr "Oprawa"
+
+msgid "Code##powerwizardcode"
+msgstr "Kod##powerwizardcode"
+
+msgid "The code of the luminaire in the catalogue, one word (letters, digits, - _ . , /), not taken by another"
+msgstr "Kod oprawy w katalogu: jedno słowo (litery, cyfry, - _ . , /), niezajęte przez inną"
+
+msgid "Maker##powerwizardmaker"
+msgstr "Producent##powerwizardmaker"
+
+msgid "Who makes the luminaire; unknown when it isn't known"
+msgstr "Kto produkuje oprawę; unknown, gdy nie wiadomo"
+
+msgid "Name##powerwizardname"
+msgstr "Nazwa##powerwizardname"
+
+msgid "The name of the luminaire as its maker gives it"
+msgstr "Nazwa oprawy taka, jak podaje producent"
+
+msgid "Power (W)##powerwizardpower"
+msgstr "Moc (W)##powerwizardpower"
+
+msgid "The power of its lamp, in watts"
+msgstr "Moc źródła światła, w watach"
+
+msgid "Flux (lm)##powerwizardflux"
+msgstr "Strumień (lm)##powerwizardflux"
+
+msgid "The flux of its light, in lumens: of its lamp, or of the whole luminaire as the line below says"
+msgstr "Strumień świetlny w lumenach: źródła albo całej oprawy, jak mówi wiersz poniżej"
+
+msgid "Flux of##powerwizardfluxkind"
+msgstr "Strumień czego##powerwizardfluxkind"
+
+msgid "Its lamp"
+msgstr "Jej źródła"
+
+msgid "Whose flux the number above is: the luminaire's (its sheet gives it so, a LED one) or its lamp's (a discharge lamp: sodium, mercury)"
+msgstr "Czyj jest strumień powyżej: oprawy (tak podaje karta, oprawa LED) czy jej źródła (lampa wyładowcza: sodowa, rtęciowa)"
+
+msgid "Colour temperature (K)##powerwizardcct"
+msgstr "Temperatura barwowa (K)##powerwizardcct"
+
+msgid "The colour of its light, in kelvins: 2000 a sodium lamp, 3000 to 4000 a white LED"
+msgstr "Barwa światła w kelwinach: 2000 lampa sodowa, 3000 do 4000 biały LED"
+
+msgid "Tilt (deg)##powerwizardtilt"
+msgstr "Pochylenie (°)##powerwizardtilt"
+
+msgid "How much the luminaire is tilted up on the end of its arm, in degrees, besides the tilt of the arm"
+msgstr "O ile oprawa jest uniesiona na końcu wysięgnika, w stopniach, oprócz pochylenia samego wysięgnika"
+
+msgid "Arms it fits (mm)##powerwizardspigots"
+msgstr "Pasuje na wysięgniki (mm)##powerwizardspigots"
+
+msgid "The diameters of the end of an arm the luminaire fits, in mm, from the least to the most: 42 to 60 for most street luminaires"
+msgstr "Średnice końcówki wysięgnika, na które pasuje oprawa, w mm, od najmniejszej do największej: 42 do 60 dla większości opraw ulicznych"
+
+msgid "Where the model comes from"
+msgstr "Skąd jest model"
+
+msgid "Source##powerwizardsource"
+msgstr "Źródło##powerwizardsource"
+
+msgid "The id of the source in the catalogue, one word: the set of models, the author's thread; one already in the catalogue is used as it is"
+msgstr "Identyfikator źródła w katalogu, jedno słowo: zestaw modeli, wątek autora; źródło, które już jest w katalogu, zostaje użyte bez zmian"
+
+msgid "Link##powerwizardurl"
+msgstr "Odnośnik##powerwizardurl"
+
+msgid "Where the set of models is: a link to its page or its thread, or its folder in models/"
+msgstr "Gdzie jest zestaw modeli: odnośnik do jego strony albo wątku, albo jego folder w models/"
+
+msgid "Title##powerwizardtitle"
+msgstr "Tytuł##powerwizardtitle"
+
+msgid "What the source is: the set, its authors"
+msgstr "Czym jest źródło: zestaw, jego autorzy"
+
+msgid "This source is in the catalogue already: its link and title are kept."
+msgstr "To źródło już jest w katalogu: jego odnośnik i tytuł zostają."
+
+msgid "It's written to %s"
+msgstr "Zostanie zapisana do %s"
+
+msgid "Add the luminaire"
+msgstr "Dodaj oprawę"
+
+msgid "The luminaire is written to the catalogue beside the model and the catalogue is read anew: it's in the list of the luminaires of the poles at once, under Also the models"
+msgstr "Oprawa zostaje zapisana do katalogu obok modelu, a katalog wczytany od nowa: od razu jest na liście opraw słupów, przy włączonym Także modele"
+
+msgid "The model can't be read:"
+msgstr "Nie da się wczytać modelu:"
+
+msgid "Read and measured:"
+msgstr "Wczytano i zmierzono:"
+
+msgid "The model isn't measured."
+msgstr "Model nie jest zmierzony."
+
+msgid "The code and the source are each one word of letters, digits and - _ . , /"
+msgstr "Kod i źródło to każde jedno słowo z liter, cyfr i - _ . , /"
+
+msgid "The code is taken by a luminaire of the catalogue."
+msgstr "Ten kod ma już oprawa w katalogu."
+
+msgid "The maker, the name, the link and the title are needed."
+msgstr "Potrzebne są producent, nazwa, odnośnik i tytuł."
+
+msgid "An unlit part goes with a lit one."
+msgstr "Część zgaszona wymaga części świecącej."
+
+msgid "The model is flat: a luminaire needs a length, a width and a height."
+msgstr "Model jest płaski: oprawa potrzebuje długości, szerokości i wysokości."
+
+msgid "The luminaire can't be added:"
+msgstr "Nie da się dodać oprawy:"
+
+msgid "Added:"
+msgstr "Dodano:"
