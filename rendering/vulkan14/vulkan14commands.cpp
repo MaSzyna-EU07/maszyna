@@ -371,14 +371,7 @@ bool command_stream::empty() const
 	{
 		return false;
 	}
-	for (auto const &piece : m_pieces)
-	{
-		if ((piece.stream != this) && (false == piece.stream->empty()))
-		{
-			return false;
-		}
-	}
-	return true;
+	return std::ranges::none_of(m_pieces, [this](auto const &part) { return (part.stream != this) && (false == part.stream->empty()); });
 }
 
 std::size_t command_stream::calls() const

@@ -242,9 +242,9 @@ void instance_cull::refresh_places()
 	auto const &shared{*m_records};
 	if (auto const moved{std::ranges::any_of(m_buckets, [&](scene::basic_cell::instance_bucket const *Bucket) { return (Bucket->cache->gpugeneration != shared.recordgeneration) || Bucket->cache->gpustale; })}; moved)
 	{
-		for (std::size_t job = 0; job < m_buckets.size(); ++job)
+		for (auto const *bucket : m_buckets)
 		{
-			place(*m_buckets[job]);
+			place(*bucket);
 		}
 	}
 	// another pass which started the buffer over placed the buckets it shares with this one anew, current again
