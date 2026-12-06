@@ -62,6 +62,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_solver.cpp"
 	# and the types of the catenary with the wires and fittings of a span
 	"${CMAKE_SOURCE_DIR}/world/catenary_network.cpp"
+	# and the shader files made ready to compile: their includes, the directives of the materials
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
