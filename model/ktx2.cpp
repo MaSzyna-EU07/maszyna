@@ -222,8 +222,7 @@ bool readLevelIndex(std::istream &Stream, Header const &Head, std::uint64_t cons
 		}
 		auto const expected{LevelBytes(Image.format, LevelExtent(Image.width, level), LevelExtent(Image.height, level))};
 		// the level packed with zstd is unpacked into a buffer of the size the file gives, which has to be the size of the level
-		auto const whole{Image.supercompression == Supercompression::none ? read.length >= expected : read.uncompressedLength == expected};
-		if (false == whole)
+		if (auto const whole{Image.supercompression == Supercompression::none ? read.length >= expected : read.uncompressedLength == expected}; false == whole)
 		{
 			Error = std::format("level {} doesn't hold the {} bytes of its texels", level, expected);
 			return false;
@@ -357,8 +356,7 @@ bool readLevel(std::istream &Stream, Description const &Image, std::size_t const
 		Error = std::format("level {} couldn't be read", Index);
 		return false;
 	}
-	auto const unpacked{ZSTD_decompress(target.data(), target.size(), Packed.data(), Packed.size())};
-	if ((ZSTD_isError(unpacked) != 0) || (unpacked != expected))
+	if (auto const unpacked{ZSTD_decompress(target.data(), target.size(), Packed.data(), Packed.size())}; (ZSTD_isError(unpacked) != 0) || (unpacked != expected))
 	{
 		Data.resize(start);
 		Error = std::format("level {} couldn't be unpacked", Index);

@@ -682,8 +682,7 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 	}
 	auto const shaper{waveShaper(m_waves, Outline, low, high)};
 	auto const first{heightmap::chunk_at(low.x, low.y)};
-	auto const last{heightmap::chunk_at(high.x, high.y)};
-	if (refineChunks(m_streamer, first, last, shaper.spacingNeeded()))
+	if (auto const last{heightmap::chunk_at(high.x, high.y)}; refineChunks(m_streamer, first, last, shaper.spacingNeeded()))
 	{
 		// as after Point spacing: the tiles of the ground made from the old grid
 		forget_ground_in(heightmap::chunk_corner(first), heightmap::chunk_corner(last) + glm::dvec2{heightmap::chunk_size});
@@ -1062,8 +1061,7 @@ void editor_mode::render_patches_list()
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("%s", STR_C("The material chosen in the palette, with its repeat and rotation, to all the surfaces the filter shows"));
     }
-    auto const dropped{renderPatchEntries(patches, shown, m_patch_selected, m_patch_reoutline, [](std::string &Name) { return material_drop(Name); })};
-    if (dropped)
+    if (auto const dropped{renderPatchEntries(patches, shown, m_patch_selected, m_patch_reoutline, [](std::string &Name) { return material_drop(Name); })}; dropped)
     {
         auto changed{patches};
         changed[dropped->first].material = dropped->second;

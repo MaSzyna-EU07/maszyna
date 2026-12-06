@@ -327,8 +327,7 @@ float fm_radio::tuneCarrier(float const frequency)
 	// the moment the receiver locks on a station or loses it is marked with a crackle.
 	// together with the drop of the noise it tells there's a station, even if it's passed too quickly to make out anything else
 	// NOTE: the thresholds are set apart, so the receiver doesn't keep thumping when the knob is left right at the edge
-	auto const locked{m_locked ? carrier > 0.4f : carrier >= 0.6f};
-	if (locked != m_locked)
+	if (auto const locked{m_locked ? carrier > 0.4f : carrier >= 0.6f}; locked != m_locked)
 	{
 		m_locked = locked;
 		m_thumpposition = 0;
@@ -454,8 +453,7 @@ void fm_radio::limitChunk(std::size_t const samplecount)
 	{
 		// peaks which still go over the top are rounded off, as hard clipping sounds much worse
 		auto sample{m_mix[index]};
-		auto const level{std::abs(sample)};
-		if (level > EU07_FMRADIO_LIMITERKNEE)
+		if (auto const level{std::abs(sample)}; level > EU07_FMRADIO_LIMITERKNEE)
 		{
 			auto const limited{EU07_FMRADIO_LIMITERKNEE + (1.f - EU07_FMRADIO_LIMITERKNEE) * std::tanh((level - EU07_FMRADIO_LIMITERKNEE) / (1.f - EU07_FMRADIO_LIMITERKNEE))};
 			sample = (sample < 0.f ? -limited : limited);

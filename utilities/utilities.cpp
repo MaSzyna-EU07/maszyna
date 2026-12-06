@@ -625,11 +625,10 @@ std::string data_text_to_utf8(std::string const &Text)
 	{
 		return Text;
 	}
-	std::u32string codepoints;
 	// a text in windows-1250 can happen to be valid utf-8 as well: two capital letters with marks in a row, as the bytes
 	// D3 A3 of "WOLKA" with its marks, make a sequence of two bytes. such a pair decodes to a letter between U+0180 and
 	// U+07FF (cyrillic, greek and the like), which the texts of the data files, when they are in utf-8, don't have
-	if (utf8_to_utf32(Text, codepoints) && std::ranges::none_of(codepoints, [](char32_t const Codepoint) { return Codepoint >= 0x180 && Codepoint < 0x800; }))
+	if (std::u32string codepoints; utf8_to_utf32(Text, codepoints) && std::ranges::none_of(codepoints, [](char32_t const Codepoint) { return Codepoint >= 0x180 && Codepoint < 0x800; }))
 	{
 		return Text;
 	}

@@ -1690,8 +1690,7 @@ void GroundFit::widenCrestsOnSwitches(std::ptrdiff_t &Faults)
 	{
 		auto const turn{grade_after(result, i) - grade_after(result, i - 1)};
 		auto const radius{result.points[i].radius};
-		auto const at{result.points[i].chainage};
-		if (radius <= 0.0 || radius >= switch_crest || turn >= 0.0 || false == onSwitch(at + radius * turn * 0.5, at - radius * turn * 0.5))
+		if (auto const at{result.points[i].chainage}; radius <= 0.0 || radius >= switch_crest || turn >= 0.0 || false == onSwitch(at + radius * turn * 0.5, at - radius * turn * 0.5))
 			continue;
 		auto wider{result};
 		wider.points[i].radius = switch_crest;

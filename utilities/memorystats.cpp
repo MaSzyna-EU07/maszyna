@@ -423,8 +423,7 @@ frame_name name_frame(void *Address)
 		}
 	}
 #else
-	Dl_info info{};
-	if (::dladdr(reinterpret_cast<void *>(address), &info) != 0)
+	if (Dl_info info{}; ::dladdr(reinterpret_cast<void *>(address), &info) != 0)
 	{
 		if (info.dli_sname != nullptr)
 		{

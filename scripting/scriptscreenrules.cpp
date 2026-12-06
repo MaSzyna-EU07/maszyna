@@ -430,12 +430,12 @@ double pattern_cost(std::string_view const Pattern, std::size_t const Size, std:
 			rest = rest_match::maybe;
 			continue;
 		}
-		auto const repeated{item->type == pattern_item::kind::scan
-		                    || (item->type == pattern_item::kind::single && item->quantifier != 0 && item->quantifier != '?')};
 		// a repetition followed by what always matches is tried once (as one that ends the pattern): past it the match
 		// is over. otherwise the rest is tried at each length it takes, as many as the subject has positions; before
 		// '$' alone, as many as its longest run in the subject, past which it stops
-		if (repeated && rest != rest_match::always)
+		if (auto const repeated{item->type == pattern_item::kind::scan
+		                        || (item->type == pattern_item::kind::single && item->quantifier != 0 && item->quantifier != '?')};
+		    repeated && rest != rest_match::always)
 		{
 			auto const before_end{only_end && rest == rest_match::at_end && item->type == pattern_item::kind::single};
 			cost *= before_end && Subject != nullptr ? static_cast<double>(longest_run(Pattern, *item, *Subject)) + 1.0 : positions;
