@@ -82,20 +82,12 @@ std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces
 	};
 	road_node *start{pieces.front()};
 	bool start_reversed{false};
-	for (auto *road : pieces)
+	// the first piece with an end no other piece meets: the end it starts from
+	if (auto const open{std::ranges::find_if(pieces, [&meets, &end_of](road_node const *Road) { return false == meets(end_of(Road, 0), Road) || false == meets(end_of(Road, 1), Road); })};
+	    open != pieces.end())
 	{
-		if (false == meets(end_of(road, 0), road))
-		{
-			start = road;
-			start_reversed = false;
-			break;
-		}
-		if (false == meets(end_of(road, 1), road))
-		{
-			start = road;
-			start_reversed = true;
-			break;
-		}
+		start = *open;
+		start_reversed = meets(end_of(*open, 0), *open);
 	}
 	std::vector<oriented> order{{start, start_reversed}};
 	std::vector<road_node *> left{pieces};
@@ -103,25 +95,11 @@ std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces
 	while (false == left.empty())
 	{
 		auto const tail{end_of(order.back().road, order.back().reversed ? 0 : 1)};
-		auto next{left.end()};
-		bool reversed{false};
-		for (auto it{left.begin()}; it != left.end(); ++it)
-		{
-			if (glm::distance(end_of(*it, 0), tail) < kJoin)
-			{
-				next = it;
-				reversed = false;
-				break;
-			}
-			if (glm::distance(end_of(*it, 1), tail) < kJoin)
-			{
-				next = it;
-				reversed = true;
-				break;
-			}
-		}
+		// the first piece with an end at the tail: the way it goes by the end that's there
+		auto const next{std::ranges::find_if(left, [&tail, &end_of](road_node const *Road) { return glm::distance(end_of(Road, 0), tail) < kJoin || glm::distance(end_of(Road, 1), tail) < kJoin; })};
 		if (next == left.end())
 			break; // a fork: the rest isn't in line with this run
+		bool const reversed{false == (glm::distance(end_of(*next, 0), tail) < kJoin)};
 		order.push_back({*next, reversed});
 		left.erase(next);
 	}
