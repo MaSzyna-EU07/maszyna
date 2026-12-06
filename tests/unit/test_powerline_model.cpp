@@ -118,6 +118,80 @@ TEST_CASE("power line model: a spun pole stands as high above the ground as its 
 	CHECK(deeper.height == doctest::Approx(8.0));
 }
 
+// the widest a mesh reaches out of the axis of the pole across (x)
+double widest(t3d::MeshPart const &Part)
+{
+	return std::ranges::max(Part.points, {}, [](glm::dvec3 const &Point) { return std::abs(Point.x); }).x;
+}
+
+TEST_CASE("power line model: a steel pole on a flange stands on its foundation, one set in the ground as deep as its maker says")
+{
+	auto const catalogue{realCatalogue()};
+	auto const flange{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "S-80PC-3"})};
+	REQUIRE(flange.error.empty());
+	CHECK(flange.depth == doctest::Approx(0.0));
+	CHECK(flange.height == doctest::Approx(8.0));
+	auto const [shaftLow, shaftHigh]{heights(mesh(flange.model, "pole"))};
+	CHECK(shaftLow == doctest::Approx(0.0));
+	CHECK(shaftHigh == doctest::Approx(8.0));
+	// the top of the foundation level with the ground, 0.3 m square, drawn down into it; the plate round the bolts on it
+	auto const &foundation{mesh(flange.model, "foundation")};
+	auto const [footLow, footHigh]{heights(foundation)};
+	CHECK(footLow == doctest::Approx(-0.5));
+	CHECK(footHigh == doctest::Approx(0.0));
+	CHECK(std::abs(widest(foundation)) == doctest::Approx(0.15));
+	auto const &plate{mesh(flange.model, "fittings")};
+	auto const [plateLow, plateHigh]{heights(plate)};
+	CHECK(plateLow == doctest::Approx(0.0));
+	CHECK(plateHigh == doctest::Approx(0.02));
+	CHECK(std::abs(widest(plate)) == doctest::Approx(0.15)); // 200 mm between the bolts and 50 mm past them each way
+	// a flange pole isn't set in the ground: a depth of the editor is refused, none at all taken
+	auto const deeper{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "S-80PC-3", .depth = 1.0})};
+	CHECK(deeper.error.find("flange") != std::string::npos);
+	CHECK(deeper.model.Meshes().empty());
+	auto const level{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "S-80PC-3", .depth = 0.0})};
+	CHECK(level.error.empty());
+	CHECK(level.height == doctest::Approx(8.0));
+
+	auto const buried{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "SSO60/80/3"})};
+	REQUIRE(buried.error.empty());
+	CHECK(buried.depth == doctest::Approx(1.1));
+	CHECK(buried.height == doctest::Approx(8.0));
+	CHECK(std::ranges::find(buried.model.Meshes(), std::string_view{"foundation"}, &t3d::MeshPart::name) == buried.model.Meshes().end());
+	auto const [buriedLow, buriedHigh]{heights(mesh(buried.model, "pole"))};
+	CHECK(buriedLow == doctest::Approx(-0.5));
+	CHECK(buriedHigh == doctest::Approx(8.0));
+	// set deeper by the editor, it stands lower; as deep as it's long, it isn't a pole
+	auto const lower{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "SSO60/80/3", .depth = 1.5})};
+	CHECK(lower.height == doctest::Approx(7.6));
+	auto const sunk{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "SSO60/80/3", .depth = 9.1})};
+	CHECK_FALSE(sunk.error.empty());
+	auto const unknown{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "EOP12/2,5"})};
+	CHECK_FALSE(unknown.error.empty());
+}
+
+TEST_CASE("power line model: a steel pole carries its arms on its head, its shaft steel")
+{
+	auto const catalogue{realCatalogue()};
+	auto const pole{
+	    powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::steel, .code = "S-100PC-3", .lamps = {{"W1-150/5", "BRP102-LED110", 0.0}, {"W1-150/5", "BRP102-LED110", 180.0}}})};
+	REQUIRE(pole.error.empty());
+	REQUIRE(pole.model.Lights().size() == 2);
+	REQUIRE(pole.feet.size() == 2);
+	for (auto const &foot : pole.feet)
+	{
+		// on the axis of the pole at its top, as on a lighting pole, not on its side below it
+		CHECK(foot.y == doctest::Approx(pole.height));
+		CHECK(std::hypot(foot.x, foot.z) == doctest::Approx(0.0));
+	}
+	for (auto const &light : pole.model.Lights())
+	{
+		CHECK(light.position.y > pole.height);
+	}
+	auto const concrete{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::lighting, .code = "EOP10,5/2,5"})};
+	CHECK(mesh(pole.model, "pole").colour != mesh(concrete.model, "pole").colour);
+}
+
 TEST_CASE("power line model: a ZN pole is open between its branches")
 {
 	auto const catalogue{realCatalogue()};
@@ -468,6 +542,10 @@ std::vector<std::pair<powerline::PoleFamily, std::string>> allPoles(powerline::C
 	for (auto const &pole : Catalogue.LightingPoles())
 	{
 		poles.emplace_back(powerline::PoleFamily::lighting, pole.info.code);
+	}
+	for (auto const &pole : Catalogue.SteelPoles())
+	{
+		poles.emplace_back(powerline::PoleFamily::steel, pole.info.code);
 	}
 	return poles;
 }

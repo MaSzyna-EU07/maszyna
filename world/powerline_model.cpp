@@ -37,6 +37,10 @@ glm::ivec3 const bowlUnlit{205, 205, 200};
 
 // the part of the pole in the ground which is drawn too, so it doesn't float over a ground lower than where it stands
 double constexpr buriedShown{0.5};
+// the plate at the foot of a steel pole on a flange: no maker gives it, so it's drawn round the anchor bolts of its foundation,
+// this far past them each way, and this thick (metres)
+double constexpr plateMargin{0.05};
+double constexpr plateThickness{0.02};
 // sides of a round pole and of a tube of an arm
 int constexpr poleSides{16};
 int constexpr tubeSides{8};
@@ -112,8 +116,55 @@ std::optional<PoleProfile> profileOf(Catalog const &Catalogue, PoleSpec const &S
 			return PoleProfile::Of(*pole);
 		}
 		break;
+	case PoleFamily::steel:
+		if (auto const *pole{Catalogue.FindSteel(Spec.code)}; pole != nullptr)
+		{
+			return PoleProfile::Of(*pole);
+		}
+		break;
 	}
 	return std::nullopt;
+}
+
+// the steel pole of the spec standing on a flange; null for any other
+SteelPole const *flangePole(Catalog const &Catalogue, PoleSpec const &Spec)
+{
+	if (Spec.family != PoleFamily::steel)
+	{
+		return nullptr;
+	}
+	auto const *pole{Catalogue.FindSteel(Spec.code)};
+	return pole != nullptr && pole->mount == SteelMount::flange ? pole : nullptr;
+}
+
+// how deep the pole is set when the spec doesn't say: the maker's own depth of a steel pole (0 on a flange: it stands on its
+// foundation), the embedment of its family for the others
+std::optional<double> defaultDepth(Catalog const &Catalogue, PoleSpec const &Spec)
+{
+	if (Spec.family == PoleFamily::steel)
+	{
+		auto const *pole{Catalogue.FindSteel(Spec.code)};
+		return pole != nullptr ? std::optional{pole->depth} : std::nullopt;
+	}
+	return Catalogue.EmbedmentDepth(Spec.family);
+}
+
+// a square block Side wide round the axis of the pole, from Bottom up to Top (y from the ground)
+void squareBlock(t3d::Builder const &Builder, double const Side, double const Bottom, double const Top)
+{
+	auto const half{0.5 * Side};
+	Builder.Solid({glm::dvec3{-half, Bottom, -half}, glm::dvec3{half, Bottom, -half}, glm::dvec3{half, Bottom, half}, glm::dvec3{-half, Bottom, half}, glm::dvec3{-half, Top, -half},
+	               glm::dvec3{half, Top, -half}, glm::dvec3{half, Top, half}, glm::dvec3{-half, Top, half}});
+}
+
+// the foot of a steel pole on a flange: the square top of its foundation level with the ground, drawn down into it as far as
+// the butt of a pole set in the ground is, and the plate on it round the bolts
+void buildFlange(t3d::Model &Model, SteelPole const &Pole)
+{
+	t3d::Builder const foundation{Model.Mesh("foundation", "pole", {}, concrete), 1.0};
+	squareBlock(foundation, Pole.plinth, -buriedShown, 0.0);
+	t3d::Builder const plate{Model.Mesh("fittings", "pole", {}, steel), 1.0};
+	squareBlock(plate, Pole.bolts + 2.0 * plateMargin, 0.0, plateThickness);
 }
 
 // a block of the pole between two heights (y from the ground), the section of each end given
@@ -128,7 +179,7 @@ void rectangleBlock(t3d::Builder const &Builder, double const Bottom, double con
 // the shaft of the pole, piece by piece between the heights its shape changes at
 void buildShaft(t3d::Model &Model, PoleProfile const &Profile, double const Depth, std::string const &Material)
 {
-	t3d::Builder const builder{Model.Mesh("pole", {}, Material, concrete), 2.0};
+	t3d::Builder const builder{Model.Mesh("pole", {}, Material, Profile.Family() == PoleFamily::steel ? steel : concrete), 2.0};
 	auto const lowest{Depth - std::min(Depth, buriedShown)};
 	auto breaks{Profile.Breaks()};
 	std::erase_if(breaks, [lowest](double const Height) { return Height < lowest; });
@@ -395,7 +446,7 @@ bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile cons
 		Pole.error = "the photometry isn't in the catalogue";
 		return false;
 	}
-	auto const onHead{Spec.family == PoleFamily::lighting && Pole.attachments.empty()};
+	auto const onHead{(Spec.family == PoleFamily::lighting || Spec.family == PoleFamily::steel) && Pole.attachments.empty()};
 	// the highest the top of an arm with its luminaire may be: clear below the lowest conductor
 	std::optional<double> clearTop;
 	if (false == Pole.attachments.empty())
@@ -536,8 +587,15 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked)
 		pole.error = std::format("the pole {} isn't in the catalogue", spec.code);
 		return pole;
 	}
-	auto const depth{spec.depth.has_value() ? spec.depth : Catalogue.EmbedmentDepth(spec.family)};
-	if (false == depth.has_value() || *depth <= 0.0 || *depth >= profile->Length())
+	auto const *const flange{flangePole(Catalogue, spec)};
+	// the depth to the centimetre (Normalized): anything from a centimetre on puts the pole in the ground
+	if (flange != nullptr && std::abs(spec.depth.value_or(0.0)) >= 0.005)
+	{
+		pole.error = std::format("the pole {} stands on a flange: it isn't set in the ground", spec.code);
+		return pole;
+	}
+	auto const depth{spec.depth.has_value() ? spec.depth : defaultDepth(Catalogue, spec)};
+	if (false == depth.has_value() || (flange == nullptr && *depth <= 0.0) || *depth >= profile->Length())
 	{
 		pole.error = std::format("how deep the pole {} is set isn't known", spec.code);
 		return pole;
@@ -545,6 +603,10 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked)
 	pole.depth = *depth;
 	pole.height = HeightAboveGround(*profile, *depth);
 	buildShaft(pole.model, *profile, *depth, spec.material);
+	if (flange != nullptr)
+	{
+		buildFlange(pole.model, *flange);
+	}
 	auto built{true};
 	if (spec.fitting == Fitting::clamp)
 	{

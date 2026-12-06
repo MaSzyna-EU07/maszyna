@@ -74,6 +74,19 @@ PoleProfile PoleProfile::Of(LightingPole const &Pole)
 	return profile;
 }
 
+PoleProfile PoleProfile::Of(SteelPole const &Pole)
+{
+	PoleProfile profile;
+	profile.family = PoleFamily::steel;
+	profile.shape = SectionShape::round;
+	profile.length = Pole.Length();
+	profile.baseAcross = Pole.baseDiameter;
+	profile.baseAlong = Pole.baseDiameter;
+	profile.topAcross = Pole.topDiameter;
+	profile.topAlong = Pole.topDiameter;
+	return profile;
+}
+
 Section PoleProfile::At(double const Height) const
 {
 	auto const height{std::clamp(Height, 0.0, length)};
