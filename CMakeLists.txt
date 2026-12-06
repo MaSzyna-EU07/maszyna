@@ -222,6 +222,8 @@ set(SOURCES
 "vehicle/dynamic/animations.cpp"
 "vehicle/dynamic/consist.cpp"
 "vehicle/dynamic/flankzones.cpp"
+"vehicle/dynamic/roadzones.cpp"
+"vehicle/dynamic/roadcontacts.cpp"
 "vehicle/dynamic/bufferstop.cpp"
 "world/bufferstops.cpp"
 "vehicle/dynamic/couplers.cpp"

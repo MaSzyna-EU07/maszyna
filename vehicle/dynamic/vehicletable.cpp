@@ -61,6 +61,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/flankzones.h"
+#include "vehicle/dynamic/roadzones.h"
 #include "vehicle/flankcontact.h"
 #include "world/Fouling.h"
 
@@ -444,6 +445,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
 
     update_off_track_contacts( totaltime );
     update_flank_contacts( totaltime );
+    updateRoadContacts( totaltime );
 
     Timer::subsystem.vehicles_update.start();
     {
@@ -858,6 +860,9 @@ vehicle_table::tracks_changed() {
 
     if( m_flankzones != nullptr ) {
         m_flankzones->invalidate();
+    }
+    if( roadZones != nullptr ) {
+        roadZones->Invalidate();
     }
 }
 

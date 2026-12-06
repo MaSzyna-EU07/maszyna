@@ -1168,6 +1168,7 @@ public:
 
 
 class flank_zones; // vehicle/dynamic/flankzones.h
+class RoadZones; // vehicle/dynamic/roadzones.h
 
 class vehicle_table : public basic_table<TDynamicObject> {
 
@@ -1202,7 +1203,7 @@ public:
     flank_zones &
         flank_state();
     // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
-    // contacts are made anew at the next update
+    // contacts and the crossing zones of the road collisions are made anew at the next update
     void
         tracks_changed();
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
@@ -1280,6 +1281,14 @@ private:
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
+    // physics.collisions.road: the road vehicles and the trains meet at the level crossings, the road vehicles at the junctions
+    // (vehicle/roadcontact.h): looked at only for a vehicle moving with an axle on a track of a crossing zone
+    // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
+    void
+        updateRoadContacts( double const deltaTime );
+    // the vehicle and those on the tracks of the zones it is in: the pairs of updateRoadContacts()
+    void
+        gatherRoadPairs( TDynamicObject *vehicle );
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
@@ -1300,6 +1309,9 @@ private:
     std::shared_ptr<flank_zones> m_flankzones;
     std::vector<std::pair<TDynamicObject *, TDynamicObject *>> m_flankpairs;
     bool m_foulchecked { false }; // the vehicles standing foul went to the log (physics.trackcheck)
+    // the crossing zones of updateRoadContacts(); the pairs of an update
+    std::shared_ptr<RoadZones> roadZones;
+    std::vector<std::pair<TDynamicObject *, TDynamicObject *>> roadPairs;
 };
 
 
