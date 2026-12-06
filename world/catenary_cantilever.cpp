@@ -1164,8 +1164,8 @@ private:
         auto const &named { part( head ).points };
         auto const found { named.find( tail.substr( 0, last ) ) };
         if( found == named.end() ) { return false; }
-        if( tail.substr( last + 1 ) == "y" ) { result = found->second.first; return true; }
-        if( tail.substr( last + 1 ) == "z" ) { result = found->second.second; return true; }
+        if( tail.ends_with( ".y" ) ) { result = found->second.first; return true; }
+        if( tail.ends_with( ".z" ) ) { result = found->second.second; return true; }
         return false;
     }
     // współrzędna punktu: <punkt>.y albo <punkt>.z
