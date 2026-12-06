@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSettings.hpp"
 #include "imgui/imgui_internal.h"
 
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <set>
@@ -591,7 +592,19 @@ std::string *brush_object_list::GetRandomObject()
 
 void brush_object_list::render_options(nodebank_panel &Bank)
 {
-	ImGui::SliderFloat(STR_C("Spacing"), &spacing, 0.1f, 20.0f, "%.1f m");
+	// one model at a click, or many in the circle while the button is held
+	auto many{way == kind::multi};
+	if (ImGui::RadioButton(STR_C("Single model##brush"), false == many))
+		way = kind::single;
+	ImGui::SameLine();
+	if (ImGui::RadioButton(STR_C("Many models##brush"), many))
+		way = kind::multi;
+	if (way == kind::single)
+		ImGui::TextDisabled("%s", STR_C("LMB: one model at the cross on the ground"));
+	else
+		render_dab();
+	render_look();
+	ImGui::Separator();
 	ImGui::Checkbox(STR_C("Random model from set"), &useRandom);
 	if (false == useRandom)
 	{
@@ -607,6 +620,113 @@ void brush_object_list::render_options(nodebank_panel &Bank)
 	{
 		auto const count{Bank.set_entries(source).size()};
 		ImGui::TextDisabled(STR_C("%zu templates in set%s"), count, count == 0 ? STR_C(", the node bank selection is used") : "");
+	}
+}
+
+void brush_object_list::render_dab()
+{
+	auto on_line{stroke == shape::along_line};
+	if (ImGui::RadioButton(STR_C("In a circle##brushshape"), false == on_line))
+		stroke = shape::circle;
+	ImGui::SameLine();
+	if (ImGui::RadioButton(STR_C("Along a line##brushshape"), on_line))
+		stroke = shape::along_line;
+	if (stroke == shape::along_line)
+	{
+		render_line();
+		return;
+	}
+	ImGui::TextDisabled("%s", STR_C("Hold LMB: models in the circle along the cursor's path; one Ctrl+Z takes the whole stroke back"));
+	if (auto radius{static_cast<float>(dab.radius)}; ImGui::SliderFloat(STR_C("Radius##brush"), &radius, 0.5f, 100.0f, "%.1f m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+		dab.radius = radius;
+	std::array<char const *, 3> const fills{STR_C("Random, anywhere in the circle"), STR_C("Uniform (grid)"), STR_C("Feathered to the edge")};
+	ImGui::SetNextItemWidth(220.0f);
+	if (int fillmode{static_cast<int>(dab.mode)}; ImGui::Combo(STR_C("Fill##brush"), &fillmode, fills.data(), static_cast<int>(fills.size())))
+		dab.mode = static_cast<scatter::fill>(fillmode);
+	if (auto spacing{static_cast<float>(dab.spacing)}; ImGui::SliderFloat(STR_C("Spacing##brush"), &spacing, 0.1f, 50.0f, "%.1f m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+		dab.spacing = spacing;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", dab.mode == scatter::fill::uniform ? STR_C("The step of the grid the models stand on") : STR_C("The least distance between two models"));
+	if (dab.mode == scatter::fill::uniform)
+		return;
+	if (auto density{static_cast<float>(dab.density)}; ImGui::SliderFloat(STR_C("Density##brush"), &density, 0.1f, 200.0f, STR_C("%.1f per 100 m²"), ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+		dab.density = density;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", dab.mode == scatter::fill::feathered ? STR_C("How many models a 100 m² the middle of the stroke gets, fewer and fewer towards its edge, as many as the spacing lets in.\nGround the stroke has gone over gets no more when the cursor comes back over it") :
+		                                                             STR_C("How many models a 100 m² the ground under the stroke gets, as many as the spacing lets in.\nGround the stroke has gone over gets no more when the cursor comes back over it"));
+}
+
+void brush_object_list::render_line()
+{
+	ImGui::TextDisabled("%s", STR_C("LMB: the points of the line; Enter puts the models, Backspace takes the last point back, Esc drops the line"));
+	if (auto width{static_cast<float>(line.width)}; ImGui::SliderFloat(STR_C("Width each side##brushline"), &width, 0.0f, 100.0f, "%.1f m", ImGuiSliderFlags_AlwaysClamp))
+		line.width = width;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("How far to each side of the line the models go; 0: one row on the line itself"));
+	std::array<char const *, 2> const fills{STR_C("Regular, in rows"), STR_C("Irregular, anywhere in the band")};
+	ImGui::SetNextItemWidth(220.0f);
+	if (int fillmode{static_cast<int>(line.mode)}; ImGui::Combo(STR_C("Fill##brushline"), &fillmode, fills.data(), static_cast<int>(fills.size())))
+		line.mode = static_cast<scatter::line_fill>(fillmode);
+	auto const regular{line.mode == scatter::line_fill::regular};
+	if (auto spacing{static_cast<float>(line.spacing)}; ImGui::SliderFloat(STR_C("Spacing##brushline"), &spacing, 0.1f, 50.0f, "%.1f m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+		line.spacing = spacing;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", regular ? STR_C("The step along the line and between the rows") : STR_C("The least distance between two models"));
+	if (regular)
+	{
+		if (auto jitter{static_cast<float>(line.jitter * 100.0)}; ImGui::SliderFloat(STR_C("Irregularity##brushline"), &jitter, 0.0f, 50.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+			line.jitter = jitter / 100.0;
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Each model moved off its place in the rows by up to this share of the spacing each way; 0: exactly in rows"));
+	}
+	else
+	{
+		if (auto density{static_cast<float>(line.density)}; ImGui::SliderFloat(STR_C("Density##brushline"), &density, 0.1f, 200.0f, STR_C("%.1f per 100 m²"), ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+			line.density = density;
+		ImGui::Checkbox(STR_C("Fewer towards the edges##brushline"), &line.thin_out);
+	}
+	if (auto edge{static_cast<float>(line.edge_scale)}; ImGui::SliderFloat(STR_C("Size at the edges##brushline"), &edge, 1.0f, 200.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+		line.edge_scale = edge;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The size of the models at the edges of the band, as a share of their size on the line; between, it goes evenly from one to the other"));
+}
+
+void brush_object_list::render_look()
+{
+	using enum scatter::vary;
+	ImGui::SeparatorText(STR_C("Turn##brush"));
+	auto turn_random{look.turn == random};
+	if (ImGui::RadioButton(STR_C("Fixed##brushturn"), false == turn_random))
+		look.turn = fixed;
+	ImGui::SameLine();
+	if (ImGui::RadioButton(STR_C("Random##brushturn"), turn_random))
+		look.turn = random;
+	if (look.turn == fixed)
+		ImGui::DragFloat3(STR_C("Angles x y z##brush"), &look.angles.x, 0.5f, -180.0f, 180.0f, "%.1f°", ImGuiSliderFlags_AlwaysClamp);
+	else
+	{
+		ImGui::DragFloat3(STR_C("Each way x y z##brushturn"), &look.angle_range.x, 0.5f, 0.0f, 180.0f, "±%.1f°", ImGuiSliderFlags_AlwaysClamp);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Each model turned by a random angle up to this much each way: x and z tilt it, y turns it round (180: any way)"));
+	}
+	ImGui::SeparatorText(STR_C("Scale##brush"));
+	auto size_random{look.size == random};
+	if (ImGui::RadioButton(STR_C("Fixed##brushscale"), false == size_random))
+		look.size = fixed;
+	ImGui::SameLine();
+	if (ImGui::RadioButton(STR_C("Random##brushscale"), size_random))
+		look.size = random;
+	if (look.size == fixed)
+		ImGui::DragFloat3(STR_C("Percent x y z##brush"), &look.scale.x, 0.5f, 1.0f, 1000.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+	else
+	{
+		ImGui::Checkbox(STR_C("The same on every axis##brush"), &look.same_scale);
+		if (look.same_scale)
+			ImGui::DragFloat(STR_C("Each way##brushscale"), &look.scale_range.x, 0.5f, 0.0f, 99.0f, "±%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+		else
+			ImGui::DragFloat3(STR_C("Each way x y z##brushscale"), &look.scale_range.x, 0.5f, 0.0f, 99.0f, "±%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Each model scaled by a random share up to this much each way from its own size"));
 	}
 }
 
@@ -2478,8 +2598,7 @@ void memcells_panel::render()
 	}
 	ImGui::SetNextWindowPos(ImVec2S(560, 110), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize(ImVec2S(620, 560), ImGuiCond_FirstUseEver);
-	auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name};
-	if (ImGui::Begin(panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse))
+	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name}; ImGui::Begin(panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse))
 	{
 		render_body();
 	}
@@ -2494,9 +2613,8 @@ void memcells_panel::render_body()
 
 void memcells_panel::render_list()
 {
-	auto const &cells{simulation::Memory.sequence()};
 	// the cells are never taken away, only added, so a change of the count is a change of the set
-	if (m_sorted.size() != static_cast<std::size_t>(std::count_if(cells.begin(), cells.end(), [](TMemCell const *Cell) { return Cell != nullptr; })))
+	if (auto const &cells{simulation::Memory.sequence()}; m_sorted.size() != static_cast<std::size_t>(std::count_if(cells.begin(), cells.end(), [](TMemCell const *Cell) { return Cell != nullptr; })))
 	{
 		m_sorted.clear();
 		for (auto *cell : cells)
@@ -2526,8 +2644,7 @@ void memcells_panel::render_list()
 	std::string filter{m_filter};
 	std::transform(filter.begin(), filter.end(), filter.begin(), [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const now{ImGui::GetTime()};
-	auto const searchtext{m_searchtext && false == filter.empty()};
-	if (filter != m_listedfilter || m_listedtime < 0.0 || (searchtext && now - m_listedtime > 0.5))
+	if (auto const searchtext{m_searchtext && false == filter.empty()}; filter != m_listedfilter || m_listedtime < 0.0 || (searchtext && now - m_listedtime > 0.5))
 	{
 		m_listedfilter = filter;
 		m_listedtime = now;
@@ -2567,36 +2684,39 @@ void memcells_panel::render_list()
 		{
 			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
 			{
-				auto *cell{m_listed[row]};
-				ImGui::PushID(cell);
-				ImGui::TableNextRow();
-				ImGui::TableNextColumn();
-				auto const name{cell->name().empty() ? std::string{STR_C("(no name)")} : cell->name()};
-				if (ImGui::Selectable(name.c_str(), cell == m_selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
-				{
-					select(cell);
-					if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && focus && cell->location() != glm::dvec3{0.0})
-					{
-						focus(cell);
-					}
-				}
-				if (false == cell->is_exportable && ImGui::IsItemHovered())
-				{
-					ImGui::SetTooltip("%s", STR_C("Made by the simulator, it isn't saved with the scenery"));
-				}
-				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(cell->Text().c_str());
-				ImGui::TableNextColumn();
-				ImGui::Text("%g", cell->Value1());
-				ImGui::TableNextColumn();
-				ImGui::Text("%g", cell->Value2());
-				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(cell->Track != nullptr ? cell->Track->name().c_str() : cell->asTrackName.c_str());
-				ImGui::PopID();
+				renderListRow(m_listed[row]);
 			}
 		}
 		ImGui::EndTable();
 	}
+}
+
+void memcells_panel::renderListRow(TMemCell *Cell)
+{
+	ImGui::PushID(Cell);
+	ImGui::TableNextRow();
+	ImGui::TableNextColumn();
+	if (auto const name{Cell->name().empty() ? std::string{STR_C("(no name)")} : Cell->name()}; ImGui::Selectable(name.c_str(), Cell == m_selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
+	{
+		select(Cell);
+		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && focus && Cell->location() != glm::dvec3{0.0})
+		{
+			focus(Cell);
+		}
+	}
+	if (false == Cell->is_exportable && ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("Made by the simulator, it isn't saved with the scenery"));
+	}
+	ImGui::TableNextColumn();
+	ImGui::TextUnformatted(Cell->Text().c_str());
+	ImGui::TableNextColumn();
+	ImGui::Text("%g", Cell->Value1());
+	ImGui::TableNextColumn();
+	ImGui::Text("%g", Cell->Value2());
+	ImGui::TableNextColumn();
+	ImGui::TextUnformatted(Cell->Track != nullptr ? Cell->Track->name().c_str() : Cell->asTrackName.c_str());
+	ImGui::PopID();
 }
 
 void memcells_panel::select(TMemCell *Cell)
@@ -2623,7 +2743,7 @@ void memcells_panel::render_cell()
 		return;
 	}
 	auto *cell{m_selected};
-	auto const location{cell->location()};
+	auto const &location{cell->location()};
 	ImGui::Text(STR_C("\"%s\": %s %g %g"), cell->name().c_str(), cell->Text().c_str(), cell->Value1(), cell->Value2());
 	ImGui::SameLine();
 	ImGui::BeginDisabled(false == static_cast<bool>(focus) || location == glm::dvec3{0.0});

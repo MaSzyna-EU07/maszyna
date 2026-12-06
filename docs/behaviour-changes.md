@@ -42,6 +42,13 @@ existing data.
 - **Test mode** (#266, `--test`; see `tests/scenarios/README.md`): takes no input from outside, does not read the
   player's own eu07.ini, writes only its verdict to the standard output, and has exit codes of its own (kept clear of 1
   and 3).
+- **A derailment is logged in one line of its own** (derailment event PR): `derailment: <vehicle> derailed (<cause>) on
+  track <track> at <speed> km/h`, once each time a vehicle leaves the rails, with any `physics.derailment`, next to the
+  `Bad driving` lines that were there before. The black box writes it too, as a derailment record (0x38) with phase 2,
+  and every derailment record gets the finer cause and the track name at its end (see `blackbox_doc.md`). Notices: log
+  checks that count lines with "derailed"; readers of the black box that took every 0x38 record for one off the track.
+  The settings dump at the start of log.txt has `test.fail_on_derailment` (default `no`); with `yes` a derailment of
+  a tested train ends a test run with the new exit code 15. Needs: nothing.
 
 ## AI
 
@@ -104,7 +111,72 @@ existing data.
   legacy draw decides, the log tells what the criteria would do); `new` is opt-in. `physics.trackcheck` and
   `couplerphysics` (slack, hysteresis and breaking of the coupler; commits c85aab4f to 226155d4, no PR number) are
   off by default.
+- **Collisions past the buffers calibrated against the head-on collision of Szczekociny 2012** (`physics.collisions
+  new`, feat/collision-calibration). Ends without a crash zone crush for up to 4 m instead of 1.2 m (locomotive) and
+  1.5 m (wagon, coach), the force packing down to at most twice the plateau (6 MN and 4 MN); crash zones (EN 15227)
+  keep their 1.2 m. Two alike vehicles meeting level no longer both leave the rails at 0.6 m of crush of both ends,
+  only once one end is crushed past its structure (0.8 m, 0.6 m for a locomotive); the lighter (by 1.3 times) or the
+  higher (by 40 mm) one still climbs past 0.35 m. A vehicle off the rails sits 0.15 m lower, unless it got off them
+  climbing; an anticlimber works for its own end; an end crushed back to its running gear (the outer axle) derails the
+  vehicle, where the `L`, `Ad` and `Bd` of its `.fiz` put the running gear behind the crush zone of the end (0.6 m,
+  0.8 m), the buffers left out. Where they don't (many shunters, steam locomotives and wagons give an `Ad` and a `Bd`
+  that fill the whole length, such as the SM41 with 11.30 m, 1.75 m and 10.3 m), the rule doesn't apply. With
+  `physics.derailment new` a vehicle that climbed stays on the line, carried by the underframe it rides,
+  while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
+  the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
+  never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
+  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
+  collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
+  (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
+  100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
+  New optional `.fiz` key `BuffCoupl: FcrushMax` (kN), the most force the crushed end gives at, packing down to it;
+  never below the peak (`FcrushPeak`) nor the plateau (`FcrushPlateau`). Needs: nothing.
+- **Buffer stops at the free ends of the tracks** (`physics.bufferstops`, feat/buffer-stops, with `physics.collisions
+  new`). A track end marked `bufferstop1 <kind>` or `bufferstop2 <kind>` in the scenery is a stop of that kind:
+  `rigid` (rails bent up or concrete with a beam, BN-79), `buffered`, `hydraulic` or `friction` (sliding on brake
+  elements over a run-out). A vehicle running into it is held by its buffers and the stop up to a few km/h; harder,
+  the frame of the stop deforms, and a rigid stop is ridden up from about 9-12 km/h (Enfield 2021) and demolished past
+  that (Kirkby 2021), the vehicle going on off the end; a sliding stop slides up to its run-out, then is overrun; a
+  hydraulic one takes 336 kJ over 0.6 m and recovers. A `friction` stop whose setback leaves it no run-out is refused
+  with `Bad track: ...`, and its end stays a free one. At load the log counts the stops in one line and lists each one
+  only with `debuglog` (bit 4). A snapshot keeps the stops a vehicle met and the hits under way; older snapshots load
+  with the stops as built. The log tells each hit (`bufferstop: ...`); a scenery that declares the memory cell `__simulation.bufferstop` or `<track>:bufferstop` gets the vehicle, the outcome, the track,
+  the speed and the code of the outcome in it, and its events of those names run. With `physics.bufferstops auto` a
+  free end with a model of a stop (`koziol*`, `*oporow*`, `prellbock*`, `bufferstop*`) standing within 3 m of it is a
+  stop too, unless the track says `bufferstopN none`. The default is `marked`: only the ends the scenery marks; `off`
+  turns the stops off. Any other free end keeps the derailment off the end of the track, and so does every end with
+  `physics.collisions old`; `monitor` keeps it too and logs what the stop would have done. Notices: none until a
+  scenery marks its ends or `auto` is set. Needs: the attribute in the sceneries (SVN), or `auto`.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
+- **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
+  (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
+  EU07 overturning at 130 km/h stops some 140 m on instead of 170 m. Where the terrain of the scenery has no ground
+  under it (a hole, past what was gathered around it), the slope of the track bed ends 3 m under the ballast and the
+  vehicle keeps its height beyond it, rather than sinking under the terrain. Needs: nothing; `old` and `monitor` are
+  not affected.
+- **The coupling of a vehicle off the track (`physics.derailment new`) pulls hook to hook** (GH#579). It drew the two
+  ends together along the line between the faces of their buffers, which for ends side by side, almost touching along
+  the track and 0.4 m apart across it, ran at 80-90 degrees to the vehicles: a coach derailing next to its neighbours
+  pulled them off across the rails. Now it pulls along the line between the headstocks behind the buffers, some 1.2 m
+  apart along, at about 18 degrees in that case. Notices: fewer neighbours pulled off by a coupling, more of the force
+  of the coupling along the vehicles, a derailed train folding a little less (19 of 32 scattered trains of the unit
+  test fold where 23 did). Needs: nothing; `old` and `monitor` are not affected.
+- **Flank collisions at switches** (#591, `physics.collisions.flank`, default `yes`): with `physics.collisions new`, two
+  vehicles on the rails on the two ways of a switch, short of its fouling point, meet by their bodies: they slow down,
+  their sides crush, the corner that strikes may derail (new cause `flank_collision`, 16). Before, they went through each
+  other. Notices: a train running past a vehicle that a scenery placed foul of a switch now hits it. With `monitor` the
+  log tells of such contacts (`flank collision monitor:`) and nothing acts; `physics.trackcheck yes` lists at the start
+  the vehicles standing foul of a switch (`trackcheck: <vehicle>: stands foul of the switch ...`). Needs: nothing;
+  `physics.collisions.flank no` or `physics.collisions old` bring back the earlier behaviour.
+- **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
+  <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
+  and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`
+  a run-through over 60 km/h derails the vehicle doing it (cause 14). What the damage does has its own key,
+  `physics.derailment.runthrough`, default `no`: existing sceneries trail through switches set against the train in
+  ordinary play (four td.scn cases do), so the switch obeys the throws and is run over from its points as before. With
+  `yes` and `new` the switch refuses the throws of the events for the rest of the run and a vehicle running onto it from
+  its points splits on its loose blades (cause 15); with `yes` and `monitor` the log tells both, once for a switch.
+  Notices: one log line per run-through. Needs: nothing.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
@@ -114,6 +186,19 @@ existing data.
 - **New putvalues commands** for sceneries: `Crew:<vehicle> <cab> <flags>` puts an AI driver in a vehicle or takes
   it off (#422); `SignalAreaEnd` (#305, above); the parameter `H` after the coupling of a vehicle prepares it for
   hauling dead in a train, the "pullee mode" (#419).
+- **A scenery can react to a derailment** (derailment event PR, optional): when it declares the memory cell
+  `__simulation.derailment`, the simulator writes the vehicle, the cause, the track, the speed and the code of the
+  cause into it on each derailment, then runs the event `__simulation.derailment` and the event `<vehicle>:derailed`
+  when the scenery has them. Nothing is made or run for a scenery without them. See `tests/scenarios/README.md`.
+- **`physics.fixedstep yes`** (#654, new, on by default; `physics.fixedstep no` brings back the steps split from the frame time): the simulation runs in frames of 20 ms of its own time,
+  whatever the frame rate, and the vehicles, their headlights, the smoke and the cab shake are drawn between two of
+  them, one such frame (20 ms) behind. The physicslog no longer depends on the frame rate. A drawn frame runs at most
+  10 frames of the simulation and the simulation keeps at most 1 s of lag, both times the time acceleration. Off in a
+  network session, whatever eu07.ini says. Notices with it on: the loading frames pass no time, so vehicles don't move
+  while the scenery loads and a scenario can start differently (on td the EP07-424 consist under the entry signal
+  drives into the station instead of out onto the line, and the free camera starts at rail height).
+  The settings dump at the start of log.txt has the new line `physics.fixedstep`. With `test.step` the test mode
+  shows it: the physicslog stays the same whatever the length of its frames.
 
 ## Data keys that need new data
 
@@ -132,4 +217,6 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` security system `AwareOffInShuntMode=Yes` | The SM42's vigilance device (CA) is off in the shunt mode. | SM42/SP42 files. | #275 |
 | `.mmd` `animdoor` per door wing | Door wings of different kinds on one side. | Vehicles with mixed doors. | #397 |
 | `.mmd` `i-compartmentlights`, `radioon_sw:` etc. | New lamps and radio fuse switches. | Cabs that have them. | #352, #280 |
+| scenery `track`: `bufferstop1` / `bufferstop2 <kind>[;<a>[;<b>[;<setback>]]]` | A buffer stop at the free end 1 or 2 of the track, see Physics and scenery; `none` keeps the models of `physics.bufferstops auto` off the end. | The tracks of the stubs ending in a stop. | feat/buffer-stops |
+| eu07.ini `physics.bufferstops auto\|marked\|off` | Whether the models of the stops at the free ends make them stops too (`auto`), only the marked ends are (`marked`, the default), or none (`off`). | Optional. | feat/buffer-stops |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |

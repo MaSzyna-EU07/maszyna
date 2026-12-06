@@ -28,3 +28,5 @@ struct material_data {
 
 // the file of the texture or the material of the given name, looked up as the models do; empty when there is none
 std::string TextureTest( std::string const &Name );
+// forgets what TextureTest() found, for the next scenario load: a texture put in after a failed load is then found
+void ClearTextureTests();

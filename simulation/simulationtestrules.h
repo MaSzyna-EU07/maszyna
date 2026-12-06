@@ -29,6 +29,7 @@ enum class test_result : int {
 	timeout = 12, // test.timeout seconds of simulation time, or test.wall_timeout seconds of real time went by
 	standstill = 13, // the tested trains stood still for test.standstill seconds without a result
 	error = 14, // the run could not start (a bad command line, the scenery failed to load) or the simulator threw
+	derailment = 15, // a vehicle of the tested trains derailed, with test.fail_on_derailment
 };
 
 std::string_view to_string(test_result Result);
@@ -44,6 +45,7 @@ struct test_command_line {
 	bool enabled{false}; // --test
 	std::optional<double> timeout; // --test-timeout <seconds of simulation time>
 	std::optional<double> wall_timeout; // --test-wall-timeout <seconds of real time>
+	bool no_assets{false}; // --test-no-assets: no models, textures nor sounds (eu07/maszyna#507); with --test only
 	std::string error; // what's wrong with them; empty if nothing
 };
 
@@ -66,12 +68,22 @@ inline constexpr double wall_timeout_loading_allowance{600.0};
 // (test.timeout 0) means none in real time either, unless given
 double wall_clock_limit(std::optional<double> Given, double Simulationtimeout);
 
+// the simulation time of a frame of a test run [s]: 3 physics steps of 10 ms
+inline constexpr double default_test_frame_step{0.03};
+// the longest frame a test run may have [s]: the simulation makes up to 20 physics steps of 10 ms in a frame
+inline constexpr double longest_test_frame_step{0.2};
+
+// the simulation time of a frame of a test run [s] for test.step Configured: the default for 0 (or less), else Configured
+// kept between one physics step (10 ms) and longest_test_frame_step
+double test_frame_step(double Configured);
+
 // the limits and switches the end conditions go by
 struct test_limits {
 	double timeout{3600.0}; // [s] of simulation time; 0 = never
 	double standstill{300.0}; // [s] of the tested trains standing without a result; 0 = never
 	bool pass_on_standstill{false};
 	bool no_movement_before_pass{true};
+	bool fail_on_derailment{false};
 };
 
 // what a frame of the simulation brought
@@ -87,6 +99,8 @@ struct test_progress {
 	double time{0.0}; // simulation time since the start [s]
 	double resttime{0.0}; // how long the tested trains have been standing [s]
 	bool passrequested{false}; // __test.result was set to 1, the pass waits for the tested trains to stop
+	int derailments{0}; // of the vehicles of the tested trains, the test going on
+	std::string firstderailment; // the first of them, as derailment::describe() tells it
 };
 
 // how long the tested trains have to stand before a requested pass is granted [s]
@@ -94,5 +108,14 @@ inline constexpr double pass_settle_time{1.0};
 
 // checks the end conditions after a frame and moves the progress on. returns the verdict once the test is over
 std::optional<test_verdict> evaluate_frame(test_progress &Progress, test_frame const &Frame, test_limits const &Limits);
+
+// a vehicle derailed, as Description tells it ("<vehicle> derailed (<cause>) on track <track> at <speed> km/h"). one of
+// the tested trains (Tested) ends the test with test.fail_on_derailment; without it the test goes on, and the
+// derailment is kept for the verdict. another train doesn't count
+std::optional<test_verdict> evaluate_derailment(test_progress &Progress, bool Tested, std::string_view Description, test_limits const &Limits);
+
+// the reason the verdict line gives: that of the verdict, and when the test went on after a tested train derailed
+// " [derailed: <the first>]" (", and N more" inside the brackets for more of them) at its end
+std::string verdict_reason(test_verdict const &Verdict, test_progress const &Progress);
 
 } // namespace simulation

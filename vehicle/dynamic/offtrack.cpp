@@ -210,14 +210,46 @@ double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
     return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, physics->Neighbours[ End ].FacingEnd() ) ).gap;
 }
 
+derailment::notice const *TDynamicObject::new_derailment() {
+
+    if( false == physics->DamageFlag.HasAll( VehicleDamage::derailed ) ) {
+        m_derailment.reset();
+        return nullptr;
+    }
+    if( m_derailment ) {
+        return nullptr;
+    }
+    // what derailed it, at the speed it had then; the flag of the damage set by something else (SetDamage) is other
+    auto const known { physics->DerailedBy() != derailment::reason::none };
+    auto const *track { RaTrackGet() };
+    // run off the end of a track it's on the piece made past the end (TTrack::NullCreate(), auto_null): the track it ran off
+    if( ( track != nullptr ) && ( ( track->iCategoryFlag & 0x80 ) != 0 ) && ( track->CurrentPrev() != nullptr ) ) {
+        track = track->CurrentPrev();
+    }
+    m_derailment = derailment::notice {
+        asName,
+        known ? physics->DerailedBy() : derailment::reason::other,
+        track != nullptr ? track->name() : std::string(),
+        known ? physics->DerailVelocity() : std::abs( physics->V() ) * 3.6 };
+    return &*m_derailment;
+}
+
 double TDynamicObject::off_track_offset() const {
 
     if( false == physics->OffTrack.active() ) {
         return 0.0;
     }
-    auto const middle { 0.5 * ( Axle0.pPosition + Axle1.pPosition ) };
-    auto const offset { vPosition - middle };
+    auto const offset { vPosition - track_bed().point };
     return glm::dot( glm::dvec3 { offset.x, 0.0, offset.z }, level_left_of( track_front() ) );
+}
+
+TTrackFollower const *TDynamicObject::forked_leading_axle() const {
+
+    if( m_forkbogies.Switch == nullptr
+     || vehicle_dynamic::same_way( Axle0, Axle1 ) ) {
+        return nullptr;
+    }
+    return ( physics->V() >= 0.0 ? &Axle0 : &Axle1 );
 }
 
 glm::dvec3 TDynamicObject::track_front() const {
@@ -225,13 +257,21 @@ glm::dvec3 TDynamicObject::track_front() const {
     auto const along { Axle0.pPosition - Axle1.pPosition };
     glm::dvec3 const flat { along.x, 0.0, along.z };
     auto const length { glm::length( flat ) };
-    return length > 1e-6 ? flat / length : glm::dvec3 { 0.0, 0.0, 1.0 };
+    auto const chord { length > 1e-6 ? flat / length : glm::dvec3 { 0.0, 0.0, 1.0 } };
+    // forked, the line between the axles is a chord across the two ways: the track of the leading axle instead
+    if( auto const *leading { forked_leading_axle() }; leading != nullptr ) {
+        if( auto const way { leading->PathDirection() }; glm::length( way ) > 0.5 ) {
+            return glm::dot( way, chord ) >= 0.0 ? way : -way;
+        }
+    }
+    return chord;
 }
 
 derail_motion::formation TDynamicObject::track_bed() const {
 
     derail_motion::formation bed;
-    bed.point = 0.5 * ( Axle0.pPosition + Axle1.pPosition );
+    auto const *leading { forked_leading_axle() };
+    bed.point = ( leading != nullptr ? leading->pPosition : 0.5 * ( Axle0.pPosition + Axle1.pPosition ) );
     bed.direction = track_front();
     if( auto const *track { RaTrackGet() }; track != nullptr ) {
         // the ballast out of the rails, as wide as the track draws it
@@ -364,6 +404,8 @@ void TDynamicObject::begin_off_track() {
     // each vehicle its own way of going off, from the seed of the run (the same seed, the same way)
     auto const scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, physics->Name ) ) };
     physics->OffTrack.begin( start, shape, m_offtracksite, scatter );
+    // its ends as crushed in the collision that derailed it, if one did
+    physics->OffTrack.crushed( physics->Couplers[ VehicleEnd::front ].crush, physics->Couplers[ VehicleEnd::rear ].crush );
     m_pulledoff = {};
     m_offtracklogdue = 0.0;
     m_offtrackslowdue = 0.0;
@@ -428,6 +470,9 @@ void TDynamicObject::move_off_track( double const Distance ) {
     m_offtrackaxles += glm::dot( pose.position - std::exchange( m_offtrackfrom, pose.position ), track_front() );
     if( std::abs( m_offtrackaxles ) >= 0.1 ) {
         move_axles( std::exchange( m_offtrackaxles, 0.0 ) );
+        // off the rails it runs on no way of a switch: the switches its axles went over are not watched for forked running
+        Axle0.TakeFacingEntry();
+        Axle1.TakeFacingEntry();
     }
 
     place_off_track();

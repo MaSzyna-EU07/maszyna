@@ -19,6 +19,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
 
+#include <format>
+#include <ranges>
+
 namespace
 {
 
@@ -79,6 +82,35 @@ std::size_t render_threads()
 	}
 	auto const cores{static_cast<std::size_t>(std::thread::hardware_concurrency())};
 	return (cores > 3 ? cores - 2 : 1);
+}
+
+// the device local memory by its uses: those which hold the most of it, then the free space in the blocks of the allocator and what the
+// process holds outside of it (the swapchain, the driver's own, dlss)
+std::string memoryUsesInfo(vk14::allocator const &Memory)
+{
+	constexpr std::size_t listed{10};
+	auto const heaps{Memory.Heaps()};
+	auto const uses{Memory.Uses()};
+	std::string text{"device memory by use:\n"};
+	for (auto const &use : uses | std::views::take(listed))
+	{
+		text += std::format("  {}: {} in {}\n", use.group, vk14::memory_size_string(use.bytes), use.count);
+	}
+	VkDeviceSize otherBytes{0};
+	std::uint32_t otherCount{0};
+	for (auto const &use : uses | std::views::drop(listed))
+	{
+		otherBytes += use.bytes;
+		otherCount += use.count;
+	}
+	if (otherCount > 0)
+	{
+		text += std::format("  the others: {} in {}\n", vk14::memory_size_string(otherBytes), otherCount);
+	}
+	auto const freeInBlocks{heaps.blocks > heaps.allocations ? heaps.blocks - heaps.allocations : 0};
+	auto const outside{heaps.usage > heaps.blocks ? heaps.usage - heaps.blocks : 0};
+	text += std::format("  free in the blocks of the allocator: {}\n  outside the allocator (swapchain, driver, dlss): {}\n", vk14::memory_size_string(freeInBlocks), vk14::memory_size_string(outside));
+	return text;
 }
 
 } // namespace
@@ -484,8 +516,8 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	std::vector<VkSwapchainKHR> swapchains;
 	std::vector<std::uint32_t> images;
 	std::vector<std::uint64_t> presentids;
-	std::vector<VkResult> results(Windows.size(), VK_SUCCESS);
-	for (auto *window : Windows)
+	std::vector results(Windows.size(), VK_SUCCESS);
+	for (auto const *window : Windows)
 	{
 		waits.push_back(window->present_semaphore());
 		swapchains.push_back(window->handle());
@@ -530,7 +562,7 @@ void vulkan14_renderer::context::start_render_thread()
 {
 	render_stop = false;
 	render_thread = std::thread([this]() {
-		std::unique_lock<std::mutex> lock(render_mutex);
+		std::unique_lock lock(render_mutex);
 		while (true)
 		{
 			render_wake.wait(lock, [this]() { return render_stop || render_queued; });
@@ -557,7 +589,7 @@ void vulkan14_renderer::context::start_render_thread()
 				}
 				present_last = handed;
 				{
-					std::lock_guard<std::mutex> submitted(render_mutex);
+					std::scoped_lock submitted(render_mutex);
 					render_submitted = true;
 				}
 				render_idle.notify_all();
@@ -595,7 +627,7 @@ void vulkan14_renderer::context::stop_render_thread()
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> lock(render_mutex);
+		std::scoped_lock lock(render_mutex);
 		render_stop = true;
 	}
 	render_wake.notify_all();
@@ -605,7 +637,7 @@ void vulkan14_renderer::context::stop_render_thread()
 void vulkan14_renderer::context::hand_over(render_job &&Job)
 {
 	{
-		std::unique_lock<std::mutex> lock(render_mutex);
+		std::unique_lock lock(render_mutex);
 		render_idle.wait(lock, [this]() { return false == render_queued; });
 		render_pending = std::move(Job);
 		render_pending.handed = std::chrono::steady_clock::now();
@@ -622,7 +654,7 @@ void vulkan14_renderer::context::wait_submitted()
 		return;
 	}
 	auto const start{std::chrono::steady_clock::now()};
-	std::unique_lock<std::mutex> lock(render_mutex);
+	std::unique_lock lock(render_mutex);
 	render_idle.wait(lock, [this]() { return (false == render_queued) || render_submitted; });
 	render_wait = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
@@ -634,7 +666,7 @@ char const *vulkan14_renderer::context::drain()
 		return nullptr;
 	}
 	auto const start{std::chrono::steady_clock::now()};
-	std::unique_lock<std::mutex> lock(render_mutex);
+	std::unique_lock lock(render_mutex);
 	render_idle.wait(lock, [this]() { return false == render_queued; });
 	render_wait = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	auto const failure{render_failure};
@@ -1271,9 +1303,10 @@ void vulkan14_renderer::update_info()
 	              " ms, present: " + to_string(Timer::subsystem.gfx_swap.average(), 2) + " ms\n" + "command buffers recorded: " + to_string(ctx.record_time, 2) + " ms, " + std::to_string(ctx.record_calls) + " calls in " +
 	              std::to_string(ctx.record_chunks) + " chunks, " + std::to_string(ctx.record_threads) + (ctx.record_threads == 1 ? " thread" : " threads") +
 	              (ctx.render_threaded() ? ", on the render thread; waited for it: " + to_string(ctx.render_wait, 2) + " ms\n" : "\n") + "gpu frame parts:\n" + ctx.passes.info();
-	VkDeviceSize usage{0}, budget{0};
+	VkDeviceSize usage{0};
+	VkDeviceSize budget{0};
 	ctx.memory.budget(usage, budget);
-	m_infostats = "device memory: " + vk14::memory_size_string(usage) + " of " + vk14::memory_size_string(budget) + (ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)") + "\n" + "images: " + std::to_string(ctx.images.size()) +
+	m_infostats = "device memory: " + vk14::memory_size_string(usage) + " of " + vk14::memory_size_string(budget) + (ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)") + "\n" + memoryUsesInfo(ctx.memory) + "images: " + std::to_string(ctx.images.size()) +
 	              ", uploaded " + vk14::memory_size_string(ctx.uploads.uploaded()) + ", waiting for the gpu to be deleted: " + std::to_string(ctx.deletions.size()) + "\n" + (ctx.textures ? ctx.textures->info() + "\n" : std::string{}) + ctx.shaders.info() +
 	              "\n" + ctx.pipelines.info() + "\n" + background_info() + "frame ring: " + vk14::memory_size_string(ctx.ring.used()) + " of " + vk14::memory_size_string(ctx.ring.capacity()) + ", of the draws: " +
 	              vk14::memory_size_string(ctx.scene.draws.ring.used()) + " of " + vk14::memory_size_string(ctx.scene.draws.ring.capacity()) + ", of the instances: " +

@@ -48,6 +48,12 @@ float const CAB_RANGE_MIN{0.25f};
 // walls are where they are for both
 float const CAB_SHARE_DISTANCE{1.0f};
 
+// the light is the flashlight of the player (gfx::local_lights::add_flashlight())
+bool is_flashlight(gfx::local_lights::light const &Light)
+{
+	return Light.owner == &Global.flashlight;
+}
+
 } // namespace
 
 local_shadows::level_setup local_shadows::setup(int const Level)
@@ -264,8 +270,7 @@ void local_shadows::update_cab(TDynamicObject const *Vehicle, TModel3d const *Ca
 			refresh.emplace_back(idx);
 		}
 	}
-	auto const refreshes{static_cast<std::size_t>(level >= 3 ? 4 : 2)};
-	if (refresh.size() > refreshes)
+	if (auto const refreshes{static_cast<std::size_t>(level >= 3 ? 4 : 2)}; refresh.size() > refreshes)
 	{
 		std::partial_sort(std::begin(refresh), std::begin(refresh) + refreshes, std::end(refresh),
 		                  [this, Framestamp](std::size_t const Left, std::size_t const Right) { return Framestamp - m_cabslots[Left].drawnframe > Framestamp - m_cabslots[Right].drawnframe; });
@@ -346,9 +351,13 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	m_frame = Framestamp;
 	m_wanted.clear();
 	auto const level{std::clamp(Global.gfx_lights_shadows, 0, 3)};
-	auto const count{level > 0 ? Global.gfx_lights_shadows_lamps : 0};
-	auto const size{count > 0 ? Global.gfx_lights_shadows_lamps_size : 0};
-	if ((static_cast<std::size_t>(count) != m_slots.size()) || (size != m_lampssize))
+	auto const lamps{level > 0 ? Global.gfx_lights_shadows_lamps : 0};
+	// the flashlight of the player gets a map of its own, past those of the lamps, from when it is first switched on (the maps
+	// are made anew then, once). it goes with the player, so its map is drawn anew in nearly every frame: among the maps of the
+	// lamps it would take the first of them for itself, and with it the few drawings of their scenery a frame allows
+	m_flashlightslot = m_flashlightslot || (Global.flashlight && (lamps > 0));
+	auto const count{((lamps > 0) && m_flashlightslot) ? lamps + 1 : lamps};
+	if (auto const size{count > 0 ? Global.gfx_lights_shadows_lamps_size : 0}; (static_cast<std::size_t>(count) != m_slots.size()) || (size != m_lampssize))
 	{
 		allocate_lamps(count, size);
 	}
@@ -358,15 +367,17 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	}
 	m_sceneryleft = setup(level).sceneryperframe;
 	auto const reach{static_cast<double>(Global.gfx_lights_shadows_lamps_range)};
+	// the slots of the lamps: all of them but the last, when that is the flashlight's
+	auto const lampslots{m_slots.size() - (m_flashlightslot ? 1 : 0)};
 	// the lights come the most important first: the first ones within reach get the slots
 	std::vector<gfx::local_lights::light const *> picked;
 	for (auto const &light : Lights)
 	{
-		if (picked.size() >= m_slots.size())
+		if (picked.size() >= lampslots)
 		{
 			break;
 		}
-		if ((light.owner == nullptr) || (false == light.cast_shadows) || (light.range < LAMP_RANGE_MIN) || (glm::length(light.position - Camera) > reach))
+		if ((light.owner == nullptr) || is_flashlight(light) || (false == light.cast_shadows) || (light.range < LAMP_RANGE_MIN) || (glm::length(light.position - Camera) > reach))
 		{
 			continue;
 		}
@@ -377,7 +388,7 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	for (auto const *light : picked)
 	{
 		auto placed{false};
-		for (std::size_t idx = 0; idx < m_slots.size(); ++idx)
+		for (std::size_t idx = 0; idx < lampslots; ++idx)
 		{
 			auto &slot{m_slots[idx]};
 			if ((slot.owner == light->owner) && (slot.part == light->part) && (slot.wantedframe != Framestamp))
@@ -405,7 +416,7 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	// the others take the slots of lamps no longer picked
 	for (auto const *light : unplaced)
 	{
-		for (std::size_t idx = 0; idx < m_slots.size(); ++idx)
+		for (std::size_t idx = 0; idx < lampslots; ++idx)
 		{
 			auto &slot{m_slots[idx]};
 			if (slot.wantedframe == Framestamp)
@@ -424,6 +435,10 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 			break;
 		}
 	}
+	if (auto const flashlight{std::ranges::find_if(Lights, is_flashlight)}; m_flashlightslot && (flashlight != Lights.end()) && flashlight->cast_shadows)
+	{
+		place_flashlight(*flashlight, Framestamp);
+	}
 	// the scene changed (events, the editor): the scenery parts are out of date
 	for (auto &slot : m_slots)
 	{
@@ -433,6 +448,25 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 			slot.vehicles = false;
 		}
 	}
+}
+
+void local_shadows::place_flashlight(gfx::local_lights::light const &Light, unsigned int const Framestamp)
+{
+	auto const idx{m_slots.size() - 1};
+	auto &slot{m_slots[idx]};
+	if ((slot.owner != Light.owner) || (glm::length(slot.position - Light.position) > LAMP_MOVED))
+	{
+		// switched on, or carried on: its map is drawn anew
+		slot = lamp_slot{};
+		slot.owner = Light.owner;
+		slot.part = Light.part;
+	}
+	slot.position = Light.position;
+	slot.range = Light.range;
+	slot.nearplane = lamp_near(Light);
+	slot.shade_self = Light.shade_self;
+	slot.wantedframe = Framestamp;
+	m_wanted.emplace_back(idx);
 }
 
 void local_shadows::reset_lamps()
@@ -446,7 +480,16 @@ void local_shadows::reset_lamps()
 
 bool local_shadows::scenery_wanted(std::size_t const Slot)
 {
-	if (m_slots[Slot].scenery || (m_sceneryleft <= 0))
+	if (m_slots[Slot].scenery)
+	{
+		return false;
+	}
+	// the map of the flashlight is drawn when it needs it, and not out of what the frame allows the lamps
+	if (m_flashlightslot && (Slot + 1 == m_slots.size()))
+	{
+		return true;
+	}
+	if (m_sceneryleft <= 0)
 	{
 		return false;
 	}
@@ -541,8 +584,7 @@ glm::vec4 local_shadows::lamp_weights(std::size_t const Slot) const
 std::vector<TDynamicObject *> const &local_shadows::lamp_vehicles(glm::dvec3 const &Camera)
 {
 	m_lampvehicles.clear();
-	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	if (vehiclesrange > 0.0)
+	if (auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)}; vehiclesrange > 0.0)
 	{
 		for (auto *vehicle : simulation::Vehicles.sequence())
 		{
@@ -567,11 +609,10 @@ std::vector<TDynamicObject *> const &local_shadows::slot_vehicles(lamp_slot cons
 std::vector<light_array::light_record const *> const &local_shadows::pick_headlights(light_array const &Lights, opengl_camera const &Camera)
 {
 	m_headlightpicked.clear();
-	auto const count{(Global.gfx_lights_headlights && (std::clamp(Global.gfx_lights_shadows, 0, 3) > 0)) ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0};
-	if (count > 0)
+	if (auto const count{(Global.gfx_lights_headlights && (std::clamp(Global.gfx_lights_shadows, 0, 3) > 0)) ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0}; count > 0)
 	{
 		m_headlightcandidates.clear();
-		auto const camera{Camera.position()};
+		auto const &camera{Camera.position()};
 		auto const range{static_cast<double>(Global.gfx_lights_shadows_headlights_range)};
 		for (auto const &light : Lights.data)
 		{
@@ -579,8 +620,7 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 				continue;
 			// as in the light buffers: by day the light around takes the beam down to nothing
 			auto const luminance{static_cast<float>(Global.fLuminance) * gfx::vehicle_light_level(light.owner)};
-			auto const beam{light.color - glm::vec3{luminance}};
-			if (std::max(beam.r, std::max(beam.g, beam.b)) <= 0.f)
+			if (auto const beam{light.color - glm::vec3{luminance}}; std::max(beam.r, std::max(beam.g, beam.b)) <= 0.f)
 				continue;
 			// the part of the beam the shadows are cast in: from the end of the vehicle to the reach ahead of it
 			auto const &dimensions{light.owner->Dimensions()};
@@ -608,8 +648,7 @@ void local_shadows::update_headlights(std::vector<light_array::light_record cons
 	m_headlightswanted.clear();
 	auto const level{std::clamp(Global.gfx_lights_shadows, 0, 3)};
 	auto const count{level > 0 ? std::clamp(Global.gfx_lights_shadows_headlights, 0, static_cast<int>(gl::MAX_HEADLIGHT_SHADOWS)) : 0};
-	auto const size{count > 0 ? setup(level).headlightsize : 0};
-	if ((static_cast<std::size_t>(count) != m_headlightslots.size()) || (size != m_headlightssize))
+	if (auto const size{count > 0 ? setup(level).headlightsize : 0}; (static_cast<std::size_t>(count) != m_headlightslots.size()) || (size != m_headlightssize))
 	{
 		allocate_headlights(count, size);
 	}
@@ -783,7 +822,7 @@ std::string local_shadows::info() const
 	return text;
 }
 
-void local_shadows::draw_debug_ui()
+void local_shadows::draw_debug_ui() const
 {
 	char const *levels[]{"no", "low (512, every 4th frame)", "medium (1024, every 2nd frame)", "high (1024, every frame, softer)"};
 	ImGui::Combo("lamp shadows (gfx.lights.shadows)", &Global.gfx_lights_shadows, levels, IM_ARRAYSIZE(levels));

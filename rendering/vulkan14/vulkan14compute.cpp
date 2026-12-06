@@ -210,7 +210,8 @@ std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint
 	return bindings;
 }
 
-bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::shared_ptr<shader_code const> const &Shader, VkDescriptorSetLayout Passlayout, std::vector<std::uint32_t> const &Specialization, std::string const &Name)
+bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::shared_ptr<shader_code const> const &Shader, VkDescriptorSetLayout Passlayout, std::vector<std::uint32_t> const &Specialization, std::string const &Name,
+                            PipelineGuard const Guard)
 {
 	m_name = Name;
 	auto const bindings{reflect_bindings(Shader->spirv, COMPUTE_PUSH_SET, VK_SHADER_STAGE_COMPUTE_BIT)};
@@ -224,7 +225,7 @@ bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::s
 		}
 	}
 	m_count = bindings.size();
-	std::vector<VkDescriptorSetLayout> sets{Passlayout};
+	std::vector sets{Passlayout};
 	if (m_count > 0)
 	{
 		if (false == m_set.create(Device, bindings, COMPUTE_PUSH_SET, VK_PIPELINE_BIND_POINT_COMPUTE, sizeof(descriptor), Name))
@@ -243,7 +244,7 @@ bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::s
 	{
 		return false;
 	}
-	m_pipeline = Pipelines.compute(Shader, m_layout, Specialization, Name);
+	m_pipeline = Pipelines.compute(Shader, m_layout, Specialization, Name, Guard);
 	return m_pipeline != VK_NULL_HANDLE;
 }
 
@@ -383,7 +384,7 @@ void readback_ring::push(command_stream *Commands, std::uint32_t const Slot, std
 
 bool readback_ring::pop(std::uint64_t const Completed, void *Data, VkDeviceSize const Size)
 {
-	slot *newest{nullptr};
+	slot const *newest{nullptr};
 	for (auto &slot : m_slots)
 	{
 		if (slot.pending && (slot.value <= Completed) && ((newest == nullptr) || (slot.value > newest->value)))

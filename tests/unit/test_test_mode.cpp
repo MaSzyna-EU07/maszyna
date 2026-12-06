@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "simulation/simulationtestrules.h"
+#include "utilities/Globals.h"
 
 #include <array>
 #include <exception>
@@ -43,7 +44,8 @@ std::optional<simulation::test_verdict> run(simulation::test_progress &Progress,
 
 TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or aborted process")
 {
-	std::array const results{test_result::pass, test_result::fail, test_result::signal_passed_at_danger, test_result::timeout, test_result::standstill, test_result::error};
+	std::array const results{test_result::pass, test_result::fail, test_result::signal_passed_at_danger, test_result::timeout, test_result::standstill, test_result::error,
+	                         test_result::derailment};
 	for (auto const result : results)
 	{
 		auto const code{static_cast<int>(result)};
@@ -60,6 +62,8 @@ TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or abort
 	CHECK(static_cast<int>(test_result::timeout) == 12);
 	CHECK(static_cast<int>(test_result::standstill) == 13);
 	CHECK(static_cast<int>(test_result::error) == 14);
+	CHECK(static_cast<int>(test_result::derailment) == 15);
+	CHECK(simulation::to_string(test_result::derailment) == "derailment");
 }
 
 TEST_CASE("test mode: seconds on the command line are a number, not negative")
@@ -127,6 +131,108 @@ TEST_CASE("test mode: the command line")
 		CHECK(parse({"-edit", "td.scn", "--test"}).enabled);
 		// -edit leaves -s alone, which takes --test for its scenery, as the simulator reads it
 		CHECK_FALSE(parse({"-edit", "-s", "--test"}).enabled);
+	}
+}
+
+TEST_CASE("test mode: --test-no-assets (eu07/maszyna#507)")
+{
+	SUBCASE("not given, the assets are loaded")
+	{
+		auto const commandline{parse({"--test", "-s", "td.scn"})};
+		CHECK_FALSE(commandline.no_assets);
+		CHECK(commandline.error.empty());
+	}
+	SUBCASE("given with --test, before or after it")
+	{
+		CHECK(parse({"--test", "-s", "td.scn", "--test-no-assets"}).no_assets);
+		auto const before{parse({"--test-no-assets", "-s", "td.scn", "--test", "--test-timeout", "60"})};
+		CHECK(before.enabled);
+		CHECK(before.no_assets);
+		CHECK(before.timeout.value_or(-1.0) == doctest::Approx(60.0));
+		CHECK(before.error.empty());
+	}
+	SUBCASE("without --test it is an error: a game can't do without its assets")
+	{
+		auto const commandline{parse({"-s", "td.scn", "--test-no-assets"})};
+		CHECK_FALSE(commandline.enabled);
+		CHECK(commandline.error == "--test-no-assets needs --test");
+	}
+	SUBCASE("an error of a limit is told first")
+	{
+		CHECK(parse({"--test-no-assets", "--test-timeout", "x"}).error == "--test-timeout needs a number of seconds");
+	}
+	SUBCASE("the value of another option isn't taken for it")
+	{
+		auto const commandline{parse({"--test", "-s", "--test-no-assets"})};
+		CHECK_FALSE(commandline.no_assets);
+		CHECK(commandline.error.empty());
+	}
+}
+
+TEST_CASE("test mode: test.noassets counts in the test mode only")
+{
+	global_settings::test_settings settings;
+	SUBCASE("off by default, in the test mode too")
+	{
+		CHECK_FALSE(settings.skip_assets());
+		settings.enabled = true;
+		CHECK_FALSE(settings.skip_assets());
+	}
+	SUBCASE("set in eu07.ini of a game started without --test, it changes nothing")
+	{
+		settings.no_assets = true;
+		CHECK_FALSE(settings.skip_assets());
+	}
+	SUBCASE("set for a test run, the assets are left out")
+	{
+		settings.enabled = true;
+		settings.no_assets = true;
+		CHECK(settings.skip_assets());
+	}
+}
+
+TEST_CASE("test mode: the road vehicles are left out without the assets, unless test.roadtraffic")
+{
+	global_settings::test_settings settings;
+	SUBCASE("a game started without --test has them")
+	{
+		settings.no_assets = true;
+		CHECK_FALSE(settings.skip_road_traffic());
+	}
+	SUBCASE("a test run with the assets has them")
+	{
+		settings.enabled = true;
+		CHECK_FALSE(settings.skip_road_traffic());
+	}
+	SUBCASE("a test run without the assets leaves them out")
+	{
+		settings.enabled = true;
+		settings.no_assets = true;
+		CHECK(settings.skip_road_traffic());
+		SUBCASE("test.roadtraffic yes keeps them")
+		{
+			settings.road_traffic = true;
+			CHECK_FALSE(settings.skip_road_traffic());
+		}
+	}
+}
+
+TEST_CASE("test mode: the length of a frame (test.step)")
+{
+	SUBCASE("not set, the default")
+	{
+		CHECK(simulation::test_frame_step(0.0) == doctest::Approx(simulation::default_test_frame_step));
+		CHECK(simulation::test_frame_step(-1.0) == doctest::Approx(simulation::default_test_frame_step));
+	}
+	SUBCASE("set, as set")
+	{
+		CHECK(simulation::test_frame_step(0.05) == doctest::Approx(0.05));
+		CHECK(simulation::test_frame_step(0.1) == doctest::Approx(0.1));
+	}
+	SUBCASE("kept between a physics step and the most physics steps of a frame")
+	{
+		CHECK(simulation::test_frame_step(0.001) == doctest::Approx(0.01));
+		CHECK(simulation::test_frame_step(1.0) == doctest::Approx(simulation::longest_test_frame_step));
 	}
 }
 
@@ -264,5 +370,53 @@ TEST_CASE("test mode: what ended a run the simulator didn't end")
 	SUBCASE("terminated without an exception")
 	{
 		CHECK(simulation::describe_exception(nullptr) == "the simulator was terminated");
+	}
+}
+
+TEST_CASE("test mode: a derailment")
+{
+	simulation::test_limits limits;
+	simulation::test_progress progress;
+	auto const first{"autotest_x derailed (buckle) on track tdo_n222 at 46 km/h"};
+	auto const second{"autotest_x_w1 derailed (pulled_off) on track tdo_n222 at 31 km/h"};
+
+	SUBCASE("off by default: a tested train derailing doesn't end the test, the verdict tells it")
+	{
+		CHECK_FALSE(limits.fail_on_derailment);
+		CHECK_FALSE(simulation::evaluate_derailment(progress, true, first, limits).has_value());
+		CHECK(progress.derailments == 1);
+		auto const verdict{run(progress, limits, 4000.0, frame(false))};
+		REQUIRE(verdict.has_value());
+		CHECK(verdict->result == test_result::timeout);
+		CHECK(simulation::verdict_reason(*verdict, progress) == "no result after 3600 s [derailed: autotest_x derailed (buckle) on track tdo_n222 at 46 km/h]");
+	}
+	SUBCASE("the verdict counts the ones after the first")
+	{
+		simulation::evaluate_derailment(progress, true, first, limits);
+		simulation::evaluate_derailment(progress, true, second, limits);
+		simulation::evaluate_derailment(progress, true, second, limits);
+		CHECK(simulation::verdict_reason({test_result::pass, "__test.result set to 1 and the tested trains stopped"}, progress) ==
+		      "__test.result set to 1 and the tested trains stopped [derailed: autotest_x derailed (buckle) on track tdo_n222 at 46 km/h, and 2 more]");
+	}
+	SUBCASE("test.fail_on_derailment ends the test at once, with the derailment as the reason")
+	{
+		limits.fail_on_derailment = true;
+		auto const verdict{simulation::evaluate_derailment(progress, true, first, limits)};
+		REQUIRE(verdict.has_value());
+		CHECK(verdict->result == test_result::derailment);
+		CHECK(verdict->reason == first);
+		CHECK(simulation::verdict_reason(*verdict, progress) == first);
+	}
+	SUBCASE("another train doesn't count, either way")
+	{
+		CHECK_FALSE(simulation::evaluate_derailment(progress, false, first, limits).has_value());
+		limits.fail_on_derailment = true;
+		CHECK_FALSE(simulation::evaluate_derailment(progress, false, first, limits).has_value());
+		CHECK(progress.derailments == 0);
+		CHECK(simulation::verdict_reason({test_result::timeout, "no result after 60 s"}, progress) == "no result after 60 s");
+	}
+	SUBCASE("a verdict without a derailment keeps its reason")
+	{
+		CHECK(simulation::verdict_reason({test_result::fail, "__test.result set to 0"}, progress) == "__test.result set to 0");
 	}
 }

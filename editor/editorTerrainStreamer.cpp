@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <chrono>
@@ -99,17 +100,19 @@ terrain_streamer::~terrain_streamer()
 
 std::string terrain_streamer::pack_path(heightmap::pack_key const &Key) const
 {
-	return m_directory + heightmap::pack_file_name(Key);
+	// read and written as it's named on the disk
+	return FileOnDisk(m_directory + heightmap::pack_file_name(Key));
 }
 
 bool terrain_streamer::open(std::string const &Name)
 {
 	close();
 	m_name = Name;
-	m_directory = "terrain/" + Name + "/";
+	// the folder as it's named on the disk, the editor writes the files of the terrain into it
+	m_directory = FileOnDiskToWrite("terrain/" + Name) + "/";
 	m_manifest = heightmap::manifest();
 	m_manifestchanged = false;
-	auto const manifestpath{m_directory + "terrain.yaml"};
+	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
 	std::error_code ec;
 	if (std::filesystem::exists(manifestpath, ec))
 	{
@@ -194,7 +197,7 @@ void terrain_streamer::start_workers()
 void terrain_streamer::stop_workers()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 		m_jobs.clear();
 	}
@@ -203,7 +206,7 @@ void terrain_streamer::stop_workers()
 		if (worker.joinable())
 			worker.join();
 	m_workers.clear();
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	m_results.clear();
 	m_busy = 0;
 	m_stop = false;
@@ -214,7 +217,7 @@ void terrain_streamer::stop_workers()
 void terrain_streamer::submit(job Job)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_jobs.push_back(std::move(Job));
 	}
 	m_wakeup.notify_one();
@@ -252,7 +255,7 @@ void terrain_streamer::worker()
 			if (std::filesystem::exists(path, ec))
 			{
 				auto file{std::make_shared<heightmap::pack_file>()};
-				std::lock_guard<std::mutex> lock{m_filemutex};
+				std::scoped_lock lock{m_filemutex};
 				if (file->open(path, &done.error))
 					done.file = file;
 			}
@@ -260,7 +263,7 @@ void terrain_streamer::worker()
 		}
 		case job::kind::chunk:
 		{
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			done.data = task.file->read(task.chunk, &done.error);
 			break;
 		}
@@ -282,7 +285,7 @@ void terrain_streamer::worker()
 			break;
 		}
 		}
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_results.push_back(std::move(done));
 		--m_busy;
 	}
@@ -631,7 +634,7 @@ void terrain_streamer::update(glm::dvec3 const &Camera)
 	{
 		result done;
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			if (m_results.empty())
 				break;
 			done = std::move(m_results.front());
@@ -756,7 +759,7 @@ void terrain_streamer::update(glm::dvec3 const &Camera)
 	// meshes of the grid each chunk's distance asks for, the nearest first
 	std::size_t meshing{0};
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		meshing = m_busy;
 		for (auto const &queued : m_jobs)
 			if (queued.type == job::kind::mesh)
@@ -832,8 +835,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
 				continue;
 			// distance from the camera to the area of the chunk
 			auto const low{data.corner()};
-			glm::dvec2 const nearest{std::clamp(Camera.x, low.x, low.x + heightmap::chunk_size), std::clamp(Camera.z, low.y, low.y + heightmap::chunk_size)};
-			if (glm::length(nearest - glm::dvec2{Camera.x, Camera.z}) > reach)
+			if (glm::dvec2 const nearest{std::clamp(Camera.x, low.x, low.x + heightmap::chunk_size), std::clamp(Camera.z, low.y, low.y + heightmap::chunk_size)}; glm::length(nearest - glm::dvec2{Camera.x, Camera.z}) > reach)
 				continue;
 			gfx::grass_chunk grass;
 			grass.id = chunk.serial();
@@ -910,13 +912,15 @@ void terrain_streamer::collect(std::vector<editor_terrain *> &Out) const
 
 bool terrain_streamer::waits_for_ground(heightmap::surface_patch const &Patch) const
 {
-	glm::dvec2 low, high;
+	glm::dvec2 low;
+	glm::dvec2 high;
 	Patch.bounds(low, high);
 	auto const first{heightmap::chunk_at(low.x, low.y)};
 	auto const last{heightmap::chunk_at(high.x, high.y)};
 	for (auto z{std::min(first.second, last.second)}; z <= std::max(first.second, last.second); ++z)
 		for (auto x{std::min(first.first, last.first)}; x <= std::max(first.first, last.first); ++x)
 		{
+			using enum pack_state::state;
 			chunk_key const key{x, z};
 			if (m_chunks.contains(key) || m_removed.contains(key))
 				continue;
@@ -1101,7 +1105,7 @@ std::vector<std::pair<terrain_streamer::chunk_key, int>> terrain_streamer::store
 		auto const filename{item->path().filename().string()};
 		heightmap::pack_file file;
 		std::string error;
-		std::lock_guard<std::mutex> lock{m_filemutex};
+		std::scoped_lock lock{m_filemutex};
 		if (false == file.open(m_directory + filename, &error))
 		{
 			ErrorLog("Bad file: " + error, logtype::file);
@@ -1149,7 +1153,7 @@ editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 		{
 			auto file{std::make_shared<heightmap::pack_file>()};
 			std::string error;
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			if (file->open(path, &error))
 			{
 				pack.file = file;
@@ -1164,7 +1168,7 @@ editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 	std::shared_ptr<heightmap::chunk_data> data;
 	std::string error;
 	{
-		std::lock_guard<std::mutex> lock{m_filemutex};
+		std::scoped_lock lock{m_filemutex};
 		data = pack.file->read(Key, &error);
 	}
 	if (data == nullptr)
@@ -1636,7 +1640,8 @@ bool inside_outline(std::vector<glm::dvec2> const &Outline, double const X, doub
 
 std::pair<glm::dvec2, glm::dvec2> outline_bounds(std::vector<glm::dvec2> const &Outline)
 {
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
 	for (auto const &point : Outline)
 	{
 		low = glm::min(low, point);
@@ -1698,8 +1703,7 @@ bool terrain_streamer::cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bo
 				// a marked cut leaves the holes there are as they are, a marked close closes its own only; the holes cut by hand (the
 				// Holes tool, the Fill section) leave the holes of the fields as they are both ways: a field is closed only by giving
 				// it back, and its mesh never stands over closed ground
-				auto const kept{marked ? (Cut ? sample != 0 : sample != Mark) : sample == kFieldHole};
-				if (sample == value || kept || false == Inside(low.x + ix * step, low.y + iz * step))
+				if (auto const kept{marked ? (Cut ? sample != 0 : sample != Mark) : sample == kFieldHole}; sample == value || kept || false == Inside(low.x + ix * step, low.y + iz * step))
 					continue;
 				sample = value;
 				touched = true;
@@ -1802,8 +1806,7 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 				for (std::size_t other = 0; other < count; ++other)
 					if (static_cast<int>(other) != slot)
 						others += data->grass_density[other * plane + sample];
-				auto const room{255 - target};
-				if (others > room)
+				if (auto const room{255 - target}; others > room)
 					for (std::size_t other = 0; other < count; ++other)
 						if (static_cast<int>(other) != slot)
 						{
@@ -2306,7 +2309,8 @@ bool terrain_streamer::save(std::string *Error)
 		return false;
 	};
 	std::error_code ec;
-	auto const manifestpath{m_directory + "terrain.yaml"};
+	// written over as it's named on the disk, not joined by a second one next to it
+	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
 	if (m_manifestchanged || modified() || false == std::filesystem::exists(manifestpath, ec))
 	{
 		std::string error;
@@ -2334,7 +2338,7 @@ bool terrain_streamer::save(std::string *Error)
 		{
 			file = std::make_shared<heightmap::pack_file>();
 			std::string error;
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			if (false == file->open(path, &error))
 				return fail(error);
 			for (auto const &key : file->chunks())
@@ -2352,7 +2356,7 @@ bool terrain_streamer::save(std::string *Error)
 			if (heightmap::pack_of(entry.first) == packkey && taken.count(entry.first) == 0)
 				chunks.push_back(entry.second->shared());
 		{
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			if (chunks.empty())
 				std::filesystem::remove(path, ec);
 			else
@@ -2371,7 +2375,7 @@ bool terrain_streamer::save(std::string *Error)
 		{
 			auto reopened{std::make_shared<heightmap::pack_file>()};
 			std::string error;
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			if (reopened->open(path, &error))
 			{
 				pack.file = reopened;
@@ -2534,7 +2538,10 @@ std::vector<glm::dvec3> patch_triangles(heightmap::surface_patch const &Patch, H
 			auto const z0{grid.origin.y + cz * step};
 			auto const x1{x0 + step};
 			auto const z1{z0 + step};
-			glm::dvec2 const a{x0, z0}, b{x1, z0}, c{x1, z1}, d{x0, z1};
+			glm::dvec2 const a{x0, z0};
+			glm::dvec2 const b{x1, z0};
+			glm::dvec2 const c{x1, z1};
+			glm::dvec2 const d{x0, z1};
 			if (edge[static_cast<std::size_t>(cz) * cellsx + cx])
 			{
 				// the two triangles of the cell, counterclockwise, either side of the diagonal from (x0, z1) to (x1, z0)
@@ -2759,7 +2766,10 @@ void terrain_streamer::build_water()
 		// the slope of the heights at the point, for the normal
 		auto const normal_at = [&](double const X, double const Z) {
 			auto const d{std::max(0.25, patch.spacing * 0.5)};
-			double hx0{0.0}, hx1{0.0}, hz0{0.0}, hz1{0.0};
+			double hx0{0.0};
+			double hx1{0.0};
+			double hz0{0.0};
+			double hz1{0.0};
 			if (false == (surface(X - d, Z, hx0) && surface(X + d, Z, hx1) && surface(X, Z - d, hz0) && surface(X, Z + d, hz1)))
 				return glm::vec3{0.f, 1.f, 0.f};
 			return glm::vec3(glm::normalize(glm::dvec3{-(hx1 - hx0) / (2.0 * d), 1.0, -(hz1 - hz0) / (2.0 * d)}));

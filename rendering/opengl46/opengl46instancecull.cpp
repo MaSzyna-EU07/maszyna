@@ -105,7 +105,7 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	glProgramUniformMatrix4fv(*m_shared->cull_program, 0, 1, GL_FALSE, glm::value_ptr(View));
 	glProgramUniform4fv(*m_shared->cull_program, 1, 6, glm::value_ptr(planes[0]));
 	glProgramUniform4f(*m_shared->cull_program, 7, m_setup.distancescale, m_setup.distanceoffset, m_setup.distancerange, m_setup.drawrange);
-	glProgramUniform4f(*m_shared->cull_program, 8, m_setup.zoom, 0.f, 0.f, 0.f);
+	glProgramUniform4f(*m_shared->cull_program, 8, m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), 0.f, 0.f);
 	glProgramUniform4ui(*m_shared->offsets_program, 0, m_entries, 0, 0, 0);
 	// the occlusion test only when the instances are drawn from the result, the cpu doesn't make it
 	m_occlusion = (m_setup.drawing && (Occlusion != nullptr) && (Occlusion->pyramid != 0));
@@ -148,7 +148,7 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	dispatch_end();
 }
 
-void opengl46_instance_cull::bind_buffers()
+void opengl46_instance_cull::bind_buffers() const
 {
 	m_shared->records->bind_base();
 	m_jobs->bind_base();
@@ -209,7 +209,7 @@ void opengl46_instance_cull::fill_commands(std::vector<gl::instance_draw_command
 	gl::memory_barrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
 }
 
-void opengl46_instance_cull::bind_draw()
+void opengl46_instance_cull::bind_draw() const
 {
 	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, *m_commands);
 	// the way gl::ssbo binds, leaving the general binding point alone

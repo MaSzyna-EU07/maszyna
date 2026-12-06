@@ -52,6 +52,8 @@ class junction_node;
 class junction_table;
 class roadpoint_node; // przejazd kolejowy albo miejsce, w którym pojazdy drogowe się pojawiają lub znikają
 class roadpoint_table;
+class powerline_node; // a conductor of a power line hung from point to point (world/powerline_node.h)
+class powerline_table;
 struct dictionary_source;
 class trainset_desc;
 class scenery_desc;
