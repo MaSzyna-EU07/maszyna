@@ -1022,7 +1022,16 @@ void power_editor::click()
 
 bool power_editor::on_key(int const Key, int const Action, int const Mods)
 {
-	if (Action != GLFW_PRESS || (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SHIFT)) != 0)
+	if (Action != GLFW_PRESS)
+		return false;
+	// Shift+Del: the pole goes with the whole lines hung on it
+	if (Key == GLFW_KEY_DELETE && (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SHIFT)) == GLFW_MOD_SHIFT)
+	{
+		if (m_selected_pole != nullptr)
+			return delete_selected(true);
+		return m_selected_line == nullptr && delete_at_hand(true);
+	}
+	if ((Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SHIFT)) != 0)
 		return false;
 	if (Key == GLFW_KEY_ESCAPE && m_aiming >= 0)
 	{
@@ -1124,33 +1133,70 @@ void power_editor::remove_line(powerline_node &Line)
 	Line.Hide();
 }
 
-void power_editor::remove_pole(powerpole_node &Pole)
+namespace
+{
+
+// the points of the line apart from those fixed to the pole: the parts of it on either side of the pole, each of at least two
+// points (a part of one point hangs no span)
+std::vector<std::vector<powerline::LinePoint>> parts_without(std::vector<powerline::LinePoint> const &Points, std::string_view Pole)
+{
+	std::vector<std::vector<powerline::LinePoint>> parts(1);
+	for (auto const &point : Points)
+	{
+		if (point.pole != Pole)
+		{
+			parts.back().push_back(point);
+			continue;
+		}
+		if (false == parts.back().empty())
+			parts.emplace_back();
+	}
+	std::erase_if(parts, [](std::vector<powerline::LinePoint> const &Part) { return Part.size() < 2; });
+	// the ends of a part are where its conductor is tied off now
+	for (auto &part : parts)
+	{
+		part.front().anchor = true;
+		part.back().anchor = true;
+	}
+	return parts;
+}
+
+} // namespace
+
+void power_editor::remove_pole(powerpole_node &Pole, bool const WholeLines)
 {
 	m_undo.push_back({.group = m_group, .pole = &Pole, .removed = true});
 	Pole.editorRemoved = true;
 	Pole.Hide();
-	// the lines hung on it go straight from the pole before it to the one after it; a line left with one point goes
+	// the lines hung on it lose their spans to it: a line through it parts in two, one ending on it gets shorter, one left
+	// without a span goes. WholeLines: the lines hung on it go as a whole
+	std::vector<powerline_node *> hung;
 	for (auto *line : simulation::PowerLines.sequence())
 	{
-		if (false == shown(line))
-			continue;
+		if (shown(line) && std::ranges::any_of(line->Definition().points, [&Pole](powerline::LinePoint const &Point) { return Point.pole == Pole.name(); }))
+			hung.push_back(line);
+	}
+	for (auto *line : hung)
+	{
 		auto definition{line->Definition()};
-		auto const before{definition.points.size()};
-		std::erase_if(definition.points, [&Pole](powerline::LinePoint const &Point) { return Point.pole == Pole.name(); });
-		if (definition.points.size() == before)
-			continue;
-		if (definition.points.size() < 2)
+		auto parts{WholeLines ? std::vector<std::vector<powerline::LinePoint>>{} : parts_without(definition.points, Pole.name())};
+		if (parts.empty())
 		{
 			remove_line(*line);
 			continue;
 		}
-		definition.points.front().anchor = true;
-		definition.points.back().anchor = true;
+		for (std::size_t part = 1; part < parts.size(); ++part)
+		{
+			auto other{definition};
+			other.points = std::move(parts[part]);
+			create_line(other);
+		}
+		definition.points = std::move(parts.front());
 		redefine_line(*line, definition);
 	}
 }
 
-bool power_editor::delete_at_hand()
+bool power_editor::delete_at_hand(bool const WholeLines)
 {
 	if (m_tool == tool::select)
 		return false;
@@ -1166,12 +1212,15 @@ bool power_editor::delete_at_hand()
 		return true;
 	}
 	++m_group;
-	auto const last{false == m_run_poles.empty() && m_run_poles.back() == pole};
-	remove_pole(*pole);
+	auto const last{false == WholeLines && false == m_run_poles.empty() && m_run_poles.back() == pole};
+	remove_pole(*pole, WholeLines);
 	if (false == last)
 	{
 		end_run();
-		status(STR("The pole is deleted, Ctrl+Z brings it back; the line ends: the next pole starts a new one"));
+		if (WholeLines)
+			status(STR("The pole is deleted with the lines hung on it, Ctrl+Z brings them back"));
+		else
+			status(STR("The pole is deleted, its spans with it: a line through it parts in two. Ctrl+Z brings it back"));
 		return true;
 	}
 	// the last pole of the run taken away: the run goes on from the pole before it, its lines as they're left
@@ -1185,11 +1234,28 @@ bool power_editor::delete_at_hand()
 	return true;
 }
 
-bool power_editor::delete_selected()
+bool power_editor::pick_instance(scene::basic_node const *Node)
+{
+	if (Node == nullptr || Node->m_generated == false)
+		return false;
+	auto const poles{simulation::PowerPoles.sequence()};
+	auto const found{std::ranges::find_if(poles, [Node](powerpole_node const *Pole) { return Pole->Model() == Node && false == Pole->editorRemoved; })};
+	if (found == poles.end())
+		return false;
+	if (false == e.m_power_open)
+		e.choose_work_area(editor_mode::work_area::power);
+	choose_page(page::low);
+	choose_tool(tool::select);
+	select(*found, nullptr);
+	status(STR("A power pole: it's selected in the Power lines tool. Del deletes it with its spans, Shift+Del with its lines"));
+	return true;
+}
+
+bool power_editor::delete_selected(bool const WholeLines)
 {
 	auto *node{m_selected_pole != nullptr ? static_cast<scene::basic_node *>(m_selected_pole) : static_cast<scene::basic_node *>(m_selected_line)};
 	if (node == nullptr)
-		return delete_at_hand();
+		return delete_at_hand(WholeLines);
 	std::string reason;
 	if (false == editable(*node, reason))
 	{
@@ -1198,13 +1264,19 @@ bool power_editor::delete_selected()
 	}
 	++m_group;
 	end_run();
-	if (m_selected_pole != nullptr)
-		remove_pole(*m_selected_pole);
+	auto const pole{m_selected_pole != nullptr};
+	if (pole)
+		remove_pole(*m_selected_pole, WholeLines);
 	else
 		remove_line(*m_selected_line);
 	m_selected_pole = nullptr;
 	m_selected_line = nullptr;
-	status(STR("Deleted; Ctrl+Z brings it back"));
+	if (pole && WholeLines)
+		status(STR("The pole is deleted with the lines hung on it, Ctrl+Z brings them back"));
+	else if (pole)
+		status(STR("The pole is deleted, its spans with it: a line through it parts in two. Ctrl+Z brings it back"));
+	else
+		status(STR("Deleted; Ctrl+Z brings it back"));
 	return true;
 }
 
@@ -1568,6 +1640,11 @@ void power_editor::render_pole_selection(powerpole_node &Pole)
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Delete")))
 		delete_selected();
+	item_tooltip("The pole goes with its spans: a line through it parts in two (Del)");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Delete with its lines")))
+		delete_selected(true);
+	item_tooltip("The pole goes with the whole lines hung on it (Shift+Del)");
 	render_lamps(Pole);
 	ImGui::EndDisabled();
 }
@@ -1813,14 +1890,26 @@ bool power_editor::selftest(std::string const &Command, std::istringstream &Word
 		WriteLog(format("SELFTEST powerchoose: %s %s", codes.empty() ? "-" : codes[static_cast<std::size_t>(m_choice.code)].c_str(), conductor.c_str()));
 		return true;
 	}
+	if (Command == "powerpick")
+	{
+		// the model of the pole Back from the newest (1: the newest) as a click elsewhere in the editor meets it
+		std::size_t back{1};
+		Words >> back;
+		auto const poles{simulation::PowerPoles.sequence()};
+		auto const *pole{back >= 1 && back <= poles.size() ? poles[poles.size() - back] : nullptr};
+		auto const picked{pole != nullptr && e.power_pick_instance(pole->Model())};
+		WriteLog(format("SELFTEST powerpick: %s, %s", pole != nullptr ? pole->name().c_str() : "none", picked ? "selected" : "not taken"));
+		return true;
+	}
 	if (Command == "powerstate")
 	{
 		auto const index{static_cast<std::size_t>(std::max(m_conductor, 0))};
 		WriteLog(format("SELFTEST powerstate: end problem [%s], weak poles %zu of %zu", index < m_end_problems.size() ? m_end_problems[index].c_str() : "-",
 		                static_cast<std::size_t>(std::ranges::count(m_weak_poles, true)), m_weak_poles.size()));
-		WriteLog(format("SELFTEST powerstate: tool %d, run %zu poles, %zu placed, hover %s, selected %s, poles %zu", static_cast<int>(m_tool), m_run_poles.size(), m_run_placed.size(),
+		WriteLog(format("SELFTEST powerstate: tool %d, run %zu poles, %zu placed, hover %s, selected %s, poles %zu, lines %zu", static_cast<int>(m_tool), m_run_poles.size(), m_run_placed.size(),
 		                m_hover_pole != nullptr ? m_hover_pole->name().c_str() : "none", m_selected_pole != nullptr ? m_selected_pole->name().c_str() : "none",
-		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerPoles.sequence(), [](powerpole_node const *Pole) { return false == Pole->editorRemoved; }))));
+		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerPoles.sequence(), [](powerpole_node const *Pole) { return false == Pole->editorRemoved; })),
+		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerLines.sequence(), [](powerline_node const *Line) { return shown(Line); }))));
 		return true;
 	}
 	if (Command == "powerwizard")
@@ -1947,6 +2036,11 @@ void editor_mode::render_power_selection()
 bool editor_mode::power_delete_selected()
 {
 	return power_tool().delete_selected();
+}
+
+bool editor_mode::power_pick_instance(scene::basic_node const *Node)
+{
+	return power_tool().pick_instance(Node);
 }
 
 bool editor_mode::power_undo()
