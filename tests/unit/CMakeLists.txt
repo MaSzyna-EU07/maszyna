@@ -58,6 +58,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
 	# and the catalogue of the structures of the catenary, with the choice of a card from it
 	"${CMAKE_SOURCE_DIR}/world/catenary_catalog.cpp"
+	# and the solver of the spans of the catenary
+	"${CMAKE_SOURCE_DIR}/world/catenary_solver.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
