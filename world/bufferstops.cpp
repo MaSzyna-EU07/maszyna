@@ -136,7 +136,7 @@ template <typename Install_> void installMarked(TTrack &track, int const end, bo
 	auto const &attribute{track.m_bufferstopattributes[end]};
 	if (attribute.empty()) {
 		if (automatic && takes_stop(track) && is_free(track, end)) {
-			ends.push_back({&track, end, bufferstops::end_point(track, end), bufferstops::outward(track, end)});
+			ends.emplace_back(&track, end, bufferstops::end_point(track, end), bufferstops::outward(track, end));
 		}
 		return;
 	}
