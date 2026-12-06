@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <unordered_map>
 #include <vector>
@@ -16,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 class TTrack;
 class path_table;
 
-// the crossing zones of the road collisions of vehicle_table::update_road_contacts() (vehicle/roadcontact.h): the tracks
+// the crossing zones of the road collisions of vehicle_table::updateRoadContacts() (vehicle/roadcontact.h): the tracks
 // where a road crosses the rails (a level crossing, with a roadpoint of its own or a road of an older scenery laid across the
 // rails) or another road (a junction, the ways of a crossroads track), found in the plan by world/WayCrossing.h. each zone
 // takes the tracks within a vehicle length of the crossing too, so that a vehicle with its axles on the tracks next to a short
@@ -26,12 +27,22 @@ class RoadZones
 {
 public:
 	// the zones of all the tracks; again when a rail or road track was added, or the editor changed one in place (Invalidate())
-	void Build(path_table const &paths);
+	void Build(path_table const &paths, bool junctions);
 	bool BuiltFor(path_table const &paths);
-	void Invalidate() { built = false; }
+	void Invalidate()
+	{
+		built = false;
+		lookups.clear();
+	}
 	// the tracks whose vehicles a vehicle on the track can run into, none for a track in no zone. a crossroads track whose ways
 	// cross has itself among them
 	std::vector<TTrack const *> const *ZonesOf(TTrack const *track) const;
+	// the tracks a vehicle is on: the one it is listed on and those of its axles
+	using Tracks = std::array<TTrack const *, 3>;
+	using Zones = std::vector<std::vector<TTrack const *> const *>;
+	// the zones of those tracks, each once: kept for the vehicle at the place in the vehicle table, and looked up again only when
+	// its tracks change. most vehicles have none, for the price of comparing three pointers
+	Zones const &ZonesOfVehicle(std::size_t place, Tracks const &tracks);
 	// the pairs of tracks found crossing: a road and the rails, and two roads
 	std::size_t RailCrossings() const { return railCrossings; }
 	std::size_t RoadCrossings() const { return roadCrossings; }
@@ -40,6 +51,12 @@ public:
 
 private:
 	std::unordered_map<TTrack const *, std::vector<TTrack const *>> byTrack;
+	struct Lookup
+	{
+		Tracks tracks{};
+		Zones zones;
+	};
+	std::vector<Lookup> lookups;
 	std::size_t railCrossings{0};
 	std::size_t roadCrossings{0};
 	std::size_t trackCount{0};

@@ -23,8 +23,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 
 #include <algorithm>
-#include <array>
-#include <cstddef>
 #include <cmath>
 #include <format>
 #include <numbers>
@@ -43,18 +41,6 @@ bool on_its_track(TDynamicObject const &vehicle)
 	return vehicle.bEnabled && (vehicle.physics->CategoryFlag & 3) != 0 && false == vehicle.physics->OffTrack.active() && false == vehicle.physics->DamageFlag.HasAll(VehicleDamage::derailed);
 }
 
-// the vehicle with each of the others on the track
-void pair_with(TDynamicObject *vehicle, TTrack const &track, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs)
-{
-	for (auto *other : track.Dynamics)
-	{
-		if (other != vehicle)
-		{
-			pairs.emplace_back(vehicle, other);
-		}
-	}
-}
-
 // coupled to each other, or the neighbours the search along the track found: their ends meet, in the collisions of
 // physics::Vehicle::CollisionDetect()
 bool in_line(TDynamicObject const &first, TDynamicObject const &second)
@@ -69,6 +55,28 @@ bool in_line(TDynamicObject const &first, TDynamicObject const &second)
 bool road_vehicle(TDynamicObject const &vehicle)
 {
 	return (vehicle.physics->CategoryFlag & 1) == 0;
+}
+
+// the two near enough to touch: their bounding circles meet
+bool within_reach(TDynamicObject const &first, TDynamicObject const &second)
+{
+	auto const apart{second.GetPosition() - first.GetPosition()};
+	auto const reach{0.5 * (first.physics->Dim.L + second.physics->Dim.L) + std::max(first.physics->Dim.W, second.physics->Dim.W) + 1.0};
+	return glm::length(glm::dvec3{apart.x, 0.0, apart.z}) <= reach;
+}
+
+// the vehicle with each of the others on the track within its reach; two road vehicles only with
+// physics.collisions.road.junctions
+void pair_with(TDynamicObject *vehicle, TTrack const &track, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs)
+{
+	auto const roads{Global.collisions_road_junctions || false == road_vehicle(*vehicle)};
+	for (auto *other : track.Dynamics)
+	{
+		if (other != vehicle && (roads || false == road_vehicle(*other)) && within_reach(*vehicle, *other))
+		{
+			pairs.emplace_back(vehicle, other);
+		}
+	}
 }
 
 // the body of the vehicle on its track, for the contact: a road vehicle has no buffers, which derail_motion::footprint_of() takes
@@ -94,6 +102,16 @@ glm::dvec3 guide_of(TDynamicObject const &vehicle)
 	glm::dvec3 const front{vehicle.VectorFront().x, 0.0, vehicle.VectorFront().z};
 	auto const length{glm::length(front)};
 	return length > 1e-6 ? front / length : glm::dvec3{0.0, 0.0, 1.0};
+}
+
+// the log of a new contact: the one that runs into the other, of the two the one going more towards it
+void tell_hit(TDynamicObject const &first, TDynamicObject const &second, glm::dvec3 const &normal, double const closing, bool const acting)
+{
+	auto const strikes{glm::dot(guide_of(first) * first.physics->V(), normal) >= -glm::dot(guide_of(second) * second.physics->V(), normal)};
+	auto const &striker{strikes ? first : second};
+	auto const &struck{strikes ? second : first};
+	WriteLog(std::format("{} {} {} {} at {:.0f} km/h, closing in at {:.0f} km/h", acting ? "road collision:" : "road collision monitor:", striker.physics->Name, acting ? "hit" : "would hit",
+	                     struck.physics->Name, std::abs(striker.physics->V()) * 3.6, closing * 3.6));
 }
 
 // the vehicle in the hit of vehicle/roadcontact.h
@@ -174,7 +192,7 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 	if (false == roadZones->BuiltFor(simulation::Paths))
 	{
 		auto const started{off_track_clock::now()};
-		roadZones->Build(simulation::Paths);
+		roadZones->Build(simulation::Paths, Global.collisions_road_junctions);
 		WriteLog(std::format("road collisions: the crossing zones of {} level crossings and {} crossings of roads, over {} tracks, made in {:.0f} ms", roadZones->RailCrossings(),
 		                     roadZones->RoadCrossings(), roadZones->TrackCount(), vehicle_dynamic::seconds_since(started) * 1000.0));
 	}
@@ -227,20 +245,11 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 
 void vehicle_table::gatherRoadPairs(TDynamicObject *vehicle)
 {
-	// the track it is listed on and those of its axles, each once
-	std::array<TTrack const *, 3> const tracks{vehicle->MyTrack, vehicle->Axle0.GetTrack(), vehicle->Axle1.GetTrack()};
-	for (std::size_t index = 0; index < tracks.size(); ++index)
+	// the track it is listed on and those of its axles
+	RoadZones::Tracks const tracks{vehicle->MyTrack, vehicle->Axle0.GetTrack(), vehicle->Axle1.GetTrack()};
+	for (auto const *zones : roadZones->ZonesOfVehicle(vehicle->m_tableindex, tracks))
 	{
-		auto const *track{tracks[index]};
-		auto const before{tracks.begin() + static_cast<std::ptrdiff_t>(index)};
-		if (track == nullptr || std::ranges::find(tracks.begin(), before, track) != before)
-		{
-			continue;
-		}
-		if (auto const *zones{roadZones->ZonesOf(track)}; zones != nullptr)
-		{
-			std::ranges::for_each(*zones, [this, vehicle](TTrack const *other) { pair_with(vehicle, *other, roadPairs); });
-		}
+		std::ranges::for_each(*zones, [this, vehicle](TTrack const *other) { pair_with(vehicle, *other, roadPairs); });
 	}
 }
 
@@ -248,13 +257,6 @@ void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, b
 {
 	// two vehicles on the rails meet by their buffers and at the switches, not here
 	if (false == on_its_track(first) || false == on_its_track(second) || (false == road_vehicle(first) && false == road_vehicle(second)) || in_line(first, second))
-	{
-		return;
-	}
-	// the bounding circles first
-	auto const apart{second.GetPosition() - first.GetPosition()};
-	if (auto const reach{0.5 * (first.physics->Dim.L + second.physics->Dim.L) + std::max(first.physics->Dim.W, second.physics->Dim.W) + 1.0};
-	    glm::length(glm::dvec3{apart.x, 0.0, apart.z}) > reach)
 	{
 		return;
 	}
@@ -275,12 +277,7 @@ void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, b
 			// in each other without closing in: placed so by the scenery. nothing to tell
 			return;
 		}
-		// the one that runs into the other: of the two the one going more towards it
-		auto const strikes{glm::dot(firstVelocity, hit->normal) >= -glm::dot(secondVelocity, hit->normal)};
-		auto const &striker{strikes ? first : second};
-		auto const &struck{strikes ? second : first};
-		WriteLog(std::format("{} {} {} {} at {:.0f} km/h, closing in at {:.0f} km/h", acting ? "road collision:" : "road collision monitor:", striker.physics->Name, acting ? "hit" : "would hit",
-		                     struck.physics->Name, std::abs(striker.physics->V()) * 3.6, closing * 3.6));
+		tell_hit(first, second, hit->normal, closing, acting);
 		found = roadMeetings.try_emplace(key).first;
 		found->second.names = std::format("{} and {}", first.physics->Name, second.physics->Name);
 	}

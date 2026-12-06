@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -342,9 +343,10 @@ bool RoadZones::BuiltFor(path_table const &paths)
 	return true;
 }
 
-void RoadZones::Build(path_table const &paths)
+void RoadZones::Build(path_table const &paths, bool const junctions)
 {
 	byTrack.clear();
+	lookups.clear();
 	railCrossings = 0;
 	roadCrossings = 0;
 	trackCount = paths.sequence().size();
@@ -356,9 +358,14 @@ void RoadZones::Build(path_table const &paths)
 		{
 			++railCrossings;
 		}
-		else
+		else if (junctions)
 		{
 			++roadCrossings;
+		}
+		else
+		{
+			// the crossings of roads are left out (physics.collisions.road.junctions no)
+			continue;
 		}
 		auto const firstNear{near_tracks(*first)};
 		auto const secondNear{near_tracks(*second)};
@@ -379,4 +386,33 @@ std::vector<TTrack const *> const *RoadZones::ZonesOf(TTrack const *track) const
 {
 	auto const found{byTrack.find(track)};
 	return found != byTrack.end() ? &found->second : nullptr;
+}
+
+RoadZones::Zones const &RoadZones::ZonesOfVehicle(std::size_t const place, Tracks const &tracks)
+{
+	if (lookups.size() <= place)
+	{
+		lookups.resize(place + 1);
+	}
+	auto &lookup{lookups[place]};
+	if (lookup.tracks == tracks)
+	{
+		return lookup.zones;
+	}
+	lookup.tracks = tracks;
+	lookup.zones.clear();
+	for (std::size_t index = 0; index < tracks.size(); ++index)
+	{
+		auto const *track{tracks[index]};
+		auto const before{tracks.begin() + static_cast<std::ptrdiff_t>(index)};
+		if (track == nullptr || std::ranges::find(tracks.begin(), before, track) != before)
+		{
+			continue;
+		}
+		if (auto const *zones{ZonesOf(track)}; zones != nullptr)
+		{
+			lookup.zones.emplace_back(zones);
+		}
+	}
+	return lookup.zones;
 }

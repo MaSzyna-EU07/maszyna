@@ -430,11 +430,16 @@ struct global_settings {
 	// meet by their sides (vehicle/flankcontact.h); with monitor they pass through each other and the log tells of it (flank
 	// collision monitor:); no: they pass through each other there, as before, untold
 	bool collisions_flank = true;
-	// physics.collisions.road: with physics.collisions new, the road vehicles meet the trains at the level crossings and one
-	// another at the junctions by their bodies, and run into the one ahead on a lane by the same model (vehicle/roadcontact.h);
+	// physics.collisions.road: with physics.collisions new, the road vehicles meet the trains at the level crossings (and one
+	// another at the junctions, with physics.collisions.road.junctions) by their bodies, and run into the one ahead on a lane
+	// by the same model (vehicle/roadcontact.h);
 	// with monitor they pass through each other and the log tells of it (road collision monitor:); no: they pass through each
 	// other, and the one ahead on a lane is hit by the legacy rule, as before
 	bool collisions_road = true;
+	// physics.collisions.road.junctions: with physics.collisions.road, the road vehicles meet one another at the crossings of
+	// roads too. no (the default, as the traffic of the sceneries doesn't give way at the junctions and would wreck there):
+	// they pass through each other there, as before
+	bool collisions_road_junctions = false;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the

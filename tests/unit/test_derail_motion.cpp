@@ -220,6 +220,11 @@ TEST_CASE("derail motion: the way it leaves the track by what derailed it") {
 		MESSAGE(std::format("a car thrown sideways and spinning: tipped up to {:.1f} deg", glm::degrees(most)));
 		CHECK(body.at_rest());
 		CHECK_FALSE(body.lying());
+		// in a snapshot: it comes back a wreck of the road
+		dm::body restored;
+		CHECK(restored.state(body.state()));
+		CHECK(restored.reason() == dm::cause::road);
+		CHECK(restored.friction() == doctest::Approx(body.friction()));
 	}
 	SUBCASE("the flange climbing the rail: towards the rail it climbed, out of the curve, upright") {
 		for (auto const outward : {1, -1}) {

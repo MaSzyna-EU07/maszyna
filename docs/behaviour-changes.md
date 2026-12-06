@@ -168,6 +168,20 @@ existing data.
   log tells of such contacts (`flank collision monitor:`) and nothing acts; `physics.trackcheck yes` lists at the start
   the vehicles standing foul of a switch (`trackcheck: <vehicle>: stands foul of the switch ...`). Needs: nothing;
   `physics.collisions.flank no` or `physics.collisions old` bring back the earlier behaviour.
+- **Road collisions** (`physics.collisions.road`, default `yes`): with `physics.collisions new`, a road vehicle and a
+  train meet at a level crossing by their bodies; with `physics.collisions.road.junctions yes` (default `no`, as the
+  traffic of the sceneries doesn't give way at junctions and would wreck there) so do two road vehicles at a crossing
+  of two roads. A train slows down a little and keeps to its rails; its end crushes only under a heavy lorry, and a
+  push across it three times the climbing limit derails it. A car hit by a train, or by another car at 15 km/h or more, is a wreck (new
+  derailment cause `road_collision`, 17): with `physics.derailment new` it leaves its lane thrown by the hit and slides
+  to a stop on its tyres, otherwise it stops where it is; its driver no longer drives it. Two cars meeting slower only
+  bump on their lanes. A car running into the one ahead on its lane at 15 km/h or more makes wrecks of both, whatever
+  their masses (before, the legacy rule weighed by the masses derailed one or both). Before, road vehicles and trains
+  went through each other. Notices: a train running through a crossing that a car stands on, or through road traffic
+  crossing late. With `monitor` the log tells of the contacts (`road collision monitor: <train> would hit <car> at N
+  km/h`) and nothing acts; `crashdamage no` and the debug mode leave only the log lines too. At the start the log says
+  how many crossings the zones were made for (`road collisions: the crossing zones of ...`). Needs: nothing;
+  `physics.collisions.road no` or `physics.collisions old` bring back the earlier behaviour.
 - **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
   <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
   and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`

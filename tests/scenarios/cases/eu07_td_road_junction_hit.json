@@ -1,5 +1,5 @@
 {
-  "description": "Road collision at a junction of two roads (physics.collisions new, physics.collisions.road yes, physics.derailment new): two roads cross at right angles in the fields of td.scn. A Golf runs along one at 50 km/h from 18.5 m past its start, a Fiat 126p along the other at 50 km/h from 20 m past its start: they meet on the junction, the front of one in the side of the other. Both are wrecks: they leave their lanes and come to rest on their tyres, upright.",
+  "description": "Road collision at a junction of two roads (physics.collisions new, physics.collisions.road yes, physics.collisions.road.junctions yes, physics.derailment new): two roads cross at right angles in the fields of td.scn. A Golf runs along one at 50 km/h from 18.5 m past its start, a Fiat 126p along the other at 50 km/h from 20 m past its start: they meet on the junction, the front of one in the side of the other. Both are wrecks: they leave their lanes and come to rest on their tyres, upright.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_road_junction.scn",
@@ -16,6 +16,7 @@
   "ini": [
     "gfxrenderer null",
     "physics.collisions new",
+    "physics.collisions.road.junctions yes",
     "physics.derailment new"
   ],
   "expect": "timeout",
