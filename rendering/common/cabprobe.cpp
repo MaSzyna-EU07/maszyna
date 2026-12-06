@@ -218,7 +218,7 @@ void cab_probe::setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle,
 	auto const toprobe{model_to_probe() * glm::inverse(Vehicle->mMatrix) * glm::translate(glm::dmat4{1.0}, Camera - Vehicle->GetPosition()) * toworld};
 	Scene.cab_probe_view = glm::mat4{toprobe};
 	Scene.cab_probe_box = glm::vec4{m_extent, 1.f};
-	auto const levels{static_cast<float>(std::floor(std::log2(static_cast<float>(std::max(m_size, 1)))))};
+	auto const levels{std::floor(std::log2(static_cast<float>(std::max(m_size, 1))))};
 	Scene.cab_probe_params = glm::vec4{Global.gfx_cabprobe_bounce, Global.gfx_cabprobe_reflections ? 1.f : 0.f, levels, 0.f};
 }
 

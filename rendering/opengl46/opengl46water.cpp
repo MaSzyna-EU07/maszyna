@@ -287,7 +287,7 @@ void opengl46_windscreen_water::gpu_step(gl::water_ubs const &Block, std::uint32
 	m_storage->bind_base();
 	m_block->update(Block);
 	m_block->bind_uniform();
-	auto const slots{static_cast<GLuint>(gl::WATER_SLOTS)};
+	auto const slots{gl::WATER_SLOTS};
 	auto const drops{groups(gl::WATER_DROPS)};
 	auto const cells{groups(static_cast<std::size_t>(gl::WATER_GRID) * gl::WATER_GRID)};
 	auto const run = [&](pass const Pass, GLuint const Groups) {
