@@ -262,8 +262,8 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 		auto const s0{Profile.runs[ref.first]};
 		auto const s1{Profile.runs[later]};
 		int constexpr steps{32};
-		std::vector<double> along{0.0};
-		std::vector<glm::dvec3> points{bezier(a, forward ? 0.0 : 1.0)};
+		std::vector along{0.0};
+		std::vector points{bezier(a, forward ? 0.0 : 1.0)};
 		glm::dvec3 previous{points.front()};
 		for (int i = 1; i <= steps; ++i)
 		{

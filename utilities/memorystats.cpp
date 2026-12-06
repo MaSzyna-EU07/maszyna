@@ -514,7 +514,7 @@ large_blocks query_large_blocks()
 		auto lookup{names.find(Address)};
 		if (lookup == names.end())
 		{
-			lookup = names.emplace(Address, name_frame(Address)).first;
+			lookup = names.try_emplace(Address, name_frame(Address)).first;
 		}
 		return lookup->second;
 	};
@@ -546,7 +546,7 @@ large_blocks query_large_blocks()
 		auto lookup{sites.find(site)};
 		if (lookup == sites.end())
 		{
-			lookup = sites.emplace(site, result.sites.size()).first;
+			lookup = sites.try_emplace(site, result.sites.size()).first;
 			result.sites.emplace_back(site);
 		}
 		auto &target{result.sites[lookup->second]};

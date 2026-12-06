@@ -212,8 +212,8 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 		{
 			if (track == nullptr || track->m_editorremoved || (track->eType != tt_Switch && track->m_crossings.empty()) || false == track_sleepers::lays(*track))
 				continue;
-			auto const at{track->location()};
-			stops.emplace(std::make_pair(std::lround(std::floor(at.x / cell)), std::lround(std::floor(at.z / cell))), at);
+			auto const &at{track->location()};
+			stops.try_emplace(std::make_pair(std::lround(std::floor(at.x / cell)), std::lround(std::floor(at.z / cell))), at);
 		}
 		std::vector<std::string> steps;
 		for (auto const &at : stops | std::views::values)

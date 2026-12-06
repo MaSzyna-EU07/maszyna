@@ -2224,7 +2224,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 			auto changed{*chain};
 			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(insert.chain), std::nullopt, *chain, false);
 			changed.suspensions.insert(changed.suspensions.begin() + static_cast<std::ptrdiff_t>(insert.after + 1), data.name);
-			auto const name{changed.name};
+			auto const &name{changed.name};
 			catenary_chain_update(static_cast<std::size_t>(insert.chain), changed);
 			tool.chain_selected = insert.chain;
 			auto const *a{catenary_scene_get(insert.from)};
@@ -4731,8 +4731,8 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 				{
 					auto changed{*chain};
 					tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
-					auto const before{list[position - 1]};
-					auto const after{list[position + 1]};
+					auto const &before{list[position - 1]};
+					auto const &after{list[position + 1]};
 					auto &pairs{changed.messenger_from};
 					std::erase_if(pairs, [&](auto const &Pair) { return Pair.first == before || Pair.first == after || Pair.first == data->name; });
 					pairs.emplace_back(before, data->name);

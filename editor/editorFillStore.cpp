@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cstdlib>
 #include <format>
+#include <memory>
 #include <set>
 #include <sstream>
 
@@ -195,7 +196,7 @@ area const *find(std::string const &Id)
 {
 	load();
 	auto const lookup{std::ranges::find_if(g_areas, [&](area const &Entry) { return Entry.id == Id; })};
-	return lookup != g_areas.end() ? &(*lookup) : nullptr;
+	return lookup != g_areas.end() ? std::to_address(lookup) : nullptr;
 }
 
 std::string next_id()
