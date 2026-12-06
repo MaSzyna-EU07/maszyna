@@ -50,6 +50,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
+	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
+	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
