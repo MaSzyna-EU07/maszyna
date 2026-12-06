@@ -195,8 +195,7 @@ void readGantryPoint( EntryReader &entry, std::span<double, 3> const point, std:
 
 // słowo kluczowe bramki; false, gdy dalszej treści wpisu nie da się czytać
 bool readGantryKey( EntryReader &entry, gantry &line, int &masts ) {
-    auto const &key { entry.key };
-    if( key == "beam" ) { line.beam = entry.one(); }
+    if( auto const &key { entry.key }; key == "beam" ) { line.beam = entry.one(); }
     else if( key == "level" ) { line.high = ( entry.one() == "high" ); }
     else if( key == "side" ) { line.side = ( entry.one() == "-1" ? -1 : 1 ); }
     else if( key == "skin" ) { line.skin = entry.one(); }

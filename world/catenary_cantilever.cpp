@@ -221,8 +221,8 @@ void parsePart( TokenReader &reader, std::map<std::string, cantilever_part> &par
     cantilever_part part;
     part.name = reader.next();
     auto const entry { "part \"" + part.name + "\"" };
-    auto const state { readBlock( reader, entry, "endpart", [ &reader, &part ]( std::string const &word, bool &valid ) { return partKey( reader, part, word, valid ); } ) };
-    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpart" ); return; }
+    if( auto const state { readBlock( reader, entry, "endpart", [ &reader, &part ]( std::string const &word, bool &valid ) { return partKey( reader, part, word, valid ); } ) };
+        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpart" ); return; }
     if( parts.contains( part.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
     parts.emplace( part.name, part );
 }
@@ -248,9 +248,9 @@ void parseRegistration( TokenReader &reader, std::map<std::string, cantilever_re
     cantilever_registration registration;
     registration.name = reader.next();
     auto const entry { "registration \"" + registration.name + "\"" };
-    auto const state { readBlock( reader, entry, "endregistration",
+    if( auto const state { readBlock( reader, entry, "endregistration",
         [ &reader, &registration ]( std::string const &word, bool &valid ) { return registrationKey( reader, registration, word, valid ); } ) };
-    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endregistration" ); return; }
+        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endregistration" ); return; }
     if( registrations.contains( registration.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
     registrations.emplace( registration.name, registration );
 }
@@ -292,9 +292,9 @@ void parseScheme( TokenReader &reader, std::map<std::pair<int, int>, cantilever_
     reader.number( execution, good );
     scheme.card = static_cast<int>( card );
     scheme.execution = static_cast<int>( execution );
-    auto const state { readBlock( reader, entry, "endscheme",
+    if( auto const state { readBlock( reader, entry, "endscheme",
         [ &reader, &scheme, &entry ]( std::string const &word, bool &valid ) { return schemeKey( reader, scheme, entry, word, valid ); }, good ) };
-    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endscheme" ); return; }
+        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endscheme" ); return; }
     auto const key { std::make_pair( scheme.card, scheme.execution ) };
     if( schemes.contains( key ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
     schemes.emplace( key, scheme );
@@ -325,8 +325,8 @@ void parsePole( TokenReader &reader, std::map<std::string, cantilever_pole> &pol
     cantilever_pole pole;
     pole.name = reader.next();
     auto const entry { "pole \"" + pole.name + "\"" };
-    auto const state { readBlock( reader, entry, "endpole", [ &reader, &pole ]( std::string const &word, bool &valid ) { return poleKey( reader, pole, word, valid ); } ) };
-    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpole" ); return; }
+    if( auto const state { readBlock( reader, entry, "endpole", [ &reader, &pole ]( std::string const &word, bool &valid ) { return poleKey( reader, pole, word, valid ); } ) };
+        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpole" ); return; }
     if( pole.length <= 0.0 || pole.depth_top <= 0.0 || pole.depth_base <= 0.0 ) {
         reader.report( entry, R"(needs "length" and both "depth" values above zero)" ); return;
     }
@@ -350,8 +350,8 @@ void parseMount( TokenReader &reader, std::map<std::string, cantilever_mount> &m
     cantilever_mount mount;
     mount.name = reader.next();
     auto const entry { "mount \"" + mount.name + "\"" };
-    auto const state { readBlock( reader, entry, "endmount", [ &reader, &mount ]( std::string const &word, bool &valid ) { return mountKey( reader, mount, word, valid ); } ) };
-    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endmount" ); return; }
+    if( auto const state { readBlock( reader, entry, "endmount", [ &reader, &mount ]( std::string const &word, bool &valid ) { return mountKey( reader, mount, word, valid ); } ) };
+        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endmount" ); return; }
     if( mounts.contains( mount.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
     mounts.emplace( mount.name, mount );
 }
@@ -402,8 +402,8 @@ void parseMast( TokenReader &reader, std::map<std::string, gantry_mast> &masts, 
     gantry_mast mast;
     mast.name = reader.next();
     auto const entry { "mast \"" + mast.name + "\"" };
-    auto const state { readBlock( reader, entry, "endmast", [ &reader, &mast ]( std::string const &word, bool &valid ) { return mastKey( reader, mast, word, valid ); } ) };
-    if( false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endmast" ); return; }
+    if( auto const state { readBlock( reader, entry, "endmast", [ &reader, &mast ]( std::string const &word, bool &valid ) { return mastKey( reader, mast, word, valid ); } ) };
+        false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endmast" ); return; }
     if( mast.model.empty() || mast.mount_low <= 0.0 ) { reader.report( entry, R"(needs "model" and "mount")" ); return; }
     if( false == masts.emplace( mast.name, mast ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
     if( mast.strut.empty() || mast.stay.empty() ) { return; }
@@ -424,8 +424,8 @@ void parseBeam( TokenReader &reader, std::map<std::string, gantry_beam> &beams )
     gantry_beam beam;
     beam.name = reader.next();
     auto const entry { "beam \"" + beam.name + "\"" };
-    auto const state { readBlock( reader, entry, "endbeam", [ &reader, &beam ]( std::string const &word, bool &valid ) { return beamKey( reader, beam, word, valid ); } ) };
-    if( false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endbeam" ); return; }
+    if( auto const state { readBlock( reader, entry, "endbeam", [ &reader, &beam ]( std::string const &word, bool &valid ) { return beamKey( reader, beam, word, valid ); } ) };
+        false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endbeam" ); return; }
     if( beam.model.empty() || beam.span <= 0.0 ) { reader.report( entry, R"(needs "model" and "span")" ); return; }
     if( false == beams.emplace( beam.name, beam ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); }
 }
@@ -493,8 +493,8 @@ void parseAssembly( TokenReader &reader, std::map<std::string, cantilever_assemb
     assembly.name = reader.next();
     auto const entry { "assembly \"" + assembly.name + "\"" };
     std::vector<std::size_t> open;
-    auto const state { readSteps( reader, entry, assembly, open ) };
-    if( false == state.good || false == state.closed ) {
+    if( auto const state { readSteps( reader, entry, assembly, open ) };
+        false == state.good || false == state.closed ) {
         if( state.good ) { reader.report( entry, "missing \"endassembly\"" ); }
         reader.skip();
         return;
@@ -523,8 +523,8 @@ bool rulesKey( TokenReader &reader, cantilever_rules &rules, std::string const &
 // ustawienia zmieniają się tylko wtedy, gdy cały wpis jest dobry
 void parseRules( TokenReader &reader, cantilever_rules &rules ) {
     auto changed { rules };
-    auto const state { readBlock( reader, "rules", "endrules", [ &reader, &changed ]( std::string const &word, bool &valid ) { return rulesKey( reader, changed, word, valid ); } ) };
-    if( false == state.good || false == state.closed ) { rejectBlock( reader, state, "rules", "endrules" ); return; }
+    if( auto const state { readBlock( reader, "rules", "endrules", [ &reader, &changed ]( std::string const &word, bool &valid ) { return rulesKey( reader, changed, word, valid ); } ) };
+        false == state.good || false == state.closed ) { rejectBlock( reader, state, "rules", "endrules" ); return; }
     rules = changed;
 }
 

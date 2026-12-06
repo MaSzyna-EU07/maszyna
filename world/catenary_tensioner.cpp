@@ -601,8 +601,7 @@ void parseLever( Words const &words, std::vector<tensioner_lever> &levers, LineE
     for( std::size_t k = 2; k < words.size(); ) {
         if( words[ k ] == "hole" && k + 3 < words.size() ) {
             double along;
-            double aside;
-            if( number_of( words[ k + 2 ], along ) && number_of( words[ k + 3 ], aside ) ) { lever.holes[ words[ k + 1 ] ] = { along, aside }; }
+            if( double aside; number_of( words[ k + 2 ], along ) && number_of( words[ k + 3 ], aside ) ) { lever.holes[ words[ k + 1 ] ] = { along, aside }; }
             else { errors.report( "lever " + lever.name + ": bad hole \"" + words[ k + 1 ] + "\"" ); }
             k += 4;
         }
@@ -1240,8 +1239,8 @@ SagShift sagShiftOf( tensioner_input const &input, tensioner_result const &resul
 // f0 = w·a²/(8·Hm0); nadmiar długości zwisu w przęśle 8·f²/(3·a), przęseł distance/a. Dwie liny szeregowo: każda ma połowę
 // sztywności i swoją część naciągu
 void shortenForLostTension( DeviceParts const &parts, Shares const &share, tensioner_input const &input, double const mass, tensioner_result &result, Travel &position ) {
-    auto const lighter { mass > 0.0 && result.tension < result.nominal_tension && ( input.messenger_stiffness > 0.0 || input.contact_stiffness > 0.0 ) };
-    if( false == lighter ) { return; }
+    if( auto const lighter { mass > 0.0 && result.tension < result.nominal_tension && ( input.messenger_stiffness > 0.0 || input.contact_stiffness > 0.0 ) };
+        false == lighter ) { return; }
     auto const run { std::max( 0.0, input.distance ) };
     auto const drop { result.nominal_tension - result.tension };
     auto const sag { sagShiftOf( input, result, share, run ) };
@@ -1441,8 +1440,8 @@ struct Levers {
         bool tooShort { false };
         auto const previous { pull };
         auto const wm { aim( input, holePoint( *holes.messenger ), input.messenger_target, tooShort ) };
-        auto const wc { contactWay( input, share ) };
-        if( false == flatPull( wm * share.messenger + wc * ( 1.0 - share.messenger ), pull ) ) { return false; }
+        if( auto const wc { contactWay( input, share ) };
+            false == flatPull( wm * share.messenger + wc * ( 1.0 - share.messenger ), pull ) ) { return false; }
         leverFrame();
         secondFrame();
         return false == ( length( pull - previous ) < 1e-6 && pass > 0 );
