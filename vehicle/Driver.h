@@ -428,6 +428,13 @@ private:
     // the parts of control_security_system()
     void controlRadioStop( double const timeDelta );
     void controlRadioRestore( double const timeDelta );
+    // the parts of control_braking_force()
+    void controlBrakingForceMultipleUnit( double const velocity, double const accDesiredResultant );
+    void controlBrakingForceIncrease( double const accDesiredResultant, bool const slippingBackUphill );
+    void controlBrakingForceDecrease( double const accDesiredResultant );
+    void controlUphillIndependentBrake( double const velocity );
+    void controlBrakingForceTrain( double const velocity, double const accDesiredResultant, bool const slippingBackUphill );
+    void releaseBrakesAfterStop();
     void control_handles();
     void control_lights();
     void sync_lights_selector();
