@@ -688,6 +688,22 @@ private:
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
     void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
     void TableCheck( double fDistance );
+    // the parts of TableTraceRoute() and TableCheck()
+    struct RouteTraceState;
+    void traceRouteStart( RouteTraceState &state, TDynamicObject *vehicle );
+    void dropStaleTableIndex( std::size_t &index, std::string_view const name, double const scanDistance ) const;
+    bool traceRouteContinue( RouteTraceState &state );
+    void traceRouteStopSignal( RouteTraceState &state, TSpeedPos const &newSpeedPoint );
+    void traceRouteForwardSignal( TSpeedPos &newSpeedPoint );
+    void traceRouteEvent( RouteTraceState &state, basic_event *event );
+    void traceRouteEvents( RouteTraceState &state );
+    void traceRouteCrossing( RouteTraceState &state );
+    void traceRouteNewTrack( RouteTraceState &state );
+    void traceRouteNextTrack( RouteTraceState &state );
+    void traceRouteEnd( RouteTraceState const &state );
+    void tableRescanFrom( int const index, double const scanDistance );
+    void tableCheckPassedPoint( int const index );
+    bool tableCheckPoint( int const index, double const scanDistance );
     // the way of a switch the train runs on, where it isn't the way the switch is set to: the way of the axle on the
     // switch nearest the head of the train, as the switch was thrown under it (world/switchfork.h). -1 for a switch set
     // the way the train runs, a switch the train isn't on, or a track
