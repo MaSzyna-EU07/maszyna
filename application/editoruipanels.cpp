@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
+#include "utilities/translation.h"
 #include "editor/editorModelSets.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorSettings.hpp"

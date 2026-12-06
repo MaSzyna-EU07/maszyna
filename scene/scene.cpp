@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 
 #include <format>
 
