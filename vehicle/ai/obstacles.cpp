@@ -359,11 +359,11 @@ TController::scan_obstacles( double const Range ) {
 
         Obstacle.vehicle = std::get<TDynamicObject *>( lookup );
         Obstacle.vehicle_end = std::get<int>( lookup );
-        Obstacle.distance = std::get<double>( lookup );
+        Obstacle.distance = static_cast<float>( std::get<double>( lookup ) );
 
         if( Obstacle.distance < ( is_car() ? 50 : 100 ) ) {
             // at short distances (re)calculate range between couplers directly
-            Obstacle.distance = physics::Vehicle::CouplerDist( frontvehicle->physics, Obstacle.vehicle->physics );
+            Obstacle.distance = static_cast<float>( physics::Vehicle::CouplerDist( frontvehicle->physics, Obstacle.vehicle->physics ) );
         }
     }
 }

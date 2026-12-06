@@ -300,7 +300,7 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
     // potentially adjust vehicle position to avoid collision at the simulation start
     if( physics->Neighbours[ vehicleend ].distance > -0.001 ) { return; }
 
-    Object->Move( physics->Neighbours[ vehicleend ].distance * Object->DirectionGet() );
+    Object->Move( physics->Neighbours[ vehicleend ].distance * static_cast<float>( Object->DirectionGet() ) );
     // HACK: manually update vehicle position as it's used by neighbour distance update we do next
     Object->physics->SetLoc({
         -Object->vPosition.x,

@@ -244,7 +244,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     if (newCommand != "none")
     {
         if (false == TrainParams.LoadTTfile(
-                std::string(Global.asCurrentSceneryPath.c_str()), floor(newValue2 + 0.5),
+                std::string(Global.asCurrentSceneryPath.c_str()), static_cast<int>(floor(newValue2 + 0.5)),
                 newValue1)) // pierwszy parametr to przesunięcie rozkładu w czasie
         {
             if (ConversionError == -8)
@@ -453,7 +453,7 @@ void TController::putCommandShunt( std::string_view const newCommand, double con
         OrderNext( newCommand == "Shunt" ? DriverOrder::shunt : DriverOrder::looseShunt );
     }
     CheckVehicles(); // sprawdzić światła
-    iVehicleCount = std::floor( newValue1 );
+    iVehicleCount = static_cast<int>( std::floor( newValue1 ) );
 }
 
 // command Jump_to_order
@@ -463,7 +463,7 @@ void TController::putCommandJumpToOrder( double const newValue1 ) {
     }
     else if (newValue1 >= 0 && newValue1 < maxorders)
     {
-        OrderPos = floor(newValue1);
+        OrderPos = static_cast<int>(floor(newValue1));
         if( !OrderPos ) {
             // zgodność wstecz: dopiero pierwsza uruchamia
             OrderPos = 1;
@@ -478,7 +478,7 @@ void TController::putCommandJumpToOrder( double const newValue1 ) {
 void TController::putCommandWarningSignal( double const newValue1, double const newValue2, glm::dvec3 const *newLocation ) {
     if( newValue1 > 0 && newValue2 > 0 ) {
         fWarningDuration = newValue1; // czas trąbienia
-        cue_action( driver_hint::hornon, newValue2 ); // horn combination flag
+        cue_action( driver_hint::hornon, static_cast<float>( newValue2 ) ); // horn combination flag
         simulation::Blackbox.horn_requested(
             pVehicles[ VehicleEnd::front ], newValue1, newValue2, newLocation != nullptr ? *newLocation : pVehicles[ VehicleEnd::front ]->GetPosition() );
     }
@@ -490,11 +490,11 @@ void TController::putCommandRadioChannel( double const newValue1 ) {
     if (newValue1 >= 0) {
         // wartości ujemne są zarezerwowane, -1 = nie zmieniać kanału
         if( aiControlled ) {
-            iRadioChannel = newValue1;
+            iRadioChannel = static_cast<int>(newValue1);
         }
         if( iGuardRadio ) {
             // kierownikowi też zmienić
-            iGuardRadio = newValue1;
+            iGuardRadio = static_cast<int>(newValue1);
         }
     }
     // NewValue2 może zawierać dodatkowo oczekiwany kod odpowiedzi, np. dla W29 "nawiązać
@@ -1056,7 +1056,7 @@ void TController::updateConnectAttach( physics::Vehicle *vehicleParameters, int 
             if (othercoupler.type() == TCouplerType::Automatic)
             {
                 coupleriscompatible = false;
-                cue_action(driver_hint::couplingadapterattach, couplingEnd);
+                cue_action(driver_hint::couplingadapterattach, static_cast<float>(couplingEnd));
             }
         }
         // próba podczepienia
@@ -1171,7 +1171,7 @@ void TController::uncoupleVehicle( TDynamicObject *decoupledVehicle, int const d
         CheckVehicles( DriverOrder::disconnect );
         // potentially remove coupler adapter
         if( pVehicles[ VehicleEnd::front ]->physics->Couplers[ decoupledEnd ].has_adapter() ) {
-            cue_action( driver_hint::couplingadapterremove, decoupledEnd );
+            cue_action( driver_hint::couplingadapterremove, static_cast<float>( decoupledEnd ) );
         }
     }
 }

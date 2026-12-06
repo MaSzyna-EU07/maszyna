@@ -465,7 +465,7 @@ void TController::controlBrakingForceIncrease( double const accDesiredResultant,
         // TODO: check whether brake delay variable still has any purpose
         cue_action(driver_hint::brakingforceincrease,
                    // Ra: ten czas należy zmniejszyć, jeśli czas dojazdu do zatrzymania jest mniejszy
-                   (3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[1] : occupied->brakes.config.delays[3]) - 3.0)) * 0.5); // Ra: tymczasowo, bo przeżyna S1
+                   static_cast<float>((3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[1] : occupied->brakes.config.delays[3]) - 3.0)) * 0.5)); // Ra: tymczasowo, bo przeżyna S1
     }
     else if( ( BrakeSystem == TBrakeSystem::Pneumatic )
           && ( AccDesired < 0.0 )
@@ -499,7 +499,7 @@ void TController::controlBrakingForceDecrease( double const accDesiredResultant 
         // sanity check to prevent unintended brake release on sharp slopes
         // TODO: check whether brake delay variable still has any purpose
         cue_action(driver_hint::brakingforcedecrease,
-                   (occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[0] : occupied->brakes.config.delays[2]) / 3.0 * 0.5); // Ra: tymczasowo, bo przeżyna S1
+                   static_cast<float>((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[0] : occupied->brakes.config.delays[2]) / 3.0 * 0.5)); // Ra: tymczasowo, bo przeżyna S1
     }
 }
 

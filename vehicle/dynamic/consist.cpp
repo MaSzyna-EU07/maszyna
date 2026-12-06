@@ -199,7 +199,7 @@ float TDynamicObject::GetEPP()
     addBrakePipes( this, 1, eq, am );
     eq -= physics->brakePipe.Pressure() * physics->Dim.L;
     am -= physics->Dim.L;
-    return eq / am;
+    return static_cast<float>( eq / am );
 };
 
 //---------------------------------------------------------------------------
@@ -316,21 +316,21 @@ scanForNeighbour( TDynamicObject &vehicle, VehicleEnd const end ) {
 
     neighbour.vehicle = std::get<TDynamicObject *>( lookup );
     neighbour.vehicle_end = std::get<int>( lookup );
-    neighbour.distance = std::get<double>( lookup );
+    neighbour.distance = static_cast<float>( std::get<double>( lookup ) );
     neighbour.other_length = length_of( neighbour.vehicle );
 
     if( neighbour.vehicle
      && neighbour.distance < (neighbour.vehicle->physics->CategoryFlag == 2 ? 50 : 100) ) {
         // at short distances (re)calculate range between couplers directly
-        neighbour.distance = physics::Vehicle::CouplerDist( vehicle.physics, neighbour.vehicle->physics );
+        neighbour.distance = static_cast<float>( physics::Vehicle::CouplerDist( vehicle.physics, neighbour.vehicle->physics ) );
         if( vehicle.physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
             // physics.derailment new: the ends where they are, as for a coupled pair
             vehicle_dynamic::measure_off_track( neighbour, vehicle, end );
         }
         // take into account potential adapters attached to the couplers
         auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
-        neighbour.distance -= coupler.adapter_length;
-        neighbour.distance -= othercoupler.adapter_length;
+        neighbour.distance = static_cast<float>( neighbour.distance - coupler.adapter_length );
+        neighbour.distance = static_cast<float>( neighbour.distance - othercoupler.adapter_length );
     }
 }
 
@@ -350,7 +350,7 @@ TDynamicObject::update_neighbours() {
             // physical connection with another vehicle locks down collision source on this end
 //            neighbour.vehicle = coupler.Connected;
 //            neighbour.vehicle_end = coupler.ConnectedNr;
-            neighbour.distance = physics::Vehicle::CouplerDist( physics, coupler.Connected );
+            neighbour.distance = static_cast<float>( physics::Vehicle::CouplerDist( physics, coupler.Connected ) );
             neighbour.other_length = neighbour.vehicle->physics->Dim.L;
             neighbour.off_track = false;
             if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
@@ -360,8 +360,8 @@ TDynamicObject::update_neighbours() {
             }
             // take into account potential adapters attached to the couplers
             auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
-            neighbour.distance -= coupler.adapter_length;
-            neighbour.distance -= othercoupler.adapter_length;
+            neighbour.distance = static_cast<float>( neighbour.distance - coupler.adapter_length );
+            neighbour.distance = static_cast<float>( neighbour.distance - othercoupler.adapter_length );
         }
         else {
             // if there's no connected vehicle check for potential collision sources in the vicinity

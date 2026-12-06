@@ -358,7 +358,7 @@ TController::control_horns( double const Timedelta ) {
      && mvControlling->MainCtrlPowerPos() > 0 ) {
         // uruchomienie trąbienia przed ruszeniem
         fWarningDuration = 0.3; // czas trąbienia
-        cue_action( driver_hint::hornon, pVehicle->iHornWarning ); // wysokość tonu (2=wysoki)
+        cue_action( driver_hint::hornon, static_cast<float>( pVehicle->iHornWarning ) ); // wysokość tonu (2=wysoki)
         drivingFlags.startHornDone = true; // nie trąbić aż do ruszenia
         drivingFlags.startHornNow = false; // trąbienie zostało zorganizowane
     }

@@ -84,7 +84,7 @@ void TController::tableUpdateApproach( TableUpdateState &state, bool const isPoi
         if( occupied->Vel < state.velocity
          || state.velocity == 0.0 ) {
             // if we're going slower than the target velocity and there's enough room for safe stop, speed up
-            auto const brakingdistance { 1.2 * fBrakeDist * braking_distance_multiplier( state.velocity ) };
+            auto const brakingdistance { 1.2 * fBrakeDist * braking_distance_multiplier( static_cast<float>( state.velocity ) ) };
             if( brakingdistance > 0.0 ) {
                 // maintain desired acc while we have enough room to brake safely, when close enough start paying attention
                 // try to make a smooth transition instead of sharp change
@@ -275,7 +275,7 @@ bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const i
         drivingFlags.switchFound = true; // rozjazd z przodu/pod ogranicza np. sens skanowania wstecz
         SwitchClearDist = point.fDist + point.trTrack->Length() + fLength;
     }
-    else if ( point.flags.HasAll(event) && TableUpdateEvent(state.velocity, state.command, point, state.signalDistance, idx) ) // W4 może się deaktywować
+    else if ( point.flags.HasAll(event) && TableUpdateEvent(state.velocity, state.command, point, state.signalDistance, static_cast<int>(idx)) ) // W4 może się deaktywować
     { // jeżeli event, może być potrzeba wysłania komendy, aby ruszył
         return false;
     }
@@ -390,7 +390,7 @@ void TController::tableUpdateStationRadioChannel() {
                 iGuardRadio = radiochannel;
             }
             if( iRadioChannel != radiochannel ) {
-                cue_action( driver_hint::radiochannel, radiochannel );
+                cue_action( driver_hint::radiochannel, static_cast<float>( radiochannel ) );
             }
         }
     }
@@ -978,7 +978,7 @@ void TController::apply_point_limits( double &Velocity, double &Distance, double
         auto const d { limit.distance };
         auto a { ( v * v - occupied->Vel * occupied->Vel ) / ( 25.92 * d ) };
         if( occupied->Vel < v ) {
-            auto const brakingdistance { 1.2 * fBrakeDist * braking_distance_multiplier( v ) };
+            auto const brakingdistance { 1.2 * fBrakeDist * braking_distance_multiplier( static_cast<float>( v ) ) };
             if( brakingdistance > 0.0 ) {
                 a = std::lerp( a, AccPreferred, std::clamp( ( d - brakingdistance ) / brakingdistance, 0.0, 1.0 ) );
             }
@@ -1527,7 +1527,7 @@ void TController::TablePurger()
     }
     // update the data
     std::swap( sSpeedTable, trimmedtable );
-    iLast = sSpeedTable.size() - 1;
+    iLast = static_cast<int>( sSpeedTable.size() - 1 );
 };
 
 void TController::TableSort() {
