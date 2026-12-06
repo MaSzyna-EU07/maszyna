@@ -860,18 +860,28 @@ renderer merge.
    running without end. It checks that the loop closes, that there are no seams at the edges of the faces, and that the memory stays
    the same over the laps.
 
-**Where the steps stand** (02.12.2026; each a draft PR):
+**Where the steps stand** (06.12.2026):
 
 | Step | PR | State |
 | --- | --- | --- |
-| 1 | #598 | the geometry library, with the tiles of the plane body |
-| 2 | #600 (on #598) | the cache container, the parser tape, `world.binary`; checked in the game: the physics logs of `td.scn` and `Glinojeck.scn` the same bit for bit from the files, recorded and replayed |
-| 3c | #604 (on #600) | the statements of the scenery on the logic tape, each with its region of 8192 m and the transformations it was read with; the logic still loads whole |
-| 3a | #601 (on #604) | the sections of the region in a map by row and column instead of the grid of 500 × 500; the `.sbt` and `.btf` files byte for byte the same |
-| 3b | #603 (on #601) | with `world.binary` the region reaches as far as its nodes, with its own `.unbounded.sbt` / `.unbounded.btf`; `td.scn` moved 400 km out runs as at its own place |
-| 6 (core) | #608 (on #603) | putting a flat scenery onto a curved body (azimuthal equidistant, along the geodesics), and the grid `EU07-424` as one projection around latitude 0, longitude 0 of the fictional planet, its grid point (500 km, 500 km) there |
-| 5 | #609 (on #608) | the gradient against the vertical at the vehicle, the body of the world at run time (the plane until a curved world loads); the cant, the wire, the camera and the particles follow with step 4 |
-| 3d | #610 (on #609) | with `world.binary` the region file (`.sbt`) is only looked through, each section loads its geometry as it comes into use (drawn, or its ground read by the simulation); not unloaded yet |
+| 1, 2, 3a–3d, 4, 5, 6 (core), 7 | #651, on `staging` since 06.12.2026 | the geometry library and the tiles; the cache container and the logic cache (`world.binary`), split into a shared map part and a per-scenario part; the statements on the logic tape with their regions; the sections in a map and the unbounded region; sections loaded as they come into use; the sphere in the renderer; the gradient against the local vertical; a `.scn` scenery placed on the fictional planet (`world.planet`); the acceptance test on the equator; the memory report (`debug.memorystats`); the surroundings in tiles of 1024 m (`world.chunks`). All off by default. It replaced the stack #598–#647 |
+| 3, the logic by regions | #676, draft | `world.regions`: the logic loads by its regions of 8192 m around the vehicles and lets go of the regions no vehicle needs, keeping what the events changed of them; D4 (a) as below |
+| physics F1 | #657, draft | `physics.lod`: the AI consists far from everyone go kinematically, in ticks of 0.2 s (F1 of `docs/physics-country-scale.md`) |
+
+What #651 calls the logic cache is the tape of tokens read through today's parsers. The source format of section 7 (package, layers,
+regions as text in µm) isn't written yet, nor the GPU data of section 8. The next steps, in this order:
+
+1. **The source format (E1 in full).** A writer of the logic nodes (`TTrack`, `TTraction`, `TAnimModel`, `TMemCell`,
+   `TEventLauncher`, `road_node`, `sweep_node`, the events, `sound_source`) that keeps their comments and unknown tokens; the package
+   file and the split into layers and regions, with the positions by D1 (a); a reader that gives the same scene, checked by a round
+   trip `.scn` → source → cache and by physics logs bit for bit; the surroundings as instances, with `.inc` templates as template
+   instances; the railway geometry from `//$h`; a command-line entry of the compiler for the release packages. D3 is settled before
+   that entry.
+2. **The GPU data of the cache and the streaming of the image layers** (section 8), after EU07M (#596) with its compact vertex,
+   starting with the measurements of section 14 on Wrzosy; then the import of the terrain files into the height layer.
+3. **E2, the double save** of the editor (section 10).
+4. L1 of `docs/scenery-lua.md` and P1 of `docs/physics-country-scale.md` don't wait for any of these; L2 follows the reader of the
+   source format.
 
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic
@@ -883,7 +893,9 @@ under region streaming.** Proposed: the compiler settles them once, in the order
 which object a repeated name refers to, the id of each event, the group of each node and whether it survives, the queue of `onstart`
 events — so that a region loaded at any time gets the same outcome as a load of the whole scenery. The tape of each region then
 holds only its own nodes, and a region-independent part (events with no place, the time, the weather, the trainsets) loads with the
-package. Until D4 is settled the logic keeps loading whole, as step 2 does.
+package. Until D4 is settled the logic keeps loading whole, as step 2 does. #676 does (a): the cache records the regions bound
+by repeated names and loads them together, places each event in the region of its targets, and keeps the package's events, ids and
+`onstart` queue in the order of the file.
 
 A first check of D4 (#604, 03.12.2026): replayed statement by statement from the cache with the regions first and the statements of
 the whole package after them, `td.scn` and `Glinojeck.scn` give physics logs the same bit for bit as from their files; with the
