@@ -446,3 +446,33 @@ TEST_CASE("power line catalogue: a steel pole without its mount, on a foundation
 	CHECK(doored->moment == doctest::Approx(7200.0));
 	CHECK(doored->doorWidth == doctest::Approx(0.090));
 }
+
+TEST_CASE("power line catalogue: a catalogue beside the models adds its sources and luminaires, its remarks naming it")
+{
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource(luminaireLine("L1", "")));
+	REQUIRE(catalogue.Errors().empty());
+	std::string const beside{"source b url=y title=u\n" + std::string{"luminaire P1 maker=m name=n power=70 flux=6000 cct=2000 spigot=42-60 length=700 width=300 height=200 src=b model=set/p1\n"} +
+	                         "pole_spun E9/6 length=9 force=6 break=10.8 top=218 base=353 mass=1058 src=b\n" + luminaireLine("L1", "") +
+	                         "luminaire P2 maker=m name=n power=70 flux=6000 cct=2000 spigot=42-60 length=700 width=300 height=200 src=c\n"};
+	catalogue.ParseBeside(beside, "models/set/powerline_catalog.txt");
+	// its luminaire with the source of its own, the one of the game's catalogue kept
+	auto const *const added{catalogue.FindLuminaire("P1")};
+	REQUIRE(added != nullptr);
+	CHECK(added->model == "set/p1");
+	CHECK(catalogue.FindSource("b") != nullptr);
+	CHECK(catalogue.FindLuminaire("L1") != nullptr);
+	// a pole is skipped with a warning; a code there already and a source nowhere are errors, all in the lines of that file
+	CHECK(catalogue.FindSpun("E9/6") == nullptr);
+	REQUIRE(catalogue.Warnings().size() == 1);
+	CHECK(catalogue.Warnings().front().line == 3);
+	CHECK(catalogue.Warnings().front().file == "models/set/powerline_catalog.txt");
+	REQUIRE(catalogue.Errors().size() == 2);
+	for (auto const &remark : catalogue.Errors())
+		CHECK(remark.file == "models/set/powerline_catalog.txt");
+	CHECK(catalogue.Errors()[0].line == 4);
+	CHECK(catalogue.Errors()[1].line == 5);
+	// another one after it, and the game's own catalogue still read once
+	catalogue.ParseBeside(luminaireLine("Q1", "src=b"), "models/other/powerline_catalog.txt");
+	CHECK(catalogue.FindLuminaire("Q1") != nullptr);
+}

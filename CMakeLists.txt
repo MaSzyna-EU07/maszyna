@@ -1059,6 +1059,7 @@ set(CORE_SOURCES
 "model/t3dwriter.cpp"
 # the skin the editor gives a model it puts in by itself, which takes one from the scenery
 "model/defaultskin.cpp"
+"model/e3dtext.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
