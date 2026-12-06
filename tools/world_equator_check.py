@@ -54,7 +54,9 @@ def inside_working_folder(path, suffixes):
 
 def read_blackbox(path):
     """The names of the vehicles, the samples (t, number, x, y, z, speed) and the derailments of a black box."""
-    with open(inside_working_folder(path, (".blackbox",)), "rb") as source:
+    # Sonar S8707 is a false positive here: the tool is run by hand from the game folder, and inside_working_folder() has
+    # resolved the path and refused one outside that folder or with another extension before it is opened.
+    with open(inside_working_folder(path, (".blackbox",)), "rb") as source:  # NOSONAR
         data = source.read()
     if data[:7] != b"EU07BBX":
         raise ValueError(f"{path} is not a black box")
