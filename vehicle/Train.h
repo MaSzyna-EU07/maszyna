@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
+#include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
 #include "audio/sound.h"
@@ -205,6 +206,7 @@ class TTrain {
     void updateMasterControllers( bool const lowvoltagepower );
     void updateBrakeControllers();
     void updateCabSwitches( bool const lowvoltagepower );
+    void updateWiperDriveGauges();
     void updateHeatingAndInstrumentLights();
     void updateButtons();
     void updateAuxiliaryButtons( bool const lowvoltagepower );
@@ -290,6 +292,10 @@ class TTrain {
 	static void OnCommand_lightsset(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperswitchincrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperownswitchincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperhandle(TTrain *Train, command_data const &Command);
     static void OnCommand_aidriverenable( TTrain *Train, command_data const &Command );
     static void OnCommand_aidriverdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_jointcontrollerset( TTrain *Train, command_data const &Command );
@@ -641,6 +647,7 @@ public: // reszta może by?publiczna
 	TGauge ggBrakeOperationModeCtrl; //przełącznik trybu pracy PS/PN/EP/MED
 
     TGauge ggWiperSw; // przelacznik wycieraczek
+    std::array<TGauge, physics::Wipers::controlCount> wiperDriveGauges; // wiperNdrive: the handles on the drives of the wipers
 
     TGauge ggMaxCurrentCtrl;
     TGauge ggAutoRelayButton; // przełącznik AutoRelay: rozruch automatyczny, załączenie bocznikowania spalinowozu

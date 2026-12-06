@@ -889,84 +889,54 @@ void TDynamicObject::playPantographDropSounds()
     }
 }
 
-// the wipers moved, each on its own timing, out and back to the park position
+// the wipers moved, each on its own timing (physics/components/wipers.h), and the sounds of their strokes and their air
 void TDynamicObject::updateWipers( double const dt1 )
 {
-    // wipers
-	if (dWiperPos.size() > 0) // tylko dla wozow ze zdefiniowanymi wycierakami
-    {
-		for (int i = 0; i < dWiperPos.size(); i++) // iteracja po kazdej wycieraczce
+	if (physics->wipers.Count() == 0) // tylko dla wozow ze zdefiniowanymi wycierakami
+	{
+		return;
+	}
+	auto air{false};
+	for (auto const &motion : physics->wipers.Update(physics->WiperSupplyNow(), dt1))
+	{
+		if (motion.strokeOut && !sWiperFromParkPlayed)
 		{
-			bool wipersActive;
-			auto const bytesum = physics->WiperList[physics->WiperSwitchPos()].byteSum;
-            // rozroznienie kabinowe
-            if (physics->CabActive == 1)
-            {
-				wipersActive = (bytesum & 1 << i) != 0 && physics->lowVoltage.IsBatteryOn();
-            }
-			else if (physics->CabActive == -1)
-            {
-                // odwroconie indexow wycieraczek
-				wipersActive = (bytesum & 1 << dWiperPos.size() - 1 - i) != 0 && physics->lowVoltage.IsBatteryOn();
-            }
-            else {
-				wipersActive = false;
-            }
-
-			auto const currentWiperParams = physics->WiperList[workingSwitchPos[i]];
-
-            wiperOutTimer[i] += dt1; // aktualizujemy zegarek
-			wiperParkTimer[i] += dt1; // aktualizujemy zegarek
-
-			if (wipersActive || dWiperPos[i] > 0.0) // zeby wrocily do trybu park
-			{
-                if (dWiperPos[i] > 0.0 && !wipersActive) // bezwzgledny powrot do zera
-                {
-					dWiperPos[i] = std::max(0.0, dWiperPos[i] - 1.f / currentWiperParams.WiperSpeed * dt1);
-                }
-                else {
-
-					if (dWiperPos[i] < 1.0 && !wiperDirection[i] && wiperParkTimer[i] > currentWiperParams.interval)
-					// go out
-					{
-                        if (!sWiperFromParkPlayed)
-                        {
-							sWiperFromPark.play(sound_flags::exclusive);
-							sWiperFromParkPlayed = true;
-                        }
-						dWiperPos[i] = std::min(1.0, dWiperPos[i] + 1.f / currentWiperParams.WiperSpeed * dt1);
-					}
-					if (dWiperPos[i] > 0.0 && wiperDirection[i] && wiperOutTimer[i] > currentWiperParams.outBackDelay)
-					// return back
-					{
-                        if (!sWiperToParkPlayed)
-                        {
-							sWiperToPark.play(sound_flags::exclusive);
-							sWiperToParkPlayed = true;
-                        }
-						dWiperPos[i] = std::max(0.0, dWiperPos[i] - 1.f / currentWiperParams.WiperSpeed * dt1);
-					}
-					if (dWiperPos[i] >= 1.0) // we reached end
-					{
-						sWiperFromPark.stop();
-						sWiperFromParkPlayed = false;
-						wiperParkTimer[i] = 0.0;
-						wiperDirection[i] = true; // switch direction
-					}
-					if (dWiperPos[i] <= 0.0)
-					{
-						// when in park position
-                        sWiperToPark.stop();
-						sWiperToParkPlayed = false;
-						wiperOutTimer[i] = 0.0;
-						wiperDirection[i] = false;
-						workingSwitchPos[i] = physics->WiperSwitchPos(); // update configuration
-					}
-
-                }
-			}
+			sWiperFromPark.play(sound_flags::exclusive);
+			sWiperFromParkPlayed = true;
 		}
-    }
+		if (motion.strokeBack && !sWiperToParkPlayed)
+		{
+			sWiperToPark.play(sound_flags::exclusive);
+			sWiperToParkPlayed = true;
+		}
+		if (motion.atEnd)
+		{
+			sWiperFromPark.stop();
+			sWiperFromParkPlayed = false;
+		}
+		if (motion.atPark)
+		{
+			sWiperToPark.stop();
+			sWiperToParkPlayed = false;
+		}
+		air = air || motion.movedByAir;
+	}
+	for (auto wiper{0}; wiper < physics->wipers.Count(); ++wiper)
+	{
+		dWiperPos[wiper] = physics->wipers.Position(wiper);
+		wiperDirection[wiper] = physics->wipers.IsReturning(wiper);
+	}
+	if (air)
+	{
+		if (false == wiperAirSound.is_playing())
+		{
+			wiperAirSound.play(sound_flags::exclusive | sound_flags::looping);
+		}
+	}
+	else if (wiperAirSound.is_playing())
+	{
+		wiperAirSound.stop();
+	}
 }
 
 // the mirrors folded above their speed, in an inactive cab where InactiveCabFlag says so or when they may not be out, otherwise unfolded on the side of open doors
