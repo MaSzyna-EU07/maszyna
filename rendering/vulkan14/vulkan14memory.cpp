@@ -125,7 +125,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 			blocks.emplace(item.memory, item.address - item.offset);
 		}
 	}
-	auto const placed = [&](entry const &Item) -> VkDeviceAddress {
+	auto const placed = [&](entry const &Item) {
 		if (Item.address != 0)
 		{
 			return Item.address;
