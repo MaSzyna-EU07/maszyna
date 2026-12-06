@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <locale>
@@ -102,7 +103,7 @@ void type_registry::load_tables() {
             double mass { 0.0 };
             double diameter { 0.0 };
             stream >> mass >> diameter;
-            if( stream.fail() || mass <= 0.0 ) { report( "Catenary: bad wire entry in \"" + filename + "\" (line " + std::to_string( linenumber ) + ")" ); continue; }
+            if( stream.fail() || mass <= 0.0 ) { report( std::format( "Catenary: bad wire entry in \"{}\" (line {})", filename, linenumber ) ); continue; }
             // dalej opcjonalnie: przekrój mm² i moduł sprężystości GPa
             double area { 0.0 };
             double modulus { 0.0 };
@@ -116,7 +117,7 @@ void type_registry::load_tables() {
             double gap;
             while( stream >> gap ) { gaps.push_back( gap ); }
             if( auto const sum { std::accumulate( gaps.begin(), gaps.end(), 0.0 ) }; span <= 0 || gaps.size() < 2 || std::abs( sum - span ) > 0.01 ) {
-                report( "Catenary: bad spacing entry in \"" + filename + "\" (line " + std::to_string( linenumber ) + "), gaps don't add up to the span length" );
+                report( std::format( "Catenary: bad spacing entry in \"{}\" (line {}), gaps don't add up to the span length", filename, linenumber ) );
                 continue;
             }
             m_spacing[ key ][ span ] = gaps;

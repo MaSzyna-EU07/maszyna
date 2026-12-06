@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <numbers>
+#include <format>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
@@ -530,7 +531,7 @@ void parseRules( TokenReader &reader, cantilever_rules &rules ) {
 void checkSchemes( TokenReader const &reader, std::map<std::pair<int, int>, cantilever_scheme> const &schemes, std::map<std::string, cantilever_registration> const &registrations,
     std::map<std::string, cantilever_assembly> const &assemblies, std::map<std::string, cantilever_part> const &parts ) {
     for( auto const &scheme : schemes ) {
-        auto const entry { "scheme \"" + std::to_string( scheme.second.card ) + " " + std::to_string( scheme.second.execution ) + "\"" };
+        auto const entry { std::format( "scheme \"{} {}\"", scheme.second.card, scheme.second.execution ) };
         if( false == scheme.second.registration.empty() && !registrations.contains( scheme.second.registration ) ) { reader.report( entry, "unknown registration \"" + scheme.second.registration + "\"" ); }
         if( !assemblies.contains( scheme.second.assembly ) ) { reader.report( entry, "unknown assembly \"" + scheme.second.assembly + "\"" ); }
         for( auto const &role : scheme.second.roles ) {
@@ -894,7 +895,7 @@ std::vector<double> holePairs( cantilever_part const &Part ) {
     std::vector<double> pairs;
     std::vector<double> marks;
     for( int index = 1; ; ++index ) {
-        auto const found { Part.points.find( "hole_" + std::to_string( index ) ) };
+        auto const found { Part.points.find( std::format( "hole_{}", index ) ) };
         if( found == Part.points.end() ) { break; }
         marks.push_back( -found->second.first );
     }
@@ -1031,7 +1032,7 @@ class assembler {
 public:
     assembler( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_input const &Input, cantilever_registration const *Registration, cantilever_result &Result )
         : m_catalog( Catalog ), m_scheme( Scheme ), m_input( Input ), m_registration( Registration ), m_result( Result ),
-          m_label( std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) ) {
+          m_label( std::format( "{}-{}", Scheme.card, Scheme.execution ) ) {
         m_points[ "wire" ] = { 0.0, 0.0 };
         m_points[ "messenger" ] = to_vec( Input.messenger );
         m_points[ "strut_mount" ] = to_vec( Input.strut_mount );
@@ -1238,7 +1239,7 @@ private:
             for( std::size_t index = 0; index < set.members.size(); ++index ) {
                 auto const &member { set.members[ index ] };
                 cantilever_placement placement;
-                placement.role = setrole + "." + std::to_string( index + 1 );
+                placement.role = std::format( "{}.{}", setrole, index + 1 );
                 placement.part = member.part;
                 placement.position[ 0 ] = side * member.position[ 0 ];
                 placement.position[ 1 ] = wire.y + side * member.position[ 1 ];
@@ -1601,7 +1602,7 @@ private:
         auto const &holder { part( w[ 2 ] ) };
         std::vector<double> marks;
         for( int index = 1; ; ++index ) {
-            auto const mark { holder.points.find( w[ 3 ] + "_" + std::to_string( index ) ) };
+            auto const mark { holder.points.find( std::format( "{}_{}", w[ 3 ], index ) ) };
             if( mark == holder.points.end() ) { break; }
             marks.push_back( -mark->second.first );
         }
@@ -1745,7 +1746,7 @@ private:
         BarJoints joints;
         if( barpart.points.contains( "eye" ) ) { joints.push_back( { "eye", namedPoint( barpart, "eye" ) } ); }
         for( int index = 1; index < 20; ++index ) {
-            auto const name { "hole_" + std::to_string( index ) };
+            auto const name { std::format( "hole_{}", index ) };
             if( !barpart.points.contains( name ) ) { break; }
             joints.push_back( { name, namedPoint( barpart, name ) } );
         }
@@ -1871,7 +1872,7 @@ private:
         std::array<double, 3> const from { 0.0, from2.y, from2.z };
         auto const arms { placedArms( "holder", true ) };
         for( std::size_t index = 0; index < arms.size(); ++index ) {
-            putArmRope( ( index == 0 ? rope : rope + "." + std::to_string( index + 1 ) ), cord, from, arms[ index ] );
+            putArmRope( ( index == 0 ? rope : std::format( "{}.{}", rope, index + 1 ) ), cord, from, arms[ index ] );
         }
     }
 
@@ -1939,7 +1940,7 @@ private:
         auto const arms { placedArms( "cord_nom", false ) };
         if( arms.empty() ) { return; }
         for( std::size_t index = 0; index < arms.size(); ++index ) {
-            auto const suffix { "." + std::to_string( index + 1 ) };
+            auto const suffix { std::format( ".{}", index + 1 ) };
             std::array<double, 3> eye;
             putCordClamp( clamprole + suffix, clamp, arms[ index ], eye );
             if( arms.size() == 1 ) { stretchCordPair( cordrole + suffix, cord, eye, to, spread ); }
@@ -2118,7 +2119,7 @@ private:
         std::pair<double, double> const *best { nullptr };
         std::string bestname;
         for( int hole = 1; hole < 20; ++hole ) {
-            auto const name { "hole_" + std::to_string( hole ) };
+            auto const name { std::format( "hole_{}", hole ) };
             auto const *found { findPoint( bracket, name.c_str() ) };
             if( found == nullptr ) { break; }
             if( best == nullptr || std::abs( drop + found->second ) < std::abs( drop + best->second ) ) { best = found; bestname = name; }
@@ -2191,7 +2192,7 @@ namespace {
 bool solve_cantilever_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_input const &Input, cantilever_result &Result ) {
 
     Result = {};
-    auto const label { std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) };
+    auto const label { std::format( "{}-{}", Scheme.card, Scheme.execution ) };
     auto const *assembly { Catalog.assembly( Scheme.assembly ) };
     if( assembly == nullptr ) {
         Result.warnings.push_back( "cantilever " + label + ": unknown assembly \"" + Scheme.assembly + "\"" );
@@ -2394,7 +2395,7 @@ public:
     PoleSide( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole, double const Distance, double const RailHead,
         cantilever_umbrella const &Umbrella, cantilever_result &Result )
         : catalog( Catalog ), scheme( Scheme ), pole( Pole ), distance( Distance ), railHead( RailHead ), umbrella( Umbrella ), result( Result ),
-          label( std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) + " on pole \"" + Pole.name + "\"" ),
+          label( std::format( "{}-{} on pole \"{}\"", Scheme.card, Scheme.execution, Pole.name ) ),
           steadyOnly( !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) ),
           // oś słupa wzdłuż toru: przy wysięgnikach rozstawionych przesunięta od płaszczyzny wysięgnika
           poleX( Umbrella.spread ? Umbrella.console_x : 0.0 ) {}

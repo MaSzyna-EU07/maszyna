@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <fstream>
 #include <sstream>
 
@@ -117,7 +117,7 @@ public:
 
 private:
     void report( std::string const &Reason ) const {
-        errors.push_back( "Catenary: file \"" + source + "\" line " + std::to_string( number + 1 ) + ": " + Reason );
+        errors.push_back( std::format( "Catenary: file \"{}\" line {}: {}", source, number + 1, Reason ) );
     }
 
     void readText( std::string const &line ) {
@@ -310,8 +310,7 @@ bool pickWithin( catalog_family const &Candidate, PickRequest const &Request, ca
 
 // dlaczego żadna karta grupy nie pasuje
 std::string noCardProblem( PickRequest const &Request ) {
-    char text[ 32 ];
-    std::snprintf( text, sizeof( text ), "%.2f", Request.reach );
+    auto const text { std::format( "{:.2f}", Request.reach ) };
     return std::string( "no card of the group covers A = " ) + text + " m" + ( Request.family.empty() ? std::string( Request.curve ? " on a curve" : " on a straight" ) + ( Request.toward ? ", wires towards the pole" : ", wires away from the pole" ) : std::string() );
 }
 

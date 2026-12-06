@@ -115,7 +115,7 @@ vec place_chain( std::vector<tensioner_link> const &Links, std::string const &Ro
         auto const reversed { false == link.name.empty() && link.name[ 0 ] == '~' };
         auto const name { reversed ? link.name.substr( 1 ) : link.name };
         auto const end { From + step * link.length };
-        auto placement { placed_along( Role + "." + std::to_string( ++index ), name, reversed ? end : From, reversed ? step * -1.0 : step ) };
+        auto placement { placed_along( std::format( "{}.{}", Role, ++index ), name, reversed ? end : From, reversed ? step * -1.0 : step ) };
         if( link.roll != 0.0 ) {
             // obrót wokół osi części (kolumna X): Y i Z obracają się w swojej płaszczyźnie
             auto const angle { link.roll * kPi / 180.0 };
@@ -941,7 +941,7 @@ void fixedWires( Mounting &site, tensioner_device const &device, FixedWires cons
     auto const end { place_chain( chain, wires.role, start, way, site.result ) };
     auto const starts { fixedStarts( wires, end, way, site.result ) };
     for( std::size_t k = 0; k < starts.size(); ++k ) {
-        auto const tag { wires.role + "_each." + std::to_string( k + 1 ) };
+        auto const tag { std::format( "{}_each.{}", wires.role, k + 1 ) };
         // dwie liny nośne: górna celuje w linę przęsła, dolna o odstęp lin niżej
         auto own { way };
         if( wires.vertical && starts.size() == 2 && site.input.aimed ) {
@@ -950,7 +950,7 @@ void fixedWires( Mounting &site, tensioner_device const &device, FixedWires cons
         }
         auto at { place_chain( wires.each, tag, starts[ k ], own, site.result ) };
         if( false == wires.clamp.name.empty() ) {
-            site.result.parts.push_back( placed_along( wires.role + "_clamp." + std::to_string( k + 1 ), wires.clamp.name, at, own ) );
+            site.result.parts.push_back( placed_along( std::format( "{}_clamp.{}", wires.role, k + 1 ), wires.clamp.name, at, own ) );
             at = at + own * wires.clamp.length;
         }
         ends.push_back( at );
@@ -1028,7 +1028,7 @@ void mergeSplit( tensioner_result const &rope, tensioner_result const &wires, te
 bool solveSplit( tensioner_catalog const &catalog, tensioner_device const &device, tensioner_input const &input, tensioner_result &result ) {
     auto const *messengerdevice { pickDevice( catalog, device.split_messenger, input.type ) };
     auto const *contactdevice { pickDevice( catalog, device.split_contact, input.type ) };
-    if( messengerdevice == nullptr || contactdevice == nullptr ) { return fail( result, "device " + device.name + " has no messenger / contact device for network type " + std::to_string( input.type ) ); }
+    if( messengerdevice == nullptr || contactdevice == nullptr ) { return fail( result, std::format( "device {} has no messenger / contact device for network type {}", device.name, input.type ) ); }
     tensioner_result rope;
     tensioner_result wires;
     auto contactinput { input };
@@ -1563,13 +1563,13 @@ struct WireChains {
         end = end + way * device.messenger_equalizer.length;
         auto const &clamp { messengerClamp() };
         for( int k = 0; k < 2; ++k ) {
-            auto const tag { "messenger_each." + std::to_string( k + 1 ) };
+            auto const tag { std::format( "messenger_each.{}", k + 1 ) };
             // każda lina celuje w ostatnie podwieszenie osobno (rozstaw dźwigni 6403 zbiega się w przęśle)
             auto const from { end + across * ( ( k - 0.5 ) * device.messenger_spread ) };
             auto const own { site.aimed( from, k == 1 ? site.input.messenger_target : lowerTarget.data() ) };
             auto at { place_chain( device.messenger_each, tag, from, own, result ) };
             if( false == clamp.empty() ) {
-                result.parts.push_back( placed_along( "messenger_clamp." + std::to_string( k + 1 ), clamp, at, own ) );
+                result.parts.push_back( placed_along( std::format( "messenger_clamp.{}", k + 1 ), clamp, at, own ) );
                 at = at + own * device.messenger_clamp.length;
             }
             copyPoint( at, k == 1 ? result.messenger_end : result.messenger2_end );
@@ -1606,7 +1606,7 @@ struct WireChains {
         for( std::size_t k = 0; k < ends.size(); ++k ) {
             auto at { ends[ k ] };
             if( false == clamp.name.empty() ) {
-                result.parts.push_back( placed_along( "contact_clamp." + std::to_string( k + 1 ), clamp.name, at, way ) );
+                result.parts.push_back( placed_along( std::format( "contact_clamp.{}", k + 1 ), clamp.name, at, way ) );
                 at = at + way * clamp.length;
             }
             result.contact_ends.push_back( { at.x, at.y, at.z } );
@@ -1718,7 +1718,7 @@ std::string weightModel( tensioner_weight const &weight, std::string const &colo
     auto number { tensioner_color( color ) };
     if( number == 0 ) { number = 2; }
     number += weight.offset;
-    return weight.model + "-" + ( number < 10 ? "0" : "" ) + std::to_string( number );
+    return std::format( "{}-{}{}", weight.model, number < 10 ? "0" : "", number );
 }
 
 // ciężary na pręcie od bottom w górę; zwraca wierzch stosu
@@ -1731,7 +1731,7 @@ double placeWeights( WeightStack const &hung, tensioner_input const &input, Colu
         ++index;
         auto const top { index == static_cast<int>( stack.size() ) };
         auto const &color { top && false == input.top_color.empty() ? input.top_color : input.color };
-        auto placement { placed( "weight." + std::to_string( index ), weightModel( *weight, color ), vec { axis.x, axis.y, z } ) };
+        auto placement { placed( std::format( "weight.{}", index ), weightModel( *weight, color ), vec { axis.x, axis.y, z } ) };
         auto const angle { weight->turn * ( turns++ ) * kPi / 180.0 };
         set_rotation( placement, vec { std::cos( angle ), std::sin( angle ), 0.0 }, vec { -std::sin( angle ), std::cos( angle ), 0.0 }, vec { 0.0, 0.0, 1.0 } );
         result.parts.push_back( placement );
@@ -1851,7 +1851,7 @@ bool solveWeighted( tensioner_catalog const &catalog, tensioner_device const &de
 bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &Device, tensioner_input const &Input, tensioner_result &Result ) {
     Result = tensioner_result();
     auto const *type { Device.type( Input.type ) };
-    if( type == nullptr ) { return fail( Result, "device " + Device.name + " has no data for network type " + std::to_string( Input.type ) ); }
+    if( type == nullptr ) { return fail( Result, std::format( "device {} has no data for network type {}", Device.name, Input.type ) ); }
     if( Device.fixed ) { return solve_fixed( Device, *type, Input, Result ); }
     if( Device.split ) { return solveSplit( Catalog, Device, Input, Result ); }
     return solveWeighted( Catalog, Device, *type, Input, Result );

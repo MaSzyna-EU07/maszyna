@@ -497,7 +497,7 @@ std::string write_suspension( suspension const &Entry ) {
     auto const join = []( std::vector<std::string> const &Names ) { std::string list; for( auto const &name : Names ) { list += " " + name; } return list; };
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " suspension" };
     if( false == Entry.support.empty() ) { text += " support " + Entry.support; }
-    if( Entry.card != 0 ) { text += " scheme " + std::to_string( Entry.card ) + " " + std::to_string( Entry.execution ); }
+    if( Entry.card != 0 ) { text += std::format( " scheme {} {}", Entry.card, Entry.execution ); }
     if( false == Entry.messenger.empty() ) { text += " messenger" + join( Entry.messenger ); }
     if( false == Entry.contact.empty() ) { text += " contact" + join( Entry.contact ); }
     if( false == Entry.insulators.empty() ) { text += " insulators " + Entry.insulators; }
@@ -530,7 +530,7 @@ std::string write_chain( chain const &Entry ) {
     };
     std::string text { "node " + number( Entry.range_max ) + " " + number( Entry.range_min ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " chain" };
     text += " power " + Entry.power + " voltage " + number( Entry.voltage ) + " current " + number( Entry.current ) + " resistivity " + number( Entry.resistivity );
-    text += " material " + Entry.material + " thickness " + number( Entry.thickness ) + " state " + std::to_string( Entry.state );
+    text += std::format( " material {} thickness {} state {}", Entry.material, number( Entry.thickness ), Entry.state );
     if( false == Entry.type.empty() ) { text += " type " + Entry.type; }
     text += " hangers " + number( Entry.hangers[ 0 ] ) + " " + number( Entry.hangers[ 1 ] ) + " " + number( Entry.hangers[ 2 ] ) + " " + number( Entry.hangers[ 3 ] );
     if( false == Entry.parallel.empty() ) { text += " parallel " + Entry.parallel; }
@@ -559,7 +559,7 @@ std::string write_gantry( gantry const &Entry ) {
         return stream.str();
     };
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " gantry" };
-    text += " beam " + Entry.beam + " level " + ( Entry.high ? "high" : "low" ) + " side " + std::to_string( Entry.side );
+    text += std::format( " beam {} level {} side {}", Entry.beam, Entry.high ? "high" : "low", Entry.side );
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     for( int mast = 0; mast < 2; ++mast ) {
         // pojedynczy element dźwigara: zamiast drugiego słupa koniec wspornika
@@ -590,7 +590,7 @@ std::string write_anchor( anchor const &Entry ) {
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }
     if( Entry.elongation != 0.0 ) { text += " elongation " + number( Entry.elongation, 3 ); }
-    if( Entry.missing != 0 ) { text += " missing " + std::to_string( Entry.missing ); }
+    if( Entry.missing != 0 ) { text += std::format( " missing {}", Entry.missing ); }
     if( Entry.ground != -0.50 ) { text += " ground " + number( Entry.ground, 2 ); }
     if( Entry.height > 0.0 ) { text += " height " + number( Entry.height, 3 ); }
     if( Entry.rope_height > 0.0 ) { text += " rope_height " + number( Entry.rope_height, 3 ); }
