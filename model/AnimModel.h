@@ -134,6 +134,9 @@ public:
     void draw_alone();
 	std::shared_ptr<TAnimContainer> GetContainer(std::string const &Name = "");
 	void LightSet( int const n, float const v );
+	// for the editor, where the time stands still and a lamp would never fade to its state: the lamps take their states at once
+	// the next time the instance is drawn
+	void LightsAtOnce() { m_lightsanimated = false; }
     void SkinSet( int const Index, material_handle const Material );
 	std::optional<std::tuple<float, float, std::optional<glm::vec3> > > LightGet( int const n );
     int TerrainCount();

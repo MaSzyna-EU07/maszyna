@@ -3445,6 +3445,7 @@ void eu07m_model_panel::renderLamps()
 						lampDefaults.assign(instance->lsLights.begin(), instance->lsLights.begin() + instance->iNumLights);
 					}
 					instance->LightSet(idx, state.value);
+					instance->LightsAtOnce();
 				}
 			}
 			ImGui::EndCombo();
@@ -3479,6 +3480,7 @@ void eu07m_model_panel::restoreLamps()
 		{
 			instance->LightSet(idx, lampDefaults[static_cast<std::size_t>(idx)]);
 		}
+		instance->LightsAtOnce();
 	}
 	lampDefaults.clear();
 }

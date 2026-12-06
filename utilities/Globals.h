@@ -101,6 +101,7 @@ struct global_settings {
     std::string local_start_vehicle{ "EU07-424" };
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
+    bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
     struct test_settings {
         bool enabled{ false };

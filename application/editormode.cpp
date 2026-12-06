@@ -6049,6 +6049,7 @@ void editor_mode::swapLamps(EditorSnapshot &Snapshot)
 	{
 		model->LightSet(idx, Snapshot.lamps[static_cast<std::size_t>(idx)]);
 	}
+	model->LightsAtOnce();
 	Snapshot.lamps = current;
 	model->mark_dirty();
 }
@@ -7851,6 +7852,7 @@ void editor_mode::ride_enter()
 void editor_mode::enter()
 {
     m_statebackup = {Global.pCamera, FreeFlyModeFlag, Global.ControlPicking};
+    Global.editor_open = true;
     m_cabview = false; // the view from outside to start with, the cab is drawn again once it's edited
     // the editor changes the tracks, their sleepers are worked out as they're needed
     track_sleepers::lay_in_background(false);
@@ -7958,6 +7960,7 @@ void editor_mode::enter()
 
 void editor_mode::exit()
 {
+    Global.editor_open = false;
     // a pantograph held down by the model panel would cut the power of the vehicle driven next, one held up would rise without air
     ui()->model_panel().release_holds();
     // the cab drawn for the editor is drawn as it was before

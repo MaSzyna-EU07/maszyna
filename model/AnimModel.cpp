@@ -653,7 +653,8 @@ void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     
     if( Framestamp == m_framestamp ) { return; }
 
-    auto const timedelta { Timer::GetDeltaTime() };
+    // in the editor the time of the simulation stands still: the lamps blink and fade by the time of the frames drawn
+    auto const timedelta { Global.editor_open ? Timer::GetDeltaRenderTime() : Timer::GetDeltaTime() };
     // the opacities change step by step from where they are, and they start at 1. the first time the instance is
     // drawn its lights take their current state at once, whether it came from the definition or from an event since:
     // a fade from 1 showed a light that is off as lit for a moment, the first time it came into view
