@@ -26,7 +26,9 @@
 #   luminaire      power W; flux lm (flux_kind: luminaire or lamp); cct K; tilt degrees (0 to 45: one, or the range
 #                  <from>-<to> it's set in on its arm); spigot (diameter range) mm; length, width, height mm; beam
 #                  (wide/narrow, whole cone, each above 0 and up to 180) degrees; lor (light output ratio, above 0 and up
-#                  to 1, optional: the share of the flux of the lamp the luminaire gives out)
+#                  to 1, optional: the share of the flux of the lamp the luminaire gives out); model (in models/, optional: the
+#                  model of the scenery it's drawn with), skin (its texture, optional), colour (RRGGBB, optional: the
+#                  light where it isn't of its cct)
 #   clamp          drop, offset m (below the top of the pole, out of its face); width, height, depth mm
 #   crossarm       drop, length m; section mm; positions (of the insulators along the arm, from the pole) m, a/b/c;
 #                  insulator, insulator_diameter mm
@@ -50,6 +52,7 @@ source ledvance_slv url="https://ledvance.com/pl/product-datasheet/9035/136559" 
 source philips_brp101_fp url="https://www.signify.com/api/assets/v1/file/Signify/content/910925869858_EU.pl_PL.PROF.FP/Localized_commercial_leaflet_910925869858_pl_PL.pdf" title="Philips BRP101 LED44/740 II DM MSP, karta produktu: 333 x 217 x 78 mm"
 source malaga_sf url="https://www.streetlightonline.co.uk/Catalogues/Malaga_Streetfighter.pdf" title="Philips Malaga SGS101/SGS102, karta katalogowa z rysunkiem wymiarowym"
 source ledvance_slv_2018 url="https://www.ebdaaalwakeel.com/pdf/file/LEDVANCE-LED-STREET-LIGHT.pdf" title="Ledvance Streetlight Value, karta 02.2018: rysunek S 60W, katy rozsylu"
+source cnodax_latarnie url="https://eu07.simfactor.org/24150/latarenki.7z" title="Cnodax, Kermit: latarnie (ORZ-7, ORZ-3KL, OURW, OUS-400, OUSd-250), forum eu07.pl, 09.2026; readme: the colours of the lamps"
 source simulator url="https://github.com/MaSzyna-EU07/maszyna" title="A convention of the simulator itself, not of a catalogue"
 source spectrum_streetos url="https://sklep.elektrospark.pl/upload/m/download/18671637/streetos-100w-uliczna-sli027015nw-pw.pdf" title="Spectrum LED: STREETOS 100 W, karta katalogowa"
 source elektromontaz_pc3 url="https://www.elektromontaz.com.pl/storage/file/core_files/2020/7/2/3c71ee6c32ded89180ed8abe580495ff/Katalog_2020A.pdf" title="Elektromontaz Rzeszow: katalog 2020, slupy stalowe okragle S-60...S-120PC-3, strona 32"
@@ -265,6 +268,17 @@ luminaire BRP102-LED103 maker=Philips name="CoreLine Malaga LED BRP102 LED103/73
 luminaire ISKRA-LED24 maker=Rosa name="ISKRA LED 24" power=30 flux=3600 flux_kind=luminaire cct=2700 tilt=0 spigot=60-60 length=405 width=92 height=66 src=rosa_iskra
 luminaire SLV-60 maker=Ledvance name="Streetlight Value 60 W 3000 K" power=60 flux=7200 flux_kind=luminaire cct=3000 tilt=0 spigot=42-60 length=420 width=194 height=114 beam=150/90 src=ledvance_slv check="dimensions and beam from the drawing and the table of ledvance_slv_2018 (Streetlight Value S 60W); spigot estimated"
 luminaire STREETOS-100 maker="Spectrum LED" name="STREETOS 100 W" power=100 flux=14600 flux_kind=luminaire cct=4000 tilt=0 spigot=60-60 length=536 width=166 height=77 beam=130/80 src=spectrum_streetos
+
+# Luminaires of the PRL drawn with the models of the scenery made by Cnodax (models/elektryczne/latarnie_cnodax, the
+# street lamps of the forum): model= is the module hung on the arm, skin= the texture handed to it, colour= the light of
+# its lamp (mercury greenish, sodium orange, as the models' light pools). Where the game hasn't the module as text (.t3d)
+# the luminaire is drawn as a box of its size. The editor lists them when "Also the models (nodes)" is ticked
+luminaire ORZ-7 maker=unknown name="ORZ-7 LRF 250 W" power=250 flux=12700 flux_kind=lamp cct=4000 colour=BFDDC3 tilt=0 spigot=42-60 length=920 width=400 height=171 model=elektryczne/latarnie_cnodax/oprawa-orz7 src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"
+luminaire ORZ-3KL maker=unknown name="ORZ-3KL LRF 125 W" power=125 flux=6200 flux_kind=lamp cct=4000 colour=BFDDC3 tilt=0 spigot=42-60 length=840 width=220 height=161 model=elektryczne/latarnie_cnodax/oprawa-orz-3kl skin=elektryczne/latarnie_cnodax/oprawa_orz-3kl src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"
+luminaire ORZ-3KL-PKP maker=unknown name="ORZ-3KL LRF 125 W, niebieska PKP" power=125 flux=6200 flux_kind=lamp cct=4000 colour=BFDDC3 tilt=0 spigot=42-60 length=840 width=220 height=161 model=elektryczne/latarnie_cnodax/oprawa-orz-3kl skin=elektryczne/latarnie_cnodax/oprawa_orz-3kl_pkp src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"
+luminaire OURW-250 maker=unknown name="OURW LRF 250 W" power=250 flux=12700 flux_kind=lamp cct=4000 colour=BFDDC3 tilt=0 spigot=42-60 length=930 width=300 height=320 model=elektryczne/latarnie_cnodax/oprawa_ourw src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"
+luminaire OUS-400 maker=unknown name="OUS-400 SON 400 W" power=400 flux=48000 flux_kind=lamp cct=2000 colour=FFB84C tilt=0 spigot=42-60 length=890 width=450 height=330 model=elektryczne/latarnie_cnodax/oprawa-ous-400 src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"
+luminaire OUSd-250 maker=unknown name="OUSd-250 Strada SON 250 W" power=250 flux=27000 flux_kind=lamp cct=2000 colour=FFB84C tilt=0 spigot=42-60 length=867 width=450 height=398 model=elektryczne/latarnie_cnodax/oprawa-ousd250 src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"
 
 # How deep the poles are set. The LSNi catalogue computes the moments for 2 m in the ground
 embedment spun depth=2.0 src=ensto_lsni

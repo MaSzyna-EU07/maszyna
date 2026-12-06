@@ -561,3 +561,48 @@ TEST_CASE("t3d writer: a bent tube is closed at its bends, its pieces meeting in
 	t3d::Builder{closed.Mesh("arm"), 1.0}.Tube(axis, radius, segments, 1.0, true);
 	CHECK(closed.Triangles() == 2 * segments * (axis.size() - 1) + 2 * segments);
 }
+
+TEST_CASE("t3d writer: a model of the game is taken in under a placed part, a light may be under a part it brings")
+{
+	t3d::Model model;
+	auto &mount{model.Mesh("mount")};
+	// x along +z of the scenery, up along +y: in the axes of the models x is the scenery's z, z its height
+	mount.frame = t3d::Frame{glm::dvec3{1.0, 2.0, 3.0}, glm::dvec3{0.0, 0.0, 1.0}, glm::dvec3{0.0, 1.0, 0.0}};
+	CHECK_THROWS_AS(model.Light({.name = "early", .parent = "light_on01"}), std::invalid_argument);
+	model.Include({"elektryczne/l/oprawa.t3d", "mount", {"1", "01"}, {"light_on01"}});
+	model.Light({.name = "star", .parent = "light_on01"});
+	CHECK_THROWS_AS(model.Include({"x.t3d", "nowhere", {}, {}}), std::invalid_argument);
+	CHECK_THROWS_AS(model.Include({"x y.t3d", "mount", {}, {}}), std::invalid_argument);
+	CHECK_THROWS_AS(model.Include({"x.t3d", "mount", {"end"}, {}}), std::invalid_argument);
+	auto const text{model.Text(glm::dvec3{0.0})};
+	// the placed part is written though it holds no points: a model is under it
+	auto const placed{text.find("Name: mount")};
+	REQUIRE(placed != std::string::npos);
+	auto const transform{text.find("Transform:", placed)};
+	REQUIRE(transform != std::string::npos);
+	// its x is the scenery's z (the models' y), its y square to it, its z the height, at (-1, 3, 2)
+	CHECK(text.substr(transform, 140).find("Transform:\n 0.0000 1.0000 0.0000 0.0000\n -1.0000 0.0000 0.0000 0.0000\n 0.0000 0.0000 1.0000 0.0000\n -1.0000 3.0000 2.0000 1.0000\n") == 0);
+	auto const include{text.find("include elektryczne/l/oprawa.t3d mount 1 01 end")};
+	REQUIRE(include != std::string::npos);
+	CHECK(placed < include);
+	CHECK(include < text.find("Name: star"));
+	// points in a placed part are refused
+	mount.points.emplace_back(0.0, 0.0, 0.0);
+	CHECK_THROWS_AS((void)model.Text(glm::dvec3{0.0}), std::invalid_argument);
+}
+
+TEST_CASE("t3d writer: a light under a placed part is written in its frame")
+{
+	t3d::Model model;
+	auto &mount{model.Mesh("mount")};
+	t3d::Frame const frame{glm::dvec3{1.0, 2.0, 3.0}, glm::dvec3{0.0, 0.0, 1.0}, glm::dvec3{0.0, 1.0, 0.0}};
+	mount.frame = frame;
+	model.Include({"oprawa.t3d", "mount", {"1", "01"}, {"light_on01"}});
+	// half a metre along the mount and 10 cm below it, shining down, given in the axes of the scenery
+	model.Light({.name = "star", .parent = "light_on01", .position = glm::dvec3{1.0, 1.9, 3.5}, .direction = glm::dvec3{0.0, -1.0, 0.0}, .within = frame});
+	auto const text{model.Text(glm::dvec3{0.0})};
+	auto const transform{text.find("Transform:", text.find("Name: star"))};
+	REQUIRE(transform != std::string::npos);
+	// in the frame: x along it, z up; the light shines down its -z
+	CHECK(text.substr(transform, 140).find("Transform:\n 0.0000 -1.0000 0.0000 0.0000\n 1.0000 0.0000 0.0000 0.0000\n 0.0000 0.0000 1.0000 0.0000\n 0.5000 0.0000 -0.1000 1.0000\n") == 0);
+}

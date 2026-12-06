@@ -12,13 +12,16 @@ http://mozilla.org/MPL/2.0/.
 // Power lines: a pole of the scenery, its entry.
 //   node <max> <min> <name> powerpole <x> <y> <z> <yaw> family <spun|zn|lighting|steel> code <code> [depth <m>]
 //     [fitting <clamp|crossarm> <code>] [lamp <arm> <luminaire> <heading> [tilt <deg>] [roll <deg>] [turn <deg>]]...
-//     [material <texture>] [lights <state>]
+//     [material <texture>] [lean <x> <z>] [lights <state>]
 //   endpowerpole
 // The entry says what the pole is made of; the game makes its model of it from the catalogue (world/powerline_model.h),
 // once, into models/generated/powerline/, named by ModelName(). A "model <file>" an earlier build of the editor wrote is read
 // and passed over. lights is the state of the lights of the model as a lights event sets it (3: on when it's dark, the
 // default).
 // A lamp's tilt, roll and turn (world/powerline_model.h) are written only where they're given.
+// lean is how far the pole stands off the upright, as no pole is set quite straight: degrees round its own x and z axes,
+// as the angles of a model entry lean a model (powerline::PoleTurn()); written only when the pole leans. The model is the
+// same, only its instance and the fixings of the conductors lean.
 // Inside an origin block the pole is moved by its offset alone: a rotate or a scale around the entry isn't applied (the log
 // says so).
 // The release before the power lines doesn't know the entry: it shows up only in sceneries where the editor put a pole.
@@ -38,6 +41,7 @@ struct PoleEntry
 {
 	glm::dvec3 position{0.0}; // the foot of the pole, on the ground
 	double yaw{0.0}; // degrees, as the model entries turn their models
+	glm::dvec2 lean{0.0}; // degrees round the pole's own x and z axes (powerline::PoleTurn())
 	PoleSpec spec;
 	double lights{3.0}; // the state of the lights of the model, ls_Dark
 };

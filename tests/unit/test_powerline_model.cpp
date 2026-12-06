@@ -632,3 +632,120 @@ TEST_CASE("power line model: a conductor hangs on the fixing of its pole nearest
 	// a pole with nothing to fix to
 	CHECK_FALSE(powerline::NearestFixing({}, foot, 0.0, foot).has_value());
 }
+
+TEST_CASE("power line model: a luminaire with a model of the game takes it in on the end of its arm, lit as a light of its own")
+{
+	auto const catalogue{realCatalogue()};
+	powerline::PoleSpec spec{.family = powerline::PoleFamily::lighting, .code = "EOP10,5/2,5"};
+	spec.lamps.push_back({.arm = "W1-150/5", .luminaire = "ORZ-3KL", .heading = 0.0});
+	spec.lamps.push_back({.arm = "W1-150/5", .luminaire = "SGS102-150", .heading = 180.0});
+	std::vector<std::string> asked;
+	auto const there = [&asked](std::string const &Model)
+	{
+		asked.push_back(Model);
+		return std::optional{powerline::LampModel{.lamp = glm::dvec3{0.6, 0.02, -0.06}}};
+	};
+	auto const pole{powerline::BuildPole(catalogue, spec, there)};
+	REQUIRE(pole.error.empty());
+	CHECK(asked == std::vector<std::string>{"elektryczne/latarnie_cnodax/oprawa-orz-3kl"});
+	REQUIRE(pole.model.Inclusions().size() == 1);
+	auto const &taken{pole.model.Inclusions().front()};
+	CHECK(taken.file == "models/elektryczne/latarnie_cnodax/oprawa-orz-3kl.t3d");
+	CHECK(taken.parent == "lamp1.mount");
+	CHECK(taken.args == std::vector<std::string>{"1", "01", "elektryczne/latarnie_cnodax/oprawa_orz-3kl"});
+	auto const text{pole.model.Text(glm::dvec3{0.0})};
+	CHECK(text.find("include models/elektryczne/latarnie_cnodax/oprawa-orz-3kl.t3d lamp1.mount 1 01 elektryczne/latarnie_cnodax/oprawa_orz-3kl end") != std::string::npos);
+	// the light of the modelled one under its own part, after the include; the box under Light_On00, of its colour
+	auto const &lights{pole.model.Lights()};
+	REQUIRE(lights.size() == 2);
+	CHECK(lights[0].parent == "light_on01");
+	CHECK(lights[0].colour == glm::dvec3{191.0, 221.0, 195.0});
+	CHECK(lights[1].parent == "Light_On00");
+	CHECK(text.find("include") < text.find("Name: lamp1.star"));
+	// the light at the lamp of the model, written in the frame of the mount it's under: where the model has it
+	REQUIRE(lights[0].within.has_value());
+	CHECK_FALSE(lights[1].within.has_value());
+	auto const star{text.find("Transform:", text.find("Name: lamp1.star"))};
+	REQUIRE(star != std::string::npos);
+	CHECK(text.substr(star, 140).find(" 0.6000 0.0200 -0.0600 1.0000\n") != std::string::npos);
+	// the mount at the end of the arm, which the luminaire reaches out from
+	auto const mount{std::ranges::find(pole.model.Meshes(), "lamp1.mount", &t3d::MeshPart::name)};
+	REQUIRE(mount != pole.model.Meshes().end());
+	REQUIRE(mount->frame.has_value());
+	CHECK(mount->points.empty());
+	CHECK(mount->frame->position.z > 1.0);
+	CHECK(mount->frame->along.z > 0.9);
+	// without the model in the game, or asked of nothing: a box, no include
+	auto const box{powerline::BuildPole(catalogue, spec, [](std::string const &) { return std::optional<powerline::LampModel>{}; })};
+	CHECK(box.model.Inclusions().empty());
+	CHECK(powerline::BuildPole(catalogue, spec).model.Inclusions().empty());
+	// the model is another one, so its file is
+	CHECK(powerline::ModelName(spec, pole) != powerline::ModelName(spec, box));
+}
+
+TEST_CASE("power line model: lamps of one pole that would run into each other are told")
+{
+	auto const catalogue{realCatalogue()};
+	auto const lamps = [](std::initializer_list<double> Headings, std::string const &Arm)
+	{
+		std::vector<powerline::LampSpec> specs;
+		for (auto const heading : Headings)
+			specs.push_back({.arm = Arm, .luminaire = "SGS102-150", .heading = heading});
+		return specs;
+	};
+	auto const clash = [&catalogue](powerline::PoleSpec const &Spec)
+	{
+		auto const pole{powerline::BuildPole(catalogue, Spec)};
+		REQUIRE(pole.error.empty());
+		return powerline::LampsClash(catalogue, Spec, pole);
+	};
+	powerline::PoleSpec head{.family = powerline::PoleFamily::lighting, .code = "EOP10,5/2,5"};
+	// a double arm on the head of a lighting pole: the straight part they share in the socket isn't a clash
+	head.lamps = lamps({0.0, 180.0}, "W1-150/5");
+	CHECK_FALSE(clash(head).has_value());
+	head.lamps = lamps({0.0, 90.0}, "W1-150/5");
+	CHECK_FALSE(clash(head).has_value());
+	// the same way, or nearly: the luminaires (375 mm wide) meet
+	head.lamps = lamps({0.0, 0.0}, "W1-150/5");
+	CHECK(clash(head).has_value());
+	head.lamps = lamps({90.0, 0.0, 20.0}, "W1-150/5");
+	auto const told{clash(head)};
+	REQUIRE(told.has_value());
+	CHECK(told->first == 1U);
+	CHECK(told->second == 2U);
+	// arms on the side of a line pole
+	powerline::PoleSpec side{.family = powerline::PoleFamily::spun, .code = "E10,5/4,3", .fitting = powerline::Fitting::clamp, .fittingCode = "ABC-bracket"};
+	side.lamps = lamps({90.0, 270.0}, "W1-100/5");
+	CHECK_FALSE(clash(side).has_value());
+	side.lamps = lamps({90.0, 95.0}, "W1-100/5");
+	CHECK(clash(side).has_value());
+	// one lamp has nothing to run into
+	side.lamps = lamps({90.0}, "W1-100/5");
+	CHECK_FALSE(clash(side).has_value());
+}
+
+TEST_CASE("power line model: the fixings of a leaning pole lean as the renderer leans its instance")
+{
+	auto const catalogue{realCatalogue()};
+	auto const pole{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::spun, .code = "E12/10", .fitting = powerline::Fitting::crossarm, .fittingCode = "SN-flat"})};
+	REQUIRE(pole.error.empty());
+	REQUIRE(pole.attachments.size() == 3);
+	glm::dvec3 const foot{100.0, 5.0, -20.0};
+	glm::dvec2 const lean{1.5, -2.0};
+	// TAnimModel::rotation_scale(): round y, then x, then z
+	auto turn{glm::rotate(glm::mat4{1.0f}, glm::radians(30.0f), glm::vec3{0.0f, 1.0f, 0.0f})};
+	turn = glm::rotate(turn, glm::radians(1.5f), glm::vec3{1.0f, 0.0f, 0.0f});
+	turn = glm::rotate(turn, glm::radians(-2.0f), glm::vec3{0.0f, 0.0f, 1.0f});
+	for (auto const &fixing : pole.attachments)
+	{
+		auto const expected{foot + glm::dvec3{turn * glm::vec4{glm::vec3{fixing}, 1.0f}}};
+		auto const placed{powerline::NearestFixing({fixing}, foot, 30.0, foot, lean)};
+		REQUIRE(placed.has_value());
+		CHECK(glm::distance(*placed, expected) == doctest::Approx(0.0).epsilon(1e-4));
+	}
+	// leant, a fixing 10 m up is off the upright by about the height times the lean
+	auto const top{powerline::NearestFixing({glm::dvec3{0.0, 10.0, 0.0}}, foot, 0.0, foot, glm::dvec2{1.0, 0.0})};
+	REQUIRE(top.has_value());
+	CHECK(top->z - foot.z == doctest::Approx(10.0 * std::sin(glm::radians(1.0))).epsilon(1e-6));
+	CHECK(top->x == doctest::Approx(foot.x));
+}

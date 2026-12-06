@@ -18,11 +18,15 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/powerline_node.h"
 
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <system_error>
 
 namespace
@@ -66,6 +70,89 @@ bool modelThere(std::string const &File)
 	return std::filesystem::exists(stem + ".t3d", error) || std::filesystem::exists(stem + ".e3d", error);
 }
 
+// where a part of a model is placed: the last row of the transform that follows "Transform:"; nullopt where it isn't moved
+// or the transform isn't numbers (a parameter of the model, (p2))
+std::optional<glm::dvec3> placeOf(std::istream &File)
+{
+	std::array<double, 16> numbers{};
+	std::string word;
+	for (auto &number : numbers)
+	{
+		if (false == static_cast<bool>(File >> word))
+			return std::nullopt;
+		if (auto const [end, error]{std::from_chars(word.data(), word.data() + word.size(), number)}; error != std::errc{} || end != word.data() + word.size())
+			return std::nullopt;
+	}
+	glm::dvec3 const place{numbers[12], numbers[13], numbers[14]};
+	if (glm::length(place) < 1e-6)
+		return std::nullopt;
+	return place;
+}
+
+// the model of a luminaire as text, which the model of a pole can take in (an include reads text only), and where its lamp
+// is: the middle of where the parts under its light_on part are placed, when some are moved (the glare of the lamp, as the
+// street lamps of models/elektryczne/latarnie_cnodax have it). nullopt when the game hasn't the model as text
+std::optional<powerline::LampModel> lampModelThere(std::string const &Model)
+{
+	std::ifstream file{std::filesystem::path{paths::models} / (Model + ".t3d"), std::ios::binary};
+	if (false == file.good())
+		return std::nullopt;
+	glm::dvec3 sum{0.0};
+	int count{0};
+	bool lit{false}; // the part read is under light_on
+	std::string word;
+	while (file >> word)
+	{
+		if (word == "Parent:" && file >> word)
+		{
+			lit = ToLower(word).starts_with("light_on");
+			continue;
+		}
+		if (word != "Transform:" || false == lit)
+			continue;
+		if (auto const place{placeOf(file)}; place.has_value())
+		{
+			sum += *place;
+			++count;
+		}
+	}
+	powerline::LampModel found;
+	if (count > 0)
+		found.lamp = sum / static_cast<double>(count);
+	return found;
+}
+
+// the textures the model of a luminaire names without a folder (Map: Oprawa_ORZ7) are looked for beside the model taking
+// it in, models/generated/powerline/ giving textures/generated/powerline/: a material there of that name points at the
+// texture beside the luminaire's own model, where it is (textures/<its folder>/). Written once, never over one there
+void pointTexturesOf(std::string const &Model)
+{
+	std::ifstream file{std::filesystem::path{paths::models} / (Model + ".t3d"), std::ios::binary};
+	if (false == file.good())
+	{
+		return;
+	}
+	auto const folder{Model.substr(0, Model.rfind('/') + 1)};
+	std::string word;
+	while (file >> word)
+	{
+		if (word != "Map:" || false == static_cast<bool>(file >> word))
+			continue;
+		if (word.find_first_of("/\(") != std::string::npos || ToLower(word) == "none")
+			continue;
+		auto const name{ToLower(word)};
+		auto const material{std::filesystem::path{paths::textures} / generatedFolder / (name + ".mat")};
+		std::error_code error;
+		// one made before, or the name is found anyway: in textures/ itself (alpha)
+		if (std::filesystem::exists(material, error) || false == FileExists({std::string{paths::textures} + name}, {".mat", ".dds", ".tga", ".png", ".bmp"}).first.empty())
+			continue;
+		if (FileExists({std::string{paths::textures} + folder + name}, {".dds", ".tga", ".png", ".bmp"}).first.empty())
+			continue;
+		std::filesystem::create_directories(material.parent_path(), error);
+		std::ofstream{material, std::ios::binary} << std::format("texture1: {}{}\n", folder, name);
+	}
+}
+
 } // namespace
 
 powerline::Catalog const &PowerlineCatalogue()
@@ -82,11 +169,16 @@ PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 	{
 		return found->second;
 	}
-	auto const pole{powerline::BuildPole(gameCatalogue(), Spec)};
+	auto const pole{powerline::BuildPole(gameCatalogue(), Spec, lampModelThere)};
 	if (false == pole.error.empty())
 	{
 		Error = pole.error;
 		return {};
+	}
+	for (auto const &lamp : Spec.lamps)
+	{
+		if (auto const *luminaire{gameCatalogue().FindLuminaire(lamp.luminaire)}; luminaire != nullptr && false == luminaire->model.empty() && lampModelThere(luminaire->model).has_value())
+			pointTexturesOf(luminaire->model);
 	}
 	PoleModelFile model{std::string{generatedFolder} + powerline::ModelName(Spec, pole), pole.attachments};
 	if (false == modelThere(model.file) && false == pole.model.Write(std::filesystem::path{paths::models} / model.file, glm::dvec3{0.0}))
@@ -162,7 +254,9 @@ void powerpole_node::makeInstance()
 		return;
 	}
 	auto const range{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
-	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, made.file)};
+	// a pole off the upright leans its instance as the angles of a model entry lean a model (powerline::PoleTurn())
+	auto const angles{entry.lean == glm::dvec2{0.0} ? std::string{} : std::format(" angles {} {} {}", entry.lean.x, entry.yaw, entry.lean.y)};
+	auto const text{std::format("node {} {} none model 0 0 0 {} {} none{} endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, made.file, angles)};
 	// asked before the instance is made: the table maps a name to the newest of its items, so afterwards the name always
 	// finds the pole's own (a model read after the pole is told by its own loading, as a duplicate)
 	auto const taken{simulation::Instances.find(m_name) != nullptr};
@@ -180,7 +274,15 @@ void powerpole_node::makeInstance()
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	model->layer(null_handle);
 	model->m_generated = true;
-	model->LightSet(0, static_cast<float>(entry.lights));
+	setLights();
+}
+
+// the state of the lights of the entry on all the lights of the instance: the boxes' Light_On00 and the luminaires'
+// own light_on01 onwards (a light the model hasn't is passed over)
+void powerpole_node::setLights() const
+{
+	for (std::size_t light = 0; light < powerline::MostLights; ++light)
+		model->LightSet(static_cast<int>(light), static_cast<float>(entry.lights));
 }
 
 void powerpole_node::refitInstance()
@@ -193,10 +295,10 @@ void powerpole_node::refitInstance()
 	}
 	// the region places a node by where it is and how far it reaches, both of which may change
 	simulation::Region->erase(model);
-	glm::vec3 const angles{0.0f, static_cast<float>(entry.yaw), 0.0f};
+	glm::vec3 const angles{static_cast<float>(entry.lean.x), static_cast<float>(entry.yaw), static_cast<float>(entry.lean.y)};
 	model->Load(made.file, "none", nullptr, &angles, nullptr, true);
 	model->location(entry.position);
-	model->LightSet(0, static_cast<float>(entry.lights));
+	setLights();
 	model->visible(true);
 	simulation::Region->insert(model);
 }
@@ -207,7 +309,7 @@ std::optional<glm::dvec3> powerpole_node::NearestFixing(glm::dvec3 const &Point)
 	{
 		return std::nullopt;
 	}
-	return powerline::NearestFixing(made.fixings, entry.position, entry.yaw, Point);
+	return powerline::NearestFixing(made.fixings, entry.position, entry.yaw, Point, entry.lean);
 }
 
 std::vector<glm::dvec3> powerpole_node::Fixings() const
@@ -220,7 +322,7 @@ std::vector<glm::dvec3> powerpole_node::Fixings() const
 	// each fixing alone, turned as NearestFixing() turns them
 	for (auto const &fixing : made.fixings)
 	{
-		if (auto const placed{powerline::NearestFixing({fixing}, entry.position, entry.yaw, entry.position)}; placed.has_value())
+		if (auto const placed{powerline::NearestFixing({fixing}, entry.position, entry.yaw, entry.position, entry.lean)}; placed.has_value())
 		{
 			fixings.push_back(*placed);
 		}

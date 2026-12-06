@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
+#include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/powerline_catalog.h"
 #include "world/powerline_model.h"
@@ -31,6 +32,9 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
+#include <initializer_list>
+#include <numbers>
 #include <set>
 #include <string>
 #include <utility>
@@ -79,8 +83,9 @@ template <typename List> std::vector<std::string> codes_of(List const &Items)
 	return codes;
 }
 
-// a combo of the codes; true when another one is chosen
-bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chosen)
+// a combo of the codes, of those Listed says (all when it's empty); true when another one is chosen. The one chosen is
+// shown even when it isn't listed
+bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chosen, std::vector<bool> const &Listed = {})
 {
 	if (Codes.empty())
 	{
@@ -93,6 +98,8 @@ bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chos
 	{
 		for (int index = 0; index < static_cast<int>(Codes.size()); ++index)
 		{
+			if (false == Listed.empty() && false == Listed[static_cast<std::size_t>(index)])
+				continue;
 			auto const chosen{index == Chosen};
 			if (ImGui::Selectable(Codes[index].c_str(), chosen) && false == chosen)
 			{
@@ -105,6 +112,14 @@ bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chos
 		ImGui::EndCombo();
 	}
 	return changed;
+}
+
+// the row of the switch listing the luminaires drawn with the models of the scenery; Label is "<name>##<id>" for field_row
+void models_switch(char const *Label, bool &Models)
+{
+	field_row(Label);
+	ImGui::Checkbox(std::strstr(Label, "##"), &Models);
+	item_tooltip("The luminaires of the PRL drawn with the models of the scenery (models/elektryczne/latarnie_cnodax) are listed too. Where the game hasn't the model as text, the luminaire is a box of its size");
 }
 
 // the turn of a pole (degrees, as an instance is turned) which lays its x axis, the run of the line, along Direction
@@ -133,12 +148,13 @@ float segment_distance(ImVec2 const &Point, ImVec2 const &A, ImVec2 const &B)
 // the top of a pole as it's drawn over the view: its highest fixing, or a little over the ground
 glm::dvec3 pole_top(powerpole_node const &Pole)
 {
-	auto const foot{Pole.Definition().position};
-	auto top{foot + glm::dvec3{0.0, kBarePole, 0.0}};
+	auto const &entry{Pole.Definition()};
+	auto height{kBarePole};
 	auto const fixings{Pole.Fixings()};
 	if (false == fixings.empty())
-		top.y = std::ranges::max(fixings, {}, [](glm::dvec3 const &Fixing) { return Fixing.y; }).y + 0.5;
-	return top;
+		height = std::ranges::max(fixings, {}, [](glm::dvec3 const &Fixing) { return Fixing.y; }).y - entry.position.y + 0.5;
+	// up the pole as it leans
+	return entry.position + glm::dvec3{powerline::PoleTurn(entry.yaw, entry.lean) * glm::dvec4{0.0, height, 0.0, 0.0}};
 }
 
 bool shown(powerpole_node const *Pole)
@@ -514,7 +530,7 @@ std::optional<bending> bending_of(std::vector<powerline::Pull> const &Pulls, pow
 
 power_editor::span_target power_editor::standing_pole(powerpole_node const &Pole)
 {
-	return {Pole.Definition().position, Pole.Fixings(), Pole.Definition().spec, Pole.Definition().yaw};
+	return {Pole.Definition().position, Pole.Fixings(), Pole.Definition().spec, Pole.Definition().yaw, Pole.Definition().lean};
 }
 
 double power_editor::planned_yaw(glm::dvec3 const &Foot) const
@@ -529,11 +545,11 @@ double power_editor::planned_yaw(glm::dvec3 const &Foot) const
 
 power_editor::span_target power_editor::planned_pole(glm::dvec3 const &Foot) const
 {
-	span_target target{Foot, {}, chosen_spec().value_or(powerline::PoleSpec{}), planned_yaw(Foot)};
+	span_target target{Foot, {}, chosen_spec().value_or(powerline::PoleSpec{}), planned_yaw(Foot), m_next_lean};
 	// each fixing alone, turned as powerpole_node::Fixings() turns them
 	for (auto const &fixing : m_chosen_fixings)
 	{
-		if (auto const placed{powerline::NearestFixing({fixing}, Foot, target.yaw, Foot)}; placed.has_value())
+		if (auto const placed{powerline::NearestFixing({fixing}, Foot, target.yaw, Foot, target.lean)}; placed.has_value())
 			target.fixings.push_back(*placed);
 	}
 	return target;
@@ -696,7 +712,9 @@ void power_editor::place_pole(glm::dvec3 const &Foot)
 	entry.position = Foot;
 	entry.spec = *spec;
 	entry.yaw = planned_yaw(Foot);
+	entry.lean = m_next_lean;
 	auto *pole{create_pole(entry)};
+	draw_lean();
 	if (pole->Model() == nullptr)
 	{
 		status(STR("The model of the pole can't be made, see the log"), true);
@@ -710,6 +728,95 @@ void power_editor::place_pole(glm::dvec3 const &Foot)
 	}
 	m_run_placed.push_back(pole);
 	run_to(*pole);
+}
+
+void power_editor::draw_lean()
+{
+	m_next_lean = glm::dvec2{0.0};
+	if (false == m_choice.lean || m_choice.most_lean <= 0.0f)
+		return;
+	// how far off and which way, each as likely as any other
+	std::uniform_real_distribution<double> amount{0.0, static_cast<double>(m_choice.most_lean)};
+	std::uniform_real_distribution<double> way{0.0, 2.0 * std::numbers::pi};
+	auto const off{amount(m_random)};
+	auto const toward{way(m_random)};
+	// to a hundredth of a degree, as the entry is read by people too
+	m_next_lean = glm::round(glm::dvec2{off * std::cos(toward), off * std::sin(toward)} * 100.0) / 100.0;
+}
+
+// --- the lamps of a standing pole ---
+
+bool power_editor::refit_lamps(powerpole_node &Pole, std::vector<powerline::LampSpec> const &Lamps)
+{
+	auto entry{Pole.Definition()};
+	entry.spec.lamps = Lamps;
+	auto const &catalogue{PowerlineCatalogue()};
+	auto const built{powerline::BuildPole(catalogue, entry.spec)};
+	if (false == built.error.empty())
+	{
+		status(format(STR_C("The lamps can't stand so: %s"), built.error.c_str()), true);
+		return false;
+	}
+	if (auto const clash{powerline::LampsClash(catalogue, entry.spec, built)}; clash.has_value())
+	{
+		status(format(STR_C("Lamps %d and %d would run into each other: turn one of them further from the other"), static_cast<int>(clash->first) + 1, static_cast<int>(clash->second) + 1), true);
+		return false;
+	}
+	redefine_pole(Pole, entry);
+	return true;
+}
+
+namespace
+{
+
+// degrees from 0 up to 360, to the whole one
+double whole_heading(double const Heading)
+{
+	auto const whole{std::round(Heading)};
+	return whole - 360.0 * std::floor(whole / 360.0);
+}
+
+} // namespace
+
+void power_editor::aim_lamp(powerpole_node &Pole, int const Index, glm::dvec3 const &Ground)
+{
+	auto const &entry{Pole.Definition()};
+	if (Index < 0 || Index >= static_cast<int>(entry.spec.lamps.size()))
+		return;
+	auto const way{plan(Ground - entry.position)};
+	if (glm::length(way) < 0.1)
+	{
+		status(STR("Click the ground away from the pole: the arm reaches out over it"), true);
+		return;
+	}
+	// into the axes of the pole, turned back by its yaw; the arm reaches out along (sin, cos) of its heading
+	auto const local{glm::dvec3{glm::inverse(powerline::PoleTurn(entry.yaw, glm::dvec2{0.0})) * glm::dvec4{way, 0.0}}};
+	auto const heading{whole_heading(glm::degrees(std::atan2(local.x, local.z)))};
+	if (turn_lamp(Pole, Index, heading))
+		status(format(STR_C("The arm of lamp %d turned to %.0f deg"), Index + 1, heading));
+}
+
+std::optional<double> power_editor::free_heading(powerpole_node const &Pole, powerline::LampSpec Lamp) const
+{
+	auto spec{Pole.Definition().spec};
+	// the other side first, then across, then round the pole a step at a time
+	std::vector<double> tries;
+	auto const first{spec.lamps.empty() ? Lamp.heading : spec.lamps.front().heading};
+	if (spec.lamps.empty())
+		tries.push_back(first);
+	for (auto const step : {180, 90, 270})
+		tries.push_back(first + step);
+	for (int step = 15; step < 360; step += 15)
+		tries.push_back(first + step);
+	spec.lamps.push_back(std::move(Lamp));
+	auto const &catalogue{PowerlineCatalogue()};
+	for (auto const heading : tries)
+	{
+		spec.lamps.back().heading = whole_heading(heading);
+		if (auto const built{powerline::BuildPole(catalogue, spec)}; built.error.empty() && false == powerline::LampsClash(catalogue, spec, built).has_value())
+			return spec.lamps.back().heading;
+	}
+	return std::nullopt;
 }
 
 // --- picking ---
@@ -788,7 +895,10 @@ void power_editor::update()
 {
 	// a node taken away by Ctrl+Z of the editor or by its own isn't kept selected
 	if (false == shown(m_selected_pole))
+	{
 		m_selected_pole = nullptr;
+		m_aiming = -1;
+	}
 	if (false == shown(m_selected_line))
 		m_selected_line = nullptr;
 	std::erase_if(m_run, [](powerline_node const *Line) { return false == shown(Line); });
@@ -802,6 +912,14 @@ void power_editor::click()
 {
 	if (m_page != page::low)
 		return;
+	if (m_aiming >= 0)
+	{
+		// the arm of the lamp asked for reaches out over the ground clicked
+		if (m_selected_pole != nullptr)
+			aim_lamp(*m_selected_pole, m_aiming, std::as_const(e).cursor_ground());
+		m_aiming = -1;
+		return;
+	}
 	switch (m_tool)
 	{
 	case tool::select:
@@ -838,6 +956,12 @@ bool power_editor::on_key(int const Key, int const Action, int const Mods)
 {
 	if (Action != GLFW_PRESS || (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SHIFT)) != 0)
 		return false;
+	if (Key == GLFW_KEY_ESCAPE && m_aiming >= 0)
+	{
+		m_aiming = -1;
+		status(STR("The arm stays as it was"));
+		return true;
+	}
 	if ((Key == GLFW_KEY_ESCAPE || Key == GLFW_KEY_ENTER) && false == m_run_poles.empty())
 	{
 		end_run();
@@ -886,8 +1010,25 @@ void power_editor::choose_tool(tool const Tool)
 
 void power_editor::select(powerpole_node *Pole, powerline_node *Line)
 {
+	if (Pole != m_selected_pole)
+	{
+		m_aiming = -1;
+		m_dragged_lamp = -1;
+	}
 	m_selected_pole = Pole;
 	m_selected_line = Line;
+	if (Pole != nullptr && false == Pole->Definition().spec.lamps.empty())
+	{
+		// a lamp added to it is like the one it has, until another is chosen
+		auto const &lamp{Pole->Definition().spec.lamps.front()};
+		auto const &catalogue{PowerlineCatalogue()};
+		auto const arms{codes_of(catalogue.Arms())};
+		auto const luminaires{codes_of(catalogue.Luminaires())};
+		if (auto const arm{std::ranges::find(arms, lamp.arm)}; arm != arms.end())
+			m_added_arm = static_cast<int>(std::distance(arms.begin(), arm));
+		if (auto const luminaire{std::ranges::find(luminaires, lamp.luminaire)}; luminaire != luminaires.end())
+			m_added_luminaire = static_cast<int>(std::distance(luminaires.begin(), luminaire));
+	}
 	if (Pole != nullptr && m_tool == tool::pole)
 	{
 		// the options take the pole picked, so the next ones are put down alike
@@ -1085,7 +1226,17 @@ void power_editor::draw_overlay() const
 		if (ImVec2 point; projection.project(foot, point))
 			drawlist->AddCircleFilled(point, (marked ? 4.0f : 2.5f) * scale, colour);
 	}
-	if (m_tool == tool::select || ImGui::GetIO().WantCaptureMouse)
+	if (ImGui::GetIO().WantCaptureMouse)
+		return;
+	if (m_aiming >= 0 && m_selected_pole != nullptr)
+	{
+		// the way the arm will reach out, from the pole to the cursor
+		auto const foot{m_selected_pole->Definition().position};
+		auto const cursor{std::as_const(e).cursor_ground()};
+		projection.line(drawlist, foot, glm::dvec3{cursor.x, foot.y, cursor.z}, overlay_color::grip, 2.5f * scale);
+		return;
+	}
+	if (m_tool == tool::select)
 		return;
 	// where the next pole goes, and the span to it from the end of the run
 	auto const cursor{m_hover_pole != nullptr ? m_hover_pole->Definition().position : std::as_const(e).cursor_ground()};
@@ -1190,8 +1341,9 @@ void power_editor::render_pole_options()
 			field_row("Arm##powerarm");
 			code_combo("##powerarm", codes_of(catalogue.Arms()), m_choice.arm);
 			item_tooltip("The arm: W1-<reach in cm>/<tilt in degrees>");
+			models_switch("Also the models (nodes)##powermodels", m_model_luminaires);
 			field_row("Luminaire##powerluminaire");
-			code_combo("##powerluminaire", codes_of(catalogue.Luminaires()), m_choice.luminaire);
+			luminaire_choice("##powerluminaire", m_choice.luminaire);
 			field_row("Other side##powerside");
 			ImGui::Checkbox("##powerside", &m_choice.other_side);
 			item_tooltip("The arm reaches out to the other side of the line");
@@ -1204,6 +1356,17 @@ void power_editor::render_pole_options()
 			field_row("Turn (deg)##poweryaw");
 			ImGui::DragFloat("##poweryaw", &m_choice.yaw, 1.0f, -180.0f, 180.0f, "%.0f");
 		}
+		field_row("Lean (deg)##powerlean");
+		auto lean_changed{ImGui::Checkbox("##powerlean", &m_choice.lean)};
+		item_tooltip("No pole is set quite straight: each one put down leans a little, at random, up to the angle beside");
+		ImGui::SameLine();
+		ImGui::BeginDisabled(false == m_choice.lean);
+		ImGui::SetNextItemWidth(-1.0f);
+		lean_changed = ImGui::DragFloat("##powermostlean", &m_choice.most_lean, 0.05f, 0.0f, 3.0f, "%.2f") || lean_changed;
+		item_tooltip("The most a pole put down leans off the upright, in degrees");
+		ImGui::EndDisabled();
+		if (lean_changed)
+			draw_lean();
 		ImGui::EndTable();
 	}
 	check_choice();
@@ -1268,13 +1431,254 @@ void power_editor::render_pole_selection(powerpole_node &Pole)
 		changed.yaw = yaw;
 		redefine_pole(Pole, changed);
 	}
+	render_lean(Pole);
 	if (ImGui::Button(STR_C("Take its kind")))
 		select(&Pole, nullptr);
 	item_tooltip("The pole tool puts down the next poles of this kind");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Delete")))
 		delete_selected();
+	render_lamps(Pole);
 	ImGui::EndDisabled();
+}
+
+void power_editor::render_lean(powerpole_node &Pole)
+{
+	auto const &entry{Pole.Definition()};
+	glm::vec2 lean{entry.lean};
+	auto const leant{ImGui::DragFloat2(STR_C("Lean (deg)##selectedlean"), &lean.x, 0.02f, -5.0f, 5.0f, "%.2f")};
+	if (ImGui::IsItemActivated())
+		++m_group;
+	item_tooltip("How far the pole stands off the upright, round its own axes: across the line, then along it");
+	if (leant)
+	{
+		auto changed{entry};
+		changed.lean = glm::round(glm::dvec2{lean} * 100.0) / 100.0;
+		redefine_pole(Pole, changed);
+	}
+	if (entry.lean != glm::dvec2{0.0})
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("Upright")))
+		{
+			++m_group;
+			auto changed{entry};
+			changed.lean = glm::dvec2{0.0};
+			redefine_pole(Pole, changed);
+		}
+	}
+}
+
+void power_editor::render_lamps(powerpole_node &Pole)
+{
+	ImGui::SeparatorText(STR_C("Lamps"));
+	if (Pole.Definition().spec.lamps.empty())
+		ImGui::TextDisabled("%s", STR_C("No lamp on this pole"));
+	for (int index = 0; index < static_cast<int>(Pole.Definition().spec.lamps.size()); ++index)
+	{
+		if (render_lamp(Pole, index))
+			break;
+	}
+	if (m_aiming >= 0)
+		ImGui::TextWrapped("%s", STR_C("LMB on the ground: the arm reaches out over it. Esc leaves it as it is."));
+	render_added_lamp(Pole);
+}
+
+bool power_editor::render_lamp(powerpole_node &Pole, int const Index)
+{
+	auto const lamp{Pole.Definition().spec.lamps[Index]};
+	ImGui::PushID(Index);
+	ImGui::Text("%d. %s, %s", Index + 1, lamp.arm.c_str(), lamp.luminaire.c_str());
+	// the heading dragged is shown as it goes, the model made once it's let go, not for each degree on the way
+	auto value{m_dragged_lamp == Index ? m_heading_dragged : static_cast<float>(lamp.heading)};
+	ImGui::SetNextItemWidth(6.0f * ImGui::GetFontSize());
+	ImGui::DragFloat(STR_C("Heading (deg)##lampheading"), &value, 1.0f, -360.0f, 720.0f, "%.0f");
+	item_tooltip("Where the arm reaches out to, round the pole from its own z axis: let go, the lamp is made so if it has room there");
+	std::optional<double> heading;
+	if (ImGui::IsItemActive())
+	{
+		m_dragged_lamp = Index;
+		m_heading_dragged = value;
+	}
+	if (ImGui::IsItemDeactivated())
+	{
+		m_dragged_lamp = -1;
+		if (ImGui::IsItemDeactivatedAfterEdit())
+			heading = value;
+	}
+	if (ImGui::SmallButton("-15"))
+		heading = lamp.heading - 15.0;
+	ImGui::SameLine();
+	if (ImGui::SmallButton("+15"))
+		heading = lamp.heading + 15.0;
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Other side")))
+		heading = lamp.heading + 180.0;
+	item_tooltip("The arm turned half round, to the other side of the pole");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Aim")))
+	{
+		m_aiming = Index;
+		status(STR("LMB on the ground: the arm reaches out over it. Esc leaves it as it is."));
+	}
+	item_tooltip("The next LMB on the ground turns the arm to reach out over the place clicked");
+	ImGui::SameLine();
+	auto changed{false};
+	if (ImGui::SmallButton(STR_C("Remove")))
+		changed = remove_lamp(Pole, Index);
+	else if (heading.has_value())
+		changed = turn_lamp(Pole, Index, *heading);
+	ImGui::PopID();
+	return changed;
+}
+
+void power_editor::luminaire_choice(char const *Id, int &Chosen)
+{
+	auto const &luminaires{PowerlineCatalogue().Luminaires()};
+	std::vector<bool> listed;
+	for (auto const &luminaire : luminaires)
+		listed.push_back(m_model_luminaires || luminaire.model.empty());
+	code_combo(Id, codes_of(luminaires), Chosen, listed);
+}
+
+
+void power_editor::render_added_lamp(powerpole_node &Pole)
+{
+	auto const &catalogue{PowerlineCatalogue()};
+	if (catalogue.Arms().empty() || catalogue.Luminaires().empty())
+		return;
+	if (begin_fields("##addedlamp", 0.40f))
+	{
+		field_row("Arm##addedarm");
+		code_combo("##addedarm", codes_of(catalogue.Arms()), m_added_arm);
+		item_tooltip("The arm: W1-<reach in cm>/<tilt in degrees>");
+		models_switch("Also the models (nodes)##addedmodels", m_model_luminaires);
+		field_row("Luminaire##addedluminaire");
+		luminaire_choice("##addedluminaire", m_added_luminaire);
+		ImGui::EndTable();
+	}
+	auto const add{ImGui::Button(STR_C("Add the lamp"))};
+	item_tooltip("An arm with the luminaire is added to the pole where it has room: on the other side, across, or round it");
+	if (false == add)
+		return;
+	powerline::LampSpec lamp;
+	lamp.arm = catalogue.Arms()[std::clamp(m_added_arm, 0, static_cast<int>(catalogue.Arms().size()) - 1)].info.code;
+	lamp.luminaire = catalogue.Luminaires()[std::clamp(m_added_luminaire, 0, static_cast<int>(catalogue.Luminaires().size()) - 1)].info.code;
+	add_lamp(Pole, std::move(lamp));
+}
+
+bool power_editor::add_lamp(powerpole_node &Pole, powerline::LampSpec Lamp)
+{
+	auto lamps{Pole.Definition().spec.lamps};
+	auto const free{free_heading(Pole, Lamp)};
+	// with no room anywhere, the other side is tried anyway, for the reason it can't be
+	Lamp.heading = free.value_or(whole_heading((lamps.empty() ? 0.0 : lamps.front().heading) + 180.0));
+	auto const heading{Lamp.heading};
+	lamps.push_back(std::move(Lamp));
+	++m_group;
+	if (false == refit_lamps(Pole, lamps))
+		return false;
+	status(format(STR_C("Lamp %d added, its arm at %.0f deg: turn it in the list above"), static_cast<int>(lamps.size()), heading));
+	return true;
+}
+
+bool power_editor::turn_lamp(powerpole_node &Pole, int const Index, double const Heading)
+{
+	auto lamps{Pole.Definition().spec.lamps};
+	if (Index < 0 || Index >= static_cast<int>(lamps.size()))
+		return false;
+	lamps[Index].heading = whole_heading(Heading);
+	++m_group;
+	return refit_lamps(Pole, lamps);
+}
+
+bool power_editor::remove_lamp(powerpole_node &Pole, int const Index)
+{
+	auto lamps{Pole.Definition().spec.lamps};
+	if (Index < 0 || Index >= static_cast<int>(lamps.size()))
+		return false;
+	lamps.erase(lamps.begin() + Index);
+	++m_group;
+	m_aiming = -1;
+	return refit_lamps(Pole, lamps);
+}
+
+namespace
+{
+
+powerpole_node *pole_nearest(glm::dvec3 const &Point)
+{
+	powerpole_node *nearest{nullptr};
+	for (auto *pole : simulation::PowerPoles.sequence())
+	{
+		if (shown(pole) && (nearest == nullptr || glm::distance(pole->Definition().position, Point) < glm::distance(nearest->Definition().position, Point)))
+			nearest = pole;
+	}
+	return nearest;
+}
+
+} // namespace
+
+bool power_editor::selftest(std::string const &Command, std::istringstream &Words)
+{
+	if (Command == "powerselect")
+	{
+		glm::dvec3 point{0.0};
+		Words >> point.x >> point.y >> point.z;
+		select(pole_nearest(point), nullptr);
+		WriteLog(format("SELFTEST powerselect: %s", m_selected_pole != nullptr ? m_selected_pole->name().c_str() : "none"));
+		return true;
+	}
+	if (Command == "powerdump")
+	{
+		WriteLog(format("SELFTEST powerdump: %s", m_selected_pole != nullptr ? powerline::PoleText(m_selected_pole->Definition(), glm::dvec3{0.0}).c_str() : "none"));
+		return true;
+	}
+	if (Command != "powerlean" && Command != "powerlamp")
+		return false;
+	if (m_selected_pole == nullptr)
+	{
+		WriteLog(format("SELFTEST %s: no pole selected", Command.c_str()));
+		return true;
+	}
+	auto &pole{*m_selected_pole};
+	if (Command == "powerlean")
+	{
+		auto entry{pole.Definition()};
+		Words >> entry.lean.x >> entry.lean.y;
+		++m_group;
+		redefine_pole(pole, entry);
+		WriteLog(format("SELFTEST powerlean: %.2f %.2f", entry.lean.x, entry.lean.y));
+		return true;
+	}
+	std::string what;
+	Words >> what;
+	auto done{false};
+	if (what == "add")
+	{
+		powerline::LampSpec lamp;
+		Words >> lamp.arm >> lamp.luminaire;
+		done = add_lamp(pole, std::move(lamp));
+	}
+	else if (int index{0}; what == "turn")
+	{
+		double heading{0.0};
+		Words >> index >> heading;
+		done = turn_lamp(pole, index - 1, heading);
+	}
+	else if (what == "remove")
+	{
+		Words >> index;
+		done = remove_lamp(pole, index - 1);
+	}
+	else if (what == "aim")
+	{
+		Words >> index;
+		m_aiming = index - 1;
+		done = true;
+	}
+	WriteLog(format("SELFTEST powerlamp %s: %s", what.c_str(), done ? "done" : "refused"));
+	return true;
 }
 
 void power_editor::render_line_selection(powerline_node &Line)

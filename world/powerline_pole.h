@@ -78,6 +78,7 @@ class powerpole_node : public powerline_entry
 	bool fileOfModel();
 	void makeInstance();
 	void refitInstance();
+	void setLights() const;
 
 	powerline::PoleEntry entry;
 	PoleModelFile made; // the one PoleModel() gives for the entry

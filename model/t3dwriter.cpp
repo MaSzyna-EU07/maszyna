@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/t3dwriter.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -60,6 +61,12 @@ template <typename Make> std::string partText(std::string_view const Name, Make 
 	{
 		throw std::invalid_argument(std::format(R"(t3d: a value of "{}" isn't finite)", Name));
 	}
+}
+
+// a word of an include line: not empty, no spaces, not the keyword ending it
+bool isWord(std::string const &Text)
+{
+	return false == Text.empty() && Text != "end" && std::ranges::none_of(Text, [](char const Letter) { return std::isspace(static_cast<unsigned char>(Letter)) != 0; });
 }
 
 // a point of the scenery as one of the model: x the other way, the height third
@@ -155,13 +162,31 @@ glm::dmat4 lightTransform(SpotLight const &Light, glm::dvec3 const &Origin)
 	return transform;
 }
 
+// the transform of a part placed by its frame, in the axes of the models
+glm::dmat4 frameTransform(Frame const &Placed, glm::dvec3 const &Origin)
+{
+	auto const x{glm::normalize(modelAxes(Placed.along))};
+	auto z{modelAxes(Placed.up)};
+	z = glm::normalize(z - x * glm::dot(z, x));
+	glm::dmat4 transform{1.0};
+	transform[0] = glm::dvec4{x, 0.0};
+	transform[1] = glm::dvec4{glm::cross(z, x), 0.0};
+	transform[2] = glm::dvec4{z, 0.0};
+	transform[3] = glm::dvec4{modelAxes(Placed.position - Origin), 1.0};
+	return transform;
+}
+
 std::string meshText(MeshPart const &Part, std::string_view Parent, glm::dvec3 const &Origin)
 {
+	if (Part.frame.has_value() && false == Part.points.empty())
+	{
+		throw std::invalid_argument(std::format(R"(t3d: the placed part "{}" holds points of its own)", Part.name));
+	}
 	std::string text{std::format("Parent: {}\nType: Mesh\nName: {}\nAnim: false\n", Parent, Part.name)};
 	text += std::format("Ambient: {0}\nDiffuse: {0}\nSpecular: 0 0 0\nSelfIllum: {1}\n", colourText(Part.colour), selfIllumText(Part.selfIllum));
 	text += std::format("Wire: false\nWireSize: 1\nOpacity: 1\nMap: {}\n", Part.material.empty() ? std::string{"none"} : Part.material);
 	text += std::format("MaxDistance: {}\nMinDistance: {}\n", number(Part.maxDistance), number(Part.minDistance));
-	text += transformText(glm::dmat4{1.0});
+	text += transformText(Part.frame.has_value() ? frameTransform(*Part.frame, Origin) : glm::dmat4{1.0});
 	text += std::format("NumVerts: {}\n", Part.points.size());
 	auto const normals{normalsOf(Part)};
 	for (std::size_t i = 0; i < Part.points.size(); ++i)
@@ -185,7 +210,12 @@ std::string lightText(SpotLight const &Light, glm::dvec3 const &Origin)
 	text += std::format("NearAttenStart: 0\nNearAttenEnd: 0\nUseNearAtten: false\nFarAttenDecayType: 1\nFarDecayRadius: {}\n", number(Light.farDecayRadius));
 	text += std::format("FalloffAngle: {}\nHotspotAngle: {}\nHotspotPower: {}\nLightOnly: false\n", number(Light.falloffAngle), number(Light.hotspotAngle), number(Light.hotspotPower));
 	text += std::format("MaxDistance: {}\nMinDistance: {}\n", number(Light.maxDistance), number(Light.minDistance));
-	text += transformText(lightTransform(Light, Origin));
+	auto transform{lightTransform(Light, Origin)};
+	if (Light.within.has_value())
+	{
+		transform = glm::inverse(frameTransform(*Light.within, Origin)) * transform;
+	}
+	text += transformText(transform);
 	return text;
 }
 
@@ -256,11 +286,27 @@ void Model::Light(SpotLight const &Spot)
 	auto light{Spot};
 	light.name = tokenOf(Spot.name);
 	light.parent = tokenOf(Spot.parent);
-	if (light.name.empty() || false == hasMesh(light.parent))
+	if (light.name.empty() || (false == hasMesh(light.parent) && false == brought(light.parent)))
 	{
 		throw std::invalid_argument(std::format(R"(t3d: the light "{}" needs a name and a mesh made before to be under, not "{}")", light.name, light.parent));
 	}
 	lightList.push_back(std::move(light));
+}
+
+void Model::Include(Inclusion const &Taken)
+{
+	auto taken{Taken};
+	taken.parent = tokenOf(Taken.parent);
+	if (false == isWord(taken.file) || false == hasMesh(taken.parent) || false == std::ranges::all_of(taken.args, isWord))
+	{
+		throw std::invalid_argument(std::format(R"(t3d: the model "{}" taken in needs a file, a mesh made before to be under, not "{}", and words for its parameters)", taken.file, taken.parent));
+	}
+	inclusionList.push_back(std::move(taken));
+}
+
+bool Model::brought(std::string_view Name) const
+{
+	return std::ranges::any_of(inclusionList, [&Name](Inclusion const &Taken) { return std::ranges::find(Taken.parts, Name) != Taken.parts.end(); });
 }
 
 bool Model::hasMesh(std::string_view Name) const
@@ -270,7 +316,8 @@ bool Model::hasMesh(std::string_view Name) const
 
 bool Model::hasChildren(std::string_view Name) const
 {
-	return std::ranges::find(meshList, Name, &MeshPart::parent) != meshList.end() || std::ranges::find(lightList, Name, &SpotLight::parent) != lightList.end();
+	return std::ranges::find(meshList, Name, &MeshPart::parent) != meshList.end() || std::ranges::find(lightList, Name, &SpotLight::parent) != lightList.end()
+	    || std::ranges::find(inclusionList, Name, &Inclusion::parent) != inclusionList.end();
 }
 
 std::size_t Model::Triangles() const
@@ -297,6 +344,15 @@ std::string Model::Text(glm::dvec3 const &Origin) const
 		// (TModel3d::AddTo), so no part is put under another it wasn't made under, which may be left out
 		text += partText(part.name, [&part, &Origin] { return meshText(part, part.parent.empty() ? std::string{"none"} : part.parent, Origin); });
 		text += "\n";
+	}
+	for (auto const &taken : inclusionList)
+	{
+		text += std::format("include {} {}", taken.file, taken.parent);
+		for (auto const &arg : taken.args)
+		{
+			text += " " + arg;
+		}
+		text += " end\n\n";
 	}
 	for (auto const &light : lightList)
 	{

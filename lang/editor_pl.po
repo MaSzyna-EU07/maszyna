@@ -21854,3 +21854,84 @@ msgstr "Napowietrzna linia nN nie może krzyżować się z siecią trakcyjną (I
 
 msgid "The span would cross the low voltage line %s (Iet-107, 2.4.2): it has to go under the track as a cable first"
 msgstr "Przęsło skrzyżowałoby się z linią nN %s (Iet-107, pkt 2.4.2): najpierw trzeba ją poprowadzić pod torem kablem"
+
+msgid "The lamps can't stand so: %s"
+msgstr "Oprawy nie mogą tak stać: %s"
+
+msgid "Click the ground away from the pole: the arm reaches out over it"
+msgstr "Kliknij teren z dala od słupa: wysięgnik sięgnie nad to miejsce"
+
+msgid "The arm of lamp %d turned to %.0f deg"
+msgstr "Wysięgnik oprawy %d obrócony na %.0f°"
+
+msgid "The arm stays as it was"
+msgstr "Wysięgnik zostaje tak, jak był"
+
+msgid "Lean (deg)##powerlean"
+msgstr "Pochylenie (°)##powerlean"
+
+msgid "No pole is set quite straight: each one put down leans a little, at random, up to the angle beside"
+msgstr "Nikt nie stawia słupów idealnie prosto: każdy postawiony słup pochyla się trochę, losowo, najwyżej o kąt obok"
+
+msgid "The most a pole put down leans off the upright, in degrees"
+msgstr "Największe odchylenie stawianego słupa od pionu, w stopniach"
+
+msgid "Lean (deg)##selectedlean"
+msgstr "Pochylenie (°)##selectedlean"
+
+msgid "How far the pole stands off the upright, round its own axes: across the line, then along it"
+msgstr "O ile słup odchyla się od pionu wokół własnych osi: w poprzek linii, potem wzdłuż niej"
+
+msgid "Upright"
+msgstr "Do pionu"
+
+msgid "Lamps"
+msgstr "Oprawy"
+
+msgid "No lamp on this pole"
+msgstr "Na tym słupie nie ma opraw"
+
+msgid "LMB on the ground: the arm reaches out over it. Esc leaves it as it is."
+msgstr "LPM na terenie: wysięgnik sięgnie nad to miejsce. Esc zostawia go tak, jak jest."
+
+msgid "Heading (deg)##lampheading"
+msgstr "Kierunek (°)##lampheading"
+
+msgid "Where the arm reaches out to, round the pole from its own z axis: let go, the lamp is made so if it has room there"
+msgstr "Dokąd sięga wysięgnik, wokół słupa od jego osi z: po puszczeniu oprawa staje tak, jeśli jest tam dla niej miejsce"
+
+msgid "The arm turned half round, to the other side of the pole"
+msgstr "Wysięgnik obrócony o pół obrotu, na drugą stronę słupa"
+
+msgid "Aim"
+msgstr "Skieruj"
+
+msgid "The next LMB on the ground turns the arm to reach out over the place clicked"
+msgstr "Następne LPM na terenie obraca wysięgnik nad kliknięte miejsce"
+
+msgid "Arm##addedarm"
+msgstr "Wysięgnik##addedarm"
+
+msgid "Luminaire##addedluminaire"
+msgstr "Oprawa##addedluminaire"
+
+msgid "Add the lamp"
+msgstr "Dołóż oprawę"
+
+msgid "An arm with the luminaire is added to the pole where it has room: on the other side, across, or round it"
+msgstr "Wysięgnik z oprawą dochodzi na słupie tam, gdzie jest miejsce: po drugiej stronie, w poprzek albo dookoła"
+
+msgid "Lamp %d added, its arm at %.0f deg: turn it in the list above"
+msgstr "Dołożono oprawę %d, wysięgnik na %.0f°: obróć go na liście powyżej"
+
+msgid "Lamps %d and %d would run into each other: turn one of them further from the other"
+msgstr "Oprawy %d i %d wpadłyby na siebie: obróć jedną dalej od drugiej"
+
+msgid "Also the models (nodes)##powermodels"
+msgstr "Także modele (nodes)##powermodels"
+
+msgid "Also the models (nodes)##addedmodels"
+msgstr "Także modele (nodes)##addedmodels"
+
+msgid "The luminaires of the PRL drawn with the models of the scenery (models/elektryczne/latarnie_cnodax) are listed too. Where the game hasn't the model as text, the luminaire is a box of its size"
+msgstr "Na liście są też peerelowskie oprawy rysowane modelami scenerii (models/elektryczne/latarnie_cnodax). Gdy gra nie ma modelu jako tekstu (.t3d), oprawa jest prostopadłościanem swoich wymiarów"

@@ -50,6 +50,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 #include "application/editormodeselftest.h"
+#include "application/editormodepower.h"
 
 editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &command, std::istringstream &words)
 {
@@ -84,6 +85,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		WriteLog(format("SELFTEST orthophoto at %.0f %.0f, radius %d, %s%s", config.north, config.east, config.radius, config.drape ? "fitted" : "flat", config.in_scene ? ", in the scene" : ""));
 		return selftest_result::handled;
 	}
+	if (command.starts_with("power") && power_tool().selftest(command, words))
+		return selftest_result::handled;
 	if (command == "toolbar")
 	{
 		// the button of the toolbar of the key or the name given clicked

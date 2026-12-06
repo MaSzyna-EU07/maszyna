@@ -345,8 +345,45 @@ struct LampParts
 	Luminaire const *luminaire{nullptr};
 };
 
-// the lamp on the arm from its foot; Index numbers its bowls and its light
-void buildLamp(t3d::Model &Model, LampParts const &Parts, LampSpec const &Spec, std::size_t const Index, glm::dvec3 const &Foot, double const ReferenceIntensity)
+// the luminaire as the model of the game it's drawn with, taken in on the end of its arm (End) turned along it, lit as
+// light_on<Index + 1>; its light shines from its lamp where the model shows it (Taken), else from under the middle of its
+// body. The light is under a part of the model taken in, so it's written in the frame of the mount
+void takeLuminaire(t3d::Model &Model, Luminaire const &Lamp, std::size_t const Index, glm::dvec3 const &End, glm::dvec3 const &Along, glm::dvec3 const &Up, double const ReferenceIntensity,
+                   LampModel const &Taken)
+{
+	auto const number{std::format("{:02}", Index + 1)};
+	auto &mount{Model.Mesh(std::format("lamp{}.mount", Index + 1), "luminaires")};
+	mount.frame = t3d::Frame{End, Along, Up};
+	// an include is opened from the folder of the game, not from models/
+	t3d::Inclusion taken{"models/" + Lamp.model + ".t3d", mount.name, {"1", number}, {"light_on" + number, "light_off" + number}};
+	if (false == Lamp.skin.empty())
+	{
+		taken.args.push_back(Lamp.skin);
+	}
+	Model.Include(taken);
+	auto const cone{ConeOf(Lamp)};
+	auto const colour{Lamp.colour.has_value() ? glm::dvec3{(*Lamp.colour)[0], (*Lamp.colour)[1], (*Lamp.colour)[2]} : ColourOf(Lamp.cct)};
+	// the y of the model taken in, as the frame of the mount turns it
+	auto const across{glm::cross(Up, Along)};
+	auto const position{Taken.lamp.has_value() ? End + Along * Taken.lamp->x + across * Taken.lamp->y + Up * Taken.lamp->z : End + Along * (0.65 * Lamp.length) - Up * (0.5 * Lamp.height + belowBowl)};
+	Model.Light({.name = std::format("lamp{}.star", Index + 1),
+	             .parent = "light_on" + number,
+	             .position = position,
+	             .direction = -Up,
+	             .colour = colour,
+	             .falloffAngle = cone.falloff,
+	             .hotspotAngle = cone.hotspot,
+	             .hotspotPower = HotspotPowerOf(Lamp, ReferenceIntensity),
+	             .farDecayRadius = lightReach,
+	             .maxDistance = -1.0,
+	             .minDistance = 0.0,
+	             .within = t3d::Frame{End, Along, Up}});
+}
+
+// the lamp on the arm from its foot; Index numbers its bowls and its light. Taken: the luminaire is the model of the game
+// it names (takeLuminaire()), not a box
+void buildLamp(t3d::Model &Model, LampParts const &Parts, LampSpec const &Spec, std::size_t const Index, glm::dvec3 const &Foot, double const ReferenceIntensity,
+               std::optional<LampModel> const &Taken = std::nullopt)
 {
 	auto const &arm{*Parts.arm};
 	auto const &lamp{*Parts.luminaire};
@@ -368,6 +405,11 @@ void buildLamp(t3d::Model &Model, LampParts const &Parts, LampSpec const &Spec, 
 	auto const up{glm::cross(along, side)};
 	auto const &end{axis.back()};
 	t3d::Builder const body{Model.Mesh("luminaires", "pole", {}, housing), 1.0};
+	if (Taken.has_value())
+	{
+		takeLuminaire(Model, lamp, Index, end, along, up, ReferenceIntensity, *Taken);
+		return;
+	}
 	body.Solid(luminaireBox(end, along, side, up, lamp));
 	// the bowl under the housing: lit with the light, grey without it. The meshes the lights switch hold the bowls of all
 	// the lamps, each of its own colour
@@ -436,7 +478,7 @@ bool lampsOnHead(PoleSpec const &Spec, BuiltPole const &Pole)
 
 // the lamps of the pole, each on its arm on the side of the pole (on its head when lampsOnHead()), clear
 // below the conductors; false and the error of the pole set when one can't be
-bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile const &Profile, BuiltPole &Pole)
+bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile const &Profile, BuiltPole &Pole, ModelThere const &LampModels)
 {
 	if (Spec.lamps.empty())
 	{
@@ -483,7 +525,13 @@ bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile cons
 		auto const face{onHead ? 0.0 : faceDistance(Profile.At(y + Pole.depth), heading)};
 		glm::dvec3 const foot{std::sin(heading) * face, y, std::cos(heading) * face};
 		Pole.feet.push_back(foot);
-		buildLamp(Pole.model, parts, spec, i, foot, Catalogue.Light()->referenceIntensity);
+		// light_on01 onwards are the lamps' own, Light_On00 the boxes'
+		std::optional<LampModel> taken;
+		if (LampModels && false == parts.luminaire->model.empty() && i + 1 < MostLights)
+		{
+			taken = LampModels(parts.luminaire->model);
+		}
+		buildLamp(Pole.model, parts, spec, i, foot, Catalogue.Light()->referenceIntensity, taken);
 	}
 	return true;
 }
@@ -554,6 +602,130 @@ std::uint32_t hashOf(std::string_view Text)
 	return static_cast<std::uint32_t>(hash ^ (hash >> 32));
 }
 
+// the least distance between the segments P1-Q1 and P2-Q2 (Ericson, Real-Time Collision Detection, 5.1.9)
+double segmentDistance(glm::dvec3 const &P1, glm::dvec3 const &Q1, glm::dvec3 const &P2, glm::dvec3 const &Q2)
+{
+	auto const d1{Q1 - P1};
+	auto const d2{Q2 - P2};
+	auto const r{P1 - P2};
+	auto const a{glm::dot(d1, d1)};
+	auto const e{glm::dot(d2, d2)};
+	auto const f{glm::dot(d2, r)};
+	double constexpr tiny{1e-12};
+	double s{0.0};
+	double t{0.0};
+	if (a <= tiny && e <= tiny)
+	{
+		return glm::length(r);
+	}
+	if (a <= tiny)
+	{
+		t = std::clamp(f / e, 0.0, 1.0);
+	}
+	else if (auto const c{glm::dot(d1, r)}; e <= tiny)
+	{
+		s = std::clamp(-c / a, 0.0, 1.0);
+	}
+	else
+	{
+		auto const b{glm::dot(d1, d2)};
+		auto const denominator{a * e - b * b};
+		s = denominator > tiny ? std::clamp((b * f - c * e) / denominator, 0.0, 1.0) : 0.0;
+		t = (b * s + f) / e;
+		if (t < 0.0)
+		{
+			t = 0.0;
+			s = std::clamp(-c / a, 0.0, 1.0);
+		}
+		else if (t > 1.0)
+		{
+			t = 1.0;
+			s = std::clamp((b - c) / a, 0.0, 1.0);
+		}
+	}
+	return glm::distance(P1 + d1 * s, P2 + d2 * t);
+}
+
+// what a lamp takes up beside its pole: the axis of its arm as a tube, and the body of its luminaire as a rod along it,
+// as round as its width or its height, whichever is more
+struct LampVolume
+{
+	std::vector<glm::dvec3> tube;
+	double tubeRadius{0.0};
+	glm::dvec3 bodyFrom{0.0};
+	glm::dvec3 bodyTo{0.0};
+	double bodyRadius{0.0};
+};
+
+LampVolume lampVolume(Arm const &Arm, Luminaire const &Lamp, LampSpec const &Spec, glm::dvec3 const &Foot)
+{
+	auto const heading{radians(Spec.heading)};
+	glm::dvec3 const out{std::sin(heading), 0.0, std::cos(heading)};
+	LampVolume volume;
+	volume.tubeRadius = 0.5 * Arm.tube;
+	// the straight part on the head of a pole stands in its socket on the axis, which the arms of a double one share
+	for (auto const &point : armAxis(Arm, Foot, out))
+	{
+		if (glm::length(glm::dvec2{point.x, point.z}) >= volume.tubeRadius)
+		{
+			volume.tube.push_back(point);
+		}
+	}
+	if (volume.tube.empty())
+	{
+		volume.tube.push_back(Foot);
+	}
+	// the body as buildLamp() sets it, turned aside and rolled by no more than a few degrees, which is left out
+	glm::dvec3 const upright{0.0, 1.0, 0.0};
+	auto const pitch{radians(Arm.tilt + lampTilt(Lamp, Spec).value_or(Lamp.tiltFrom))};
+	auto const along{out * std::cos(pitch) + upright * std::sin(pitch)};
+	auto const up{glm::cross(along, glm::normalize(glm::cross(upright, out)))};
+	auto const &end{volume.tube.back()};
+	volume.bodyFrom = end - up * (0.5 * Lamp.height);
+	volume.bodyTo = volume.bodyFrom + along * Lamp.length;
+	volume.bodyRadius = 0.5 * std::max(Lamp.width, Lamp.height);
+	return volume;
+}
+
+// the least distance from the polyline to the segment From-To
+double polylineDistance(std::vector<glm::dvec3> const &Line, glm::dvec3 const &From, glm::dvec3 const &To)
+{
+	if (Line.size() == 1)
+	{
+		return segmentDistance(Line.front(), Line.front(), From, To);
+	}
+	auto least{std::numeric_limits<double>::max()};
+	for (std::size_t i = 1; i < Line.size(); ++i)
+	{
+		least = std::min(least, segmentDistance(Line[i - 1], Line[i], From, To));
+	}
+	return least;
+}
+
+// the least distance between the two polylines
+double polylinesDistance(std::vector<glm::dvec3> const &A, std::vector<glm::dvec3> const &B)
+{
+	if (B.size() == 1)
+	{
+		return polylineDistance(A, B.front(), B.front());
+	}
+	auto least{std::numeric_limits<double>::max()};
+	for (std::size_t i = 1; i < B.size(); ++i)
+	{
+		least = std::min(least, polylineDistance(A, B[i - 1], B[i]));
+	}
+	return least;
+}
+
+// the two lamps run into each other: an arm into an arm, a luminaire into a luminaire or into the arm of the other
+bool lampsMeet(LampVolume const &A, LampVolume const &B)
+{
+	return polylinesDistance(A.tube, B.tube) < A.tubeRadius + B.tubeRadius
+	    || segmentDistance(A.bodyFrom, A.bodyTo, B.bodyFrom, B.bodyTo) < A.bodyRadius + B.bodyRadius
+	    || polylineDistance(A.tube, B.bodyFrom, B.bodyTo) < A.tubeRadius + B.bodyRadius
+	    || polylineDistance(B.tube, A.bodyFrom, A.bodyTo) < B.tubeRadius + A.bodyRadius;
+}
+
 } // namespace
 
 PoleSpec Normalized(PoleSpec const &Spec)
@@ -580,7 +752,7 @@ PoleSpec Normalized(PoleSpec const &Spec)
 	return spec;
 }
 
-BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked)
+BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked, ModelThere const &LampModels)
 {
 	auto const spec{Normalized(Asked)};
 	BuiltPole pole;
@@ -619,7 +791,7 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked)
 	{
 		built = buildCrossarm(pole.model, Catalogue, spec.fittingCode, pole);
 	}
-	built = built && buildLamps(Catalogue, spec, *profile, pole) && clearOfGround(Catalogue, spec, pole) && finiteText(pole);
+	built = built && buildLamps(Catalogue, spec, *profile, pole, LampModels) && clearOfGround(Catalogue, spec, pole) && finiteText(pole);
 	if (false == built)
 	{
 		pole.model = t3d::Model{};
@@ -627,6 +799,38 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked)
 		pole.feet.clear();
 	}
 	return pole;
+}
+
+std::optional<std::pair<std::size_t, std::size_t>> LampsClash(Catalog const &Catalogue, PoleSpec const &Spec, BuiltPole const &Pole)
+{
+	auto const spec{Normalized(Spec)};
+	if (spec.lamps.size() != Pole.feet.size())
+	{
+		return std::nullopt;
+	}
+	std::vector<LampVolume> volumes;
+	for (std::size_t i = 0; i < spec.lamps.size(); ++i)
+	{
+		auto const &lamp{spec.lamps[i]};
+		auto const *arm{Catalogue.FindArm(lamp.arm)};
+		auto const *luminaire{Catalogue.FindLuminaire(lamp.luminaire)};
+		if (arm == nullptr || luminaire == nullptr)
+		{
+			return std::nullopt;
+		}
+		volumes.push_back(lampVolume(*arm, *luminaire, lamp, Pole.feet[i]));
+	}
+	for (std::size_t i = 0; i < volumes.size(); ++i)
+	{
+		for (std::size_t j = i + 1; j < volumes.size(); ++j)
+		{
+			if (lampsMeet(volumes[i], volumes[j]))
+			{
+				return std::pair{i, j};
+			}
+		}
+	}
+	return std::nullopt;
 }
 
 std::string ModelName(PoleSpec const &Spec, BuiltPole const &Pole)
@@ -657,10 +861,24 @@ std::string ModelName(PoleSpec const &Spec, BuiltPole const &Pole)
 	return name + std::format("_d{}_{:08x}.t3d", std::lround(Pole.depth * 100.0), hashOf(Pole.model.Text(glm::dvec3{0.0})));
 }
 
-std::optional<glm::dvec3> NearestFixing(std::vector<glm::dvec3> const &Fixings, glm::dvec3 const &Foot, double const Yaw, glm::dvec3 const &Point)
+glm::dmat4 PoleTurn(double const Yaw, glm::dvec2 const &Lean)
 {
-	// turned round the upright as TAnimModel::rotation_scale() turns the instance
-	auto const turn{glm::rotate(glm::dmat4{1.0}, radians(Yaw), glm::dvec3{0.0, 1.0, 0.0})};
+	// in the order TAnimModel::rotation_scale() turns the instance: round y, then x, then z
+	auto turn{glm::rotate(glm::dmat4{1.0}, radians(Yaw), glm::dvec3{0.0, 1.0, 0.0})};
+	if (Lean.x != 0.0)
+	{
+		turn = glm::rotate(turn, radians(Lean.x), glm::dvec3{1.0, 0.0, 0.0});
+	}
+	if (Lean.y != 0.0)
+	{
+		turn = glm::rotate(turn, radians(Lean.y), glm::dvec3{0.0, 0.0, 1.0});
+	}
+	return turn;
+}
+
+std::optional<glm::dvec3> NearestFixing(std::vector<glm::dvec3> const &Fixings, glm::dvec3 const &Foot, double const Yaw, glm::dvec3 const &Point, glm::dvec2 const &Lean)
+{
+	auto const turn{PoleTurn(Yaw, Lean)};
 	std::optional<glm::dvec3> nearest;
 	for (auto const &fixing : Fixings)
 	{

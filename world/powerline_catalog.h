@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 // An entry with check="..." holds a value the source doesn't give (estimated, or measured off a drawing): the editor
 // marks it. Code independent of the rest of the simulator (the standard library only).
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -195,6 +196,13 @@ struct Luminaire
 	// the share of the flux of its lamp the luminaire gives out (light output ratio), for a flux given as the lamp's; none:
 	// the sheet doesn't give it, and the flux is taken as it is
 	std::optional<double> lor;
+	// the model of the scenery the luminaire is drawn with, in models/ without its extension, where the game has it: a
+	// module hung on the end of the arm by its root (p1), turned by (p2) and lighting as light_on(p3) / light_off(p3), as
+	// the street lamps of models/elektryczne/latarnie_cnodax are. Empty: the body is drawn as a box of its size
+	std::string model;
+	std::string skin; // the texture handed to the module as (p4), when it takes one
+	// the colour of its light (0..255), where its lamp isn't of the colour of its colour temperature (mercury: greenish)
+	std::optional<std::array<int, 3>> colour;
 };
 
 enum class PoleFamily
