@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <bit>
 #include <cstdlib>
+#include <format>
 #include <new>
 
 #include <mutex>
@@ -438,17 +439,13 @@ frame_name name_frame(void *Address)
 		{
 			// without the names of the functions of the executable (no -rdynamic): addr2line -f -C -e <file> <offset> tells them
 			std::string file{info.dli_fname};
-			std::ostringstream name;
-			name << file.substr(file.find_last_of('/') + 1) << "+0x" << std::hex << (address - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
-			result.function = name.str();
+			result.function = std::format("{}+0x{:x}", file.substr(file.find_last_of('/') + 1), address - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
 		}
 	}
 #endif
 	if (result.function.empty())
 	{
-		std::ostringstream name;
-		name << "0x" << std::hex << address;
-		result.function = name.str();
+		result.function = std::format("0x{:x}", address);
 	}
 	// the qualified name, without what the demangled names of gcc have around it: the type returned, the parameters
 	auto function{result.function};
