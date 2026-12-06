@@ -534,7 +534,6 @@ bool TController::putOrderCommand( std::string_view const newCommand, double con
             OrderNext( DriverOrder::prepareEngine ); // trzeba odpalić silnik najpierw
         }
         OrderNext( DriverOrder::bank );
-        // if (NewValue1>0) TrainNumber=floor(NewValue1); //i co potem ???
         OrderCheck(); // jeśli jazda pociągowa teraz, to wykonać niezbędne operacje
 
         return true;

@@ -194,12 +194,6 @@ bool physics::Vehicle::WaterPumpSwitchOff(bool State, range_t const Notify)
 bool physics::Vehicle::WaterHeaterBreakerSwitch(bool State, range_t const Notify)
 {
 	using enum Coupling;
-	/*
-	    if( FuelPump.start_type == start::automatic ) {
-	        // automatic fuel pump ignores 'manual' state commands
-	        return false;
-	    }
-	*/
 	bool const initialstate{WaterHeater.breaker};
 
 	WaterHeater.breaker = State;
@@ -216,12 +210,6 @@ bool physics::Vehicle::WaterHeaterBreakerSwitch(bool State, range_t const Notify
 bool physics::Vehicle::WaterHeaterSwitch(bool State, range_t const Notify)
 {
 	using enum Coupling;
-	/*
-	    if( FuelPump.start_type == start::automatic ) {
-	    // automatic fuel pump ignores 'manual' state commands
-	    return false;
-	    }
-	*/
 	bool const initialstate{WaterHeater.is_enabled};
 
 	WaterHeater.is_enabled = State;
@@ -381,14 +369,14 @@ void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment
 		Mw -= dizel_MomentumRetarder(nrotValue * Transmision.Ratio, dt) * Transmision.Ratio * Transmision.Efficiency;
 	Fw = Mw * 2.0 / wheelDiameter / nPoweredAxles;
 	ft = Fw * nPoweredAxles; // sila trakcyjna
-	ft = ft * DirAbsolute; // DirActive*CabActive;
+	ft = ft * DirAbsolute;
 }
 
 // tmp: the revolutions the engine aims at [1/s], see UpdateEngineRevolutions()
 void physics::Vehicle::DieselElectricTractionForce(double tmp)
 {
 	double PosRatio;
-	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute}; //*CabActive*DirActive;
+	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute};
 	auto tempUmax = 0.0;
 	auto tempImax = 0.0;
 	// jazda manewrowa
@@ -1523,7 +1511,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	    while( fuelConsumed >= 0.83 ) {
 	        fuelConsumed = fuelConsumed - 0.83;
 	        fuelQueue.DestroyProductMatching( null, 1 );
-	    }//if
+	    }
 
 	    if( engineon )
 	        temp_turbo = temp_turbo + 0.3 * ( t_pozycja );

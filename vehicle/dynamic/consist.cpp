@@ -214,7 +214,7 @@ TDynamicObject * TDynamicObject::GetFirstDynamic(VehicleEnd const cpl_type, Coup
 int TDynamicObject::DirectionSet(int d)
 { // ustawienie kierunku w składzie (wykonuje AI)
     auto const lastdirection { iDirection };
-    iDirection = d > 0 ? 1 : 0; // d:1=zgodny,-1=przeciwny; iDirection:1=zgodny,0=przeciwny;
+    iDirection = d > 0 ? 1 : 0; // d: 1 zgodny, -1 przeciwny / iDirection: 1 zgodny, 0 przeciwny
 
     if( iDirection != lastdirection ) {
         // direction was flipped, switch recorded servicable platform sides for potentially ongoing load exchange
@@ -423,21 +423,6 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     } // Koniec szukania najbliższego toru z jakimś obiektem.
 
     if( foundobject == nullptr ) { return {}; }
-/*
-    auto const *vehicle { physics };
-    auto const *foundvehicle { foundobject->physics };
-    if( ( false == TestFlag( track->iCategoryFlag, 1 ) )
-     && ( distance > 50.0 ) ) {
-        // Ra: jeśli dwa samochody się mijają na odcinku przed zawrotką, to odległość między nimi nie może być liczona w linii prostej!
-        // NOTE: the distance is approximated, and additionally less accurate for cars heading in opposite direction
-        distance -= ( 0.5 * ( vehicle->Dim.L + foundvehicle->Dim.L ) );
-    }
-    else if( distance < 100.0 ) {
-        // at short distances start to calculate range between couplers directly
-        // odległość do najbliższego pojazdu w linii prostej
-        distance = physics::Vehicle::CouplerDist( vehicle, foundvehicle );
-    }
-*/
     return { foundobject, foundcoupler, distance, true };
 }
 

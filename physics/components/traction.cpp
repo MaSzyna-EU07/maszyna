@@ -670,7 +670,7 @@ void physics::Vehicle::DumbTractionForce(double const PosRatio)
 		{
 			ft = Ftmax * PosRatio;
 		}
-		ft = ft * DirAbsolute; // DirActive*CabActive;
+		ft = ft * DirAbsolute;
 	}
 	else
 	{
@@ -1071,7 +1071,6 @@ void physics::Vehicle::SpeedControlByPosition(double dt)
 			if (NewSCAP != SpeedCtrlValue)
 			{
 				SpeedCtrlValue = NewSCAP;
-				//								SendCtrlToNext(VehicleCommand::speedControl, SpeedCtrlValue, CabActive);
 			}
 		}
 	}

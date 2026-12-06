@@ -887,11 +887,8 @@ void TTrain::OnCommand_compressorenable(TTrain *Train, command_data const &Comma
 
 		// impulse type switch has no effect if there's no power
 		// NOTE: this is most likely setup wrong, but the whole thing is smoke and mirrors anyway
-		//        if( ( Train->occupied->CompSwitchType != "impulse" )
-		//         || ( Train->controlled->Mains ) ) {
 
 		Train->occupied->CompressorSwitch(true);
-		//        }
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
