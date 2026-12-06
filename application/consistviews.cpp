@@ -295,19 +295,20 @@ TDynamicObject *consist_views::update(TCamera &Camera, TDynamicObject *Driven, d
 	}
 	pick(train, Driven);
 	cameraviews::placement place;
+	using enum kind;
 	switch (m_view) {
-	case kind::orbit:
+	case orbit:
 		place = place_orbit(Camera, Seconds);
 		break;
-	case kind::shunting:
+	case shunting:
 		// straight down, the mouse would only tilt it off the train
 		Camera.Angle = {};
 		place = place_shunting(Camera, train, Driven, Seconds);
 		break;
-	case kind::coupling:
+	case coupling:
 		place = place_coupling(Camera, train, Seconds);
 		break;
-	case kind::trackside:
+	case trackside:
 		place = place_trackside(train, Driven);
 		break;
 	}

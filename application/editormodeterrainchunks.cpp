@@ -253,19 +253,22 @@ template <typename ChunkList, typename GoTo> void renderChunkRow(ChunkList &list
 	else
 		ImGui::TextDisabled("-");
 	ImGui::TableSetColumnIndex(column_state);
+	using enum chunk_state;
 	switch (stateOf(row, chunk))
 	{
-	case chunk_state::stored:
+	case stored:
 		ImGui::TextDisabled("%s", STR_C("in the file"));
 		break;
-	case chunk_state::loaded:
+	case loaded:
 		ImGui::TextUnformatted(STR_C("loaded"));
 		break;
-	case chunk_state::edited:
+	case edited:
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "%s", STR_C("changed, not saved"));
 		break;
-	case chunk_state::added:
+	case added:
 		ImGui::TextColored(ImVec4(0.45f, 0.9f, 0.45f, 1.0f), "%s", STR_C("new, not saved"));
+		break;
+	default:
 		break;
 	}
 }
