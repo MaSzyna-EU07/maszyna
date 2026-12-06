@@ -306,3 +306,47 @@ TEST_CASE("eu07m: the sockets the data of the components points at follow a comp
 	CHECK(moved.value[0] == 0);
 	CHECK(eu07m::validate(model).empty());
 }
+
+TEST_CASE("eu07m: a node moved under another parent takes its subtree and the references to the nodes along") {
+	auto model{lamp_model()};
+	// the lamp (1) under the rear node (3): door 1, rear 2, lamp 3
+	std::uint32_t moved{0};
+	REQUIRE(eu07m::move_node(model, 1, 3, moved));
+	CHECK(moved == 3);
+	CHECK(model.string(model.nodes[1].name) == "door");
+	CHECK(model.string(model.nodes[2].name) == "rear");
+	CHECK(model.string(model.nodes[3].name) == "lamp");
+	CHECK(model.nodes[0].subtree_end == 2);
+	CHECK(model.nodes[2].parent == -1);
+	CHECK(model.nodes[2].subtree_end == 4);
+	CHECK(model.nodes[3].parent == 2);
+	// the joint and the track follow the rear node, the light slot the door and the rear node
+	CHECK(model.components[1].target == 2);
+	CHECK(model.clip_tracks[0].node == 2);
+	CHECK(listed_node(model, 0, 0) == 1);
+	CHECK(listed_node(model, 0, 1) == 2);
+	CHECK(eu07m::find_nodes(model, "lamp") == std::vector<std::uint32_t>{3});
+	CHECK(eu07m::validate(model).empty());
+	// and back under the root, as its last child
+	REQUIRE(eu07m::move_node(model, 3, 0, moved));
+	CHECK(moved == 2);
+	CHECK(model.string(model.nodes[2].name) == "lamp");
+	CHECK(model.nodes[0].subtree_end == 3);
+	CHECK(model.nodes[3].subtree_end == 4);
+	CHECK(eu07m::validate(model).empty());
+}
+
+TEST_CASE("eu07m: a node isn't moved under itself") {
+	auto model{lamp_model()};
+	std::uint32_t moved{0};
+	CHECK_FALSE(eu07m::move_node(model, 0, 1, moved));
+	CHECK_FALSE(eu07m::move_node(model, 0, 0, moved));
+	CHECK_FALSE(eu07m::move_node(model, 9, -1, moved));
+	CHECK(model.string(model.nodes[1].name) == "lamp");
+	// a root moved to the end of the roots
+	REQUIRE(eu07m::move_node(model, 0, -1, moved));
+	CHECK(moved == 1);
+	CHECK(model.string(model.nodes[0].name) == "rear");
+	CHECK(model.nodes[1].subtree_end == 4);
+	CHECK(eu07m::validate(model).empty());
+}

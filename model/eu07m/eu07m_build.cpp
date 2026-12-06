@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstring>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <unordered_map>
 
@@ -737,6 +738,62 @@ std::uint32_t insert_node(model &Model, std::int32_t const Parent, node_record N
 	if (false == Model.bounds.empty())
 		compute_bounds(Model);
 	return at;
+}
+
+bool move_node(model &Model, std::uint32_t const Node, std::int32_t const Parent, std::uint32_t &Moved) {
+	auto const count{static_cast<std::uint32_t>(Model.nodes.size())};
+	if ((Node >= count) || (Parent >= static_cast<std::int32_t>(count)) || (Parent < -1))
+		return false;
+	auto const end{Model.nodes[Node].subtree_end};
+	if ((Parent >= static_cast<std::int32_t>(Node)) && (Parent < static_cast<std::int32_t>(end)))
+		return false;
+	// the order of the nodes after it: the others as they were, with the subtree after the last node of the subtree of the parent
+	std::vector<std::uint32_t> order;
+	order.reserve(count);
+	for (std::uint32_t idx = 0; idx < count; ++idx) {
+		if ((idx < Node) || (idx >= end))
+			order.push_back(idx);
+	}
+	auto at{Parent >= 0 ? Model.nodes[Parent].subtree_end : count};
+	if (at > Node)
+		at -= end - Node;
+	std::vector<std::uint32_t> block(end - Node);
+	std::iota(block.begin(), block.end(), Node);
+	order.insert(order.begin() + at, block.begin(), block.end());
+	std::vector<std::uint32_t> place(count);
+	for (std::uint32_t idx = 0; idx < count; ++idx)
+		place[order[idx]] = idx;
+	auto const remap = [&place](std::uint32_t &Index) {
+		if (Index < place.size())
+			Index = place[Index];
+	};
+	std::vector<node_record> nodes(count);
+	for (std::uint32_t idx = 0; idx < count; ++idx) {
+		auto record{Model.nodes[order[idx]]};
+		if (order[idx] == Node)
+			record.parent = Parent;
+		if (record.parent >= 0)
+			record.parent = static_cast<std::int32_t>(place[static_cast<std::size_t>(record.parent)]);
+		record.subtree_end = idx + 1;
+		nodes[idx] = record;
+	}
+	// each subtree ends where the last of the nodes under it does: the children come after their parents
+	for (auto idx{count}; idx-- > 0;) {
+		if (auto const parent{nodes[idx].parent}; parent >= 0)
+			nodes[static_cast<std::size_t>(parent)].subtree_end = std::max(nodes[static_cast<std::size_t>(parent)].subtree_end, nodes[idx].subtree_end);
+	}
+	Model.nodes = std::move(nodes);
+	visit_node_references(Model, remap);
+	for (auto &skin : Model.skins) {
+		if (skin.root >= 0)
+			skin.root = static_cast<std::int32_t>(place[static_cast<std::size_t>(skin.root)]);
+	}
+	if (false == Model.name_index.empty())
+		build_name_index(Model);
+	if (false == Model.bounds.empty())
+		compute_bounds(Model);
+	Moved = place[Node];
+	return true;
 }
 
 bool node_removable(model &Model, std::uint32_t const Node) {

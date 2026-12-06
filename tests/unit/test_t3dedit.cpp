@@ -313,3 +313,35 @@ TEST_CASE("t3d edit: the light level of selfillum as the game takes it") {
 	CHECK(t3d_edit::LightLevel("false") == doctest::Approx(-1.f));
 	CHECK(t3d_edit::LightLevel("0.35") == doctest::Approx(0.35f));
 }
+
+TEST_CASE("t3d edit: an empty point added reads back as a mesh without vertices, under its parent") {
+	auto const document{parsed(lamp)};
+	auto const matrix{glm::translate(glm::mat4{1.f}, glm::vec3{1.f, 2.f, 0.f})};
+	auto const added{t3d_edit::EmptyText("slup", "empty", matrix, document.newline)};
+	auto const end{document.text.size()};
+	auto const again{parsed(applied(lamp, {{{end, end}, document.newline + added}}))};
+	REQUIRE(again.submodels.size() == 3);
+	auto const &record{again.submodels[2]};
+	CHECK(record.complete);
+	CHECK(record.type == "mesh");
+	CHECK(record.name == "empty");
+	CHECK(record.parent == "slup");
+	CHECK(record.look.map == "none");
+	CHECK(record.matrix[3][1] == doctest::Approx(2.f));
+	CHECK(added.ends_with("NumVerts: 0\r\n"));
+}
+
+TEST_CASE("t3d edit: the text of a record copied, with its name and parent changed") {
+	auto const document{parsed(lamp)};
+	auto const &mesh{document.submodels[0]};
+	std::string text;
+	REQUIRE(t3d_edit::RecordText(document.text, mesh, {{mesh.nameSpan, "slup_copy"}, {mesh.parentSpan, "none"}}, document.newline, text));
+	auto const end{document.text.size()};
+	auto const again{parsed(applied(lamp, {{{end, end}, document.newline + text}}))};
+	REQUIRE(again.submodels.size() == 3);
+	CHECK(again.submodels[2].name == "slup_copy");
+	CHECK(again.submodels[2].complete);
+	CHECK(again.submodels[2].points.size() == mesh.points.size());
+	// an edit outside the record isn't put in
+	CHECK_FALSE(t3d_edit::RecordText(document.text, mesh, {{document.submodels[1].nameSpan, "x"}}, document.newline, text));
+}

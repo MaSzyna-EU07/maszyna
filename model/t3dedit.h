@@ -178,6 +178,13 @@ std::vector<Edit> PositionEdits(Submodel const &Record, glm::vec3 const &Offset)
 // the text of a new light point, from its Parent: to the end of its transform, with the line end after it
 std::string LightText(std::string_view Parent, std::string_view Name, glm::mat4 const &Matrix, Light const &Settings, std::string_view Newline);
 
+// the text of a new empty point, a mesh with no vertices which the parts under it hang on, from its Parent: to its NumVerts:, with the
+// line end after it
+std::string EmptyText(std::string_view Parent, std::string_view Name, glm::mat4 const &Matrix, std::string_view Newline);
+// the text of the submodel Record of the file Text with the Edits put in, which are all within its place, and the line end after it;
+// false, and Result untouched, when one of them isn't or two overlap
+bool RecordText(std::string_view Text, Submodel const &Record, std::vector<Edit> Edits, std::string_view Newline, std::string &Result);
+
 // the turn of the axes of the file into those of the scenery (x the other way, y and z swapped), as the game turns the
 // submodels at the top of a model when it loads its text (TSubModel::InitialRotate); it is its own inverse
 glm::mat4 AxesTurn();

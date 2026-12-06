@@ -67,6 +67,10 @@ bool node_removable(model &Model, std::uint32_t Node);
 // primitives, the components and the vertices after them moves back; the data of the components taken out stays unreferenced. the
 // index of the names and the bounds, where the model has them, are built again. false, and nothing changed, when it can't be
 bool remove_node(model &Model, std::uint32_t Node);
+// moves Node with its subtree to the end of the children of Parent (-1: to the end of the roots), keeping the depth-first order: each
+// reference to the nodes moves with them, as insert_node() moves them. false, and nothing changed, when Parent is in the subtree of Node
+// or either is out of range. returns the index of the node then in Moved
+bool move_node(model &Model, std::uint32_t Node, std::int32_t Parent, std::uint32_t &Moved);
 // appends a component of the type aimed at the target, with its data; returns its index. a node or a vertex group without
 // components lists it as its range
 std::uint32_t add_component(model &Model, std::uint32_t Type, target_kind Kind, std::uint32_t Target, std::span<std::byte const> Data);

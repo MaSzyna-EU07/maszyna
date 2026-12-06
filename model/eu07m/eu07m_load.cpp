@@ -795,6 +795,60 @@ TSubModel &TModel3d::AddEditorLight(TSubModel &Parent, std::string const &Name, 
 	return submodel;
 }
 
+namespace {
+
+// the submodel put in as the last child of the parent, as a node added is the last child of its parent in the file
+void link_last(TSubModel &Parent, TSubModel &Submodel) {
+	Submodel.Parent = &Parent;
+	Submodel.Next = nullptr;
+	if (Parent.Child == nullptr) {
+		Parent.Child = &Submodel;
+		return;
+	}
+	auto *last{Parent.Child};
+	while (last->Next != nullptr)
+		last = last->Next;
+	last->Next = &Submodel;
+}
+
+} // namespace
+
+TSubModel &TModel3d::AddEditorEmpty(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local) {
+	auto &submodel{*m_editorsubmodels.emplace_back(std::make_unique<TSubModel>())};
+	// a mesh as the text has it, with nothing to draw; the model keeps it, so it isn't freed with the submodel it hangs on (0x200)
+	submodel.eType = GL_TRIANGLES;
+	submodel.iFlags = 0x10;
+	submodel.pName = Name;
+	link_last(Parent, submodel);
+	SetEditorTransform(submodel, Local);
+	return submodel;
+}
+
+TSubModel &TModel3d::AddEditorCopy(TSubModel &Parent, TSubModel const &Source, std::string const &Name, glm::mat4 const &Local) {
+	auto &submodel{*m_editorsubmodels.emplace_back(std::make_unique<TSubModel>(Source))};
+	// kept by the model: it doesn't free the submodels linked to it nor its matrix (0x200), and has its own place in the tree
+	submodel.iFlags &= ~0x0200u;
+	submodel.Child = nullptr;
+	submodel.fMatrix = nullptr;
+	submodel.mAnimMatrix.reset();
+	submodel.m_letters.clear();
+	submodel.m_lettersready = false;
+	submodel.m_textlayouts.clear();
+	submodel.pName = Name;
+	// a geometry of its own, so that a change of the vertices of one of them leaves the other; one the renderer doesn't keep is shared
+	if (Source.m_geometry.handle != 0) {
+		gfx::vertex_array vertices{GfxRenderer->Vertices(Source.m_geometry.handle)};
+		if (false == vertices.empty()) {
+			gfx::index_array indices{GfxRenderer->Indices(Source.m_geometry.handle)};
+			gfx::userdata_array userdata{Source.Userdata};
+			submodel.m_geometry.handle = GfxRenderer->Insert(indices, vertices, userdata, m_geometrybank, Source.eType < TP_ROTATOR ? Source.eType : GL_POINTS);
+		}
+	}
+	link_last(Parent, submodel);
+	SetEditorTransform(submodel, Local);
+	return submodel;
+}
+
 void TModel3d::SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local) {
 	if (Submodel.fMatrix == nullptr)
 		Submodel.fMatrix = m_editormatrices.emplace_back(std::make_unique<float4x4>()).get();

@@ -424,6 +424,12 @@ public:
 	// for the editor, which shows a change of an EU07M file on the model at once. a new submodel of a light, the last child of
 	// Parent, placed by Local in its space and kept by the model
 	TSubModel &AddEditorLight(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local, std::uint32_t Flags, eu07m::payload::light const &Light);
+	// for the editor: a new empty submodel, a mesh with no vertices which the parts under it hang on, the last child of Parent, placed by
+	// Local in its space and kept by the model
+	TSubModel &AddEditorEmpty(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local);
+	// for the editor: a new submodel made as Source is, with a copy of its geometry of its own, the last child of Parent, placed by Local
+	// in its space and kept by the model; what hangs on Source isn't copied with it
+	TSubModel &AddEditorCopy(TSubModel &Parent, TSubModel const &Source, std::string const &Name, glm::mat4 const &Local);
 	// the transform of the submodel in the space of its parent; a submodel without one of its own gets one, kept by the model
 	void SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local);
 	// the squared distances from which and up to which the submodel is drawn; 0 as the upper one is the default of a submodel

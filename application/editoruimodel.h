@@ -122,6 +122,21 @@ class eu07m_model_panel
 	bool select_node(std::string_view Name);
 	// the first node of the name picked too, as a Ctrl+click picks it; false when it isn't picked then (the self-test of the editor)
 	bool PickTooForTest(std::string_view Name);
+	// an empty point added under the part picked, or the part copied, as the buttons do; the name of the new part, none when it can't
+	// be (the self-test of the editor)
+	std::optional<std::string> EmptyForTest();
+	std::optional<std::string> CopyForTest();
+	// the part picked hung on the first part of the name, as a drop in the list does; false when it can't be (the self-test of the editor)
+	bool ParentForTest(std::string_view Name);
+	// the pivot of the part picked put at the origin of the first part of the name, as a drop on the pivot does (the self-test)
+	bool PivotToForTest(std::string_view Name);
+	// the parts as the model held and the game have them: each with what it hangs on in both (the self-test of the editor)
+	std::string TreeForTest() const;
+	// the texts Save would write, each with the name of its file from the folder of the game; none when it can't (the self-test of the
+	// editor)
+	std::optional<std::vector<std::pair<std::string, std::string>>> SavedTextsForTest();
+	// the message of the window (the self-test of the editor)
+	std::string const &MessageForTest() const { return m_message; }
 	// the light sources picked, each with its name and brightness (the self-test of the editor)
 	std::string LightsPickedForTest() const;
 	// a light added in the middle of the part picked, as a click there adds it (the self-test of the editor)
@@ -196,13 +211,20 @@ class eu07m_model_panel
 		{
 			none,
 			added,
-			removed
+			removed,
+			moved
 		};
 		kind what{kind::none};
 		std::uint32_t index{0}; // of the node
 		TSubModel *submodel{nullptr};
 		TSubModel *parent{nullptr};
 		TSubModel *previous{nullptr}; // the child of the parent before it, none when it's the first
+		std::vector<TSubModel *> subtree; // added: the submodels of the nodes from index on, the first one linked; empty for it alone
+		// moved: the parent it hangs on after the move and the child before it there, the submodels of the nodes before and after
+		TSubModel *movedParent{nullptr};
+		TSubModel *movedPrevious{nullptr};
+		std::vector<TSubModel *> before;
+		std::vector<TSubModel *> after;
 	};
 	// how a submodel of the model the game has stands in the .t3d, as it was when the file was read or written last
 	struct T3dLink
@@ -213,6 +235,11 @@ class eu07m_model_panel
 		bool turned{false}; // its transform is in the axes of the scenery where the file has those of the model (t3d_edit::AxesTurn)
 		bool axesKnown{true}; // whether it is turned is known: the parts above it are written in the file, or don't pass the turn on
 		bool turnsChildren{false}; // the game turned its children when it loaded the text
+		TSubModel const *parent{nullptr}; // it hung on then; none at the top
+		// the vertices of the part as the game has them made of those of its file (game = space * file): the game turns the axes of
+		// the whole model once, into the vertices of the parts with no transform and into the transforms of the others, and may put a
+		// transform into the vertices; none when the file of a part above it isn't known
+		std::optional<glm::mat4> space;
 		glm::mat4 local{1.f}; // its transform in its parent as the game had it then
 		float rangeMinSq{0.f};
 		float rangeMaxSq{0.f};
@@ -244,7 +271,52 @@ class eu07m_model_panel
 	void readIncludes(std::size_t File, int Depth);
 	// the changes of the node written as edits of the text of its file (Edits by the files of t3dFiles), or the text of a light added
 	// to the .t3d of the model; false with Fault when it can't be
-	bool nodeEdits(std::uint32_t Node, std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Appended, std::string &Fault) const;
+	bool nodeEdits(std::uint32_t Node, std::vector<bool> const &Relocated, std::vector<std::vector<t3d_edit::Edit>> &Edits, std::vector<std::string> &Appended, std::string &Fault) const;
+	// the edits of the record of the node in its file which make it as the node is now: its place, range, light, pivot and, for a copy,
+	// its look, name and parent; false with Fault when they can't be
+	bool recordEdits(std::uint32_t Node, T3dLink const &Link, t3d_edit::Submodel const &Record, bool Copy, std::vector<t3d_edit::Edit> &Changes, std::string &Fault) const;
+	// the text of a light or an empty point added here, appended; false with Fault when it can't be written
+	bool addedText(std::uint32_t Node, std::string &Appended, std::string &Fault) const;
+	// the text of a copy made here: that of the record of the part copied with the changes, appended
+	bool copyText(std::uint32_t Node, TSubModel const *Source, std::string &Appended, std::string &Fault) const;
+	// the record with the changes within it appended, the changes outside it put in Outside
+	bool appendRecord(t3d_edit::Document const &File, t3d_edit::Submodel const &Record, std::vector<t3d_edit::Edit> Changes, std::vector<t3d_edit::Edit> &Outside, std::string &Appended,
+	                  std::string &Fault) const;
+	// the nodes whose records are written again at the end of the .t3d: those hung on a part the file writes after them, with the parts
+	// under them
+	std::vector<bool> relocations() const;
+	// the part hangs on another part than when its file was read or written last
+	bool reparented(std::uint32_t Node) const;
+	// the parent: of the parts hung on another one, which stay where they are in the file
+	void parentEdits(std::vector<bool> const &Relocated, std::vector<std::vector<t3d_edit::Edit>> &Edits) const;
+	// the texts Save writes, the files of t3dFiles with their edits; false with the message saying why when they can't be made
+	bool savedTexts(std::vector<std::pair<std::size_t, std::string>> &Written);
+	// how the text writes the part: its own record, or for a copy made here that of the part copied; none when no file read has it
+	T3dLink const *textLink(std::uint32_t Node) const;
+	// an empty point added here, not yet written
+	bool addedEmpty(std::uint32_t Node) const;
+	// the space of the vertices of the part (T3dLink::space): that of its record, of the part copied, or none for a part added here
+	// with no vertices; none when it isn't known
+	std::optional<glm::mat4> vertexSpace(std::uint32_t Node) const;
+	// the transform the file is to have for the part to be where it is now under its parent: written whole, for a part hung on
+	// another one, copied or added; none when the space of either isn't known
+	std::optional<glm::mat4> fileMatrix(std::uint32_t Node) const;
+	// a name no part of the model has: the one given, or it with a number after it
+	std::string freeName(std::string const &Base) const;
+	// what the part picked hangs on, the empty point added under it, the copy of it: in the inspector
+	void renderTree(std::uint32_t Index);
+	void renderParent(std::uint32_t Index);
+	// why the part can't be hung on Parent or copied; none when it can be
+	std::optional<std::string> moveFault(std::uint32_t Node, std::uint32_t Parent) const;
+	std::optional<std::string> copyFault(std::uint32_t Node) const;
+	// the part hung on Parent where it is in the world, the empty point added under the part, the part copied with what hangs on it
+	bool reparentNode(std::uint32_t Node, std::uint32_t Parent);
+	std::optional<std::uint32_t> addEmpty(std::uint32_t Parent);
+	std::optional<std::uint32_t> copyPart(std::uint32_t Node);
+	// the pivot of the part put at the origin of the other part
+	bool pivotTo(std::uint32_t Node, std::uint32_t Other);
+	// a node of the list of all the parts dragged, and dropped on another one
+	void treeDragDrop(std::uint32_t Index);
 	// the edits which take out the parts taken out since the files were written; false with Fault when one of them isn't in them
 	bool removedEdits(std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Fault) const;
 	// the file of t3dFiles which writes the part; none when no file read has it
@@ -283,7 +355,6 @@ class eu07m_model_panel
 	void renderPreview(std::optional<std::uint32_t> Picked);
 	void renderChanges(std::optional<std::uint32_t> Picked);
 	void renderHolds(TSubModel const &Target);
-	void renderLampDefault();
 	void render_lights_page();
 	void render_parts_page() const;
 	void render_elements_page();
@@ -458,6 +529,8 @@ class eu07m_model_panel
 	std::unordered_map<TSubModel const *, glm::vec3> savedPivots;
 	std::unordered_map<TSubModel const *, t3d_edit::Look> looks; // of the parts changed here; the others are as their files have them
 	std::unordered_map<TSubModel const *, std::string> names; // of the parts renamed here
+	std::unordered_map<TSubModel const *, TSubModel const *> copies; // the parts copied here, not yet written, and the parts they're copies of
+	std::optional<std::pair<std::uint32_t, std::uint32_t>> dropped; // a part dropped on another one in the list: to be hung on it
 	std::string typedName;
 	std::string typedMap;
 	std::int64_t typedFor{-1}; // the node typedName and typedMap are of

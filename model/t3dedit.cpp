@@ -887,6 +887,47 @@ std::string LightText(std::string_view const Parent, std::string_view const Name
 	return text;
 }
 
+std::string EmptyText(std::string_view const Parent, std::string_view const Name, glm::mat4 const &Matrix, std::string_view const Newline)
+{
+	std::string text;
+	text += std::format("Parent: {}{}Type: Mesh{}Name: {}{}Anim: false{}", Parent, Newline, Newline, Name, Newline, Newline);
+	text += std::format("Ambient: 255 255 255{}Diffuse: 255 255 255{}Specular: 0 0 0{}SelfIllum: false{}", Newline, Newline, Newline, Newline);
+	text += std::format("Wire: false{}WireSize: 1{}Opacity: 100{}Map: none{}", Newline, Newline, Newline, Newline);
+	text += std::format("MaxDistance: -1{}MinDistance: 0{}Transform:{}", Newline, Newline, Newline);
+	text += MatrixText(Matrix, Newline);
+	text += std::format("NumVerts: 0{}", Newline);
+	return text;
+}
+
+bool RecordText(std::string_view const Text, Submodel const &Record, std::vector<Edit> Edits, std::string_view const Newline, std::string &Result)
+{
+	auto const &whole{Record.whole};
+	if ((whole.end < whole.begin) || (whole.end > Text.size()))
+	{
+		return false;
+	}
+	for (auto &edit : Edits)
+	{
+		if ((edit.where.begin < whole.begin) || (edit.where.end > whole.end))
+		{
+			return false;
+		}
+		edit.where.begin -= whole.begin;
+		edit.where.end -= whole.begin;
+	}
+	std::string text;
+	if (false == Apply(Text.substr(whole.begin, whole.end - whole.begin), std::move(Edits), text))
+	{
+		return false;
+	}
+	if (false == text.ends_with('\n'))
+	{
+		text += Newline;
+	}
+	Result = std::move(text);
+	return true;
+}
+
 glm::mat4 AxesTurn()
 {
 	return glm::mat4{{-1.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 1.f}};

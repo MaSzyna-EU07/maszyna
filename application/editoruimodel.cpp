@@ -917,10 +917,18 @@ bool different(glm::mat4 const &Left, glm::mat4 const &Right)
 
 // the 16 numbers of the transform of the submodel moved by Change, a change in the space of its parent as the game has it. the
 // game has that space turned (Turned) where the file has the axes of the model; false when a number comes out as none
+// the 16 numbers of the transform of the submodel made those of Matrix; false when a number comes out as none
+bool matrix_edits(t3d_edit::Submodel const &Record, glm::mat4 const &Matrix, std::vector<t3d_edit::Edit> &Edits);
+
 bool transform_edits(t3d_edit::Submodel const &Record, bool const Turned, glm::mat4 const &Change, std::vector<t3d_edit::Edit> &Edits)
 {
 	auto const turn{Turned ? t3d_edit::AxesTurn() : glm::mat4{1.f}};
-	auto const matrix{turn * Change * turn * Record.matrix};
+	return matrix_edits(Record, turn * Change * turn * Record.matrix, Edits);
+}
+
+bool matrix_edits(t3d_edit::Submodel const &Record, glm::mat4 const &Matrix, std::vector<t3d_edit::Edit> &Edits)
+{
+	auto const &matrix{Matrix};
 	// the numbers in the order of the file, column by column as glm holds them
 	auto const element{[](glm::mat4 const &Matrix, std::size_t const Index) { return Matrix[static_cast<glm::length_t>(Index / 4)][static_cast<glm::length_t>(Index % 4)]; }};
 	if (false == std::ranges::all_of(std::views::iota(std::size_t{0}, std::size_t{16}), [&](std::size_t const Index) { return std::isfinite(element(matrix, Index)); }))
@@ -1041,6 +1049,56 @@ void shift_mesh(eu07m::model &Model, std::uint32_t const Node, glm::vec3 const &
 			}
 		}
 	}
+}
+
+// a mesh of its own for the node, drawing what Mesh draws: its primitives copied, their vertices and indices shared
+std::int32_t duplicate_mesh(eu07m::model &Model, std::int32_t const Mesh, std::uint32_t const Node)
+{
+	auto record{Model.meshes[static_cast<std::size_t>(Mesh)]};
+	auto const first{static_cast<std::uint32_t>(Model.primitives.size())};
+	for (std::uint32_t idx = 0; idx < record.primitive_count; ++idx)
+	{
+		auto primitive{Model.primitives[std::size_t{record.primitive_first} + idx]};
+		primitive.node = Node;
+		Model.primitives.push_back(primitive);
+	}
+	record.primitive_first = first;
+	Model.meshes.push_back(record);
+	return static_cast<std::int32_t>(Model.meshes.size() - 1);
+}
+
+// the last child of the submodel, none when it has none
+TSubModel *last_child(TSubModel const &Parent)
+{
+	auto *child{Parent.Child};
+	while ((child != nullptr) && (child->Next != nullptr))
+	{
+		child = child->Next;
+	}
+	return child;
+}
+
+// the edits within a place taken out, and all but the last of those at the same place, left out: a part taken out or written again
+// elsewhere takes the changes of its text along, and the parent: of a part hung on another one is the one written last
+void tidy(std::vector<t3d_edit::Edit> &Edits)
+{
+	std::vector<t3d_edit::Edit> kept;
+	for (std::size_t idx = 0; idx < Edits.size(); ++idx)
+	{
+		auto const &edit{Edits[idx]};
+		auto const within = [&edit](t3d_edit::Edit const &Other) {
+			return (&Other != &edit) && Other.text.empty() && (Other.where.begin < Other.where.end) && (Other.where.begin <= edit.where.begin) && (edit.where.end <= Other.where.end) &&
+			       (edit.where.begin < Other.where.end) && ((Other.where.begin != edit.where.begin) || (Other.where.end != edit.where.end));
+		};
+		auto const later{std::any_of(Edits.begin() + static_cast<std::ptrdiff_t>(idx) + 1, Edits.end(),
+		                             [&edit](t3d_edit::Edit const &Other) { return (Other.where.begin == edit.where.begin) && (Other.where.end == edit.where.end); })};
+		if (later || std::ranges::any_of(Edits, within))
+		{
+			continue;
+		}
+		kept.push_back(edit);
+	}
+	Edits = std::move(kept);
 }
 
 glm::vec3 shift_of(std::unordered_map<TSubModel const *, glm::vec3> const &Shifts, TSubModel const *Part)
@@ -1235,6 +1293,8 @@ void eu07m_model_panel::open(target const &Target)
 	savedPivots.clear();
 	looks.clear();
 	names.clear();
+	copies.clear();
+	dropped.reset();
 	typedFor = -1;
 	auto *source{Target.instance != nullptr ? Target.instance->pModel : vehicle_model(Target.vehicle, Target.part)};
 	if (source != nullptr)
@@ -1339,6 +1399,10 @@ void eu07m_model_panel::linkText(bool const Keep)
 	}
 	auto previous{std::move(t3dLinks)};
 	t3dLinks.clear();
+	// the places of the parts in the model as the game has them and as the files write them, the parents first; the node without a
+	// name the game puts above the parts of a vehicle is at the top of the file
+	auto const world{eu07m::model_transforms(m_model)};
+	std::vector<std::optional<glm::mat4>> written(m_model.nodes.size());
 	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
 	{
 		auto const *submodel{m_submodels[idx]};
@@ -1363,6 +1427,25 @@ void eu07m_model_panel::linkText(bool const Keep)
 			linkAxes(idx, link);
 		}
 		link.local = eu07m::local_transform(m_model, idx);
+		auto const parent{m_model.nodes[idx].parent};
+		link.parent = parent >= 0 ? m_submodels[static_cast<std::size_t>(parent)] : nullptr;
+		auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}};
+		if (link.record.has_value() && above.has_value())
+		{
+			written[idx] = *above * t3dFiles[link.file].text.submodels[*link.record].matrix;
+		}
+		else if ((parent < 0) && m_model.string(m_model.nodes[idx].name).empty())
+		{
+			written[idx] = glm::mat4{1.f};
+		}
+		if (auto const kept{previous.find(submodel)}; Keep && (kept != previous.end()) && kept->second.space.has_value())
+		{
+			link.space = kept->second.space;
+		}
+		else if (written[idx].has_value())
+		{
+			link.space = glm::inverse(world[idx]) * t3d_edit::AxesTurn() * *written[idx];
+		}
 		link.rangeMinSq = m_model.nodes[idx].range_min_sq;
 		link.rangeMaxSq = m_model.nodes[idx].range_max_sq;
 		link.light = lightPayload(idx);
@@ -1867,6 +1950,11 @@ void eu07m_model_panel::render_elements_page()
 			render_tree_node(idx);
 		}
 		ImGui::EndChild();
+		// a part dropped on another one hangs on it, once the tree is drawn
+		if (auto const drop{std::exchange(dropped, std::nullopt)}; drop.has_value())
+		{
+			reparentNode(drop->first, drop->second);
+		}
 		return;
 	}
 	// what is looked for: the parts of the name, as a list
@@ -1924,6 +2012,7 @@ void eu07m_model_panel::render_tree_node(std::uint32_t const Index)
 	{
 		clicked(Index);
 	}
+	treeDragDrop(Index);
 	if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 	{
 		fly_to(Index);
@@ -2020,7 +2109,6 @@ void eu07m_model_panel::renderChanges(std::optional<std::uint32_t> const Picked)
 	{
 		return;
 	}
-	renderLampDefault();
 	if (false == Picked.has_value())
 	{
 		hint(STR_C("Click a part of the model in the view, or pick one in the list above, to change it here."));
@@ -2052,6 +2140,7 @@ void eu07m_model_panel::renderChanges(std::optional<std::uint32_t> const Picked)
 		renderLook(index);
 	}
 	render_place(index);
+	renderTree(index);
 	render_remove(index, light.has_value());
 }
 
@@ -2766,7 +2855,7 @@ void eu07m_model_panel::restore(snapshot const &Snapshot)
 		m_model.clips = Snapshot.clips;
 	}
 	// the places and the ranges changed shown on the model the game has; a change of the tree changes nothing else
-	if ((before.size() == m_model.nodes.size()) && (m_source != nullptr))
+	if ((before.size() == m_model.nodes.size()) && (m_source != nullptr) && (Snapshot.change.what != tree_change::kind::moved))
 	{
 		for (std::uint32_t idx = 0; idx < before.size(); ++idx)
 		{
@@ -2803,6 +2892,23 @@ void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward
 	{
 		return;
 	}
+	if (Change.what == tree_change::kind::moved)
+	{
+		// hung back where it was, or again where it was moved: the model held has its nodes in the order of then already
+		m_submodels = Forward ? Change.after : Change.before;
+		m_source->UnlinkEditorSubmodel(*Change.submodel);
+		m_source->LinkEditorSubmodel(*Change.submodel, Forward ? *Change.movedParent : *Change.parent, Forward ? Change.movedPrevious : Change.previous);
+		auto const index{static_cast<std::uint32_t>(std::ranges::find(m_submodels, Change.submodel) - m_submodels.begin())};
+		m_source->SetEditorTransform(*Change.submodel, eu07m::local_transform(m_model, index));
+		m_boxes.clear();
+		for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+		{
+			m_boxes.push_back(node_box(m_model, idx));
+		}
+		m_together.clear();
+		m_pick_after = index;
+		return;
+	}
 	// a light added is taken out again when the change is taken back, one taken out is put back
 	if ((Change.what == tree_change::kind::added) == Forward)
 	{
@@ -2812,19 +2918,24 @@ void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward
 		}
 		m_source->LinkEditorSubmodel(*Change.submodel, *Change.parent, Change.previous);
 		m_together.clear();
-		m_submodels.insert(m_submodels.begin() + Change.index, Change.submodel);
-		m_boxes.insert(m_boxes.begin() + Change.index, node_box(m_model, Change.index));
+		auto const parts{Change.subtree.empty() ? std::vector<TSubModel *>{Change.submodel} : Change.subtree};
+		m_submodels.insert(m_submodels.begin() + Change.index, parts.begin(), parts.end());
+		for (std::uint32_t idx = 0; idx < parts.size(); ++idx)
+		{
+			m_boxes.insert(m_boxes.begin() + Change.index + idx, node_box(m_model, Change.index + idx));
+		}
 		// the part back is picked again, as it was when it was taken out
 		m_pick_after = Change.index;
 		return;
 	}
-	if (Change.index >= m_submodels.size())
+	auto const count{std::max<std::size_t>(Change.subtree.size(), 1)};
+	if (Change.index + count > m_submodels.size())
 	{
 		return;
 	}
 	m_source->UnlinkEditorSubmodel(*Change.submodel);
-	m_submodels.erase(m_submodels.begin() + Change.index);
-	m_boxes.erase(m_boxes.begin() + Change.index);
+	m_submodels.erase(m_submodels.begin() + Change.index, m_submodels.begin() + Change.index + static_cast<std::ptrdiff_t>(count));
+	m_boxes.erase(m_boxes.begin() + Change.index, m_boxes.begin() + Change.index + static_cast<std::ptrdiff_t>(count));
 	m_together.clear();
 	if (m_selected == static_cast<std::int64_t>(Change.index))
 	{
@@ -2950,6 +3061,423 @@ void eu07m_model_panel::add_light(std::uint32_t const Parent, glm::vec3 const &P
 	select(index);
 	m_scrolltoselected = true;
 	m_message = std::vformat(STR("Added the light {}. Drag the arrows in the view to move it"), std::make_format_args(name));
+}
+
+std::optional<std::string> eu07m_model_panel::moveFault(std::uint32_t const Node, std::uint32_t const Parent) const
+{
+	auto const count{m_model.nodes.size()};
+	if ((Node >= count) || (Parent >= count) || (m_submodels.size() != count) || (m_source == nullptr))
+	{
+		return std::string{STR("This part can't be hung there")};
+	}
+	auto const &node{m_model.nodes[Node]};
+	if ((node.parent < 0) || (m_submodels[Node]->Parent == nullptr))
+	{
+		return std::string{STR("The parts at the top of the model stay there")};
+	}
+	if (node.parent == static_cast<std::int32_t>(Parent))
+	{
+		return std::string{STR("It hangs on that part already")};
+	}
+	if ((Parent >= Node) && (Parent < node.subtree_end))
+	{
+		return std::string{STR("A part can't hang on itself, nor on a part under it")};
+	}
+	if (false == canHoldLight(Parent))
+	{
+		return std::string{STR("The file can't name that part as the one this part hangs on: another part has its name, or it isn't written in the files read")};
+	}
+	if (false == writable(Node))
+	{
+		return std::string{STR("This part can't be changed here: another part of the model has the same name, or the file it comes from can't be read.")};
+	}
+	// written again with the parts under it at the end of its file, when the part it hangs on comes after it there: a part of a file the
+	// .t3d includes stays in that file, under a part of it
+	auto const own{t3dLinks.find(m_submodels[Node])};
+	auto const file{own != t3dLinks.end() ? own->second.file : std::size_t{0}};
+	auto const outside{std::any_of(m_submodels.begin() + Node, m_submodels.begin() + node.subtree_end, [this, file](TSubModel const *Part) {
+		auto const found{t3dLinks.find(Part)};
+		return (found != t3dLinks.end()) && ((false == found->second.record.has_value()) || (found->second.file != file));
+	})};
+	auto const holder{t3dLinks.find(m_submodels[Parent])};
+	if (outside || ((file != 0) && ((holder == t3dLinks.end()) || (holder->second.file != file))))
+	{
+		return std::string{STR("This part, or a part under it, is written in a file the .t3d includes: it can hang only on a part of that file")};
+	}
+	// its matrix is written whole: the axes of its file and of that of the new parent are to be known
+	if ((false == vertexSpace(Node).has_value()) || (false == vertexSpace(Parent).has_value()))
+	{
+		return std::string{STR("The file writes the place of this part so that it can't be hung on that part")};
+	}
+	auto const world{eu07m::model_transforms(m_model)};
+	if (auto record{node}; false == eu07m::set_transform(record, glm::inverse(world[Parent]) * world[Node]))
+	{
+		return std::string{STR("This part is placed in a way this window doesn't change")};
+	}
+	return std::nullopt;
+}
+
+std::optional<std::string> eu07m_model_panel::copyFault(std::uint32_t const Node) const
+{
+	if ((Node >= m_model.nodes.size()) || (m_submodels.size() != m_model.nodes.size()) || (m_source == nullptr))
+	{
+		return std::string{STR("This part can't be copied")};
+	}
+	auto const &node{m_model.nodes[Node]};
+	if ((node.parent < 0) || (false == canHoldLight(static_cast<std::uint32_t>(node.parent))))
+	{
+		return std::string{STR("The file can't name the part this one hangs on, so a copy of it can't be written beside it")};
+	}
+	for (auto idx{Node}; idx < node.subtree_end; ++idx)
+	{
+		auto const *part{m_submodels[idx]};
+		auto const found{t3dLinks.find(part)};
+		if ((found == t3dLinks.end()) || (false == found->second.record.has_value()) || (false == found->second.axesKnown) ||
+		    (glm::length(shift_of(pivotShift, part) - shift_of(savedPivots, part)) > 0.f))
+		{
+			return std::string{STR("Save first: a part added here, or one whose pivot was moved, can't be copied yet")};
+		}
+		// the text of a file included with parameters has them in place of its values, which the .t3d of the model wouldn't fill in
+		auto const &whole{t3dFiles[found->second.file].text.submodels[*found->second.record].whole};
+		if (std::string_view{t3dFiles[found->second.file].text.text}.substr(whole.begin, whole.end - whole.begin).find("(p") != std::string_view::npos)
+		{
+			return std::string{STR("A part of a file included with parameters can't be copied")};
+		}
+		auto const &record{m_model.nodes[idx]};
+		if (false == found->second.space.has_value())
+		{
+			return std::string{STR("The file writes the place of this part so that it can't be hung on that part")};
+		}
+		if (auto copy{record}; ((record.flags & eu07m::node_flags::matrix) != 0) && (false == eu07m::set_transform(copy, eu07m::local_transform(m_model, idx))))
+		{
+			return std::string{STR("This part is placed in a way this window doesn't change")};
+		}
+	}
+	return std::nullopt;
+}
+
+bool eu07m_model_panel::reparentNode(std::uint32_t const Node, std::uint32_t const Parent)
+{
+	if (auto const fault{moveFault(Node, Parent)}; fault.has_value())
+	{
+		m_message = *fault;
+		return false;
+	}
+	restPoses();
+	auto const world{eu07m::model_transforms(m_model)};
+	auto const local{glm::inverse(world[Parent]) * world[Node]};
+	auto before{take(true)};
+	auto const nodes{m_model.nodes};
+	auto const order{m_submodels};
+	std::uint32_t moved{0};
+	if (false == eu07m::move_node(m_model, Node, static_cast<std::int32_t>(Parent), moved))
+	{
+		return false;
+	}
+	auto &record{m_model.nodes[moved]};
+	record.flags &= ~(eu07m::node_flags::matrix | eu07m::node_flags::no_transform);
+	eu07m::set_transform(record, local);
+	// the submodels in the order the nodes are in now: the subtree after the last of the parts under the new parent
+	std::vector<TSubModel *> block(m_submodels.begin() + Node, m_submodels.begin() + nodes[Node].subtree_end);
+	m_submodels.erase(m_submodels.begin() + Node, m_submodels.begin() + nodes[Node].subtree_end);
+	m_submodels.insert(m_submodels.begin() + moved, block.begin(), block.end());
+	m_boxes.clear();
+	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+	{
+		m_boxes.push_back(node_box(m_model, idx));
+	}
+	// on the model the game has: the last child of the new parent, where it is in the world
+	auto *part{m_submodels[moved]};
+	auto *parent{m_submodels[static_cast<std::size_t>(record.parent)]};
+	before.change.what = tree_change::kind::moved;
+	before.change.index = moved;
+	before.change.submodel = part;
+	before.change.parent = part->Parent;
+	before.change.previous = m_source->UnlinkEditorSubmodel(*part);
+	before.change.movedParent = parent;
+	before.change.movedPrevious = last_child(*parent);
+	before.change.before = order;
+	before.change.after = m_submodels;
+	m_source->LinkEditorSubmodel(*part, *parent, before.change.movedPrevious);
+	m_source->SetEditorTransform(*part, local);
+	push_change(std::move(before));
+	m_before = take(false);
+	select(moved);
+	m_scrolltoselected = true;
+	auto const name{part_name(moved)};
+	auto const holder{part_name(static_cast<std::uint32_t>(record.parent))};
+	m_message = std::vformat(STR("{} hangs on {} now, where it was. Ctrl+Z takes it back"), std::make_format_args(name, holder));
+	return true;
+}
+
+std::optional<std::uint32_t> eu07m_model_panel::addEmpty(std::uint32_t const Parent)
+{
+	auto *parent{submodel(Parent)};
+	if ((parent == nullptr) || (m_source == nullptr) || (false == canHoldLight(Parent)))
+	{
+		return std::nullopt;
+	}
+	restPoses();
+	auto before{take(true)};
+	auto const name{freeName("empty")};
+	eu07m::node_record node;
+	node.name = m_model.intern(name);
+	auto const index{eu07m::insert_node(m_model, static_cast<std::int32_t>(Parent), node)};
+	before.change.previous = last_child(*parent);
+	auto &added{m_source->AddEditorEmpty(*parent, name, eu07m::local_transform(m_model, index))};
+	m_submodels.insert(m_submodels.begin() + index, &added);
+	m_boxes.insert(m_boxes.begin() + index, std::nullopt);
+	before.change.what = tree_change::kind::added;
+	before.change.index = index;
+	before.change.submodel = &added;
+	before.change.parent = parent;
+	push_change(std::move(before));
+	m_before = take(false);
+	select(index);
+	m_scrolltoselected = true;
+	m_message = std::vformat(STR("Added the empty point {}. Drag parts onto it in the list to hang them on it"), std::make_format_args(name));
+	return index;
+}
+
+std::optional<std::uint32_t> eu07m_model_panel::copyPart(std::uint32_t const Node)
+{
+	if (auto const fault{copyFault(Node)}; fault.has_value())
+	{
+		m_message = *fault;
+		return std::nullopt;
+	}
+	restPoses();
+	auto before{take(true)};
+	auto const end{m_model.nodes[Node].subtree_end};
+	auto const parent{m_model.nodes[Node].parent};
+	auto *holder{m_submodels[static_cast<std::size_t>(parent)]};
+	before.change.previous = last_child(*holder);
+	// the copies go after the parts copied, under the same parent: the nodes copied keep their places
+	std::unordered_map<std::uint32_t, std::uint32_t> made;
+	std::vector<TSubModel *> parts;
+	for (auto idx{Node}; idx < end; ++idx)
+	{
+		auto const above{idx == Node ? parent : static_cast<std::int32_t>(made.at(static_cast<std::uint32_t>(m_model.nodes[idx].parent)))};
+		auto const local{eu07m::local_transform(m_model, idx)};
+		auto const name{freeName(nameOf(idx) + "_copy")};
+		auto record{m_model.nodes[idx]};
+		record.name = m_model.intern(name);
+		record.component_first = 0;
+		record.component_count = 0;
+		record.flags &= ~(eu07m::node_flags::matrix | eu07m::node_flags::no_transform);
+		eu07m::set_transform(record, local);
+		auto const light{lightPayload(idx)};
+		auto const at{eu07m::insert_node(m_model, above, record)};
+		if (m_model.nodes[at].mesh >= 0)
+		{
+			m_model.nodes[at].mesh = duplicate_mesh(m_model, m_model.nodes[at].mesh, at);
+		}
+		if (light.has_value())
+		{
+			std::vector<std::byte> data(sizeof(*light));
+			std::memcpy(data.data(), &*light, sizeof(*light));
+			eu07m::add_component(m_model, eu07m::component::light, eu07m::target_kind::node, at, data);
+		}
+		auto *source{m_submodels[idx]};
+		auto *liveParent{idx == Node ? holder : m_submodels[made.at(static_cast<std::uint32_t>(m_model.nodes[idx].parent))]};
+		auto &copy{m_source->AddEditorCopy(*liveParent, *source, name, local)};
+		m_submodels.insert(m_submodels.begin() + at, &copy);
+		copies[&copy] = source;
+		if (auto const look{looks.find(source)}; look != looks.end())
+		{
+			looks[&copy] = look->second;
+		}
+		made[idx] = at;
+		parts.push_back(&copy);
+	}
+	if (false == m_model.bounds.empty())
+	{
+		eu07m::compute_bounds(m_model);
+	}
+	m_boxes.clear();
+	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+	{
+		m_boxes.push_back(node_box(m_model, idx));
+	}
+	auto const index{made.at(Node)};
+	before.change.what = tree_change::kind::added;
+	before.change.index = index;
+	before.change.submodel = parts.front();
+	before.change.parent = holder;
+	before.change.subtree = parts;
+	push_change(std::move(before));
+	m_before = take(false);
+	for (std::uint32_t idx = 0; idx < m_model.components.size(); ++idx)
+	{
+		show_change(idx);
+	}
+	select(index);
+	m_scrolltoselected = true;
+	auto const name{nameOf(index)};
+	m_message = std::vformat(STR("Copied as {}, in the same place. Drag the arrows in the view to move it"), std::make_format_args(name));
+	return index;
+}
+
+bool eu07m_model_panel::pivotTo(std::uint32_t const Node, std::uint32_t const Other)
+{
+	if ((Other >= m_model.nodes.size()) || (Other == Node) || (false == canPivot(Node)))
+	{
+		m_message = STR("The pivot of this part can't be moved there");
+		return false;
+	}
+	auto const world{eu07m::model_transforms(m_model)};
+	auto const offset{glm::vec3{glm::inverse(world[Node]) * world[Other] * glm::vec4{0.f, 0.f, 0.f, 1.f}}};
+	changed();
+	if (false == movePivot(Node, offset))
+	{
+		return false;
+	}
+	auto const name{part_name(Other)};
+	m_message = std::vformat(STR("The pivot is at the origin of {} now"), std::make_format_args(name));
+	return true;
+}
+
+void eu07m_model_panel::treeDragDrop(std::uint32_t const Index)
+{
+	if (ImGui::BeginDragDropSource())
+	{
+		ImGui::SetDragDropPayload("EU07M_NODE", &Index, sizeof(Index));
+		ImGui::TextUnformatted(part_name(Index).c_str());
+		ImGui::TextDisabled("%s", STR_C("Drop it on the part it is to hang on"));
+		ImGui::EndDragDropSource();
+	}
+	if (false == ImGui::BeginDragDropTarget())
+	{
+		return;
+	}
+	if (auto const *payload{ImGui::AcceptDragDropPayload("EU07M_NODE")}; (payload != nullptr) && (payload->DataSize == sizeof(std::uint32_t)))
+	{
+		std::uint32_t node{0};
+		std::memcpy(&node, payload->Data, sizeof(node));
+		dropped = std::pair{node, Index};
+	}
+	ImGui::EndDragDropTarget();
+}
+
+void eu07m_model_panel::renderTree(std::uint32_t const Index)
+{
+	ImGui::SeparatorText(STR_C("In the tree"));
+	renderParent(Index);
+	auto const holds{canHoldLight(Index)};
+	ImGui::BeginDisabled(false == holds);
+	if (ImGui::Button(STR_C("+ Empty point under it")))
+	{
+		addEmpty(Index);
+	}
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+	{
+		ImGui::SetTooltip("%s", holds ? STR_C("A point with nothing to see, where this part is placed: the parts hung on it move with it, as a group")
+		                              : STR_C("The file can't name this part as the one a new part hangs on: another part has its name, or it isn't written in the files read"));
+	}
+	ImGui::SameLine();
+	auto const fault{copyFault(Index)};
+	ImGui::BeginDisabled(fault.has_value());
+	if (ImGui::Button(STR_C("Copy it")))
+	{
+		copyPart(Index);
+	}
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+	{
+		ImGui::SetTooltip("%s", fault.has_value() ? fault->c_str() : STR_C("A copy of the part with the parts hung on it, in the same place beside it: move it then"));
+	}
+}
+
+void eu07m_model_panel::renderParent(std::uint32_t const Index)
+{
+	auto const parent{m_model.nodes[Index].parent};
+	auto const shown{parent >= 0 ? part_name(static_cast<std::uint32_t>(parent)) : std::string{STR("the top of the model")}};
+	std::optional<std::uint32_t> chosen;
+	if (ImGui::BeginCombo(STR_C("Hangs on"), shown.c_str()))
+	{
+		for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+		{
+			if (moveFault(Index, idx).has_value())
+			{
+				continue;
+			}
+			auto const label{part_name(idx) + "##hang" + std::to_string(idx)};
+			if (ImGui::Selectable(label.c_str(), false))
+			{
+				chosen = idx;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("The part it hangs on and moves with; it stays where it is in the world. A part dragged in the list of all the parts onto another one hangs on it too"));
+	}
+	if (chosen.has_value())
+	{
+		reparentNode(Index, *chosen);
+	}
+}
+
+std::optional<std::string> eu07m_model_panel::EmptyForTest()
+{
+	if ((m_selected < 0) || (m_selected >= static_cast<std::int64_t>(m_model.nodes.size())))
+	{
+		return std::nullopt;
+	}
+	auto const index{addEmpty(static_cast<std::uint32_t>(m_selected))};
+	return index.has_value() ? std::optional{nameOf(*index)} : std::nullopt;
+}
+
+std::optional<std::string> eu07m_model_panel::CopyForTest()
+{
+	if ((m_selected < 0) || (m_selected >= static_cast<std::int64_t>(m_model.nodes.size())))
+	{
+		return std::nullopt;
+	}
+	auto const index{copyPart(static_cast<std::uint32_t>(m_selected))};
+	return index.has_value() ? std::optional{nameOf(*index)} : std::nullopt;
+}
+
+bool eu07m_model_panel::ParentForTest(std::string_view const Name)
+{
+	auto const nodes{eu07m::find_nodes(m_model, Name)};
+	return (m_selected >= 0) && (false == nodes.empty()) && reparentNode(static_cast<std::uint32_t>(m_selected), nodes.front());
+}
+
+bool eu07m_model_panel::PivotToForTest(std::string_view const Name)
+{
+	auto const nodes{eu07m::find_nodes(m_model, Name)};
+	return (m_selected >= 0) && (false == nodes.empty()) && pivotTo(static_cast<std::uint32_t>(m_selected), nodes.front());
+}
+
+std::string eu07m_model_panel::TreeForTest() const
+{
+	std::string text;
+	for (std::uint32_t idx = 0; (idx < m_model.nodes.size()) && (idx < m_submodels.size()); ++idx)
+	{
+		auto const parent{m_model.nodes[idx].parent};
+		auto const *part{m_submodels[idx]};
+		text += std::format("{}<{}|{}<{}; ", nameOf(idx), parent >= 0 ? nameOf(static_cast<std::uint32_t>(parent)) : std::string{"none"}, part->pName,
+		                    part->Parent != nullptr ? part->Parent->pName : std::string{"none"});
+	}
+	return text;
+}
+
+std::optional<std::vector<std::pair<std::string, std::string>>> eu07m_model_panel::SavedTextsForTest()
+{
+	std::vector<std::pair<std::size_t, std::string>> written;
+	if (m_path.empty() || t3dFiles.empty() || (false == savedTexts(written)))
+	{
+		return std::nullopt;
+	}
+	std::vector<std::pair<std::string, std::string>> texts;
+	for (auto &[file, text] : written)
+	{
+		texts.emplace_back(t3dFiles[file].name, std::move(text));
+	}
+	return texts;
 }
 
 void eu07m_model_panel::place_light(glm::dvec3 const &Point, std::optional<std::uint32_t> const Part)
@@ -3092,29 +3620,9 @@ void eu07m_model_panel::save()
 	{
 		return;
 	}
-	std::vector<std::vector<t3d_edit::Edit>> edits(t3dFiles.size());
-	std::string appended;
-	std::string fault;
-	auto done{removedEdits(edits, fault)};
-	for (std::uint32_t idx = 0; done && (idx < m_model.nodes.size()); ++idx)
-	{
-		done = nodeEdits(idx, edits, appended, fault);
-	}
-	if (done && (false == appended.empty()))
-	{
-		// the lights added go at the end of the .t3d of the model, after the parts they hang on
-		auto const &own{t3dFiles.front().text};
-		auto const end{own.text.size()};
-		edits.front().push_back({{end, end}, (own.text.ends_with('\n') ? std::string{} : own.newline) + appended});
-	}
-	if (false == done)
-	{
-		m_message = std::vformat(STR("Not saved: {}"), std::make_format_args(fault));
-		return;
-	}
 	// every file is made before any is written: a fault leaves them all as they were
 	std::vector<std::pair<std::size_t, std::string>> written;
-	if (false == editedTexts(edits, written))
+	if (false == savedTexts(written))
 	{
 		return;
 	}
@@ -3131,6 +3639,39 @@ void eu07m_model_panel::save()
 		m_message += ' ';
 		m_message += aside;
 	}
+}
+
+bool eu07m_model_panel::savedTexts(std::vector<std::pair<std::size_t, std::string>> &Written)
+{
+	std::vector<std::vector<t3d_edit::Edit>> edits(t3dFiles.size());
+	std::vector<std::string> appended(t3dFiles.size());
+	std::string fault;
+	auto const relocated{relocations()};
+	auto done{removedEdits(edits, fault)};
+	for (std::uint32_t idx = 0; done && (idx < m_model.nodes.size()); ++idx)
+	{
+		done = nodeEdits(idx, relocated, edits, appended, fault);
+	}
+	if (false == done)
+	{
+		m_message = std::vformat(STR("Not saved: {}"), std::make_format_args(fault));
+		return false;
+	}
+	parentEdits(relocated, edits);
+	for (std::size_t file = 0; file < t3dFiles.size(); ++file)
+	{
+		if (appended[file].empty())
+		{
+			continue;
+		}
+		// the parts added or copied go at the end of the .t3d of the model, those written again at the end of their file: after the
+		// parts they hang on
+		auto const &own{t3dFiles[file].text};
+		auto const end{own.text.size()};
+		edits[file].emplace_back(t3d_edit::Span{end, end}, (own.text.ends_with('\n') ? std::string{} : own.newline) + appended[file]);
+	}
+	std::ranges::for_each(edits, tidy);
+	return editedTexts(edits, Written);
 }
 
 bool eu07m_model_panel::writeTexts(std::vector<std::pair<std::size_t, std::string>> const &Written)
@@ -3194,32 +3735,27 @@ bool eu07m_model_panel::writeTexts(std::vector<std::pair<std::size_t, std::strin
 	return false;
 }
 
-bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Appended, std::string &Fault) const
+bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<bool> const &Relocated, std::vector<std::vector<t3d_edit::Edit>> &Edits, std::vector<std::string> &Appended,
+                                  std::string &Fault) const
 {
 	auto const &node{m_model.nodes[Node]};
-	auto const local{eu07m::local_transform(m_model, Node)};
-	auto const light{lightPayload(Node)};
 	auto const found{t3dLinks.find(m_submodels[Node])};
 	if (found == t3dLinks.end())
 	{
-		// added here, and only a light is: written whole, under its parent
-		if ((false == light.has_value()) || (node.parent < 0) || (false == canHoldLight(static_cast<std::uint32_t>(node.parent))))
+		if (auto const copy{copies.find(m_submodels[Node])}; copy != copies.end())
 		{
-			auto const name{part_name(Node)};
-			Fault = std::vformat(STR("{} can't be written into the .t3d"), std::make_format_args(name));
-			return false;
+			return copyText(Node, copy->second, Appended.front(), Fault);
 		}
-		auto const matrix{childrenTurned(node.parent) ? t3d_edit::AxesTurn() * local : local};
-		Appended += t3d_edit::LightText(m_model.string(m_model.nodes[static_cast<std::size_t>(node.parent)].name), m_model.string(node.name), matrix, t3d_light(*light, nullptr), t3dFiles.front().text.newline);
-		return true;
+		return addedText(Node, Appended.front(), Fault);
 	}
 	auto const &link{found->second};
-	auto const moved{different(local, link.local)};
+	auto const local{eu07m::local_transform(m_model, Node)};
+	auto const moved{different(local, link.local) || reparented(Node)};
 	auto const ranged{(node.range_min_sq != link.rangeMinSq) || (node.range_max_sq != link.rangeMaxSq)};
-	auto const lit{false == same_light(light, link.light)};
+	auto const lit{false == same_light(lightPayload(Node), link.light)};
 	auto const pivot{shift_of(pivotShift, m_submodels[Node]) - shift_of(savedPivots, m_submodels[Node])};
-	auto const pivoted{glm::length(pivot) > 0.f};
-	if ((false == moved) && (false == ranged) && (false == lit) && (false == pivoted) && (false == textChanged(Node)))
+	auto const relocated{Relocated[Node]};
+	if ((false == moved) && (false == ranged) && (false == lit) && (glm::length(pivot) <= 0.f) && (false == textChanged(Node)) && (false == reparented(Node)) && (false == relocated))
 	{
 		return true;
 	}
@@ -3229,38 +3765,219 @@ bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<std::vec
 		Fault = std::vformat(STR("{} isn't written in the .t3d or the files it includes, so its change can't be saved"), std::make_format_args(name));
 		return false;
 	}
-	auto const &file{t3dFiles[link.file].text};
-	auto const &record{file.submodels[*link.record]};
-	auto &changes{Edits[link.file]};
-	// the change of the place is the same in the file: the turn the game gave the axes is taken off it and put back
-	if (moved && (false == transform_edits(record, link.turned, local * glm::inverse(link.local), changes)))
+	auto const &file{t3dFiles[link.file]};
+	auto const &record{file.text.submodels[*link.record]};
+	std::vector<t3d_edit::Edit> changes;
+	if (false == recordEdits(Node, link, record, false, changes, Fault))
+	{
+		return false;
+	}
+	lookEdits(Node, record, file.text.submodels, *link.record, changes);
+	if (false == relocated)
+	{
+		std::ranges::move(changes, std::back_inserter(Edits[link.file]));
+		return true;
+	}
+	// hung on a part its file writes after it: taken out where it is and written again at the end of the file, after that part
+	changes.emplace_back(record.parentSpan, nameOf(static_cast<std::uint32_t>(node.parent)));
+	Edits[link.file].emplace_back(record.whole, std::string{});
+	return appendRecord(file.text, record, std::move(changes), Edits[link.file], Appended[link.file], Fault);
+}
+
+bool eu07m_model_panel::recordEdits(std::uint32_t const Node, T3dLink const &Link, t3d_edit::Submodel const &Record, bool const Copy, std::vector<t3d_edit::Edit> &Changes,
+                                    std::string &Fault) const
+{
+	auto const &node{m_model.nodes[Node]};
+	auto const local{eu07m::local_transform(m_model, Node)};
+	auto const whole{Copy || reparented(Node)};
+	if (whole || different(local, Link.local))
+	{
+		// the change of the place is the same in the file: the turn the game gave the axes is taken off it and put back; a part copied or
+		// hung on another one has its matrix written whole
+		auto const matrix{whole ? fileMatrix(Node) : std::nullopt};
+		auto const placed{whole ? matrix.has_value() && matrix_edits(Record, *matrix, Changes) : transform_edits(Record, Link.turned, local * glm::inverse(Link.local), Changes)};
+		if (false == placed)
+		{
+			auto const name{part_name(Node)};
+			Fault = std::vformat(STR("the place of {} isn't a number"), std::make_format_args(name));
+			return false;
+		}
+	}
+	if ((node.range_min_sq != Link.rangeMinSq) || (node.range_max_sq != Link.rangeMaxSq))
+	{
+		std::ranges::move(t3d_edit::RangeEdits(Record, node.range_min_sq, node.range_max_sq), std::back_inserter(Changes));
+	}
+	if (auto const light{lightPayload(Node)}; light.has_value() && (false == same_light(light, Link.light)))
+	{
+		std::ranges::move(t3d_edit::LightEdits(Record, t3d_light(*light, &Record.settings), t3dFiles[Link.file].text.newline), std::back_inserter(Changes));
+	}
+	if (Copy)
+	{
+		// its own name, under the part it hangs on, with the look it has
+		if (auto const look{looks.find(m_submodels[Node])}; look != looks.end())
+		{
+			std::ranges::move(t3d_edit::LookEdits(Record, look->second), std::back_inserter(Changes));
+		}
+		Changes.emplace_back(Record.nameSpan, nameOf(Node));
+		Changes.emplace_back(Record.parentSpan, nameOf(static_cast<std::uint32_t>(node.parent)));
+		return true;
+	}
+	auto const pivot{shift_of(pivotShift, m_submodels[Node]) - shift_of(savedPivots, m_submodels[Node])};
+	if (glm::length(pivot) <= 0.f)
+	{
+		return true;
+	}
+	if (false == Record.geometry)
+	{
+		auto const name{part_name(Node)};
+		Fault = std::vformat(STR("the vertices of {} can't be read in its file, so its pivot can't be saved"), std::make_format_args(name));
+		return false;
+	}
+	// the vertices go the other way than the pivot; where the game turned them, they're turned back to the axes of the file
+	auto const turn{Link.turnsChildren ? t3d_edit::AxesTurn() : glm::mat4{1.f}};
+	std::ranges::move(t3d_edit::PositionEdits(Record, glm::vec3{turn * glm::vec4{-pivot, 0.f}}), std::back_inserter(Changes));
+	return true;
+}
+
+bool eu07m_model_panel::addedText(std::uint32_t const Node, std::string &Appended, std::string &Fault) const
+{
+	auto const &node{m_model.nodes[Node]};
+	auto const light{lightPayload(Node)};
+	// a light or an empty point added here, written whole under its parent
+	if ((node.parent < 0) || (false == canHoldLight(static_cast<std::uint32_t>(node.parent))) || ((false == light.has_value()) && (false == addedEmpty(Node))))
+	{
+		auto const name{part_name(Node)};
+		Fault = std::vformat(STR("{} can't be written into the .t3d"), std::make_format_args(name));
+		return false;
+	}
+	auto const parent{static_cast<std::uint32_t>(node.parent)};
+	auto const matrix{fileMatrix(Node)};
+	if (false == matrix.has_value())
 	{
 		auto const name{part_name(Node)};
 		Fault = std::vformat(STR("the place of {} isn't a number"), std::make_format_args(name));
 		return false;
 	}
-	if (ranged)
-	{
-		std::ranges::move(t3d_edit::RangeEdits(record, node.range_min_sq, node.range_max_sq), std::back_inserter(changes));
-	}
-	if (lit && light.has_value())
-	{
-		std::ranges::move(t3d_edit::LightEdits(record, t3d_light(*light, &record.settings), file.newline), std::back_inserter(changes));
-	}
-	if (pivoted)
-	{
-		if (false == record.geometry)
-		{
-			auto const name{part_name(Node)};
-			Fault = std::vformat(STR("the vertices of {} can't be read in its file, so its pivot can't be saved"), std::make_format_args(name));
-			return false;
-		}
-		// the vertices go the other way than the pivot; where the game turned them, they're turned back to the axes of the file
-		auto const turn{link.turnsChildren ? t3d_edit::AxesTurn() : glm::mat4{1.f}};
-		std::ranges::move(t3d_edit::PositionEdits(record, glm::vec3{turn * glm::vec4{-pivot, 0.f}}), std::back_inserter(changes));
-	}
-	lookEdits(Node, record, file.submodels, *link.record, changes);
+	auto const &newline{t3dFiles.front().text.newline};
+	Appended += light.has_value() ? t3d_edit::LightText(nameOf(parent), nameOf(Node), *matrix, t3d_light(*light, nullptr), newline)
+	                              : t3d_edit::EmptyText(nameOf(parent), nameOf(Node), *matrix, newline);
 	return true;
+}
+
+std::optional<glm::mat4> eu07m_model_panel::vertexSpace(std::uint32_t const Node) const
+{
+	if (auto const *link{textLink(Node)}; link != nullptr)
+	{
+		return link->space;
+	}
+	// a light or an empty point added here: no vertices, its place is its transform
+	return (Node < m_submodels.size()) && (false == copies.contains(m_submodels[Node])) ? std::optional{glm::mat4{1.f}} : std::nullopt;
+}
+
+std::optional<glm::mat4> eu07m_model_panel::fileMatrix(std::uint32_t const Node) const
+{
+	auto const parent{m_model.nodes[Node].parent};
+	if (parent < 0)
+	{
+		return std::nullopt;
+	}
+	// where the file has it, the game has it turned with the whole model: game = turn * file for the part and its parent alike
+	auto const above{vertexSpace(static_cast<std::uint32_t>(parent))};
+	auto const own{vertexSpace(Node)};
+	if ((false == above.has_value()) || (false == own.has_value()))
+	{
+		return std::nullopt;
+	}
+	return glm::inverse(*above) * eu07m::local_transform(m_model, Node) * *own;
+}
+
+bool eu07m_model_panel::copyText(std::uint32_t const Node, TSubModel const *Source, std::string &Appended, std::string &Fault) const
+{
+	auto const found{t3dLinks.find(Source)};
+	auto const parent{m_model.nodes[Node].parent};
+	if ((found == t3dLinks.end()) || (false == found->second.record.has_value()) || (parent < 0) || (false == canHoldLight(static_cast<std::uint32_t>(parent))))
+	{
+		auto const name{part_name(Node)};
+		Fault = std::vformat(STR("{} can't be written into the .t3d"), std::make_format_args(name));
+		return false;
+	}
+	// the text of the part copied, from whichever file writes it; the copy goes into the .t3d of the model alone
+	auto const &file{t3dFiles[found->second.file]};
+	auto const &record{file.text.submodels[*found->second.record]};
+	std::vector<t3d_edit::Edit> changes;
+	if (false == recordEdits(Node, found->second, record, true, changes, Fault))
+	{
+		return false;
+	}
+	std::vector<t3d_edit::Edit> outside;
+	return appendRecord(file.text, record, std::move(changes), outside, Appended, Fault);
+}
+
+bool eu07m_model_panel::appendRecord(t3d_edit::Document const &File, t3d_edit::Submodel const &Record, std::vector<t3d_edit::Edit> Changes, std::vector<t3d_edit::Edit> &Outside, std::string &Appended,
+                                     std::string &Fault) const
+{
+	std::vector<t3d_edit::Edit> inside;
+	for (auto &change : Changes)
+	{
+		auto &into{(change.where.begin >= Record.whole.begin) && (change.where.end <= Record.whole.end) ? inside : Outside};
+		into.push_back(std::move(change));
+	}
+	std::string text;
+	if (false == t3d_edit::RecordText(File.text, Record, std::move(inside), File.newline, text))
+	{
+		Fault = STR("the changes overlap in the file");
+		return false;
+	}
+	Appended += text;
+	return true;
+}
+
+bool eu07m_model_panel::reparented(std::uint32_t const Node) const
+{
+	auto const found{t3dLinks.find(m_submodels[Node])};
+	if (found == t3dLinks.end())
+	{
+		return false;
+	}
+	auto const parent{m_model.nodes[Node].parent};
+	return found->second.parent != (parent >= 0 ? m_submodels[static_cast<std::size_t>(parent)] : nullptr);
+}
+
+std::vector<bool> eu07m_model_panel::relocations() const
+{
+	std::vector<bool> result(m_model.nodes.size(), false);
+	for (std::uint32_t idx = 0; idx < result.size(); ++idx)
+	{
+		if (result[idx] || (false == reparented(idx)) || (m_model.nodes[idx].parent < 0))
+		{
+			continue;
+		}
+		// the parent is written before it, in the same file, or it is written again after it
+		auto const &link{t3dLinks.at(m_submodels[idx])};
+		auto const above{t3dLinks.find(m_submodels[static_cast<std::size_t>(m_model.nodes[idx].parent)])};
+		if ((above != t3dLinks.end()) && above->second.record.has_value() && link.record.has_value() && (above->second.file == link.file) && (*above->second.record < *link.record))
+		{
+			continue;
+		}
+		std::fill(result.begin() + idx, result.begin() + m_model.nodes[idx].subtree_end, true);
+	}
+	return result;
+}
+
+void eu07m_model_panel::parentEdits(std::vector<bool> const &Relocated, std::vector<std::vector<t3d_edit::Edit>> &Edits) const
+{
+	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+	{
+		if (Relocated[idx] || (false == reparented(idx)))
+		{
+			continue;
+		}
+		auto const &link{t3dLinks.at(m_submodels[idx])};
+		if (link.record.has_value())
+		{
+			Edits[link.file].emplace_back(t3dFiles[link.file].text.submodels[*link.record].parentSpan, nameOf(static_cast<std::uint32_t>(m_model.nodes[idx].parent)));
+		}
+	}
 }
 
 bool eu07m_model_panel::removedEdits(std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Fault) const
@@ -3395,11 +4112,11 @@ bool eu07m_model_panel::writable(std::uint32_t const Node) const
 	{
 		return false;
 	}
-	if (auto const found{t3dLinks.find(m_submodels[Node])}; found != t3dLinks.end())
+	if (auto const *link{textLink(Node)}; link != nullptr)
 	{
-		return found->second.record.has_value() && found->second.axesKnown;
+		return link->record.has_value() && link->axesKnown;
 	}
-	// a light added here, on a part the file can name
+	// a light or an empty point added here, on a part the file can name
 	auto const parent{m_model.nodes[Node].parent};
 	return (parent >= 0) && canHoldLight(static_cast<std::uint32_t>(parent));
 }
@@ -3410,17 +4127,23 @@ bool eu07m_model_panel::canHoldLight(std::uint32_t const Node) const
 	{
 		return false;
 	}
-	auto const found{t3dLinks.find(m_submodels[Node])};
-	if ((found == t3dLinks.end()) || (false == found->second.axesKnown))
+	// the light names its parent; the game takes the first part of the name it finds, so the name is to be the only one
+	auto const name{lowered(nameOf(Node))};
+	auto const same{std::ranges::count_if(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())),
+	                                      [this, &name](std::uint32_t const Other) { return lowered(nameOf(Other)) == name; })};
+	if (name.empty() || (same != 1))
 	{
 		return false;
 	}
-	// the light names its parent; the game takes the first part of the name it finds, so the name is to be the only one
-	auto const name{lowered(m_model.string(m_model.nodes[Node].name))};
-	auto const same{std::ranges::count_if(m_model.nodes, [this, &name](eu07m::node_record const &Other) { return lowered(m_model.string(Other.name)) == name; })};
+	auto const *link{textLink(Node)};
+	if (link == nullptr)
+	{
+		// an empty point added here holds what the part it hangs on can
+		auto const parent{m_model.nodes[Node].parent};
+		return addedEmpty(Node) && (parent >= 0) && canHoldLight(static_cast<std::uint32_t>(parent));
+	}
 	auto const animated{(m_submodels[Node]->Flags() & 0x4000) != 0};
-	auto const &link{found->second};
-	return (false == name.empty()) && (same == 1) && ((false == link.turned) || animated || link.record.has_value());
+	return link->axesKnown && ((false == link->turned) || animated || link->record.has_value());
 }
 
 bool eu07m_model_panel::childrenTurned(std::int32_t const Node) const
@@ -3429,8 +4152,47 @@ bool eu07m_model_panel::childrenTurned(std::int32_t const Node) const
 	{
 		return true;
 	}
-	auto const found{t3dLinks.find(m_submodels[static_cast<std::size_t>(Node)])};
-	return (found != t3dLinks.end()) && found->second.turnsChildren;
+	auto const *link{textLink(static_cast<std::uint32_t>(Node))};
+	return (link != nullptr) && link->turnsChildren;
+}
+
+eu07m_model_panel::T3dLink const *eu07m_model_panel::textLink(std::uint32_t const Node) const
+{
+	if (Node >= m_submodels.size())
+	{
+		return nullptr;
+	}
+	if (auto const found{t3dLinks.find(m_submodels[Node])}; found != t3dLinks.end())
+	{
+		return &found->second;
+	}
+	if (auto const copy{copies.find(m_submodels[Node])}; copy != copies.end())
+	{
+		if (auto const source{t3dLinks.find(copy->second)}; source != t3dLinks.end())
+		{
+			return &source->second;
+		}
+	}
+	return nullptr;
+}
+
+bool eu07m_model_panel::addedEmpty(std::uint32_t const Node) const
+{
+	return (Node < m_submodels.size()) && (textLink(Node) == nullptr) && (m_model.nodes[Node].mesh < 0) && (false == light_of(Node).has_value());
+}
+
+std::string eu07m_model_panel::freeName(std::string const &Base) const
+{
+	auto const taken = [this](std::string const &Name) {
+		auto const wanted{lowered(Name)};
+		return std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &wanted](std::uint32_t const Node) { return lowered(nameOf(Node)) == wanted; });
+	};
+	auto name{Base};
+	for (int number = 2; taken(name); ++number)
+	{
+		name = std::format("{}_{}", Base, number);
+	}
+	return name;
 }
 
 std::optional<eu07m::payload::light> eu07m_model_panel::lightPayload(std::uint32_t const Node) const
@@ -3813,6 +4575,23 @@ void eu07m_model_panel::renderPivot(std::uint32_t const Index)
 		changed();
 		movePivot(Index, 0.5f * (m_boxes[Index]->first + m_boxes[Index]->second));
 	}
+	// a part of the list dropped here: the pivot goes to its origin, as a hinge marked by an empty point
+	ImGui::SameLine();
+	ImGui::Button(STR_C("Drop a part here: the pivot at its origin"));
+	if (ImGui::BeginDragDropTarget())
+	{
+		if (auto const *payload{ImGui::AcceptDragDropPayload("EU07M_NODE")}; (payload != nullptr) && (payload->DataSize == sizeof(std::uint32_t)))
+		{
+			std::uint32_t other{0};
+			std::memcpy(&other, payload->Data, sizeof(other));
+			pivotTo(Index, other);
+		}
+		ImGui::EndDragDropTarget();
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("Drag a part from the list of all the parts onto this button: the pivot moves to the point that part is placed at"));
+	}
 }
 
 void eu07m_model_panel::renderLamps()
@@ -3833,8 +4612,20 @@ void eu07m_model_panel::renderLamps()
 	{
 		ImGui::PushID(idx);
 		auto const value{instance->lsLights[static_cast<std::size_t>(idx)]};
-		auto const label{std::vformat(STR("Lamp {}"), std::make_format_args(idx))};
-		if (ImGui::BeginCombo(label.c_str(), lamp_state_name(value).c_str()))
+		// numbered as the parts of the lamp are, Light_On00 and Light_Off00; one shown other than the scenery has it is marked
+		auto const number{std::format("{:02}", idx)};
+		auto const changed{(static_cast<std::size_t>(idx) < lampDefaults.size()) && (lampDefaults[static_cast<std::size_t>(idx)] != value)};
+		auto const label{std::vformat(STR("Lamp {}"), std::make_format_args(number)) + (changed ? " *" : "")};
+		if (changed)
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
+		}
+		auto const opened{ImGui::BeginCombo(label.c_str(), lamp_state_name(value).c_str())};
+		if (changed)
+		{
+			ImGui::PopStyleColor();
+		}
+		if (opened)
 		{
 			for (auto const &state : lamp_states)
 			{
@@ -3847,21 +4638,12 @@ void eu07m_model_panel::renderLamps()
 		}
 		ImGui::PopID();
 	}
-	if ((false == lampDefaults.empty()) && ImGui::Button(STR_C("As in the scenery")))
-	{
-		restoreLamps();
-	}
-}
-
-void eu07m_model_panel::renderLampDefault()
-{
-	auto *const instance{m_target.instance};
-	if ((instance == nullptr) || lampDefaults.empty())
+	if (lampDefaults.empty())
 	{
 		return;
 	}
-	ImGui::SeparatorText(STR_C("Lamps of the model"));
-	if (ImGui::Button(STR_C("Make it the default")) && (set_default_lamps != nullptr) && set_default_lamps(*instance, lampDefaults))
+	// the states picked are shown only: kept in the scenery, or given up
+	if (ImGui::Button(STR_C("Keep them in the scenery")) && (set_default_lamps != nullptr) && set_default_lamps(*instance, lampDefaults))
 	{
 		lampDefaults.clear();
 	}
@@ -3869,6 +4651,12 @@ void eu07m_model_panel::renderLampDefault()
 	{
 		ImGui::SetTooltip("%s", STR_C("The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"));
 	}
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Back as in the scenery")))
+	{
+		restoreLamps();
+	}
+	hint(STR_C("The lamps marked * are shown only. Keep them in the scenery, and they are written with the scenery when it's saved."));
 }
 
 t3d_edit::Submodel const *eu07m_model_panel::t3dRecord(std::uint32_t const Node) const
@@ -3877,12 +4665,12 @@ t3d_edit::Submodel const *eu07m_model_panel::t3dRecord(std::uint32_t const Node)
 	{
 		return nullptr;
 	}
-	auto const found{t3dLinks.find(m_submodels[Node])};
-	if ((found == t3dLinks.end()) || (false == found->second.record.has_value()))
+	auto const *link{textLink(Node)};
+	if ((link == nullptr) || (false == link->record.has_value()))
 	{
 		return nullptr;
 	}
-	return &t3dFiles[found->second.file].text.submodels[*found->second.record];
+	return &t3dFiles[link->file].text.submodels[*link->record];
 }
 
 std::optional<t3d_edit::Look> eu07m_model_panel::lookOf(std::uint32_t const Node) const

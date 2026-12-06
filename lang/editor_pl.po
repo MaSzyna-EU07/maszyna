@@ -17734,14 +17734,14 @@ msgstr "Części zapalone i zgaszone (Light_On## i Light_Off##), tak jak ustawia
 msgid "Lamp {}"
 msgstr "Lampa {}"
 
-msgid "Make it the default"
-msgstr "Ustaw jako domyślne"
+msgid "Keep them in the scenery"
+msgstr "Zostaw je w scenerii"
 
 msgid "The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"
 msgstr "Model zaczyna w scenerii z tymi stanami: zapisują się razem z nim (jego lights), Ctrl+Z to cofa"
 
-msgid "As in the scenery"
-msgstr "Jak w scenerii"
+msgid "Back as in the scenery"
+msgstr "Przywróć jak w scenerii"
 
 msgid "The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"
 msgstr "Strzałki w widoku przesuwają pivot wybranej części, czyli punkt, wokół którego obraca się w grze; sama część zostaje na miejscu"
@@ -17883,3 +17883,90 @@ msgstr "Źródła światła: {}"
 
 msgid "Changes go to all of them; the values shown are of the first one"
 msgstr "Zmiany trafiają do wszystkich; widoczne wartości są z pierwszego"
+
+msgid "The lamps marked * are shown only. Keep them in the scenery, and they are written with the scenery when it's saved."
+msgstr "Lampy oznaczone * są tylko podglądem. Zostaw je w scenerii, a zapiszą się razem ze scenerią."
+
+msgid "+ Empty point under it"
+msgstr "+ Pusty punkt pod nią"
+
+msgid "A copy of the part with the parts hung on it, in the same place beside it: move it then"
+msgstr "Kopia części razem z częściami zawieszonymi na niej, w tym samym miejscu obok: potem ją przesuń"
+
+msgid "A part can't hang on itself, nor on a part under it"
+msgstr "Część nie może wisieć na sobie ani na części pod nią"
+
+msgid "A point with nothing to see, where this part is placed: the parts hung on it move with it, as a group"
+msgstr "Punkt bez niczego do pokazania, tam gdzie ta część: części zawieszone na nim ruszają się razem z nim, jak grupa"
+
+msgid "Added the empty point {}. Drag parts onto it in the list to hang them on it"
+msgstr "Dodano pusty punkt {}. Przeciągnij na niego części na liście, żeby je na nim zawiesić"
+
+msgid "Copied as {}, in the same place. Drag the arrows in the view to move it"
+msgstr "Skopiowano jako {}, w tym samym miejscu. Przeciągnij strzałki w widoku, żeby ją przesunąć"
+
+msgid "Copy it"
+msgstr "Skopiuj"
+
+msgid "Drag a part from the list of all the parts onto this button: the pivot moves to the point that part is placed at"
+msgstr "Przeciągnij część z listy wszystkich części na ten przycisk: oś obrotu przejdzie do punktu, w którym ta część stoi"
+
+msgid "Drop a part here: the pivot at its origin"
+msgstr "Upuść tu część: oś w jej początku"
+
+msgid "Drop it on the part it is to hang on"
+msgstr "Upuść ją na część, na której ma wisieć"
+
+msgid "Hangs on"
+msgstr "Wisi na"
+
+msgid "In the tree"
+msgstr "W drzewie"
+
+msgid "It hangs on that part already"
+msgstr "Już wisi na tej części"
+
+msgid "Save first: a part added here, or one whose pivot was moved, can't be copied yet"
+msgstr "Najpierw zapisz: części dodanej tutaj albo z przesuniętą osią nie da się jeszcze skopiować"
+
+msgid "The file can't name that part as the one this part hangs on: another part has its name, or it isn't written in the files read"
+msgstr "Plik nie może wskazać tamtej części jako tej, na której ta wisi: inna część ma jej nazwę albo nie jest zapisana we wczytanych plikach"
+
+msgid "The file can't name the part this one hangs on, so a copy of it can't be written beside it"
+msgstr "Plik nie może wskazać części, na której ta wisi, więc nie da się zapisać obok niej kopii"
+
+msgid "The file can't name this part as the one a new part hangs on: another part has its name, or it isn't written in the files read"
+msgstr "Plik nie może wskazać tej części jako tej, na której wisi nowa część: inna część ma jej nazwę albo nie jest zapisana we wczytanych plikach"
+
+msgid "The file writes the place of this part so that it can't be hung on that part"
+msgstr "Plik zapisuje miejsce tej części tak, że nie da się jej zawiesić na tamtej części"
+
+msgid "The part it hangs on and moves with; it stays where it is in the world. A part dragged in the list of all the parts onto another one hangs on it too"
+msgstr "Część, na której wisi i z którą się rusza; sama zostaje w tym samym miejscu świata. Część przeciągnięta na liście wszystkich części na inną też na niej zawiśnie"
+
+msgid "The parts at the top of the model stay there"
+msgstr "Części na samej górze modelu tam zostają"
+
+msgid "The pivot is at the origin of {} now"
+msgstr "Oś obrotu jest teraz w początku {}"
+
+msgid "The pivot of this part can't be moved there"
+msgstr "Osi obrotu tej części nie da się tam przesunąć"
+
+msgid "This part can't be copied"
+msgstr "Tej części nie da się skopiować"
+
+msgid "This part can't be hung there"
+msgstr "Tej części nie da się tam zawiesić"
+
+msgid "This part, or a part under it, is written in a file the .t3d includes: it can hang only on a part of that file"
+msgstr "Ta część albo część pod nią jest zapisana w pliku dołączanym przez .t3d: może wisieć tylko na części z tego pliku"
+
+msgid "the top of the model"
+msgstr "sama góra modelu"
+
+msgid "{} hangs on {} now, where it was. Ctrl+Z takes it back"
+msgstr "{} wisi teraz na {}, w tym samym miejscu. Ctrl+Z to cofa"
+
+msgid "A part of a file included with parameters can't be copied"
+msgstr "Części z pliku dołączanego z parametrami nie da się skopiować"

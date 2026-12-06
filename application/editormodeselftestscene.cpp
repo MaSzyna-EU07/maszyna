@@ -541,6 +541,43 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			WriteLog("SELFTEST modelwhere: nothing picked");
 		return selftest_result::handled;
 	}
+	if ((command == "modelempty") || (command == "modelcopy"))
+	{
+		// an empty point added under the part picked in the window of the model, or the part copied
+		auto &panel{ui()->model_panel()};
+		auto const made{command == "modelempty" ? panel.EmptyForTest() : panel.CopyForTest()};
+		WriteLog("SELFTEST " + command + ": " + made.value_or("not made: " + panel.MessageForTest()) + " | " + panel.TreeForTest());
+		return selftest_result::handled;
+	}
+	if ((command == "modelparent") || (command == "modelpivotto"))
+	{
+		// the part picked hung on the part of the name, or its pivot put at the origin of that part
+		std::string name;
+		words >> name;
+		auto &panel{ui()->model_panel()};
+		auto const done{command == "modelparent" ? panel.ParentForTest(name) : panel.PivotToForTest(name)};
+		WriteLog("SELFTEST " + command + " " + name + (done ? ": " : ": not done: ") + panel.MessageForTest() + " | " + panel.TreeForTest());
+		return selftest_result::handled;
+	}
+	if (command == "modeltext")
+	{
+		// the texts Save would write, written into the folder of the path instead, each named after its file
+		std::string folder;
+		std::getline(words >> std::ws, folder);
+		auto &panel{ui()->model_panel()};
+		auto const texts{panel.SavedTextsForTest()};
+		std::string names;
+		for (auto const &[name, text] : texts.value_or(std::vector<std::pair<std::string, std::string>>{}))
+		{
+			auto flat{name};
+			std::ranges::replace(flat, '/', '#');
+			std::ofstream file{folder + "/" + flat, std::ios::binary};
+			file << text;
+			names += " " + flat;
+		}
+		WriteLog("SELFTEST modeltext " + folder + (texts.has_value() ? ":" + names : ": none: " + panel.MessageForTest()));
+		return selftest_result::handled;
+	}
 	if (command == "modelnodetoo")
 	{
 		// a light source picked too in the window of the model, as a Ctrl+click picks it
