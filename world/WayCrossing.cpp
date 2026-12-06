@@ -43,7 +43,7 @@ struct Run
 };
 
 // the direction of the polyline in the plan at its point Index, or of its segment from it
-glm::dvec2 direction_at(std::vector<glm::dvec3> const &points, std::size_t const index)
+glm::dvec2 directionAt(std::vector<glm::dvec3> const &points, std::size_t const index)
 {
 	auto const before{index > 0 ? index - 1 : index};
 	auto const after{std::min(index + 1, points.size() - 1)};
@@ -51,7 +51,7 @@ glm::dvec2 direction_at(std::vector<glm::dvec3> const &points, std::size_t const
 }
 
 // [rad] between two directions in the plan, folded into 0 to a right angle; a right angle where either is none
-double angle_between(glm::dvec2 const &first, glm::dvec2 const &second)
+double angleBetween(glm::dvec2 const &first, glm::dvec2 const &second)
 {
 	auto const lengths{glm::length(first) * glm::length(second)};
 	if (lengths < 1e-12)
@@ -65,37 +65,37 @@ double angle_between(glm::dvec2 const &first, glm::dvec2 const &second)
 class RunFinder
 {
 public:
-	RunFinder(Way const &one, std::vector<double> const &oneAlong, Way const &other, std::vector<double> const &otherAlong, Rules const &rules)
-	    : m_one{one}, m_oneAlong{oneAlong}, m_other{other}, m_otherAlong{otherAlong}, m_rules{rules}
+	RunFinder(Way const &oneWay, std::vector<double> const &oneDistances, Way const &otherWay, std::vector<double> const &otherDistances, Rules const &takenRules)
+	    : one{oneWay}, oneAlong{oneDistances}, other{otherWay}, otherAlong{otherDistances}, rules{takenRules}
 	{
 	}
 
-	std::vector<Run> find()
+	std::vector<Run> Find()
 	{
 		std::vector<Run> runs;
-		if (m_one.points.empty() || m_other.points.size() < 2)
+		if (one.points.empty() || other.points.size() < 2)
 		{
 			return runs;
 		}
-		auto const reach{m_one.halfWidth + m_other.halfWidth};
+		auto const reach{one.halfWidth + other.halfWidth};
 		bool open{false};
-		for (std::size_t index = 0; index < m_one.points.size(); ++index)
+		for (std::size_t index = 0; index < one.points.size(); ++index)
 		{
-			double distance;
-			std::size_t segment;
-			auto const foot{fouling::nearest_on(m_other.points, m_one.points[index], distance, segment)};
-			auto const inside{distance < reach && std::abs(m_one.points[index].y - foot.y) < m_rules.height};
+			double distance{0.0};
+			std::size_t segment{0};
+			auto const foot{fouling::nearest_on(other.points, one.points[index], distance, segment)};
+			auto const inside{distance < reach && std::abs(one.points[index].y - foot.y) < rules.height};
 			if (false == inside)
 			{
 				open = false;
 				continue;
 			}
-			auto const footAlong{m_otherAlong[segment] + glm::length(plan(foot) - plan(m_other.points[segment]))};
+			auto const footAlong{otherAlong[segment] + glm::length(plan(foot) - plan(other.points[segment]))};
 			if (false == open)
 			{
 				open = true;
-				runs.emplace_back(Run{index, index, footAlong, footAlong, distance, 0.5 * (m_one.points[index] + foot), 0.0});
-				runs.back().angle = angle_between(direction_at(m_one.points, index), plan(m_other.points[segment + 1]) - plan(m_other.points[segment]));
+				runs.emplace_back(Run{index, index, footAlong, footAlong, distance, 0.5 * (one.points[index] + foot), 0.0});
+				runs.back().angle = angleBetween(directionAt(one.points, index), plan(other.points[segment + 1]) - plan(other.points[segment]));
 				continue;
 			}
 			extend(runs.back(), index, segment, footAlong, distance, foot);
@@ -105,11 +105,11 @@ public:
 
 	// [m] along the way One where the run begins and ends: from the point before its first one to the point after its last
 	// one, the room is entered and left between them
-	std::pair<double, double> span(Run const &run) const
+	std::pair<double, double> Span(Run const &run) const
 	{
 		auto const from{run.first > 0 ? run.first - 1 : run.first};
-		auto const to{std::min(run.last + 1, m_one.points.size() - 1)};
-		return {m_oneAlong[from], m_oneAlong[to]};
+		auto const to{std::min(run.last + 1, one.points.size() - 1)};
+		return {oneAlong[from], oneAlong[to]};
 	}
 
 private:
@@ -123,19 +123,19 @@ private:
 			return;
 		}
 		run.nearest = distance;
-		run.point = 0.5 * (m_one.points[index] + foot);
-		run.angle = angle_between(direction_at(m_one.points, index), plan(m_other.points[segment + 1]) - plan(m_other.points[segment]));
+		run.point = 0.5 * (one.points[index] + foot);
+		run.angle = angleBetween(directionAt(one.points, index), plan(other.points[segment + 1]) - plan(other.points[segment]));
 	}
 
-	Way const &m_one;
-	std::vector<double> const &m_oneAlong;
-	Way const &m_other;
-	std::vector<double> const &m_otherAlong;
-	Rules const &m_rules;
+	Way const &one;
+	std::vector<double> const &oneAlong;
+	Way const &other;
+	std::vector<double> const &otherAlong;
+	Rules const &rules;
 };
 
 // whether the end of the way One at its point Index meets an end of the way Other, within the room of both
-bool end_meets(Way const &one, std::size_t const index, Way const &other)
+bool endMeets(Way const &one, std::size_t const index, Way const &other)
 {
 	auto const reach{one.halfWidth + other.halfWidth};
 	auto const point{plan(one.points[index])};
@@ -143,9 +143,9 @@ bool end_meets(Way const &one, std::size_t const index, Way const &other)
 }
 
 // whether the run of the way One takes in an end of it which meets an end of the other way
-bool at_shared_end(Run const &run, Way const &one, Way const &other)
+bool atSharedEnd(Run const &run, Way const &one, Way const &other)
 {
-	return (run.first == 0 && end_meets(one, 0, other)) || (run.last + 1 == one.points.size() && end_meets(one, run.last, other));
+	return (run.first == 0 && endMeets(one, 0, other)) || (run.last + 1 == one.points.size() && endMeets(one, run.last, other));
 }
 
 } // namespace
@@ -173,36 +173,36 @@ std::vector<Overlap> FindOverlaps(Way const &first, Way const &second, Rules con
 	auto const secondAlong{Distances(second.points)};
 	RunFinder firstFinder{first, firstAlong, second, secondAlong, rules};
 	RunFinder secondFinder{second, secondAlong, first, firstAlong, rules};
-	auto const firstRuns{firstFinder.find()};
+	auto const firstRuns{firstFinder.Find()};
 	if (firstRuns.empty())
 	{
 		return result;
 	}
-	auto const secondRuns{secondFinder.find()};
+	auto const secondRuns{secondFinder.Find()};
 	for (auto const &run : firstRuns)
 	{
-		if (run.angle < rules.angle || (rules.sharedEnds && at_shared_end(run, first, second)))
+		if (run.angle < rules.angle || (rules.sharedEnds && atSharedEnd(run, first, second)))
 		{
 			continue;
 		}
 		Overlap overlap;
-		std::tie(overlap.fromFirst, overlap.toFirst) = firstFinder.span(run);
+		std::tie(overlap.fromFirst, overlap.toFirst) = firstFinder.Span(run);
 		overlap.fromSecond = run.footLow;
 		overlap.toSecond = run.footHigh;
 		overlap.point = run.point;
 		overlap.angle = run.angle;
 		// the stretch of the second way within the room of the first one, which this one is nearest to
 		auto const matching{std::ranges::find_if(secondRuns, [&secondFinder, &run](Run const &candidate) {
-			auto const [from, to]{secondFinder.span(candidate)};
+			auto const [from, to]{secondFinder.Span(candidate)};
 			return from <= run.footHigh && to >= run.footLow;
 		})};
 		if (matching != secondRuns.end())
 		{
-			if (rules.sharedEnds && at_shared_end(*matching, second, first))
+			if (rules.sharedEnds && atSharedEnd(*matching, second, first))
 			{
 				continue;
 			}
-			std::tie(overlap.fromSecond, overlap.toSecond) = secondFinder.span(*matching);
+			std::tie(overlap.fromSecond, overlap.toSecond) = secondFinder.Span(*matching);
 		}
 		result.emplace_back(overlap);
 	}

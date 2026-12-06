@@ -38,25 +38,25 @@ constexpr double zoneMargin{30.0};
 // [m] the side of a cell of the grid the road tracks are put in, for the search of the tracks near one
 constexpr double cellSize{64.0};
 
-bool is_rail(TTrack const &track)
+bool isRail(TTrack const &track)
 {
 	return (track.iCategoryFlag & 1) != 0;
 }
 
-bool is_road(TTrack const &track)
+bool isRoad(TTrack const &track)
 {
 	return (track.iCategoryFlag & 2) != 0;
 }
 
 // a track of the zones: a rail or a road one, not one made on the run at the free end of a track (TTrack::NullCreate())
-bool takes_part(TTrack const *track)
+bool takesPart(TTrack const *track)
 {
-	return track != nullptr && (track->iCategoryFlag & 0x80) == 0 && (is_rail(*track) || is_road(*track));
+	return track != nullptr && (track->iCategoryFlag & 0x80) == 0 && (isRail(*track) || isRoad(*track));
 }
 
-double half_width(TTrack const &track)
+double halfWidthOf(TTrack const &track)
 {
-	if (false == is_road(track))
+	if (false == isRoad(track))
 	{
 		return railHalfWidth;
 	}
@@ -65,7 +65,7 @@ double half_width(TTrack const &track)
 }
 
 // the ways of the track: the two of a switch, the ones of a crossroads, the one of any other
-std::vector<TSegment const *> segments_of(TTrack const &track)
+std::vector<TSegment const *> segmentsOf(TTrack const &track)
 {
 	std::vector<TSegment const *> result;
 	if ((track.eType == tt_Switch || track.eType == tt_Cross) && track.SwitchExtension != nullptr)
@@ -107,12 +107,12 @@ struct Box
 {
 	glm::dvec2 min{0.0};
 	glm::dvec2 max{0.0};
-	bool overlaps(Box const &other) const { return min.x <= other.max.x && other.min.x <= max.x && min.y <= other.max.y && other.min.y <= max.y; }
+	bool Overlaps(Box const &other) const { return min.x <= other.max.x && other.min.x <= max.x && min.y <= other.max.y && other.min.y <= max.y; }
 };
 
 // the rectangle the track lies in, widened by Margin [m]: each way of it lies in the ellipse with its ends for the foci and its
 // length for the sum of the distances to them, and the rectangle is that of the ellipse
-Box box_of(std::vector<TSegment const *> const &segments, double const margin)
+Box boxOf(std::vector<TSegment const *> const &segments, double const margin)
 {
 	Box box{glm::dvec2{std::numeric_limits<double>::max()}, glm::dvec2{std::numeric_limits<double>::lowest()}};
 	for (auto const *segment : segments)
@@ -134,7 +134,7 @@ Box box_of(std::vector<TSegment const *> const &segments, double const margin)
 }
 
 // the cells of the grid the rectangle reaches into
-template <typename Visit> void visit_cells(Box const &box, Visit const &visit)
+template <typename Visit> void visitCells(Box const &box, Visit const &visit)
 {
 	auto const cell = [](double const coordinate) { return static_cast<std::int64_t>(std::floor(coordinate / cellSize)); };
 	for (auto x{cell(box.min.x)}; x <= cell(box.max.x); ++x)
@@ -147,7 +147,7 @@ template <typename Visit> void visit_cells(Box const &box, Visit const &visit)
 }
 
 // the track and those joined to it within zoneMargin of its ends, over every way of a switch
-std::vector<TTrack const *> near_tracks(TTrack const &track)
+std::vector<TTrack const *> nearTracks(TTrack const &track)
 {
 	std::vector<TTrack const *> result{&track};
 	std::vector<std::pair<TTrack const *, double>> open{{&track, 0.0}};
@@ -165,7 +165,7 @@ std::vector<TTrack const *> near_tracks(TTrack const &track)
 			for (int end = 0; end < 2; ++end)
 			{
 				auto const *next{current->path_neighbour(path, end)};
-				if (false == takes_part(next) || std::ranges::find(result, next) != result.end())
+				if (false == takesPart(next) || std::ranges::find(result, next) != result.end())
 				{
 					continue;
 				}
@@ -184,13 +184,13 @@ public:
 	explicit Finder(std::deque<TTrack *> const &sceneTracks) : tracks{sceneTracks} {}
 
 	// the pairs of the tracks found crossing, in the order of the tracks
-	std::vector<std::pair<TTrack const *, TTrack const *>> find()
+	std::vector<std::pair<TTrack const *, TTrack const *>> Find()
 	{
 		prepare();
 		std::vector<std::pair<TTrack const *, TTrack const *>> result;
 		for (std::size_t index = 0; index < tracks.size(); ++index)
 		{
-			if (false == takes_part(tracks[index]))
+			if (false == takesPart(tracks[index]))
 			{
 				continue;
 			}
@@ -219,16 +219,16 @@ private:
 		for (std::size_t index = 0; index < tracks.size(); ++index)
 		{
 			auto const *track{tracks[index]};
-			if (false == takes_part(track))
+			if (false == takesPart(track))
 			{
 				continue;
 			}
 			auto &entry{entries[index]};
-			entry.segments = segments_of(*track);
-			entry.box = box_of(entry.segments, half_width(*track));
-			if (is_road(*track) && false == entry.segments.empty())
+			entry.segments = segmentsOf(*track);
+			entry.box = boxOf(entry.segments, halfWidthOf(*track));
+			if (isRoad(*track) && false == entry.segments.empty())
 			{
-				visit_cells(entry.box, [this, index](std::uint64_t const cell) { grid[cell].emplace_back(index); });
+				visitCells(entry.box, [this, index](std::uint64_t const cell) { grid[cell].emplace_back(index); });
 			}
 		}
 	}
@@ -243,8 +243,8 @@ private:
 		{
 			return result;
 		}
-		auto const road{is_road(*tracks[index])};
-		visit_cells(entry.box, [this, index, road, &entry, &result](std::uint64_t const cell) {
+		auto const road{isRoad(*tracks[index])};
+		visitCells(entry.box, [this, index, road, &entry, &result](std::uint64_t const cell) {
 			auto const found{grid.find(cell)};
 			if (found == grid.end())
 			{
@@ -257,7 +257,7 @@ private:
 				{
 					continue;
 				}
-				if (std::ranges::find(result, other) == result.end() && entry.box.overlaps(entries[other].box))
+				if (std::ranges::find(result, other) == result.end() && entry.box.Overlaps(entries[other].box))
 				{
 					result.emplace_back(other);
 				}
@@ -267,7 +267,7 @@ private:
 		return result;
 	}
 
-	std::vector<std::vector<glm::dvec3>> const &points_of(std::size_t const index)
+	std::vector<std::vector<glm::dvec3>> const &pointsOf(std::size_t const index)
 	{
 		auto &entry{entries[index]};
 		if (entry.points.empty())
@@ -286,11 +286,11 @@ private:
 		auto const &second{*tracks[other]};
 		waycrossing::Rules rules;
 		// two roads may go on from each other; a road and the rails never do
-		rules.sharedEnds = false == is_rail(first) && false == is_rail(second);
-		auto const firstWidth{half_width(first)};
-		auto const secondWidth{half_width(second)};
-		auto const &firstPoints{points_of(index)};
-		auto const &secondPoints{points_of(other)};
+		rules.sharedEnds = false == isRail(first) && false == isRail(second);
+		auto const firstWidth{halfWidthOf(first)};
+		auto const secondWidth{halfWidthOf(second)};
+		auto const &firstPoints{pointsOf(index)};
+		auto const &secondPoints{pointsOf(other)};
 		for (std::size_t way = 0; way < firstPoints.size(); ++way)
 		{
 			// the ways of one crossroads with each other, each pair once
@@ -310,7 +310,7 @@ private:
 	std::unordered_map<std::uint64_t, std::vector<std::size_t>> grid;
 };
 
-void add_unique(std::vector<TTrack const *> &list, TTrack const *track)
+void addUnique(std::vector<TTrack const *> &list, TTrack const *track)
 {
 	if (std::ranges::find(list, track) == list.end())
 	{
@@ -334,7 +334,7 @@ bool RoadZones::BuiltFor(path_table const &paths)
 	}
 	for (auto index{trackCount}; index < tracks.size(); ++index)
 	{
-		if (takes_part(tracks[index]))
+		if (takesPart(tracks[index]))
 		{
 			return false;
 		}
@@ -352,9 +352,9 @@ void RoadZones::Build(path_table const &paths, bool const junctions)
 	trackCount = paths.sequence().size();
 	built = true;
 	Finder finder{paths.sequence()};
-	for (auto const &[first, second] : finder.find())
+	for (auto const &[first, second] : finder.Find())
 	{
-		if (is_rail(*first) || is_rail(*second))
+		if (isRail(*first) || isRail(*second))
 		{
 			++railCrossings;
 		}
@@ -367,17 +367,17 @@ void RoadZones::Build(path_table const &paths, bool const junctions)
 			// the crossings of roads are left out (physics.collisions.road.junctions no)
 			continue;
 		}
-		auto const firstNear{near_tracks(*first)};
-		auto const secondNear{near_tracks(*second)};
+		auto const firstNear{nearTracks(*first)};
+		auto const secondNear{nearTracks(*second)};
 		for (auto const *track : firstNear)
 		{
 			auto &list{byTrack[track]};
-			std::ranges::for_each(secondNear, [&list](TTrack const *other) { add_unique(list, other); });
+			std::ranges::for_each(secondNear, [&list](TTrack const *other) { addUnique(list, other); });
 		}
 		for (auto const *track : secondNear)
 		{
 			auto &list{byTrack[track]};
-			std::ranges::for_each(firstNear, [&list](TTrack const *other) { add_unique(list, other); });
+			std::ranges::for_each(firstNear, [&list](TTrack const *other) { addUnique(list, other); });
 		}
 	}
 }

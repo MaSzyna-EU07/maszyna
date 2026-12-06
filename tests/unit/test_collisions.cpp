@@ -997,7 +997,7 @@ TEST_CASE("collisions: road vehicles on a lane with physics.collisions.road: a b
 		}
 	}
 	SUBCASE("physics.collisions.road no: the legacy rule") {
-		flag_setting const off{Global.collisions_road, false};
+		flag_setting const off{Global.collisionsRoad, false};
 		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 30.0, 2.0);
 		road.run(5.0);
 		CHECK(derailed(road[0].physics()));

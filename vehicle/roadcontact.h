@@ -98,7 +98,6 @@ struct Share
 	double crush{0.0}; // [m] of that face
 	bool wrecked{false}; // a road vehicle thrown off its lane
 	double across{0.0}; // [N] the mean force across its guide through the hit, to the left positive: what loads the wheels of a rail vehicle
-	double along{0.0}; // [m] where the hit is along the body, from its middle forwards
 };
 
 struct Outcome

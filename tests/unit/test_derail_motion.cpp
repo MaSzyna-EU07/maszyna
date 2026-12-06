@@ -196,7 +196,7 @@ TEST_CASE("derail motion: the way it leaves the track by what derailed it") {
 		car.mass = 1000.0;
 		dm::flat_ground const road{0.0};
 		auto const result{slide(leaving(50.0 * kmh, dm::cause::road), road, 0.01, car)};
-		CHECK(result.travelled == doctest::Approx(*dm::stopping_distance(50.0 * kmh, dm::tyre_friction)).epsilon(0.02));
+		CHECK(result.travelled == doctest::Approx(*dm::stopping_distance(50.0 * kmh, dm::tyreFriction)).epsilon(0.02));
 		CHECK(std::abs(result.across) < 1e-6);
 		CHECK_FALSE(result.lying);
 		// thrown sideways by the hit and spinning: it slides to a stop on its wheels, the friction of its tyres across it
@@ -1237,19 +1237,19 @@ dm::vehicle_shape golf() {
 	return car;
 }
 
-struct throw_result {
+struct ThrowResult {
 	double most{0.0}; // the most it tipped [rad]
 	bool lying{false};
-	bool at_rest{false};
+	bool atRest{false};
 };
 
 // a road wreck on the axis of a road along +z, thrown across it (+x) at the speed, slid as physics::Vehicle drives it
-throw_result throw_across(double const Speed, dm::ground const &Ground) {
+ThrowResult throwAcross(double const Speed, dm::ground const &Ground) {
 	dm::body body;
 	body.begin(leaving(0.0, dm::cause::road), golf(), Ground);
 	body.kick(glm::dvec3{Speed, 0.0, 0.0}, 0.0);
 	auto speed{body.speed()};
-	throw_result result;
+	ThrowResult result;
 	for (int step = 0; step < 3000 && false == body.at_rest(); ++step) {
 		auto const direction{speed >= 0.0 ? 1.0 : -1.0};
 		auto next{speed - dm::gravity * body.friction() * direction * 0.01};
@@ -1262,7 +1262,7 @@ throw_result throw_across(double const Speed, dm::ground const &Ground) {
 		result.most = std::max(result.most, std::abs(body.tipping()));
 	}
 	result.lying = body.lying();
-	result.at_rest = body.at_rest();
+	result.atRest = body.at_rest();
 	return result;
 }
 
@@ -1276,9 +1276,9 @@ TEST_CASE("derail motion: a road wreck tripped over off the road") {
 	road.half_width = 3.0;
 	road.slope = 3.0;
 	dm::site const verge{&field, road};
-	CHECK(verge.firm(2.9, 0.0));
-	CHECK_FALSE(verge.firm(3.1, 0.0));
-	CHECK(dm::site{nullptr, road}.firm(10.0, 0.0));
+	CHECK(verge.Firm(2.9, 0.0));
+	CHECK_FALSE(verge.Firm(3.1, 0.0));
+	CHECK(dm::site{nullptr, road}.Firm(10.0, 0.0));
 	// the speed across it trips over at, found in steps of 0.5 m/s
 	auto tripping{-1.0};
 	// thrown from the edge of the road: at the speed it reaches the field with
@@ -1286,7 +1286,7 @@ TEST_CASE("derail motion: a road wreck tripped over off the road") {
 	edge.half_width = 0.0;
 	dm::site const kerb{&field, edge};
 	for (int step = 2; step <= 40 && tripping < 0.0; ++step) {
-		if (auto const speed{0.5 * step}; throw_across(speed, kerb).lying) {
+		if (auto const speed{0.5 * step}; throwAcross(speed, kerb).lying) {
 			tripping = speed;
 		}
 	}
@@ -1295,14 +1295,14 @@ TEST_CASE("derail motion: a road wreck tripped over off the road") {
 	CHECK(tripping >= 3.0);
 	CHECK(tripping <= 30.0 * kmh);
 	// at walking speed it stays on its wheels; on the road surface, its tyres sliding, even at 50 km/h
-	auto const walking{throw_across(5.0 * kmh, verge)};
+	auto const walking{throwAcross(5.0 * kmh, verge)};
 	CHECK_FALSE(walking.lying);
-	CHECK(walking.at_rest);
-	auto const onroad{throw_across(50.0 * kmh, dm::site{nullptr, road})};
+	CHECK(walking.atRest);
+	auto const onroad{throwAcross(50.0 * kmh, dm::site{nullptr, road})};
 	MESSAGE(std::format("on the road at 50 km/h across: tipped up to {:.1f} deg", glm::degrees(onroad.most)));
 	CHECK_FALSE(onroad.lying);
 	// tripped over it comes to rest on its side
-	auto const tripped{throw_across(40.0 * kmh, verge)};
+	auto const tripped{throwAcross(40.0 * kmh, verge)};
 	CHECK(tripped.lying);
-	CHECK(tripped.at_rest);
+	CHECK(tripped.atRest);
 }

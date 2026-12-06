@@ -141,7 +141,7 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	auto const crushing{Global.collisions == global_settings::collision_model::physical && rails};
 	// physics.collisions.road: two road vehicles on a lane, one running into the other: a bump keeps the legacy exchange of the
 	// momentum, a hit past the safe speed (the wreck speed of vehicle/roadcontact.h, 15 km/h too) makes wrecks of both
-	auto const roads{Global.collisions == global_settings::collision_model::physical && Global.collisions_road && false == TestFlag(CategoryFlag, 1) &&
+	auto const roads{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad && false == TestFlag(CategoryFlag, 1) &&
 	                 false == TestFlag(othervehicle->CategoryFlag, 1)};
 	if (crushing && (thiscoupler.hit_handled || crush_hit(End, dt)))
 	{

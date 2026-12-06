@@ -90,7 +90,7 @@ constexpr double buffer_reach{0.1};
 // "a road wreck tripped over off the road") trips over reaching the field sideways at some 25 km/h and not at walking
 // speed, the order of the critical sliding velocity of the rollover metrics of NHTSA; an estimate, neither taken from a
 // soil trip test nor checked against the NHTSA figures. a higher one trips it hardly sooner: the energy of the roll limits it
-constexpr double soil_trip_friction{2.5};
+constexpr double soilTripFriction{2.5};
 
 } // namespace
 
@@ -106,14 +106,14 @@ namespace {
 
 // it goes straight on as it was going, with no departure angle nor its scatter: off the end of the track, pushed off in a
 // collision, or thrown by a road collision, whose hit gives it its way (body::kick())
-bool straight_on(cause const Cause) {
+bool straightOn(cause const Cause) {
 	return Cause == cause::end_of_track || Cause == cause::collision || Cause == cause::road;
 }
 
 } // namespace
 
 double departure_angle(cause const Cause, double const Speed, double const Acceleration) {
-	if (straight_on(Cause)) {
+	if (straightOn(Cause)) {
 		return 0.0;
 	}
 	auto const sideways{std::sqrt(2.0 * std::abs(Acceleration) * climb_width)};
@@ -490,12 +490,12 @@ bool formation::reaches(double const X, double const Z) const {
 	return across <= half_width + std::max(toe, 0.0) * std::max(slope, 0.1);
 }
 
-bool formation::on_top(double const X, double const Z) const {
+bool formation::OnTop(double const X, double const Z) const {
 	return std::abs(glm::dot(glm::dvec3{X, 0.0, Z} - glm::dvec3{point.x, 0.0, point.z}, left_of(level(direction)))) <= half_width;
 }
 
-bool site::firm(double const X, double const Z) const {
-	return m_terrain == nullptr || m_bed.on_top(X, Z);
+bool site::Firm(double const X, double const Z) const {
+	return m_terrain == nullptr || m_bed.OnTop(X, Z);
 }
 
 std::optional<double> site::height(double const X, double const Z, double const Ceiling) const {
@@ -546,7 +546,7 @@ void body::begin(start const &Start, vehicle_shape const &Shape, ground const &G
 	// out of the curve, the way it travels
 	auto const direction{Start.speed < 0.0 ? -1.0 : 1.0};
 	auto turn{Start.outward * direction * departure_angle(Start.reason, Start.speed, Start.acceleration)};
-	if (false == straight_on(Start.reason)) {
+	if (false == straightOn(Start.reason)) {
 		turn += Scatter.departure;
 	}
 	m_front = level(turned(m_front, world_up, turn), m_front);
@@ -605,7 +605,7 @@ void body::advance(double const Dt, double const Distance, double const Speed, g
 	// along the way it goes: of the slope along the body and across it
 	m_grade = foot.grade * glm::dot(m_front, m_axis) + foot.cross * glm::dot(m_front, left_of_heading());
 	m_cross = foot.cross;
-	m_firm = Ground.firm(m_position.x, m_position.z);
+	firm = Ground.Firm(m_position.x, m_position.z);
 	fall(Dt, foot.level, std::hypot(Distance, m_lateral * Dt));
 	slide(Dt, foot.cross);
 	tip(Dt, foot.cross, Speed);
@@ -674,7 +674,7 @@ void body::slide(double const Dt, double const Cross) {
 	auto const angle{std::atan(Cross)};
 	// down the slope, to the left positive; held by the friction of its weight on the slope
 	m_lateral -= gravity * std::sin(angle) * Dt;
-	auto const held{sideways_friction() * gravity * std::cos(angle) * Dt};
+	auto const held{sidewaysFriction() * gravity * std::cos(angle) * Dt};
 	if (std::abs(m_lateral) <= held) {
 		m_lateral = 0.0;
 	}
@@ -689,7 +689,7 @@ double body::lateral_load(double const Cross, double const Speed) const {
 	if (m_grounded) {
 		if (m_lateral != 0.0) {
 			// sliding across, the friction under its wheels or its side trips it the way it slides
-			load = sign_of(m_lateral) * sideways_friction() * gravity * std::cos(angle);
+			load = sign_of(m_lateral) * sidewaysFriction() * gravity * std::cos(angle);
 		}
 		else {
 			// standing on the slope, the weight pulls it down the slope, the friction holds its feet
@@ -707,7 +707,7 @@ double body::lateral_load(double const Cross, double const Speed) const {
 
 void body::tip(double const Dt, double const Cross, double const Speed) {
 	// a wreck of a road collision tips over the same way: on the road its tyres slide under what lifts the wheels of a car,
-	// past it the soil trips it (soil_trip_friction)
+	// past it the soil trips it (soilTripFriction)
 	if (lying()) {
 		return;
 	}
@@ -744,7 +744,7 @@ glm::dvec3 body::left_of_heading() const {
 double body::friction_along() const {
 	if (m_reason == cause::road) {
 		// on its tyres, rising to the friction of a body on its side as it tips over
-		return std::lerp(tyre_friction, derailment::overturned_friction, std::clamp(m_tipping / half_turn, 0.0, 1.0));
+		return std::lerp(tyreFriction, derailment::overturned_friction, std::clamp(m_tipping / half_turn, 0.0, 1.0));
 	}
 	return sliding_friction(m_tipping, m_guided);
 }
@@ -752,12 +752,12 @@ double body::friction_along() const {
 double body::friction_across() const {
 	if (m_reason == cause::road) {
 		// across its tyres on the road, across its rims furrowing soft ground, and on its side the friction of the body
-		return std::lerp(m_firm ? tyre_friction : soil_trip_friction, derailment::overturned_friction, std::clamp(m_tipping / half_turn, 0.0, 1.0));
+		return std::lerp(firm ? tyreFriction : soilTripFriction, derailment::overturned_friction, std::clamp(m_tipping / half_turn, 0.0, 1.0));
 	}
 	return m_guided ? guided_friction : std::max(lateral_friction, friction_along());
 }
 
-double body::sideways_friction() const {
+double body::sidewaysFriction() const {
 	return m_reason == cause::road ? friction_across() : lateral_friction;
 }
 

@@ -56,7 +56,7 @@ std::optional<dm::contact> meet(rc::Body const &first, rc::Body const &second) {
 	return dm::collide(first.print, second.print);
 }
 
-double momentum_along(rc::Body const &vehicle, rc::Share const &share, glm::dvec3 const &way) {
+double momentumAlong(rc::Body const &vehicle, rc::Share const &share, glm::dvec3 const &way) {
 	return vehicle.mass * glm::dot(vehicle.guide * vehicle.speed + share.velocity, way);
 }
 
@@ -114,7 +114,7 @@ TEST_CASE("a train of 100 t at 80 km/h throws a car of 1.5 t off the crossing at
 	CHECK(80.0 * kmh - trainspeed > 0.0);
 	// the momentum along the rails is kept
 	auto const way{glm::dvec3{0.0, 0.0, 1.0}};
-	CHECK(momentum_along(locomotive, hit.first, way) + momentum_along(struck, hit.second, way) == doctest::Approx(locomotive.mass * 80.0 * kmh).epsilon(1e-6));
+	CHECK(momentumAlong(locomotive, hit.first, way) + momentumAlong(struck, hit.second, way) == doctest::Approx(locomotive.mass * 80.0 * kmh).epsilon(1e-6));
 	// the side of the car crushes deep; the force stays far under what the end of the locomotive gives at
 	CHECK(hit.second.crush > 0.3);
 	CHECK(hit.second.crush < 1.5);

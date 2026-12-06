@@ -70,7 +70,7 @@ inline constexpr double guided_friction{0.1};
 inline constexpr double lateral_friction{0.5};
 // of the tyres of a road vehicle wrecked in a road collision sliding on dry asphalt, along the heading and across it: the
 // usual value of accident reconstruction for a sliding tyre, some 0.7 (wet some 0.5). not taken from one measured source
-inline constexpr double tyre_friction{0.7};
+inline constexpr double tyreFriction{0.7};
 // the friction along the heading: upright on its wheels on the sleepers and the ballast, rising to the friction of a
 // vehicle on its side (physics/derailment.h) as it tips over
 double sliding_friction(double Tipping, bool Guided);
@@ -238,7 +238,7 @@ public:
 	virtual std::optional<double> height(double X, double Z, double Ceiling) const = 0;
 	// whether the ground at (X, Z) is firm, the surface of a road the tyres of a road wreck slide over; not: soft ground,
 	// a verge or a field, their rims dig into and trip the car over. firm unless the ground says otherwise
-	virtual bool firm(double /*X*/, double /*Z*/) const { return true; }
+	virtual bool Firm(double /*X*/, double /*Z*/) const { return true; }
 };
 
 // level everywhere
@@ -293,7 +293,7 @@ struct formation {
 	// whether the point lies on the top or on the slope of the bed, down to its toe
 	bool reaches(double X, double Z) const;
 	// whether the point lies on the top of the bed, out to its edge
-	bool on_top(double X, double Z) const;
+	bool OnTop(double X, double Z) const;
 };
 
 // the ground as the vehicle finds it: the terrain of the scenery where it has any, level with the top of the ballast
@@ -310,7 +310,7 @@ public:
 	formation const &bed() const { return m_bed; }
 	std::optional<double> height(double X, double Z, double Ceiling) const override;
 	// the top of the bed is firm (under a road vehicle: the road), the terrain past it soft; with no terrain all of it firm
-	bool firm(double X, double Z) const override;
+	bool Firm(double X, double Z) const override;
 
 private:
 	ground const *m_terrain;
@@ -467,7 +467,7 @@ private:
 	double friction_along() const;
 	double friction_across() const;
 	// of the vehicle sliding sideways down a slope: of its wheels or its side, of the tyres or the rims of a road wreck
-	double sideways_friction() const;
+	double sidewaysFriction() const;
 	// the body turns, and the way it travels turns, through the substep
 	void turn(double Dt, double Speed);
 
@@ -504,7 +504,7 @@ private:
 	double m_fallspeed{0.0}; // [m/s], downwards negative
 	// on the ground, not falling. it leaves the rails above the top of the ballast, and drops onto it
 	bool m_grounded{false};
-	bool m_firm{true}; // the ground under it is firm (ground::firm()), found anew at each step
+	bool firm{true}; // the ground under it is firm (ground::Firm()), found anew at each step
 	double m_lateral{0.0}; // [m/s], to the left positive
 	double m_grade{0.0}; // along the heading
 	double m_pitch{0.0}; // along the body
