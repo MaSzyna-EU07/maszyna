@@ -760,9 +760,13 @@ void editor_mode::render_track_inspector()
 	ui()->set_track_title(m_track_tab == track_tab::catenary ? STR("Catenary") : std::string{});
 	if (false == m_track_window_open)
 	{
-		// a closed window takes its mode with it
+		// a closed window takes its mode with it; the roads chosen in its place stay chosen (show_track_tab() lets them go)
 		if (m_track_tab != track_tab::path)
+		{
+			auto const roads{m_roadtool.window};
 			show_track_tab(track_tab::path);
+			m_roadtool.window = roads;
+		}
 		m_track_window_open = false;
 		return;
 	}
