@@ -291,7 +291,7 @@ template <typename Action> double release_time(elf &Unit, double Seconds, Action
 // the holding brake of TDynamicObject::Update() at standstill: brakes.holding.deceleration (SBD) times the mass of the train, shared out
 // by the axles, each car's share made a position of its brake valve (LocalBrakePosAEIM) as there. at standstill the
 // electric brake makes no part of it
-void hold(elf &Unit, bool Hold) {
+void hold(elf &Unit, bool holdOn) {
 	auto mass{0.0};
 	auto axles{0};
 	for (std::size_t i = 0; i < Unit.unit.size(); ++i) {
@@ -303,7 +303,7 @@ void hold(elf &Unit, bool Hold) {
 		auto &car{Unit.car(i)};
 		auto const nmax{((car.brakes.config.pressureToForce * car.brakes.config.maxCylinderPressure[0] - car.brakes.config.cylinders.springForce) * car.brakes.config.cylinders.leverRatio[0] - car.brakes.config.cylinders.slackAdjusterForce) * car.brakes.config.cylinders.count * car.brakes.config.cylinders.riggingEfficiency};
 		auto const fmax{nmax * car.brakes.distributor->GetFC(nmax / (car.NAxles() * car.brakes.config.blocksPerAxle), car.brakes.blending.referenceSpeed) * 1000};
-		auto position{Hold ? force * car.NAxles() / axles / fmax : 0.0};
+		auto position{holdOn ? force * car.NAxles() / axles / fmax : 0.0};
 		if (position > 0.009) {
 			auto const slack{(car.brakes.config.cylinders.slackAdjusterForce / car.brakes.config.cylinders.leverRatio[0] + car.brakes.config.cylinders.springForce) / (car.brakes.config.pressureToForce * car.brakes.config.maxCylinderPressure[0])};
 			position = slack + (1 - slack) * position;

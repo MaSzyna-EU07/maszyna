@@ -53,9 +53,9 @@ TSpeedPos::TSpeedPos(TTrack *track, double dist, SpeedPointFlags flag)
     Set(track, dist, flag);
 };
 
-TSpeedPos::TSpeedPos(basic_event *event, double dist, double length, DriverOrders order)
+TSpeedPos::TSpeedPos(basic_event *sourceEvent, double dist, double length, DriverOrders order)
 {
-    Set(event, dist, length, order);
+    Set(sourceEvent, dist, length, order);
 };
 
 void TSpeedPos::Clear()
@@ -270,7 +270,7 @@ bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 	return false; // true gdy zatrzymanie, wtedy nie ma po co skanować dalej
 }
 
-bool TSpeedPos::Set(basic_event *event, double dist, double length, DriverOrders order, bool const Standing)
+bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, DriverOrders order, bool const Standing)
 { // zapamiętanie zdarzenia
     fDist = dist;
     // an event already behind the head when found (under a train set across a signal) wasn't passed by it. a moving
@@ -280,11 +280,11 @@ bool TSpeedPos::Set(basic_event *event, double dist, double length, DriverOrders
     bSeenAhead = signal_passing::seen_ahead_when_found( dist, Standing );
     flags = SpeedPointFlag::event;
     crossRoute = 0;
-    evEvent = event;
-    vPos = event->input_location(); // współrzędne eventu albo komórki pamięci (zrzutować na tor?)
+    evEvent = sourceEvent;
+    vPos = sourceEvent->input_location(); // współrzędne eventu albo komórki pamięci (zrzutować na tor?)
     // ignore events located behind the consist, but with exception of stop points which may be needed to update freshly received timetable
     if( dist + length < 0
-     && event->input_command() != TCommandType::cm_PassengerStopPoint ) {
+     && sourceEvent->input_command() != TCommandType::cm_PassengerStopPoint ) {
         return false;
     }
     flags |= SpeedPointFlag::enabled;

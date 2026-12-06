@@ -89,17 +89,17 @@ basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Tr
     auto const dir{ Vehicle->VectorFront() * (double)Vehicle->DirectionGet() };
     auto const pos{ End == VehicleEnd::front ? Vehicle->RearPosition() : Vehicle->HeadPosition() };
     auto const &eventsequence { ( fDirection * Eventdirection > 0 ? Track->m_events2 : Track->m_events1 ) };
-    for( auto const &event : eventsequence ) {
-        if( event.second != nullptr
-         && event.second->m_passive
-         && typeid(*event.second) == typeid(getvalues_event) ) {
+    for( auto const &entry : eventsequence ) {
+        if( entry.second != nullptr
+         && entry.second->m_passive
+         && typeid(*entry.second) == typeid(getvalues_event) ) {
             // since we're checking for events behind us discard the sources in front of the scanning vehicle
-            auto const sl{ event.second->input_location() }; // położenie komórki pamięci
+            auto const sl{ entry.second->input_location() }; // położenie komórki pamięci
             auto const sem{ sl - pos }; // wektor do komórki pamięci od końca składu
             auto const isahead { dir.x * sem.x + dir.z * sem.z > 0 };
             if( End == VehicleEnd::front ? isahead : !isahead ) {
                 // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
-                return event.second;
+                return entry.second;
             }
         }
     }

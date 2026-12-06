@@ -51,7 +51,7 @@ TTrack const *nextOnRoute(TTrack const *track, int &direction) {
 // axle, as find_vehicle() takes it, up to the free end with a stop
 found_stop findStop(TDynamicObject const &vehicle, VehicleEnd const end) {
 	// the range of the scan of the neighbours
-	auto const range{std::max(10.0, std::abs(vehicle.physics->V())) + 40.0};
+	auto const scanRange{std::max(10.0, std::abs(vehicle.physics->V())) + 40.0};
 	auto direction{end == VehicleEnd::front ? 1 : -1};
 	auto const *track{vehicle.RaTrackGet()};
 	if (vehicle.RaDirectionGet() < 0) {
@@ -63,7 +63,7 @@ found_stop findStop(TDynamicObject const &vehicle, VehicleEnd const end) {
 		if (auto const &stop{track->bufferstop(trackend)}; stop != nullptr) {
 			return {track, trackend, stop};
 		}
-		if (distance > range) {
+		if (distance > scanRange) {
 			return {};
 		}
 		auto const *next{nextOnRoute(track, direction)};
