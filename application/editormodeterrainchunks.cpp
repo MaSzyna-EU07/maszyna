@@ -303,7 +303,7 @@ void renderChunkTable(ChunkList &list, terrain_streamer &streamer, heightmap::ch
 		{
 			auto const index{static_cast<int>(found - list.rows.begin())};
 			clipper.IncludeItemByIndex(index);
-			ImGui::SetScrollY(std::max(0.0f, index * height - ImGui::GetWindowHeight() * 0.5f));
+			ImGui::SetScrollY(std::max(0.0f, static_cast<float>(index) * height - ImGui::GetWindowHeight() * 0.5f));
 		}
 	}
 	while (clipper.Step())

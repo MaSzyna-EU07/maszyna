@@ -3941,7 +3941,7 @@ bool catenary_editor::render_catenary_catalog_ui()
 	auto const &structures{catenary_scene_structures()};
 	auto const *catalog{catenary_scene_catalog()};
 	auto changed{false};
-	auto const *group{structures.group(tool.catalog_group)};
+	catenary::catalog_group const *group{nullptr};
 	std::string categorytitle;
 	for (auto const &category : structures.categories())
 		if (category.id == tool.catalog_kind)

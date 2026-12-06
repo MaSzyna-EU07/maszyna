@@ -958,7 +958,10 @@ bool renderPatchMaterial(heightmap::surface_patch &patch)
 	*written.out = '\0';
 	ImGui::SetNextItemWidth(220.0f);
 	if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
-		patch.material = buffer, changed = true;
+	{
+		patch.material = buffer;
+		changed = true;
+	}
 	return changed;
 }
 
@@ -1082,7 +1085,10 @@ void editor_mode::render_patches_list()
     auto &patch{m_patch_edit};
     bool changed{renderPatchMaterial(patch)};
     if (std::string name; material_drop(name))
-        patch.material = name, changed = true;
+    {
+        patch.material = name;
+        changed = true;
+    }
     changed |= renderPatchValues(patch, m_streamer.manifest().layers, m_terrain_layer);
     if (patch.paint)
         changed |= grass_choice(STR_C("3D grass under it##patch"), patch.grass);

@@ -1147,7 +1147,7 @@ void GroundFit::holdHeights()
 	}
 	// the bounds which contradict each other about one place, as of two crossovers into lines fitted apart in height, hold as far
 	// as both can: the line keeps between them. Held both, it would tear itself apart over them
-	std::sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return A.cell + A.part < B.cell + B.part; });
+	std::sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return static_cast<double>(A.cell) + A.part < static_cast<double>(B.cell) + B.part; });
 	for (std::size_t first = 0; first < bounds.size();)
 	{
 		auto last{first + 1};

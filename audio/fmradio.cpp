@@ -353,7 +353,7 @@ float fm_radio::receiveStation(float const carrier, std::size_t const samplecoun
 		{
 			// station audio is converted to our sample rate with linear interpolation, which is plenty for a radio speaker
 			auto const step{static_cast<double>(streamrate) / EU07_FMRADIO_SAMPLERATE};
-			m_input.assign(static_cast<std::size_t>(m_inputphase + step * samplecount), 0);
+			m_input.assign(static_cast<std::size_t>(m_inputphase + step * static_cast<double>(samplecount)), 0);
 			if (m_stream.read(m_input.data(), m_input.size()) < m_input.size())
 			{
 				// we ran out of data. the missing part of the chunk is already silent, and the station is put on hold until the reserve is rebuilt
