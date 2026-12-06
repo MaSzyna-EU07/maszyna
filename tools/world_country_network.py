@@ -322,7 +322,9 @@ def main():
         "",
     ]
     output = inside_working_folder(arguments.output, (".scn",))
-    with open(output, "w", encoding="ascii", newline="\r\n") as scenery:
+    # Sonar S8707 is a false positive here: the tool is run by hand from the game folder, and inside_working_folder() has
+    # resolved the path and refused one outside that folder or with another extension before it is opened.
+    with open(output, "w", encoding="ascii", newline="\r\n") as scenery:  # NOSONAR
         scenery.write("\n".join(head + writer.lines + tail))
     print(f"{arguments.output}: {len(tour)} towns, {writer.length / 1000.0:.0f} km of track, {writer.counts['tracks']} tracks,"
           f" {writer.counts['signals']} signals, {writer.counts['models']} models, area {area(polygon) / 1e6:.0f} km2")

@@ -81,7 +81,7 @@ jobs:
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-            -DWITH_ZMQ=OFF -DWITH_OPENVR=OFF -DUSE_LTO=OFF \
+            -DWITH_ZMQ=OFF -DWITH_OPENVR=OFF -DUSE_LTO=OFF -DWITH_TREEGEN=ON \
             -DCMAKE_CXX_FLAGS="-Wno-attributes -fno-inline-functions-called-once" \
             -DPython3_EXECUTABLE="$(which python3)"
 

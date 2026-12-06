@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "rendering/renderer.h"
 #include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 #include "physics/vehicle.h"
 #include "world/Track.h"
 #include "world/worldgeometry.h"

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "world/MemCell.h"
+#include "vehicle/DynObj.h"
 #include "scene/scene.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
