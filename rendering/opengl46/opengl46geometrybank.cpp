@@ -51,8 +51,12 @@ bool take_part( std::map<std::size_t, std::size_t> &Free, std::size_t const Coun
         Offset = 0;
         return true;
     }
-    for( auto part { Free.begin() }; part != Free.end(); ++part ) {
-        if( part->second < Count ) { continue; }
+    auto part { Free.begin() };
+    while( part != Free.end() ) {
+        if( part->second < Count ) {
+            ++part;
+            continue;
+        }
         Offset = part->first;
         auto const rest { part->second - Count };
         Free.erase( part );
