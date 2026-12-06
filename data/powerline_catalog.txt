@@ -1,6 +1,10 @@
 # Power lines: the catalogue of the editor's power line tool (data/powerline_catalog.txt beside the program).
 # This file in the code repository is the one copy: the unit tests check it at every build, and it goes into the data/
 # folder of the game as it is, with the executable.
+# A set of models may bring its own luminaires: a file of the same name in its folder of models/ (a catalogue beside the
+# models, models/<set>/powerline_catalog.txt, looked for down to 6 folders deep) holds "source" and "luminaire" entries
+# of the form below, with model= naming the set's modules. It's read after this one; other kinds of entries in it are
+# skipped, a code there already is an error.
 # Concrete poles, arms, conductors and luminaires as their makers give them, one entry a line:
 #
 #   <kind> <code> key=value key=value ...
@@ -271,8 +275,9 @@ luminaire STREETOS-100 maker="Spectrum LED" name="STREETOS 100 W" power=100 flux
 
 # Luminaires of the PRL drawn with the models of the scenery made by Cnodax (models/elektryczne/latarnie_cnodax, the
 # street lamps of the forum): model= is the module hung on the arm, skin= the texture handed to it, colour= the light of
-# its lamp (mercury greenish, sodium orange, as the models' light pools). Where the game hasn't the module as text (.t3d)
-# the luminaire is drawn as a box of its size. The editor lists them when "Also the models (nodes)" is ticked
+# its lamp (mercury greenish, sodium orange, as the models' light pools). Where the game has the module as a binary model
+# (.e3d) alone, its text is made of it in models/generated/powerline/e3d/; where it has neither, the luminaire is drawn
+# as a box of its size. The editor lists them when "Also the models (nodes)" is ticked
 luminaire ORZ-7 maker=unknown name="ORZ-7 LRF 250 W" power=250 flux=12700 flux_kind=lamp cct=4000 colour=BFDDC3 tilt=0 spigot=42-60 length=920 width=400 height=171 model=elektryczne/latarnie_cnodax/oprawa-orz7 src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"
 luminaire ORZ-3KL maker=unknown name="ORZ-3KL LRF 125 W" power=125 flux=6200 flux_kind=lamp cct=4000 colour=BFDDC3 tilt=0 spigot=42-60 length=840 width=220 height=161 model=elektryczne/latarnie_cnodax/oprawa-orz-3kl skin=elektryczne/latarnie_cnodax/oprawa_orz-3kl src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"
 luminaire ORZ-3KL-PKP maker=unknown name="ORZ-3KL LRF 125 W, niebieska PKP" power=125 flux=6200 flux_kind=lamp cct=4000 colour=BFDDC3 tilt=0 spigot=42-60 length=840 width=220 height=161 model=elektryczne/latarnie_cnodax/oprawa-orz-3kl skin=elektryczne/latarnie_cnodax/oprawa_orz-3kl_pkp src=cnodax_latarnie check="the lamp, its power and flux, a usual one of its time, estimated; the sizes measured off the model; the spigot estimated"

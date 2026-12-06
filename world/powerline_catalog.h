@@ -256,11 +256,13 @@ struct Clearance
 	double height{0.0}; // m
 };
 
-// what went wrong in a line of the catalogue, or what may be: its line and what of it
+// what went wrong in a line of the catalogue, or what may be: its line and what of it, and the catalogue beside the
+// models it's in (ParseBeside()), empty for the game's own
 struct Remark
 {
 	std::size_t line{0};
 	std::string text;
+	std::string file;
 };
 
 class Catalog
@@ -271,6 +273,10 @@ class Catalog
 	// reads the lines of a catalogue given as a text. A catalogue is read once: the pointers Find* gives stay valid for as
 	// long as it does; another file, or the same one read again, goes into a catalogue of its own (an error otherwise)
 	void Parse(std::string_view Text);
+	// reads a catalogue beside the models of a set (models/<set>/powerline_catalog.txt), after the game's own: its sources
+	// and luminaires, entries of other kinds skipped with a warning. Its remarks name File. Read before anything is looked
+	// up in the catalogue: what Find* gave before may move
+	void ParseBeside(std::string_view Text, std::string_view File);
 
 	std::vector<Source> const &Sources() const
 	{
@@ -351,6 +357,8 @@ class Catalog
   private:
 	struct Line;
 
+	// the lines of a text, then the sources they name
+	void parseLines(std::string_view Text);
 	void parseLine(std::string_view Text, std::size_t Number);
 	void addSource(Line &Entry);
 	void addSpun(Line &Entry);
@@ -385,6 +393,7 @@ class Catalog
 	std::vector<Remark> warningList;
 	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read
 	bool read{false}; // Parse() has been: the catalogue is read once
+	bool beside{false}; // a catalogue beside the models is read: sources and luminaires only
 };
 
 } // namespace powerline

@@ -17,7 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/powerline_node.h"
+#include "model/e3dtext.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -26,8 +28,12 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <limits>
 #include <map>
+#include <iterator>
 #include <optional>
+#include <set>
+#include <span>
 #include <system_error>
+#include <vector>
 
 namespace
 {
@@ -36,8 +42,46 @@ namespace
 double constexpr defaultRange{2000.0};
 // where the models of the poles are made, in models/
 std::string_view constexpr generatedFolder{"generated/powerline/"};
+// where the text of a luminaire's model is made of its binary one, in models/, under the folder of the model
+std::string_view constexpr binaryTextFolder{"generated/powerline/e3d/"};
 
-// the catalogue of the game data, read once, the first time a pole needs it
+// the name of a catalogue beside the models of a set, in its folder of models/
+std::string_view constexpr besideName{"powerline_catalog.txt"};
+// how deep in models/ the catalogues beside the models are looked for
+int constexpr besideDepth{6};
+
+// the catalogues beside the models of the sets, in models/ and its folders (the links among them followed, as deep as
+// besideDepth), in the order of their paths
+std::vector<std::filesystem::path> besideCatalogues()
+{
+	std::vector<std::filesystem::path> found;
+	std::error_code error;
+	std::filesystem::recursive_directory_iterator walk{paths::models, std::filesystem::directory_options::follow_directory_symlink | std::filesystem::directory_options::skip_permission_denied,
+	                                                   error};
+	for (; !error && walk != std::filesystem::recursive_directory_iterator{}; walk.increment(error))
+	{
+		if (walk.depth() >= besideDepth)
+			walk.disable_recursion_pending();
+		if (walk->path().filename() == std::filesystem::path{besideName} && walk->is_regular_file(error))
+			found.push_back(walk->path());
+	}
+	std::ranges::sort(found);
+	return found;
+}
+
+void logRemarks(powerline::Catalog const &Catalogue, std::string_view Main)
+{
+	for (auto const &remark : Catalogue.Errors())
+	{
+		ErrorLog(std::format(R"(Bad catalogue: "{}" (line {}): {})", remark.file.empty() ? Main : remark.file, remark.line, remark.text));
+	}
+	for (auto const &remark : Catalogue.Warnings())
+	{
+		WriteLog(std::format(R"(Catalogue "{}" (line {}): {})", remark.file.empty() ? Main : remark.file, remark.line, remark.text));
+	}
+}
+
+// the catalogue of the game data, read once, the first time a pole needs it, with the catalogues beside the models
 powerline::Catalog const &gameCatalogue()
 {
 	static powerline::Catalog const catalogue{[] {
@@ -47,14 +91,15 @@ powerline::Catalog const &gameCatalogue()
 		{
 			ErrorLog(std::format(R"(Bad scenario: the catalogue of the power lines "{}" can't be read)", path));
 		}
-		for (auto const &error : read.Errors())
+		for (auto const &beside : besideCatalogues())
 		{
-			ErrorLog(std::format(R"(Bad catalogue: "{}" (line {}): {})", path, error.line, error.text));
+			std::ifstream file{beside, std::ios::binary};
+			std::string const text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+			auto const before{read.Luminaires().size()};
+			read.ParseBeside(text, beside.generic_string());
+			WriteLog(std::format(R"(Catalogue beside the models "{}": {} luminaires)", beside.generic_string(), read.Luminaires().size() - before));
 		}
-		for (auto const &warning : read.Warnings())
-		{
-			WriteLog(std::format(R"(Catalogue "{}" (line {}): {})", path, warning.line, warning.text));
-		}
+		logRemarks(read, path);
 		return read;
 	}()};
 	return catalogue;
@@ -89,12 +134,12 @@ std::optional<glm::dvec3> placeOf(std::istream &File)
 	return place;
 }
 
-// the model of a luminaire as text, which the model of a pole can take in (an include reads text only), and where its lamp
-// is: the middle of where the parts under its light_on part are placed, when some are moved (the glare of the lamp, as the
-// street lamps of models/elektryczne/latarnie_cnodax have it). nullopt when the game hasn't the model as text
-std::optional<powerline::LampModel> lampModelThere(std::string const &Model)
+// where the lamp of a luminaire's model (as text, from the folder of the game) is: the middle of where the parts under its
+// light_on part are placed, when some are moved (the glare of the lamp, as the street lamps of
+// models/elektryczne/latarnie_cnodax have it). nullopt when the file can't be read
+std::optional<powerline::LampModel> lampOf(std::string const &Text)
 {
-	std::ifstream file{std::filesystem::path{paths::models} / (Model + ".t3d"), std::ios::binary};
+	std::ifstream file{Text, std::ios::binary};
 	if (false == file.good())
 		return std::nullopt;
 	glm::dvec3 sum{0.0};
@@ -116,18 +161,66 @@ std::optional<powerline::LampModel> lampModelThere(std::string const &Model)
 			++count;
 		}
 	}
-	powerline::LampModel found;
+	powerline::LampModel found{.file = Text};
 	if (count > 0)
 		found.lamp = sum / static_cast<double>(count);
 	return found;
 }
 
+// the text made of the binary model of a luminaire, from the folder of the game: made where it isn't, or is older than the
+// binary one. Empty where it can't be made, which is told in the log once a session
+std::string textOfBinary(std::string const &Model)
+{
+	auto const binary{std::filesystem::path{paths::models} / (Model + ".e3d")};
+	auto const made{std::string{paths::models} + std::string{binaryTextFolder} + Model + ".t3d"};
+	std::error_code error;
+	auto const binaryTime{std::filesystem::last_write_time(binary, error)};
+	if (error)
+		return {};
+	if (auto const madeTime{std::filesystem::last_write_time(made, error)}; !error && madeTime >= binaryTime)
+		return made;
+	static std::set<std::string, std::less<>> failed;
+	if (failed.contains(Model))
+		return {};
+	std::string why;
+	auto const data{[&binary] {
+		std::ifstream file{binary, std::ios::binary};
+		return std::vector<char>{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+	}()};
+	auto const text{e3d::AsText(std::as_bytes(std::span{data}), "(p1)", why)};
+	std::filesystem::create_directories(std::filesystem::path{made}.parent_path(), error);
+	if (text.has_value())
+	{
+		std::ofstream file{made, std::ios::binary | std::ios::trunc};
+		file << *text;
+		if (file.good())
+			return made;
+		why = "the text can't be written";
+	}
+	failed.insert(Model);
+	ErrorLog(std::format(R"(Bad model: the luminaire "{}" is drawn as a box: {})", Model, why));
+	return {};
+}
+
+// the model of a luminaire as text, which the model of a pole can take in (an include reads text only): its own, or the
+// one made of the binary one where the game has that alone. nullopt when the game has neither
+std::optional<powerline::LampModel> lampModelThere(std::string const &Model)
+{
+	auto const own{std::string{paths::models} + Model + ".t3d"};
+	std::error_code error;
+	if (std::filesystem::exists(own, error))
+		return lampOf(own);
+	if (auto const made{textOfBinary(Model)}; false == made.empty())
+		return lampOf(made);
+	return std::nullopt;
+}
+
 // the textures the model of a luminaire names without a folder (Map: Oprawa_ORZ7) are looked for beside the model taking
 // it in, models/generated/powerline/ giving textures/generated/powerline/: a material there of that name points at the
 // texture beside the luminaire's own model, where it is (textures/<its folder>/). Written once, never over one there
-void pointTexturesOf(std::string const &Model)
+void pointTexturesOf(std::string const &Model, std::string const &Text)
 {
-	std::ifstream file{std::filesystem::path{paths::models} / (Model + ".t3d"), std::ios::binary};
+	std::ifstream file{Text, std::ios::binary};
 	if (false == file.good())
 	{
 		return;
@@ -138,7 +231,7 @@ void pointTexturesOf(std::string const &Model)
 	{
 		if (word != "Map:" || false == static_cast<bool>(file >> word))
 			continue;
-		if (word.find_first_of("/\(") != std::string::npos || ToLower(word) == "none")
+		if (word.find_first_of("/\\(") != std::string::npos || ToLower(word) == "none")
 			continue;
 		auto const name{ToLower(word)};
 		auto const material{std::filesystem::path{paths::textures} / generatedFolder / (name + ".mat")};
@@ -177,8 +270,11 @@ PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 	}
 	for (auto const &lamp : Spec.lamps)
 	{
-		if (auto const *luminaire{gameCatalogue().FindLuminaire(lamp.luminaire)}; luminaire != nullptr && false == luminaire->model.empty() && lampModelThere(luminaire->model).has_value())
-			pointTexturesOf(luminaire->model);
+		if (auto const *luminaire{gameCatalogue().FindLuminaire(lamp.luminaire)}; luminaire != nullptr && false == luminaire->model.empty())
+		{
+			if (auto const taken{lampModelThere(luminaire->model)}; taken.has_value())
+				pointTexturesOf(luminaire->model, taken->file);
+		}
 	}
 	PoleModelFile model{std::string{generatedFolder} + powerline::ModelName(Spec, pole), pole.attachments};
 	if (false == modelThere(model.file) && false == pole.model.Write(std::filesystem::path{paths::models} / model.file, glm::dvec3{0.0}))

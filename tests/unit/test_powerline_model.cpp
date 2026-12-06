@@ -679,6 +679,10 @@ TEST_CASE("power line model: a luminaire with a model of the game takes it in on
 	auto const box{powerline::BuildPole(catalogue, spec, [](std::string const &) { return std::optional<powerline::LampModel>{}; })};
 	CHECK(box.model.Inclusions().empty());
 	CHECK(powerline::BuildPole(catalogue, spec).model.Inclusions().empty());
+	// the text made of a binary model, where the game has that alone, is the one taken in
+	auto const made{powerline::BuildPole(catalogue, spec, [](std::string const &) { return std::optional{powerline::LampModel{.file = "models/generated/powerline/e3d/l/o.t3d"}}; })};
+	REQUIRE(made.model.Inclusions().size() == 1);
+	CHECK(made.model.Inclusions().front().file == "models/generated/powerline/e3d/l/o.t3d");
 	// the model is another one, so its file is
 	CHECK(powerline::ModelName(spec, pole) != powerline::ModelName(spec, box));
 }

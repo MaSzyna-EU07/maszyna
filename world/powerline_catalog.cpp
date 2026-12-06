@@ -346,6 +346,28 @@ void Catalog::Parse(std::string_view Text)
 		return;
 	}
 	read = true;
+	parseLines(Text);
+}
+
+void Catalog::ParseBeside(std::string_view Text, std::string_view File)
+{
+	auto const errors{errorList.size()};
+	auto const warnings{warningList.size()};
+	beside = true;
+	parseLines(Text);
+	beside = false;
+	for (auto i{errors}; i < errorList.size(); ++i)
+	{
+		errorList[i].file = File;
+	}
+	for (auto i{warnings}; i < warningList.size(); ++i)
+	{
+		warningList[i].file = File;
+	}
+}
+
+void Catalog::parseLines(std::string_view Text)
+{
 	std::size_t number{0};
 	std::size_t start{0};
 	while (start <= Text.size())
@@ -399,6 +421,11 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	    {"source", &Catalog::addSource},       {"pole_spun", &Catalog::addSpun},      {"pole_zn", &Catalog::addZn},          {"pole_lighting", &Catalog::addLighting}, {"pole_steel", &Catalog::addSteel}, {"arm", &Catalog::addArm},
 	    {"conductor", &Catalog::addConductor}, {"luminaire", &Catalog::addLuminaire}, {"embedment", &Catalog::addEmbedment}, {"clearance", &Catalog::addClearance},
 	                                                                    {"clamp", &Catalog::addClamp},     {"crossarm", &Catalog::addCrossarm},     {"photometry", &Catalog::addPhotometry}};
+	if (beside && entry.kind != "source" && entry.kind != "luminaire")
+	{
+		warningList.push_back({Number, std::format("a catalogue beside the models holds sources and luminaires only: \"{}\" is skipped", entry.kind)});
+		return;
+	}
 	auto const found{adders.find(entry.kind)};
 	if (found == adders.end())
 	{

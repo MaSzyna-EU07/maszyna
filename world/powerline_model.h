@@ -85,10 +85,12 @@ struct BuiltPole
 PoleSpec Normalized(PoleSpec const &Spec);
 
 // what the game has of the model of a luminaire (Luminaire::model) as text, which a model made here can take in: where
-// its lamp is, in the model's own axes (x along the body from the spigot, y across it, z up), when the model shows it
+// its lamp is, in the model's own axes (x along the body from the spigot, y across it, z up), when the model shows it,
+// and the text an include reads, from the folder of the game (models/<model>.t3d when empty)
 struct LampModel
 {
 	std::optional<glm::dvec3> lamp;
+	std::string file;
 };
 // the model of a luminaire as the game has it; nullopt when it hasn't it as text
 using ModelThere = std::function<std::optional<LampModel>(std::string const &Model)>;

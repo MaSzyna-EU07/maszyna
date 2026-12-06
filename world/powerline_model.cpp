@@ -355,7 +355,8 @@ void takeLuminaire(t3d::Model &Model, Luminaire const &Lamp, std::size_t const I
 	auto &mount{Model.Mesh(std::format("lamp{}.mount", Index + 1), "luminaires")};
 	mount.frame = t3d::Frame{End, Along, Up};
 	// an include is opened from the folder of the game, not from models/
-	t3d::Inclusion taken{"models/" + Lamp.model + ".t3d", mount.name, {"1", number}, {"light_on" + number, "light_off" + number}};
+	auto const file{Taken.file.empty() ? "models/" + Lamp.model + ".t3d" : Taken.file};
+	t3d::Inclusion taken{file, mount.name, {"1", number}, {"light_on" + number, "light_off" + number}};
 	if (false == Lamp.skin.empty())
 	{
 		taken.args.push_back(Lamp.skin);
