@@ -60,6 +60,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_catalog.cpp"
 	# and the solver of the spans of the catenary
 	"${CMAKE_SOURCE_DIR}/world/catenary_solver.cpp"
+	# and the types of the catenary with the wires and fittings of a span
+	"${CMAKE_SOURCE_DIR}/world/catenary_network.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
