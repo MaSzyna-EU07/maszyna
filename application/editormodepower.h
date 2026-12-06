@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_poleentry.h"
 
 #include <optional>
+#include <random>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -30,7 +32,10 @@ class powerpole_node;
 
 struct power_editor
 {
-	explicit power_editor(editor_mode &Editor) : e{Editor} {}
+	explicit power_editor(editor_mode &Editor) : e{Editor}
+	{
+		draw_lean();
+	}
 	editor_mode &e;
 
 	// the pages of the field of work, by the voltage
@@ -72,6 +77,8 @@ struct power_editor
 		bool other_side{false}; // the arm reaches out to the other side of the line
 		bool yaw_follows{true}; // turned along the line from the pole before; otherwise by yaw
 		float yaw{0.0f}; // degrees
+		bool lean{true}; // set a little off the upright, at random, as no pole is set quite straight
+		float most_lean{1.0f}; // degrees, the most it's off
 	};
 
 	page m_page{page::low};
@@ -93,6 +100,17 @@ struct power_editor
 	std::string m_checked;
 	std::string m_problem;
 	std::vector<glm::dvec3> m_chosen_fixings; // where the conductors are fixed on it, in its own axes
+	glm::dvec2 m_next_lean{0.0}; // how the next pole leans (powerline::PoleEntry::lean), drawn as the one before is put down
+	std::mt19937 m_random{std::random_device{}()};
+	// the lamp of the selected pole the next LMB on the ground points its arm to, -1: none
+	int m_aiming{-1};
+	// the arm and the luminaire a lamp added to the selected pole is made of
+	int m_added_arm{0};
+	int m_added_luminaire{0};
+	// the luminaires drawn with the models of the scenery (powerline::Luminaire::model) are listed too
+	bool m_model_luminaires{false};
+	int m_dragged_lamp{-1}; // the lamp whose heading is being dragged, -1: none
+	float m_heading_dragged{0.0f}; // degrees, its heading as it's dragged: the model is made once it's let go
 
 	// what hanging the run on to a pole would do: why it can't be hung (empty: it can) and what it then holds against
 	struct span_verdict
@@ -108,6 +126,7 @@ struct power_editor
 		std::vector<glm::dvec3> fixings;
 		powerline::PoleSpec spec;
 		double yaw{0.0};
+		glm::dvec2 lean{0.0};
 	};
 
 	// --- the hooks of editor_mode ---
@@ -129,6 +148,13 @@ struct power_editor
 	void end_run();
 	// the field of work is left: what's going on ends, the selection stays
 	void leave();
+	// the commands of the editor's self test (EU07_EDITOR_SELFTEST) for the power lines, what the panels do:
+	//   powerselect <x> <y> <z>   the pole nearest to the point selected
+	//   powerlean <x> <z>         the selected pole leant so
+	//   powerlamp add <arm> <luminaire> | turn <lamp> <deg> | remove <lamp> | aim <lamp>   (lamps from 1)
+	//   powerdump                 the entry of the selected pole in the log
+	// false when the command isn't one of them
+	bool selftest(std::string const &Command, std::istringstream &Words);
 
   private:
 	// the spec of the pole of the options, nullopt when the catalogue has nothing to make it of
@@ -156,6 +182,20 @@ struct power_editor
 	// the lines naming the pole follow it: their points written where its fixings are now
 	void lines_follow(powerpole_node const &Pole);
 	void place_pole(glm::dvec3 const &Foot);
+	// the lean of the next pole, at random within the options, or none
+	void draw_lean();
+	// the selected pole with its lamps as Lamps has them, when it can be made so (the model is made, the lamps don't run
+	// into each other); otherwise false and the reason in the status
+	bool refit_lamps(powerpole_node &Pole, std::vector<powerline::LampSpec> const &Lamps);
+	// the arm of the lamp Index of the pole turned to reach out over Ground
+	void aim_lamp(powerpole_node &Pole, int Index, glm::dvec3 const &Ground);
+	// the lamp added to the pole where it has room (free_heading()); false and the reason in the status when it has none
+	bool add_lamp(powerpole_node &Pole, powerline::LampSpec Lamp);
+	// the arm of the lamp Index turned to Heading (degrees)
+	bool turn_lamp(powerpole_node &Pole, int Index, double Heading);
+	bool remove_lamp(powerpole_node &Pole, int Index);
+	// the first heading of a lamp added to the pole its lamps leave room for, nullopt when there's none
+	std::optional<double> free_heading(powerpole_node const &Pole, powerline::LampSpec Lamp) const;
 	// the run goes on to the pole: the conductors are hung on it from the pole before
 	void run_to(powerpole_node &Pole);
 	// the pole of the run put down by the tool turned along the line, between the poles before and after it
@@ -169,5 +209,13 @@ struct power_editor
 	void render_pole_options();
 	void render_wire_options();
 	void render_pole_selection(powerpole_node &Pole);
+	void render_lean(powerpole_node &Pole);
+	void render_lamps(powerpole_node &Pole);
+	// true when the lamps of the pole changed, so the list is drawn again the next frame
+	bool render_lamp(powerpole_node &Pole, int Index);
+	void render_added_lamp(powerpole_node &Pole);
+	// the luminaire of the catalogue chosen in a combo, those with models listed when m_model_luminaires is set, and the
+	// switch of it beside it
+	void luminaire_choice(char const *Id, int &Chosen);
 	void render_line_selection(powerline_node &Line);
 };

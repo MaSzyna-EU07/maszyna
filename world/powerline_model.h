@@ -25,8 +25,11 @@ http://mozilla.org/MPL/2.0/.
 #include "model/t3dwriter.h"
 #include "world/powerline_catalog.h"
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -81,10 +84,27 @@ struct BuiltPole
 // centimetre, so poles set alike share a model
 PoleSpec Normalized(PoleSpec const &Spec);
 
+// what the game has of the model of a luminaire (Luminaire::model) as text, which a model made here can take in: where
+// its lamp is, in the model's own axes (x along the body from the spigot, y across it, z up), when the model shows it
+struct LampModel
+{
+	std::optional<glm::dvec3> lamp;
+};
+// the model of a luminaire as the game has it; nullopt when it hasn't it as text
+using ModelThere = std::function<std::optional<LampModel>(std::string const &Model)>;
+// the most lights of an instance of a model of the scenery, Light_On00 to Light_On07 (TAnimModel)
+std::size_t constexpr MostLights{8};
 // the model of the pole (made of the Normalized() spec); an error when anything it names isn't in the catalogue or the pole
-// can't be fitted as it's asked
-BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked);
+// can't be fitted as it's asked. A luminaire with a model of the game LampModels says is there is that model, taken in on
+// the end of its arm and lit as light_on01, light_on02...: one a lamp, of the first lamps up to MostLights; the others,
+// and all of them without LampModels, are drawn as boxes of their size lit as Light_On00
+BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked, ModelThere const &LampModels = {});
 
+// the first two lamps of the pole (indices of Spec.lamps) that can't stand as Spec turns them: the arm or the luminaire of
+// one runs into the other (an arm as a tube, a luminaire as a rod as thick as its width or height), the straight part of
+// the arms on the head of a pole left out, as a double arm shares it. nullopt when they can, or when Pole wasn't made of
+// Spec (BuildPole())
+std::optional<std::pair<std::size_t, std::size_t>> LampsClash(Catalog const &Catalogue, PoleSpec const &Spec, BuiltPole const &Pole);
 // the name of the file of the model of the pole: what it's made of, readable, and a hash of its text, so a model made
 // otherwise (another catalogue, another generator, other headings) never takes the file of another:
 //   <pole>_<fitting or bez-osprzetu>_<lamps or bez-opraw>_d<depth in cm>_<8 hex digits>.t3d
@@ -92,9 +112,12 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked);
 // a decimal comma 'p', anything else not a letter or a digit '-'
 std::string ModelName(PoleSpec const &Spec, BuiltPole const &Pole);
 
-// of the Fixings of a pole (BuiltPole::attachments) standing at Foot turned by Yaw (degrees, as an instance of a model is
-// turned), the one nearest to Point, in the axes of the scenery; nullopt when there are none
-std::optional<glm::dvec3> NearestFixing(std::vector<glm::dvec3> const &Fixings, glm::dvec3 const &Foot, double Yaw, glm::dvec3 const &Point);
+// how a pole standing at its foot is turned, as an instance of a model is (TAnimModel::rotation_scale()): by Yaw round the
+// upright, then leant by Lean.x round its own x and Lean.y round its own z (degrees, the angles of a model entry)
+glm::dmat4 PoleTurn(double Yaw, glm::dvec2 const &Lean);
+// of the Fixings of a pole (BuiltPole::attachments) standing at Foot turned by Yaw and leant by Lean (PoleTurn()), the one
+// nearest to Point, in the axes of the scenery; nullopt when there are none
+std::optional<glm::dvec3> NearestFixing(std::vector<glm::dvec3> const &Fixings, glm::dvec3 const &Foot, double Yaw, glm::dvec3 const &Point, glm::dvec2 const &Lean = glm::dvec2{0.0});
 
 // the colour (0..255) of the light of a source of that colour temperature (K)
 glm::dvec3 ColourOf(double Kelvin);

@@ -217,6 +217,26 @@ template <typename Read> void readTilt(Read &Entry, Luminaire &Into)
 	}
 }
 
+// a colour written RRGGBB in hex, as the models write theirs (BFDDC3); nullopt for anything else
+std::optional<std::array<int, 3>> hexColour(std::string_view const Text)
+{
+	if (Text.size() != 6)
+	{
+		return std::nullopt;
+	}
+	std::array<int, 3> colour{};
+	for (std::size_t i = 0; i < colour.size(); ++i)
+	{
+		auto const *const first{Text.data() + 2 * i};
+		auto const [end, fault]{std::from_chars(first, first + 2, colour[i], 16)};
+		if (fault != std::errc{} || end != first + 2 || colour[i] < 0)
+		{
+			return std::nullopt;
+		}
+	}
+	return colour;
+}
+
 } // namespace
 
 // a line being read: its words by their keys, and what of them was taken
@@ -679,6 +699,16 @@ void Catalog::addLuminaire(Line &Entry)
 	else if (Entry.values.contains("lor"))
 	{
 		luminaire.lor = ratio;
+	}
+	luminaire.model = Entry.text("model", false);
+	luminaire.skin = Entry.text("skin", false);
+	if (auto const colour{Entry.text("colour", false)}; false == colour.empty())
+	{
+		luminaire.colour = hexColour(colour);
+		if (false == luminaire.colour.has_value())
+		{
+			Entry.error(std::format("luminaire {}: colour is RRGGBB in hex, not {}", luminaire.info.code, colour));
+		}
 	}
 	if (Entry.failed)
 	{

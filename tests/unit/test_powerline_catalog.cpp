@@ -5,6 +5,7 @@
 #include "world/powerline_profile.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -44,7 +45,8 @@ TEST_CASE("power line catalogue: the real file reads without a fault")
 	CHECK(catalogue.SteelPoles().size() == 56);
 	CHECK(catalogue.Arms().size() == 25);
 	CHECK(catalogue.Conductors().size() == 12);
-	CHECK(catalogue.Luminaires().size() == 9);
+	// 9 from the sheets of their makers, 6 of the PRL drawn with the models of the scenery
+	CHECK(catalogue.Luminaires().size() == 15);
 	CHECK(catalogue.Clamps().size() == 1);
 	CHECK(catalogue.Crossarms().size() == 1);
 	REQUIRE(catalogue.Light().has_value());
@@ -339,6 +341,25 @@ TEST_CASE("power line catalogue: a beam is above 0 and up to 180 degrees, the li
 	CHECK(*list[3].lor == doctest::Approx(1.0));
 	// none given: the flux is taken as it is
 	CHECK_FALSE(list[4].lor.has_value());
+}
+
+TEST_CASE("power line catalogue: a luminaire may name the model it's drawn with, its texture and the colour of its light")
+{
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource(luminaireLine("L1", "model=elektryczne/l/o skin=elektryczne/l/t colour=BFDDC3") + luminaireLine("L2", "") + luminaireLine("L3", "colour=ffb84c") +
+	                luminaireLine("L4", "colour=BFDDC") + luminaireLine("L5", "colour=GGDDC3") + luminaireLine("L6", "colour=-1DDC3")));
+	CHECK(errorLinesOf(catalogue) == std::vector<std::size_t>{5, 6, 7});
+	REQUIRE(catalogue.Luminaires().size() == 3);
+	auto const &list{catalogue.Luminaires()};
+	CHECK(list[0].model == "elektryczne/l/o");
+	CHECK(list[0].skin == "elektryczne/l/t");
+	REQUIRE(list[0].colour.has_value());
+	CHECK(*list[0].colour == std::array{191, 221, 195});
+	// none of them: a box of its size, lit by its colour temperature
+	CHECK(list[1].model.empty());
+	CHECK(list[1].skin.empty());
+	CHECK_FALSE(list[1].colour.has_value());
+	CHECK(*list[2].colour == std::array{255, 184, 76});
 }
 
 TEST_CASE("power line catalogue: a catalogue is read once, the entries it pointed at stay")
