@@ -153,11 +153,14 @@ bool TController::tableUpdatePointAcceleration( TableUpdateState &state, TSpeedP
     }
     else {
         // event trzyma tylko jeśli VelNext=0, nawet po przejechaniu (nie powinno dotyczyć samochodów?)
-        state.acceleration = state.velocity > 0.0 ?
-            state.targetAcceleration :
-            occupied->Vel < 0.01 ?
+        if( state.velocity > 0.0 ) {
+            state.acceleration = state.targetAcceleration;
+        }
+        else {
+            state.acceleration = occupied->Vel < 0.01 ?
                 0.0 : // already standing still so no need to bother with brakes
                -2.0; // ruszanie albo hamowanie
+        }
     }
     return false;
 }

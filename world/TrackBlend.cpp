@@ -73,7 +73,10 @@ TTrack *neighbour( TTrack const &Track, int const End ) {
             default: { return nullptr; }
         }
     }
-    return ( End == 0 ? Track.trPrev : ( End == 1 ? Track.trNext : nullptr ) );
+    if( End == 0 ) {
+        return Track.trPrev;
+    }
+    return ( End == 1 ? Track.trNext : nullptr );
 }
 
 // the end of the track the other one is joined at, the nearest to the point of those joined to it; -1 where it isn't joined

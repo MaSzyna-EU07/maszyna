@@ -44,7 +44,11 @@ std::string variant_of(std::string_view Name, std::string_view const Models)
 bool is_tree(std::string_view const Name)
 {
 	std::string name{Name};
-	std::ranges::transform(name, name.begin(), [](char const Letter) { return Letter == '\\' ? '/' : (Letter >= 'A' && Letter <= 'Z') ? static_cast<char>(Letter - 'A' + 'a') : Letter; });
+	std::ranges::transform(name, name.begin(), [](char const Letter) {
+		if (Letter == '\\')
+			return '/';
+		return (Letter >= 'A' && Letter <= 'Z') ? static_cast<char>(Letter - 'A' + 'a') : Letter;
+	});
 	if (auto const dot{name.rfind('.')}; dot != std::string::npos && name.find('/', dot) == std::string::npos)
 		name.erase(dot);
 	return false == variant_of(name).empty();

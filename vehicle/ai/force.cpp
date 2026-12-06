@@ -159,9 +159,8 @@ void TController::control_tractive_force() {
 	                    VelDesired :
 	                    VelDesired - fVelMinus) &&
 	    (ActualProximityDist > (is_car() ? fMinProximityDist : // cars are allowed to move within min proximity distance
-	                                       fMaxProximityDist) ? // other vehicle types keep wider margin
-	         true :
-	         velocity + 1.0 < VelNext
+	                                       fMaxProximityDist) // other vehicle types keep wider margin
+	         || velocity + 1.0 < VelNext
 	             // uphill, a train told to hold its speed on the way to a stop needs the power to do it
 	             || VelNext == 0.0 && OrderCurrentGet().HasAny(DriverOrder::obeyTrain) && AccDesired >= 0.0 && fAccGravity < -0.025 && ActualProximityDist > fMinProximityDist) ) {
         // ...jeśli prędkość w kierunku czoła jest mniejsza od dozwolonej o margines...

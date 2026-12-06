@@ -808,11 +808,9 @@ void TController::ordersInitTimetableStart( double const velocity ) {
     using enum DriverOrder;
     if (velocity > 0.0 && velocity < 0.02)
         OrderPush(shunt); // dla prędkości 0.01 włączamy jazdę manewrową
-    else if (TrainParams.DirectionChange() ? //  jeśli obrót na pierwszym przystanku
-                (drivingFlags.pushPull ? // SZT również! SN61 zależnie od wagonów...
-                    TrainParams.TimeTable[1].StationName == TrainParams.Relation1 :
-                    false) :
-                false)
+    else if (TrainParams.DirectionChange() //  jeśli obrót na pierwszym przystanku
+             && drivingFlags.pushPull // SZT również! SN61 zależnie od wagonów...
+             && TrainParams.TimeTable[1].StationName == TrainParams.Relation1)
         OrderPush(shunt); // a teraz start będzie w manewrowym, a tryb pociągowy włączy W4
     else
         // jeśli start z pierwszej stacji i jednocześnie jest na niej zmiana kierunku, to EZT ma mieć Shunt

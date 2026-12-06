@@ -68,16 +68,33 @@ void physics::Vehicle::WaterHeaterCheck(double const /*Timestep*/)
 	}
 }
 
+namespace
+{
+
+// whether a pump of the start type is asked to run: the manual one by its switch, the automatic one by the engine, the one
+// with the automatic fallback by either
+bool pumpDemanded(start_t const startType, bool const manualDemand, bool const automaticDemand)
+{
+	switch (startType)
+	{
+	case start_t::manual:
+		return manualDemand;
+	case start_t::automatic:
+		return automaticDemand;
+	case start_t::manualwithautofallback:
+		return manualDemand || automaticDemand;
+	default:
+		return false; // shouldn't ever get this far but, eh
+	}
+}
+
+} // namespace
+
 // fuel pump status update
 void physics::Vehicle::FuelPumpCheck(double const /*Timestep*/)
 {
-	using enum start_t;
-
 	FuelPump.is_active = true == (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) && false == FuelPump.is_disabled &&
-	                     (FuelPump.is_active || (FuelPump.start_type == manual                 ? FuelPump.is_enabled :
-	                                             FuelPump.start_type == automatic              ? diesel.startupRequested || lineBreaker.IsClosed() :
-	                                             FuelPump.start_type == manualwithautofallback ? FuelPump.is_enabled || diesel.startupRequested || lineBreaker.IsClosed() :
-	                                                                                                      false)); // shouldn't ever get this far but, eh
+	                     (FuelPump.is_active || pumpDemanded(FuelPump.start_type, FuelPump.is_enabled, diesel.startupRequested || lineBreaker.IsClosed()));
 }
 
 // oil pump status update
@@ -85,16 +102,19 @@ void physics::Vehicle::OilPumpCheck(double const Timestep)
 {
 
 	OilPump.is_active = true == (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) && false == lineBreaker.IsClosed() && false == OilPump.is_disabled &&
-	                    (OilPump.is_active || (OilPump.start_type == start_t::manual                 ? OilPump.is_enabled :
-	                                           OilPump.start_type == start_t::automatic              ? diesel.startupRequested :
-	                                           OilPump.start_type == start_t::manualwithautofallback ? OilPump.is_enabled || diesel.startupRequested :
-	                                                                                                   false)); // shouldn't ever get this far but, eh
+	                    (OilPump.is_active || pumpDemanded(OilPump.start_type, OilPump.is_enabled, diesel.startupRequested));
 
 	auto const minpressure{OilPump.pressure_minimum > 0.f ? OilPump.pressure_minimum : 0.15f}; // arbitrary fallback value
 
-	OilPump.pressure_target = enrot > 0.1 ? std::lerp( minpressure, OilPump.pressure_maximum, static_cast<float>( EngineRPMRatio() ) ) * OilPump.resource_amount :
-        true == OilPump.is_active ? std::min( minpressure + 0.1f, OilPump.pressure_maximum ) : // slight pressure margin to give time to switch off the pump and start the engine
-        0.f;
+	if (enrot > 0.1)
+	{
+		OilPump.pressure_target = std::lerp( minpressure, OilPump.pressure_maximum, static_cast<float>( EngineRPMRatio() ) ) * OilPump.resource_amount;
+	}
+	else
+	{
+		OilPump.pressure_target = true == OilPump.is_active ? std::min( minpressure + 0.1f, OilPump.pressure_maximum ) : // slight pressure margin to give time to switch off the pump and start the engine
+		                              0.f;
+	}
 
 	if (OilPump.pressure < OilPump.pressure_target)
 	{
@@ -627,7 +647,14 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 void physics::Vehicle::apply_dieselelectric_dynamic_brake(double const dt)
 {
 	auto const force{dt > 0.0 ? std::min(DEDynamicBrake.force, totalMass * std::abs(travelSpeed) / dt) : DEDynamicBrake.force};
-	ft = travelSpeed > 0.0 ? -force : travelSpeed < 0.0 ? force : 0.0;
+	if (travelSpeed > 0.0)
+	{
+		ft = -force;
+	}
+	else
+	{
+		ft = travelSpeed < 0.0 ? force : 0.0;
+	}
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;

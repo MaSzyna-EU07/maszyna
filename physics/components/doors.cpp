@@ -245,9 +245,10 @@ bool physics::Vehicle::PermitDoors(VehicleSide const Door, bool const State, ran
 	if (Notify != range_t::local)
 	{
 
+		auto const sideOne{CabActive > 0 ? VehicleSide::left : VehicleSide::right}; // 1=lewe, 2=prawe (swap if reversed)
 		SendCtrlToNext(VehicleCommand::doorPermit,
 		               (State ? 1 : -1) // positive: grant, negative: revoke
-		                   * (Door == (CabActive > 0 ? VehicleSide::left : VehicleSide::right) ? // 1=lewe, 2=prawe (swap if reversed)
+		                   * (Door == sideOne ?
 		                          1 :
 		                          2),
 		               CabActive, Notify == range_t::unit ? control | permanent : control);
@@ -319,8 +320,9 @@ bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, ra
 	if (Notify != range_t::local)
 	{
 
+		auto const sideOne{CabActive > 0 ? VehicleSide::left : VehicleSide::right}; // 1=lewe, 2=prawe (swap if reversed)
 		SendCtrlToNext(State == true ? VehicleCommand::doorOpen : VehicleCommand::doorClose,
-		               Door == (CabActive > 0 ? VehicleSide::left : VehicleSide::right) ? // 1=lewe, 2=prawe (swap if reversed)
+		               Door == sideOne ?
 		                   1 :
 		                   2,
 		               CabActive, Notify == range_t::unit ? control | permanent : control);
