@@ -162,7 +162,12 @@ texture_handle terrain_materials::make_texture(std::string const &Name, texture_
 void terrain_materials::read_material(layer &Layer)
 {
 	auto const &material{m_materials.material(Layer.material)};
-	Layer.repeat = (Layer.size > 0.f ? Layer.size : (material.size.x > 0.f ? material.size.x : default_repeat));
+	if (Layer.size > 0.f)
+		Layer.repeat = Layer.size;
+	else if (material.size.x > 0.f)
+		Layer.repeat = material.size.x;
+	else
+		Layer.repeat = default_repeat;
 	Layer.normalmap = (material.shader && material.shader->texture_conf.contains("normalmap"));
 	Layer.specgloss = (material.shader && material.shader->texture_conf.contains("specgloss"));
 	Layer.reflection = (std::isfinite(material.params[1].z) ? material.params[1].z : 0.f);

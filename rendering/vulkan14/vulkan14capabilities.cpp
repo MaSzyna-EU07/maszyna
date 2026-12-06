@@ -329,7 +329,10 @@ std::string capability_report(capabilities const &Caps)
 	line("driver            " + Caps.driver_name + " " + Caps.driver_info);
 	line("device memory     " + memory_size_string(Caps.device_local_memory));
 	line(std::string("draw indirect count     ") + flag(Caps.draw_indirect_count));
-	line(std::string("host image copy         ") + flag(Caps.host_image_copy) + (Caps.host_image_copy ? (Caps.host_copy_sampled ? " (to the sampled layout)" : " (not to the sampled layout)") : ""));
+	char const *hostcopylayout{""};
+	if (Caps.host_image_copy)
+		hostcopylayout = (Caps.host_copy_sampled ? " (to the sampled layout)" : " (not to the sampled layout)");
+	line(std::string("host image copy         ") + flag(Caps.host_image_copy) + hostcopylayout);
 	line(std::string("extended dynamic state3 ") + flag(Caps.ext_extended_dynamic_state3));
 	line(std::string("memory budget           ") + flag(Caps.ext_memory_budget));
 	line(std::string("swapchain maintenance1  ") + flag(Caps.ext_swapchain_maintenance1));
