@@ -44,6 +44,12 @@ TEST_CASE("power line catalogue: the real file reads without a fault")
 	CHECK(catalogue.Arms().size() == 25);
 	CHECK(catalogue.Conductors().size() == 12);
 	CHECK(catalogue.Luminaires().size() == 9);
+	CHECK(catalogue.Clamps().size() == 1);
+	CHECK(catalogue.Crossarms().size() == 1);
+	REQUIRE(catalogue.Light().has_value());
+	CHECK(catalogue.Light()->referenceIntensity == doctest::Approx(3183.0));
+	REQUIRE(catalogue.FindCrossarm("SN-flat") != nullptr);
+	CHECK(catalogue.FindCrossarm("SN-flat")->positions == std::vector{-0.8, 0.35, 0.8});
 }
 
 TEST_CASE("power line catalogue: the values are converted from the units of the catalogues")

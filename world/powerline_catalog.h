@@ -179,6 +179,36 @@ struct Embedment
 	double depth{0.0}; // m
 };
 
+// the fitting a bundle (AsXSn) hangs on: a bracket with its clamp on the side of the pole
+struct Clamp
+{
+	EntryInfo info;
+	double drop{0.0}; // m below the top of the pole
+	double offset{0.0}; // m from the face of the pole to where the bundle hangs
+	double width{0.0}; // m, the bracket
+	double height{0.0};
+	double depth{0.0};
+};
+
+// a crossarm of a medium voltage line with its pin insulators, the conductors on their tops
+struct Crossarm
+{
+	EntryInfo info;
+	double drop{0.0}; // m below the top of the pole
+	double length{0.0}; // m, of the arm
+	double section{0.0}; // m, its square section
+	std::vector<double> positions; // m along the arm from the pole of the insulators, one a phase
+	double insulatorHeight{0.0}; // m
+	double insulatorDiameter{0.0}; // m
+};
+
+// how the light of the luminaires is told to the simulator
+struct Photometry
+{
+	EntryInfo info;
+	double referenceIntensity{0.0}; // cd: the luminous intensity of a light of HotspotPower 100 %
+};
+
 struct Clearance
 {
 	EntryInfo info; // the code says over what
@@ -237,6 +267,19 @@ class Catalog
 	{
 		return clearanceList;
 	}
+	std::vector<Clamp> const &Clamps() const
+	{
+		return clampList;
+	}
+	std::vector<Crossarm> const &Crossarms() const
+	{
+		return crossarmList;
+	}
+	// the photometry of the catalogue; nullopt when it doesn't say
+	std::optional<Photometry> const &Light() const
+	{
+		return photometry;
+	}
 	std::vector<Remark> const &Errors() const
 	{
 		return errorList;
@@ -253,6 +296,8 @@ class Catalog
 	Conductor const *FindConductor(std::string_view Code) const;
 	Luminaire const *FindLuminaire(std::string_view Code) const;
 	Source const *FindSource(std::string_view Id) const;
+	Clamp const *FindClamp(std::string_view Code) const;
+	Crossarm const *FindCrossarm(std::string_view Code) const;
 	// how deep a pole of the family is set; nullopt when the catalogue doesn't say
 	std::optional<double> EmbedmentDepth(PoleFamily Family) const;
 	std::optional<double> ClearanceHeight(std::string_view Over) const;
@@ -270,6 +315,9 @@ class Catalog
 	void addLuminaire(Line &Entry);
 	void addEmbedment(Line &Entry);
 	void addClearance(Line &Entry);
+	void addClamp(Line &Entry);
+	void addCrossarm(Line &Entry);
+	void addPhotometry(Line &Entry);
 	void finish(Line &Entry);
 	void checkSources();
 
@@ -282,6 +330,9 @@ class Catalog
 	std::vector<Luminaire> luminaireList;
 	std::vector<Embedment> embedmentList;
 	std::vector<Clearance> clearanceList;
+	std::vector<Clamp> clampList;
+	std::vector<Crossarm> crossarmList;
+	std::optional<Photometry> photometry;
 	std::vector<Remark> errorList;
 	std::vector<Remark> warningList;
 	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read

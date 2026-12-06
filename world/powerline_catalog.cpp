@@ -355,7 +355,8 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	using adder = void (Catalog::*)(Line &);
 	static std::map<std::string, adder, std::less<>> const adders{
 	    {"source", &Catalog::addSource},       {"pole_spun", &Catalog::addSpun},      {"pole_zn", &Catalog::addZn},          {"pole_lighting", &Catalog::addLighting}, {"arm", &Catalog::addArm},
-	    {"conductor", &Catalog::addConductor}, {"luminaire", &Catalog::addLuminaire}, {"embedment", &Catalog::addEmbedment}, {"clearance", &Catalog::addClearance}};
+	    {"conductor", &Catalog::addConductor}, {"luminaire", &Catalog::addLuminaire}, {"embedment", &Catalog::addEmbedment}, {"clearance", &Catalog::addClearance},
+	                                                                    {"clamp", &Catalog::addClamp},     {"crossarm", &Catalog::addCrossarm},     {"photometry", &Catalog::addPhotometry}};
 	auto const found{adders.find(entry.kind)};
 	if (found == adders.end())
 	{
@@ -671,6 +672,87 @@ void Catalog::addClearance(Line &Entry)
 	clearanceList.push_back(std::move(clearance));
 }
 
+void Catalog::addClamp(Line &Entry)
+{
+	Clamp clamp;
+	clamp.info = Entry.info();
+	clamp.drop = Entry.positive("drop", 1.0);
+	clamp.offset = Entry.positive("offset", 1.0);
+	clamp.width = Entry.positive("width", millimetre);
+	clamp.height = Entry.positive("height", millimetre);
+	clamp.depth = Entry.positive("depth", millimetre);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, clampList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, clamp.info.source);
+	clampList.push_back(std::move(clamp));
+}
+
+void Catalog::addCrossarm(Line &Entry)
+{
+	Crossarm arm;
+	arm.info = Entry.info();
+	arm.drop = Entry.positive("drop", 1.0);
+	arm.length = Entry.positive("length", 1.0);
+	arm.section = Entry.positive("section", millimetre);
+	arm.insulatorHeight = Entry.positive("insulator", millimetre);
+	arm.insulatorDiameter = Entry.positive("insulator_diameter", millimetre);
+	// "a/b/c": the places of the insulators along the arm, metres from the axis of the pole, negative to the other side
+	auto const positions{Entry.text("positions")};
+	std::size_t start{0};
+	while (false == positions.empty() && start <= positions.size())
+	{
+		auto end{positions.find('/', start)};
+		if (end == std::string::npos)
+		{
+			end = positions.size();
+		}
+		if (auto const value{toNumber(std::string_view{positions}.substr(start, end - start))}; value.has_value() && std::abs(*value) <= 0.5 * arm.length)
+		{
+			arm.positions.push_back(*value);
+		}
+		else
+		{
+			Entry.error(std::format("crossarm {}: positions isn't a list of places on the arm, a/b/c: {}", arm.info.code, positions));
+			break;
+		}
+		start = end + 1;
+	}
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, crossarmList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, arm.info.source);
+	crossarmList.push_back(std::move(arm));
+}
+
+void Catalog::addPhotometry(Line &Entry)
+{
+	Photometry light;
+	light.info = Entry.info();
+	light.referenceIntensity = Entry.positive("reference", 1.0);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (photometry.has_value())
+	{
+		Entry.error("photometry is there twice");
+		return;
+	}
+	namedSources.emplace_back(Entry.number, light.info.source);
+	photometry = std::move(light);
+}
+
 void Catalog::checkSources()
 {
 	for (auto const &[line, source] : namedSources)
@@ -711,6 +793,16 @@ Conductor const *Catalog::FindConductor(std::string_view Code) const
 Luminaire const *Catalog::FindLuminaire(std::string_view Code) const
 {
 	return findCode(luminaireList, Code);
+}
+
+Clamp const *Catalog::FindClamp(std::string_view Code) const
+{
+	return findCode(clampList, Code);
+}
+
+Crossarm const *Catalog::FindCrossarm(std::string_view Code) const
+{
+	return findCode(crossarmList, Code);
 }
 
 Source const *Catalog::FindSource(std::string_view Id) const
