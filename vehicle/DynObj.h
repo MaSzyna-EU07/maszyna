@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <limits>
+#include <map>
 #include <vector>
 #include <memory>
 
@@ -1289,6 +1290,9 @@ private:
     // the vehicle and those on the tracks of the zones it is in: the pairs of updateRoadContacts()
     void
         gatherRoadPairs( TDynamicObject *vehicle );
+    // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
+    void
+        roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
@@ -1312,6 +1316,14 @@ private:
     // the crossing zones of updateRoadContacts(); the pairs of an update
     std::shared_ptr<RoadZones> roadZones;
     std::vector<std::pair<TDynamicObject *, TDynamicObject *>> roadPairs;
+    // two vehicles in a road contact: what the log tells when they part
+    struct RoadMeeting {
+        std::string names; // "<first> and <second>"
+        double depth { 0.0 }; // the most they overlapped by [m]
+        bool seen { false }; // in the contact in this update
+    };
+    // by the pair, the vehicles in the order of the table
+    std::map<std::pair<TDynamicObject const *, TDynamicObject const *>, RoadMeeting> roadMeetings;
 };
 
 
