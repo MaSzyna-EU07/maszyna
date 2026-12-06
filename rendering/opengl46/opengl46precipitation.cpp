@@ -41,9 +41,8 @@ void addIndices( std::vector<std::uint16_t> &Indices, std::uint16_t &Index, int 
 
 } // namespace
 
-opengl46_precipitation::~opengl46_precipitation() {
-    // TODO: release allocated resources
-}
+// TODO: release allocated resources
+opengl46_precipitation::~opengl46_precipitation() = default;
 
 void
 opengl46_precipitation::create( int const Tesselation ) {
