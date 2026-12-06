@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <vector>
 
+class powerline_node;
+
 struct catenary_editor
 {
 	explicit catenary_editor(editor_mode &Editor) : e{Editor} {}
@@ -320,6 +322,9 @@ struct catenary_editor
 		std::size_t to{0};
 	};
 	bool catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const;
+	// the low voltage line a pole put with its wires at Wire would have a span of the catenary cross: the spans it splits
+	// the one of Insert into, or the one from the last pole of the chain going on (in File); nullptr when none
+	powerline_node const *catenary_span_crosses_low_voltage(glm::dvec3 const &Wire, chain_insert const *Insert, std::string const &File) const;
 	// the next pole placed starts a new chain
 	void catenary_chain_end();
 	// the next poles placed go on from this pole: at the end (or the start) of its chain, or a new chain from it;

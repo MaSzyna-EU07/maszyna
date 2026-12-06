@@ -285,3 +285,24 @@ TEST_CASE("power line: a word is a directive of an older release whatever its ca
 	CHECK_FALSE(powerline::IsSceneryDirective("pole_12"));
 	CHECK_FALSE(powerline::IsSceneryDirective(""));
 }
+
+TEST_CASE("power line: a span crosses a segment in plan, whatever the heights; alongside or short of it doesn't")
+{
+	glm::dvec3 const a{0.0, 7.0, 0.0};
+	glm::dvec3 const b{40.0, 7.0, 0.0};
+	CHECK(powerline::CrossInPlan(a, b, {20.0, 5.8, -10.0}, {20.0, 5.8, 10.0}));
+	CHECK(powerline::CrossInPlan(a, b, {20.0, 0.0, -10.0}, {20.0, 50.0, 10.0}));
+	CHECK_FALSE(powerline::CrossInPlan(a, b, {50.0, 5.8, -10.0}, {50.0, 5.8, 10.0}));
+	CHECK_FALSE(powerline::CrossInPlan(a, b, {0.0, 5.8, 3.0}, {40.0, 5.8, 3.0}));
+	CHECK_FALSE(powerline::CrossInPlan(a, b, {20.0, 5.8, 1.0}, {20.0, 5.8, 10.0}));
+	powerline::LineDefinition line;
+	line.points.push_back({a, "", true});
+	line.points.push_back({b, "", false});
+	line.points.push_back({{40.0, 7.0, 40.0}, "", true});
+	CHECK(powerline::CrossesInPlan(line, {30.0, 5.8, 20.0}, {50.0, 5.8, 20.0}));
+	CHECK_FALSE(powerline::CrossesInPlan(line, {10.0, 5.8, 20.0}, {30.0, 5.8, 20.0}));
+	line.wire.kind = powerline::ConductorKind::bundle;
+	CHECK(powerline::IsLowVoltage(line));
+	line.wire.kind = powerline::ConductorKind::bare;
+	CHECK_FALSE(powerline::IsLowVoltage(line));
+}

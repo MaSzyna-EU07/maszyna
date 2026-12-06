@@ -339,3 +339,51 @@ std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start,
 }
 
 } // namespace powerline
+
+namespace powerline
+{
+
+namespace
+{
+
+double crossOf(glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	return A.x * B.y - A.y * B.x;
+}
+
+} // namespace
+
+bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
+{
+	glm::dvec2 const start{A.x, A.z};
+	glm::dvec2 const way{B.x - A.x, B.z - A.z};
+	glm::dvec2 const other{C.x, C.z};
+	glm::dvec2 const otherWay{D.x - C.x, D.z - C.z};
+	auto const across{crossOf(way, otherWay)};
+	if (std::abs(across) < 1e-9)
+	{
+		return false;
+	}
+	auto const along{crossOf(other - start, otherWay) / across};
+	auto const alongOther{crossOf(other - start, way) / across};
+	return along >= 0.0 && along <= 1.0 && alongOther >= 0.0 && alongOther <= 1.0;
+}
+
+bool IsLowVoltage(LineDefinition const &Line)
+{
+	return Line.wire.kind == ConductorKind::bundle;
+}
+
+bool CrossesInPlan(LineDefinition const &Line, glm::dvec3 const &From, glm::dvec3 const &To)
+{
+	for (std::size_t i = 1; i < Line.points.size(); ++i)
+	{
+		if (CrossInPlan(Line.points[i - 1].position, Line.points[i].position, From, To))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+} // namespace powerline

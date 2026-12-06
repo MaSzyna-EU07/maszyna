@@ -21851,3 +21851,6 @@ msgstr "Jako koniec linii ten słup zginałaby siła %.2f kN, a wytrzymuje %.2f 
 
 msgid "An overhead low voltage line doesn't cross the catenary (Iet-107, 2.4.2): under an electrified track it goes as a cable"
 msgstr "Napowietrzna linia nN nie może krzyżować się z siecią trakcyjną (Iet-107, pkt 2.4.2): pod torem zelektryfikowanym idzie kablem"
+
+msgid "The span would cross the low voltage line %s (Iet-107, 2.4.2): it has to go under the track as a cable first"
+msgstr "Przęsło skrzyżowałoby się z linią nN %s (Iet-107, pkt 2.4.2): najpierw trzeba ją poprowadzić pod torem kablem"

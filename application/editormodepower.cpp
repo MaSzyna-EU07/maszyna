@@ -436,32 +436,12 @@ powerline::Pull pull_toward(glm::dvec3 const &Fixing, glm::dvec3 const &Toward, 
 	return {way.x, way.z, Tension, Fixing.y - Ground};
 }
 
-double cross_of(glm::dvec2 const &A, glm::dvec2 const &B)
-{
-	return A.x * B.y - A.y * B.x;
-}
-
-// whether the segments A-B and C-D cross in plan; running alongside isn't crossing
-bool cross_in_plan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
-{
-	glm::dvec2 const start{A.x, A.z};
-	glm::dvec2 const way{B.x - A.x, B.z - A.z};
-	glm::dvec2 const other{C.x, C.z};
-	glm::dvec2 const other_way{D.x - C.x, D.z - C.z};
-	auto const across{cross_of(way, other_way)};
-	if (std::abs(across) < 1e-9)
-		return false;
-	auto const along{cross_of(other - start, other_way) / across};
-	auto const along_other{cross_of(other - start, way) / across};
-	return along >= 0.0 && along <= 1.0 && along_other >= 0.0 && along_other <= 1.0;
-}
-
 // an overhead low voltage line doesn't cross the wires of the catenary (PKP PLK Iet-107, 2.4.2): under an electrified
 // track it goes as a cable. Whether the span From-To crosses a contact wire of the scenery in plan
 bool crosses_catenary(glm::dvec3 const &From, glm::dvec3 const &To)
 {
 	return std::ranges::any_of(simulation::Traction.sequence(), [&From, &To](TTraction const *Piece) {
-		return Piece != nullptr && false == Piece->from_template() && Piece->visible() && cross_in_plan(From, To, Piece->pPoint1, Piece->pPoint2);
+		return Piece != nullptr && false == Piece->from_template() && Piece->visible() && powerline::CrossInPlan(From, To, Piece->pPoint1, Piece->pPoint2);
 	});
 }
 

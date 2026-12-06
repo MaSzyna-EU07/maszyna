@@ -26,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "world/catenary_scene.h"
 #include "world/catenary_layout.h"
+#include "world/powerline_line.h"
+#include "world/powerline_node.h"
 #include "scene/scenelayers.h"
 
 #include "imgui/imgui.h"
@@ -117,6 +119,25 @@ double path_radius(TTrack const &Track, int const Path, double const Parameter)
 	auto const after{curve.point(std::min(1.0, Parameter + step))};
 	double a[2]{before.x, before.z}, b[2]{at.x, at.z}, c[2]{after.x, after.z};
 	return catenary::plan_radius(a, b, c);
+}
+
+// the low voltage line (nN) the span From-To of the wires would cross in plan; nullptr when none. The overhead nN lines
+// and the catenary don't cross (PKP PLK Iet-107, 2.4.2): the line has to go under the track as a cable first
+powerline_node const *low_voltage_across(glm::dvec3 const &From, glm::dvec3 const &To)
+{
+	for (auto const *line : simulation::PowerLines.sequence())
+	{
+		if (line == nullptr || line->editorRemoved || false == powerline::IsLowVoltage(line->Definition()))
+			continue;
+		if (powerline::CrossesInPlan(line->Definition(), From, To))
+			return line;
+	}
+	return nullptr;
+}
+
+std::string low_voltage_problem(powerline_node const &Line)
+{
+	return format(STR_C("The span would cross the low voltage line %s (Iet-107, 2.4.2): it has to go under the track as a cable first"), Line.name().c_str());
 }
 
 // the pole the suspension stands on, or the point it's attached at
@@ -2154,6 +2175,29 @@ bool catenary_editor::catenary_chain_continue(std::size_t const Pole)
 	return true;
 }
 
+powerline_node const *catenary_editor::catenary_span_crosses_low_voltage(glm::dvec3 const &Wire, chain_insert const *Insert, std::string const &File) const
+{
+	auto const &tool{m_catenary};
+	// put into a span of a chain: the two spans it splits that one into
+	if (Insert != nullptr)
+	{
+		for (auto const index : {Insert->from, Insert->to})
+		{
+			if (auto const *end{catenary_scene_get(index)}; end != nullptr)
+			{
+				if (auto const *crossed{low_voltage_across(wire_of(*end), Wire)}; crossed != nullptr)
+					return crossed;
+			}
+		}
+		return nullptr;
+	}
+	// the span from the last pole of the chain going on
+	auto const *previous{tool.chaining && tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr};
+	if (previous == nullptr || catenary_scene_file_of(static_cast<std::size_t>(tool.last)) != File)
+		return nullptr;
+	return low_voltage_across(wire_of(*previous), Wire);
+}
+
 void catenary_editor::catenary_place(catenary_spot const &Spot)
 {
 	auto &tool{m_catenary};
@@ -2163,6 +2207,11 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 	chain_insert insert;
 	auto const inserting{catenary_insert_at(Spot, insert)};
 	std::string const file{inserting ? catenary_chain_file(static_cast<std::size_t>(insert.chain)) : std::string{tool.file}};
+	if (auto const *crossed{catenary_span_crosses_low_voltage(wire_of(data), inserting ? &insert : nullptr, file)}; crossed != nullptr)
+	{
+		tool.status = low_voltage_problem(*crossed);
+		return;
+	}
 	if (false == inserting && false == file_takes_entries(file))
 	{
 		tool.status = STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
@@ -2688,6 +2737,11 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	if (chaina != nullptr && ca == cb)
 	{
 		tool.status = STR("Both poles are in this chain already");
+		return;
+	}
+	if (auto const *crossed{low_voltage_across(wire_of(*a), wire_of(*b))}; crossed != nullptr)
+	{
+		tool.status = low_voltage_problem(*crossed);
 		return;
 	}
 	if (auto const end = [](catenary::chain const *Chain, std::size_t const Position) {
