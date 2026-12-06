@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
 #include <numbers>
 
 namespace audio
@@ -208,7 +209,7 @@ void fm_radio::load_stations()
 		entry.name = trim(line.substr(0, nameend));
 		entry.url = trim(line.substr(nameend + 1, frequencystart - nameend - 1));
 		auto frequency{trim(line.substr(frequencystart + 1))};
-		std::replace(std::begin(frequency), std::end(frequency), ',', '.');
+		std::ranges::replace(frequency, ',', '.');
 		entry.frequency = static_cast<float>(std::atof(frequency.c_str()));
 		if (entry.url.empty() || entry.frequency < EU07_FMRADIO_BANDSTART || entry.frequency > EU07_FMRADIO_BANDEND)
 		{
@@ -441,7 +442,7 @@ void fm_radio::applySpeaker(fmradio_type const type)
 		{
 			filter.z1 = 0.f;
 			filter.z2 = 0.f;
-			std::fill(std::begin(m_mix), std::end(m_mix), 0.f);
+			std::ranges::fill(m_mix, 0.f);
 		}
 	}
 }

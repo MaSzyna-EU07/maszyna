@@ -97,7 +97,7 @@ struct TokenScanner
 	std::string word(std::size_t const begin, std::size_t const end) const
 	{
 		auto result{text.substr(begin, end - begin)};
-		std::transform(result.begin(), result.end(), result.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+		std::ranges::transform(result, result.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		return result;
 	}
 };

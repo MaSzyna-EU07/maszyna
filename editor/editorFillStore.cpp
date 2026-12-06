@@ -193,7 +193,7 @@ std::vector<area> const &areas()
 area const *find(std::string const &Id)
 {
 	load();
-	auto const lookup{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Entry) { return Entry.id == Id; })};
+	auto const lookup{std::ranges::find_if(g_areas, [&](area const &Entry) { return Entry.id == Id; })};
 	return lookup != g_areas.end() ? &(*lookup) : nullptr;
 }
 
@@ -212,7 +212,7 @@ void put(area Entry)
 {
 	load();
 	std::set layers{Entry.layer};
-	if (auto const existing{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Other) { return Other.id == Entry.id; })}; existing != g_areas.end())
+	if (auto const existing{std::ranges::find_if(g_areas, [&](area const &Other) { return Other.id == Entry.id; })}; existing != g_areas.end())
 	{
 		layers.insert(existing->layer);
 		*existing = std::move(Entry);

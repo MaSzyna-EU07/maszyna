@@ -78,10 +78,7 @@ std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces
 	// the pieces in order along the road, each with the way it goes: from an end no other piece of the road meets
 	auto const end_of = [](road_node const *Road, int const End) { return Road->definition().point(static_cast<double>(End)); };
 	auto const meets = [&](glm::dvec3 const &Point, road_node const *Except) {
-		for (auto const *other : pieces)
-			if (other != Except && (glm::distance(end_of(other, 0), Point) < kJoin || glm::distance(end_of(other, 1), Point) < kJoin))
-				return true;
-		return false;
+		return std::ranges::any_of(pieces, [&](road_node const *Other) { return Other != Except && (glm::distance(end_of(Other, 0), Point) < kJoin || glm::distance(end_of(Other, 1), Point) < kJoin); });
 	};
 	road_node *start{pieces.front()};
 	bool start_reversed{false};
@@ -102,7 +99,7 @@ std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces
 	}
 	std::vector<oriented> order{{start, start_reversed}};
 	std::vector<road_node *> left{pieces};
-	left.erase(std::find(left.begin(), left.end(), start));
+	left.erase(std::ranges::find(left, start));
 	while (false == left.empty())
 	{
 		auto const tail{end_of(order.back().road, order.back().reversed ? 0 : 1)};
@@ -306,7 +303,7 @@ road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t con
 	for (std::size_t i = 0; i < count; ++i)
 	{
 		auto const s{from + ds * static_cast<double>(i)};
-		auto const it{std::lower_bound(runs.begin(), runs.end(), s)};
+		auto const it{std::ranges::lower_bound(runs, s)};
 		auto const k{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(it - runs.begin(), 1, static_cast<std::ptrdiff_t>(runs.size()) - 1))};
 		auto const t{(s - runs[k - 1]) / std::max(1e-9, runs[k] - runs[k - 1])};
 		design[i] = heights[k - 1] + (heights[k] - heights[k - 1]) * std::clamp(t, 0.0, 1.0);
@@ -620,7 +617,7 @@ bool editor_mode::road_profile_commit(road_node *Road, std::vector<double> const
 		return false;
 	road_profile_sample();
 	// the points selected in the view go up or down with the nodes
-	if (std::any_of(m_road_profile.selected.begin(), m_road_profile.selected.end(), [](char const Selected) { return Selected != 0; }))
+	if (std::ranges::any_of(m_road_profile.selected, [](char const Selected) { return Selected != 0; }))
 		road_profile_select_points();
 	return true;
 }
@@ -1057,7 +1054,7 @@ void editor_mode::render_road_profile_window()
 				chosen = chosen != 0 ? 0 : 1;
 			else if (chosen == 0)
 			{
-				std::fill(view.selected.begin(), view.selected.end(), 0);
+				std::ranges::fill(view.selected, 0);
 				chosen = 1;
 			}
 			if (chosen != 0)
@@ -1109,7 +1106,7 @@ void editor_mode::render_road_profile_window()
 			view.boxing = false;
 			auto const tiny{b.x - a.x < 3.0f && b.y - a.y < 3.0f};
 			if (false == io.KeyShift)
-				std::fill(view.selected.begin(), view.selected.end(), 0);
+				std::ranges::fill(view.selected, 0);
 			if (false == tiny)
 				for (std::size_t i = 0; i < view.node_runs.size(); ++i)
 				{
@@ -1138,10 +1135,10 @@ void editor_mode::render_road_profile_window()
 	else if (graph_hovered && view.runs.size() >= 2)
 	{
 		auto const run{(mouse.x - origin.x) / size.x * length};
-		auto const it{std::lower_bound(view.runs.begin(), view.runs.end(), run)};
+		auto const it{std::ranges::lower_bound(view.runs, run)};
 		auto const i{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(it - view.runs.begin(), 1, static_cast<std::ptrdiff_t>(view.runs.size()) - 1))};
 		auto const grade{(view.heights[i] - view.heights[i - 1]) / std::max(0.01f, view.runs[i] - view.runs[i - 1]) * 100.0f};
-		auto const g{std::lower_bound(view.ground_runs.begin(), view.ground_runs.end(), run)};
+		auto const g{std::ranges::lower_bound(view.ground_runs, run)};
 		auto const gi{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(g - view.ground_runs.begin(), 0, static_cast<std::ptrdiff_t>(view.ground.size()) - 1))};
 		draw->AddLine(ImVec2(mouse.x, origin.y), ImVec2(mouse.x, origin.y + size.y), IM_COL32(255, 255, 255, 60));
 		if (hovered_node >= 0)
@@ -1170,13 +1167,13 @@ void editor_mode::render_road_profile_window()
 	ImGui::SeparatorText(STR_C("Selected nodes##roadprofile"));
 	if (ImGui::SmallButton(STR_C("Select all##roadprofile")))
 	{
-		std::fill(view.selected.begin(), view.selected.end(), 1);
+		std::ranges::fill(view.selected, 1);
 		road_profile_select_points();
 	}
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Select none##roadprofile")))
 	{
-		std::fill(view.selected.begin(), view.selected.end(), 0);
+		std::ranges::fill(view.selected, 0);
 		road_profile_select_points();
 	}
 	ImGui::SameLine();

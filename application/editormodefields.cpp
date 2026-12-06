@@ -226,7 +226,7 @@ void editor_mode::cut_out_field()
 		patch.outline.emplace_back(point.x, point.z);
 	auto patches{m_streamer.patches()};
 	// the outline of a field put back to be drawn again: that field gets it, the rest of it as it was
-	auto const again{std::find_if(patches.begin(), patches.end(), [this](heightmap::surface_patch const &Other) { return Other.name == m_patch_reoutline; })};
+	auto const again{std::ranges::find_if(patches, [this](heightmap::surface_patch const &Other) { return Other.name == m_patch_reoutline; })};
 	m_patch_reoutline.clear();
 	if (again != patches.end())
 	{
@@ -260,7 +260,7 @@ void editor_mode::cut_out_field()
 	for (int number = static_cast<int>(patches.size()) + 1;; ++number)
 	{
 		patch.name = format(STR_C("field %d"), number);
-		if (std::none_of(patches.begin(), patches.end(), [&](heightmap::surface_patch const &Other) { return Other.name == patch.name; }))
+		if (std::ranges::none_of(patches, [&](heightmap::surface_patch const &Other) { return Other.name == patch.name; }))
 			break;
 	}
 	auto const name{patch.name};
@@ -830,7 +830,7 @@ std::vector<std::size_t> paintOrder(std::vector<heightmap::surface_patch> const 
 	for (std::size_t i = 0; i < all.size(); ++i)
 		if (paint[i] != 0)
 			order.push_back(i);
-	std::stable_sort(order.begin(), order.end(), [&](std::size_t const A, std::size_t const B) { return paint_priority(all[A]) < paint_priority(all[B]); });
+	std::ranges::stable_sort(order, [&](std::size_t const A, std::size_t const B) { return paint_priority(all[A]) < paint_priority(all[B]); });
 	return order;
 }
 } // namespace
@@ -869,7 +869,7 @@ std::vector<std::string> filterWords(char const *filter)
 		std::string word;
 		while (split >> word)
 		{
-			std::transform(word.begin(), word.end(), word.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			std::ranges::transform(word, word.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
 			words.push_back(word);
 		}
 	}
@@ -894,8 +894,8 @@ std::vector<int> const &shownPatches(std::vector<heightmap::surface_patch> const
 		for (int i = 0; i < static_cast<int>(patches.size()); ++i)
 		{
 			auto name{patches[i].name};
-			std::transform(name.begin(), name.end(), name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-			if (std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
+			std::ranges::transform(name, name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			if (std::ranges::all_of(words, [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
 				shown.push_back(i);
 		}
 	}

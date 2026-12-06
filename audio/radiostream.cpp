@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #define ASIO_DISABLE_VISIBILITY
 #include <asio.hpp>
 
+#include <algorithm>
+
 #define DR_MP3_IMPLEMENTATION
 #define DR_MP3_NO_STDIO
 #include "ref/dr_libs/dr_mp3.h"
@@ -43,7 +45,7 @@ std::size_t const EU07_RADIOSTREAM_MAXJUNKSIZE{512 * 1024};
 
 std::string lowercase(std::string Text)
 {
-	std::transform(std::begin(Text), std::end(Text), std::begin(Text), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
+	std::ranges::transform(Text, std::begin(Text), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
 	return Text;
 }
 

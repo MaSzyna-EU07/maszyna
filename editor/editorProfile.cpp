@@ -335,7 +335,7 @@ void Checker::curveOnSwitch(curve const &Curve)
 		return;
 	auto const &zone{*found};
 	auto const point{static_cast<int>(c.point)};
-	auto const on_hump{std::any_of(facts.humps.begin(), facts.humps.end(), [&](context::zone const &Hump) { return points[c.point].chainage >= Hump.from && points[c.point].chainage <= Hump.to; })};
+	auto const on_hump{std::ranges::any_of(facts.humps, [&](context::zone const &Hump) { return points[c.point].chainage >= Hump.from && points[c.point].chainage <= Hump.to; })};
 	if (c.change < 0.0 && points[c.point].radius < switch_crest * 0.99 && false == on_hump)
 		add(true, point, points[c.point].chainage, format(STR_C("Point %zu: the convex vertical curve on switch %s is sharper than %.0f m"), c.point + 1, zone.name.c_str(), switch_crest));
 	else
@@ -1110,7 +1110,7 @@ GroundFit::GroundFit(FitGiven const &Given, line const &Unset, std::size_t const
 
 bool GroundFit::onHump(double const Chainage) const
 {
-	return std::any_of(options.humps.begin(), options.humps.end(), [&](hump const &Hump) { return Chainage >= Hump.from && Chainage <= Hump.to; });
+	return std::ranges::any_of(options.humps, [&](hump const &Hump) { return Chainage >= Hump.from && Chainage <= Hump.to; });
 }
 
 double GroundFit::least(double const Chainage) const
@@ -1120,7 +1120,7 @@ double GroundFit::least(double const Chainage) const
 
 bool GroundFit::onSwitch(double const From, double const To) const
 {
-	return std::any_of(facts.switches.begin(), facts.switches.end(), [&](auto const &Zone) { return Zone.to > From && Zone.from < To; });
+	return std::ranges::any_of(facts.switches, [&](auto const &Zone) { return Zone.to > From && Zone.from < To; });
 }
 
 void GroundFit::limitBends()
@@ -1298,8 +1298,8 @@ double GroundFit::cost(std::vector<double> const &Line, bool const Derivatives)
 	{
 		std::fill(gradient.begin(), gradient.end(), 0.0);
 		std::fill(diagonal.begin(), diagonal.end(), 1e-9);
-		std::fill(firstBelow.begin(), firstBelow.end(), 0.0);
-		std::fill(secondBelow.begin(), secondBelow.end(), 0.0);
+		std::ranges::fill(firstBelow, 0.0);
+		std::ranges::fill(secondBelow, 0.0);
 	}
 	total = 0.0;
 	costOfGround(Line);
@@ -1777,7 +1777,7 @@ void GroundFit::simplify(std::ptrdiff_t Faults)
 	{
 		auto candidates{simpler()};
 		std::sort(candidates.begin(), candidates.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
-		auto const chosen{std::find_if(candidates.begin(), candidates.end(), [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= Faults; })};
+		auto const chosen{std::ranges::find_if(candidates, [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= Faults; })};
 		if (chosen == candidates.end())
 			break;
 		result = std::move(chosen->second);

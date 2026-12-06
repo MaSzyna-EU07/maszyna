@@ -539,7 +539,7 @@ void chunk_data::ensure_holes()
 
 void chunk_data::compact_holes()
 {
-	if (has_holes() && std::any_of(hole_mask.begin(), hole_mask.end(), [](std::uint8_t const Value) { return Value != 0; }))
+	if (has_holes() && std::ranges::any_of(hole_mask, [](std::uint8_t const Value) { return Value != 0; }))
 		return;
 	holes = 0;
 	hole_mask.clear();
