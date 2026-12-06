@@ -962,6 +962,54 @@ def track_presets(d):
     line(d, [(32, 24), (32, 52)], W - 10)
 
 
+def terrain_paint(d):
+    # a paint roller: the roller, its frame and handle, a painted strip under it
+    rect(d, 8, 6, 50, 22, radius=5)
+    line(d, [(50, 14), (58, 14), (58, 30), (32, 30), (32, 40)], W - 8)
+    rect(d, 27, 38, 37, 58, radius=3)
+    line(d, [(6, 52), (20, 52)], W - 4)
+
+
+def terrain_level(d):
+    # rough ground on the left led down to a flat target line on the right
+    line(d, [(4, 40), (12, 28), (20, 36), (28, 24)], W - 8)
+    line(d, [(28, 46), (60, 46)], W - 6)
+    line(d, [(4, 56), (60, 56)], W - 10)
+    line(d, [(44, 10), (44, 30)], W - 8)
+    arrowhead(d, 44, 34, 90, 11)
+
+
+def terrain_water(d):
+    # a drop over two waves
+    poly(d, [(32, 4), (42, 22), (22, 22)])
+    circle(d, 32, 25, 10)
+    for y in (44, 56):
+        pts = [(4 + i * 4, y + 4 * math.sin(i * 0.9)) for i in range(15)]
+        line(d, pts, W - 8)
+
+
+def terrain_fill(d):
+    # an outlined area with stripes across it
+    poly(d, [(6, 18), (40, 6), (58, 30), (46, 58), (12, 50)], outline=True, width=W - 8)
+    for x in (18, 30, 42):
+        line(d, [(x, 16), (x - 8, 48)], W - 12)
+
+
+def terrain_fields(d):
+    # a field seen at a slant: its outline and the furrows along it
+    poly(d, [(4, 54), (18, 14), (60, 14), (46, 54)], outline=True, width=W - 8)
+    for t in (0.25, 0.5, 0.75):
+        line(d, [(4 + 42 * t, 54), (18 + 42 * t, 14)], W - 12)
+
+
+def terrain_restore(d):
+    # an arrow turning back over the ground as the tracks shape it, the touch-up over it dashed
+    line(d, [(4, 52), (24, 52), (32, 46), (40, 52), (60, 52)], W - 8)
+    dashed(d, (24, 52), (32, 40), width=W - 12)
+    dashed(d, (32, 40), (40, 52), width=W - 12)
+    arc(d, 32, 22, 14, 200, 470, W - 8)
+    arrowhead(d, 32 + 14 * math.cos(math.radians(200)), 22 + 14 * math.sin(math.radians(200)), 110, 12)
+
 COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode, save, undo, redo, copy, paste,
                  delete_selection, group, ungroup, fly_to, drop_to_ground, docks, ride, download_first, screenshot,
                  new_scenery, open_scenery, tutorial, settings, history, weather, layers, scene, node_bank, model_sets,
@@ -969,7 +1017,7 @@ COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode
                  track_colours, ortho_tracks, ascii_names, logging, drop_instances, orthophoto_settings, bend_along,
                  find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
                  chain_continue, cantilever_swap, span_step, road_profile, road_split,
-                 track_presets]
+                 track_presets, terrain_paint, terrain_level, terrain_water, terrain_fill, terrain_fields, terrain_restore]
 ICONS += COMMAND_ICONS
 
 

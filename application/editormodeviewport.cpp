@@ -416,16 +416,16 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.push_back({icon::select, STR_C("Select"), nullptr, STR_C("LMB picks the models, as in the surroundings"), chosen(terrain_tool::none), choose(terrain_tool::none)});
 		Buttons.push_back({icon::sculpt, STR_C("Sculpt"), nullptr, STR_C("LMB raises the terrain under the brush, Shift+LMB lowers it"), chosen(terrain_tool::sculpt), choose(terrain_tool::sculpt)});
 		Buttons.push_back({icon::smooth, STR_C("Smooth"), nullptr, STR_C("LMB evens the terrain out under the brush"), chosen(terrain_tool::smooth), choose(terrain_tool::smooth)});
-		Buttons.push_back({icon::profile, STR_C("Level"), nullptr, STR_C("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
+		Buttons.push_back({icon::terrain_level, STR_C("Level"), nullptr, STR_C("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
 		                   chosen(terrain_tool::level), choose(terrain_tool::level)});
-		Buttons.push_back({icon::brush, STR_C("Paint"), nullptr, STR_C("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette"), chosen(terrain_tool::paint), choose(terrain_tool::paint)});
+		Buttons.push_back({icon::terrain_paint, STR_C("Paint"), nullptr, STR_C("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette"), chosen(terrain_tool::paint), choose(terrain_tool::paint)});
 		Buttons.emplace_back(icon::grass, STR_C("Grass"), nullptr, STR_C("LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away"), chosen(terrain_tool::grass),
 		                     choose(terrain_tool::grass));
 		Buttons.push_back({icon::chunks, STR_C("Chunks"), nullptr, STR_C("LMB adds a chunk next to the clicked one, Shift+LMB removes it"), chosen(terrain_tool::chunks), choose(terrain_tool::chunks)});
-		Buttons.push_back({icon::area_fill, STR_C("Water"), nullptr, STR_C("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"), chosen(terrain_tool::water), choose(terrain_tool::water)});
-		Buttons.push_back({icon::count, STR_C("Fill"), nullptr, STR_C("LMB adds a point of the outline of an area to fill with a material, Shift+LMB takes the last one back"), chosen(terrain_tool::fill),
+		Buttons.push_back({icon::terrain_water, STR_C("Water"), nullptr, STR_C("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"), chosen(terrain_tool::water), choose(terrain_tool::water)});
+		Buttons.push_back({icon::terrain_fill, STR_C("Fill"), nullptr, STR_C("LMB adds a point of the outline of an area to fill with a material, Shift+LMB takes the last one back"), chosen(terrain_tool::fill),
 		                   choose(terrain_tool::fill)});
-		Buttons.emplace_back(icon::grass, STR_C("Fields"), nullptr,
+		Buttons.emplace_back(icon::terrain_fields, STR_C("Fields"), nullptr,
 		                     STR_C("LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; "
 		                           "Shift+LMB takes the last one back"),
 		                     chosen(terrain_tool::fields), choose(terrain_tool::fields));
@@ -441,7 +441,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 			break;
 		Buttons.push_back({icon::count, STR_C("Point spacing"), nullptr, STR_C("LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away; the tool options convert the point spacing of the selected"),
 		                   chosen(terrain_tool::spacing), choose(terrain_tool::spacing), true});
-		Buttons.push_back({icon::joints, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
+		Buttons.push_back({icon::terrain_restore, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
 		                   choose(terrain_tool::restore)});
 		// in a window of their own, the button opens it and closes it
 		Buttons.push_back({icon::count, STR_C("Orthophoto settings..."), nullptr, nullptr, m_orthophoto_window, [this]() { m_orthophoto_window = !m_orthophoto_window; }});
@@ -527,12 +527,12 @@ editor_mode::section_tool const &editor_mode::terrain_tool_entry(terrain_tool co
 	    {icon::chunks, STRN("Chunks"), nullptr, STRN("LMB adds a chunk next to the clicked one, Shift+LMB removes it"), {{"LMB", "adds a chunk next to the clicked one"}, {"Shift+LMB", "removes the chunk"}}},
 	    {icon::sculpt, STRN("Sculpt"), nullptr, STRN("LMB raises the terrain under the brush, Shift+LMB lowers it"), {{"LMB", "raises the terrain under the brush"}, {"Shift+LMB", "lowers it"}}},
 	    {icon::smooth, STRN("Smooth"), nullptr, STRN("LMB evens the terrain out under the brush"), {{"LMB", "evens the terrain out under the brush"}}},
-	    {icon::profile,
+	    {icon::terrain_level,
 	     STRN("Level"),
 	     nullptr,
 	     STRN("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
 	     {{"LMB", "leads the terrain under the brush to the target height"}, {"Ctrl+LMB", "takes the target height from what's under the cursor"}}},
-	    {icon::brush,
+	    {icon::terrain_paint,
 	     STRN("Paint"),
 	     nullptr,
 	     STRN("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette"),
@@ -542,17 +542,17 @@ editor_mode::section_tool const &editor_mode::terrain_tool_entry(terrain_tool co
 	     nullptr,
 	     STRN("LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away; the tool options convert the point spacing of the selected"),
 	     {{"LMB", "selects the clicked chunk"}, {"Ctrl+LMB", "adds a chunk to the selection, or takes it out"}, {"Del", "removes the selected chunks"}}},
-	    {icon::count,
+	    {icon::terrain_water,
 	     STRN("Water"),
 	     nullptr,
 	     STRN("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"),
 	     {{"LMB", "adds a point of the outline of a body of water"}, {"Shift+LMB", "takes the last point back"}}},
-	    {icon::joints,
+	    {icon::terrain_restore,
 	     STRN("Restore terrain"),
 	     nullptr,
 	     STRN("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"),
 	     {{"LMB", "takes back the touch-ups made over the tracks"}}},
-	    {icon::area_fill,
+	    {icon::terrain_fill,
 	     STRN("Area fill"),
 	     nullptr,
 	     STRN("LMB adds a point of the outline of an area to fill with a material, Shift+LMB takes the last one back"),
@@ -567,7 +567,7 @@ editor_mode::section_tool const &editor_mode::terrain_tool_entry(terrain_tool co
 	     nullptr,
 	     STRN("LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away"),
 	     {{"LMB", "grows the kind of grass chosen in the grass palette"}, {"Shift+LMB", "takes the grass away"}}},
-	    {icon::grass,
+	    {icon::terrain_fields,
 	     STRN("Fields"),
 	     nullptr,
 	     STRN("LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; "

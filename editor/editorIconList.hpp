@@ -129,6 +129,13 @@ enum class icon
 	road_profile,
 	road_split,
 	track_presets,
+	// the tools of the terrain
+	terrain_paint,
+	terrain_level,
+	terrain_water,
+	terrain_fill,
+	terrain_fields,
+	terrain_restore,
 	count
 };
 
