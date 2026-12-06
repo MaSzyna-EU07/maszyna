@@ -182,7 +182,7 @@ Origin originOf(std::span<std::uint8_t const> const KeyValues)
 		// each entry is padded to 4 bytes
 		offset += (length + 3) & ~std::size_t{3};
 		auto const keyEnd{entry.find('\0')};
-		if ((keyEnd == std::string_view::npos) || (entry.substr(0, keyEnd) != orientationKey))
+		if ((keyEnd != orientationKey.size()) || (false == entry.starts_with(orientationKey)))
 		{
 			continue;
 		}

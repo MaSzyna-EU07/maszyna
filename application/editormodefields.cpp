@@ -712,7 +712,7 @@ bool editor_mode::paint_patch(heightmap::surface_patch const &Patch)
 bool editor_mode::grass_choice(char const *Label, int &Choice)
 {
 	auto const &kinds{m_streamer.grass_kinds()};
-	auto const name = [&](int const Value) -> std::string {
+	auto const name = [&](int const Value) {
 		if (Value == -2)
 			return STR("left as it grows");
 		if (Value == -1)

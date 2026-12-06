@@ -106,7 +106,7 @@ std::filesystem::path user_config_path(const std::string &filename)
 		{
 			// said once, so whoever set XDG_CONFIG_HOME knows why the settings aren't there
 			static std::once_flag told;
-			std::call_once(told, [&folder, &wanted] { WriteLog(std::format("Settings kept in \"{}\", the folder of the earlier releases, since \"{}\" doesn't exist", folder.string(), wanted.string())); });
+			std::call_once(told, [&folder, &wanted] { WriteLog(std::format(R"(Settings kept in "{}", the folder of the earlier releases, since "{}" doesn't exist)", folder.string(), wanted.string())); });
 		}
 		return folder / filename;
 	}
@@ -820,7 +820,7 @@ void keep_exists(std::string const &Name, bool const Exists)
 
 bool FileExists(std::string const &Filename)
 {
-	if (auto const known{load_cache::exists(Filename)})
+	if (auto const known{load_cache::exists(Filename)}; known.has_value())
 		return *known;
 	auto const result{std::filesystem::exists(Filename)};
 	load_cache::keep_exists(Filename, result);
