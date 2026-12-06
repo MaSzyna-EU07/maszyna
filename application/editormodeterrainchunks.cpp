@@ -12,12 +12,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <tuple>
@@ -38,6 +40,15 @@ enum terrain_chunk_column
 	column_state,
 	column_count
 };
+
+// what each column of the list holds, for the tooltips of their headers
+std::array<char const *, column_count> const column_tooltips{
+    "The place of the chunk: its x and z counted in chunks of 250 m; a double click takes the camera to it",
+    "The pack file of the terrain folder the chunk is kept in",
+    "The point spacing of the grid of the chunk, in metres",
+    "Triangles of the full grid of the chunk, as its point spacing makes it",
+    "Triangles of the chunk drawn now, the grid made coarser with the distance; -: not drawn",
+    "In the file only, loaded, changed and not saved yet, or new and not saved yet"};
 
 enum class chunk_state
 {
@@ -180,6 +191,7 @@ void editor_mode::render_terrain_chunks_window()
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
 	if (ImGui::InputTextWithHint("##chunkfilter", STR_C("Filter: file or x,z"), list.filter, sizeof(list.filter)))
 		list.built = -1.0;
+	item_tooltip("Shows only the chunks whose file name or x,z holds the text typed");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Read the files again")))
 	{
@@ -209,7 +221,14 @@ void editor_mode::render_terrain_chunks_window()
 		ImGui::TableSetupColumn(STR_C("Triangles"), ImGuiTableColumnFlags_PreferSortDescending, 0.0f, column_triangles);
 		ImGui::TableSetupColumn(STR_C("Drawn"), ImGuiTableColumnFlags_PreferSortDescending, 0.0f, column_drawn);
 		ImGui::TableSetupColumn(STR_C("State"), ImGuiTableColumnFlags_WidthStretch, 0.0f, column_state);
-		ImGui::TableHeadersRow();
+		// the headers drawn one by one, so each tells what its column holds; sorted by a click as TableHeadersRow does
+		ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+		for (int column = 0; column < column_count; ++column)
+		{
+			ImGui::TableSetColumnIndex(column);
+			ImGui::TableHeader(ImGui::TableGetColumnName(column));
+			item_tooltip(column_tooltips[static_cast<std::size_t>(column)]);
+		}
 
 		if (auto *specs{ImGui::TableGetSortSpecs()}; specs != nullptr && specs->SpecsCount > 0 && specs->SpecsDirty)
 		{

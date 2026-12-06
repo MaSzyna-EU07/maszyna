@@ -857,7 +857,10 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	{
 		std::string name;
 		words >> name;
-		m_terrain_tool = name == "holes" ? terrain_tool::holes : name == "grass" ? terrain_tool::grass : name == "paint" ? terrain_tool::paint : name == "sculpt" ? terrain_tool::sculpt : terrain_tool::none;
+		// by the name of the tool, in the order of terrain_tool; none for a name it hasn't
+		static std::array<std::string_view, 13> const names{"none", "chunks", "sculpt", "smooth", "level", "paint", "spacing", "water", "restore", "fill", "holes", "grass", "fields"};
+		auto const found{std::ranges::find(names, name)};
+		m_terrain_tool = found != names.end() ? static_cast<terrain_tool>(found - names.begin()) : terrain_tool::none;
 		m_terrain_brush_radius = 3.0f;
 		WriteLog("SELFTEST terraintool " + name);
 		return selftest_result::handled;

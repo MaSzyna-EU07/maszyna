@@ -2023,6 +2023,30 @@ namespace
         return changed;
     }
 
+    // the kinds of the grass palette as a combo, the chosen one by its index; true when another one is chosen
+    bool grass_kind_combo(char const *Label, int &Kind, std::vector<heightmap::grass_def> const &Kinds)
+    {
+        if (Kinds.empty())
+            return false;
+        Kind = std::clamp(Kind, 0, static_cast<int>(Kinds.size()) - 1);
+        auto chosen{false};
+        ImGui::SetNextItemWidth(160.0f);
+        if (false == ImGui::BeginCombo(Label, Kinds[Kind].name.c_str()))
+            return false;
+        for (int i = 0; i < static_cast<int>(Kinds.size()); ++i)
+        {
+            ImGui::PushID(i);
+            if (ImGui::Selectable(Kinds[i].name.c_str(), i == Kind))
+            {
+                Kind = i;
+                chosen = true;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+        return chosen;
+    }
+
 } // namespace
 
 void editor_mode::render_terrain_ui()
@@ -2031,7 +2055,9 @@ void editor_mode::render_terrain_ui()
     {
         ImGui::TextUnformatted(STR_C("The scenery has no terrain yet"));
         // the terrain model makes the terrain itself
-        if (ImGui::CollapsingHeader(STR_C("Terrain model (NMT)"), ImGuiTreeNodeFlags_DefaultOpen))
+        auto const model{ImGui::CollapsingHeader(STR_C("Terrain model (NMT)"), ImGuiTreeNodeFlags_DefaultOpen)};
+        item_tooltip("The terrain made from the terrain model of the map (NMT): where the scenery lies on the map, and the chunks made from the real ground there");
+        if (model)
             render_nmt_ui();
         ImGui::Spacing();
         ImGui::TextDisabled("%s", STR_C("Or without the real ground:"));
@@ -2044,448 +2070,557 @@ void editor_mode::render_terrain_ui()
     // the real terrain first, open: the tracks put onto it from there
     if (nmt_busy())
         ImGui::SetNextItemOpen(true);
-    if (ImGui::CollapsingHeader(STR_C("Terrain model (NMT)"), ImGuiTreeNodeFlags_DefaultOpen))
+    auto const model{ImGui::CollapsingHeader(STR_C("Terrain model (NMT)"), ImGuiTreeNodeFlags_DefaultOpen)};
+    item_tooltip("The terrain made from the terrain model of the map (NMT): where the scenery lies on the map, and the chunks made from the real ground there");
+    if (model)
         render_nmt_ui();
 
-    // the tools are chosen in the toolbar, here are their settings
-    if (ImGui::CollapsingHeader(STR_C("Chunks"), m_terrain_tool == terrain_tool::chunks ? ImGuiTreeNodeFlags_DefaultOpen : 0))
-    {
-        if (spacing_combo(STR_C("Point spacing"), m_terrain_spacing))
-            m_streamer.default_spacing(m_terrain_spacing);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Spacing of the grid points of the chunks made.\n"
-                                    "A chunk is 250 x 250 m; finer grids take more memory and time to draw."));
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::InputFloat(STR_C("Base height (m)"), &m_terrain_baseheight, 0.0f, 0.0f, "%.2f");
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Height of the chunks made where there's no ground under them"));
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::InputInt(STR_C("Chunks along a side"), &m_terrain_add_count);
-        m_terrain_add_count = std::clamp(m_terrain_add_count, 1, 8);
-        ImGui::SameLine();
-        if (ImGui::Button(STR_C("Add around the camera")))
-            add_chunks_around(m_terrain_add_count);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Makes the chunks missing around the camera, shaped as the ground under them"));
-        if (ImGui::Button(STR_C("List of the chunks...")))
-            m_chunklist.open = true;
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("All the chunks of the terrain with the files they're kept in and their triangles;\n"
-                                    "a double click on a chunk takes the camera to it"));
-        render_ground_conversion();
-        if (dynamic_cast<TAnimModel *>(m_node) != nullptr)
-        {
-            if (ImGui::Button(STR_C("Capture the selected model as terrain")))
-                capture_terrain();
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("The chunks under the model take its shape, and the model is removed"));
-        }
-    }
+    // the tools are chosen in the toolbar, here are the settings of the one chosen and nothing of the others
+    render_terrain_tool_panel();
 
-    if (ImGui::CollapsingHeader(STR_C("Chunk resolution"), m_terrain_tool == terrain_tool::spacing ? ImGuiTreeNodeFlags_DefaultOpen : 0))
-    {
-        // chunks removed since are no longer selected
-        for (auto it = m_terrain_selection.begin(); it != m_terrain_selection.end();)
-            it = m_streamer.exists(*it) ? std::next(it) : m_terrain_selection.erase(it);
-        if (m_terrain_selection.empty())
-            ImGui::TextWrapped("%s", STR_C("No chunk selected. With the Point spacing tool LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away."));
-        else
-        {
-            bool coarser = false;
-            std::size_t points = 0, after = 0;
-            int const cells = heightmap::cells_for(m_terrain_convert_spacing);
-            ImGui::BeginChild("##chunkselection", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * std::min<float>(6.0f, static_cast<float>(m_terrain_selection.size()) + 0.5f)), true);
-            for (auto const &key : m_terrain_selection)
-            {
-                auto const centre = heightmap::chunk_corner(key) + glm::dvec2{heightmap::chunk_size * 0.5};
-                auto const *chunk = m_streamer.terrain_at(centre.x, centre.y);
-                if (chunk == nullptr)
-                {
-                    ImGui::TextDisabled(STR_C("%d,%d: not loaded"), key.first, key.second);
-                    continue;
-                }
-                auto const &data = chunk->data();
-                coarser |= cells < data.cells;
-                points += static_cast<std::size_t>(data.side()) * data.side();
-                after += static_cast<std::size_t>(cells + 1) * (cells + 1);
-                auto const paint = data.paint > 0 ? format(STR_C(", paint every %.2f m"), heightmap::chunk_size / data.paint) : std::string(STR_C(", one material"));
-                auto const touchups = data.adjust.empty() ? std::string() : std::string(STR_C(", touch-ups"));
-                ImGui::Text("%d,%d: %s%s%s", key.first, key.second, spacing_label(static_cast<float>(data.spacing())), paint.c_str(), touchups.c_str());
-            }
-            ImGui::EndChild();
-            spacing_combo(STR_C("Convert to"), m_terrain_convert_spacing);
-            ImGui::SameLine();
-            if (ImGui::Button(STR_C("Convert")))
-                convert_selected_chunks();
-            ImGui::SameLine();
-            if (ImGui::Button(STR_C("Clear the selection")))
-                m_terrain_selection.clear();
-            if (ImGui::Button(STR_C("Remove the selected (Del)")))
-                remove_selected_chunks();
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("Takes the selected chunks out of the terrain of the scenery, and out of its files on save; Ctrl+Z brings them back"));
-            ImGui::Checkbox(STR_C("Paint every 0.5 m with 0.5 m spacing"), &m_terrain_convert_paint);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("Chunks converted to 0.5 m get their paint samples every 0.5 m as well (every metre otherwise),\n"
-                                        "so the materials can be painted as finely as the ground is shaped"));
-            if (points > 0)
-                ImGui::TextDisabled(STR_C("Grid points: %zu -> %zu"), points, after);
-            if (coarser)
-                ImGui::TextWrapped("%s", STR_C("A coarser grid can't hold the shapes smaller than its spacing: they're averaged out. "
-                                               "The edges of the chunks keep their heights, so the neighbours still meet them. Ctrl+Z takes it back."));
-        }
-    }
+    // what the tools share: the modifiers the tracks make, the drawing and the files
+    render_terrain_modifiers_panel();
+    render_terrain_files_panel();
+    if (false == m_terrain_status.empty())
+        ImGui::TextWrapped("%s", m_terrain_status.c_str());
+}
 
-    if (terrain_brush() && ImGui::CollapsingHeader(STR_C("Brush"), ImGuiTreeNodeFlags_DefaultOpen))
+void editor_mode::render_terrain_tool_panel()
+{
+    switch (m_terrain_tool)
     {
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Radius (m)"), &m_terrain_brush_radius, 0.25f, 0.5f, 500.0f, "%.1f");
-        m_terrain_brush_radius = std::max(0.5f, m_terrain_brush_radius);
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Strength"), &m_terrain_brush_strength, 0.05f, 0.05f, 50.0f, "%.2f");
-        m_terrain_brush_strength = std::max(0.05f, m_terrain_brush_strength);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Sculpting: metres per second at the middle of the brush; smoothing, levelling, painting and restoring: how fast they work"));
-        if (m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level)
-        {
-            auto touchup = m_streamer.touch_up();
-            if (ImGui::Checkbox(STR_C("Touch up over the tracks"), &touchup))
-                m_streamer.touch_up(touchup);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("On: the brush shapes the terrain as it's seen, also where the tracks (modifiers) shape it;\n"
-                                        "the changes there are kept as touch-ups over the modifiers, and stay when the track changes.\n"
-                                        "The Restore tool takes them back.\n"
-                                        "Off: the brush shapes only the ground under the modifiers, the tracks keep their formation and slopes."));
-        }
-        if (m_terrain_tool == terrain_tool::level)
-        {
-            ImGui::SetNextItemWidth(120.0f);
-            ImGui::DragFloat(STR_C("Target height (m)"), &m_terrain_target, 0.05f, -1000.0f, 5000.0f, "%.2f");
-            ImGui::SameLine();
-            if (ImGui::Button(m_terrain_picking ? STR_C("Click in the view...") : STR_C("Pick")))
-                m_terrain_picking = false == m_terrain_picking;
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("The next click takes the height of whatever is under the cursor: terrain, a track, a model.\nCtrl+LMB does the same at any time"));
-            char const *modes[]{STR_C("Raise and lower"), STR_C("Only raise"), STR_C("Only lower")};
-            ImGui::SetNextItemWidth(160.0f);
-            ImGui::Combo("##levelmode", &m_terrain_level_mode, modes, IM_ARRAYSIZE(modes));
-            ImGui::Checkbox(STR_C("Target where the stroke starts"), &m_terrain_target_from_stroke);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("Each stroke takes the height of the terrain under the cursor where it starts as its target,\nand drags it along: the ground stroked over is levelled with that point"));
-        }
-    }
-
-    if (ImGui::CollapsingHeader(STR_C("Materials"), m_terrain_tool == terrain_tool::paint ? ImGuiTreeNodeFlags_DefaultOpen : 0))
-    {
-        auto const &layers{m_streamer.manifest().layers};
-        m_terrain_layer = std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1);
-        for (std::size_t i = 0; i < layers.size(); ++i)
-        {
-            auto label{layers[i].size > 0.f ? format("%zu: %s (%.1f m)", i, layers[i].material.c_str(), layers[i].size) : format("%zu: %s", i, layers[i].material.c_str())};
-            if (layers[i].rotation != 0.f)
-                label += format(STR_C(", turned %.0f°"), layers[i].rotation);
-            if (ImGui::Selectable(label.c_str(), static_cast<int>(i) == m_terrain_layer))
-                m_terrain_layer = static_cast<int>(i);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("New chunks are covered with the first material. A texture dragged from the browser onto an entry of the palette takes its place"));
-            // a material dropped on an entry takes its place, on every chunk painted with it
-            std::string dropped;
-            if (material_drop(dropped))
-                m_streamer.layer_material(static_cast<std::uint16_t>(i), dropped);
-        }
-        if (false == layers.empty())
-        {
-            // the values are kept while dragged and given to the palette once the dragging ends;
-            // read back from the palette every frame, the release would hand it the old value
-            if (false == m_terrain_layer_size_dragged)
-                m_terrain_layer_size = layers[m_terrain_layer].size;
-            ImGui::SetNextItemWidth(120.0f);
-            ImGui::DragFloat(STR_C("Repeats every (m)"), &m_terrain_layer_size, 0.1f, 0.0f, 200.0f, "%.1f");
-            m_terrain_layer_size_dragged = ImGui::IsItemActive();
-            if (ImGui::IsItemDeactivatedAfterEdit())
-                m_streamer.layer_size(static_cast<std::uint16_t>(m_terrain_layer), m_terrain_layer_size);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("Metres the textures of the chosen material repeat at; 0: as the material gives it, or 8 m"));
-            if (false == m_terrain_layer_rotation_dragged)
-                m_terrain_layer_rotation = layers[m_terrain_layer].rotation;
-            ImGui::SetNextItemWidth(120.0f);
-            ImGui::SliderFloat(STR_C("Turned by (deg)"), &m_terrain_layer_rotation, -180.0f, 180.0f, "%.0f");
-            m_terrain_layer_rotation_dragged = ImGui::IsItemActive();
-            if (ImGui::IsItemDeactivatedAfterEdit())
-                m_streamer.layer_rotation(static_cast<std::uint16_t>(m_terrain_layer), m_terrain_layer_rotation);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("Angle the textures of the chosen material are turned by, on every chunk painted with it.\n"
-                                        "Ctrl+click to type it. To have the material turned in one place only, fill it there with an angle of its own."));
-        }
-        texture_field(STR_C("Material"), 160.0f, m_terrain_material, IM_ARRAYSIZE(m_terrain_material), terrain_texture_offer(nullptr));
-        ImGui::SameLine();
-        if (ImGui::Button(STR_C("Add to the palette")) && m_terrain_material[0] != '\0')
-            m_terrain_layer = m_streamer.layer(m_terrain_material, m_terrain_material_size);
-        ImGui::TextDisabled("%s", STR_C("A chunk holds up to 8 materials"));
-    }
-
-    if (ImGui::CollapsingHeader(STR_C("Grass"), m_terrain_tool == terrain_tool::grass ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+    case terrain_tool::none:
+        ImGui::TextWrapped("%s", STR_C("Select: LMB picks the models, as in the surroundings. The settings of a terrain tool show here once it's chosen in the toolbar."));
+        break;
+    case terrain_tool::chunks:
+        render_terrain_chunks_panel();
+        break;
+    case terrain_tool::spacing:
+        render_terrain_spacing_panel();
+        break;
+    case terrain_tool::paint:
+        render_terrain_brush_panel();
+        render_terrain_materials_panel();
+        break;
+    case terrain_tool::grass:
+        render_terrain_brush_panel();
+        ImGui::SeparatorText(STR_C("Grass"));
         render_grass_ui();
-
-    if (ImGui::CollapsingHeader(STR_C("Holes"), m_terrain_tool == terrain_tool::holes ? ImGuiTreeNodeFlags_DefaultOpen : 0))
-    {
+        break;
+    case terrain_tool::holes:
+        render_terrain_brush_panel();
+        ImGui::SeparatorText(STR_C("Holes"));
         ImGui::TextWrapped("%s", STR_C("Openings in the ground for the portals of tunnels, cuttings under bridges and the like. "
                                        "With the Holes tool LMB cuts the ground under the brush and Shift+LMB closes it; "
                                        "the brush stays on the ground also over an opening. An area outlined with the Fill tool can be cut or closed in the Fill section."));
         ImGui::TextDisabled("%s", STR_C("The holes follow the ground every metre (every grid point of finer chunks), whatever the drawn grid"));
-    }
-
-    if (ImGui::CollapsingHeader(STR_C("Fields"), m_terrain_tool == terrain_tool::fields ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+        break;
+    case terrain_tool::fill:
+        // the material of the fill is chosen in the palette
+        render_terrain_materials_panel();
+        render_terrain_fill_panel();
+        break;
+    case terrain_tool::fields:
+        // the material of the field is chosen in the palette
+        render_terrain_materials_panel();
+        ImGui::SeparatorText(STR_C("Fields"));
         render_fields_ui();
-
-    if (ImGui::CollapsingHeader(STR_C("Fill"), m_terrain_tool == terrain_tool::fill ? ImGuiTreeNodeFlags_DefaultOpen : 0))
-    {
-        auto const &layers{m_streamer.manifest().layers};
-        if (false == layers.empty())
-        {
-            auto const &chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
-            ImGui::Text(STR_C("Material: %s (chosen in the palette above)"), chosen.material.c_str());
-        }
-        ImGui::Text(STR_C("Outline: %zu points"), m_paint_outline.size());
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Edge blur (m)"), &m_paint_feather, 0.1f, 0.0f, 100.0f, m_paint_feather > 0.0f ? "%.1f" : STR_C("sharp"));
-        m_paint_feather = std::max(0.0f, m_paint_feather);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Metres across the outline the material blends in over, half of them inside the area.\n"
-                                    "0: a sharp edge, as sharp as the paint samples go: every metre, or every 0.5 m in chunks converted to 0.5 m with fine paint"));
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::SliderFloat(STR_C("Texture turned by (deg)"), &m_paint_rotation, -180.0f, 180.0f, "%.0f");
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("The area gets the material turned by this angle: an entry of the palette with the material at that angle\n"
-                                    "is used, or added. Ctrl+click to type it"));
-        ImGui::BeginDisabled(m_paint_outline.size() < 3 || layers.empty());
-        if (ImGui::Button(STR_C("Fill the area")))
-            fill_terrain_area();
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button(STR_C("Clear the outline##fill")))
-        {
-            m_paint_outline.clear();
-            m_patch_reoutline.clear();
-        }
-        // the same outline for the holes and the grass
-        std::vector<glm::dvec2> outline;
-        for (auto const &point : m_paint_outline)
-            outline.emplace_back(point.x, point.z);
-        ImGui::BeginDisabled(outline.size() < 3);
-        if (ImGui::Button(STR_C("Cut a hole")))
-        {
-            auto const cut = m_streamer.cut(outline, true);
-            m_terrain_status = cut ? std::string(STR_C("Hole cut in the outlined area")) : std::string(STR_C("Nothing cut: no chunk under the outline"));
-            if (cut)
-            {
-                ground_tiles.clear();
-                forget_ground_shapes();
-            }
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Cuts the ground within the outline away, e.g. for the portal of a tunnel"));
-        ImGui::SameLine();
-        if (ImGui::Button(STR_C("Close the hole")))
-        {
-            auto const closed = m_streamer.cut(outline, false);
-            m_terrain_status = closed ? std::string(STR_C("Hole closed in the outlined area")) : std::string(STR_C("No hole under the outline"));
-            if (closed)
-            {
-                ground_tiles.clear();
-                forget_ground_shapes();
-            }
-        }
-        auto const &grasskinds = m_streamer.grass_kinds();
-        ImGui::BeginDisabled(grasskinds.empty());
-        if (ImGui::Button(STR_C("Grow grass")))
-        {
-            auto const kind = static_cast<std::uint16_t>(std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(grasskinds.size()) - 1)));
-            m_terrain_status = m_streamer.grass(outline, kind, false) ? format(STR_C("Grass grown: %s"), grasskinds[kind].name.c_str())
-                                                                    : std::string(STR_C("Nothing grown: no chunk under the outline, or no room for another kind of grass"));
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Grows the kind of grass chosen in the Grass section within the outline"));
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button(STR_C("Clear the grass")))
-            m_terrain_status = m_streamer.grass(outline, 0, true) ? std::string(STR_C("Grass taken away from the outlined area")) : std::string(STR_C("No grass under the outline"));
-        ImGui::EndDisabled();
+        break;
+    case terrain_tool::water:
+        render_terrain_water_panel();
+        break;
+    default:
+        // sculpt, smooth, level, restore: the brush alone
+        render_terrain_brush_panel();
+        break;
     }
+}
 
-    if (ImGui::CollapsingHeader(STR_C("Water"), m_terrain_tool == terrain_tool::water ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+void editor_mode::render_terrain_chunks_panel()
+{
+    ImGui::SeparatorText(STR_C("Chunks"));
+    if (spacing_combo(STR_C("Point spacing of new chunks##Point spacing"), m_terrain_spacing))
+        m_streamer.default_spacing(m_terrain_spacing);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Spacing of the grid points of the chunks made.\n"
+                                "A chunk is 250 x 250 m; finer grids take more memory and time to draw."));
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::InputFloat(STR_C("Base height (m)"), &m_terrain_baseheight, 0.0f, 0.0f, "%.2f");
+    item_tooltip("Height in metres of a chunk made where there's no ground under it at all; a chunk with ground under a part of it carries the nearest ground on level instead");
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::InputInt(STR_C("Chunks along a side"), &m_terrain_add_count);
+    m_terrain_add_count = std::clamp(m_terrain_add_count, 1, 8);
+    item_tooltip("Chunks along each side of the square Add around the camera makes, 1 to 8: 3 makes 3 x 3 chunks of 250 m around the chunk under the camera");
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Add around the camera")))
+        add_chunks_around(m_terrain_add_count);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Makes the chunks missing around the camera, shaped as the ground under them"));
+    if (ImGui::Button(STR_C("List of the chunks...")))
+        m_chunklist.open = true;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("All the chunks of the terrain with the files they're kept in and their triangles;\n"
+                                "a double click on a chunk takes the camera to it"));
+    render_terrain_conversion();
+    if (dynamic_cast<TAnimModel *>(m_node) != nullptr)
     {
-        if (m_terrain_tool == terrain_tool::water)
-        {
-            ImGui::Text(STR_C("Outline: %zu points"), m_water_points.size());
-            ImGui::SetNextItemWidth(120.0f);
-            if (ImGui::DragFloat(STR_C("Level (m)"), &m_water_level, 0.01f, -1000.0f, 5000.0f, "%.2f"))
-                m_water_level_edited = true;
-            texture_field(STR_C("Material##water"), 160.0f, m_water_material, IM_ARRAYSIZE(m_water_material), terrain_texture_offer(STR_C("The default water material")));
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip(STR_C("The default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
-            ImGui::BeginDisabled(m_water_points.size() < 3);
-            if (ImGui::Button(STR_C("Make the water")))
-            {
-                auto water{m_streamer.water()};
-                heightmap::water_body body;
-                body.name = format("water %zu", water.size() + 1);
-                body.level = m_water_level;
-                body.material = m_water_material;
-                for (auto const &point : m_water_points)
-                    body.outline.emplace_back(point.x, point.z);
-                water.push_back(std::move(body));
-                m_streamer.water(std::move(water));
-                m_water_selected = static_cast<int>(m_streamer.water().size()) - 1;
-                m_water_points.clear();
-                m_water_level_edited = false;
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::Button(STR_C("Clear the outline")))
-            {
-                m_water_points.clear();
-                m_water_level_edited = false;
-            }
-        }
-        auto const &water{m_streamer.water()};
-        std::optional<std::size_t> removed;
-        std::optional<std::pair<std::size_t, std::string>> dropped;
-        for (std::size_t i = 0; i < water.size(); ++i)
-        {
-            ImGui::PushID(static_cast<int>(i));
-            auto const material = water[i].material.empty() ? std::string(STR_C("default material")) : water[i].material;
-            if (ImGui::Selectable(format(STR_C("%s, %.2f m, %zu points, %s"), water[i].name.c_str(), water[i].level, water[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_water_selected))
-                m_water_selected = static_cast<int>(i);
-            // a texture dropped on an entry becomes the material of that water
-            std::string name;
-            if (material_drop(name))
-                dropped = std::make_pair(i, name);
-            ImGui::PopID();
-        }
-        if (dropped)
-        {
-            auto changed{water};
-            changed[dropped->first].material = dropped->second;
-            m_streamer.water(std::move(changed));
-            m_water_selected = static_cast<int>(dropped->first);
-            m_water_material_of = -1;
-        }
-        if (m_water_selected >= 0 && m_water_selected < static_cast<int>(water.size()))
-        {
-            // the level is changed in the water once the dragging ends
-            if (false == m_water_level_dragged)
-                m_water_selected_level = static_cast<float>(water[m_water_selected].level);
-            ImGui::SetNextItemWidth(120.0f);
-            ImGui::DragFloat(STR_C("Level of the chosen (m)"), &m_water_selected_level, 0.01f, -1000.0f, 5000.0f, "%.2f");
-            m_water_level_dragged = ImGui::IsItemActive();
-            if (ImGui::IsItemDeactivatedAfterEdit())
-            {
-                auto changed{water};
-                changed[m_water_selected].level = m_water_selected_level;
-                m_streamer.water(std::move(changed));
-            }
-            // the material and the repeat of its texture, changed once the field is left (or a texture dropped on it)
-            if (m_water_material_of != m_water_selected)
-            {
-                std::snprintf(m_water_selected_material, sizeof(m_water_selected_material), "%s", water[m_water_selected].material.c_str());
-                m_water_selected_size = water[m_water_selected].size;
-                m_water_material_of = m_water_selected;
-            }
-            bool retexture = false;
-            retexture |= texture_field(STR_C("Material of the chosen"), 160.0f, m_water_selected_material, IM_ARRAYSIZE(m_water_selected_material), terrain_texture_offer(STR_C("The default water material")));
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip(STR_C("Chosen from the textures, or dragged from the texture browser.\nThe default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
-            ImGui::SetNextItemWidth(120.0f);
-            ImGui::DragFloat(STR_C("Texture repeats every (m)##water"), &m_water_selected_size, 0.1f, 0.0f, 500.0f, "%.1f");
-            m_water_selected_size = std::max(0.0f, m_water_selected_size);
-            retexture |= ImGui::IsItemDeactivatedAfterEdit();
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("Metres the texture of the water repeats at; 0: as the material gives it, or 8 m"));
-            if (retexture)
-            {
-                auto changed{water};
-                changed[m_water_selected].material = m_water_selected_material;
-                changed[m_water_selected].size = m_water_selected_size;
-                m_streamer.water(std::move(changed));
-            }
-            if (ImGui::Button(STR_C("Remove the chosen water")))
-                removed = static_cast<std::size_t>(m_water_selected);
-        }
-        if (removed)
-        {
-            auto changed{water};
-            changed.erase(changed.begin() + *removed);
-            m_streamer.water(std::move(changed));
-            m_water_selected = -1;
-            m_water_material_of = -1;
-        }
-        // the material of the bodies of water which don't name their own
-        auto defaultmaterial{m_streamer.manifest().water_material};
-        auto const redefault{texture_field(STR_C("Default water material"), 160.0f, defaultmaterial, terrain_texture_offer(nullptr))};
+        if (ImGui::Button(STR_C("Capture the selected model as terrain")))
+            capture_terrain();
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Material of the bodies of water which don't name their own"));
-        if (redefault)
-            m_streamer.water_material(defaultmaterial);
+            ImGui::SetTooltip("%s", STR_C("The chunks under the model take its shape, and the model is removed"));
     }
+}
 
-    if (ImGui::CollapsingHeader(STR_C("Modifiers")))
+void editor_mode::render_terrain_spacing_panel()
+{
+    ImGui::SeparatorText(STR_C("Chunk resolution"));
+    // chunks removed since are no longer selected
+    for (auto it = m_terrain_selection.begin(); it != m_terrain_selection.end();)
+        it = m_streamer.exists(*it) ? std::next(it) : m_terrain_selection.erase(it);
+    if (m_terrain_selection.empty())
     {
-        auto const &modifiers{m_streamer.modifiers()};
-        if (modifiers.empty())
-            ImGui::TextWrapped("%s", STR_C("None. The vertical profile of the tracks makes them: the terrain follows the formation and the slopes of the route."));
-        std::optional<std::string> removed, baked;
-        for (auto const &modifier : modifiers)
+        ImGui::TextWrapped("%s", STR_C("No chunk selected. With the Point spacing tool LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away."));
+        return;
+    }
+    bool coarser = false;
+    std::size_t points = 0;
+    std::size_t after = 0;
+    int const cells = heightmap::cells_for(m_terrain_convert_spacing);
+    ImGui::BeginChild("##chunkselection", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * std::min<float>(6.0f, static_cast<float>(m_terrain_selection.size()) + 0.5f)), true);
+    for (auto const &key : m_terrain_selection)
+    {
+        auto const centre = heightmap::chunk_corner(key) + glm::dvec2{heightmap::chunk_size * 0.5};
+        auto const *chunk = m_streamer.terrain_at(centre.x, centre.y);
+        if (chunk == nullptr)
         {
-            ImGui::PushID(modifier.name.c_str());
-            ImGui::TextUnformatted(format(STR_C("%s, %zu points"), modifier.name.c_str(), modifier.points.size()).c_str());
-            ImGui::SameLine();
-            if (ImGui::SmallButton(STR_C("Bake")))
-                baked = modifier.name;
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("The ground keeps the shape the modifier gives it, and the modifier is removed:\n"
-                                        "from then on the terrain there is shaped by hand like anywhere else, and no longer follows the track"));
-            ImGui::SameLine();
-            if (ImGui::SmallButton(STR_C("Remove")))
-                removed = modifier.name;
-            ImGui::PopID();
+            ImGui::TextDisabled(STR_C("%d,%d: not loaded"), key.first, key.second);
+            continue;
         }
-        if (auto const touchups = m_streamer.touched_up(); touchups > 0)
-            ImGui::TextDisabled(STR_C("Touch-ups over the modifiers: %zu points (of the chunks in memory)"), touchups);
-        if (baked)
+        auto const &data = chunk->data();
+        coarser |= cells < data.cells;
+        points += static_cast<std::size_t>(data.side()) * data.side();
+        after += static_cast<std::size_t>(cells + 1) * (cells + 1);
+        auto const paint = data.paint > 0 ? format(STR_C(", paint every %.2f m"), heightmap::chunk_size / data.paint) : std::string(STR_C(", one material"));
+        auto const touchups = data.adjust.empty() ? std::string() : std::string(STR_C(", touch-ups"));
+        ImGui::Text("%d,%d: %s%s%s", key.first, key.second, spacing_label(static_cast<float>(data.spacing())), paint.c_str(), touchups.c_str());
+    }
+    ImGui::EndChild();
+    spacing_combo(STR_C("Convert to"), m_terrain_convert_spacing);
+    item_tooltip("The point spacing the selected chunks get: the distance between the points of their grid, in metres");
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Convert")))
+        convert_selected_chunks();
+    item_tooltip("Gives the selected chunks the point spacing chosen beside it; Ctrl+Z takes it back");
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Clear the selection")))
+        m_terrain_selection.clear();
+    item_tooltip("No chunk selected any more; the chunks themselves stay as they are");
+    if (ImGui::Button(STR_C("Remove the selected (Del)")))
+        remove_selected_chunks();
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Takes the selected chunks out of the terrain of the scenery, and out of its files on save; Ctrl+Z brings them back"));
+    ImGui::Checkbox(STR_C("Paint every 0.5 m with 0.5 m spacing"), &m_terrain_convert_paint);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Chunks converted to 0.5 m get their paint samples every 0.5 m as well (every metre otherwise),\n"
+                                "so the materials can be painted as finely as the ground is shaped"));
+    if (points > 0)
+        ImGui::TextDisabled(STR_C("Grid points: %zu -> %zu"), points, after);
+    if (coarser)
+        ImGui::TextWrapped("%s", STR_C("A coarser grid can't hold the shapes smaller than its spacing: they're averaged out. "
+                                       "The edges of the chunks keep their heights, so the neighbours still meet them. Ctrl+Z takes it back."));
+}
+
+void editor_mode::render_terrain_brush_panel()
+{
+    ImGui::SeparatorText(STR_C("Brush"));
+    auto const holes{m_terrain_tool == terrain_tool::holes};
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::DragFloat(STR_C("Radius (m)"), &m_terrain_brush_radius, 0.25f, 0.5f, 500.0f, "%.1f");
+    m_terrain_brush_radius = std::max(0.5f, m_terrain_brush_radius);
+    item_tooltip(holes ? "Radius of the brush in metres, the circle drawn on the ground: all of the ground within it is cut or closed"
+                       : "Radius of the brush in metres, the circle drawn on the ground: the full effect in the middle, fading to nothing at the rim");
+    // a hole is cut or not: the strength means nothing to it
+    if (false == holes)
+    {
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::DragFloat(STR_C("Strength"), &m_terrain_brush_strength, 0.05f, 0.05f, 50.0f, m_terrain_tool == terrain_tool::sculpt ? "%.2f m/s" : "%.2f");
+        m_terrain_brush_strength = std::max(0.05f, m_terrain_brush_strength);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("Sculpting: metres per second at the middle of the brush; smoothing, levelling, painting and restoring: how fast they work"));
+    }
+    if (m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level)
+    {
+        auto touchup = m_streamer.touch_up();
+        if (ImGui::Checkbox(STR_C("Touch up over the tracks"), &touchup))
+            m_streamer.touch_up(touchup);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("On: the brush shapes the terrain as it's seen, also where the tracks (modifiers) shape it;\n"
+                                    "the changes there are kept as touch-ups over the modifiers, and stay when the track changes.\n"
+                                    "The Restore tool takes them back.\n"
+                                    "Off: the brush shapes only the ground under the modifiers, the tracks keep their formation and slopes."));
+    }
+    if (m_terrain_tool != terrain_tool::level)
+        return;
+    ImGui::SeparatorText(STR_C("Target height"));
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::DragFloat(STR_C("Target height (m)"), &m_terrain_target, 0.05f, -1000.0f, 5000.0f, "%.2f");
+    item_tooltip("The height in metres the brush leads the ground to, as the heights of the scenery go; drawn as a ring at the brush with the difference from the ground");
+    ImGui::SameLine();
+    if (ImGui::Button(m_terrain_picking ? STR_C("Click in the view...") : STR_C("Pick")))
+        m_terrain_picking = false == m_terrain_picking;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("The next click takes the height of whatever is under the cursor: terrain, a track, a model.\nCtrl+LMB does the same at any time"));
+    char const *modes[]{STR_C("Raise and lower"), STR_C("Only raise"), STR_C("Only lower")};
+    ImGui::SetNextItemWidth(160.0f);
+    ImGui::Combo("##levelmode", &m_terrain_level_mode, modes, IM_ARRAYSIZE(modes));
+    item_tooltip("Which ground the brush changes: all of it, only the ground lower than the target height (raised to it), or only the ground higher than it (lowered to it)");
+    ImGui::Checkbox(STR_C("Target where the stroke starts"), &m_terrain_target_from_stroke);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Each stroke takes the height of the terrain under the cursor where it starts as its target,\nand drags it along: the ground stroked over is levelled with that point"));
+}
+
+void editor_mode::render_terrain_materials_panel()
+{
+    ImGui::SeparatorText(STR_C("Materials"));
+    auto const &layers{m_streamer.manifest().layers};
+    m_terrain_layer = std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1);
+    for (std::size_t i = 0; i < layers.size(); ++i)
+    {
+        auto label{layers[i].size > 0.f ? format("%zu: %s (%.1f m)", i, layers[i].material.c_str(), layers[i].size) : format("%zu: %s", i, layers[i].material.c_str())};
+        if (layers[i].rotation != 0.f)
+            label += format(STR_C(", turned %.0f°"), layers[i].rotation);
+        if (ImGui::Selectable(label.c_str(), static_cast<int>(i) == m_terrain_layer))
+            m_terrain_layer = static_cast<int>(i);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("New chunks are covered with the first material. A texture dragged from the browser onto an entry of the palette takes its place"));
+        // a material dropped on an entry takes its place, on every chunk painted with it
+        std::string dropped;
+        if (material_drop(dropped))
+            m_streamer.layer_material(static_cast<std::uint16_t>(i), dropped);
+    }
+    if (false == layers.empty())
+    {
+        // the values are kept while dragged and given to the palette once the dragging ends;
+        // read back from the palette every frame, the release would hand it the old value
+        if (false == m_terrain_layer_size_dragged)
+            m_terrain_layer_size = layers[m_terrain_layer].size;
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::DragFloat(STR_C("Repeats every (m)"), &m_terrain_layer_size, 0.1f, 0.0f, 200.0f, "%.1f");
+        m_terrain_layer_size_dragged = ImGui::IsItemActive();
+        if (ImGui::IsItemDeactivatedAfterEdit())
+            m_streamer.layer_size(static_cast<std::uint16_t>(m_terrain_layer), m_terrain_layer_size);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("Metres the textures of the chosen material repeat at; 0: as the material gives it, or 8 m"));
+        if (false == m_terrain_layer_rotation_dragged)
+            m_terrain_layer_rotation = layers[m_terrain_layer].rotation;
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::SliderFloat(STR_C("Turned by (deg)"), &m_terrain_layer_rotation, -180.0f, 180.0f, "%.0f");
+        m_terrain_layer_rotation_dragged = ImGui::IsItemActive();
+        if (ImGui::IsItemDeactivatedAfterEdit())
+            m_streamer.layer_rotation(static_cast<std::uint16_t>(m_terrain_layer), m_terrain_layer_rotation);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("Angle the textures of the chosen material are turned by, on every chunk painted with it.\n"
+                                    "Ctrl+click to type it. To have the material turned in one place only, fill it there with an angle of its own."));
+    }
+    texture_field(STR_C("Material"), 160.0f, m_terrain_material, IM_ARRAYSIZE(m_terrain_material), terrain_texture_offer(nullptr));
+    item_tooltip("A texture or a material to add to the palette: chosen from the list, or dragged from the texture browser");
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Add to the palette")) && m_terrain_material[0] != '\0')
+        m_terrain_layer = m_streamer.layer(m_terrain_material, m_terrain_material_size);
+    item_tooltip("Puts the material beside it in the palette and chooses it; one the palette has already is only chosen");
+    ImGui::TextDisabled("%s", STR_C("A chunk holds up to 8 materials"));
+}
+
+void editor_mode::render_terrain_fill_panel()
+{
+    ImGui::SeparatorText(STR_C("Fill"));
+    auto const &layers{m_streamer.manifest().layers};
+    if (false == layers.empty())
+    {
+        auto const &chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
+        ImGui::Text(STR_C("Material: %s (chosen in the palette above)"), chosen.material.c_str());
+    }
+    ImGui::Text(STR_C("Outline: %zu points"), m_paint_outline.size());
+    item_tooltip("LMB adds a point of the outline, Shift+LMB takes the last one back; from the third point on it's closed");
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::DragFloat(STR_C("Edge blur (m)"), &m_paint_feather, 0.1f, 0.0f, 100.0f, m_paint_feather > 0.0f ? "%.1f" : STR_C("sharp"));
+    m_paint_feather = std::max(0.0f, m_paint_feather);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Metres across the outline the material blends in over, half of them inside the area.\n"
+                                "0: a sharp edge, as sharp as the paint samples go: every metre, or every 0.5 m in chunks converted to 0.5 m with fine paint"));
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::SliderFloat(STR_C("Texture turned by (deg)"), &m_paint_rotation, -180.0f, 180.0f, "%.0f");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("The area gets the material turned by this angle: an entry of the palette with the material at that angle\n"
+                                "is used, or added. Ctrl+click to type it"));
+    ImGui::BeginDisabled(m_paint_outline.size() < 3 || layers.empty());
+    if (ImGui::Button(STR_C("Fill the area")))
+        fill_terrain_area();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", STR_C("Paints the material chosen in the palette within the outline, which is used up then; it takes an outline of 3 points at least"));
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Clear the outline##fill")))
+    {
+        m_paint_outline.clear();
+        m_patch_reoutline.clear();
+    }
+    item_tooltip("Drops all the points of the outline");
+    render_terrain_outline_tools();
+}
+
+void editor_mode::render_terrain_outline_tools()
+{
+    // the outline of the fill for the holes and the grass
+    std::vector<glm::dvec2> outline;
+    for (auto const &point : m_paint_outline)
+        outline.emplace_back(point.x, point.z);
+    ImGui::SeparatorText(STR_C("Hole within the outline"));
+    ImGui::BeginDisabled(outline.size() < 3);
+    if (ImGui::Button(STR_C("Cut a hole")))
+    {
+        auto const cut = m_streamer.cut(outline, true);
+        m_terrain_status = cut ? std::string(STR_C("Hole cut in the outlined area")) : std::string(STR_C("Nothing cut: no chunk under the outline"));
+        if (cut)
         {
-            m_streamer.bake_modifier(*baked);
             ground_tiles.clear();
             forget_ground_shapes();
         }
-        if (removed)
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Cuts the ground within the outline away, e.g. for the portal of a tunnel"));
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Close the hole")))
+    {
+        auto const closed = m_streamer.cut(outline, false);
+        m_terrain_status = closed ? std::string(STR_C("Hole closed in the outlined area")) : std::string(STR_C("No hole under the outline"));
+        if (closed)
         {
-            m_streamer.remove_modifier(*removed);
             ground_tiles.clear();
             forget_ground_shapes();
         }
     }
+    item_tooltip("Closes the holes within the outline cut by hand; the holes under the fields stay, a field is closed by giving it back to the terrain");
+    ImGui::EndDisabled();
 
+    ImGui::SeparatorText(STR_C("Grass within the outline"));
+    auto const &grasskinds = m_streamer.grass_kinds();
+    if (false == grasskinds.empty())
+    {
+        grass_kind_combo(STR_C("Kind of grass##fill"), m_grass_kind, grasskinds);
+        item_tooltip("The kind of the grass palette grown within the outline, the one the Grass tool grows as well");
+    }
+    ImGui::BeginDisabled(outline.size() < 3);
+    ImGui::BeginDisabled(grasskinds.empty());
+    if (ImGui::Button(STR_C("Grow grass")))
+    {
+        auto const kind = static_cast<std::uint16_t>(std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(grasskinds.size()) - 1)));
+        m_terrain_status = m_streamer.grass(outline, kind, false) ? format(STR_C("Grass grown: %s"), grasskinds[kind].name.c_str())
+                                                                : std::string(STR_C("Nothing grown: no chunk under the outline, or no room for another kind of grass"));
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", STR_C("Grows the kind of grass chosen above within the outline; the grass palette is made with the Grass tool"));
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Clear the grass")))
+        m_terrain_status = m_streamer.grass(outline, 0, true) ? std::string(STR_C("Grass taken away from the outlined area")) : std::string(STR_C("No grass under the outline"));
+    item_tooltip("Takes all the grass away within the outline, whatever its kind");
+    ImGui::EndDisabled();
+}
+
+void editor_mode::render_terrain_water_panel()
+{
+    ImGui::SeparatorText(STR_C("Water"));
+    ImGui::Text(STR_C("Outline: %zu points"), m_water_points.size());
+    item_tooltip("LMB adds a point of the shore, Shift+LMB takes the last one back");
+    ImGui::SetNextItemWidth(120.0f);
+    if (ImGui::DragFloat(STR_C("Level (m)"), &m_water_level, 0.01f, -1000.0f, 5000.0f, "%.2f"))
+        m_water_level_edited = true;
+    item_tooltip("Height of the surface of the new water in metres, as the heights of the scenery go; the lowest point of the shore clicked, unless changed here");
+    texture_field(STR_C("Material##water"), 160.0f, m_water_material, IM_ARRAYSIZE(m_water_material), terrain_texture_offer(STR_C("The default water material")));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(STR_C("The default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
+    ImGui::BeginDisabled(m_water_points.size() < 3);
+    if (ImGui::Button(STR_C("Make the water")))
+    {
+        auto water{m_streamer.water()};
+        heightmap::water_body body;
+        body.name = format("water %zu", water.size() + 1);
+        body.level = m_water_level;
+        body.material = m_water_material;
+        for (auto const &point : m_water_points)
+            body.outline.emplace_back(point.x, point.z);
+        water.push_back(std::move(body));
+        m_streamer.water(std::move(water));
+        m_water_selected = static_cast<int>(m_streamer.water().size()) - 1;
+        m_water_points.clear();
+        m_water_level_edited = false;
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", STR_C("A body of water within the outline at the level above, put on the list below; it takes an outline of 3 points at least"));
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Clear the outline")))
+    {
+        m_water_points.clear();
+        m_water_level_edited = false;
+    }
+    item_tooltip("Drops all the points of the outline; the level is taken from the shore again");
+    render_terrain_water_list();
+}
+
+void editor_mode::render_terrain_water_list()
+{
+    auto const &water{m_streamer.water()};
+    if (false == water.empty())
+        ImGui::SeparatorText(STR_C("Bodies of water"));
+    std::optional<std::size_t> removed;
+    std::optional<std::pair<std::size_t, std::string>> dropped;
+    for (std::size_t i = 0; i < water.size(); ++i)
+    {
+        ImGui::PushID(static_cast<int>(i));
+        auto const material = water[i].material.empty() ? std::string(STR_C("default material")) : water[i].material;
+        if (ImGui::Selectable(format(STR_C("%s, %.2f m, %zu points, %s"), water[i].name.c_str(), water[i].level, water[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_water_selected))
+            m_water_selected = static_cast<int>(i);
+        item_tooltip("Chooses this water, its level and material are changed below; a texture dragged from the browser onto it becomes its material");
+        // a texture dropped on an entry becomes the material of that water
+        std::string name;
+        if (material_drop(name))
+            dropped = std::make_pair(i, name);
+        ImGui::PopID();
+    }
+    if (dropped)
+    {
+        auto changed{water};
+        changed[dropped->first].material = dropped->second;
+        m_streamer.water(std::move(changed));
+        m_water_selected = static_cast<int>(dropped->first);
+        m_water_material_of = -1;
+    }
+    if (m_water_selected >= 0 && m_water_selected < static_cast<int>(water.size()))
+    {
+        // the level is changed in the water once the dragging ends
+        if (false == m_water_level_dragged)
+            m_water_selected_level = static_cast<float>(water[m_water_selected].level);
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::DragFloat(STR_C("Level of the chosen (m)"), &m_water_selected_level, 0.01f, -1000.0f, 5000.0f, "%.2f");
+        m_water_level_dragged = ImGui::IsItemActive();
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            auto changed{water};
+            changed[m_water_selected].level = m_water_selected_level;
+            m_streamer.water(std::move(changed));
+        }
+        item_tooltip("Height of the surface of the chosen water in metres, as the heights of the scenery go; changed once the dragging ends");
+        // the material and the repeat of its texture, changed once the field is left (or a texture dropped on it)
+        if (m_water_material_of != m_water_selected)
+        {
+            std::snprintf(m_water_selected_material, sizeof(m_water_selected_material), "%s", water[m_water_selected].material.c_str());
+            m_water_selected_size = water[m_water_selected].size;
+            m_water_material_of = m_water_selected;
+        }
+        bool retexture = false;
+        retexture |= texture_field(STR_C("Material of the chosen"), 160.0f, m_water_selected_material, IM_ARRAYSIZE(m_water_selected_material), terrain_texture_offer(STR_C("The default water material")));
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(STR_C("Chosen from the textures, or dragged from the texture browser.\nThe default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::DragFloat(STR_C("Texture repeats every (m)##water"), &m_water_selected_size, 0.1f, 0.0f, 500.0f, "%.1f");
+        m_water_selected_size = std::max(0.0f, m_water_selected_size);
+        retexture |= ImGui::IsItemDeactivatedAfterEdit();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("Metres the texture of the water repeats at; 0: as the material gives it, or 8 m"));
+        if (retexture)
+        {
+            auto changed{water};
+            changed[m_water_selected].material = m_water_selected_material;
+            changed[m_water_selected].size = m_water_selected_size;
+            m_streamer.water(std::move(changed));
+        }
+        if (ImGui::Button(STR_C("Remove the chosen water")))
+            removed = static_cast<std::size_t>(m_water_selected);
+        item_tooltip("Takes the chosen body of water out of the terrain");
+    }
+    if (removed)
+    {
+        auto changed{water};
+        changed.erase(changed.begin() + *removed);
+        m_streamer.water(std::move(changed));
+        m_water_selected = -1;
+        m_water_material_of = -1;
+    }
+    // the material of the bodies of water which don't name their own
+    auto defaultmaterial{m_streamer.manifest().water_material};
+    auto const redefault{texture_field(STR_C("Default water material"), 160.0f, defaultmaterial, terrain_texture_offer(nullptr))};
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Material of the bodies of water which don't name their own"));
+    if (redefault)
+        m_streamer.water_material(defaultmaterial);
+}
+
+void editor_mode::render_terrain_modifiers_panel()
+{
+    auto const open{ImGui::CollapsingHeader(STR_C("Modifiers"))};
+    item_tooltip("The shapes the tracks give the terrain: their formation, embankments and cuttings, made by the vertical profile of the tracks");
+    if (false == open)
+        return;
+    auto const &modifiers{m_streamer.modifiers()};
+    if (modifiers.empty())
+        ImGui::TextWrapped("%s", STR_C("None. The vertical profile of the tracks makes them: the terrain follows the formation and the slopes of the route."));
+    std::optional<std::string> removed;
+    std::optional<std::string> baked;
+    for (auto const &modifier : modifiers)
+    {
+        ImGui::PushID(modifier.name.c_str());
+        ImGui::TextUnformatted(format(STR_C("%s, %zu points"), modifier.name.c_str(), modifier.points.size()).c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton(STR_C("Bake")))
+            baked = modifier.name;
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("The ground keeps the shape the modifier gives it, and the modifier is removed:\n"
+                                    "from then on the terrain there is shaped by hand like anywhere else, and no longer follows the track"));
+        ImGui::SameLine();
+        if (ImGui::SmallButton(STR_C("Remove")))
+            removed = modifier.name;
+        item_tooltip("Takes the modifier away: the ground there goes back to its shape under it, without the formation and the slopes of the track");
+        ImGui::PopID();
+    }
+    if (auto const touchups = m_streamer.touched_up(); touchups > 0)
+        ImGui::TextDisabled(STR_C("Touch-ups over the modifiers: %zu points (of the chunks in memory)"), touchups);
+    if (baked)
+    {
+        m_streamer.bake_modifier(*baked);
+        ground_tiles.clear();
+        forget_ground_shapes();
+    }
+    if (removed)
+    {
+        m_streamer.remove_modifier(*removed);
+        ground_tiles.clear();
+        forget_ground_shapes();
+    }
+    render_natural_slopes_ui();
+}
+
+void editor_mode::render_terrain_files_panel()
+{
     auto const files{format(STR_C("Folder: %s"), m_streamer.directory().c_str()) + "\n" + format(STR_C("Chunks in memory: %zu%s"), m_streamer.resident(), m_streamer.modified() ? STR_C(", changes not saved yet") : "")};
     auto const drawing{ImGui::CollapsingHeader(STR_C("Drawing and files"))};
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", files.c_str());
-    if (drawing)
-    {
-        ImGui::TextDisabled("%s", files.c_str());
-        auto detail{m_streamer.detail()};
-        ImGui::SetNextItemWidth(160.0f);
-        if (ImGui::SliderFloat(STR_C("Detail"), &detail, 30.0f, 400.0f, "%.0f"))
-            m_streamer.detail(detail);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("How far the full grid of the chunks reaches: metres of distance per metre of the drawn grid. Further away the grid is coarser"));
-        bool compress{m_streamer.manifest().compress};
-        if (ImGui::Checkbox(STR_C("Compress the files (zstd)"), &compress))
-            m_streamer.compress(compress);
-        ImGui::TextDisabled("%s", STR_C("The terrain is written with the scenery (Ctrl+S)."));
-    }
-    if (false == m_terrain_status.empty())
-        ImGui::TextWrapped("%s", m_terrain_status.c_str());
+    if (false == drawing)
+        return;
+    ImGui::TextDisabled("%s", files.c_str());
+    auto detail{m_streamer.detail()};
+    ImGui::SetNextItemWidth(160.0f);
+    if (ImGui::SliderFloat(STR_C("Detail"), &detail, 30.0f, 400.0f, "%.0f"))
+        m_streamer.detail(detail);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("How far the full grid of the chunks reaches: metres of distance per metre of the drawn grid. Further away the grid is coarser"));
+    bool compress{m_streamer.manifest().compress};
+    if (ImGui::Checkbox(STR_C("Compress the files (zstd)"), &compress))
+        m_streamer.compress(compress);
+    item_tooltip("The files of the chunks written packed with zstd, smaller on the disk, from the next save on; packed and plain files are both read");
+    ImGui::TextDisabled("%s", STR_C("The terrain is written with the scenery (Ctrl+S)."));
 }
 
 void editor_mode::draw_terrain_overlay()
@@ -2806,9 +2941,11 @@ void editor_mode::render_orthophoto_ui()
         field_row("X (northing, m)");
         ImGui::InputDouble("##northing", &m_orthophoto_origin_edit.x, 0.0, 0.0, "%.2f");
         northedited = ImGui::IsItemDeactivatedAfterEdit();
+        item_tooltip("X of the point 0,0,0 of the scenery in PUWG 1992, metres to the north; taken once the field is left, and kept as aligned by hand");
         field_row("Y (easting, m)");
         ImGui::InputDouble("##easting", &m_orthophoto_origin_edit.y, 0.0, 0.0, "%.2f");
         eastedited = ImGui::IsItemDeactivatedAfterEdit();
+        item_tooltip("Y of the point 0,0,0 of the scenery in PUWG 1992, metres to the east; taken once the field is left, and kept as aligned by hand");
         ImGui::EndTable();
     }
     if (northedited || eastedited)
@@ -2829,7 +2966,9 @@ void editor_mode::render_orthophoto_ui()
             // //$g goes first when the scenery is opened, unless the origin was aligned here by hand, which //$o keeps
             if (false == config.aligned)
                 ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("Opened again, the scenery is laid out by //$g of its file"));
-            if (ImGui::SmallButton(STR_C("Use it")))
+            auto const use{ImGui::SmallButton(STR_C("Use it"))};
+            item_tooltip("The origin takes the X and Y //$g of the scenery file gives, and the terrain model is placed by it");
+            if (use)
             {
                 m_orthophoto_origin_edit.x = m_georeference_origin.x;
                 config.north = m_orthophoto_origin_edit.x;
@@ -2856,6 +2995,7 @@ void editor_mode::render_orthophoto_ui()
         field_row("Distance (tiles)");
         changed |= ImGui::SliderInt("##orthodistance", &config.radius, 0, editor_orthophoto::max_radius, format("%%d  (%d x %d m)", span, span).c_str());
         persist |= ImGui::IsItemDeactivatedAfterEdit();
+        item_tooltip("Tiles of 256 m shown each way from the tile under the camera, 0 to 10; the square they make is written beside the number");
         ImGui::EndTable();
     }
 
@@ -2880,13 +3020,16 @@ void editor_mode::render_orthophoto_ui()
         ImGui::SameLine();
         if (ImGui::Button(STR_C("Retry")))
             m_orthophoto.retry_failed();
+        item_tooltip("Asks for the tiles which failed again at once, rather than waiting for them to be tried again by themselves");
     }
 
     ImGui::Separator();
     render_download_area_ui(stats);
     ImGui::Separator();
 
-    if (ImGui::TreeNode(STR_C("More settings")))
+    auto const more{ImGui::TreeNode(STR_C("More settings"))};
+    item_tooltip("How the photos are shown, their height, opacity and year, the 4K tiles and the cache of the tiles");
+    if (more)
     {
         // one choice of three, what it means under it: drawn over the view (laid on the ground, where there's none at the height), a
         // surface of the scene on the ground, or a flat sheet in the scene; flat over the view says nothing more than on the ground
@@ -2915,9 +3058,16 @@ void editor_mode::render_orthophoto_ui()
         };
 
         ImGui::TextUnformatted(STR_C("Show the photos"));
+        // the radio buttons tell what they do as the text under the chosen one does
         choice(STR_C("Over the view"), look::overlay);
+        item_tooltip("The photos are drawn over the whole view, over the tracks and models as well: lower the opacity to see "
+                     "what's under them. The quickest way to compare the scenery with the map.");
         choice(STR_C("On the terrain, in the scene"), look::ground);
+        item_tooltip("The photos lie on the terrain as its surface: tracks and models standing on them cover them, the scene lights "
+                     "them, and fully opaque the mouse places objects on them as on the ground.");
         choice(STR_C("A flat sheet in the scene"), look::sheet);
+        item_tooltip("One flat sheet at the height below, in the scene: for a scenery with no terrain yet. Where there is "
+                     "terrain, it cuts through the sheet.");
         switch (current)
         {
         case look::overlay:
@@ -2967,18 +3117,23 @@ void editor_mode::render_orthophoto_ui()
                 field_row("Height (m)");
             changed |= ImGui::DragFloat("##orthophotoheight", &config.height, 0.1f, -1000.0f, 3000.0f, "%.2f");
             persist |= ImGui::IsItemDeactivatedAfterEdit();
+            item_tooltip(config.drape ? "Height in metres the photos lie at where there's no terrain under them, as the heights of the scenery go"
+                                      : "Height in metres of the flat sheet of the photos, as the heights of the scenery go");
             field_row("Opacity");
             changed |= ImGui::SliderFloat("##orthophotoopacity", &config.opacity, 0.0f, 1.0f, "%.2f");
             persist |= ImGui::IsItemDeactivatedAfterEdit();
             if (config.in_scene && ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s", STR_C("In the scene the opacity is part of the textures: the tiles are read again from the cache\n"
                                   "shortly after the slider stops, which takes a moment."));
+            else if (false == config.in_scene)
+                item_tooltip("0: the photos not seen at all, 1: they cover what's under them fully");
             field_row("Photo year");
             if (orthophoto_year_combo(config.year))
             {
                 changed = true;
                 persist = true;
             }
+            item_tooltip("Newest: the newest photos of each place; a year: the newest taken up to the end of that year");
             ImGui::EndTable();
         }
 
@@ -2987,11 +3142,12 @@ void editor_mode::render_orthophoto_ui()
             changed = true;
             persist = true;
         }
-        if (false == config.hires)
-            ImGui::TextDisabled("%s", STR_C("With the view zoomed in to 15 cm a pixel they come by themselves next to the camera"));
+        // right after the checkbox: after the line under it, the tooltip went with the line, and the checkbox had none while it was off
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
                               "Areas it doesn't cover use the standard imagery. Each 4K tile takes ~85 MB of video memory."));
+        if (false == config.hires)
+            ImGui::TextDisabled("%s", STR_C("With the view zoomed in to 15 cm a pixel they come by themselves next to the camera"));
 
         ImGui::Separator();
         if (stats.failed == 0)
@@ -3207,7 +3363,9 @@ void editor_mode::render_orthophoto_status()
     ImGui::SameLine();
     ImGui::TextDisabled("%s", "\xc2\xb7");
     ImGui::SameLine();
-    if (ImGui::SmallButton(STR_C("Retry##photos")))
+    auto const retry{ImGui::SmallButton(STR_C("Retry##photos"))};
+    item_tooltip("Asks for the tiles which failed again at once, rather than waiting for them to be tried again by themselves");
+    if (retry)
     {
         m_orthophoto.retry_failed();
         orthophoto_hurry();
@@ -4270,6 +4428,7 @@ void editor_mode::render_grass_ui()
         ImGui::SameLine();
         if (ImGui::Selectable(format(STR_C("%zu: %s, %.2f m, %.0f blades/m2"), i, kinds[i].name.c_str(), kinds[i].height, kinds[i].density).c_str(), static_cast<int>(i) == m_grass_kind))
             m_grass_kind = static_cast<int>(i);
+        item_tooltip("Chooses the kind the brush grows: its height and its blades on a square metre; it's changed below");
         ImGui::PopID();
     }
     if (false == kinds.empty())
@@ -4293,18 +4452,23 @@ void editor_mode::render_grass_ui()
         if (ImGui::InputText(STR_C("Name##grass"), name, sizeof(name)))
             kind.name = name;
         field(false);
+        item_tooltip("The name of the chosen kind, as the lists show it");
         ImGui::SetNextItemWidth(200.0f);
         field(ImGui::ColorEdit3(STR_C("Root colour"), &kind.base.r, ImGuiColorEditFlags_NoInputs));
+        item_tooltip("Colour of the blades at the root; they pass into the tip colour towards the top");
         ImGui::SameLine();
         field(ImGui::ColorEdit3(STR_C("Tip colour"), &kind.tip.r, ImGuiColorEditFlags_NoInputs));
+        item_tooltip("Colour of the tips of the blades, fresh; dried out they take the colour of Dried out");
         ImGui::SetNextItemWidth(120.0f);
         field(ImGui::DragFloat(STR_C("Height (m)##grass"), &kind.height, 0.005f, 0.02f, 2.0f, "%.2f"));
+        item_tooltip("Height of an average blade in metres, 0.02 to 2");
         ImGui::SetNextItemWidth(120.0f);
         field(ImGui::SliderFloat(STR_C("Height varies by"), &kind.variation, 0.0f, 1.0f, "%.2f"));
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", STR_C("Share of the height the blades differ by, either way"));
         ImGui::SetNextItemWidth(120.0f);
         field(ImGui::DragFloat(STR_C("Blade width (m)"), &kind.width, 0.0002f, 0.002f, 0.05f, "%.3f m"));
+        item_tooltip("Width of a blade at its root in metres, 0.002 to 0.05 (2 mm to 5 cm)");
         ImGui::SetNextItemWidth(120.0f);
         field(ImGui::DragFloat(STR_C("Density (blades/m2)"), &kind.density, 0.5f, 1.0f, 300.0f, "%.0f"));
         if (ImGui::IsItemHovered())
@@ -4344,6 +4508,7 @@ void editor_mode::render_grass_ui()
             m_grass_kind = m_streamer.add_grass_kind(preset);
             m_grass_edit_of = -1;
         }
+        item_tooltip("Adds this kind to the grass palette, with its colours and sizes, and chooses it");
     }
     ImGui::TextDisabled("%s", STR_C("A chunk holds up to 4 kinds of grass. LMB grows the chosen kind, Shift+LMB takes all grass away"));
     if (false == Global.gfx_grass)
@@ -5812,6 +5977,7 @@ void editor_mode::render_area_fill()
     ImGui::PopID();
 
     ImGui::Text(STR_C("Estimated objects: %.0f"), std::round(area / 10000.0 * m_fill_density));
+    item_tooltip("The area times the density; at most 20 000 objects are put, and fewer where the min. spacing leaves no room for them");
 
     if (ImGui::Button(m_fill_editing.empty() ? STR_C("Fill area (Enter)") : STR_C("Fill again (Enter)")))
         finish_area_fill();

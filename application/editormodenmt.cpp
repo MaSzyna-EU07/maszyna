@@ -1481,7 +1481,9 @@ void editor_mode::render_track_terrain(std::vector<TTrack *> const &Tracks)
 	// a scenery with no terrain made nor any place on the map has nothing to draw to its tracks
 	if (false == m_streamer.active() && false == m_nmt.placed())
 		return;
-	if (false == ImGui::CollapsingHeader(format("%s###trackterrain", STR_C("Terrain")).c_str()))
+	auto const open{ImGui::CollapsingHeader(format("%s###trackterrain", STR_C("Terrain")).c_str())};
+	item_tooltip("The terrain along the selected tracks: their formation and slopes drawn into it or taken out, and the terrain model for the whole scenery");
+	if (false == open)
 		return;
 	auto const busy{nmt_busy()};
 	auto const spacing{ImGui::GetStyle().ItemSpacing.x};
@@ -1560,7 +1562,7 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	if (false == placed)
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("First the place of the scenery on the map: F5 Terrain, Terrain model (NMT), step 1"));
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
 		ImGui::PopTextWrapPos();
 	}
 	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
@@ -1581,16 +1583,21 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	{
 		ImGui::TextUnformatted(format(STR_C("%zu tracks get new grade lines; Ctrl+Z takes it back"), all - (state.redo_hand ? 0 : hand)).c_str());
 		if (hand > 0)
+		{
 			ImGui::Checkbox(format(STR_C("The %zu edited by hand too"), hand).c_str(), &state.redo_hand);
+			item_tooltip("The tracks whose grade lines were edited by hand in the profile get new grade lines too; off: they stay as they are");
+		}
 		if (ImGui::Button(STR_C("Fit them anew")))
 		{
 			nmt_auto_start(false);
 			state.redo_hand = false;
 			ImGui::CloseCurrentPopup();
 		}
+		item_tooltip("Puts all these tracks onto the terrain model again, with new grade lines; Ctrl+Z takes it back");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Cancel")))
 			ImGui::CloseCurrentPopup();
+		item_tooltip("Closes this without changing anything");
 		ImGui::EndPopup();
 	}
 	ImGui::EndDisabled();
@@ -1641,7 +1648,7 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	if (Terrain_panel)
 	{
 		ImGui::Spacing();
-		told(STR_C("The terrain to some of the tracks only: select them (F3), Terrain in the inspector"));
+		told(format(STR_C("The terrain to some of the tracks only: select them in Tracks (%s), Terrain in the inspector"), editor_commands::key_text(editor_commands::command::area_tracks)).c_str());
 	}
 }
 
@@ -2004,9 +2011,12 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 		ImGui::SameLine();
 		if (drawing.points.size() >= 3 && ImGui::Button(STR_C("Done")))
 			area_finish(true);
+		if (drawing.points.size() >= 3)
+			item_tooltip("The area closed with the points clicked, as Enter does; it replaces the area there was");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Cancel")))
 			area_finish(false);
+		item_tooltip("Gives up the drawing, as Esc does: the area there was stays as it was");
 		return;
 	}
 	auto const &area{m_orthophoto.area()};
@@ -2016,6 +2026,7 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 	ImGui::PopTextWrapPos();
 	if (ImGui::Button(area.empty() ? STR_C("Draw on the map") : STR_C("Draw again")))
 		area_start();
+	item_tooltip("Turns the top view and the orthophoto on; the points of the area are clicked in the view, the points of the area there is can be moved");
 	if (false == area.empty())
 	{
 		ImGui::SameLine();
@@ -2062,9 +2073,11 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 			area_square(m_area_square);
 			ImGui::CloseCurrentPopup();
 		}
+		item_tooltip("The download area becomes this square, the camera in its middle");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Cancel")))
 			ImGui::CloseCurrentPopup();
+		item_tooltip("Closes this without changing anything");
 		ImGui::EndPopup();
 	}
 	if (area.empty())
@@ -2077,6 +2090,7 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 		m_orthophoto.area_paused(m_area_paused);
 		m_nmt.prefetch_paused(m_area_paused);
 	}
+	item_tooltip("Pause: the photos and the terrain model of the area aren't downloaded and its terrain isn't made until Resume; what is in the cache stays");
 	if (auto const terrain{m_nmt.prefetched()}; terrain.total > 0)
 	{
 		ImGui::Text(STR_C("Terrain model: %d of %d squares in the cache, %d failed"), terrain.cached, terrain.total, terrain.failed);
@@ -2086,6 +2100,7 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 			ImGui::SameLine();
 			if (ImGui::SmallButton((std::string{STR_C("Retry")} + "##terrainarea").c_str()))
 				m_nmt.prefetch(m_nmt_prefetched);
+			item_tooltip("The squares of the terrain model of the area which failed are asked for again");
 		}
 	}
 	auto &model{EditorSettings.terrain_model()};
@@ -2133,6 +2148,7 @@ void editor_mode::render_nmt_banner()
 				ImGui::SameLine();
 				if (ImGui::SmallButton(STR_C("Try again")))
 					m_nmt.retry();
+				item_tooltip("The squares of the model the service didn't give are asked for again; it happens by itself every 15 s too");
 			}
 		}
 	}
@@ -2219,9 +2235,11 @@ void editor_mode::render_nmt_buried()
 			state.buried.clear();
 		}
 		ImGui::EndDisabled();
+		item_tooltip("The formation and the slopes of the new tracks led into the terrain, down or up to them; elsewhere the terrain stays as it is");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Leave it"), ImVec2(0.0f, tall_button_height())))
 			state.buried.clear();
+		item_tooltip("The tracks stay hidden in the ground and the message closes");
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
 		bool ask{EditorSettings.terrain_buried_ask()};
@@ -2230,6 +2248,7 @@ void editor_mode::render_nmt_buried()
 			EditorSettings.terrain_buried_ask(ask);
 			EditorSettings.save();
 		}
+		item_tooltip("Off: a track laid hidden in the ground isn't told of any more; kept in the editor settings");
 	}
 	ImGui::End();
 }
@@ -2252,7 +2271,8 @@ void editor_mode::render_empty_scenery_hint()
 	auto const font{ImGui::GetFontSize()};
 	auto const middle{(low.y + high.y) * 0.5f};
 	line(STR_C("This scenery is still empty"), font * 1.6f, middle - font * 2.2f, IM_COL32(255, 255, 255, 255));
-	line(STR_C("Click Laying on the toolbar or press Ctrl+Shift+L, then click the points of the track"), font, middle, IM_COL32(210, 215, 225, 255));
+	auto const how{format(STR_C("Click Laying on the toolbar or press %s, then click the points of the track"), editor_commands::key_text(editor_commands::command::tracks_lay))};
+	line(how.c_str(), font, middle, IM_COL32(210, 215, 225, 255));
 }
 
 void editor_mode::render_outside_area_hint()
@@ -2363,11 +2383,13 @@ bool editor_mode::render_nmt_place(bool const Moving, bool const Button)
 		placed = true;
 	}
 	ImGui::EndDisabled();
+	item_tooltip("The place clicked on the map becomes the middle of the scenery, its point 0,0,0: the orthophoto and the terrain model are laid out from it");
 	if (Moving)
 	{
 		ImGui::SameLine();
 		if (ImGui::Button(cancel, ImVec2(0.0f, tall_button_height())))
 			state.moving = false;
+		item_tooltip("The scenery keeps the place it had");
 	}
 	// the other way round: the place clicked is where the camera stands now, the middle of the scenery follows from it. It puts
 	// the scenery back where it belongs after "The scenery is here" moved it: fly the camera to a place known on the map (a
@@ -2434,6 +2456,7 @@ void editor_mode::render_nmt_ui()
 			state.moving = true;
 		}
 		ImGui::EndDisabled();
+		item_tooltip("Shows the map to click another middle of the scenery on");
 	}
 
 	auto const tracks{std::any_of(simulation::Paths.sequence().begin(), simulation::Paths.sequence().end(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); })};
@@ -2464,7 +2487,7 @@ void editor_mode::render_nmt_ui()
 					state.offset = 0.0;
 				nmt_make(nmt_keys_around());
 			}
-			item_tooltip("Loads the terrain model as it is around the camera, with the height offset above; the tracks stay where they are");
+			item_tooltip("Loads the terrain model as it is around the camera, a square of the size of Area below; a chunk there is already stays as it is");
 			if (begin_fields("##nmtload", 0.5f))
 			{
 				field_row("Area");
@@ -2476,7 +2499,9 @@ void editor_mode::render_nmt_ui()
 		ImGui::TextDisabled("%s", STR_C("A chunk there is already is never made anew"));
 		ImGui::PopTextWrapPos();
 	}
-	if (ImGui::TreeNode(STR_C("Settings")))
+	auto const settings{ImGui::TreeNode(STR_C("Settings"))};
+	item_tooltip("The terrain model made while laying; with tracks in the scenery also the band along them and the height offset of the model");
+	if (settings)
 	{
 		if (toggle_chips("nmtgrow", {{STR_C("Terrain of the model right away while laying"), &state.grow,
 		                              "Where the terrain of the scenery ends, the terrain model is made under the tracks as they're laid, around the cursor from the first point placed; "
@@ -2623,7 +2648,7 @@ void editor_mode::nmt_decline_offer()
 	// nor the squares asked for meanwhile, as the aerial photos asked for them to lie on, nor the chunks waiting for them
 	m_nmt.cancel();
 	state.pending.clear();
-	state.status = STR("Without terrain: the tracks lie on the flat plane; the terrain can be loaded later in Terrain (F5)");
+	state.status = format(STR_C("Without terrain: the tracks lie on the flat plane; the terrain can be loaded later in Terrain (%s)"), editor_commands::key_text(editor_commands::command::area_terrain));
 }
 
 bool editor_mode::nmt_area() const
@@ -2658,12 +2683,14 @@ void editor_mode::render_nmt_offer_line()
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("Place it...")))
 			choose_work_area(work_area::terrain);
-		item_tooltip("In Terrain (F5): the middle of the scenery clicked on the map, then its terrain and photos can be loaded");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", format(STR_C("In Terrain (%s): the middle of the scenery clicked on the map, then its terrain and photos can be loaded"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
 	}
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Without terrain")))
 		nmt_decline_offer();
-	item_tooltip("The tracks lie on the flat plane at the height 0; the terrain can be loaded later in Terrain (F5)");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", format(STR_C("The tracks lie on the flat plane at the height 0; the terrain can be loaded later in Terrain (%s)"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
 }
 
 std::size_t editor_mode::nmt_join_ends()

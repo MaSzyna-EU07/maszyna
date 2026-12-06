@@ -1305,7 +1305,7 @@ void editor_mode::profile_restore_ground()
 	state.status = restored > 0 ? STR_C("The terrain is back as it was before the shaping") : STR_C("The shaping of the terrain is gone already");
 }
 
-void editor_mode::render_ground_conversion()
+void editor_mode::render_terrain_conversion()
 {
 	auto &conversion{m_ground_conversion};
 	ImGui::PushID("ground_conversion");
@@ -1401,7 +1401,6 @@ void editor_mode::render_profile_earthworks()
 	if (false == open)
 		return;
 	ImGui::TextWrapped("%s", STR_C("Only the heightmap terrain changes: a formation and slopes are made, the models of the scenery stay as they are"));
-	render_ground_conversion();
 	auto const drag = [](char const *Label, double &Value, float const Speed, char const *Format) {
 		field_row(Label);
 		ImGui::PushID(Label);
@@ -1418,7 +1417,8 @@ void editor_mode::render_profile_earthworks()
 		if (false == state.route.spans.empty() && state.route.spans.front().track != nullptr)
 		{
 			auto const bed{profile_ballast(*state.route.spans.front().track)};
-			ImGui::TextDisabled(STR_C("Ballast %.2f m deep, its foot %.2f m from the axis"), bed.first, bed.second);
+			// the depth is from the rail top, the grade line: the rails and the ballast under them
+			ImGui::TextDisabled(STR_C("Formation %.2f m below the rail top, the foot of the ballast %.2f m from the axis"), bed.first, bed.second);
 		}
 	}
 	if (false == works.from_ballast && begin_fields("##earthworkfields", 0.55f))
@@ -2179,6 +2179,11 @@ bool editor_mode::render_profile_parameters()
 			item_tooltip("How far the grade line may pass from a fixed point, e.g. the joint with the adjoining track, before it's reported");
 			ImGui::EndTable();
 		}
+		// below 0 these limits mean nothing: every grade, every break, every fixed point would be reported
+		norms.grade_max = std::max(0.0, norms.grade_max);
+		norms.curve_threshold = std::max(0.0, norms.curve_threshold);
+		norms.element_min = std::max(0.0, norms.element_min);
+		norms.fixed_tolerance = std::max(0.0, norms.fixed_tolerance);
 		norms.grade_switch_max = std::max(0.0, norms.grade_switch_max);
 		norms.radius_factor = std::max(0.0, norms.radius_factor);
 		norms.radius_min = std::max(10.0, norms.radius_min);
