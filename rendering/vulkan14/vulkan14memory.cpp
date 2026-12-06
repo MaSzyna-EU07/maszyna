@@ -14,8 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 
 #include <algorithm>
-#include <cinttypes>
-#include <cstdio>
+#include <format>
 #include <functional>
 
 namespace vk14
@@ -83,14 +82,16 @@ void remove(std::uint64_t const Handle) noexcept
 
 std::string hex(std::uint64_t const Value)
 {
-	char text[24];
-	std::snprintf(text, sizeof(text), "0x%" PRIx64, Value);
-	return text;
+	return std::format("0x{:x}", Value);
 }
 
 std::string bytes(VkDeviceSize const Size)
 {
-	return (Size >= 1024 * 1024 ? std::to_string(Size / (1024 * 1024)) + " MiB" : Size >= 1024 ? std::to_string(Size / 1024) + " KiB" : std::to_string(Size) + " B");
+	if (Size >= 1024 * 1024)
+		return std::format("{} MiB", Size / (1024 * 1024));
+	if (Size >= 1024)
+		return std::format("{} KiB", Size / 1024);
+	return std::format("{} B", Size);
 }
 
 } // namespace
@@ -180,7 +181,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 		{
 			++freed;
 			auto const ago{std::chrono::duration<double, std::milli>(now - it->freed).count()};
-			note("in the " + label(*it, address) + " let go " + std::to_string(static_cast<long long>(ago)) + " ms ago");
+			note(std::format("in the {} let go {} ms ago", label(*it, address), static_cast<long long>(ago)));
 		}
 	}
 	if (holders == 0)

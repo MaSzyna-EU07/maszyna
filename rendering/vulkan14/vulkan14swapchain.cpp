@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <algorithm>
+#include <format>
 #include <iterator>
 
 namespace vk14
@@ -105,7 +106,7 @@ bool swapchain::create(instance const &Instance, device const &Device, GLFWwindo
 			Reason = "no semaphores for " + Name;
 			return false;
 		}
-		Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_acquiresemaphores[i]), Name + " acquire " + std::to_string(i));
+		Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_acquiresemaphores[i]), std::format("{} acquire {}", Name, i));
 	}
 
 	return build(Reason);
@@ -339,8 +340,8 @@ bool swapchain::build(std::string &Reason)
 			Reason = "the images of the swapchain of " + m_name + " can't be used";
 			return false;
 		}
-		m_instance->set_object_name(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(m_images[i]), m_name + " image " + std::to_string(i));
-		m_instance->set_object_name(device, VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_presentsemaphores[i]), m_name + " present " + std::to_string(i));
+		m_instance->set_object_name(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(m_images[i]), std::format("{} image {}", m_name, i));
+		m_instance->set_object_name(device, VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_presentsemaphores[i]), std::format("{} present {}", m_name, i));
 	}
 
 	log_info("swapchain of " + m_name + ": " + std::to_string(m_extent.width) + "x" + std::to_string(m_extent.height) + ", " + std::to_string(count) + " images, " + (is_srgb(m_format) ? "srgb" : "unorm") + " format " + std::to_string(m_format) + ", present mode " +

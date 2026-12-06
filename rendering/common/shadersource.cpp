@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <mutex>
 #include <optional>
@@ -182,7 +183,7 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 		}
 		else if (conf.id >= MAX_SHADER_TEXTURES)
 		{
-			log_error(Source.name, "invalid texture binding: " + std::to_string(conf.id));
+			log_error(Source.name, std::format("invalid texture binding: {}", conf.id));
 		}
 		else
 		{
@@ -228,15 +229,15 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 		}
 		else if (conf.location >= MAX_SHADER_PARAMS)
 		{
-			log_error(Source.name, "invalid param binding: " + std::to_string(conf.location));
+			log_error(Source.name, std::format("invalid param binding: {}", conf.location));
 		}
 		else if (conf.offset > 3)
 		{
-			log_error(Source.name, "invalid offset: " + std::to_string(conf.offset));
+			log_error(Source.name, std::format("invalid offset: {}", conf.offset));
 		}
 		else if (conf.offset + conf.size > 4)
 		{
-			log_error(Source.name, "invalid size: " + std::to_string(conf.size));
+			log_error(Source.name, std::format("invalid size: {}", conf.size));
 		}
 		else
 		{
@@ -309,7 +310,7 @@ void appendIncluded(std::string &result, std::string const &filename, std::strin
 	auto const number{file_number(source, filename)};
 	auto content{read_file(basedir + filename)};
 	expand_includes(content, number, basedir, source, depth);
-	result += "#line 1 " + std::to_string(number) + "\n";
+	result += std::format("#line 1 {}\n", number);
 	result += content;
 	if ((false == content.empty()) && (content.back() != '\n'))
 	{
@@ -341,7 +342,7 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 		if (auto const filename{includedFile(line)}; filename.has_value())
 		{
 			appendIncluded(result, *filename, Basedir, Source, Depth + 1);
-			result += "#line " + std::to_string(linenumber + 1) + " " + std::to_string(Number);
+			result += std::format("#line {} {}", linenumber + 1, Number);
 		}
 		else
 		{
@@ -585,7 +586,7 @@ shader_source preprocess_shader(shader_api const Api, std::string const &Name, s
 		// the includes come after the #version line, which is where it was
 		versionend = text.find('\n', text.find("#version"));
 		auto const line{count_lines(text, versionend) + 2};
-		text.insert(versionend + 1, preamble + "#line " + std::to_string(line) + " 0\n");
+		text.insert(versionend + 1, std::format("{}#line {} 0\n", preamble, line));
 	}
 	else
 	{

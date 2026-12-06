@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14compute.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 
+#include <format>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -398,7 +399,7 @@ bool readback_ring::create(allocator const &Allocator, VkDeviceSize const Size, 
 	m_slots.resize(Frames);
 	for (std::uint32_t i = 0; i < Frames; ++i)
 	{
-		if (false == m_slots[i].data.create(Allocator, Size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::readback, Name + " " + std::to_string(i), Shared))
+		if (false == m_slots[i].data.create(Allocator, Size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::readback, std::format("{} {}", Name, i), Shared))
 		{
 			return false;
 		}

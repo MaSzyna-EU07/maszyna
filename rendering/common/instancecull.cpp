@@ -17,6 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 
+#include <format>
+#include <string_view>
+
 namespace gfx
 {
 
@@ -386,33 +389,33 @@ std::string instance_cull::info(std::string const &Label, bool const Occlusion) 
 	if (Global.gfx_gpucull == 0)
 		return {};
 	// the sleepers are among the instances counted
-	auto sleepers{m_lastsleepertracks > 0 ? "\n" + Label + ": " + std::to_string(m_lastsleepers) + " sleepers of " + std::to_string(m_lastsleepertracks) + " tracks queued" : std::string{}};
+	auto sleepers{m_lastsleepertracks > 0 ? std::format("\n{}: {} sleepers of {} tracks queued", Label, m_lastsleepers, m_lastsleepertracks) : std::string{}};
 	// and so are the models drawn on their own
 	if (m_lastmodels > 0)
-		sleepers += "\n" + Label + ": " + std::to_string(m_lastmodels) + " models drawn on their own queued";
+		sleepers += std::format("\n{}: {} models drawn on their own queued", Label, m_lastmodels);
 	// what the pass tested and sent to the gpu
-	sleepers += "\n" + Label + ": " + std::to_string(m_lastcounts.candidates) + " instances tested in " + std::to_string(m_lastcounts.jobs) + " buckets";
+	sleepers += std::format("\n{}: {} instances tested in {} buckets", Label, m_lastcounts.candidates, m_lastcounts.jobs);
 	if (Global.gfx_gpucull_bucketrange)
-		sleepers += ", " + std::to_string(m_lastcounts.skippedbuckets) + " buckets (" + std::to_string(m_lastcounts.skippedinstances) + " instances) left out before the culling";
-	sleepers += ", " + std::to_string(m_lastcounts.sentrecords) + " records sent" + (m_lastcounts.restarted ? ", record buffer started over" : "");
+		sleepers += std::format(", {} buckets ({} instances) left out before the culling", m_lastcounts.skippedbuckets, m_lastcounts.skippedinstances);
+	sleepers += std::format(", {} records sent{}", m_lastcounts.sentrecords, m_lastcounts.restarted ? ", record buffer started over" : "");
 	if (Global.gfx_gpucull == 1)
 	{
 		if (m_last.frame == 0)
 			return "\n" + Label + ": no result yet" + sleepers;
 		if (false == Occlusion)
-			return "\n" + Label + ": " + std::to_string(m_last.gputotal) + " instances drawn, " + std::to_string(m_last.entries) + " bands; " + std::to_string(m_draws) +
-			       " indirect draws in " + std::to_string(m_calls) + " calls, cpu " + to_string(m_cputime, 3) + " ms" + sleepers;
-		return "\n" + Label + ": " + std::to_string(m_last.gputotal) + " instances drawn" +
-		       (m_twophase ? " (" + std::to_string(m_last.first) + " of them first, seen in the last frame)" : std::string{}) + ", " + std::to_string(m_last.occluded) +
-		       " hidden by occlusion" + (m_occlusion ? (m_twophase ? " (also by one another)" : "") : " (test off)") + ", " + std::to_string(m_last.entries) + " bands; " +
-		       std::to_string(m_draws) + " indirect draws in " + std::to_string(m_calls) + " calls (+" + std::to_string(m_prepassdraws) + " depth prepass in " +
-		       std::to_string(m_prepasscalls) + "), cpu " + to_string(m_cputime, 3) + " ms" + sleepers;
+			return std::format("\n{}: {} instances drawn, {} bands; {} indirect draws in {} calls, cpu {} ms{}", Label, m_last.gputotal, m_last.entries, m_draws, m_calls, to_string(m_cputime, 3),
+			                   sleepers);
+		auto const firstnote{m_twophase ? std::format(" ({} of them first, seen in the last frame)", m_last.first) : std::string{}};
+		std::string_view occlusionnote{" (test off)"};
+		if (m_occlusion)
+			occlusionnote = (m_twophase ? " (also by one another)" : "");
+		return std::format("\n{}: {} instances drawn{}, {} hidden by occlusion{}, {} bands; {} indirect draws in {} calls (+{} depth prepass in {}), cpu {} ms{}", Label, m_last.gputotal, firstnote,
+		                   m_last.occluded, occlusionnote, m_last.entries, m_draws, m_calls, m_prepassdraws, m_prepasscalls, to_string(m_cputime, 3), sleepers);
 	}
 	if (m_comparedframes == 0)
 		return "\n" + Label + ": no result yet" + sleepers;
-	return "\n" + Label + ": " + std::to_string(m_last.gputotal) + " instances (cpu " + std::to_string(m_last.cputotal) + "), " + std::to_string(m_last.entries) + " bands, " +
-	       std::to_string(m_last.mismatched) + " differ (by up to " + std::to_string(m_last.largestdifference) + "); frames differing " + std::to_string(m_mismatchedframes) + " of " +
-	       std::to_string(m_comparedframes) + sleepers;
+	return std::format("\n{}: {} instances (cpu {}), {} bands, {} differ (by up to {}); frames differing {} of {}{}", Label, m_last.gputotal, m_last.cputotal, m_last.entries, m_last.mismatched,
+	                   m_last.largestdifference, m_mismatchedframes, m_comparedframes, sleepers);
 }
 
 } // namespace gfx

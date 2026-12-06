@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/cabprobe.h"
 
+#include <format>
+
 #include "rendering/common/skyocclusion.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -62,7 +64,7 @@ void cab_probe::allocate(int const Size)
 		return;
 	}
 	m_size = Size;
-	WriteLog("cab probe: " + std::to_string(Size) + " x " + std::to_string(Size) + " cube");
+	WriteLog(std::format("cab probe: {} x {} cube", Size, Size));
 }
 
 void cab_probe::release()
@@ -257,8 +259,7 @@ std::string cab_probe::info() const
 {
 	if (m_size == 0)
 		return "cab probe: off";
-	return "cab probe: " + std::to_string(m_size) + " px, " + (m_valid ? "ready" : "none") + ", draw calls " + std::to_string(m_drawcalls) + ", cpu " + to_string(m_cputime, 2) + " ms, updates " +
-	       std::to_string(m_updatecount);
+	return std::format("cab probe: {} px, {}, draw calls {}, cpu {} ms, updates {}", m_size, m_valid ? "ready" : "none", m_drawcalls, to_string(m_cputime, 2), m_updatecount);
 }
 
 void cab_probe::draw_debug_ui() const

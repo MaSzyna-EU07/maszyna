@@ -21,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
+#include <format>
+
 namespace
 {
 
@@ -145,7 +147,7 @@ bool vulkan14_renderer::init_sky(std::string &Reason)
 		}
 		for (std::uint32_t level = 0; level < desc.mips; ++level)
 		{
-			sky.ggx_levels.push_back(level_view(device, *sky.ggx, level, "environment map ggx " + std::to_string(level)));
+			sky.ggx_levels.push_back(level_view(device, *sky.ggx, level, std::format("environment map ggx {}", level)));
 		}
 	}
 	// the stars of the catalogue, in the equatorial frame

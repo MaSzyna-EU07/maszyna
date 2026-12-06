@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14device.h"
 
+#include <format>
+
 namespace vk14
 {
 
@@ -35,6 +37,16 @@ double &timeOf(std::vector<std::pair<std::string, double>> &Times, std::string c
 		lookup = std::prev(Times.end());
 	}
 	return lookup->second;
+}
+
+// what a checkpoint says of the stages it was reached in
+std::string stageText(VkPipelineStageFlags2 const stage)
+{
+	if (stage == VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT)
+		return "taken in at the top of the pipe";
+	if (stage == VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT)
+		return "done at the bottom of the pipe";
+	return std::format("reached in the stages {}", stage);
 }
 
 } // namespace
@@ -153,7 +165,7 @@ bool pass_list::create(device const &Device, std::uint32_t Frames, std::string &
 		}
 		// the queries are reset from the host before their first use (hostQueryReset)
 		vkResetQueryPool(m_device, m_frames[i].pool, 0, info.queryCount);
-		name_object(m_device, VK_OBJECT_TYPE_QUERY_POOL, handle_value(m_frames[i].pool), "pass times " + std::to_string(i));
+		name_object(m_device, VK_OBJECT_TYPE_QUERY_POOL, handle_value(m_frames[i].pool), std::format("pass times {}", i));
 		info.queryCount = max_async * 2;
 		if (!VK14_VERIFY(vkCreateQueryPool(m_device, &info, nullptr, &m_frames[i].async_pool)))
 		{
@@ -162,7 +174,7 @@ bool pass_list::create(device const &Device, std::uint32_t Frames, std::string &
 			return false;
 		}
 		vkResetQueryPool(m_device, m_frames[i].async_pool, 0, info.queryCount);
-		name_object(m_device, VK_OBJECT_TYPE_QUERY_POOL, handle_value(m_frames[i].async_pool), "async pass times " + std::to_string(i));
+		name_object(m_device, VK_OBJECT_TYPE_QUERY_POOL, handle_value(m_frames[i].async_pool), std::format("async pass times {}", i));
 	}
 	return true;
 }
@@ -371,7 +383,7 @@ std::string pass_list::describe_checkpoint(std::uint64_t const Marker) const
 	auto const number{Marker >> 16};
 	auto const async{(Marker & 0x8000u) != 0};
 	auto const index{static_cast<std::size_t>((Marker >> 1) & 0x3fff)};
-	std::string name{"pass " + std::to_string(index)};
+	auto name{std::format("pass {}", index)};
 	for (auto const &frame : m_frames)
 	{
 		auto const &names{async ? frame.async_names : frame.names};
@@ -380,7 +392,7 @@ std::string pass_list::describe_checkpoint(std::uint64_t const Marker) const
 			name = names[index];
 		}
 	}
-	return std::string((Marker & 1u) ? "the end of " : "the start of ") + name + (async ? " (async)" : "") + " of frame " + std::to_string(number);
+	return std::format("{}{}{} of frame {}", (Marker & 1u) ? "the end of " : "the start of ", name, async ? " (async)" : "", number);
 }
 
 std::string pass_list::checkpoints(VkQueue const Queue) const
@@ -402,9 +414,7 @@ std::string pass_list::checkpoints(VkQueue const Queue) const
 	for (auto const &entry : data)
 	{
 		auto const marker{static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(entry.pCheckpointMarker))};
-		auto const stage{(entry.stage == VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT)      ? std::string("taken in at the top of the pipe")
-		                 : (entry.stage == VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT) ? std::string("done at the bottom of the pipe")
-		                                                                           : "reached in the stages " + std::to_string(entry.stage)};
+		auto const stage{stageText(entry.stage)};
 		result += (result.empty() ? "" : ", ") + stage + ": " + describe_checkpoint(marker);
 	}
 	return (result.empty() ? std::string("(no checkpoint reached)") : result);
@@ -413,18 +423,14 @@ std::string pass_list::checkpoints(VkQueue const Queue) const
 std::string pass_list::info() const
 {
 	std::string text;
-	char buffer[64] = {};
 	for (auto const &[name, ms] : m_times)
 	{
-		std::snprintf(buffer, sizeof(buffer), "  %-14s %7.3f ms\n", name.c_str(), ms);
-		text += buffer;
+		text += std::format("  {:<14} {:7.3f} ms\n", name, ms);
 	}
-	std::snprintf(buffer, sizeof(buffer), "  %-14s %7.3f ms\n", "total", m_framems);
-	text += buffer;
+	text += std::format("  {:<14} {:7.3f} ms\n", "total", m_framems);
 	for (auto const &[name, ms] : m_asynctimes)
 	{
-		std::snprintf(buffer, sizeof(buffer), "  %-14s %7.3f ms\n", name.c_str(), ms);
-		text += buffer;
+		text += std::format("  {:<14} {:7.3f} ms\n", name, ms);
 	}
 	return text;
 }

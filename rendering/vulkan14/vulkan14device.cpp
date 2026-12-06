@@ -13,9 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14memory.h"
 #include "utilities/Globals.h"
 
-#include <cinttypes>
-#include <cstdio>
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -41,9 +40,7 @@ std::string lowercase(std::string Text)
 
 std::string hex(std::uint64_t const Value)
 {
-	char text[24];
-	std::snprintf(text, sizeof(text), "0x%" PRIx64, Value);
-	return text;
+	return std::format("0x{:x}", Value);
 }
 
 char const *fault_address_type(VkDeviceFaultAddressTypeEXT const Type)
@@ -232,7 +229,7 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 	auto const wantedname{lowercase(Wanted)};
 	if (Verbose)
 	{
-		log_info(std::to_string(count) + " device(s)");
+		log_info(std::format("{} device(s)", count));
 	}
 
 	VkPhysicalDevice best{VK_NULL_HANDLE};
@@ -250,7 +247,7 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 		auto const families{find_queue_families(Instance, devices[i], Surface, timestampbits)};
 		noteMissingQueues(caps, families, timestampbits);
 
-		auto const label{"device " + std::to_string(i) + " \"" + caps.device_name + "\" (" + device_type_string(caps.device_type) + ", vulkan " + version_string(caps.api_version) + ")"};
+		auto const label{std::format("device {} \"{}\" ({}, vulkan {})", i, caps.device_name, device_type_string(caps.device_type), version_string(caps.api_version))};
 		auto const iswanted{isWantedDevice(Wanted, wantedindex, wantedname, i, caps)};
 		wantedfound |= iswanted;
 
@@ -414,8 +411,8 @@ void device::addFaultReport(std::vector<char const *> &extensions, VkPhysicalDev
 
 void device::logCreated() const
 {
-	log_info("using " + m_capabilities.device_name + ", queue families: graphics " + std::to_string(m_families.graphics) + ", compute " + std::to_string(m_families.compute) + (m_families.dedicated_compute ? " (own)" : " (shared)") + ", transfer " +
-	         std::to_string(m_families.transfer) + (m_families.dedicated_transfer ? " (own)" : " (shared)"));
+	log_info(std::format("using {}, queue families: graphics {}, compute {}{}, transfer {}{}", m_capabilities.device_name, m_families.graphics, m_families.compute,
+	                     m_families.dedicated_compute ? " (own)" : " (shared)", m_families.transfer, m_families.dedicated_transfer ? " (own)" : " (shared)"));
 	if (m_raytracing)
 	{
 		log_info("ray queries on, for the ray traced reflections (gfx.raytracing)");

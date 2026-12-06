@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Globals.h"
 
+#include <format>
 #include <map>
 
 namespace gfx {
@@ -283,11 +284,11 @@ opengl46_vaogeometrybank::shared_info() {
         for( auto const &part : page->freeindices ) { indices -= part.second; }
         parts += page->freevertices.size();
     }
-    auto const mib = []( std::size_t const Bytes ) { return std::to_string( ( Bytes + ( 1u << 19 ) ) >> 20 ) + " MiB"; };
-    return
-        " shared geometry buffers: " + std::to_string( pages.size() ) + " pages, " + std::to_string( users ) + " banks, vertices "
-        + mib( vertices * sizeof( basic_vertex ) ) + " of " + mib( vertexcapacity * sizeof( basic_vertex ) ) + ", indices "
-        + mib( indices * sizeof( basic_index ) ) + " of " + mib( indexcapacity * sizeof( basic_index ) ) + ", " + std::to_string( parts ) + " free parts\n";
+    auto const mib = []( std::size_t const Bytes ) { return std::format( "{} MiB", ( Bytes + ( 1u << 19 ) ) >> 20 ); };
+    return std::format(
+        " shared geometry buffers: {} pages, {} banks, vertices {} of {}, indices {} of {}, {} free parts\n",
+        pages.size(), users, mib( vertices * sizeof( basic_vertex ) ), mib( vertexcapacity * sizeof( basic_vertex ) ),
+        mib( indices * sizeof( basic_index ) ), mib( indexcapacity * sizeof( basic_index ) ), parts );
 }
 
 // binds the vao the bank is drawn with: the one of its page of the shared buffers, or its own

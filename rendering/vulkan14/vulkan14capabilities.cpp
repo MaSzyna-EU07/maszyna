@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -122,9 +123,7 @@ std::string vendor_string(std::uint32_t VendorId)
 	default:
 		break;
 	}
-	char buffer[16] = {};
-	std::snprintf(buffer, sizeof(buffer), "0x%04X", VendorId);
-	return std::string(buffer);
+	return std::format("0x{:04X}", VendorId);
 }
 
 feature_chain::feature_chain()
