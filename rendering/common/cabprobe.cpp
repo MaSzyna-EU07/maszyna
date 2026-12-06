@@ -264,8 +264,8 @@ std::string cab_probe::info() const
 
 void cab_probe::draw_debug_ui() const
 {
-	char const *levels[]{"off", "low (64)", "medium (128)", "high (256)"};
-	ImGui::Combo("cab probe (gfx.cabprobe)", &Global.gfx_cabprobe, levels, IM_ARRAYSIZE(levels));
+	std::array const levels{"off", "low (64)", "medium (128)", "high (256)"};
+	ImGui::Combo("cab probe (gfx.cabprobe)", &Global.gfx_cabprobe, levels.data(), static_cast<int>(levels.size()));
 	if (Global.gfx_cabprobe <= 0)
 		return;
 	ImGui::SliderInt("frames between its updates (gfx.cabprobe.interval)", &Global.gfx_cabprobe_interval, 1, 60);

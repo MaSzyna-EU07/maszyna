@@ -103,7 +103,7 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 {
 	if (m_average_program == nullptr)
 		return;
-	if (float data[4]; m_readback.pop(data))
+	if (std::array<float, 4> data{}; m_readback.pop(data.data()))
 		std::ranges::copy(data, std::begin(m_readback_data));
 
 	m_exposure_timer.begin();
@@ -177,5 +177,5 @@ std::string opengl46_exposure::info_times()
 
 void opengl46_exposure::draw_debug_ui() const
 {
-	gfx::exposure_settings::draw_debug_ui(m_readback_data);
+	gfx::exposure_settings::draw_debug_ui(m_readback_data.data());
 }

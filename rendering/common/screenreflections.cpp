@@ -120,8 +120,8 @@ float gfx::screen_reflections::steps(int const Level)
 
 void gfx::screen_reflections::draw_debug_ui(char const *Raytracing) const
 {
-	char const *levels[]{"no", "low (16 steps)", "medium (32 steps)", "high (64 steps)"};
-	ImGui::Combo("screen space reflections (gfx.ssr)", &Global.gfx_ssr, levels, IM_ARRAYSIZE(levels));
+	std::array const levels{"no", "low (16 steps)", "medium (32 steps)", "high (64 steps)"};
+	ImGui::Combo("screen space reflections (gfx.ssr)", &Global.gfx_ssr, levels.data(), static_cast<int>(levels.size()));
 	ImGui::SliderFloat("longest ray, m (gfx.ssr.range)", &Global.gfx_ssr_range, 10.f, 2000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SliderFloat("roughest surface reflecting the scene (gfx.ssr.roughness)", &Global.gfx_ssr_roughness, 0.f, 1.f, "%.2f");
 	if (Global.gfx_ssr > 0)

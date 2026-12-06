@@ -261,7 +261,7 @@ bool instance_cull::dispatch_begin()
 	return (m_inpass && !m_joblist.empty());
 }
 
-void instance_cull::frustum_planes(glm::vec4 (&Planes)[6]) const
+void instance_cull::frustum_planes(std::array<glm::vec4, 6> &Planes) const
 {
 	auto const &frustumplanes{m_setup.frustum->planes()};
 	for (int plane = 0; plane < 6; ++plane)
