@@ -135,7 +135,7 @@ class file_builder {
 	void add(std::uint32_t const Id, bool const Required, std::size_t const Alignment, std::vector<std::byte> Data) {
 		m_sections.emplace_back(Id, Required ? section_flags::required : 0u, Alignment, std::move(Data));
 	}
-	std::vector<std::byte> finish(model const &Model, write_options const &Options);
+	std::vector<std::byte> finish(model const &Model, write_options const &Options) const;
 
   private:
 	static void pad_to(std::vector<std::byte> &Output, std::size_t const Alignment) {
@@ -159,7 +159,7 @@ bool file_builder::compress(pending_section const &Section, std::vector<std::byt
 	return true;
 }
 
-std::vector<std::byte> file_builder::finish(model const &Model, write_options const &Options) {
+std::vector<std::byte> file_builder::finish(model const &Model, write_options const &Options) const {
 	std::vector<std::byte> output(sizeof(file_header) + m_sections.size() * sizeof(section_entry));
 	std::vector<section_entry> entries;
 	entries.reserve(m_sections.size());

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace fill_store
 {
@@ -40,13 +41,13 @@ bool g_loaded{false};
 //   template <node template to the end of the line>
 //   end
 
-std::string trimmed(std::string Text)
+std::string trimmed(std::string_view const Text)
 {
 	auto const first{Text.find_first_not_of(" \t")};
 	if (first == std::string::npos)
 		return {};
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
 void mark(scene::layer_handle const Layer)
