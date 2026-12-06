@@ -165,8 +165,7 @@ class builder
 
 	mesh_part &part_of(part const Kind, bool const TwoSided)
 	{
-		auto found{std::ranges::find(m_mesh.parts, Kind, &mesh_part::kind)};
-		if (found != m_mesh.parts.end())
+		if (auto found{std::ranges::find(m_mesh.parts, Kind, &mesh_part::kind)}; found != m_mesh.parts.end())
 			return *found;
 		mesh_part made;
 		made.kind = Kind;

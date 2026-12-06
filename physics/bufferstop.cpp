@@ -311,8 +311,7 @@ contact_result after_override(definition const &Stop, state &Stop_state, double 
 	auto const velocity{std::max(Closing, 0.0)};
 	auto const brings{0.5 * Mass * velocity * velocity};
 	auto const frame{Stop.frame.energy(Stop_state.crush, Stop.demolish)};
-	auto const holds{frame + 0.5 * Mass * collision::gravity * ride_up_lift};
-	if (brings <= holds) {
+	if (auto const holds{frame + 0.5 * Mass * collision::gravity * ride_up_lift}; brings <= holds) {
 		// it comes to rest on the stop, which stands, damaged
 		result.residual = 0.0;
 		result.result = outcome::rode_up;
@@ -456,8 +455,7 @@ struct ContactRun {
 		auto const budget{std::min(input.budget, 0.5 * input.mass * velocity * velocity - std::max(0.0, input.vehicle_capacity - now.absorbed))};
 		auto crushedEnd{input};
 		crushedEnd.vehicle_end.crush = vehicleCrush;
-		auto const hit{frame_hit(stop, now, crushedEnd, velocity, pressed.force, input.dt - time, budget)};
-		if (hit.crushing) {
+		if (auto const hit{frame_hit(stop, now, crushedEnd, velocity, pressed.force, input.dt - time, budget)}; hit.crushing) {
 			vehicleCrush += hit.crush1;
 			now.crush += hit.crush2;
 			result.work += hit.work;

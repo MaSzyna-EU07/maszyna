@@ -103,8 +103,7 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 		token = Reader.Next();
 	}
 	Reader.Unread(std::move(token));
-	auto const complete{std::ranges::all_of(keys, [&given](std::string const &Key) { return Key == "load" || given.contains(Key); })};
-	if (false == complete || Wire.diameter <= 0.0 || Wire.massPerMetre <= 0.0 || Wire.cores <= 0 || Wire.area <= 0.0 || Wire.modulus <= 0.0 || Wire.stress <= 0.0 || Wire.referenceLoad < 1.0)
+	if (auto const complete{std::ranges::all_of(keys, [&given](std::string const &Key) { return Key == "load" || given.contains(Key); })}; false == complete || Wire.diameter <= 0.0 || Wire.massPerMetre <= 0.0 || Wire.cores <= 0 || Wire.area <= 0.0 || Wire.modulus <= 0.0 || Wire.stress <= 0.0 || Wire.referenceLoad < 1.0)
 	{
 		Error = std::format("conductor {} is incomplete: diameter, mass, cores, section, modulus, expansion, stress and temperature, all above 0, the cores a whole number", Wire.info.code);
 		return false;

@@ -302,8 +302,7 @@ std::string drawn(std::vector<Drawing> const &Cases) {
 	for (auto const &item : Cases) {
 		text += "== " + item.name + "\n";
 		catenary::span_solution solution;
-		std::string error;
-		if (false == catenary::solve_span_points(item.definition, item.gaps, item.points, item.yStart, item.yEnd, solution, error)) {
+		if (std::string error; false == catenary::solve_span_points(item.definition, item.gaps, item.points, item.yStart, item.yEnd, solution, error)) {
 			text += "  not solved: " + error + "\n";
 			continue;
 		}
@@ -377,8 +376,7 @@ std::string drawnRound(catenary::network_definition const &Definition) {
 	std::vector<double> const gaps{3.0, 3.5, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 5.5, 3.0};
 	catenary::span_solution firstSolution;
 	catenary::span_solution secondSolution;
-	std::string error;
-	if (false == catenary::solve_span_points(Definition, gaps60, first, true, true, firstSolution, error) ||
+	if (std::string error; false == catenary::solve_span_points(Definition, gaps60, first, true, true, firstSolution, error) ||
 	    false == catenary::solve_span_points(Definition, gaps, second, true, false, secondSolution, error)) {
 		return "not solved: " + error + "\n";
 	}

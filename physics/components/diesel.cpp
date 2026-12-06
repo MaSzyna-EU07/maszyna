@@ -603,8 +603,7 @@ double physics::Vehicle::dieselelectric_dynamic_brake_limit() const
 void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 {
 	auto &brake{DEDynamicBrake};
-	auto const nopower{brake.source == diesel_electric_dynamic_brake::control::controller ? eimicReal <= 0.0 : IsMainCtrlNoPowerPos()};
-	if (lineBreaker.IsClosed() && DirActive != 0 && false == FuseFlag && false == slippingWheels && nopower)
+	if (auto const nopower{brake.source == diesel_electric_dynamic_brake::control::controller ? eimicReal <= 0.0 : IsMainCtrlNoPowerPos()}; lineBreaker.IsClosed() && DirActive != 0 && false == FuseFlag && false == slippingWheels && nopower)
 	{
 		brake.level += std::clamp(dieselelectric_dynamic_brake_demand() - brake.level, -brake.rate * dt, brake.rate * dt);
 	}

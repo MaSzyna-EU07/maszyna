@@ -111,8 +111,7 @@ void TDynamicObject::update_track_ends() {
 		auto const outward{bufferstops::outward(*found.track, found.end)};
 		auto const face{bufferstops::face(*found.track, found.end, found.stop->stop.setback)};
 		auto const gap{glm::dot(face - vCoulpler[end], outward) - coupler.adapter_length};
-		auto const &neighbour{physics->Neighbours[end]};
-		if (neighbour.vehicle != nullptr && neighbour.distance < gap) {
+		if (auto const &neighbour{physics->Neighbours[end]}; neighbour.vehicle != nullptr && neighbour.distance < gap) {
 			// a vehicle in between is the obstacle
 			continue;
 		}

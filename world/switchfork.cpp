@@ -26,8 +26,7 @@ int leaving_path(int const Path, int const Set) {
 void path_memory::record(void const *Switch, int const Path) {
 	// the older record of the switch goes, the ones after it move up
 	auto const end{m_entries.begin() + m_count};
-	auto const found{std::find_if(m_entries.begin(), end, [Switch](auto const &Entry) { return Entry.first == Switch; })};
-	if (found != end) {
+	if (auto const found{std::find_if(m_entries.begin(), end, [Switch](auto const &Entry) { return Entry.first == Switch; })}; found != end) {
 		std::rotate(found, found + 1, end);
 		--m_count;
 	}

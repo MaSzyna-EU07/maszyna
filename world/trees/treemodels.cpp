@@ -29,11 +29,10 @@ std::string variant_of(std::string_view Name, std::string_view const Models)
 	if (auto const slash{rest.find('/')}; slash != std::string_view::npos)
 	{
 		auto const folder{rest.substr(0, slash)};
-		auto const made{std::ranges::any_of(std::array{spring, summer, autumn, winter}, [&folder](season const Season) {
+		if (auto const made{std::ranges::any_of(std::array{spring, summer, autumn, winter}, [&folder](season const Season) {
 			auto const name{season_name(Season)};
 			return folder.size() > name.size() && folder.starts_with(name) && folder[name.size()] == '_';
-		})};
-		if (false == made)
+		})}; false == made)
 			return {};
 		rest.remove_prefix(slash + 1);
 	}

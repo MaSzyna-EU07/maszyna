@@ -275,8 +275,7 @@ void TDynamicObject::ABuCheckMyTrack()
     // pociagu na poczatku stawiane sa na jednym torze i wpisywane
     // do jednej tablicy. Wykonuje sie tylko raz - po to 'ABuChecked'
     TTrack *OldTrack = MyTrack;
-    TTrack *NewTrack = Axle0.GetTrack();
-    if( NewTrack != OldTrack ) {
+    if( TTrack *NewTrack = Axle0.GetTrack(); NewTrack != OldTrack ) {
         if( OldTrack ) {
             OldTrack->RemoveDynamicObject( this );
         }

@@ -88,8 +88,7 @@ int end_toward( TTrack const &Track, TTrack const *Other, glm::dvec3 const &Poin
             joined = joined || Track.SwitchExtension->pPrevs[ 1 ] == Other;
         }
         glm::dvec3 point;
-        glm::dvec3 inward;
-        if( false == joined || false == end_frame( Track, end, point, inward ) ) {
+        if( glm::dvec3 inward; false == joined || false == end_frame( Track, end, point, inward ) ) {
             continue;
         }
         auto const distance { glm::length( point - Point ) };
@@ -158,8 +157,7 @@ bool blends( TTrack const &Track, kind const Kind, int const End, TTrack const *
     }
     auto const *other { neighbour( Track, End ) };
     glm::dvec3 point;
-    glm::dvec3 inward;
-    if( other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
+    if( glm::dvec3 inward; other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
         return false;
     }
     auto const otherend { end_toward( *other, &Track, point ) };

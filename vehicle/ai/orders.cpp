@@ -207,11 +207,10 @@ void TController::startTimetable( std::string &newCommand ) {
     m_lastannouncement = announcement_t::idle;
     drivingFlags.primary = true; // skoro dostał rozkład, to jest teraz głównym
 //                NewCommand = Global.asCurrentSceneryPath + NewCommand;
-    auto lookup =
+    if( auto lookup =
         FileExists(
             { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
-            { ".ogg", ".flac", ".wav" } );
-    if( false == lookup.first.empty() ) {
+            { ".ogg", ".flac", ".wav" } ); false == lookup.first.empty() ) {
         //  wczytanie dźwięku odjazdu podawanego bezpośrenido
         tsGuardSignal = sound_source( sound_placement::external, 75.f ).deserialize( lookup.first + lookup.second, sound_type::single );
         iGuardRadio = 0; // nie przez radio
@@ -1049,8 +1048,7 @@ void TController::updateConnectAttach( physics::Vehicle *vehicleParameters, int 
     if( neighbour.vehicle != nullptr && neighbour.distance < 10 ) {
         // check whether we need to attach coupler adapter
         auto coupleriscompatible{true};
-        auto const &coupler{vehicleParameters->Couplers[couplingEnd]};
-        if (coupler.type() != TCouplerType::Automatic)
+        if (auto const &coupler{vehicleParameters->Couplers[couplingEnd]}; coupler.type() != TCouplerType::Automatic)
         {
             auto const &othercoupler = neighbour.vehicle->physics->Couplers[(neighbour.vehicle_end != 2 ? neighbour.vehicle_end : coupler.ConnectedNr)];
             if (othercoupler.type() == TCouplerType::Automatic)

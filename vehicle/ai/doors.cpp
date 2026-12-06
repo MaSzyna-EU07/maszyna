@@ -56,12 +56,10 @@ closeManualDoors( TDynamicObject const *front ) {
     const auto *vehicle = front; // pojazd na czole składu
     while( vehicle != nullptr ) {
         // zamykanie drzwi w pojazdach - flaga zezwolenia była by lepsza
-        auto const ismanualdoor {
+        if( auto const ismanualdoor {
             vehicle->physics->Doors.auto_velocity == -1.f
          && ( vehicle->physics->Doors.close_control == control_t::passenger
-           || vehicle->physics->Doors.close_control == control_t::mixed ) };
-
-        if( true == ismanualdoor
+           || vehicle->physics->Doors.close_control == control_t::mixed ) }; true == ismanualdoor
          && ( vehicle->LoadExchangeTime() == 0.f
            || vehicle->physics->Vel > EU07_AI_MOVEMENT ) ) {
             vehicle->physics->OperateDoors( VehicleSide::right, false, range_t::local );

@@ -617,15 +617,13 @@ void TController::control_releaser() {
     // TODO: replace handle and system conditions with flag indicating releaser presence
     if( BrakeSystem != TBrakeSystem::Pneumatic ) { return; }
 
-    auto const hasreleaser {
+    if( auto const hasreleaser {
         false == (is_dmu() || is_emu()) // TODO: a more refined test than rejecting these types wholesale
      && ( occupied->brakes.config.driverValveType == TBrakeHandle::FV4a
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_6P
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K5P
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K8P
-       || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) };
-
-    if( false == hasreleaser ) { return; }
+       || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) }; false == hasreleaser ) { return; }
 
     brake_releaser::conditions state;
     state.acceleration_desired = AccDesired;
@@ -694,8 +692,7 @@ void TController::control_main_pipe() {
      || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K8P
      || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) {
 
-        auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) };
-        if( (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
+        if( auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) }; (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
 		    ( occupied->brakes.equivalentPipePressure < 4.5 || departblocked ) // don't charge with a risk of overcharging the main pipe
 		    && occupied->air.MainReservoirPressure() >= 7.5 // don't charge without sufficient pressure in the tank
 		    && BrakeChargingCooldown >= 0.0 // don't charge while cooldown is active

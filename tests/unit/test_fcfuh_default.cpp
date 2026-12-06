@@ -82,8 +82,7 @@ TEST_CASE("fcfuH: the figure of the traction is the same, assigned or written ou
 	auto compared{0};
 	auto const check{[&compared](std::string const &Text) {
 		auto const fcfu{read_fcfu(Text)};
-		auto const before{fcfuh_before(fcfu)};
-		if (bits(before) != bits(fcfu)) {
+		if (auto const before{fcfuh_before(fcfu)}; bits(before) != bits(fcfu)) {
 			FAIL_CHECK("fcfu=" << Text << " was " << exact(before) << " as fcfuH, now " << exact(fcfu));
 		}
 		++compared;

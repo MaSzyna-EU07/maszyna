@@ -408,8 +408,7 @@ bool save(store &States, std::filesystem::path const &File, day const Today, std
 	// saved since this one read it is merged in, not overwritten
 	{
 		store saved;
-		std::ifstream input{File, std::ios::binary};
-		if (input.is_open())
+		if (std::ifstream input{File, std::ios::binary}; input.is_open())
 			saved.read(input, Today);
 		States.merge(saved);
 		// the vehicles not run for long, of this simulation and of the others alike, so the file doesn't keep every

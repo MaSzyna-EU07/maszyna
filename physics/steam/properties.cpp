@@ -480,8 +480,7 @@ fluid state_from_energy_and_volume(double const Energy, double const Volume, dou
 	// the energy of saturated steam of this very volume tells superheated steam from wet at once
 	auto const saturatedlog{interpolate(table.vapour_log_density, table.log_pressure, -std::log(Volume))};
 	auto const saturatedenergy{interpolate(table.log_pressure, table.vapour_energy, saturatedlog)};
-	auto const withintables{Volume > table.vapour_volume.back() && Volume < table.vapour_volume.front()};
-	if (Energy >= saturatedenergy && withintables)
+	if (auto const withintables{Volume > table.vapour_volume.back() && Volume < table.vapour_volume.front()}; Energy >= saturatedenergy && withintables)
 	{
 		return superheated_from_energy_and_volume(Energy, Volume, Guess > 0.0 ? Guess : std::exp(saturatedlog));
 	}

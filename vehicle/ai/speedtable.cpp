@@ -280,8 +280,7 @@ bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const i
         return false;
     }
 
-    auto const railwayTrackEnd { true == point.flags.HasAll(trackEnd) && is_train() };
-    if( state.velocity >= 0.0 // pozycje z prędkością -1 można spokojnie pomijać
+    if( auto const railwayTrackEnd { true == point.flags.HasAll(trackEnd) && is_train() }; state.velocity >= 0.0 // pozycje z prędkością -1 można spokojnie pomijać
      || railwayTrackEnd ) {
         if( tableUpdatePointSpeed( state, point, railwayTrackEnd ) ) { return false; }
     } // if (v>=0.0)

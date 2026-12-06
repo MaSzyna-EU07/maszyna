@@ -428,11 +428,10 @@ TController::check_route_behind( double const Range ) {
     if( OrderCurrentGet().Without( shunt | looseShunt | connect ).Empty() ) {
         // jedzie w Shunt albo Connect, albo Wait_for_orders
         // w trybie Connect skanować do tyłu tylko jeśli przed kolejnym sygnałem nie ma taboru do podłączenia
-        auto const couplinginprogress {
+        if( auto const couplinginprogress {
             OrderCurrentGet().HasAll(connect)
          && ( Obstacle.distance < std::min(2000.0, FirstSemaphorDist)
-           || drivingFlags.connect ) };
-        if( couplinginprogress ) { return; }
+           || drivingFlags.connect ) }; couplinginprogress ) { return; }
 
         auto const commandbehind { BackwardScan( Range ) };
         if( commandbehind != TCommandType::cm_Unknown ) {
