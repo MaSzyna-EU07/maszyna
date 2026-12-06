@@ -278,9 +278,11 @@ void parseSeries( tensioner_device &device, Words const &words, LineErrors const
 void parseMessengerEqualizer( tensioner_device &device, Words const &words, LineErrors const &errors ) {
     device.messenger_equalizer.name = words[ 1 ];
     if( false == number_of( words[ 2 ], device.messenger_equalizer.length ) ) { errors.report( "bad length \"" + words[ 2 ] + "\"" ); }
-    for( std::size_t k = 3; k < words.size(); ++k ) {
+    std::size_t k { 3 };
+    while( k < words.size() ) {
         if( words[ k ] == "spread" && k + 1 < words.size() ) { number_of( words[ ++k ], device.messenger_spread ); }
         else if( words[ k ] == "z" ) { device.messenger_equalizer_z = true; }
+        ++k;
     }
 }
 

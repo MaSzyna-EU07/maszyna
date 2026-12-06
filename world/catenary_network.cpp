@@ -334,7 +334,8 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
     auto solved { false };
     // nietypowe przęsła (niska wysokość konstrukcyjna jednego końca, naciąg liny obniżony brakującymi ciężarami poniżej naciągu
     // linki Y): zamiast rysowania po staremu najpierw bez linek Y, potem jako odcinek bez wieszaków
-    for( int attempt = 0; attempt < 3 && false == solved; ++attempt ) {
+    int attempt { 0 };
+    while( attempt < 3 && false == solved ) {
         try {
             if( attempt == 2 || Hangergaps.empty() ) { result = solve_free_span( type, length, input.height_start, input.height_end ); }
             else {
@@ -346,6 +347,7 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
         catch( std::exception const &exception ) {
             Error = exception.what();
         }
+        ++attempt;
     }
     if( false == solved ) { return false; }
     // lina poniżej przewodu jezdnego (przęsło za długie albo za mała wysokość konstrukcyjna dla tego typu sieci): podciągnięta

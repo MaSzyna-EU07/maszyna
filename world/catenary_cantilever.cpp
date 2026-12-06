@@ -454,7 +454,11 @@ bool stepArgumentCount( TokenReader const &reader, std::string const &op, std::s
 bool readStep( TokenReader &reader, std::string const &entry, cantilever_step &step ) {
     std::size_t wanted { 0 };
     if( false == stepArgumentCount( reader, step.op, wanted ) ) { reader.report( entry, "unknown step \"" + step.op + "\"" ); return false; }
-    for( std::size_t word = 0; word < wanted && reader.more(); ++word ) { step.words.push_back( reader.next() ); }
+    std::size_t word { 0 };
+    while( word < wanted && reader.more() ) {
+        step.words.push_back( reader.next() );
+        ++word;
+    }
     if( std::string reason; step.words.size() != wanted || false == valid_step( step.op, step.words, reason ) ) {
         reader.report( entry, "step \"" + step.op + "\": " + ( reason.empty() ? std::string( "missing arguments" ) : reason ) );
         return false;
