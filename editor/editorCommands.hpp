@@ -206,6 +206,10 @@ enum class command : std::uint16_t
 	tracks_split,
 	tracks_take_properties,
 	tracks_paste_properties,
+	tracks_station,
+	tracks_station_signals,
+	tracks_line_block,
+	tracks_norms,
 	// the roads
 	roads_profile,
 	roads_split,

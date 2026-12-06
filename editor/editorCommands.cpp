@@ -141,6 +141,10 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::tracks_split, STRN("Split here"), STRN("The selected track split in two at the spot under the cursor."), icon::split, cs('K'), tracks, group::tracks_tools},
     {command::tracks_take_properties, STRN("Take its properties"), STRN("Takes the properties of the selected track, or of the one under the cursor: its textures, the trackbed, the speed."), icon::take_properties, cs('C'), tracks, group::tracks_tools},
     {command::tracks_paste_properties, STRN("Paste the properties"), STRN("Sets the properties taken from a track on the selected tracks."), icon::paste_properties, cs('V'), tracks, group::tracks_tools},
+    {command::tracks_station, STRN("Station"), STRN("A station of the scenery: LMB on a switch lays it out as a schematic. Its name and code, the numbers of its switches and tracks, its track circuits"), icon::station, csd(1), tracks, group::tracks_tools},
+    {command::tracks_station_signals, STRN("Station signals"), STRN("The signals of a whole station placed at once, named after its code, and what its signalling lacks: LMB on a switch opens the station"), icon::station_signals, csd(2), tracks, group::tracks_tools},
+    {command::tracks_line_block, STRN("Line block"), STRN("The block of the lines out of a station: its block signals, warning discs and block sections"), icon::line_block, csd(3), tracks, group::tracks_tools},
+    {command::tracks_norms, STRN("Norms"), STRN("The geometry of the tracks against the norms of a profile (PLK, TSI, EN 13803, AB-EBV): what is beyond them, read only"), icon::norms, cs('O'), tracks, group::tracks_tools},
     // the roads
     {command::roads_profile, STRN("Profile of the road"), STRN("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade in per cent or a vertical curve."), icon::road_profile, cs('P'), roads, group::roads_tools},
     {command::roads_split, STRN("Split the road"), STRN("The selected road split at the cursor, or a point of the road made there."), icon::road_split, cs('K'), roads, group::roads_tools},
