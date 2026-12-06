@@ -730,10 +730,7 @@ bool split_expression( std::string const &Text, std::vector<term> &Terms ) {
 
 bool is_name( std::string const &Text ) {
     if( Text.empty() ) { return false; }
-    for( auto const c : Text ) {
-        if( false == ( std::isalnum( static_cast<unsigned char>( c ) ) || c == '_' || c == '.' ) ) { return false; }
-    }
-    return true;
+    return std::ranges::all_of( Text, []( char const c ) { return std::isalnum( static_cast<unsigned char>( c ) ) || c == '_' || c == '.'; } );
 }
 
 // rodzaje argumentów klocków: n nazwa nowego symbolu, p punkt (nazwa albo <człon>@<wyrażenie>), l człon, e wyrażenie,
