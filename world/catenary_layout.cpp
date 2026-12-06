@@ -26,8 +26,7 @@ bool layout_tables::load( std::string const &Filename, std::vector<std::string> 
     std::vector<std::string> tokens;
     std::string line;
     while( std::getline( file, line ) ) {
-        auto const comment { line.find( "//" ) };
-        if( comment != std::string::npos ) { line.erase( comment ); }
+        if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         std::istringstream words { line };
         std::string word;
         while( words >> word ) { tokens.push_back( word ); }
@@ -56,8 +55,7 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
             }
         }
         else if( key == "curve_stagger" ) {
-            double value { 0.0 };
-            if( index < count && to_number( Tokens[ index ], value ) && value > 0.0 ) { m_curvestagger = value; }
+            if( double value { 0.0 }; index < count && to_number( Tokens[ index ], value ) && value > 0.0 ) { m_curvestagger = value; }
             else { Errors.push_back( "Bad layout file \"" + Source + R"(": "curve_stagger" needs a positive number)" ); }
             ++index;
         }

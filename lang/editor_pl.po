@@ -16704,3 +16704,12 @@ msgstr "Nie udało się zapisać terenu: %s. Pliki sieci trakcyjnej są już zap
 
 msgid "Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed"
 msgstr "Pliki terenu lub sieci trakcyjnej mogą być już zapisane, pliki scenerii nie: zapisz ponownie po usunięciu przyczyny"
+
+msgid "Assign from the camera"
+msgstr "Przypisz z kamery"
+
+msgid "The place clicked on the map is where the camera stands now: the middle of the scenery is set from it, so the orthophoto, the terrain model and the map lie under the scenery again. Fly the camera to a place you know on the map (a station, a crossing), click that place and assign"
+msgstr "Punkt kliknięty na mapie to miejsce, gdzie teraz stoi kamera: z tego ustawiany jest środek scenerii, tak że ortofotomapa, NMT i mapa znów leżą pod scenerią. Przeleć kamerą nad znane miejsce (stację, przejazd), kliknij je na mapie i przypisz"
+
+msgid "The middle the scenery file gives"
+msgstr "Środek zapisany w pliku scenerii"

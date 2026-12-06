@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
+#include "rendering/common/glarefade.h"
 #include "utilities/color.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
@@ -626,8 +628,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	{
 		VkFormatProperties properties{};
 		vkGetPhysicalDeviceFormatProperties(ctx.device.physical(), scene.bloom_format, &properties);
-		auto const needed{VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT};
-		if ((properties.optimalTilingFeatures & needed) != needed)
+		if (auto const needed{VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT}; (properties.optimalTilingFeatures & needed) != needed)
 		{
 			scene.bloom_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 		}
@@ -802,8 +803,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			auto const cullface{draw.cullface};
 			draw.cullface = false;
 			apply_draw_state();
-			auto const block{push_draw_block()};
-			if (block != ~0u)
+			if (auto const block{push_draw_block()}; block != ~0u)
 			{
 				// after the block, which may have opened a new window of the blocks the pass set is bound with
 				if (draw.set_dirty)
@@ -1228,11 +1228,11 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	update_pass_sets();
-	auto const stale = [&]() {
-		std::scoped_lock lock(ctx.passsets_mutex);
-		return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
-	};
-	if (stale())
+	if (auto const stale = [&]() {
+			std::scoped_lock lock(ctx.passsets_mutex);
+			return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
+		};
+		stale())
 	{
 		// written by a walker while the main thread doesn't change what they hold (gfx::walk_sync)
 		gfx::walk_sync::change change{m_main != nullptr};
@@ -1493,8 +1493,7 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 		return nullptr;
 	}
 	auto &materials{m_context->scene.materials};
-	auto const lookup{materials.find(name)};
-	if (lookup != materials.end())
+	if (auto const lookup{materials.find(name)}; lookup != materials.end())
 	{
 		return lookup->second;
 	}
@@ -1732,8 +1731,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 			{
 				return;
 			}
-			auto &texture{m_context->textures->mark_as_used(materialtextures[0])};
-			if ((false == texture_ready(texture)) || (m_context->images.find(texture.get_id()) == nullptr))
+			if (auto &texture{m_context->textures->mark_as_used(materialtextures[0])}; (false == texture_ready(texture)) || (m_context->images.find(texture.get_id()) == nullptr))
 			{
 				// the colour pass writes the depth of the draws of the texture itself (prepassed_alpha())
 				if (std::ranges::find(m_prepassunready, materialtextures[0]) == m_prepassunready.end())
@@ -1815,8 +1813,7 @@ void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 texture_handle vulkan14_renderer::Indirect_Shadow_Texture(material_handle const Material) const
 {
 	auto const texture{gfx::scene_walk::Indirect_Shadow_Texture(Material)};
-	auto const &main{m_main != nullptr ? *m_main : *this};
-	if ((texture == null_handle) || (false == main.m_shadowskipalphatest))
+	if (auto const &main{m_main != nullptr ? *m_main : *this}; (texture == null_handle) || (false == main.m_shadowskipalphatest))
 	{
 		return texture;
 	}
@@ -1965,14 +1962,78 @@ void vulkan14_renderer::walk_additive(bool const Enabled)
 
 void vulkan14_renderer::walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry)
 {
-	// the point of the light wasn't seen by the occlusion query of the last frame done by the gpu
-	auto const &visible{m_context->scene.glare_visible};
+	auto const &scene{m_context->scene};
+	auto const &visible{scene.glare_visible};
 	auto const lookup{visible.find(vk14::glare_point{Submodel, TSubModel::iInstance})};
-	if ((lookup != visible.end()) && (false == lookup->second))
+	if (false == Global.gfx_lights_glare_fade)
+	{
+		// all of it, or none where the point of the light wasn't seen by the occlusion query of the last frame done by the gpu
+		if ((lookup != visible.end()) && (false == lookup->second.seen))
+		{
+			return;
+		}
+		walk_draw(Geometry);
+		return;
+	}
+	// as much of it as the point being seen or not has brought by now (read_glare_results()); none for a point with no result
+	// lately, which may have something else in front of it by now
+	if (auto const fresh{vk14::scene_state::glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
+	    (lookup == visible.end()) || (scene.glare_frame - lookup->second.frame > fresh) || (lookup->second.shown <= 0.f))
 	{
 		return;
 	}
+	auto const opacity{model_ubs.param[0].w};
+	model_ubs.param[0].w = opacity * lookup->second.shown;
 	walk_draw(Geometry);
+	model_ubs.param[0].w = opacity;
+}
+
+// the results of the occlusion queries of a frame the gpu is done with, of the points of light they were made for: whether each
+// was seen, and with gfx.lights.glare.fade how much of its glare is drawn by that (once a frame for a point drawn in every frame)
+void vulkan14_renderer::read_glare_results(std::vector<vk14::glare_point> const &Points, std::vector<std::uint32_t> const &Results)
+{
+	auto &scene{m_context->scene};
+	auto const fresh{vk14::scene_state::glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
+	auto const seconds{static_cast<float>(Timer::GetDeltaRenderTime())};
+	for (std::size_t i = 0; i < Points.size(); ++i)
+	{
+		auto &state{scene.glare_visible[Points[i]]};
+		if (scene.glare_frame - state.frame > fresh)
+		{
+			// no results lately: it starts over unseen
+			state.shown = 0.f;
+		}
+		state.seen = (Results[i] > 0);
+		state.frame = scene.glare_frame;
+		state.shown = gfx::glare_fade(state.shown, state.seen ? 1.f : 0.f, seconds);
+	}
+}
+
+void vulkan14_renderer::settle_glares()
+{
+	auto &scene{m_context->scene};
+	if (false == Global.gfx_lights_glare_fade)
+	{
+		// without the fade a point keeps what its last query told for as long as the scenery is there, a point left without a
+		// query in a frame too: nothing is settled and nothing is dropped
+		scene.glare_unasked.clear();
+		return;
+	}
+	for (auto const &point : scene.glare_unasked)
+	{
+		auto &state{scene.glare_visible[point]};
+		state.seen = true;
+		state.shown = 1.f;
+		state.frame = scene.glare_frame;
+	}
+	scene.glare_unasked.clear();
+	if (scene.glare_frame - scene.glare_pruned > vk14::scene_state::glare_keep_frames)
+	{
+		scene.glare_pruned = scene.glare_frame;
+		auto const framestamp{scene.glare_frame};
+		auto const keep{vk14::scene_state::glare_keep_frames};
+		std::erase_if(scene.glare_visible, [framestamp, keep](auto const &Entry) { return framestamp - Entry.second.frame > keep; });
+	}
 }
 
 void vulkan14_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
@@ -1990,6 +2051,8 @@ void vulkan14_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
 	{
 		if (submodels.size() >= vk14::scene_state::occlusion_queries)
 		{
+			// no query left for the point: its glare is drawn whole (settle_glares())
+			scene.glare_unasked.push_back(vk14::glare_point{Submodel, TSubModel::iInstance});
 			draw.query = ~0u;
 			return;
 		}
@@ -2259,8 +2322,7 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	auto &scene{ctx.scene};
 	auto const commands{draw.commands};
 	// the pipeline for the state of the walk
-	auto const blend{(draw.glare || draw.additive) ? vk14::blend_mode::scene_additive : (draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none)};
-	if (false == bind_scene_pipeline(*draw.program, *draw.targets, blend, static_cast<int>(chunk.topology)))
+	if (auto const blend{(draw.glare || draw.additive) ? vk14::blend_mode::scene_additive : (draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none)}; false == bind_scene_pipeline(*draw.program, *draw.targets, blend, static_cast<int>(chunk.topology)))
 	{
 		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
 		return;
@@ -2735,8 +2797,7 @@ void vulkan14_renderer::list_prewarm_pipelines()
 		ctx.prewarm.push_back(std::move(pipeline));
 	};
 	auto const main{std::ranges::find_if(m_viewports, [](viewport_config const &Viewport) { return Viewport.main; })};
-	auto const index{static_cast<std::size_t>(std::distance(m_viewports.begin(), main))};
-	if ((main != m_viewports.end()) && make_viewport_targets(index))
+	if (auto const index{static_cast<std::size_t>(std::distance(m_viewports.begin(), main))}; (main != m_viewports.end()) && make_viewport_targets(index))
 	{
 		auto const &targets{scene.targets[index].formats};
 		for (auto const &material : scene.materials)
@@ -2923,22 +2984,19 @@ void vulkan14_renderer::context::save_scene_pipelines()
 void vulkan14_renderer::apply_draw_state(bool const Triangles)
 {
 	auto &draw{*m_draw};
-	auto const cull{draw.cullface ? (draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE};
-	if (cull != draw.cull)
+	if (auto const cull{draw.cullface ? (draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE}; cull != draw.cull)
 	{
 		draw.commands->set_cull_mode(cull);
 		draw.cull = cull;
 	}
-	auto const depthtest{draw.glare ? 0 : 1};
-	if (depthtest != draw.depthtest)
+	if (auto const depthtest{draw.glare ? 0 : 1}; depthtest != draw.depthtest)
 	{
 		draw.commands->set_depth_test_enable(depthtest ? VK_TRUE : VK_FALSE);
 		draw.depthtest = depthtest;
 	}
 	// the depth the prepass of the scene drew already isn't written again (draw_state::keepdepth)
 	auto const kept{draw.keepdepth && draw.prepassed && Triangles};
-	auto const depthwrite{(draw.blending || draw.depthmask_off || kept) ? 0 : 1};
-	if (depthwrite != draw.depthwrite)
+	if (auto const depthwrite{(draw.blending || draw.depthmask_off || kept) ? 0 : 1}; depthwrite != draw.depthwrite)
 	{
 		draw.commands->set_depth_write_enable(depthwrite ? VK_TRUE : VK_FALSE);
 		draw.depthwrite = depthwrite;
@@ -3015,8 +3073,7 @@ int vulkan14_renderer::prepass_class(material_handle const Material)
 		return 0;
 	}
 	auto &scene{m_context->scene};
-	auto const lookup{scene.prepass_classes.find(material.shader.get())};
-	if (lookup != scene.prepass_classes.end())
+	if (auto const lookup{scene.prepass_classes.find(material.shader.get())}; lookup != scene.prepass_classes.end())
 	{
 		return lookup->second;
 	}

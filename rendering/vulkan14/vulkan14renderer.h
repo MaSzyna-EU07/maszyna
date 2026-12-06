@@ -57,6 +57,7 @@ struct image_use;
 struct ray_draw;
 struct chunk_source;
 class command_stream;
+struct glare_point;
 } // namespace vk14
 
 class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
@@ -203,6 +204,11 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void walk_additive(bool const Enabled) override;
 	void walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry) override;
 	void walk_light_query(TSubModel *Submodel, bool const Begin) override;
+	// takes the results of the occlusion queries of the points of light of a frame the gpu is done with
+	void read_glare_results(std::vector<vk14::glare_point> const &Points, std::vector<std::uint32_t> const &Results);
+	// the points of light the last frame had no queries left for keep their glare whole; and the points nothing was heard of
+	// for long are dropped, now and then
+	void settle_glares();
 	void walk_editor_cursor() override;
 	gfx::geometrybank_manager &walk_geometry() override;
 	bool walk_indirect_source(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source) override;

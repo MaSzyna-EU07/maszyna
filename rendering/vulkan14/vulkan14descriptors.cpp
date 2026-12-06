@@ -43,7 +43,7 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 		}
 		// the textures of the scene (the mipmapped samplers with the anisotropy of the settings), sampled as at the size of the
 		// window when the scene is drawn smaller for dlss
-		if ((&Sampler == &repeat_aniso) || (&Sampler == &clamp_aniso))
+		if ((&Sampler == &repeat_aniso) || (&Sampler == &clamp_aniso) || (&Sampler == &clamp_s_aniso) || (&Sampler == &clamp_t_aniso))
 		{
 			info.mipLodBias = lodbias;
 		}
@@ -67,6 +67,8 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 		return true;
 	};
 	return make(repeat_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false, "repeat aniso") && make(clamp_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, Anisotropy, false, "clamp aniso") &&
+	       make(clamp_s_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, Anisotropy, false, "clamp s aniso", VK_SAMPLER_ADDRESS_MODE_REPEAT) &&
+	       make(clamp_t_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false, "clamp t aniso", VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE) &&
 	       make(clamp_linear, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, 1.f, false, "clamp linear") && make(clamp_nearest, VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, false, 1.f, false, "clamp nearest") &&
 	       make(shadow, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, false, 1.f, true, "shadow") &&
 	       make(repeat_linear, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, 1.f, false, "repeat linear") &&
@@ -77,7 +79,7 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 
 void samplers::destroy(VkDevice Device)
 {
-	for (auto *sampler : {&repeat_aniso, &clamp_aniso, &clamp_linear, &clamp_nearest, &shadow, &repeat_linear, &panorama, &repeat_nearest, &depth})
+	for (auto *sampler : {&repeat_aniso, &clamp_aniso, &clamp_s_aniso, &clamp_t_aniso, &clamp_linear, &clamp_nearest, &shadow, &repeat_linear, &panorama, &repeat_nearest, &depth})
 	{
 		if (*sampler != VK_NULL_HANDLE)
 		{

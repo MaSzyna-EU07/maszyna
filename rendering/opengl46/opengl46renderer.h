@@ -923,6 +923,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		gl::query all{gl::query::SAMPLES_PASSED};
 		bool pending{false}; // the queries were issued and their results aren't read yet
 		float share{0.f}; // the part of the point seen, by the last results read
+		// the part of the glare drawn: the share, followed over time with Global.gfx_lights_glare_fade (gfx::glare_fade()) so that
+		// a flake of snow going past the point doesn't blink the glare, the share itself without
+		float shown{0.f};
 		unsigned int frame{0}; // the frame the point was last drawn in the main view
 	};
 	// the visibility of the point the walk draws, for the queries around it (walk_light_query())

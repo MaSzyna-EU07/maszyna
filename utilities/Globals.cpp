@@ -812,6 +812,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         }
     }
 
+    if (token == "physics.fixedstep")
+    {
+        ParseOne(Parser, physics_fixedstep);
+        return true;
+    }
+
     if (token == "physics.roadlod")
     {
         ParseOne(Parser, physics_roadlod);
@@ -2739,6 +2745,9 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     else if( Token == "gfx.lights.lamps.gain" ) { readvalue( gfx_lights_lamps_gain, 0.1f, 10.f ); }
     else if( Token == "gfx.lights.lamps.range" ) { readvalue( gfx_lights_lamps_range, 0.f, 10000.f ); }
     else if( Token == "gfx.lights.hideglow" ) { readlist( gfx_lights_hideglow ); }
+    else if( Token == "gfx.lights.glare.fade" ) {
+        Parser.getTokens( 1 );
+        Parser >> gfx_lights_glare_fade; }
     else { return false; }
 
     return true;
@@ -2813,6 +2822,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     for( auto const &parameter : weather_physics::float_parameters ) {
         export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
     }
+    export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
     export_as_text( Output, "performance.multithreading", performance_multithreading );
@@ -3192,6 +3202,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.skyvisibility.fog", gfx_skyvisibility_fog );
     export_as_text( Output, "gfx.skyvisibility.tunnels", gfx_skyvisibility_tunnels );
     export_as_text( Output, "gfx.tunnelflags", gfx_tunnelflags );
+    export_as_text( Output, "gfx.lights.glare.fade", gfx_lights_glare_fade );
     export_as_text( Output, "gfx.lights.range", gfx_lights_range );
     export_as_text( Output, "moths", moths );
     export_as_text( Output, "moths.share", moths_share );

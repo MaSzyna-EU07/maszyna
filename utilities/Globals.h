@@ -63,6 +63,8 @@ struct global_settings {
     bool random_seed_given{ false };
     TCamera pCamera; // parametry kamery
     TCamera pDebugCamera;
+    // a point the free camera is to be moved to, as the map asks for it; driver_mode moves it there and clears it
+    std::optional<glm::dvec3> CameraTeleport;
     std::array<glm::dvec3, 10> FreeCameraInit; // pozycje kamery
     std::array<glm::vec3, 10> FreeCameraInitAngle;
     int iCameraLast{ -1 };
@@ -170,6 +172,7 @@ struct global_settings {
     bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
     bool physics_snow{ false }; // physics.snow: the snow lying on the tracks holds the vehicles back (TTrack::snow_at()); off (the default) as before
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
+    bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
@@ -760,6 +763,10 @@ struct global_settings {
     // renderers leave them alone and the light comes from the geometry (gfx_skyvisibility); the flags stay in the scenery files for
     // the sound and the driver
     bool gfx_tunnelflags { false };
+    // the glare of a light point follows how much of its point is seen over time (gfx::glare_fade(): up in 0.12 s, down in 0.6 s)
+    // instead of being drawn by what the last occlusion query saw at once, so that a flake of snow or a drop of rain going past
+    // the point doesn't blink the glare of a signal. no: the glare as it was, by the last query alone
+    bool gfx_lights_glare_fade { true };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
     // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
     // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
