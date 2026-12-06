@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 template <typename Type_>
 class detached_cache {
 public:
-	detached_cache() : m_cache(std::make_unique<Type_>()) {}
+	detached_cache() = default;
 	detached_cache(detached_cache const &) = delete;
 	detached_cache(detached_cache &&) noexcept = default;
 	detached_cache &operator=(detached_cache const &) = delete;
@@ -31,5 +31,5 @@ public:
 	Type_ &operator*() const { return *m_cache; }
 
 private:
-	std::unique_ptr<Type_> m_cache;
+	std::unique_ptr<Type_> m_cache{std::make_unique<Type_>()};
 };

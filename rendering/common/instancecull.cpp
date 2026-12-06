@@ -237,7 +237,7 @@ void instance_cull::place(scene::basic_cell::instance_bucket const &Bucket)
 void instance_cull::refresh_places()
 {
 	auto const &shared{*m_records};
-	if (auto const moved{std::any_of(m_buckets.begin(), m_buckets.end(), [&](scene::basic_cell::instance_bucket const *Bucket) { return (Bucket->cache->gpugeneration != shared.recordgeneration) || Bucket->cache->gpustale; })}; moved)
+	if (auto const moved{std::ranges::any_of(m_buckets, [&](scene::basic_cell::instance_bucket const *Bucket) { return (Bucket->cache->gpugeneration != shared.recordgeneration) || Bucket->cache->gpustale; })}; moved)
 	{
 		for (std::size_t job = 0; job < m_buckets.size(); ++job)
 		{
