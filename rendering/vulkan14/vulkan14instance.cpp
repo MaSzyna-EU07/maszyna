@@ -191,7 +191,6 @@ bool instance::create(instance_config const &Config, std::string &Reason)
 		validation.enabledValidationFeatureCount = static_cast<std::uint32_t>(validationfeatures.size());
 		validation.pEnabledValidationFeatures = validationfeatures.data();
 		*tail = &validation;
-		tail = &validation.pNext;
 	}
 
 	if (auto const result{vkCreateInstance(&create, nullptr, &m_instance)}; result != VK_SUCCESS)
