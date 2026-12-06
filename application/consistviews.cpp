@@ -106,11 +106,13 @@ std::vector<TDynamicObject *> consist_views::train_of(TDynamicObject *Driven) {
 	if (first == nullptr) {
 		first = Driven;
 	}
-	for (auto *vehicle{first}; vehicle != nullptr && train.size() < train_limit; vehicle = vehicle->Next()) {
+	auto *vehicle{first};
+	while (vehicle != nullptr && train.size() < train_limit) {
 		if (std::ranges::find(train, vehicle) != train.end()) {
 			break;
 		}
 		train.push_back(vehicle);
+		vehicle = vehicle->Next();
 	}
 	if (std::ranges::find(train, Driven) == train.end()) {
 		// the controller's list is behind the couplings: the driven vehicle alone, until it catches up

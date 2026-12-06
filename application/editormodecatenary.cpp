@@ -2389,15 +2389,21 @@ void catenary_editor::catenary_umbrella_place(catenary_spot const &Spot)
 		sourcedata.name = catenary_scene_new_name(file); // a pole from before the editor had no name
 	// a name of the umbrella no other suspension has
 	std::string name;
-	for (int k = 1; name.empty(); ++k)
+	int k{1};
+	while (name.empty())
 	{
 		auto const candidate{std::format("parasol_{}{}", sourcedata.name, k > 1 ? std::format("_{}", k) : std::string{})};
 		auto used{false};
-		for (std::size_t index = 0; index < catenary_scene_size() && false == used; ++index)
+		std::size_t index{0};
+		while (index < catenary_scene_size() && false == used)
+		{
 			if (auto const *data{catenary_scene_get(index)}; data != nullptr && data->umbrella == candidate)
 				used = true;
+			++index;
+		}
 		if (false == used)
 			name = candidate;
+		++k;
 	}
 	// the first one named first, so that the second gets a name of its own
 	sourcedata.umbrella = name;

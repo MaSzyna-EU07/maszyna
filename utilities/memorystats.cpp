@@ -140,7 +140,9 @@ void note_large(void *Block, std::size_t const Size)
 void forget_large(void *Block)
 {
 	large_lock lock;
-	for (std::size_t slot = 0; slot < g_largeused; ++slot)
+	// the count changes only on the way out
+	auto const used{g_largeused};
+	for (std::size_t slot = 0; slot < used; ++slot)
 	{
 		if (g_large[slot].block != Block)
 		{
@@ -453,7 +455,9 @@ frame_name name_frame(void *Address)
 	{
 		int depth{0};
 		std::size_t start{0};
-		for (std::size_t index = 0; index < function.size(); ++index)
+		// the name is cut only on the way out
+		auto const length{function.size()};
+		for (std::size_t index = 0; index < length; ++index)
 		{
 			auto const character{function[index]};
 			if (character == '<')

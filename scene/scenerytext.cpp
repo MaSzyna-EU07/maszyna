@@ -316,8 +316,12 @@ std::vector<source_span> node_definitions(std::string const &Text, std::set<std:
 		auto const start{begin};
 		// range max, range min, name, type
 		auto complete{true};
-		for (int k = 0; k < 4 && complete; ++k)
+		int k{0};
+		while (k < 4 && complete)
+		{
 			complete = scanner.next(begin, end);
+			++k;
+		}
 		if (false == complete)
 			break;
 		auto const kind{scanner.word(begin, end)};
