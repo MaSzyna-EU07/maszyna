@@ -822,7 +822,7 @@ void TController::ordersInitTimetableStart( double const velocity ) {
 // the orders for the stations of the timetable where the train changes its direction
 void TController::ordersInitTimetableStops() {
     using enum DriverOrder;
-    TMTableLine *t;
+    TMTableLine const *t;
     for (int i = 0; i <= TrainParams.StationCount; ++i)
     {
         t = TrainParams.TimeTable + i;

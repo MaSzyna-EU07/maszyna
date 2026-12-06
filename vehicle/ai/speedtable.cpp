@@ -1154,7 +1154,7 @@ void TController::tableUpdateOutsideStation( double &velocity, TSpeedPos const &
                 auto scandistance{ point.fDist + fLength - fMaxProximityDist };
                 auto *scanvehicle{ pVehicles[ VehicleEnd::rear ] };
                 auto scandirection{ scanvehicle->DirectionGet() * scanvehicle->RaDirectionGet() };
-                auto *foundtrack = BackwardTraceRoute( scandistance, scandirection, scanvehicle, foundevent, -1, VehicleEnd::front, false );
+                auto const *foundtrack = BackwardTraceRoute( scandistance, scandirection, scanvehicle, foundevent, -1, VehicleEnd::front, false );
             }
             if( foundevent == nullptr ) {
                 drivingFlags.trackEnd = true; // to dalsza jazda trwale ograniczona (W5, koniec toru)

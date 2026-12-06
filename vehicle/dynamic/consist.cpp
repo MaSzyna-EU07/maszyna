@@ -459,7 +459,7 @@ TDynamicObject * TDynamicObject::FindPowered()
     auto *lookup {
         find_vehicle(
             coupling,
-            []( TDynamicObject * vehicle ) {
+            []( TDynamicObject const * vehicle ) {
                 return vehicle->physics->Power > 1.0; } ) };
 
     return lookup != nullptr ? lookup : this; // always return valid vehicle for backward compatibility
@@ -475,7 +475,7 @@ TDynamicObject::FindPantographCarrier() {
         auto *result =
             find_vehicle(
                 coupling,
-                []( TDynamicObject * vehicle ) {
+                []( TDynamicObject const * vehicle ) {
                     return vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector && vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo > 0; } );
         if( result != nullptr ) {
             return result;

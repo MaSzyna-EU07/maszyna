@@ -260,7 +260,7 @@ TController::check_load_exchange() {
     if( fStopTime > 0 ) { return; }
 
     // czas postoju przed dalszą jazdą (np. na przystanku)
-    auto *vehicle { pVehicles[ VehicleEnd::front ] };
+    auto const *vehicle { pVehicles[ VehicleEnd::front ] };
     while( vehicle != nullptr ) {
         auto const vehicleexchangetime { vehicle->LoadExchangeTime() };
         DoesAnyDoorNeedOpening |= vehicleexchangetime > 0 && vehicle->LoadExchangeSpeed() == 0;

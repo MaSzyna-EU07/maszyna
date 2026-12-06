@@ -203,8 +203,8 @@ TEST_CASE("elf controller: an Elf with the emergency brake position leading one 
 	elf unit{{data::emergency, data::plain}};
 	REQUIRE(unit.ready);
 	REQUIRE(unit.charged);
-	auto &lead{unit.cab()};
-	auto &other{unit.car(3)};
+	auto const &lead{unit.cab()};
+	auto const &other{unit.car(3)};
 	REQUIRE_FALSE(other.EIMCtrlMainEmergency());
 	// neutral of the lead is neutral of the other
 	CHECK(lead.MainCtrlPos() == 4);
@@ -233,8 +233,8 @@ TEST_CASE("elf controller: an Elf without the emergency brake position leading o
 	elf unit{{data::plain, data::emergency}};
 	REQUIRE(unit.ready);
 	REQUIRE(unit.charged);
-	auto &lead{unit.cab()};
-	auto &other{unit.car(3)};
+	auto const &lead{unit.cab()};
+	auto const &other{unit.car(3)};
 	REQUIRE(other.EIMCtrlMainEmergency());
 	CHECK(lead.MainCtrlPos() == 3);
 	CHECK(other.MainCtrlPos() == other.MainCtrlNoPowerPos());
@@ -402,7 +402,7 @@ TEST_CASE("elf holding brake: the controller held at power") {
 	SUBCASE("with SBDReleaseDelay=1.0 it lets go as the demand starts to ramp up, about 1 s on") {
 		elf unit{{data::plain}, elf_delay};
 		REQUIRE(unit.ready);
-		auto &cab{unit.cab()};
+		auto const &cab{unit.cab()};
 		auto const release{release_time(unit, 5.0, [&unit](double) { unit.set_controller(4); })};
 		// the 1% of the first step is all there is until then
 		auto const demand{cab.EimicReal()};
@@ -423,7 +423,7 @@ TEST_CASE("elf holding brake: the controller held at power") {
 TEST_CASE("elf holding brake: the controller flicked to power once and back to holding the power") {
 	elf unit{{data::plain}, elf_delay};
 	REQUIRE(unit.ready);
-	auto &cab{unit.cab()};
+	auto const &cab{unit.cab()};
 	auto const release{release_time(unit, 5.0, [&unit](double Time) { flick(unit, Time); })};
 	MESSAGE("flick: release " << release << " s, demand " << cab.EimicReal());
 	CHECK(release == doctest::Approx(1.0).epsilon(0.015));
@@ -434,7 +434,7 @@ TEST_CASE("elf holding brake: the controller flicked to power once and back to h
 TEST_CASE("elf holding brake: a demand dropped to zero before the delay starts the count again") {
 	elf unit{{data::plain}, elf_delay};
 	REQUIRE(unit.ready);
-	auto &cab{unit.cab()};
+	auto const &cab{unit.cab()};
 	// power for 0.5 s, the braking position for 0.2 s (no demand), then power again
 	auto const release{release_time(unit, 5.0, [&unit](double Time) { unit.set_controller(Time > 0.495 && Time < 0.695 ? 2 : 4); })};
 	MESSAGE("restart: release " << release << " s");
@@ -518,7 +518,7 @@ TEST_CASE("elf holding brake: the force of the motors at 1% against the holding 
 	// car make at the 1% of the first step of the controller with no brake holding them back
 	elf unit{{data::plain}};
 	REQUIRE(unit.ready);
-	auto &cab{unit.cab()};
+	auto const &cab{unit.cab()};
 	auto mass{0.0};
 	auto powered{0};
 	for (std::size_t i = 0; i < unit.unit.size(); ++i) {

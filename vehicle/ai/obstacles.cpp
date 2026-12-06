@@ -128,7 +128,7 @@ TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, 
         fDistance = s; // to na tym torze stoimy
         return Track;
     }
-    TTrack *pTrackFrom; // odcinek poprzedni, do znajdywania końca dróg
+    TTrack const *pTrackFrom; // odcinek poprzedni, do znajdywania końca dróg
     while (s < fDistance)
     {
         pTrackFrom = Track; // zapamiętanie aktualnego odcinka
@@ -331,7 +331,7 @@ TController::scan_obstacles( double const Range ) {
     // HACK: vehicle order in the consist is based on intended travel direction
     // if our actual travel direction doesn't match that, we should be scanning from the other end of the consist
     // we cast to int to avoid getting confused by microstutters
-    auto *frontvehicle { pVehicles[ ( static_cast<int>( occupied->V() ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
+    auto const *frontvehicle { pVehicles[ ( static_cast<int>( occupied->V() ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
 
     int routescandirection;
     // for moving vehicle determine heading from velocity; for standing fall back on the set direction
