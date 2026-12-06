@@ -546,8 +546,9 @@ void gfx::local_lights::walk(TSubModel *Submodel, glm::mat4 const &Transform, gl
 				submodel->RaAnimation(transform, submodel->b_aAnim);
 			}
 		}
-		// closer than its glare is seen from only a lamp shining downwards lights, not a signal
-		if ((TSubModel::fSquareDist < submodel->fSquareMinDist) && (submodel->eType == TP_FREESPOTLIGHT) && (false == shines_down(light_axis(transform, Placement))))
+		// closer than its glare is seen from only a lamp shining downwards lights, not a signal, unless its model lights up close
+		if ((TSubModel::fSquareDist < submodel->fSquareMinDist) && (submodel->eType == TP_FREESPOTLIGHT) && ((m_walkowner == nullptr) || (false == m_walkowner->LightsUpClose())) &&
+		    (false == shines_down(light_axis(transform, Placement))))
 		{
 			continue;
 		}

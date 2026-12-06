@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
+#include "simulation/simulationenvironment.h"
 #include "scene/scenelayers.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -496,6 +497,32 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST modelpose %.2f", value) + (moved.has_value() ? " " + *moved : ": the part doesn't move in the game"));
 		return selftest_result::handled;
 	}
+	if (command == "daytime")
+	{
+		// the time of the day, minutes from midnight, as the window of the weather and the time sets it
+		int minute{0};
+		words >> minute;
+		simulation::Time.set_time(simulation::Time.year_day(), minute);
+		simulation::Environment.update_moon();
+		WriteLog(format("SELFTEST daytime %d", minute));
+		return selftest_result::handled;
+	}
+	if (command == "modellamp")
+	{
+		// a state of a lamp of the scenery model shown picked, as in the list of its lamps
+		int lamp{0};
+		float state{0.f};
+		words >> lamp >> state;
+		auto const set{ui()->model_panel().SetLampForTest(lamp, state)};
+		WriteLog(format("SELFTEST modellamp %d %.2f", lamp, state) + (set ? std::string{} : ": no such lamp"));
+		return selftest_result::handled;
+	}
+	if (command == "modellamps")
+	{
+		// the states of the lamps of the scenery model shown, and how bright they're drawn
+		WriteLog("SELFTEST modellamps " + ui()->model_panel().LampsForTest());
+		return selftest_result::handled;
+	}
 	if (command == "modelwhere")
 	{
 		// where in the world the part picked in the model shown is
@@ -531,9 +558,13 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 				nearest = model;
 			}
 		}
-		m_node = nearest;
-		select_include(0);
-		ui()->set_node(m_node);
+		// as a click picks it: a model of a template or of a locked layer has only its model edited
+		if ((nearest == nullptr) || (false == modelsClick(nearest)))
+		{
+			m_node = nearest;
+			select_include(0);
+			ui()->set_node(m_node);
+		}
 		WriteLog("SELFTEST selectmodel: " + (nearest != nullptr ? format("%s at %.2f %.2f %.2f", nearest->name().c_str(), nearest->location().x, nearest->location().y, nearest->location().z) : std::string{"none"}));
 		return selftest_result::handled;
 	}

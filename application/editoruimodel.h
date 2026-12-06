@@ -140,6 +140,10 @@ class eu07m_model_panel
 	// the part picked, or the part above it which moves, shown moved by Value (degrees, or metres when it slides), as a drag in the
 	// view moves it; the name of the part moved, none when it doesn't move in the game (the self-test of the editor)
 	std::optional<std::string> PoseSelectedForTest(float Value);
+	// a state of a lamp of the scenery model shown picked as in the list of its lamps; false when there's no such lamp, and the
+	// states and the brightness of its lamps now, as text (the self-test of the editor)
+	bool SetLampForTest(int Lamp, float State);
+	std::string LampsForTest() const;
 
   private:
 	enum class gizmo : int
@@ -276,6 +280,8 @@ class eu07m_model_panel
 	void renderLamps();
 	// the lamps shown as they were before a state was picked here
 	void restoreLamps();
+	// the state of the lamp of the scenery model shown, picked: shown at once, the states before kept till it's made the default
+	void pickLamp(int Lamp, float State);
 	// the part can have its pivot moved: its vertices are written in the file and the game has them, and so are its children
 	bool canPivot(std::uint32_t Node) const;
 	// the pivot of the part moved by Offset in its space: its vertices move the other way, in the model the game has and in the model

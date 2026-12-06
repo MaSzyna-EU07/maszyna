@@ -137,6 +137,10 @@ public:
 	// for the editor, where the time stands still and a lamp would never fade to its state: the lamps take their states at once
 	// the next time the instance is drawn
 	void LightsAtOnce() { m_lightsanimated = false; }
+	// the light sources of the lamps shine however close the camera is; those of signals don't, closer than their MinDistance (the
+	// model shown in the model window of the editor, whose lamps are looked at from up close)
+	void LightsUpClose(bool const Close) { m_lightsupclose = Close; }
+	bool LightsUpClose() const { return m_lightsupclose; }
     void SkinSet( int const Index, material_handle const Material );
 	std::optional<std::tuple<float, float, std::optional<glm::vec3> > > LightGet( int const n );
     int TerrainCount();
@@ -267,6 +271,7 @@ public:
 //    float fTransitionTime { fOnTime * 0.9f }; // time
     bool m_transition { true }; // smooth transition between light states
     bool m_lightsanimated { false }; // the lights were brought to their state at least once
+    bool m_lightsupclose { false }; // LightsUpClose()
     unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
     // the animation clips of the model playing on the instance: the clip, the simulation time it started at and its pace
     struct clip_playing {

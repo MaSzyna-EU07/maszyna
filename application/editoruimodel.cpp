@@ -527,6 +527,15 @@ bool instance_exists(TAnimModel const *Instance)
 	return std::ranges::find(simulation::Instances.sequence(), Instance) != simulation::Instances.sequence().end();
 }
 
+// the light sources of the lamps of the scenery model shining however close the camera is, or only as far off as the game has them
+void lightUpClose(TAnimModel *const Instance, bool const Close)
+{
+	if ((Instance != nullptr) && instance_exists(Instance))
+	{
+		Instance->LightsUpClose(Close);
+	}
+}
+
 // the place of the node, its range and its flags as another record has them
 bool same_place(eu07m::node_record const &Left, eu07m::node_record const &Right)
 {
@@ -872,6 +881,7 @@ void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
 	{
 		m_placing.reset();
 		m_tookpress = false;
+		lightUpClose(m_target.instance, false);
 		return;
 	}
 	if ((m_target.instance != nullptr) && (false == instance_exists(m_target.instance)))
@@ -901,6 +911,8 @@ void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
 	{
 		m_pending = next;
 	}
+	// the lamps of the scenery model shown are looked at from up close, where the game wouldn't light the light sources of signals
+	lightUpClose(m_target.instance, true);
 	render_unsaved_popup();
 	if (m_placing && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 	{
@@ -951,6 +963,7 @@ eu07m_model_panel::target eu07m_model_panel::wanted(scene::basic_node *Selected)
 void eu07m_model_panel::release_holds()
 {
 	restoreLamps();
+	lightUpClose(m_target.instance, false);
 	restPoses();
 	if ((m_target.vehicle != nullptr) && vehicle_exists(m_target.vehicle))
 	{
@@ -1005,6 +1018,7 @@ void eu07m_model_panel::open(target const &Target)
 	{
 		release_holds();
 	}
+	lightUpClose(m_target.instance, false);
 	m_target = Target;
 	m_pending.reset();
 	m_kept.reset();
@@ -3440,12 +3454,7 @@ void eu07m_model_panel::renderLamps()
 			{
 				if (ImGui::Selectable(STR_C(state.name), state.value == value) && (state.value != value))
 				{
-					if (lampDefaults.empty())
-					{
-						lampDefaults.assign(instance->lsLights.begin(), instance->lsLights.begin() + instance->iNumLights);
-					}
-					instance->LightSet(idx, state.value);
-					instance->LightsAtOnce();
+					pickLamp(idx, state.value);
 				}
 			}
 			ImGui::EndCombo();
@@ -3469,6 +3478,49 @@ void eu07m_model_panel::renderLamps()
 	{
 		restoreLamps();
 	}
+}
+
+void eu07m_model_panel::pickLamp(int const Lamp, float const State)
+{
+	auto *const instance{m_target.instance};
+	if ((instance == nullptr) || (Lamp < 0) || (Lamp >= instance->iNumLights))
+	{
+		return;
+	}
+	if (lampDefaults.empty())
+	{
+		lampDefaults.assign(instance->lsLights.begin(), instance->lsLights.begin() + instance->iNumLights);
+	}
+	instance->LightSet(Lamp, State);
+	instance->LightsAtOnce();
+}
+
+bool eu07m_model_panel::SetLampForTest(int const Lamp, float const State)
+{
+	if ((m_target.instance == nullptr) || (Lamp < 0) || (Lamp >= m_target.instance->iNumLights))
+	{
+		return false;
+	}
+	pickLamp(Lamp, State);
+	return true;
+}
+
+std::string eu07m_model_panel::LampsForTest() const
+{
+	auto *const instance{m_target.instance};
+	if (instance == nullptr)
+	{
+		return "no scenery model";
+	}
+	std::string text;
+	for (int idx = 0; idx < instance->iNumLights; ++idx)
+	{
+		if (auto const light{instance->LightGet(idx)}; light.has_value())
+		{
+			text += std::format("{}: state {} opacity {:.2f}; ", idx, std::get<0>(*light), std::get<1>(*light));
+		}
+	}
+	return text.empty() ? std::string{"no lamps"} : text;
 }
 
 void eu07m_model_panel::restoreLamps()
