@@ -248,21 +248,22 @@ namespace gl
 
     // the moments blade Wiper left its park and its far end (scene_ubs::wiper_timer_out, wiper_timer_return) and the insects met
     // then (wiper_bugs_out, wiper_bugs_return), which give the glass under the blade its insects (mat_bugs_windscreen): taken in the
-    // frames the blade goes by the end, kept while it rests at one (the moment made anew in every frame of the rest gave a place
-    // which took it a new set of insects in every frame: they flickered where the blades go, until a blade moved). Last: the place
-    // of the blade in the frame before, -1 for none yet. A blade at rest keeps its place exactly (the park 0, the far end 1); a
-    // change below a millionth counts as rest all the same
+    // frames the blade goes by an end, from it or to it, and kept while it rests at one (the moment made anew in every frame of the
+    // rest gave a place which took it a new set of insects in every frame: they flickered where the blades go, until a blade moved).
+    // A blade leaving an end in one step past its band (dWiperPos goes by dt / WiperSpeed a frame: past .025 at once below 50 fps
+    // for 0.8 s) takes the moment in that step, as it came from the end. Last: the place of the blade in the frame before, -1 for
+    // none yet. A blade at rest keeps its place exactly (the park 0, the far end 1); a change below a millionth counts as rest
     inline void wiper_moments(scene_ubs &Scene, glm::length_t const Wiper, double const Position, double const Last, float const Bugs)
     {
-        constexpr double rest{1e-6};
-        if ((Last >= 0.0) && (std::abs(Position - Last) < rest))
+        if ((Last >= 0.0) && (std::abs(Position - Last) < 1e-6))
             return;
-        if (Position < .025)
+        auto const from{(Last < 0.0) ? Position : Last};
+        if (std::min(Position, from) < .025)
         {
             Scene.wiper_timer_out[Wiper] = Scene.time;
             Scene.wiper_bugs_out[Wiper] = Bugs;
         }
-        if (Position > .975)
+        if (std::max(Position, from) > .975)
         {
             Scene.wiper_timer_return[Wiper] = Scene.time;
             Scene.wiper_bugs_return[Wiper] = Bugs;
