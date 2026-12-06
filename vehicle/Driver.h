@@ -679,6 +679,42 @@ private:
     TCommandType TableUpdate( double &fVelDes, double &fDist, double &fNext, double &fAcc );
     bool TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, double const Signaldistance );
     bool TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPos &Point, double &Signaldistance, int const Pointindex );
+    // the parts of TableUpdate(), TableUpdateStopPoint() and TableUpdateEvent()
+    struct TableUpdateState;
+    void tableUpdateApproach( TableUpdateState &state, bool const isPointLimit ) const;
+    void tableUpdatePointAhead( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit ) const;
+    bool tableUpdateTrackBehind( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd );
+    bool tableUpdatePointAcceleration( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit, bool const railwayTrackEnd );
+    void tableUpdateTrackEnd( TableUpdateState &state, TSpeedPos const &point ) const;
+    void tableUpdateTarget( TableUpdateState &state, TSpeedPos const &point );
+    void tableUpdateSpeedLimitEnd( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit );
+    bool tableUpdatePointSpeed( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd );
+    bool tableUpdateNextSignal( TableUpdateState const &state, TSpeedPos const &point );
+    bool tableUpdatePoint( TableUpdateState &state, std::size_t const idx );
+    void tableUpdateOtherStopPoint( TSpeedPos &point );
+    void tableUpdateStationRadioChannel();
+    bool tableUpdateStationPassed( TSpeedPos &point );
+    void tableShiftStopPoint( TSpeedPos &point, double const stopMinProximity ) const;
+    bool tableUpdateStationArrival( TSpeedPos &point );
+    void tableUpdateStationDeparture( TCommandType &command, TSpeedPos &point );
+    void tableUpdateDepartureWait();
+    void tableUpdateEndOfRoute( TSpeedPos &point );
+    bool tableUpdateStandingAtStop( TCommandType &command, TSpeedPos &point );
+    bool tableUpdateStationStop( TCommandType &command, TSpeedPos &point, double const signalDistance );
+    bool tableUpdatePointLimit( TSpeedPos &point );
+    bool tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex );
+    bool tableUpdateEventAhead( TSpeedPos &point, int const pointIndex );
+    void tableUpdateOutsideStation( double &velocity, TSpeedPos const &point );
+    void tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos const &point );
+    bool tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex );
+    void tableUpdateSignalAhead( double &velocity, TSpeedPos const &point, double &signalDistance );
+    void tableUpdateSectionSpeedLength( TSpeedPos &point );
+    void tableUpdateSectionSpeed( TSpeedPos &point );
+    bool tableUpdateEventKind( double &velocity, TSpeedPos &point, double &signalDistance, int const pointIndex );
+    void tableUpdateShuntSignal( double &velocity, TCommandType &command, TSpeedPos &point );
+    void tableUpdateGoSignal( double const velocity, TCommandType &command, TSpeedPos &point );
+    void tableUpdateCellCommand( TCommandType &command, TSpeedPos const &point );
+    void tableUpdateEventCommand( double &velocity, TCommandType &command, TSpeedPos &point );
     bool TableUpdateRoadVelocity( TSpeedPos &Point );
     double held_road_velocity_beyond( TSpeedPos const &Point ) const;
     bool is_road_velocity_held( TSpeedPos const &Point ) const;
@@ -742,6 +778,9 @@ private:
         bool endknown { false };
     };
     std::vector<point_limit> m_pointlimits;
+    // the parts of update_point_limits()
+    void movePointLimits( glm::dvec3 const &position );
+    bool isPointLimitDone( point_limit const &limit, glm::dvec3 const &travel ) const;
     TDynamicObject const *m_pointlimitsvehicle { nullptr }; // the vehicle whose movement moves the points
     glm::dvec3 m_pointlimitsposition { 0.0 }; // where it was at the last update
     TDynamicObject const *m_pointlimitsends[ 2 ] { nullptr, nullptr }; // the end vehicles of the consist at the last update
