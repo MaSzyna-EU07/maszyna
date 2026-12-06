@@ -47,6 +47,10 @@ public:
 	TAnimModel * create_model(std::string const &src, std::string const &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
 	// places the vehicles, given as their node statements, as a trainset on the path, while the simulation runs. returns: the vehicles made
 	std::vector<TDynamicObject *> insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
+	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), while the simulation runs.
+	// nothing is placed if the definition holds anything else, or names a track which doesn't exist or a vehicle name in use.
+	// returns: the vehicles made
+	std::vector<TDynamicObject *> insert_trainsets(std::string const &Definition);
 	// create new eventlauncher from node stirng
 	TEventLauncher * create_eventlauncher(std::string const &src, std::string const &name, const glm::dvec3 &position);
 	// creates model instances defined by an include directive placed or changed in the scenery editor, to show the outcome.
@@ -81,6 +85,8 @@ private:
     void deserialize_test( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_time( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_trainset( cParser &Input, scene::scratch_data &Scratchpad );
+    // opens the trainset whose header follows in the input
+    void open_trainset( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_terrain( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_heightmapterrain( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_editorterrain( cParser &Input, scene::scratch_data &Scratchpad );

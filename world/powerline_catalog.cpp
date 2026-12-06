@@ -1,0 +1,902 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "world/powerline_catalog.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <limits>
+#include <map>
+#include <sstream>
+#include <system_error>
+
+namespace powerline
+{
+
+namespace
+{
+
+double constexpr millimetre{0.001};
+double constexpr centimetre{0.01};
+double constexpr kilonewton{1000.0};
+double constexpr decanewton{10.0};
+double constexpr megapascal{1.0e6};
+double constexpr squareMillimetre{1.0e-6};
+double constexpr perKilometre{0.001};
+
+// the spun poles all taper so much: an entry far off it is most likely misread
+double constexpr spunTaper{0.015};
+double constexpr spunTaperTolerance{0.001};
+
+bool isSpace(char const Letter)
+{
+	return Letter == ' ' || Letter == '\t' || Letter == '\r';
+}
+
+// the words of a line: split at white space, a double quoted part kept whole (without its quotes). false if a quote is
+// left open
+bool splitWords(std::string_view Text, std::vector<std::string> &Words)
+{
+	std::string word;
+	bool quoted{false};
+	bool any{false};
+	for (auto const letter : Text)
+	{
+		if (letter == '"')
+		{
+			quoted = !quoted;
+			any = true;
+			continue;
+		}
+		if (false == quoted && isSpace(letter))
+		{
+			if (any)
+			{
+				Words.push_back(std::move(word));
+				word.clear();
+				any = false;
+			}
+			continue;
+		}
+		word += letter;
+		any = true;
+	}
+	if (any)
+	{
+		Words.push_back(std::move(word));
+	}
+	return false == quoted;
+}
+
+// the text up to a '#' which isn't in quotes
+std::string_view withoutComment(std::string_view Text)
+{
+	bool quoted{false};
+	for (std::size_t i = 0; i < Text.size(); ++i)
+	{
+		if (Text[i] == '"')
+		{
+			quoted = !quoted;
+		}
+		else if (Text[i] == '#' && false == quoted)
+		{
+			return Text.substr(0, i);
+		}
+	}
+	return Text;
+}
+
+std::optional<double> toNumber(std::string_view Text)
+{
+	// a decimal comma is taken too: the catalogues write them so
+	std::string text{Text};
+	std::ranges::replace(text, ',', '.');
+	double value{0.0};
+	auto const *const end{text.data() + text.size()};
+	auto const [last, error]{std::from_chars(text.data(), end, value)};
+	if (error != std::errc{} || last != end || false == std::isfinite(value))
+	{
+		return std::nullopt;
+	}
+	return value;
+}
+
+// "a-b", "axb", "a/b": two numbers
+std::optional<std::pair<double, double>> toPair(std::string_view Text, char const Separator)
+{
+	auto const split{Text.find(Separator)};
+	if (split == std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+	auto const first{toNumber(Text.substr(0, split))};
+	auto const second{toNumber(Text.substr(split + 1))};
+	if (false == first.has_value() || false == second.has_value())
+	{
+		return std::nullopt;
+	}
+	return std::pair{*first, *second};
+}
+
+std::optional<PoleFamily> familyOf(std::string_view Name)
+{
+	if (Name == "spun")
+	{
+		return PoleFamily::spun;
+	}
+	if (Name == "zn")
+	{
+		return PoleFamily::zn;
+	}
+	if (Name == "lighting")
+	{
+		return PoleFamily::lighting;
+	}
+	if (Name == "steel")
+	{
+		return PoleFamily::steel;
+	}
+	return std::nullopt;
+}
+
+template <typename Entry> Entry const *findCode(std::vector<Entry> const &List, std::string_view Code)
+{
+	auto const found{std::ranges::find(List, Code, [](Entry const &One) -> std::string const & { return One.info.code; })};
+	return found != List.end() ? &*found : nullptr;
+}
+
+// the most an arm or a luminaire is tilted above the level (degrees): past it the shape of an arm (a straight head, a bend,
+// the reach) isn't that of the W1 arms any more, and the reach of an arm would grow without end towards 90
+double constexpr steepestTilt{45.0};
+// the widest a beam of a luminaire spreads (degrees, the whole cone)
+double constexpr widestBeam{180.0};
+
+// the code of the entry is in the list already: an error, the entry is left out
+template <typename Read, typename Entry> bool repeated(Read &Item, std::vector<Entry> const &List)
+{
+	// a Find* finds the first entry of a code: a second one would be passed over without a word
+	if (findCode(List, Item.code) == nullptr)
+	{
+		return false;
+	}
+	Item.error(std::format("{} {} is there twice", Item.kind, Item.code));
+	return true;
+}
+
+// the door of a pole, "<height>x<width>" in mm, into Height and Width (m); none: both left at 0 (a line of the catalogue:
+// Read, its type private to the catalogue)
+template <typename Read> void readDoor(Read &Entry, double &Height, double &Width)
+{
+	auto const door{Entry.text("door", false)};
+	if (door.empty())
+	{
+		return;
+	}
+	if (auto const size{toPair(door, 'x')}; size.has_value())
+	{
+		Height = size->first * millimetre;
+		Width = size->second * millimetre;
+		return;
+	}
+	Entry.error(std::format("{} {}: door isn't <height>x<width>: {}", Entry.kind, Entry.code, door));
+}
+
+// the tilt the sheet gives a luminaire into it (a line of the catalogue: Read, its type private to the catalogue)
+template <typename Read> void readTilt(Read &Entry, Luminaire &Into)
+{
+	// one, or the range the luminaire is set in on its arm ("0-15")
+	auto const raw{Entry.text("tilt", false)};
+	if (raw.empty())
+	{
+		return;
+	}
+	auto const range{toPair(raw, '-')};
+	auto const single{toNumber(raw)};
+	if (range.has_value())
+	{
+		Into.tiltFrom = range->first;
+		Into.tiltTo = range->second;
+	}
+	else if (single.has_value())
+	{
+		Into.tiltFrom = *single;
+		Into.tiltTo = *single;
+	}
+	if ((false == range.has_value() && false == single.has_value()) || Into.tiltFrom < 0.0 || Into.tiltTo > steepestTilt || Into.tiltFrom > Into.tiltTo)
+	{
+		Entry.error(std::format("luminaire {}: tilt is <degrees> or <from>-<to>, from 0 to {}: {}", Into.info.code, steepestTilt, raw));
+	}
+}
+
+} // namespace
+
+// a line being read: its words by their keys, and what of them was taken
+struct Catalog::Line
+{
+	std::size_t number{0};
+	std::string kind;
+	std::string code;
+	std::map<std::string, std::string, std::less<>> values;
+	std::map<std::string, bool, std::less<>> taken;
+	std::vector<Remark> *errors{nullptr};
+	bool failed{false};
+
+	void error(std::string Text)
+	{
+		errors->push_back({number, std::move(Text)});
+		failed = true;
+	}
+	// the text of a key; empty and an error when a required one is missing
+	std::string text(std::string_view Key, bool const Required = true)
+	{
+		auto const found{values.find(Key)};
+		if (found == values.end())
+		{
+			if (Required)
+			{
+				error(std::format("{} {}: \"{}\" is missing", kind, code, Key));
+			}
+			return {};
+		}
+		taken[found->first] = true;
+		return found->second;
+	}
+	// a number of a key times the unit it's given in; 0 and an error when it's missing, isn't a number or isn't above 0
+	double positive(std::string_view Key, double const Unit)
+	{
+		auto const raw{text(Key)};
+		if (raw.empty())
+		{
+			return 0.0;
+		}
+		auto const read{toNumber(raw)};
+		if (false == read.has_value() || *read <= 0.0)
+		{
+			error(std::format("{} {}: \"{}\" isn't a number above 0: {}", kind, code, Key, raw));
+			return 0.0;
+		}
+		return *read * Unit;
+	}
+	// a count: a whole number of at least Least (3 or 3.0, not 2.5), not rounded into one
+	int count(std::string_view Key, int const Least)
+	{
+		auto const raw{text(Key)};
+		if (raw.empty())
+		{
+			return Least;
+		}
+		auto const read{toNumber(raw)};
+		if (false == read.has_value() || *read != std::floor(*read) || *read < Least || *read > std::numeric_limits<int>::max())
+		{
+			error(std::format("{} {}: \"{}\" isn't a whole number of at least {}: {}", kind, code, Key, Least, raw));
+			return Least;
+		}
+		return static_cast<int>(*read);
+	}
+	// a number which may be 0 or below, or missing (Fallback then)
+	double value(std::string_view Key, double const Unit, double const Fallback, bool const Required = true)
+	{
+		auto const raw{text(Key, Required)};
+		if (raw.empty())
+		{
+			return Fallback;
+		}
+		auto const read{toNumber(raw)};
+		if (false == read.has_value())
+		{
+			error(std::format("{} {}: \"{}\" isn't a number: {}", kind, code, Key, raw));
+			return Fallback;
+		}
+		return *read * Unit;
+	}
+	EntryInfo info()
+	{
+		return {code, text("src"), text("check", false)};
+	}
+};
+
+bool Catalog::Load(std::filesystem::path const &Path)
+{
+	std::ifstream file{Path, std::ios::binary};
+	if (false == file.good())
+	{
+		return false;
+	}
+	std::stringstream content;
+	content << file.rdbuf();
+	Parse(content.str());
+	return true;
+}
+
+void Catalog::Parse(std::string_view Text)
+{
+	if (read)
+	{
+		// the entries Find* points at stay where they are for as long as the catalogue: another file is another catalogue
+		errorList.emplace_back(0, "the catalogue is read already: another file goes into a catalogue of its own");
+		return;
+	}
+	read = true;
+	std::size_t number{0};
+	std::size_t start{0};
+	while (start <= Text.size())
+	{
+		auto end{Text.find('\n', start)};
+		if (end == std::string_view::npos)
+		{
+			end = Text.size();
+		}
+		++number;
+		parseLine(Text.substr(start, end - start), number);
+		start = end + 1;
+	}
+	checkSources();
+}
+
+void Catalog::parseLine(std::string_view Text, std::size_t const Number)
+{
+	std::vector<std::string> words;
+	if (false == splitWords(withoutComment(Text), words))
+	{
+		errorList.push_back({Number, "a quote is left open"});
+		return;
+	}
+	if (words.empty())
+	{
+		return;
+	}
+	Line entry;
+	entry.number = Number;
+	entry.kind = words.front();
+	entry.errors = &errorList;
+	if (words.size() < 2)
+	{
+		entry.error(std::format("{}: the code is missing", entry.kind));
+		return;
+	}
+	entry.code = words[1];
+	for (std::size_t i = 2; i < words.size(); ++i)
+	{
+		auto const equals{words[i].find('=')};
+		if (equals == std::string::npos || equals == 0)
+		{
+			entry.error(std::format("{} {}: \"{}\" isn't a key=value", entry.kind, entry.code, words[i]));
+			return;
+		}
+		entry.values[words[i].substr(0, equals)] = words[i].substr(equals + 1);
+	}
+	using adder = void (Catalog::*)(Line &);
+	static std::map<std::string, adder, std::less<>> const adders{
+	    {"source", &Catalog::addSource},       {"pole_spun", &Catalog::addSpun},      {"pole_zn", &Catalog::addZn},          {"pole_lighting", &Catalog::addLighting}, {"pole_steel", &Catalog::addSteel}, {"arm", &Catalog::addArm},
+	    {"conductor", &Catalog::addConductor}, {"luminaire", &Catalog::addLuminaire}, {"embedment", &Catalog::addEmbedment}, {"clearance", &Catalog::addClearance},
+	                                                                    {"clamp", &Catalog::addClamp},     {"crossarm", &Catalog::addCrossarm},     {"photometry", &Catalog::addPhotometry}};
+	auto const found{adders.find(entry.kind)};
+	if (found == adders.end())
+	{
+		// a kind of a newer catalogue: left for the code which knows it
+		warningList.push_back({Number, std::format("an entry of an unknown kind \"{}\" is skipped", entry.kind)});
+		return;
+	}
+	(this->*(found->second))(entry);
+	finish(entry);
+}
+
+void Catalog::finish(Line &Entry)
+{
+	for (auto const &[key, value] : Entry.values)
+	{
+		if (false == Entry.taken.contains(key))
+		{
+			warningList.push_back({Entry.number, std::format("{} {}: \"{}\" isn't known, skipped", Entry.kind, Entry.code, key)});
+		}
+	}
+}
+
+void Catalog::addSource(Line &Entry)
+{
+	Source source{Entry.code, Entry.text("url"), Entry.text("title")};
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (FindSource(source.id) != nullptr)
+	{
+		Entry.error(std::format("source {} is there twice", source.id));
+		return;
+	}
+	sourceList.push_back(std::move(source));
+}
+
+void Catalog::addSpun(Line &Entry)
+{
+	SpunPole pole;
+	pole.info = Entry.info();
+	pole.length = Entry.positive("length", 1.0);
+	pole.force = Entry.positive("force", kilonewton);
+	pole.breakForce = Entry.positive("break", kilonewton);
+	pole.topDiameter = Entry.positive("top", millimetre);
+	pole.baseDiameter = Entry.positive("base", millimetre);
+	pole.mass = Entry.positive("mass", 1.0);
+	pole.mark = Entry.text("mark", false);
+	Entry.text("transport_mass", false);
+	Entry.text("row", false);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (auto const taper{(pole.baseDiameter - pole.topDiameter) / pole.length}; std::abs(taper - spunTaper) > spunTaperTolerance)
+	{
+		Entry.error(std::format("pole_spun {}: it tapers {:.1f} mm/m, the spun poles 15 mm/m: misread?", pole.info.code, taper * 1000.0));
+		return;
+	}
+	if (repeated(Entry, spunList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, pole.info.source);
+	spunList.push_back(std::move(pole));
+}
+
+void Catalog::addZn(Line &Entry)
+{
+	ZnPole pole;
+	pole.info = Entry.info();
+	pole.length = Entry.positive("length", 1.0);
+	pole.topAcross = Entry.positive("top_a", millimetre);
+	pole.topAlong = Entry.positive("top_b", millimetre);
+	pole.baseAcross = Entry.positive("base_c", millimetre);
+	pole.baseAlong = Entry.positive("base_d", millimetre);
+	pole.forceAlong = Entry.positive("force_x", decanewton);
+	pole.forceAcross = Entry.positive("force_y", decanewton);
+	pole.mass = Entry.positive("mass", 1.0);
+	pole.openingsFrom = Entry.value("openings_from", 1.0, 0.0);
+	pole.openingsTo = Entry.value("openings_to", 1.0, 0.0);
+	pole.openings = Entry.count("openings", 0);
+	pole.tie = Entry.value("tie", millimetre, 0.0);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (pole.openings < 0 || pole.openingsFrom < 0.0 || pole.openingsTo > 1.0 || (pole.openings > 0 && pole.openingsFrom >= pole.openingsTo))
+	{
+		Entry.error(std::format("pole_zn {}: the openings don't fit in the pole", pole.info.code));
+		return;
+	}
+	if (repeated(Entry, znList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, pole.info.source);
+	znList.push_back(std::move(pole));
+}
+
+void Catalog::addLighting(Line &Entry)
+{
+	LightingPole pole;
+	pole.info = Entry.info();
+	pole.length = Entry.positive("length", 1.0);
+	pole.topDiameter = Entry.positive("top", millimetre);
+	pole.baseDiameter = Entry.positive("base", millimetre);
+	pole.upperDiameter = Entry.positive("upper", millimetre);
+	pole.lowerDiameter = Entry.positive("lower", millimetre);
+	pole.step = Entry.positive("step", millimetre);
+	pole.force = Entry.positive("force", kilonewton);
+	pole.breakForce = Entry.positive("break", kilonewton);
+	pole.mass = Entry.positive("mass", 1.0);
+	pole.doorBottom = Entry.value("door_bottom", millimetre, 0.0, false);
+	readDoor(Entry, pole.doorHeight, pole.doorWidth);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (pole.step >= pole.length || pole.upperDiameter > pole.lowerDiameter)
+	{
+		Entry.error(std::format("pole_lighting {}: the step doesn't fit in the pole", pole.info.code));
+		return;
+	}
+	if (repeated(Entry, lightingList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, pole.info.source);
+	lightingList.push_back(std::move(pole));
+}
+
+void Catalog::addSteel(Line &Entry)
+{
+	SteelPole pole;
+	pole.info = Entry.info();
+	auto const mount{Entry.text("mount")};
+	if (mount == "flange")
+	{
+		pole.mount = SteelMount::flange;
+		pole.foundation = Entry.text("foundation");
+		pole.plinth = Entry.positive("plinth", millimetre);
+		pole.bolts = Entry.positive("bolts", millimetre);
+	}
+	else if (mount == "buried")
+	{
+		pole.mount = SteelMount::buried;
+		pole.depth = Entry.positive("depth", 1.0);
+	}
+	else if (false == Entry.failed)
+	{
+		Entry.error(std::format("pole_steel {}: the mount is flange or buried, not {}", pole.info.code, mount));
+	}
+	pole.height = Entry.positive("height", 1.0);
+	pole.topDiameter = Entry.positive("top", millimetre);
+	pole.baseDiameter = Entry.positive("base", millimetre);
+	pole.wall = Entry.positive("wall", millimetre);
+	pole.mass = Entry.positive("mass", 1.0);
+	pole.moment = Entry.value("moment", kilonewton, 0.0, false);
+	pole.doorBottom = Entry.value("door_bottom", millimetre, 0.0, false);
+	readDoor(Entry, pole.doorHeight, pole.doorWidth);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (pole.baseDiameter < pole.topDiameter || 2.0 * pole.wall >= pole.topDiameter)
+	{
+		Entry.error(std::format("pole_steel {}: the tube is narrower at its foot than at its top, or its wall fills it", pole.info.code));
+		return;
+	}
+	if (pole.mount == SteelMount::flange && pole.bolts >= pole.plinth)
+	{
+		Entry.error(std::format("pole_steel {}: the bolts don't fit in the top of the foundation", pole.info.code));
+		return;
+	}
+	if (repeated(Entry, steelList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, pole.info.source);
+	steelList.push_back(std::move(pole));
+}
+
+void Catalog::addArm(Line &Entry)
+{
+	Arm arm;
+	arm.info = Entry.info();
+	arm.reach = Entry.positive("reach", centimetre);
+	arm.tilt = Entry.value("tilt", 1.0, 0.0);
+	if (arm.tilt < 0.0 || arm.tilt > steepestTilt)
+	{
+		Entry.error(std::format("arm {}: tilt is from 0 to {} degrees, not {}", arm.info.code, steepestTilt, arm.tilt));
+	}
+	arm.height = Entry.positive("height", centimetre);
+	arm.mass = Entry.positive("mass", 1.0);
+	arm.tube = Entry.positive("tube", millimetre);
+	arm.vertical = Entry.positive("vertical", millimetre);
+	arm.bend = Entry.positive("bend", millimetre);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, armList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, arm.info.source);
+	armList.push_back(std::move(arm));
+}
+
+void Catalog::addConductor(Line &Entry)
+{
+	Conductor conductor;
+	conductor.info = Entry.info();
+	if (auto const kind{Entry.text("kind")}; kind == "bundle")
+	{
+		conductor.kind = ConductorKind::bundle;
+	}
+	else if (kind == "bare")
+	{
+		conductor.kind = ConductorKind::bare;
+	}
+	else if (false == kind.empty())
+	{
+		Entry.error(std::format("conductor {}: kind is bundle or bare, not {}", conductor.info.code, kind));
+	}
+	conductor.cores = Entry.count("cores", 1);
+	conductor.area = Entry.positive("area", squareMillimetre);
+	conductor.diameter = Entry.positive("diameter", millimetre);
+	conductor.massPerMetre = Entry.positive("mass", perKilometre);
+	conductor.modulus = Entry.positive("modulus", megapascal);
+	conductor.expansion = Entry.positive("expansion", 1.0);
+	conductor.stress = Entry.positive("stress", megapascal);
+	conductor.temperature = Entry.value("temperature", 1.0, 0.0);
+	conductor.referenceLoad = Entry.value("load", 1.0, 1.0, false);
+	if (conductor.referenceLoad < 1.0)
+	{
+		Entry.error(std::format("conductor {}: load is the weight of the reference state over the bare conductor's, not below 1", conductor.info.code));
+	}
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, conductorList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, conductor.info.source);
+	conductorList.push_back(std::move(conductor));
+}
+
+void Catalog::addLuminaire(Line &Entry)
+{
+	Luminaire luminaire;
+	luminaire.info = Entry.info();
+	luminaire.maker = Entry.text("maker");
+	luminaire.name = Entry.text("name");
+	luminaire.power = Entry.positive("power", 1.0);
+	luminaire.flux = Entry.positive("flux", 1.0);
+	if (auto const kind{Entry.text("flux_kind", false)}; kind == "lamp")
+	{
+		luminaire.fluxKind = FluxKind::lamp;
+	}
+	else if (false == kind.empty() && kind != "luminaire")
+	{
+		Entry.error(std::format("luminaire {}: flux_kind is luminaire or lamp, not {}", luminaire.info.code, kind));
+	}
+	luminaire.cct = Entry.positive("cct", 1.0);
+	readTilt(Entry, luminaire);
+	if (auto const spigot{toPair(Entry.text("spigot"), '-')}; spigot.has_value())
+	{
+		luminaire.spigotMin = spigot->first * millimetre;
+		luminaire.spigotMax = spigot->second * millimetre;
+	}
+	else
+	{
+		Entry.error(std::format("luminaire {}: spigot isn't <min>-<max>", luminaire.info.code));
+	}
+	luminaire.length = Entry.positive("length", millimetre);
+	luminaire.width = Entry.positive("width", millimetre);
+	luminaire.height = Entry.positive("height", millimetre);
+	if (auto const beam{Entry.text("beam", false)}; false == beam.empty())
+	{
+		if (auto const angles{toPair(beam, '/')}; angles.has_value() && std::min(angles->first, angles->second) > 0.0 && std::max(angles->first, angles->second) <= widestBeam)
+		{
+			luminaire.beamWide = std::max(angles->first, angles->second);
+			luminaire.beamNarrow = std::min(angles->first, angles->second);
+		}
+		else
+		{
+			Entry.error(std::format("luminaire {}: beam isn't <wide>/<narrow>, each above 0 and up to {} degrees: {}", luminaire.info.code, widestBeam, beam));
+		}
+	}
+	if (auto const ratio{Entry.value("lor", 1.0, 1.0, false)}; ratio <= 0.0 || ratio > 1.0)
+	{
+		Entry.error(std::format("luminaire {}: lor is above 0 and up to 1, not {}", luminaire.info.code, ratio));
+	}
+	else if (Entry.values.contains("lor"))
+	{
+		luminaire.lor = ratio;
+	}
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, luminaireList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, luminaire.info.source);
+	luminaireList.push_back(std::move(luminaire));
+}
+
+void Catalog::addEmbedment(Line &Entry)
+{
+	Embedment embedment;
+	embedment.info = Entry.info();
+	// a steel pole is set as deep as its maker says (pole_steel depth=), so an embedment of its family would be read past
+	if (auto const family{familyOf(embedment.info.code)}; family.has_value() && *family != PoleFamily::steel)
+	{
+		embedment.family = *family;
+	}
+	else
+	{
+		Entry.error(std::format("embedment {}: the family is spun, zn or lighting", embedment.info.code));
+	}
+	embedment.depth = Entry.positive("depth", 1.0);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, embedmentList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, embedment.info.source);
+	embedmentList.push_back(std::move(embedment));
+}
+
+void Catalog::addClearance(Line &Entry)
+{
+	Clearance clearance;
+	clearance.info = Entry.info();
+	clearance.height = Entry.positive("height", 1.0);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, clearanceList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, clearance.info.source);
+	clearanceList.push_back(std::move(clearance));
+}
+
+void Catalog::addClamp(Line &Entry)
+{
+	Clamp clamp;
+	clamp.info = Entry.info();
+	clamp.drop = Entry.positive("drop", 1.0);
+	clamp.offset = Entry.positive("offset", 1.0);
+	clamp.width = Entry.positive("width", millimetre);
+	clamp.height = Entry.positive("height", millimetre);
+	clamp.depth = Entry.positive("depth", millimetre);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, clampList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, clamp.info.source);
+	clampList.push_back(std::move(clamp));
+}
+
+void Catalog::addCrossarm(Line &Entry)
+{
+	Crossarm arm;
+	arm.info = Entry.info();
+	arm.drop = Entry.positive("drop", 1.0);
+	arm.length = Entry.positive("length", 1.0);
+	arm.section = Entry.positive("section", millimetre);
+	arm.insulatorHeight = Entry.positive("insulator", millimetre);
+	arm.insulatorDiameter = Entry.positive("insulator_diameter", millimetre);
+	// "a/b/c": the places of the insulators along the arm, metres from the axis of the pole, negative to the other side
+	auto const positions{Entry.text("positions")};
+	std::size_t start{0};
+	while (false == positions.empty() && start <= positions.size())
+	{
+		auto end{positions.find('/', start)};
+		if (end == std::string::npos)
+		{
+			end = positions.size();
+		}
+		if (auto const value{toNumber(std::string_view{positions}.substr(start, end - start))}; value.has_value() && std::abs(*value) <= 0.5 * arm.length)
+		{
+			arm.positions.push_back(*value);
+		}
+		else
+		{
+			Entry.error(std::format("crossarm {}: positions isn't a list of places on the arm, a/b/c: {}", arm.info.code, positions));
+			break;
+		}
+		start = end + 1;
+	}
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, crossarmList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, arm.info.source);
+	crossarmList.push_back(std::move(arm));
+}
+
+void Catalog::addPhotometry(Line &Entry)
+{
+	Photometry light;
+	light.info = Entry.info();
+	light.referenceIntensity = Entry.positive("reference", 1.0);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (photometry.has_value())
+	{
+		Entry.error("photometry is there twice");
+		return;
+	}
+	namedSources.emplace_back(Entry.number, light.info.source);
+	photometry = std::move(light);
+}
+
+void Catalog::checkSources()
+{
+	for (auto const &[line, source] : namedSources)
+	{
+		if (FindSource(source) == nullptr)
+		{
+			errorList.push_back({line, std::format("the source {} isn't in the catalogue", source)});
+		}
+	}
+	namedSources.clear();
+}
+
+SpunPole const *Catalog::FindSpun(std::string_view Code) const
+{
+	return findCode(spunList, Code);
+}
+
+ZnPole const *Catalog::FindZn(std::string_view Code) const
+{
+	return findCode(znList, Code);
+}
+
+SteelPole const *Catalog::FindSteel(std::string_view Code) const
+{
+	return findCode(steelList, Code);
+}
+
+LightingPole const *Catalog::FindLighting(std::string_view Code) const
+{
+	return findCode(lightingList, Code);
+}
+
+Arm const *Catalog::FindArm(std::string_view Code) const
+{
+	return findCode(armList, Code);
+}
+
+Conductor const *Catalog::FindConductor(std::string_view Code) const
+{
+	return findCode(conductorList, Code);
+}
+
+Luminaire const *Catalog::FindLuminaire(std::string_view Code) const
+{
+	return findCode(luminaireList, Code);
+}
+
+Clamp const *Catalog::FindClamp(std::string_view Code) const
+{
+	return findCode(clampList, Code);
+}
+
+Crossarm const *Catalog::FindCrossarm(std::string_view Code) const
+{
+	return findCode(crossarmList, Code);
+}
+
+Source const *Catalog::FindSource(std::string_view Id) const
+{
+	auto const found{std::ranges::find(sourceList, Id, &Source::id)};
+	return found != sourceList.end() ? &*found : nullptr;
+}
+
+std::optional<double> Catalog::EmbedmentDepth(PoleFamily const Family) const
+{
+	auto const found{std::ranges::find(embedmentList, Family, &Embedment::family)};
+	if (found == embedmentList.end())
+	{
+		return std::nullopt;
+	}
+	return found->depth;
+}
+
+std::optional<double> Catalog::ClearanceHeight(std::string_view Over) const
+{
+	auto const *const found{findCode(clearanceList, Over)};
+	if (found == nullptr)
+	{
+		return std::nullopt;
+	}
+	return found->height;
+}
+
+} // namespace powerline

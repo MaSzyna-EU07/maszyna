@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
+#include "model/TreeGenXModels.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "world/Event.h"
@@ -24,7 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
-#include "vehicle/DynObj.h"
 
 std::list<std::weak_ptr<TAnimContainer>> TAnimModel::acAnimList;
 
@@ -276,7 +276,8 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
     }
     else if( asReplacableTexture != "none" ) {
         // the same skin is typically shared by lots of instances, and locating its files takes a couple dozen disk lookups.
-        // NOTE: only located skins are kept, so a missing one is still searched for each time, the way it used to be
+        // NOTE: only located skins are kept here. A missing one is searched for again, but TextureTest() keeps its misses for the
+        // scenario, so that search is cheap and no negative cache is needed on top of it
         static std::unordered_map<std::string, material_data> skins;
         auto const skinkey { Global.asCurrentTexturePath + '|' + asReplacableTexture };
         auto const lookup { skins.find( skinkey ) };
@@ -312,6 +313,23 @@ TAnimModel::is_keyword( std::string const &Token ) const {
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
+    // an instance given another model (a power pole made anew) keeps none of the lights and variants of the one before
+    LightsOn = {};
+    LightsOff = {};
+    sm_winter_variant = nullptr;
+    sm_spring_variant = nullptr;
+    sm_summer_variant = nullptr;
+    sm_autumn_variant = nullptr;
+    iNumLights = 0;
+    if( true == Global.test.skip_assets() && false == ter ) {
+        // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
+        // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
+        // and the model is read for them when the first of these events gets its part (AddContainer()). with no light
+        // submodels known the lights events change nothing, there's nothing they'd be seen on
+        m_skintoken = texture;
+        m_deferredmodel = name;
+        return;
+    }
     if (!Init( name, texture ))
     {
         if (name != "notload")
@@ -582,6 +600,11 @@ void TAnimModel::draw_alone() {
 
 std::shared_ptr<TAnimContainer> TAnimModel::AddContainer(std::string const &Name)
 { // dodanie sterowania submodelem dla egzemplarza
+    if( ( pModel == nullptr ) && ( false == m_deferredmodel.empty() ) ) {
+        // the model of a test run without the assets, read now for its part an event animates (its layout only, see
+        // TModel3d::LoadFromBinFile())
+        pModel = TModelsManager::GetModel( std::exchange( m_deferredmodel, std::string{} ) );
+    }
     if (!pModel)
 		return nullptr;
     TSubModel *tsb = pModel->GetFromName(Name);
@@ -859,7 +882,8 @@ TAnimModel::radius_() const {
 
     if( pModel == nullptr ) { return 0.f; }
     float const max_scale = std::max( { m_scale.x, m_scale.y, m_scale.z } );
-    return pModel->bounding_radius() * max_scale;
+    // what the wind can take a tree of TreeGenX beyond its bounds isn't scaled with the node
+    return pModel->bounding_radius() * max_scale + pModel->sway_reach();
 }
 
 // serialize() subclass details, sends content of the subclass to provided stream
@@ -906,6 +930,10 @@ TAnimModel::export_as_text_( std::ostream &Output ) const {
     if( modelfile.find( paths::models ) == 0 ) {
         // don't include 'models/' in the path
         modelfile.erase( 0, std::string{ paths::models }.size() );
+    }
+    // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
+    if( auto const variant { treegenx::variant_of( ToLower( pModel ? pModel->NameGet() : std::string{} ) ) }; false == variant.empty() ) {
+        modelfile = variant + ".t3d";
     }
     Output << modelfile << ' ';
     // texture

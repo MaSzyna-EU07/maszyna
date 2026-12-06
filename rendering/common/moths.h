@@ -63,6 +63,8 @@ class moths
 		bool shown{false};
 		unsigned int seen{0}; // the frame the lamp shone last in
 	};
+	// a light point of the frame: the lamp met for the first time within the range is decided on, and gets a swarm if it's chosen
+	void meetLamp(local_lights::light const &Light, glm::dvec3 const &Camera, unsigned int const Framestamp, double const Range);
 	// the lamps met: the instance and the submodel of the light point
 	std::map<std::pair<void const *, void const *>, swarm> m_lamps;
 	std::vector<glm::dvec3> m_places; // of the swarms decided, so two light points of one lamp don't both get one

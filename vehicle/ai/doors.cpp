@@ -48,98 +48,117 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/ai/internal.h"
 
 
+namespace {
+
+// closes the doors the passengers operate by hand, in the vehicles from the given one to the end of the consist
+void
+closeManualDoors( TDynamicObject const *front ) {
+    const auto *vehicle = front; // pojazd na czole składu
+    while( vehicle != nullptr ) {
+        // zamykanie drzwi w pojazdach - flaga zezwolenia była by lepsza
+        auto const ismanualdoor {
+            vehicle->physics->Doors.auto_velocity == -1.f
+         && ( vehicle->physics->Doors.close_control == control_t::passenger
+           || vehicle->physics->Doors.close_control == control_t::mixed ) };
+
+        if( true == ismanualdoor
+         && ( vehicle->LoadExchangeTime() == 0.f
+           || vehicle->physics->Vel > EU07_AI_MOVEMENT ) ) {
+            vehicle->physics->OperateDoors( VehicleSide::right, false, range_t::local );
+            vehicle->physics->OperateDoors( VehicleSide::left, false, range_t::local );
+        }
+        vehicle = vehicle->Next(); // pojazd podłączony z tyłu (patrząc od czoła)
+    }
+}
+
+} // namespace
+
+// the doors opened on the given sides
+void TController::openDoors( int const side ) {
+    using enum driver_hint;
+
+    auto const lewe = pVehicle->DirectionGet() > 0 ? 1 : 2;
+    auto const prawe = 3 - lewe;
+    // doorsteps as the timetable asks, before the doors open (eu07/maszyna#95)
+    if( auto const doorstep { timetable::doorstep( m_stopflags ) };
+        doorstep.has_value() && occupied->Doors.step_enabled != *doorstep ) {
+        cue_action( *doorstep ? doorstepon : doorstepoff );
+    }
+    // grant door control permission if it's not automatic
+    // TBD: stricter requirements?
+    if( true == pVehicle->physics->Doors.permit_needed ) {
+        if( side & prawe ) {
+            cue_action( doorrightpermiton );
+        }
+        if( side & lewe ) {
+            cue_action( doorleftpermiton );
+        }
+    }
+    // consist-wide remote signals to open doors doors
+    // NOTE: mixed controls are left up to passengers to open doors by themselves, unless the timetable has
+    // the driver open all the doors
+    if( true == timetable::opens_doors( *pVehicle->physics, m_stopflags ) ) {
+        if( side & prawe ) {
+            cue_action( doorrightopen );
+        }
+        if( side & lewe ) {
+            cue_action( doorleftopen );
+        }
+    }
+}
+
+// the doors closed, after the departure signal where the vehicle has one
+void TController::closeDoors() {
+    // if the doors are already closed and locked then there's nothing to do
+    if( false == doors_permit_active()
+     && false == doors_open() ) {
+        drivingFlags.doorOpened = false;
+        drivingFlags.departureWarned = false;
+        return;
+    }
+
+    if (occupied->Doors.has_warning && !drivingFlags.departureWarned)
+    {
+        if (!occupied->DepartureSignal())
+        {
+            // Not warned yet, not warning yet - start the warning signal.
+            cue_action( driver_hint::departuresignalon ); // załącenie bzyczka
+            fActionTime = Random( -0.8, -0.3 ); // 0.3-0.8 second buzzer
+            return;
+        }
+        // Not warned yet, warning now - stop the warning signal and mark it as done.
+        cue_action( driver_hint::departuresignaloff );
+        fActionTime = Random( -0.2, 0.0 ); // Wait just a bit more before departing
+        drivingFlags.departureWarned = true;
+        return;
+    }
+
+    if( true == doors_open() && (pVehicle->physics->Doors.close_control == control_t::conductor || pVehicle->physics->Doors.close_control == control_t::driver ||
+                                 pVehicle->physics->Doors.close_control == control_t::mixed) ) {
+        // consist-wide remote signals to close doors
+        cue_action(driver_hint::doorrightclose);
+        cue_action(driver_hint::doorleftclose);
+    }
+    if( true == doors_permit_active() ) {
+        cue_action( driver_hint::doorrightpermitoff );
+        cue_action( driver_hint::doorleftpermitoff );
+    }
+    // if applicable close manually-operated doors in vehicles which may ignore remote signals
+    closeManualDoors( pVehicles[ VehicleEnd::front ] );
+    fActionTime = Random(-3.5, -1.0); // 1.0-3.5 sec wait
+    drivingFlags.doorOpened = false; // zostały zamknięte - nie wykonywać drugi raz
+    drivingFlags.departureWarned = false;
+}
+
 // otwieranie/zamykanie drzwi w składzie albo (tylko AI) EZT
 void TController::Doors( bool const Open, int const Side ) {
     // otwieranie drzwi
     if( true == Open ) {
-
-        auto const lewe = pVehicle->DirectionGet() > 0 ? 1 : 2;
-        auto const prawe = 3 - lewe;
-        // doorsteps as the timetable asks, before the doors open (eu07/maszyna#95)
-        if( auto const doorstep { timetable::doorstep( m_stopflags ) };
-            doorstep.has_value() && occupied->Doors.step_enabled != *doorstep ) {
-            cue_action( *doorstep ? driver_hint::doorstepon : driver_hint::doorstepoff );
-        }
-        // grant door control permission if it's not automatic
-        // TBD: stricter requirements?
-        if( true == pVehicle->physics->Doors.permit_needed ) {
-            if( Side & prawe ) {
-                cue_action( driver_hint::doorrightpermiton );
-            }
-            if( Side & lewe ) {
-                cue_action( driver_hint::doorleftpermiton );
-            }
-        }
-        // consist-wide remote signals to open doors doors
-        // NOTE: mixed controls are left up to passengers to open doors by themselves, unless the timetable has
-        // the driver open all the doors
-        if( true == timetable::opens_doors( *pVehicle->physics, m_stopflags ) ) {
-            if( Side & prawe ) {
-                cue_action( driver_hint::doorrightopen );
-            }
-            if( Side & lewe ) {
-                cue_action( driver_hint::doorleftopen );
-            }
-        }
+        openDoors( Side );
     }
     // zamykanie drzwi
     else {
-        // if the doors are already closed and locked then there's nothing to do
-        if( false == doors_permit_active()
-         && false == doors_open() ) {
-            drivingFlags.doorOpened = false;
-        	drivingFlags.departureWarned = false;
-            return;
-        }
-
-    	if (occupied->Doors.has_warning && !drivingFlags.departureWarned)
-    	{
-    		if (!occupied->DepartureSignal())
-    		{
-    			// Not warned yet, not warning yet - start the warning signal.
-    			cue_action( driver_hint::departuresignalon ); // załącenie bzyczka
-    			fActionTime = Random( -0.8, -0.3 ); // 0.3-0.8 second buzzer
-    			return;
-    		}
-    		// Not warned yet, warning now - stop the warning signal and mark it as done.
-    		cue_action( driver_hint::departuresignaloff );
-    		fActionTime = Random( -0.2, 0.0 ); // Wait just a bit more before departing
-    		drivingFlags.departureWarned = true;
-    		return;
-    	}
-
-        if( true == doors_open() && (pVehicle->physics->Doors.close_control == control_t::conductor || pVehicle->physics->Doors.close_control == control_t::driver ||
-		                             pVehicle->physics->Doors.close_control == control_t::mixed) ) {
-            // consist-wide remote signals to close doors
-			cue_action(driver_hint::doorrightclose);
-			cue_action(driver_hint::doorleftclose);
-		}
-        if( true == doors_permit_active() ) {
-            cue_action( driver_hint::doorrightpermitoff );
-            cue_action( driver_hint::doorleftpermitoff );
-        }
-        // if applicable close manually-operated doors in vehicles which may ignore remote signals
-        {
-			const auto *vehicle = pVehicles[ VehicleEnd::front ]; // pojazd na czole składu
-            while( vehicle != nullptr ) {
-                // zamykanie drzwi w pojazdach - flaga zezwolenia była by lepsza
-                auto const ismanualdoor {
-                    vehicle->physics->Doors.auto_velocity == -1.f
-                 && ( vehicle->physics->Doors.close_control == control_t::passenger
-                   || vehicle->physics->Doors.close_control == control_t::mixed ) };
-
-                if( true == ismanualdoor
-                 && ( vehicle->LoadExchangeTime() == 0.f
-                   || vehicle->physics->Vel > EU07_AI_MOVEMENT ) ) {
-                    vehicle->physics->OperateDoors( VehicleSide::right, false, range_t::local );
-                    vehicle->physics->OperateDoors( VehicleSide::left, false, range_t::local );
-                }
-                vehicle = vehicle->Next(); // pojazd podłączony z tyłu (patrząc od czoła)
-            }
-        }
-		fActionTime = Random(-3.5, -1.0); // 1.0-3.5 sec wait
-        drivingFlags.doorOpened = false; // zostały zamknięte - nie wykonywać drugi raz
-    	drivingFlags.departureWarned = false;
+        closeDoors();
     }
 }
 
@@ -196,15 +215,16 @@ TController::control_doors() {
 
 void
 TController::check_departure() {
+    using enum DriverOrder;
 
-    if(false == OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank | DriverOrder::connect ) ) { return; }
+    if(false == OrderCurrentGet().HasAny( shunt | looseShunt | obeyTrain | bank | connect ) ) { return; }
     // odjechać sam może tylko jeśli jest w trybie jazdy
     // automatyczne ruszanie po odstaniu albo spod SBL
     if( VelSignal == 0.0
      && WaitingTime > 0.0
      && occupied->RunningTrack.Velmax != 0.0 ) {
         // jeśli stoi, a upłynął czas oczekiwania i tor ma niezerową prędkość
-        if( OrderCurrentGet() & (DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank)
+        if( OrderCurrentGet() & (shunt | looseShunt | obeyTrain | bank)
          && drivingFlags.stopHere ) {
             // zakaz ruszania z miejsca bez otrzymania wolnej drogi
             WaitingTime = -WaitingExpireTime;

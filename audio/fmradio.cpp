@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <numbers>
+
 namespace audio
 {
 
@@ -46,7 +48,7 @@ auto const EU07_FMRADIO_LIMITERKNEE{0.9f}; // output level above which the peaks
 // gain of the emitter with the volume knob turned all the way up. regular cab sounds are short and loud,
 // while a broadcast played at nominal gain gets lost in the noise of a running vehicle
 auto const EU07_FMRADIO_LOUDNESS{3.f};
-auto const EU07_FMRADIO_PI{3.14159265358979f};
+auto const EU07_FMRADIO_PI{std::numbers::pi_v<float>};
 
 std::string trim(std::string const &Text)
 {
@@ -57,6 +59,17 @@ std::string trim(std::string const &Text)
 	}
 	auto const last{Text.find_last_not_of(" \t\r\n")};
 	return Text.substr(first, last - first + 1);
+}
+
+// moves the two most recent samples of station audio on, by the whole samples the phase has passed
+void advanceInput(double &Phase, std::array<std::int16_t, 2> &Samples, std::vector<std::int16_t> const &Input, std::size_t &Index)
+{
+	while (Phase >= 1.0)
+	{
+		Samples[0] = Samples[1];
+		Samples[1] = (Index < Input.size() ? Input[Index++] : 0);
+		Phase -= 1.0;
+	}
 }
 
 } // namespace
@@ -299,17 +312,14 @@ void fm_radio::setup_speaker(fmradio_type const Type)
 	}
 }
 
-// fills the staging area with next piece of the receiver output
-void fm_radio::generate_chunk(control_block const &Control, std::size_t const Samplecount)
+// strength of the station signal at the frequency the tuning knob is at, 0-1. marks the moment the receiver locks on a station or loses it
+float fm_radio::tuneCarrier(float const frequency)
 {
-	m_chunk.assign(Samplecount, 0);
-	m_mix.resize(Samplecount);
-
 	// strength of the station signal at the current position of the tuning knob. it drops with the distance from the station frequency
 	auto carrier{0.f};
 	if (m_candidate != -1)
 	{
-		auto const distance{std::abs(m_stations[m_candidate].frequency - Control.frequency)};
+		auto const distance{std::abs(m_stations[m_candidate].frequency - frequency)};
 		auto const detune{std::clamp((distance - EU07_FMRADIO_CLEANRANGE) / (EU07_FMRADIO_CAPTURERANGE - EU07_FMRADIO_CLEANRANGE), 0.f, 1.f)};
 		carrier = 1.f - detune * detune * (3.f - 2.f * detune);
 	}
@@ -322,7 +332,12 @@ void fm_radio::generate_chunk(control_block const &Control, std::size_t const Sa
 		m_locked = locked;
 		m_thumpposition = 0;
 	}
+	return carrier;
+}
 
+// puts the audio of the station into the staging area. returns: quality of the station audio, 0 while there is none
+float fm_radio::receiveStation(float const carrier, std::size_t const samplecount)
+{
 	// station audio
 	// NOTE: it's available only if we're connected with the station at the knob, the connection may be still in progress or kept with another station
 	auto reception{0.f};
@@ -337,33 +352,33 @@ void fm_radio::generate_chunk(control_block const &Control, std::size_t const Sa
 		{
 			// station audio is converted to our sample rate with linear interpolation, which is plenty for a radio speaker
 			auto const step{static_cast<double>(streamrate) / EU07_FMRADIO_SAMPLERATE};
-			m_input.assign(static_cast<std::size_t>(m_inputphase + step * Samplecount), 0);
+			m_input.assign(static_cast<std::size_t>(m_inputphase + step * samplecount), 0);
 			if (m_stream.read(m_input.data(), m_input.size()) < m_input.size())
 			{
 				// we ran out of data. the missing part of the chunk is already silent, and the station is put on hold until the reserve is rebuilt
 				m_buffering = true;
 			}
 			std::size_t inputindex{0};
-			for (std::size_t index{0}; index < Samplecount; ++index)
+			for (std::size_t index{0}; index < samplecount; ++index)
 			{
 				m_inputphase += step;
-				while (m_inputphase >= 1.0)
-				{
-					m_inputsamples[0] = m_inputsamples[1];
-					m_inputsamples[1] = (inputindex < m_input.size() ? m_input[inputindex++] : 0);
-					m_inputphase -= 1.0;
-				}
+				advanceInput(m_inputphase, m_inputsamples, m_input, inputindex);
 				m_chunk[index] = static_cast<std::int16_t>(m_inputsamples[0] + (m_inputsamples[1] - m_inputsamples[0]) * m_inputphase);
 			}
 			reception = carrier;
 		}
 	}
+	return reception;
+}
 
+// mixes the station audio in the staging area with the noise and the crackle
+void fm_radio::mixChunk(float const reception, float const carrier, std::size_t const samplecount)
+{
 	// mix of the station, the noise and the crackle
-	auto const receptionstep{(reception - m_reception) / static_cast<float>(Samplecount)};
-	auto const carrierstep{(carrier - m_carrier) / static_cast<float>(Samplecount)};
+	auto const receptionstep{(reception - m_reception) / static_cast<float>(samplecount)};
+	auto const carrierstep{(carrier - m_carrier) / static_cast<float>(samplecount)};
 	auto const cracklelength{static_cast<int>(EU07_FMRADIO_CRACKLELENGTH * EU07_FMRADIO_SAMPLERATE)};
-	for (std::size_t index{0}; index < Samplecount; ++index)
+	for (std::size_t index{0}; index < samplecount; ++index)
 	{
 		// NOTE: the clamps matter, accumulated rounding errors can push the values slightly below zero and the square root further down wouldn't like it
 		m_reception = std::clamp(m_reception + receptionstep, 0.f, 1.f);
@@ -400,37 +415,41 @@ void fm_radio::generate_chunk(control_block const &Control, std::size_t const Sa
 	}
 	m_reception = reception;
 	m_carrier = carrier;
+}
 
-	// speaker
-	if (false == Global.fmradio_cleansound)
+// passes the mix through the amplifier and the speaker of the receiver
+void fm_radio::applySpeaker(fmradio_type const type)
+{
+	if (m_speaker.empty() || m_speakertype != type)
 	{
-		if (m_speaker.empty() || m_speakertype != Control.type)
-		{
-			setup_speaker(Control.type);
-		}
-		for (auto &sample : m_mix)
-		{
-			// amplifier, with soft saturation
-			sample = std::tanh(sample * EU07_FMRADIO_HEADROOM * m_speakerdrive);
-			for (auto &filter : m_speaker)
-			{
-				sample = filter.process(sample);
-			}
-			sample *= m_speakergain;
-		}
-		// safety net, an invalid value stuck in a filter would silence the receiver for good
+		setup_speaker(type);
+	}
+	for (auto &sample : m_mix)
+	{
+		// amplifier, with soft saturation
+		sample = std::tanh(sample * EU07_FMRADIO_HEADROOM * m_speakerdrive);
 		for (auto &filter : m_speaker)
 		{
-			if (false == std::isfinite(filter.z1) || false == std::isfinite(filter.z2))
-			{
-				filter.z1 = 0.f;
-				filter.z2 = 0.f;
-				std::fill(std::begin(m_mix), std::end(m_mix), 0.f);
-			}
+			sample = filter.process(sample);
+		}
+		sample *= m_speakergain;
+	}
+	// safety net, an invalid value stuck in a filter would silence the receiver for good
+	for (auto &filter : m_speaker)
+	{
+		if (false == std::isfinite(filter.z1) || false == std::isfinite(filter.z2))
+		{
+			filter.z1 = 0.f;
+			filter.z2 = 0.f;
+			std::fill(std::begin(m_mix), std::end(m_mix), 0.f);
 		}
 	}
+}
 
-	for (std::size_t index{0}; index < Samplecount; ++index)
+// puts the mix into the staging area as samples, its peaks rounded off
+void fm_radio::limitChunk(std::size_t const samplecount)
+{
+	for (std::size_t index{0}; index < samplecount; ++index)
 	{
 		// peaks which still go over the top are rounded off, as hard clipping sounds much worse
 		auto sample{m_mix[index]};
@@ -442,6 +461,25 @@ void fm_radio::generate_chunk(control_block const &Control, std::size_t const Sa
 		}
 		m_chunk[index] = static_cast<std::int16_t>(sample * 32767.f);
 	}
+}
+
+// fills the staging area with next piece of the receiver output
+void fm_radio::generate_chunk(control_block const &Control, std::size_t const Samplecount)
+{
+	m_chunk.assign(Samplecount, 0);
+	m_mix.resize(Samplecount);
+
+	auto const carrier{tuneCarrier(Control.frequency)};
+	auto const reception{receiveStation(carrier, Samplecount)};
+	mixChunk(reception, carrier, Samplecount);
+
+	// speaker
+	if (false == Global.fmradio_cleansound)
+	{
+		applySpeaker(Control.type);
+	}
+
+	limitChunk(Samplecount);
 }
 
 // updates state of the receiver. expects active audio context

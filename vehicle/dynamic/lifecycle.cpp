@@ -70,7 +70,6 @@ GetSubmodelFromName( TModel3d * const Model, std::string const Name ) {
 
 TDynamicObject::TDynamicObject() {
     modelShake = glm::dvec3(0, 0, 0);
-//    fTrackBlock = 10000.0; // brak przeszkody na drodze
     btnOn = false;
     vUp = vWorldUp;
     vFront = vWorldFront;
@@ -82,8 +81,6 @@ TDynamicObject::TDynamicObject() {
     // McZapkie-270202
     Controller = AIdriver;
     bDisplayCab = false; // 030303
-//    NextConnected = PrevConnected = NULL;
-//    NextConnectedNo = PrevConnectedNo = 2; // ABu: Numery sprzegow. 2=nie podłączony
     bEnabled = true;
     MyTrack = nullptr;
     // McZapkie-260202
@@ -91,18 +88,15 @@ TDynamicObject::TDynamicObject() {
     dWheelAngle[1] = 0.0;
     dWheelAngle[2] = 0.0;
     // Winger 160204 - pantografy
-    // PantVolume = 3.5;
     NoVoltTime = 0;
     mdModel = nullptr;
     mdKabina = nullptr;
-    // smWiazary[0]=smWiazary[1]=NULL;
     smWahacze[0] = smWahacze[1] = smWahacze[2] = smWahacze[3] = nullptr;
     fWahaczeAmp = 0;
     smBrakeMode = nullptr;
     smLoadMode = nullptr;
     mdLoad = nullptr;
     mdLowPolyInt = nullptr;
-    //smMechanik0 = smMechanik1 = NULL;
     smBuforLewy[0] = smBuforLewy[1] = nullptr;
     smBuforPrawy[0] = smBuforPrawy[1] = nullptr;
     smBogie[0] = smBogie[1] = nullptr;
@@ -167,6 +161,11 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 		Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
 		break;
 	}
+	// put on the track anew: the axles ran over the switches on the way to their places, not the train
+	Axle0.TakeFacingEntry();
+	Axle1.TakeFacingEntry();
+	m_forkbogies = {};
+	m_forkends = {};
 	// the stretches the criteria of derailment held over were on the track the vehicle left (consistteleport)
 	physics->derailment_monitor.reset();
 	physics->SetDerailmentDistance(0.0);
@@ -223,17 +222,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     if (DriverType == "1") // od przodu składu
         Cab = 1; // iDirection?1:-1; //iDirection=1 gdy normalnie, =0 odwrotnie
     else if (DriverType == "2") // od tyłu składu
-        Cab = -1; // iDirection?-1:1;
-/*
-    // NOTE: leave passenger in the middle section, this is most likely to be 'passenger' section in MU trains
-    else if (DriverType == "p")
-    {
-        if (Random(6) < 3)
-            Cab = 1;
-        else
-            Cab = -1; // losowy przydział kabiny
-    }
-*/
+        Cab = -1;
+    // NOTE: DriverType "p" leaves the passenger in the middle section, most likely the 'passenger' section in MU trains
     // utworzenie parametrów fizyki
     physics = new physics::Vehicle(iDirection ? fVel : -fVel, Type_Name, asName, Cab);
     // the vehicle carries on with the odometer state of its earlier sessions (eu07/maszyna#72)
@@ -275,15 +265,13 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         // engage independent brake if applicable, if the vehicle is to be on standby
         // NOTE: with more than one driver in the consist this is likely to go awery, since all but one will be sent to sleep
         // TBD, TODO: have the virtual helper release independent brakes during consist check?
-        if( DriverType != "" ) {
-            if( physics->brakes.config.localKind != TLocalBrake::ManualBrake ) {
-                if( fVel < 1.0 ) {
-                    physics->IncLocalBrakeLevel( LocalBrakePosNo );
-					if ( physics->EIMCtrlEmergency() ) {
-						physics->DecLocalBrakeLevel(1);
-					}
-                }
-            }
+        if( DriverType != ""
+         && physics->brakes.config.localKind != TLocalBrake::ManualBrake
+         && fVel < 1.0 ) {
+            physics->IncLocalBrakeLevel( LocalBrakePosNo );
+			if ( physics->EIMCtrlEmergency() ) {
+				physics->DecLocalBrakeLevel(1);
+			}
         }
     }
     else
@@ -301,7 +289,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     while (kropka != std::string::npos) // jesli sa kropki jeszcze
     {
         size_t dlugosc = MoreParams.length();
-        ActPar = ToUpper(MoreParams.substr(0, kropka)); // pierwszy parametr;
+        ActPar = ToUpper(MoreParams.substr(0, kropka)); // pierwszy parametr
         MoreParams = MoreParams.substr(kropka + 1, dlugosc - kropka); // reszta do dalszej obrobki
         kropka = MoreParams.find(".");
 
@@ -352,13 +340,11 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 physics->air.Fill(0.0);
             }
 
-            if ( contains( ActPar, '1' ) ) // wylaczanie 10%
+            if ( contains( ActPar, '1' ) // wylaczanie 10%
+              && Random(10) < 1 ) // losowanie 1/10
             {
-                if (Random(10) < 1) // losowanie 1/10
-                {
-                    physics->brakes.distributor->ForceEmptiness();
-                    physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
-                }
+                physics->brakes.distributor->ForceEmptiness();
+                physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
             }
             if ( contains( ActPar, 'X') ) // agonalny wylaczanie 20%, usrednienie przekladni
             {
@@ -518,11 +504,6 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 }
             }
         } // load
-/*        else if (ActPar.substr(0, 1) == "") // tu mozna wpisac inny prefiks i inne rzeczy
-        {
-            // jakies inne prefiksy
-        }
-*/
     } // koniec while kropka
 
     if( hauled ) {
@@ -551,10 +532,10 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             // chodnikiem
             physics->SetOffsetTrackH(-0.5 * (Track->WidthTotal() - physics->Dim.W) + 0.05);
         iHornWarning = 0; // nie będzie trąbienia po podaniu zezwolenia na jazdę
-        if (fDist < 0.0) //-0.5*physics->Dim.L) //jeśli jest przesunięcie do tyłu
-            if (!Track->CurrentPrev()) // a nie ma tam odcinka i trzeba by coś
-                // wygenerować
-                fDist = -fDist; // to traktujemy, jakby przesunięcie było w drugą stronę
+        if (fDist < 0.0 //-0.5*physics->Dim.L) //jeśli jest przesunięcie do tyłu
+         && !Track->CurrentPrev()) // a nie ma tam odcinka i trzeba by coś
+            // wygenerować
+            fDist = -fDist; // to traktujemy, jakby przesunięcie było w drugą stronę
     }
 
     create_controller( DriverType, !TrainName.empty() );
@@ -565,9 +546,6 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     ShakeStateBefore = shake_state {};
 
     // McZapkie-250202
-/*
-    iAxles = std::min( physics->NAxles(), MaxAxles ); // ilość osi
-*/
     // wczytywanie z pliku nazwatypu.mmd, w tym model
     erase_extension( asReplacableSkin );
     LoadMMediaFile(Type_Name, asReplacableSkin);
@@ -741,12 +719,11 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist() * 0.5), false);
         Axle1.Init(Track, this, iDirection ? 1 : -1);
         Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist() * 0.5), false);
-        // Axle2.Init(Track,this,iDirection?1:-1);
-        // Axle2.Move((iDirection?fDist:-fDist)-(fAxleDistHalf-physics->ADist()*0.5),false);
-        // Axle3.Init(Track,this,iDirection?1:-1);
-        // Axle3.Move((iDirection?fDist:-fDist)+(fAxleDistHalf-physics->ADist()*0.5),false);
         break;
     }
+    // the axles ran over the switches on the way to their places, not the train
+    Axle0.TakeFacingEntry();
+    Axle1.TakeFacingEntry();
     // potrzebne do wyliczenia aktualnej pozycji; nie może być zero, bo nie przeliczy pozycji
     // teraz jeszcze trzeba przypisać pojazdy do nowego toru, bo przesuwanie początkowe osi nie
     // zrobiło tego
@@ -756,7 +733,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     physics->SetLoc({
         -vPosition.x,
          vPosition.z,
-         vPosition.y }); // normalnie przesuwa ComputeMovement() w Update()
+         vPosition.y }); // normalnie przesuwa metoda ComputeMovement w metodzie Update
     // ABuWozki 060504
     if (mdModel) // jeśli ma w czym szukać
     {

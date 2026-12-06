@@ -77,6 +77,89 @@ void mark(scene::layer_handle const Layer)
 	scene::Layers.mark(Layer, kMark, std::move(lines));
 }
 
+// reads the lines of the areas kept in the file of a layer, one after another
+struct AreaReader
+{
+	scene::layer_handle layer;
+	scene::layer_context const &context;
+	area entry;
+	bool open{false};
+
+	void readArea(std::istringstream &line)
+	{
+		entry = area{};
+		entry.layer = layer;
+		std::string seed;
+		std::string density;
+		std::string spacing;
+		std::string scale;
+		std::string rotation;
+		std::string rotationkind;
+		std::string ground;
+		std::string set;
+		std::string objects;
+		std::string label;
+		int groundvalue{1};
+		unsigned seedvalue{0};
+		line >> entry.id >> seed >> seedvalue >> density >> entry.density >> spacing >> entry.spacing >> scale >> entry.scale_min >> entry.scale_max;
+		line >> rotation >> rotationkind >> entry.rotation >> ground >> groundvalue >> set >> entry.set_kind >> entry.set_id >> objects >> entry.objects >> label;
+		open = (false == line.fail()) && (false == entry.id.empty()) && label == "label";
+		if (false == open)
+			return;
+		entry.seed = seedvalue;
+		entry.random_rotation = (rotationkind != "fixed");
+		entry.models_as_ground = (groundvalue != 0);
+		std::string rest;
+		std::getline(line, rest);
+		entry.label = trimmed(rest);
+	}
+
+	void readOutline(std::istringstream &line)
+	{
+		std::size_t count{0};
+		line >> count;
+		for (std::size_t i = 0; i < count && i < 100000; ++i)
+		{
+			glm::dvec3 point{0.0};
+			line >> point.x >> point.y >> point.z;
+			if (line.fail())
+				break;
+			entry.outline.push_back(context.to_world(point));
+		}
+	}
+
+	void readTemplate(std::istringstream &line)
+	{
+		std::string rest;
+		std::getline(line, rest);
+		rest = trimmed(rest);
+		if (false == rest.empty())
+			entry.templates.push_back(std::move(rest));
+	}
+
+	void readEnd()
+	{
+		open = false;
+		if (entry.outline.size() >= 3)
+			g_areas.push_back(std::move(entry));
+	}
+
+	void readLine(std::string const &text)
+	{
+		std::istringstream line{text};
+		std::string keyword;
+		line >> keyword;
+		if (keyword == "area")
+			readArea(line);
+		else if (keyword == "outline" && open)
+			readOutline(line);
+		else if (keyword == "template" && open)
+			readTemplate(line);
+		else if (keyword == "end" && open)
+			readEnd();
+	}
+};
+
 } // namespace
 
 void reset()
@@ -93,61 +176,9 @@ void load()
 	g_areas.clear();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
 	{
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		area entry;
-		bool open{false};
+		AreaReader reader{layer, scene::Layers.layer(layer).context_insert()};
 		for (auto const &text : scene::Layers.marked(layer, kMark))
-		{
-			std::istringstream line{text};
-			std::string keyword;
-			line >> keyword;
-			if (keyword == "area")
-			{
-				entry = area{};
-				entry.layer = layer;
-				std::string seed, density, spacing, scale, rotation, rotationkind, ground, set, objects, label;
-				int groundvalue{1};
-				unsigned seedvalue{0};
-				line >> entry.id >> seed >> seedvalue >> density >> entry.density >> spacing >> entry.spacing >> scale >> entry.scale_min >> entry.scale_max;
-				line >> rotation >> rotationkind >> entry.rotation >> ground >> groundvalue >> set >> entry.set_kind >> entry.set_id >> objects >> entry.objects >> label;
-				open = (false == line.fail()) && (false == entry.id.empty()) && label == "label";
-				if (false == open)
-					continue;
-				entry.seed = seedvalue;
-				entry.random_rotation = (rotationkind != "fixed");
-				entry.models_as_ground = (groundvalue != 0);
-				std::string rest;
-				std::getline(line, rest);
-				entry.label = trimmed(rest);
-			}
-			else if (keyword == "outline" && open)
-			{
-				std::size_t count{0};
-				line >> count;
-				for (std::size_t i = 0; i < count && i < 100000; ++i)
-				{
-					glm::dvec3 point{0.0};
-					line >> point.x >> point.y >> point.z;
-					if (line.fail())
-						break;
-					entry.outline.push_back(context.to_world(point));
-				}
-			}
-			else if (keyword == "template" && open)
-			{
-				std::string rest;
-				std::getline(line, rest);
-				rest = trimmed(rest);
-				if (false == rest.empty())
-					entry.templates.push_back(std::move(rest));
-			}
-			else if (keyword == "end" && open)
-			{
-				open = false;
-				if (entry.outline.size() >= 3)
-					g_areas.push_back(std::move(entry));
-			}
-		}
+			reader.readLine(text);
 	}
 	if (false == g_areas.empty())
 		WriteLog("Editor: " + std::to_string(g_areas.size()) + " filled area(s) read from the scenery", logtype::generic);
@@ -180,9 +211,8 @@ std::string next_id()
 void put(area Entry)
 {
 	load();
-	std::set<scene::layer_handle> layers{Entry.layer};
-	auto const existing{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Other) { return Other.id == Entry.id; })};
-	if (existing != g_areas.end())
+	std::set layers{Entry.layer};
+	if (auto const existing{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Other) { return Other.id == Entry.id; })}; existing != g_areas.end())
 	{
 		layers.insert(existing->layer);
 		*existing = std::move(Entry);
@@ -200,7 +230,7 @@ void forget(std::string const &Id)
 	for (auto const &entry : g_areas)
 		if (entry.id == Id)
 			layers.insert(entry.layer);
-	g_areas.erase(std::remove_if(g_areas.begin(), g_areas.end(), [&](area const &Entry) { return Entry.id == Id; }), g_areas.end());
+	std::erase_if(g_areas, [&](area const &Entry) { return Entry.id == Id; });
 	for (auto const layer : layers)
 		mark(layer);
 }

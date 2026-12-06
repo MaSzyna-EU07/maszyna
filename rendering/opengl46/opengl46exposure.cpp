@@ -67,7 +67,7 @@ void opengl46_exposure::init()
 	}
 }
 
-void opengl46_exposure::bind()
+void opengl46_exposure::bind() const
 {
 	m_exposure_ssbo->bind_base();
 }
@@ -78,9 +78,9 @@ std::unique_ptr<opengl46_exposure::bloom_chain> opengl46_exposure::make_bloom_ch
 	for (auto const &size : gfx::exposure_settings::bloom_sizes(Width, Height))
 	{
 		chain->sizes.push_back(size);
-		auto &texture{chain->down.emplace_back(std::make_unique<opengl_texture>())};
+		auto const &texture{chain->down.emplace_back(std::make_unique<opengl_texture>())};
 		texture->alloc_rendertarget(BLOOM_FORMAT, GL_RGB, size.x, size.y, 1, 1, GL_CLAMP_TO_EDGE);
-		auto &framebuffer{chain->down_fb.emplace_back(std::make_unique<gl::framebuffer>())};
+		auto const &framebuffer{chain->down_fb.emplace_back(std::make_unique<gl::framebuffer>())};
 		framebuffer->attach(*texture, GL_COLOR_ATTACHMENT0);
 		if (!framebuffer->is_complete())
 			return nullptr;
@@ -88,9 +88,9 @@ std::unique_ptr<opengl46_exposure::bloom_chain> opengl46_exposure::make_bloom_ch
 	for (std::size_t level = 0; level + 1 < chain->sizes.size(); ++level)
 	{
 		auto const &size{chain->sizes[level]};
-		auto &texture{chain->up.emplace_back(std::make_unique<opengl_texture>())};
+		auto const &texture{chain->up.emplace_back(std::make_unique<opengl_texture>())};
 		texture->alloc_rendertarget(BLOOM_FORMAT, GL_RGB, size.x, size.y, 1, 1, GL_CLAMP_TO_EDGE);
-		auto &framebuffer{chain->up_fb.emplace_back(std::make_unique<gl::framebuffer>())};
+		auto const &framebuffer{chain->up_fb.emplace_back(std::make_unique<gl::framebuffer>())};
 		framebuffer->attach(*texture, GL_COLOR_ATTACHMENT0);
 		if (!framebuffer->is_complete())
 			return nullptr;
@@ -175,7 +175,7 @@ std::string opengl46_exposure::info_times()
 	return text;
 }
 
-void opengl46_exposure::draw_debug_ui()
+void opengl46_exposure::draw_debug_ui() const
 {
 	gfx::exposure_settings::draw_debug_ui(m_readback_data);
 }

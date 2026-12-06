@@ -58,6 +58,52 @@ bool moths_fly()
 
 gfx::moths gfx::Moths;
 
+// a light point of the frame: the lamp met for the first time within the range is decided on, and gets a swarm if it's chosen
+void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Camera, unsigned int const Framestamp, double const Range)
+{
+	// the lamps of the scenery models, shining downwards (street and platform lamps; not the signals)
+	if ((Light.owner == nullptr) || (Light.part == nullptr) || (Light.direction.y > -0.5f))
+	{
+		return;
+	}
+	auto const key{std::make_pair(Light.owner, Light.part)};
+	auto lookup{m_lamps.find(key)};
+	if ((lookup != m_lamps.end()) && (glm::length(lookup->second.position - Light.position) > 0.5))
+	{
+		// another lamp in the place of the one met before (the editor took it away and put a new one)
+		lookup = m_lamps.end();
+		m_lamps.erase(key);
+	}
+	if (lookup == m_lamps.end())
+	{
+		if (glm::length(Light.position - Camera) > Range)
+		{
+			// decided when the lamp comes closer
+			return;
+		}
+		swarm entry;
+		entry.position = Light.position;
+		auto chosen{place_number(Light.position) < static_cast<double>(Global.moths_share)};
+		for (auto const &place : m_places)
+		{
+			if (glm::length(place - Light.position) < 1.0)
+			{
+				// the other light point of the same lamp has a swarm already
+				chosen = false;
+				break;
+			}
+		}
+		if (chosen)
+		{
+			entry.chosen = true;
+			m_places.emplace_back(Light.position);
+			++m_count;
+		}
+		lookup = m_lamps.emplace(key, entry).first;
+	}
+	lookup->second.seen = Framestamp;
+}
+
 void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dvec3 const &Camera, unsigned int const Framestamp)
 {
 	auto const flying{moths_fly() && (Global.moths_share > 0.f) && (Global.moths_range > 0.f)};
@@ -66,47 +112,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		auto const range{static_cast<double>(Global.moths_range)};
 		for (auto const &light : Lights)
 		{
-			// the lamps of the scenery models, shining downwards (street and platform lamps; not the signals)
-			if ((light.owner == nullptr) || (light.part == nullptr) || (light.direction.y > -0.5f))
-			{
-				continue;
-			}
-			auto const key{std::make_pair(light.owner, light.part)};
-			auto lookup{m_lamps.find(key)};
-			if ((lookup != m_lamps.end()) && (glm::length(lookup->second.position - light.position) > 0.5))
-			{
-				// another lamp in the place of the one met before (the editor took it away and put a new one)
-				lookup = m_lamps.end();
-				m_lamps.erase(key);
-			}
-			if (lookup == m_lamps.end())
-			{
-				if (glm::length(light.position - Camera) > range)
-				{
-					// decided when the lamp comes closer
-					continue;
-				}
-				swarm entry;
-				entry.position = light.position;
-				auto chosen{place_number(light.position) < static_cast<double>(Global.moths_share)};
-				for (auto const &place : m_places)
-				{
-					if (glm::length(place - light.position) < 1.0)
-					{
-						// the other light point of the same lamp has a swarm already
-						chosen = false;
-						break;
-					}
-				}
-				if (chosen)
-				{
-					entry.chosen = true;
-					m_places.emplace_back(light.position);
-					++m_count;
-				}
-				lookup = m_lamps.emplace(key, entry).first;
-			}
-			lookup->second.seen = Framestamp;
+			meetLamp(light, Camera, Framestamp, range);
 		}
 	}
 	// the swarms of the lamps lit in this frame are shown. a swarm shown before stays so while its lamp is out of the lights of the
@@ -138,5 +144,6 @@ void gfx::moths::reset()
 	m_lamps.clear();
 	m_places.clear();
 	drawnSwarms.clear();
-	m_count = m_shown = 0;
+	m_shown = 0;
+	m_count = m_shown;
 }

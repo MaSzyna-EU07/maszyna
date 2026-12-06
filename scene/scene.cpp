@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include "scene/sn_utils.h"
 #include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
@@ -26,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 
 #include <format>
 
@@ -462,7 +464,7 @@ basic_cell::insert( TAnimModel *Instance ) {
             }
             auto &bucket { m_instancebuckets_opaque[ key ] };
             bucket.instances.emplace_back( Instance );
-            bucket.records.clear();
+            bucket.cache->records.clear();
         }
     }
    // re-calculate cell bounding area, in case model extends outside the cell's boundaries
@@ -565,7 +567,7 @@ basic_cell::erase( TAnimModel *Instance ) {
             instances.erase(
                 std::remove( std::begin( instances ), std::end( instances ), Instance ),
                 std::end( instances ) );
-            bucket->second.records.clear();
+            bucket->second.cache->records.clear();
             if( instances.empty() ) {
                 bucket = m_instancebuckets_opaque.erase( bucket );
             }
@@ -1302,7 +1304,8 @@ basic_region::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, doubl
 bool
 basic_region::is_scene( std::string const &Scenariofile ) const {
 
-    auto const filename { region_file_name( Scenariofile ) };
+    // the file as it's named on the disk, the names the scenery includes come in lowercase
+    auto const filename { FileOnDisk( region_file_name( Scenariofile ) ) };
 
     if( false == FileExists( filename ) ) {
         return false;
@@ -1323,7 +1326,8 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
 void
 basic_region::serialize( std::string const &Scenariofile ) const {
 
-    auto const filename { region_file_name( Scenariofile ) };
+    // a file there in another case is written over, not joined by a second one next to it
+    auto const filename { FileOnDiskToWrite( region_file_name( Scenariofile ) ) };
 
     // the file is written under a temporary name and takes the final one only when complete, so a write cut short
     // (a crash, the process killed) leaves no partial file to be read on the next start
@@ -1359,7 +1363,8 @@ basic_region::serialize( std::string const &Scenariofile ) const {
 bool
 basic_region::deserialize( std::string const &Scenariofile ) {
 
-    auto const filename { region_file_name( Scenariofile ) };
+    // the file as it's named on the disk, the names the scenery includes come in lowercase
+    auto const filename { FileOnDisk( region_file_name( Scenariofile ) ) };
 
     if( false == FileExists( filename ) ) {
 		Global.file_binary_terrain_state = false;

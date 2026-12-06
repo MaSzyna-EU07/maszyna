@@ -87,6 +87,53 @@ std::uint32_t next_page_id() {
     return ++id;
 }
 
+// the page with room for the vertices and the indices of a bank, their parts taken from it; nullptr when no page has it
+opengl46_geometry_page *takePagePart( std::vector<std::unique_ptr<opengl46_geometry_page>> const &pages, std::size_t const vertexcount, std::size_t const indexcount, std::size_t &vertexoffset, std::size_t &indexoffset ) {
+    for( auto const &candidate : pages ) {
+        if( false == take_part( candidate->freevertices, vertexcount, vertexoffset ) ) { continue; }
+        if( false == take_part( candidate->freeindices, indexcount, indexoffset ) ) {
+            give_part( candidate->freevertices, vertexoffset, vertexcount );
+            continue;
+        }
+        return candidate.get();
+    }
+    return nullptr;
+}
+
+// a new page added to the pages, large enough for the vertices and the indices of a bank, their parts taken from it
+opengl46_geometry_page *makePage( std::vector<std::unique_ptr<opengl46_geometry_page>> &pages, std::size_t const vertexcount, std::size_t const indexcount, std::size_t &vertexoffset, std::size_t &indexoffset ) {
+    auto newpage { std::make_unique<opengl46_geometry_page>() };
+    newpage->id = next_page_id();
+    newpage->vertexcapacity = std::max( opengl46_geometry_page::VERTICES, vertexcount );
+    newpage->indexcapacity = std::max( opengl46_geometry_page::INDICES, indexcount );
+    newpage->vao.bind();
+    newpage->indices.allocate( gl::buffer::ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>( newpage->indexcapacity * sizeof( gfx::basic_index ) ), GL_STATIC_DRAW );
+    if( ::glGetError() == GL_OUT_OF_MEMORY ) {
+        ErrorLog( "openGL error: out of memory; failed to create a shared geometry index buffer" );
+        throw std::bad_alloc();
+    }
+    newpage->vao.setup_ebo( newpage->indices );
+    newpage->vertices.allocate( gl::buffer::ARRAY_BUFFER, static_cast<GLsizeiptr>( newpage->vertexcapacity * sizeof( gfx::basic_vertex ) ), GL_STATIC_DRAW );
+    if( ::glGetError() == GL_OUT_OF_MEMORY ) {
+        ErrorLog( "openGL error: out of memory; failed to create a shared geometry buffer" );
+        throw std::bad_alloc();
+    }
+    auto &vao { newpage->vao };
+    auto &buffer { newpage->vertices };
+    vao.setup_attrib( buffer, 0, 3, GL_FLOAT, sizeof( basic_vertex ), offsetof( basic_vertex, position ) );
+    // NOTE: normal and color streams share the data
+    vao.setup_attrib( buffer, 1, 3, GL_FLOAT, sizeof( basic_vertex ), offsetof( basic_vertex, normal ) );
+    vao.setup_attrib( buffer, 2, 2, GL_FLOAT, sizeof( basic_vertex ), offsetof( basic_vertex, texture ) );
+    vao.setup_attrib( buffer, 3, 4, GL_FLOAT, sizeof( basic_vertex ), offsetof( basic_vertex, tangent ) );
+    newpage->freevertices.emplace( 0, newpage->vertexcapacity );
+    newpage->freeindices.emplace( 0, newpage->indexcapacity );
+    take_part( newpage->freevertices, vertexcount, vertexoffset );
+    take_part( newpage->freeindices, indexcount, indexoffset );
+    auto *page { newpage.get() };
+    pages.emplace_back( std::move( newpage ) );
+    return page;
+}
+
 } // namespace
 
 // opengl vao/vbo-based variant of the geometry bank
@@ -125,9 +172,8 @@ void opengl46_vaogeometrybank::setup_buffer()
     // may be better to initiate upload earlier (during update phase) and trust this effort won't go to waste
     if( true == m_chunks.empty() ) { return; }
 
-    std::size_t
-        vertexcount{ 0 },
-        indexcount{ 0 };
+    std::size_t vertexcount{ 0 };
+    std::size_t indexcount{ 0 };
     auto chunkiterator = m_chunks.cbegin();
 	bool has_userdata{ false };
     for( auto &chunkrecord : m_chunkrecords ) {
@@ -149,48 +195,11 @@ void opengl46_vaogeometrybank::setup_buffer()
     if( Global.gfx_geometry_shared && ( false == has_userdata ) ) {
         // a part of the shared buffers: of a page with room for it, or of a new one
         auto &pages { geometry_pages() };
-        opengl46_geometry_page *page { nullptr };
         std::size_t vertexoffset { 0 };
         std::size_t indexoffset { 0 };
-        for( auto &candidate : pages ) {
-            if( false == take_part( candidate->freevertices, vertexcount, vertexoffset ) ) { continue; }
-            if( false == take_part( candidate->freeindices, indexcount, indexoffset ) ) {
-                give_part( candidate->freevertices, vertexoffset, vertexcount );
-                continue;
-            }
-            page = candidate.get();
-            break;
-        }
+        auto *page { takePagePart( pages, vertexcount, indexcount, vertexoffset, indexoffset ) };
         if( page == nullptr ) {
-            auto newpage { std::make_unique<opengl46_geometry_page>() };
-            newpage->id = next_page_id();
-            newpage->vertexcapacity = std::max( opengl46_geometry_page::VERTICES, vertexcount );
-            newpage->indexcapacity = std::max( opengl46_geometry_page::INDICES, indexcount );
-            newpage->vao.bind();
-            newpage->indices.allocate( gl::buffer::ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>( newpage->indexcapacity * sizeof( gfx::basic_index ) ), GL_STATIC_DRAW );
-            if( ::glGetError() == GL_OUT_OF_MEMORY ) {
-                ErrorLog( "openGL error: out of memory; failed to create a shared geometry index buffer" );
-                throw std::bad_alloc();
-            }
-            newpage->vao.setup_ebo( newpage->indices );
-            newpage->vertices.allocate( gl::buffer::ARRAY_BUFFER, static_cast<GLsizeiptr>( newpage->vertexcapacity * sizeof( gfx::basic_vertex ) ), GL_STATIC_DRAW );
-            if( ::glGetError() == GL_OUT_OF_MEMORY ) {
-                ErrorLog( "openGL error: out of memory; failed to create a shared geometry buffer" );
-                throw std::bad_alloc();
-            }
-            auto &vao { newpage->vao };
-            auto &buffer { newpage->vertices };
-            vao.setup_attrib( buffer, 0, 3, GL_FLOAT, sizeof( basic_vertex ), offsetof( basic_vertex, position ) );
-            // NOTE: normal and color streams share the data
-            vao.setup_attrib( buffer, 1, 3, GL_FLOAT, sizeof( basic_vertex ), offsetof( basic_vertex, normal ) );
-            vao.setup_attrib( buffer, 2, 2, GL_FLOAT, sizeof( basic_vertex ), offsetof( basic_vertex, texture ) );
-            vao.setup_attrib( buffer, 3, 4, GL_FLOAT, sizeof( basic_vertex ), offsetof( basic_vertex, tangent ) );
-            newpage->freevertices.emplace( 0, newpage->vertexcapacity );
-            newpage->freeindices.emplace( 0, newpage->indexcapacity );
-            take_part( newpage->freevertices, vertexcount, vertexoffset );
-            take_part( newpage->freeindices, indexcount, indexoffset );
-            page = newpage.get();
-            pages.emplace_back( std::move( newpage ) );
+            page = makePage( pages, vertexcount, indexcount, vertexoffset, indexoffset );
         }
         ++page->users;
         m_page = page;
@@ -258,7 +267,12 @@ opengl46_vaogeometrybank::shared_info() {
 
     auto const &pages { geometry_pages() };
     if( pages.empty() ) { return {}; }
-    std::size_t users { 0 }, vertices { 0 }, vertexcapacity { 0 }, indices { 0 }, indexcapacity { 0 }, parts { 0 };
+    std::size_t users { 0 };
+    std::size_t vertices { 0 };
+    std::size_t vertexcapacity { 0 };
+    std::size_t indices { 0 };
+    std::size_t indexcapacity { 0 };
+    std::size_t parts { 0 };
     for( auto const &page : pages ) {
         users += page->users;
         vertexcapacity += page->vertexcapacity;
@@ -351,9 +365,6 @@ opengl46_vaogeometrybank::draw_( gfx::geometry_handle const &Geometry, gfx::stre
         bind_vao();
         ::glDrawArrays( chunk.type, chunkrecord.vertex_offset, chunkrecord.vertex_count );
     }
-/*
-    m_vao->unbind();
-*/
     auto const vertexcount { ( chunkrecord.index_count > 0 ? chunkrecord.index_count : chunkrecord.vertex_count ) };
     switch( chunk.type ) {
         case GL_TRIANGLES:      { return vertexcount / 3; }
@@ -534,10 +545,8 @@ opengl46_vaogeometrybank::delete_buffer() {
         give_part( m_page->freeindices, m_pageindexoffset, m_pageindexcount );
         if( --m_page->users == 0 ) {
             auto &pages { geometry_pages() };
-            auto *const emptied { m_page };
-            pages.erase(
-                std::remove_if( std::begin( pages ), std::end( pages ), [ emptied ]( std::unique_ptr<opengl46_geometry_page> const &Page ) { return Page.get() == emptied; } ),
-                std::end( pages ) );
+            auto const *const emptied { m_page };
+            std::erase_if( pages, [ emptied ]( std::unique_ptr<opengl46_geometry_page> const &Page ) { return Page.get() == emptied; } );
         }
         m_page = nullptr;
         m_pagevertexoffset = m_pagevertexcount = m_pageindexoffset = m_pageindexcount = 0;

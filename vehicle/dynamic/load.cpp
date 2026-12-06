@@ -60,20 +60,6 @@ http://mozilla.org/MPL/2.0/.
 
 // initiates load change by specified amounts, with a platform on specified side
 void TDynamicObject::LoadExchange( int const Disembark, int const Embark, int const Platforms ) {
-/*
-    if( ( physics->Doors.open_control == control_t::passenger )
-     || ( physics->Doors.open_control == control_t::mixed ) ) {
-        // jeśli jedzie do tyłu, to drzwi otwiera odwrotnie
-        auto const lewe = ( DirectionGet() > 0 ) ? 1 : 2;
-        auto const prawe = 3 - lewe;
-        if( Platform & lewe ) {
-            physics->OperateDoors( VehicleSide::left, true, range_t::local );
-        }
-        if( Platform & prawe ) {
-            physics->OperateDoors( VehicleSide::right, true, range_t::local );
-        }
-    }
-*/
     if( Platforms == 0 ) { return; } // edge case, if there's no accessible platforms discard the request
 
     m_exchange.unload_count += Disembark;
@@ -117,6 +103,74 @@ float TDynamicObject::LoadExchangeSpeed() const {
     return exchangespeedfactor;
 }
 
+namespace {
+
+// the exchange isn't performed at optimal rate, or at all. try to open viable vehicle doors to speed it up
+void
+openDoorsForExchange( physics::Vehicle &vehicle, TDynamicObject::exchange_data const &exchange, int const direction ) {
+
+    using enum VehicleSide;
+    auto const lewe { direction > 0 ? 1 : 2 };
+    auto const prawe { 3 - lewe };
+    if( exchange.platforms & lewe
+     && false == (vehicle.Doors.instances[left].is_open || vehicle.Doors.instances[left].is_opening) ) {
+        // try to open left door
+        vehicle.OperateDoors( left, true, range_t::local );
+    }
+    if( exchange.platforms & prawe
+     && false == (vehicle.Doors.instances[right].is_open || vehicle.Doors.instances[right].is_opening) ) {
+        // try to open right door
+        vehicle.OperateDoors( right, true, range_t::local );
+    }
+}
+
+// the load taken off and then put on the vehicle, a step for each whole second of the exchange
+void
+exchangeLoad( TDynamicObject &vehicle, TDynamicObject::exchange_data &exchange, float const exchangespeed ) {
+
+    while( exchange.unload_count > 0.01
+        && exchange.time >= 1.0 ) {
+
+        exchange.time -= 1.0;
+        auto const exchangesize = std::min( exchange.unload_count, vehicle.physics->UnLoadSpeed * exchangespeed );
+        exchange.unload_count -= exchangesize;
+        vehicle.physics->UnloadStep( exchangesize );
+        vehicle.update_load_visibility();
+    }
+    if( exchange.unload_count < 0.01 ) {
+        // finish any potential unloading operation before adding new load
+        // don't load more than can fit
+        exchange.load_count = std::min( exchange.load_count, vehicle.physics->MaxLoad() - vehicle.physics->LoadAmount() );
+        while( exchange.load_count > 0.01
+            && exchange.time >= 1.0 ) {
+
+            exchange.time -= 1.0;
+            auto const exchangesize = std::min( exchange.load_count, vehicle.physics->LoadSpeed * exchangespeed );
+            exchange.load_count -= exchangesize;
+            vehicle.physics->LoadStep( exchangesize );
+            vehicle.update_load_visibility();
+        }
+    }
+}
+
+// if the exchange is completed (or canceled) close the door, if applicable
+void
+closeDoorsAfterExchange( physics::Vehicle &vehicle ) {
+
+    if( ( vehicle.Doors.close_control == control_t::passenger
+       || vehicle.Doors.close_control == control_t::mixed )
+     && ( vehicle.Vel > 2.0
+       || Random() < (
+              // remotely controlled door are more likely to be left open
+              vehicle.Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) ) {
+
+        vehicle.OperateDoors( VehicleSide::left, false, range_t::local );
+        vehicle.OperateDoors( VehicleSide::right, false, range_t::local );
+    }
+}
+
+} // namespace
+
 // update state of load exchange operation
 void TDynamicObject::update_exchange( double const Deltatime ) {
 
@@ -130,47 +184,13 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
         auto const exchangespeed { LoadExchangeSpeed() };
 
         if( exchangespeed < ( m_exchange.platforms == 3 ? 2.f : 1.f ) ) {
-            // the exchange isn't performed at optimal rate, or at all. try to open viable vehicle doors to speed it up
-            auto const lewe { DirectionGet() > 0 ? 1 : 2 };
-            auto const prawe { 3 - lewe };
-            if( m_exchange.platforms & lewe
-             && false == (physics->Doors.instances[VehicleSide::left].is_open || physics->Doors.instances[VehicleSide::left].is_opening) ) {
-                // try to open left door
-                physics->OperateDoors( VehicleSide::left, true, range_t::local );
-            }
-            if( m_exchange.platforms & prawe
-             && false == (physics->Doors.instances[VehicleSide::right].is_open || physics->Doors.instances[VehicleSide::right].is_opening) ) {
-                // try to open right door
-                physics->OperateDoors( VehicleSide::right, true, range_t::local );
-            }
+            openDoorsForExchange( *physics, m_exchange, DirectionGet() );
         }
 
         if( exchangespeed > 0.f ) {
 
             m_exchange.time += Deltatime;
-            while( m_exchange.unload_count > 0.01
-                && m_exchange.time >= 1.0 ) {
-
-                m_exchange.time -= 1.0;
-                auto const exchangesize = std::min( m_exchange.unload_count, physics->UnLoadSpeed * exchangespeed );
-                m_exchange.unload_count -= exchangesize;
-                physics->UnloadStep( exchangesize );
-                update_load_visibility();
-            }
-            if( m_exchange.unload_count < 0.01 ) {
-                // finish any potential unloading operation before adding new load
-                // don't load more than can fit
-                m_exchange.load_count = std::min( m_exchange.load_count, physics->MaxLoad() - physics->LoadAmount() );
-                while( m_exchange.load_count > 0.01
-                    && m_exchange.time >= 1.0 ) {
-
-                    m_exchange.time -= 1.0;
-                    auto const exchangesize = std::min( m_exchange.load_count, physics->LoadSpeed * exchangespeed );
-                    m_exchange.load_count -= exchangesize;
-                    physics->LoadStep( exchangesize );
-                    update_load_visibility();
-                }
-            }
+            exchangeLoad( *this, m_exchange, exchangespeed );
         }
     }
 
@@ -184,19 +204,7 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
      && m_exchange.load_count < 0.01 ) {
 
         physics->FinishLoadExchange();
-        // if the exchange is completed (or canceled) close the door, if applicable
-        if( physics->Doors.close_control == control_t::passenger
-         || physics->Doors.close_control == control_t::mixed ) {
-
-            if( physics->Vel > 2.0
-             || Random() < (
-			                                                 // remotely controlled door are more likely to be left open
-			                                                 physics->Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) {
-
-                physics->OperateDoors( VehicleSide::left, false, range_t::local );
-                physics->OperateDoors( VehicleSide::right, false, range_t::local );
-            }
-        }
+        closeDoorsAfterExchange( *physics );
         // if the vehicle was emptied potentially switch load visualization model
         if( physics->LoadAmount() == 0 ) {
             physics->AssignLoad( "" );

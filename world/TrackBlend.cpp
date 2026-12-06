@@ -87,7 +87,8 @@ int end_toward( TTrack const &Track, TTrack const *Other, glm::dvec3 const &Poin
             // the second path of a switch starts at p3, its p1 as well
             joined = joined || Track.SwitchExtension->pPrevs[ 1 ] == Other;
         }
-        glm::dvec3 point, inward;
+        glm::dvec3 point;
+        glm::dvec3 inward;
         if( false == joined || false == end_frame( Track, end, point, inward ) ) {
             continue;
         }
@@ -156,7 +157,8 @@ bool blends( TTrack const &Track, kind const Kind, int const End, TTrack const *
         return false;
     }
     auto const *other { neighbour( Track, End ) };
-    glm::dvec3 point, inward;
+    glm::dvec3 point;
+    glm::dvec3 inward;
     if( other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
         return false;
     }
@@ -183,24 +185,7 @@ bool blends( TTrack const &Track, kind const Kind, int const End, TTrack const *
 
 } // namespace
 
-void blending::weigh( gfx::vertex_array const &Vertices, gfx::userdata_array &Userdata ) const {
-
-    Userdata.resize( Vertices.size(), gfx::vertex_userdata { glm::vec4 { 0.f } } );
-    for( std::size_t index = 0; index < Vertices.size(); ++index ) {
-        glm::dvec3 const position { Vertices[ index ].position };
-        auto &data { Userdata[ index ].data };
-        for( int end = 0; end < 3; ++end ) {
-            auto const &blend { ends[ end ] };
-            auto value { none_mark };
-            if( blend.active ) {
-                // measured along the line of the end, so both tracks give the vertices of their joint the same distance
-                auto const fraction { static_cast<float>( glm::dot( position - blend.point, blend.inward ) / blend.length ) };
-                value = ( blend.peak < 1.f ? fraction : single_mark - fraction );
-            }
-            data[ 1 + end ] = value;
-        }
-    }
-}
+// blending::weigh() is in TrackBlendWeigh.cpp, engine-free, so the unit tests reach it
 
 blending setup( TTrack const &Track, kind const Kind ) {
 

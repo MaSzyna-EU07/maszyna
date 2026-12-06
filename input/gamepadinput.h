@@ -28,32 +28,6 @@ public:
 
 private:
 // types
-/*
-    enum gamepad_button {
-        a,
-        b,
-        x,
-        y,
-        left_shoulder,
-        right_shoulder,
-        back,
-        start,
-        left_sticker,
-        right_sticker,
-        dpad_up,
-        dpad_right,
-        dpad_down,
-        dpad_left
-    };
-    enum gamepad_axes {
-        leftstick_x,
-        leftstick_y,
-        rightstick_x,
-        rightstick_y,
-        lefttrigger,
-        righttrigger
-    };
-*/
     enum class input_type {
         threestate, // two commands, mapped to positive and negative axis value respectively; press and release events on state change
         impulse, // one command; press event when set, release when cleared

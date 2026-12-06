@@ -44,6 +44,7 @@ TEST_CASE("compartment lights: the lights need low voltage power and the switch"
 }
 
 TEST_CASE("compartment lights: the off switch turns the lights off, the on switch back on") {
+	using enum range_t;
 	vehicle car{definition::fiz("elf_v1/21we-a")};
 	car->lowVoltage.Set110vAvailableForTest(true);
 
@@ -51,16 +52,16 @@ TEST_CASE("compartment lights: the off switch turns the lights off, the on switc
 	CHECK_FALSE(car->CompartmentLights.is_active); // manual start: off until switched on
 
 	// push buttons: the on button latches the lights, they stay on once it is released
-	car->CompartmentLightsSwitch(true, range_t::local);
+	car->CompartmentLightsSwitch(true, local);
 	lights_check(car);
-	car->CompartmentLightsSwitch(false, range_t::local);
+	car->CompartmentLightsSwitch(false, local);
 	lights_check(car);
 	CHECK(car->CompartmentLights.is_active);
 
-	car->CompartmentLightsSwitchOff(true, range_t::local);
+	car->CompartmentLightsSwitchOff(true, local);
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active);
-	car->CompartmentLightsSwitchOff(false, range_t::local);
+	car->CompartmentLightsSwitchOff(false, local);
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active); // still off once the off button is released
 }

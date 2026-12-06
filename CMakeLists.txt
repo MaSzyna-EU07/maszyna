@@ -58,6 +58,7 @@ file(GLOB HEADERS "*.h"
 "Console/*.h"
 "physics/*.h"
 "physics/components/*.h"
+"physics/steam/*.h"
 "gl/*.h"
 "network/*.h"
 "vr/*.h"
@@ -110,7 +111,14 @@ option(WITH_OPENVR "Compile with OpenVR" OFF)
 option(WITH_ZMQ "Compile with cppzmq" OFF)
 option(WITH_CRASHPAD "Compile with crashpad" OFF)
 option(WITH_DISCORD_RPC "Compile with DISCORD RICH PRESENCE" ON)
-option(USE_LTO "Use link-time optimization" OFF)
+# link-time optimization of the Release build, on by default with MSVC (/GL, /LTCG): MSVC doesn't inline the small getters
+# and the brake valves' virtuals across files without it; the link of the game takes some 3.5 minutes longer
+if(MSVC)
+	set(USE_LTO_DEFAULT ON)
+else()
+	set(USE_LTO_DEFAULT OFF)
+endif()
+option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
@@ -133,7 +141,6 @@ set(SOURCES
 "model/ktx2.cpp"
 "utilities/Timer.cpp"
 "utilities/asciiname.cpp"
-"utilities/workerpool.cpp"
 "utilities/memorystats.cpp"
 "world/Track.cpp"
 "world/TrackSleepers.cpp"
@@ -156,7 +163,10 @@ set(SOURCES
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
 "world/Sweep.cpp"
+"world/Fouling.cpp"
 "world/RoadPoint.cpp"
+"world/powerline_node.cpp"
+"world/powerline_pole.cpp"
 "world/Traction.cpp"
 "world/catenary_solver.cpp"
 "world/catenary_network.cpp"
@@ -211,6 +221,9 @@ set(SOURCES
 "application/driverhints.cpp"
 "vehicle/dynamic/animations.cpp"
 "vehicle/dynamic/consist.cpp"
+"vehicle/dynamic/flankzones.cpp"
+"vehicle/dynamic/bufferstop.cpp"
+"world/bufferstops.cpp"
 "vehicle/dynamic/couplers.cpp"
 "vehicle/dynamic/destinations.cpp"
 "vehicle/dynamic/lifecycle.cpp"
@@ -226,6 +239,7 @@ set(SOURCES
 "vehicle/dynamic/visual.cpp"
 "EU07.cpp"
 "export_e3d_standalone.cpp"
+"model/e4d/e4d_convert.cpp"
 "export_btf_standalone.cpp"
 "nodebank_previews_standalone.cpp"
 "world/Event.cpp"
@@ -237,6 +251,7 @@ set(SOURCES
 "utilities/crashdump.cpp"
 "utilities/crashdump_writer.cpp"
 "model/MdlMngr.cpp"
+"model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
 "model/Model3d.cpp"
 "world/mtable.cpp"
@@ -269,10 +284,12 @@ set(SOURCES
 "scene/scene.cpp"
 "scene/scenenode.cpp"
 "simulation/simulation.cpp"
+"simulation/scenerystations.cpp"
 "simulation/blackboxrecorder.cpp"
 "model/vertex.cpp"
 "audio/audio.cpp"
 "audio/audiorenderer.cpp"
+"audio/railsinging.cpp"
 "audio/radiostream.cpp"
 "audio/fmradio.cpp"
 "utilities/motiontelemetry.cpp"
@@ -281,10 +298,14 @@ set(SOURCES
 "application/application.cpp"
 "simulation/simulationtime.cpp"
 "simulation/simulationtest.cpp"
+"simulation/simulationsnapshotworld.cpp"
+"simulation/simulationsnapshotvehicle.cpp"
+"simulation/simulationsnapshotdriver.cpp"
 "scene/sceneeditor.cpp"
 "rendering/screenshot.cpp"
 "input/driverkeyboardinput.cpp"
 "application/drivermode.cpp"
+"simulation/renderposes.cpp"
 "application/consistviews.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
@@ -297,8 +318,8 @@ set(SOURCES
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
-"editor/editorFouling.cpp"
 "editor/editorRoad.cpp"
+"editor/editorRoadGrade.cpp"
 "editor/editorAlignment.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
@@ -318,6 +339,7 @@ set(SOURCES
 "editor/editorGauge.cpp"
 "editor/editorInfra.cpp"
 "editor/editorTerrainStreamer.cpp"
+"editor/editorScatter.cpp"
 "editor/editorOrthophoto.cpp"
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
@@ -344,6 +366,7 @@ set(SOURCES
 "application/editormodetrackux.cpp"
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
+"application/editormoderoadprofile.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
 "application/editormodegauge.cpp"
@@ -358,6 +381,7 @@ set(SOURCES
 "application/editormodelineside.cpp"
 "application/editormodevehicle.cpp"
 "application/editormodeselection.cpp"
+"application/editormodebrush.cpp"
 "application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
@@ -418,7 +442,6 @@ set(SOURCES
 
 "${DEPS_DIR}/glad/src/glad.c"
 "${DEPS_DIR}/dds-ktx/src/dds-ktx.c"
-"${DEPS_DIR}/zstd/zstd.c"
 
 "gl/shader.cpp"
 "gl/vao.cpp"
@@ -795,10 +818,13 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
+"audio/railsingingmodel.cpp"
 "physics/friction.cpp"
 "physics/brakes.cpp"
 "physics/vehiclecommand.cpp"
+"simulation/fixedstep.cpp"
 "physics/components/body.cpp"
 "physics/components/drive.cpp"
 "physics/components/cab.cpp"
@@ -813,32 +839,50 @@ set(CORE_SOURCES
 "physics/components/fizsections.cpp"
 "physics/components/pneumatics.cpp"
 "physics/components/securitysystem.cpp"
+"physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
 "physics/couplerphysics.cpp"
 "physics/consistbraking.cpp"
 "physics/derailment.cpp"
 "physics/collision.cpp"
+"physics/bufferstop.cpp"
+"physics/components/bufferstops.cpp"
+"physics/jointjolt.cpp"
 "vehicle/derailmotion.cpp"
+"vehicle/flankcontact.cpp"
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
+"world/switchfork.cpp"
 "physics/oerlikonest.cpp"
+"physics/steam/properties.cpp"
+"physics/steam/valve_gear.cpp"
+"physics/steam/engine.cpp"
+"physics/steam/boiler.cpp"
+"physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
 "utilities/utilities.cpp"
+"utilities/workerpool.cpp"
 "utilities/hardwareinfo.cpp"
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
+"scene/scenerytext.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
+# which glyphs the fonts of the interface get with the language
+"application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"
 "scripting/scriptscreendrawing.cpp"
 "simulation/simulationtestrules.cpp"
+"simulation/simulationsnapshot.cpp"
+"simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"
 "vehicle/aiwire.cpp"
 "vehicle/blackbox.cpp"
+"vehicle/blackboxfile.cpp"
 "utilities/physicslog.cpp"
 "vehicle/enginestart.cpp"
 "vehicle/brakesetting.cpp"
@@ -856,17 +900,33 @@ set(CORE_SOURCES
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
 "vehicle/smoke.cpp"
+"vehicle/genset.cpp"
 "vehicle/odometer.cpp"
+"vehicle/cabdefinitions.cpp"
 "world/timetablestart.cpp"
 "vehicle/timetableservice.cpp"
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
 "world/stationnames.cpp"
+# the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
+"world/powerline_catalog.cpp"
+"world/powerline_profile.cpp"
+"world/powerline_span.cpp"
+"world/powerline_reader.cpp"
+"world/powerline_line.cpp"
+"world/powerline_model.cpp"
+"world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"
+# the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
+"model/e4d/e4d_io.cpp"
+"model/e4d/e4d_build.cpp"
+"model/e4d/e4d_dump.cpp"
+"model/t3dwriter.cpp"
+"${DEPS_DIR}/zstd/zstd.c"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
-target_link_libraries(eu07_core PUBLIC eu07_settings)
+target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
 set_target_properties(eu07_core PROPERTIES
 	ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	FOLDER "libraries")
@@ -915,7 +975,8 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	# /wd4996: disable "deprecation" warnings
 	# /wd4244: disable warnings for conversion with possible loss of data
 	# /wd5033: disable because it is all over Python headers
-	target_compile_options(eu07_settings INTERFACE /wd4996 /wd4244 /wd5033)
+	# the sources are UTF-8, and so are the texts the game shows: without it the literals of the files with a BOM came out in the code page of the build machine
+	target_compile_options(eu07_settings INTERFACE /utf-8 /wd4996 /wd4244 /wd5033)
 	set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "/LARGEADDRESSAWARE")
 endif()
 
@@ -947,7 +1008,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 endif()
 
 if (USE_LTO)
-	set_property(TARGET ${PROJECT_NAME} eu07_core PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+	set_property(TARGET ${PROJECT_NAME} eu07_core PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 
 if (WITH_OPENVR)
@@ -1087,6 +1148,11 @@ if (WITH_ZMQ)
 	target_link_libraries(eu07_settings INTERFACE ${cppzmq_LIBRARY})
 endif()
 
+# the data the code ships itself (the catalogue of the power lines) next to the program, where the game reads it
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/data"
+	VERBATIM)
+
 if (WIN32)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy -t $<TARGET_FILE_DIR:${PROJECT_NAME}> $<TARGET_RUNTIME_DLLS:${PROJECT_NAME}>
@@ -1195,8 +1261,10 @@ if(GENERATE_PDB)
         add_link_options(/DEBUG /MAP)
 
         # Ensure that the PCH is built with the correct runtime library for each configuration
-        set_target_properties(${PROJECT_NAME} eu07_core PROPERTIES
-            COMPILE_OPTIONS "$<$<CONFIG:Debug>:/MDd>$<$<CONFIG:Release>:/MD>")
+        # added to the options the targets have, not put in their place: setting COMPILE_OPTIONS dropped /utf-8 and the rest
+        foreach(target ${PROJECT_NAME} eu07_core)
+            target_compile_options(${target} PRIVATE "$<$<CONFIG:Debug>:/MDd>$<$<CONFIG:Release>:/MD>")
+        endforeach()
     else()
         # GCC/Clang (ensure -g is set for all configurations)
         add_compile_options(-g)
@@ -1266,6 +1334,44 @@ if (MSVC)
 	target_compile_options(eu07_starter PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
 	target_link_libraries(eu07_starter PRIVATE dbghelp version shell32 user32)
 	add_dependencies(${PROJECT_NAME} eu07_starter)
+endif()
+
+# the tree generator (world/trees): engine-free, so the unit tests and eu07_treegen use it as it is. a seed gives the same tree on
+# every compiler only if a*b+c is never contracted into one instruction, which GCC and Clang do by default where there's FMA.
+# its headers are read by the game as well, so it's built with the switches of GLM the game has (utilities/glmconfig.h) and for the
+# same instruction set, which GLM takes its own switches from: built otherwise it would bring a second body of each inline function
+# of GLM into the game
+add_library(eu07_trees STATIC
+	"world/trees/treespecies.cpp"
+	"world/trees/treespeciesbuiltin.cpp"
+	"world/trees/treeskeleton.cpp"
+	"world/trees/treemesh.cpp"
+	"world/trees/treeexport.cpp"
+	"world/trees/treepool.cpp"
+	"world/trees/treemodels.cpp"
+	"world/trees/treehabitat.cpp"
+	"world/trees/treetexture.cpp")
+target_include_directories(eu07_trees PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" ${GLM_INCLUDE_DIR})
+if (MSVC)
+	target_compile_options(eu07_trees PRIVATE /utf-8 /fp:precise)
+else()
+	target_compile_options(eu07_trees PRIVATE -ffp-contract=off)
+endif()
+if(EU07_AVX2_TARGET)
+	if (MSVC)
+		target_compile_options(eu07_trees PUBLIC /arch:AVX2)
+	else()
+		target_compile_options(eu07_trees PUBLIC -mavx2)
+	endif()
+endif()
+set_target_properties(eu07_trees PROPERTIES FOLDER "trees")
+
+# a tool of those who tune the species, not a part of the game: built where asked for (the builds of the CI ask)
+option(WITH_TREEGEN "Build eu07_treegen, which writes trees of the generator as .t3d models" OFF)
+if(WITH_TREEGEN)
+	add_executable(eu07_treegen "tools/treegen/treegen.cpp")
+	target_link_libraries(eu07_treegen PRIVATE eu07_trees)
+	set_target_properties(eu07_treegen PROPERTIES FOLDER "tools")
 endif()
 
 if(WITH_TESTS)

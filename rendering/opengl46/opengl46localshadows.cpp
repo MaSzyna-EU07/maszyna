@@ -171,7 +171,7 @@ void opengl46_local_shadows::init_programs()
 	set_layer(0);
 }
 
-void opengl46_local_shadows::set_near(float const Near)
+void opengl46_local_shadows::set_near(float const Near) const
 {
 	glProgramUniform1f(*m_program, NEAR_LOCATION, Near);
 	glProgramUniform1f(*m_alpha_program, NEAR_LOCATION, Near);
@@ -181,7 +181,7 @@ void opengl46_local_shadows::set_near(float const Near)
 		glProgramUniform1f(*m_alpha_multidraw_program, NEAR_LOCATION, Near);
 }
 
-void opengl46_local_shadows::set_layer(int const Layer)
+void opengl46_local_shadows::set_layer(int const Layer) const
 {
 	glProgramUniform1i(*m_program, LAYER_LOCATION, Layer);
 	glProgramUniform1i(*m_alpha_program, LAYER_LOCATION, Layer);
@@ -255,7 +255,7 @@ void opengl46_local_shadows::gpu_release_headlights()
 	m_headlightstexture = 0;
 }
 
-void opengl46_local_shadows::bind()
+void opengl46_local_shadows::bind() const
 {
 	glBindTextureUnit(gl::LOCAL_SHADOW_TEX, (m_texture != 0) ? m_texture : m_empty);
 	glBindTextureUnit(gl::LOCAL_SHADOW_LAMPS_TEX, (m_lampstexture != 0) ? m_lampstexture : m_empty);

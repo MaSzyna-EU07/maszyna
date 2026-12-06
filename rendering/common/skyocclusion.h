@@ -135,7 +135,9 @@ class sky_occlusion
 	// the triangle of the gathered scenery, x and z relative to the corner of its tile, y in the world; Down: it faces down
 	struct triangle
 	{
-		glm::vec3 a, b, c;
+		glm::vec3 a;
+		glm::vec3 b;
+		glm::vec3 c;
 		bool down;
 	};
 	// what the thread is asked to do
@@ -178,9 +180,10 @@ class sky_occlusion
 	// the triangles of the scenery over a tile
 	void gather(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<triangle> &Triangles);
 	void gather_model(TModel3d *Model, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
-	void gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
+	// SquareDistance: the level of detail taken is the one drawn this far away (squared metres), 0 the nearest
+	void gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles, float SquareDistance = 0.f);
 	// the points along the tracks with the tunnel flag within the reach of the mask of the tunnels of a tile (gfx_skyvisibility_tunnels)
-	void gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points);
+	void gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const;
 	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again
 	std::uint64_t signature(scene::basic_region *Region, glm::ivec2 const &Tile);
 	// the part of the signature made of the opaque instances of a cell: their places and whether they're shown
@@ -191,7 +194,7 @@ class sky_occlusion
 
 	// the thread
 	void work();
-	void rasterize(raster_job &Job);
+	void rasterize(raster_job const &Job);
 	void filter(int const Slot);
 	void occlude(int const Slot, tile_result &Result);
 	bool worker_slot_valid(glm::ivec2 const &Tile) const;
@@ -239,7 +242,10 @@ class sky_occlusion
 	bool m_workersun{true};
 	std::thread m_thread;
 	// the maps of the thread: the top and the ceiling as rasterized, and opened
-	std::vector<float> m_rawtop, m_rawceiling, m_top, m_ceiling;
+	std::vector<float> m_rawtop;
+	std::vector<float> m_rawceiling;
+	std::vector<float> m_top;
+	std::vector<float> m_ceiling;
 	// how much of the occlusion a texel keeps, 0..1, by its distance from the tracks with the tunnel flag (1 everywhere without
 	// m_tunnels)
 	std::vector<float> m_mask;

@@ -220,9 +220,12 @@ namespace gl
         // haze come back with the rain fallen since. (the moments the blades were at the ends of their sweep, which the pixel took
         // the one of by the way the blade went, gave the rain of a whole sweep back to the place a blade had just wiped)
         glm::vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+        // the wind swaying the trees of TreeGenX (tree_sway.glsl): xyz the wind in the world, m/s (none with treegenx.wind off), w
+        // the time, seconds, wrapped every trees::sway_period. the same in every pass of a frame
+        glm::vec4 tree_wind;
     };
 
-    static_assert(sizeof(scene_ubs) == 1008 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1024 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -263,7 +266,10 @@ namespace gl
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
         // low poly interiors of the vehicles (gl::scene_ubs::env_params)
         float cab_interior{0.f};
-        UBS_PAD(8);
+        // 1 while a tree of TreeGenX is drawn (TModel3d::sways()): its vertices sway in the wind by their userdata (tree_sway.glsl).
+        // a flag of the draw, not a mark in the vertices: the userdata of other geometry (the blending of the tracks) holds anything
+        float swaying{0.f};
+        UBS_PAD(4);
 
         void set_modelview(const glm::mat4 &mv)
         {
@@ -357,7 +363,7 @@ namespace gl
         // 1 if the shading takes the lights of a fragment from the list of its cluster (lights_count is not used then), 0 if not.
         // set per pass: the cluster grid exists only for the color pass of a perspective view
         uint32_t lights_clustered;
-        // scale of the directional part of the sky ambient light (sky_ssbo): the factor the ambient light of the object
+        // scale of the directional part of the sky ambient light (sky_ubo): the factor the ambient light of the object
         // is scaled with (tunnels), 0 where the ambient light is not the sky's (model previews)
         float sky_ambient_factor;
         // 1 if the shading reads rough reflections from the prefiltered environment map, 0 if from the mipmaps of the plain one
@@ -466,10 +472,13 @@ namespace gl
     static_assert(offsetof(cluster_counters, index_count) == 0, "bad layout of cluster_counters");
     static_assert(offsetof(cluster_counters, overflow_count) == 4, "bad layout of cluster_counters");
 
-    // binding points of the sky, exposure and atmosphere buffers: layout(binding = ...) in glsl_common
-    const GLuint SKY_SSBO_BINDING = 5;
+    // binding points of the sky, exposure and atmosphere buffers: layout(binding = ...) in glsl_common. the sky is a uniform
+    // block: 9 vec4 every fragment reads the same of, which keeps a storage buffer point free (see MAX_SSBO_BINDINGS). the
+    // result of the atmosphere is written by one compute pass only, which binds it right before its dispatch, so it shares
+    // a point with the other compute passes
+    const GLuint SKY_UBO_BINDING = 3;
     const GLuint EXPOSURE_SSBO_BINDING = 6;
-    const GLuint ATMOSPHERE_RESULT_SSBO_BINDING = 7;
+    const GLuint ATMOSPHERE_RESULT_SSBO_BINDING = 9;
     const GLuint ATMOSPHERE_UBO_BINDING = 4;
 
     // binding point of the per-instance modelview matrices of instanced draws (glsl: instance_ssbo, mat4 per instance).
@@ -479,7 +488,7 @@ namespace gl
     // number of coefficients of the spherical harmonics of order 2 (bands 0..2)
     const size_t SKY_SH_COEFFICIENTS = 9;
 
-    // layout std430: directional part of the sky ambient light (GLSL: sky_ssbo). the coefficients of the real spherical
+    // layout std140 and std430 alike: directional part of the sky ambient light (GLSL: sky_ubo). the coefficients of the real spherical
     // harmonics of the light a surface facing a world space direction gets, in units of light_data.ambient, without the
     // constant band (that one is light_data.ambient itself); rgb used, w is padding
     struct sky_data
@@ -487,15 +496,18 @@ namespace gl
         glm::vec4 ambient_sh[SKY_SH_COEFFICIENTS];
     };
 
-    // layout std430: the light of the lamps the occupied cab reflects, which lights the cab again (GLSL: cab_probe_ssbo, written by
-    // cabprobe_sh.comp from the probe of the cab): the coefficients of the real spherical harmonics of the light a surface facing a
+    // layout std140 and std430 alike: the light of the lamps the occupied cab reflects, which lights the cab again (GLSL:
+    // cab_probe_ubo, written by cabprobe_sh.comp from the probe of the cab as cab_probe_result_ssbo): the coefficients of the real spherical harmonics of the light a surface facing a
     // direction of the space of the probe gets, bands 0..2, in units of light_data.ambient; rgb used, w is padding
     struct cab_probe_data
     {
         glm::vec4 bounce_sh[SKY_SH_COEFFICIENTS];
     };
-    // binding point of the opengl renderer, bound with the colour passes
-    const GLuint CAB_PROBE_SSBO_BINDING = 17;
+    // binding points of the opengl renderer: the shading reads the buffer as a uniform block, bound with the colour passes;
+    // cabprobe_sh.comp writes it as a storage buffer, bound right before its dispatch, so it shares that point with the other
+    // compute passes
+    const GLuint CAB_PROBE_UBO_BINDING = 7;
+    const GLuint CAB_PROBE_SSBO_BINDING = 9;
     // the face of the level of the probe the spherical harmonics are taken from, at most, and the work group of cabprobe_sh.comp
     const size_t CAB_PROBE_SH_SIZE = 16;
     // the face of the level of the probe CAB_PROBE_MASK_TEX is a copy of, at most
@@ -743,10 +755,10 @@ namespace gl
     // the binding points of the opengl renderer: the storage of the water (read by the glasses, written by the passes), the block
     // of the step of the simulation (water_ubs) and the texture unit of the mask of the wipers the map is baked from. the storage
     // point is used by nothing else, bound with the colour passes
-    const GLuint WATER_SSBO_BINDING = 16;
+    const GLuint WATER_SSBO_BINDING = 5;
     // the drops and the rivulets of the cells of the glasses with rain (mat_rain_windscreen, rain_cells.comp, rain_cells.glsl): worked
     // out once a frame for every cell, so a glass only reads them. RAIN_CELLS_COUNT uvec4, as rain_cells.glsl lays them out
-    const GLuint RAIN_CELLS_SSBO_BINDING = 18;
+    const GLuint RAIN_CELLS_SSBO_BINDING = 7;
     const size_t RAIN_DROP_CELLS = 512;
     const size_t RAIN_RIV_CELLS = 128;
     const size_t RAIN_RIV_LAYERS = 5;
@@ -926,6 +938,21 @@ namespace gl
     static_assert(offsetof(shadow_fit_data, counts) == 32, "bad layout of shadow_fit_data");
     static_assert(offsetof(shadow_fit_data, bounds) == 48, "bad layout of shadow_fit_data");
     static_assert(sizeof(shadow_fit_data) == 48 + 32 * MAX_CASCADES, "bad size of shadow_fit_data");
+
+    // the storage buffer binding points the renderer may use: GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS of the drivers of integrated
+    // Intel graphics, which is 16. a shader with a point past it doesn't compile there, and the material falls back to pink. what
+    // the shading reads uniformly and is small goes into a uniform block instead (sky_ubo, cab_probe_ubo); a point a compute pass
+    // binds right before its dispatch is shared by such passes
+    const GLuint MAX_SSBO_BINDINGS = 16;
+    static_assert(std::max({LIGHT_SSBO_BINDING, CLUSTER_AABB_SSBO_BINDING, CLUSTER_RANGE_SSBO_BINDING, CLUSTER_INDEX_SSBO_BINDING,
+                            CLUSTER_COUNTER_SSBO_BINDING, EXPOSURE_SSBO_BINDING, ATMOSPHERE_RESULT_SSBO_BINDING, INSTANCE_SSBO_BINDING,
+                            CAB_PROBE_SSBO_BINDING, WEATHER_SCRATCH_SSBO_BINDING, INSTANCE_RECORD_SSBO_BINDING, INSTANCE_JOB_SSBO_BINDING,
+                            INSTANCE_GROUP_SSBO_BINDING, INSTANCE_LOD_SSBO_BINDING, INSTANCE_COUNTER_SSBO_BINDING, INSTANCE_OUTPUT_SSBO_BINDING,
+                            INSTANCE_COMMAND_SSBO_BINDING, MODEL_DRAW_SSBO_BINDING, SHADOW_FIT_SSBO_BINDING, PARTICLE_SSBO_BINDING,
+                            PARTICLE_SOURCE_SSBO_BINDING, PARTICLE_OWNER_SSBO_BINDING, PARTICLE_OUTPUT_SSBO_BINDING, PARTICLE_COMMAND_SSBO_BINDING,
+                            TIMBER_LOCAL_SSBO_BINDING, TIMBER_RANGE_SSBO_BINDING, TIMBER_OUTPUT_SSBO_BINDING, TIMBER_ORIGIN_SSBO_BINDING,
+                            WATER_SSBO_BINDING, RAIN_CELLS_SSBO_BINDING}) < MAX_SSBO_BINDINGS,
+                  "a storage buffer binding point past what integrated Intel graphics offer");
 
 #pragma pack(pop)
 }

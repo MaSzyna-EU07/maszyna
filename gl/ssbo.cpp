@@ -24,6 +24,11 @@ void gl::ssbo::bind_base() const
 	glBindBuffersBase(GL_SHADER_STORAGE_BUFFER, m_index, 1, *this);
 }
 
+void gl::ssbo::bind_uniform(GLuint const Index) const
+{
+	glBindBuffersBase(GL_UNIFORM_BUFFER, Index, 1, *this);
+}
+
 void gl::ssbo::resize(GLsizeiptr size)
 {
 	if (size == m_size)

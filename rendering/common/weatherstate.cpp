@@ -234,7 +234,8 @@ glm::vec3 weather_state::fog_jitter(bool const Temporal) const
 	// the cells are sampled at another point in every frame: along the depth in the Halton sequence of 2, across the view in
 	// those of 3 and 5 (fog_inject.comp moves the point of every cell by a value of its own)
 	auto const halton = [](int Index, int const Base) {
-		float value{0.f}, fraction{1.f};
+		float value{0.f};
+		float fraction{1.f};
 		for (; Index > 0; Index /= Base)
 		{
 			fraction /= static_cast<float>(Base);
@@ -300,8 +301,10 @@ bool weather_state::stars(float const Sunangle, double const Siderealtime, doubl
 	// the equatorial frame (z to the pole, x to the vernal equinox) to the sky of the observer (x west, y up, z north)
 	auto const theta{glm::radians(Siderealtime)};
 	auto const phi{glm::radians(Latitude)};
-	auto const st{static_cast<float>(std::sin(theta))}, ct{static_cast<float>(std::cos(theta))};
-	auto const sp{static_cast<float>(std::sin(phi))}, cp{static_cast<float>(std::cos(phi))};
+	auto const st{static_cast<float>(std::sin(theta))};
+	auto const ct{static_cast<float>(std::cos(theta))};
+	auto const sp{static_cast<float>(std::sin(phi))};
+	auto const cp{static_cast<float>(std::cos(phi))};
 	glm::mat3 equatorial;
 	equatorial[0] = glm::vec3{st, cp * ct, -sp * ct};
 	equatorial[1] = glm::vec3{-ct, cp * st, -sp * st};
@@ -317,8 +320,7 @@ void weather_state::draw_debug_ui()
 	char const *fogmodes[]{"analytic (along the ray, as the old fog)", "volumetric"};
 	ImGui::Combo("fog (gfx.fog)", &Global.gfx_fog, fogmodes, IM_ARRAYSIZE(fogmodes));
 	char const *levels[]{"low", "medium", "high", "ultra"};
-	auto fogquality{std::clamp(Global.gfx_fog_quality, 1, 4) - 1};
-	if (ImGui::Combo("fog volume quality (gfx.fog.quality)", &fogquality, levels, IM_ARRAYSIZE(levels)))
+	if (auto fogquality{std::clamp(Global.gfx_fog_quality, 1, 4) - 1}; ImGui::Combo("fog volume quality (gfx.fog.quality)", &fogquality, levels, IM_ARRAYSIZE(levels)))
 		Global.gfx_fog_quality = fogquality + 1;
 	ImGui::SliderFloat("fog volume depth, m (gfx.fog.range)", &Global.gfx_fog_range, 100.f, 10000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SliderFloat("lamps in the fog (gfx.fog.lights)", &Global.gfx_fog_lights, 0.f, 4.f);

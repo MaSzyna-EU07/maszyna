@@ -148,7 +148,7 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	dispatch_end();
 }
 
-void opengl46_instance_cull::bind_buffers()
+void opengl46_instance_cull::bind_buffers() const
 {
 	m_shared->records->bind_base();
 	m_jobs->bind_base();
@@ -209,7 +209,7 @@ void opengl46_instance_cull::fill_commands(std::vector<gl::instance_draw_command
 	gl::memory_barrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
 }
 
-void opengl46_instance_cull::bind_draw()
+void opengl46_instance_cull::bind_draw() const
 {
 	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, *m_commands);
 	// the way gl::ssbo binds, leaving the general binding point alone

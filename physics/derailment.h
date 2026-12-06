@@ -181,6 +181,8 @@ public:
 	bool update(bool Holds, double Distance, double Window = window);
 	double distance() const { return m_distance; }
 	void reset() { m_distance = 0.0; }
+	// the distance a snapshot kept (simulation/simulationsnapshot.h)
+	void restore(double Distance) { m_distance = Distance; }
 
 private:
 	double m_distance{0.0};
@@ -206,15 +208,20 @@ public:
 	// the step travelled the distance [m]; the condition at its end goes for the whole of it
 	verdict update(vehicle_state const &Vehicle, track_state const &Track, double Velocity, double Distance);
 	void reset();
+	// neither criterion held over any distance yet: a step of no distance then changes nothing of the monitor and derails
+	// nothing, whatever it would find (a stretch adds no distance, or is emptied when it is empty)
+	bool idle() const { return m_overturning.distance() == 0.0 && m_climbing.distance() == 0.0; }
 
 private:
 	stretch m_overturning;
 	stretch m_climbing;
 };
 
-// the friction of a derailed vehicle sliding along [-]: on its wheels on the sleepers and the ballast, or on its side
-inline constexpr double off_rails_friction{0.3};
-inline constexpr double overturned_friction{0.5};
+// the friction of a derailed vehicle sliding along [-]: on its wheels ploughing the sleepers and the ballast, or on its
+// side digging into the ground (GH#556: with 0.3 and 0.5 a train off the track at 130-150 km/h slid some 250 m, more than
+// a derailment on soil gives)
+inline constexpr double off_rails_friction{0.45};
+inline constexpr double overturned_friction{0.7};
 double sliding_friction(outcome Outcome);
 
 // the lowest speed [m/s] from the one the cant balances at which the flange of the leading axle climbs the rail (Y / Q
@@ -246,7 +253,10 @@ enum class reason : std::uint8_t {
 	track_gauge = 10, // the gauge of the track doesn't fit the vehicle
 	track_type = 11, // a track of another kind than the vehicle
 	trailed_switch = 12, // it trailed through a switch with a movable nose set the other way
-	other = 13 // something else derailed it: a SetDamage command of a scenery
+	other = 13, // something else derailed it: a SetDamage command of a scenery
+	run_through = 14, // it ran through a switch set the other way too fast (new, world/switchfork.h)
+	split_switch = 15, // running onto a switch run through before from its points it ran forked on the loose blades (new)
+	flank_collision = 16 // hit on the rails by the side or the corner of a vehicle on another track (physics.collisions new)
 };
 // the name of the cause in the log and the memory cell, e.g. "end_of_track"
 std::string_view reason_name(reason Reason);
