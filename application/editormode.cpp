@@ -59,6 +59,8 @@ extern char **environ;
 #include "rendering/renderer.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include "model/MdlMngr.h"
+#include "model/defaultskin.h"
 #include "world/Track.h"
 #include "utilities/Float3d.h"
 #include "scene/scene.h"
@@ -5915,6 +5917,44 @@ void editor_mode::display_cab(TDynamicObject *Vehicle)
 	Vehicle->bDisplayCab = true;
 }
 
+namespace
+{
+
+// whether the submodel, one after it or one under it is mapped with a replaceable texture (Map: -1 to -4)
+bool takes_skin(TSubModel *Submodel)
+{
+	for (auto *submodel{Submodel}; submodel != nullptr; submodel = submodel->NextGet())
+	{
+		if (auto const material{submodel->GetMaterial()}; ((material < 0) && (material >= -4)) || takes_skin(submodel->ChildGet()))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// the skin a model put in by the editor wears, so that a model which takes it from the line of the scenery isn't drawn without a
+// texture: one of the textures of its folder (default_skin::Guess()), none for a model which doesn't take one
+std::string skin_to_put(std::string const &File)
+{
+	auto *const model{TModelsManager::GetModel(File, false, true, 0, true)};
+	if ((model == nullptr) || (false == takes_skin(model->GetSMRoot())))
+	{
+		return "none";
+	}
+	std::vector<std::string> textures;
+	std::error_code error;
+	auto const folder{std::filesystem::path{File}.parent_path()};
+	for (std::filesystem::directory_iterator entry{std::filesystem::path{paths::textures} / folder, error}, end; (false == static_cast<bool>(error)) && (entry != end); entry.increment(error))
+	{
+		textures.push_back(entry->path().filename().string());
+	}
+	auto skin{default_skin::Guess(File, textures)};
+	return skin.empty() ? std::string{"none"} : skin;
+}
+
+} // namespace
+
 void editor_mode::place_model_file(std::string const &File, std::string const &Parameters)
 {
 	// on the ground some way ahead of the camera, as far as Insert would put it by a click there
@@ -5928,7 +5968,7 @@ void editor_mode::place_model_file(std::string const &File, std::string const &P
 		ui()->set_status(format(STR_C("The model %s can't be put in: a scenery doesn't take a space in the name of a file"), File.c_str()), true);
 		return;
 	}
-	auto *placed{simulation::State.create_model("node -1 0 none model 0 0 0 0 " + File + " none " + (Parameters.empty() ? std::string{} : Parameters + " ") + "endmodel", "editor_", where)};
+	auto *placed{simulation::State.create_model("node -1 0 none model 0 0 0 0 " + File + " " + skin_to_put(File) + " " + (Parameters.empty() ? std::string{} : Parameters + " ") + "endmodel", "editor_", where)};
 	if (placed == nullptr)
 	{
 		ui()->set_status(format(STR_C("The model %s couldn't be put in, the log says why"), File.c_str()), true);
@@ -5941,6 +5981,31 @@ void editor_mode::place_model_file(std::string const &File, std::string const &P
 	m_node = placed;
 	ui()->set_node(m_node);
 	ui()->set_status(format(STR_C("%s stands in the scenery; Whole model in the toolbar moves it"), File.c_str()));
+}
+
+bool editor_mode::modelsClick(scene::basic_node *Node)
+{
+	// a part of the model shown or a light put on it; a click on anything else but a model leaves the selection as it is
+	auto &panel{ui()->model_panel()};
+	auto *const instance{dynamic_cast<TAnimModel *>(Node)};
+	if (panel.pick(Node) || (instance == nullptr))
+	{
+		return true;
+	}
+	// a model the surroundings wouldn't select (of a template, of a locked layer, out of the reach of moving) has its model edited
+	// all the same; the node stays as it is and isn't selected
+	auto const outOfReach{glm::distance(Node->location(), glm::dvec3{Global.pCamera.Pos}) > static_cast<double>(kMaxPlacementDistance)};
+	if ((false == Node->from_template()) && scene::Layers.editable(Node) && (false == outOfReach))
+	{
+		return false;
+	}
+	m_node = nullptr;
+	select_include(0);
+	ui()->set_node(nullptr);
+	panel.PickInstance(*instance);
+	auto const name{name_of(*Node)};
+	ui()->set_status(std::vformat(STR("{}: only its model is edited here, the node itself isn't selected"), std::make_format_args(name)));
+	return true;
 }
 
 editor_mode::work_area editor_mode::current_work_area() const
@@ -8583,7 +8648,7 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
                         return;
                     // in the field of work of the models a click picks a part of the model shown, or another model; anything else
                     // leaves the selection as it is
-                    if (m_models_open && (ui()->model_panel().pick(node) || dynamic_cast<TAnimModel *>(node) == nullptr))
+                    if (m_models_open && modelsClick(node))
                         return;
 
                     auto *const previous{m_node};

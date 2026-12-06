@@ -76,6 +76,9 @@ class eu07m_model_panel
 	bool remove_selected();
 	// a scenery model has a file which can be edited here: its .t3d
 	bool editable(scene::basic_node const *Node) const;
+	// a scenery model the surroundings can't select (of a template, of a locked layer, out of the reach of moving) shown here all
+	// the same: its model is edited, the node stays as it is
+	void PickInstance(TAnimModel &Instance);
 
 	tool current_tool() const { return m_tool; }
 	void choose_tool(tool Tool);
@@ -104,7 +107,7 @@ class eu07m_model_panel
 	bool shows_cab() const { return m_active && (m_target.vehicle != nullptr) && (m_target.part == 1); }
 	TDynamicObject *vehicle() const { return m_target.vehicle; }
 	// the model as a whole is moved with the gizmo of the editor, in place of its part picked
-	bool moves_whole() const { return m_whole && (m_target.instance != nullptr); }
+	bool moves_whole() const { return m_whole && (m_target.instance != nullptr) && (m_target.instance != pickedInstance); }
 	void set_whole(bool Whole);
 	// the gizmo of the part picked is shown in the 3d view, in place of the one of the editor
 	bool gizmo_shown() const { return m_gizmoshown; }
@@ -327,6 +330,7 @@ class eu07m_model_panel
 	std::optional<target> m_pending; // asked for while the one shown has changes not saved
 	std::optional<target> m_kept; // the one shown kept although another was asked for: it isn't asked again until another one is
 	TDynamicObject *m_pickedvehicle{nullptr}; // in the window of the node bank
+	TAnimModel *pickedInstance{nullptr}; // clicked, though it isn't selected (PickInstance())
 	int m_part{0}; // of a vehicle, the one wanted: 0 the body, 1 the cab
 	scene::basic_node *m_lastselected{nullptr};
 	TModel3d *m_source{nullptr}; // the model shown, as the game has it

@@ -908,6 +908,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_models_open{false};        // the models are the field of work, chosen in the toolbar
 	// a model of the folder of the models put in the scenery and selected; Parameters go after its skin, such as "lights 3"
 	void place_model_file(std::string const &File, std::string const &Parameters = {});
+	// a click of the field of work of the models: true when it was all of it, false when the node clicked is to be selected
+	bool modelsClick(scene::basic_node *Node);
 	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
 	// the camera of the cab of the vehicle owning it at its place there, looking ahead of the cab
 	void aim_cab_camera();

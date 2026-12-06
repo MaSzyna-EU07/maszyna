@@ -799,6 +799,10 @@ void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
 	{
 		m_pickedvehicle = nullptr;
 	}
+	if ((pickedInstance != nullptr) && (false == instance_exists(pickedInstance)))
+	{
+		pickedInstance = nullptr;
+	}
 	if ((m_target.vehicle != nullptr) && (false == vehicle_exists(m_target.vehicle)))
 	{
 		open(target{});
@@ -825,6 +829,7 @@ void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
 		if (dynamic_cast<TAnimModel *>(Selected) != nullptr)
 		{
 			m_pickedvehicle = nullptr;
+			pickedInstance = nullptr;
 		}
 	}
 	auto const next{wanted(Selected)};
@@ -868,6 +873,11 @@ eu07m_model_panel::target eu07m_model_panel::wanted(scene::basic_node *Selected)
 	else if (auto *instance{dynamic_cast<TAnimModel *>(Selected)}; instance != nullptr)
 	{
 		result.instance = instance;
+		return result;
+	}
+	else if (pickedInstance != nullptr)
+	{
+		result.instance = pickedInstance;
 		return result;
 	}
 	else if (simulation::Train != nullptr)
@@ -1218,6 +1228,7 @@ void eu07m_model_panel::render_bank()
 			if (ImGui::Selectable(label.c_str(), vehicle == m_target.vehicle))
 			{
 				m_pickedvehicle = vehicle;
+				pickedInstance = nullptr;
 				fly_to_vehicle(*vehicle);
 			}
 		}
@@ -1266,6 +1277,7 @@ bool eu07m_model_panel::open_cab()
 		return false;
 	}
 	m_pickedvehicle = vehicle;
+	pickedInstance = nullptr;
 	if (false == enter_cab(*vehicle))
 	{
 		m_message = STR("The vehicle has no cab of its own to get in");
@@ -1851,6 +1863,12 @@ bool eu07m_model_panel::editable(scene::basic_node const *Node) const
 	return (instance != nullptr) && (instance->pModel != nullptr) && (false == FileCased(instance->pModel->NameGet() + ".t3d").empty());
 }
 
+void eu07m_model_panel::PickInstance(TAnimModel &Instance)
+{
+	m_pickedvehicle = nullptr;
+	pickedInstance = &Instance;
+}
+
 bool eu07m_model_panel::pick_vehicle(std::string_view const Name, int const Part)
 {
 	auto const &vehicles{simulation::Vehicles.sequence()};
@@ -1861,6 +1879,7 @@ bool eu07m_model_panel::pick_vehicle(std::string_view const Name, int const Part
 		return false;
 	}
 	m_pickedvehicle = *found;
+	pickedInstance = nullptr;
 	m_part = Part;
 	if (Part == 1)
 	{

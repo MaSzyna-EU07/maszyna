@@ -17688,3 +17688,6 @@ msgstr "Punkt kliknięty na mapie to miejsce, gdzie teraz stoi kamera: z tego us
 
 msgid "The middle the scenery file gives"
 msgstr "Środek zapisany w pliku scenerii"
+
+msgid "{}: only its model is edited here, the node itself isn't selected"
+msgstr "{}: edytowany jest tu tylko jego model, sam węzeł nie zostaje zaznaczony"
