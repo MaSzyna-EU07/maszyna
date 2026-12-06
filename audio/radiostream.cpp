@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <string_view>
 
 #define DR_MP3_IMPLEMENTATION
@@ -197,7 +198,7 @@ std::string parse_playlist(std::string const &Playlist)
 struct http_response
 {
 	int status{0};
-	std::map<std::string, std::string> headers; // names are stored in lower case
+	std::map<std::string, std::string, std::less<>> headers; // names are stored in lower case
 	std::string body; // part of the content which arrived together with the header
 
 	std::string header(std::string const &Name) const
