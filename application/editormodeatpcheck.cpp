@@ -63,6 +63,16 @@ etcstrackside::RoutePlace placeOf(TrackPoint const &Point, TrackPointDefinition 
 	return {Point.Track(), -1, Point.Offset(), wayOf(Definition)};
 }
 
+// the route the content of the variant lies along: over the track of a variant of the route, the route set for the others; none
+// where no route reaches the track
+std::optional<std::vector<etcstrackside::RouteStretch>> routeFor(TrackPoint const &Point, TrackPointDefinition const &Definition, std::string_view const Variant)
+{
+	auto const place{placeOf(Point, Definition)};
+	if (auto const track{EtcsRouteVariantTrack(Variant)}; false == track.empty())
+		return etcstrackside::RouteVia(place, track, kSpanReach);
+	return etcstrackside::RouteStretches(place, kSpanReach);
+}
+
 // a stretch of the content of a group, [m] ahead of it, with what it is
 struct Span
 {
@@ -143,7 +153,7 @@ bool overlapping(std::vector<physics::EtcsTrackCondition> const &Conditions, Etc
 
 void problemsOfContent(EtcsBaliseContent const &Content, std::string const &Variant, double const Route, std::vector<AtpProblem> &Problems)
 {
-	auto const where{Variant.empty() ? std::string{} : format(STR_C(" (the variant %s)"), Variant.c_str())};
+	auto const where{Variant.empty() ? std::string{} : format(STR_C(" (the variant %s)"), AtpTool::VariantLabel(Variant).c_str())};
 	for (auto const &span : spansOf(Content))
 	{
 		if (span.to <= Route + 1.0)
@@ -277,17 +287,24 @@ void AtpTool::referenceProblems(TrackPoint const &Point, TrackPointDefinition co
 void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, std::vector<AtpProblem> &Problems) const
 {
 	auto const variants{EtcsBaliseVariants(Definition)};
-	if (false == variants.empty() && Definition.memcell.empty())
+	auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })};
+	if (byCell && Definition.memcell.empty())
 		Problems.emplace_back(false, STR("It has variants but no memory cell: it sends only what it always sends"));
-	auto const route{etcstrackside::RouteLength(etcstrackside::RouteStretches(placeOf(Point, Definition), kSpanReach))};
 	auto const always{ReadEtcsBalise(Definition)};
 	auto sends{sendsAnything(always)};
-	problemsOfContent(always, {}, route, Problems);
+	problemsOfContent(always, {}, etcstrackside::RouteLength(*routeFor(Point, Definition, {})), Problems);
 	for (auto const &variant : variants)
 	{
 		auto const content{ReadEtcsBaliseVariant(Definition, variant)};
 		sends = sends || sendsAnything(content);
-		problemsOfContent(content, variant, route, Problems);
+		auto const route{routeFor(Point, Definition, variant)};
+		if (false == route.has_value())
+		{
+			auto const track{std::string{EtcsRouteVariantTrack(variant)}};
+			Problems.emplace_back(true, format(STR_C("No route from the group runs over the track %s of its variant"), track.c_str()));
+			continue;
+		}
+		problemsOfContent(content, variant, etcstrackside::RouteLength(*route), Problems);
 	}
 	if (false == sends)
 		Problems.emplace_back(false, STR("It sends nothing: no authority, no level transition, no announcements"));
@@ -318,7 +335,9 @@ void AtpTool::renderPreview()
 		return;
 	etcstrackside::RouteRequest request;
 	request.place = placeOf(*selected, draft);
-	auto const message{etcstrackside::BaliseMessage(draft, request, etcsVariant)};
+	// the variant of the cell edited as if the cell selected it; those of the route as the switches are set now
+	auto const cellVariant{EtcsRouteVariantTrack(etcsVariant).empty() ? std::string_view{etcsVariant} : std::string_view{}};
+	auto const message{etcstrackside::BaliseMessage(draft, request, cellVariant)};
 	if (message.authority.has_value())
 		previewEnd = message.authority->endOfAuthority;
 	ImGui::SetNextItemOpen(true, ImGuiCond_Once);
@@ -344,6 +363,13 @@ void AtpTool::renderPreview()
 		ImGui::TextWrapped("%s", format(STR_C("Level %s from %.0f m%s"), levels[level], message.levelTransition->at, rbc.c_str()).c_str());
 	}
 	previewAnnouncements(message);
+	auto const route{etcstrackside::RouteStretches(request.place, request.reach)};
+	std::string routes;
+	for (auto const &variant : EtcsBaliseVariants(draft))
+		if (auto const track{EtcsRouteVariantTrack(variant)}; false == track.empty() && etcstrackside::RouteRunsOver(route, track))
+			routes += (routes.empty() ? "" : ", ") + std::string{track};
+	if (false == routes.empty())
+		ImGui::TextWrapped("%s", format(STR_C("Variants of the route sent now: %s"), routes.c_str()).c_str());
 	ImGui::TreePop();
 }
 
@@ -409,7 +435,10 @@ void AtpTool::drawSpans(ImDrawList *Drawlist) const
 	if (selected == nullptr || selected->Track() == nullptr || draft.system != physics::AtpSystem::etcs)
 		return;
 	screen_projection const projection;
-	auto const route{etcstrackside::RouteStretches(placeOf(*selected, draft), kSpanReach)};
+	auto const found{routeFor(*selected, draft, etcsVariant)};
+	if (false == found.has_value())
+		return;
+	auto const &route{*found};
 	for (auto const &span : spansOf(ReadEtcsBalise(draft, etcsVariant)))
 		drawSpan(projection, Drawlist, route, span);
 	if (previewEnd.has_value())
@@ -422,5 +451,19 @@ std::optional<double> AtpTool::pickDistance(TTrack const *Track, glm::dvec3 cons
 {
 	if (selected == nullptr || selected->Track() == nullptr)
 		return std::nullopt;
-	return etcstrackside::RouteDistance(etcstrackside::RouteStretches(placeOf(*selected, draft), kSpanReach), Track, Point);
+	auto const route{routeFor(*selected, draft, etcsVariant)};
+	if (false == route.has_value())
+		return std::nullopt;
+	return etcstrackside::RouteDistance(*route, Track, Point);
+}
+
+bool AtpTool::reachableVia(TTrack const &Track) const
+{
+	return selected != nullptr && selected->Track() != nullptr && etcstrackside::RouteVia(placeOf(*selected, draft), Track.name(), kSpanReach).has_value();
+}
+
+std::string AtpTool::VariantLabel(std::string const &Variant)
+{
+	auto const track{EtcsRouteVariantTrack(Variant)};
+	return track.empty() ? Variant : format(STR_C("Route over %s"), std::string{track}.c_str());
 }

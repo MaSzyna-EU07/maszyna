@@ -219,7 +219,7 @@ bool renderCondition(physics::EtcsTrackCondition &Condition, bool &Erase, std::o
 bool renderConditions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 {
 	ImGui::SeparatorText(STR_C("Track conditions"));
-	item_tooltip("What the trains are to do over a stretch ahead of the group (packets 39, 40, 67, 68, 69): the ETCS announces it on the DMI as the train comes near, and a train whose interface carries them out lowers the pantographs or opens the main switch by itself. "
+	item_tooltip("What the trains are to do over a stretch ahead of the group (packets 39, 40, 67, 68, 69): the ETCS announces it on the DMI as the train comes near, and the driver acts on it; a train whose interface carries it out lowers the pantographs by itself. "
 	             "The conditions a group gives replace those the train has from where the first of them starts");
 	auto changed{false};
 	auto erased{-1};
@@ -401,6 +401,7 @@ void ApplyEtcsPick(EtcsBaliseContent &Content, EtcsPick const &Pick, double cons
 		if (Content.levelOrder.has_value())
 			Content.levelOrder->distance = Distance;
 		break;
+	default: break;
 	}
 }
 

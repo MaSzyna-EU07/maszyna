@@ -146,7 +146,6 @@ void Atp::Update(AtpInputs const &Inputs, double const dt)
 		demand.emergencyBrake = demand.emergencyBrake || asked.emergencyBrake;
 		demand.serviceBrake = demand.serviceBrake || asked.serviceBrake;
 		demand.tractionCutOff = demand.tractionCutOff || asked.tractionCutOff;
-		demand.mainSwitchOff = demand.mainSwitchOff || asked.mainSwitchOff;
 		demand.lowerPantographs = demand.lowerPantographs || asked.lowerPantographs;
 	}
 }

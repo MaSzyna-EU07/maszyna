@@ -362,9 +362,8 @@ AtpDemand EtcsOnboard::demandOf() const
 	demand.tractionCutOff = brakes.tractionCutOff || testApplies || test.phase == 5;
 	if (config.trainInterface && running(mode))
 	{
-		auto const orders{trackConditions.Orders()};
-		demand.mainSwitchOff = orders.mainSwitchOff;
-		demand.lowerPantographs = orders.lowerPantographs;
+		// the vehicle lowers the pantographs by itself; a neutral section only tells the driver to open the main circuit breaker
+		demand.lowerPantographs = trackConditions.Orders().lowerPantographs;
 	}
 	return demand;
 }

@@ -28,7 +28,11 @@ http://mozilla.org/MPL/2.0/.
 // "data tsr@works 40:500:300", is sent only while the text of the cell is the name of the variant (works), besides the keys
 // without one, which are always sent. the variant adds its conditions, restrictions and mode areas to those always sent and
 // gives its level order and text instead of theirs; the authority of a signal isn't a part of a variant. a cell with the text
-// "off" switches the point off: no train reads it (physics::Atp::Read())
+// "off" switches the point off: no train reads it (physics::Atp::Read()).
+//
+// a variant named route:<track>, "data condition@route:t_2 platform:300:250:2", is sent as the route set ahead of the group runs
+// over the track named (as an encoder at an entry signal sends what the route set leads to), whatever the cell: the platforms of
+// the track the train is let into, say. the variants of all the tracks the route runs over are sent, in their order
 
 #pragma once
 
@@ -64,6 +68,12 @@ struct EtcsBaliseContent
 // what the group transmits while its cell selects the Variant (none: only what is always sent), read from its point; what
 // doesn't belong to the ETCS is left out
 EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point, std::string_view const Variant = {});
+// what the group transmits with the variants given in force: of its cell, of the route
+EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point, std::vector<std::string> const &Variants);
+// the track a variant of the route is sent for; empty for a variant of the cell
+std::string_view EtcsRouteVariantTrack(std::string_view const Variant);
+// the name of the variant sent as the route runs over the track
+std::string EtcsRouteVariant(std::string_view const Track);
 // the entries of the variant alone, as the editor edits them; none: those always sent
 EtcsBaliseContent ReadEtcsBaliseVariant(TrackPointDefinition const &Point, std::string_view const Variant);
 // the names of the variants the data of the point has, as they come first

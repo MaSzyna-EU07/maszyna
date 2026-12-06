@@ -304,9 +304,10 @@ EtcsSupervisor::Limits EtcsSupervisor::limitsOf(Curve const &Target, EtcsSupervi
 	auto const speedAt = [&curve, &Input, gained, display](double const Ahead, double const Floor) { return std::max(curve.SpeedAt(Input.front + Ahead + display) - gained, Floor); };
 	auto const targetSpeed{Target.target.speed};
 	auto const floorOf = [targetSpeed, toStop](double const Margin) { return toStop ? 0.0 : targetSpeed + Margin; };
-	limits.ebiSpeed = speedAt(0.0, floorOf(EtcsEbiMargin(targetSpeed)));
-	limits.sbiSpeed = speedAt(speed * serviceBuildUp, floorOf(EtcsSbiMargin(targetSpeed)));
-	limits.warningSpeed = speedAt(speed * (serviceBuildUp + etcsvalues::tWarning), floorOf(EtcsWarningMargin(targetSpeed)));
+	// over the target speed the margins of the ceiling: the warning, then the emergency brake, no service brake
+	limits.ebiSpeed = speedAt(0.0, floorOf(etcsvalues::ceilingEmergencyMargin));
+	limits.sbiSpeed = speedAt(speed * serviceBuildUp, floorOf(etcsvalues::ceilingEmergencyMargin));
+	limits.warningSpeed = speedAt(speed * (serviceBuildUp + etcsvalues::tWarning), floorOf(etcsvalues::ceilingWarningMargin));
 	limits.permittedSpeed = speedAt(speed * (serviceBuildUp + etcsvalues::tDriver), targetSpeed);
 	return limits;
 }
@@ -316,9 +317,10 @@ EtcsSupervision EtcsSupervisor::Supervise(EtcsSupervisionInput const &Input) con
 	EtcsSupervision result;
 	auto const ceiling{Input.profile.empty() ? 0.0 : Input.profile.front().speed};
 	result.permitted = ceiling;
-	result.warningSpeed = ceiling + EtcsWarningMargin(ceiling);
-	result.sbi = ceiling + EtcsSbiMargin(ceiling);
-	result.ebi = ceiling + EtcsEbiMargin(ceiling);
+	// over the ceiling no service brake: the warning, then the emergency brake
+	result.warningSpeed = ceiling + etcsvalues::ceilingWarningMargin;
+	result.ebi = ceiling + etcsvalues::ceilingEmergencyMargin;
+	result.sbi = result.ebi;
 	auto shown{std::numeric_limits<double>::max()};
 	auto inRelease{false};
 	for (auto const &target : curves)

@@ -154,7 +154,7 @@ class EtcsOnboard final : public AtpUnit
 		bool nationalSystem{false}; // SHP, run as the specific transmission module
 		double tractionCutOff{1.0}; // [s] of the vehicle
 		double maxSpeed{160.0}; // [km/h] of the vehicle, offered at the train data
-		bool trainInterface{false}; // the vehicle carries out the orders of the track conditions by itself
+		bool trainInterface{false}; // the vehicle lowers the pantographs over a powerless section by itself
 	};
 	Config config;
 

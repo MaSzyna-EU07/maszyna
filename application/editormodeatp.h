@@ -81,6 +81,8 @@ class AtpTool final : public editor_tool
 	void AfterHistory();
 	// the selected point, nullptr for none
 	TrackPoint *Selected() const { return selected; }
+	// the label of a variant in the list: its name, or the track of a variant of the route
+	static std::string VariantLabel(std::string const &Variant);
 	// the step of the history given made (Undo false) or taken back. the points as they are before it go to Opposite
 	static void Restore(TrackPointChanges const &Changes, bool const Undo, TrackPointChanges &Opposite);
 
@@ -140,6 +142,7 @@ class AtpTool final : public editor_tool
 	// a place of the content of the selected balise group picked on the tracks, and the distance under the mouse
 	std::optional<EtcsPick> pick;
 	std::optional<double> pickAt;
+	std::string pickTrack; // the track under the mouse a variant of the route is for
 	// [m] ahead of the selected group, the end of the authority it gives, as the preview found it
 	std::optional<double> previewEnd;
 	// the points with problems, as all of them were checked last
@@ -204,8 +207,11 @@ class AtpTool final : public editor_tool
 	void renderCheckAll();
 	// the stretches of the content of the selected balise group drawn along the route ahead of it
 	void drawSpans(ImDrawList *Drawlist) const;
-	// [m] along the route ahead of the selected group to the place of the track nearest the point; none off the route
+	// [m] along the route ahead of the selected group to the place of the track nearest the point; none off the route. the route is
+	// the one of the variant edited: over its track, of a variant of the route
 	std::optional<double> pickDistance(TTrack const *Track, glm::dvec3 const &Point) const;
+	// a route from the selected group runs over the track: the switches ahead can lead it there
+	bool reachableVia(TTrack const &Track) const;
 	bool renderData(std::vector<std::pair<std::string, std::string>> &Data);
 	void focus(TrackPoint const &Point);
 	void selftestPlace(std::map<std::string, std::string> const &Values);

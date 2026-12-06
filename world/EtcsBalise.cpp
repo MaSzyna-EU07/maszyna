@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/EtcsBalise.h"
 
+#include "utilities/utilities.h"
 #include "world/TrackPointDefinition.h"
 
 #include <algorithm>
@@ -47,6 +48,8 @@ constexpr std::array<ConditionName, 14> kConditionNames{{{nonStoppingArea, "non_
 
 // the keys of the data of the ETCS: the others a point may have are kept as they are
 constexpr std::array<std::string_view, 10> kKeys{"release", "overlap", "level", "distance", "rbc", "condition", "tsr", "mode", "text", "authority"};
+// the variants sent as the route runs over a track: "route:<track>"
+constexpr std::string_view kRoutePrefix{"route:"};
 // the keys of the authority, which a variant doesn't change: the signal does, by its aspect
 constexpr std::array<std::string_view, 3> kCommonKeys{"release", "overlap", "authority"};
 
@@ -216,17 +219,18 @@ bool EtcsTrackConditionValued(physics::EtcsTrackConditionKind const Kind)
 	return Kind == tractionSystem || Kind == currentLimit || Kind == stationPlatform;
 }
 
-EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point, std::string_view const Variant)
+EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point, std::vector<std::string> const &Variants)
 {
 	EtcsBaliseContent content;
 	content.authority = false == Point.signal.empty() || Point.kind == "signal";
 	auto levelGiven{readVariant(Point, {}, content)};
-	// the variant adds its lists to those always sent, and gives its level order and text instead of theirs
-	if (false == Variant.empty())
+	// each variant adds its lists to those always sent, and gives its level order and text instead of theirs
+	for (auto const &name : Variants)
 	{
+		if (name.empty())
+			continue;
 		EtcsBaliseContent variant;
-		auto const variantLevel{readVariant(Point, Variant, variant)};
-		if (variantLevel)
+		if (readVariant(Point, name, variant))
 		{
 			content.levelOrder = variant.levelOrder;
 			levelGiven = true;
@@ -241,6 +245,21 @@ EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point, std::string_
 	if (false == levelGiven)
 		content.levelOrder.reset();
 	return content;
+}
+
+EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point, std::string_view const Variant)
+{
+	return ReadEtcsBalise(Point, Variant.empty() ? std::vector<std::string>{} : std::vector<std::string>{std::string{Variant}});
+}
+
+std::string_view EtcsRouteVariantTrack(std::string_view const Variant)
+{
+	return Variant.starts_with(kRoutePrefix) ? Variant.substr(kRoutePrefix.size()) : std::string_view{};
+}
+
+std::string EtcsRouteVariant(std::string_view const Track)
+{
+	return std::format("{}{}", kRoutePrefix, ToLower(std::string{Track}));
 }
 
 EtcsBaliseContent ReadEtcsBaliseVariant(TrackPointDefinition const &Point, std::string_view const Variant)

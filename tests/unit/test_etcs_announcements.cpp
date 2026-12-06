@@ -185,38 +185,44 @@ TEST_CASE("etcs: a track condition announced, in force, ending and forgotten as 
 	CHECK(conditions.TractionSystem() == 3);
 }
 
-TEST_CASE("etcs: the train interface opens the main switch over a neutral section the balise group announces") {
+TEST_CASE("etcs: the train interface lowers the pantographs over a powerless section, a neutral section is the driver's") {
 	auto unit{onboard()};
 	unit.config.trainInterface = true;
 	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
 	Run run{unit};
 	run(1.0, 0.0);
 	auto telegram{balise(3000.0, 100.0)};
-	telegram.etcs->conditions.push_back(condition(EtcsTrackConditionKind::mainSwitchOff, 300.0, 50.0));
+	telegram.etcs->conditions.push_back(condition(EtcsTrackConditionKind::lowerPantograph, 300.0, 50.0));
+	telegram.etcs->conditions.push_back(condition(EtcsTrackConditionKind::mainSwitchOff, 1200.0, 50.0));
 	REQUIRE(unit.Read(telegram));
-	// 72 km/h: announced 130 m before the start
-	run(8.0, 72.0);
-	CHECK_FALSE(run.last.mainSwitchOff);
-	REQUIRE(unit.Display().conditions.size() == 1);
-	CHECK(unit.Display().conditions[0].condition.start == doctest::Approx(140.0).epsilon(0.02));
+	// 72 km/h: lowering the pantographs announced 170 m before the start
+	run(6.0, 72.0);
+	CHECK_FALSE(run.last.lowerPantographs);
 	CHECK(unit.Display().conditionsAutomatic);
 	run(1.0, 72.0);
-	CHECK(run.last.mainSwitchOff);
+	CHECK(run.last.lowerPantographs);
 	// until the rear of the 300 m train leaves it, 650 m on
-	run(23.0, 72.0);
-	CHECK(run.last.mainSwitchOff);
-	run(4.0, 72.0);
-	CHECK_FALSE(run.last.mainSwitchOff);
+	run(25.0, 72.0);
+	CHECK(run.last.lowerPantographs);
+	run(3.0, 72.0);
+	CHECK_FALSE(run.last.lowerPantographs);
+	// the neutral section is announced to the driver, the vehicle does nothing by itself
+	run(20.0, 72.0);
+	CHECK_FALSE(run.last.lowerPantographs);
+	auto const conditions{unit.Display().conditions};
+	CHECK(std::ranges::any_of(conditions, [](physics::EtcsConditionState const &State) {
+		return State.condition.kind == EtcsTrackConditionKind::mainSwitchOff && State.phase == physics::EtcsConditionPhase::announced;
+	}));
 
-	// without the interface the driver acts: the DMI shows it, the unit orders nothing
+	// without the interface the driver acts on both: the DMI shows them, the unit orders nothing
 	auto driven{onboard()};
 	driven.StartForTest(physics::EtcsLevel::level1, passengerTrain());
 	Run drive{driven};
 	drive(1.0, 0.0);
 	REQUIRE(driven.Read(telegram));
-	drive(9.0, 72.0);
-	CHECK_FALSE(drive.last.mainSwitchOff);
-	REQUIRE(driven.Display().conditions.size() == 1);
+	drive(7.0, 72.0);
+	CHECK_FALSE(drive.last.lowerPantographs);
+	REQUIRE_FALSE(driven.Display().conditions.empty());
 	CHECK(driven.Display().conditions[0].phase == physics::EtcsConditionPhase::announced);
 	CHECK_FALSE(driven.Display().conditionsAutomatic);
 }
@@ -313,4 +319,28 @@ TEST_CASE("etcs: the variants of a switchable balise group, selected by the text
 	// writing what is always sent keeps the variants
 	WriteEtcsBalise(ReadEtcsBalise(point), point);
 	CHECK(EtcsBaliseVariants(point) == std::vector<std::string>{"neutral"});
+}
+
+TEST_CASE("etcs: the variants of the route of a balise group, sent as the route runs over their tracks") {
+	CHECK(EtcsRouteVariant("T_2") == "route:t_2");
+	CHECK(EtcsRouteVariantTrack("route:t_2") == "t_2");
+	CHECK(EtcsRouteVariantTrack("works").empty());
+
+	TrackPointDefinition point;
+	point.system = physics::AtpSystem::etcs;
+	point.data = {{"condition", "sound_horn:100:20"},
+	              {"condition@route:t_1", "platform:300:250:1"},
+	              {"condition@route:t_2", "platform:300:200:2"},
+	              {"condition@route:t_2", "platform:600:100:3"},
+	              {"text@works", "Roboty"}};
+	// the variants in force sent together: the one of the cell and that of the route
+	auto const second{ReadEtcsBalise(point, std::vector<std::string>{"works", EtcsRouteVariant("t_2")})};
+	REQUIRE(second.conditions.size() == 3);
+	CHECK(second.conditions[1].value == 2);
+	CHECK(second.conditions[2].start == 600.0);
+	CHECK(second.text == "Roboty");
+	auto const first{ReadEtcsBalise(point, std::vector<std::string>{EtcsRouteVariant("t_1")})};
+	REQUIRE(first.conditions.size() == 2);
+	CHECK(first.conditions[1].length == 250.0);
+	CHECK(EtcsBaliseVariants(point) == std::vector<std::string>{"route:t_1", "route:t_2", "works"});
 }

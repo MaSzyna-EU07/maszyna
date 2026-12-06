@@ -62,6 +62,11 @@ struct RouteStretch
 
 // the stretches of the route set ahead of the place (the switches as they're set now), as far as Reach or the end of the tracks
 std::vector<RouteStretch> RouteStretches(RoutePlace const &Place, double const Reach);
+// the stretches of a route from the place over the track Via, as far as Reach: the switches run onto from their blades set the way
+// which leads to the track, those past it as they're set now. none if no route of the switches reaches it within Reach
+std::optional<std::vector<RouteStretch>> RouteVia(RoutePlace const &Place, std::string_view const Via, double const Reach);
+// the route runs over the track named, in any case
+bool RouteRunsOver(std::vector<RouteStretch> const &Stretches, std::string_view const Track);
 // [m] how far the route the stretches are of runs, from the place
 double RouteLength(std::vector<RouteStretch> const &Stretches);
 // the place on the axis of the route Distance [m] from its start; none beyond its end
@@ -72,7 +77,8 @@ std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, 
 
 // what a balise group of the ETCS read at the place tells the train: the level transition its data orders (data level, distance,
 // rbc) and, at a signal (one it belongs to, or of the kind "signal"), the authority of the route ahead with "stop if in staff
-// responsible" when the signal shows stop; and what the variant of its data its cell selects adds (world/EtcsBalise.h)
+// responsible" when the signal shows stop; and what the variant of its data its cell selects adds, and the variants of the tracks
+// the route set ahead runs over (world/EtcsBalise.h)
 physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequest const &Request, std::string_view const Variant = {});
 
 } // namespace etcstrackside

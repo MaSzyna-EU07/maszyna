@@ -1837,8 +1837,6 @@ class Vehicle
 	// what the train interface did on the orders of the track conditions of the ETCS, undone once they end
 	struct AtpOrdersFollowed
 	{
-		bool mainSwitchOff{false};
-		bool reclose{false}; // the breaker was closed when the order came
 		bool pantographsDown{false};
 	};
 	AtpOrdersFollowed atpOrders;

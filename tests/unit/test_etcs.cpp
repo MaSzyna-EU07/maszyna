@@ -360,18 +360,26 @@ TEST_CASE("etcs: a vehicle with the ETCS leaves SHP out while the ETCS supervise
 	CHECK(plain->atp.ShpActive());
 }
 
-TEST_CASE("etcs: the warning above the permitted speed sounds without cutting the traction off, the intervention cuts it") {
+TEST_CASE("etcs: over the permitted speed the overspeed, then the warning without a brake, then the emergency brake") {
 	auto unit{onboard()};
 	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
 	Run run{unit};
 	run(1.0, 0.0);
 	REQUIRE(unit.Read(balise(3000.0, 100.0)));
-	// 100 km/h: the warning above 104, the service brake above 105.5
-	run(1.0, 104.8);
+	// 100 km/h: up to 5 km/h over the overspeed is shown, nothing more
+	run(1.0, 104.0);
+	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::overspeed);
+	CHECK_FALSE(run.last.tractionCutOff);
+	// 6 to 10 km/h over: the warning sounds, the train neither brakes nor loses the traction
+	run(1.0, 108.0);
 	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::warning);
 	CHECK_FALSE(run.last.serviceBrake);
+	CHECK_FALSE(run.last.emergencyBrake);
 	CHECK_FALSE(run.last.tractionCutOff);
-	run(1.0, 106.0);
-	CHECK(run.last.serviceBrake);
+	run(1.0, 110.0);
+	CHECK_FALSE(run.last.emergencyBrake);
+	// past 10 km/h over: the emergency brake and the traction cut off
+	run(1.0, 111.0);
+	CHECK(run.last.emergencyBrake);
 	CHECK(run.last.tractionCutOff);
 }

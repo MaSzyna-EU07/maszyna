@@ -16874,8 +16874,8 @@ msgstr "m długości"
 msgid "Track conditions"
 msgstr "Warunki torowe"
 
-msgid "What the trains are to do over a stretch ahead of the group (packets 39, 40, 67, 68, 69): the ETCS announces it on the DMI as the train comes near, and a train whose interface carries them out lowers the pantographs or opens the main switch by itself. The conditions a group gives replace those the train has from where the first of them starts"
-msgstr "Co pociągi mają zrobić na odcinku przed grupą (pakiety 39, 40, 67, 68, 69): ETCS zapowiada to na DMI, gdy pociąg się zbliża, a pociąg, którego interfejs je wykonuje, sam opuszcza pantografy lub wyłącza wyłącznik szybki. Warunki podane przez grupę zastępują te, które pociąg ma, od początku pierwszego z nich"
+msgid "What the trains are to do over a stretch ahead of the group (packets 39, 40, 67, 68, 69): the ETCS announces it on the DMI as the train comes near, and the driver acts on it; a train whose interface carries it out lowers the pantographs by itself. The conditions a group gives replace those the train has from where the first of them starts"
+msgstr "Co pociągi mają zrobić na odcinku przed grupą (pakiety 39, 40, 67, 68, 69): ETCS zapowiada to na DMI, gdy pociąg się zbliża, a maszynista reaguje; pociąg, którego interfejs je wykonuje, sam opuszcza pantografy. Warunki podane przez grupę zastępują te, które pociąg ma, od początku pierwszego z nich"
 
 msgid "Add a track condition"
 msgstr "Dodaj warunek torowy"
@@ -17131,3 +17131,36 @@ msgstr "EoA"
 
 msgid "Pick##track"
 msgstr "Wskaż##track"
+
+msgid "Click a track the routes ahead of the selected group run over: the variant is sent when the route set runs over it"
+msgstr "Kliknij tor, przez który biegną przebiegi przed zaznaczoną grupą: wariant jest wysyłany, gdy ułożony przebieg przez niego prowadzi"
+
+msgid "No route from the group runs over the track %s"
+msgstr "Żaden przebieg od grupy nie prowadzi przez tor %s"
+
+msgid "Click: a variant for the routes over the track %s"
+msgstr "Kliknij: wariant dla przebiegów przez tor %s"
+
+msgid "The content edited below: what the group always sends, or a variant, sent besides it while the text of the memory cell of the point is the name of the variant (UpdateValues <cell> <variant> 0 0), or while the route set ahead runs over the track of a variant of the route. A variant adds its conditions, restrictions and areas, and gives its level order and text instead"
+msgstr "Treść edytowana poniżej: to, co grupa wysyła zawsze, albo wariant, wysyłany dodatkowo, gdy tekst komórki pamięci punktu jest nazwą wariantu (UpdateValues <komórka> <wariant> 0 0), albo gdy ułożony przebieg prowadzi przez tor wariantu przebiegu. Wariant dodaje swoje warunki, ograniczenia i obszary, a rozkaz zmiany poziomu i tekst daje zamiast tamtych"
+
+msgid "Sent by the text of the memory cell:"
+msgstr "Wysyłany według tekstu komórki pamięci:"
+
+msgid "Sent by the route: pick its track"
+msgstr "Wysyłany według przebiegu: wskaż jego tor"
+
+msgid "The variant is sent when the route set ahead of the group runs over the track clicked next: the platforms of the track the route leads to, say. Several of them may be sent at once"
+msgstr "Wariant jest wysyłany, gdy ułożony przebieg przed grupą prowadzi przez tor kliknięty jako następny: np. perony toru, na który prowadzi przebieg. Kilka takich wariantów może być wysłanych naraz"
+
+msgid "Click the track of the route on the scene"
+msgstr "Kliknij tor przebiegu na scenie"
+
+msgid "No route from the group runs over the track %s of its variant"
+msgstr "Żaden przebieg od grupy nie prowadzi przez tor %s jej wariantu"
+
+msgid "Variants of the route sent now: %s"
+msgstr "Warianty przebiegu wysyłane teraz: %s"
+
+msgid "Route over %s"
+msgstr "Przebieg przez %s"

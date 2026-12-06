@@ -27,7 +27,8 @@ struct EtcsPick
 		condition,
 		restriction,
 		modeArea,
-		levelBorder
+		levelBorder,
+		routeVia // the track a variant of the route is for
 	};
 	List list{List::condition};
 	int index{0};

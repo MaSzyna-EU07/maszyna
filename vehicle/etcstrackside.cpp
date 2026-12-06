@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/etcstrackside.h"
 
+#include "utilities/utilities.h"
 #include "world/EtcsBalise.h"
 
 #include "world/Event.h"
@@ -255,6 +256,108 @@ void addAnnouncements(EtcsBaliseContent const &Content, double const Ahead, phys
 
 } // namespace
 
+namespace
+{
+
+// a search for a route over a track, with the stretches of the route tried so far
+struct ViaSearch
+{
+	std::string via; // the name of the track, in lower case
+	double reach{0.0};
+	std::size_t budget{4096}; // of the stretches looked at, so a web of switches doesn't hold the editor up
+	std::vector<RouteStretch> stretches;
+
+	bool over(TTrack const &Track) const { return ToLower(Track.name()) == via; }
+
+	// the walk on from the place, Walked [m] from its start; Passed: the track was run over already. returns: true once the route
+	// found runs over the track
+	bool walk(RoutePlace At, double Walked, bool Passed)
+	{
+		while (At.track != nullptr && budget > 0)
+		{
+			--budget;
+			auto const length{segmentOf(*At.track, At.path)->GetLength()};
+			auto const room{At.way > 0 ? length - At.offset : At.offset};
+			auto const run{std::clamp(reach - Walked, 0.0, std::max(room, 0.0))};
+			auto const to{At.offset + At.way * run};
+			stretches.emplace_back(At.track, At.path, At.offset, to, Walked);
+			Passed = Passed || over(*At.track);
+			Walked += run;
+			At.offset = to;
+			if (Walked >= reach - 1e-6)
+				return Passed;
+			if (false == Passed && branches(At))
+				return branch(At, Walked);
+			if (false == stepOn(At))
+				return Passed;
+		}
+		return Passed;
+	}
+
+	// the track joined ahead is a switch run onto from its blades
+	static bool branches(RoutePlace const &At)
+	{
+		auto direction{static_cast<double>(At.way)};
+		auto const *next{At.track->Connected(At.way, direction, At.track->eType == tt_Switch ? At.path : -1)};
+		return next != nullptr && next->eType == tt_Switch && direction > 0.0 && next->SwitchExtension != nullptr;
+	}
+
+	// each path of the switch ahead tried. returns: true once one of them leads over the track
+	bool branch(RoutePlace const &At, double const Walked)
+	{
+		auto direction{static_cast<double>(At.way)};
+		auto *next{At.track->Connected(At.way, direction, At.track->eType == tt_Switch ? At.path : -1)};
+		auto const kept{stretches.size()};
+		for (auto const path : {0, 1})
+		{
+			if (next->SwitchExtension->Segments[path] == nullptr)
+				continue;
+			if (walk({next, path, 0.0, 1}, Walked, false))
+				return true;
+			stretches.resize(kept);
+		}
+		return false;
+	}
+};
+
+// the variants of the route of a balise group in force: those of the tracks the route set ahead runs over
+std::vector<std::string> routeVariants(TrackPointDefinition const &Balise, RouteRequest const &Request)
+{
+	std::vector<std::string> variants;
+	std::vector<RouteStretch> route;
+	for (auto const &variant : EtcsBaliseVariants(Balise))
+	{
+		auto const track{EtcsRouteVariantTrack(variant)};
+		if (track.empty())
+			continue;
+		if (route.empty())
+			route = RouteStretches(Request.place, Request.reach);
+		if (RouteRunsOver(route, track))
+			variants.push_back(variant);
+	}
+	return variants;
+}
+
+} // namespace
+
+std::optional<std::vector<RouteStretch>> RouteVia(RoutePlace const &Place, std::string_view const Via, double const Reach)
+{
+	if (Place.track == nullptr || Via.empty())
+		return std::nullopt;
+	ViaSearch search;
+	search.via = ToLower(std::string{Via});
+	search.reach = Reach;
+	if (false == search.walk(Place, 0.0, false))
+		return std::nullopt;
+	return std::move(search.stretches);
+}
+
+bool RouteRunsOver(std::vector<RouteStretch> const &Stretches, std::string_view const Track)
+{
+	auto const name{ToLower(std::string{Track})};
+	return std::ranges::any_of(Stretches, [&name](RouteStretch const &Stretch) { return Stretch.track != nullptr && ToLower(Stretch.track->name()) == name; });
+}
+
 std::vector<RouteStretch> RouteStretches(RoutePlace const &Place, double const Reach)
 {
 	std::vector<RouteStretch> stretches;
@@ -349,7 +452,13 @@ physics::EtcsMessage RouteAhead(RouteRequest const &Request)
 
 physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequest const &Request, std::string_view const Variant)
 {
-	auto const content{ReadEtcsBalise(Balise, Variant)};
+	// the variant of the cell, then those of the tracks the route set runs over
+	std::vector<std::string> variants;
+	if (false == Variant.empty())
+		variants.emplace_back(Variant);
+	for (auto &variant : routeVariants(Balise, Request))
+		variants.push_back(std::move(variant));
+	auto const content{ReadEtcsBalise(Balise, variants)};
 	auto const ordered{content.levelOrder.has_value() ? std::optional<physics::EtcsLevel>{content.levelOrder->level} : std::nullopt};
 	physics::EtcsMessage message;
 	// at a signal, and where level 1 begins, the authority of the route ahead: the train takes it before the border

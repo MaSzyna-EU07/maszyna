@@ -32,9 +32,11 @@ double constexpr krInt{0.9}; // of the train length
 double constexpr ktInt{1.1}; // of the brake build up time
 double constexpr rotatingMassMax{15.0}; // [%] of the weight of the train
 double constexpr rotatingMassMin{2.0};
-double constexpr shuntingSpeed{30.0}; // [km/h] V_NVSHUNT
+// the speeds of the modes as the PKP PLK has them: shunting 25 km/h, staff responsible and on sight 40 km/h (Ir-1a 2.18-2.22,
+// Ir-1b 2.23-2.26), where the defaults of SUBSET-026 are 30, 40 and 30
+double constexpr shuntingSpeed{25.0}; // [km/h] V_NVSHUNT
 double constexpr staffResponsibleSpeed{40.0}; // V_NVSTFF
-double constexpr onSightSpeed{30.0}; // V_NVONSIGHT
+double constexpr onSightSpeed{40.0}; // V_NVONSIGHT
 double constexpr unfittedSpeed{100.0}; // V_NVUNFIT
 double constexpr releaseSpeed{40.0}; // V_NVREL
 double constexpr overrideSpeed{30.0}; // V_NVSUPOVTRP
@@ -43,6 +45,10 @@ double constexpr overrideTime{60.0}; // [s] T_NVOVTRP
 double constexpr postTripDistance{200.0}; // [m] D_NVPOTRP, back after a trip
 double constexpr acknowledgeTime{5.0}; // [s] of the driver to acknowledge a level or a mode transition
 double constexpr rollAwayDistance{2.0}; // [m] D_NVROLL
+// over the permitted speed of the ceiling: up to the warning the overspeed is shown and told once (S1), up to the emergency brake
+// the warning sounds (S2), neither brakes nor cuts the traction off; past it the emergency brake applies
+double constexpr ceilingWarningMargin{5.0}; // [km/h]
+double constexpr ceilingEmergencyMargin{10.0}; // [km/h]
 } // namespace etcsvalues
 
 // the margins of the ceiling supervision limits above the permitted speed, by the permitted speed (3.13.9.2)

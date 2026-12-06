@@ -23,9 +23,8 @@ struct AtpDemand
 	bool emergencyBrake{false}; // the brake pipe vented, as the alerter does
 	bool serviceBrake{false}; // a full service application of the train brake
 	bool tractionCutOff{false}; // no traction force
-	// the orders of the track conditions to a vehicle whose train interface carries them out
-	bool mainSwitchOff{false}; // a neutral section: the main circuit breaker open
-	bool lowerPantographs{false}; // a powerless section
+	// the order of a track condition to a vehicle whose train interface carries it out: a powerless section
+	bool lowerPantographs{false};
 };
 
 // what the vehicle tells the units each step

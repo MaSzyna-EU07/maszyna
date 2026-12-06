@@ -666,6 +666,19 @@ std::string AtpTool::Hover(TTrack const *Track, glm::dvec3 const &Point, bool &V
 	Valid = false;
 	target = nullptr;
 	pickAt.reset();
+	pickTrack.clear();
+	if (pick.has_value() && pick->list == EtcsPick::List::routeVia && selected != nullptr)
+	{
+		// the track a variant of the route is for, one a route from the group can reach
+		hovered = nullptr;
+		if (Track == nullptr)
+			return STR("Click a track the routes ahead of the selected group run over: the variant is sent when the route set runs over it");
+		if (false == reachableVia(*Track))
+			return format(STR_C("No route from the group runs over the track %s"), Track->name().c_str());
+		pickTrack = Track->name();
+		Valid = true;
+		return format(STR_C("Click: a variant for the routes over the track %s"), pickTrack.c_str());
+	}
 	if (pick.has_value() && selected != nullptr)
 	{
 		// a place of the content of the selected group picked on the route ahead of it
@@ -700,6 +713,16 @@ std::string AtpTool::Hover(TTrack const *Track, glm::dvec3 const &Point, bool &V
 void AtpTool::Click()
 {
 	refused = false;
+	if (pick.has_value() && pick->list == EtcsPick::List::routeVia)
+	{
+		if (false == pickTrack.empty() && selected != nullptr)
+		{
+			etcsVariant = EtcsRouteVariant(pickTrack);
+			etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
+			pick.reset();
+		}
+		return;
+	}
 	if (pick.has_value())
 	{
 		if (pickAt.has_value() && selected != nullptr)
@@ -1485,19 +1508,22 @@ bool AtpTool::renderVariants()
 	auto variants{EtcsBaliseVariants(draft)};
 	if (false == etcsVariant.empty() && std::ranges::find(variants, etcsVariant) == variants.end())
 		variants.push_back(etcsVariant);
-	std::vector<char const *> labels{STR_C("Always sent")};
+	std::vector<std::string> names{STR("Always sent")};
 	for (auto const &variant : variants)
-		labels.push_back(variant.c_str());
+		names.push_back(VariantLabel(variant));
+	std::vector<char const *> labels;
+	for (auto const &name : names)
+		labels.push_back(name.c_str());
 	auto current{0};
 	if (auto const found{std::ranges::find(variants, etcsVariant)}; false == etcsVariant.empty() && found != variants.end())
 		current = static_cast<int>(found - variants.begin()) + 1;
-	ImGui::SetNextItemWidth(160.0f);
+	ImGui::SetNextItemWidth(200.0f);
 	if (ImGui::Combo("##variant", &current, labels.data(), static_cast<int>(labels.size())))
 	{
 		etcsVariant = current == 0 ? std::string{} : variants[current - 1];
 		etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
 	}
-	item_tooltip("The content edited below: what the group always sends, or a variant, sent besides it while the text of the memory cell of the point is the name of the variant (UpdateValues <cell> <variant> 0 0). A variant adds its conditions, restrictions and areas, and gives its level order and text instead");
+	item_tooltip("The content edited below: what the group always sends, or a variant, sent besides it while the text of the memory cell of the point is the name of the variant (UpdateValues <cell> <variant> 0 0), or while the route set ahead runs over the track of a variant of the route. A variant adds its conditions, restrictions and areas, and gives its level order and text instead");
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Add a variant")))
 	{
@@ -1521,6 +1547,7 @@ bool AtpTool::renderVariants()
 		if (ImGui::IsWindowAppearing())
 			ImGui::SetKeyboardFocusHere();
 		ImGui::SetNextItemWidth(160.0f);
+		ImGui::TextUnformatted(STR_C("Sent by the text of the memory cell:"));
 		auto const entered{ImGui::InputTextWithHint("##name", STR_C("works, closed..."), newVariant.data(), newVariant.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 		ImGui::SameLine();
 		if (auto const name{variantName(newVariant.data())}; (ImGui::Button(STR_C("Add")) || entered) && false == name.empty())
@@ -1529,9 +1556,19 @@ bool AtpTool::renderVariants()
 			etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
 			ImGui::CloseCurrentPopup();
 		}
+		ImGui::Separator();
+		if (ImGui::Button(STR_C("Sent by the route: pick its track")))
+		{
+			pick = EtcsPick{EtcsPick::List::routeVia, 0, false};
+			ImGui::CloseCurrentPopup();
+		}
+		item_tooltip("The variant is sent when the route set ahead of the group runs over the track clicked next: the platforms of the track the route leads to, say. Several of them may be sent at once");
 		ImGui::EndPopup();
 	}
-	if (false == variants.empty() && draft.memcell.empty())
+	if (pick.has_value() && pick->list == EtcsPick::List::routeVia)
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Click the track of the route on the scene"));
+	auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })};
+	if (byCell && draft.memcell.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Without a memory cell the group sends only what it always sends"));
 	return changed;
 }
@@ -1718,8 +1755,8 @@ void AtpTool::selftestPick(std::map<std::string, std::string> const &Values)
 void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 {
 	// atpset [at=<m>] [facing=<f>] [memcell=<name>] [kind=<kind>] [event=<name>] [eventalong=<name>] [eventagainst=<name>]
-	// [eventif=any|read] [variant=<name>] [model=0|1] [offset=x,y,z]: the selected point changed, one step; the variant of a balise
-	// group is the one edited from then on
+	// [eventif=any|read] [variant=<name>] [routevia=<track>] [model=0|1] [offset=x,y,z]: the selected point changed, one step; the
+	// variant of a balise group (of the cell, or of the route over the track) is the one edited from then on
 	if (selected == nullptr)
 	{
 		WriteLog("SELFTEST atpset: nothing selected");
@@ -1741,6 +1778,11 @@ void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 	if (Values.contains("variant"))
 	{
 		etcsVariant = variantName(selftestValue(Values, "variant"));
+		etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
+	}
+	if (Values.contains("routevia"))
+	{
+		etcsVariant = EtcsRouteVariant(selftestValue(Values, "routevia"));
 		etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
 	}
 	if (Values.contains("model"))
