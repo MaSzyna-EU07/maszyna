@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeparallel.h"
 #include "application/editormodespeed.h"
 #include "application/editormodesrk.h"
+#include "application/editormodeatp.h"
 #include "application/editormodekm.h"
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
@@ -140,7 +141,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct stored_profile;
 	struct EditorSnapshot
 	{
-		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage };
+		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, TrackPoints };
 		// copy of a model an array made
 		struct array_copy
 		{
@@ -173,6 +174,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<TTrack *> created;
 		std::vector<TTrack *> removed;
 		editor_road::record roads; // what a change of the roads comes to
+		TrackPointChanges trackpoints; // what a change of the points of the train protection comes to (Action::TrackPoints)
 		std::vector<infra::object_state> infra; // objects which followed the paths
 		bool profiles{false}; // the stored grade line designs changed too, these were the ones before
 		std::vector<stored_profile> profile_library;
@@ -1272,6 +1274,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void cancel_track_tools();
 	void push_track_snapshot(std::vector<std::pair<TTrack *, editor_track::state>> States, std::vector<TTrack *> Created = {}, std::vector<TTrack *> Removed = {}) override;
 	void push_kilometrage_snapshot() override;
+	void push_trackpoint_snapshot(TrackPointChanges Changes) override;
+	// the points of the train protection put back as the step of the history had them; the step left with them as they were
+	void restore_trackpoints(EditorSnapshot &Snapshot, bool const Undo);
 	void set_current_node(scene::basic_node *Node) override;
 	alignment::limits const &route_norms() const override;
 	void clear_track_point() override;
@@ -2380,7 +2385,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		editor_icons::icon picture;
 		int family; // 0 builds the track, 1 equips it, 2 checks it
 	};
-	static std::array<track_mode, 16> const &track_modes();
+	static std::array<track_mode, 17> const &track_modes();
 	bool track_plan_tab() const { return m_track_tab == track_tab::straights || m_track_tab == track_tab::route; }
 	// a tool of the station: they share its schematic
 	bool srk_tab() const { return m_track_tab == track_tab::station || m_track_tab == track_tab::station_signals || m_track_tab == track_tab::line_block; }
@@ -2493,7 +2498,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_track_hover() const;
 	struct track_intent
 	{
-		enum class kind { none, gizmo, select, point, box, straight_set, straight_break, detour, straight_tool, straight_handle, route_vertex, route_grip, switch_at, switch_free, lay, lay_end, sweep, turntable_place, turntable_exit, turntable_fit, spread, extend_end, signal_place, signal_move, signal_read, switch_slide, pick_style, grade_line_pick, fouling, measure, route_trace, kilometrage, srk_boundary, srk_joint, catenary };
+		enum class kind { none, gizmo, select, point, box, straight_set, straight_break, detour, straight_tool, straight_handle, route_vertex, route_grip, switch_at, switch_free, lay, lay_end, sweep, turntable_place, turntable_exit, turntable_fit, spread, extend_end, signal_place, signal_move, signal_read, switch_slide, pick_style, grade_line_pick, fouling, measure, route_trace, kilometrage, srk_boundary, srk_joint, catenary, atp };
 		kind what{kind::none};
 		TTrack *track{nullptr};
 		int path{0};
@@ -3110,6 +3115,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool signal_swap(scene::instance_handle const Instance, std::string const &File);
 	// the signal set to the aspect in the editor, as its event sets it in the game: only how it looks, nothing saved
 	bool signal_show_aspect(scene::instance_handle const Instance, std::string const &Aspect, std::string const &Event);
+	// the signal as the tools outside the signalling take it
+	standing_signal atp_signal(signal_standing const &Standing) const;
 	signal_standing const *signal_standing_of(scene::instance_handle const Instance) const;
 	bool signal_delete(scene::instance_handle const Instance);
 	void signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States);
@@ -3651,9 +3658,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	parallel_tool m_parallel{*this, *this, *this, *this};
 	srk_tool m_srk{*this, *this, *this, *this, *this, *this};
 	km_tool m_km{*this, *this, *this, *this};
+	AtpTool m_atp{*this, *this, *this};
 	track_ride m_ride;
 	minimap_tool m_minimap{*this, *this, m_ride};
-	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_ride, &m_minimap};
+	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap};
 
 	void infra_rebase();
 	void render_infra_search();

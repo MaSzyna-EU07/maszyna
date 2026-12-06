@@ -20,8 +20,25 @@ http://mozilla.org/MPL/2.0/.
 #endif
 #include <simulation/simulation.h>
 
+#include <mutex>
+#include <vector>
+
 namespace
 {
+
+// the commands the screens sent, from the workers of python, waiting for the main thread (python_taskqueue::update()): the queue of
+// the commands of the simulation isn't to be touched from another thread
+std::mutex &pendingCommandsMutex()
+{
+	static std::mutex mutex;
+	return mutex;
+}
+
+std::vector<command_data> &pendingCommands()
+{
+	static std::vector<command_data> commands;
+	return commands;
+}
 
 // the folders site.addsitepackages() puts on sys.path (python64 and python64\Lib\site-packages on Windows,
 // lib/python3.x/site-packages elsewhere), the same way, but without running the .pth files in them. importing site
@@ -309,7 +326,8 @@ void render_task::run()
 					WriteLog("Python: Executing command [" + baseCmd + "] with params: P1=" + std::to_string(p1) + " P2=" + std::to_string(p2) +
 					         " Target ID=" + std::to_string(simulation::Train->id()));
 
-					simulation::Commands.push(cd, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
+					std::scoped_lock lock(pendingCommandsMutex());
+					pendingCommands().push_back(cd);
 				}
 				else
 				{
@@ -798,6 +816,17 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 
 void python_taskqueue::update()
 {
+	{
+		// the commands of the screens go to the train driven now
+		std::vector<command_data> commands;
+		{
+			std::scoped_lock lock(pendingCommandsMutex());
+			commands.swap(pendingCommands());
+		}
+		for (auto const &command : commands)
+			if (simulation::Train != nullptr)
+				simulation::Commands.push(command, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
+	}
 	std::scoped_lock lock(m_uploadtasks.mutex);
 
 	// a task whose image a worker uploaded stays until the gpu has the image

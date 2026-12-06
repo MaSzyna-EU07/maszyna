@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/TrackPoint.h"
 #include "world/powerline_node.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
@@ -55,6 +56,7 @@ road_table Roads;
 sweep_table Sweeps;
 junction_table Junctions;
 roadpoint_table Roadpoints;
+TrackPointTable TrackPoints;
 powerline_table PowerLines;
 traction_table Traction;
 powergridsource_table Powergrid;

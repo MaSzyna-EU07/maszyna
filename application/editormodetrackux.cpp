@@ -603,7 +603,7 @@ void editor_mode::draw_track_hover() const
 bool editor_mode::track_gesture_on() const
 {
 	return mouseHold || m_track_set_using || m_track_box.active || m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || m_track_gizmo_using || m_route_dragging || m_extend.active || m_switch.placing || m_straights.dragging || m_straights.tool_mouse ||
-	       m_point_drag.active || m_handle_drag.active || m_sweep.dragging || m_turntable.placing || m_signal.placing || m_signal.moving || m_switch.slide.active || catenary_dragging() || ImGuizmo::IsUsing();
+	       m_point_drag.active || m_handle_drag.active || m_sweep.dragging || m_turntable.placing || m_signal.placing || m_signal.moving || m_switch.slide.active || catenary_dragging() || m_atp.Grabbing() || ImGuizmo::IsUsing();
 }
 
 editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
@@ -740,6 +740,16 @@ editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 			intent.position = m_hover.point;
 			return make(kind::select, "Click: select");
 		}
+		return intent;
+	}
+	if (m_track_tab == track_tab::atp)
+	{
+		bool valid{false};
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.track != nullptr ? m_hover.point : ground;
+		intent.action = m_atp.Hover(m_hover.track, intent.position, valid);
+		intent.what = valid ? kind::atp : kind::none;
 		return intent;
 	}
 	if (m_track_tab == track_tab::kilometrage && m_hover.track != nullptr)
@@ -1148,6 +1158,7 @@ void editor_mode::track_press(track_intent const &Intent)
 		return;
 	case kind::srk_boundary: m_srk.boundary_click(); return;
 	case kind::srk_joint: m_srk.joint_click(); return;
+	case kind::atp: m_atp.Click(); return;
 	case kind::fouling:
 		if (Intent.path == 1)
 			m_fouling.fix(Intent.index);
