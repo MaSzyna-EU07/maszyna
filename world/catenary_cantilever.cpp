@@ -224,7 +224,7 @@ void parsePart( TokenReader &reader, std::map<std::string, cantilever_part> &par
     if( auto const state { readBlock( reader, entry, "endpart", [ &reader, &part ]( std::string const &word, bool &valid ) { return partKey( reader, part, word, valid ); } ) };
         false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpart" ); return; }
     if( parts.contains( part.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    parts.emplace( part.name, part );
+    parts.try_emplace( part.name, part );
 }
 
 void registrationItem( TokenReader &reader, cantilever_registration &registration, bool &good ) {
@@ -252,7 +252,7 @@ void parseRegistration( TokenReader &reader, std::map<std::string, cantilever_re
         [ &reader, &registration ]( std::string const &word, bool &valid ) { return registrationKey( reader, registration, word, valid ); } ) };
         false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endregistration" ); return; }
     if( registrations.contains( registration.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    registrations.emplace( registration.name, registration );
+    registrations.try_emplace( registration.name, registration );
 }
 
 void schemeMount( TokenReader &reader, cantilever_scheme &scheme, std::string const &entry, bool &good ) {
@@ -297,7 +297,7 @@ void parseScheme( TokenReader &reader, std::map<std::pair<int, int>, cantilever_
         false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endscheme" ); return; }
     auto const key { std::make_pair( scheme.card, scheme.execution ) };
     if( schemes.contains( key ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    schemes.emplace( key, scheme );
+    schemes.try_emplace( key, scheme );
 }
 
 bool poleKey( TokenReader &reader, cantilever_pole &pole, std::string const &key, bool &good ) {
@@ -331,7 +331,7 @@ void parsePole( TokenReader &reader, std::map<std::string, cantilever_pole> &pol
         reader.report( entry, R"(needs "length" and both "depth" values above zero)" ); return;
     }
     if( poles.contains( pole.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    poles.emplace( pole.name, pole );
+    poles.try_emplace( pole.name, pole );
 }
 
 bool mountKey( TokenReader &reader, cantilever_mount &mount, std::string const &key, bool &good ) {
@@ -353,7 +353,7 @@ void parseMount( TokenReader &reader, std::map<std::string, cantilever_mount> &m
     if( auto const state { readBlock( reader, entry, "endmount", [ &reader, &mount ]( std::string const &word, bool &valid ) { return mountKey( reader, mount, word, valid ); } ) };
         false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endmount" ); return; }
     if( mounts.contains( mount.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    mounts.emplace( mount.name, mount );
+    mounts.try_emplace( mount.name, mount );
 }
 
 bool mastKey( TokenReader &reader, gantry_mast &mast, std::string const &key, bool &good ) {
@@ -405,9 +405,9 @@ void parseMast( TokenReader &reader, std::map<std::string, gantry_mast> &masts, 
     if( auto const state { readBlock( reader, entry, "endmast", [ &reader, &mast ]( std::string const &word, bool &valid ) { return mastKey( reader, mast, word, valid ); } ) };
         false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endmast" ); return; }
     if( mast.model.empty() || mast.mount_low <= 0.0 ) { reader.report( entry, R"(needs "model" and "mount")" ); return; }
-    if( false == masts.emplace( mast.name, mast ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
+    if( false == masts.try_emplace( mast.name, mast ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
     if( mast.strut.empty() || mast.stay.empty() ) { return; }
-    if( false == poles.emplace( mast.name, gantryPole( mast ) ).second ) { reader.report( entry, "has the name of a pole, it can't carry cantilevers" ); }
+    if( false == poles.try_emplace( mast.name, gantryPole( mast ) ).second ) { reader.report( entry, "has the name of a pole, it can't carry cantilevers" ); }
 }
 
 bool beamKey( TokenReader &reader, gantry_beam &beam, std::string const &key, bool &good ) {
@@ -427,7 +427,7 @@ void parseBeam( TokenReader &reader, std::map<std::string, gantry_beam> &beams )
     if( auto const state { readBlock( reader, entry, "endbeam", [ &reader, &beam ]( std::string const &word, bool &valid ) { return beamKey( reader, beam, word, valid ); } ) };
         false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endbeam" ); return; }
     if( beam.model.empty() || beam.span <= 0.0 ) { reader.report( entry, R"(needs "model" and "span")" ); return; }
-    if( false == beams.emplace( beam.name, beam ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); }
+    if( false == beams.try_emplace( beam.name, beam ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); }
 }
 
 // ile argumentów klocka "line" idzie za słowem sposobu
@@ -501,7 +501,7 @@ void parseAssembly( TokenReader &reader, std::map<std::string, cantilever_assemb
     }
     if( false == open.empty() ) { reader.report( entry, R"("repeat" without "endrepeat")" ); return; }
     if( assemblies.contains( assembly.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    assemblies.emplace( assembly.name, assembly );
+    assemblies.try_emplace( assembly.name, assembly );
 }
 
 void parseModels( TokenReader &reader, std::string &models ) {
