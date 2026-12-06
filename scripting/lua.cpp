@@ -38,6 +38,7 @@ lua::lua()
 		{"isolated_isoccupied", scriptapi_isolated_isoccupied},
 		{"isolated_isoccupied_n", scriptapi_isolated_isoccupied_n},
 		{"train_getname", scriptapi_train_getname},
+		{"dynobj_getname", scriptapi_dynobj_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
 		{"spawn_trainset", scriptapi_spawn_trainset},
 		{"memcell_find", scriptapi_memcell_find},
@@ -340,6 +341,16 @@ int lua::scriptapi_train_getname(lua_State *L)
 		return 1;
 	}
 	return 0;
+}
+
+// the name of the vehicle as in the scenery, e.g. "754_028-9'17"; train_getname gives the name of the train of its driver
+int lua::scriptapi_dynobj_getname(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	lua_pushlstring(L, dyn->name().data(), dyn->name().size());
+	return 1;
 }
 
 int lua::scriptapi_dynobj_putvalues(lua_State *L)
