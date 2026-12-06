@@ -737,74 +737,107 @@ bool editor_mode::grass_choice(char const *Label, int &Choice)
 	return changed;
 }
 
-void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared)
+namespace
 {
-	// the ones changed, and the painted ones over them they touch: the transitions between them made again
-	std::vector<char> paint(All.size(), 0);
-	double constexpr cell{100.0};
-	auto const key = [](double const X, double const Z) {
-		return (static_cast<std::int64_t>(std::floor(X / cell)) << 32) ^ (static_cast<std::int64_t>(std::floor(Z / cell)) & 0xffffffff);
-	};
-	auto const cell_of = [](double const Value) { return static_cast<std::int64_t>(std::floor(Value / cell)); };
-	std::unordered_map<std::int64_t, std::vector<std::size_t>> grid;
-	if (false == Changed.empty() || false == Cleared.empty())
-		for (std::size_t i = 0; i < All.size(); ++i)
+// the painted surfaces by the squares of 100 m their reach goes into, for the ones touching an area to be found
+struct ReachGrid
+{
+	static double constexpr cell{100.0};
+	std::vector<heightmap::surface_patch> const &all;
+	std::unordered_map<std::int64_t, std::vector<std::size_t>> grid{};
+
+	static std::int64_t key(double const x, double const z)
+	{
+		return (static_cast<std::int64_t>(std::floor(x / cell)) << 32) ^ (static_cast<std::int64_t>(std::floor(z / cell)) & 0xffffffff);
+	}
+	static std::int64_t cellOf(double const value) { return static_cast<std::int64_t>(std::floor(value / cell)); }
+
+	void fill()
+	{
+		for (std::size_t i = 0; i < all.size(); ++i)
 		{
-			if (false == All[i].paint)
+			if (false == all[i].paint)
 				continue;
 			glm::dvec2 low;
 			glm::dvec2 high;
-			reach_of(All[i], low, high);
-			for (auto z{cell_of(low.y)}; z <= cell_of(high.y); ++z)
-				for (auto x{cell_of(low.x)}; x <= cell_of(high.x); ++x)
+			reach_of(all[i], low, high);
+			for (auto z{cellOf(low.y)}; z <= cellOf(high.y); ++z)
+				for (auto x{cellOf(low.x)}; x <= cellOf(high.x); ++x)
 					grid[key(static_cast<double>(x) * cell, static_cast<double>(z) * cell)].push_back(i);
 		}
-	auto const touching = [&](glm::dvec2 const &Low, glm::dvec2 const &High, auto const &Take) {
-		for (auto z{cell_of(Low.y)}; z <= cell_of(High.y); ++z)
-			for (auto x{cell_of(Low.x)}; x <= cell_of(High.x); ++x)
+	}
+
+	// of the surfaces of a square, the ones whose reach overlaps the area
+	template <typename Take> void takeOverlapping(std::vector<std::size_t> const &others, glm::dvec2 const &areaLow, glm::dvec2 const &areaHigh, Take const &take) const
+	{
+		for (auto const other : others)
+		{
+			glm::dvec2 low;
+			glm::dvec2 high;
+			reach_of(all[other], low, high);
+			if (low.x <= areaHigh.x && high.x >= areaLow.x && low.y <= areaHigh.y && high.y >= areaLow.y)
+				take(other);
+		}
+	}
+
+	template <typename Take> void touching(glm::dvec2 const &areaLow, glm::dvec2 const &areaHigh, Take const &take) const
+	{
+		for (auto z{cellOf(areaLow.y)}; z <= cellOf(areaHigh.y); ++z)
+			for (auto x{cellOf(areaLow.x)}; x <= cellOf(areaHigh.x); ++x)
 			{
 				auto const lookup{grid.find(key(static_cast<double>(x) * cell, static_cast<double>(z) * cell))};
 				if (lookup == grid.end())
 					continue;
-				for (auto const other : lookup->second)
-				{
-					glm::dvec2 low;
-					glm::dvec2 high;
-					reach_of(All[other], low, high);
-					if (low.x <= High.x && high.x >= Low.x && low.y <= High.y && high.y >= Low.y)
-						Take(other);
-				}
+				takeOverlapping(lookup->second, areaLow, areaHigh, take);
 			}
-	};
-	for (auto const index : Changed)
+	}
+};
+
+// the surfaces to paint again, in the order they go on in: the ones changed and the painted ones over them they touch, and
+// the painted ones the cleared ones touched
+std::vector<std::size_t> paintOrder(std::vector<heightmap::surface_patch> const &all, std::vector<std::size_t> const &changed, std::vector<heightmap::surface_patch> const &cleared)
+{
+	// the ones changed, and the painted ones over them they touch: the transitions between them made again
+	std::vector<char> paint(all.size(), 0);
+	ReachGrid reaches{all};
+	if (false == changed.empty() || false == cleared.empty())
+		reaches.fill();
+	for (auto const index : changed)
 	{
-		if (index >= All.size() || false == All[index].paint)
+		if (index >= all.size() || false == all[index].paint)
 			continue;
 		paint[index] = 1;
 		glm::dvec2 low;
 		glm::dvec2 high;
-		reach_of(All[index], low, high);
-		auto const priority{paint_priority(All[index])};
+		reach_of(all[index], low, high);
+		auto const priority{paint_priority(all[index])};
 		// over it: higher in the order, or the same and later in the list
-		touching(low, high, [&](std::size_t const Other) {
-			auto const other{paint_priority(All[Other])};
+		reaches.touching(low, high, [&all, &paint, priority, index](std::size_t const Other) {
+			auto const other{paint_priority(all[Other])};
 			if (other > priority || (other == priority && Other > index))
 				paint[Other] = 1;
 		});
 	}
-	for (auto const &gone : Cleared)
+	for (auto const &gone : cleared)
 	{
 		glm::dvec2 low;
 		glm::dvec2 high;
 		reach_of(gone, low, high);
 		// what was under it shows again; all the painted ones it touched get their edges back
-		touching(low, high, [&](std::size_t const Other) { paint[Other] = 1; });
+		reaches.touching(low, high, [&paint](std::size_t const Other) { paint[Other] = 1; });
 	}
 	std::vector<std::size_t> order;
-	for (std::size_t i = 0; i < All.size(); ++i)
+	for (std::size_t i = 0; i < all.size(); ++i)
 		if (paint[i] != 0)
 			order.push_back(i);
-	std::stable_sort(order.begin(), order.end(), [&](std::size_t const A, std::size_t const B) { return paint_priority(All[A]) < paint_priority(All[B]); });
+	std::stable_sort(order.begin(), order.end(), [&](std::size_t const A, std::size_t const B) { return paint_priority(all[A]) < paint_priority(all[B]); });
+	return order;
+}
+} // namespace
+
+void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared)
+{
+	auto const order{paintOrder(All, Changed, Cleared)};
 	m_streamer.patches(All);
 	for (auto const &gone : Cleared)
 	{
