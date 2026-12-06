@@ -4754,6 +4754,20 @@ void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *
 	}
 }
 
+namespace
+{
+// a texture of a material read ahead, and kept among those around the start while they are collected
+void prefetch_texture(texture_bank &Textures, texture_handle const Texture, glm::dvec3 const &Origin, bool const Collect,
+	std::vector<texture_handle> &Collected)
+{
+	Textures.prefetch(Texture, Origin);
+	if (Collect && (Texture > 0))
+	{
+		Collected.push_back(Texture);
+	}
+}
+} // namespace
+
 void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
 {
 	if ((Material <= 0) || (static_cast<std::size_t>(Material) >= m_materials.size()) || (false == Prefetches_Textures()))
@@ -4766,22 +4780,15 @@ void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::d
 		return;
 	}
 	auto const &material{m_materials.material(Material)};
-	auto const prefetch{[this, bank, origin = Origin](texture_handle const Texture) {
-		bank->prefetch(Texture, origin);
-		if (m_collectstart && (Texture > 0))
-		{
-			m_starttextures.push_back(Texture);
-		}
-	}};
 	for (auto const texture : material.textures)
 	{
-		prefetch(texture);
+		prefetch_texture(*bank, texture, Origin, m_collectstart, m_starttextures);
 	}
 	for (auto const &variant : material.texture_variants)
 	{
 		for (auto const texture : variant)
 		{
-			prefetch(texture);
+			prefetch_texture(*bank, texture, Origin, m_collectstart, m_starttextures);
 		}
 	}
 }
