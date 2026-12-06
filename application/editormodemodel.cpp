@@ -1179,6 +1179,7 @@ void editor_mode::render_model_plan()
 		split = std::round(shape->solved.length * 0.5);
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
 	ImGui::InputDouble("##modelsplit", &split, 0.0, 0.0, "%.1f m");
+	item_tooltip("Where the line is cut, in metres along it from its start; a value off the line (under 0 or over its length) goes back to its middle");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Split the line here")))
 	{
@@ -1367,9 +1368,11 @@ void editor_mode::render_model_windows()
 			ImGui::PopTextWrapPos();
 			if (ImGui::Button(STR_C("Keep the change by hand")))
 				answer(false);
+			item_tooltip("The tracks keep what was changed by hand, and the edit of the model isn't made");
 			ImGui::SameLine();
 			if (ImGui::Button(STR_C("Overwrite")))
 				answer(true);
+			item_tooltip("The edit made: the tracks of the line laid anew as the model has them, and the change by hand lost");
 			ImGui::EndPopup();
 		}
 		break;
@@ -1383,9 +1386,17 @@ void editor_mode::render_model_windows()
 			ImGui::PopTextWrapPos();
 			if (ImGui::Button(STR_C("Cancel")))
 				answer(false);
+			if (question.rename)
+				item_tooltip("The track not renamed: it keeps its name");
+			else
+				item_tooltip("The track not deleted: it stays as it is");
 			ImGui::SameLine();
 			if (ImGui::Button(question.rename ? STR_C("Rename without checking") : STR_C("Delete without checking")))
 				answer(true);
+			if (question.rename)
+				item_tooltip("The track renamed now, without waiting for the scenarios to be looked through: one which names it loses it");
+			else
+				item_tooltip("The track deleted now, without waiting for the scenarios to be looked through: one which names it loses it");
 			ImGui::EndPopup();
 		}
 		break;
@@ -1405,9 +1416,17 @@ void editor_mode::render_model_windows()
 			ImGui::PopTextWrapPos();
 			if (ImGui::Button(STR_C("Cancel")))
 				answer(false);
+			if (question.rename)
+				item_tooltip("The track not renamed: the scenarios keep what they name");
+			else
+				item_tooltip("The track not deleted: the scenarios keep what they name");
 			ImGui::SameLine();
 			if (ImGui::Button(question.rename ? STR_C("Rename anyway") : STR_C("Delete anyway")))
 				answer(true);
+			if (question.rename)
+				item_tooltip("The track renamed: the scenarios listed above lose what they name in the map");
+			else
+				item_tooltip("The track deleted: the scenarios listed above lose what they name in the map");
 			ImGui::EndPopup();
 		}
 		break;

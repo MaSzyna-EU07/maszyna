@@ -353,13 +353,14 @@ void editor_mode::render_model_curves()
 		at = std::round(shape->solved.length * 0.5);
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
 	ImGui::InputDouble("##modelvertexat", &at, 0.0, 0.0, "%.1f m");
+	item_tooltip("Where the new curve goes, in metres along the line from its start; a value off the line (under 0 or over its length) goes back to its middle");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Add a curve here")))
 	{
 		model_vertex_add(at);
 		return;
 	}
-	item_tooltip("A new vertex of the tangents at the distance from the start of the line: no curve until its vertex is dragged off the line, then of the radius of the lay tool");
+	item_tooltip("A new vertex of the tangents at the distance from the start of the line: no curve until its vertex is dragged off the line, then of the radius of the lay tool (600 m when it has none)");
 	for (std::size_t i = 0; i < shape->shape.vertices.size(); ++i)
 	{
 		if (i > 0)

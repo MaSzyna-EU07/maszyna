@@ -747,9 +747,12 @@ void brush_object_list::render_line()
 	}
 	else
 	{
-		if (auto density{static_cast<float>(line.density)}; ImGui::SliderFloat(STR_C("Density##brushline"), &density, 0.1f, 200.0f, STR_C("%.1f per 100 m²"), ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+		// a line of no width takes the density per spacing of its length, not per area (scatter::irregular_line)
+		auto const no_width{line.width <= 0.0};
+		if (auto density{static_cast<float>(line.density)}; ImGui::SliderFloat(STR_C("Density##brushline"), &density, 0.1f, 200.0f, no_width ? STR_C("%.1f per spacing") : STR_C("%.1f per 100 m²"), ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
 			line.density = density;
-		item_tooltip("How many models a 100 m² of the band gets, as many as the spacing lets in");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", no_width ? STR_C("With no width: how many models each spacing of the line's length gets, as many as the spacing lets in") : STR_C("How many models a 100 m² of the band gets, as many as the spacing lets in"));
 		ImGui::Checkbox(STR_C("Fewer towards the edges##brushline"), &line.thin_out);
 		item_tooltip("The models thin out from the line towards the edges of the band; off: as many everywhere");
 	}
@@ -805,7 +808,7 @@ void brush_object_list::render_look()
 		else
 			drag3_below(STR_C("Each way x y z##brushscale"), &look.scale_range.x, 0.5f, 0.0f, 99.0f, "±%.0f%%");
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Each model scaled by a random share up to this much each way from its own size"));
+			ImGui::SetTooltip("%s", STR_C("Each model scaled by a random share up to this much each way from its own size (100%); the fixed percent isn't used"));
 	}
 }
 

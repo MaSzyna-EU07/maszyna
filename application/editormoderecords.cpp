@@ -565,7 +565,7 @@ void editor_mode::render_switch_record(TTrack const &Track) const
 			entry.km = km * 1000.0;
 			changed = true;
 		}
-		item_tooltip("Chainage of the start of the switch; taken from the horizontal alignment kept in the scenery when the switch lies on one");
+		item_tooltip("Chainage of the start of the switch, in km (0.000: none kept). When the switch is moved, it's taken anew from the horizontal alignment kept in the scenery, or cleared off one");
 		ImGui::EndTable();
 	}
 	if (changed)
