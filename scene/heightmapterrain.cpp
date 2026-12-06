@@ -1798,10 +1798,10 @@ void cut_indices(chunk_data const &Chunk, int const Stride, gfx::index_array &In
 				std::fill_n(Indices.begin() + first, 6, Indices[first]);
 			}
 	};
-	skirt(0, [&](int const K) { return cut[K]; });
-	skirt(1, [&](int const K) { return cut[static_cast<std::size_t>(n - 1) * n + K]; });
-	skirt(2, [&](int const K) { return cut[static_cast<std::size_t>(K) * n]; });
-	skirt(3, [&](int const K) { return cut[static_cast<std::size_t>(K) * n + n - 1]; });
+	skirt(0, [&cut](int const K) { return cut[K]; });
+	skirt(1, [&cut, &n](int const K) { return cut[static_cast<std::size_t>(n - 1) * n + K]; });
+	skirt(2, [&cut, &n](int const K) { return cut[static_cast<std::size_t>(K) * n]; });
+	skirt(3, [&cut, &n](int const K) { return cut[static_cast<std::size_t>(K) * n + n - 1]; });
 }
 
 void build_mesh(chunk_data const &Chunk, int const Stride, glm::dvec3 const &Origin, height_source const &Outside, mesh &Out)

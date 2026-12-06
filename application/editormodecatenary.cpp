@@ -4771,7 +4771,7 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 				auto changed{*chain};
 				tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
 				auto &pairs{changed.messenger_from};
-				std::erase_if(pairs, [&](auto const &Pair) { return Pair.first == data->name; });
+				std::erase_if(pairs, [&data](auto const &Pair) { return Pair.first == data->name; });
 				if (name != data->name)
 					pairs.emplace_back(data->name, name);
 				tool.status = name == data->name ? STR("The messenger goes through this cantilever again")
@@ -4819,7 +4819,7 @@ void catenary_editor::render_catenary_ui()
 			auto const combo = [&](char const *Label, int &Chosen) {
 				if (ImGui::BeginCombo(Label, tool.masts[std::clamp(Chosen, 0, static_cast<int>(tool.masts.size()) - 1)].c_str()))
 				{
-					grouped_items(tool.masts, Chosen, [&](std::string const &Name) {
+					grouped_items(tool.masts, Chosen, [&catalog](std::string const &Name) {
 						auto const *mast{catalog->mast(Name)};
 						return mast == nullptr ? std::string{} : mast->through ? STR(" (through)") : STR(" (end)");
 					});

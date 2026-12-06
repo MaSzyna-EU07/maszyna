@@ -113,7 +113,7 @@ template <typename ChunkList> void rebuildRows(ChunkList &list, terrain_streamer
 	if (list.filter[0] != '\0')
 	{
 		std::string const filter{list.filter};
-		std::erase_if(rows, [&](auto const &Row) {
+		std::erase_if(rows, [&filter](auto const &Row) {
 			return heightmap::pack_file_name(heightmap::pack_of(Row.key)).find(filter) == std::string::npos &&
 			       format("%d,%d", Row.key.first, Row.key.second).find(filter) == std::string::npos;
 		});
