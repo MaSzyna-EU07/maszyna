@@ -54,6 +54,17 @@ std::optional<glm::dvec3> RoutePoint(std::vector<RouteStretch> const &Stretches,
 // along that track
 std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, TTrack const *Track, glm::dvec3 const &Point);
 
+// the place of the route nearest to a point beside the tracks
+struct RouteNearest
+{
+	RoutePlace place; // the way the train runs
+	double shift{0.0}; // [m] along the route from the place it was looked for from: ahead positive, behind negative
+};
+// the place of the route nearest to Point, such as the memory cell of a signal: it stands where the signal does, which needn't be on
+// the track of its event. At is the place of the track nearest to the point; where that is an end of the track, the search goes on
+// over the tracks the route runs onto past it (or came from), Reach [m] at most. the trains stop at a signal there, as the AI does
+RouteNearest NearestOnRoute(RoutePlace const &At, glm::dvec3 const &Point, double const Reach = kSignalSearch);
+
 // what a balise group of the ETCS read at the place tells the train: the level transition its data orders (data level, distance,
 // rbc) and, at a signal (one it belongs to, or of the kind "signal"), the authority of the route ahead with "stop if in staff
 // responsible" when the signal shows stop; and what the variant of its data its cell selects adds, and the variants of the tracks

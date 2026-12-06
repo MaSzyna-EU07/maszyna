@@ -92,6 +92,57 @@ bool stepOn(RoutePlace &At)
 	return true;
 }
 
+// [m] a place so near an end of its track is at that end
+double constexpr kEndTolerance{0.5};
+
+// a walk along the route a metre at a time, for the samples of NearestOnRoute()
+struct SampleWalk
+{
+	RoutePlace at; // on the track walked, the way walked
+	double entered{0.0}; // [m] walked to where the walk came onto that track
+	double from{0.0}; // [m] along its path, where the walk came onto it
+
+	// onto the track the route is on Distance [m] from the start of the walk: false where the tracks end
+	bool reach(double const Distance)
+	{
+		// a ring of tracks of no length can't hold the walk up
+		for (int tracks = 0; tracks < 64; ++tracks)
+		{
+			auto const length{segmentOf(*at.track, at.path)->GetLength()};
+			auto const room{std::max(at.way > 0 ? length - from : from, 0.0)};
+			if (Distance - entered <= room)
+				return true;
+			entered += room;
+			if (false == stepOn(at))
+				return false;
+			from = at.offset;
+		}
+		return false;
+	}
+
+	// the place Distance [m] from the start of the walk, on the track reached
+	RoutePlace placeAt(double const Distance) const { return {at.track, at.path, from + at.way * (Distance - entered), at.way}; }
+};
+
+// the points of the route every metre from the place, as far as Reach, ahead or back, and where each lies, the way the train runs
+void sampleRoute(RoutePlace const &At, bool const Ahead, double const Reach, std::vector<RouteSample> &Samples, std::vector<RoutePlace> &Places)
+{
+	SampleWalk walk{At, 0.0, At.offset};
+	if (false == Ahead)
+		walk.at.way = -At.way;
+	for (int metre = 1; metre <= static_cast<int>(Reach); ++metre)
+	{
+		auto const distance{static_cast<double>(metre)};
+		if (false == walk.reach(distance))
+			return;
+		auto place{walk.placeAt(distance)};
+		Samples.emplace_back(Ahead ? distance : -distance, pointOn(*segmentOf(*place.track, place.path), place.offset));
+		if (false == Ahead)
+			place.way = -place.way;
+		Places.push_back(place);
+	}
+}
+
 // the events of the track for the way the train runs, ahead of where it is, by their place: the signals and the speeds
 std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double const Walked)
 {
@@ -108,12 +159,17 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 		auto const command{event->input_command()};
 		if (command != TCommandType::cm_SetVelocity && command != TCommandType::cm_SectionVelocity && command != TCommandType::cm_RoadVelocity)
 			continue;
-		// a signal is where its memory cell is, by the track
+		// a signal is where its memory cell is, by the route: past the end of the track of its event, if it stands beyond it
 		auto const at{offsetOn(segment, event->input_location())};
-		if (at < low - 0.5 || at > high + 0.5)
+		if (at < low - kEndTolerance || at > high + kEndTolerance)
+			continue;
+		auto const nearest{NearestOnRoute({At.track, At.path, at, At.way}, event->input_location())};
+		auto const place{Walked + std::abs(at - At.offset) + nearest.shift};
+		// one whose cell stands behind the start of the walk is passed already
+		if (place < -kEndTolerance)
 			continue;
 		auto const kind{command == TCommandType::cm_SetVelocity ? RouteEvent::Kind::signal : RouteEvent::Kind::speed};
-		events.emplace_back(Walked + std::abs(at - At.offset), kind, event->input_value(1), event->input_value(2));
+		events.emplace_back(std::max(place, 0.0), kind, event->input_value(1), event->input_value(2));
 	}
 	std::ranges::sort(events, {}, &RouteEvent::at);
 	return events;
@@ -162,6 +218,26 @@ void alongTrack(RouteFacts &Facts, RoutePlace const &At, double const To, double
 	std::ranges::stable_sort(Facts.events, {}, &RouteEvent::at);
 }
 
+// the events of the tracks behind the place whose memory cells stand ahead of it: a signal standing past the end of the track of
+// its event, read by a balise group or a train already past that end
+void eventsBehind(RouteFacts &Facts, RoutePlace const &Start)
+{
+	auto back{Start};
+	back.way = -Start.way;
+	// [m] from the place back to the end of the track it is on
+	auto behind{Start.way > 0 ? Start.offset : segmentOf(*Start.track, Start.path)->GetLength() - Start.offset};
+	while (behind < kSignalSearch && stepOn(back))
+	{
+		auto const length{segmentOf(*back.track, back.path)->GetLength()};
+		// the track behind, walked the way the train runs: from its end farther from the place to the one nearer
+		RoutePlace const along{back.track, back.path, back.way > 0 ? length : 0.0, -back.way};
+		auto const events{eventsOf(along, back.offset, -(behind + length))};
+		Facts.events.insert(Facts.events.end(), events.begin(), events.end());
+		behind += length;
+	}
+	std::ranges::stable_sort(Facts.events, {}, &RouteEvent::at);
+}
+
 // a signal at stop beyond the one of the group was found, or for the radio block centre an occupied track: nothing past it is told
 bool endedBeyondGroup(RouteFacts const &Facts, bool const Radio)
 {
@@ -175,6 +251,8 @@ RouteFacts walkRoute(RouteRequest const &Request)
 	RouteFacts facts;
 	auto at{Request.place};
 	auto walked{0.0};
+	if (at.track != nullptr)
+		eventsBehind(facts, at);
 	while (at.track != nullptr)
 	{
 		auto const length{segmentOf(*at.track, at.path)->GetLength()};
@@ -380,6 +458,32 @@ std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, 
 		return stretch.start + std::abs(offset - stretch.from);
 	}
 	return std::nullopt;
+}
+
+RouteNearest NearestOnRoute(RoutePlace const &At, glm::dvec3 const &Point, double const Reach)
+{
+	auto const length{segmentOf(*At.track, At.path)->GetLength()};
+	auto const atStart{At.offset < kEndTolerance};
+	auto const atEnd{At.offset > length - kEndTolerance};
+	auto const endAhead{At.way > 0 ? atEnd : atStart};
+	auto const endBehind{At.way > 0 ? atStart : atEnd};
+	if (false == endAhead && false == endBehind)
+		return {At, 0.0};
+	std::vector<RouteSample> samples;
+	std::vector<RoutePlace> places;
+	if (endBehind)
+	{
+		sampleRoute(At, false, Reach, samples, places);
+		std::ranges::reverse(samples);
+		std::ranges::reverse(places);
+	}
+	auto const origin{samples.size()};
+	samples.emplace_back(0.0, pointOn(*segmentOf(*At.track, At.path), At.offset));
+	places.push_back(At);
+	if (endAhead)
+		sampleRoute(At, true, Reach, samples, places);
+	auto const nearest{NearestSample(samples, origin, Point)};
+	return {places[nearest], samples[nearest].along};
 }
 
 physics::EtcsMessage RouteAhead(RouteRequest const &Request)

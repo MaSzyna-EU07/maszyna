@@ -621,3 +621,37 @@ TEST_CASE("etcs: the balise group data of a level crossing, not protected and pr
 	CHECK(again.levelCrossings[0].start == doctest::Approx(700.0));
 	CHECK(again.levelCrossings[1].id == 5);
 }
+
+namespace
+{
+
+// the samples of a route along the x axis every metre, From to To [m] along it, the place it's looked for from at 0
+std::vector<etcstrackside::RouteSample> straightRoute(int const From, int const To)
+{
+	std::vector<etcstrackside::RouteSample> samples;
+	for (int along = From; along <= To; ++along)
+		samples.emplace_back(static_cast<double>(along), glm::dvec3{static_cast<double>(along), 0.0, 0.0});
+	return samples;
+}
+
+} // namespace
+
+TEST_CASE("etcs: a signal whose memory cell stands past the end of the track of its event is where the route passes it") {
+	// Tomaszewo, kal_C1: its event on kaletnik580, its cell 42 m on along kaletnik581
+	auto const samples{straightRoute(-150, 150)};
+	auto const origin{std::size_t{150}};
+	CHECK(samples[etcstrackside::NearestSample(samples, origin, {42.0, 0.0, 3.5})].along == doctest::Approx(42.0));
+	// one whose cell stands behind the track of its event
+	CHECK(samples[etcstrackside::NearestSample(samples, origin, {-20.0, 0.0, 3.5})].along == doctest::Approx(-20.0));
+	// one standing by the place itself stays there
+	CHECK(etcstrackside::NearestSample(samples, origin, {0.0, 0.0, 3.5}) == origin);
+}
+
+TEST_CASE("etcs: the place of a signal is the nearest one the route comes to from the track of its event, not a farther one") {
+	// the route runs 60 m on and bends back past the cell 10 m off the first stretch: the signal is by the first stretch
+	auto samples{straightRoute(0, 60)};
+	for (int along = 61; along <= 120; ++along)
+		samples.emplace_back(static_cast<double>(along), glm::dvec3{120.0 - along, 0.0, 10.0});
+	auto const nearest{etcstrackside::NearestSample(samples, 0, {5.0, 0.0, 9.0})};
+	CHECK(samples[nearest].along == doctest::Approx(5.0));
+}

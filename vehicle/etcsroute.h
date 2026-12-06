@@ -13,7 +13,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <vector>
+
+#include <glm/vec3.hpp>
 
 #include "physics/etcs/etcscurves.h"
 #include "physics/etcs/etcstypes.h"
@@ -89,6 +92,20 @@ struct RouteFacts
 
 // [m] a signal so near the balise group is the one it belongs to
 double constexpr kSignalNear{100.0};
+// [m] how far along the route, past an end of the track of its event, the place of a signal is looked for
+double constexpr kSignalSearch{150.0};
+
+// a point of the route: how far along it from a place, behind it negative, and where it lies
+struct RouteSample
+{
+	double along{0.0}; // [m]
+	glm::dvec3 point{0.0};
+};
+
+// which of the samples of the route, by their distance along it, is the place nearest to Point: from the sample Origin on, the way
+// the distance to the point shrinks for as long as it shrinks, as the AI places an event (GetDistanceToEvent() of
+// vehicle/ai/routescan.cpp). a route which comes near the point again farther on doesn't take it
+std::size_t NearestSample(std::vector<RouteSample> const &Samples, std::size_t const Origin, glm::dvec3 const &Point);
 
 // the message the facts of the route make: the authority up to the first signal at stop, the end of the tracks or of what was
 // looked at, the speeds and the gradients up to there

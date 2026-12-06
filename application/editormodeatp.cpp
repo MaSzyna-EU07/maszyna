@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "vehicle/etcstrackside.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/Segment.h"
@@ -283,14 +284,28 @@ double walk(Walker &At, double const Distance, StretchVisit const &Visit)
 	}
 }
 
-// the walker back from where the trains reading it read the signal, Distance against the way they run, onto a plain track.
+// where the trains reading the signal meet it, the way they run: the place of the route nearest to the signal, from the track they
+// read it on, and past an end of that track where the signal stands beyond it, as the AI and the ETCS stop at it
+std::optional<Walker> signalPlace(standing_signal const &Signal)
+{
+	if (Signal.track == nullptr || Signal.facing == 0 || Signal.track->CurrentSegment() == nullptr)
+		return std::nullopt;
+	auto const nearest{etcstrackside::NearestOnRoute({Signal.track, -1, offsetOf(*Signal.track, Signal.position), Signal.facing}, Signal.position)};
+	return Walker{nearest.place.track, nearest.place.path, nearest.place.offset, nearest.place.way};
+}
+
+// the walker back from where the trains reading it meet the signal, Distance against the way they run, onto a plain track.
 // Passed: the tracks it went over. returns: false where the tracks end or split before
 bool walkBack(standing_signal const &Signal, double const Distance, Walker &At, std::vector<TTrack *> &Passed)
 {
 	Passed.clear();
-	if (Signal.track == nullptr || Signal.facing == 0 || false == runnable(*Signal.track))
+	if (Signal.track == nullptr || false == runnable(*Signal.track))
 		return false;
-	At = {Signal.track, -1, offsetOf(*Signal.track, Signal.position), -Signal.facing};
+	auto const place{signalPlace(Signal)};
+	if (false == place.has_value())
+		return false;
+	At = *place;
+	At.way = -At.way;
 	auto const visit = [&Passed](Walker const &Stretch, double, double) {
 		if (Passed.empty() || Passed.back() != Stretch.track)
 			Passed.push_back(Stretch.track);
@@ -317,17 +332,17 @@ bool onStretch(Walker const &Stretch, double const To, double const At)
 	return At <= Stretch.offset + 1e-6 && At >= To - 1e-6;
 }
 
-// [m] along the tracks from the place on, the way given, to where the trains running that way read the signal; none past Reach
+// [m] along the tracks from the place on, the way given, to where the trains running that way meet the signal; none past Reach
 std::optional<double> distanceTo(Walker At, standing_signal const &Signal, double const Reach)
 {
+	auto const place{signalPlace(Signal)};
+	if (false == place.has_value())
+		return std::nullopt;
 	std::optional<double> result;
-	walk(At, Reach, [&Signal, &result](Walker const &Stretch, double const To, double const Walked) {
-		if (Stretch.track != Signal.track || Signal.facing != Stretch.way)
+	walk(At, Reach, [&place, &result](Walker const &Stretch, double const To, double const Walked) {
+		if (Stretch.track != place->track || place->way != Stretch.way || false == onStretch(Stretch, To, place->offset))
 			return false;
-		auto const at{offsetOn(*segmentOf(*Stretch.track, Stretch.path), Signal.position)};
-		if (false == onStretch(Stretch, To, at))
-			return false;
-		result = Walked + std::abs(at - Stretch.offset);
+		result = Walked + std::abs(place->offset - Stretch.offset);
 		return true;
 	});
 	return result;
@@ -930,9 +945,13 @@ void AtpTool::refreshSignals(bool const Force)
 	knownTime = now;
 	signals.standing_signals(known, Force);
 	knownOn.clear();
+	knownPlaces.assign(known.size(), {});
 	for (std::size_t i = 0; i < known.size(); ++i)
-		if (known[i].track != nullptr && known[i].facing != 0)
-			knownOn[known[i].track].push_back(i);
+		if (auto const place{signalPlace(known[i])}; place.has_value())
+		{
+			knownPlaces[i] = {place->offset, place->way};
+			knownOn[place->track].push_back(i);
+		}
 }
 
 bool AtpTool::takes(standing_signal const &Signal) const
@@ -956,10 +975,10 @@ std::optional<AtpTool::SignalAhead> AtpTool::signalAhead(TTrack const &Track, do
 			for (auto const index : found->second)
 			{
 				auto const &signal{known[index]};
-				auto const at{offsetOn(*segmentOf(*Stretch.track, Stretch.path), signal.position)};
-				if (signal.facing != Stretch.way || false == takes(signal) || false == onStretch(Stretch, To, at))
+				auto const &place{knownPlaces[index]};
+				if (place.way != Stretch.way || false == takes(signal) || false == onStretch(Stretch, To, place.offset))
 					continue;
-				if (auto const distance{Walked + std::abs(at - Stretch.offset)}; false == best.has_value() || distance < best->distance)
+				if (auto const distance{Walked + std::abs(place.offset - Stretch.offset)}; false == best.has_value() || distance < best->distance)
 					best = SignalAhead{&signal, distance, way};
 			}
 			return best.has_value() && best->way == way;

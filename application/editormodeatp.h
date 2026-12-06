@@ -154,6 +154,14 @@ class AtpTool final : public editor_tool
 	// the signals of the scenery as they were looked at last, and those standing by each track
 	std::vector<standing_signal> known;
 	std::unordered_map<TTrack const *, std::vector<std::size_t>> knownOn;
+	// where the trains meet each of them on the track it stands by in knownOn: the route past the track of its event, where the
+	// signal stands beyond it
+	struct KnownPlace
+	{
+		double offset{0.0}; // [m] along the path of the track
+		int way{1}; // of the trains reading it
+	};
+	std::vector<KnownPlace> knownPlaces;
 	double knownTime{-100.0};
 
 	void select(TrackPoint *Point);

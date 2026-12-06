@@ -17174,8 +17174,8 @@ msgstr "Środek zapisany w pliku scenerii"
 msgid "m acknowledged before the border"
 msgstr "m przed granicą potwierdzenie"
 
-msgid "A transition from SHP, and to SHP or level 0, is acknowledged by the driver: the DMI shows the announcement as the order comes and asks for the acknowledgement once the train is so far before the border (L_ACKLEVELTR). The whole distance asks for it at once. Not acknowledged 5 s past the border, the service brake applies"
-msgstr "Przejście z SHP oraz na SHP lub poziom 0 maszynista potwierdza: DMI pokazuje zapowiedź od razu po odczycie rozkazu, a o potwierdzenie prosi, gdy pociąg jest tyle przed granicą (L_ACKLEVELTR). Cała odległość oznacza prośbę od razu. Bez potwierdzenia 5 s za granicą włącza się hamowanie służbowe"
+msgid "A transition to SHP or to level 0 is acknowledged by the driver, one to level 1 or 2 is not (SUBSET-026 5.10.4.1): the DMI shows the announcement as the order comes and asks for the acknowledgement once the train is so far before the border (L_ACKLEVELTR). The whole distance asks for it at once. Not acknowledged 5 s past the border, the service brake applies"
+msgstr "Przejście na SHP lub poziom 0 maszynista potwierdza, na poziom 1 lub 2 nie (SUBSET-026 5.10.4.1): DMI pokazuje zapowiedź od razu po odczycie rozkazu, a o potwierdzenie prosi, gdy pociąg jest tyle przed granicą (L_ACKLEVELTR). Cała odległość oznacza prośbę od razu. Bez potwierdzenia 5 s za granicą włącza się hamowanie służbowe"
 
 msgid "Balises in the group: %d"
 msgstr "Balis w grupie: %d"

@@ -167,7 +167,7 @@ bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick,
 		order.acknowledge = window >= order.distance ? -1.0 : window;
 		changed = true;
 	}
-	item_tooltip("A transition from SHP, and to SHP or level 0, is acknowledged by the driver: the DMI shows the announcement as the order comes and asks for the acknowledgement once the train is so far before the border (L_ACKLEVELTR). The whole distance asks for it at once. Not acknowledged 5 s past the border, the service brake applies");
+	item_tooltip("A transition to SHP or to level 0 is acknowledged by the driver, one to level 1 or 2 is not (SUBSET-026 5.10.4.1):the DMI shows the announcement as the order comes and asks for the acknowledgement once the train is so far before the border (L_ACKLEVELTR). The whole distance asks for it at once. Not acknowledged 5 s past the border, the service brake applies");
 	if (order.level != physics::EtcsLevel::level2)
 		return changed;
 	ImGui::SetNextItemWidth(kNumberWidth);

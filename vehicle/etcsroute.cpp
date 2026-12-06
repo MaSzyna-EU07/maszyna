@@ -17,11 +17,30 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 
+#include <glm/geometric.hpp>
+
 namespace etcstrackside
 {
 
 namespace
 {
+
+// the sample of the route the distance to the point shrinks to from Origin on, one way: Up to the samples farther along
+std::size_t descend(std::vector<RouteSample> const &Samples, std::size_t const Origin, glm::dvec3 const &Point, bool const Up)
+{
+	auto at{Origin};
+	auto nearest{glm::distance(Samples[at].point, Point)};
+	while (Up ? at + 1 < Samples.size() : at > 0)
+	{
+		auto const next{Up ? at + 1 : at - 1};
+		auto const distance{glm::distance(Samples[next].point, Point)};
+		if (distance >= nearest)
+			break;
+		nearest = distance;
+		at = next;
+	}
+	return at;
+}
 
 double constexpr kUnlimited{500.0}; // [km/h] a speed no train reaches: no limit
 
@@ -166,6 +185,15 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 		message.modeAreas.push_back(area);
 	}
 	return message;
+}
+
+std::size_t NearestSample(std::vector<RouteSample> const &Samples, std::size_t const Origin, glm::dvec3 const &Point)
+{
+	if (Origin >= Samples.size())
+		return Origin;
+	auto const ahead{descend(Samples, Origin, Point, true)};
+	auto const behind{descend(Samples, Origin, Point, false)};
+	return glm::distance(Samples[ahead].point, Point) <= glm::distance(Samples[behind].point, Point) ? ahead : behind;
 }
 
 } // namespace etcstrackside
