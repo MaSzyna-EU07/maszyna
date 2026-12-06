@@ -277,6 +277,16 @@ derail_motion::formation TDynamicObject::track_bed() const {
         // the ballast out of the rails, as wide as the track draws it
         bed.half_width = std::clamp( 0.5 * std::abs( track->fTrackWidth ) + std::abs( track->fTexWidth ), 1.2, 3.5 );
     }
+    if( false == TestFlag( physics->CategoryFlag, 1 ) ) {
+        // a road: its surface is where the wheels are, no ballast under them, as wide as the road and its sides, and past
+        // them a slope of 1:3, the gentlest of the usual 1:1.5 to 1:3 of the embankments of roads: a car sliding across 1:1.5
+        // at the friction of its tyres would trip over
+        bed.depth = 0.0;
+        bed.slope = 3.0;
+        if( auto const *track { RaTrackGet() }; track != nullptr ) {
+            bed.half_width = std::max( 0.5 * std::abs( track->fTrackWidth ) + std::abs( track->fTexWidth ), 1.2 );
+        }
+    }
     return bed;
 }
 
@@ -383,6 +393,18 @@ void TDynamicObject::begin_off_track() {
     shape.width = physics->Dim.W > 0.5 ? physics->Dim.W : 3.0;
     // a height up to 2 m in the definition is the height of the floor, the older meaning of the key
     shape.height = physics->Dim.H > 2.0 ? physics->Dim.H : 4.0;
+    if( false == TestFlag( physics->CategoryFlag, 1 ) ) {
+        // a road vehicle (a wreck of a road collision): no buffers, which the footprint takes off the length, and its own
+        // height, of a car under 2 m
+        shape.length = physics->Dim.L + 2.0 * derail_motion::buffer_length;
+        shape.width = physics->Dim.W > 0.5 ? physics->Dim.W : 1.8;
+        shape.height = physics->Dim.H > 0.5 ? physics->Dim.H : 1.5;
+        // the wheels some 0.85 of its width apart, the centre of gravity at some 0.38 of its height: the static stability
+        // factor (half the track over the height of the centre of gravity) of a car of 1.45 m comes to some 1.3, of the
+        // 1.1 to 1.5 of the cars of the rollover ratings of NHTSA. estimates, not a measurement of a vehicle
+        shape.contact_spacing = 0.85 * shape.width;
+        shape.centre_of_gravity = 0.38 * shape.height;
+    }
     shape.centre_of_gravity = physics->centre_of_gravity();
     shape.contact_spacing = derailment::contact_spacing( physics->TrackW );
     shape.base = std::max( static_cast<double>( fAxleDist ), 1.0 );
@@ -402,7 +424,11 @@ void TDynamicObject::begin_off_track() {
     gather_off_track_terrain();
     m_offtracksite = derail_motion::site { m_offtrackterrain.get(), track_bed() };
     // each vehicle its own way of going off, from the seed of the run (the same seed, the same way)
-    auto const scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, physics->Name ) ) };
+    auto scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, physics->Name ) ) };
+    if( false == TestFlag( physics->CategoryFlag, 1 ) ) {
+        // the wheels of a road vehicle roll on the asphalt, nothing to dig into
+        scatter.dig_in = -1.0;
+    }
     physics->OffTrack.begin( start, shape, m_offtracksite, scatter );
     // its ends as crushed in the collision that derailed it, if one did
     physics->OffTrack.crushed( physics->Couplers[ VehicleEnd::front ].crush, physics->Couplers[ VehicleEnd::rear ].crush );

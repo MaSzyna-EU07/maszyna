@@ -97,7 +97,7 @@ struct Share
 	Side side{Side::side}; // its face in the hit
 	double crush{0.0}; // [m] of that face
 	bool wrecked{false}; // a road vehicle thrown off its lane
-	double across{0.0}; // [N] the force across its guide, to the left positive: what loads the wheels of a rail vehicle
+	double across{0.0}; // [N] the mean force across its guide through the hit, to the left positive: what loads the wheels of a rail vehicle
 	double along{0.0}; // [m] where the hit is along the body, from its middle forwards
 };
 
@@ -106,6 +106,7 @@ struct Outcome
 	double closing{0.0}; // [m/s] the speed the two closed in at, at the point and along the normal of the contact
 	double energy{0.0}; // [J] of the motion the hit took
 	double force{0.0}; // [N] the faces carried at the end of their crush
+	double duration{0.0}; // [s] of the hit: the two crushing to a stop from the closing speed, at an even deceleration
 	glm::dvec3 impulse{0.0}; // [N s] on the second, the first takes the opposite one
 	Share first;
 	Share second;

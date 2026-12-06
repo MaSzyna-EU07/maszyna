@@ -58,7 +58,8 @@ enum class cause {
 	overturned, // the vehicle fell over out of the curve
 	end_of_track, // it ran off the end of the track: straight on
 	pulled_off, // the coupling of a vehicle off the track pulled it off sideways
-	collision // overriding, or pushed off the track in a collision: straight on
+	collision, // overriding, or pushed off the track in a collision: straight on
+	road // a road vehicle wrecked in a road collision (vehicle/roadcontact.h): off its lane on its tyres, as the hit threw it
 };
 
 // ---- the friction [-]
@@ -67,6 +68,9 @@ enum class cause {
 inline constexpr double guided_friction{0.1};
 // of the wheels, or of the body on its side, sliding across the heading
 inline constexpr double lateral_friction{0.5};
+// of the tyres of a road vehicle wrecked in a road collision sliding on dry asphalt, along the heading and across it: the
+// usual value of accident reconstruction for a sliding tyre, some 0.7 (wet some 0.5). not taken from one measured source
+inline constexpr double tyre_friction{0.7};
 // the friction along the heading: upright on its wheels on the sleepers and the ballast, rising to the friction of a
 // vehicle on its side (physics/derailment.h) as it tips over
 double sliding_friction(double Tipping, bool Guided);

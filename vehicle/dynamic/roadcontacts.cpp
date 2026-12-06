@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/roadzones.h"
+#include "vehicle/roadcontact.h"
+#include "utilities/utilities.h"
 #include "world/Track.h"
 
 #include <algorithm>
@@ -25,6 +27,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cmath>
 #include <format>
+#include <numbers>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -89,6 +94,66 @@ glm::dvec3 guide_of(TDynamicObject const &vehicle)
 	glm::dvec3 const front{vehicle.VectorFront().x, 0.0, vehicle.VectorFront().z};
 	auto const length{glm::length(front)};
 	return length > 1e-6 ? front / length : glm::dvec3{0.0, 0.0, 1.0};
+}
+
+// the vehicle in the hit of vehicle/roadcontact.h
+roadcontact::Body road_body_of(TDynamicObject const &vehicle)
+{
+	roadcontact::Body body;
+	body.rail = false == road_vehicle(vehicle);
+	body.mass = vehicle.physics->TotalMass();
+	body.print = contact_print_of(vehicle);
+	body.guide = guide_of(vehicle);
+	body.speed = vehicle.physics->V();
+	if (body.rail)
+	{
+		body.frontYield = vehicle.physics->EndGivesAt(VehicleEnd::front);
+		body.rearYield = vehicle.physics->EndGivesAt(VehicleEnd::rear);
+	}
+	return body;
+}
+
+// a rail vehicle: its end crushed, and pushed across hard enough its wheels jump the rail at once
+void damage_rail_vehicle(physics::Vehicle &physics, roadcontact::Share const &share, std::string_view const why)
+{
+	if (share.crush > 0.0 && share.side != roadcontact::Side::side)
+	{
+		physics.CrushEnd(share.side == roadcontact::Side::front ? VehicleEnd::front : VehicleEnd::rear, share.crush, why);
+	}
+	auto const mass{physics.TotalMass() - physics.Mred()};
+	if (mass <= 0.0 || physics.DamageFlag.HasAll(VehicleDamage::derailed))
+	{
+		return;
+	}
+	auto const across{std::abs(share.across)};
+	if (auto const ratio{derail_motion::pull_ratio(across, 0.5 * std::numbers::pi, mass, physics.NAxles())}; ratio >= 3.0 * derailment::climbing_limit)
+	{
+		physics.DerailFlank(share.across >= 0.0 ? 1 : -1, across / mass, std::format("Y/Q {:.2f} from a road vehicle, {:.0f} kN across, {}", std::min(ratio, 99.0), across / 1000.0, why));
+	}
+}
+
+// the share of the hit the vehicle takes: along its track, or as a wreck off its lane. returns: whether it has to leave its lane,
+// which the vehicle table begins
+bool take_hit(TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why)
+{
+	auto &physics{*vehicle.physics};
+	auto const along{glm::dot(share.velocity, guide_of(vehicle))};
+	if (false == road_vehicle(vehicle))
+	{
+		physics.SetV(physics.V() + along);
+		damage_rail_vehicle(physics, share, why);
+		return false;
+	}
+	if (share.wrecked)
+	{
+		physics.WreckOnRoad(why);
+		if (physics.leaves_track())
+		{
+			return true;
+		}
+	}
+	physics.SetV(physics.V() + along);
+	return false;
 }
 
 } // namespace
@@ -181,11 +246,6 @@ void vehicle_table::gatherRoadPairs(TDynamicObject *vehicle)
 
 void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, bool const acting)
 {
-	// the hits act from the next stage of the road collisions on; till then they are only told, with physics.collisions monitor
-	if (acting)
-	{
-		return;
-	}
 	// two vehicles on the rails meet by their buffers and at the switches, not here
 	if (false == on_its_track(first) || false == on_its_track(second) || (false == road_vehicle(first) && false == road_vehicle(second)) || in_line(first, second))
 	{
@@ -227,4 +287,22 @@ void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, b
 	auto &meeting{found->second};
 	meeting.seen = true;
 	meeting.depth = std::max(meeting.depth, hit->depth);
+	// with no damage of the crashes (crashdamage no, the debug mode) the hits are only told, the vehicles go through each other
+	if (false == acting || closing <= 0.0 || false == Global.crash_damage || DebugModeFlag)
+	{
+		return;
+	}
+	auto const outcome{roadcontact::Respond(*hit, road_body_of(first), road_body_of(second))};
+	auto const why{std::format("{} and {} closing in at {:.0f} km/h", first.physics->Name, second.physics->Name, outcome.closing * 3.6)};
+	// a wreck leaves its lane thrown by the hit, which the motion off the track (vehicle/derailmotion.h) takes on
+	auto const take = [&why](TDynamicObject &vehicle, roadcontact::Share const &share) {
+		if (take_hit(vehicle, share, why))
+		{
+			vehicle.begin_off_track();
+			vehicle.physics->OffTrack.kick(share.velocity, share.yawRate);
+			vehicle.physics->SetV(vehicle.physics->OffTrack.speed());
+		}
+	};
+	take(first, outcome.first);
+	take(second, outcome.second);
 }

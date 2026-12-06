@@ -25,6 +25,8 @@ namespace
 constexpr double smallCar{1200.0};
 constexpr double midCar{1800.0};
 constexpr double largeCar{3500.0};
+// [s] the shortest a hit takes
+constexpr double shortestHit{0.01};
 
 // the energy [J] a road face takes up to the Force [N]: w (A c + B c^2 / 2 + A^2 / 2B) of Campbell with the crush c at the force,
 // and as much of the springing back of the face below A, which comes to F^2 / 2wB at any force
@@ -218,10 +220,11 @@ Outcome Respond(derail_motion::contact const &contact, Body const &first, Body c
 	result.first.crush = crush.first;
 	result.second.crush = crush.second;
 	result.force = crush.force;
-	// the force across the guide of each, the way the impulse pushes it
-	auto const push{glm::length(result.impulse) > 0.0 ? result.impulse / glm::length(result.impulse) : normal};
-	result.first.across = -glm::dot(push, left_of(first.guide)) * result.force;
-	result.second.across = glm::dot(push, left_of(second.guide)) * result.force;
+	// the mean force across the guide of each through the hit, of the impulse over its time: no shorter than a hundredth of a
+	// second, of two faces which hardly crush
+	result.duration = std::max(2.0 * (crush.first + crush.second) / result.closing, shortestHit);
+	result.first.across = -glm::dot(result.impulse, left_of(first.guide)) / result.duration;
+	result.second.across = glm::dot(result.impulse, left_of(second.guide)) / result.duration;
 	return result;
 }
 

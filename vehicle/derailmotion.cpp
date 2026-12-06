@@ -96,8 +96,18 @@ double sliding_friction(double const Tipping, bool const Guided) {
 	return std::lerp(derailment::off_rails_friction, derailment::overturned_friction, share);
 }
 
+namespace {
+
+// it goes straight on as it was going, with no departure angle nor its scatter: off the end of the track, pushed off in a
+// collision, or thrown by a road collision, whose hit gives it its way (body::kick())
+bool straight_on(cause const Cause) {
+	return Cause == cause::end_of_track || Cause == cause::collision || Cause == cause::road;
+}
+
+} // namespace
+
 double departure_angle(cause const Cause, double const Speed, double const Acceleration) {
-	if (Cause == cause::end_of_track || Cause == cause::collision) {
+	if (straight_on(Cause)) {
 		return 0.0;
 	}
 	auto const sideways{std::sqrt(2.0 * std::abs(Acceleration) * climb_width)};
@@ -522,7 +532,7 @@ void body::begin(start const &Start, vehicle_shape const &Shape, ground const &G
 	// out of the curve, the way it travels
 	auto const direction{Start.speed < 0.0 ? -1.0 : 1.0};
 	auto turn{Start.outward * direction * departure_angle(Start.reason, Start.speed, Start.acceleration)};
-	if (Start.reason != cause::end_of_track && Start.reason != cause::collision) {
+	if (false == straight_on(Start.reason)) {
 		turn += Scatter.departure;
 	}
 	m_front = level(turned(m_front, world_up, turn), m_front);
@@ -681,7 +691,9 @@ double body::lateral_load(double const Cross, double const Speed) const {
 }
 
 void body::tip(double const Dt, double const Cross, double const Speed) {
-	if (lying()) {
+	// a wreck of a road collision slides on its tyres: the tipping here is that of a rail vehicle tripped by the ballast and
+	// its flanges, the rollover of a car isn't taken
+	if (lying() || m_reason == cause::road) {
 		return;
 	}
 	auto const normal{gravity * std::cos(std::atan(Cross))};
@@ -715,6 +727,9 @@ glm::dvec3 body::left_of_heading() const {
 }
 
 double body::friction_along() const {
+	if (m_reason == cause::road) {
+		return tyre_friction;
+	}
 	return sliding_friction(m_tipping, m_guided);
 }
 
@@ -1032,7 +1047,7 @@ bool body::state(std::span<double const> const State) {
 			Value = (number != 0.0);
 		}
 		else if constexpr (std::is_enum_v<value_type>) {
-			if (auto const choice{whole(number, 0, static_cast<int>(cause::collision))}; choice.has_value()) {
+			if (auto const choice{whole(number, 0, static_cast<int>(cause::road))}; choice.has_value()) {
 				Value = static_cast<value_type>(*choice);
 			}
 			else {

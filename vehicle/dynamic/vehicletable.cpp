@@ -505,8 +505,9 @@ derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
         pose.up = Vehicle.VectorUp();
     }
     auto const &shape { physics.OffTrack.shape() };
+    // off the track, the length of its shape: of a road vehicle with no buffers longer than its definition
     return derail_motion::footprint_of(
-        pose, physics.Dim.L,
+        pose, physics.OffTrack.active() ? shape.length : physics.Dim.L,
         physics.OffTrack.active() ? shape.width : ( physics.Dim.W > 0.5 ? physics.Dim.W : 3.0 ),
         physics.OffTrack.active() ? shape.height : ( physics.Dim.H > 2.0 ? physics.Dim.H : 4.0 ) );
 }

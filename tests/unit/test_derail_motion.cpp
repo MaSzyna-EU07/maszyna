@@ -184,6 +184,43 @@ TEST_CASE("derail motion: the way it leaves the track by what derailed it") {
 		auto const result{slide(leaving(100.0 * kmh, dm::cause::collision, 1, 5.0), ballast)};
 		CHECK(std::abs(result.across) < 1e-6);
 	}
+	SUBCASE("a road vehicle wrecked in a road collision: straight on, on its tyres") {
+		CHECK(dm::departure_angle(dm::cause::road, 30.0, 10.0) == 0.0);
+		dm::vehicle_shape car;
+		car.length = 4.1 + 2.0 * dm::buffer_length;
+		car.width = 1.7;
+		car.height = 1.45;
+		car.centre_of_gravity = 0.55;
+		car.contact_spacing = 1.45;
+		car.base = 2.5;
+		car.mass = 1000.0;
+		dm::flat_ground const road{0.0};
+		auto const result{slide(leaving(50.0 * kmh, dm::cause::road), road, 0.01, car)};
+		CHECK(result.travelled == doctest::Approx(*dm::stopping_distance(50.0 * kmh, dm::tyre_friction)).epsilon(0.02));
+		CHECK(std::abs(result.across) < 1e-6);
+		CHECK_FALSE(result.lying);
+		// thrown sideways by the hit and spinning: it slides to a stop on its wheels, the friction of its tyres across it
+		// under what tips a car over
+		dm::body body;
+		body.begin(leaving(50.0 * kmh, dm::cause::road), car, road);
+		body.kick(glm::dvec3{8.0, 0.0, -5.0}, -2.0);
+		auto speed{body.speed()};
+		auto most{0.0};
+		for (int step = 0; step < 3000 && false == body.at_rest(); ++step) {
+			auto const direction{speed >= 0.0 ? 1.0 : -1.0};
+			auto next{speed - dm::gravity * body.friction() * direction * 0.01};
+			if (next * speed <= 0.0) {
+				next = 0.0;
+			}
+			auto const reversals{body.reversals()};
+			body.step(0.01, 0.5 * (speed + next) * 0.01, next, road);
+			speed = (body.reversals() - reversals) % 2 != 0 ? -next : next;
+			most = std::max(most, std::abs(body.tipping()));
+		}
+		MESSAGE(std::format("a car thrown sideways and spinning: tipped up to {:.1f} deg", glm::degrees(most)));
+		CHECK(body.at_rest());
+		CHECK_FALSE(body.lying());
+	}
 	SUBCASE("the flange climbing the rail: towards the rail it climbed, out of the curve, upright") {
 		for (auto const outward : {1, -1}) {
 			CAPTURE(outward);
