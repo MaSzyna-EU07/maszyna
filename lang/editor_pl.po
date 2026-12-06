@@ -19066,3 +19066,368 @@ msgstr "Zapisane zestawy właściwości toru: wybierz jeden, żeby nadać go zaz
 
 msgid "Click a model in the scene: it goes with its settings to the end of the node bank list, and is kept in nodebank.txt"
 msgstr "Kliknij model w scenie: trafi z jego ustawieniami na koniec listy banku obiektów i zostanie zapisany w nodebank.txt"
+
+# scenery editor: the tooltips of the surroundings
+
+msgid "The rest of what is known of the node: its location, layer, files and the like, to read only"
+msgstr "Pozostałe dane obiektu: położenie, warstwa, pliki itp., tylko do odczytu"
+
+msgid "The position, the angles and the scale of the picked model, changed at once as the fields are dragged or typed in"
+msgstr "Położenie, kąty i skala wskazanego modelu; zmieniają się od razu przy przeciąganiu lub wpisywaniu w pola"
+
+msgid "Where the model stands, x y z in metres of the scenery; drag a field, or Ctrl+click it to type"
+msgstr "Miejsce modelu, x y z w metrach scenerii; przeciągnij pole albo kliknij je z Ctrl, by wpisać wartość"
+
+msgid "The angles of the model around x y z, in degrees from 0 to 360: x and z tilt it, y turns it round"
+msgstr "Kąty modelu wokół osi x y z, w stopniach od 0 do 360: x i z go przechylają, y obraca go wokół pionu"
+
+msgid "The size of the model on each axis, as a factor (×): 1 is its own size, 2 twice as large"
+msgstr "Rozmiar modelu na każdej osi jako mnożnik (×): 1 to jego własny rozmiar, 2 dwa razy większy"
+
+msgid "Sets all three angles of the model back to 0°"
+msgstr "Ustawia wszystkie trzy kąty modelu z powrotem na 0°"
+
+msgid "Sets the scale of the model back to 1× on every axis"
+msgstr "Ustawia skalę modelu z powrotem na 1× na każdej osi"
+
+msgid "The group the node belongs to: how many objects and events it holds, and the start their names share"
+msgstr "Grupa, do której należy obiekt: ile ma obiektów i zdarzeń oraz wspólny początek ich nazw"
+
+msgid "Each click of LMB puts one model at the cross on the ground"
+msgstr "Każde kliknięcie LPM stawia jeden model w miejscu krzyżyka na ziemi"
+
+msgid "The brush puts many models at once: in a circle while LMB is held, or along a line of points"
+msgstr "Pędzel stawia wiele modeli naraz: w kole, póki LPM jest wciśnięty, albo wzdłuż linii z punktów"
+
+msgid "Each model the brush puts is picked at random from the set chosen below; off: the template selected in the node bank"
+msgstr "Każdy model stawiany pędzlem jest losowany z zestawu wybranego niżej; wyłączone: szablon zaznaczony w banku obiektów"
+
+msgid "Models in a circle around the cursor, along its path while LMB is held"
+msgstr "Modele w kole wokół kursora, wzdłuż jego drogi, póki LPM jest wciśnięty"
+
+msgid "Models in a band along a line clicked point by point; Enter puts them"
+msgstr "Modele w pasie wzdłuż linii klikanej punkt po punkcie; Enter je stawia"
+
+msgid "The radius of the circle the models are put in, in metres"
+msgstr "Promień koła, w którym stawiane są modele, w metrach"
+
+msgid "How the models are spread in the circle: at random, on a grid, or at random and fewer towards the edge"
+msgstr "Jak modele są rozłożone w kole: losowo, w siatce albo losowo i coraz rzadziej ku krawędzi"
+
+msgid "How the models are spread in the band: in rows along the line, or at random anywhere in it"
+msgstr "Jak modele są rozłożone w pasie: w rzędach wzdłuż linii albo losowo w dowolnym miejscu pasa"
+
+msgid "How many models a 100 m² of the band gets, as many as the spacing lets in"
+msgstr "Ile modeli przypada na 100 m² pasa, o ile pozwala na to odstęp"
+
+msgid "The models thin out from the line towards the edges of the band; off: as many everywhere"
+msgstr "Modeli ubywa od linii ku krawędziom pasa; wyłączone: wszędzie tyle samo"
+
+msgid "Every model turned by the same angles, set below"
+msgstr "Każdy model obrócony o te same kąty, ustawione niżej"
+
+msgid "Each model turned by its own random angles, within the range set below"
+msgstr "Każdy model obrócony o własne losowe kąty, w zakresie ustawionym niżej"
+
+msgid "The angles every model is turned by, in degrees: x and z tilt it, y turns it round"
+msgstr "Kąty, o które obracany jest każdy model, w stopniach: x i z go przechylają, y obraca go wokół pionu"
+
+msgid "Every model scaled the same, as set below"
+msgstr "Każdy model przeskalowany tak samo, jak ustawiono niżej"
+
+msgid "Each model scaled by its own random share, within the range set below"
+msgstr "Każdy model przeskalowany o własną losową część, w zakresie ustawionym niżej"
+
+msgid "The size of every model on each axis, in percent of its own size; 100: unchanged"
+msgstr "Rozmiar każdego modelu na każdej osi, w procentach jego własnego rozmiaru; 100: bez zmian"
+
+msgid "One random share for all three axes, so the models keep their proportions; off: a share of its own for each axis"
+msgstr "Jedna losowa wartość dla wszystkich trzech osi, więc modele zachowują proporcje; wyłączone: osobna dla każdej osi"
+
+msgid "Chooses this template for Insert: LMB in the view places it where the cursor points, with the rotation set for Insert"
+msgstr "Wybiera ten szablon do wstawiania: LPM w widoku stawia go tam, gdzie wskazuje kursor, z obrotem ustawionym dla wstawiania"
+
+msgid "Opens or closes the window of the model sets: lists of templates the Insert, Brush and Area fill tools pick from at random"
+msgstr "Otwiera lub zamyka okno zestawów modeli: list szablonów, z których losują narzędzia Wstawianie, Pędzel i Wypełnianie obszaru"
+
+msgid "Shows the templates as cards with pictures of the models; off: as a list of names"
+msgstr "Pokazuje szablony jako karty z podglądami modeli; wyłączone: jako listę nazw"
+
+msgid "Reloading the node bank and the size of the cards"
+msgstr "Ponowne wczytanie banku obiektów i rozmiar kart"
+
+msgid "Reads nodebank.txt again, for the templates added or changed outside of the editor"
+msgstr "Wczytuje nodebank.txt od nowa, dla szablonów dodanych lub zmienionych poza edytorem"
+
+msgid "Shows the templates of all the groups whose names contain this text; clicking a group on the left ends the search"
+msgstr "Pokazuje szablony ze wszystkich grup, których nazwy zawierają ten tekst; kliknięcie grupy po lewej kończy wyszukiwanie"
+
+msgid "Shows the templates of this group on the right; the number is how many it has, or how many match the search"
+msgstr "Pokazuje szablony tej grupy po prawej; liczba mówi, ile ich ma albo ile pasuje do wyszukiwania"
+
+msgid "The templates of the scenery described in the Include database window, placed as include with their parameters"
+msgstr "Szablony scenerii opisane w oknie Baza include'ów, wstawiane jako include z ich parametrami"
+
+msgid "Where each model is picked from at random: the list of your own below, one of the model sets (Model sets... in the node bank) or a whole node bank group"
+msgstr "Skąd losowany jest każdy model: z własnej listy poniżej, z jednego z zestawów modeli (Zestawy modeli... w banku obiektów) albo z całej grupy banku obiektów"
+
+msgid "Where each model is picked from at random: one of the model sets (Model sets... in the node bank) or a whole node bank group"
+msgstr "Skąd losowany jest każdy model: z jednego z zestawów modeli (Zestawy modeli... w banku obiektów) albo z całej grupy banku obiektów"
+
+msgid "Click to choose the template; Remove takes the chosen one off the list"
+msgstr "Kliknij, by wybrać szablon; Usuń zdejmuje wybrany z listy"
+
+msgid "Takes the template chosen on the list off it"
+msgstr "Zdejmuje z listy wybrany na niej szablon"
+
+msgid "Empties the list at once, without asking"
+msgstr "Od razu opróżnia listę, bez pytania"
+
+msgid "Makes a new model set of the templates on the list and opens it in the Model sets window, to name it"
+msgstr "Tworzy nowy zestaw modeli z szablonów z listy i otwiera go w oknie Zestawy modeli, by nadać mu nazwę"
+
+msgid "Click to show the templates of the set on the right; a model dragged here from the node bank goes to the end of the set"
+msgstr "Kliknij, by pokazać szablony zestawu po prawej; model przeciągnięty tu z banku obiektów trafia na koniec zestawu"
+
+msgid "Makes a copy of the chosen set, with the same templates"
+msgstr "Tworzy kopię wybranego zestawu, z tymi samymi szablonami"
+
+msgid "Deletes the chosen set, after asking"
+msgstr "Usuwa wybrany zestaw, po potwierdzeniu"
+
+msgid "Deletes the set; the models already placed with it stay in the scenery"
+msgstr "Usuwa zestaw; modele już postawione z jego pomocą zostają w scenerii"
+
+msgid "Keeps the set"
+msgstr "Zostawia zestaw"
+
+msgid "The name of the chosen set; Enter or Rename applies it"
+msgstr "Nazwa wybranego zestawu; Enter lub Zmień nazwę ją zatwierdza"
+
+msgid "Gives the set the name typed beside; if another set has that name, it is changed to stay unique"
+msgstr "Nadaje zestawowi nazwę wpisaną obok; jeśli inny zestaw już ją ma, zostaje zmieniona, by była niepowtarzalna"
+
+msgid "Click to choose the template; Remove takes the chosen one out of the set"
+msgstr "Kliknij, by wybrać szablon; Usuń wyjmuje wybrany z zestawu"
+
+msgid "Takes the template chosen in the set out of it"
+msgstr "Wyjmuje z zestawu wybrany w nim szablon"
+
+msgid "Takes all the templates out of the set, after asking; the set itself stays"
+msgstr "Wyjmuje z zestawu wszystkie szablony, po potwierdzeniu; sam zestaw zostaje"
+
+msgid "Takes all the templates out of the set"
+msgstr "Wyjmuje z zestawu wszystkie szablony"
+
+msgid "Leaves the set as it is"
+msgstr "Zostawia zestaw bez zmian"
+
+msgid "The node bank group Add group puts in the set"
+msgstr "Grupa banku obiektów, którą Dodaj grupę wstawia do zestawu"
+
+msgid "Adds every template of the node bank group chosen beside to the end of the set"
+msgstr "Dodaje wszystkie szablony grupy banku obiektów wybranej obok na koniec zestawu"
+
+msgid "How an inserted model is turned round: by a random angle, by the angle set below, or as its template has it"
+msgstr "Jak obracany jest wstawiany model: o losowy kąt, o kąt ustawiony niżej albo tak, jak ma to jego szablon"
+
+msgid "The angle every inserted model is turned round by, in degrees from 0 to 360; Ctrl+click to type it"
+msgstr "Kąt, o który obracany jest każdy wstawiany model, w stopniach od 0 do 360; kliknij z Ctrl, by go wpisać"
+
+msgid "%zu models grouped: a click on one selects them all; %s takes the group apart"
+msgstr "Zgrupowano modeli: %zu; LPM na jednym zaznacza wszystkie, %s rozgrupowuje"
+
+msgid "A part of the catenary: it's changed with the Catenary tool"
+msgstr "Część sieci trakcyjnej: zmienia się ją narzędziem Sieć trakcyjna"
+
+msgid "all the shortcuts"
+msgstr "wszystkie skróty"
+
+msgid "Click: the window with all the keys and mouse actions of the editor"
+msgstr "Kliknij: okno ze wszystkimi klawiszami i działaniami myszy w edytorze"
+
+msgid "Takes back the last point of the outline. Backspace does the same"
+msgstr "Cofa ostatni punkt obrysu. To samo robi Backspace"
+
+msgid "Drops all the points of the outline; an area picked up for a change stays as it was. Esc does the same"
+msgstr "Usuwa wszystkie punkty obrysu; obszar wzięty do zmiany zostaje taki, jaki był. To samo robi Esc"
+
+msgid "The models the area is filled with: a list made here, one of the model sets or a group of the node bank. Each object is one of them picked at random"
+msgstr "Modele, którymi wypełnia się obszar: lista ułożona tutaj, jeden z zestawów modeli albo grupa banku obiektów. Każdy obiekt to losowo wybrany jeden z nich"
+
+msgid "How many objects are put on each hectare of the area (1 ha = 10 000 square metres)"
+msgstr "Ile obiektów stawia się na każdym hektarze obszaru (1 ha = 10 000 m kw.)"
+
+msgid "The spacing, the scale and the turn of the objects, and what counts as the ground under them"
+msgstr "Odstępy, skala i obrót obiektów oraz to, co liczy się jako grunt pod nimi"
+
+msgid "No two objects are put closer to each other than this many metres; 0 lets them stand anywhere"
+msgstr "Żadne dwa obiekty nie staną bliżej siebie niż tyle metrów; 0: mogą stać gdziekolwiek"
+
+msgid "Each object is scaled by a factor picked at random between min and max; 1 is the size of the model"
+msgstr "Każdy obiekt jest skalowany o współczynnik losowany między min a max; 1 to rozmiar modelu"
+
+msgid "Each object turned at random around the vertical axis; off, they're all turned as the rotation below says"
+msgstr "Każdy obiekt obrócony losowo wokół osi pionowej; wyłączone: wszystkie obrócone tak, jak mówią ustawienia obrotu poniżej"
+
+msgid "The objects stand also on the large models (a radius of 50 m or more), such as the tiles of a terrain made of models; off, only on the terrain"
+msgstr "Obiekty stają też na dużych modelach (o promieniu 50 m i więcej), np. kafelkach terenu zrobionego z modeli; wyłączone: tylko na terenie"
+
+msgid "Fills the outline with the models and puts the area on the list below, where it can be changed later"
+msgstr "Wypełnia obrys modelami i dodaje obszar do listy poniżej, gdzie można go później zmienić"
+
+msgid "Takes back the last fill, change or removal of an area: its models go away or come back as they were"
+msgstr "Cofa ostatnie wypełnienie, zmianę lub usunięcie obszaru: jego modele znikają albo wracają takie, jakie były"
+
+msgid "The name of the area, kept once the field is left"
+msgstr "Nazwa obszaru, zapisywana po wyjściu z pola"
+
+msgid "Moves the camera over the area, so the whole outline is seen"
+msgstr "Przenosi kamerę nad obszar, tak by widać było cały obrys"
+
+msgid "The array holds as many models as given in Count"
+msgstr "Szereg kopii ma tyle modeli, ile podano w polu Liczba"
+
+msgid "The array holds as many models as fit in the length given, in metres"
+msgstr "Szereg kopii ma tyle modeli, ile zmieści się w podanej długości (w metrach)"
+
+msgid "The distance between the copies and whether they follow the ground"
+msgstr "Odstęp między kopiami i to, czy idą za terenem"
+
+msgid "The step from copy to copy along x, y (up) and z, as a fraction of the size of the model along that axis"
+msgstr "Krok od kopii do kopii wzdłuż x, y (w górę) i z, jako ułamek rozmiaru modelu wzdłuż tej osi"
+
+msgid "The step from copy to copy along x, y (up) and z of the model, in metres"
+msgstr "Krok od kopii do kopii wzdłuż osi x, y (w górę) i z modelu, w metrach"
+
+msgid "Makes the copies of the selected model; until Done, they follow the changes of the settings. Ctrl+Z takes them back"
+msgstr "Tworzy kopie zaznaczonego modelu; do kliknięcia Gotowe idą za zmianami ustawień. Ctrl+Z je cofa"
+
+msgid "While Ctrl is held the gizmo moves the selection in steps of this many metres; 0 moves it freely"
+msgstr "Z wciśniętym Ctrl gizmo przesuwa zaznaczenie skokami o tyle metrów; 0: płynnie"
+
+msgid "Each click inserts a model picked at random from the set chosen below, instead of the template selected in the node bank"
+msgstr "Każde kliknięcie wstawia model wylosowany z zestawu wybranego poniżej, zamiast szablonu zaznaczonego w banku obiektów"
+
+msgid "The top view and the gizmo: whether it moves, turns or scales the selection, its axes and the snap"
+msgstr "Widok z góry i gizmo: czy przesuwa, obraca czy skaluje zaznaczenie, jego osie i przyciąganie"
+
+msgid "The name, the position and the other properties of the selected node; a change goes into the scene at once"
+msgstr "Nazwa, położenie i pozostałe właściwości zaznaczonego obiektu; zmiana od razu trafia do sceny"
+
+msgid "Copies of the selected model set out in a row: their count or length, the distance and the turn between them"
+msgstr "Szereg kopii zaznaczonego modelu: ich liczba lub długość, odstęp i obrót między nimi"
+
+msgid "Models bent along the curve of the selected track, such as platforms, fences or walls, and copied along it"
+msgstr "Modele gięte wzdłuż łuku zaznaczonego toru, np. perony, płoty czy mury, i powtarzane wzdłuż niego"
+
+msgid "The model to lay along the track: its path in the models folder without the extension, or a scenery template (.inc)"
+msgstr "Model do ułożenia wzdłuż toru: jego ścieżka w folderze models bez rozszerzenia albo szablon scenerii (.inc)"
+
+msgid "A part of the name of a model: the models which have it are listed below, a click on one takes it"
+msgstr "Fragment nazwy modelu: modele, które go mają, są wypisane poniżej, kliknięcie wybiera model"
+
+msgid "Click: this model is laid along the track"
+msgstr "Kliknij: ten model zostanie ułożony wzdłuż toru"
+
+msgid "The distance from one copy to the next along the track, in metres; 0 puts them end to end"
+msgstr "Odległość od jednej kopii do następnej wzdłuż toru, w metrach; 0: jedna za drugą"
+
+msgid "The texture, the place of the model by the track, its axis, the turn and the stretch of the track it takes"
+msgstr "Tekstura, położenie modelu przy torze, jego oś, obrót i odcinek toru, który zajmuje"
+
+msgid "The texture put on the model instead of its own; empty or none: its own texture. Enter or leaving the field applies it"
+msgstr "Tekstura nałożona na model zamiast własnej; puste lub none: własna tekstura. Zatwierdza Enter albo wyjście z pola"
+
+msgid "How far from the axis of the track the model stands, in metres: + to the right, - to the left"
+msgstr "Jak daleko od osi toru stoi model, w metrach: + w prawo, - w lewo"
+
+msgid "The point of the model the sideways distance is measured to"
+msgstr "Punkt modelu, do którego mierzy się odległość w bok"
+
+msgid "How high over the top of the rails the model stands, in metres"
+msgstr "Jak wysoko nad główką szyny stoi model, w metrach"
+
+msgid "The point of the model the height is measured to"
+msgstr "Punkt modelu, do którego mierzy się wysokość"
+
+msgid "Each bent copy is stretched over this many metres of the track; 0: the length of the model"
+msgstr "Każda gięta kopia jest rozciągana na tyle metrów toru; 0: długość modelu"
+
+msgid "The longer of the axes x and z of the model runs along the track"
+msgstr "Wzdłuż toru biegnie dłuższa z osi x i z modelu"
+
+msgid "The z axis of the model runs along the track"
+msgstr "Wzdłuż toru biegnie oś z modelu"
+
+msgid "The x axis of the model runs along the track"
+msgstr "Wzdłuż toru biegnie oś x modelu"
+
+msgid "The model turned end for end: its front faces the other way along the track"
+msgstr "Model odwrócony przodem do tyłu: jego przód patrzy w drugą stronę toru"
+
+msgid "The model mirrored across the track: its left and right sides swapped"
+msgstr "Model w odbiciu lustrzanym w poprzek toru: lewa i prawa strona zamienione"
+
+msgid "The model leans with the cant of the track in the curves; off, it stays upright"
+msgstr "Model przechyla się razem z przechyłką toru na łukach; wyłączone: stoi pionowo"
+
+msgid "One length of the model, from the point given in From"
+msgstr "Jedna długość modelu, od punktu podanego w polu Od"
+
+msgid "The length given below, in metres, from the point given in From"
+msgstr "Długość podana poniżej, w metrach, od punktu podanego w polu Od"
+
+msgid "From the point given in From to the one given in To, or to the end of the path"
+msgstr "Od punktu podanego w polu Od do podanego w polu Do albo do końca toru"
+
+msgid "Where the model begins, in metres from the start of the selected path"
+msgstr "Gdzie zaczyna się model, w metrach od początku zaznaczonego toru"
+
+msgid "How many metres of the track the model takes"
+msgstr "Ile metrów toru zajmuje model"
+
+msgid "Where the model ends, in metres from the start of the selected path; -1: at the end of the path"
+msgstr "Gdzie kończy się model, w metrach od początku zaznaczonego toru; -1: na końcu toru"
+
+msgid "Which point of the model across the track is the reference point"
+msgstr "Który punkt modelu w poprzek toru jest punktem odniesienia"
+
+msgid "Which point of the model in height is the reference point"
+msgstr "Który punkt modelu w pionie jest punktem odniesienia"
+
+msgid "The picked point in the model's own axes x, y, z, in metres"
+msgstr "Wybrany punkt we własnych osiach modelu x, y, z, w metrach"
+
+msgid "How far the reference point is from the axis of the track, in metres: + to the right, - to the left"
+msgstr "Jak daleko od osi toru jest punkt odniesienia, w metrach: + w prawo, - w lewo"
+
+msgid "How high the reference point is over the head of the rail, in metres"
+msgstr "Jak wysoko nad główką szyny jest punkt odniesienia, w metrach"
+
+msgid "The place along the track, the copies, the turn of the model, the widening of the gauge and the reference point"
+msgstr "Położenie wzdłuż toru, kopie, obrót modelu, poszerzenie skrajni i punkt odniesienia"
+
+msgid "Where the reference point stands along the track, in metres from the start of the line the model follows"
+msgstr "Gdzie wzdłuż toru stoi punkt odniesienia, w metrach od początku linii, za którą idzie model"
+
+msgid "Ends the change of this model: it stays the way it is now"
+msgstr "Kończy zmianę tego modelu: zostaje taki, jaki jest teraz"
+
+msgid "Deletes this bent model from the scenery; Ctrl+Z brings it back"
+msgstr "Usuwa ten gięty model ze scenerii; Ctrl+Z go przywraca"
+
+msgid "Which axis of the model runs along the track, its turn and the reference point"
+msgstr "Która oś modelu biegnie wzdłuż toru, jego obrót i punkt odniesienia"
+
+msgid "Of the axes x and z of the model, the one nearer to the direction of the track runs along it"
+msgstr "Wzdłuż toru biegnie ta z osi x i z modelu, która jest bliższa kierunkowi toru"
+
+msgid "Click: this bent model is taken up for a change"
+msgstr "Kliknij: ten gięty model zostanie wzięty do zmiany"
+
+msgid "A model from the models folder bent along the selected track or repeated along it, without placing it first"
+msgstr "Model z folderu models gięty wzdłuż zaznaczonego toru albo powtarzany wzdłuż niego, bez wcześniejszego wstawiania"
+
+msgid "In a new, empty scenery the first track laid asks whether you want the real ground of the place or a flat plane"
+msgstr "W nowej, pustej scenerii pierwszy układany tor pyta, czy chcesz prawdziwy teren tego miejsca, czy płaską powierzchnię"

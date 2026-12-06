@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editoruilayer.h"
 #include "application/editorcommandmenu.h"
+#include "application/editormodeshared.h"
 
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -1163,6 +1164,7 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 	case nodebank_panel::ADD:
 	{
 		ImGui::Checkbox(STR_C("Random model from set"), &m_insertrandom);
+		item_tooltip("Each click inserts a model picked at random from the set chosen below, instead of the template selected in the node bank");
 		if (m_insertrandom)
 		{
 			m_nodebankpanel.set_combo(STR_C("Set##insert"), m_insertset, nullptr);
@@ -1248,7 +1250,9 @@ void editor_ui::render_tool_options()
 			render_mode_options(current);
 			ImGui::PopTextWrapPos();
 		}
-		if (ImGui::CollapsingHeader(STR_C("Gizmo")))
+		auto const gizmoopen{ImGui::CollapsingHeader(STR_C("Gizmo"))};
+		item_tooltip("The top view and the gizmo: whether it moves, turns or scales the selection, its axes and the snap");
+		if (gizmoopen)
 		{
 			if (m_gizmooptions)
 				m_gizmooptions();
@@ -1314,13 +1318,17 @@ void editor_ui::render_inspector()
 			ImGui::End();
 			return;
 		}
-		if (ImGui::CollapsingHeader(STR_C("Node properties"), ImGuiTreeNodeFlags_DefaultOpen))
+		auto const propertiesopen{ImGui::CollapsingHeader(STR_C("Node properties"), ImGuiTreeNodeFlags_DefaultOpen)};
+		item_tooltip("The name, the position and the other properties of the selected node; a change goes into the scene at once");
+		if (propertiesopen)
 		{
 			ImGui::Indent();
 			m_itempropertiespanel.render_body();
 			ImGui::Unindent();
 		}
-		if (ImGui::CollapsingHeader(STR_C("Array")))
+		auto const arrayopen{ImGui::CollapsingHeader(STR_C("Array"))};
+		item_tooltip("Copies of the selected model set out in a row: their count or length, the distance and the turn between them");
+		if (arrayopen)
 		{
 			if (m_arrayoptions)
 				m_arrayoptions();
@@ -1330,7 +1338,9 @@ void editor_ui::render_inspector()
 			ImGui::SetNextItemOpen(true);
 			m_bendexpand = false;
 		}
-		if (ImGui::CollapsingHeader(STR_C("Bend along the track")))
+		auto const bendopen{ImGui::CollapsingHeader(STR_C("Bend along the track"))};
+		item_tooltip("Models bent along the curve of the selected track, such as platforms, fences or walls, and copied along it");
+		if (bendopen)
 		{
 			if (m_bendoptions)
 				m_bendoptions();

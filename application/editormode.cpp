@@ -5766,15 +5766,18 @@ void editor_mode::render_area_fill()
     ImGui::Text(STR_C("Points: %zu   Area: %.0f m\xC2\xB2 (%.2f ha)"), m_fill_points.size(), area, area / 10000.0);
     if (ImGui::Button(STR_C("Remove last point")) && !m_fill_points.empty())
         m_fill_points.pop_back();
+    item_tooltip("Takes back the last point of the outline. Backspace does the same");
     ImGui::SameLine();
     if (ImGui::Button(STR_C("Clear outline")))
         cancel_area_fill();
+    item_tooltip("Drops all the points of the outline; an area picked up for a change stays as it was. Esc does the same");
 
     ImGui::Separator();
 
     // model package: a hand-assembled list, a user-defined set or a node bank group
     auto &bank = ui()->nodebank();
     bank.set_combo(STR_C("Model set"), m_fill_source, STR_C("Custom list"));
+    item_tooltip("The models the area is filled with: a list made here, one of the model sets or a group of the node bank. Each object is one of them picked at random");
     if (m_fill_source.kind == model_set_ref::source::manual)
         bank.manual_list("fillset", m_fill_custom, m_fill_custom_idx);
     else
@@ -5784,19 +5787,26 @@ void editor_mode::render_area_fill()
 
     ImGui::SetNextItemWidth(120.0f);
     ImGui::InputFloat(STR_C("Density (objects/ha)"), &m_fill_density, 10.0f, 100.0f, "%.1f");
+    item_tooltip("How many objects are put on each hectare of the area (1 ha = 10 000 square metres)");
     m_fill_density = std::max(0.0f, m_fill_density);
     ImGui::PushID("areafill");
-    if (ImGui::TreeNode(STR_C("More settings")))
+    auto const more{ImGui::TreeNode(STR_C("More settings"))};
+    item_tooltip("The spacing, the scale and the turn of the objects, and what counts as the ground under them");
+    if (more)
     {
         ImGui::SetNextItemWidth(120.0f);
         ImGui::InputFloat(STR_C("Min. spacing (m)"), &m_fill_min_spacing, 0.5f, 2.0f, "%.1f");
+        item_tooltip("No two objects are put closer to each other than this many metres; 0 lets them stand anywhere");
         m_fill_min_spacing = std::max(0.0f, m_fill_min_spacing);
         ImGui::SetNextItemWidth(200.0f);
         ImGui::DragFloatRange2(STR_C("Scale"), &m_fill_scale_min, &m_fill_scale_max, 0.01f, 0.1f, 5.0f, "min %.2f", "max %.2f");
+        item_tooltip("Each object is scaled by a factor picked at random between min and max; 1 is the size of the model");
         ImGui::Checkbox(STR_C("Random rotation"), &m_fill_random_rotation);
+        item_tooltip("Each object turned at random around the vertical axis; off, they're all turned as the rotation below says");
         if (!m_fill_random_rotation)
             ui()->render_rotation_controls();
         ImGui::Checkbox(STR_C("Large models count as ground (terrain tiles)"), &m_fill_models_as_ground);
+        item_tooltip("The objects stand also on the large models (a radius of 50 m or more), such as the tiles of a terrain made of models; off, only on the terrain");
         ImGui::TreePop();
     }
     ImGui::PopID();
@@ -5805,11 +5815,13 @@ void editor_mode::render_area_fill()
 
     if (ImGui::Button(m_fill_editing.empty() ? STR_C("Fill area (Enter)") : STR_C("Fill again (Enter)")))
         finish_area_fill();
+    item_tooltip("Fills the outline with the models and puts the area on the list below, where it can be changed later");
     ImGui::SameLine();
     if (m_fill_undo.has_value())
     {
         if (ImGui::Button(STR_C("Undo last fill")))
             undo_last_area_fill();
+        item_tooltip("Takes back the last fill, change or removal of an area: its models go away or come back as they were");
     }
     else
         ImGui::TextDisabled("%s", STR_C("Undo last fill"));
@@ -5855,6 +5867,7 @@ void editor_mode::render_fill_area_list()
             std::snprintf(name.data(), name.size(), "%s", area.label.c_str());
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::InputText("##name", name.data(), name.size());
+            item_tooltip("The name of the area, kept once the field is left");
             if (ImGui::IsItemDeactivatedAfterEdit())
             {
                 auto changed{area};
@@ -5879,6 +5892,7 @@ void editor_mode::render_fill_area_list()
             ImGui::SameLine();
             if (ImGui::SmallButton(STR_C("Show")))
                 show = area.id;
+            item_tooltip("Moves the camera over the area, so the whole outline is seen");
             hovered = hovered || ImGui::IsItemHovered();
             ImGui::SameLine();
             if (ImGui::SmallButton(STR_C("Remove")))
@@ -6176,8 +6190,10 @@ void editor_mode::render_array()
     ImGui::PushID("array");
     ImGui::TextDisabled(STR_C("Copies of the selected model, set out in a row"));
     ImGui::RadioButton(STR_C("Fixed count"), &settings.fit, 0);
+    item_tooltip("The array holds as many models as given in Count");
     ImGui::SameLine();
     ImGui::RadioButton(STR_C("Fit length"), &settings.fit, 1);
+    item_tooltip("The array holds as many models as fit in the length given, in metres");
     ImGui::SetNextItemWidth(120.0f);
     if (settings.fit == 0)
     {
@@ -6199,7 +6215,9 @@ void editor_mode::render_array()
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("Each copy is turned by this much around the vertical axis against the one before it,\n"
                                 "and the row bends with them into an arc"));
-    if (ImGui::TreeNode(STR_C("More settings")))
+    auto const more{ImGui::TreeNode(STR_C("More settings"))};
+    item_tooltip("The distance between the copies and whether they follow the ground");
+    if (more)
     {
         ImGui::Checkbox(STR_C("Relative offset"), &settings.relative);
         if (ImGui::IsItemHovered())
@@ -6209,6 +6227,7 @@ void editor_mode::render_array()
         {
             ImGui::SetNextItemWidth(200.0f);
             ImGui::DragFloat3(STR_C("x size"), &settings.relative_offset.x, 0.01f, 0.0f, 0.0f, "%.3f");
+            item_tooltip("The step from copy to copy along x, y (up) and z, as a fraction of the size of the model along that axis");
         }
         ImGui::Checkbox(STR_C("Constant offset"), &settings.constant);
         if (ImGui::IsItemHovered())
@@ -6218,6 +6237,7 @@ void editor_mode::render_array()
         {
             ImGui::SetNextItemWidth(200.0f);
             ImGui::DragFloat3("m", &settings.constant_offset.x, 0.05f, 0.0f, 0.0f, "%.3f");
+            item_tooltip("The step from copy to copy along x, y (up) and z of the model, in metres");
         }
         ImGui::Checkbox(STR_C("Follow the ground"), &settings.ground);
         if (ImGui::IsItemHovered())
@@ -6247,6 +6267,7 @@ void editor_mode::render_array()
     {
         if (ImGui::Button(STR_C("Make array")))
             make_array();
+        item_tooltip("Makes the copies of the selected model; until Done, they follow the changes of the settings. Ctrl+Z takes them back");
     }
     else
     {
@@ -6336,15 +6357,16 @@ void editor_mode::render_workspaces()
 		work_area which;
 		editor_icons::icon picture;
 		char const *tooltip;
+		// the key of the field of work, from the table of the commands
+		editor_commands::command key;
 	};
 	area const areas[] = {
-	    {STR_C("Surroundings"), work_area::surroundings, editor_icons::icon::work_surroundings, STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
-	    {STR_C("Tracks"), work_area::tracks, editor_icons::icon::work_tracks, STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
-	    {STR_C("Roads"), work_area::roads, editor_icons::icon::work_roads, STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
-	    {STR_C("Terrain"), work_area::terrain, editor_icons::icon::work_terrain, STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto")},
-	    {STR_C("Catenary"), work_area::catenary, editor_icons::icon::work_catenary, STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
+	    {STR_C("Surroundings"), work_area::surroundings, editor_icons::icon::work_surroundings, STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank"), editor_commands::command::area_surroundings},
+	    {STR_C("Tracks"), work_area::tracks, editor_icons::icon::work_tracks, STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line"), editor_commands::command::area_tracks},
+	    {STR_C("Roads"), work_area::roads, editor_icons::icon::work_roads, STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes"), editor_commands::command::area_roads},
+	    {STR_C("Terrain"), work_area::terrain, editor_icons::icon::work_terrain, STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto"), editor_commands::command::area_terrain},
+	    {STR_C("Catenary"), work_area::catenary, editor_icons::icon::work_catenary, STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains"), editor_commands::command::area_catenary},
 	};
-	char const *const keys[] = {"F2", "F3", "F4", "F5", "F6"};
 	auto const current{current_work_area()};
 	auto const &style{ImGui::GetStyle()};
 	auto *list{ImGui::GetWindowDrawList()};
@@ -6380,7 +6402,7 @@ void editor_mode::render_workspaces()
 		if (ui_layer::font_bold == nullptr)
 			list->AddText(font, fontsize, ImVec2(textposition.x + 1.0f, textposition.y), color, entry.label);
 		if (hovered)
-			ImGui::SetTooltip("%s  [%s]", entry.tooltip, keys[static_cast<int>(entry.which)]);
+			ImGui::SetTooltip("%s  [%s]", entry.tooltip, editor_commands::key_text(entry.key));
 		ImGui::SameLine(0.0f, style.ItemSpacing.x);
 	}
 }
@@ -6857,7 +6879,7 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	     trial::top},
 	    {"Laying track",
 	     "lay",
-	     {{"F3", "Opens Tracks, the part of the editor where track is laid"},
+	     {{editor_commands::key_text(editor_commands::command::area_tracks), "Opens Tracks, the part of the editor where track is laid"},
 	      {editor_commands::key_text(editor_commands::command::tracks_lay), "Turns laying on"},
 	      {"LMB", "Click the ground where the track should start, or the end of a track to carry it on"},
 	      {"LMB", "Click again wherever the track should turn; the curves are made for you. Until you press Enter it is only a line, not a track"},
@@ -6987,12 +7009,12 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	     tutorial_route_sketch},
 	    {"Terrain model (NMT)",
 	     nullptr,
-	     {{editor_commands::key_text(editor_commands::command::tracks_lay), "In a new, empty scenery the first L asks whether you want the real ground of the place or a flat plane"},
-	      {"F5", "Opens Terrain; the terrain model (NMT) is in its panel"},
+	     {{editor_commands::key_text(editor_commands::command::tracks_lay), "In a new, empty scenery the first track laid asks whether you want the real ground of the place or a flat plane"},
+	      {editor_commands::key_text(editor_commands::command::area_terrain), "Opens Terrain; the terrain model (NMT) is in its panel"},
 	      {"LMB", "Step 1, Location: show where the scenery is, with a click on the map or by typing the place"},
 	      {"LMB", "Step 2, before there are tracks: Load around the camera brings the ground of that spot from geoportal.gov.pl"},
 	      {"LMB", "Step 2, once there are tracks: Tracks onto the terrain puts the tracks not fitted yet onto the real ground; Terrain under the tracks brings the ground up or down to them; The terrain of the model only loads the ground along them and leaves the tracks alone"},
-	      {"F3", "The terrain to some of the tracks only: select them (F3), Terrain in the inspector"},
+	      {editor_commands::key_text(editor_commands::command::area_tracks), "The terrain to some of the tracks only: select them (F3), Terrain in the inspector"},
 	      {"LMB", "A new track partly under the ground: the message above the view has Fit the ground to the track; one click builds the bank or the cutting along it"},
 	      {"", "A line you shaped by hand in Profile stays as it is, even when all the tracks are fitted anew, unless you tick that the ones edited by hand go too"},
 	      {"", "Tracks close side by side (under 5.1 m apart) get one common line of heights; a track crossing others where the ground is low on both sides goes under them"},
@@ -7686,11 +7708,15 @@ void editor_mode::render_gizmo_options()
     }
 
     if (m_gizmo_op != gizmo_operation::scale) // ImGuizmo always scales in local space
+    {
         ImGui::Checkbox(ui::with_key(STR_C("Local space"), editor_commands::command::gizmo_local), &m_gizmo_local);
+        item_tooltip("The axes of the gizmo along the model turned, or along the axes of the world.");
+    }
     if (m_gizmo_op == gizmo_operation::translate)
     {
         ImGui::SetNextItemWidth(120.0f);
         ImGui::InputFloat(STR_C("Snap (hold Ctrl)"), &m_gizmo_snap);
+        item_tooltip("While Ctrl is held the gizmo moves the selection in steps of this many metres; 0 moves it freely");
         if (m_gizmo_snap < 0.0f)
             m_gizmo_snap = 0.0f;
     }
@@ -8794,7 +8820,7 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
                     if (node && node->m_catenary && mode == nodebank_panel::MODIFY)
                     {
                         if (false == catenary_pick_part(node))
-                            ui()->set_status(STR("A part of the catenary: it's changed with the Catenary tool (F6)"), true);
+                            ui()->set_status(std::format("{} ({})", STR_C("A part of the catenary: it's changed with the Catenary tool"), editor_commands::key_text(editor_commands::command::area_catenary)), true);
                         return;
                     }
                     if (node && mode == nodebank_panel::MODIFY)

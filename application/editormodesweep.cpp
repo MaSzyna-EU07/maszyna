@@ -781,8 +781,10 @@ void editor_mode::render_sweep_ui()
 	ImGui::SetNextItemWidth(-1.0f);
 	if (ImGui::InputTextWithHint("##sweepmodel", STR_C("model, e.g. peronowe/1k96w200m"), tool.model, sizeof(tool.model)))
 		changed = true;
+	item_tooltip("The model to lay along the track: its path in the models folder without the extension, or a scenery template (.inc)");
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::InputTextWithHint("##sweepsearch", STR_C("search the models"), tool.search, sizeof(tool.search));
+	item_tooltip("A part of the name of a model: the models which have it are listed below, a click on one takes it");
 	std::string const text{ToLower(tool.search)};
 	if (false == text.empty())
 	{
@@ -799,6 +801,7 @@ void editor_mode::render_sweep_ui()
 				std::snprintf(tool.model, sizeof(tool.model), "%s", model.c_str());
 				changed = true;
 			}
+			item_tooltip("Click: this model is laid along the track");
 		}
 		ImGui::EndChild();
 	}
@@ -927,6 +930,7 @@ void editor_mode::render_sweep_ui()
 	{
 		field_row("every (m, 0: its length)");
 		edited(ImGui::InputDouble("##sweepevery", &settings.step, 0.1, 1.0, "%.2f"));
+		item_tooltip("The distance from one copy to the next along the track, in metres; 0 puts them end to end");
 		settings.step = std::max(0.0, settings.step);
 		ImGui::EndTable();
 	}
@@ -967,36 +971,47 @@ void editor_mode::render_sweep_ui()
 	}
 
 	changed = false;
-	if (ImGui::CollapsingHeader(STR_C("More settings")))
+	auto const more{ImGui::CollapsingHeader(STR_C("More settings"))};
+	item_tooltip("The texture, the place of the model by the track, its axis, the turn and the stretch of the track it takes");
+	if (more)
 	{
 		if (begin_fields("##sweepplace", 0.4f))
 		{
 			field_row("Texture (skin)");
 			edited(ImGui::InputText("##sweepskin", tool.skin, sizeof(tool.skin), ImGuiInputTextFlags_EnterReturnsTrue));
 			edited(ImGui::IsItemDeactivatedAfterEdit());
+			item_tooltip("The texture put on the model instead of its own; empty or none: its own texture. Enter or leaving the field applies it");
 			auto const split = [] { return std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.4f); };
 			field_row("Sideways (m, + right)");
 			ImGui::SetNextItemWidth(split());
 			edited(ImGui::InputDouble("##sweeplateral", &settings.lateral, 0.0, 0.0, "%.3f"));
+			item_tooltip("How far from the axis of the track the model stands, in metres: + to the right, - to the left");
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			char const *sides[] = {STR_C("model origin"), STR_C("side facing the track"), STR_C("far side"), STR_C("middle")};
 			edited(ImGui::Combo("##sweepsideanchor", &settings.side_anchor, sides, IM_ARRAYSIZE(sides)));
+			item_tooltip("The point of the model the sideways distance is measured to");
 			field_row("Up (m, from the rail top)");
 			ImGui::SetNextItemWidth(split());
 			edited(ImGui::InputDouble("##sweepheight", &settings.height, 0.0, 0.0, "%.3f"));
+			item_tooltip("How high over the top of the rails the model stands, in metres");
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			char const *heights[] = {STR_C("model origin"), STR_C("bottom"), STR_C("top"), STR_C("top of the edge by the track")};
 			edited(ImGui::Combo("##sweepheightanchor", &settings.height_anchor, heights, IM_ARRAYSIZE(heights)));
+			item_tooltip("The point of the model the height is measured to");
 			if (settings.bend)
 			{
 				field_row("Copy length (m, 0: the model's)");
 				edited(ImGui::InputDouble("##sweepcopy", &settings.step, 0.0, 0.0, "%.2f"));
+				item_tooltip("Each bent copy is stretched over this many metres of the track; 0: the length of the model");
 				settings.step = std::max(0.0, settings.step);
 			}
 			field_row("Axis of the model along the track");
-			if (segmented("sweepaxis", tool.axis, {{0, "auto"}, {1, "z"}, {2, "x"}}))
+			if (segmented("sweepaxis", tool.axis,
+			              {{0, "auto", "The longer of the axes x and z of the model runs along the track"},
+			               {1, "z", "The z axis of the model runs along the track"},
+			               {2, "x", "The x axis of the model runs along the track"}}))
 			{
 				tool.measured.clear();
 				changed = true;
@@ -1005,9 +1020,9 @@ void editor_mode::render_sweep_ui()
 		}
 		auto const platform{settings.platform};
 		auto const toggled{toggle_chips("sweepflags", {{STR_C("Edge to the track"), &settings.face, "The model is turned so its -x side faces the track, the way the platforms and the walls of the scenery are made"},
-		                                               {STR_C("Turned around"), &settings.flip},
-		                                               {STR_C("Mirrored"), &settings.mirror},
-		                                               {STR_C("Leans with the cant"), &settings.tilt},
+		                                               {STR_C("Turned around"), &settings.flip, "The model turned end for end: its front faces the other way along the track"},
+		                                               {STR_C("Mirrored"), &settings.mirror, "The model mirrored across the track: its left and right sides swapped"},
+		                                               {STR_C("Leans with the cant"), &settings.tilt, "The model leans with the cant of the track in the curves; off, it stays upright"},
 		                                               {STR_C("Gauge widening in the curves"), &settings.widen,
 		                                                "The offset grows by the widening of the gauge below the platforms: 3.75/R in the curves of R >= 250 m,\n"
 		                                                "more in the sharper ones, and on the inner side of a canted curve by the cant times the height of the edge / 1.5;\n"
@@ -1021,20 +1036,26 @@ void editor_mode::render_sweep_ui()
 		if (settings.platform && false == platform)
 			platform_edge(settings, tool.model, 0.0);
 		ImGui::TextDisabled("%s", STR_C("Length"));
-		edited(segmented("sweeplength", tool.length_mode, {{0, STR_C("as the original")}, {1, STR_C("given")}, {2, STR_C("the whole stretch")}}));
+		edited(segmented("sweeplength", tool.length_mode,
+		                 {{0, STR_C("as the original"), "One length of the model, from the point given in From"},
+		                  {1, STR_C("given"), "The length given below, in metres, from the point given in From"},
+		                  {2, STR_C("the whole stretch"), "From the point given in From to the one given in To, or to the end of the path"}}));
 		if (begin_fields("##sweepstretch", 0.4f))
 		{
 			field_row("From (m)");
 			edited(ImGui::InputDouble("##sweepfrom", &settings.from, 0.0, 0.0, "%.1f"));
+			item_tooltip("Where the model begins, in metres from the start of the selected path");
 			if (tool.length_mode == 1)
 			{
 				field_row("Length (m)");
 				edited(ImGui::InputDouble("##sweeplength", &tool.length, 0.0, 0.0, "%.1f"));
+				item_tooltip("How many metres of the track the model takes");
 			}
 			else if (tool.length_mode == 2)
 			{
 				field_row("To (m, -1: the end)");
 				edited(ImGui::InputDouble("##sweepto", &settings.to, 0.0, 0.0, "%.1f"));
+				item_tooltip("Where the model ends, in metres from the start of the selected path; -1: at the end of the path");
 			}
 			ImGui::EndTable();
 		}
@@ -2044,8 +2065,10 @@ void editor_mode::render_bend()
 				ImGui::SetTooltip("%s", STR_C("Reference point: the model bends about it, the line through it keeps its length, the offsets are its place"));
 			field_row("Across");
 			Changed |= ImGui::Combo("##bendacross", &tool.side_anchor, sides, IM_ARRAYSIZE(sides));
+			item_tooltip("Which point of the model across the track is the reference point");
 			field_row("Up");
 			Changed |= ImGui::Combo("##bendup", &tool.height_anchor, heights, IM_ARRAYSIZE(heights));
+			item_tooltip("Which point of the model in height is the reference point");
 			if (tool.along_anchor == 4 || tool.side_anchor == 4 || tool.height_anchor == 4)
 			{
 				glm::vec3 point{tool.point};
@@ -2055,6 +2078,7 @@ void editor_mode::render_bend()
 					tool.point = glm::dvec3(point);
 					Changed = true;
 				}
+				item_tooltip("The picked point in the model's own axes x, y, z, in metres");
 			}
 			ImGui::EndTable();
 		}
@@ -2121,6 +2145,7 @@ void editor_mode::render_bend()
 			item_tooltip("Longer than its track, the model goes on along the tracks joined to it");
 			field_row("From the track axis (m, + right)");
 			changed |= ImGui::InputDouble("##bendlateral", &state.lateral, 0.05, 0.5, "%.3f");
+			item_tooltip("How far the reference point is from the axis of the track, in metres: + to the right, - to the left");
 			double overhead{state.height - kRailTop};
 			field_row("Over the rail head (m)");
 			if (ImGui::InputDouble("##bendheight", &overhead, 0.01, 0.1, "%.3f"))
@@ -2128,6 +2153,7 @@ void editor_mode::render_bend()
 				state.height = overhead + kRailTop;
 				changed = true;
 			}
+			item_tooltip("How high the reference point is over the head of the rail, in metres");
 			ImGui::EndTable();
 		}
 		auto const half{std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f)};
@@ -2139,6 +2165,8 @@ void editor_mode::render_bend()
 			{
 				field_row("Copy every (m, 0: its length)");
 				changed |= ImGui::InputDouble("##bendevery", &state.step, 0.0, 0.0, "%.2f");
+				item_tooltip(state.bend ? "Each bent copy is stretched over this many metres of the track; 0: the length of the model"
+				                        : "The distance from one copy to the next along the track, in metres; 0 puts them end to end");
 				ImGui::EndTable();
 			}
 			state.step = std::max(0.0, state.step);
@@ -2176,7 +2204,9 @@ void editor_mode::render_bend()
 		ImGui::TextDisabled("%s", STR_C("In the view: drag the blue cross to move the model, the orange squares at its ends to make it longer or shorter; Shift: height, Ctrl: only along"));
 		ImGui::PopTextWrapPos();
 		ImGui::PushID("bendmore");
-		if (ImGui::TreeNode(STR_C("More settings")))
+		auto const more{ImGui::TreeNode(STR_C("More settings"))};
+		item_tooltip("The place along the track, the copies, the turn of the model, the widening of the gauge and the reference point");
+		if (more)
 		{
 			if (begin_fields("##bendalong", 0.5f))
 			{
@@ -2187,13 +2217,14 @@ void editor_mode::render_bend()
 					bend_stretch(*sweep, along, stretch, state.point, state);
 					changed = true;
 				}
+				item_tooltip("Where the reference point stands along the track, in metres from the start of the line the model follows");
 				ImGui::EndTable();
 			}
 			if (state.bend)
 				every();
-			changed |= toggle_chips("bendflags", {{STR_C("Turned around"), &state.flip},
-			                                      {STR_C("Mirrored"), &state.mirror},
-			                                      {STR_C("Leans with the cant"), &state.tilt}}) >= 0;
+			changed |= toggle_chips("bendflags", {{STR_C("Turned around"), &state.flip, "The model turned end for end: its front faces the other way along the track"},
+			                                      {STR_C("Mirrored"), &state.mirror, "The model mirrored across the track: its left and right sides swapped"},
+			                                      {STR_C("Leans with the cant"), &state.tilt, "The model leans with the cant of the track in the curves; off, it stays upright"}}) >= 0;
 			if (false == state.platform)
 				changed |= toggle_chips("bendwiden", {{STR_C("Gauge widening in the curves"), &state.widen,
 				                                       "The offset grows by the widening of the gauge below the platforms: 3.75/R in the curves of R >= 250 m,\n"
@@ -2217,12 +2248,14 @@ void editor_mode::render_bend()
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
 		auto const done{ImGui::Button(STR_C("Done"), ImVec2(half, ImGui::GetFrameHeight() * 1.3f))};
 		ImGui::PopStyleColor(2);
+		item_tooltip("Ends the change of this model: it stays the way it is now");
 		if (done)
 			tool.edited = nullptr;
 		ImGui::SameLine();
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.18f, 0.15f, 1.0f));
 		auto const removed{ImGui::Button(STR_C("Delete"), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f))};
 		ImGui::PopStyleColor();
+		item_tooltip("Deletes this bent model from the scenery; Ctrl+Z brings it back");
 		if (removed)
 		{
 			sweep_delete(*sweep);
@@ -2266,15 +2299,20 @@ void editor_mode::render_bend()
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("%s", STR_C("The model stays where it stands and bends with the track; Ctrl+Z gives it back"));
 				ImGui::PushID("bendmore");
-				if (ImGui::TreeNode(STR_C("More settings")))
+				auto const more{ImGui::TreeNode(STR_C("More settings"))};
+				item_tooltip("Which axis of the model runs along the track, its turn and the reference point");
+				if (more)
 				{
 					if (begin_fields("##bendaxis", 0.35f))
 					{
 						field_row("Axis of the model along the track");
-						segmented("bendaxis", tool.axis, {{0, STR_C("the one nearest the track")}, {1, "z"}, {2, "x"}});
+						segmented("bendaxis", tool.axis,
+						          {{0, STR_C("the one nearest the track"), "Of the axes x and z of the model, the one nearer to the direction of the track runs along it"},
+						           {1, "z", "The z axis of the model runs along the track"},
+						           {2, "x", "The x axis of the model runs along the track"}});
 						ImGui::EndTable();
 					}
-					toggle_chips("bendturned", {{STR_C("Turned around"), &tool.turned}});
+					toggle_chips("bendturned", {{STR_C("Turned around"), &tool.turned, "The model turned end for end: its front faces the other way along the track"}});
 					bool anchored{false};
 					anchors(anchored);
 					ImGui::TreePop();
@@ -2326,10 +2364,17 @@ void editor_mode::render_bend()
 					tool.edited = sweep;
 					tool.picking = false;
 				}
+				item_tooltip("Click: this bent model is taken up for a change");
 				ImGui::PopID();
 			}
 		}
-		if (track != nullptr && ImGui::TreeNodeEx(STR_C("New model along the selected track")))
+		bool newmodel{false};
+		if (track != nullptr)
+		{
+			newmodel = ImGui::TreeNodeEx(STR_C("New model along the selected track"));
+			item_tooltip("A model from the models folder bent along the selected track or repeated along it, without placing it first");
+		}
+		if (newmodel)
 		{
 			m_sweep.open = true;
 			render_sweep_ui();

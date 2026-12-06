@@ -282,7 +282,7 @@ void editor_mode::group_selection()
 			scene::Layers.move(node, m_node->layer());
 	scene::Groups.make(nodes);
 	m_selection.clear();
-	ui()->set_status(format(STR_C("%zu models grouped: a click on one selects them all; Ctrl+Shift+G takes the group apart"), nodes.size()));
+	ui()->set_status(format(STR_C("%zu models grouped: a click on one selects them all; %s takes the group apart"), nodes.size(), editor_commands::key_text(editor_commands::command::ungroup_selection)));
 }
 
 void editor_mode::ungroup_selection()

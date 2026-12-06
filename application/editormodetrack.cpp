@@ -1106,8 +1106,9 @@ void editor_mode::render_tool_card(tool_card const &Card)
 		card_gestures(*list, hints, wrap);
 		ImGui::PopTextWrapPos();
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::TextUnformatted(STR_C("F1: all the shortcuts"));
+		ImGui::TextUnformatted(format("%s: %s", editor_commands::key_text(editor_commands::command::help), STR_C("all the shortcuts")).c_str());
 		ImGui::PopStyleColor();
+		item_tooltip("Click: the window with all the keys and mouse actions of the editor");
 		if (ImGui::IsItemHovered())
 			ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 		if (ImGui::IsItemClicked())
@@ -2525,12 +2526,12 @@ void editor_mode::draw_empty_scenery_hint()
 	auto const title{STR_C("The scenery has no tracks yet")};
 	std::vector<std::pair<char const *, char const *>> rows;
 	if (m_track_tab == track_tab::path)
-		rows.emplace_back("L", "the lay tool");
+		rows.emplace_back(editor_commands::key_text(editor_commands::command::tracks_lay), "the lay tool");
 	rows.emplace_back("LMB", "on the ground: the first point, then the bends of the line, the curves at them made by themselves");
 	rows.emplace_back("Enter", "lays the track clicked");
-	rows.emplace_back("F1", "all the shortcuts, and the tutorial");
+	rows.emplace_back(editor_commands::key_text(editor_commands::command::help), "all the shortcuts, and the tutorial");
 	auto const width{std::min(high.x - low.x - 2.0f * pad, std::round(font * 30.0f))};
-	auto const column{std::round(picture * 5.0f)};
+	auto const column{std::round(picture * 7.0f)}; // room for Ctrl + Shift + L
 	auto const wrap{width - 2.0f * pad - column};
 	float height{pad + font * 2.4f + pad * 0.5f};
 	for (auto const &row : rows)

@@ -456,13 +456,18 @@ void itemproperties_panel::render_body()
 	// group section
 	render_group();
 	ImGui::PushID("nodedetails");
-	if (details != text_lines.end() && ImGui::TreeNode(STR_C("More settings")))
+	if (details != text_lines.end())
 	{
-		for (; details != text_lines.end(); ++details)
+		auto const expanded{ImGui::TreeNode(STR_C("More settings"))};
+		item_tooltip("The rest of what is known of the node: its location, layer, files and the like, to read only");
+		if (expanded)
 		{
-			ImGui::TextColored(ImVec4(details->color.r, details->color.g, details->color.b, details->color.a), "%s", details->data.c_str());
+			for (; details != text_lines.end(); ++details)
+			{
+				ImGui::TextColored(ImVec4(details->color.r, details->color.g, details->color.b, details->color.a), "%s", details->data.c_str());
+			}
+			ImGui::TreePop();
 		}
-		ImGui::TreePop();
 	}
 	ImGui::PopID();
 }
@@ -546,7 +551,9 @@ void itemproperties_panel::render_transform_editor()
 	if (typeid(*m_node) != typeid(TAnimModel)) { return; }
 	auto *picked = static_cast<TAnimModel *>(m_node);
 
-	if (false == ImGui::CollapsingHeader(STR_C("Transform"), ImGuiTreeNodeFlags_DefaultOpen))
+	auto const expanded{ImGui::CollapsingHeader(STR_C("Transform"), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("The position, the angles and the scale of the picked model, changed at once as the fields are dragged or typed in");
+	if (false == expanded)
 	{
 		return;
 	}
@@ -566,6 +573,7 @@ void itemproperties_panel::render_transform_editor()
 		{
 			picked->location(glm::dvec3(pos[0], pos[1], pos[2]));
 		}
+		item_tooltip("Where the model stands, x y z in metres of the scenery; drag a field, or Ctrl+click it to type");
 	}
 
 	// Rotation — wrapped into [0,360) for display; slider clamps drags to that range.
@@ -579,6 +587,7 @@ void itemproperties_panel::render_transform_editor()
 		{
 			picked->Angles(angles);
 		}
+		item_tooltip("The angles of the model around x y z, in degrees from 0 to 360: x and z tilt it, y turns it round");
 	}
 
 	// Scale — per-axis float, 1.000 display. Clamped to a reasonable positive range.
@@ -589,12 +598,15 @@ void itemproperties_panel::render_transform_editor()
 		{
 			picked->Scale(scale);
 		}
+		item_tooltip("The size of the model on each axis, as a factor (×): 1 is its own size, 2 twice as large");
 	}
 	ImGui::EndTable();
 
 	if (ImGui::Button(STR_C("Reset rotation"))) { picked->Angles(glm::vec3(0.0f)); }
+	item_tooltip("Sets all three angles of the model back to 0°");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Reset scale"))) { picked->Scale(glm::vec3(1.0f)); }
+	item_tooltip("Sets the scale of the model back to 1× on every axis");
 }
 
 bool itemproperties_panel::render_group()
@@ -609,7 +621,9 @@ bool itemproperties_panel::render_group()
 		return false;
 	}
 
-	if (false == ImGui::CollapsingHeader(STR_C("Parent Group")))
+	auto const expanded{ImGui::CollapsingHeader(STR_C("Parent Group"))};
+	item_tooltip("The group the node belongs to: how many objects and events it holds, and the start their names share");
+	if (false == expanded)
 	{
 		return false;
 	}
@@ -640,9 +654,11 @@ void brush_object_list::render_options(nodebank_panel &Bank)
 	auto many{way == kind::multi};
 	if (ImGui::RadioButton(STR_C("Single model##brush"), false == many))
 		way = kind::single;
+	item_tooltip("Each click of LMB puts one model at the cross on the ground");
 	ImGui::SameLine();
 	if (ImGui::RadioButton(STR_C("Many models##brush"), many))
 		way = kind::multi;
+	item_tooltip("The brush puts many models at once: in a circle while LMB is held, or along a line of points");
 	if (way == kind::single)
 		ImGui::TextDisabled("%s", STR_C("LMB: one model at the cross on the ground"));
 	else
@@ -650,6 +666,7 @@ void brush_object_list::render_options(nodebank_panel &Bank)
 	render_look();
 	ImGui::Separator();
 	ImGui::Checkbox(STR_C("Random model from set"), &useRandom);
+	item_tooltip("Each model the brush puts is picked at random from the set chosen below; off: the template selected in the node bank");
 	if (false == useRandom)
 	{
 		ImGui::TextDisabled(STR_C("Paints the template selected in the node bank"));
@@ -672,9 +689,11 @@ void brush_object_list::render_dab()
 	auto on_line{stroke == shape::along_line};
 	if (ImGui::RadioButton(STR_C("In a circle##brushshape"), false == on_line))
 		stroke = shape::circle;
+	item_tooltip("Models in a circle around the cursor, along its path while LMB is held");
 	ImGui::SameLine();
 	if (ImGui::RadioButton(STR_C("Along a line##brushshape"), on_line))
 		stroke = shape::along_line;
+	item_tooltip("Models in a band along a line clicked point by point; Enter puts them");
 	if (stroke == shape::along_line)
 	{
 		render_line();
@@ -683,10 +702,12 @@ void brush_object_list::render_dab()
 	ImGui::TextDisabled("%s", STR_C("Hold LMB: models in the circle along the cursor's path; one Ctrl+Z takes the whole stroke back"));
 	if (auto radius{static_cast<float>(dab.radius)}; ImGui::SliderFloat(STR_C("Radius##brush"), &radius, 0.5f, 100.0f, "%.1f m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
 		dab.radius = radius;
+	item_tooltip("The radius of the circle the models are put in, in metres");
 	std::array<char const *, 3> const fills{STR_C("Random, anywhere in the circle"), STR_C("Uniform (grid)"), STR_C("Feathered to the edge")};
 	ImGui::SetNextItemWidth(220.0f);
 	if (int fillmode{static_cast<int>(dab.mode)}; ImGui::Combo(STR_C("Fill##brush"), &fillmode, fills.data(), static_cast<int>(fills.size())))
 		dab.mode = static_cast<scatter::fill>(fillmode);
+	item_tooltip("How the models are spread in the circle: at random, on a grid, or at random and fewer towards the edge");
 	if (auto spacing{static_cast<float>(dab.spacing)}; ImGui::SliderFloat(STR_C("Spacing##brush"), &spacing, 0.1f, 50.0f, "%.1f m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
 		dab.spacing = spacing;
 	if (ImGui::IsItemHovered())
@@ -711,6 +732,7 @@ void brush_object_list::render_line()
 	ImGui::SetNextItemWidth(220.0f);
 	if (int fillmode{static_cast<int>(line.mode)}; ImGui::Combo(STR_C("Fill##brushline"), &fillmode, fills.data(), static_cast<int>(fills.size())))
 		line.mode = static_cast<scatter::line_fill>(fillmode);
+	item_tooltip("How the models are spread in the band: in rows along the line, or at random anywhere in it");
 	auto const regular{line.mode == scatter::line_fill::regular};
 	if (auto spacing{static_cast<float>(line.spacing)}; ImGui::SliderFloat(STR_C("Spacing##brushline"), &spacing, 0.1f, 50.0f, "%.1f m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
 		line.spacing = spacing;
@@ -727,7 +749,9 @@ void brush_object_list::render_line()
 	{
 		if (auto density{static_cast<float>(line.density)}; ImGui::SliderFloat(STR_C("Density##brushline"), &density, 0.1f, 200.0f, STR_C("%.1f per 100 m²"), ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
 			line.density = density;
+		item_tooltip("How many models a 100 m² of the band gets, as many as the spacing lets in");
 		ImGui::Checkbox(STR_C("Fewer towards the edges##brushline"), &line.thin_out);
+		item_tooltip("The models thin out from the line towards the edges of the band; off: as many everywhere");
 	}
 	if (auto edge{static_cast<float>(line.edge_scale)}; ImGui::SliderFloat(STR_C("Size at the edges##brushline"), &edge, 1.0f, 200.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
 		line.edge_scale = edge;
@@ -742,11 +766,16 @@ void brush_object_list::render_look()
 	auto turn_random{look.turn == random};
 	if (ImGui::RadioButton(STR_C("Fixed##brushturn"), false == turn_random))
 		look.turn = fixed;
+	item_tooltip("Every model turned by the same angles, set below");
 	ImGui::SameLine();
 	if (ImGui::RadioButton(STR_C("Random##brushturn"), turn_random))
 		look.turn = random;
+	item_tooltip("Each model turned by its own random angles, within the range set below");
 	if (look.turn == fixed)
+	{
 		drag3_below(STR_C("Angles x y z##brush"), &look.angles.x, 0.5f, -180.0f, 180.0f, "%.1f°");
+		item_tooltip("The angles every model is turned by, in degrees: x and z tilt it, y turns it round");
+	}
 	else
 	{
 		drag3_below(STR_C("Each way x y z##brushturn"), &look.angle_range.x, 0.5f, 0.0f, 180.0f, "±%.1f°");
@@ -757,14 +786,20 @@ void brush_object_list::render_look()
 	auto size_random{look.size == random};
 	if (ImGui::RadioButton(STR_C("Fixed##brushscale"), false == size_random))
 		look.size = fixed;
+	item_tooltip("Every model scaled the same, as set below");
 	ImGui::SameLine();
 	if (ImGui::RadioButton(STR_C("Random##brushscale"), size_random))
 		look.size = random;
+	item_tooltip("Each model scaled by its own random share, within the range set below");
 	if (look.size == fixed)
+	{
 		drag3_below(STR_C("Percent x y z##brush"), &look.scale.x, 0.5f, 1.0f, 1000.0f, "%.0f%%");
+		item_tooltip("The size of every model on each axis, in percent of its own size; 100: unchanged");
+	}
 	else
 	{
 		ImGui::Checkbox(STR_C("The same on every axis##brush"), &look.same_scale);
+		item_tooltip("One random share for all three axes, so the models keep their proportions; off: a share of its own for each axis");
 		if (look.same_scale)
 			ImGui::DragFloat(STR_C("Each way##brushscale"), &look.scale_range.x, 0.5f, 0.0f, 99.0f, "±%.0f%%", ImGuiSliderFlags_AlwaysClamp);
 		else
@@ -1062,6 +1097,7 @@ void nodebank_panel::render_templates_list(std::string const &Filter)
 			m_selectedtemplate = entry.statement;
 			m_picked = true;
 		}
+		item_tooltip("Chooses this template for Insert: LMB in the view places it where the cursor points, with the rotation set for Insert");
 		++listed;
 	}
 	if (listed == 0)
@@ -1160,6 +1196,7 @@ void nodebank_panel::render()
 		{
 			m_setsopen = !m_setsopen;
 		}
+		item_tooltip("Opens or closes the window of the model sets: lists of templates the Insert, Brush and Area fill tools pick from at random");
 		// cards with the previews of the models, or the list
 		ImGui::SameLine();
 		auto previews{EditorSettings.nodebank_previews()};
@@ -1168,12 +1205,16 @@ void nodebank_panel::render()
 			EditorSettings.nodebank_previews(previews);
 			EditorSettings.save();
 		}
-		if (ImGui::TreeNode(STR_C("More settings")))
+		item_tooltip("Shows the templates as cards with pictures of the models; off: as a list of names");
+		auto const moresettings{ImGui::TreeNode(STR_C("More settings"))};
+		item_tooltip("Reloading the node bank and the size of the cards");
+		if (moresettings)
 		{
 			if (ImGui::Button(STR_C("Reload node bank")))
 			{
 				nodebank_reload();
 			}
+			item_tooltip("Reads nodebank.txt again, for the templates added or changed outside of the editor");
 			if (previews)
 			{
 				ImGui::SameLine();
@@ -1201,6 +1242,7 @@ void nodebank_panel::render()
 		ImGui::PushItemWidth(-1);
 		// no name beside the field, its hint says what it is: the name was cut to its first letter at the edge of the window
 		ImGui::InputTextWithHint("##nodesearch", STR_C("Search node bank"), m_nodesearch, IM_ARRAYSIZE(m_nodesearch));
+		item_tooltip("Shows the templates of all the groups whose names contain this text; clicking a group on the left ends the search");
 		// the list takes the rest of the window, but keeps a usable height when the sections above are expanded (the window scrolls then)
 		auto const listheight{std::max(ImGui::GetContentRegionAvail().y, ImGui::GetTextLineHeightWithSpacing() * 10.0f)};
 		if (previews)
@@ -1276,6 +1318,7 @@ void nodebank_panel::render()
 						m_category = index;
 						m_nodesearch[0] = '\0';
 					}
+					item_tooltip("Shows the templates of this group on the right; the number is how many it has, or how many match the search");
 					if (searching && count == 0)
 					{
 						ImGui::PopStyleColor();
@@ -1288,6 +1331,7 @@ void nodebank_panel::render()
 					{
 						m_category = scenery_templates;
 					}
+					item_tooltip("The templates of the scenery described in the Include database window, placed as include with their parameters");
 				}
 			}
 			ImGui::EndChild();
@@ -1359,6 +1403,10 @@ bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const
 	auto const preview{set_name(Ref, Manuallabel)};
 	if (false == ImGui::BeginCombo(Label, preview.c_str()))
 	{
+		if (Manuallabel != nullptr)
+			item_tooltip("Where each model is picked from at random: the list of your own below, one of the model sets (Model sets... in the node bank) or a whole node bank group");
+		else
+			item_tooltip("Where each model is picked from at random: one of the model sets (Model sets... in the node bank) or a whole node bank group");
 		return false;
 	}
 	if (Manuallabel != nullptr)
@@ -1409,6 +1457,7 @@ void nodebank_panel::manual_list(char const *Id, std::vector<std::string> &List,
 			auto const label{generate_node_label(List[idx]) + "##" + std::to_string(idx)};
 			if (list_item(label.c_str(), Selected == idx))
 				Selected = idx;
+			item_tooltip("Click to choose the template; Remove takes the chosen one off the list");
 		}
 		if (List.empty())
 		{
@@ -1436,17 +1485,20 @@ void nodebank_panel::manual_list(char const *Id, std::vector<std::string> &List,
 		List.erase(List.begin() + Selected);
 		Selected = -1;
 	}
+	item_tooltip("Takes the template chosen on the list off it");
 	same_line_if_fits(STR_C("Clear"));
 	if (ImGui::Button(STR_C("Clear")))
 	{
 		List.clear();
 		Selected = -1;
 	}
+	item_tooltip("Empties the list at once, without asking");
 	same_line_if_fits(STR_C("Save as set"));
 	if (ImGui::Button(STR_C("Save as set")) && false == List.empty())
 	{
 		open_sets_window(EditorModelSets.create(STR_C("New set"), List));
 	}
+	item_tooltip("Makes a new model set of the templates on the list and opens it in the Model sets window, to name it");
 	ImGui::PopID();
 }
 
@@ -1565,6 +1617,7 @@ void nodebank_panel::render_sets_window()
 			m_setsselected = set.id;
 			m_setsentry = -1;
 		}
+		item_tooltip("Click to show the templates of the set on the right; a model dragged here from the node bank goes to the end of the set");
 	}
 	if (sets.empty())
 	{
@@ -1588,11 +1641,13 @@ void nodebank_panel::render_sets_window()
 			open_sets_window(EditorModelSets.create(format(STR_C("%s copy"), edited->name.c_str()), edited->templates));
 			edited = EditorModelSets.find(m_setsselected);
 		}
+		item_tooltip("Makes a copy of the chosen set, with the same templates");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Delete")))
 		{
 			ImGui::OpenPopup("##deleteset");
 		}
+		item_tooltip("Deletes the chosen set, after asking");
 		if (ImGui::BeginPopup("##deleteset"))
 		{
 			ImGui::Text(STR_C("Delete set \"%s\"?"), edited->name.c_str());
@@ -1602,11 +1657,13 @@ void nodebank_panel::render_sets_window()
 				edited = nullptr;
 				ImGui::CloseCurrentPopup();
 			}
+			item_tooltip("Deletes the set; the models already placed with it stay in the scenery");
 			ImGui::SameLine();
 			if (ImGui::Button(STR_C("Cancel")))
 			{
 				ImGui::CloseCurrentPopup();
 			}
+			item_tooltip("Keeps the set");
 			ImGui::EndPopup();
 		}
 	}
@@ -1626,6 +1683,7 @@ void nodebank_panel::render_sets_window()
 		}
 		ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Rename")).x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x);
 		auto const entered{ImGui::InputText("##setname", m_setsname, IM_ARRAYSIZE(m_setsname), ImGuiInputTextFlags_EnterReturnsTrue)};
+		item_tooltip("The name of the chosen set; Enter or Rename applies it");
 		ImGui::PopItemWidth();
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Rename")) || entered)
@@ -1633,6 +1691,7 @@ void nodebank_panel::render_sets_window()
 			EditorModelSets.rename(edited->id, m_setsname);
 			m_setsnameid = 0; // reload, the name could have been adjusted to stay unique
 		}
+		item_tooltip("Gives the set the name typed beside; if another set has that name, it is changed to stay unique");
 
 		ImGui::BeginChild("##setentries", ImVec2(0, -buttonsheight * 2), true);
 		// with the previews of the models, as in the node bank
@@ -1647,6 +1706,7 @@ void nodebank_panel::render_sets_window()
 				auto const label{edited->labels[idx] + "##entry" + std::to_string(idx)};
 				if (list_item(label.c_str(), idx == m_setsentry))
 					m_setsentry = idx;
+				item_tooltip("Click to choose the template; Remove takes the chosen one out of the set");
 			}
 		}
 		if (edited->templates.empty())
@@ -1676,11 +1736,13 @@ void nodebank_panel::render_sets_window()
 			EditorModelSets.erase(setid, static_cast<std::size_t>(m_setsentry));
 			m_setsentry = -1;
 		}
+		item_tooltip("Takes the template chosen in the set out of it");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Clear")))
 		{
 			ImGui::OpenPopup("##clearset");
 		}
+		item_tooltip("Takes all the templates out of the set, after asking; the set itself stays");
 		if (ImGui::BeginPopup("##clearset"))
 		{
 			ImGui::TextUnformatted(STR_C("Remove all templates from this set?"));
@@ -1690,11 +1752,13 @@ void nodebank_panel::render_sets_window()
 				m_setsentry = -1;
 				ImGui::CloseCurrentPopup();
 			}
+			item_tooltip("Takes all the templates out of the set");
 			ImGui::SameLine();
 			if (ImGui::Button(STR_C("Cancel")))
 			{
 				ImGui::CloseCurrentPopup();
 			}
+			item_tooltip("Leaves the set as it is");
 			ImGui::EndPopup();
 		}
 
@@ -1712,6 +1776,10 @@ void nodebank_panel::render_sets_window()
 			}
 			ImGui::EndCombo();
 		}
+		else
+		{
+			item_tooltip("The node bank group Add group puts in the set");
+		}
 		ImGui::PopItemWidth();
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Add group")))
@@ -1721,6 +1789,7 @@ void nodebank_panel::render_sets_window()
 				templates.push_back(*entry);
 			EditorModelSets.add(setid, templates);
 		}
+		item_tooltip("Adds every template of the node bank group chosen beside to the end of the set");
 	}
 	ImGui::EndGroup();
 
@@ -1878,10 +1947,12 @@ void functions_panel::render_controls()
 	{
 		rot_mode = static_cast<rotation_mode>(current);
 	}
+	item_tooltip("How an inserted model is turned round: by a random angle, by the angle set below, or as its template has it");
 	if (rot_mode == FIXED)
 	{
 		// ImGui::Checkbox(STR_C("Get rotation from last object"), &rot_from_last);
 		ImGui::SliderFloat(STR_C("Rotation value"), &rot_value, 0.0f, 360.0f, STR_C("%.1f deg"));
+		item_tooltip("The angle every inserted model is turned round by, in degrees from 0 to 360; Ctrl+click to type it");
 	}
 }
 
@@ -1954,6 +2025,16 @@ bool input_text(char const *Label, std::string &Value)
 
 ImVec4 const status_errorcolor{1.0f, 0.45f, 0.4f, 1.0f};
 
+// the unit of a parameter which places the template, shown in its tooltip
+char const *parameter_unit(std::string_view const Role)
+{
+	if (Role.starts_with("pos."))
+		return " (m)";
+	if (Role.starts_with("rot."))
+		return " (°)";
+	return "";
+}
+
 } // namespace
 
 void itemproperties_panel::render_include()
@@ -2013,7 +2094,7 @@ void itemproperties_panel::render_include()
 		include.active |= ImGui::IsItemActive();
 		if (ImGui::IsItemHovered())
 		{
-			ImGui::SetTooltip("(p%d), %s", id, role.c_str());
+			ImGui::SetTooltip("(p%d), %s%s", id, role.c_str(), parameter_unit(role));
 		}
 		ImGui::PopID();
 	}
