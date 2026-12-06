@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "utilities/uuid.hpp"
 #include "version_info.h"
@@ -45,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldtiles.h"
 #include "scene/scenerychunks.h"
 #include "simulation/scenerychunks.h"
+#include "scripting/lua.h"
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
@@ -951,6 +953,58 @@ state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::s
     return false;
 }
 
+namespace {
+
+// the sizes of the tables a region of the logic fills, in the order note_made() reads them: tracks, traction, memory cells, model
+// instances, sounds, events, launchers driven by input and by radio
+std::vector<std::size_t>
+table_sizes() {
+
+    auto const launchers { simulation::Events.launcher_counts() };
+    return {
+        simulation::Paths.sequence().size(), simulation::Traction.sequence().size(), simulation::Memory.sequence().size(),
+        simulation::Instances.sequence().size(), simulation::Sounds.sequence().size(), simulation::Events.sequence().size(),
+        launchers.first, launchers.second };
+}
+
+// the items of the sequence from one place to another added to the list. returns: whether there were any
+template <typename Sequence_, typename Item_>
+bool
+add_from( Sequence_ const &Sequence, std::size_t const From, std::size_t const To, std::vector<Item_ *> &Into ) {
+
+    auto added { false };
+    for( auto index { From }; index < To; ++index ) {
+        if( Sequence[ index ] != nullptr ) {
+            Into.push_back( Sequence[ index ] );
+            added = true;
+        }
+    }
+    return added;
+}
+
+} // namespace
+
+void
+state_serializer::note_made( std::uint64_t const Region, std::size_t const Index, std::vector<std::size_t> const &Before ) {
+
+    auto const after { table_sizes() };
+    auto &made { m_made[ Region ] };
+    auto &objects { made.objects };
+    auto added { add_from( simulation::Paths.sequence(), Before[ 0 ], after[ 0 ], objects.tracks ) };
+    added = add_from( simulation::Traction.sequence(), Before[ 1 ], after[ 1 ], objects.traction ) || added;
+    added = add_from( simulation::Memory.sequence(), Before[ 2 ], after[ 2 ], objects.cells ) || added;
+    added = add_from( simulation::Instances.sequence(), Before[ 3 ], after[ 3 ], objects.models ) || added;
+    added = add_from( simulation::Sounds.sequence(), Before[ 4 ], after[ 4 ], objects.sounds ) || added;
+    added = add_from( simulation::Events.sequence(), Before[ 5 ], after[ 5 ], objects.events ) || added;
+    // the launchers driven by input, then those driven by radio
+    auto const launchers { simulation::Events.launchers() };
+    added = add_from( launchers, Before[ 6 ], after[ 6 ], objects.launchers ) || added;
+    added = add_from( launchers, after[ 6 ] + Before[ 7 ], after[ 6 ] + after[ 7 ], objects.launchers ) || added;
+    if( added ) {
+        made.statements.push_back( Index );
+    }
+}
+
 void
 state_serializer::replay_statement( deserializer_state &State, std::size_t const Index ) {
 
@@ -973,10 +1027,14 @@ state_serializer::replay_statement( deserializer_state &State, std::size_t const
     // the statement, and what follows it up to the next one, as the loop over the tape plays it: a stray token is a keyword there
     // too. the read that ends the part replays what the tape holds after the statement (the closes of the files it ends), so the
     // order of the file gives the order of the tape
+    auto const before { table_sizes() };
     for( auto token { State.input.getToken<std::string>() }; false == token.empty(); token = State.input.getToken<std::string>() ) {
         deserialize_statement( State, token );
     }
     table_statement_order().reset();
+    if( item.region != 0 && Global.world_regions ) {
+        note_made( item.region, Index, before );
+    }
 }
 
 void
@@ -984,8 +1042,16 @@ state_serializer::keep_regions( std::shared_ptr<deserializer_state> const &State
 
     m_regions = {};
     m_lateregions.reset();
+    m_released.clear();
+    m_regionseen.clear();
+    m_regiontried.clear();
     if( false == State->partial ) {
+        m_made.clear();
         return;
+    }
+    // the regions loaded with the scenery put their plain model instances into the tiles of the surroundings (world.chunks)
+    for( auto &[ region, made ] : m_made ) {
+        made.chunked = true;
     }
     m_lateregions.emplace();
     auto const &table { State->replaytable };
@@ -1071,6 +1137,117 @@ state_serializer::update_regions( double const Deltatime ) {
     if( false == missing.empty() ) {
         load_regions( missing );
     }
+    release_regions();
+}
+
+namespace {
+
+// how long a region of the logic stays loaded with no vehicle needing it [s of the simulation]; EU07_WORLD_RELEASE_AFTER gives another
+// time, for checks
+double
+release_delay() {
+
+    if( auto const *text { std::getenv( "EU07_WORLD_RELEASE_AFTER" ) }; text != nullptr ) {
+        try {
+            return std::max( 0.0, std::stod( text ) );
+        }
+        catch( std::exception const & ) {
+            ErrorLog( std::format( "EU07_WORLD_RELEASE_AFTER \"{}\" is not a number of seconds", text ) );
+        }
+    }
+    return 300.0;
+}
+
+} // namespace
+
+void
+state_serializer::release_regions() {
+
+    if( false == Global.world_regions_release || simulation::Lua.scripted() ) {
+        // the scripts may keep the addresses of tracks, events and memory cells
+        return;
+    }
+    auto const now { Timer::GetTime() };
+    auto const &table { m_regions.state->replaytable };
+    for( auto const region : world_logic_cache::with_bound_regions( table, regions_around_vehicles() ) ) {
+        m_regionseen[ region ] = now;
+    }
+    auto const after { release_delay() };
+    std::vector<std::uint64_t> due;
+    for( auto const &[ region, made ] : m_made ) {
+        if( made.objects.empty() ) {
+            continue;
+        }
+        if( auto const seen { m_regionseen.find( region ) }; now - ( seen != m_regionseen.end() ? seen->second : 0.0 ) < after ) {
+            continue;
+        }
+        if( auto const tried { m_regiontried.find( region ) }; tried != m_regiontried.end() && now - tried->second < after ) {
+            continue;
+        }
+        due.push_back( region );
+    }
+    for( auto const region : due ) {
+        if( false == m_made.contains( region ) ) {
+            // let go of with its group already
+            continue;
+        }
+        auto const group { world_logic_cache::with_bound_regions( table, { region } ) };
+        auto const ready { std::ranges::all_of( group, [ this, &due ]( std::uint64_t const Region ) {
+            return false == m_made.contains( Region ) || std::ranges::find( due, Region ) != due.end(); } ) };
+        if( ready ) {
+            release_group( group, now );
+        }
+    }
+}
+
+bool
+state_serializer::release_group( std::vector<std::uint64_t> const &Group, double const Now ) {
+
+    auto const started { std::chrono::steady_clock::now() };
+    region_release::region_objects objects;
+    std::vector<std::uint64_t> regions;
+    for( auto const region : Group ) {
+        if( auto const lookup { m_made.find( region ) }; lookup != m_made.end() ) {
+            objects.append( lookup->second.objects );
+            regions.push_back( region );
+        }
+    }
+    if( regions.empty() ) {
+        return false;
+    }
+    if( auto const reason { region_release::refusal( objects ) }; false == reason.empty() ) {
+        for( auto const region : regions ) {
+            m_regiontried[ region ] = Now;
+        }
+        WriteLog( std::format( "Logic regions: {} kept (world.regions), as {}", regions.size(), reason ) );
+        return false;
+    }
+    for( auto const region : regions ) {
+        auto const &made { m_made[ region ] };
+        auto &released { m_released[ region ] };
+        released.state = region_release::keep( made.objects );
+        released.statements = made.statements;
+        released.chunked = made.chunked;
+    }
+    m_released[ regions.front() ].unbound = region_release::release( objects, regions.front() );
+    for( auto const region : regions ) {
+        m_regions.waiting[ region ] = m_released[ region ].statements;
+        m_made.erase( region );
+        m_regionseen.erase( region );
+        m_regiontried.erase( region );
+    }
+    if( m_lateregions.has_value() ) {
+        // the groups loaded after the start, as the tables hold their objects now
+        for( auto &group : *m_lateregions ) {
+            std::erase_if( group, [ &regions ]( std::uint64_t const Region ) { return std::ranges::find( regions, Region ) != regions.end(); } );
+        }
+        std::erase_if( *m_lateregions, []( auto const &Group ) { return Group.empty(); } );
+    }
+    WriteLog( std::format(
+        "Logic regions: {} let go of (world.regions), {} tracks, {} events, {} memory cells, {} models in {} ms",
+        regions.size(), objects.tracks.size(), objects.events.size(), objects.cells.size(), objects.models.size(),
+        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - started ).count() ) );
+    return true;
 }
 
 namespace {
@@ -1134,9 +1311,18 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     // the thread laying out the sleepers reads the links of the tracks with no lock: it finishes what it's on and takes nothing new
     // while the old tracks are joined to the new ones
     track_sleepers::settle_background();
+    auto const &statements { m_regions.state->replaytable.statements };
     for( auto const index : std::span { indices }.first( firstconsist ) ) {
+        // a region let go of makes again only the objects it let go of, and its events named onstart don't run again
+        auto const released { m_released.find( statements[ index ].region ) };
+        m_reloading = ( released != m_released.end() );
+        m_reloadchunked = m_reloading && released->second.chunked;
+        simulation::Events.quiet_start( m_reloading );
         replay_statement( *m_regions.state, index );
     }
+    m_reloading = false;
+    m_reloadchunked = false;
+    simulation::Events.quiet_start( false );
     // what the end of a load does, for what the regions made, in the order it does it
     simulation::Paths.InitTracks( firstpath );
     simulation::Traction.InitTraction( firsttraction );
@@ -1147,6 +1333,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     for( auto const index : std::span { indices }.subspan( firstconsist ) ) {
         replay_statement( *m_regions.state, index );
     }
+    restore_released( Regions );
     simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
@@ -1155,8 +1342,27 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
         Regions.size(), indices.size(), simulation::Paths.sequence().size() - firstpath, simulation::Events.sequence().size() - firstevent,
         simulation::Memory.sequence().size() - firstcell,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - started ).count(), m_regions.waiting.size() ) );
-    if( m_regions.waiting.empty() ) {
-        m_regions = {};
+}
+
+void
+state_serializer::restore_released( std::vector<std::uint64_t> const &Regions ) {
+
+    for( auto const region : Regions ) {
+        auto const released { m_released.find( region ) };
+        if( released == m_released.end() ) {
+            continue;
+        }
+        auto const made { m_made.find( region ) };
+        if( made == m_made.end() || false == region_release::restore( released->second.state, made->second.objects ) ) {
+            ErrorLog( std::format( "Logic regions: the region {:#x} loaded anew made other objects than it let go of, its state is lost", region ) );
+        }
+        else {
+            made->second.chunked = released->second.chunked;
+        }
+        for( auto *isolated : released->second.unbound ) {
+            path_table::BindIsolated( isolated );
+        }
+        m_released.erase( released );
     }
 }
 
@@ -2174,7 +2380,8 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 bool
 state_serializer::insert_model( TAnimModel *Instance, cParser const &Input, std::size_t const Line, scene::source_span const &Span ) {
 
-    if( true == chunk_instance( *Instance ) ) {
+    if( true == chunk_instance( *Instance ) || ( m_reloadchunked && chunk_candidate( *Instance ) ) ) {
+        // a region loaded with the scenery and let go of keeps its plain instances in the tiles when it loads anew
         delete Instance;
         return false;
     }

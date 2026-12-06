@@ -124,6 +124,46 @@ public:
 			}
 		}
 	}
+    // takes the items Taken picks out of the table: the rest keep their order, and their names lead to them as before; a name
+    // of an item taken out leads to the latest item of the name left, if any. the items taken out are the caller's to delete.
+    // returns: them, in their order
+    template <typename Predicate_>
+    std::vector<Type_ *>
+        take_out( Predicate_ const &Taken ) {
+            std::vector<Type_ *> out;
+            auto constexpr gone { static_cast<std::size_t>( -1 ) };
+            std::vector<std::size_t> places( m_items.size(), gone );
+            type_sequence items;
+            std::vector<std::uint64_t> orders;
+            for( std::size_t index = 0; index < m_items.size(); ++index ) {
+                auto *item { m_items[ index ] };
+                auto const order { index < m_orders.size() ? m_orders[ index ] : 0 };
+                if( item != nullptr && Taken( item ) ) {
+                    out.push_back( item );
+                    continue; }
+                places[ index ] = items.size();
+                items.push_back( item );
+                orders.push_back( order ); }
+            if( out.empty() ) {
+                return out; }
+            m_items = std::move( items );
+            m_orders = std::move( orders );
+            std::vector<std::string> orphaned;
+            for( auto entry { m_itemmap.begin() }; entry != m_itemmap.end(); ) {
+                if( auto const place { places[ entry->second ] }; place != gone ) {
+                    entry->second = place;
+                    ++entry; }
+                else {
+                    orphaned.push_back( entry->first );
+                    entry = m_itemmap.erase( entry ); } }
+            for( auto const &name : orphaned ) {
+                for( std::size_t index = 0; index < m_items.size(); ++index ) {
+                    if( m_items[ index ] == nullptr || m_items[ index ]->name() != name ) {
+                        continue; }
+                    auto const [ entry, added ] { m_itemmap.try_emplace( name, index ) };
+                    if( false == added && m_orders[ index ] >= m_orders[ entry->second ] ) {
+                        entry->second = index; } } }
+            return out; }
     // locates item with specified name. returns pointer to the item, or nullptr
     Type_ *
         find( std::string const &Name ) const {

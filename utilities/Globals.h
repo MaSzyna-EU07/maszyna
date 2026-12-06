@@ -149,6 +149,10 @@ struct global_settings {
     // regions bound to them by repeated names) are replayed first, and the rest comes in region by region as the vehicles come near
     // it. off by default: then the whole logic loads
     bool world_regions{ false };
+    // world.regions.release: with world.regions, a region of the logic no vehicle has needed for 300 s of the simulation is let go of,
+    // with what the events changed of it kept, and loads anew when a vehicle comes near (simulation/regionrelease.h). not while a
+    // script of the scenery runs. off: the regions loaded stay, as before
+    bool world_regions_release{ true };
     // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
     // worked out for 52 degrees north, 19 east, as always

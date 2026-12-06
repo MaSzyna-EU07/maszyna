@@ -4466,6 +4466,41 @@ path_table::InitTracks( std::size_t const First ) {
     }
 }
 
+std::vector<TTrack *>
+path_table::release( std::unordered_set<TTrack const *> const &Released ) {
+
+    auto const drop = [ &Released ]( TTrack *&Link ) {
+        if( Link == nullptr || false == Released.contains( Link ) ) {
+            return false;
+        }
+        Link = nullptr;
+        return true; };
+    std::vector<TTrack *> touched;
+    for( auto *track : m_items ) {
+        if( track == nullptr || Released.contains( track ) ) {
+            continue;
+        }
+        auto changed { drop( track->trPrev ) };
+        changed = drop( track->trNext ) || changed;
+        if( track->SwitchExtension != nullptr ) {
+            for( auto &link : track->SwitchExtension->pPrevs ) {
+                changed = drop( link ) || changed;
+            }
+            for( auto &link : track->SwitchExtension->pNexts ) {
+                changed = drop( link ) || changed;
+            }
+        }
+        if( changed ) {
+            touched.push_back( track );
+        }
+    }
+    for( auto *track : touched ) {
+        refresh_portal( *track );
+        track->share_joints();
+    }
+    return take_out( [ &Released ]( TTrack const *Track ) { return Released.contains( Track ); } );
+}
+
 namespace {
 
 // the tightest radius of the curve of a path in the plan [m], from the circles through its design points about 5 m apart

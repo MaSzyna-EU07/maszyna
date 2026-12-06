@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/comparison.h"
 #include "world/whoismode.h"
 
+#include <functional>
 #include <map>
 #include <span>
 #include <unordered_map>
@@ -786,6 +787,23 @@ public:
     // launch them, then puts the launches kept for each region into the queue, region by region, in the order they came
     void
         release_deferred( std::span<std::uint64_t const> Regions );
+    // world.regions: the events of a region of the logic let go of are deferred again, as before the region loaded
+    void
+        defer_region( std::vector<std::string> const &Names, std::uint64_t Region );
+    // world.regions: takes the events Taken picks out of the collection, with the pointers of the launchers of the whole package
+    // to them; the names lead to the rest as before. the events are the caller's to delete, and none of them may be in the queue.
+    // returns: them, in their order
+    std::vector<basic_event *>
+        take_out( std::function<bool( basic_event const * )> const &Taken );
+    // world.regions: takes the launchers Taken picks out of the collections, and out of the queue of the global ones. the
+    // launchers are the caller's to delete. returns: them
+    std::vector<TEventLauncher *>
+        take_out_launchers( std::function<bool( TEventLauncher const * )> const &Taken );
+    // world.regions: while a region of the logic let go of loads again, its events named onstart don't go to the queue: they ran
+    // when it loaded first
+    void
+        quiet_start( bool const Quiet ) {
+            m_quietstart = Quiet; }
     // the numbers of event launchers driven by input and by radio
     std::pair<std::size_t, std::size_t>
         launcher_counts() const {
@@ -835,6 +853,7 @@ private:
         rebind_deferred();
 // members
     event_sequence m_events;
+    bool m_quietstart { false }; // see quiet_start()
     // the events of the regions of the logic not loaded yet, by name, with their regions; and the launches kept for each region, the
     // name of the event and of the vehicle which launched it
     std::unordered_map<std::string, std::uint64_t> m_deferred;

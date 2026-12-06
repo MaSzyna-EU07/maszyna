@@ -1,0 +1,394 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "simulation/regionrelease.h"
+
+#include "simulation/simulation.h"
+#include "audio/sound.h"
+#include "model/AnimModel.h"
+#include "model/Model3d.h"
+#include "rendering/renderer.h"
+#include "scene/scenelayers.h"
+#include "scene/scenenodegroups.h"
+#include "vehicle/Driver.h"
+#include "vehicle/DynObj.h"
+#include "world/EvLaunch.h"
+#include "world/Event.h"
+#include "world/MemCell.h"
+#include "world/SleeperWorker.h"
+#include "world/Track.h"
+#include "world/Traction.h"
+
+#include <algorithm>
+#include <format>
+#include <ranges>
+#include <unordered_set>
+
+namespace simulation::region_release {
+
+void region_objects::append(region_objects const &Other)
+{
+	tracks.insert(tracks.end(), Other.tracks.begin(), Other.tracks.end());
+	traction.insert(traction.end(), Other.traction.begin(), Other.traction.end());
+	cells.insert(cells.end(), Other.cells.begin(), Other.cells.end());
+	models.insert(models.end(), Other.models.begin(), Other.models.end());
+	sounds.insert(sounds.end(), Other.sounds.begin(), Other.sounds.end());
+	launchers.insert(launchers.end(), Other.launchers.begin(), Other.launchers.end());
+	events.insert(events.end(), Other.events.begin(), Other.events.end());
+}
+
+bool region_objects::empty() const
+{
+	return tracks.empty() && traction.empty() && cells.empty() && models.empty() && sounds.empty() && launchers.empty() && events.empty();
+}
+
+namespace {
+
+// the objects of a region by their addresses: the nodes as an event refers to them (basic_event::references), and the events
+struct object_sets {
+	std::unordered_set<void const *> nodes;
+	std::unordered_set<TTrack const *> tracks;
+	std::unordered_set<TTraction const *> traction;
+	std::unordered_set<TMemCell const *> cells;
+	std::unordered_set<TAnimModel const *> models;
+	std::unordered_set<TEventLauncher const *> launchers;
+	std::unordered_set<basic_event const *> events;
+
+	explicit object_sets(region_objects const &Objects)
+	    : tracks{Objects.tracks.begin(), Objects.tracks.end()}, traction{Objects.traction.begin(), Objects.traction.end()},
+	      cells{Objects.cells.begin(), Objects.cells.end()}, models{Objects.models.begin(), Objects.models.end()},
+	      launchers{Objects.launchers.begin(), Objects.launchers.end()},
+	      events{Objects.events.begin(), Objects.events.end()}
+	{
+		auto const add = [this](scene::basic_node const *Node) { nodes.insert(Node); };
+		std::ranges::for_each(Objects.tracks, add);
+		std::ranges::for_each(Objects.traction, add);
+		std::ranges::for_each(Objects.cells, add);
+		std::ranges::for_each(Objects.models, add);
+		std::ranges::for_each(Objects.launchers, add);
+		for (auto const *sound : Objects.sounds)
+			nodes.insert(sound);
+	}
+
+	bool refers(basic_event const &Event) const
+	{
+		basic_event::references references;
+		Event.collect_references(references);
+		return std::ranges::any_of(references.nodes, [this](void const *Node) { return nodes.contains(Node); })
+		       || std::ranges::any_of(references.events, [this](basic_event const *Item) { return events.contains(Item); });
+	}
+};
+
+std::string refusal_of_vehicles(object_sets const &Sets)
+{
+	auto const track = [&Sets](TTrack const *Track) { return Sets.tracks.contains(Track); };
+	auto const event = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
+	for (auto *vehicle : Vehicles.sequence())
+	{
+		if (vehicle == nullptr)
+			continue;
+		if (track(vehicle->GetTrack()))
+			return std::format("the vehicle \"{}\" is on its track", vehicle->name());
+		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, event))
+			return std::format("the driver of \"{}\" keeps its track or signal from the scan", vehicle->name());
+	}
+	return {};
+}
+
+std::string refusal_of_events(object_sets const &Sets)
+{
+	for (auto const *queued{Events.begin()}; queued != nullptr; queued = queued->m_next)
+	{
+		if (Sets.events.contains(queued) || Sets.refers(*queued))
+			return std::format("the event \"{}\" in the queue is of it or acts on it", queued->m_name);
+	}
+	for (auto const *event : Events.sequence())
+	{
+		if (event == nullptr || Sets.events.contains(event))
+			continue;
+		if (Sets.refers(*event))
+			return std::format("the event \"{}\" outside it acts on it", event->m_name);
+		if (event->m_sibling != nullptr && Sets.events.contains(event->m_sibling))
+			return std::format("the event \"{}\" outside it has its events of the same name appended", event->m_name);
+	}
+	for (auto const *launcher : Events.launchers())
+	{
+		if (launcher == nullptr || Sets.launchers.contains(launcher))
+			continue;
+		if (launcher->MemCell != nullptr && Sets.cells.contains(launcher->MemCell))
+			return std::format("the event launcher \"{}\" outside it tests its memory cell", launcher->name());
+		// a launcher of the whole package keeps the launches of the first event while it's deferred
+		auto const global{launcher->IsGlobal() || launcher->IsRadioActivated()};
+		if ((false == global && Sets.events.contains(launcher->Event1)) || Sets.events.contains(launcher->Event2))
+			return std::format("the event launcher \"{}\" outside it launches its event", launcher->name());
+	}
+	return {};
+}
+
+std::string refusal_of_tracks(object_sets const &Sets, region_objects const &Objects)
+{
+	std::unordered_set<TIsolated const *> sharedsections;
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr || Sets.tracks.contains(track))
+			continue;
+		for (auto const *events : {&track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all})
+		{
+			if (std::ranges::any_of(*events, [&Sets](auto const &Item) { return Sets.events.contains(Item.second); }))
+				return std::format("the track \"{}\" outside it sets off its events", track->name());
+		}
+		if (std::ranges::any_of(track->m_crossings, [&Sets](TTrack const *Other) { return Sets.tracks.contains(Other); }))
+			return std::format("the track \"{}\" outside it crosses its tracks", track->name());
+		if (auto const *extension{track->SwitchExtension.get()}; extension != nullptr)
+		{
+			if (Sets.events.contains(extension->evPlus) || Sets.events.contains(extension->evMinus))
+				return std::format("the switch \"{}\" outside it sets off its events", track->name());
+			if (Sets.tracks.contains(extension->pNextAnim) || (track->eType == tt_Table && Sets.models.contains(extension->pModel)))
+				return std::format("the track \"{}\" outside it moves with its track or model", track->name());
+		}
+		sharedsections.insert(track->Isolated.begin(), track->Isolated.end());
+	}
+	for (auto *track : Objects.tracks)
+	{
+		if (track->InMovement() || (track->SwitchExtension != nullptr && track->SwitchExtension->pNextAnim != nullptr))
+			return std::format("its track \"{}\" is moving", track->name());
+		for (auto const *isolated : track->Isolated)
+		{
+			if (sharedsections.contains(isolated))
+				return std::format("its isolated section \"{}\" reaches tracks outside it", isolated->asName);
+		}
+	}
+	for (auto const *traction : Traction.sequence())
+	{
+		if (traction == nullptr || traction->hvParallel == nullptr)
+			continue;
+		if (Sets.traction.contains(traction) != Sets.traction.contains(traction->hvParallel))
+			return std::format("the parallel run of the wire \"{}\" crosses its edge", traction->name());
+	}
+	return {};
+}
+
+void forget_node(scene::basic_node *Node, scene::layer_item const Kind)
+{
+	if (GfxRenderer != nullptr)
+		GfxRenderer->Forget_Node(Node);
+	scene::Layers.count(Node->layer(), Kind, -1);
+	scene::Layers.forget(Node);
+	scene::Groups.remove(Node);
+}
+
+void release_events(region_objects const &Objects, std::uint64_t const LogicRegion)
+{
+	std::unordered_set<basic_event const *> const taken{Objects.events.begin(), Objects.events.end()};
+	std::vector<std::string> names;
+	for (auto *event : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
+	{
+		names.push_back(event->m_name);
+		scene::Groups.remove(event);
+		delete event;
+	}
+	Events.defer_region(names, LogicRegion);
+	std::unordered_set<TEventLauncher const *> const launchers{Objects.launchers.begin(), Objects.launchers.end()};
+	for (auto *launcher : Events.take_out_launchers([&launchers](TEventLauncher const *Launcher) { return launchers.contains(Launcher); }))
+	{
+		if (false == launcher->IsGlobal() && false == launcher->IsRadioActivated())
+			Region->erase(launcher);
+		forget_node(launcher, scene::layer_item::launcher);
+		delete launcher;
+	}
+}
+
+void release_paths(region_objects const &Objects)
+{
+	for (auto *track : Objects.tracks)
+	{
+		track_sleepers::forget_layout(*track);
+		track->rebuild_geometry({});
+		Region->erase_and_unregister(track);
+		forget_node(track, scene::layer_item::track);
+	}
+	for (auto *track : Paths.release({Objects.tracks.begin(), Objects.tracks.end()}))
+		delete track;
+	track_sleepers::outdate_layouts();
+	// the fouling zones of the flank contacts are made again for the switches left
+	Vehicles.tracks_changed();
+	for (auto *traction : Objects.traction)
+	{
+		if (GfxRenderer != nullptr)
+			GfxRenderer->Erase(traction->m_geometry);
+		Region->erase_and_unregister(traction);
+		forget_node(traction, scene::layer_item::traction);
+	}
+	for (auto *traction : Traction.release({Objects.traction.begin(), Objects.traction.end()}))
+		delete traction;
+}
+
+void release_nodes(region_objects const &Objects)
+{
+	std::unordered_set<TMemCell const *> const cells{Objects.cells.begin(), Objects.cells.end()};
+	for (auto *cell : Objects.cells)
+	{
+		Region->erase(cell);
+		forget_node(cell, scene::layer_item::memcell);
+	}
+	for (auto *cell : Memory.take_out([&cells](TMemCell const *Cell) { return cells.contains(Cell); }))
+		delete cell;
+	std::unordered_set<TAnimModel const *> const models{Objects.models.begin(), Objects.models.end()};
+	for (auto *model : Objects.models)
+	{
+		Region->erase(model);
+		forget_node(model, scene::layer_item::model);
+	}
+	for (auto *model : Instances.take_out([&models](TAnimModel const *Model) { return models.contains(Model); }))
+		delete model;
+	std::unordered_set<sound_source const *> const sounds{Objects.sounds.begin(), Objects.sounds.end()};
+	for (auto *sound : Objects.sounds)
+		Region->erase(sound);
+	for (auto *sound : Sounds.take_out([&sounds](sound_source const *Sound) { return sounds.contains(Sound); }))
+		delete sound;
+}
+
+} // namespace
+
+std::string refusal(region_objects const &Objects)
+{
+	// the sources of smoke keep the address of their model
+	for (auto *model : Objects.models)
+	{
+		if (model->Model() != nullptr && false == model->Model()->smoke_sources().empty())
+			return std::format("its model \"{}\" makes smoke", model->name());
+	}
+	object_sets const sets{Objects};
+	if (auto reason{refusal_of_vehicles(sets)}; false == reason.empty())
+		return reason;
+	if (auto reason{refusal_of_events(sets)}; false == reason.empty())
+		return reason;
+	return refusal_of_tracks(sets, Objects);
+}
+
+region_state keep(region_objects const &Objects)
+{
+	region_state state;
+	for (auto *track : Objects.tracks)
+	{
+		auto &kept{state.tracks.emplace_back()};
+		if (track->eType == tt_Switch)
+			kept.switchstate = track->GetSwitchState();
+		kept.velocity = track->velocity_limit();
+		kept.damage = track->iDamageFlag;
+		if (auto const *extension{track->SwitchExtension.get()}; extension != nullptr)
+		{
+			kept.runthrough = extension->m_runthrough;
+			kept.refusaltold = extension->m_throwrefusaltold;
+			kept.splittold = extension->m_splittold;
+		}
+		kept.visible = track->visible();
+	}
+	for (auto const *traction : Objects.traction)
+		state.traction.push_back(traction->visible());
+	for (auto const *cell : Objects.cells)
+		state.cells.push_back({cell->Text(), cell->Value1(), cell->Value2(), false == cell->StopCommand(), cell->visible()});
+	for (auto *model : Objects.models)
+	{
+		auto &kept{state.models.emplace_back()};
+		for (auto light{0}; light < iMaxNumLights; ++light)
+		{
+			auto const lightstate{model->LightGet(light)};
+			kept.lights.push_back(lightstate.has_value() ? std::optional<float>{std::get<0>(*lightstate)} : std::nullopt);
+		}
+		kept.visible = model->visible();
+	}
+	for (auto const *launcher : Objects.launchers)
+		state.launchers.push_back(launcher->timer());
+	return state;
+}
+
+std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t const LogicRegion)
+{
+	object_sets const sets{Objects};
+	// the isolated sections stay, with their axles: those whose events or memory cell go are bound again as the region loads
+	std::vector<TIsolated *> unbound;
+	for (auto *isolated{TIsolated::Root()}; isolated != nullptr; isolated = isolated->Next())
+	{
+		auto changed{false};
+		for (auto **event : {&isolated->evBusy, &isolated->evFree, &isolated->evInc, &isolated->evDec})
+		{
+			if (*event != nullptr && sets.events.contains(*event))
+			{
+				*event = nullptr;
+				changed = true;
+			}
+		}
+		if (isolated->pMemCell != nullptr && sets.cells.contains(isolated->pMemCell))
+		{
+			isolated->pMemCell = nullptr;
+			changed = true;
+		}
+		if (changed)
+			unbound.push_back(isolated);
+	}
+	// the thread laying out the sleepers reads the links of the tracks with no lock
+	track_sleepers::settle_background();
+	release_events(Objects, LogicRegion);
+	release_paths(Objects);
+	release_nodes(Objects);
+	scene::Groups.update_map();
+	return unbound;
+}
+
+bool restore(region_state const &State, region_objects const &Objects)
+{
+	if (State.tracks.size() != Objects.tracks.size() || State.traction.size() != Objects.traction.size() || State.cells.size() != Objects.cells.size()
+	    || State.models.size() != Objects.models.size() || State.launchers.size() != Objects.launchers.size())
+		return false;
+	for (std::size_t index = 0; index < Objects.tracks.size(); ++index)
+	{
+		auto *track{Objects.tracks[index]};
+		auto const &kept{State.tracks[index]};
+		if (kept.switchstate >= 0 && track->eType == tt_Switch && kept.switchstate != track->GetSwitchState())
+			track->Switch(kept.switchstate);
+		track->velocity_limit(kept.velocity);
+		track->iDamageFlag = kept.damage;
+		if (track->SwitchExtension != nullptr)
+		{
+			track->SwitchExtension->m_runthrough = kept.runthrough;
+			track->SwitchExtension->m_throwrefusaltold = kept.refusaltold;
+			track->SwitchExtension->m_splittold = kept.splittold;
+		}
+		track->visible(kept.visible);
+	}
+	for (std::size_t index = 0; index < Objects.traction.size(); ++index)
+		Objects.traction[index]->visible(State.traction[index]);
+	for (std::size_t index = 0; index < Objects.cells.size(); ++index)
+	{
+		auto *cell{Objects.cells[index]};
+		auto const &kept{State.cells[index]};
+		cell->UpdateValues(kept.text, kept.value1, kept.value2, basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2);
+		if (kept.sent)
+			cell->StopCommandSent();
+		cell->visible(kept.visible);
+	}
+	for (std::size_t index = 0; index < Objects.models.size(); ++index)
+	{
+		auto *model{Objects.models[index]};
+		auto const &kept{State.models[index]};
+		for (std::size_t light = 0; light < kept.lights.size(); ++light)
+		{
+			if (kept.lights[light].has_value())
+				model->LightSet(static_cast<int>(light), *kept.lights[light]);
+		}
+		model->visible(kept.visible);
+	}
+	for (std::size_t index = 0; index < Objects.launchers.size(); ++index)
+		Objects.launchers[index]->timer(State.launchers[index]);
+	return true;
+}
+
+} // namespace simulation::region_release

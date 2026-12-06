@@ -962,3 +962,19 @@ traction_table::InitTraction( std::size_t const First ) {
         }
     } while( true == connected );
 }
+
+std::vector<TTraction *>
+traction_table::release( std::unordered_set<TTraction const *> const &Released ) {
+
+    for( auto *traction : m_items ) {
+        if( traction == nullptr || Released.contains( traction ) ) {
+            continue;
+        }
+        for( auto &link : traction->hvNext ) {
+            if( link != nullptr && Released.contains( link ) ) {
+                link = nullptr;
+            }
+        }
+    }
+    return take_out( [ &Released ]( TTraction const *Traction ) { return Released.contains( Traction ); } );
+}

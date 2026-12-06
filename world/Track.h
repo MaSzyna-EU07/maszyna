@@ -608,6 +608,17 @@ public:
     // initializes the tracks added from the index on, for a region of the logic loaded during the simulation
     void
         InitTracks( std::size_t First );
+    // world.regions: takes the tracks of a region of the logic let go of out of the table, the reverse of InitTracks( First ): the
+    // tracks left lose their joins to them, as they were before the region loaded, and InitTracks( First ) joins them again when it
+    // loads anew. the tracks are the caller's to delete. returns: them
+    std::vector<TTrack *>
+        release( std::unordered_set<TTrack const *> const &Released );
+    // world.regions: binds the isolated section with its events and its memory cell again, once the region of the logic which held
+    // them loaded anew
+    static
+    void
+        BindIsolated( TIsolated *Isolated ) {
+            init_isolated( Isolated ); }
     // physics.trackcheck: logs the geometry of the rail tracks the checks of world/TrackCheck.h find suspicious
     void
         CheckTracks() const;

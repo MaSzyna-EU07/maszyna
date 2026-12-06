@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "world/worldlogiccache.h"
+#include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 
@@ -141,6 +142,14 @@ private:
     void keep_regions( std::shared_ptr<deserializer_state> const &State );
     // replays the statements of the regions, in the order of the tape, and initializes what they made
     void load_regions( std::vector<std::uint64_t> const &Regions );
+    // with world.regions: lets go of the regions of the logic no vehicle has needed for a while (simulation/regionrelease.h)
+    void release_regions();
+    // lets go of the group of bound regions, if nothing outside it points at its objects. returns: whether it went
+    bool release_group( std::vector<std::uint64_t> const &Group, double const Now );
+    // puts back the state of the regions let go of which just loaded anew, and binds their isolated sections again
+    void restore_released( std::vector<std::uint64_t> const &Regions );
+    // with world.regions: notes what the statement of the index made, from the sizes of the tables before it (table_sizes())
+    void note_made( std::uint64_t Region, std::size_t Index, std::vector<std::size_t> const &Before );
     // loads the regions of each group which still wait, each group at once, in the order given
     void load_region_groups( std::vector<std::vector<std::uint64_t>> const &Groups );
     // loads the region of the vehicle the player starts in (-v, humanctrlvehicle, the snapshot), with the regions bound to it, if
@@ -219,6 +228,28 @@ private:
     } m_regions;
     // with world.regions: the groups of regions loaded after the start (late_regions())
     std::optional<std::vector<std::vector<std::uint64_t>>> m_lateregions;
+    // with world.regions: what the statements of each region loaded made, the statements which made it, and whether the region loaded
+    // with the scenery, its plain model instances going into the tiles of the surroundings (world.chunks)
+    struct region_made {
+        region_release::region_objects objects;
+        std::vector<std::size_t> statements;
+        bool chunked { false };
+    };
+    std::map<std::uint64_t, region_made> m_made;
+    // with world.regions: the regions let go of, each with the state of its objects, its statements and the isolated sections to be
+    // bound again when it loads anew
+    struct released_region {
+        region_release::region_state state;
+        std::vector<std::size_t> statements;
+        std::vector<TIsolated *> unbound;
+        bool chunked { false };
+    };
+    std::map<std::uint64_t, released_region> m_released;
+    std::map<std::uint64_t, double> m_regionseen; // the simulation time each region loaded was last needed at
+    std::map<std::uint64_t, double> m_regiontried; // when each region was last kept by something pointing at it
+    // the statement being replayed is of a region let go of which loads anew, and its plain model instances are in the tiles
+    bool m_reloading { false };
+    bool m_reloadchunked { false };
 };
 
 } // simulation

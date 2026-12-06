@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <string>
 #include <memory>
+#include <unordered_set>
+#include <vector>
 
 #include "scene/scenenode.h"
 #include "world/Segment.h"
@@ -115,6 +117,11 @@ public:
     // their resistance and their parallel runs
     void
         InitTraction( std::size_t First );
+    // world.regions: takes the pieces of a region of the logic let go of out of the table: the pieces left lose their joins to them,
+    // as they were before the region loaded, and InitTraction( First ) joins them again when it loads anew. the pieces are the
+    // caller's to delete. returns: them
+    std::vector<TTraction *>
+        release( std::unordered_set<TTraction const *> const &Released );
 };
 
 //---------------------------------------------------------------------------

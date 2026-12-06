@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 
 #include <format>
+#include <unordered_set>
 
 void
 basic_event::event_conditions::bind( basic_event::node_sequence *Nodes ) {
@@ -2565,6 +2566,7 @@ event_manager::insert( basic_event *Event ) {
         // if it's first event with such name, it's potential candidate for the execution queue
         m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
         if( Event->m_ignored != true
+         && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
             // event uruchamiany automatycznie po starcie
             AddToQuery( Event, nullptr );
@@ -2845,6 +2847,78 @@ event_manager::release_deferred( std::span<std::uint64_t const> const Regions ) 
             }
         }
     }
+}
+
+void
+event_manager::defer_region( std::vector<std::string> const &Names, std::uint64_t const Region ) {
+
+    for( auto const &name : Names ) {
+        m_deferred.try_emplace( name, Region );
+    }
+}
+
+std::vector<basic_event *>
+event_manager::take_out( std::function<bool( basic_event const * )> const &Taken ) {
+
+    std::vector<basic_event *> out;
+    auto constexpr gone { static_cast<std::size_t>( -1 ) };
+    std::vector<std::size_t> places( m_events.size(), gone );
+    event_sequence events;
+    for( std::size_t index = 0; index < m_events.size(); ++index ) {
+        auto *event { m_events[ index ] };
+        if( event != nullptr && Taken( event ) ) {
+            out.push_back( event );
+            continue;
+        }
+        places[ index ] = events.size();
+        events.push_back( event );
+    }
+    if( out.empty() ) {
+        return out;
+    }
+    m_events = std::move( events );
+    // a name leads to the first event of the name, the later ones are appended to it (insert())
+    std::vector<std::string> orphaned;
+    for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
+        if( auto const place { places[ entry->second ] }; place != gone ) {
+            entry->second = place;
+            ++entry;
+        }
+        else {
+            orphaned.push_back( entry->first );
+            entry = m_eventmap.erase( entry );
+        }
+    }
+    for( auto const &name : orphaned ) {
+        if( auto const first { std::ranges::find_if( m_events, [ &name ]( basic_event const *Event ) { return Event != nullptr && Event->m_name == name; } ) };
+            first != m_events.end() ) {
+            m_eventmap.emplace( name, static_cast<std::size_t>( first - m_events.begin() ) );
+        }
+    }
+    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
+    std::erase_if( m_drawruns, [ &taken ]( auto const &Item ) { return taken.contains( Item.first ); } );
+    auto const unbind = [ &taken ]( basic_event *&Event ) {
+        if( taken.contains( Event ) ) {
+            Event = nullptr;
+        } };
+    for( auto *launcher : launchers() ) {
+        if( launcher != nullptr ) {
+            unbind( launcher->Event1 );
+            unbind( launcher->Event2 );
+        }
+    }
+    return out;
+}
+
+std::vector<TEventLauncher *>
+event_manager::take_out_launchers( std::function<bool( TEventLauncher const * )> const &Taken ) {
+
+    auto out { m_inputdrivenlaunchers.take_out( Taken ) };
+    auto radio { m_radiodrivenlaunchers.take_out( Taken ) };
+    out.insert( out.end(), radio.begin(), radio.end() );
+    std::unordered_set<TEventLauncher const *> const taken { out.begin(), out.end() };
+    std::erase_if( m_launcherqueue, [ &taken ]( TEventLauncher const *Launcher ) { return taken.contains( Launcher ); } );
+    return out;
 }
 
 void
