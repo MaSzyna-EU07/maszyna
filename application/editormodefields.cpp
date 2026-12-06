@@ -846,7 +846,8 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 		base.size = 0.f;
 		base.rotation = 0.f;
 		// the grass back as the terrain grows it most: the first kind of the palette, where it was taken away
-		base.grass = gone.grass == -2 ? -2 : (m_streamer.grass_kinds().empty() ? -1 : 0);
+		if (gone.grass != -2)
+			base.grass = m_streamer.grass_kinds().empty() ? -1 : 0;
 		paint_patch(base);
 	}
 	std::size_t failed{0};

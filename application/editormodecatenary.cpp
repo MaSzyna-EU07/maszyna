@@ -425,6 +425,34 @@ bool file_takes_entries(std::string const &File)
 	return included || catenary_file_name_valid(File);
 }
 
+// the state of the wires as the panel lists it, from the one of the chain
+int panelWireState(int const State)
+{
+	if (State == 2)
+		return 1;
+	return State == 1 ? 2 : 0;
+}
+
+// the name of an anchor of the chain: at its start or its end, of the contact wire or of the messenger
+std::string const &anchorName(catenary::chain const &Chain, bool const Start, bool const Contact)
+{
+	if (Contact)
+		return Start ? Chain.anchor_start_contact : Chain.anchor_end_contact;
+	return Start ? Chain.anchor_start : Chain.anchor_end;
+}
+
+// the pole of the type given, or else of the one chosen in the panel
+catenary::cantilever_pole const *chosenPole(catenary::cantilever_catalog const *Catalog, std::string const &Pole, std::vector<std::string> const &Poles, int const Chosen)
+{
+	if (Catalog == nullptr)
+		return nullptr;
+	if (false == Pole.empty())
+		return Catalog->pole(Pole);
+	if (Chosen >= 0 && Chosen < static_cast<int>(Poles.size()))
+		return Catalog->pole(Poles[Chosen]);
+	return nullptr;
+}
+
 } // namespace
 
 void catenary_editor::catenary_scan()
@@ -1124,7 +1152,9 @@ bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3
 	auto const *a{catalog->mast(tool.masts.empty() ? std::string{} : tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)])};
 	auto const *b{catalog->mast(tool.masts.empty() ? std::string{} : tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)])};
 	// a single element: from the face of its one mast for its length; otherwise between the faces of the masts 0.20 m less than the beam
-	auto const offsets{tool.gantry_single ? (a != nullptr ? a->offset : 0.0) : (a != nullptr ? a->offset : 0.0) + (b != nullptr ? b->offset : 0.0) - 0.20};
+	auto const firstOffset{a != nullptr ? a->offset : 0.0};
+	auto const secondOffset{b != nullptr ? b->offset : 0.0};
+	auto const offsets{tool.gantry_single ? firstOffset : firstOffset + secondOffset - 0.20};
 	auto best{std::numeric_limits<double>::max()};
 	double span{0.0};
 	for (auto const &beam : catalog->beams())
@@ -1294,7 +1324,7 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 	Spot.problem.clear();
 	Spot.toward = Toward;
 	auto const *catalog{catenary_scene_catalog()};
-	auto const *pole{catalog == nullptr ? nullptr : false == Pole.empty() ? catalog->pole(Pole) : tool.pole >= 0 && tool.pole < static_cast<int>(tool.poles.size()) ? catalog->pole(tool.poles[tool.pole]) : nullptr};
+	auto const *pole{chosenPole(catalog, Pole, tool.poles, tool.pole)};
 	if (pole == nullptr)
 	{
 		Spot.problem = STR("No pole: the catalogue (data/traction_cantilevers.txt, data/traction_supports.txt) isn't loaded or has no poles");
@@ -3012,7 +3042,7 @@ void catenary_editor::catenary_chain_show(int const Chain)
 		std::snprintf(tool.power, sizeof(tool.power), "%s", chain->power.c_str());
 		tool.voltage = static_cast<float>(chain->voltage);
 		tool.material = chain->material == "al" ? 1 : 0;
-		tool.state = chain->state == 2 ? 1 : chain->state == 1 ? 2 : 0;
+		tool.state = panelWireState(chain->state);
 		if (auto const found{std::ranges::find(tool.networks, chain->type)}; found != tool.networks.end())
 			tool.network = static_cast<int>(found - tool.networks.begin());
 	}
@@ -3294,7 +3324,7 @@ void catenary_editor::render_catenary_chain_ui()
 
 std::size_t catenary_editor::catenary_anchor_of(catenary::chain const &Chain, std::string const &File, bool const Start, bool const Contact) const
 {
-	auto const &name{Contact ? (Start ? Chain.anchor_start_contact : Chain.anchor_end_contact) : (Start ? Chain.anchor_start : Chain.anchor_end)};
+	auto const &name{anchorName(Chain, Start, Contact)};
 	if (name.empty())
 		return catenary_anchor_size();
 	for (std::size_t index = 0; index < catenary_anchor_size(); ++index)
@@ -5612,7 +5642,9 @@ void catenary_editor::catenary_anchor_drag()
 	bool start{false};
 	auto const chain{catenary_anchor_chain(index, start)};
 	auto const members{chain >= 0 ? catenary_chain_members(static_cast<std::size_t>(chain)) : std::vector<std::size_t>{}};
-	auto const *last{members.empty() ? nullptr : catenary_scene_get(start ? members.front() : members.back())};
+	catenary::suspension const *last{nullptr};
+	if (false == members.empty())
+		last = catenary_scene_get(start ? members.front() : members.back());
 	if (last != nullptr && last->has_pole)
 		tool.status = format(STR_C("Anchor %s: its pole %.1f m from the last pole of the chain"), changed.name.c_str(), glm::length(plan_of(target) - plan_of(pole_of(*last))));
 }
@@ -5882,7 +5914,13 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 std::string catenary_editor::catenary_mode_name() const
 {
 	if (m_catenary.page == 2)
-		return m_catenary.anchor_pick >= 0 ? STR_C("Wires: LMB on the pole the tensioning device goes on") : m_catenary.connect_from >= 0 ? STR_C("Wires: LMB on the next pole hangs the span to it") : STR_C("Wires: LMB on a span selects its chain, LMB on a pole selects it");
+	{
+		if (m_catenary.anchor_pick >= 0)
+			return STR_C("Wires: LMB on the pole the tensioning device goes on");
+		if (m_catenary.connect_from >= 0)
+			return STR_C("Wires: LMB on the next pole hangs the span to it");
+		return STR_C("Wires: LMB on a span selects its chain, LMB on a pole selects it");
+	}
 	if (m_catenary.anchor_cantilever >= 0)
 		return STR_C("Anchor: LMB by the track the cantilever on the anchor pole reaches to; Esc stops");
 	if (m_catenary.page == 1)
