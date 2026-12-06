@@ -440,6 +440,7 @@ set(SOURCES
 "application/editormodeterrainchunks.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
+"application/editormodepower.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"
 "application/editormodecrossing.cpp"

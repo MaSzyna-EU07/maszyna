@@ -59,7 +59,8 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::area_roads, STRN("Roads"), STRN("The field of work of the roads: building them, junctions, level crossings and the points where the road vehicles come and go."), icon::work_roads, fkey(4), everywhere, group::work_areas},
     {command::area_terrain, STRN("Terrain"), STRN("The field of work of the terrain: shaping it, its materials, grass, water, holes and the chunks it is made of."), icon::work_terrain, fkey(5), everywhere, group::work_areas},
     {command::area_catenary, STRN("Catenary"), STRN("The field of work of the catenary: poles with cantilevers, gantries and the wires between them."), icon::work_catenary, fkey(6), everywhere, group::work_areas},
-    {command::top_view, STRN("Top view, orthographic"), STRN("Switches between the perspective camera and the view straight down without perspective, as on a map. Pressed again, it brings the camera back as it was. In the top view the wheel zooms."), icon::ortho, fkey(7), everywhere, group::view},
+    {command::area_power, STRN("Power lines"), STRN("The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."), icon::work_power, fkey(7), everywhere, group::work_areas},
+    {command::top_view, STRN("Top view, orthographic"), STRN("Switches between the perspective camera and the view straight down without perspective, as on a map. Pressed again, it brings the camera back as it was. In the top view the wheel zooms."), icon::ortho, csf(7), everywhere, group::view},
     {command::orthophoto, STRN("Orthophoto"), STRN("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."), icon::orthophoto, fkey(8), everywhere, group::map},
     {command::log, STRN("Log"), STRN("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."), icon::log, fkey(9), everywhere, group::windows},
     {command::quit, STRN("Quit"), STRN("Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."), icon::quit, fkey(10), everywhere, group::general},
@@ -83,7 +84,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::find_track, STRN("Find a track by its name"), STRN("Opens the track panel at the search field: type the name of a track, Polish letters too, and the editor finds it and takes the camera there."), icon::find_track, ctrl('F'), track_tools, group::edit},
     {command::bend_along, STRN("Bend the selected along the track"), STRN("Bends the selected model, such as a platform edge or a fence, along the nearest track, so it follows the curve. How it bends is set in the inspector."), icon::bend_along, cs('B'), models, group::edit},
     // view
-    {command::top_view_tracks, STRN("Tracks in the top view"), STRN("How the tracks are drawn in the top view, in turn: whole, without the ballast, the rails only."), icon::ortho_tracks, csf(7), everywhere, group::view},
+    {command::top_view_tracks, STRN("Tracks in the top view"), STRN("How the tracks are drawn in the top view, in turn: whole, without the ballast, the rails only."), icon::ortho_tracks, cs(keys::equal), everywhere, group::view},
     {command::track_colours, STRN("Track colours"), STRN("What the colour of a track tells, in turn: nothing, its radius in m, its speed in km/h, its grade in per mille."), icon::track_colours, csd(6), everywhere, group::view},
     {command::track_labels, STRN("Track labels in the top view"), STRN("In the top view, zoomed in, the curves show their radius and length and the switches their name and type, as on a track plan. Where labels would overlap, some are left out."), icon::track_labels, csd(7), everywhere, group::view},
     {command::show_lanes, STRN("Show lanes"), STRN("Draws on the roads the lanes the road vehicles drive along, so you can check where they go at junctions and roundabouts."), icon::lanes, csd(8), everywhere, group::view},
@@ -155,6 +156,9 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     // the ride along a track
     {command::ride_start, STRN("Ride along the track"), STRN("The camera rides along the track under the cursor, as a train would: W and S drive, A and D go to the track alongside. Press again to leave it."), icon::ride, cs('Y'), everywhere, group::ride},
     {command::ride_way, STRN("Choose the way at the switch"), STRN("Which way the ride goes at the next switch ahead."), icon::ride_way, cs('Z'), ride, group::ride},
+    // the power lines
+    {command::power_pole, STRN("Pole"), STRN("LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."), icon::power_pole, cs('S'), power, group::power_tools},
+    {command::power_wire, STRN("Conductor"), STRN("The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."), icon::power_wire, cs('P'), power, group::power_tools},
 }};
 
 // the table is in the order of the commands, so a command is found by its number
@@ -349,6 +353,7 @@ std::string scopes_text(std::uint8_t const Where)
 	add(roads, "roads");
 	add(terrain, "terrain");
 	add(catenary, "catenary");
+	add(power, "power lines");
 	add(ride, "ride");
 	return result;
 }

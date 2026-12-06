@@ -68,6 +68,11 @@ bool modelThere(std::string const &File)
 
 } // namespace
 
+powerline::Catalog const &PowerlineCatalogue()
+{
+	return gameCatalogue();
+}
+
 PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 {
 	// what the pole is made of, as its entry says it: the same text, the same model
@@ -203,6 +208,24 @@ std::optional<glm::dvec3> powerpole_node::NearestFixing(glm::dvec3 const &Point)
 		return std::nullopt;
 	}
 	return powerline::NearestFixing(made.fixings, entry.position, entry.yaw, Point);
+}
+
+std::vector<glm::dvec3> powerpole_node::Fixings() const
+{
+	std::vector<glm::dvec3> fixings;
+	if (model == nullptr || editorRemoved)
+	{
+		return fixings;
+	}
+	// each fixing alone, turned as NearestFixing() turns them
+	for (auto const &fixing : made.fixings)
+	{
+		if (auto const placed{powerline::NearestFixing({fixing}, entry.position, entry.yaw, entry.position)}; placed.has_value())
+		{
+			fixings.push_back(*placed);
+		}
+	}
+	return fixings;
 }
 
 float powerpole_node::radius_() const

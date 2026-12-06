@@ -1,0 +1,1375 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "application/editormodepower.h"
+#include "application/editoruilayer.h"
+#include "application/editorprojection.h"
+#include "application/editormodeshared.h"
+#include "editor/editorFormat.hpp"
+#include "model/AnimModel.h"
+#include "scene/scenelayers.h"
+#include "simulation/simulation.h"
+#include "utilities/Globals.h"
+#include "utilities/translation.h"
+#include "world/powerline_catalog.h"
+#include "world/powerline_model.h"
+#include "world/powerline_node.h"
+#include "world/powerline_pole.h"
+#include "world/powerline_span.h"
+#include "imgui/imgui.h"
+
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <set>
+#include <string>
+#include <utility>
+
+namespace
+{
+
+// how far from the camera the poles and the lines are drawn over the view and can be picked (m)
+double constexpr kRange{1500.0};
+// how near the cursor a pole or a line is picked (pixels at the scale 1)
+float constexpr kPick{10.0f};
+// how high a pole without fixings is drawn over the view (m)
+double constexpr kBarePole{8.0};
+
+// the codes of the poles of a family (powerline::PoleFamily) in the catalogue, in its order
+std::vector<std::string> family_codes(powerline::Catalog const &Catalogue, int const Family)
+{
+	std::vector<std::string> codes;
+	auto const add = [&codes](auto const &List) {
+		for (auto const &item : List)
+			codes.push_back(item.info.code);
+	};
+	switch (static_cast<powerline::PoleFamily>(Family))
+	{
+	case powerline::PoleFamily::spun:
+		add(Catalogue.SpunPoles());
+		break;
+	case powerline::PoleFamily::zn:
+		add(Catalogue.ZnPoles());
+		break;
+	case powerline::PoleFamily::lighting:
+		add(Catalogue.LightingPoles());
+		break;
+	case powerline::PoleFamily::steel:
+		add(Catalogue.SteelPoles());
+		break;
+	}
+	return codes;
+}
+
+template <typename List> std::vector<std::string> codes_of(List const &Items)
+{
+	std::vector<std::string> codes;
+	for (auto const &item : Items)
+		codes.push_back(item.info.code);
+	return codes;
+}
+
+// a combo of the codes; true when another one is chosen
+bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chosen)
+{
+	if (Codes.empty())
+	{
+		ImGui::TextDisabled("%s", STR_C("none in the catalogue"));
+		return false;
+	}
+	Chosen = std::clamp(Chosen, 0, static_cast<int>(Codes.size()) - 1);
+	auto changed{false};
+	if (ImGui::BeginCombo(Id, Codes[Chosen].c_str()))
+	{
+		for (int index = 0; index < static_cast<int>(Codes.size()); ++index)
+		{
+			auto const chosen{index == Chosen};
+			if (ImGui::Selectable(Codes[index].c_str(), chosen) && false == chosen)
+			{
+				Chosen = index;
+				changed = true;
+			}
+			if (chosen)
+				ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
+	return changed;
+}
+
+// the turn of a pole (degrees, as an instance is turned) which lays its x axis, the run of the line, along Direction
+double yaw_along(glm::dvec3 const &Direction)
+{
+	return glm::degrees(std::atan2(-Direction.z, Direction.x));
+}
+
+glm::dvec3 plan(glm::dvec3 const &Vector)
+{
+	return {Vector.x, 0.0, Vector.z};
+}
+
+// the distance on the screen from Point to the segment from A to B
+float segment_distance(ImVec2 const &Point, ImVec2 const &A, ImVec2 const &B)
+{
+	glm::vec2 const a{A.x, A.y};
+	glm::vec2 const b{B.x, B.y};
+	glm::vec2 const p{Point.x, Point.y};
+	auto const along{b - a};
+	auto const length2{glm::dot(along, along)};
+	auto const t{length2 > 0.0f ? std::clamp(glm::dot(p - a, along) / length2, 0.0f, 1.0f) : 0.0f};
+	return glm::distance(p, a + along * t);
+}
+
+// the top of a pole as it's drawn over the view: its highest fixing, or a little over the ground
+glm::dvec3 pole_top(powerpole_node const &Pole)
+{
+	auto const foot{Pole.Definition().position};
+	auto top{foot + glm::dvec3{0.0, kBarePole, 0.0}};
+	auto const fixings{Pole.Fixings()};
+	if (false == fixings.empty())
+		top.y = std::ranges::max(fixings, {}, [](glm::dvec3 const &Fixing) { return Fixing.y; }).y + 0.5;
+	return top;
+}
+
+bool shown(powerpole_node const *Pole)
+{
+	return Pole != nullptr && false == Pole->editorRemoved;
+}
+
+bool shown(powerline_node const *Line)
+{
+	return Line != nullptr && false == Line->editorRemoved;
+}
+
+bool editable(scene::basic_node const &Node, std::string &Reason)
+{
+	if (simulation::Region == nullptr)
+	{
+		Reason = STR("No scenery is loaded");
+		return false;
+	}
+	return scene::Layers.editable(&Node, &Reason);
+}
+
+} // namespace
+
+// --- the choice of the tool options ---
+
+std::optional<powerline::PoleSpec> power_editor::chosen_spec() const
+{
+	auto const &catalogue{PowerlineCatalogue()};
+	auto const codes{family_codes(catalogue, m_choice.family)};
+	if (codes.empty())
+		return std::nullopt;
+	powerline::PoleSpec spec;
+	spec.family = static_cast<powerline::PoleFamily>(m_choice.family);
+	spec.code = codes[std::clamp(m_choice.code, 0, static_cast<int>(codes.size()) - 1)];
+	auto const fitting{static_cast<powerline::Fitting>(m_choice.fitting)};
+	if (fitting == powerline::Fitting::clamp && false == catalogue.Clamps().empty())
+	{
+		spec.fitting = fitting;
+		spec.fittingCode = catalogue.Clamps()[std::clamp(m_choice.clamp, 0, static_cast<int>(catalogue.Clamps().size()) - 1)].info.code;
+	}
+	else if (fitting == powerline::Fitting::crossarm && false == catalogue.Crossarms().empty())
+	{
+		spec.fitting = fitting;
+		spec.fittingCode = catalogue.Crossarms()[std::clamp(m_choice.crossarm, 0, static_cast<int>(catalogue.Crossarms().size()) - 1)].info.code;
+	}
+	if (m_choice.lamp && false == catalogue.Arms().empty() && false == catalogue.Luminaires().empty())
+	{
+		powerline::LampSpec lamp;
+		lamp.arm = catalogue.Arms()[std::clamp(m_choice.arm, 0, static_cast<int>(catalogue.Arms().size()) - 1)].info.code;
+		lamp.luminaire = catalogue.Luminaires()[std::clamp(m_choice.luminaire, 0, static_cast<int>(catalogue.Luminaires().size()) - 1)].info.code;
+		lamp.heading = m_choice.other_side ? 180.0 : 0.0;
+		spec.lamps.push_back(lamp);
+	}
+	return spec;
+}
+
+powerline::Conductor const *power_editor::chosen_conductor() const
+{
+	auto const &conductors{PowerlineCatalogue().Conductors()};
+	if (conductors.empty())
+		return nullptr;
+	return &conductors[std::clamp(m_conductor, 0, static_cast<int>(conductors.size()) - 1)];
+}
+
+void power_editor::check_choice()
+{
+	auto const spec{chosen_spec()};
+	if (false == spec.has_value())
+	{
+		m_checked.clear();
+		m_chosen_fixings.clear();
+		m_problem = STR("The catalogue has no poles of this kind");
+		return;
+	}
+	auto const text{powerline::PoleText(powerline::PoleEntry{.spec = powerline::Normalized(*spec)}, glm::dvec3{0.0})};
+	if (text == m_checked)
+		return;
+	m_checked = text;
+	auto const built{powerline::BuildPole(PowerlineCatalogue(), *spec)};
+	m_problem = built.error;
+	m_chosen_fixings = built.attachments;
+}
+
+// --- the nodes ---
+
+powerpole_node *power_editor::create_pole(powerline::PoleEntry const &Entry)
+{
+	static int counter{0};
+	scene::node_data data;
+	data.type = "powerpole";
+	data.range_max = -1.0;
+	data.layer = scene::Layers.active(); // null_handle unless the scenery was opened for editing
+	// the instance of the model of a pole takes its name: a model of that name would be found by the events instead
+	do
+	{
+		data.name = "powerpole_" + std::to_string(++counter);
+	} while (simulation::PowerPoles.find(data.name) != nullptr || simulation::Instances.find(data.name) != nullptr);
+	auto *pole{new powerpole_node(data)};
+	pole->Define(Entry);
+	pole->mark_dirty();
+	simulation::PowerPoles.insert(pole);
+	pole->Show();
+	m_undo.push_back({.group = m_group, .pole = pole, .created = true});
+	return pole;
+}
+
+powerline_node *power_editor::create_line(powerline::LineDefinition const &Line)
+{
+	static int counter{0};
+	scene::node_data data;
+	data.type = "powerline";
+	data.range_max = -1.0;
+	data.layer = scene::Layers.active();
+	do
+	{
+		data.name = "powerline_" + std::to_string(++counter);
+	} while (simulation::PowerLines.find(data.name) != nullptr);
+	auto *line{new powerline_node(data)};
+	line->Define(Line);
+	line->mark_dirty();
+	simulation::PowerLines.insert(line);
+	line->Show(Global.AirTemperature);
+	m_undo.push_back({.group = m_group, .line = line, .created = true});
+	return line;
+}
+
+void power_editor::redefine_pole(powerpole_node &Pole, powerline::PoleEntry const &Entry)
+{
+	m_undo.push_back({.group = m_group, .pole = &Pole, .pole_before = Pole.Definition()});
+	Pole.Define(Entry);
+	Pole.mark_dirty();
+	Pole.Show();
+	lines_follow(Pole);
+}
+
+void power_editor::redefine_line(powerline_node &Line, powerline::LineDefinition const &Definition)
+{
+	m_undo.push_back({.group = m_group, .line = &Line, .line_before = Line.Definition()});
+	Line.Define(Definition);
+	Line.mark_dirty();
+	Line.Show(Global.AirTemperature);
+}
+
+void power_editor::lines_follow(powerpole_node const &Pole)
+{
+	for (auto *line : simulation::PowerLines.sequence())
+	{
+		if (false == shown(line))
+			continue;
+		auto definition{line->Definition()};
+		auto moved{false};
+		for (auto &point : definition.points)
+		{
+			if (point.pole != Pole.name())
+				continue;
+			auto const fixing{Pole.NearestFixing(point.position)};
+			if (fixing.has_value() && glm::distance(*fixing, point.position) > 0.001)
+			{
+				point.position = *fixing;
+				moved = true;
+			}
+		}
+		if (moved)
+			redefine_line(*line, definition);
+	}
+}
+
+// --- the run of the conductors ---
+
+void power_editor::end_run()
+{
+	m_run_poles.clear();
+	m_run.clear();
+	m_run_placed.clear();
+}
+
+void power_editor::leave()
+{
+	end_run();
+	m_hover_pole = nullptr;
+	m_hover_line = nullptr;
+}
+
+void power_editor::turn_along(std::size_t const Index)
+{
+	auto *pole{m_run_poles[Index]};
+	if (false == m_choice.yaw_follows || std::ranges::find(m_run_placed, pole) == m_run_placed.end())
+		return;
+	auto const here{pole->Definition().position};
+	glm::dvec3 direction{0.0};
+	if (Index > 0)
+		direction += glm::normalize(plan(here - m_run_poles[Index - 1]->Definition().position));
+	if (Index + 1 < m_run_poles.size())
+		direction += glm::normalize(plan(m_run_poles[Index + 1]->Definition().position - here));
+	// a line turning back on itself: along the way out
+	if (glm::length(direction) < 0.01 && Index + 1 < m_run_poles.size())
+		direction = plan(m_run_poles[Index + 1]->Definition().position - here);
+	if (glm::length(direction) < 0.01)
+		return;
+	auto entry{pole->Definition()};
+	auto const yaw{yaw_along(direction)};
+	if (std::abs(entry.yaw - yaw) < 0.01)
+		return;
+	entry.yaw = yaw;
+	redefine_pole(*pole, entry);
+}
+
+// --- how far a span can go ---
+
+namespace
+{
+
+// the states a conductor is checked in, as the design of a line takes them: the most sag at +40 C, the most pull at -25 C,
+// and both at -5 C under the normal ice where the catalogue gives its load (more than the bare conductor's)
+double constexpr kWarmest{40.0};
+double constexpr kColdest{-25.0};
+double constexpr kIced{-5.0};
+// m, the least height of a conductor over the ground when the catalogue has none (N SEP-E-003: 4.5 m and 0.5 m spare)
+double constexpr kGroundClearance{5.0};
+
+struct wire_state
+{
+	double temperature{0.0};
+	double load{1.0};
+};
+
+std::vector<wire_state> wire_states(powerline::Conductor const &Wire, double const Temperature)
+{
+	std::vector<wire_state> states;
+	states.emplace_back(Temperature, 1.0);
+	if (Wire.referenceLoad > 1.0)
+		states.emplace_back(kIced, Wire.referenceLoad);
+	return states;
+}
+
+// a conductor of the span: between its fixing on the pole before and the one on the next pole, of the tension section of
+// those spans (the new one last)
+struct span_wire
+{
+	powerline::Conductor wire;
+	glm::dvec3 from{0.0};
+	glm::dvec3 to{0.0};
+	glm::dvec3 back{0.0}; // where it comes to the pole before from the pole before that, when it does
+	bool goes_on{false}; // it does
+	std::vector<double> section;
+};
+
+glm::dvec3 nearest_of(std::vector<glm::dvec3> const &Points, glm::dvec3 const &Point)
+{
+	return *std::ranges::min_element(Points, {}, [&Point](glm::dvec3 const &Each) { return glm::distance(Each, Point); });
+}
+
+// why the conductor can't hang in the span over ground running straight between the feet of its poles: too low in some
+// state, or not hanging at all; empty when it can
+std::string sag_problem(span_wire const &Span, double const GroundFrom, double const GroundTo, double const Clearance)
+{
+	auto const ruling{powerline::RulingSpan(Span.section)};
+	auto const length{glm::length(plan(Span.to - Span.from))};
+	if (false == ruling.has_value() || length <= 0.0)
+		return STR("The conductor can't hang in this span");
+	for (auto const &state : wire_states(Span.wire, kWarmest))
+	{
+		auto const stress{powerline::StressAt(Span.wire, *ruling, state.temperature, state.load)};
+		auto const parameter{powerline::CatenaryParameter(Span.wire, stress, state.load)};
+		auto const least{powerline::LeastClearance(length, Span.to.y - Span.from.y, parameter, GroundFrom - Span.from.y, GroundTo - Span.from.y)};
+		if (false == least.has_value())
+			return STR("The conductor can't hang in this span");
+		if (*least >= Clearance)
+			continue;
+		if (state.load > 1.0)
+			return format(STR_C("Under the ice at -5 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"), *least, Clearance);
+		return format(STR_C("At +40 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"), *least, Clearance);
+	}
+	return {};
+}
+
+// N, the most the conductor pulls with in the span, in the state it's tightest in
+double greatest_tension(span_wire const &Span)
+{
+	auto const ruling{powerline::RulingSpan(Span.section)};
+	if (false == ruling.has_value())
+		return 0.0;
+	double tension{0.0};
+	for (auto const &state : wire_states(Span.wire, kColdest))
+		tension = std::max(tension, powerline::TensionOf(Span.wire, powerline::StressAt(Span.wire, *ruling, state.temperature, state.load)));
+	return tension;
+}
+
+powerline::Pull pull_toward(glm::dvec3 const &Fixing, glm::dvec3 const &Toward, double const Tension, double const Ground)
+{
+	auto way{plan(Toward - Fixing)};
+	if (auto const length{glm::length(way)}; length > 0.0)
+		way /= length;
+	return {way.x, way.z, Tension, Fixing.y - Ground};
+}
+
+// what a pole bears at its top as its maker gives it: the same every way for a round one, along and across the line for a
+// ZN one; Height above the ground, where the force is given
+struct pole_strength
+{
+	double along{0.0}; // N
+	double across{0.0}; // N
+	double height{0.0}; // m
+	bool round{true};
+};
+
+std::optional<pole_strength> strength_of(powerline::PoleSpec const &Spec)
+{
+	auto const &catalogue{PowerlineCatalogue()};
+	auto const depth{Spec.depth.has_value() ? *Spec.depth : catalogue.EmbedmentDepth(Spec.family).value_or(0.0)};
+	using enum powerline::PoleFamily;
+	switch (Spec.family)
+	{
+	case spun:
+		if (auto const *pole{catalogue.FindSpun(Spec.code)}; pole != nullptr)
+			return pole_strength{pole->force, pole->force, pole->length - depth, true};
+		break;
+	case zn:
+		if (auto const *pole{catalogue.FindZn(Spec.code)}; pole != nullptr)
+			return pole_strength{pole->forceAlong, pole->forceAcross, pole->length - depth, false};
+		break;
+	case lighting:
+		if (auto const *pole{catalogue.FindLighting(Spec.code)}; pole != nullptr && pole->force > 0.0)
+			return pole_strength{pole->force, pole->force, pole->length - depth, true};
+		break;
+	case steel:
+		// the moment it bears at the foot, as a force at its top
+		if (auto const *pole{catalogue.FindSteel(Spec.code)}; pole != nullptr && pole->moment > 0.0 && pole->height > 0.0)
+			return pole_strength{pole->moment / pole->height, pole->moment / pole->height, pole->height, true};
+		break;
+	}
+	return std::nullopt;
+}
+
+// the force (N) the pulls bend the pole with at the height of its strength, and the force it bears that way; nullopt when
+// its maker gives none
+struct bending
+{
+	double force{0.0};
+	double bears{0.0};
+};
+
+std::optional<bending> bending_of(std::vector<powerline::Pull> const &Pulls, powerline::PoleSpec const &Spec, double const Yaw)
+{
+	auto const strength{strength_of(Spec)};
+	if (false == strength.has_value() || strength->height <= 0.0 || strength->along <= 0.0 || strength->across <= 0.0)
+		return std::nullopt;
+	glm::dvec2 sum{0.0};
+	for (auto const &pull : Pulls)
+		sum += glm::dvec2{pull.towardX, pull.towardZ} * (pull.tension * pull.height / strength->height);
+	if (strength->round)
+		return bending{glm::length(sum), strength->along};
+	// the axes of the pole turned by its yaw round +y: x along the line, z across it
+	auto const yaw{glm::radians(Yaw)};
+	auto const along{std::abs(glm::dot(sum, glm::dvec2{std::cos(yaw), -std::sin(yaw)}))};
+	auto const across{std::abs(glm::dot(sum, glm::dvec2{std::sin(yaw), std::cos(yaw)}))};
+	if (along / strength->along >= across / strength->across)
+		return bending{along, strength->along};
+	return bending{across, strength->across};
+}
+
+} // namespace
+
+power_editor::span_target power_editor::standing_pole(powerpole_node const &Pole)
+{
+	return {Pole.Definition().position, Pole.Fixings(), Pole.Definition().spec, Pole.Definition().yaw};
+}
+
+double power_editor::planned_yaw(glm::dvec3 const &Foot) const
+{
+	if (m_carry && m_choice.yaw_follows && false == m_run_poles.empty())
+	{
+		if (auto const along{plan(Foot - m_run_poles.back()->Definition().position)}; glm::length(along) > 0.01)
+			return yaw_along(along);
+	}
+	return m_choice.yaw;
+}
+
+power_editor::span_target power_editor::planned_pole(glm::dvec3 const &Foot) const
+{
+	span_target target{Foot, {}, chosen_spec().value_or(powerline::PoleSpec{}), planned_yaw(Foot)};
+	// each fixing alone, turned as powerpole_node::Fixings() turns them
+	for (auto const &fixing : m_chosen_fixings)
+	{
+		if (auto const placed{powerline::NearestFixing({fixing}, Foot, target.yaw, Foot)}; placed.has_value())
+			target.fixings.push_back(*placed);
+	}
+	return target;
+}
+
+power_editor::span_verdict power_editor::check_span(span_target const &Target) const
+{
+	span_verdict verdict;
+	if (m_run_poles.empty())
+		return verdict;
+	auto const &before{*m_run_poles.back()};
+	auto const ground_before{before.Definition().position.y};
+	verdict.length = glm::length(plan(Target.foot - before.Definition().position));
+	auto const *chosen{chosen_conductor()};
+	if (Target.fixings.empty() || chosen == nullptr || verdict.length <= 0.0)
+		return verdict;
+	// the conductors as run_to() hangs them: from each fixing of the first pole, or on from the end of each line of the run
+	std::vector<span_wire> wires;
+	if (m_run.empty())
+	{
+		for (auto const &fixing : before.Fixings())
+			wires.emplace_back(*chosen, fixing, nearest_of(Target.fixings, fixing), glm::dvec3{0.0}, false, std::vector{verdict.length});
+	}
+	for (auto const *line : m_run)
+	{
+		if (false == shown(line) || line->Definition().points.size() < 2)
+			continue;
+		auto const &points{line->Definition().points};
+		span_wire span{line->Definition().wire, points.back().position, nearest_of(Target.fixings, points.back().position), points[points.size() - 2].position, true, {}};
+		for (std::size_t index = 1; index < points.size(); ++index)
+			span.section.push_back(glm::length(plan(points[index].position - points[index - 1].position)));
+		span.section.push_back(verdict.length);
+		wires.push_back(std::move(span));
+	}
+	auto const clearance{PowerlineCatalogue().ClearanceHeight("ground_lv").value_or(kGroundClearance)};
+	std::vector<powerline::Pull> on_before;
+	std::vector<powerline::Pull> on_target;
+	for (auto const &span : wires)
+	{
+		if (auto problem{sag_problem(span, ground_before, Target.foot.y, clearance)}; false == problem.empty())
+		{
+			verdict.problem = std::move(problem);
+			return verdict;
+		}
+		auto const tension{greatest_tension(span)};
+		on_before.push_back(pull_toward(span.from, span.to, tension, ground_before));
+		if (span.goes_on)
+			on_before.push_back(pull_toward(span.from, span.back, tension, ground_before));
+		on_target.push_back(pull_toward(span.to, span.from, tension, Target.foot.y));
+	}
+	// the pole before stands as the span leaves it: it bears the pull of its conductors, or the span isn't hung
+	if (auto const bent{bending_of(on_before, before.Definition().spec, before.Definition().yaw)}; bent.has_value() && bent->force > bent->bears)
+	{
+		verdict.problem = format(STR_C("The pole before would be bent with %.2f kN, it bears %.2f kN: a stronger pole there or a smaller turn of the line"), bent->force / 1000.0, bent->bears / 1000.0);
+		return verdict;
+	}
+	// the new pole is the end of the line until the next span: only warned of
+	if (auto const bent{bending_of(on_target, Target.spec, Target.yaw)}; bent.has_value() && bent->force > bent->bears)
+		verdict.warning = format(STR_C("As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"), bent->force / 1000.0, bent->bears / 1000.0);
+	return verdict;
+}
+
+void power_editor::run_to(powerpole_node &Pole)
+{
+	if (false == m_run_poles.empty() && m_run_poles.back() == &Pole)
+		return;
+	auto const *wire{chosen_conductor()};
+	if (wire == nullptr)
+	{
+		status(STR("The catalogue has no conductors"), true);
+		return;
+	}
+	if (Pole.Fixings().empty())
+	{
+		// a pole the conductor can't be fixed to ends the run, the next one starts it again
+		end_run();
+		status(STR("The pole has no fitting for a conductor: the run of the conductor ends here"), true);
+		return;
+	}
+	// a span the conductors can't hang in, or whose pull the pole before can't bear, isn't hung: the run waits on the pole
+	// before for another one
+	auto const verdict{check_span(standing_pole(Pole))};
+	if (false == verdict.problem.empty())
+	{
+		status(verdict.problem, true);
+		return;
+	}
+	m_run_poles.push_back(&Pole);
+	if (m_run_poles.size() < 2)
+	{
+		status(STR("The conductor starts at this pole: click the next one"));
+		return;
+	}
+	// the pole before turned along the line now that its way on is known, and the new one along its span
+	turn_along(m_run_poles.size() - 2);
+	turn_along(m_run_poles.size() - 1);
+	auto const &before{*m_run_poles[m_run_poles.size() - 2]};
+	if (m_run.empty())
+	{
+		// a conductor from each fixing of the first pole, hung on the fixing of this one nearest to it
+		for (auto const &fixing : before.Fixings())
+		{
+			auto const next{Pole.NearestFixing(fixing)};
+			if (false == next.has_value())
+				continue;
+			powerline::LineDefinition line;
+			line.wire = *wire;
+			line.points.push_back({fixing, before.name(), true});
+			line.points.push_back({*next, Pole.name(), true});
+			m_run.push_back(create_line(line));
+		}
+	}
+	else
+	{
+		for (auto *line : m_run)
+		{
+			if (false == shown(line))
+				continue;
+			auto definition{line->Definition()};
+			// the pole before is no longer the end of the line, its tension section goes on
+			definition.points.back().anchor = false;
+			auto const next{Pole.NearestFixing(definition.points.back().position)};
+			if (next.has_value())
+				definition.points.push_back({*next, Pole.name(), true});
+			redefine_line(*line, definition);
+		}
+	}
+	auto const span{glm::length(plan(Pole.Definition().position - before.Definition().position))};
+	auto text{format(STR_C("Span of %.1f m hung; the next pole goes on, Enter or Esc ends the line"), span)};
+	if (false == verdict.warning.empty())
+		text += " " + verdict.warning;
+	status(text, false == verdict.warning.empty());
+}
+
+void power_editor::place_pole(glm::dvec3 const &Foot)
+{
+	check_choice();
+	auto const spec{chosen_spec()};
+	if (false == spec.has_value() || false == m_problem.empty())
+	{
+		status(format(STR_C("This pole can't be made: %s"), m_problem.c_str()), true);
+		return;
+	}
+	if (m_carry && false == m_run_poles.empty())
+	{
+		// with the conductor carried on, a pole the span to which can't be hung isn't put down at all
+		if (auto const verdict{check_span(planned_pole(Foot))}; false == verdict.problem.empty())
+		{
+			status(verdict.problem, true);
+			return;
+		}
+	}
+	++m_group;
+	powerline::PoleEntry entry;
+	entry.position = Foot;
+	entry.spec = *spec;
+	entry.yaw = planned_yaw(Foot);
+	auto *pole{create_pole(entry)};
+	if (pole->Model() == nullptr)
+	{
+		status(STR("The model of the pole can't be made, see the log"), true);
+		return;
+	}
+	if (false == m_carry)
+	{
+		select(pole, nullptr);
+		status(STR("Pole put down"));
+		return;
+	}
+	m_run_placed.push_back(pole);
+	run_to(*pole);
+}
+
+// --- picking ---
+
+powerpole_node *power_editor::pole_at_cursor() const
+{
+	screen_projection const projection;
+	auto const mouse{ImGui::GetIO().MousePos};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	auto best{kPick * Global.ui_scale};
+	powerpole_node *found{nullptr};
+	for (auto *pole : simulation::PowerPoles.sequence())
+	{
+		if (false == shown(pole))
+			continue;
+		auto const foot{pole->Definition().position};
+		if (glm::distance(foot, camera) > kRange)
+			continue;
+		ImVec2 bottom;
+		ImVec2 top;
+		if (false == projection.project(foot, bottom) || false == projection.project(pole_top(*pole), top))
+			continue;
+		if (auto const distance{segment_distance(mouse, bottom, top)}; distance < best)
+		{
+			best = distance;
+			found = pole;
+		}
+	}
+	return found;
+}
+
+powerline_node *power_editor::line_at_cursor() const
+{
+	screen_projection const projection;
+	auto const mouse{ImGui::GetIO().MousePos};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	auto best{kPick * Global.ui_scale};
+	powerline_node *found{nullptr};
+	for (auto *line : simulation::PowerLines.sequence())
+	{
+		if (false == shown(line))
+			continue;
+		auto const &points{line->Definition().points};
+		for (std::size_t index = 1; index < points.size(); ++index)
+		{
+			auto const &from{points[index - 1].position};
+			auto const &to{points[index].position};
+			ImVec2 a;
+			ImVec2 b;
+			if (glm::distance(from, camera) > kRange || false == projection.project(from, a) || false == projection.project(to, b))
+				continue;
+			if (auto const distance{segment_distance(mouse, a, b)}; distance < best)
+			{
+				best = distance;
+				found = line;
+			}
+		}
+	}
+	return found;
+}
+
+void power_editor::find_hover()
+{
+	m_hover_pole = nullptr;
+	m_hover_line = nullptr;
+	if (m_page != page::low || ImGui::GetIO().WantCaptureMouse)
+		return;
+	m_hover_pole = pole_at_cursor();
+	if (m_hover_pole == nullptr && m_tool == tool::select)
+		m_hover_line = line_at_cursor();
+}
+
+// --- the hooks ---
+
+void power_editor::update()
+{
+	// a node taken away by Ctrl+Z of the editor or by its own isn't kept selected
+	if (false == shown(m_selected_pole))
+		m_selected_pole = nullptr;
+	if (false == shown(m_selected_line))
+		m_selected_line = nullptr;
+	std::erase_if(m_run, [](powerline_node const *Line) { return false == shown(Line); });
+	if (std::ranges::any_of(m_run_poles, [](powerpole_node const *Pole) { return false == shown(Pole); }))
+		end_run();
+	find_hover();
+	draw_overlay();
+}
+
+void power_editor::click()
+{
+	if (m_page != page::low)
+		return;
+	switch (m_tool)
+	{
+	case tool::select:
+		select(m_hover_pole, m_hover_pole == nullptr ? m_hover_line : nullptr);
+		return;
+	case tool::wire:
+		if (m_hover_pole == nullptr)
+		{
+			status(STR("Click a pole: the conductor is hung from pole to pole"), true);
+			return;
+		}
+		++m_group;
+		run_to(*m_hover_pole);
+		return;
+	case tool::pole:
+		if (m_hover_pole != nullptr)
+		{
+			// an existing pole: the line runs on to it, or starts at it
+			if (m_carry)
+			{
+				++m_group;
+				run_to(*m_hover_pole);
+			}
+			else
+				select(m_hover_pole, nullptr);
+			return;
+		}
+		place_pole(e.cursor_terrain(std::as_const(e).cursor_ground().y));
+		return;
+	}
+}
+
+bool power_editor::on_key(int const Key, int const Action, int const Mods)
+{
+	if (Action != GLFW_PRESS || (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SHIFT)) != 0)
+		return false;
+	if ((Key == GLFW_KEY_ESCAPE || Key == GLFW_KEY_ENTER) && false == m_run_poles.empty())
+	{
+		end_run();
+		status(STR("The line ends; the next pole starts a new one"));
+		return true;
+	}
+	return false;
+}
+
+bool power_editor::command(editor_commands::command const Id)
+{
+	using enum editor_commands::command;
+	if (Id != power_pole && Id != power_wire)
+		return false;
+	// from a menu, elsewhere: the power lines become the field of work
+	if (false == e.m_power_open)
+		e.choose_work_area(editor_mode::work_area::power);
+	switch (Id)
+	{
+	case power_pole:
+		choose_page(page::low);
+		choose_tool(m_tool == tool::pole ? tool::select : tool::pole);
+		return true;
+	case power_wire:
+		choose_page(page::low);
+		choose_tool(m_tool == tool::wire ? tool::select : tool::wire);
+		return true;
+	default:
+		return false;
+	}
+}
+
+void power_editor::choose_page(page const Page)
+{
+	if (Page != m_page)
+		leave();
+	m_page = Page;
+}
+
+void power_editor::choose_tool(tool const Tool)
+{
+	if (Tool != m_tool)
+		end_run();
+	m_tool = Tool;
+}
+
+void power_editor::select(powerpole_node *Pole, powerline_node *Line)
+{
+	m_selected_pole = Pole;
+	m_selected_line = Line;
+	if (Pole != nullptr && m_tool == tool::pole)
+	{
+		// the options take the pole picked, so the next ones are put down alike
+		auto const &spec{Pole->Definition().spec};
+		auto const codes{family_codes(PowerlineCatalogue(), static_cast<int>(spec.family))};
+		if (auto const found{std::ranges::find(codes, spec.code)}; found != codes.end())
+		{
+			m_choice.family = static_cast<int>(spec.family);
+			m_choice.code = static_cast<int>(std::distance(codes.begin(), found));
+		}
+	}
+}
+
+void power_editor::remove_line(powerline_node &Line)
+{
+	m_undo.push_back({.group = m_group, .line = &Line, .removed = true});
+	Line.editorRemoved = true;
+	Line.Hide();
+}
+
+void power_editor::remove_pole(powerpole_node &Pole)
+{
+	m_undo.push_back({.group = m_group, .pole = &Pole, .removed = true});
+	Pole.editorRemoved = true;
+	Pole.Hide();
+	// the lines hung on it go straight from the pole before it to the one after it; a line left with one point goes
+	for (auto *line : simulation::PowerLines.sequence())
+	{
+		if (false == shown(line))
+			continue;
+		auto definition{line->Definition()};
+		auto const before{definition.points.size()};
+		std::erase_if(definition.points, [&Pole](powerline::LinePoint const &Point) { return Point.pole == Pole.name(); });
+		if (definition.points.size() == before)
+			continue;
+		if (definition.points.size() < 2)
+		{
+			remove_line(*line);
+			continue;
+		}
+		definition.points.front().anchor = true;
+		definition.points.back().anchor = true;
+		redefine_line(*line, definition);
+	}
+}
+
+bool power_editor::delete_selected()
+{
+	auto *node{m_selected_pole != nullptr ? static_cast<scene::basic_node *>(m_selected_pole) : static_cast<scene::basic_node *>(m_selected_line)};
+	if (node == nullptr)
+		return false;
+	std::string reason;
+	if (false == editable(*node, reason))
+	{
+		status(format(STR_C("\"%s\" can't be edited: %s"), node->name().c_str(), reason.c_str()), true);
+		return true;
+	}
+	++m_group;
+	end_run();
+	if (m_selected_pole != nullptr)
+		remove_pole(*m_selected_pole);
+	else
+		remove_line(*m_selected_line);
+	m_selected_pole = nullptr;
+	m_selected_line = nullptr;
+	status(STR("Deleted; Ctrl+Z brings it back"));
+	return true;
+}
+
+bool power_editor::undo()
+{
+	if (m_undo.empty())
+		return false;
+	auto const group{m_undo.back().group};
+	std::set<std::string> poles;
+	while (false == m_undo.empty() && m_undo.back().group == group)
+	{
+		auto const step{m_undo.back()};
+		m_undo.pop_back();
+		if (auto *pole{step.pole}; pole != nullptr)
+		{
+			poles.insert(pole->name());
+			pole->editorRemoved = step.created;
+			if (step.pole_before.has_value())
+				pole->Define(*step.pole_before);
+			pole->mark_dirty();
+			if (step.created)
+				pole->Hide();
+			else
+				pole->Show();
+		}
+		if (auto *line{step.line}; line != nullptr)
+		{
+			line->editorRemoved = step.created;
+			if (step.line_before.has_value())
+				line->Define(*step.line_before);
+			line->mark_dirty();
+			if (step.created)
+				line->Hide();
+			else
+				line->Show(Global.AirTemperature);
+		}
+	}
+	// the lines on the poles brought back hang on them as they are again
+	for (auto *line : simulation::PowerLines.sequence())
+	{
+		if (shown(line) && std::ranges::any_of(line->Definition().points, [&poles](powerline::LinePoint const &Point) { return poles.contains(Point.pole); }))
+			line->Show(Global.AirTemperature);
+	}
+	end_run();
+	status(STR("Taken back"));
+	return true;
+}
+
+void power_editor::status(std::string const &Text, bool const Error) const
+{
+	e.ui()->set_status(Text, Error);
+}
+
+// --- drawing over the view ---
+
+namespace
+{
+
+struct span_preview
+{
+	glm::dvec3 from;
+	glm::dvec3 to;
+	double length;
+	std::string problem; // why the span can't be hung: drawn in red under its length
+};
+
+// the span from the end of the run to the cursor with its length, red with the reason when it can't be hung
+void draw_span(ImDrawList *Drawlist, screen_projection const &Projection, span_preview const &Span, float const Scale)
+{
+	auto const fails{false == Span.problem.empty()};
+	auto const colour{fails ? overlay_color::invalid : overlay_color::marked};
+	Projection.line(Drawlist, Span.from, Span.to, colour, (fails ? 2.5f : 1.5f) * Scale);
+	if (ImVec2 point; Projection.project(Span.to, point))
+	{
+		auto text{format("%.1f m", Span.length)};
+		if (fails)
+			text += "\n" + Span.problem;
+		// on a dark plate, readable over the sky and the ground alike
+		auto const wrap{360.0f * Scale};
+		ImVec2 const at{point.x + 10.0f * Scale, point.y - 20.0f * Scale};
+		auto const size{ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap)};
+		auto const pad{4.0f * Scale};
+		Drawlist->AddRectFilled({at.x - pad, at.y - pad}, {at.x + size.x + pad, at.y + size.y + pad}, IM_COL32(20, 22, 26, 210), 4.0f * Scale);
+		Drawlist->AddText(nullptr, 0.0f, at, colour, text.c_str(), nullptr, wrap);
+	}
+}
+
+} // namespace
+
+void power_editor::draw_overlay() const
+{
+	if (m_page != page::low)
+		return;
+	screen_projection const projection;
+	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	auto const scale{Global.ui_scale};
+	ImU32 const pole_colour{IM_COL32(255, 210, 60, 200)};
+	ImU32 const line_colour{IM_COL32(255, 210, 60, 120)};
+	for (auto const *line : simulation::PowerLines.sequence())
+	{
+		if (false == shown(line))
+			continue;
+		auto const &points{line->Definition().points};
+		auto const marked{line == m_selected_line || line == m_hover_line};
+		ImU32 colour{line_colour};
+		if (line == m_selected_line)
+			colour = overlay_color::selected;
+		else if (marked)
+			colour = overlay_color::highlight;
+		for (std::size_t index = 1; index < points.size(); ++index)
+		{
+			if (glm::distance(points[index].position, camera) < kRange)
+				projection.line(drawlist, points[index - 1].position, points[index].position, colour, (marked ? 2.5f : 1.0f) * scale);
+		}
+	}
+	for (auto const *pole : simulation::PowerPoles.sequence())
+	{
+		if (false == shown(pole) || glm::distance(pole->Definition().position, camera) > kRange)
+			continue;
+		auto const marked{pole == m_selected_pole || pole == m_hover_pole};
+		ImU32 colour{pole_colour};
+		if (pole == m_selected_pole)
+			colour = overlay_color::selected;
+		else if (pole == m_hover_pole || std::ranges::find(m_run_poles, pole) != m_run_poles.end())
+			colour = overlay_color::highlight;
+		auto const foot{pole->Definition().position};
+		projection.line(drawlist, foot, pole_top(*pole), colour, (marked ? 3.0f : 1.5f) * scale);
+		if (ImVec2 point; projection.project(foot, point))
+			drawlist->AddCircleFilled(point, (marked ? 4.0f : 2.5f) * scale, colour);
+	}
+	if (m_tool == tool::select || ImGui::GetIO().WantCaptureMouse)
+		return;
+	// where the next pole goes, and the span to it from the end of the run
+	auto const cursor{m_hover_pole != nullptr ? m_hover_pole->Definition().position : std::as_const(e).cursor_ground()};
+	if (false == m_run_poles.empty() && (m_tool == tool::wire || m_carry))
+	{
+		// the span checked as a click would check it: to the pole under the cursor, or to the one the pole tool puts there
+		span_verdict verdict{glm::length(plan(cursor - m_run_poles.back()->Definition().position)), {}, {}};
+		if (m_hover_pole != nullptr)
+			verdict = check_span(standing_pole(*m_hover_pole));
+		else if (m_tool == tool::pole && m_problem.empty())
+			verdict = check_span(planned_pole(cursor));
+		draw_span(drawlist, projection, {pole_top(*m_run_poles.back()), cursor + glm::dvec3{0.0, kBarePole, 0.0}, verdict.length, verdict.problem}, scale);
+	}
+	if (m_tool == tool::pole && m_hover_pole == nullptr)
+		projection.line(drawlist, cursor, cursor + glm::dvec3{0.0, kBarePole, 0.0}, m_problem.empty() ? overlay_color::grip : overlay_color::invalid, 2.0f * scale);
+}
+
+// --- the panels ---
+
+void power_editor::render_tool_options()
+{
+	switch (m_page)
+	{
+	case page::low:
+		render_low_page();
+		return;
+	case page::medium:
+		ImGui::SeparatorText(STR_C("SN: medium voltage"));
+		ImGui::TextWrapped("%s", STR_C("The medium voltage lines (15 to 30 kV) have no tools yet. The poles and the conductors of the catalogue are on the nN page."));
+		return;
+	case page::high:
+		ImGui::SeparatorText(STR_C("WN: high voltage"));
+		ImGui::TextWrapped("%s", STR_C("The high voltage lines (110 kV and over) have no tools yet. The poles and the conductors of the catalogue are on the nN page."));
+		return;
+	}
+}
+
+void power_editor::render_low_page()
+{
+	auto const &catalogue{PowerlineCatalogue()};
+	if (catalogue.Conductors().empty() && catalogue.SpunPoles().empty() && catalogue.SteelPoles().empty())
+	{
+		ImGui::TextWrapped("%s", STR_C("The catalogue of the power lines isn't loaded: data/powerline_catalog.txt is needed"));
+		return;
+	}
+	switch (m_tool)
+	{
+	case tool::select:
+		ImGui::SeparatorText(STR_C("nN: select"));
+		ImGui::TextWrapped("%s", STR_C("LMB on a pole or a line selects it: its settings are in the inspector, Del deletes it."));
+		return;
+	case tool::pole:
+		render_pole_options();
+		render_wire_options();
+		return;
+	case tool::wire:
+		render_wire_options();
+		ImGui::TextWrapped("%s", STR_C("LMB on the poles one after another hangs the conductor between them; Enter or Esc ends the line."));
+		return;
+	}
+}
+
+void power_editor::render_pole_options()
+{
+	auto const &catalogue{PowerlineCatalogue()};
+	ImGui::SeparatorText(STR_C("nN: the next pole"));
+	if (begin_fields("##powerpole", 0.40f))
+	{
+		field_row("Kind##powerfamily");
+		std::array<char const *, 4> const families{STR_C("Spun concrete (E)"), STR_C("Reinforced concrete (ZN)"), STR_C("Concrete lighting (EOP)"), STR_C("Steel lighting")};
+		if (ImGui::Combo("##powerfamily", &m_choice.family, families.data(), static_cast<int>(families.size())))
+		{
+			// a lighting pole carries a lamp and no conductor, a pole of the line its clamp
+			m_choice.code = 0;
+			auto const lighting{m_choice.family >= static_cast<int>(powerline::PoleFamily::lighting)};
+			m_choice.fitting = static_cast<int>(lighting ? powerline::Fitting::none : powerline::Fitting::clamp);
+			m_choice.lamp = lighting;
+		}
+		item_tooltip("The family of the pole, as its maker gives it: the spun prestressed E and the two-branch ZN poles carry the lines, the EOP and the steel poles the lamps");
+		field_row("Pole##powercode");
+		code_combo("##powercode", family_codes(catalogue, m_choice.family), m_choice.code);
+		item_tooltip("The type of the pole in the catalogue: its length in m and its strength");
+		field_row("Fitting##powerfitting");
+		std::array<char const *, 3> const fittings{STR_C("None"), STR_C("Clamp of a bundle"), STR_C("Crossarm")};
+		ImGui::Combo("##powerfitting", &m_choice.fitting, fittings.data(), static_cast<int>(fittings.size()));
+		item_tooltip("What the conductors are fixed with: the bracket with the clamp of an insulated bundle (AsXSn), or a crossarm with the insulators of bare conductors (AFL). Without it no conductor hangs on the pole");
+		if (m_choice.fitting == static_cast<int>(powerline::Fitting::clamp))
+		{
+			field_row("Clamp##powerclamp");
+			code_combo("##powerclamp", codes_of(catalogue.Clamps()), m_choice.clamp);
+		}
+		else if (m_choice.fitting == static_cast<int>(powerline::Fitting::crossarm))
+		{
+			field_row("Crossarm##powercrossarm");
+			code_combo("##powercrossarm", codes_of(catalogue.Crossarms()), m_choice.crossarm);
+		}
+		field_row("Lamp##powerlamp");
+		ImGui::Checkbox("##powerlamp", &m_choice.lamp);
+		item_tooltip("An arm with a luminaire on the pole: it lights when it's dark, as the lights of the models do");
+		if (m_choice.lamp)
+		{
+			field_row("Arm##powerarm");
+			code_combo("##powerarm", codes_of(catalogue.Arms()), m_choice.arm);
+			item_tooltip("The arm: W1-<reach in cm>/<tilt in degrees>");
+			field_row("Luminaire##powerluminaire");
+			code_combo("##powerluminaire", codes_of(catalogue.Luminaires()), m_choice.luminaire);
+			field_row("Other side##powerside");
+			ImGui::Checkbox("##powerside", &m_choice.other_side);
+			item_tooltip("The arm reaches out to the other side of the line");
+		}
+		field_row("Along the line##poweryawfollow");
+		ImGui::Checkbox("##poweryawfollow", &m_choice.yaw_follows);
+		item_tooltip("The pole is turned along the line, between the pole before it and the one after it; otherwise by the turn below");
+		if (false == m_choice.yaw_follows)
+		{
+			field_row("Turn (deg)##poweryaw");
+			ImGui::DragFloat("##poweryaw", &m_choice.yaw, 1.0f, -180.0f, 180.0f, "%.0f");
+		}
+		ImGui::EndTable();
+	}
+	check_choice();
+	if (false == m_problem.empty())
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::invalid));
+		ImGui::TextWrapped("%s", m_problem.c_str());
+		ImGui::PopStyleColor();
+	}
+	ImGui::Checkbox(STR_C("Carry the conductor on"), &m_carry);
+	item_tooltip("Each pole put down gets the conductor hung from the pole before it; LMB on an existing pole runs the line on to it. Enter or Esc ends the line");
+}
+
+void power_editor::render_wire_options()
+{
+	auto const &catalogue{PowerlineCatalogue()};
+	ImGui::SeparatorText(STR_C("nN: the conductor"));
+	if (begin_fields("##powerwire", 0.40f))
+	{
+		field_row("Conductor##powerconductor");
+		code_combo("##powerconductor", codes_of(catalogue.Conductors()), m_conductor);
+		item_tooltip("The conductor of the catalogue: AsXSn, the insulated bundle of the low voltage lines (cores x section in mm2), or AFL, the bare steel-aluminium conductor");
+		if (auto const *wire{chosen_conductor()}; wire != nullptr)
+		{
+			field_row("Diameter##powerdiameter");
+			ImGui::Text("%.1f mm, %.0f kg/km", wire->diameter * 1000.0, wire->massPerMetre * 1000.0);
+		}
+		ImGui::EndTable();
+	}
+}
+
+void power_editor::render_selection()
+{
+	if (m_selected_pole != nullptr)
+		render_pole_selection(*m_selected_pole);
+	else if (m_selected_line != nullptr)
+		render_line_selection(*m_selected_line);
+	else
+		ImGui::TextDisabled("%s", STR_C("Nothing selected: the select tool picks a pole or a line"));
+}
+
+void power_editor::render_pole_selection(powerpole_node &Pole)
+{
+	auto const &entry{Pole.Definition()};
+	ImGui::SeparatorText(STR_C("Pole"));
+	ImGui::TextUnformatted(Pole.name().c_str());
+	ImGui::Text("%s %s", powerline::FamilyName(entry.spec.family).c_str(), entry.spec.code.c_str());
+	ImGui::Text(STR_C("Position: %.2f %.2f %.2f"), entry.position.x, entry.position.y, entry.position.z);
+	std::string reason;
+	auto const can{editable(Pole, reason)};
+	if (false == can)
+		ImGui::TextDisabled(STR_C("Read only: %s"), reason.c_str());
+	ImGui::BeginDisabled(false == can);
+	auto yaw{static_cast<float>(entry.yaw)};
+	auto const turned{ImGui::DragFloat(STR_C("Turn (deg)##selectedyaw"), &yaw, 1.0f, -360.0f, 360.0f, "%.0f")};
+	// the whole drag is one change for Ctrl+Z: the group is opened as it starts
+	if (ImGui::IsItemActivated())
+		++m_group;
+	if (turned)
+	{
+		auto changed{entry};
+		changed.yaw = yaw;
+		redefine_pole(Pole, changed);
+	}
+	if (ImGui::Button(STR_C("Take its kind")))
+		select(&Pole, nullptr);
+	item_tooltip("The pole tool puts down the next poles of this kind");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Delete")))
+		delete_selected();
+	ImGui::EndDisabled();
+}
+
+void power_editor::render_line_selection(powerline_node &Line)
+{
+	auto const &definition{Line.Definition()};
+	ImGui::SeparatorText(STR_C("Line"));
+	ImGui::TextUnformatted(Line.name().c_str());
+	ImGui::Text(STR_C("Conductor: %s"), definition.wire.info.code.c_str());
+	double length{0.0};
+	for (std::size_t index = 1; index < definition.points.size(); ++index)
+		length += glm::distance(definition.points[index - 1].position, definition.points[index].position);
+	ImGui::Text(STR_C("%d spans, %.1f m"), static_cast<int>(definition.points.size()) - 1, length);
+	std::string reason;
+	auto const can{editable(Line, reason)};
+	if (false == can)
+		ImGui::TextDisabled(STR_C("Read only: %s"), reason.c_str());
+	ImGui::BeginDisabled(false == can);
+	if (ImGui::Button(STR_C("Give it the chosen conductor")))
+	{
+		if (auto const *wire{chosen_conductor()}; wire != nullptr)
+		{
+			++m_group;
+			auto changed{definition};
+			changed.wire = *wire;
+			redefine_line(Line, changed);
+		}
+	}
+	item_tooltip("The line gets the conductor chosen in the tool options");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Delete")))
+		delete_selected();
+	ImGui::EndDisabled();
+}
+
+// --- editor_mode: the fixed hooks ---
+
+power_editor &editor_mode::power_tool()
+{
+	if (false == static_cast<bool>(m_power_editor))
+		m_power_editor = std::make_shared<power_editor>(*this);
+	return *m_power_editor;
+}
+
+void editor_mode::power_update()
+{
+	power_tool().update();
+}
+
+void editor_mode::power_click()
+{
+	power_tool().click();
+}
+
+void editor_mode::render_power_tool_options()
+{
+	power_tool().render_tool_options();
+}
+
+void editor_mode::render_power_selection()
+{
+	power_tool().render_selection();
+}
+
+bool editor_mode::power_delete_selected()
+{
+	return power_tool().delete_selected();
+}
+
+bool editor_mode::power_undo()
+{
+	return power_tool().undo();
+}
+
+bool editor_mode::power_has_undo() const
+{
+	return m_power_editor && m_power_editor->has_undo();
+}
+
+bool editor_mode::power_on_key(int const Key, int const Action, int const Mods)
+{
+	return power_tool().on_key(Key, Action, Mods);
+}
+
+bool editor_mode::power_command(editor_commands::command const Id)
+{
+	return power_tool().command(Id);
+}
+
+int editor_mode::power_page() const
+{
+	return m_power_editor ? static_cast<int>(m_power_editor->m_page) : 0;
+}
+
+void editor_mode::power_choose_page(int const Page)
+{
+	power_tool().choose_page(static_cast<power_editor::page>(Page));
+}
+
+int editor_mode::power_tool_index() const
+{
+	return m_power_editor ? static_cast<int>(m_power_editor->m_tool) : static_cast<int>(power_editor::tool::pole);
+}
+
+void editor_mode::power_choose_tool(int const Tool)
+{
+	power_tool().choose_tool(static_cast<power_editor::tool>(Tool));
+}
+
+void editor_mode::power_leave()
+{
+	if (m_power_editor)
+		m_power_editor->leave();
+}

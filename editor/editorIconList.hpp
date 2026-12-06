@@ -136,6 +136,13 @@ enum class icon
 	terrain_fill,
 	terrain_fields,
 	terrain_restore,
+	// the power lines (energetyka): the field of work, its pages by the voltage, its tools
+	work_power,
+	power_low,
+	power_medium,
+	power_high,
+	power_pole,
+	power_wire,
 	count
 };
 

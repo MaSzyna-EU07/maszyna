@@ -1010,6 +1010,68 @@ def terrain_restore(d):
     arc(d, 32, 22, 14, 200, 470, W - 8)
     arrowhead(d, 32 + 14 * math.cos(math.radians(200)), 22 + 14 * math.sin(math.radians(200)), 110, 12)
 
+
+def work_power(d):
+    # a bolt of lightning: the power lines as a field of work
+    poly(d, [(38, 2), (12, 36), (30, 36), (22, 62), (52, 24), (34, 24), (44, 2)])
+
+
+def power_low(d):
+    # a low voltage line: a pole with the bundle hung on its bracket, sagging off to both sides
+    line(d, [(32, 60), (32, 6)], W - 2)
+    line(d, [(32, 14), (40, 14)], W - 10)
+    line(d, [(2, 30), (14, 24), (28, 18), (40, 16)], W - 8)
+    line(d, [(40, 16), (50, 20), (62, 28)], W - 8)
+    line(d, [(22, 60), (42, 60)], W - 8)
+
+
+def power_medium(d):
+    # a medium voltage line: a pole with a crossarm and the three insulators on it
+    line(d, [(32, 60), (32, 6)], W - 2)
+    line(d, [(8, 16), (56, 16)], W - 6)
+    for x in (10, 32, 54):
+        line(d, [(x, 16), (x, 6)], W - 8)
+    line(d, [(32, 28), (18, 16)], W - 12)
+    line(d, [(32, 28), (46, 16)], W - 12)
+    line(d, [(22, 60), (42, 60)], W - 8)
+
+
+def power_high(d):
+    # a high voltage line: a lattice tower narrowing upwards, two arms with the strings of insulators hanging from them
+    def leg(y, left):
+        t = (62 - y) / 56.0
+        return 14 + 12 * t if left else 50 - 12 * t
+    line(d, [(14, 62), (26, 6)], W - 6)
+    line(d, [(50, 62), (38, 6)], W - 6)
+    for y0, y1 in ((60, 44), (44, 30), (30, 18)):
+        line(d, [(leg(y0, True), y0), (leg(y1, False), y1)], W - 12)
+        line(d, [(leg(y0, False), y0), (leg(y1, True), y1)], W - 12)
+    line(d, [(4, 20), (60, 20)], W - 8)
+    line(d, [(10, 34), (54, 34)], W - 8)
+    for x, y in ((6, 20), (58, 20), (12, 34), (52, 34)):
+        line(d, [(x, y), (x, y + 8)], W - 12)
+
+
+def power_pole(d):
+    # a pole standing on the ground, a plus beside it: a pole put down
+    poly(d, [(18, 58), (22, 6), (30, 6), (34, 58)])
+    line(d, [(26, 14), (40, 14)], W - 10)
+    line(d, [(6, 60), (46, 60)], W - 8)
+    line(d, [(52, 34), (52, 54)], W - 8)
+    line(d, [(42, 44), (62, 44)], W - 8)
+
+
+def power_wire(d):
+    # a conductor sagging between the tops of two poles
+    def sag(x):
+        return 14 + 18 * (1 - ((x - 32) / 22.0) ** 2)
+    for x in (8, 56):
+        line(d, [(x, 60), (x, 10)], W - 4)
+    line(d, [(x, sag(x)) for x in range(10, 55, 2)], W - 6)
+    circle(d, 10, 14, 5)
+    circle(d, 54, 14, 5)
+
+
 COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode, save, undo, redo, copy, paste,
                  delete_selection, group, ungroup, fly_to, drop_to_ground, docks, ride, download_first, screenshot,
                  new_scenery, open_scenery, tutorial, settings, history, weather, layers, scene, node_bank, model_sets,
@@ -1017,7 +1079,8 @@ COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode
                  track_colours, ortho_tracks, ascii_names, logging, drop_instances, orthophoto_settings, bend_along,
                  find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
                  chain_continue, cantilever_swap, span_step, road_profile, road_split,
-                 track_presets, terrain_paint, terrain_level, terrain_water, terrain_fill, terrain_fields, terrain_restore]
+                 track_presets, terrain_paint, terrain_level, terrain_water, terrain_fill, terrain_fields, terrain_restore,
+                 work_power, power_low, power_medium, power_high, power_pole, power_wire]
 ICONS += COMMAND_ICONS
 
 

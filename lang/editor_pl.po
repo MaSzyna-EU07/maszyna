@@ -21603,3 +21603,248 @@ msgstr "{tracks_profile}, LPM na torze"
 
 msgid "Terrain (%s)"
 msgstr "Teren (%s)"
+
+# scenery editor: the power lines (energetyka, F7)
+
+msgid "Power lines"
+msgstr "Energetyka"
+
+msgid "The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors"
+msgstr "Linie energetyczne według napięcia: nN z oświetleniem ulicznym, SN, WN; ich słupy i przewody"
+
+msgid "nN"
+msgstr "nN"
+
+msgid "Low voltage (0.4 kV): the lines of the insulated bundles and the street lighting, their poles and conductors"
+msgstr "Niskie napięcie (0,4 kV): linie z przewodów izolowanych i oświetlenie uliczne, ich słupy i przewody"
+
+msgid "SN"
+msgstr "SN"
+
+msgid "Medium voltage (15 to 30 kV): no tools yet"
+msgstr "Średnie napięcie (15–30 kV): jeszcze bez narzędzi"
+
+msgid "WN"
+msgstr "WN"
+
+msgid "High voltage (110 kV and over): no tools yet"
+msgstr "Wysokie napięcie (110 kV i więcej): jeszcze bez narzędzi"
+
+msgid "LMB picks a pole or a line: its settings in the inspector, Del deletes it"
+msgstr "LPM wybiera słup albo linię: ich ustawienia w inspektorze, Del usuwa"
+
+msgid "LMB on the ground puts a pole down; with the conductor carried on, the line runs on to it"
+msgstr "LPM na ziemi stawia słup; przy prowadzeniu przewodu linia biegnie do niego dalej"
+
+msgid "Conductor"
+msgstr "Przewód"
+
+msgid "LMB on the poles one after another hangs the conductor between them"
+msgstr "LPM na kolejnych słupach rozwiesza między nimi przewód"
+
+msgid "The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."
+msgstr "Obszar pracy linii energetycznych, według napięcia: nN – linie niskiego napięcia i oświetlenie uliczne, z ich słupami i przewodami; SN – średnie napięcie; WN – wysokie napięcie."
+
+msgid "LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."
+msgstr "LPM na ziemi stawia tam słup linii nN wybrany w opcjach narzędzia; przy prowadzeniu przewodu linia biegnie do niego od słupa postawionego wcześniej."
+
+msgid "The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."
+msgstr "Między słupami klikanymi po kolei LPM rozwiesza się przewód wybrany w opcjach narzędzia; Enter albo Esc kończy linię."
+
+msgid "none in the catalogue"
+msgstr "brak w katalogu"
+
+msgid "The catalogue has no poles of this kind"
+msgstr "W katalogu nie ma słupów tego rodzaju"
+
+msgid "The catalogue has no conductors"
+msgstr "W katalogu nie ma przewodów"
+
+msgid "The pole has no fitting for a conductor: the run of the conductor ends here"
+msgstr "Słup nie ma osprzętu do przewodu: przewód kończy się tutaj"
+
+msgid "The conductor starts at this pole: click the next one"
+msgstr "Przewód zaczyna się na tym słupie: kliknij następny"
+
+msgid "Span of %.1f m hung; the next pole goes on, Enter or Esc ends the line"
+msgstr "Rozwieszono przęsło %.1f m; następny słup prowadzi dalej, Enter albo Esc kończy linię"
+
+msgid "This pole can't be made: %s"
+msgstr "Tego słupa nie da się zrobić: %s"
+
+msgid "The model of the pole can't be made, see the log"
+msgstr "Nie udało się zrobić modelu słupa, szczegóły w logu"
+
+msgid "Pole put down"
+msgstr "Postawiono słup"
+
+msgid "Click a pole: the conductor is hung from pole to pole"
+msgstr "Kliknij słup: przewód rozwiesza się od słupa do słupa"
+
+msgid "The line ends; the next pole starts a new one"
+msgstr "Linia zakończona; następny słup zaczyna nową"
+
+msgid "Deleted; Ctrl+Z brings it back"
+msgstr "Usunięto; Ctrl+Z przywraca"
+
+msgid "SN: medium voltage"
+msgstr "SN: średnie napięcie"
+
+msgid "The medium voltage lines (15 to 30 kV) have no tools yet. The poles and the conductors of the catalogue are on the nN page."
+msgstr "Linie średniego napięcia (15–30 kV) nie mają jeszcze narzędzi. Słupy i przewody z katalogu są na stronie nN."
+
+msgid "WN: high voltage"
+msgstr "WN: wysokie napięcie"
+
+msgid "The high voltage lines (110 kV and over) have no tools yet. The poles and the conductors of the catalogue are on the nN page."
+msgstr "Linie wysokiego napięcia (110 kV i więcej) nie mają jeszcze narzędzi. Słupy i przewody z katalogu są na stronie nN."
+
+msgid "The catalogue of the power lines isn't loaded: data/powerline_catalog.txt is needed"
+msgstr "Nie wczytano katalogu linii energetycznych: potrzebny jest data/powerline_catalog.txt"
+
+msgid "nN: select"
+msgstr "nN: wybór"
+
+msgid "LMB on a pole or a line selects it: its settings are in the inspector, Del deletes it."
+msgstr "LPM na słupie albo linii wybiera je: ustawienia są w inspektorze, Del usuwa."
+
+msgid "LMB on the poles one after another hangs the conductor between them; Enter or Esc ends the line."
+msgstr "LPM na kolejnych słupach rozwiesza między nimi przewód; Enter albo Esc kończy linię."
+
+msgid "nN: the next pole"
+msgstr "nN: następny słup"
+
+msgid "Kind##powerfamily"
+msgstr "Rodzaj##powerfamily"
+
+msgid "Spun concrete (E)"
+msgstr "Wirowany betonowy (E)"
+
+msgid "Reinforced concrete (ZN)"
+msgstr "Żelbetowy (ZN)"
+
+msgid "Concrete lighting (EOP)"
+msgstr "Oświetleniowy betonowy (EOP)"
+
+msgid "Steel lighting"
+msgstr "Oświetleniowy stalowy"
+
+msgid "The family of the pole, as its maker gives it: the spun prestressed E and the two-branch ZN poles carry the lines, the EOP and the steel poles the lamps"
+msgstr "Rodzina słupa według producenta: wirowane strunobetonowe E i dwugałęziowe ZN niosą linie, EOP i stalowe – oprawy"
+
+msgid "Pole##powercode"
+msgstr "Słup##powercode"
+
+msgid "The type of the pole in the catalogue: its length in m and its strength"
+msgstr "Typ słupa w katalogu: jego długość w m i wytrzymałość"
+
+msgid "Fitting##powerfitting"
+msgstr "Osprzęt##powerfitting"
+
+msgid "Clamp of a bundle"
+msgstr "Uchwyt wiązki"
+
+msgid "Crossarm"
+msgstr "Poprzecznik"
+
+msgid "What the conductors are fixed with: the bracket with the clamp of an insulated bundle (AsXSn), or a crossarm with the insulators of bare conductors (AFL). Without it no conductor hangs on the pole"
+msgstr "Na czym wiszą przewody: wspornik z uchwytem wiązki izolowanej (AsXSn) albo poprzecznik z izolatorami przewodów gołych (AFL). Bez niego na słupie nie zawiśnie żaden przewód"
+
+msgid "Clamp##powerclamp"
+msgstr "Uchwyt##powerclamp"
+
+msgid "Crossarm##powercrossarm"
+msgstr "Poprzecznik##powercrossarm"
+
+msgid "Lamp##powerlamp"
+msgstr "Oprawa##powerlamp"
+
+msgid "An arm with a luminaire on the pole: it lights when it's dark, as the lights of the models do"
+msgstr "Wysięgnik z oprawą na słupie: świeci po zmroku, jak światła modeli"
+
+msgid "Arm##powerarm"
+msgstr "Wysięgnik##powerarm"
+
+msgid "The arm: W1-<reach in cm>/<tilt in degrees>"
+msgstr "Wysięgnik: W1-<wysięg w cm>/<pochylenie w stopniach>"
+
+msgid "Luminaire##powerluminaire"
+msgstr "Oprawa##powerluminaire"
+
+msgid "Other side##powerside"
+msgstr "Druga strona##powerside"
+
+msgid "The arm reaches out to the other side of the line"
+msgstr "Wysięgnik sięga na drugą stronę linii"
+
+msgid "Along the line##poweryawfollow"
+msgstr "Wzdłuż linii##poweryawfollow"
+
+msgid "The pole is turned along the line, between the pole before it and the one after it; otherwise by the turn below"
+msgstr "Słup obraca się wzdłuż linii, między słupem przed nim i za nim; inaczej według obrotu poniżej"
+
+msgid "Turn (deg)##poweryaw"
+msgstr "Obrót (°)##poweryaw"
+
+msgid "Carry the conductor on"
+msgstr "Prowadź przewód"
+
+msgid "Each pole put down gets the conductor hung from the pole before it; LMB on an existing pole runs the line on to it. Enter or Esc ends the line"
+msgstr "Do każdego stawianego słupa przewód rozwiesza się od słupa poprzedniego; LPM na istniejącym słupie prowadzi do niego linię. Enter albo Esc kończy linię"
+
+msgid "nN: the conductor"
+msgstr "nN: przewód"
+
+msgid "Conductor##powerconductor"
+msgstr "Przewód##powerconductor"
+
+msgid "The conductor of the catalogue: AsXSn, the insulated bundle of the low voltage lines (cores x section in mm2), or AFL, the bare steel-aluminium conductor"
+msgstr "Przewód z katalogu: AsXSn – izolowana wiązka linii nN (żyły x przekrój w mm2) albo AFL – goły przewód stalowo-aluminiowy"
+
+msgid "Diameter##powerdiameter"
+msgstr "Średnica##powerdiameter"
+
+msgid "Nothing selected: the select tool picks a pole or a line"
+msgstr "Nic nie wybrano: narzędzie wyboru wskazuje słup albo linię"
+
+msgid "Position: %.2f %.2f %.2f"
+msgstr "Położenie: %.2f %.2f %.2f"
+
+msgid "Read only: %s"
+msgstr "Tylko do odczytu: %s"
+
+msgid "Turn (deg)##selectedyaw"
+msgstr "Obrót (°)##selectedyaw"
+
+msgid "Take its kind"
+msgstr "Weź jego rodzaj"
+
+msgid "The pole tool puts down the next poles of this kind"
+msgstr "Narzędzie Słup postawi następne słupy tego rodzaju"
+
+msgid "Conductor: %s"
+msgstr "Przewód: %s"
+
+msgid "%d spans, %.1f m"
+msgstr "Przęseł: %d, %.1f m"
+
+msgid "Give it the chosen conductor"
+msgstr "Daj jej wybrany przewód"
+
+msgid "The line gets the conductor chosen in the tool options"
+msgstr "Linia dostaje przewód wybrany w opcjach narzędzia"
+
+msgid "The conductor can't hang in this span"
+msgstr "Przewód nie zawiśnie w tym przęśle"
+
+msgid "Under the ice at -5 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"
+msgstr "W sadzi przy -5 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.1f m: krótsze przęsło albo wyższy słup"
+
+msgid "At +40 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"
+msgstr "Przy +40 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.1f m: krótsze przęsło albo wyższy słup"
+
+msgid "The pole before would be bent with %.2f kN, it bears %.2f kN: a stronger pole there or a smaller turn of the line"
+msgstr "Poprzedni słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: tam mocniejszy słup albo mniejsze załamanie linii"
+
+msgid "As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"
+msgstr "Jako koniec linii ten słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: linia idzie od niego dalej albo na końcu potrzebny jest mocniejszy słup"
