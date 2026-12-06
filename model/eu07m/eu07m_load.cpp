@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/eu07m/eu07m_build.h"
 #include "model/eu07m/eu07m_geometry.h"
 #include "model/eu07m/eu07m_io.h"
+#include "model/t3dedit.h"
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <format>
@@ -33,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <thread>
 
 // the loading of an EU07M model into the tree of submodels the rest of the game works with: each node becomes a submodel, with
@@ -803,6 +806,82 @@ void TModel3d::SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local) {
 void TModel3d::SetEditorRange(TSubModel &Submodel, float const MinSq, float const MaxSq) {
 	Submodel.fSquareMinDist = MinSq;
 	Submodel.fSquareMaxDist = MaxSq > 0.f ? MaxSq : TSubModel{}.fSquareMaxDist;
+	submodels_changed();
+}
+
+namespace {
+
+// the phase a mesh is drawn in from its map and opacity, and with Fetch its material too, as TSubModel::Load sets them; the
+// material is looked for in the folder of the textures set (Global.asCurrentTexturePath), as the loader does
+void editor_material(TSubModel &Submodel, std::string Map, bool const Fetch) {
+	std::ranges::replace(Map, '\\', '/');
+	auto const translucent{Submodel.Opacity < 0.999f};
+	std::array<std::string_view, 4> constexpr skins{"-1", "-2", "-3", "-4"};
+	if (Map == "none") {
+		if (Fetch) {
+			Submodel.Name_Material("colored");
+			Submodel.m_material = GfxRenderer->Fetch_Material(Submodel.m_materialname);
+		}
+		Submodel.iFlags |= 0x10;
+		return;
+	}
+	auto index{Map.find("replacableskin") != std::string::npos ? 0 : -1};
+	if (auto const skin{std::ranges::find_if(skins, [&Map](std::string_view const Skin) { return Map == Skin; })}; skin != skins.end()) {
+		index = static_cast<int>(skin - skins.begin());
+	}
+	if (index >= 0) {
+		if (Fetch)
+			Submodel.m_material = -(index + 1);
+		Submodel.iFlags |= translucent ? (1u << index) : 0x10u;
+		return;
+	}
+	if (Fetch) {
+		Submodel.Name_Material(Map);
+		Submodel.m_material = GfxRenderer->Fetch_Material(Map);
+	}
+	Submodel.iFlags |= translucent ? 0x20 : 0x10;
+}
+
+} // namespace
+
+void TModel3d::SetEditorLook(TSubModel &Submodel, t3d_edit::Look const &Look, bool const NewMap) {
+	auto const mesh{Submodel.eType < TP_ROTATOR};
+	if (mesh) {
+		Submodel.f4Ambient = glm::vec4{Look.ambient, Submodel.f4Ambient.a};
+		Submodel.f4Specular = glm::vec4{Look.specular, Submodel.f4Specular.a};
+	}
+	Submodel.f4Diffuse = glm::vec4{Look.diffuse, Submodel.f4Diffuse.a};
+	Submodel.fLight = t3d_edit::LightLevel(Look.selfIllum);
+	if (mesh) {
+		auto opacity{Look.opacity};
+		if (opacity > 1.f)
+			opacity = std::min(1.f, opacity * 0.01f);
+		if (opacity < -1.f)
+			opacity = std::max(-1.f, opacity * 0.01f);
+		Submodel.Opacity = opacity;
+		Submodel.iFlags &= ~0x3Fu;
+		editor_material(Submodel, Look.map, NewMap);
+		if (Submodel.m_material > 0) {
+			if (auto const selfillum{GfxRenderer->Material(Submodel.m_material)->GetSelfillum()}; selfillum)
+				Submodel.fLight = *selfillum;
+		}
+		// an animation of the kind keeps its matrix, which a part with none is given
+		Submodel.b_aAnim = Look.anim == "false" ? TAnimType::at_None : AnimTypeOf(Look.anim);
+		Submodel.b_Anim = Submodel.b_aAnim;
+		if (Submodel.b_aAnim == TAnimType::at_None) {
+			Submodel.iFlags &= ~0x4000u;
+		}
+		else {
+			Submodel.iFlags |= 0x4000;
+			if (Submodel.fMatrix == nullptr)
+				SetEditorTransform(Submodel, glm::mat4{1.f});
+		}
+	}
+	submodels_changed();
+}
+
+void TModel3d::SetEditorName(TSubModel &Submodel, std::string const &Name) {
+	Submodel.pName = Name;
 	submodels_changed();
 }
 

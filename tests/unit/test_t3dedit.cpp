@@ -257,3 +257,59 @@ TEST_CASE("t3d edit: a mesh whose vertices run short has no positions to move") 
 	CHECK_FALSE(document.submodels[0].geometry);
 	CHECK(t3d_edit::PositionEdits(document.submodels[0], glm::vec3{1.f, 0.f, 0.f}).empty());
 }
+
+TEST_CASE("t3d edit: the look of a mesh and of a light is found") {
+	auto const document{parsed(lamp)};
+	auto const &mesh{document.submodels[0]};
+	REQUIRE(mesh.looked);
+	CHECK(mesh.look.diffuse.r == doctest::Approx(200.f / 255.f));
+	CHECK(mesh.look.specular.r == doctest::Approx(0.f));
+	CHECK(mesh.look.selfIllum == "false");
+	CHECK(mesh.look.opacity == doctest::Approx(100.f));
+	CHECK(mesh.look.map == "slup.dds");
+	CHECK(mesh.look.anim == "false");
+	auto const &light{document.submodels[1]};
+	REQUIRE(light.looked);
+	CHECK(light.look.selfIllum == "true");
+	CHECK(light.look.map == "none");
+}
+
+TEST_CASE("t3d edit: a look changed writes only the values changed") {
+	auto const document{parsed(lamp)};
+	auto const &record{document.submodels[0]};
+	auto look{record.look};
+	CHECK(t3d_edit::LookEdits(record, look).empty());
+	look.diffuse.g = 100.f / 255.f;
+	look.selfIllum = "0.4";
+	look.opacity = 0.f;
+	look.map = "szyba.mat";
+	look.anim = "wind";
+	auto const text{applied(lamp, t3d_edit::LookEdits(record, look))};
+	CHECK(text.find("Diffuse: 200 100 200\r\n") != std::string::npos);
+	CHECK(text.find("Name: slup\r\nAnim: wind\r\n") != std::string::npos);
+	CHECK(text.find("Specular: 0 0 0\r\nSelfIllum: 0.4\r\nWire: false\r\nWireSize: 1\r\nOpacity: 0\r\nMap: szyba.mat\r\n") != std::string::npos);
+	// the rest of the file, the light with it, as it was
+	CHECK(text.substr(text.find("include")) == lamp.substr(lamp.find("include")));
+	auto const again{parsed(text)};
+	CHECK(again.submodels[0].look == look);
+	// what the file can't hold isn't written
+	look = record.look;
+	look.map = "a texture with spaces";
+	CHECK(t3d_edit::LookEdits(record, look).empty());
+}
+
+TEST_CASE("t3d edit: a part renamed renames the parent of those under it") {
+	auto const document{parsed(lamp)};
+	auto const text{applied(lamp, t3d_edit::RenameEdits(document.submodels, 0, "maszt"))};
+	auto const again{parsed(text)};
+	CHECK(again.submodels[0].name == "maszt");
+	CHECK(again.submodels[1].parent == "maszt");
+	CHECK(t3d_edit::RenameEdits(document.submodels, 0, "slup").empty());
+	CHECK(t3d_edit::RenameEdits(document.submodels, 0, "two words").empty());
+}
+
+TEST_CASE("t3d edit: the light level of selfillum as the game takes it") {
+	CHECK(t3d_edit::LightLevel("true") == doctest::Approx(2.f));
+	CHECK(t3d_edit::LightLevel("false") == doctest::Approx(-1.f));
+	CHECK(t3d_edit::LightLevel("0.35") == doctest::Approx(0.35f));
+}

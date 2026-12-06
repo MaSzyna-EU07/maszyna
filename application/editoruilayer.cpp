@@ -732,6 +732,11 @@ void editor_ui::render_tool_options()
 	ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
 	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	// a field of work without tool options of its own has the window left out
+	if ((active != workspace::none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
+	{
+		return;
+	}
 	// a change of the mode brings the window forward, in case it shares its dock with another one
 	auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)};
 	if (shown != m_toolmode)

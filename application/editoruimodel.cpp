@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <ranges>
 #include <span>
+#include <sstream>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -231,6 +232,39 @@ void set_light_kind(payload::light &Light, payload::light_kind const Kind)
 	}
 }
 
+// a value of a light that a change made other, made so in another light too
+template <typename Value> void copyChanged(Value const &Before, Value const &After, Value &Into)
+{
+	if (std::memcmp(&Before, &After, sizeof(Value)) != 0)
+	{
+		Into = After;
+	}
+}
+
+// what a change of one light made other, made so in another light: the rest of it stays as it is
+void copyLightChanges(payload::light const &Before, payload::light const &After, payload::light &Light)
+{
+	if (After.kind != Before.kind)
+	{
+		set_light_kind(Light, After.kind);
+	}
+	auto const flags{static_cast<std::uint8_t>(Before.flags ^ After.flags)};
+	Light.flags = static_cast<std::uint8_t>((Light.flags & ~flags) | (After.flags & flags));
+	copyChanged(Before.color, After.color, Light.color);
+	copyChanged(Before.hotspot_power, After.hotspot_power, Light.hotspot_power);
+	copyChanged(Before.radius, After.radius, Light.radius);
+	copyChanged(Before.near_start, After.near_start, Light.near_start);
+	copyChanged(Before.near_end, After.near_end, Light.near_end);
+	copyChanged(Before.far_decay, After.far_decay, Light.far_decay);
+	copyChanged(Before.far_radius, After.far_radius, Light.far_radius);
+	// the beam only of a spot
+	if ((Light.kind == payload::light_kind::spot) && (After.kind == payload::light_kind::spot))
+	{
+		copyChanged(Before.cos_falloff, After.cos_falloff, Light.cos_falloff);
+		copyChanged(Before.cos_hotspot, After.cos_hotspot, Light.cos_hotspot);
+	}
+}
+
 // the components aimed at the node, whether its range lists them or not
 std::vector<std::uint32_t> node_components(eu07m::model const &Model, std::uint32_t const Node)
 {
@@ -393,6 +427,167 @@ constexpr std::array<colour_preset, 7> colour_presets{{{"Warm white", {1.f, 0.85
                                                        {"Blue", {0.2f, 0.45f, 1.f}}}};
 
 // a row of buttons of which one is chosen, as a switch of a few positions; the position clicked, none when none was
+std::optional<std::size_t> choice_buttons(char const *Id, std::size_t const Chosen, std::span<char const *const> const Labels);
+
+// where the label of a field begins, right of the field as ImGui puts it; taken before the row of buttons the label is for
+float labelColumn()
+{
+	return ImGui::GetCursorPosX() + ImGui::CalcItemWidth() + ImGui::GetStyle().ItemInnerSpacing.x;
+}
+
+// the label of a row of buttons, in the column of the labels of the fields
+void rowLabel(float const Column, char const *Label)
+{
+	ImGui::SameLine();
+	if (ImGui::GetCursorPosX() < Column)
+	{
+		ImGui::SetCursorPosX(Column);
+	}
+	ImGui::TextUnformatted(Label);
+}
+
+// a hint, dimmed and wrapped to the width of the panel
+void hint(char const *Text)
+{
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	ImGui::TextWrapped("%s", Text);
+	ImGui::PopStyleColor();
+}
+
+// the colours of a mesh: the one of the light, in the shade and of the shine
+bool edit_colours(t3d_edit::Look &Look)
+{
+	auto changes{ImGui::ColorEdit3(STR_C("Colour"), glm::value_ptr(Look.diffuse))};
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("The colour the texture is multiplied by; with no texture the colour of the part (Diffuse)"));
+	}
+	changes |= ImGui::ColorEdit3(STR_C("Colour in the shade"), glm::value_ptr(Look.ambient));
+	changes |= ImGui::ColorEdit3(STR_C("Shine"), glm::value_ptr(Look.specular));
+	return changes;
+}
+
+// whether and when the part glows, as selfillum: has it
+bool edit_glow(t3d_edit::Look &Look)
+{
+	std::size_t chosen{2};
+	if (Look.selfIllum == "false")
+	{
+		chosen = 0;
+	}
+	else if (Look.selfIllum == "true")
+	{
+		chosen = 1;
+	}
+	std::array const kinds{STR_C("Never glows"), STR_C("Always glows"), STR_C("Glows in the dark")};
+	std::array<char const *, 3> constexpr written{"false", "true", "0.5"};
+	auto const column{labelColumn()};
+	auto const clicked{choice_buttons("##glow", chosen, kinds)};
+	rowLabel(column, STR_C("Glow"));
+	if (clicked && (*clicked != chosen))
+	{
+		Look.selfIllum = written[*clicked];
+		return true;
+	}
+	if (chosen != 2)
+	{
+		return false;
+	}
+	auto level{std::clamp(t3d_edit::LightLevel(Look.selfIllum), 0.f, 1.f)};
+	auto const changes{ImGui::SliderFloat(STR_C("Glows below the light of"), &level, 0.f, 1.f, "%.2f")};
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("The light of the day below which the part glows: 0 the darkest night, 1 the full day"));
+	}
+	if (changes)
+	{
+		Look.selfIllum = t3d_edit::Number(std::round(level * 100.f) / 100.0);
+	}
+	return changes;
+}
+
+// the opacity as TSubModel::Load takes it from what the file has: 0..1, or in percent
+float opacity_of(float const Written)
+{
+	if (Written > 1.f)
+	{
+		return std::min(1.f, Written * 0.01f);
+	}
+	if (Written < -1.f)
+	{
+		return std::max(-1.f, Written * 0.01f);
+	}
+	return Written;
+}
+
+bool edit_opacity(t3d_edit::Look &Look)
+{
+	std::array const kinds{STR_C("Opaque"), STR_C("Glass")};
+	std::size_t const chosen{opacity_of(Look.opacity) < 0.999f ? 1u : 0u};
+	auto const column{labelColumn()};
+	auto const clicked{choice_buttons("##opacity", chosen, kinds)};
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("A glass is drawn after the opaque parts, through the transparent places of its texture"));
+	}
+	rowLabel(column, STR_C("Opacity"));
+	if ((false == clicked.has_value()) || (*clicked == chosen))
+	{
+		return false;
+	}
+	Look.opacity = *clicked == 1 ? 0.f : 100.f;
+	return true;
+}
+
+struct anim_kind
+{
+	char const *written;
+	char const *name;
+};
+constexpr std::array<anim_kind, 14> anim_kinds{{
+    {"false", "Doesn't move by itself"},
+    {"seconds", "Hand of the seconds"},
+    {"seconds_jump", "Hand of the seconds, jumping"},
+    {"minutes", "Hand of the minutes"},
+    {"minutes_jump", "Hand of the minutes, jumping"},
+    {"hours", "Hand of the hours"},
+    {"hours_jump", "Hand of the hours, jumping"},
+    {"hours24", "Hand of the hours, once a day"},
+    {"hours24_jump", "Hand of the hours, once a day, jumping"},
+    {"billboard", "Turns to the camera"},
+    {"wind", "Sways in the wind"},
+    {"sky", "Sky"},
+    {"digital", "Counter of digits"},
+    {"digiclk", "Clock of digits"},
+}};
+
+// how the part moves by itself, as anim: has it; Writable: the file has the line to change
+bool edit_anim(t3d_edit::Look &Look, bool const Writable)
+{
+	auto const found{std::ranges::find_if(anim_kinds, [&Look](anim_kind const &Kind) { return Look.anim == Kind.written; })};
+	auto const shown{found != anim_kinds.end() ? std::string{STR_C(found->name)} : Look.anim};
+	auto changes{false};
+	ImGui::BeginDisabled(false == Writable);
+	if (ImGui::BeginCombo(STR_C("Motion of its own"), shown.c_str()))
+	{
+		for (auto const &kind : anim_kinds)
+		{
+			if (ImGui::Selectable(STR_C(kind.name), Look.anim == kind.written) && (Look.anim != kind.written))
+			{
+				Look.anim = kind.written;
+				changes = true;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::EndDisabled();
+	if ((false == Writable) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+	{
+		ImGui::SetTooltip("%s", STR_C("The file has no Anim: line for this part"));
+	}
+	return changes;
+}
+
 std::optional<std::size_t> choice_buttons(char const *Id, std::size_t const Chosen, std::span<char const *const> const Labels)
 {
 	std::optional<std::size_t> clicked;
@@ -1038,6 +1233,9 @@ void eu07m_model_panel::open(target const &Target)
 	m_message.clear();
 	pivotShift.clear();
 	savedPivots.clear();
+	looks.clear();
+	names.clear();
+	typedFor = -1;
 	auto *source{Target.instance != nullptr ? Target.instance->pModel : vehicle_model(Target.vehicle, Target.part)};
 	if (source != nullptr)
 	{
@@ -1248,23 +1446,6 @@ void eu07m_model_panel::render_unsaved_popup()
 
 void eu07m_model_panel::render_bank()
 {
-	ImGui::SeparatorText(STR_C("Edited model"));
-	if (m_source == nullptr)
-	{
-		ImGui::TextWrapped("%s", STR_C("Nothing picked yet."));
-	}
-	else
-	{
-		auto const name{m_target.vehicle != nullptr ? m_target.vehicle->name() : m_target.instance->name()};
-		ImGui::TextUnformatted(name.empty() ? STR_C("(no name)") : name.c_str());
-		if (m_target.vehicle != nullptr)
-		{
-			render_vehicle_part();
-		}
-		ImGui::TextDisabled("%s", m_path.empty() ? m_source->NameGet().c_str() : std::filesystem::path{m_path}.filename().string().c_str());
-	}
-	ImGui::SeparatorText(STR_C("A model of the scenery"));
-	ImGui::TextWrapped("%s", STR_C("Click a model in the view to edit it."));
 	render_insert();
 	if (auto const *instance{dynamic_cast<TAnimModel *>(m_lastselected)}; (instance != nullptr) && (m_pickedvehicle != nullptr))
 	{
@@ -1374,10 +1555,11 @@ bool eu07m_model_panel::open_cab()
 
 void eu07m_model_panel::render_insert()
 {
-	if ((place_model == nullptr) || (false == ImGui::TreeNode(STR_C("Put a model in the scenery"))))
+	if (place_model == nullptr)
 	{
 		return;
 	}
+	ImGui::SeparatorText(STR_C("Put a model in the scenery"));
 	auto searched{false};
 	if (false == m_scanned)
 	{
@@ -1435,39 +1617,20 @@ void eu07m_model_panel::render_insert()
 		}
 	}
 	ImGui::EndChild();
-	ImGui::TreePop();
-}
-
-void eu07m_model_panel::render_tools()
-{
-	render_header();
-	if (m_path.empty())
-	{
-		return;
-	}
-	ImGui::PushItemWidth(-ImGui::GetFontSize() * label_width);
-	switch (m_tool)
-	{
-	case tool::lights:
-		render_lights_page();
-		break;
-	case tool::parts:
-		render_parts_page();
-		break;
-	case tool::elements:
-		render_elements_page();
-		break;
-	}
-	ImGui::PopItemWidth();
 }
 
 void eu07m_model_panel::render_header()
 {
 	if (m_source == nullptr)
 	{
-		ImGui::TextWrapped("%s", STR_C("No model to edit. Click a model in the scenery, or pick a vehicle in the list on the left."));
-		render_guide();
+		ImGui::TextWrapped("%s", STR_C("No model to edit. Click a model in the scenery, or pick a vehicle in the list below."));
 		return;
+	}
+	auto const name{m_target.vehicle != nullptr ? m_target.vehicle->name() : m_target.instance->name()};
+	ImGui::SeparatorText(name.empty() ? STR_C("(no name)") : name.c_str());
+	if (m_target.vehicle != nullptr)
+	{
+		render_vehicle_part();
 	}
 	if (false == m_problem.empty())
 	{
@@ -1481,6 +1644,10 @@ void eu07m_model_panel::render_header()
 		return;
 	}
 	ImGui::TextDisabled("%s", m_path.c_str());
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("For now only models with a .t3d file can be changed; Save writes into that .t3d."));
+	}
 	// the button to save stands out while there's something to save
 	ImGui::BeginDisabled(false == m_dirty);
 	if (m_dirty)
@@ -1536,32 +1703,33 @@ void eu07m_model_panel::render_header()
 	{
 		ImGui::TextWrapped("%s", m_message.c_str());
 	}
-	render_guide();
 }
 
-void eu07m_model_panel::render_guide() const
+void eu07m_model_panel::renderList()
 {
-	// open the first time, so that whoever comes here first sees what to do
-	ImGui::SetNextItemOpen(true, ImGuiCond_FirstUseEver);
-	if (false == ImGui::CollapsingHeader(STR_C("How it works")))
+	// one header for the lists of the tools, so that it stays open or closed whichever tool is picked
+	std::array const titles{STR_C("Lights"), STR_C("Parts of the vehicle"), STR_C("All parts")};
+	auto const title{std::string{titles[static_cast<std::size_t>(m_tool)]} + "###eu07mlist"};
+	if (false == ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		return;
 	}
-	ImGui::Indent();
-	ImGui::TextWrapped("%s", STR_C("1. Pick the model: click it in the scenery, or pick a vehicle in the list on the left."));
-	ImGui::TextWrapped("%s", STR_C("2. Click a part of the model in the view. Its settings come up in the inspector."));
-	ImGui::TextWrapped("%s", STR_C("3. Drag the arrows in the view to move the part picked, or the rings to turn it: Move and Turn are in the toolbar."));
-	ImGui::TextWrapped("%s", STR_C("A light: pick Lights in the toolbar, press + Add a bulb or + Add a spot, and click the model where the light is to be."));
-	ImGui::TextWrapped("%s", STR_C("4. Ctrl+Z takes a change back. Nothing goes into the file until Save the changes."));
-	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-	ImGui::TextWrapped("%s", STR_C("For now only models with a .t3d file can be changed; Save writes into that .t3d."));
-	ImGui::PopStyleColor();
-	ImGui::Unindent();
+	switch (m_tool)
+	{
+	case tool::lights:
+		render_lights_page();
+		break;
+	case tool::parts:
+		render_parts_page();
+		break;
+	case tool::elements:
+		render_elements_page();
+		break;
+	}
 }
 
 void eu07m_model_panel::render_lights_page()
 {
-	ImGui::TextWrapped("%s", STR_C("The light sources of the model. Click one to change it in the inspector; its round mark in the view does the same."));
 	if (m_placing)
 	{
 		ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
@@ -1592,9 +1760,16 @@ void eu07m_model_panel::render_lights_page()
 		}
 		ImGui::EndDisabled();
 	}
+	ImGui::SameLine();
 	ImGui::Checkbox(STR_C("Marks of the lights in the view"), &m_marks);
-	ImGui::SeparatorText(STR_C("Lights of the model"));
-	auto any{false};
+	ImGui::SameLine();
+	ImGui::TextDisabled("(?)");
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("Ctrl+click picks another light source too, or no longer; Shift+click in the list picks all from the one picked to the one clicked. What is changed then is changed in all the lights picked."));
+	}
+	std::vector<std::uint32_t> listed;
+	std::optional<std::uint32_t> range;
 	for (std::uint32_t idx = 0; idx < m_model.components.size(); ++idx)
 	{
 		auto const &record{m_model.components[idx]};
@@ -1603,7 +1778,7 @@ void eu07m_model_panel::render_lights_page()
 		{
 			continue;
 		}
-		any = true;
+		listed.push_back(record.target);
 		payload::light light;
 		std::memcpy(&light, m_model.component_data.data() + record.data_offset, sizeof(light));
 		ImGui::PushID(static_cast<int>(idx));
@@ -1611,9 +1786,16 @@ void eu07m_model_panel::render_lights_page()
 		ImGui::SameLine();
 		auto const kind{light.kind == payload::light_kind::spot ? STR_C("spot") : STR_C("bulb")};
 		auto const label{std::format("{}  ({})", part_name(record.target), kind)};
-		if (ImGui::Selectable(label.c_str(), m_selected == static_cast<std::int64_t>(record.target), ImGuiSelectableFlags_AllowDoubleClick))
+		if (ImGui::Selectable(label.c_str(), picked(record.target), ImGuiSelectableFlags_AllowDoubleClick))
 		{
-			select(record.target);
+			if (ImGui::GetIO().KeyShift)
+			{
+				range = record.target;
+			}
+			else
+			{
+				clicked(record.target);
+			}
 			if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 			{
 				fly_to(record.target);
@@ -1621,19 +1803,21 @@ void eu07m_model_panel::render_lights_page()
 		}
 		ImGui::PopID();
 	}
-	if (false == any)
+	if (range.has_value())
+	{
+		pickRange(listed, *range);
+	}
+	if (listed.empty())
 	{
 		ImGui::TextDisabled("%s", STR_C("The model has no light sources yet."));
-		ImGui::TextWrapped("%s", STR_C("Press + Add a bulb or + Add a spot above, then click the model where the light is to be."));
 	}
-	renderLamps();
 }
 
 void eu07m_model_panel::render_parts_page() const
 {
 	if ((m_target.vehicle == nullptr) || (m_target.part != 0))
 	{
-		ImGui::TextWrapped("%s", STR_C("The parts of a vehicle are held on its body: pick the body on the left."));
+		ImGui::TextWrapped("%s", STR_C("The parts of a vehicle are held on its body: pick Body above."));
 		return;
 	}
 	auto &vehicle{*m_target.vehicle};
@@ -1657,7 +1841,6 @@ void eu07m_model_panel::render_parts_page() const
 
 void eu07m_model_panel::render_elements_page()
 {
-	ImGui::TextWrapped("%s", STR_C("All the parts of the model, as they hang one on another. A click picks one, a double click takes the camera to it."));
 	std::array<char, 64> buffer{};
 	std::memcpy(buffer.data(), m_filter.data(), std::min(m_filter.size(), buffer.size() - 1));
 	ImGui::SetNextItemWidth(-1.f);
@@ -1665,7 +1848,14 @@ void eu07m_model_panel::render_elements_page()
 	{
 		m_filter = buffer.data();
 	}
-	if (false == ImGui::BeginChild("##eu07mtree", ImVec2(0.f, 0.f), ImGuiChildFlags_Borders))
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("All the parts of the model, as they hang one on another. A click picks one, a double click takes the camera to it."));
+	}
+	// as high as the parts, at most a dozen of them; the edge below drags it higher
+	auto const rows{std::clamp(static_cast<float>(m_model.nodes.size()), 3.f, 12.f)};
+	auto const height{ImGui::GetTextLineHeightWithSpacing() * rows + ImGui::GetStyle().WindowPadding.y * 2.f};
+	if (false == ImGui::BeginChild("##eu07mtree", ImVec2(0.f, height), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY))
 	{
 		ImGui::EndChild();
 		return;
@@ -1689,9 +1879,9 @@ void eu07m_model_panel::render_elements_page()
 			continue;
 		}
 		auto const label{name + "##found" + std::to_string(idx)};
-		if (ImGui::Selectable(label.c_str(), m_selected == static_cast<std::int64_t>(idx), ImGuiSelectableFlags_AllowDoubleClick))
+		if (ImGui::Selectable(label.c_str(), picked(idx), ImGuiSelectableFlags_AllowDoubleClick))
 		{
-			select(idx);
+			clicked(idx);
 			if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 			{
 				fly_to(idx);
@@ -1715,15 +1905,15 @@ void eu07m_model_panel::render_tree_node(std::uint32_t const Index)
 	{
 		flags |= ImGuiTreeNodeFlags_DefaultOpen;
 	}
-	if (m_selected == static_cast<std::int64_t>(Index))
+	if (picked(Index))
 	{
 		flags |= ImGuiTreeNodeFlags_Selected;
-		// picked in the view: the tree opens down to it
-		if (m_scrolltoselected)
-		{
-			ImGui::SetScrollHereY();
-			m_scrolltoselected = false;
-		}
+	}
+	// picked in the view: the tree opens down to it
+	if ((m_selected == static_cast<std::int64_t>(Index)) && m_scrolltoselected)
+	{
+		ImGui::SetScrollHereY();
+		m_scrolltoselected = false;
 	}
 	if (m_selected > static_cast<std::int64_t>(Index) && m_selected < static_cast<std::int64_t>(node.subtree_end) && m_scrolltoselected)
 	{
@@ -1732,7 +1922,7 @@ void eu07m_model_panel::render_tree_node(std::uint32_t const Index)
 	auto const opened{ImGui::TreeNodeEx(label.c_str(), flags)};
 	if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && (false == ImGui::IsItemToggledOpen()))
 	{
-		select(Index);
+		clicked(Index);
 	}
 	if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 	{
@@ -1751,72 +1941,138 @@ void eu07m_model_panel::render_tree_node(std::uint32_t const Index)
 
 void eu07m_model_panel::render_selection()
 {
+	render_header();
 	if (m_path.empty())
 	{
-		ImGui::TextWrapped("%s", m_problem.empty() ? STR_C("Pick a model first: click it in the view, or pick a vehicle in the list on the left.") : m_problem.c_str());
 		return;
 	}
-	if ((m_selected < 0) || (m_selected >= static_cast<std::int64_t>(m_model.nodes.size())))
-	{
-		ImGui::TextWrapped("%s", STR_C("Click a part of the model in the view, or pick one in the tool options, to change it here."));
-		return;
-	}
-	auto const index{static_cast<std::uint32_t>(m_selected)};
-	auto const light{light_of(index)};
 	ImGui::PushItemWidth(-ImGui::GetFontSize() * label_width);
-	ImGui::SeparatorText(part_name(index).c_str());
-	if (light)
+	renderList();
+	std::optional<std::uint32_t> picked;
+	if ((m_selected >= 0) && (m_selected < static_cast<std::int64_t>(m_model.nodes.size())))
+	{
+		picked = static_cast<std::uint32_t>(m_selected);
+		auto const index{*picked};
+		auto const count{m_together.size() + 1};
+		auto const title{m_together.empty() ? part_name(index) : std::vformat(STR("{} light sources"), std::make_format_args(count))};
+		ImGui::SeparatorText(title.c_str());
+		if (false == m_together.empty())
+		{
+			hint(STR_C("Changes go to all of them; the values shown are of the first one"));
+		}
+		else
+		{
+			renderKind(index);
+		}
+	}
+	renderPreview(picked);
+	renderChanges(picked);
+	ImGui::PopItemWidth();
+}
+
+void eu07m_model_panel::renderKind(std::uint32_t const Index) const
+{
+	if (light_of(Index))
 	{
 		ImGui::TextDisabled("%s", STR_C("A light source"));
 	}
 	else
 	{
-		ImGui::TextDisabled("%s", m_model.nodes[index].mesh >= 0 ? STR_C("A part of the model") : STR_C("A point of the model, with nothing to see"));
+		ImGui::TextDisabled("%s", m_model.nodes[Index].mesh >= 0 ? STR_C("A part of the model") : STR_C("A point of the model, with nothing to see"));
 	}
-	if (ImGui::Button(STR_C("Show it in the view")))
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Show it in the view")))
 	{
-		fly_to(index);
+		fly_to(Index);
 	}
-	// the part of the vehicle it is in
-	auto const *target{submodel(index)};
-	if ((m_target.vehicle != nullptr) && (m_target.part == 0) && (target != nullptr))
+}
+
+void eu07m_model_panel::renderPreview(std::optional<std::uint32_t> const Picked)
+{
+	auto const lamps{(m_target.instance != nullptr) && (m_target.instance->iNumLights > 0)};
+	auto const target{Picked.has_value() ? submodel(*Picked) : nullptr};
+	auto const moving{Picked.has_value() ? movingPart(*Picked) : std::nullopt};
+	auto const holds{(target != nullptr) && (m_target.vehicle != nullptr) && (m_target.part == 0) &&
+	                 ((m_target.vehicle->part_of(target) < TDynamicObject::held_part_total) || (m_target.vehicle->pantograph_of(target) >= 0))};
+	if ((false == lamps) && (false == moving.has_value()) && (false == holds))
 	{
-		auto const part{m_target.vehicle->part_of(target)};
-		auto const pantograph{m_target.vehicle->pantograph_of(target)};
-		if (((part < TDynamicObject::held_part_total) || (pantograph >= 0)) && ImGui::BeginTable("##hold", 2, ImGuiTableFlags_SizingFixedFit))
-		{
-			if (part < TDynamicObject::held_part_total)
-			{
-				part_hold_row(*m_target.vehicle, part);
-			}
-			if (pantograph >= 0)
-			{
-				pantograph_hold_row(*m_target.vehicle, pantograph);
-			}
-			ImGui::EndTable();
-		}
+		return;
+	}
+	if (false == ImGui::CollapsingHeader(STR_C("Preview, not saved"), ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		return;
+	}
+	if (holds)
+	{
+		renderHolds(*target);
 	}
 	// how it moves in the game, shown without changing anything: also for a part the file can't have changed here
-	if (auto const moving{movingPart(index)}; moving.has_value())
+	if (moving.has_value())
 	{
 		renderMotion(*moving);
 	}
+	renderLamps();
+}
+
+void eu07m_model_panel::renderChanges(std::optional<std::uint32_t> const Picked)
+{
+	if (false == ImGui::CollapsingHeader(STR_C("Changes, written by Save"), ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		return;
+	}
+	renderLampDefault();
+	if (false == Picked.has_value())
+	{
+		hint(STR_C("Click a part of the model in the view, or pick one in the list above, to change it here."));
+		return;
+	}
+	auto const index{*Picked};
+	auto const light{light_of(index)};
 	renderSource(index);
 	if (false == writable(index))
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
 		ImGui::TextWrapped("%s", STR_C("This part can't be changed here: another part of the model has the same name, or the file it comes from can't be read."));
 		ImGui::PopStyleColor();
-		ImGui::PopItemWidth();
 		return;
 	}
+	if (light && (false == m_together.empty()))
+	{
+		render_light_settings(*light);
+		return;
+	}
+	syncTyped(index);
+	renderName(index);
 	if (light)
 	{
 		render_light_settings(*light);
 	}
+	else
+	{
+		renderLook(index);
+	}
 	render_place(index);
 	render_remove(index, light.has_value());
-	ImGui::PopItemWidth();
+}
+
+void eu07m_model_panel::renderHolds(TSubModel const &Target)
+{
+	// the part of the vehicle it is in
+	auto const part{m_target.vehicle->part_of(&Target)};
+	auto const pantograph{m_target.vehicle->pantograph_of(&Target)};
+	if (false == ImGui::BeginTable("##hold", 2, ImGuiTableFlags_SizingFixedFit))
+	{
+		return;
+	}
+	if (part < TDynamicObject::held_part_total)
+	{
+		part_hold_row(*m_target.vehicle, part);
+	}
+	if (pantograph >= 0)
+	{
+		pantograph_hold_row(*m_target.vehicle, pantograph);
+	}
+	ImGui::EndTable();
 }
 
 bool eu07m_model_panel::render_remove(std::uint32_t const Index, bool const Light)
@@ -1844,6 +2100,7 @@ void eu07m_model_panel::render_light_settings(std::uint32_t const Component)
 	}
 	payload::light light;
 	std::memcpy(&light, m_model.component_data.data() + record.data_offset, sizeof(light));
+	auto const before{light};
 	ImGui::SeparatorText(STR_C("Light"));
 	auto changes{light_presets(light)};
 	auto const spot{light.kind == payload::light_kind::spot};
@@ -1894,6 +2151,7 @@ void eu07m_model_panel::render_light_settings(std::uint32_t const Component)
 		return;
 	}
 	std::memcpy(m_model.component_data.data() + record.data_offset, &light, sizeof(light));
+	lightsChanged(before, light);
 	changed();
 	show_change(Component);
 }
@@ -1940,7 +2198,7 @@ void eu07m_model_panel::render_place(std::uint32_t const Index)
 			ImGui::TreePop();
 		}
 	}
-	if (false == ImGui::CollapsingHeader(STR_C("Seen from")))
+	if (false == ImGui::TreeNode(STR_C("Seen from")))
 	{
 		return;
 	}
@@ -1952,6 +2210,7 @@ void eu07m_model_panel::render_place(std::uint32_t const Index)
 			m_source->SetEditorRange(*target, node.range_min_sq, node.range_max_sq);
 		}
 	}
+	ImGui::TreePop();
 }
 
 void eu07m_model_panel::choose_tool(tool const Tool)
@@ -2016,8 +2275,10 @@ bool eu07m_model_panel::set_brightness(float const Brightness)
 	}
 	payload::light value;
 	std::memcpy(&value, m_model.component_data.data() + record.data_offset, sizeof(value));
+	auto const before{value};
 	value.hotspot_power = Brightness;
 	std::memcpy(m_model.component_data.data() + record.data_offset, &value, sizeof(value));
+	lightsChanged(before, value);
 	changed();
 	show_change(*light);
 	return true;
@@ -2094,6 +2355,116 @@ bool eu07m_model_panel::add_test_light(bool const Spot)
 void eu07m_model_panel::select(std::uint32_t const Node)
 {
 	m_selected = Node;
+	m_together.clear();
+}
+
+void eu07m_model_panel::clicked(std::uint32_t const Node)
+{
+	if (ImGui::GetIO().KeyCtrl)
+	{
+		pickToo(Node);
+		return;
+	}
+	select(Node);
+}
+
+void eu07m_model_panel::pickToo(std::uint32_t const Node)
+{
+	// light sources only are picked together, and only with a light source
+	if ((m_selected < 0) || (false == light_of(Node).has_value()) || (false == light_of(static_cast<std::uint32_t>(m_selected)).has_value()))
+	{
+		select(Node);
+		return;
+	}
+	if (static_cast<std::int64_t>(Node) != m_selected)
+	{
+		if (std::erase(m_together, Node) == 0)
+		{
+			m_together.push_back(Node);
+		}
+		return;
+	}
+	// the one picked no longer: the first of the others takes its place
+	if (false == m_together.empty())
+	{
+		m_selected = m_together.front();
+		m_together.erase(m_together.begin());
+	}
+}
+
+void eu07m_model_panel::pickRange(std::vector<std::uint32_t> const &Listed, std::uint32_t const Node)
+{
+	auto const from{std::ranges::find(Listed, static_cast<std::uint32_t>(std::max<std::int64_t>(m_selected, 0)))};
+	auto const to{std::ranges::find(Listed, Node)};
+	if ((m_selected < 0) || (from == Listed.end()) || (to == Listed.end()))
+	{
+		select(Node);
+		return;
+	}
+	auto const first{std::min(from, to)};
+	auto const last{std::max(from, to)};
+	m_together.clear();
+	std::ranges::copy_if(std::ranges::subrange(first, last + 1), std::back_inserter(m_together), [this](std::uint32_t const Light) { return static_cast<std::int64_t>(Light) != m_selected; });
+}
+
+bool eu07m_model_panel::picked(std::uint32_t const Node) const
+{
+	return (m_selected == static_cast<std::int64_t>(Node)) || (std::ranges::find(m_together, Node) != m_together.end());
+}
+
+void eu07m_model_panel::lightsChanged(payload::light const &Before, payload::light const &After)
+{
+	for (auto const node : m_together)
+	{
+		auto const component{light_of(node)};
+		if ((false == component.has_value()) || (false == writable(node)))
+		{
+			continue;
+		}
+		auto const &record{m_model.components[*component]};
+		if (std::size_t{record.data_offset} + sizeof(payload::light) > m_model.component_data.size())
+		{
+			continue;
+		}
+		payload::light light;
+		std::memcpy(&light, m_model.component_data.data() + record.data_offset, sizeof(light));
+		copyLightChanges(Before, After, light);
+		std::memcpy(m_model.component_data.data() + record.data_offset, &light, sizeof(light));
+		show_change(*component);
+	}
+}
+
+bool eu07m_model_panel::PickTooForTest(std::string_view const Name)
+{
+	auto const nodes{eu07m::find_nodes(m_model, Name)};
+	if (nodes.empty())
+	{
+		return false;
+	}
+	pickToo(nodes.front());
+	return picked(nodes.front());
+}
+
+std::string eu07m_model_panel::LightsPickedForTest() const
+{
+	std::vector<std::uint32_t> nodes{m_together};
+	if (m_selected >= 0)
+	{
+		nodes.insert(nodes.begin(), static_cast<std::uint32_t>(m_selected));
+	}
+	std::string text;
+	for (auto const node : nodes)
+	{
+		auto const component{light_of(node)};
+		if (false == component.has_value())
+		{
+			continue;
+		}
+		payload::light light;
+		std::memcpy(&light, m_model.component_data.data() + m_model.components[*component].data_offset, sizeof(light));
+		text += std::format("{} {:.2f}; ", part_name(node), light.hotspot_power);
+	}
+	return text;
 }
 
 TSubModel *eu07m_model_panel::submodel(std::uint32_t const Node) const
@@ -2168,8 +2539,8 @@ std::optional<std::uint32_t> eu07m_model_panel::light_of(std::uint32_t const Nod
 
 std::string eu07m_model_panel::part_name(std::uint32_t const Node) const
 {
-	auto const name{m_model.string(m_model.nodes[Node].name)};
-	std::string own{name.empty() ? std::string{STR_C("(no name)")} : std::string{name}};
+	auto const name{nameOf(Node)};
+	std::string own{name.empty() ? std::string{STR_C("(no name)")} : name};
 	auto const *target{submodel(Node)};
 	if ((m_target.vehicle == nullptr) || (m_target.part != 0) || (target == nullptr))
 	{
@@ -2260,14 +2631,14 @@ void eu07m_model_panel::render_marks(glm::dmat4 const &Placement, bool const Cli
 			// the axis of a spot is the -z of its node
 			projection.line(drawlist, point_of(space, glm::dvec3{0.0}), point_of(space, glm::dvec3{0.0, 0.0, -0.6}), light_colour(light, 255), 2.f);
 		}
-		auto const picked{m_selected == static_cast<std::int64_t>(record.target)};
+		auto const marked{picked(record.target)};
 		drawlist->AddCircleFilled(centre, mark_radius, light_colour(light, 220));
-		drawlist->AddCircle(centre, mark_radius + 1.f, picked ? overlay_color::selected : IM_COL32(0, 0, 0, 200), 0, picked ? 3.f : 1.5f);
+		drawlist->AddCircle(centre, mark_radius + 1.f, marked ? overlay_color::selected : IM_COL32(0, 0, 0, 200), 0, marked ? 3.f : 1.5f);
 		auto const dx{mouse.x - centre.x};
 		auto const dy{mouse.y - centre.y};
 		if (Clicked && (dx * dx + dy * dy <= (mark_radius + 3.f) * (mark_radius + 3.f)))
 		{
-			select(record.target);
+			clicked(record.target);
 			m_scrolltoselected = true;
 			m_tookpress = true;
 		}
@@ -2371,6 +2742,8 @@ eu07m_model_panel::snapshot eu07m_model_panel::take(bool const Whole) const
 	result.component_data = m_model.component_data;
 	result.clips = m_model.clips;
 	result.pivots = pivotShift;
+	result.looks = looks;
+	result.names = names;
 	if (Whole)
 	{
 		result.whole = m_model;
@@ -2419,6 +2792,9 @@ void eu07m_model_panel::restore(snapshot const &Snapshot)
 		}
 	}
 	pivotShift = Snapshot.pivots;
+	restoreLooks(Snapshot.looks);
+	restoreNames(Snapshot.names);
+	typedFor = -1;
 }
 
 void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward)
@@ -2435,6 +2811,7 @@ void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward
 			return;
 		}
 		m_source->LinkEditorSubmodel(*Change.submodel, *Change.parent, Change.previous);
+		m_together.clear();
 		m_submodels.insert(m_submodels.begin() + Change.index, Change.submodel);
 		m_boxes.insert(m_boxes.begin() + Change.index, node_box(m_model, Change.index));
 		// the part back is picked again, as it was when it was taken out
@@ -2448,6 +2825,7 @@ void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward
 	m_source->UnlinkEditorSubmodel(*Change.submodel);
 	m_submodels.erase(m_submodels.begin() + Change.index);
 	m_boxes.erase(m_boxes.begin() + Change.index);
+	m_together.clear();
 	if (m_selected == static_cast<std::int64_t>(Change.index))
 	{
 		m_selected = -1;
@@ -2515,6 +2893,7 @@ void eu07m_model_panel::settled()
 	{
 		m_selected = -1;
 	}
+	std::erase_if(m_together, [this](std::uint32_t const Node) { return Node >= m_model.nodes.size(); });
 	if (auto const part{std::exchange(m_pick_after, std::nullopt)}; part && (*part < m_model.nodes.size()))
 	{
 		select(*part);
@@ -2681,6 +3060,7 @@ bool eu07m_model_panel::remove_selected()
 	push_change(std::move(before));
 	m_before = take(false);
 	m_selected = -1;
+	m_together.clear();
 	m_message = light ? std::vformat(STR("Removed the light {}. Ctrl+Z brings it back"), std::make_format_args(name))
 	                  : std::vformat(STR("Removed {}. Ctrl+Z brings it back"), std::make_format_args(name));
 	return true;
@@ -2839,7 +3219,7 @@ bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<std::vec
 	auto const lit{false == same_light(light, link.light)};
 	auto const pivot{shift_of(pivotShift, m_submodels[Node]) - shift_of(savedPivots, m_submodels[Node])};
 	auto const pivoted{glm::length(pivot) > 0.f};
-	if ((false == moved) && (false == ranged) && (false == lit) && (false == pivoted))
+	if ((false == moved) && (false == ranged) && (false == lit) && (false == pivoted) && (false == textChanged(Node)))
 	{
 		return true;
 	}
@@ -2879,6 +3259,7 @@ bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<std::vec
 		auto const turn{link.turnsChildren ? t3d_edit::AxesTurn() : glm::mat4{1.f}};
 		std::ranges::move(t3d_edit::PositionEdits(record, glm::vec3{turn * glm::vec4{-pivot, 0.f}}), std::back_inserter(changes));
 	}
+	lookEdits(Node, record, file.submodels, *link.record, changes);
 	return true;
 }
 
@@ -3442,7 +3823,12 @@ void eu07m_model_panel::renderLamps()
 		return;
 	}
 	ImGui::SeparatorText(STR_C("Lamps of the model"));
-	ImGui::TextWrapped("%s", STR_C("The parts lit and dark (Light_On## and Light_Off##), as the scenery sets them at the start and the events change them. A state picked here is shown only, till it's made the default of the model in the scenery."));
+	ImGui::SameLine();
+	ImGui::TextDisabled("(?)");
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("The parts lit and dark (Light_On## and Light_Off##), as the scenery sets them at the start and the events change them. A state picked here is shown only, till it's made the default of the model in the scenery."));
+	}
 	for (int idx = 0; idx < instance->iNumLights; ++idx)
 	{
 		ImGui::PushID(idx);
@@ -3461,10 +3847,20 @@ void eu07m_model_panel::renderLamps()
 		}
 		ImGui::PopID();
 	}
-	if (lampDefaults.empty())
+	if ((false == lampDefaults.empty()) && ImGui::Button(STR_C("As in the scenery")))
+	{
+		restoreLamps();
+	}
+}
+
+void eu07m_model_panel::renderLampDefault()
+{
+	auto *const instance{m_target.instance};
+	if ((instance == nullptr) || lampDefaults.empty())
 	{
 		return;
 	}
+	ImGui::SeparatorText(STR_C("Lamps of the model"));
 	if (ImGui::Button(STR_C("Make it the default")) && (set_default_lamps != nullptr) && set_default_lamps(*instance, lampDefaults))
 	{
 		lampDefaults.clear();
@@ -3473,10 +3869,302 @@ void eu07m_model_panel::renderLamps()
 	{
 		ImGui::SetTooltip("%s", STR_C("The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"));
 	}
-	ImGui::SameLine();
-	if (ImGui::Button(STR_C("As in the scenery")))
+}
+
+t3d_edit::Submodel const *eu07m_model_panel::t3dRecord(std::uint32_t const Node) const
+{
+	if (Node >= m_submodels.size())
 	{
-		restoreLamps();
+		return nullptr;
+	}
+	auto const found{t3dLinks.find(m_submodels[Node])};
+	if ((found == t3dLinks.end()) || (false == found->second.record.has_value()))
+	{
+		return nullptr;
+	}
+	return &t3dFiles[found->second.file].text.submodels[*found->second.record];
+}
+
+std::optional<t3d_edit::Look> eu07m_model_panel::lookOf(std::uint32_t const Node) const
+{
+	auto const *record{t3dRecord(Node)};
+	if ((record == nullptr) || (false == record->looked))
+	{
+		return std::nullopt;
+	}
+	if (auto const found{looks.find(m_submodels[Node])}; found != looks.end())
+	{
+		return found->second;
+	}
+	return record->look;
+}
+
+std::string eu07m_model_panel::nameOf(std::uint32_t const Node) const
+{
+	if (Node < m_submodels.size())
+	{
+		if (auto const found{names.find(m_submodels[Node])}; found != names.end())
+		{
+			return found->second;
+		}
+	}
+	return std::string{m_model.string(m_model.nodes[Node].name)};
+}
+
+void eu07m_model_panel::syncTyped(std::uint32_t const Index)
+{
+	if (typedFor == static_cast<std::int64_t>(Index))
+	{
+		return;
+	}
+	typedFor = Index;
+	typedName = nameOf(Index);
+	auto const look{lookOf(Index)};
+	typedMap = look.has_value() ? look->map : std::string{};
+}
+
+void eu07m_model_panel::renderName(std::uint32_t const Index)
+{
+	if (t3dRecord(Index) == nullptr)
+	{
+		return;
+	}
+	std::array<char, 128> buffer{};
+	std::memcpy(buffer.data(), typedName.data(), std::min(typedName.size(), buffer.size() - 1));
+	if (ImGui::InputText(STR_C("Name"), buffer.data(), buffer.size()))
+	{
+		typedName = buffer.data();
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("One word. The scenery, the .mmd of a vehicle and the events find the part by its name: rename it there too. Enter renames it"));
+	}
+	if (ImGui::IsItemDeactivatedAfterEdit() && (false == renameNode(Index, typedName)))
+	{
+		typedName = nameOf(Index);
+	}
+}
+
+bool eu07m_model_panel::renameNode(std::uint32_t const Node, std::string const &Name)
+{
+	auto *const part{submodel(Node)};
+	if ((part == nullptr) || (m_source == nullptr) || (Name == nameOf(Node)))
+	{
+		return false;
+	}
+	auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (nameOf(Other) == Name); })};
+	if (taken || (false == t3d_edit::Writable(Name)))
+	{
+		m_message = STR("A name is one word with no spaces, and no other part of the model has it");
+		return false;
+	}
+	changed();
+	names[part] = Name;
+	m_source->SetEditorName(*part, Name);
+	return true;
+}
+
+bool eu07m_model_panel::editMap(t3d_edit::Look &Look)
+{
+	std::array<char, 256> buffer{};
+	std::memcpy(buffer.data(), typedMap.data(), std::min(typedMap.size(), buffer.size() - 1));
+	if (ImGui::InputText(STR_C("Texture"), buffer.data(), buffer.size()))
+	{
+		typedMap = buffer.data();
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("The texture or the .mat of the part, from the folder of the textures, as the file writes it. Enter puts it on"));
+	}
+	auto changes{false};
+	if (ImGui::IsItemDeactivatedAfterEdit())
+	{
+		if (t3d_edit::Writable(typedMap))
+		{
+			Look.map = typedMap;
+			changes = true;
+		}
+		else
+		{
+			typedMap = Look.map;
+		}
+	}
+	// no texture, or one of the skins the scenery node gives
+	std::array<char const *, 5> constexpr written{"none", "-1", "-2", "-3", "-4"};
+	std::array const labels{STR_C("No texture"), STR_C("Skin 1"), STR_C("Skin 2"), STR_C("Skin 3"), STR_C("Skin 4")};
+	auto const current{std::ranges::find_if(written, [&Look](char const *Written) { return Look.map == Written; })};
+	auto const chosen{static_cast<std::size_t>(current - written.begin())};
+	if (auto const clicked{choice_buttons("##skin", chosen, labels)}; clicked && (*clicked != chosen))
+	{
+		Look.map = written[*clicked];
+		typedMap = Look.map;
+		changes = true;
+	}
+	return changes;
+}
+
+void eu07m_model_panel::renderLook(std::uint32_t const Index)
+{
+	auto const *record{t3dRecord(Index)};
+	auto const current{lookOf(Index)};
+	auto *const part{submodel(Index)};
+	if ((record == nullptr) || (false == current.has_value()) || (part == nullptr) || (m_source == nullptr) || (record->map.end <= record->map.begin))
+	{
+		return;
+	}
+	ImGui::SeparatorText(STR_C("Look of the part"));
+	auto look{*current};
+	auto changes{editMap(look)};
+	changes |= edit_colours(look);
+	changes |= edit_glow(look);
+	changes |= edit_opacity(look);
+	changes |= edit_anim(look, record->animSpan.end > record->animSpan.begin);
+	if (false == changes)
+	{
+		return;
+	}
+	changed();
+	looks[part] = look;
+	showLook(*part, look, *current);
+}
+
+void eu07m_model_panel::showLook(TSubModel &Part, t3d_edit::Look const &Look, t3d_edit::Look const &Before) const
+{
+	auto const newmap{Look.map != Before.map};
+	auto const kept{Global.asCurrentTexturePath};
+	if (newmap)
+	{
+		// the folder of the textures of the model, as the game sets it for its loading: that of the vehicle, or the folder of the
+		// model under that of the textures
+		if (m_target.vehicle != nullptr)
+		{
+			Global.asCurrentTexturePath = m_target.vehicle->asBaseDir;
+		}
+		else
+		{
+			auto name{m_source->NameGet()};
+			if (name.starts_with(paths::models))
+			{
+				name.erase(0, std::string_view{paths::models}.size());
+			}
+			Global.asCurrentTexturePath = std::string{paths::textures} + name.substr(0, name.rfind('/') + 1);
+		}
+	}
+	m_source->SetEditorLook(Part, Look, newmap);
+	Global.asCurrentTexturePath = kept;
+}
+
+std::optional<std::string> eu07m_model_panel::LookSelectedForTest(std::string_view const Field, std::string const &Value)
+{
+	if ((m_selected < 0) || (m_selected >= static_cast<std::int64_t>(m_submodels.size())))
+	{
+		return std::nullopt;
+	}
+	auto const index{static_cast<std::uint32_t>(m_selected)};
+	if (Field == "name")
+	{
+		renameNode(index, Value);
+		return nameOf(index);
+	}
+	auto look{lookOf(index)};
+	auto *const part{submodel(index)};
+	if ((false == look.has_value()) || (part == nullptr) || (m_source == nullptr))
+	{
+		return std::nullopt;
+	}
+	auto const before{*look};
+	if (Field == "map")
+	{
+		look->map = Value;
+	}
+	else if (Field == "diffuse")
+	{
+		std::istringstream colour{Value};
+		colour >> look->diffuse.r >> look->diffuse.g >> look->diffuse.b;
+	}
+	else if (Field == "glow")
+	{
+		look->selfIllum = Value;
+	}
+	else if (Field == "opacity")
+	{
+		look->opacity = std::stof(Value);
+	}
+	else if (Field == "anim")
+	{
+		look->anim = Value;
+	}
+	changed();
+	looks[part] = *look;
+	showLook(*part, *look, before);
+	return std::format("map {} diffuse {:.2f} {:.2f} {:.2f} glow {} opacity {} anim {} light {:.2f} flags {:#x}", look->map, look->diffuse.r, look->diffuse.g, look->diffuse.b, look->selfIllum, look->opacity, look->anim,
+	                   part->fLight, part->iFlags & 0x403Fu);
+}
+
+void eu07m_model_panel::restoreLooks(std::unordered_map<TSubModel const *, t3d_edit::Look> const &Wanted)
+{
+	for (std::uint32_t idx = 0; idx < m_submodels.size(); ++idx)
+	{
+		auto *const part{m_submodels[idx]};
+		auto const now{looks.find(part)};
+		auto const then{Wanted.find(part)};
+		auto const *record{t3dRecord(idx)};
+		if (((now == looks.end()) && (then == Wanted.end())) || (record == nullptr) || (m_source == nullptr))
+		{
+			continue;
+		}
+		auto const &had{now != looks.end() ? now->second : record->look};
+		if (auto const &back{then != Wanted.end() ? then->second : record->look}; had != back)
+		{
+			showLook(*part, back, had);
+		}
+	}
+	looks = Wanted;
+}
+
+void eu07m_model_panel::restoreNames(std::unordered_map<TSubModel const *, std::string> const &Wanted)
+{
+	for (std::uint32_t idx = 0; idx < m_submodels.size(); ++idx)
+	{
+		auto *const part{m_submodels[idx]};
+		auto const now{names.find(part)};
+		auto const then{Wanted.find(part)};
+		if (((now == names.end()) && (then == Wanted.end())) || (m_source == nullptr))
+		{
+			continue;
+		}
+		auto const original{std::string{m_model.string(m_model.nodes[idx].name)}};
+		auto const &had{now != names.end() ? now->second : original};
+		if (auto const &back{then != Wanted.end() ? then->second : original}; had != back)
+		{
+			m_source->SetEditorName(*part, back);
+		}
+	}
+	names = Wanted;
+}
+
+bool eu07m_model_panel::textChanged(std::uint32_t const Node) const
+{
+	auto const *record{t3dRecord(Node)};
+	if (record == nullptr)
+	{
+		return false;
+	}
+	auto const look{looks.find(m_submodels[Node])};
+	auto const name{names.find(m_submodels[Node])};
+	return ((look != looks.end()) && (look->second != record->look)) || ((name != names.end()) && (name->second != record->name));
+}
+
+void eu07m_model_panel::lookEdits(std::uint32_t const Node, t3d_edit::Submodel const &Record, std::vector<t3d_edit::Submodel> const &Records, std::size_t const RecordIndex,
+                                  std::vector<t3d_edit::Edit> &Changes) const
+{
+	if (auto const look{looks.find(m_submodels[Node])}; look != looks.end())
+	{
+		std::ranges::move(t3d_edit::LookEdits(Record, look->second), std::back_inserter(Changes));
+	}
+	if (auto const name{names.find(m_submodels[Node])}; name != names.end())
+	{
+		std::ranges::move(t3d_edit::RenameEdits(Records, RecordIndex, name->second), std::back_inserter(Changes));
 	}
 }
 

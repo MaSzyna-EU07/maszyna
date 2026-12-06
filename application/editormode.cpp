@@ -569,7 +569,8 @@ editor_mode::editor_mode() {
 	ui()->set_workspace_options(editor_ui::workspace::roads, [this]() { render_road_tool_options(); }, [this]() { render_road_selection(); });
 	ui()->set_workspace_options(editor_ui::workspace::terrain, [this]() { render_terrain_tool_options(); });
 	ui()->set_workspace_bank(editor_ui::workspace::terrain, [this]() { render_texture_browser(); }, STR("Textures"));
-	ui()->set_workspace_options(editor_ui::workspace::models, [this]() { ui()->model_panel().render_tools(); }, [this]() { ui()->model_panel().render_selection(); });
+	// the models have no tool options of their own: the model, its parts and their settings are all in the inspector
+	ui()->set_workspace_options(editor_ui::workspace::models, {}, [this]() { ui()->model_panel().render_selection(); });
 	ui()->set_workspace_bank(editor_ui::workspace::models, [this]() { ui()->model_panel().render_bank(); }, STR("Model"));
 	ui()->set_edit_model([this]() { choose_work_area(work_area::models); });
 	ui()->model_panel().place_model = [this](std::string const &File) { place_model_file(File); };

@@ -17751,3 +17751,135 @@ msgstr "Tych lamp nie można ustawić jako domyślnych dla tego modelu: pochodzi
 
 msgid "The model starts with these lamps in the scenery now; Ctrl+Z takes it back"
 msgstr "Model zaczyna teraz w scenerii z tymi lampami; Ctrl+Z to cofa"
+
+msgid "The colour the texture is multiplied by; with no texture the colour of the part (Diffuse)"
+msgstr "Kolor, przez który mnożona jest tekstura; bez tekstury kolor części (Diffuse)"
+
+msgid "Colour in the shade"
+msgstr "Kolor w cieniu"
+
+msgid "Shine"
+msgstr "Połysk"
+
+msgid "Glow"
+msgstr "Świecenie"
+
+msgid "Never glows"
+msgstr "Nie świeci"
+
+msgid "Always glows"
+msgstr "Zawsze świeci"
+
+msgid "Glows in the dark"
+msgstr "Świeci po zmroku"
+
+msgid "Glows below the light of"
+msgstr "Świeci poniżej jasności"
+
+msgid "The light of the day below which the part glows: 0 the darkest night, 1 the full day"
+msgstr "Jasność dnia, poniżej której część świeci: 0 to najciemniejsza noc, 1 pełny dzień"
+
+msgid "Opaque"
+msgstr "Nieprzezroczysta"
+
+msgid "Glass"
+msgstr "Szyba"
+
+msgid "A glass is drawn after the opaque parts, through the transparent places of its texture"
+msgstr "Szyba rysuje się po częściach nieprzezroczystych, prześwitując w przezroczystych miejscach tekstury"
+
+msgid "Doesn't move by itself"
+msgstr "Nie rusza się sama"
+
+msgid "Hand of the seconds"
+msgstr "Wskazówka sekundowa"
+
+msgid "Hand of the seconds, jumping"
+msgstr "Wskazówka sekundowa, skokowa"
+
+msgid "Hand of the minutes"
+msgstr "Wskazówka minutowa"
+
+msgid "Hand of the minutes, jumping"
+msgstr "Wskazówka minutowa, skokowa"
+
+msgid "Hand of the hours"
+msgstr "Wskazówka godzinowa"
+
+msgid "Hand of the hours, jumping"
+msgstr "Wskazówka godzinowa, skokowa"
+
+msgid "Hand of the hours, once a day"
+msgstr "Wskazówka godzinowa, obrót na dobę"
+
+msgid "Hand of the hours, once a day, jumping"
+msgstr "Wskazówka godzinowa, obrót na dobę, skokowa"
+
+msgid "Turns to the camera"
+msgstr "Obraca się do kamery"
+
+msgid "Sways in the wind"
+msgstr "Kołysze się na wietrze"
+
+msgid "Sky"
+msgstr "Niebo"
+
+msgid "Counter of digits"
+msgstr "Licznik cyfrowy"
+
+msgid "Clock of digits"
+msgstr "Zegar cyfrowy"
+
+msgid "Motion of its own"
+msgstr "Ruch własny"
+
+msgid "The file has no Anim: line for this part"
+msgstr "Plik nie ma linii Anim: dla tej części"
+
+msgid "One word. The scenery, the .mmd of a vehicle and the events find the part by its name: rename it there too. Enter renames it"
+msgstr "Jedno słowo. Sceneria, .mmd pojazdu i zdarzenia znajdują część po nazwie: zmień ją też tam. Enter zmienia nazwę"
+
+msgid "A name is one word with no spaces, and no other part of the model has it"
+msgstr "Nazwa to jedno słowo bez spacji, której nie ma żadna inna część modelu"
+
+msgid "The texture or the .mat of the part, from the folder of the textures, as the file writes it. Enter puts it on"
+msgstr "Tekstura albo .mat części, z folderu tekstur, tak jak zapisuje ją plik. Enter ją zakłada"
+
+msgid "Skin 1"
+msgstr "Skóra 1"
+
+msgid "Skin 2"
+msgstr "Skóra 2"
+
+msgid "Skin 3"
+msgstr "Skóra 3"
+
+msgid "Skin 4"
+msgstr "Skóra 4"
+
+msgid "Look of the part"
+msgstr "Wygląd części"
+
+msgid "The parts of a vehicle are held on its body: pick Body above."
+msgstr "Części pojazdu ustawia się na nadwoziu: wybierz wyżej Pudło."
+
+msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list below."
+msgstr "Brak modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy na dole."
+
+msgid "Preview, not saved"
+msgstr "Podgląd, nie zapisuje się"
+
+msgid "Changes, written by Save"
+msgstr "Zmiany, zapisuje je Zapisz zmiany"
+
+msgid "Click a part of the model in the view, or pick one in the list above, to change it here."
+msgstr "Kliknij część modelu w widoku albo wybierz ją z listy wyżej, żeby ją tu zmienić."
+
+msgid "Ctrl+click picks another light source too, or no longer; Shift+click in the list picks all from the one picked to the one clicked. What is changed then is changed in all the lights picked."
+msgstr "Ctrl+klik dobiera kolejne źródło światła albo je odznacza; Shift+klik na liście zaznacza wszystkie od wybranego do klikniętego. Każda zmiana trafia wtedy do wszystkich zaznaczonych świateł."
+
+msgid "{} light sources"
+msgstr "Źródła światła: {}"
+
+msgid "Changes go to all of them; the values shown are of the first one"
+msgstr "Zmiany trafiają do wszystkich; widoczne wartości są z pierwszego"

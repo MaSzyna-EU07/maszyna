@@ -147,8 +147,10 @@ class submodel_reader
 			return false;
 		}
 		m_result.parent = m_tokens[1].text;
+		m_result.parentSpan = m_tokens[1].span;
 		m_result.type = lowered(m_tokens[3].text);
 		m_result.name = m_tokens[5].text;
+		m_result.nameSpan = m_tokens[5].span;
 		m_result.light = (m_result.type == "freespotlight");
 		skip(6);
 		// the token after the name is taken whatever it is; the value follows when it's anim:
@@ -158,37 +160,90 @@ class submodel_reader
 		}
 		if (is(take(), "anim:") && has(1))
 		{
-			m_result.animated = (lowered(take().text) != "false");
+			auto const &value{take()};
+			m_result.animated = (lowered(value.text) != "false");
+			m_result.animSpan = value.span;
+			m_result.look.anim = value.text;
 		}
 		return true;
 	}
 
-	bool colours()
+	// a key and the three values of a colour
+	bool colour(std::array<Span, 3> &Spans, glm::vec3 &Colour)
 	{
-		auto const mesh{(m_result.type == "mesh") || (m_result.type == "point")};
-		// the ambient colour, then the diffuse one: a key and three values each; the specular one, then the self-illumination
-		if (mesh)
-		{
-			skip(4);
-		}
 		if (false == has(4))
 		{
 			return false;
 		}
 		skip(1);
-		for (int idx = 0; idx < 3; ++idx)
+		for (std::size_t idx = 0; idx < 3; ++idx)
 		{
 			auto const &token{take()};
-			m_result.diffuse[static_cast<std::size_t>(idx)] = token.span;
-			m_result.settings.colour[idx] = number_of(token.text).value_or(0.f) / 255.f;
+			Spans[idx] = token.span;
+			Colour[static_cast<int>(idx)] = number_of(token.text).value_or(0.f) / 255.f;
 		}
-		skip(mesh ? 6 : 2);
-		if (mesh)
+		return true;
+	}
+
+	// a key and its value
+	Token const *keyed()
+	{
+		if (false == has(2))
 		{
-			// wire, wire size, opacity, and the map
-			skip(8);
+			return nullptr;
 		}
-		return has(0);
+		skip(1);
+		return &take();
+	}
+
+	bool colours()
+	{
+		auto const mesh{(m_result.type == "mesh") || (m_result.type == "point")};
+		auto &look{m_result.look};
+		// the ambient colour, then the diffuse one, the specular one, then the self-illumination
+		if (mesh && (false == colour(m_result.ambient, look.ambient)))
+		{
+			return false;
+		}
+		if (false == colour(m_result.diffuse, look.diffuse))
+		{
+			return false;
+		}
+		m_result.settings.colour = look.diffuse;
+		if (mesh && (false == colour(m_result.specular, look.specular)))
+		{
+			return false;
+		}
+		auto const *selfillum{keyed()};
+		if (selfillum == nullptr)
+		{
+			return false;
+		}
+		m_result.selfIllum = selfillum->span;
+		look.selfIllum = selfillum->text;
+		if (false == mesh)
+		{
+			m_result.looked = true;
+			return true;
+		}
+		// wire and wire size, then the opacity and the map
+		if (false == has(4))
+		{
+			return false;
+		}
+		skip(4);
+		auto const *opacity{keyed()};
+		auto const *map{keyed()};
+		if ((opacity == nullptr) || (map == nullptr))
+		{
+			return false;
+		}
+		m_result.opacity = opacity->span;
+		look.opacity = number_of(opacity->text).value_or(100.f);
+		m_result.map = map->span;
+		look.map = map->text;
+		m_result.looked = true;
+		return true;
 	}
 
 	bool light()
@@ -692,6 +747,98 @@ std::vector<Edit> LightEdits(Submodel const &Record, Light const &Settings, std:
 		edits.push_back({Record.options, options_text(Settings, Record.present, Newline)});
 	}
 	return edits;
+}
+
+namespace
+{
+
+void colour_edits(std::array<Span, 3> const &Spans, glm::vec3 const &Had, glm::vec3 const &Wanted, std::vector<Edit> &Edits)
+{
+	for (std::size_t idx = 0; idx < 3; ++idx)
+	{
+		auto const axis{static_cast<int>(idx)};
+		if (differs(Had[axis], Wanted[axis], 1e-4f))
+		{
+			Edits.push_back({Spans[idx], short_number(Wanted[axis] * 255.0)});
+		}
+	}
+}
+
+} // namespace
+
+std::vector<Edit> LookEdits(Submodel const &Record, Look const &Wanted)
+{
+	std::vector<Edit> edits;
+	if (false == Record.looked)
+	{
+		return edits;
+	}
+	auto const &had{Record.look};
+	auto const mesh{Record.map.end > Record.map.begin};
+	if (mesh)
+	{
+		colour_edits(Record.ambient, had.ambient, Wanted.ambient, edits);
+	}
+	colour_edits(Record.diffuse, had.diffuse, Wanted.diffuse, edits);
+	if (mesh)
+	{
+		colour_edits(Record.specular, had.specular, Wanted.specular, edits);
+	}
+	if ((Wanted.selfIllum != had.selfIllum) && Writable(Wanted.selfIllum))
+	{
+		edits.push_back({Record.selfIllum, Wanted.selfIllum});
+	}
+	if (mesh && differs(Wanted.opacity, had.opacity, 1e-3f))
+	{
+		edits.push_back({Record.opacity, short_number(Wanted.opacity)});
+	}
+	if (mesh && (Wanted.map != had.map) && Writable(Wanted.map))
+	{
+		edits.push_back({Record.map, Wanted.map});
+	}
+	if ((Record.animSpan.end > Record.animSpan.begin) && (Wanted.anim != had.anim) && Writable(Wanted.anim))
+	{
+		edits.push_back({Record.animSpan, Wanted.anim});
+	}
+	return edits;
+}
+
+std::vector<Edit> RenameEdits(std::vector<Submodel> const &Records, std::size_t const Record, std::string_view const Name)
+{
+	std::vector<Edit> edits;
+	if ((Record >= Records.size()) || (false == Writable(Name)) || (Records[Record].name == Name))
+	{
+		return edits;
+	}
+	auto const &old{Records[Record].name};
+	edits.push_back({Records[Record].nameSpan, std::string{Name}});
+	for (auto const &record : Records)
+	{
+		if (record.parent == old)
+		{
+			edits.push_back({record.parentSpan, std::string{Name}});
+		}
+	}
+	return edits;
+}
+
+bool Writable(std::string_view const Token)
+{
+	return (false == Token.empty()) && (Token.find_first_of(" \t\r\n\"';") == std::string_view::npos) && (Token.find("//") == std::string_view::npos) &&
+	       (Token.find("/*") == std::string_view::npos);
+}
+
+float LightLevel(std::string_view const SelfIllum)
+{
+	if (SelfIllum == "true")
+	{
+		return 2.f;
+	}
+	if (SelfIllum == "false")
+	{
+		return -1.f;
+	}
+	return number_of(SelfIllum).value_or(-1.f);
 }
 
 std::vector<Edit> RangeEdits(Submodel const &Record, float const MinSq, float const MaxSq)

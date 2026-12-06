@@ -318,34 +318,8 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (type != "false")
 		{
 			iFlags |= 0x4000; // jak animacja, to trzeba przechowywać macierz zawsze
-			if (type == "seconds_jump")
-				b_Anim = b_aAnim = TAnimType::at_SecondsJump; // sekundy z przeskokiem
-			else if (type == "minutes_jump")
-				b_Anim = b_aAnim = TAnimType::at_MinutesJump; // minuty z przeskokiem
-			else if (type == "hours_jump")
-				b_Anim = b_aAnim = TAnimType::at_HoursJump; // godziny z przeskokiem
-			else if (type == "hours24_jump")
-				b_Anim = b_aAnim = TAnimType::at_Hours24Jump; // godziny z przeskokiem
-			else if (type == "seconds")
-				b_Anim = b_aAnim = TAnimType::at_Seconds; // minuty płynnie
-			else if (type == "minutes")
-				b_Anim = b_aAnim = TAnimType::at_Minutes; // minuty płynnie
-			else if (type == "hours")
-				b_Anim = b_aAnim = TAnimType::at_Hours; // godziny płynnie
-			else if (type == "hours24")
-				b_Anim = b_aAnim = TAnimType::at_Hours24; // godziny płynnie
-			else if (type == "billboard")
-				b_Anim = b_aAnim = TAnimType::at_Billboard; // obrót w pionie do kamery
-			else if (type == "wind")
-				b_Anim = b_aAnim = TAnimType::at_Wind; // ruch pod wpływem wiatru
-			else if (type == "sky")
-				b_Anim = b_aAnim = TAnimType::at_Sky; // aniamacja nieba
-			else if (type == "digital")
-				b_Anim = b_aAnim = TAnimType::at_Digital; // licznik mechaniczny
-			else if (type == "digiclk")
-				b_Anim = b_aAnim = TAnimType::at_DigiClk; // zegar cyfrowy
-			else
-				b_Anim = b_aAnim = TAnimType::at_Undefined; // nieznana forma animacji
+			b_aAnim = AnimTypeOf(type);
+			b_Anim = b_aAnim;
 		}
 	}
 	if (eType < TP_ROTATOR)
@@ -1100,6 +1074,38 @@ void TSubModel::find_smoke_sources(nameoffset_sequence &Sourcelist) const
 	{
 		Child->find_smoke_sources(Sourcelist);
 	}
+}
+
+TAnimType AnimTypeOf(std::string_view const Type)
+{
+	using enum TAnimType;
+	if (Type == "seconds_jump")
+		return at_SecondsJump; // sekundy z przeskokiem
+	if (Type == "minutes_jump")
+		return at_MinutesJump; // minuty z przeskokiem
+	if (Type == "hours_jump")
+		return at_HoursJump; // godziny z przeskokiem
+	if (Type == "hours24_jump")
+		return at_Hours24Jump; // godziny z przeskokiem
+	if (Type == "seconds")
+		return at_Seconds; // minuty płynnie
+	if (Type == "minutes")
+		return at_Minutes; // minuty płynnie
+	if (Type == "hours")
+		return at_Hours; // godziny płynnie
+	if (Type == "hours24")
+		return at_Hours24; // godziny płynnie
+	if (Type == "billboard")
+		return at_Billboard; // obrót w pionie do kamery
+	if (Type == "wind")
+		return at_Wind; // ruch pod wpływem wiatru
+	if (Type == "sky")
+		return at_Sky; // aniamacja nieba
+	if (Type == "digital")
+		return at_Digital; // licznik mechaniczny
+	if (Type == "digiclk")
+		return at_DigiClk; // zegar cyfrowy
+	return at_Undefined; // nieznana forma animacji
 }
 
 uint32_t TSubModel::FlagsCheck()

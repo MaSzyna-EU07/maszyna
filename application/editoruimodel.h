@@ -63,7 +63,6 @@ class eu07m_model_panel
 	// what is edited, and the vehicles to pick from: in the window of the node bank
 	void render_bank();
 	// the page of the tool chosen: in the tool options window
-	void render_tools();
 	// the settings of the part picked: in the inspector
 	void render_selection();
 	// the left button in the 3d view came down on Picked (none: nothing of the scenery, or a vehicle). true when the press picked a
@@ -121,6 +120,10 @@ class eu07m_model_panel
 	bool took_press() const { return m_tookpress; }
 	// picks the first node of the name in the model shown; false when it has none (the self-test of the editor)
 	bool select_node(std::string_view Name);
+	// the first node of the name picked too, as a Ctrl+click picks it; false when it isn't picked then (the self-test of the editor)
+	bool PickTooForTest(std::string_view Name);
+	// the light sources picked, each with its name and brightness (the self-test of the editor)
+	std::string LightsPickedForTest() const;
 	// a light added in the middle of the part picked, as a click there adds it (the self-test of the editor)
 	bool add_test_light(bool Spot);
 	// the vehicle of the name picked, its body (0) or its cab (1), as a click in the list picks it (the self-test of the editor)
@@ -140,6 +143,9 @@ class eu07m_model_panel
 	// the part picked, or the part above it which moves, shown moved by Value (degrees, or metres when it slides), as a drag in the
 	// view moves it; the name of the part moved, none when it doesn't move in the game (the self-test of the editor)
 	std::optional<std::string> PoseSelectedForTest(float Value);
+	// the look of the part picked changed as in the inspector: map, diffuse r g b (0..1), glow, opacity, anim or name with its value;
+	// the look as it is then as text, none when the part has no look to change (the self-test of the editor)
+	std::optional<std::string> LookSelectedForTest(std::string_view Field, std::string const &Value);
 	// a state of a lamp of the scenery model shown picked as in the list of its lamps; false when there's no such lamp, and the
 	// states and the brightness of its lamps now, as text (the self-test of the editor)
 	bool SetLampForTest(int Lamp, float State);
@@ -222,6 +228,8 @@ class eu07m_model_panel
 		std::optional<eu07m::model> whole;
 		tree_change change;
 		std::unordered_map<TSubModel const *, glm::vec3> pivots; // see pivotShift
+		std::unordered_map<TSubModel const *, t3d_edit::Look> looks; // see looks
+		std::unordered_map<TSubModel const *, std::string> names; // see names
 	};
 
 	target wanted(scene::basic_node *Selected) const;
@@ -267,7 +275,15 @@ class eu07m_model_panel
 	// the models of the folder of the models to put in the scenery
 	void render_insert();
 	void render_header();
-	void render_guide() const;
+	// the list of the tool picked in the toolbar: the lights, the parts of the vehicle, or all the parts
+	void renderList();
+	// what is only shown (the lamps, the parts of the vehicle held, how the part moves) apart from what Save writes
+	// what the part picked is, and the button taking the camera to it
+	void renderKind(std::uint32_t Index) const;
+	void renderPreview(std::optional<std::uint32_t> Picked);
+	void renderChanges(std::optional<std::uint32_t> Picked);
+	void renderHolds(TSubModel const &Target);
+	void renderLampDefault();
 	void render_lights_page();
 	void render_parts_page() const;
 	void render_elements_page();
@@ -278,6 +294,29 @@ class eu07m_model_panel
 	void renderPivot(std::uint32_t Index);
 	// the lamps of the scenery model (its numbered lights): the state of each shown, and made the default of its node
 	void renderLamps();
+	// the record of the part in the text of its file; none when no file read has it alone
+	t3d_edit::Submodel const *t3dRecord(std::uint32_t Node) const;
+	// the look of the part as it is now, changed here or as its file has it; none when it isn't written alone in a file
+	std::optional<t3d_edit::Look> lookOf(std::uint32_t Node) const;
+	// the name of the part as it is now, changed here or as the model has it
+	std::string nameOf(std::uint32_t Node) const;
+	// the name and the look of the part picked, changed in the inspector and shown on the model the game has
+	void renderName(std::uint32_t Index);
+	void renderLook(std::uint32_t Index);
+	bool renameNode(std::uint32_t Node, std::string const &Name);
+	bool editMap(t3d_edit::Look &Look);
+	// the text typed for the name and the map of the part picked, taken anew from it when another one is picked
+	void syncTyped(std::uint32_t Index);
+	// the looks and the names of the parts as the snapshot has them, shown on the model the game has
+	void restoreLooks(std::unordered_map<TSubModel const *, t3d_edit::Look> const &Wanted);
+	void restoreNames(std::unordered_map<TSubModel const *, std::string> const &Wanted);
+	// the look and the name changed of the node written as edits of the text of its file
+	void lookEdits(std::uint32_t Node, t3d_edit::Submodel const &Record, std::vector<t3d_edit::Submodel> const &Records, std::size_t RecordIndex,
+	               std::vector<t3d_edit::Edit> &Changes) const;
+	bool textChanged(std::uint32_t Node) const;
+	// the look shown on the part of the model the game has; a map other than Before is looked for where the game looks for the
+	// textures of the model
+	void showLook(TSubModel &Part, t3d_edit::Look const &Look, t3d_edit::Look const &Before) const;
 	// the lamps shown as they were before a state was picked here
 	void restoreLamps();
 	// the state of the lamp of the scenery model shown, picked: shown at once, the states before kept till it's made the default
@@ -300,6 +339,15 @@ class eu07m_model_panel
 	void render_marks(glm::dmat4 const &Placement, bool Clicked);
 	void render_gizmo(glm::dmat4 const &Placement, glm::dvec3 const &Camera);
 	void select(std::uint32_t Node);
+	// a click on a node: with Ctrl a light source is picked too, or no longer, beside the one picked
+	void clicked(std::uint32_t Node);
+	void pickToo(std::uint32_t Node);
+	// the light sources of the list from the one picked to the one clicked picked too, as Shift+click picks them
+	void pickRange(std::vector<std::uint32_t> const &Listed, std::uint32_t Node);
+	// the node picked, or one of the light sources picked with it
+	bool picked(std::uint32_t Node) const;
+	// what a change made of the light picked, made of the light sources picked with it too
+	void lightsChanged(eu07m::payload::light const &Before, eu07m::payload::light const &After);
 	// the submodel of the node in the model the game has, or none when that model doesn't match the file
 	TSubModel *submodel(std::uint32_t Node) const;
 	// where the model is drawn: its space in the world
@@ -382,6 +430,7 @@ class eu07m_model_panel
 	bool m_dirty{false};
 	std::string m_message;
 	std::int64_t m_selected{-1}; // the node picked
+	std::vector<std::uint32_t> m_together; // the light sources picked with the node picked, a light source too: changed with it
 	bool m_scrolltoselected{false};
 	tool m_tool{tool::lights};
 	gizmo m_gizmo{gizmo::move};
@@ -407,6 +456,11 @@ class eu07m_model_panel
 	// had when they were written last
 	std::unordered_map<TSubModel const *, glm::vec3> pivotShift;
 	std::unordered_map<TSubModel const *, glm::vec3> savedPivots;
+	std::unordered_map<TSubModel const *, t3d_edit::Look> looks; // of the parts changed here; the others are as their files have them
+	std::unordered_map<TSubModel const *, std::string> names; // of the parts renamed here
+	std::string typedName;
+	std::string typedMap;
+	std::int64_t typedFor{-1}; // the node typedName and typedMap are of
 	std::vector<float> lampDefaults; // the states of the lamps of the scenery model before one was picked here; empty when none was
 	glm::vec2 pressAt{0.f}; // where the left button came down in the view last: the pick of the press comes a few frames later
 };

@@ -439,7 +439,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		float brightness{1.f};
 		words >> brightness;
 		auto const set{ui()->model_panel().set_brightness(brightness)};
-		WriteLog("SELFTEST modelbrightness " + std::to_string(brightness) + (set ? "" : ": no light picked"));
+		WriteLog("SELFTEST modelbrightness " + std::to_string(brightness) + (set ? ": " + ui()->model_panel().LightsPickedForTest() : ": no light picked"));
 		return selftest_result::handled;
 	}
 	if (command == "modelimport")
@@ -539,6 +539,26 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			WriteLog(format("SELFTEST modelwhere %.4f %.4f %.4f facing %.4f %.4f %.4f x %.4f %.4f %.4f", (*place)[0].x, (*place)[0].y, (*place)[0].z, (*place)[1].x, (*place)[1].y, (*place)[1].z, (*place)[2].x, (*place)[2].y, (*place)[2].z));
 		else
 			WriteLog("SELFTEST modelwhere: nothing picked");
+		return selftest_result::handled;
+	}
+	if (command == "modelnodetoo")
+	{
+		// a light source picked too in the window of the model, as a Ctrl+click picks it
+		std::string name;
+		words >> name;
+		auto const found{ui()->model_panel().PickTooForTest(name)};
+		WriteLog("SELFTEST modelnodetoo " + name + (found ? ": " + ui()->model_panel().LightsPickedForTest() : ": not picked"));
+		return selftest_result::handled;
+	}
+	if (command == "modellook")
+	{
+		// the look of the part picked in the window of the model changed: map, diffuse r g b, glow, opacity, anim or name
+		std::string field;
+		words >> field;
+		std::string value;
+		std::getline(words >> std::ws, value);
+		auto const look{ui()->model_panel().LookSelectedForTest(field, value)};
+		WriteLog("SELFTEST modellook " + field + " " + value + ": " + look.value_or("no look to change"));
 		return selftest_result::handled;
 	}
 	if (command == "modelnode")

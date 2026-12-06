@@ -64,13 +64,37 @@ enum class LightOption : std::size_t
 	count
 };
 
+// the look of a part as its file writes it, and the animation of its type
+struct Look
+{
+	glm::vec3 ambient{1.f}; // 0..1, the file holds 0..255; a mesh only
+	glm::vec3 diffuse{1.f};
+	glm::vec3 specular{0.f}; // a mesh only
+	std::string selfIllum{"false"}; // as written: true, false, or the light level below which it glows
+	float opacity{100.f}; // as written: 0 drawn with the translucent parts (a glass), 100 opaque; a mesh only
+	std::string map{"none"}; // as written: a texture or a .mat, none for the colours only, or a replaceable skin (-1..-4); a mesh only
+	std::string anim{"false"}; // as written: false, or the kind of the animation (seconds, wind, billboard...)
+	bool operator==(Look const &) const = default;
+};
+
 struct Submodel
 {
 	std::string parent; // as written
 	std::string type; // in lowercase
 	std::string name;
 	Span whole; // from its first token up to the first token of what follows it (the last one: up to its last token)
+	Span parentSpan;
+	Span nameSpan;
 	bool animated{false}; // anim: other than false
+	Span animSpan; // empty when the file has no anim:
+	// the look, found: its values can be changed in place (a mesh has all of them, a light its diffuse colour and glow)
+	bool looked{false};
+	Look look;
+	std::array<Span, 3> ambient{};
+	std::array<Span, 3> specular{};
+	Span selfIllum;
+	Span opacity;
+	Span map;
 	// what follows was found: the values below can be changed in place
 	bool complete{false};
 	std::array<Span, 16> transform{};
@@ -138,6 +162,14 @@ std::string MatrixText(glm::mat4 const &Matrix, std::string_view Newline);
 
 // the edits which make the light of the submodel the one given: only what differs from what the file has is written
 std::vector<Edit> LightEdits(Submodel const &Record, Light const &Settings, std::string_view Newline);
+// the edits which make the look of the submodel the one given: only what differs from what the file has is written
+std::vector<Edit> LookEdits(Submodel const &Record, Look const &Wanted);
+// the edits which give the submodel Records[Record] another name: its own, and the parent: of the submodels of the file under it
+std::vector<Edit> RenameEdits(std::vector<Submodel> const &Records, std::size_t Record, std::string_view Name);
+// a name, a map or a kind of animation the file can hold: one token of the parser, not empty, with no space, no quote and no comment
+bool Writable(std::string_view Token);
+// the light level below which a part glows, as the game takes it from what selfillum: has: 2 always, -1 never
+float LightLevel(std::string_view SelfIllum);
 // the edits of the distances it is seen from, given squared as the game keeps them
 std::vector<Edit> RangeEdits(Submodel const &Record, float MinSq, float MaxSq);
 // the edits which move all the vertices of a mesh by Offset, in the space of its transform (the positions only): with its transform

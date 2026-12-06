@@ -28,6 +28,11 @@ const int TP_FREESPOTLIGHT = 257;
 const int TP_STARS = 258;
 const int TP_TEXT = 259;
 
+namespace t3d_edit
+{
+struct Look;
+}
+
 enum class TAnimType // rodzaj animacji
 {
 	at_None, // brak
@@ -50,6 +55,9 @@ enum class TAnimType // rodzaj animacji
 	at_Undefined, // animacja chwilowo nieokreślona
 	at_Clip // the transform from an animation clip of an EU07M model (SetClipTransform())
 };
+
+// the kind of animation of a submodel from what its anim: has in the text, other than false: at_Undefined for one not known
+TAnimType AnimTypeOf(std::string_view Type);
 
 namespace scene {
 class shape_node;
@@ -420,6 +428,12 @@ public:
 	void SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local);
 	// the squared distances from which and up to which the submodel is drawn; 0 as the upper one is the default of a submodel
 	void SetEditorRange(TSubModel &Submodel, float MinSq, float MaxSq);
+	// for the editor: the look of the submodel as TSubModel::Load takes it from the text (colours, glow, opacity, map, animation).
+	// NewMap: its material is looked for anew, in the folder of the textures set (Global.asCurrentTexturePath); otherwise it keeps the
+	// one it has, which the loader found in the folder of the model
+	void SetEditorLook(TSubModel &Submodel, t3d_edit::Look const &Look, bool NewMap);
+	// for the editor: the name of the submodel, as the scenery, the .mmd and the lookups by name find it
+	void SetEditorName(TSubModel &Submodel, std::string const &Name);
 	// for the editor, which moves the pivot of a part: the vertices of the submodel moved by Offset in its space, on the gpu and in
 	// the copy the model keeps. false when the renderer has none of them, or can't replace them
 	bool ShiftEditorVertices(TSubModel &Submodel, glm::vec3 const &Offset);
