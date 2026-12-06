@@ -438,7 +438,7 @@ void vulkan14_renderer::measure_exposure(vk14::image &Image)
 	float data[4];
 	if (exposure.readback.pop(ctx.completed(), data, sizeof(data)))
 	{
-		std::copy(std::begin(data), std::end(data), std::begin(exposure.values));
+		std::ranges::copy(data, std::begin(exposure.values));
 	}
 	vk14::barriers(commands, {vk14::use_of(Image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute_stage, sampled_access)});
 	// the reads of the tonemapping of the frame before

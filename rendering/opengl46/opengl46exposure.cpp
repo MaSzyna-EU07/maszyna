@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <format>
 
 namespace
@@ -104,7 +105,7 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 		return;
 	float data[4];
 	if (m_readback.pop(data))
-		std::copy(std::begin(data), std::end(data), std::begin(m_readback_data));
+		std::ranges::copy(data, std::begin(m_readback_data));
 
 	m_exposure_timer.begin();
 	m_exposure_ssbo->bind_base();

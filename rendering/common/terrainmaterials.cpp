@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/shadersource.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+
 namespace gfx
 {
 
@@ -30,7 +32,7 @@ std::array<int, 3> constexpr array_sizes{1024, 512, 256};
 // of them for each layer in turn), or the first layer alone all over
 void fillWeightTexels(std::vector<std::uint8_t> &texels, std::size_t const texture, std::size_t const count, bool const painted, std::uint8_t const *weights, std::size_t const samples)
 {
-	std::fill(texels.begin(), texels.end(), 0);
+	std::ranges::fill(texels, std::uint8_t{0});
 	for (std::size_t channel = 0; channel < 4; ++channel)
 	{
 		auto const layer{texture * 4 + channel};

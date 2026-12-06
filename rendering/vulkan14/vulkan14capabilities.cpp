@@ -172,7 +172,7 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 		}
 	}
 	auto const hasextension = [&extensions](char const *Name) {
-		return std::any_of(extensions.begin(), extensions.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
+		return std::ranges::any_of(extensions, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
 	};
 
 	Caps.ext_swapchain = hasextension(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
@@ -198,7 +198,7 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 	Caps.driver_info = properties12.driverInfo;
 	Caps.timestamp_period = properties.properties.limits.timestampPeriod;
 	Caps.limits = properties.properties.limits;
-	std::copy(std::begin(properties.properties.pipelineCacheUUID), std::end(properties.properties.pipelineCacheUUID), Caps.pipeline_cache_uuid.begin());
+	std::ranges::copy(properties.properties.pipelineCacheUUID, Caps.pipeline_cache_uuid.begin());
 
 	VkPhysicalDeviceMemoryProperties memory{};
 	vkGetPhysicalDeviceMemoryProperties(Physical, &memory);
@@ -235,7 +235,7 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 			properties14.pCopySrcLayouts = nullptr;
 			vkGetPhysicalDeviceProperties2(Physical, &properties2);
 			copylayouts.resize(properties14.copyDstLayoutCount);
-			Caps.host_copy_sampled = (std::find(copylayouts.begin(), copylayouts.end(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) != copylayouts.end());
+			Caps.host_copy_sampled = (std::ranges::find(copylayouts, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) != copylayouts.end());
 		}
 	}
 

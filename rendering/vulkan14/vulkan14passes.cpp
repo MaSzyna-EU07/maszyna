@@ -30,7 +30,7 @@ std::uint64_t checkpoint_marker(std::uint64_t const Number, bool const Async, st
 // the average time of the pass of the name, a new one at the end if the pass wasn't timed before
 double &timeOf(std::vector<std::pair<std::string, double>> &Times, std::string const &Name)
 {
-	auto lookup{std::find_if(Times.begin(), Times.end(), [&](auto const &Entry) { return Entry.first == Name; })};
+	auto lookup{std::ranges::find_if(Times, [&](auto const &Entry) { return Entry.first == Name; })};
 	if (lookup == Times.end())
 	{
 		Times.emplace_back(Name, 0.0);
@@ -350,7 +350,7 @@ void pass_list::collect(std::uint32_t Frame)
 		auto const ticks{((stamps[i * 2 + 1] & m_mask) - (stamps[i * 2] & m_mask)) & m_mask};
 		auto const ms{static_cast<double>(ticks) * m_period / 1000000.0};
 		total += ms;
-		auto lookup{std::find_if(m_times.begin(), m_times.end(), [&](auto const &Entry) { return Entry.first == frame.names[i]; })};
+		auto lookup{std::ranges::find_if(m_times, [&](auto const &Entry) { return Entry.first == frame.names[i]; })};
 		if (lookup == m_times.end())
 		{
 			m_times.emplace_back(frame.names[i], 0.0);

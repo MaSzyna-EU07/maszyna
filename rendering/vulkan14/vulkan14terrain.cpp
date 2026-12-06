@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
 #include <string_view>
 
 namespace vk14
@@ -275,7 +276,7 @@ void terrain_materials::gpu_copy(texture_array const &Array, int const Layer, te
 	attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	if (Source == nullptr)
 	{
-		std::copy(Default.begin(), Default.end(), attachment.clearValue.color.float32);
+		std::ranges::copy(Default, attachment.clearValue.color.float32);
 	}
 	else
 	{
