@@ -62,6 +62,8 @@ struct global_settings {
     bool random_seed_given{ false };
     TCamera pCamera; // parametry kamery
     TCamera pDebugCamera;
+    // a point the free camera is to be moved to, as the map asks for it; driver_mode moves it there and clears it
+    std::optional<glm::dvec3> CameraTeleport;
     std::array<glm::dvec3, 10> FreeCameraInit; // pozycje kamery
     std::array<glm::vec3, 10> FreeCameraInitAngle;
     int iCameraLast{ -1 };
@@ -132,6 +134,32 @@ struct global_settings {
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan
     bool file_binary_terrain{ true }; // enable binary terrain (de)serialization
+    // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
+    // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
+    // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
+    // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
+    bool world_binary{ false };
+    // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
+    // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
+    // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
+    // stays the same and the rest takes no memory. not in the editor, nor on a curved body. off by default: then nothing changes
+    bool world_chunks{ false };
+    // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
+    // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
+    // worked out for 52 degrees north, 19 east, as always
+    bool sky_camera_place{ true };
+    // world.planet: a scenery read from its .scn is put onto the shared fictional planet as it is read (docs/world-format-eu07.md,
+    // step 7), its zero at the anchor of the grid EU07-424 (latitude 0, longitude 0), the north of the scenery the north of the planet.
+    // a test of the curved body from end to end, not the import of the world format; not in the editor, which would save the
+    // scenery in the axes of the planet. off by default: the scenery stays on the plane, as always
+    bool world_planet{ false };
+    // world.planet.radius: the fictional planet as a sphere of this radius in metres, for a world small enough to go round in a test
+    // (the acceptance test of step 7); 0, the default, the planet on the WGS84 ellipsoid
+    double world_planet_radius{ 0.0 };
+    // world.planet.ecef: the coordinates of the .scn are those of the planet itself (metres from its centre, ECEF) and go in as they
+    // are, with no projection: a scenery made on the body, such as the loop around the equator of the acceptance test, which no flat
+    // scenery can hold without stretching the lengths of its tracks. off by default: the flat scenery projected around its zero
+    bool world_planet_ecef{ false };
     int file_binary_terrain_checksum{ 1 }; // check of a binary terrain file (.btf) against its text: 0 = none, 1 = length of the text, 2 = length and checksum
 	bool file_binary_terrain_state{true};
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load
@@ -426,6 +454,10 @@ struct global_settings {
 	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
+	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,
+	// meet by their sides (vehicle/flankcontact.h); with monitor they pass through each other and the log tells of it (flank
+	// collision monitor:); no: they pass through each other there, as before, untold
+	bool collisions_flank = true;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
@@ -434,7 +466,8 @@ struct global_settings {
 	enum class bufferstop_mode { off, marked, automatic };
 	bufferstop_mode buffer_stops = bufferstop_mode::marked;
 	// physics.trackcheck: the geometry of the rail tracks the criteria of derailment find suspicious, to the log once the
-	// scenery loaded (trackcheck:, see world/TrackCheck.h)
+	// scenery loaded (trackcheck:, see world/TrackCheck.h), and at the first update the vehicles standing foul of a switch
+	// (vehicle_table::log_foul_vehicles())
 	bool track_check = false;
 	bool control_coupling_engine_check = true; // no multiple-unit control between electric and diesel traction vehicles (eu07/maszyna#520)
 	bool gui_defaultwindows = true;
@@ -500,6 +533,17 @@ struct global_settings {
     // keep them out of the instanced draws) are culled with the instances as well, each one a group of its own, in every pass
     // culled on the gpu, and with 1 drawn from the result. models with billboards stay on the cpu
     bool gfx_gpucull_models = true;
+    // TreeGenX (model/TreeGenXModels.cpp): the share of the leaves of a full tree the trees of the pool carry; the models made are
+    // kept apart for each share
+    float treegenx_share = 1.f;
+    // treegenx.wind: the trees of TreeGenX sway in the wind of the simulation (tree_sway.glsl, opengl 4.6); off, they stand still
+    bool treegenx_wind = true;
+    // the time of the year the trees of TreeGenX are made for: auto (from the date the scenery starts at), spring, summer, autumn, winter
+    std::string treegenx_season{"auto"};
+    // treegenx.generate: the game makes the models of the trees a scenery asks for and doesn't find (models/treegenx/, with
+    // their textures and their binary copies, whatever convertmodels says). no: it writes nothing there, the trees whose
+    // models are there are drawn and the others left out; for a run which mustn't change the game data
+    bool treegenx_generate = true;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
@@ -703,6 +747,10 @@ struct global_settings {
     // renderers leave them alone and the light comes from the geometry (gfx_skyvisibility); the flags stay in the scenery files for
     // the sound and the driver
     bool gfx_tunnelflags { false };
+    // the glare of a light point follows how much of its point is seen over time (gfx::glare_fade(): up in 0.12 s, down in 0.6 s)
+    // instead of being drawn by what the last occlusion query saw at once, so that a flake of snow or a drop of rain going past
+    // the point doesn't blink the glare of a signal. no: the glare as it was, by the last query alone
+    bool gfx_lights_glare_fade { true };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
     // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
     // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera

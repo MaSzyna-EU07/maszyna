@@ -46,6 +46,44 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "vehicle/cab/internal.h"
 
+namespace
+{
+
+// the two-state switches of the line breakers of the other vehicles in multiple go off
+void switchOffRemoteLineBreakers(TTrain *train)
+{
+	for (auto &controls : train->m_remotelinebreakers)
+	{
+		if (controls.main_switch.SubModel != nullptr && controls.main_switch.type() == TGaugeType::toggle)
+		{
+			controls.main_switch.UpdateValue(0.0);
+		}
+	}
+}
+
+// the buttons of the line breaker go back as the key which opened it is let go
+void releaseLineBreakerButtons(TTrain *train)
+{
+	// visual feedback
+	// we don't exactly know which of the two buttons was used, so reset both
+	// for setup with two separate swiches
+	if (train->ggMainOnButton.SubModel != nullptr)
+	{
+		train->ggMainOnButton.UpdateValue(0.0, train->dsbSwitch);
+	}
+	if (train->ggMainOffButton.SubModel != nullptr && false == vehicle_cab::is_hold_coil_lever(train->ggMainOffButton))
+	{
+		// (the bistable hold coil lever stays where it was put)
+		train->ggMainOffButton.UpdateValue(0.0, train->dsbSwitch);
+	}
+	// and the two-state switch too, for good measure
+	if (train->ggMainButton.SubModel != nullptr)
+	{
+		train->ggMainButton.UpdateValue(train->ggMainButton.type() != TGaugeType::toggle ? 0.5 : 0.0, train->dsbSwitch);
+	}
+}
+
+} // namespace
 
 // whether the cab's main_off_bt is the bistable lever of the line breaker's hold coil (eu07/maszyna#364)
 bool vehicle_cab::is_hold_coil_lever(TGauge const &Button)
@@ -154,35 +192,13 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 			{
 				// the engines of the vehicles in multiple stopped along: their two-state switches go off too, left on
 				// they'd start them again after the delay
-				for (auto &controls : Train->m_remotelinebreakers)
-				{
-					if (controls.main_switch.SubModel != nullptr && controls.main_switch.type() == TGaugeType::toggle)
-					{
-						controls.main_switch.UpdateValue(0.0);
-					}
-				}
+				switchOffRemoteLineBreakers(Train);
 			}
 		}
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
-		// visual feedback
-		// we don't exactly know which of the two buttons was used, so reset both
-		// for setup with two separate swiches
-		if (Train->ggMainOnButton.SubModel != nullptr)
-		{
-			Train->ggMainOnButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
-		if (Train->ggMainOffButton.SubModel != nullptr && false == vehicle_cab::is_hold_coil_lever(Train->ggMainOffButton))
-		{
-			// (the bistable hold coil lever stays where it was put)
-			Train->ggMainOffButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
-		// and the two-state switch too, for good measure
-		if (Train->ggMainButton.SubModel != nullptr)
-		{
-			Train->ggMainButton.UpdateValue(Train->ggMainButton.type() != TGaugeType::toggle ? 0.5 : 0.0, Train->dsbSwitch);
-		}
+		releaseLineBreakerButtons(Train);
 	}
 }
 
@@ -418,18 +434,15 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 			OnCommand_motorconnectorsclose(Train, Command);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->controlled->lineContactors.config.switchType != "toggle")
 	{
 		// button released
-		if (Train->controlled->lineContactors.config.switchType != "toggle")
-		{
-			// default button type (impulse) ceases its work on button release
-			// visual feedback
-			Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
+		// default button type (impulse) ceases its work on button release
+		// visual feedback
+		Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
 
-			Train->controlled->lineContactors.ForceOpen(false);
-			Train->set_paired_open_motor_connectors_button(false);
-		}
+		Train->controlled->lineContactors.ForceOpen(false);
+		Train->set_paired_open_motor_connectors_button(false);
 	}
 }
 

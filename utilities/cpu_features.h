@@ -44,7 +44,10 @@ inline void cpuid(int const Leaf, int const Subleaf, int Registers[4])
 #ifdef _MSC_VER
 	__cpuidex(Registers, Leaf, Subleaf);
 #else
-	unsigned int a, b, c, d;
+	unsigned int a;
+	unsigned int b;
+	unsigned int c;
+	unsigned int d;
 	__cpuid_count(Leaf, Subleaf, a, b, c, d);
 	Registers[0] = static_cast<int>(a);
 	Registers[1] = static_cast<int>(b);
@@ -59,7 +62,8 @@ inline unsigned long long xcr0()
 #ifdef _MSC_VER
 	return _xgetbv(0);
 #else
-	unsigned int low, high;
+	unsigned int low;
+	unsigned int high;
 	__asm__ volatile("xgetbv" : "=a"(low), "=d"(high) : "c"(0));
 	return (static_cast<unsigned long long>(high) << 32) | low;
 #endif

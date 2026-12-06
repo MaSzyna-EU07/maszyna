@@ -122,6 +122,8 @@ private:
     // places the camera of the view of consist_views for the frame
     void update_consist_view( double const Deltatime );
 	void set_picking( bool const Picking );
+	// the free camera moved to Location, out of the cab if it was in it, looking the way it did
+	void teleport_camera( glm::dvec3 const &Location );
 
 // members
     drivermode_input m_input;
@@ -140,6 +142,7 @@ private:
     double m_secondaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for less important fixed step routines
     int iPause { 0 }; // wykrywanie zmian w zapauzowaniu
     double m_fixedstepaccumulator { 0.0 }; // with physics.fixedstep: the simulation time not yet taken by a step of the physics
+    double m_drawnleftover { 0.0 }; // with physics.fixedstep: the accumulator as of the moment the frame is drawn, see fixed_step::drawn_leftover()
 	command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update

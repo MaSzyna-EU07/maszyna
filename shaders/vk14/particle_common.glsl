@@ -27,6 +27,11 @@ struct smoke_source_s
 	vec4 settling; // x: velocity the particles settle at, m/s upwards, y: drag, per second, z: 1 when they settle (in place of motion), w: seconds they take to show up (fade_in:)
 	vec4 color; // rgb: colour of the smoke, lit by the lights of the pass
 	vec4 oldcolor; // rgb: colour lit as the cpu does it, without the lights (gfx.smoke.lighting off)
+	// xyz: the local axes of the body at the emitter (x to the west, y up, z to the north) in the world, which the velocities of the
+	// particles and the wind are in; the axes of the world on the plane
+	vec4 axis_x;
+	vec4 axis_y;
+	vec4 axis_z;
 };
 
 // what a draw of a particle reads, as attributes of an instance

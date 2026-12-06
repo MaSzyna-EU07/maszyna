@@ -46,30 +46,54 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "vehicle/cab/internal.h"
 
+namespace
+{
+
+// the bistable switch of the EP brake goes over to its other state
+void switchEpFuse(TTrain *train)
+{
+	if (false == train->Occupied()->EpFuse())
+	{
+		// turn on
+		// audio feedback
+		if (train->Occupied()->EpFuseSwitch(true) && train->dsbPneumaticSwitch)
+		{
+			train->dsbPneumaticSwitch->play();
+		}
+	}
+	else
+	{
+		// turn off
+		train->Occupied()->EpFuseSwitch(false);
+	}
+}
+
+} // namespace
 
 void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data const &Command)
 {
 
-	if (Command.action != GLFW_RELEASE)
+	if (Command.action == GLFW_RELEASE)
 	{
+		return;
+	}
 
-		// when SplitEDPneumaticBrake is active the local brake key always operates
-		// the pneumatic local brake directly, never piggy-backing on the joint controller
-		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
-		auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
-		if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
+	// when SplitEDPneumaticBrake is active the local brake key always operates
+	// the pneumatic local brake directly, never piggy-backing on the joint controller
+	auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
+	auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
+	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
+	{
+		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
+			OnCommand_mastercontrollerdecrease(Train, Command);
+		}
+		else
+		{
+			Train->occupied->IncLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
+			if (useStepped)
 			{
-				OnCommand_mastercontrollerdecrease(Train, Command);
-			}
-			else
-			{
-				Train->occupied->IncLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
-				if (useStepped)
-				{
-					Train->m_mastercontrollerinuse = true;
-				}
+				Train->m_mastercontrollerinuse = true;
 			}
 		}
 	}
@@ -78,24 +102,25 @@ void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data cons
 void TTrain::OnCommand_independentbrakeincreasefast(TTrain *Train, command_data const &Command)
 {
 
-	if (Command.action != GLFW_RELEASE)
+	if (Command.action == GLFW_RELEASE)
 	{
+		return;
+	}
 
-		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
-		auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
-		if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
+	auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
+	auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
+	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
+	{
+		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
+			OnCommand_mastercontrollerdecreasefast(Train, Command);
+		}
+		else
+		{
+			Train->occupied->IncLocalBrakeLevel(LocalBrakePosNo);
+			if (useJointAnim)
 			{
-				OnCommand_mastercontrollerdecreasefast(Train, Command);
-			}
-			else
-			{
-				Train->occupied->IncLocalBrakeLevel(LocalBrakePosNo);
-				if (useJointAnim)
-				{
-					Train->m_mastercontrollerinuse = true;
-				}
+				Train->m_mastercontrollerinuse = true;
 			}
 		}
 	}
@@ -104,27 +129,28 @@ void TTrain::OnCommand_independentbrakeincreasefast(TTrain *Train, command_data 
 void TTrain::OnCommand_independentbrakedecrease(TTrain *Train, command_data const &Command)
 {
 
-	if (Command.action != GLFW_RELEASE)
+	if (Command.action == GLFW_RELEASE)
 	{
+		return;
+	}
 
-		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
-		auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
-		if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake
-		    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
-		    // TODO: sort AI out so it doesn't do things it doesn't have equipment for
-		    || Train->occupied->brakes.IndependentPosition() > 0)
+	auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
+	auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
+	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake
+	    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
+	    // TODO: sort AI out so it doesn't do things it doesn't have equipment for
+	    || Train->occupied->brakes.IndependentPosition() > 0)
+	{
+		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.IndependentPosition() == 0.0)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.IndependentPosition() == 0.0)
+			OnCommand_mastercontrollerincrease(Train, Command);
+		}
+		else
+		{
+			Train->occupied->DecLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
+			if (useStepped)
 			{
-				OnCommand_mastercontrollerincrease(Train, Command);
-			}
-			else
-			{
-				Train->occupied->DecLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
-				if (useStepped)
-				{
-					Train->m_mastercontrollerinuse = true;
-				}
+				Train->m_mastercontrollerinuse = true;
 			}
 		}
 	}
@@ -133,27 +159,28 @@ void TTrain::OnCommand_independentbrakedecrease(TTrain *Train, command_data cons
 void TTrain::OnCommand_independentbrakedecreasefast(TTrain *Train, command_data const &Command)
 {
 
-	if (Command.action != GLFW_RELEASE)
+	if (Command.action == GLFW_RELEASE)
 	{
+		return;
+	}
 
-		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
-		auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
-		if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake
-		    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
-		    // TODO: sort AI out so it doesn't do things it doesn't have equipment for
-		    || Train->occupied->brakes.IndependentPosition() > 0)
+	auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
+	auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
+	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake
+	    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
+	    // TODO: sort AI out so it doesn't do things it doesn't have equipment for
+	    || Train->occupied->brakes.IndependentPosition() > 0)
+	{
+		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.IndependentPosition() == 0.0)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.IndependentPosition() == 0.0)
+			OnCommand_mastercontrollerincreasefast(Train, Command);
+		}
+		else
+		{
+			Train->occupied->DecLocalBrakeLevel(LocalBrakePosNo);
+			if (useJointAnim)
 			{
-				OnCommand_mastercontrollerincreasefast(Train, Command);
-			}
-			else
-			{
-				Train->occupied->DecLocalBrakeLevel(LocalBrakePosNo);
-				if (useJointAnim)
-				{
-					Train->m_mastercontrollerinuse = true;
-				}
+				Train->m_mastercontrollerinuse = true;
 			}
 		}
 	}
@@ -663,17 +690,14 @@ void TTrain::OnCommand_epbrakecontrolenable(TTrain *Train, command_data const &C
 {
 	auto const istoggle{(static_cast<int>(Train->ggEPFuseButton.type()) & static_cast<int>(TGaugeType::toggle)) != 0};
 	// command only works for bistable switch
-	if (Command.action == GLFW_PRESS && istoggle)
+	if (Command.action == GLFW_PRESS && istoggle && Train->occupied->EpFuseSwitch(true))
 	{
-		if (Train->occupied->EpFuseSwitch(true))
+		// audio feedback
+		if (Train->dsbPneumaticSwitch)
 		{
-			// audio feedback
-			if (Train->dsbPneumaticSwitch)
-			{
-				Train->dsbPneumaticSwitch->play();
-			}
-			Train->ggEPFuseButton.UpdateValue(1.0f, Train->dsbSwitch);
+			Train->dsbPneumaticSwitch->play();
 		}
+		Train->ggEPFuseButton.UpdateValue(1.0f, Train->dsbSwitch);
 	}
 }
 
@@ -681,12 +705,9 @@ void TTrain::OnCommand_epbrakecontroldisable(TTrain *Train, command_data const &
 {
 	auto const istoggle{(static_cast<int>(Train->ggEPFuseButton.type()) & static_cast<int>(TGaugeType::toggle)) != 0};
 	// command only works for bistable switch
-	if (Command.action == GLFW_PRESS && istoggle)
+	if (Command.action == GLFW_PRESS && istoggle && Train->occupied->EpFuseSwitch(false))
 	{
-		if (Train->occupied->EpFuseSwitch(false))
-		{
-			Train->ggEPFuseButton.UpdateValue(0.0f, Train->dsbSwitch);
-		}
+		Train->ggEPFuseButton.UpdateValue(0.0f, Train->dsbSwitch);
 	}
 }
 
@@ -706,29 +727,13 @@ void TTrain::OnCommand_epbrakecontroltoggle(TTrain *Train, command_data const &C
 		if (istoggle)
 		{
 			// switch state
-			if (false == Train->occupied->EpFuse())
-			{
-				// turn on
-				// audio feedback
-				if (Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
-				{
-					Train->dsbPneumaticSwitch->play();
-				}
-			}
-			else
-			{
-				// turn off
-				Train->occupied->EpFuseSwitch(false);
-			}
+			switchEpFuse(Train);
 		}
-		else if (ispush)
+		else if (ispush && Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
 		{
 			// potentially turn on
 			// audio feedback
-			if (Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
-			{
-				Train->dsbPneumaticSwitch->play();
-			}
+			Train->dsbPneumaticSwitch->play();
 		}
 		// visual feedback
 		Train->ggEPFuseButton.UpdateValue(ispush ? 1.0f : // push or pushtoggle

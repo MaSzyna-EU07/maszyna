@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
+#include "simulation/memoryreport.h"
+#include "world/powerline_node.h"
 #include "simulation/simulationsounds.h"
 #include "simulation/blackboxrecorder.h"
 #include "vehicle/Train.h"
@@ -865,7 +867,11 @@ int eu07_application::run()
 		// once the simulation is live (avoid streaming while the scenery is still loading)
 		Timer::subsystem.loop_terrain.start();
 		if (simulation::is_ready && EditorTerrain.active())
+		{
 			EditorTerrain.update(Global.pCamera.Pos);
+			// the spans of the power lines over the chunks just loaded hang as the air is now
+			simulation::PowerLines.Update();
+		}
 		Timer::subsystem.loop_terrain.stop();
 
 		Timer::subsystem.loop_tasks.start();
@@ -961,6 +967,8 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
+	log_memory_report("as the program closes");
 	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
 	// count as well as those loaded with it
 	LogFilesInAnotherCase();
@@ -1571,6 +1579,11 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			if (i + 1 < Argc)
 			{
 				Global.LoadIniFile(Argv[++i]);
+			}
+			// debug.memorystats given there counts from here on, before the scenery is loaded
+			if (Global.debug_memorystats)
+			{
+				start_heap_counting();
 			}
 		}
 		else

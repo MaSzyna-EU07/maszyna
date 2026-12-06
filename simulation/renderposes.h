@@ -33,7 +33,8 @@ public:
 	void before_frame();
 	// that frame is done
 	void after_frame();
-	// writes the drawn poses into the vehicles, Leftover seconds of the accumulator waiting for the next step, and moves the camera
+	// writes the drawn poses into the vehicles, Leftover seconds after the last frame of the simulation as of the moment the frame is
+	// drawn (fixed_step::drawn_leftover()), and moves the camera
 	// with the vehicle it goes with: where it looks, and where it stands too when it Rides with it (not a camera standing by the
 	// track). the headlights of the vehicles are put in the drawn poses as well
 	void apply(double Leftover, TCamera &Camera, bool Rides);

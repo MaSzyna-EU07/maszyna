@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
+#include "world/worldgeometry.h"
 
 // Ra: tu należy przenosić funcje z physics.pas, które nie są z niego wywoływane.
 // Jeśli jakieś zmienne nie są używane w physics.pas, też można je przenosić.
@@ -37,6 +38,10 @@ const double dEpsilon = 0.01; // 1cm (zależy od typu sprzęgu...)
 
 double physics::Vehicle::Distance(const TLocation &Loc1, const TLocation &Loc2, const TDimension &Dim1, const TDimension &Dim2)
 { // zwraca odległość pomiędzy pojazdami (Loc1) i (Loc2) z uwzględnieneim ich długości (kule!)
+	// on a curved body (world.planet) the vertical isn't the Z of the location, so the distance is taken in all three axes; on the
+	// plane in the plan, as it always was
+	if (world_geometry::current_body().curved())
+		return glm::length(glm::dvec3{Loc2.X - Loc1.X, Loc1.Y - Loc2.Y, Loc2.Z - Loc1.Z}) - 0.5 * (Dim2.L + Dim1.L);
 	return hypot(Loc2.X - Loc1.X, Loc1.Y - Loc2.Y) - 0.5 * (Dim2.L + Dim1.L);
 };
 
@@ -70,7 +75,7 @@ bool physics::Vehicle::Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *
 	// or the player (eu07/maszyna#520)
 	if (auto const compatible{CompatibleCoupling(static_cast<VehicleEnd>(ConnectNo), *ConnectTo, static_cast<VehicleEnd>(otherend), CouplingType)}; compatible != CouplingType)
 	{
-		WriteLog(std::format("Vehicles \"{}\" and \"{}\" can't share their control, coupled without the control connection", Name, ConnectTo->Name));
+		WriteLog(std::format(R"(Vehicles "{}" and "{}" can't share their control, coupled without the control connection)", Name, ConnectTo->Name));
 		CouplingType = compatible;
 		if (CouplingType == Coupling::none)
 		{
@@ -136,6 +141,7 @@ int physics::Vehicle::DettachStatus(int ConnectNo)
 
 bool physics::Vehicle::Dettach(int ConnectNo)
 { // rozlaczanie
+	using enum Coupling;
 
 	auto &thiscoupler{Couplers[ConnectNo]};
 	auto &othervehicle{thiscoupler.Connected};
@@ -151,22 +157,22 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 	if (couplingstate < 0)
 	{
 		// gdy scisniete zderzaki, chyba ze zerwany sprzeg (wirtualnego nie odpinamy z drugiej strony)
-		std::tie(othercoupler.Connected, othercoupler.ConnectedNr, othercoupler.CouplingFlag) = std::make_tuple(nullptr, -1, Coupling::none);
-		std::tie(thiscoupler.Connected, thiscoupler.ConnectedNr, thiscoupler.CouplingFlag) = std::make_tuple(nullptr, -1, Coupling::none);
+		std::tie(othercoupler.Connected, othercoupler.ConnectedNr, othercoupler.CouplingFlag) = std::make_tuple(nullptr, -1, none);
+		std::tie(thiscoupler.Connected, thiscoupler.ConnectedNr, thiscoupler.CouplingFlag) = std::make_tuple(nullptr, -1, none);
 	}
 	else if (couplingstate > 0)
 	{ // odłączamy węże i resztę, pozostaje sprzęg fizyczny, który wymaga dociśnięcia (z wirtualnym nic)
-		thiscoupler.CouplingFlag &= Coupling::coupler;
-		othercoupler.CouplingFlag &= Coupling::coupler;
+		thiscoupler.CouplingFlag &= coupler;
+		othercoupler.CouplingFlag &= coupler;
 	}
 	// set sound event flag
 	couplingchange ^= thiscoupler.CouplingFlag; // remaining bits were removed from coupling
 	if (false == couplingchange.Empty())
 	{
 		int soundflag{sound::detach}; // HACK: use detach flag to indicate removal of listed coupling
-		std::vector<std::pair<Coupling, sound>> const soundmappings = {{Coupling::coupler, sound::attachcoupler},   {Coupling::brakeHose, sound::attachbrakehose},
-		                                                               {Coupling::mainHose, sound::attachmainhose}, {Coupling::control, sound::attachcontrol},
-		                                                               {Coupling::gangway, sound::attachgangway},   {Coupling::heating, sound::attachheating}};
+		std::vector<std::pair<Coupling, sound>> const soundmappings = {{coupler, sound::attachcoupler},   {brakeHose, sound::attachbrakehose},
+		                                                               {mainHose, sound::attachmainhose}, {control, sound::attachcontrol},
+		                                                               {gangway, sound::attachgangway},   {heating, sound::attachheating}};
 		for (auto const &[mappingcoupling, mappingsound] : soundmappings)
 		{
 			if (couplingchange.HasAny(mappingcoupling))
@@ -215,16 +221,18 @@ enum class traction_kind
 
 traction_kind traction_of(TEngineType const Engine)
 {
+	using enum traction_kind;
+	using enum TEngineType;
 	switch (Engine)
 	{
-	case TEngineType::ElectricSeriesMotor:
-	case TEngineType::ElectricInductionMotor:
-		return traction_kind::electric;
-	case TEngineType::DieselEngine:
-	case TEngineType::DieselElectric:
-		return traction_kind::diesel;
+	case ElectricSeriesMotor:
+	case ElectricInductionMotor:
+		return electric;
+	case DieselEngine:
+	case DieselElectric:
+		return diesel;
 	default:
-		return traction_kind::none;
+		return none;
 	}
 }
 
@@ -248,11 +256,12 @@ bool physics::Vehicle::ControlCouplingAllowed(VehicleEnd const End, physics::Veh
 
 CouplingSet physics::Vehicle::CompatibleCoupling(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const
 {
-	if (false == CouplingType.HasAny(Coupling::control) || CouplingType.HasAny(Coupling::permanent) || ControlCouplingAllowed(End, Other, OtherEnd))
+	using enum Coupling;
+	if (false == CouplingType.HasAny(control) || CouplingType.HasAny(permanent) || ControlCouplingAllowed(End, Other, OtherEnd))
 	{
 		return CouplingType;
 	}
-	return CouplingType.Without(Coupling::control);
+	return CouplingType.Without(control);
 }
 
 // *************************************************************************************************

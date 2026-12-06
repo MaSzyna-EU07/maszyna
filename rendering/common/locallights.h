@@ -19,6 +19,7 @@ namespace scene
 {
 class basic_region;
 class basic_cell;
+class basic_section;
 class basic_node;
 } // namespace scene
 namespace gfx
@@ -116,7 +117,7 @@ class local_lights
 	// line for the statistics of the debug panel
 	std::string info() const;
 	// controls and counters for the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   private:
 	struct section_data
@@ -143,6 +144,8 @@ class local_lights
 	void add_light_point(TSubModel const &Submodel, glm::mat4 const &Transform, glm::dmat4 const &Placement, float Brightness);
 	// lights of the glowing points of a smt_Stars submodel of a scenery lamp (gfx_lights_stars), each one shining downwards
 	void add_lamp_points(TSubModel const &Submodel, glm::mat4 const &Transform, glm::dmat4 const &Placement, float Brightness);
+	void gather_scenery(glm::dvec3 const &Camera, scene::basic_region &Region, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
+	void gather_section(scene::basic_section &Section, glm::dvec3 const &Camera, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
 	void gather_instance(TAnimModel *Instance, glm::dvec3 const &Camera, float const Brightness, unsigned int const Framestamp);
 	void gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Freespotbrightness, float const Compartmentbrightness);
 	void gather_cab_lights(gfx::geometrybank_manager const &Geometry);
@@ -152,7 +155,7 @@ class local_lights
 	cell_data const &cell_instances(scene::basic_cell &Cell, bool const Rebuild);
 	// the instances of the list with light points not yet in Added, appended to Lit
 	void add_lit_instances(std::vector<TAnimModel *> const &Instances, std::unordered_set<TAnimModel const *> &Added, std::vector<TAnimModel *> &Lit);
-	section_data const &section(TModel3d *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry);
+	section_data const &section(TModel3d const *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry);
 	section_data const &model_bounds(TModel3d *Model, gfx::geometrybank_manager const &Geometry);
 
 	std::vector<light> m_lights;

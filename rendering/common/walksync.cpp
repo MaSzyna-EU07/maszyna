@@ -35,13 +35,13 @@ class walk_lock
   public:
 	void lock_shared()
 	{
-		std::unique_lock<std::mutex> lock(m_mutex);
-		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_waiting.load(std::memory_order_relaxed) == 0); });
+		std::unique_lock lock(m_mutex);
+		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_waiting.load() == 0); });
 		++m_readers;
 	}
 	void unlock_shared()
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		if (--m_readers == 0)
 		{
 			m_wake.notify_all();
@@ -49,21 +49,21 @@ class walk_lock
 	}
 	void lock()
 	{
-		std::unique_lock<std::mutex> lock(m_mutex);
-		m_waiting.fetch_add(1, std::memory_order_relaxed);
+		std::unique_lock lock(m_mutex);
+		m_waiting.fetch_add(1);
 		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_readers == 0); });
-		m_waiting.fetch_sub(1, std::memory_order_relaxed);
+		m_waiting.fetch_sub(1);
 		m_writer = true;
 	}
 	void unlock()
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_writer = false;
 		m_wake.notify_all();
 	}
 	bool waiting() const
 	{
-		return m_waiting.load(std::memory_order_relaxed) > 0;
+		return m_waiting.load() > 0;
 	}
 
   private:
@@ -118,17 +118,17 @@ void report(char const *What)
 
 bool parallel()
 {
-	return state().parallel.load(std::memory_order_acquire);
+	return state().parallel.load();
 }
 
 void open()
 {
 	auto &sync{state()};
-	if (sync.parallel.load(std::memory_order_relaxed))
+	if (sync.parallel.load())
 	{
 		return;
 	}
-	sync.parallel.store(true, std::memory_order_release);
+	sync.parallel.store(true);
 	sync.walk.lock_shared();
 	t_shared = true;
 }
@@ -141,7 +141,7 @@ void close()
 		sync.walk.unlock_shared();
 		t_shared = false;
 	}
-	sync.parallel.store(false, std::memory_order_release);
+	sync.parallel.store(false);
 }
 
 void leave()
@@ -251,24 +251,21 @@ model_hold::model_hold(TModel3d const *Model)
 		return;
 	}
 	auto &sync{state()};
-	sync.vehicles.lock_shared();
-	sync.models[m_stripe].lock();
+	m_vehicles = std::shared_lock(sync.vehicles);
+	m_model = std::unique_lock(sync.models[m_stripe]);
 	t_stripes |= bit;
 	++t_pattern;
-	m_held = true;
 }
 
 model_hold::~model_hold()
 {
-	if (false == m_held)
+	if (false == m_model.owns_lock())
 	{
 		return;
 	}
-	auto &sync{state()};
 	--t_pattern;
 	t_stripes &= ~(std::uint64_t{1} << m_stripe);
-	sync.models[m_stripe].unlock();
-	sync.vehicles.unlock_shared();
+	// m_model, then m_vehicles let go of as the members go
 }
 
 vehicle_hold::vehicle_hold()
@@ -283,21 +280,20 @@ vehicle_hold::vehicle_hold()
 		report("a vehicle drawn while the shared state of a model was held");
 		return;
 	}
-	state().vehicles.lock();
+	m_vehicles = std::unique_lock(state().vehicles);
 	t_vehicles = true;
 	++t_pattern;
-	m_held = true;
 }
 
 vehicle_hold::~vehicle_hold()
 {
-	if (false == m_held)
+	if (false == m_vehicles.owns_lock())
 	{
 		return;
 	}
 	--t_pattern;
 	t_vehicles = false;
-	state().vehicles.unlock();
+	// m_vehicles let go of as the member goes
 }
 
 } // namespace walk_sync

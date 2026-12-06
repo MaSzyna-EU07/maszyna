@@ -81,6 +81,17 @@ TEST_CASE("a vehicle is drawn one frame of the simulation behind, between its po
 	CHECK(fs::drawn_fraction(2.0 * fs::frame) == doctest::Approx(1.0));
 }
 
+TEST_CASE("a frame drawn later than its time was taken shows the vehicles that much further on") {
+	// 2 ms waiting in the accumulator, and the frames of the simulation took 6 ms of the drawn frame before it's drawn
+	CHECK(fs::drawn_leftover(0.002, 0.006, 1.0) == doctest::Approx(0.008));
+	CHECK(fs::drawn_fraction(fs::drawn_leftover(0.002, 0.006, 1.0)) == doctest::Approx(0.4));
+	// the time sped up goes that much faster meanwhile, the paused time doesn't go at all
+	CHECK(fs::drawn_leftover(0.002, 0.006, 2.0) == doctest::Approx(0.014));
+	CHECK(fs::drawn_leftover(0.002, 0.006, 0.0) == doctest::Approx(0.002));
+	// a clock read before the time of the frame adds nothing
+	CHECK(fs::drawn_leftover(0.002, -0.001, 1.0) == doctest::Approx(0.002));
+}
+
 TEST_CASE("the poses are blended along the line and the arc, and a jump isn't") {
 	auto const before{pose_at({0.0, 0.0, 0.0}, 0.0)};
 	auto const after{pose_at({0.0, 0.0, 0.4}, 0.02)};

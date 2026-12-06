@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -139,14 +138,11 @@ bool physics::Vehicle::IncMainCtrlSeriesMotor(int const CtrlSpeed)
 	{ // CtrlSpeed == 1
 		++mainCtrlPos;
 		OK = true;
-		if (Imax == imaxHi && RList[mainCtrlPos].Bn > 1)
+		// NOTE: relay configuration was moved to compute_movement_
+		if (Imax == imaxHi && RList[mainCtrlPos].Bn > 1 && trainType == train_type::et42)
 		{
-			// NOTE: relay configuration was moved to compute_movement_
-			if (trainType == train_type::et42)
-			{
-				--mainCtrlPos;
-				OK = false;
-			}
+			--mainCtrlPos;
+			OK = false;
 		}
 	}
 

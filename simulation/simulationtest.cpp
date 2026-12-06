@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/derailment.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
+#include "simulation/memoryreport.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -285,8 +286,12 @@ void test_manager::finish(test_result const Result, std::string_view const Reaso
 	// on the main thread, where the vehicles can be looked at: what each train got to, for comparing runs (physics.lod on and off)
 	if (false == m_finished && Global.test.enabled)
 		log_trains();
-	if (conclude(Result, Reason))
-		Application.queue_quit(true);
+	if (false == conclude(Result, Reason))
+		return;
+	// with debug.memorystats: what the run keeps in memory at its end, against what it kept once loaded. here on the main thread, out
+	// of the lock: the report walks the sections and the tables, which the watchdog of the wall clock mustn't do while they're filled
+	log_memory_report("at the end of the test");
+	Application.queue_quit(true);
 }
 
 void test_manager::log_trains() const

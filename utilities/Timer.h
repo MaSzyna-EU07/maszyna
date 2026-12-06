@@ -42,6 +42,10 @@ void set_time(double v);
 
 void UpdateTimers(bool pause);
 
+// the real time gone by since UpdateTimers() took the time of the frame, seconds: how long the work of the frame has taken so far.
+// 0 with the fixed step of the test mode, whose frames last as long as said
+double GetSinceUpdate();
+
 class stopwatch {
 
 public:

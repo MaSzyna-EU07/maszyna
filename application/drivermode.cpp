@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "utilities/translation.h"
 #include "simulation/simulation.h"
+#include "simulation/scenerychunks.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
@@ -38,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/renderposes.h"
 
 #include <algorithm>
+#include <format>
 
 /*
 namespace input {
@@ -336,6 +338,10 @@ bool driver_mode::update()
 
 	// variable step render time routines
 
+	// the frame is drawn as of now, the frames of the simulation it ran taken into account: the camera shakes and the vehicles are
+	// drawn by it
+	m_drawnleftover = simulation::fixed_step::drawn_leftover(m_fixedstepaccumulator, Timer::GetSinceUpdate(), Global.iPause != 0 ? 0.0 : Global.fTimeSpeed);
+
 	Timer::subsystem.sim_camera.start();
 	update_camera(deltarealtime);
 	Timer::subsystem.sim_camera.stop();
@@ -360,6 +366,10 @@ bool driver_mode::update()
 			m_railsinging.update(deltarealtime);
 		}
 	}
+	// with world.chunks: the instances of the tiles of the surroundings around the camera. the test mode draws nothing, so its tiles
+	// stay unmade
+	if (false == Global.test.enabled)
+		simulation::update_chunks();
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 
@@ -769,7 +779,7 @@ void driver_mode::begin_render()
 	{
 		// the eye of the trackside view stands by the track: only where it looks goes with the vehicle
 		auto const rides{false == (consist_view_active() && m_externalviewmode == view::trackside)};
-		simulation::RenderPoses().apply(m_fixedstepaccumulator, Global.pCamera, rides);
+		simulation::RenderPoses().apply(m_drawnleftover, Global.pCamera, rides);
 	}
 	update_particles();
 }
@@ -784,13 +794,20 @@ double driver_mode::shake_fraction() const
 	// with physics.fixedstep the steps of the shake come with the frames of the simulation, each of which leaves its accumulator
 	// empty: the shake goes between them as the vehicles do
 	if (fixed_step_on())
-		return simulation::fixed_step::drawn_fraction(m_fixedstepaccumulator);
+		return simulation::fixed_step::drawn_fraction(m_drawnleftover);
 	// how far the simulation time has got from the last step of the shake towards the next one
 	return std::clamp(m_secondaryupdateaccumulator / m_secondaryupdaterate, 0.0, 1.0);
 }
 
 void driver_mode::update_camera(double const Deltatime)
 {
+
+	if (Global.CameraTeleport)
+	{
+		auto const location{*Global.CameraTeleport};
+		Global.CameraTeleport.reset();
+		teleport_camera(location);
+	}
 
 	auto *controlled = simulation::Train ? simulation::Train->Dynamic() : nullptr;
 
@@ -1553,6 +1570,24 @@ void driver_mode::InOutKey()
 	}
 	// update window title to reflect the situation
 	Application.set_title(Global.AppName + " (" + (train != nullptr ? train->Occupied()->Name : "") + " @ " + Global.SceneryFile + ")");
+}
+
+void driver_mode::teleport_camera(glm::dvec3 const &Location)
+{
+	if (false == FreeFlyModeFlag)
+	{
+		InOutKey(); // out of the cab first
+	}
+	// detached from the vehicle, so neither the external views nor the consist views take it back
+	Camera.Init(Location, Camera.Angle, nullptr);
+	Global.pCamera = Camera;
+	if (DebugCameraFlag)
+	{
+		// the view is of the debug camera then, so it goes too
+		DebugCamera.Init(Location, DebugCamera.Angle, nullptr);
+		Global.pDebugCamera = DebugCamera;
+	}
+	WriteLog(std::format("camera moved from the map to {:.1f} {:.1f} {:.1f}", Location.x, Location.y, Location.z));
 }
 
 void driver_mode::set_picking(bool const Picking)

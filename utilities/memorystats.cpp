@@ -75,14 +75,14 @@ struct large_lock
 {
 	large_lock()
 	{
-		while (g_largelock.test_and_set(std::memory_order_acquire))
+		while (g_largelock.test_and_set())
 		{
 			std::this_thread::yield();
 		}
 	}
 	~large_lock()
 	{
-		g_largelock.clear(std::memory_order_release);
+		g_largelock.clear();
 	}
 };
 
@@ -159,10 +159,10 @@ void forget_large(void *Block)
 void countNew(void *Block)
 {
 	auto const size{block_size(Block)};
-	g_heapbytes.fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-	g_heapblocks.fetch_add(1, std::memory_order_relaxed);
-	g_classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-	g_classblocks[size_class(size)].fetch_add(1, std::memory_order_relaxed);
+	g_heapbytes.fetch_add(static_cast<std::int64_t>(size));
+	g_heapblocks.fetch_add(1);
+	g_classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size));
+	g_classblocks[size_class(size)].fetch_add(1);
 	if (size >= large_blocks::LARGE_BLOCK)
 	{
 		note_large(Block, size);
@@ -179,7 +179,7 @@ void *counted_new(std::size_t Size)
 	{
 		if (auto *block{std::malloc(Size)})
 		{
-			if (g_counting.load(std::memory_order_relaxed))
+			if (g_counting.load())
 			{
 				countNew(block);
 			}
@@ -200,13 +200,13 @@ void counted_delete(void *Block) noexcept
 	{
 		return;
 	}
-	if (g_counting.load(std::memory_order_relaxed))
+	if (g_counting.load())
 	{
 		auto const size{block_size(Block)};
-		g_heapbytes.fetch_sub(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-		g_heapblocks.fetch_sub(1, std::memory_order_relaxed);
-		g_classbytes[size_class(size)].fetch_sub(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-		g_classblocks[size_class(size)].fetch_sub(1, std::memory_order_relaxed);
+		g_heapbytes.fetch_sub(static_cast<std::int64_t>(size));
+		g_heapblocks.fetch_sub(1);
+		g_classbytes[size_class(size)].fetch_sub(static_cast<std::int64_t>(size));
+		g_classblocks[size_class(size)].fetch_sub(1);
 		if (size >= large_blocks::LARGE_BLOCK)
 		{
 			forget_large(Block);
@@ -284,7 +284,7 @@ void operator delete[](void *Block, std::nothrow_t const &) noexcept
 heap_memory query_heap_memory()
 {
 	auto const value = [](std::atomic<std::int64_t> const &Counter) {
-		return static_cast<std::uint64_t>(std::max<std::int64_t>(0, Counter.load(std::memory_order_relaxed)));
+		return static_cast<std::uint64_t>(std::max<std::int64_t>(0, Counter.load()));
 	};
 	heap_memory result;
 	result.bytes = value(g_heapbytes);
@@ -344,7 +344,7 @@ void calibrate_frames()
 
 void start_heap_counting()
 {
-	if (g_counting.load(std::memory_order_relaxed))
+	if (g_counting.load())
 	{
 		return;
 	}
@@ -353,13 +353,13 @@ void start_heap_counting()
 	std::array<void *, LARGE_FRAMES> frames;
 	capture_frames(frames);
 #endif
-	g_counting.store(true, std::memory_order_relaxed);
+	g_counting.store(true);
 	calibrate_frames();
 }
 
 bool heap_counting()
 {
-	return g_counting.load(std::memory_order_relaxed);
+	return g_counting.load();
 }
 
 namespace

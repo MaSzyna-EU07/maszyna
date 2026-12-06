@@ -181,6 +181,8 @@ public:
 	bool update(bool Holds, double Distance, double Window = window);
 	double distance() const { return m_distance; }
 	void reset() { m_distance = 0.0; }
+	// the distance a snapshot kept (simulation/simulationsnapshot.h)
+	void restore(double Distance) { m_distance = Distance; }
 
 private:
 	double m_distance{0.0};
@@ -253,7 +255,8 @@ enum class reason : std::uint8_t {
 	trailed_switch = 12, // it trailed through a switch with a movable nose set the other way
 	other = 13, // something else derailed it: a SetDamage command of a scenery
 	run_through = 14, // it ran through a switch set the other way too fast (new, world/switchfork.h)
-	split_switch = 15 // running onto a switch run through before from its points it ran forked on the loose blades (new)
+	split_switch = 15, // running onto a switch run through before from its points it ran forked on the loose blades (new)
+	flank_collision = 16 // hit on the rails by the side or the corner of a vehicle on another track (physics.collisions new)
 };
 // the name of the cause in the log and the memory cell, e.g. "end_of_track"
 std::string_view reason_name(reason Reason);

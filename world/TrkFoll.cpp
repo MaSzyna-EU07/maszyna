@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "utilities/Logs.h"
 #include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 namespace {
 
@@ -180,7 +181,8 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
 
     auto const joint { End ? pCurrentSegment->FastGetPoint_1() : pCurrentSegment->FastGetPoint_0() };
     auto const starts_here = [&]( int const Code ) {
-        glm::dvec3 point, direction;
+        glm::dvec3 point;
+        glm::dvec3 direction;
         return cross_start( Cross, Code, point, direction ) && glm::distance( point, joint ) < cross_reach; };
 
     if( Owner != nullptr ) {
@@ -200,7 +202,8 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
     auto nearest { cross_reach };
     for( int way = 1; way <= cross_count( Cross ); ++way ) {
         for( auto const code : { way, -way } ) {
-            glm::dvec3 point, direction;
+            glm::dvec3 point;
+            glm::dvec3 direction;
             if( cross_start( Cross, code, point, direction ) ) {
                 nearest = std::min( nearest, glm::distance( point, joint ) );
             }
@@ -214,7 +217,8 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
     auto straightest { -2.0 };
     for( int way = 1; way <= cross_count( Cross ); ++way ) {
         for( auto const code : { way, -way } ) {
-            glm::dvec3 point, direction;
+            glm::dvec3 point;
+            glm::dvec3 direction;
             if( false == cross_start( Cross, code, point, direction )
              || glm::distance( point, joint ) > nearest + 0.05 ) {
                 continue;
@@ -466,6 +470,14 @@ glm::dvec3 TTrackFollower::PathDirection( double const Reach ) const {
     glm::vec3 rotation;
     pCurrentSegment->RaPositionGet( std::clamp( fCurrentDistance + Reach, 0.0, length ), ahead, rotation );
     pCurrentSegment->RaPositionGet( std::clamp( fCurrentDistance - Reach, 0.0, length ), behind, rotation );
+    if( auto const &body { world_geometry::current_body() }; body.curved() ) {
+        // level against the vertical at the axle: a track along the y of the world has no direction in its (x, z)
+        auto const up { body.up( pPosition ) };
+        auto level { ( ahead - behind ) * fDirection };
+        level -= glm::dot( level, up ) * up;
+        auto const size { glm::length( level ) };
+        return size > 1e-6 ? level / size : glm::dvec3 { 0.0 };
+    }
     glm::dvec3 const direction { ( ahead.x - behind.x ) * fDirection, 0.0, ( ahead.z - behind.z ) * fDirection };
     auto const size { glm::length( direction ) };
     return size > 1e-6 ? direction / size : glm::dvec3 { 0.0 };
