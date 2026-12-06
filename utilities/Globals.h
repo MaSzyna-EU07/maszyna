@@ -312,6 +312,8 @@ struct global_settings {
     double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
     double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, a train within 40 m sounds louder by this, one at 40-100 m by a part of it growing as it comes
     int audio_max_sources = 30;
+    bool clatterInside{ true }; // inside a vehicle the clatter of its own wheels fades less with the distance; off, as heard from outside as before
+    bool switchClatter{ true }; // the wheels clatter on the joints at the ends of a switch and on its frog; off, every 10 m along it as before
     std::string AudioRenderer;
     bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
     // broadcast radio receiver

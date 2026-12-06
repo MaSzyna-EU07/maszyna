@@ -203,6 +203,20 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
         return true;
     }
 
+    if (token == "sound.clatterinside")
+    {
+        // yes: inside a vehicle the clatter of its own wheels comes through its body and fades less with the distance, no: as heard from outside, as before
+        ParseOne(Parser, clatterInside);
+        return true;
+    }
+
+    if (token == "sound.switchclatter")
+    {
+        // yes: the wheels clatter on the joints at the ends of a switch and on its frog, no: every 10 m along it, as before
+        ParseOne(Parser, switchClatter);
+        return true;
+    }
+
     if (token == "sound.maxsources")
     {
         ParseOne(Parser, audio_max_sources);
@@ -2626,6 +2640,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.railsinging.decay", RailSingingDecay );
     export_as_text( Output, "sound.railsinging.nearboost", RailSingingNearBoost );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
+    export_as_text( Output, "sound.switchclatter", switchClatter );
+    export_as_text( Output, "sound.clatterinside", clatterInside );
     export_as_text( Output, "fmradio.enabled", fmradio_enabled );
     export_as_text( Output, "fmradio.cleansound", fmradio_cleansound );
     export_as_text( Output, "fmradio.stations", fmradio_stations );

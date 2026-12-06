@@ -1,0 +1,192 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "world/RailClatter.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+#include <vector>
+
+// the clatter of the wheels: the gaps of switches and crossings found where rails cross, and the volume of the clatter heard inside a vehicle
+
+namespace {
+
+constexpr double halfGauge { 0.7175 };
+
+// a rail of a path given by its centre line and its direction at a distance along it, Side metres to the left
+template <typename Centre, typename Heading>
+rail_clatter::Rail pathRail( Centre const &centre, Heading const &heading, double const length, double const side )
+{
+	rail_clatter::Rail rail;
+	auto const count { static_cast<int>( std::ceil( length / 0.25 ) ) };
+	for (int i = 0; i <= count; ++i) {
+		auto const distance { length * i / count };
+		auto const direction { heading( distance ) };
+		rail.points.push_back( centre( distance ) + glm::dvec2 { -direction.y, direction.x } * side );
+		rail.distances.push_back( distance );
+	}
+	return rail;
+}
+
+rail_clatter::Rail straightRail( double const angle, double const from, double const length, double const side )
+{
+	glm::dvec2 const direction { std::cos( angle ), std::sin( angle ) };
+	return pathRail(
+	    [ direction, from ]( double const s ) { return direction * ( from + s ); },
+	    [ direction ]( double ) { return direction; },
+	    length, side );
+}
+
+// a path turning left from the origin along a circle of the Radius
+rail_clatter::Rail curvedRail( double const radius, double const length, double const side )
+{
+	return pathRail(
+	    [ radius ]( double const s ) { return glm::dvec2 { radius * std::sin( s / radius ), radius * ( 1.0 - std::cos( s / radius ) ) }; },
+	    [ radius ]( double const s ) { return glm::dvec2 { std::cos( s / radius ), std::sin( s / radius ) }; },
+	    length, side );
+}
+
+} // namespace
+
+TEST_CASE("wheel clatter: a 1:9 switch has one gap, at its frog, and none at its toe")
+{
+	// a switch 1:9 with the diverging path of radius 190 m: the rail of the straight path on the side of the turn is crossed where
+	// x^2 = (R + g/2)^2 - (R - g/2)^2, 23.35 m from the toe
+	constexpr double radius { 190.0 };
+	constexpr double length { 33.0 };
+	std::array const straight { straightRail( 0.0, 0.0, length, -halfGauge ), straightRail( 0.0, 0.0, length, halfGauge ) };
+	std::array const diverging { curvedRail( radius, length, -halfGauge ), curvedRail( radius, length, halfGauge ) };
+	auto const frog { std::sqrt( 4.0 * radius * halfGauge ) };
+
+	auto const alongStraight { rail_clatter::PathGaps( straight, diverging ) };
+	REQUIRE( alongStraight.size() == 1 );
+	CHECK( alongStraight.front() == doctest::Approx( frog ).epsilon( 0.01 ) );
+
+	auto const alongDiverging { rail_clatter::PathGaps( diverging, straight ) };
+	REQUIRE( alongDiverging.size() == 1 );
+	CHECK( alongDiverging.front() > 20.0 );
+	CHECK( alongDiverging.front() < 25.0 );
+}
+
+TEST_CASE("wheel clatter: rails running together leave no gap")
+{
+	// two paths laid one over the other, as the two of a switch at its common end
+	std::array const ours { straightRail( 0.0, 0.0, 10.0, -halfGauge ), straightRail( 0.0, 0.0, 10.0, halfGauge ) };
+	std::array const theirs { straightRail( 0.005, 0.0, 10.0, -halfGauge ), straightRail( 0.005, 0.0, 10.0, halfGauge ) };
+	CHECK( rail_clatter::PathGaps( ours, theirs ).empty() );
+}
+
+TEST_CASE("wheel clatter: a crossing of two tracks at 1:9 has its acute frogs and one gap between the obtuse ones")
+{
+	// the rails of the other track cross ours at +-(h + h / cos a) / tan a, the acute frogs about 12.9 m from the middle, and at
+	// +-(h / cos a - h) / tan a, the obtuse crossings 4 cm from it, run over as one
+	auto const angle { std::atan( 1.0 / 9.0 ) };
+	std::array const ours { straightRail( 0.0, -20.0, 40.0, -halfGauge ), straightRail( 0.0, -20.0, 40.0, halfGauge ) };
+	std::array const theirs { straightRail( angle, -20.0, 40.0, -halfGauge ), straightRail( angle, -20.0, 40.0, halfGauge ) };
+	auto const acute { ( halfGauge + halfGauge / std::cos( angle ) ) / std::tan( angle ) };
+
+	auto const gaps { rail_clatter::PathGaps( ours, theirs ) };
+	REQUIRE( gaps.size() == 3 );
+	CHECK( gaps[ 0 ] == doctest::Approx( 20.0 - acute ).epsilon( 0.01 ) );
+	CHECK( gaps[ 1 ] == doctest::Approx( 20.0 ).epsilon( 0.01 ) );
+	CHECK( gaps[ 2 ] == doctest::Approx( 20.0 + acute ).epsilon( 0.01 ) );
+}
+
+TEST_CASE("wheel clatter: a double slip has the same representative whichever of its tracks it was looked for from")
+{
+	// the tracks of a slip as found from its part a and from its part b: the plain tracks between and before the parts unnamed
+	struct Member {
+		std::string name;
+		bool part;
+	};
+	std::array const tracks { Member { "x_a", true }, Member { "", false }, Member { "x_b", true }, Member { "", false },
+							  Member { "x_c", true }, Member { "x_d", true }, Member { "none", false } };
+	std::vector const fromA { &tracks[ 0 ], &tracks[ 1 ], &tracks[ 6 ], &tracks[ 2 ], &tracks[ 4 ], &tracks[ 3 ], &tracks[ 5 ] };
+	std::vector const fromB { &tracks[ 2 ], &tracks[ 3 ], &tracks[ 0 ], &tracks[ 5 ], &tracks[ 1 ], &tracks[ 6 ], &tracks[ 4 ] };
+	auto const isPart { []( Member const *member ) { return member->part; } };
+	auto const name { []( Member const *member ) { return member->name; } };
+	auto const ofA { rail_clatter::Representative( std::span<Member const *const>( fromA ), isPart, name ) };
+	auto const ofB { rail_clatter::Representative( std::span<Member const *const>( fromB ), isPart, name ) };
+	CHECK( ofA == &tracks[ 0 ] );
+	CHECK( ofB == ofA );
+	// a group without parts falls back to the member of the least name
+	std::vector const alone { &tracks[ 6 ] };
+	CHECK( rail_clatter::Representative( std::span<Member const *const>( alone ), isPart, name ) == &tracks[ 6 ] );
+}
+
+TEST_CASE("wheel clatter: a double slip whose parts are joined through short plain tracks is walked whole from each of its tracks")
+{
+	// as sceneries lay it: each part has a short lead outside, and its two inner ends meet plain tracks that end at two other parts.
+	// Beyond the lead of part a is a short track that leads to another slip. Each track with the tracks joined to it that may belong to
+	// a slip
+	enum class Track { a, b, c, d, leadA, leadB, leadC, leadD, ad, bd, ac, bc, beyond };
+	using enum Track;
+	std::vector<std::vector<Track>> const joined {
+		{ leadA, ac, ad }, { leadB, bc, bd }, { leadC, ac, bc }, { leadD, ad, bd },
+		{ a, beyond }, { b }, { c }, { d },
+		{ a, d }, { b, d }, { a, c }, { b, c },
+		{ leadA } };
+	auto const neighbours { [ &joined ]( Track const track ) { return joined[ static_cast<std::size_t>( track ) ]; } };
+	auto const isPart { []( Track const track ) { return track <= d; } };
+	std::vector const slip { a, b, c, d, leadA, leadB, leadC, leadD, ad, bd, ac, bc };
+	for( auto const track : slip ) {
+		CAPTURE( track );
+		// a plain track is looked up from the part at its end
+		auto const part { isPart( track ) ? track : joined[ static_cast<std::size_t>( track ) ].front() };
+		auto group { rail_clatter::SlipWalk( part, 16, neighbours, isPart ) };
+		std::ranges::sort( group );
+		CHECK( group == slip );
+	}
+}
+
+TEST_CASE("wheel clatter: a double slip laid by the editor is walked whole from each of its tracks")
+{
+	// the editor lays the parts from the outer ends, with no leads: a straight plain track joins a with b and c with d, and an arc joins
+	// a with d and c with b
+	enum class Track { a, b, c, d, ab, cd, ad, cb };
+	using enum Track;
+	std::vector<std::vector<Track>> const joined {
+		{ ab, ad }, { ab, cb }, { cd, cb }, { cd, ad },
+		{ a, b }, { c, d }, { a, d }, { c, b } };
+	auto const neighbours { [ &joined ]( Track const track ) { return joined[ static_cast<std::size_t>( track ) ]; } };
+	auto const isPart { []( Track const track ) { return track <= d; } };
+	std::vector const slip { a, b, c, d, ab, cd, ad, cb };
+	for( auto const track : slip ) {
+		CAPTURE( track );
+		auto const part { isPart( track ) ? track : joined[ static_cast<std::size_t>( track ) ].front() };
+		auto group { rail_clatter::SlipWalk( part, 16, neighbours, isPart ) };
+		std::ranges::sort( group );
+		CHECK( group == slip );
+	}
+}
+
+TEST_CASE("wheel clatter: a gap is run over going either way, and not on a step short of it")
+{
+	std::vector const gaps { 5.0, 12.0 };
+	CHECK( rail_clatter::PassesAny( gaps, 4.0, 6.0 ) );
+	CHECK( rail_clatter::PassesAny( gaps, 13.0, 11.0 ) );
+	CHECK_FALSE( rail_clatter::PassesAny( gaps, 6.0, 11.0 ) );
+	CHECK_FALSE( rail_clatter::PassesAny( gaps, 5.5, 5.5 ) );
+}
+
+TEST_CASE("wheel clatter: the trim of the clatter heard inside keeps the power of all the axles together")
+{
+	// the axles of an EU07 heard from its front cab, with the reference distance of a clatter of range 55 m behind the cab's soundproofing
+	std::vector const distances { 2.77, 5.0, 10.2, 13.2 };
+	auto const reference { 55.0 / 16.0 * std::sqrt( 0.2 ) };
+	auto const trim { rail_clatter::PowerTrim( distances, reference, 1.75, 0.2 ) };
+	auto outside { 0.0 };
+	auto inside { 0.0 };
+	for (auto const distance : distances) {
+		outside += std::pow( rail_clatter::Fade( distance, reference, 1.75 ), 2.0 );
+		inside += std::pow( trim * rail_clatter::Fade( distance, reference, 0.2 ), 2.0 );
+	}
+	CHECK( inside == doctest::Approx( outside ).epsilon( 1e-9 ) );
+	// laid out more evenly: the farthest axle louder against the nearest one than with the outside fading
+	auto const before { rail_clatter::Fade( 13.2, reference, 1.75 ) / rail_clatter::Fade( 2.77, reference, 1.75 ) };
+	auto const after { rail_clatter::Fade( 13.2, reference, 0.2 ) / rail_clatter::Fade( 2.77, reference, 0.2 ) };
+	CHECK( after > 2.0 * before );
+	// with the same fading the trim changes nothing
+	CHECK( rail_clatter::PowerTrim( distances, reference, 1.75, 1.75 ) == doctest::Approx( 1.0 ) );
+}
