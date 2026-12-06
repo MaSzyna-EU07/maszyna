@@ -102,7 +102,7 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 		return false == dragging && false == g_redo.empty();
 	case delete_selection:
 		return m_node != nullptr || m_instance != 0 || (m_terrain_open && false == m_terrain_selection.empty()) ||
-		       (m_power_open && m_power_editor && (m_power_editor->m_selected_pole != nullptr || m_power_editor->m_selected_line != nullptr));
+		       (m_power_open && m_power_editor && m_power_editor->can_delete());
 	case copy:
 		return models;
 	case paste:

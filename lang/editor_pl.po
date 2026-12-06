@@ -21681,8 +21681,8 @@ msgstr "Postawiono słup"
 msgid "Click a pole: the conductor is hung from pole to pole"
 msgstr "Kliknij słup: przewód rozwiesza się od słupa do słupa"
 
-msgid "The line ends; the next pole starts a new one"
-msgstr "Linia zakończona; następny słup zaczyna nową"
+msgid "The line ends; the next pole starts a new one. Esc once more: the select tool"
+msgstr "Linia zakończona; następny słup zaczyna nową. Drugi Esc: narzędzie zaznaczania"
 
 msgid "Deleted; Ctrl+Z brings it back"
 msgstr "Usunięto; Ctrl+Z przywraca"
@@ -21708,8 +21708,8 @@ msgstr "nN: wybór"
 msgid "LMB on a pole or a line selects it: its settings are in the inspector, Del deletes it."
 msgstr "LPM na słupie albo linii wybiera je: ustawienia są w inspektorze, Del usuwa."
 
-msgid "LMB on the poles one after another hangs the conductor between them; Enter or Esc ends the line."
-msgstr "LPM na kolejnych słupach rozwiesza między nimi przewód; Enter albo Esc kończy linię."
+msgid "LMB on the poles one after another hangs the conductor between them; Enter or Esc ends the line, Esc once more takes the select tool; Del deletes the pole under the cursor."
+msgstr "LPM na kolejnych słupach rozwiesza między nimi przewód; Enter albo Esc kończy linię, drugi Esc włącza zaznaczanie; Del usuwa słup pod kursorem."
 
 msgid "nN: the next pole"
 msgstr "nN: następny słup"
@@ -21735,8 +21735,8 @@ msgstr "Rodzina słupa według producenta: wirowane strunobetonowe E i dwugałę
 msgid "Pole##powercode"
 msgstr "Słup##powercode"
 
-msgid "The type of the pole in the catalogue: its length in m and its strength"
-msgstr "Typ słupa w katalogu: jego długość w m i wytrzymałość"
+msgid "The type of the pole in the catalogue: its length in m and its strength. In red: too weak to start or end a line of the conductor below"
+msgstr "Typ słupa w katalogu: jego długość w m i wytrzymałość. Na czerwono: za słaby, żeby zacząć albo skończyć na nim linię przewodu poniżej"
 
 msgid "Fitting##powerfitting"
 msgstr "Osprzęt##powerfitting"
@@ -21789,8 +21789,8 @@ msgstr "Obrót (°)##poweryaw"
 msgid "Carry the conductor on"
 msgstr "Prowadź przewód"
 
-msgid "Each pole put down gets the conductor hung from the pole before it; LMB on an existing pole runs the line on to it. Enter or Esc ends the line"
-msgstr "Do każdego stawianego słupa przewód rozwiesza się od słupa poprzedniego; LPM na istniejącym słupie prowadzi do niego linię. Enter albo Esc kończy linię"
+msgid "Each pole put down gets the conductor hung from the pole before it; LMB on an existing pole runs the line on to it. Enter or Esc ends the line, Esc once more takes the select tool; Del deletes the pole under the cursor, or the last one put down"
+msgstr "Do każdego stawianego słupa przewód rozwiesza się od słupa poprzedniego; LPM na istniejącym słupie prowadzi do niego linię. Enter albo Esc kończy linię, drugi Esc włącza zaznaczanie; Del usuwa słup pod kursorem albo ostatnio postawiony"
 
 msgid "nN: the conductor"
 msgstr "nN: przewód"
@@ -21798,8 +21798,8 @@ msgstr "nN: przewód"
 msgid "Conductor##powerconductor"
 msgstr "Przewód##powerconductor"
 
-msgid "The conductor of the catalogue: AsXSn, the insulated bundle of the low voltage lines (cores x section in mm2), or AFL, the bare steel-aluminium conductor"
-msgstr "Przewód z katalogu: AsXSn – izolowana wiązka linii nN (żyły x przekrój w mm2) albo AFL – goły przewód stalowo-aluminiowy"
+msgid "The conductor of the catalogue: AsXSn, the insulated bundle of the low voltage lines (cores x section in mm2), or AFL, the bare steel-aluminium conductor. In red: the pole above can't start or end a line of it"
+msgstr "Przewód z katalogu: AsXSn – izolowana wiązka linii nN (żyły x przekrój w mm2) albo AFL – goły przewód stalowo-aluminiowy. Na czerwono: na słupie powyżej nie da się zacząć ani skończyć linii z tego przewodu"
 
 msgid "Diameter##powerdiameter"
 msgstr "Średnica##powerdiameter"
@@ -22130,3 +22130,15 @@ msgstr "Nie da się dodać oprawy:"
 
 msgid "Added:"
 msgstr "Dodano:"
+
+msgid "At the end of a line this conductor bends the pole with %.2f kN even in the lightest span, it bears %.2f kN: a line of it can't start or end here, a stronger pole is needed there"
+msgstr "Na końcu linii ten przewód zgina słup siłą %.2f kN nawet przy najlżejszym przęśle, a słup znosi %.2f kN: linii z tego przewodu nie da się tu zacząć ani skończyć, potrzebny jest mocniejszy słup"
+
+msgid "The pole is deleted, Ctrl+Z brings it back; the line ends: the next pole starts a new one"
+msgstr "Słup usunięty, Ctrl+Z go przywraca; linia się kończy: następny słup zaczyna nową"
+
+msgid "The last pole is deleted, Ctrl+Z brings it back; the line goes on from the pole before it"
+msgstr "Ostatni słup usunięty, Ctrl+Z go przywraca; linia biegnie dalej od słupa przed nim"
+
+msgid "The select tool: LMB picks a pole or a line, Del deletes it"
+msgstr "Narzędzie zaznaczania: LPM wybiera słup albo linię, Del je usuwa"

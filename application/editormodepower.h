@@ -102,6 +102,12 @@ struct power_editor
 	std::string m_checked;
 	std::string m_problem;
 	std::vector<glm::dvec3> m_chosen_fixings; // where the conductors are fixed on it, in its own axes
+	// for each conductor of the catalogue, why the pole of the options can't start or end a line of it (empty: it can)
+	std::vector<std::string> m_end_problems;
+	// for each pole of the family of the options, it's too weak to start or end a line of the chosen conductor; the check
+	// it was worked out for
+	std::vector<bool> m_weak_poles;
+	std::string m_weak_checked;
 	glm::dvec2 m_next_lean{0.0}; // how the next pole leans (powerline::PoleEntry::lean), drawn as the one before is put down
 	std::mt19937 m_random{std::random_device{}()};
 	// the lamp of the selected pole the next LMB on the ground points its arm to, -1: none
@@ -138,6 +144,14 @@ struct power_editor
 	void render_tool_options();
 	void render_selection();
 	bool delete_selected();
+	// with nothing selected, the pole or the conductor tool deletes the pole under the cursor, or the last one its line put
+	// down; false when there's none
+	bool delete_at_hand();
+	// Del has something to delete: the selected pole or line, or the pole at hand of the pole or the conductor tool
+	bool can_delete() const
+	{
+		return m_selected_pole != nullptr || m_selected_line != nullptr || (m_tool != tool::select && (m_hover_pole != nullptr || false == m_run_placed.empty()));
+	}
 	bool undo();
 	bool has_undo() const
 	{
@@ -165,6 +179,7 @@ struct power_editor
 	powerline::Conductor const *chosen_conductor() const;
 	// whether the pole of the options can be made, checked again when the options change
 	void check_choice();
+	void check_weak_poles(powerline::PoleSpec const &Spec);
 	void draw_overlay() const;
 	// the span from the end of the run to the Target, checked: the conductors clear the ground in every state they sag in,
 	// the pole before it bears what they pull with; the Target as an end of the line only warned of
