@@ -225,7 +225,7 @@ std::string opengl46_gpu_particles::info_times()
 {
 	std::string text;
 	auto const add = [&text](gl::gpu_timer &Timer, char const *Name) {
-		if (auto const time = Timer.result())
+		if (auto const time = Timer.result(); time.has_value())
 			text += std::string(text.empty() ? " particles:" : ",") + " " + Name + " " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms";
 	};
 	if (places() > 0)

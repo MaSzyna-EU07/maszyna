@@ -137,7 +137,7 @@ opengl46_shadow_fit::result const *opengl46_shadow_fit::latest()
 std::string opengl46_shadow_fit::info_times()
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 		text += " sun shadows fitted to the depth: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }

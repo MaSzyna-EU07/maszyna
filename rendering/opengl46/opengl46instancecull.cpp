@@ -247,7 +247,7 @@ std::string opengl46_instance_cull::info_times(std::string const &Label)
 	std::string text;
 	if (Global.gfx_gpucull == 0)
 		return text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 	{
 		text += " " + Label + ": " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms";
 		if (auto const second{m_secondtimer.result()}; m_twophase && second.has_value())

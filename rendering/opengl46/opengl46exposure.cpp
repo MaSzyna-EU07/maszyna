@@ -168,9 +168,9 @@ glm::vec3 opengl46_exposure::white_balance() const
 std::string opengl46_exposure::info_times()
 {
 	std::string text;
-	if (auto const time = m_exposure_timer.result())
+	if (auto const time = m_exposure_timer.result(); time.has_value())
 		text += " exposure: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_bloom_timer.result())
+	if (auto const time = m_bloom_timer.result(); time.has_value())
 		text += " bloom: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }
