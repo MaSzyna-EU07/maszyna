@@ -40,6 +40,13 @@ plan plan_frames(double Accumulator, double Drawn, double Timespeed = 1.0);
 // Leftover seconds waiting for the next frame
 double drawn_fraction(double Leftover);
 
+// the Leftover of drawn_fraction() for the moment a frame is drawn: what the accumulator keeps waiting for the next frame of the
+// simulation, and the time gone by since the time of the drawn frame was taken, Since seconds of real time (the frames of the
+// simulation run in it take that), going Timespeed times as fast (0 when paused). without it a drawn frame which runs a frame of
+// the simulation is drawn at the moment its time was taken, which is that much before it's shown, and the vehicles step back and
+// forth between the drawn frames with and without one
+double drawn_leftover(double Leftover, double Since, double Timespeed);
+
 // the pose of a vehicle: its place and its axes, the matrix turning its own coordinates into those of the world
 struct pose {
 	glm::dvec3 position { 0.0 };
