@@ -236,6 +236,9 @@ public:
 	virtual ~ground() = default;
 	// the height of the ground at (X, Z): of the highest surface there at or under Ceiling; none where there is none
 	virtual std::optional<double> height(double X, double Z, double Ceiling) const = 0;
+	// whether the ground at (X, Z) is firm, the surface of a road the tyres of a road wreck slide over; not: soft ground,
+	// a verge or a field, their rims dig into and trip the car over. firm unless the ground says otherwise
+	virtual bool firm(double /*X*/, double /*Z*/) const { return true; }
 };
 
 // level everywhere
@@ -289,6 +292,8 @@ struct formation {
 	double height(double X, double Z) const;
 	// whether the point lies on the top or on the slope of the bed, down to its toe
 	bool reaches(double X, double Z) const;
+	// whether the point lies on the top of the bed, out to its edge
+	bool on_top(double X, double Z) const;
 };
 
 // the ground as the vehicle finds it: the terrain of the scenery where it has any, level with the top of the ballast
@@ -304,6 +309,8 @@ public:
 	void bed(formation const &Bed) { m_bed = Bed; }
 	formation const &bed() const { return m_bed; }
 	std::optional<double> height(double X, double Z, double Ceiling) const override;
+	// the top of the bed is firm (under a road vehicle: the road), the terrain past it soft; with no terrain all of it firm
+	bool firm(double X, double Z) const override;
 
 private:
 	ground const *m_terrain;
@@ -459,6 +466,8 @@ private:
 	// the friction along the body and across it
 	double friction_along() const;
 	double friction_across() const;
+	// of the vehicle sliding sideways down a slope: of its wheels or its side, of the tyres or the rims of a road wreck
+	double sideways_friction() const;
 	// the body turns, and the way it travels turns, through the substep
 	void turn(double Dt, double Speed);
 
@@ -495,6 +504,7 @@ private:
 	double m_fallspeed{0.0}; // [m/s], downwards negative
 	// on the ground, not falling. it leaves the rails above the top of the ballast, and drops onto it
 	bool m_grounded{false};
+	bool m_firm{true}; // the ground under it is firm (ground::firm()), found anew at each step
 	double m_lateral{0.0}; // [m/s], to the left positive
 	double m_grade{0.0}; // along the heading
 	double m_pitch{0.0}; // along the body

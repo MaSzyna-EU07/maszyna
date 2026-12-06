@@ -1,5 +1,5 @@
 {
-  "description": "Road collision at a level crossing (physics.collisions new, physics.collisions.road yes, physics.derailment new): a Golf (1000 kg) stands on the level crossing przej1 of td.scn, across track t1 of the line at z 943.1. An EU07 with no driver runs along the line from 50 m past point 1 of tdo_n585 (z 786) at 60 km/h into it. The car is a wreck: it leaves its lane thrown ahead of the train on its tyres and comes to rest off the road; the train keeps to its rails, slowed by little.",
+  "description": "Road collision at a level crossing (physics.collisions new, physics.collisions.road yes, physics.derailment new): a Golf (1000 kg) stands on the level crossing przej1 of td.scn, across track t1 of the line at z 943.1. An EU07 with no driver runs along the line from 50 m past point 1 of tdo_n585 (z 786) at 60 km/h into it. The car is a wreck: it leaves its lane thrown ahead of the train on its tyres, is tripped over by the soil of the field past the road and comes to rest off the road on its side; the train keeps to its rails, slowed by little.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_road.scn",
@@ -41,6 +41,10 @@
     {
       "type": "log_lacks",
       "pattern": "derailment: autotest_\\S+_train|Bad driving: autotest_\\S+_train"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_car came to rest .* tipped -?90 deg"
     }
   ]
 }
