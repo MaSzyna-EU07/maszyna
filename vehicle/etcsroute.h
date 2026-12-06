@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 #include <glm/vec3.hpp>
@@ -110,4 +111,7 @@ std::size_t NearestSample(std::vector<RouteSample> const &Samples, std::size_t c
 // the message the facts of the route make: the authority up to the first signal at stop, the end of the tracks or of what was
 // looked at, the speeds and the gradients up to there
 physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &Request);
+// [m] from the place, the signal of a balise group there (the first one within kSignalNear) while it shows stop and doesn't let a
+// train on after it stopped: the group gives no authority then, only "stop if in staff responsible"; none otherwise
+std::optional<double> OwnSignalAtStop(RouteFacts const &Facts);
 } // namespace etcstrackside

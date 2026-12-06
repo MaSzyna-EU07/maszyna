@@ -54,6 +54,10 @@ std::optional<glm::dvec3> RoutePoint(std::vector<RouteStretch> const &Stretches,
 // along that track
 std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, TTrack const *Track, glm::dvec3 const &Point);
 
+// [m] ahead of the place, the signal of a balise group there while it shows stop: the group then gives no authority but "stop if
+// in staff responsible" (OwnSignalAtStop()); none otherwise
+std::optional<double> GroupSignalAtStop(RoutePlace const &Place);
+
 // the place of the route nearest to a point beside the tracks
 struct RouteNearest
 {

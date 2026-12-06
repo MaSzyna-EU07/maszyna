@@ -145,6 +145,8 @@ class AtpTool final : public editor_tool
 	std::string pickTrack; // the track under the mouse a variant of the route is for
 	// [m] ahead of the selected group, the end of the authority it gives, as the preview found it
 	std::optional<double> previewEnd;
+	// [m] ahead of the selected group, its own signal while it shows stop and the group gives no authority
+	std::optional<double> previewStop;
 	// the points with problems, as all of them were checked last
 	std::vector<std::pair<TrackPoint *, std::vector<AtpProblem>>> checked;
 	bool checkedAll{false};

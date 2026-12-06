@@ -402,6 +402,7 @@ void AtpTool::renderProblems() const
 void AtpTool::renderPreview()
 {
 	previewEnd.reset();
+	previewStop.reset();
 	if (selected == nullptr || selected->Track() == nullptr)
 		return;
 	etcstrackside::RouteRequest request;
@@ -411,6 +412,8 @@ void AtpTool::renderPreview()
 	auto const message{etcstrackside::BaliseMessage(draft, request, cellVariant)};
 	if (message.authority.has_value())
 		previewEnd = message.authority->endOfAuthority;
+	if (message.stopIfInStaffResponsible)
+		previewStop = etcstrackside::GroupSignalAtStop(request.place);
 	ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 	if (false == ImGui::TreeNode(STR_C("What a train reads here")))
 		return;
@@ -514,6 +517,8 @@ void AtpTool::drawSpans(ImDrawList *Drawlist) const
 		drawSpan(projection, Drawlist, route, span);
 	if (previewEnd.has_value())
 		drawPost(projection, Drawlist, route, *previewEnd, kEnd, STR("EoA"));
+	if (previewStop.has_value())
+		drawPost(projection, Drawlist, route, *previewStop, kEnd, STR("Stop: stop if in SR"));
 	if (pick.has_value() && pickAt.has_value())
 		drawPost(projection, Drawlist, route, *pickAt, kPicked, format("%.0f m", *pickAt));
 }

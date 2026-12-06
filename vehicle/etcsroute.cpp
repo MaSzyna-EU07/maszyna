@@ -139,7 +139,7 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	// the signal of the group, the first one so near
 	auto const own{std::ranges::find(Facts.events, RouteEvent::Kind::signal, &RouteEvent::kind)};
 	auto const ownNear{Request.group && own != Facts.events.end() && own->at < kSignalNear};
-	if (ownNear && own->AtStop() && false == own->LetsOn())
+	if (Request.group && OwnSignalAtStop(Facts).has_value())
 	{
 		// at stop: no authority, which would end where the train is, but a train in the staff responsible mode trips (packet 137)
 		message.stopIfInStaffResponsible = true;
@@ -185,6 +185,14 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 		message.modeAreas.push_back(area);
 	}
 	return message;
+}
+
+std::optional<double> OwnSignalAtStop(RouteFacts const &Facts)
+{
+	auto const own{std::ranges::find(Facts.events, RouteEvent::Kind::signal, &RouteEvent::kind)};
+	if (own == Facts.events.end() || own->at >= kSignalNear || false == own->AtStop() || own->LetsOn())
+		return std::nullopt;
+	return own->at;
 }
 
 std::size_t NearestSample(std::vector<RouteSample> const &Samples, std::size_t const Origin, glm::dvec3 const &Point)

@@ -655,3 +655,14 @@ TEST_CASE("etcs: the place of a signal is the nearest one the route comes to fro
 	auto const nearest{etcstrackside::NearestSample(samples, 0, {5.0, 0.0, 9.0})};
 	CHECK(samples[nearest].along == doctest::Approx(5.0));
 }
+
+TEST_CASE("etcs: the signal of a balise group at stop, which the editor marks, is the first one within 100 m") {
+	using etcstrackside::OwnSignalAtStop;
+	auto const atStop{OwnSignalAtStop(route({{3.5, Kind::signal, 0.0, 0.0}, {900.0, Kind::signal, 0.0, 0.0}}))};
+	REQUIRE(atStop.has_value());
+	CHECK(*atStop == doctest::Approx(3.5));
+	// one showing proceed, one which lets a train on after it stopped and one too far ahead give the authority, no mark
+	CHECK_FALSE(OwnSignalAtStop(route({{3.5, Kind::signal, -1.0, -1.0}})).has_value());
+	CHECK_FALSE(OwnSignalAtStop(route({{3.5, Kind::signal, 0.0, 20.0}})).has_value());
+	CHECK_FALSE(OwnSignalAtStop(route({{150.0, Kind::signal, 0.0, 0.0}})).has_value());
+}

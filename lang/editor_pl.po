@@ -17126,6 +17126,9 @@ msgstr "PPM: zaznacz punkt i pokaż go"
 msgid "EoA"
 msgstr "EoA"
 
+msgid "Stop: stop if in SR"
+msgstr "Stój: stop w SR"
+
 msgid "Pick##track"
 msgstr "Wskaż##track"
 
