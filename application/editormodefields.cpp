@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <optional>
 #include <sstream>
+#include <string_view>
 #include <unordered_map>
 
 namespace
@@ -896,7 +897,7 @@ std::vector<int> const &shownPatches(std::vector<heightmap::surface_patch> const
 		{
 			auto name{patches[i].name};
 			std::ranges::transform(name, name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-			if (std::ranges::all_of(words, [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
+			if (std::ranges::all_of(words, [&](std::string_view const Word) { return name.find(Word) != std::string::npos; }))
 				shown.push_back(i);
 		}
 	}

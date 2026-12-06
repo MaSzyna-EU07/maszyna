@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct catenary_editor
@@ -377,7 +378,7 @@ struct catenary_editor
 	// the anchors at both ends of the selected chain: add, settings, remove
 	void render_catenary_anchor_ui(std::size_t Chain);
 	// the anchor of the chain at its start (Start) or end; catenary_anchor_size() when none
-	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string const &File, bool Start, bool Contact = false) const;
+	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false);
 	// removes the anchor at the start or the end of the chain (one undo step with the chain)

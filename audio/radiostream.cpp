@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <string_view>
 
 #define DR_MP3_IMPLEMENTATION
 #define DR_MP3_NO_STDIO
@@ -50,20 +51,20 @@ std::string lowercase(std::string Text)
 	return Text;
 }
 
-std::string trim(std::string const &Text)
+std::string trim(std::string_view const Text)
 {
 	auto const first{Text.find_first_not_of(" \t\r\n")};
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 	{
 		return {};
 	}
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
-bool starts_with_nocase(std::string const &Text, std::string const &Prefix)
+bool starts_with_nocase(std::string_view const Text, std::string_view const Prefix)
 {
-	return Text.size() >= Prefix.size() && lowercase(Text.substr(0, Prefix.size())) == Prefix;
+	return Text.size() >= Prefix.size() && lowercase(std::string{Text.substr(0, Prefix.size())}) == Prefix;
 }
 
 struct stream_address

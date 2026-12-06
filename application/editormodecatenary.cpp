@@ -3343,7 +3343,7 @@ void catenary_editor::render_catenary_chain_ui()
 	}
 }
 
-std::size_t catenary_editor::catenary_anchor_of(catenary::chain const &Chain, std::string const &File, bool const Start, bool const Contact) const
+std::size_t catenary_editor::catenary_anchor_of(catenary::chain const &Chain, std::string_view const File, bool const Start, bool const Contact) const
 {
 	auto const &name{anchorName(Chain, Start, Contact)};
 	if (name.empty())
@@ -3361,7 +3361,7 @@ namespace
 std::array<char const *, 4> const kWeightColors = {"zolty", "szary", "zolty_pedzel", "szary_brzydki"};
 std::array<char const *, 4> const kWeightColorNames = {"yellow", "grey", "yellow, brushed", "grey, shabby"};
 
-int weight_color_index(std::string const &Name)
+int weight_color_index(std::string_view const Name)
 {
 	for (int i = 0; i < 4; ++i)
 		if (Name == kWeightColors[i])
