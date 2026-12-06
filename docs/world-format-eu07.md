@@ -883,6 +883,36 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
 4. L1 of `docs/scenery-lua.md` and P1 of `docs/physics-country-scale.md` don't wait for any of these; L2 follows the reader of the
    source format.
 
+**The source in the syntax of `.scn`** (settled 07.12.2026). The records of the source are written as `.scn` writes them, so the
+source is read by today's parser and loader, there is no second syntax to keep, and a region file opens in any text editor. How it is
+made:
+
+- **From the bytes of the files, not from the tokens of the tape.** The tape has the tokens as the loader asked for them: in lower
+  case, with the parameters of templates put in, split by the breaks of each call. The loader also reads raw text (the header of a
+  node with the case of its name, runs of plain models), the name of the file (`scenery/zwr*.inc` trackbeds, the file of a catenary
+  in the editor) and the line of the scenario file (the trainsets the starter puts in place of the scenario's). A statement read
+  straight from a scenery file is therefore copied from that file byte for byte, with the comments before it.
+- **Templates stay templates.** A statement that came from a template (`.inc` with parameters) is written as the `include` directive
+  that made it, copied from its parent file, and every statement of that instance goes into the region of its first. For this the tape
+  records each include directive with its file and place; a file included without parameters is followed into, and its statements
+  are copied as above. The directive's bytes are left out of the gaps copied between statements.
+- **The transformations are written out.** `origin`, `endorigin`, `scale`, `endscale` and `rotate` aren't copied. Each run of
+  statements in a region file is wrapped in the context the table recorded for it: `origin` with the shortest decimal that reads back
+  as the same double (at the root, offset + 0 is exact), `scale` and `rotate` likewise for their floats. So a region file stands on
+  its own.
+- **What a package is.** The scenario file stays as it is: its trainsets, its events and its time are what scenarios differ in, and
+  the starter refers to its lines. A package stands for a run of the scenario's includes, the map, as the shared segments of the split
+  cache do. It is a folder `scenery/<map>.eu07/`: the package file (id, body, the include lines it stands for, the source hash, and the
+  order: runs of statements, each a region file and a count) and `logic/<region>.scm`, one file per region of level 10 and one for
+  the statements of the whole package. The order keeps a whole load the same as from the files; a load by regions follows #676.
+- **The numbers are those of the file.** A copied value reads back as the same double, so D1 (a) holds on the plane with nothing
+  converted. The positions in µm come with an import onto a sphere.
+- **Left for later.** A stand-alone `group` whose nodes lie in several regions stays with the package. The surroundings as instance
+  records (2d), the terrain (step 3), and writing the source from the editor (E2) aren't part of it.
+- **Check.** Unit tests on a small scenery with `origin`, `rotate`, `scale`, a plain include and a template: written, read back, the
+  same tokens and states. In the game: `td.scn`, `Glinojeck.scn` and `tomaszewo_eie1411.scn` loaded from the package give physics
+  logs the same bit for bit as from their files.
+
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic
 can't simply load region by region in another order than the file's, because several rules of today's loading depend on the global
