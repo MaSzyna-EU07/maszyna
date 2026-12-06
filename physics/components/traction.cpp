@@ -297,33 +297,69 @@ double physics::Vehicle::ShowEngineRotation(int VehN) const
 	return 0.0;
 };
 
+namespace
+{
+
+// a blower started by the speed of the vehicle runs on for its sustain time once the vehicle stands without current in
+// its motors. Returns whether the blower is to be off
+bool blowerIsDisabled(physics::cooling_fan &blower, bool const start, bool const stop, double const timestep)
+{
+	auto disable = blower.is_disabled;
+	if (blower.min_start_velocity >= 0)
+	{
+		if (stop)
+		{
+			blower.stop_timer += static_cast<float>(timestep);
+			if (blower.stop_timer > blower.sustain_time)
+			{
+				disable = true;
+			}
+		}
+		else if (start)
+		{
+			blower.stop_timer = 0;
+		}
+		else
+		{
+			disable |= !blower.is_active;
+		}
+	}
+	return disable;
+}
+
+// the revolutions of the fan follow those it works at, given the revolutions of the engine
+void updateFanRevolutions(physics::cooling_fan &fan, double const enrot, double const timestep)
+{
+	// the revolutions of a working fan: a fraction of the engine revolutions, or a fixed speed given as a negative number
+	auto const activerevolutions{(fan.speed > 0.f ? fan.speed * static_cast<float>(enrot) * 60 : fan.speed * -1)};
+	auto const revolutionstarget{(fan.is_active ? activerevolutions : 0.f)};
+
+	if (std::abs(fan.revolutions - revolutionstarget) < 0.01f)
+	{
+		fan.revolutions = revolutionstarget;
+		return;
+	}
+	if (revolutionstarget > 0.f)
+	{
+		auto const speedincreasecap{std::max(50.f, fan.speed * 0.05f * -1)}; // 5% of fixed revolution speed, or 50
+		fan.revolutions += static_cast<float>(std::clamp(revolutionstarget - fan.revolutions, speedincreasecap * -2, speedincreasecap) * timestep);
+	}
+	else
+	{
+		fan.revolutions *= static_cast<float>(std::max(0.0, 1.0 - timestep));
+	}
+}
+
+} // namespace
+
 void physics::Vehicle::MotorBlowersCheck(double const Timestep)
 {
 	// activation check
 	for (auto &blower : MotorBlowers)
 	{
-		auto disable = blower.is_disabled;
 		auto const start{(Vel >= blower.min_start_velocity && std::abs(Im) > 0.5)};
 		auto const stop{(Vel < 0.5 && std::abs(Im) < 0.5)};
-		if (blower.min_start_velocity >= 0)
-		{
-			if (stop)
-			{
-				blower.stop_timer += static_cast<float>(Timestep);
-				if (blower.stop_timer > blower.sustain_time)
-				{
-					disable = true;
-				}
-			}
-			else if (start)
-			{
-				blower.stop_timer = 0;
-			}
-			else
-			{
-				disable |= !blower.is_active;
-			}
-		}
+		auto const disable{blowerIsDisabled(blower, start, stop, Timestep)};
 		blower.is_active =
 		    // TODO: bind properly power source when ld is in place
 		    MotorBlowerPowerIsAvailable(blower) // power source
@@ -336,25 +372,7 @@ void physics::Vehicle::MotorBlowersCheck(double const Timestep)
 	// update
 	for (auto &fan : MotorBlowers)
 	{
-
-		// the revolutions of a working fan: a fraction of the engine revolutions, or a fixed speed given as a negative number
-		auto const activerevolutions{(fan.speed > 0.f ? fan.speed * static_cast<float>(enrot) * 60 : fan.speed * -1)};
-		auto const revolutionstarget{(fan.is_active ? activerevolutions : 0.f)};
-
-		if (std::abs(fan.revolutions - revolutionstarget) < 0.01f)
-		{
-			fan.revolutions = revolutionstarget;
-			continue;
-		}
-		if (revolutionstarget > 0.f)
-		{
-			auto const speedincreasecap{std::max(50.f, fan.speed * 0.05f * -1)}; // 5% of fixed revolution speed, or 50
-			fan.revolutions += static_cast<float>(std::clamp(revolutionstarget - fan.revolutions, speedincreasecap * -2, speedincreasecap) * Timestep);
-		}
-		else
-		{
-			fan.revolutions *= static_cast<float>(std::max(0.0, 1.0 - Timestep));
-		}
+		updateFanRevolutions(fan, enrot, Timestep);
 	}
 }
 
