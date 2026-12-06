@@ -1636,26 +1636,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		}
 		if (owner != nullptr)
 		{
-			auto const cabactive{owner->ActiveCab() != 0 ? owner->ActiveCab() : 1};
-			for (int i = 0; i < 4; ++i)
-			{
-				if (i < owner->dWiperPos.size())
-				{
-					int index = cabactive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
-					// the blade for the glasses: the rain where it went, its place, the moments it left its ends
-					m_wiperlastpos[i] = gl::wiper_blade(scene_ubs, i, owner->dWiperPos[index], owner->wiperDirection[index], m_wiperlastpos[i], static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
-				}
-				else
-				{
-					scene_ubs.wiper_pos[i] = 0.;
-					scene_ubs.wiper_timer_out[i] = -1000.;
-					scene_ubs.wiper_timer_return[i] = -1000.;
-					scene_ubs.wiper_bugs_out[i] = -1.;
-					scene_ubs.wiper_bugs_return[i] = -1.;
-					gl::wiper_pass_mark(scene_ubs, i, 0.0, 1.0, -1.f);
-					m_wiperlastpos[i] = -1.0;
-				}
-			}
+			// the blades for the glasses: the rain where they went, their places, the moments they left their ends
+			gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
 		}
 		else
 		{

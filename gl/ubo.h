@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include <cstddef>
 #include <array>
 #include <utility>
@@ -279,6 +280,31 @@ namespace gl
         Scene.wiper_pos[Wiper] = static_cast<float>(((position > 0.0) && Back) ? position + 1.0 : position);
         wiper_moments(Scene, Wiper, position, Last, Bugs);
         return position;
+    }
+
+    // the blades of the vehicle the camera is in, for the glasses of this frame (wiper_blade), in the channels of the masks: the
+    // Positions (dWiperPos) and the Directions (wiperDirection) of the vehicle, the other way round from its rear cab (Reversed).
+    // Last: their places in the frame before, kept for the next one. a channel with no blade gets none: not wiped, no moments
+    inline void wiper_blades(scene_ubs &Scene, std::array<double, 4> &Last, std::vector<double> const &Positions, std::vector<bool> const &Directions, bool const Reversed, float const Rain, float const Bugs)
+    {
+        auto const count{Positions.size()};
+        for (std::size_t blade = 0; blade < Last.size(); ++blade)
+        {
+            auto const wiper{static_cast<glm::length_t>(blade)};
+            if (blade < count)
+            {
+                auto const index{Reversed ? count - 1 - blade : blade};
+                Last[blade] = wiper_blade(Scene, wiper, Positions[index], Directions[index], Last[blade], Rain, Bugs);
+                continue;
+            }
+            Scene.wiper_pos[wiper] = 0.f;
+            Scene.wiper_timer_out[wiper] = -1000.f;
+            Scene.wiper_timer_return[wiper] = -1000.f;
+            Scene.wiper_bugs_out[wiper] = -1.f;
+            Scene.wiper_bugs_return[wiper] = -1.f;
+            wiper_pass_mark(Scene, wiper, 0.0, 1.0, -1.f);
+            Last[blade] = -1.0;
+        }
     }
 
     // the camera of a pass in the world for the scene block (scene_ubs::camera_hi, camera_lo)
