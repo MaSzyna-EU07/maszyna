@@ -858,6 +858,176 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 	forget_ground();
 }
 
+namespace
+{
+// the words of the filter of the list of the fields, in lower case
+std::vector<std::string> filterWords(char const *filter)
+{
+	std::vector<std::string> words;
+	{
+		std::istringstream split{std::string{filter}};
+		std::string word;
+		while (split >> word)
+		{
+			std::transform(word.begin(), word.end(), word.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			words.push_back(word);
+		}
+	}
+	return words;
+}
+
+// the fields the filter shows, by their place in the list
+std::vector<int> const &shownPatches(std::vector<heightmap::surface_patch> const &patches, char const *filter, std::vector<std::string> const &words)
+{
+	// filtered again only when the filter or the list changes: tens of thousands of names a frame cost a frame
+	static std::vector<int> shown;
+	static std::string shown_filter;
+	static void const *shown_revision{nullptr};
+	static std::size_t shown_count{0};
+	if (shown_filter != filter || shown_revision != static_cast<void const *>(patches.data()) || shown_count != patches.size())
+	{
+		shown_filter = filter;
+		shown_revision = static_cast<void const *>(patches.data());
+		shown_count = patches.size();
+		shown.clear();
+		shown.reserve(patches.size());
+		for (int i = 0; i < static_cast<int>(patches.size()); ++i)
+		{
+			auto name{patches[i].name};
+			std::transform(name.begin(), name.end(), name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			if (std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
+				shown.push_back(i);
+		}
+	}
+	return shown;
+}
+
+// the material of the palette entry chosen to the fields shown, in the copy of the list; their places in it go to changed
+void giveMaterial(std::vector<heightmap::surface_patch> &all, std::vector<std::size_t> &changed, std::vector<int> const &shown, heightmap::layer_def const &chosen)
+{
+	for (auto const index : shown)
+	{
+		all[index].material = chosen.material;
+		all[index].size = chosen.size;
+		all[index].rotation = chosen.rotation;
+		changed.push_back(static_cast<std::size_t>(index));
+	}
+}
+
+// the field at the place i of the list chosen
+void choosePatch(std::size_t const i, int &selected, std::string &reoutline)
+{
+	if (static_cast<int>(i) != selected)
+		reoutline.clear(); // another field chosen: the outline put back no longer stands for the one before
+	selected = static_cast<int>(i);
+}
+
+// the list of the fields shown, the one clicked chosen; gives the place of the field a texture was dropped on, by
+// materialDrop, with the texture
+template <typename MaterialDrop>
+std::optional<std::pair<std::size_t, std::string>> renderPatchEntries(std::vector<heightmap::surface_patch> const &patches, std::vector<int> const &shown, int &selected, std::string &reoutline,
+                                                                    MaterialDrop const &materialDrop)
+{
+	std::optional<std::pair<std::size_t, std::string>> dropped;
+	if (false == ImGui::BeginListBox("##patches", ImVec2(-FLT_MIN, std::min(8.0f, static_cast<float>(shown.size()) + 0.5f) * ImGui::GetTextLineHeightWithSpacing())))
+		return dropped;
+	ImGuiListClipper clipper;
+	clipper.Begin(static_cast<int>(shown.size()));
+	while (clipper.Step())
+		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+		{
+			auto const i{static_cast<std::size_t>(shown[row])};
+			ImGui::PushID(static_cast<int>(i));
+			if (auto const material = patches[i].material.empty() ? std::string(STR_C("default material")) : patches[i].material; ImGui::Selectable(format(STR_C("%s, %zu points, %s"), patches[i].name.c_str(), patches[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == selected))
+				choosePatch(i, selected, reoutline);
+			// a texture dropped on an entry becomes the material of that surface
+			if (std::string name; materialDrop(name))
+				dropped = std::make_pair(i, name);
+			ImGui::PopID();
+		}
+	ImGui::EndListBox();
+	return dropped;
+}
+
+// the material of the field typed in; true when it was entered
+bool renderPatchMaterial(heightmap::surface_patch &patch)
+{
+	bool changed{false};
+	char buffer[256];
+	std::snprintf(buffer, sizeof(buffer), "%s", patch.material.c_str());
+	ImGui::SetNextItemWidth(220.0f);
+	if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
+		patch.material = buffer, changed = true;
+	return changed;
+}
+
+// the material of the palette entry chosen, the repeat and the turn of the texture, the edge of a painted field or the lift
+// of one of its own; true when any of them was changed
+bool renderPatchValues(heightmap::surface_patch &patch, std::vector<heightmap::layer_def> const &layers, int const layer)
+{
+	bool changed{false};
+	ImGui::SameLine();
+	ImGui::BeginDisabled(layers.empty());
+	if (ImGui::Button(STR_C("From the palette##patch")))
+	{
+		auto const &chosen = layers[std::clamp(layer, 0, static_cast<int>(layers.size()) - 1)];
+		patch.material = chosen.material;
+		patch.size = chosen.size;
+		patch.rotation = chosen.rotation;
+		changed = true;
+	}
+	ImGui::EndDisabled();
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::DragFloat(STR_C("Repeat (m)##patch"), &patch.size, 0.1f, 0.0f, 500.0f, patch.size > 0.0f ? "%.1f" : STR_C("of the material"));
+	changed |= ImGui::IsItemDeactivatedAfterEdit();
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::SliderFloat(STR_C("Turned by (deg)##patch"), &patch.rotation, -180.0f, 180.0f, "%.0f");
+	changed |= ImGui::IsItemDeactivatedAfterEdit();
+	if (patch.paint)
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::DragFloat(STR_C("Transition (m)##patch"), &patch.feather, 0.05f, 0.0f, 20.0f, patch.feather > 0.0f ? "%.2f" : STR_C("sharp"));
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::DragFloat(STR_C("Noise of the edge (m)##patch"), &patch.noise, 0.05f, 0.0f, 10.0f, patch.noise > 0.0f ? "%.2f" : STR_C("none"));
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::DragFloat(STR_C("Waves of the noise (m)##patch"), &patch.noise_scale, 0.1f, 0.5f, 50.0f, "%.1f");
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+	}
+	else
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::DragFloat(STR_C("Lift (m)##patch"), &patch.lift, 0.01f, -5.0f, 5.0f, "%.2f");
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Metres the surface lies over the heights taken from the terrain"));
+	}
+	return changed;
+}
+
+// the button putting the outline of the field back as the outline being drawn, on the ground
+void renderOutlineAgain(heightmap::surface_patch const &patch, terrain_streamer const &streamer, std::vector<glm::dvec3> &outline, std::string &reoutline)
+{
+	if (ImGui::Button(STR_C("Outline it again##patch")))
+	{
+		outline.clear();
+		for (auto const &point : patch.outline)
+		{
+			// on the ground: a field following the terrain has no heights of its own
+			double height{0.0};
+			if (false == streamer.height_at(point.x, point.y, height))
+				patch.height(point.x, point.y, height);
+			outline.emplace_back(point.x, height, point.y);
+		}
+		// cutting it out again changes this field, not a new one
+		reoutline = patch.name;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Puts the outline of the field back as the outline being drawn; cut out again, it changes this field"));
+}
+} // namespace
+
 void editor_mode::render_patches_list()
 {
     auto const &patches = m_streamer.patches();
@@ -868,36 +1038,8 @@ void editor_mode::render_patches_list()
     static char filter[96]{};
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##patchfilter", STR_C("Filter by name, words apart by spaces..."), filter, sizeof(filter));
-    std::vector<std::string> words;
-    {
-        std::istringstream split{std::string{filter}};
-        std::string word;
-        while (split >> word)
-        {
-            std::transform(word.begin(), word.end(), word.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-            words.push_back(word);
-        }
-    }
-    // filtered again only when the filter or the list changes: tens of thousands of names a frame cost a frame
-    static std::vector<int> shown;
-    static std::string shown_filter;
-    static void const *shown_revision{nullptr};
-    static std::size_t shown_count{0};
-    if (shown_filter != filter || shown_revision != static_cast<void const *>(patches.data()) || shown_count != patches.size())
-    {
-        shown_filter = filter;
-        shown_revision = static_cast<void const *>(patches.data());
-        shown_count = patches.size();
-        shown.clear();
-        shown.reserve(patches.size());
-        for (int i = 0; i < static_cast<int>(patches.size()); ++i)
-        {
-            auto name{patches[i].name};
-            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-            if (std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
-                shown.push_back(i);
-        }
-    }
+    auto const words{filterWords(filter)};
+    auto const &shown{shownPatches(patches, filter, words)};
     if (false == words.empty())
     {
         ImGui::TextDisabled(STR_C("%zu shown"), shown.size());
@@ -909,13 +1051,7 @@ void editor_mode::render_patches_list()
             auto const &chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
             auto all{patches};
             std::vector<std::size_t> changed;
-            for (auto const index : shown)
-            {
-                all[index].material = chosen.material;
-                all[index].size = chosen.size;
-                all[index].rotation = chosen.rotation;
-                changed.push_back(static_cast<std::size_t>(index));
-            }
+            giveMaterial(all, changed, shown, chosen);
             repaint_patches(std::move(all), changed);
             m_terrain_status = format(STR_C("%s given to %zu surfaces, Ctrl+Z takes it back"), chosen.material.c_str(), shown.size());
             ImGui::EndDisabled();
@@ -925,29 +1061,7 @@ void editor_mode::render_patches_list()
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("%s", STR_C("The material chosen in the palette, with its repeat and rotation, to all the surfaces the filter shows"));
     }
-    std::optional<std::pair<std::size_t, std::string>> dropped;
-    if (ImGui::BeginListBox("##patches", ImVec2(-FLT_MIN, std::min(8.0f, static_cast<float>(shown.size()) + 0.5f) * ImGui::GetTextLineHeightWithSpacing())))
-    {
-        ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(shown.size()));
-        while (clipper.Step())
-        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-        {
-            auto const i{static_cast<std::size_t>(shown[row])};
-            ImGui::PushID(static_cast<int>(i));
-            if (auto const material = patches[i].material.empty() ? std::string(STR_C("default material")) : patches[i].material; ImGui::Selectable(format(STR_C("%s, %zu points, %s"), patches[i].name.c_str(), patches[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_patch_selected))
-            {
-                if (static_cast<int>(i) != m_patch_selected)
-                    m_patch_reoutline.clear(); // another field chosen: the outline put back no longer stands for the one before
-                m_patch_selected = static_cast<int>(i);
-            }
-            // a texture dropped on an entry becomes the material of that surface
-            if (std::string name; material_drop(name))
-                dropped = std::make_pair(i, name);
-            ImGui::PopID();
-        }
-        ImGui::EndListBox();
-    }
+    auto const dropped{renderPatchEntries(patches, shown, m_patch_selected, m_patch_reoutline, [](std::string &Name) { return material_drop(Name); })};
     if (dropped)
     {
         auto changed{patches};
@@ -966,53 +1080,12 @@ void editor_mode::render_patches_list()
         m_patch_edited = m_patch_selected;
     }
     auto &patch{m_patch_edit};
-    bool changed{false};
-    char buffer[256];
-    std::snprintf(buffer, sizeof(buffer), "%s", patch.material.c_str());
-    ImGui::SetNextItemWidth(220.0f);
-    if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
-        patch.material = buffer, changed = true;
+    bool changed{renderPatchMaterial(patch)};
     if (std::string name; material_drop(name))
         patch.material = name, changed = true;
-    ImGui::SameLine();
-    auto const &layers = m_streamer.manifest().layers;
-    ImGui::BeginDisabled(layers.empty());
-    if (ImGui::Button(STR_C("From the palette##patch")))
-    {
-        auto const &chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
-        patch.material = chosen.material;
-        patch.size = chosen.size;
-        patch.rotation = chosen.rotation;
-        changed = true;
-    }
-    ImGui::EndDisabled();
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::DragFloat(STR_C("Repeat (m)##patch"), &patch.size, 0.1f, 0.0f, 500.0f, patch.size > 0.0f ? "%.1f" : STR_C("of the material"));
-    changed |= ImGui::IsItemDeactivatedAfterEdit();
-    ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat(STR_C("Turned by (deg)##patch"), &patch.rotation, -180.0f, 180.0f, "%.0f");
-    changed |= ImGui::IsItemDeactivatedAfterEdit();
+    changed |= renderPatchValues(patch, m_streamer.manifest().layers, m_terrain_layer);
     if (patch.paint)
-    {
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Transition (m)##patch"), &patch.feather, 0.05f, 0.0f, 20.0f, patch.feather > 0.0f ? "%.2f" : STR_C("sharp"));
-        changed |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Noise of the edge (m)##patch"), &patch.noise, 0.05f, 0.0f, 10.0f, patch.noise > 0.0f ? "%.2f" : STR_C("none"));
-        changed |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Waves of the noise (m)##patch"), &patch.noise_scale, 0.1f, 0.5f, 50.0f, "%.1f");
-        changed |= ImGui::IsItemDeactivatedAfterEdit();
         changed |= grass_choice(STR_C("3D grass under it##patch"), patch.grass);
-    }
-    else
-    {
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Lift (m)##patch"), &patch.lift, 0.01f, -5.0f, 5.0f, "%.2f");
-        changed |= ImGui::IsItemDeactivatedAfterEdit();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Metres the surface lies over the heights taken from the terrain"));
-    }
     if (changed)
     {
         patch.size = std::max(0.0f, patch.size);
@@ -1024,22 +1097,7 @@ void editor_mode::render_patches_list()
         repaint_patches(std::move(all), {static_cast<std::size_t>(m_patch_selected)});
         return;
     }
-    if (ImGui::Button(STR_C("Outline it again##patch")))
-    {
-        m_paint_outline.clear();
-        for (auto const &point : patch.outline)
-        {
-            // on the ground: a field following the terrain has no heights of its own
-            double height{0.0};
-            if (false == m_streamer.height_at(point.x, point.y, height))
-                patch.height(point.x, point.y, height);
-            m_paint_outline.emplace_back(point.x, height, point.y);
-        }
-        // cutting it out again changes this field, not a new one
-        m_patch_reoutline = patch.name;
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Puts the outline of the field back as the outline being drawn; cut out again, it changes this field"));
+    renderOutlineAgain(patch, m_streamer, m_paint_outline, m_patch_reoutline);
     ImGui::SameLine();
     if (ImGui::Button(STR_C("Give back to the terrain##patch")))
     {
