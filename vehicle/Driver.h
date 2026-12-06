@@ -435,6 +435,9 @@ private:
     void controlUphillIndependentBrake( double const velocity );
     void controlBrakingForceTrain( double const velocity, double const accDesiredResultant, bool const slippingBackUphill );
     void releaseBrakesAfterStop();
+    // the parts of Doors()
+    void openDoors( int const side );
+    void closeDoors();
     void control_handles();
     void control_lights();
     void sync_lights_selector();
