@@ -32,7 +32,7 @@ void path_memory::record(void const *Switch, int const Path) {
 	}
 	if (m_count == size) {
 		// the oldest goes
-		std::rotate(m_entries.begin(), m_entries.begin() + 1, m_entries.end());
+		std::ranges::rotate(m_entries, m_entries.begin() + 1);
 		--m_count;
 	}
 	m_entries[m_count++] = {Switch, Path};

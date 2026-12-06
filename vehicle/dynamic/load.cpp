@@ -300,8 +300,8 @@ TDynamicObject::shuffle_load_order() {
     // order of visible load chunks, nothing security related -- see the engines in Globals.h
     std::shuffle( std::begin( SectionLoadOrder ), std::end( SectionLoadOrder ), Global.random_engine ); // NOSONAR
     // shift chunks assigned to corridors to the end of the list, so they show up last
-    std::stable_partition(
-        std::begin( SectionLoadOrder ), std::end( SectionLoadOrder ),
+    std::ranges::stable_partition(
+        SectionLoadOrder,
         []( vehicle_section const *section ) {
             return section->compartment->pName.find("compartment") == 0 || section->compartment->pName.find("przedzial") == 0; } );
     // NOTE: potentially we're left with a mix of corridor and external section loads

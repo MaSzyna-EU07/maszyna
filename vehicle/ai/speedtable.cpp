@@ -836,8 +836,8 @@ TController::TableUpdateSignalAreaEnd( TSpeedPos &Point ) {
 
 bool TController::point_limit_latched( basic_event const *Cell ) const {
 
-    return std::any_of(
-        m_pointlimits.begin(), m_pointlimits.end(),
+    return std::ranges::any_of(
+        m_pointlimits,
         [&]( point_limit const &Limit ) { return Limit.source == Cell; } );
 }
 
@@ -913,8 +913,8 @@ bool TController::isPointLimitDone( point_limit const &limit, glm::dvec3 const &
     // the cell ahead of the head again, going towards the point after backing up past the cell: it is read anew
     // (not while backing up: the cell may as well be scanned from the other side)
     return glm::dot( travel, limit.heading ) > 0.0
-        && std::any_of(
-        sSpeedTable.begin(), sSpeedTable.end(),
+        && std::ranges::any_of(
+        sSpeedTable,
         [&]( TSpeedPos const &Point ) {
             using enum SpeedPointFlag;
             return Point.evEvent == limit.source

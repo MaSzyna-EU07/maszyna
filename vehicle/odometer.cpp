@@ -277,7 +277,7 @@ std::size_t store::expire(day const Today, std::chrono::days const Period) {
 }
 
 bool store::holds(store const &Other) const {
-	return std::all_of(Other.m_states.begin(), Other.m_states.end(), [this](auto const &Entry) {
+	return std::ranges::all_of(Other.m_states, [this](auto const &Entry) {
 		auto const lookup{m_states.find(Entry.first)};
 		return lookup != m_states.end() && false == newer(Entry.second, lookup->second);
 	});

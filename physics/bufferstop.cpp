@@ -80,7 +80,7 @@ std::vector<std::string_view> fields(std::string_view Text, char const Separator
 
 std::string lowercase(std::string_view Text) {
 	std::string result{Text};
-	std::transform(result.begin(), result.end(), result.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(result, result.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return result;
 }
 

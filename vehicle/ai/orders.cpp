@@ -155,8 +155,7 @@ void TController::OrdersClear()
 { // czyszczenie tabeli rozkazów na starcie albo po dojściu do końca
     OrderPos = 0;
     OrderTop = 1; // szczyt stosu rozkazów
-    for (int b = 0; b < maxorders; b++)
-        OrderList[b] = DriverOrder::waitForOrders;
+    std::ranges::fill(OrderList, DriverOrder::waitForOrders);
 #if LOGORDERS
     OrdersDump("OrdersClear", false);
 #endif

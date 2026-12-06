@@ -156,8 +156,8 @@ inline constexpr double area_s42 { 54.2e-4 };
 inline double rail_area( std::string_view const Profile ) {
 
     auto const has = [ Profile ]( std::string_view const Part ) {
-        return std::search( Profile.begin(), Profile.end(), Part.begin(), Part.end(), []( char const Left, char const Right ) {
-            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ) != Profile.end(); };
+        return std::ranges::search( Profile, Part, []( char const Left, char const Right ) {
+            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ).begin() != Profile.end(); };
     if( has( "49" ) ) {
         return area_49e1;
     }
