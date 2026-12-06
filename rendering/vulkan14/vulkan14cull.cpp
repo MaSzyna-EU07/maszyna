@@ -373,8 +373,7 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 		return;
 	}
 	before_writes(Commands);
-	auto const slice{environment.ring->allocate(size, 16)};
-	if (slice)
+	if (auto const slice{environment.ring->allocate(size, 16)}; slice)
 	{
 		std::memcpy(slice.data, Commands_.data(), static_cast<std::size_t>(size));
 		VkBufferCopy2 region{};
@@ -607,8 +606,7 @@ void shadow_fitter::measure(command_stream *Commands, VkImageView const Depth, V
 
 shadow_fitter::result const *shadow_fitter::latest(std::uint64_t const Completed)
 {
-	gl::shadow_fit_data data;
-	if (m_readback.pop(Completed, &data, sizeof(data)))
+	if (gl::shadow_fit_data data; m_readback.pop(Completed, &data, sizeof(data)))
 	{
 		arrived(data);
 	}

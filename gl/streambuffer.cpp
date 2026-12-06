@@ -103,8 +103,7 @@ void gl::frame_stream::wait(slot &Slot)
 	if (Slot.fence == nullptr)
 		return;
 
-	auto result{glClientWaitSync(Slot.fence, 0, 0)};
-	if (result == GL_TIMEOUT_EXPIRED)
+	if (auto result{glClientWaitSync(Slot.fence, 0, 0)}; result == GL_TIMEOUT_EXPIRED)
 	{
 		++m_waits;
 		do
@@ -118,8 +117,7 @@ void gl::frame_stream::wait(slot &Slot)
 
 void gl::frame_stream::next_frame()
 {
-	auto &current{m_slots[m_slot]};
-	if (current.data != nullptr)
+	if (auto &current{m_slots[m_slot]}; current.data != nullptr)
 	{
 		// the cpu writes to a mapped buffer behind the back of the driver, the frames take turns by the fences
 		if (current.fence != nullptr)
@@ -131,8 +129,7 @@ void gl::frame_stream::next_frame()
 	m_slot = (m_slot + 1) % FRAMES;
 	wait(m_slots[m_slot]);
 	// the buffers this slot outgrew in its last frame, which the gpu is done with now
-	auto &retired{m_retired[m_slot]};
-	if (!retired.empty())
+	if (auto &retired{m_retired[m_slot]}; !retired.empty())
 	{
 		glDeleteBuffers(static_cast<GLsizei>(retired.size()), retired.data());
 		retired.clear();
@@ -143,8 +140,7 @@ void gl::frame_stream::next_frame()
 GLintptr gl::frame_stream::push(void const *Data, GLsizeiptr Size)
 {
 	auto const offset{reserve(Size)};
-	auto const &current{m_slots[m_slot]};
-	if (current.data != nullptr)
+	if (auto const &current{m_slots[m_slot]}; current.data != nullptr)
 		std::memcpy(current.data + offset, Data, static_cast<std::size_t>(Size));
 	else
 		glNamedBufferSubData(current.buffer, offset, Size, Data);

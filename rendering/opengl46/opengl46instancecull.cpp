@@ -250,8 +250,7 @@ std::string opengl46_instance_cull::info_times(std::string const &Label)
 	if (auto const time = m_timer.result())
 	{
 		text += " " + Label + ": " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms";
-		auto const second{m_secondtimer.result()};
-		if (m_twophase && second)
+		if (auto const second{m_secondtimer.result()}; m_twophase && second.has_value())
 			text += " (+" + to_string(static_cast<double>(*second) / 1000000.0, 3) + " ms second phase)";
 		text += "\n";
 	}

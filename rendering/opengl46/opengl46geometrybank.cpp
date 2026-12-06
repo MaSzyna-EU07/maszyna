@@ -69,8 +69,7 @@ void give_part( std::map<std::size_t, std::size_t> &Free, std::size_t const Offs
 
     if( Count == 0 ) { return; }
     auto part { Free.emplace( Offset, Count ).first };
-    auto const next { std::next( part ) };
-    if( ( next != Free.end() ) && ( part->first + part->second == next->first ) ) {
+    if( auto const next { std::next( part ) }; ( next != Free.end() ) && ( part->first + part->second == next->first ) ) {
         part->second += next->second;
         Free.erase( next );
     }

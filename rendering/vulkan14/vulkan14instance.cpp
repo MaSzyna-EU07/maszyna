@@ -108,9 +108,8 @@ bool load_vulkan(std::string &Reason)
 		return false;
 	}
 
-	auto const loaderversion{volkGetInstanceVersion()};
 	// an instance of vulkan 1.4 needs a loader of 1.1 or newer; the device has to give 1.4 itself
-	if (loaderversion < VK_API_VERSION_1_1)
+	if (auto const loaderversion{volkGetInstanceVersion()}; loaderversion < VK_API_VERSION_1_1)
 	{
 		Reason = "the vulkan loader is of version " + version_string(loaderversion) + ", update the graphics driver";
 		return false;
@@ -195,8 +194,7 @@ bool instance::create(instance_config const &Config, std::string &Reason)
 		tail = &validation.pNext;
 	}
 
-	auto const result{vkCreateInstance(&create, nullptr, &m_instance)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkCreateInstance(&create, nullptr, &m_instance)}; result != VK_SUCCESS)
 	{
 		m_instance = VK_NULL_HANDLE;
 		Reason = (result == VK_ERROR_INCOMPATIBLE_DRIVER ? std::string("no installed driver gives vulkan 1.4 (vkCreateInstance: VK_ERROR_INCOMPATIBLE_DRIVER)") : std::string("vkCreateInstance failed with ") + result_string(result));

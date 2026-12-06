@@ -89,8 +89,7 @@ bool swapchain::create(instance const &Instance, device const &Device, GLFWwindo
 	}
 	Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SURFACE_KHR, reinterpret_cast<std::uint64_t>(m_surface), Name + " surface");
 
-	VkBool32 present{VK_FALSE};
-	if (!VK14_VERIFY(vkGetPhysicalDeviceSurfaceSupportKHR(Device.physical(), Device.families().graphics, m_surface, &present)) || (present == VK_FALSE))
+	if (VkBool32 present{VK_FALSE}; !VK14_VERIFY(vkGetPhysicalDeviceSurfaceSupportKHR(Device.physical(), Device.families().graphics, m_surface, &present)) || (present == VK_FALSE))
 	{
 		Reason = "the gpu can't show images in the window of " + Name;
 		return false;
@@ -351,8 +350,7 @@ bool swapchain::build(std::string &Reason)
 
 std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
 {
-	std::string reason;
-	if (false == build(reason))
+	if (std::string reason; false == build(reason))
 	{
 		if (m_devicelost)
 		{
@@ -655,8 +653,7 @@ void swapchain::destroy() noexcept
 {
 	// everything goes at once here, so the present semaphores aren't kept for later like in release_images(): nothing to allocate,
 	// which the destructor can't afford
-	auto const device{m_device != nullptr ? m_device->handle() : VK_NULL_HANDLE};
-	if (device != VK_NULL_HANDLE)
+	if (auto const device{m_device != nullptr ? m_device->handle() : VK_NULL_HANDLE}; device != VK_NULL_HANDLE)
 	{
 		for (auto const view : m_views)
 		{

@@ -31,8 +31,7 @@ std::string describe_gl_driver()
 
 	glfwMakeContextCurrent(probe);
 	std::string description;
-	auto const getstring = reinterpret_cast<PFNGLGETSTRINGPROC>(glfwGetProcAddress("glGetString"));
-	if (getstring != nullptr)
+	if (auto const getstring = reinterpret_cast<PFNGLGETSTRINGPROC>(glfwGetProcAddress("glGetString")); getstring != nullptr)
 	{
 		auto const text = [&](GLenum const Name) {
 			auto const *value = reinterpret_cast<char const *>(getstring(Name));

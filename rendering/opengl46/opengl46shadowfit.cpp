@@ -129,8 +129,7 @@ void opengl46_shadow_fit::measure(GLuint const Depth, GLuint const Source, int c
 
 opengl46_shadow_fit::result const *opengl46_shadow_fit::latest()
 {
-	gl::shadow_fit_data data;
-	if (m_readback && m_readback->pop(&data))
+	if (gl::shadow_fit_data data; m_readback && m_readback->pop(&data))
 		arrived(data);
 	return gfx::shadow_fit::latest();
 }

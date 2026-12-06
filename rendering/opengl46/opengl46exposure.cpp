@@ -103,8 +103,7 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 {
 	if (m_average_program == nullptr)
 		return;
-	float data[4];
-	if (m_readback.pop(data))
+	if (float data[4]; m_readback.pop(data))
 		std::ranges::copy(data, std::begin(m_readback_data));
 
 	m_exposure_timer.begin();

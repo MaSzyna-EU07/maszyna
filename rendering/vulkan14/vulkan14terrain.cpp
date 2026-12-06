@@ -92,8 +92,7 @@ void terrain_materials::upload(texture_handle const Texture, VkFormat const Form
 	auto &target{texture(Texture)};
 	auto map{target.adopted()};
 	auto const generate{Mips && m_resources->uploads->can_blit(Format)};
-	auto const mips{generate ? mip_count(std::max(Width, Height)) : 1u};
-	if ((map == nullptr) || (map->desc().format != Format) || (map->desc().extent.width != Width) || (map->desc().extent.height != Height) || (map->desc().mips != mips))
+	if (auto const mips{generate ? mip_count(std::max(Width, Height)) : 1u}; (map == nullptr) || (map->desc().format != Format) || (map->desc().extent.width != Width) || (map->desc().extent.height != Height) || (map->desc().mips != mips))
 	{
 		map = make_image(Format, Width, Height, mips, target.name.c_str());
 		if (map == nullptr)

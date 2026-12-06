@@ -130,8 +130,7 @@ std::string opengl46_hiz::info_times(bool const Second)
 	if (auto const time = m_timer.result())
 	{
 		text += " occlusion depth: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms";
-		auto const second{m_secondtimer.result()};
-		if (Second && second)
+		if (auto const second{m_secondtimer.result()}; Second && second.has_value())
 			text += " (+" + to_string(static_cast<double>(*second) / 1000000.0, 3) + " ms with the instances drawn first)";
 		text += "\n";
 	}

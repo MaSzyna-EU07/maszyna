@@ -85,10 +85,9 @@ bool vulkan14_renderer::init_sky(std::string &Reason)
 	auto &sky{scene.sky};
 	auto &exposure{scene.exposure};
 	auto const device{ctx.device.handle()};
-	auto const frames{static_cast<std::uint32_t>(ctx.frames.size())};
 
 	// the buffers the shading reads; what the passes of the sky make is shared with the compute queue (the async compute of M6)
-	if ((false == sky.sky.create(ctx.memory, sizeof(gl::sky_data), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::device, "sky ambient", true)) ||
+	if (auto const frames{static_cast<std::uint32_t>(ctx.frames.size())}; (false == sky.sky.create(ctx.memory, sizeof(gl::sky_data), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::device, "sky ambient", true)) ||
 	    (false == sky.atmosphere.create(ctx.memory, sizeof(gl::atmosphere_ubs), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::device, "atmosphere", true)) ||
 	    (false == sky.result.create(ctx.memory, sizeof(gl::atmosphere_result), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, vk14::memory_kind::device, "atmosphere result", true)) ||
 	    (false == sky.result_readback.create(ctx.memory, sizeof(gl::atmosphere_result), frames, "atmosphere result readback", true)) ||
@@ -157,8 +156,7 @@ bool vulkan14_renderer::init_sky(std::string &Reason)
 		if (sky.star_count > 0)
 		{
 			auto vertices{std::make_shared<vk14::buffer>()};
-			auto const size{static_cast<VkDeviceSize>(stars.size() * sizeof(glm::vec4))};
-			if ((false == vertices->create(ctx.memory, size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::device, "stars")) || (false == ctx.uploads.upload_buffer(vertices, stars.data(), size)))
+			if (auto const size{static_cast<VkDeviceSize>(stars.size() * sizeof(glm::vec4))}; (false == vertices->create(ctx.memory, size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::device, "stars")) || (false == ctx.uploads.upload_buffer(vertices, stars.data(), size)))
 			{
 				Reason = "no buffer of the stars";
 				return false;
@@ -304,8 +302,7 @@ void vulkan14_renderer::update_sky()
 	m_skylight.begin_update();
 	if (Global.gfx_atmosphere)
 	{
-		bool medium{false};
-		if (m_skylight.atmosphere_changed(glm::normalize(sundirection), medium))
+		if (bool medium{false}; m_skylight.atmosphere_changed(glm::normalize(sundirection), medium))
 		{
 			ctx.passes.begin_pass("atmosphere");
 			vk14::update_buffer(commands, sky.atmosphere, &m_skylight.atmosphere(), sizeof(gl::atmosphere_ubs), 0);
@@ -435,8 +432,7 @@ void vulkan14_renderer::measure_exposure(vk14::image &Image)
 	auto &ctx{*m_context};
 	auto &exposure{ctx.scene.exposure};
 	auto const commands{m_commands};
-	float data[4];
-	if (exposure.readback.pop(ctx.completed(), data, sizeof(data)))
+	if (float data[4]; exposure.readback.pop(ctx.completed(), data, sizeof(data)))
 	{
 		std::ranges::copy(data, std::begin(exposure.values));
 	}

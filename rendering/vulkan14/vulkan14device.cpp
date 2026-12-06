@@ -533,8 +533,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	create.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
 	create.ppEnabledExtensionNames = extensions.data();
 
-	auto const result{vkCreateDevice(m_physical, &create, nullptr, &m_device)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkCreateDevice(m_physical, &create, nullptr, &m_device)}; result != VK_SUCCESS)
 	{
 		m_device = VK_NULL_HANDLE;
 		Reason = std::string("vkCreateDevice failed with ") + result_string(result);

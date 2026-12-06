@@ -513,8 +513,7 @@ void command_stream::findSplitChunk()
 	}
 	for (std::size_t index = 0; index < m_pieces.size(); ++index)
 	{
-		auto const &piece{m_pieces[index]};
-		if ((piece.stream != this) || (m_split < piece.first) || (m_split >= piece.end))
+		if (auto const &piece{m_pieces[index]}; (piece.stream != this) || (m_split < piece.first) || (m_split >= piece.end))
 		{
 			continue;
 		}
@@ -572,8 +571,7 @@ void command_stream::finish()
 		inheritState(piece, state);
 		for (auto chunk = piece.first; chunk < piece.end; ++chunk)
 		{
-			auto const &source{piece.stream->m_chunks[chunk]};
-			if ((source.first == source.end) && (source.resumed == no_call))
+			if (auto const &source{piece.stream->m_chunks[chunk]}; (source.first == source.end) && (source.resumed == no_call))
 			{
 				// nothing in it: no command buffer
 				continue;

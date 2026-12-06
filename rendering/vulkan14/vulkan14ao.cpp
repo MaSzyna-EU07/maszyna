@@ -125,8 +125,7 @@ bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) cons
 	{
 		return false;
 	}
-	auto const &targets{m_context->scene.targets};
-	if (targets.empty() || (false == bool(targets.front().ssao)) || (false == bool(targets.front().ssao_blur)))
+	if (auto const &targets{m_context->scene.targets}; targets.empty() || (false == bool(targets.front().ssao)) || (false == bool(targets.front().ssao_blur)))
 	{
 		return false;
 	}

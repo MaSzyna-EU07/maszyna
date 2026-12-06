@@ -339,8 +339,7 @@ void pass_list::collect(std::uint32_t Frame)
 		}
 	}
 	std::vector<std::uint64_t> stamps(frame.used * 2);
-	auto const result{vkGetQueryPoolResults(m_device, frame.pool, 0, frame.used * 2, stamps.size() * sizeof(std::uint64_t), stamps.data(), sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkGetQueryPoolResults(m_device, frame.pool, 0, frame.used * 2, stamps.size() * sizeof(std::uint64_t), stamps.data(), sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT)}; result != VK_SUCCESS)
 	{
 		return;
 	}
