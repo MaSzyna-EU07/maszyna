@@ -390,7 +390,7 @@ opengl46_vaogeometrybank::draw_instanced_( gfx::geometry_handle const &Geometry,
     auto const &chunk = gfx::geometry_bank::chunk( Geometry );
     upload_chunk( chunkrecord, chunk );
 
-    GLsizei const inst_count = static_cast<GLsizei>(InstanceCount);
+    auto const inst_count = static_cast<GLsizei>(InstanceCount);
 
     if( chunkrecord.index_count > 0 ) {
         bind_vao();
