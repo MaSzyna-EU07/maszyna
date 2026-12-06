@@ -48,7 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/ai/internal.h"
 
 
-std::string StopReasonTable[] = {
+std::array<std::string, 13> StopReasonTable = {
     // przyczyny zatrzymania ruchu AI
     "", // stopNone, //nie ma powodu - powinien jechać
     "Off", // stopSleep, //nie został odpalony, to nie pojedzie

@@ -22,7 +22,7 @@ std::vector<double> draws(int const Count)
 
 TEST_CASE("random engine: the lazily seeded engine draws as one seeded up front from the same numbers")
 {
-	std::pair<std::uint32_t, std::uint32_t> const seeds[]{{0u, 0u}, {12345u, 7u}, {0xFFFFFFFFu, 4096u}};
+	std::array<std::pair<std::uint32_t, std::uint32_t>, 3> const seeds{{{0u, 0u}, {12345u, 7u}, {0xFFFFFFFFu, 4096u}}};
 	for (auto const &[first, second] : seeds)
 	{
 		CAPTURE(first);
