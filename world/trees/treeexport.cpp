@@ -216,34 +216,35 @@ glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float con
 
 season_look look_of(species const &Species, season const Season)
 {
+	using enum season;
 	season_look look;
 	look.first = Species.leaf_summer;
 	look.last = Species.leaf_summer;
 	if (Species.evergreen)
 	{
-		look.last = mix(Species.leaf_summer, Species.leaf_spring, Season == season::spring ? 0.6f : 0.15f);
+		look.last = mix(Species.leaf_summer, Species.leaf_spring, Season == spring ? 0.6f : 0.15f);
 		return look;
 	}
 	switch (Season)
 	{
-	case season::spring:
+	case spring:
 		look.leaves = Species.flower_size > 0.f ? 0.45f : 0.8f;
 		look.first = Species.leaf_spring;
 		look.last = mix(Species.leaf_spring, Species.leaf_summer, 0.4f);
 		look.flowers = Species.flower_size > 0.f;
 		break;
-	case season::autumn:
+	case autumn:
 		look.leaves = 0.7f;
 		look.first = mix(Species.leaf_summer, Species.leaf_autumn, 0.35f);
 		look.last = Species.leaf_autumn;
 		look.fruits = Species.fruit_size > 0.f;
 		break;
-	case season::winter:
+	case winter:
 		look.leaves = Species.keeps_dry_leaves ? 0.55f : 0.f;
 		look.first = glm::ivec3{150, 112, 72};
 		look.last = glm::ivec3{128, 95, 62};
 		break;
-	case season::summer:
+	case summer:
 	default:
 		look.last = mix(Species.leaf_summer, Species.leaf_spring, 0.2f);
 		look.fruits = Species.fruit_size > 0.f && Species.fruit_day > 0.f && Species.fruit_day < 220.f;

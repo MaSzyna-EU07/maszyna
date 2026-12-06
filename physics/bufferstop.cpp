@@ -110,23 +110,25 @@ double series_stiffness(double const First, double const Second) {
 } // namespace
 
 std::string_view kind_name(kind const Kind) {
+	using enum kind;
 	switch (Kind) {
-	case kind::none:
+	case none:
 		return "none";
-	case kind::buffered:
+	case buffered:
 		return "buffered";
-	case kind::hydraulic:
+	case hydraulic:
 		return "hydraulic";
-	case kind::friction:
+	case friction:
 		return "friction";
-	case kind::rigid:
+	case rigid:
 	default:
 		return "rigid";
 	}
 }
 
 std::optional<kind> kind_of(std::string_view const Name) {
-	for (auto const candidate : {kind::none, kind::rigid, kind::buffered, kind::hydraulic, kind::friction}) {
+	using enum kind;
+	for (auto const candidate : {none, rigid, buffered, hydraulic, friction}) {
 		if (Name == kind_name(candidate)) {
 			return candidate;
 		}
@@ -265,18 +267,19 @@ double friction_force(definition const &Stop, double const Slid) {
 }
 
 std::string_view outcome_name(outcome const Outcome) {
+	using enum outcome;
 	switch (Outcome) {
-	case outcome::held:
+	case held:
 		return "held";
-	case outcome::damaged:
+	case damaged:
 		return "damaged";
-	case outcome::rode_up:
+	case rode_up:
 		return "rode_up";
-	case outcome::demolished:
+	case demolished:
 		return "demolished";
-	case outcome::overrun:
+	case overrun:
 		return "overrun";
-	case outcome::none:
+	case none:
 	default:
 		return "none";
 	}

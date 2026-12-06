@@ -37,7 +37,8 @@ float square(float const Value)
 // the space the crown grows into
 struct envelope
 {
-	crown shape{crown::ellipsoid};
+	using enum crown;
+	crown shape{ellipsoid};
 	float bottom{0.f};
 	float top{1.f};
 	float radius{1.f};
@@ -51,16 +52,16 @@ struct envelope
 		auto const u{2.f * T - 1.f};
 		switch (shape)
 		{
-		case crown::round:
+		case round:
 			return std::sqrt(std::max(0.f, 1.f - u * u * u * u));
-		case crown::cone:
+		case cone:
 			return std::max(0.f, 1.f - T) * std::min(1.f, T * 12.f + 0.3f);
-		case crown::column:
+		case column:
 			return T < 0.8f ? std::sqrt(std::min(1.f, T * 8.f + 0.2f)) : std::sqrt(std::max(0.f, (1.f - T) / 0.2f));
-		case crown::umbrella:
+		case umbrella:
 			return T < 0.55f ? 0.35f + 0.65f * T / 0.55f : std::sqrt(std::max(0.f, 1.f - square((T - 0.55f) / 0.45f)));
-		case crown::ellipsoid:
-		case crown::weeping:
+		case ellipsoid:
+		case weeping:
 		default:
 			return std::sqrt(std::max(0.f, 1.f - u * u));
 		}
@@ -154,6 +155,7 @@ struct plan
 
 plan plan_of(species const &Species, instance const &Tree)
 {
+	using enum form;
 	plan result;
 	result.height = std::max(0.5f, Tree.height);
 	result.segment = std::clamp(result.height / 55.f, 0.06f, 0.45f);
@@ -161,15 +163,15 @@ plan plan_of(species const &Species, instance const &Tree)
 	auto width{Species.crown_width};
 	switch (Tree.grown)
 	{
-	case form::forest:
+	case forest:
 		base += (0.85f - base) * 0.4f;
 		width *= 0.7f;
 		break;
-	case form::edge:
+	case edge:
 		base += (0.85f - base) * 0.15f;
 		width *= 0.85f;
 		break;
-	case form::open:
+	case open:
 	default:
 		break;
 	}

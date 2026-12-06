@@ -102,18 +102,19 @@ bool run_through_derails(double const Speed) {
 }
 
 run_through_rules rules_of(run_through_model const Model, bool const Damage) {
+	using enum run_through_model;
 	run_through_rules rules;
 	switch (Model) {
-	case run_through_model::physical:
+	case physical:
 		rules.refuses_throws = Damage;
 		rules.splits = Damage;
 		rules.derails = true;
 		break;
-	case run_through_model::monitor:
+	case monitor:
 		rules.tells_damage = Damage;
 		rules.tells_derail = true;
 		break;
-	case run_through_model::legacy:
+	case legacy:
 	default: break;
 	}
 	return rules;

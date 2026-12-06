@@ -370,6 +370,7 @@ TController::scan_obstacles( double const Range ) {
 
 void
 TController::check_route_ahead( double const Range ) {
+    using enum DriverOrder;
 
     auto const comm { TableUpdate( VelDesired, ActualProximityDist, VelNext, AccDesired ) };
 
@@ -388,14 +389,14 @@ TController::check_route_ahead( double const Range ) {
         break;
     }
     case TCommandType::cm_SetVelocity: { // od wersji 357 semafor nie budzi wyłączonej lokomotywy
-        if( OrderCurrentGet().Without(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank).Empty() && std::fabs(VelSignal) >= 1.0 ) { // jedzie w dowolnym trybie albo Wait_for_orders
+        if( OrderCurrentGet().Without(shunt | looseShunt | obeyTrain | bank).Empty() && std::fabs(VelSignal) >= 1.0 ) { // jedzie w dowolnym trybie albo Wait_for_orders
 			// 0.1 nie wysyła się do samochodow, bo potem nie ruszą
 			PutCommand("SetVelocity", VelSignal, VelNext, nullptr); // komenda robi dodatkowe operacje
 		}
         break;
     }
     case TCommandType::cm_ShuntVelocity: { // od wersji 357 Tm nie budzi wyłączonej lokomotywy
-        if( OrderCurrentGet().Without( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank ).Empty() ) { // jedzie w dowolnym trybie albo Wait_for_orders
+        if( OrderCurrentGet().Without( shunt | looseShunt | obeyTrain | bank ).Empty() ) { // jedzie w dowolnym trybie albo Wait_for_orders
             PutCommand( "ShuntVelocity", VelSignal, VelNext, nullptr );
         }
         else if( false == iCoupler.Empty() ) { // jeśli jedzie w celu połączenia
@@ -404,7 +405,7 @@ TController::check_route_ahead( double const Range ) {
         break;
     }
     case TCommandType::cm_Command: { // komenda z komórki
-        if( OrderCurrentGet().Without(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank).Empty() && occupied->Vel < 0.1 ) {
+        if( OrderCurrentGet().Without(shunt | looseShunt | obeyTrain | bank).Empty() && occupied->Vel < 0.1 ) {
             // jedzie w dowolnym trybie albo Wait_for_orders
 			// dopiero jak stanie
 			eSignNext->send_command(*this);
@@ -419,15 +420,16 @@ TController::check_route_ahead( double const Range ) {
 
 void
 TController::check_route_behind( double const Range ) {
+    using enum DriverOrder;
 
     if( VelNext != 0.0 ) { return; } // not if we can move ahead
     if( drivingFlags.connect ) { return; } // not if we're in middle of coupling operation
 
-    if( OrderCurrentGet().Without( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect ).Empty() ) {
+    if( OrderCurrentGet().Without( shunt | looseShunt | connect ).Empty() ) {
         // jedzie w Shunt albo Connect, albo Wait_for_orders
         // w trybie Connect skanować do tyłu tylko jeśli przed kolejnym sygnałem nie ma taboru do podłączenia
         auto const couplinginprogress {
-            OrderCurrentGet().HasAll(DriverOrder::connect)
+            OrderCurrentGet().HasAll(connect)
          && ( Obstacle.distance < std::min(2000.0, FirstSemaphorDist)
            || drivingFlags.connect ) };
         if( couplinginprogress ) { return; }
@@ -444,7 +446,7 @@ TController::check_route_behind( double const Range ) {
             }
             iDirectionOrder = -iDirection; // zmiana kierunku jazdy
             // zmiana kierunku bez psucia kolejnych komend
-            OrderCurrentSet( (OrderCurrentGet() | DriverOrder::changeDirection) );
+            OrderCurrentSet( (OrderCurrentGet() | changeDirection) );
         }
     }
 }

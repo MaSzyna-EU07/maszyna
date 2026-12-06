@@ -1249,6 +1249,7 @@ void TTrain::OnCommand_motorblowersdisablerear(TTrain *Train, command_data const
 
 void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const &Command)
 {
+	using enum VehicleEnd;
 
 	if (Command.action == GLFW_REPEAT)
 	{
@@ -1262,15 +1263,15 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 		{
 			// visual feedback
 			Train->ggMotorBlowersAllOffButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
-			Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitchOff(true, front);
+			Train->controlled->MotorBlowersSwitchOff(true, rear);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggMotorBlowersAllOffButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
-			Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitchOff(false, front);
+			Train->controlled->MotorBlowersSwitchOff(false, rear);
 		}
 	}
 	else
@@ -1282,16 +1283,16 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 			if (Train->ggMotorBlowersAllOffButton.GetDesiredValue() < 0.5f)
 			{
 				// switch is off, activate
-				Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
-				Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
+				Train->controlled->MotorBlowersSwitchOff(true, front);
+				Train->controlled->MotorBlowersSwitchOff(true, rear);
 				// visual feedback
 				Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
 			}
 			else
 			{
 				// deactivate
-				Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
-				Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
+				Train->controlled->MotorBlowersSwitchOff(false, front);
+				Train->controlled->MotorBlowersSwitchOff(false, rear);
 				// visual feedback
 				Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
 			}

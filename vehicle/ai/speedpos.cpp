@@ -208,16 +208,17 @@ updateTrackPoint( TSpeedPos &point ) {
 
 bool TSpeedPos::Update()
 {
+    using enum SpeedPointFlag;
     if( fDist < 0.0 ) {
         // trzeba zazanaczyć, że minięty
-        flags |= SpeedPointFlag::elapsed;
+        flags |= elapsed;
     }
     bSeenAhead = signal_passing::seen_ahead_on_update( fDist, bSeenAhead );
-    if (flags & SpeedPointFlag::track) {
+    if (flags & track) {
         // road/track
         return updateTrackPoint( *this );
     }
-    else if (flags & SpeedPointFlag::event && (false == flags.HasAny(SpeedPointFlag::elapsed) || fVelNext == 0.0)) {
+    else if (flags & event && (false == flags.HasAny(elapsed) || fVelNext == 0.0)) {
         // jeśli event
 		// ignore already passed signals, but keep an eye on overrun stops
 		// (a PointVelocity cell is latched when the head passes it, except at 0, which has to be released by the cell)

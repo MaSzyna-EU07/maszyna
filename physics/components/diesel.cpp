@@ -111,13 +111,14 @@ void physics::Vehicle::OilPumpCheck(double const Timestep)
 // water pump breaker state toggle
 bool physics::Vehicle::WaterPumpBreakerSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 	bool const initialstate{WaterPump.breaker};
 
 	WaterPump.breaker = State;
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterPumpBreakerSwitch, WaterPump.breaker ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterPumpBreakerSwitch, WaterPump.breaker ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterPump.breaker != initialstate;
@@ -126,6 +127,7 @@ bool physics::Vehicle::WaterPumpBreakerSwitch(bool State, range_t const Notify)
 // water pump state toggle
 bool physics::Vehicle::WaterPumpSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (WaterPump.start_type == start_t::battery)
 	{
@@ -139,7 +141,7 @@ bool physics::Vehicle::WaterPumpSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterPumpSwitch, WaterPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterPumpSwitch, WaterPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterPump.is_enabled != initialstate;
@@ -148,6 +150,7 @@ bool physics::Vehicle::WaterPumpSwitch(bool State, range_t const Notify)
 // water pump state toggle
 bool physics::Vehicle::WaterPumpSwitchOff(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (WaterPump.start_type == start_t::battery)
 	{
@@ -161,7 +164,7 @@ bool physics::Vehicle::WaterPumpSwitchOff(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterPumpSwitchOff, WaterPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterPumpSwitchOff, WaterPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterPump.is_disabled != initialstate;
@@ -170,6 +173,7 @@ bool physics::Vehicle::WaterPumpSwitchOff(bool State, range_t const Notify)
 // water heater breaker state toggle
 bool physics::Vehicle::WaterHeaterBreakerSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 	/*
 	    if( FuelPump.start_type == start::automatic ) {
 	        // automatic fuel pump ignores 'manual' state commands
@@ -182,7 +186,7 @@ bool physics::Vehicle::WaterHeaterBreakerSwitch(bool State, range_t const Notify
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterHeaterBreakerSwitch, WaterHeater.breaker ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterHeaterBreakerSwitch, WaterHeater.breaker ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterHeater.breaker != initialstate;
@@ -191,6 +195,7 @@ bool physics::Vehicle::WaterHeaterBreakerSwitch(bool State, range_t const Notify
 // water heater state toggle
 bool physics::Vehicle::WaterHeaterSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 	/*
 	    if( FuelPump.start_type == start::automatic ) {
 	    // automatic fuel pump ignores 'manual' state commands
@@ -203,7 +208,7 @@ bool physics::Vehicle::WaterHeaterSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterHeaterSwitch, WaterHeater.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterHeaterSwitch, WaterHeater.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterHeater.is_enabled != initialstate;
@@ -212,6 +217,7 @@ bool physics::Vehicle::WaterHeaterSwitch(bool State, range_t const Notify)
 // water circuits link state toggle
 bool physics::Vehicle::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (false == diesel.heat.auxiliary_water_circuit)
 	{
@@ -225,7 +231,7 @@ bool physics::Vehicle::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterCircuitsLinkSwitch, waterCircuitsLink ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterCircuitsLinkSwitch, waterCircuitsLink ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return waterCircuitsLink != initialstate;
@@ -234,6 +240,7 @@ bool physics::Vehicle::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
 // fuel pump state toggle
 bool physics::Vehicle::FuelPumpSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (FuelPump.start_type == start_t::automatic)
 	{
@@ -247,7 +254,7 @@ bool physics::Vehicle::FuelPumpSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::fuelPumpSwitch, FuelPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::fuelPumpSwitch, FuelPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return FuelPump.is_enabled != initialstate;
@@ -255,6 +262,7 @@ bool physics::Vehicle::FuelPumpSwitch(bool State, range_t const Notify)
 
 bool physics::Vehicle::FuelPumpSwitchOff(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (FuelPump.start_type == start_t::automatic)
 	{
@@ -268,7 +276,7 @@ bool physics::Vehicle::FuelPumpSwitchOff(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::fuelPumpSwitchOff, FuelPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::fuelPumpSwitchOff, FuelPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return FuelPump.is_disabled != initialstate;
@@ -277,6 +285,7 @@ bool physics::Vehicle::FuelPumpSwitchOff(bool State, range_t const Notify)
 // oil pump state toggle
 bool physics::Vehicle::OilPumpSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (OilPump.start_type == start_t::automatic)
 	{
@@ -290,7 +299,7 @@ bool physics::Vehicle::OilPumpSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::oilPumpSwitch, OilPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::oilPumpSwitch, OilPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return OilPump.is_enabled != initialstate;
@@ -298,6 +307,7 @@ bool physics::Vehicle::OilPumpSwitch(bool State, range_t const Notify)
 
 bool physics::Vehicle::OilPumpSwitchOff(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (OilPump.start_type == start_t::automatic)
 	{
@@ -311,7 +321,7 @@ bool physics::Vehicle::OilPumpSwitchOff(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::oilPumpSwitchOff, OilPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::oilPumpSwitchOff, OilPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return OilPump.is_disabled != initialstate;

@@ -113,7 +113,8 @@ outline_point widest_of(foliage const Leaves)
 
 bool needles(foliage const Leaves)
 {
-	return Leaves == foliage::needle_tuft || Leaves == foliage::needle_brush || Leaves == foliage::needle_flat;
+	using enum foliage;
+	return Leaves == needle_tuft || Leaves == needle_brush || Leaves == needle_flat;
 }
 
 // one leaf, a tuft or a spray of needles to be made
