@@ -441,7 +441,7 @@ void readback_ring::push(command_stream *Commands, std::uint32_t const Slot, std
 bool readback_ring::pop(std::uint64_t const Completed, void *Data, VkDeviceSize const Size)
 {
 	slot const *newest{nullptr};
-	for (auto &slot : m_slots)
+	for (auto const &slot : m_slots)
 	{
 		if (slot.pending && (slot.value <= Completed) && ((newest == nullptr) || (slot.value > newest->value)))
 		{

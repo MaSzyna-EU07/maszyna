@@ -376,7 +376,7 @@ void vulkan14_renderer::prefilter_environment()
 void vulkan14_renderer::render_stars(glm::mat4 const &View)
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	auto const &sky{scene.sky};
 	auto &draw{*m_draw};
 	if ((sky.star_count == 0) || (false == bool(sky.star_vertices)) || (false == bool(sky.stars)))
