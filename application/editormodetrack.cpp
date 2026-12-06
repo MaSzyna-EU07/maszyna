@@ -617,6 +617,12 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 	m_track_window_open = true;
 	m_models_open = false;
 	m_roadtool.window = false;
+	// the tracks take the place of the power lines as the field of work
+	if (m_power_open)
+	{
+		m_power_open = false;
+		power_leave();
+	}
 	if (Tab == m_track_tab)
 		return;
 	m_track_mode_notice.clear();

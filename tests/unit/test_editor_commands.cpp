@@ -35,6 +35,10 @@ TEST_CASE("editor commands: the keys keep to the rules") {
 	// the main functions alone on F1-F12
 	CHECK(editor_commands::text(editor_commands::of(command::help).key) == "F1");
 	CHECK(editor_commands::text(editor_commands::of(command::minimap).key) == "F12");
+	// the power lines took F7, the top view went to Ctrl+Shift+F7 and the tracks drawn in it to Ctrl+Shift+=
+	CHECK(editor_commands::text(editor_commands::of(command::area_power).key) == "F7");
+	CHECK(editor_commands::text(editor_commands::of(command::top_view).key) == "Ctrl+Shift+F7");
+	CHECK(editor_commands::text(editor_commands::of(command::top_view_tracks).key) == "Ctrl+Shift+=");
 	CHECK(editor_commands::text(editor_commands::of(command::tracks_lay).key) == "Ctrl+Shift+L");
 	CHECK(editor_commands::text(editor_commands::of(command::save).key) == "Ctrl+S");
 	CHECK_FALSE(editor_commands::allowed({editor_commands::keys::letter('L'), held::nothing}));
@@ -80,6 +84,9 @@ TEST_CASE("editor commands: a key finds its command only where it works") {
 	CHECK(find({keys::letter('P'), held::ctrl_shift}, tracks)->id == command::tracks_profile);
 	CHECK(find({keys::letter('P'), held::ctrl_shift}, roads)->id == command::roads_profile);
 	CHECK(find({keys::letter('C'), held::ctrl_shift}, catenary)->id == command::catenary_continue);
+	CHECK(find({keys::letter('P'), held::ctrl_shift}, power)->id == command::power_wire);
+	CHECK(find({keys::letter('S'), held::ctrl_shift}, power)->id == command::power_pole);
+	CHECK(find(of(command::power_pole).key, tracks)->id == command::tracks_speed);
 	// a ride going on adds its keys to the field of work
 	CHECK(find(of(command::ride_way).key, tracks) == nullptr);
 	CHECK(find(of(command::ride_way).key, tracks | ride)->id == command::ride_way);

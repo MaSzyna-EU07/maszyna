@@ -24,6 +24,10 @@ http://mozilla.org/MPL/2.0/.
 class cParser;
 class TAnimModel;
 
+// the catalogue of the game data (data/powerline_catalog.txt), read once, the first time it's asked for: the poles of the
+// scenery are made of it, and the editor offers what it holds
+powerline::Catalog const &PowerlineCatalogue();
+
 // the model of a pole: its file, in models/, and where the conductors are fixed on it, in the axes of the pole
 struct PoleModelFile
 {
@@ -62,6 +66,9 @@ class powerpole_node : public powerline_entry
 	}
 	// the fixing of a conductor on the pole nearest to Point, in the scenery; nullopt when the pole has no model or no fittings
 	std::optional<glm::dvec3> NearestFixing(glm::dvec3 const &Point) const;
+	// all the fixings of the conductors on the pole, in the scenery, in the order of its model; empty when it has no model
+	// or no fittings
+	std::vector<glm::dvec3> Fixings() const;
 
   private:
 	float radius_() const override;
