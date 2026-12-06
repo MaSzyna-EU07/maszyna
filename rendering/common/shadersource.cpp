@@ -408,6 +408,7 @@ manifest_data const &manifest_of(std::string const &Directory)
 			}
 			catch (std::exception const &)
 			{
+				// an entry without a valid hash is left out of the manifest
 			}
 		}
 	}
@@ -729,6 +730,7 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 		}
 		catch (std::exception const &)
 		{
+			// not a number: the value stays as it was written
 		}
 		return Value;
 	};
