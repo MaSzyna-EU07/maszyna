@@ -50,74 +50,6 @@ std::string switch_name_translated(std::string Title)
 namespace
 {
 
-// a kind to place as a tile: a sketch of its tracks on the left, its name beside it; true when clicked
-bool kind_tile(char const *Id, char const *Label, int const Picture, bool const Chosen, float const Width)
-{
-	auto const font{ImGui::GetFontSize()};
-	auto const height{std::round(font * 2.4f)};
-	auto const top{ImGui::GetCursorScreenPos()};
-	auto const clicked{ImGui::InvisibleButton(Id, ImVec2(Width, height))};
-	auto const hovered{ImGui::IsItemHovered()};
-	auto *list{ImGui::GetWindowDrawList()};
-	auto const accent{family_colour(0)};
-	ImVec2 const bottom{top.x + Width, top.y + height};
-	auto const rounding{std::round(font * 0.35f)};
-	list->AddRectFilled(top, bottom, Chosen ? (accent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 46) : ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), rounding);
-	list->AddRect(top, bottom, Chosen ? accent : ImGui::GetColorU32(ImGuiCol_Border), rounding, 0, Chosen ? 2.0f : 1.0f);
-	auto const pad{std::round(font * 0.4f)};
-	auto const w{std::round(font * 2.2f)};
-	auto const h{height - 2.0f * pad};
-	ImVec2 const o{top.x + pad, top.y + pad};
-	auto const at = [&](float const X, float const Y) { return ImVec2(o.x + X * w, o.y + Y * h); };
-	auto const line{Chosen ? accent : ImGui::GetColorU32(ImGuiCol_Text, 0.7f)};
-	auto const branch{Chosen ? IM_COL32(255, 210, 60, 255) : ImGui::GetColorU32(ImGuiCol_Text, 0.45f)};
-	switch (Picture)
-	{
-	case 0: // a switch: the straight track and the diverging one
-		list->AddLine(at(0.0f, 0.75f), at(1.0f, 0.75f), line, 2.0f);
-		list->AddBezierQuadratic(at(0.15f, 0.75f), at(0.6f, 0.75f), at(1.0f, 0.1f), branch, 2.0f);
-		break;
-	case 1: // a slip switch: a crossing with the slip curves inside
-		list->AddLine(at(0.0f, 0.85f), at(1.0f, 0.15f), line, 2.0f);
-		list->AddLine(at(0.0f, 0.15f), at(1.0f, 0.85f), line, 2.0f);
-		list->AddBezierQuadratic(at(0.08f, 0.8f), at(0.5f, 0.45f), at(0.92f, 0.8f), branch, 1.5f);
-		list->AddBezierQuadratic(at(0.08f, 0.2f), at(0.5f, 0.55f), at(0.92f, 0.2f), branch, 1.5f);
-		break;
-	case 2: // a crossing
-		list->AddLine(at(0.0f, 0.85f), at(1.0f, 0.15f), line, 2.0f);
-		list->AddLine(at(0.0f, 0.15f), at(1.0f, 0.85f), line, 2.0f);
-		break;
-	case 5: // a double crossover: two crossovers facing each other
-		list->AddLine(at(0.0f, 0.2f), at(1.0f, 0.2f), line, 2.0f);
-		list->AddLine(at(0.0f, 0.8f), at(1.0f, 0.8f), line, 2.0f);
-		list->AddLine(at(0.05f, 0.8f), at(0.45f, 0.2f), branch, 2.0f);
-		list->AddLine(at(0.55f, 0.2f), at(0.95f, 0.8f), branch, 2.0f);
-		break;
-	case 6: // scissors: two crossovers through each other
-		list->AddLine(at(0.0f, 0.2f), at(1.0f, 0.2f), line, 2.0f);
-		list->AddLine(at(0.0f, 0.8f), at(1.0f, 0.8f), line, 2.0f);
-		list->AddLine(at(0.15f, 0.8f), at(0.85f, 0.2f), branch, 2.0f);
-		list->AddLine(at(0.15f, 0.2f), at(0.85f, 0.8f), branch, 2.0f);
-		break;
-	case 7: // a ladder: the tracks of a fan going off one by one
-		list->AddLine(at(0.0f, 0.9f), at(1.0f, 0.9f), line, 2.0f);
-		for (float const y : {0.6f, 0.35f, 0.1f})
-			list->AddLine(at(0.95f - y, y), at(1.0f, y), line, 2.0f);
-		list->AddLine(at(0.05f, 0.9f), at(0.85f, 0.1f), branch, 2.0f);
-		break;
-	default: // a connection of two tracks
-		list->AddLine(at(0.0f, 0.2f), at(1.0f, 0.2f), line, 2.0f);
-		list->AddLine(at(0.0f, 0.8f), at(1.0f, 0.8f), line, 2.0f);
-		list->AddLine(at(0.2f, 0.8f), at(0.8f, 0.2f), branch, 2.0f);
-		break;
-	}
-	auto const text_left{o.x + w + pad};
-	auto const wrap{bottom.x - pad - text_left};
-	auto const size{ImGui::CalcTextSize(Label, nullptr, false, wrap)};
-	list->AddText(nullptr, 0.0f, ImVec2(text_left, std::round(top.y + (height - size.y) * 0.5f)), ImGui::GetColorU32(Chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label, nullptr, wrap);
-	return clicked;
-}
-
 // whether the template is one of those the kind places
 bool of_kind(editor_track::switch_template const &Template, int const Kind)
 {
@@ -218,6 +150,12 @@ void editor_mode::render_switch_ui()
 	item_tooltip("The connections of tracks, the name and the drive of the next switch, the templates from the scenery, the timbers and the template editor");
 	if (more)
 	{
+		// what the next switch laid is given: the switches of a connection, its name and its drive
+		if (kind != switch_kind::crossing)
+		{
+			ImGui::SeparatorText(STR_C("The next switch"));
+			item_tooltip("Settings taken by the next switch or connection laid; a drive chosen here is also put on the switch selected");
+		}
 		if (kind == switch_kind::single || kind == switch_kind::connection)
 			render_connection_options();
 		// the name and the drive of the next switch; a crossing has no moving parts
@@ -238,6 +176,13 @@ void editor_mode::render_switch_ui()
 				if (auto *track{selected_track()}; track != nullptr && track->eType == tt_Switch && false == track->m_editorremoved)
 					apply_switch_drive_choice(*track);
 		}
+		// what's changed on all the switches of the scenery at once
+		ImGui::SeparatorText(STR_C("The whole scenery"));
+		item_tooltip("Changes all the switches and crossings already laid in the scenery at once, in one step of the undo");
+		render_switch_timbers();
+		// where the templates of the list come from
+		ImGui::SeparatorText(STR_C("Templates"));
+		item_tooltip("Where the templates on the list come from: the catalogue, the switches of the scenery and own templates");
 		if (ImGui::Button(STR_C("Collect from the scenery")))
 		{
 			tool.templates = editor_track::standard_switch_templates();
@@ -247,7 +192,7 @@ void editor_mode::render_switch_ui()
 			arm_switch();
 		}
 		item_tooltip("Looks for the switches of the scenery, to use their shapes as the templates");
-		render_switch_timbers();
+		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Template editor...")))
 			m_switch_designer.open = true;
 		item_tooltip("Own switch templates: diverging tracks of straights, arcs and transition curves, double switches");

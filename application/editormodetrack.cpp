@@ -541,7 +541,7 @@ std::array<editor_mode::track_mode, 17> const &editor_mode::track_modes()
 	    {"Station signals", editor_commands::key_text(editor_commands::command::tracks_station_signals), track_tab::station_signals, "The signals of a whole station placed at once, named after its code, and what its signalling lacks: LMB on a switch opens the station", editor_icons::icon::station_signals, 1, editor_commands::command::tracks_station_signals},
 	    {"Line block", editor_commands::key_text(editor_commands::command::tracks_line_block), track_tab::line_block, "The block of the lines out of a station: its block signals, warning discs and block sections", editor_icons::icon::line_block, 1, editor_commands::command::tracks_line_block},
 	    {"Kilometrage", editor_commands::key_text(editor_commands::command::tracks_kilometrage), track_tab::kilometrage, "The km of the railway lines: LMB on a track puts a point of the km there, a jump of the km too", editor_icons::icon::kilometrage, 1, editor_commands::command::tracks_kilometrage},
-	    {"Catenary", editor_commands::key_text(editor_commands::command::area_catenary), track_tab::catenary, "Poles with cantilevers by the track, the card chosen from the catalogue by the distance of the pole; the spans checked against the catalogue", editor_icons::icon::catenary, 1, editor_commands::command::area_catenary},
+	    {"Catenary", editor_commands::key_text(editor_commands::command::area_catenary), track_tab::catenary, "Poles with cantilevers by the track, the card chosen from the catalogue by the distance of the pole; the spans checked against the catalogue", editor_icons::icon::work_catenary, 1, editor_commands::command::area_catenary},
 	    {"Posts", editor_commands::key_text(editor_commands::command::tracks_posts), track_tab::lineside, "Along the track: the hectometre posts every 100 m, the W17 fouling point markers, trainsets", editor_icons::icon::objects, 1, editor_commands::command::tracks_posts},
 	    {"Profile", editor_commands::key_text(editor_commands::command::tracks_profile), track_tab::profile, "Vertical profile (grade line) along the line", editor_icons::icon::profile, 2, editor_commands::command::tracks_profile},
 	    {"Speed", editor_commands::key_text(editor_commands::command::tracks_speed), track_tab::speed, "Speed limits of the paths against the speed their geometry allows", editor_icons::icon::speed, 2, editor_commands::command::tracks_speed},
@@ -935,7 +935,9 @@ void editor_mode::render_track_nothing_selected()
 	if (false == render_first_steps_card() && false == m_first_steps_open && m_track_tab == track_tab::path)
 	{
 		ImGui::Spacing();
-		if (ImGui::TextLink(STR_C("Tutorial")))
+		auto const tutorial{ImGui::TextLink(STR_C("Tutorial"))};
+		item_tooltip("Opens the tutorial in its window: the lessons of the editor with a clip, the mouse and the keys");
+		if (tutorial)
 			m_first_steps_open = true;
 	}
 	render_setup_line();
@@ -1094,6 +1096,13 @@ void card_gestures(ImDrawList &List, std::vector<card_hint> const &Hints, float 
 		}
 		ImGui::TextWrapped("%s", Hints[i].action->c_str());
 	}
+}
+
+// the title of the section of the details of a switch that slides it along its track
+void switch_position_title()
+{
+	ImGui::SeparatorText(STR_C("Position on the track"));
+	item_tooltip("Slides the switch along the straight or the curve it lies in, in m");
 }
 
 } // namespace
@@ -1539,13 +1548,19 @@ void editor_mode::render_turnout_ui()
 	item_tooltip("The name, the number and the record of the switch, its drive, its frog and how it slides along its track");
 	if (details)
 	{
+		ImGui::SeparatorText(STR_C("Name and record"));
+		item_tooltip("The name of the switch, its number and kilometre in the record of the station, and its angle");
 		render_track_name(*track);
 		render_switch_record(*track);
 		if (angle > 1e-6)
 			ImGui::Text(STR_C("Angle 1:%.2f (%.4f deg), R in the entry %.0f m"), 1.0 / std::tan(angle), glm::degrees(angle), diverging.radius);
+		ImGui::SeparatorText(STR_C("Drive"));
+		item_tooltip("The drive that throws the switch: the one by it, put in place of another one or on the other side of the track");
 		for (auto *each : switches)
 			if (false == driveless(*each))
 				render_switch_drive(*each, set.has_value());
+		ImGui::SeparatorText(STR_C("Frog"));
+		item_tooltip("How the frog of the switch is made: from its own rails, with wing and check rails, or with a movable nose");
 		{
 			bool frogs{track->SwitchExtension->m_frogs};
 			bool movable{track->SwitchExtension->m_movablenose};
@@ -1571,6 +1586,7 @@ void editor_mode::render_turnout_ui()
 		}
 		if (slides)
 		{
+			switch_position_title();
 			ImGui::PushItemWidth(100.0f);
 			ImGui::InputDouble("##switchslide", &tool.slide_typed, 0.0, 0.0, "%.2f m");
 			item_tooltip("How far to slide the switch, in m; + goes towards the frog, - back");
@@ -1593,6 +1609,7 @@ void editor_mode::render_turnout_ui()
 				auto const along{nearest_station(bentframe, track->m_paths.front().points[segment_data::point::end]) - bentstation};
 				auto const back{std::max(0.0, bentstation)};
 				auto const ahead{std::max(0.0, bentframe.back().station - bentstation - along)};
+				switch_position_title();
 				ImGui::PushItemWidth(100.0f);
 				ImGui::InputDouble("##switchslide", &tool.slide_typed, 0.0, 0.0, "%.2f m");
 				item_tooltip("How far to slide the switch, in m; + goes towards the frog, - back");
@@ -1655,8 +1672,8 @@ void editor_mode::render_switch_drive(TTrack &Switch, bool const Double)
 			ImGui::TextDisabled("%s", STR_C("A drive not described for the editor, as the one of a double switch, which may also set the speed or carry the ballast of the switch: the editor keeps it as it is, it stays where it is when the switch is moved and goes when the last switch it throws is deleted"));
 			ImGui::PopTextWrapPos();
 		}
-		else if (segmented("standingside", side, {{0, STR_C("diverging side"), "Puts the drive of the switch on the other side of the track: the same drive, its variant for the other side"},
-		                                     {1, STR_C("other side"), "Puts the drive of the switch on the other side of the track: the same drive, its variant for the other side"}}))
+		else if (segmented("standingside", side, {{0, STR_C("diverging side"), "The drive stands on the side the diverging track goes to; clicked, it's moved there: the same drive, its variant for that side"},
+		                                     {1, STR_C("other side"), "The drive stands on the side away from the diverging track; clicked, it's moved there: the same drive, its variant for that side"}}))
 			flip_switch_drive(Switch);
 	}
 	else if ((simulation::Events.FindEvent(Switch.name() + "+") != nullptr && simulation::Events.FindEvent(Switch.name() + "-") != nullptr) || (m_track_name.track == &Switch && m_track_name.uses.includes > 0))
@@ -1923,7 +1940,7 @@ void editor_mode::render_path_ui()
 					auto position = path.points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end];
 					if (ImGui::DragScalarN("x, y, z##point", ImGuiDataType_Double, glm::value_ptr(position), 3, 0.01f, nullptr, nullptr, "%.3f") && finite(position))
 						editor_track::move_point(*track, m_track_point, position);
-					item_tooltip("Drag to move, Ctrl+click to type the value");
+					item_tooltip("The place of the end, x, y (height) and z in m: drag to move it, Ctrl+click to type the value");
 					finish_edit(rebuild::geometry);
 				}
 				else
@@ -1932,7 +1949,7 @@ void editor_mode::render_path_ui()
 					auto typed{vector};
 					if (ImGui::DragScalarN(STR_C("vector##point"), ImGuiDataType_Double, glm::value_ptr(typed), 3, 0.01f, nullptr, nullptr, "%.3f") && finite(typed) && glm::length(typed) < 1e5)
 						vector = typed;
-					item_tooltip("Control vector, relative to its end; zero for a straight");
+					item_tooltip("Control vector, relative to its end, x, y and z in m; zero for a straight");
 					finish_edit(rebuild::geometry);
 				}
 			}
@@ -1950,7 +1967,7 @@ void editor_mode::render_path_ui()
 						m_track_field_before = before;
 					if (ImGui::IsItemDeactivatedAfterEdit())
 						track_cant_commit(*track, m_track_field_before);
-					field_row("Radius");
+					field_row("Radius (m)");
 					if (auto radius{path.radius}; ImGui::InputFloat("##radius", &radius, 0.0f, 0.0f, "%.1f") && std::isfinite(radius))
 						path.radius = radius;
 					item_tooltip("Radius stored with the path in the scenery; the shape itself comes from the control vectors");
@@ -1980,7 +1997,7 @@ void editor_mode::render_path_ui()
 			{
 				field_row("Snap radius (m)");
 				ImGui::DragFloat("##snapradius", &m_track_snap_radius, 0.05f, 0.0f, 50.0f, "%.2f");
-				item_tooltip("A dragged free end within this distance of another free end joins it on release");
+				item_tooltip("How far, in m, a dragged free end, or the cursor laying a track or a switch, reaches for another free end to join on release. A free end close to the cursor on the screen is taken first, whatever this distance; 0: only those");
 				ImGui::EndTable();
 			}
 			toggle_chips("snapflags", {{STR_C("Align with snapped path"), &m_track_align_tangent, "On joining, the end also takes over the direction of the other path, so the joint has no kink"},
@@ -2010,7 +2027,7 @@ void editor_mode::throw_switch(TTrack &Switch)
 	Switch.Switch(state);
 	if (std::find(m_thrown_switches.begin(), m_thrown_switches.end(), &Switch) == m_thrown_switches.end())
 		m_thrown_switches.push_back(&Switch);
-	ui()->set_status(format(state ? STR_C("Switch %s set to the diverging track, H throws it back") : STR_C("Switch %s set to the main track, H throws it over"), Switch.name().c_str()), false);
+	ui()->set_status(format(state ? STR_C("Switch %s set to the diverging track, %s throws it back") : STR_C("Switch %s set to the main track, %s throws it over"), Switch.name().c_str(), editor_commands::key_text(editor_commands::command::tracks_throw_switch)), false);
 }
 
 void editor_mode::move_thrown_switches()

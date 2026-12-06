@@ -714,6 +714,7 @@ void joints_tool::render_options()
 				if (ImGui::Selectable(format("%s##joint%d", STR_C(kind_name(issue.type)), index).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
 					joints_focus(index);
 				ImGui::PopStyleColor();
+				item_tooltip("Selects the track and takes the camera to this fault; then the size of the fault, the track and the other track");
 				ImGui::TableNextColumn();
 				ImGui::TextUnformatted(issue.fixed ? STR_C("fixed") : value_text(issue).c_str());
 				ImGui::TableNextColumn();

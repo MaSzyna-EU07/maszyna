@@ -923,7 +923,7 @@ void editor_mode::render_turntable_ui()
 				tool.reach = std::clamp(tool.reach, 5.f, 500.f);
 				field_row("Radius of the curves, m");
 				ImGui::InputFloat("##turntableradius", &tool.radius, 10.f, 50.f, "%.0f");
-				item_tooltip("Radius in m of the curves a free end is led to the rim with");
+				item_tooltip("The largest radius in m of the curve a free end is led to the rim with; where it doesn't fit, the radius goes down by a tenth at a time to 80 m. 80 to 2000");
 				tool.radius = std::clamp(tool.radius, static_cast<float>(kMinimumRadius), 2000.f);
 				if (tool.kind < 0 || tool.templates[tool.kind].angles > 0)
 				{
@@ -1025,7 +1025,7 @@ void editor_mode::render_turntable_ui()
 			list->AddText(ImVec2(at.x + 4.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), kind.name.c_str());
 			list->AddText(ImVec2(at.x + 4.0f, at.y + line + 1.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled), details.c_str());
 			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", kind.file.c_str());
+				ImGui::SetTooltip("%s\n%s", STR_C("The template of the new turntable: its length and its positions under its name, its file below"), kind.file.c_str());
 		}
 		if (begin_fields("##turntablenamefields", 0.3f))
 		{

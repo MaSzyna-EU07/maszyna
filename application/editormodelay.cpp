@@ -1066,15 +1066,14 @@ void editor_mode::render_extend_ui()
 	extend_tool tool;
 	if (false == chosen_free_end(tool))
 		return;
-	auto const open{ImGui::CollapsingHeader(STR_C("Continue from the free end"))};
+	// a part of the section of the free ends, which folds it
+	ImGui::SeparatorText(STR_C("Continue from the free end"));
 	item_tooltip("Adds a piece of track, a straight or a curve, to the free end of the selected track, of the length and the radius set here");
-	if (false == open)
-		return;
 	if (begin_fields("##extendfields", 0.3f))
 	{
 		field_row("Length (m)##extend");
 		ImGui::DragScalar("##extendlength", ImGuiDataType_Double, &m_extend_length, 0.5f, nullptr, nullptr, "%.1f");
-		item_tooltip("Length of the next piece, along the curve for the curves");
+		item_tooltip("Length of the next piece, along the curve for the curves; a curve ends at a half circle at most");
 		field_row("R (m)##extend");
 		ImGui::DragScalar("##extendradius", ImGuiDataType_Double, &m_extend_radius, 5.0f, nullptr, nullptr, "%.0f");
 		item_tooltip("Radius of the curves added");
@@ -3372,6 +3371,7 @@ void editor_mode::render_lay_settings()
 		tool.heights_chosen = true;
 	}
 	render_lay_more();
+	render_lay_free_end();
 }
 
 void editor_mode::render_lay_quality()
@@ -3495,25 +3495,11 @@ void editor_mode::render_lay_more()
 {
 	auto &tool{m_lay};
 	auto const open{ImGui::TreeNode(STR_C("More settings"))};
-	item_tooltip("The speed taken from the track joined, the radius of a track dragged from a free end, the longest path, the textures and pieces added at a free end");
+	item_tooltip("The speed taken from the track joined, the longest path and the look of the new track");
 	if (false == open)
 		return;
 	ImGui::Checkbox(STR_C("This speed also on from a track with a speed of its own"), &tool.own_speed);
 	item_tooltip("Off: a track laid on from another one, or joined to it, is designed for the speed of that track and takes it.\nOn: it's designed for the speed above and the new tracks get it.\nWhile laying: Ctrl+Shift+wheel");
-	ImGui::TextDisabled("%s", STR_C("Dragged from a free end, or laid from a point to one"));
-	if (begin_fields("##layradius"))
-	{
-		field_row("Curve radius (m)");
-		ImGui::DragScalar("##radius", ImGuiDataType_Double, &tool.radius, 5.0f, nullptr, nullptr, "%.0f");
-		item_tooltip("Drag to change, Ctrl+click to type the value. While dragging: Ctrl+wheel");
-		ImGui::EndTable();
-	}
-	ImGui::BeginGroup();
-	value_chips("radii", tool.radius, {190.0, 300.0, 500.0, 800.0, 1200.0, 2000.0}, "%.0f");
-	ImGui::EndGroup();
-	item_tooltip("Common radii in m: a click sets the radius of the curve");
-	tool.radius = std::max(10.0, tool.radius);
-	ImGui::Spacing();
 	if (begin_fields("##laypiece"))
 	{
 		field_row("Longest path (m)");
@@ -3577,6 +3563,29 @@ void editor_mode::render_lay_more()
 		texture_row(0, STR_C("Rails"), tool.style.rail);
 		texture_row(1, STR_C("Trackbed"), tool.style.ballast);
 	}
+	ImGui::TreePop();
+}
+
+void editor_mode::render_lay_free_end()
+{
+	auto &tool{m_lay};
+	auto const open{ImGui::TreeNode(STR_C("From a free end"))};
+	item_tooltip("The radius of a track dragged from a free end, and the pieces added at the free end of the selected track");
+	if (false == open)
+		return;
+	ImGui::TextDisabled("%s", STR_C("Dragged from a free end, or laid from a point to one"));
+	if (begin_fields("##layradius"))
+	{
+		field_row("Curve radius (m)");
+		ImGui::DragScalar("##radius", ImGuiDataType_Double, &tool.radius, 5.0f, nullptr, nullptr, "%.0f");
+		item_tooltip("Radius of the curve of a track dragged from a free end, or laid from a point to one, at least 10 m; from the end of the diverging track of a switch the curve keeps the radius of the switch. Drag to change, Ctrl+click to type the value. While dragging: Ctrl+wheel");
+		ImGui::EndTable();
+	}
+	ImGui::BeginGroup();
+	value_chips("radii", tool.radius, {190.0, 300.0, 500.0, 800.0, 1200.0, 2000.0}, "%.0f");
+	ImGui::EndGroup();
+	item_tooltip("Common radii in m: a click sets the radius of the curve");
+	tool.radius = std::max(10.0, tool.radius);
 	// pieces added at the free end of the selected track, one by one
 	if (auto const *track{selected_track()}; track != nullptr)
 	{

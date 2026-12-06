@@ -390,6 +390,8 @@ class srk_tool final : public editor_tool
 	void render_station_signals();
 	void render_line_block();
 	void render_check();
+	// the SHP resonators of the signals checked: the button placing the missing ones and how many stand
+	void render_shp();
 	void render_canvas(float const Height);
 	void fit_view(float const Width, float const Height);
 	void find_all();

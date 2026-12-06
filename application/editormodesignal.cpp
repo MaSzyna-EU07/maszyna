@@ -510,6 +510,26 @@ std::string listed(std::vector<std::string> const &Names)
 	return text;
 }
 
+// the plate textures of textures/tabl starting with what is typed in the plate field, a click puts one in it
+void plate_suggestions(char *Plate, std::size_t const Size)
+{
+	auto const &plates{plate_textures()};
+	auto const typed{ToLower(Plate)};
+	int shown{0};
+	for (auto const &plate : plates)
+	{
+		if (typed.empty() || plate.compare(0, typed.size(), typed) != 0 || plate == typed)
+			continue;
+		if (shown % 6 != 0)
+			ImGui::SameLine();
+		if (ImGui::SmallButton(plate.c_str()))
+			std::snprintf(Plate, Size, "%s", plate.c_str());
+		item_tooltip("A plate texture of textures/tabl starting with what is typed: a click puts it in the field");
+		if (++shown >= 18)
+			break;
+	}
+}
+
 } // namespace
 
 bool editor_mode::signal_scan(bool const Wait)
@@ -3048,8 +3068,10 @@ void editor_mode::render_signal_palette()
 	{
 		if (ImGui::Button(STR_C("Stop placing (Esc)"), ImVec2(-1.0f, 0.0f)))
 			tool.armed = false;
+		item_tooltip("Ends the placing: a click by a track places no more signals");
+		return;
 	}
-	else if (main_button(STR_C("Place by a track"), ImVec2(-1.0f, 0.0f)))
+	if (main_button(STR_C("Place by a track"), ImVec2(-1.0f, 0.0f)))
 	{
 		tool.armed = true;
 		tool.picking_read = false;
@@ -3155,14 +3177,16 @@ void editor_mode::render_signal_selected()
 		item_tooltip("The distance of the mast from the axis of the track it stands by, in the plan: type another one and the signal moves across, as far along the track as it stands. Not nearer than the gauge lets it: the gauge chosen in the Gauge window pushes it out again. One step of undo");
 		field_row(gantry ? "Over the rails (m)" : "Raised (m)");
 		{
-			auto height{static_cast<float>(found->include.location.y - (shape != nullptr ? signal_default_height(*shape, metre.spot.axis, found->include.location) : metre.spot.axis.y + kRailTop))};
+			// a gantry head stands by default at the height over the rails set in More settings: shown and typed over the rail heads
+			auto const lift{gantry ? static_cast<double>(m_signal.height) : 0.0};
+			auto height{static_cast<float>(found->include.location.y - (shape != nullptr ? signal_default_height(*shape, metre.spot.axis, found->include.location) : metre.spot.axis.y + kRailTop) + lift)};
 			auto const before{height};
 			ImGui::SetNextItemWidth(-1.0f);
 			ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
 			if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
 			{
 				ImGui::EndTable();
-				signal_set_across(*found, std::nullopt, std::clamp(static_cast<double>(height), -10.0, 20.0));
+				signal_set_across(*found, std::nullopt, std::clamp(static_cast<double>(height), -10.0, 20.0) - lift);
 				return;
 			}
 		}
@@ -3377,92 +3401,105 @@ void editor_mode::render_signal_ui()
 		ImGui::EndTable();
 	}
 	ImGui::PushID("signalmore");
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The plate and the linked signal of the signal placed next, and the settings every signal placed from now on takes");
+	if (more)
 	{
-		bool missing{false};
-		if (begin_fields("##signalplace", 0.45f))
-		{
-			if (armed != nullptr && armed->plate)
-			{
-				auto const look{std::clamp(EditorSettings.signal_plate_look(), 0, kPlateLookCount - 1)};
-				auto const plate{signal_plate(tool.name, set_plate_style(tool.plate_index.data(), tool.plate_m))};
-				auto const automatic{signal_plate_drawn(plate) ? format(STR_C("auto: drawn \"%s\""), plate_shown(tool.name, tool.plate_index.data(), tool.plate_m).c_str()) : format(STR_C("auto: %s"), plate.c_str())};
-				field_row("Plate");
-				ImGui::InputTextWithHint("##signalplate", automatic.c_str(), tool.plate, sizeof(tool.plate));
-				auto const typing{ImGui::IsItemActive()};
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Texture of the plate from textures/tabl, e.g. a-12 or tob. Left empty: a plate with the name of the signal, drawn by python/local/signal_plate.py"));
-				auto const &plates{plate_textures()};
-				auto const typed{ToLower(tool.plate)};
-				auto const exists{typed.empty() || std::binary_search(plates.begin(), plates.end(), typed)};
-				if (false == exists)
-					ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
-				missing = typing || (false == exists && false == typed.empty());
-				if (typed.empty())
-				{
-					field_row("Plate look");
-					plate_look_combo(look);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("How the drawn plates look: plain is clean and bright, toned greyish and a little dusty, aged darker and dusty. The look is kept with the plate, a rename doesn't change it"));
-					field_row("Speed index");
-					// digits only, kept out of the field as they are typed: the decimal one lets in signs and dots too
-					auto const digits = [](ImGuiInputTextCallbackData *Data) { return Data->EventChar >= '0' && Data->EventChar <= '9' ? 0 : 1; };
-					ImGui::InputText("##signalplateindex", tool.plate_index.data(), tool.plate_index.size(), ImGuiInputTextFlags_CallbackCharFilter, digits);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("The speed index after the name on the drawn plate: one digit, e.g. 4, or two drawn as a fraction, 12 for 1/2. Kept with the plate through a rename"));
-					field_row("Shunting (m)");
-					ImGui::Checkbox("##signalplatem", &tool.plate_m);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("The signal gives shunting signals too (Ms2): the drawn plate gets an \"m\" on a strip under the name, as Ie-1 marks it"));
-				}
-			}
-			if (armed != nullptr && armed->linked)
-			{
-				field_row("Linked signal");
-				ImGui::InputText("##linked", tool.linked, sizeof(tool.linked));
-				item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
-			}
-			auto offset{static_cast<float>(EditorSettings.signal_offset())};
-			field_row("From the axis (m)");
-			if (ImGui::InputFloat("##signaloffset", &offset, 0.05f, 0.25f, "%.2f"))
-			{
-				EditorSettings.signal_offset(std::clamp(static_cast<double>(offset), 0.0, 10.0));
-				EditorSettings.save();
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Distance of the mast from the axis of the track. 2.25 m is what the signals of the sceneries stand at"));
-			if (armed != nullptr && armed->mount == "gantry")
-			{
-				field_row("Over the rails (m)");
-				ImGui::InputFloat("##signalheight", &tool.height, 0.1f, 0.5f, "%.2f");
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("A head for a gantry hangs over the axis of the track this high over the rail heads"));
-			}
-			ImGui::EndTable();
-		}
-		if (missing)
-		{
-			auto const &plates{plate_textures()};
-			auto const typed{ToLower(tool.plate)};
-			int shown{0};
-			for (auto const &plate : plates)
-			{
-				if (typed.empty() || plate.compare(0, typed.size(), typed) != 0 || plate == typed)
-					continue;
-				if (shown % 6 != 0)
-					ImGui::SameLine();
-				if (ImGui::SmallButton(plate.c_str()))
-					std::snprintf(tool.plate, sizeof(tool.plate), "%s", plate.c_str());
-				item_tooltip("A plate texture of textures/tabl starting with what is typed: a click puts it in the field");
-				if (++shown >= 18)
-					break;
-			}
-		}
+		render_signal_own_settings(armed);
+		render_signal_defaults(armed);
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
+}
+
+void editor_mode::render_signal_own_settings(signal_template const *Armed)
+{
+	auto &tool{m_signal};
+	if (Armed == nullptr || (false == Armed->plate && false == Armed->linked))
+		return;
+	ImGui::SeparatorText(STR_C("This signal"));
+	item_tooltip("Of the signal placed next, the one named above. A signal already standing keeps its own, they are in its node properties");
+	bool missing{false};
+	if (begin_fields("##signalplace", 0.45f))
+	{
+		if (Armed->plate)
+			missing = render_signal_plate_fields();
+		if (Armed->linked)
+		{
+			field_row("Linked signal");
+			ImGui::InputText("##linked", tool.linked, sizeof(tool.linked));
+			item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
+		}
+		ImGui::EndTable();
+	}
+	if (missing)
+		plate_suggestions(tool.plate, sizeof(tool.plate));
+}
+
+bool editor_mode::render_signal_plate_fields()
+{
+	auto &tool{m_signal};
+	auto const plate{signal_plate(tool.name, set_plate_style(tool.plate_index.data(), tool.plate_m))};
+	auto const automatic{signal_plate_drawn(plate) ? format(STR_C("auto: drawn \"%s\""), plate_shown(tool.name, tool.plate_index.data(), tool.plate_m).c_str()) : format(STR_C("auto: %s"), plate.c_str())};
+	field_row("Plate");
+	ImGui::InputTextWithHint("##signalplate", automatic.c_str(), tool.plate, sizeof(tool.plate));
+	auto const typing{ImGui::IsItemActive()};
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Texture of the plate from textures/tabl, e.g. a-12 or tob. Left empty: a plate with the name of the signal, drawn by python/local/signal_plate.py"));
+	auto const &plates{plate_textures()};
+	auto const typed{ToLower(tool.plate)};
+	auto const exists{typed.empty() || std::binary_search(plates.begin(), plates.end(), typed)};
+	if (false == exists)
+		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
+	if (typed.empty())
+	{
+		field_row("Speed index");
+		// digits only, kept out of the field as they are typed: the decimal one lets in signs and dots too
+		auto const digits = [](ImGuiInputTextCallbackData *Data) { return Data->EventChar >= '0' && Data->EventChar <= '9' ? 0 : 1; };
+		ImGui::InputText("##signalplateindex", tool.plate_index.data(), tool.plate_index.size(), ImGuiInputTextFlags_CallbackCharFilter, digits);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The speed index after the name on the drawn plate: one digit, e.g. 4, or two drawn as a fraction, 12 for 1/2. Kept with the plate through a rename"));
+		field_row("Shunting \"m\"");
+		ImGui::Checkbox("##signalplatem", &tool.plate_m);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The signal gives shunting signals too (Ms2): the drawn plate gets an \"m\" on a strip under the name, as Ie-1 marks it"));
+	}
+	return typing || (false == exists && false == typed.empty());
+}
+
+void editor_mode::render_signal_defaults(signal_template const *Armed)
+{
+	auto &tool{m_signal};
+	ImGui::SeparatorText(STR_C("Defaults"));
+	item_tooltip("Kept for every signal placed from now on, of any name; the signals already standing don't change");
+	if (false == begin_fields("##signaldefaults", 0.45f))
+		return;
+	if (Armed != nullptr && Armed->plate && tool.plate[0] == '\0')
+	{
+		field_row("Plate look");
+		plate_look_combo(std::clamp(EditorSettings.signal_plate_look(), 0, kPlateLookCount - 1));
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("How the drawn plates look: plain is clean and bright, toned greyish and a little dusty, aged darker and dusty. The look is kept with the plate, a rename doesn't change it"));
+	}
+	auto offset{static_cast<float>(EditorSettings.signal_offset())};
+	field_row("From the axis (m)");
+	if (ImGui::InputFloat("##signaloffset", &offset, 0.05f, 0.25f, "%.2f"))
+	{
+		EditorSettings.signal_offset(std::clamp(static_cast<double>(offset), 0.0, 10.0));
+		EditorSettings.save();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Distance of the mast from the axis of the track. 2.25 m is what the signals of the sceneries stand at"));
+	if (Armed != nullptr && Armed->mount == "gantry")
+	{
+		field_row("Over the rails (m)");
+		ImGui::InputFloat("##signalheight", &tool.height, 0.1f, 0.5f, "%.2f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("A head for a gantry hangs over the axis of the track this high over the rail heads"));
+	}
+	ImGui::EndTable();
 }
 
 void editor_mode::draw_signal_overlay() const

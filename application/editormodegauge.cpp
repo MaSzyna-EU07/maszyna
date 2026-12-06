@@ -802,20 +802,36 @@ void gauge_tool::render_windows()
 		ImGui::End();
 		return;
 	}
+	gauge_load();
+	ImGui::SeparatorText(STR_C("View"));
+	item_tooltip("The gauge shown in the 3d view along the selected path");
 	if (ImGui::Checkbox(STR_C("Show along the selected path"), &m_gauge.enabled))
 		m_gauge.pending = true;
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Translucent tunnel of the gauge 500 m each way along the line of the selected path.\nWidened in the curves under 250 m and tilted on the cant, from 20 m (inner side)\nand 26 m (outer side) ahead of the curve, as in the PKP PLK standard, volume II."));
-	gauge_load();
+	ImGui::SeparatorText(STR_C("Scan"));
+	item_tooltip("The models entering the gauge: along the selected path, or in the whole scenery once it is scanned");
+	render_gauge_scan();
+	render_gauge_hits();
+	ImGui::SeparatorText(STR_C("Outlines"));
+	item_tooltip("The gauges checked against, of the railway tracks and of the roads, and their outlines to be changed");
 	bool changed{render_gauge_choice("Railway", m_gauge.profile, false)};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("GPL: unified structure gauge, widened only in the curves under 250 m.\nG1, G2, GA, GB, GC: limit (GSZ) and nominal (NSZ) installation gauges, widened by 3750/R in all curves."));
+		ImGui::SetTooltip("%s", STR_C("GPL: unified structure gauge, above 1170 mm widened only in the curves under 250 m.\nG1, G2, GA, GB, GC: limit (GSZ) and nominal (NSZ) installation gauges.\nBelow 1170 mm, and the installation gauges all the way up, widened by 3750/R mm in the curves from 250 m\nand by the table of the standard under 250 m."));
 	if (m_gauge.profile >= 0)
 		gauge_sketch(m_gauge.profiles[m_gauge.profile]);
 	changed |= render_gauge_choice("Road", m_gauge.road, true);
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Clearance over the roads, from 0.5 m beyond the edges of the carriageway"));
+	changed |= render_gauge_outline(m_gauge.profile);
+	changed |= render_gauge_outline(m_gauge.road);
+	if (changed)
+		m_gauge.pending = true;
+	ImGui::End();
+}
 
+void gauge_tool::render_gauge_scan()
+{
 	if (m_gauge.scan)
 	{
 		auto const label{format(STR_C("Scanning the scenery %.0f%%, %zu found"), m_gauge.scan->progress * 100.f, m_gauge.map.hits.size())};
@@ -830,26 +846,19 @@ void gauge_tool::render_windows()
 		scan_gauge_map();
 	else if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Checks the models along all tracks of the scenery against the chosen gauge\nand lists them, the deepest first.\nRuns in the background, the list fills up as it goes"));
-	if (m_gauge.map.scanned && false == static_cast<bool>(m_gauge.scan))
+	if (false == m_gauge.map.scanned || static_cast<bool>(m_gauge.scan))
+		return;
+	ImGui::SameLine();
+	auto const cleared{ImGui::SmallButton(STR_C("Clear"))};
+	item_tooltip("Forgets the models the scan of the whole scenery found");
+	if (cleared)
 	{
-		ImGui::SameLine();
-		auto const cleared{ImGui::SmallButton(STR_C("Clear"))};
-		item_tooltip("Forgets the models the scan of the whole scenery found");
-		if (cleared)
-		{
-			m_gauge.map = {};
-			m_gauge.current = -1;
-			m_gauge.published = false;
-		}
-		else if (m_gauge.map.history != m_history.history_revision())
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("The scenery changed since the scan (%s)"), m_gauge.map.profile.c_str());
+		m_gauge.map = {};
+		m_gauge.current = -1;
+		m_gauge.published = false;
 	}
-	render_gauge_hits();
-	changed |= render_gauge_outline(m_gauge.profile);
-	changed |= render_gauge_outline(m_gauge.road);
-	if (changed)
-		m_gauge.pending = true;
-	ImGui::End();
+	else if (m_gauge.map.history != m_history.history_revision())
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("The scenery changed since the scan (%s)"), m_gauge.map.profile.c_str());
 }
 
 void gauge_tool::render_gauge_hits()

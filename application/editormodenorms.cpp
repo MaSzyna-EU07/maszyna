@@ -80,6 +80,19 @@ std::string source_text(norms::finding const &Finding)
 
 std::array<char const *, 4> constexpr kProfileKeys{"plk", "tsi", "en", "ch"};
 
+// what the tiers of the list mean in the profile, for the tooltip of its entry on the list of the profiles
+char const *profile_tooltip(int const Profile)
+{
+	switch (static_cast<norms::profile_id>(Profile))
+	{
+	case norms::profile_id::plk: return "PKP PLK ST-T1-A6: beyond P0, the recommended value, a note, beyond P1 a warning, beyond P2 the hard limit";
+	case norms::profile_id::tsi: return "TSI INF: only the legal minimum of the EU, every value beyond it is the hard limit";
+	case norms::profile_id::en13803: return "EN 13803-1: beyond the normal limit a warning, beyond the exceptional one the hard limit";
+	case norms::profile_id::ch: return "Swiss AB-EBV, AB 17: beyond the normal limit a warning, beyond the maximum one the hard limit";
+	default: return "";
+	}
+}
+
 } // namespace
 
 void norms_tool::start()
@@ -264,8 +277,11 @@ void norms_tool::render_class()
 		if (ImGui::BeginCombo("##normsprofile", current.c_str()))
 		{
 			for (int i = 0; i < static_cast<int>(norms::profile_id::count); ++i)
+			{
 				if (ImGui::Selectable(std::string{norms::profile_of(static_cast<norms::profile_id>(i)).name}.c_str(), i == m_state.profile))
 					m_state.profile = i;
+				item_tooltip(profile_tooltip(i));
+			}
 			ImGui::EndCombo();
 		}
 		item_tooltip("PLK: P0 recommended, beyond P1 a warning, beyond P2 the hard limit. The limits of the TSI hold in every profile");

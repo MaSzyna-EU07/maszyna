@@ -2073,12 +2073,17 @@ bool editor_mode::render_route_parameters()
 			limit("Cant change rate (mm/s)", "##cantrate", norms.cant_rate, "%.0f", "How fast in mm/s the cant may rise under a train running at the design speed along the ramp");
 			limit("Cant ramp 1:(k*V), k", "##ramp", norms.ramp_factor, "%.1f", "The steepest cant ramp is 1:(k*V), V the design speed in km/h: a larger k makes the ramps longer");
 			limit("Unbalanced acc. change rate (m/s3)", "##jerk", norms.jerk, "%.2f", "How fast in m/s3 the uncompensated acceleration may grow along the transition curve at the design speed");
-			limit("Straight between curves (s of travel)", "##tangent", norms.tangent_min_time, "%.1f", "The shortest straight between two curves, in seconds of travel at the design speed");
+			limit("Straight between curves (s of travel)", "##tangent", norms.tangent_min_time, "%.1f", "The shortest straight between two curves, in seconds of travel at the design speed; a shorter one is warned of. 0: not checked");
 			ImGui::EndTable();
 		}
 		norms.gauge = std::max(100.0, norms.gauge);
 		norms.cant_rate = std::max(1.0, norms.cant_rate);
 		norms.jerk = std::max(0.01, norms.jerk);
+		// the ramp factor divides, a negative limit is nothing a curve could keep to
+		norms.ramp_factor = std::max(1.0, norms.ramp_factor);
+		norms.unbalanced = std::max(0.0, norms.unbalanced);
+		norms.cant_max = std::max(0.0, norms.cant_max);
+		norms.tangent_min_time = std::max(0.0, norms.tangent_min_time);
 		ImGui::TreePop();
 	}
 	return changed;
@@ -2392,7 +2397,7 @@ bool editor_mode::render_route_vertex(int const Index)
 				ImGui::SetNextItemWidth(half);
 				changed |= ImGui::DragScalar("##offset", ImGuiDataType_Double, &Offset, 0.5f, nullptr, nullptr, STR_C("into the curve %.1f m"));
 				mark(What, 0);
-				item_tooltip("How far the outer end of the ramp lies into the curve from its end, below 0 out along the straight before it");
+				item_tooltip("How far, in m, the outer end of the ramp lies into the curve from its end; below 0 out along the straight next to it");
 				ImGui::SameLine();
 				ImGui::SetNextItemWidth(half);
 				changed |= ImGui::DragScalar("##length", ImGuiDataType_Double, &Length, 0.5f, nullptr, nullptr, STR_C("length %.1f m"));

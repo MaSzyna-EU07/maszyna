@@ -552,7 +552,7 @@ std::vector<track_property> make_properties()
 	}
 	add_float(list, "texlength", section::look_bed, group::trackbed_shape, "Texture length (m)", "Length after which the texture of the rails and the trackbed repeats", &TTrack::fTexLength, 2, 0.01f, true);
 	{
-		auto &property{add(list, "bedheight", field::number, section::look_bed, group::trackbed_shape, "Trackbed height (m)", "Height of the trackbed edge below the rail top")};
+		auto &property{add(list, "bedheight", field::number, section::look_bed, group::trackbed_shape, "Trackbed height (m)", "Height of the slope of the trackbed: how far its outer edge lies below its top, the level of the rail foot")};
 		property.rebuild = true;
 		property.get = [](TTrack const &Track) { return decimal(editor_track::texture_height(Track), 3); };
 		property.set = [](TTrack &Track, std::string const &Text) {
@@ -702,7 +702,7 @@ std::vector<track_property> make_properties()
 	add_float(list, "friction", section::ride, group::ride_sound, "Friction", "Friction coefficient of the rails, 0.15 for the dry rails; lower values make the wheels slip", &TTrack::fFriction, 3, 0.f, false);
 	list.back().applies = any;
 	// the rails dip at the joints of an uneven track, every sound distance
-	add_float(list, "sounddistance", section::ride, group::ride_sound, "Sound distance (m)", "Distance between the rail joints, sets the rhythm of the wheel clatter; -1: the default", &TTrack::fSoundDistance, 1, -1.f, true);
+	add_float(list, "sounddistance", section::ride, group::ride_sound, "Sound distance (m)", "Distance between the rail joints, sets the rhythm of the wheel clatter; 0: no clatter; -1: the rhythm of the track driven on before goes on", &TTrack::fSoundDistance, 1, -1.f, true);
 	list.back().applies = any;
 	{
 		auto const railway = [](TTrack const &Track) { return (Track.eType == tt_Normal || Track.eType == tt_Switch) && (Track.iCategoryFlag & 15) == 1; };
@@ -752,7 +752,7 @@ std::vector<track_property> make_properties()
 		    &track_uneven::attribute::dip, plain);
 	}
 	{
-		auto &property{add(list, "quality", field::number, section::ride, group::ride_sound, "Quality", "Quality of the track, 20 is the nominal one; lower values give a rougher ride")};
+		auto &property{add(list, "quality", field::number, section::ride, group::ride_sound, "Quality", "Quality of the track, 20 is the nominal one; it only sets how loud the wheels sound on it, lower values quieter, and doesn't change the ride")};
 		property.applies = any;
 		property.get = [](TTrack const &Track) { return std::to_string(Track.iQualityFlag); };
 		property.set = [](TTrack &Track, std::string const &Text) {
@@ -764,7 +764,7 @@ std::vector<track_property> make_properties()
 		};
 	}
 	{
-		auto &property{add(list, "damage", field::number, section::ride, group::ride_sound, "Damage flags", "0: track in order; any value adds jolts, 128: the vehicles derail on the track")};
+		auto &property{add(list, "damage", field::number, section::ride, group::ride_sound, "Damage flags", "Numbers added up. 0: track in order; 2 worn, 4 loose, 8 thin, 16 bent rails: the vehicles derail more easily; 128: no rails, the vehicles derail on the track")};
 		property.applies = any;
 		property.get = [](TTrack const &Track) { return std::to_string(Track.iDamageFlag); };
 		property.set = [](TTrack &Track, std::string const &Text) {
@@ -1278,6 +1278,7 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 			Chosen = Name;
 			picked = true;
 		}
+		item_tooltip("A click chooses this texture; the number in its corner: on how many tracks of the scenery it is");
 		if (ImGui::IsItemHovered())
 			m_texture_hovered = Name;
 		if (ImGui::IsItemVisible())
@@ -1330,6 +1331,8 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 		Chosen = Offer.none_name;
 		picked = true;
 	}
+	if (Offer.none != nullptr)
+		item_tooltip(std::strcmp(Offer.none_name, "none") == 0 ? "Takes the texture off, nothing is drawn with it" : "Gives back the material named here in place of the one chosen");
 	return picked;
 }
 
@@ -1505,7 +1508,7 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 				value = static_cast<float>(typed);
 		}
 		// the most common value, marked where the tracks differ
-		auto const format{values.size() > 1 && false == editing ? std::string{"%.1f m *"} : std::string{"%.1f m"}};
+		auto const format{values.size() > 1 && false == editing ? std::string{"%.2f m *"} : std::string{"%.2f m"}};
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		auto const changed{ImGui::SliderFloat("##value", &value, property.least, property.most, format.c_str())};
 		if (ImGui::IsItemActivated())
@@ -1834,7 +1837,8 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 {
 	if (Tracks.empty())
 		return;
-	auto const open{ImGui::TreeNode(STR_C("Presets"))};
+	// a section of its own, after the one taking the properties of another track; the id stays that of the tree node it was before
+	auto const open{ImGui::CollapsingHeader(format("%s###Presets", STR_C("Track presets")).c_str())};
 	item_tooltip("Saved sets of the properties of a track, to put on other tracks with the choice of what they overwrite; kept next to the user's settings");
 	if (false == open)
 		return;
@@ -1889,7 +1893,6 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextDisabled("%s", STR_C("A preset keeps the properties of a track: its rails, trackbed, sleepers... to put them on other tracks,\nwith the choice of what it overwrites"));
 		ImGui::PopTextWrapPos();
-		ImGui::TreePop();
 		return;
 	}
 	auto const id{selected->id};
@@ -1973,7 +1976,6 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		item_tooltip("Keeps the preset");
 		ImGui::EndPopup();
 	}
-	ImGui::TreePop();
 }
 
 void editor_mode::render_track_presets_menu()
@@ -1982,7 +1984,7 @@ void editor_mode::render_track_presets_menu()
 		return;
 	auto const &presets{EditorTrackPresets.presets()};
 	if (presets.empty())
-		ImGui::TextDisabled("%s", STR_C("No presets: save one in the inspector of a track, From another track or a preset, Presets"));
+		ImGui::TextDisabled("%s", STR_C("No presets: save one in the inspector of a track, in its section Track presets"));
 	auto const tracks{selected_tracks()};
 	int chosen{0};
 	for (auto const &preset : presets)
@@ -2005,10 +2007,14 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 		ImGui::SetNextItemOpen(true);
 		style.reveal = false;
 	}
-	auto const open{ImGui::CollapsingHeader(format("%s###trackfrom", STR_C("From another track or a preset")).c_str())};
-	item_tooltip("Takes the properties of another track, or of a saved preset, and sets the ones you tick on the selected tracks");
+	auto const open{ImGui::CollapsingHeader(format("%s###trackfrom", STR_C("From another track")).c_str())};
+	item_tooltip("Takes the properties of another track and sets the ones you tick on the selected tracks");
 	if (false == open)
+	{
+		// the presets, a section of their own under it, shown whether this one is open or not
+		render_track_presets(Tracks);
 		return;
+	}
 	if (style.picking)
 	{
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.55f, 0.1f, 1.0f));
@@ -2105,7 +2111,6 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 			style.values.clear();
 		}
 	}
-	ImGui::Spacing();
 	render_track_presets(Tracks);
 }
 

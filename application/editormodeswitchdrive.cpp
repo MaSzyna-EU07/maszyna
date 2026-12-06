@@ -643,8 +643,8 @@ bool editor_mode::render_switch_drive_choice()
 			}
 		ImGui::EndCombo();
 	}
-	ImGui::EndTable();
 	item_tooltip("Templates described with category: switch drive, the side of the switch and of the drive, and a parameter with the role track for the name of the switch.\nIts events <name>+ and <name>- switch it with the keys by the switch and in the map during the game");
+	ImGui::EndTable();
 	if (tool.drive >= 0)
 		changed |= segmented("driveside", tool.drive_side,
 		                     {{0, STR_C("diverging side"), "The drive of the next switch goes on the side of its diverging track"}, {1, STR_C("other side"), "The drive of the next switch goes on the side away from its diverging track"}});

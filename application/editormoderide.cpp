@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormoderide.h"
 #include "application/editoruilayer.h"
+#include "editor/editorCommands.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "simulation/simulation.h"
@@ -553,11 +554,11 @@ void track_ride::draw_hud() const
 	line += format("   %.0f km/h   %s %.1f m", std::abs(m_speed) * 3.6, STR_C("height"), m_height);
 	std::string ahead;
 	if (m_switch != nullptr)
-		ahead = format(STR_C("Switch in %.0f m: %s   (Z changes)"), m_switch_distance, turn_name(*m_switch, track_ride_walk::switch_path(*m_switch, m_choice)));
+		ahead = format(STR_C("Switch in %.0f m: %s   (%s changes)"), m_switch_distance, turn_name(*m_switch, track_ride_walk::switch_path(*m_switch, m_choice)), editor_commands::key_text(editor_commands::command::ride_way));
 	// the keys only standing, out of the way while driving
 	std::string keys;
 	if (std::abs(m_speed) < 0.5)
-		keys = STR("RMB held: W/S drive, A/D next track, Q/E height   Y leave");
+		keys = format(STR_C("RMB held: W/S drive, A/D next track, Q/E height   %s leave"), editor_commands::key_text(editor_commands::command::ride_start));
 
 	// over the bottom of the view, above the bar of the keys of the tools; the rows keep their places as the others come and go
 	auto const centre{0.5f * (editor_ui::view_min().x + editor_ui::view_max().x)};

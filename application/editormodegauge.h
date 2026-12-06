@@ -90,6 +90,7 @@ class gauge_tool final : public editor_tool
 	void gauge_publish();
 	void gauge_focus(int Index);
 	void gauge_spot(gauge_hit const &Hit);
+	void render_gauge_scan();
 	void render_gauge_hits();
 	bool render_gauge_choice(char const *Label, int &Index, bool Road);
 	bool render_gauge_outline(int Index);

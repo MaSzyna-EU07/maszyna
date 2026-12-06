@@ -898,9 +898,12 @@ void editor_mode::render_sweep_ui()
 					}
 				ImGui::EndCombo();
 			}
-			else if (choices == nullptr)
+			if (choices != nullptr)
+				item_tooltip("The value of this parameter of the template, one of those the template lists for it");
+			else
 			{
 				ImGui::InputText("##parameter", tool.parameters[i].data(), tool.parameters[i].size());
+				item_tooltip("The value of this parameter of the template, put in its place in the include; leaving the field applies it");
 				if (ImGui::IsItemDeactivatedAfterEdit())
 				{
 					tool.measured.clear();
@@ -1004,7 +1007,7 @@ void editor_mode::render_sweep_ui()
 			{
 				field_row("Copy length (m, 0: the model's)");
 				edited(ImGui::InputDouble("##sweepcopy", &settings.step, 0.0, 0.0, "%.2f"));
-				item_tooltip("Each bent copy is stretched over this many metres of the track; 0: the length of the model");
+				item_tooltip("Each bent copy takes about this many metres of the track, in m; 0: the length of the model. The copies fill the stretch whole, each squeezed or stretched a little");
 				settings.step = std::max(0.0, settings.step);
 			}
 			field_row("Axis of the model along the track");
@@ -2165,7 +2168,7 @@ void editor_mode::render_bend()
 			{
 				field_row("Copy every (m, 0: its length)");
 				changed |= ImGui::InputDouble("##bendevery", &state.step, 0.0, 0.0, "%.2f");
-				item_tooltip(state.bend ? "Each bent copy is stretched over this many metres of the track; 0: the length of the model"
+				item_tooltip(state.bend ? "Each bent copy takes about this many metres of the track, in m; 0: the length of the model. The copies fill the stretch whole, each squeezed or stretched a little"
 				                        : "The distance from one copy to the next along the track, in metres; 0 puts them end to end");
 				ImGui::EndTable();
 			}
@@ -2412,7 +2415,7 @@ void editor_mode::draw_bend_overlay() const
 		ImVec2 at;
 		if (projection.project(model->location(), at))
 		{
-			auto const text{format(STR_C("B: bend along %s"), name_of(*tool.tracks[std::clamp(tool.track, 0, static_cast<int>(tool.tracks.size()) - 1)].first).c_str())};
+			auto const text{format(STR_C("%s: bend along %s"), editor_commands::key_text(editor_commands::command::bend_along), name_of(*tool.tracks[std::clamp(tool.track, 0, static_cast<int>(tool.tracks.size()) - 1)].first).c_str())};
 			auto *foreground{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
 			auto const size{ImGui::CalcTextSize(text.c_str())};
 			foreground->AddRectFilled(ImVec2(at.x + 10.0f, at.y - size.y - 14.0f), ImVec2(at.x + size.x + 22.0f, at.y - 6.0f), IM_COL32(0, 0, 0, 150), 4.0f);

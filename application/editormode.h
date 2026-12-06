@@ -2378,6 +2378,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_lay_details();
 	void render_lay_buttons();
 	void render_lay_more();
+	// the radius of a track dragged from a free end and the pieces added at the free end of the selected track, a section of their own
+	void render_lay_free_end();
 	void render_lay_status(lay_state const State);
 	// a line laid by the lay tool, told in its panel: the length, the tracks, how to take it back
 	void lay_told(double const Length, std::size_t const Tracks);
@@ -3598,6 +3600,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void signal_select(scene::instance_handle const Instance);
 	std::string signal_next_name(std::string const &Name) const;
 	void render_signal_ui();
+	// More settings of the signals: the plate and the link of the one placed next, and the settings all the next ones take
+	void render_signal_own_settings(signal_template const *Armed);
+	// the fields of the plate of the signal placed next; true while a texture is typed or the one typed isn't there
+	bool render_signal_plate_fields();
+	void render_signal_defaults(signal_template const *Armed);
 	void render_signal_palette();
 	void render_signal_selected();
 	// the paths reading the signal, each turned the other way or removed, a path picked or the one the editor gives. returns: true when they changed

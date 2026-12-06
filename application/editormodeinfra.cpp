@@ -1788,6 +1788,7 @@ void editor_mode::render_infra_candidates()
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(colour(group)));
 		auto const open{ImGui::TreeNodeEx(format("%s (%d)", STR_C(infra::name(group)), static_cast<int>(rows.size())).c_str(), group == infra::category::other || group == infra::category::environment ? 0 : ImGuiTreeNodeFlags_DefaultOpen)};
 		ImGui::PopStyleColor();
+		item_tooltip("The objects found of this group, sorted into it by the rules for the names of the files");
 		ImGui::SameLine();
 		if (ImGui::SmallButton((std::string{STR_C("all##g")} + infra::name(group)).c_str()))
 			choose(group, true);
@@ -1822,7 +1823,7 @@ void editor_mode::render_infra_candidates()
 				{
 					state.hovered = i;
 					std::string text{format(STR_C("%s, %s\n%.2f m %s of the axis, %.2f m above the rail top\n%s"), infra::name(candidate.binding.type), anchor.at.track != nullptr ? anchor.at.track->name().c_str() : "-", std::abs(candidate.offset),
-					                        candidate.offset >= 0.0 ? STR_C("on the right") : STR_C("on the left"), anchor.height, candidate.reason.c_str())};
+					                        candidate.offset >= 0.0 ? STR_C("on the left") : STR_C("on the right"), anchor.height, candidate.reason.c_str())};
 					if (candidate.reader != nullptr)
 						text += format(STR_C("\nRead by the path %s: event %s, getvalues of the memory cell %s"), candidate.reader->name().c_str(), candidate.event.c_str(), candidate.cell.c_str()) +
 						        (candidate.loose ? STR(" (written loose, the path takes it by the name)") : std::string{});

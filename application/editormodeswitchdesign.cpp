@@ -113,7 +113,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 				changed = true;
 			}
 			mark(Pointing, Pointed + i);
-			item_tooltip("Radius of the arc; negative turns back towards the main track");
+			item_tooltip("Radius of the arc in m; negative turns back towards the main track");
 			if (part.radius1 != 0.0)
 			{
 				ImGui::SameLine();
@@ -124,11 +124,11 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(90.0f);
 			changed |= ImGui::InputDouble(STR_C("R from##radius1"), &part.radius1, 0.0, 0.0, "%.1f");
-			item_tooltip("Radius at the start of the transition curve, 0: from a straight");
+			item_tooltip("Radius at the start of the transition curve in m, 0: from a straight");
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(90.0f);
 			changed |= ImGui::InputDouble(STR_C("to##radius2"), &part.radius2, 0.0, 0.0, "%.1f");
-			item_tooltip("Radius at the end of the transition curve, 0: into a straight; the curvature changes evenly along it");
+			item_tooltip("Radius at the end of the transition curve in m, 0: into a straight; the curvature changes evenly along it");
 			break;
 		default:
 			break;
@@ -852,6 +852,8 @@ void editor_mode::render_switch_designer()
 	{
 		if (false == editable)
 			ImGui::BeginDisabled();
+		ImGui::SeparatorText(STR_C("Rail and blades"));
+		item_tooltip("The rail of the switch and its blades: where they start, at what angle, where they end and how far they move");
 		if (begin_fields("##designmorefields", 0.5f))
 		{
 			char rail[32];
@@ -871,7 +873,7 @@ void editor_mode::render_switch_designer()
 			item_tooltip("The angle at which the blade meets the stock rail at its tip: the diverging track starts there at this angle instead of tangentially. Curved blades a fraction of a degree, straight blades 1 to 2 degrees; 0: tangential");
 			changed |= input("Tip of a tangent blade, m##designtip", "##designtip", entry.tip, "%.3f");
 			mark(pointing, value::tip);
-			item_tooltip("With the blade angle 0: the tip of the blade from the start of the switch as its scheme gives it, the diverging track is broken there into pieces; 0: where the blade gets 5 mm thick, less the 125 mm its nose is planed over");
+			item_tooltip("With the blade angle 0: the tip of the blade from the start of the switch as its scheme gives it, the diverging track is broken there into pieces; 0: where the blade gets 3 mm thick, or 5 mm thick less the 125 mm its nose is planed over, whichever lies further");
 			changed |= input("Blade heel, m##designheel", "##designheel", entry.heel, "%.3f");
 			mark(pointing, value::heel);
 			item_tooltip("Where the moving blades end, from the start of the switch, as its scheme gives it; the switch keeps it in the scenery. 0: as long as the flangeway of 58 mm behind them needs");
@@ -900,6 +902,8 @@ void editor_mode::render_switch_designer()
 				ImGui::EndTable();
 			}
 		}
+		ImGui::SeparatorText(STR_C("Main track and catalogue lengths"));
+		item_tooltip("The length of the main track, and a and b as the catalogue gives them where they differ from the geometry");
 		if (begin_fields("##designmainfields", 0.5f))
 		{
 			changed |= input("Main track, m##designmain", "##designmain", entry.main, "%.3f");
@@ -907,10 +911,10 @@ void editor_mode::render_switch_designer()
 			item_tooltip("Length of the main track, 0: as far as the diverging tracks reach");
 			changed |= input("a##designa", "##designa", entry.a, "%.3f");
 			mark(pointing, value::a);
-			item_tooltip("From the start to the point where the tangents of both tracks meet, as the catalogue gives it; 0: from the geometry");
+			item_tooltip("From the start to the point where the tangents of both tracks meet, in m, as the catalogue gives it; 0: from the geometry");
 			changed |= input("b##designb", "##designb", entry.b, "%.3f");
 			mark(pointing, value::b);
-			item_tooltip("From the point where the tangents meet to the end, as the catalogue gives it; 0: the main track less a");
+			item_tooltip("From the point where the tangents meet to the end, in m, as the catalogue gives it; 0: the main track less a");
 			ImGui::EndTable();
 		}
 		if (false == editable)
