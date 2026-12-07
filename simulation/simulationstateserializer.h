@@ -44,6 +44,10 @@ struct deserializer_state {
 	// of them failed, for --build-caches
 	std::vector<std::string> cachefiles;
 	std::vector<std::string> cachefailures;
+	// for --build-caches: the binary terrain file (.sbt) of the scenery the caches stand for, which the package carries with them, and
+	// whether the run wrote it, which leaves the caches to another run
+	std::string binaryTerrain;
+	bool binaryTerrainWritten { false };
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;

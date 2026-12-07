@@ -107,7 +107,7 @@ bool scenarioloader_mode::update() {
 	}
 	if (Global.test.build_caches) {
 		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
-		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures)};
+		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
 		state.reset();
 		simulation::test().finish(verdict.result, verdict.reason);
 		return true;

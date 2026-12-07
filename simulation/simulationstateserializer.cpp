@@ -831,6 +831,29 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     // what is made from here on is made from what was placed already
     world_geometry::clear_scenery_placement();
 
+	if( true == Global.file_binary_terrain
+     && false == state->scratchpad.binary.terrain
+     && true == state->scratchpad.binary.terrain_textfiles.empty()
+	 && false == world_geometry::current_body().curved()
+	 && state->scenariofile != "$.scn"
+     // a test run without the assets left the geometry out, the cache made of what it has would be missing it
+     && false == Global.test.skip_assets() ) {
+		// if we didn't find usable binary version of the scenario files, create them now for future use
+		// as long as the scenario file wasn't rainsted-created base file override.
+		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
+		// versions of their terrain files instead, and a file holding all geometry of the scenery would only get in their way
+        // ahead of the logic cache: a load of --build-caches which wrote the file leaves the caches to another run
+		state->binaryTerrainWritten = ( true == Region->serialize( state->scenariofile ) && true == Global.test.build_caches );
+	}
+    if( true == Global.test.build_caches && ( true == state->binaryTerrainWritten || true == state->cachesettings.binary_terrain ) ) {
+        state->binaryTerrain = FileOnDisk( scene::region_file_name( state->scenariofile ) );
+    }
+    if( true == state->binaryTerrainWritten && true == state->recording ) {
+        // the caches stand for a load with the file the next load has: those recorded without it would be out of date at once
+        WriteLog( "Logic cache not written: the binary terrain file of the scenery was written by this run, the caches are built by the next run of --build-caches, which loads it" );
+        state->recording = false;
+    }
+
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
@@ -877,22 +900,6 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
 	scene::Groups.update_map();
 	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
-
-	if( true == Global.file_binary_terrain
-     && false == state->scratchpad.binary.terrain
-     && true == state->scratchpad.binary.terrain_textfiles.empty()
-	 && false == world_geometry::current_body().curved()
-	 && state->scenariofile != "$.scn"
-     // a test run without the assets left the geometry out, the cache made of what it has would be missing it
-     && false == Global.test.skip_assets()
-     // the caches built for the packages stand for a load without the file, which would make them out of date once it's there
-     && false == Global.test.build_caches ) {
-		// if we didn't find usable binary version of the scenario files, create them now for future use
-		// as long as the scenario file wasn't rainsted-created base file override.
-		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
-		// versions of their terrain files instead, and a file holding all geometry of the scenery would only get in their way
-		Region->serialize( state->scenariofile );
-	}
 
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
