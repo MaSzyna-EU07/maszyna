@@ -1,0 +1,289 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "scratch.h"
+#include "utilities/parser.h"
+#include "utilities/parsertape.h"
+#include "world/worldsource.h"
+
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <stack>
+#include <string>
+#include <vector>
+
+// the source of the world format (world/worldsource.h): the maps of a scenario recorded on its tape are split into their packages,
+// copied from their files, and read in place of their includes they give the reader the same statements with the same
+// transformations (docs/world-format-eu07.md, section 13, the source in the syntax of .scn)
+
+namespace {
+
+// the transformations as the scenery loader keeps them: a stack of origins summed up, and the rotation
+struct transformations {
+	std::stack<glm::dvec3> offset;
+	glm::vec3 rotation{0.0f};
+
+	world_logic_cache::context context() const {
+		world_logic_cache::context result;
+		result.has_offset = false == offset.empty();
+		if (result.has_offset) {
+			result.offset_x = offset.top().x;
+			result.offset_y = offset.top().y;
+			result.offset_z = offset.top().z;
+		}
+		result.rotation_x = rotation.x;
+		result.rotation_y = rotation.y;
+		result.rotation_z = rotation.z;
+		return result;
+	}
+};
+
+// what a reader of the scenery made of it: each node with the name and the place it got, with the line of the main file it was read
+// at, and the statements of the tape
+struct load {
+	std::vector<std::string> transcript;
+	world_logic_cache::statement_table table;
+};
+
+// a statement of the small grammar of the test: a transformation, or a node read up to its end keyword
+void read_statement(cParser &Input, std::string const &Keyword, transformations &Location, std::vector<std::string> &Transcript) {
+	if (Keyword == "origin") {
+		glm::dvec3 offset;
+		Input.getTokens(3);
+		Input >> offset.x >> offset.y >> offset.z;
+		Location.offset.emplace(offset + (Location.offset.empty() ? glm::dvec3{} : Location.offset.top()));
+		return;
+	}
+	if (Keyword == "endorigin") {
+		Location.offset.pop();
+		return;
+	}
+	if (Keyword == "rotate") {
+		Input.getTokens(3);
+		Input >> Location.rotation.x >> Location.rotation.y >> Location.rotation.z;
+		return;
+	}
+	auto line{std::format("{} [{}]", Keyword, std::string{Input.headerText(3)})};
+	while (true) {
+		auto const token{Input.getToken<std::string>()};
+		if (token.empty())
+			break;
+		line += " " + token;
+		if (token.starts_with("end"))
+			break;
+	}
+	auto const context{Location.context()};
+	Transcript.push_back(std::format("{} | at {} {} {} turned {} | main line {}", line, context.offset_x, context.offset_y, context.offset_z, context.rotation_y, Input.LineMain()));
+}
+
+// reads the scenery, recording its tape when one is given and noting its statements as the loader does, the nodes in two regions
+// one after the other
+load read_scenery(cParser &Input, parser_tape::writer *Tape) {
+	load result;
+	transformations location;
+	auto start{Tape != nullptr ? Tape->position() : 0};
+	auto startstate{Tape != nullptr ? Tape->last_state() : parser_tape::state{}};
+	std::size_t nodes{0};
+	auto keyword{Input.getToken<std::string>()};
+	while (false == keyword.empty()) {
+		auto const context{location.context()};
+		auto const before{result.transcript.size()};
+		read_statement(Input, keyword, location, result.transcript);
+		if (Tape != nullptr) {
+			world_logic_cache::statement item;
+			item.offset = start;
+			item.start = startstate;
+			if (result.transcript.size() > before)
+				item.region = (nodes++ % 2 == 0) ? 7 : 9;
+			item.context = result.table.context_index(context);
+			result.table.statements.push_back(item);
+			start = Tape->position();
+			startstate = Tape->last_state();
+		}
+		keyword = Input.getToken<std::string>();
+	}
+	return result;
+}
+
+bool read_file(std::string const &Name, std::string &Bytes) {
+	std::ifstream file{Name, std::ios_base::binary};
+	if (false == file.is_open())
+		return false;
+	Bytes.assign(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
+	return true;
+}
+
+void write_scenery(test::scratch_folder const &Folder) {
+	Folder.write("main.scn",
+		"// the scenario\n"
+		"node 1000 0 Signal_A model 1.5 2.0 -3.25 Textures/Sem.DDS 7 endmodel\n"
+		"// ahead of the map\n"
+		"include map/a.scm end\n"
+		"// between the includes of the map\n"
+		"include tpl/pole.inc Pole_1 12.5 endmodel end\n"
+		"include map/b.scm end\n"
+		"include tpl/empty.inc end\n"
+		"node 500 0 none track 0 0 0 Rail none endtrack\n"
+		"include tpl/pole.inc Pole_2 20 endmodel end\n"
+		"origin 10 0 0\n"
+		"include map/c.scm end\n"
+		"endorigin\n"
+		"include map/d.scm end\n"
+		"node 500 0 Last track 0 0 0 Rail none endtrack\n");
+	Folder.write("map/a.scm",
+		"\xEF\xBB\xBF// the map, with a byte order mark\n"
+		"node 900 0 Wire model 1 2 3 none 3 endmodel\n"
+		"rotate 0 33.3 0\n"
+		"node 900 0 Wire_2 model 1 2 3 none 3 endmodel // after it\n");
+	Folder.write("map/b.scm",
+		"origin 100.125 0 -50.0000001\n"
+		"node 900 0 B1 model 1 2 3 none 3 endmodel\n"
+		"endorigin\n");
+	Folder.write("map/c.scm", "node 900 0 C1 model 1 2 3 none 3 endmodel\n");
+	Folder.write("map/d.scm", "node 900 0 D1 model 1 2 3 none 3 endmodel\nrotate 0 0 0\n");
+	Folder.write("tpl/pole.inc",
+		"node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\n"
+		"node 300 0 (p1)_top model (p2) 8 0 Pole.dds 1 (p3)\n");
+	Folder.write("tpl/empty.inc", "// nothing\n");
+}
+
+} // namespace
+
+TEST_CASE("the tape notes the includes for a reader that asks for them, and the others pass them over") {
+	parser_tape::writer tape;
+	tape.begin("main.scn", {});
+	parser_tape::include_entry entry;
+	entry.begin = 17;
+	entry.end = 42;
+	entry.placed = true;
+	entry.templated = true;
+	entry.parameters = true;
+	tape.include("main.scn", "tpl/pole.inc", entry);
+	tape.token("node", "tpl/pole.inc", {});
+	tape.side_effect(parser_tape::entry_kind::include_end);
+	tape.token("next", "main.scn", {});
+	auto const bytes{tape.finish()};
+
+	std::vector<std::string> kinds;
+	parser_tape::reader showing{bytes, true};
+	while (showing.next_kind() != parser_tape::entry_kind::end) {
+		if (showing.next_kind() == parser_tape::entry_kind::include) {
+			auto const &include{showing.next_include()};
+			CHECK(showing.file_name(include.parent) == "main.scn");
+			CHECK(showing.file_name(include.file) == "tpl/pole.inc");
+			CHECK(include.begin == 17);
+			CHECK(include.end == 42);
+			CHECK(include.placed);
+			CHECK(include.templated);
+			CHECK(include.parameters);
+			CHECK_FALSE(include.empty);
+		}
+		kinds.push_back(std::to_string(static_cast<int>(showing.next_kind())));
+		showing.pop();
+	}
+	CHECK_FALSE(showing.broken());
+	CHECK(kinds == std::vector<std::string>{"7", "0", "8", "0"});
+
+	parser_tape::reader passing{bytes};
+	std::vector<std::string> tokens;
+	while (passing.next_kind() != parser_tape::entry_kind::end) {
+		CHECK(passing.next_kind() == parser_tape::entry_kind::token);
+		tokens.emplace_back(passing.next_text());
+		passing.pop();
+	}
+	CHECK_FALSE(passing.broken());
+	CHECK(tokens == std::vector<std::string>{"node", "next"});
+}
+
+TEST_CASE("the maps of a scenario go into packages, which read in place of their includes give the same scenery") {
+	test::scratch_folder const folder{"world_source"};
+	write_scenery(folder);
+
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	REQUIRE(recorded.transcript.size() == 12);
+
+	world_source::split_result result;
+	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result).empty());
+	// the run of a, the template, b and the empty template; d stands alone. the template on its own brings nothing a package would
+	// hold, and c is read inside an origin of the scenario
+	REQUIRE(result.packages.size() == 2);
+	REQUIRE(result.skipped.size() == 2);
+	CHECK(result.skipped[0].first == folder.path() + "tpl/pole.inc");
+	CHECK(result.skipped[0].second.find("only templates") != std::string::npos);
+	CHECK(result.skipped[1].first == folder.path() + "map/c.scm");
+	CHECK(result.skipped[1].second.find("origin") != std::string::npos);
+	auto const &map{result.packages[0]};
+	CHECK(map.file == folder.path() + "map/a.scm");
+	CHECK(world_source::folder_name(folder.path(), map.file) == folder.path() + "source/map/a.eu07");
+	CHECK(map.stands_for ==
+		"include map/a.scm end\n"
+		"// between the includes of the map\n"
+		"include tpl/pole.inc Pole_1 12.5 endmodel end\n"
+		"include map/b.scm end\n"
+		"include tpl/empty.inc end");
+	CHECK(map.files == std::vector<std::string>{folder.path() + "map/a.scm", folder.path() + "map/b.scm", folder.path() + "tpl/empty.inc", folder.path() + "tpl/pole.inc"});
+	CHECK(result.packages[1].file == folder.path() + "map/d.scm");
+
+	auto const region7{world_source::region_text(map, 7)};
+	auto const region9{world_source::region_text(map, 9)};
+	auto const whole{world_source::region_text(map, 0)};
+	// copied from the files, the comments ahead of what's copied with it, the byte order mark left out; the template stays one
+	CHECK(region9.find("// the map, with a byte order mark\nnode 900 0 Wire model 1 2 3 none 3 endmodel") != std::string::npos);
+	CHECK(region7.find("node 900 0 Wire_2 model 1 2 3 none 3 endmodel") != std::string::npos);
+	CHECK(region9.find("// between the includes of the map\ninclude tpl/pole.inc Pole_1 12.5 endmodel end") != std::string::npos);
+	CHECK(region9.find("(p1)") == std::string::npos);
+	CHECK(whole.find("include tpl/empty.inc end") != std::string::npos);
+	CHECK(region9.find("\xEF\xBB\xBF") == std::string::npos);
+	// the transformations written out, the shortest decimals giving the same numbers; the rotation the map leaves after it
+	CHECK(region9.find("origin 100.125 0 -50.0000001\n") != std::string::npos);
+	CHECK(whole.rfind("rotate 0 33.2999") > whole.find("include tpl/empty.inc end"));
+	// nothing of the scenario itself
+	CHECK(region7.find("Signal_A") == std::string::npos);
+	CHECK(region9.find("Signal_A") == std::string::npos);
+
+	// the packages written next to their files, and the scenario read with them in place of their includes
+	for (auto &package : result.packages) {
+		package.source = 0x1234;
+		REQUIRE(world_source::write(world_source::folder_name(folder.path(), package.file), package).empty());
+	}
+	std::map<std::string, int> substituted;
+	cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+	input.substituteIncludes([&substituted, &folder](std::string const &File, std::string_view const Text) -> std::optional<include_substitute> {
+		auto const packagefolder{world_source::folder_name(folder.path(), File)};
+		world_source::package header;
+		if (false == world_source::read_header(packagefolder, header) || false == Text.starts_with(header.stands_for))
+			return std::nullopt;
+		include_substitute substitute;
+		if (false == world_source::read(packagefolder, substitute.text).empty())
+			return std::nullopt;
+		substitute.length = header.stands_for.size();
+		++substituted[File];
+		return substitute;
+	});
+	auto const frompackages{read_scenery(input, nullptr)};
+	CHECK(frompackages.transcript == recorded.transcript);
+	CHECK(substituted == std::map<std::string, int>{{folder.path() + "map/a.scm", 1}, {folder.path() + "map/d.scm", 1}});
+}
+
+TEST_CASE("the runs of a package read back only whole") {
+	std::string text;
+	CHECK(world_source::join_regions({"//$r 1\nb\n", "//$r 0\na\n"}, text).empty());
+	CHECK(text == "a\nb\n");
+	CHECK_FALSE(world_source::join_regions({"//$r 0\na\n", "//$r 2\nc\n"}, text).empty());
+	CHECK_FALSE(world_source::join_regions({"//$r 0\na\n", "//$r 0\nb\n"}, text).empty());
+	CHECK_FALSE(world_source::join_regions({"//$r 0"}, text).empty());
+	CHECK(world_source::folder_name("scenery/", "scenery/td/drogi.scm") == "scenery/source/td/drogi.eu07");
+	CHECK(world_source::folder_name("scenery/", "models/drogi.scm").empty());
+	CHECK(world_source::folder_name("scenery/", "scenery/../drogi.scm").empty());
+	CHECK(world_source::region_file_name(0) == "logic/package.scm");
+	CHECK(world_source::region_file_name(0x1A) == "logic/000000000000001a.scm");
+}

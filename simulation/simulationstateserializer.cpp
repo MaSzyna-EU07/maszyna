@@ -44,6 +44,7 @@ http://mozilla.org/MPL/2.0/.
 #include "version_info.h"
 #include <set>
 #include "world/worldlogiccache.h"
+#include "world/worldsource.h"
 #include "scene/scenerychunks.h"
 #include "simulation/scenerychunks.h"
 #include "world/worldimport.h"
@@ -52,7 +53,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <fstream>
+#include <optional>
 #include <iterator>
+#include <map>
 #include <numeric>
 #include <string_view>
 #include <type_traits>
@@ -384,6 +388,114 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
 }
 
+// the settings of the load which decide the tokens the scenery gives besides its files, for the hash of its sources
+world_logic_cache::load_settings
+current_load_settings( bool const Binaryterrain ) {
+
+    world_logic_cache::load_settings settings;
+    settings.load_traction = Global.bLoadTraction;
+    settings.binary_terrain = Binaryterrain;
+    settings.file_binary_terrain = Global.file_binary_terrain;
+    settings.planet = Global.world_planet;
+    settings.prepend = Global.prepend_scn;
+    std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
+    std::ranges::sort( overrides );
+    for( auto const &[ line, text ] : overrides ) {
+        settings.trainset_overrides += std::to_string( line ) + "=" + text + ";";
+    }
+    return settings;
+}
+
+// the package of the source of the world format (world/worldsource.h) written as a scenery is recorded into the logic cache
+// (world.binary), asked for by EU07_WORLD_SOURCE=write: a debugging aid until the compiler has an entry of its own
+// (docs/world-format-eu07.md, section 13), not a setting for players. the package is read with world.source in eu07.ini
+bool
+world_source_write_asked() {
+
+    auto const *asked { std::getenv( "EU07_WORLD_SOURCE" ) };
+    return asked != nullptr && std::string_view { asked } == "write";
+}
+
+bool
+read_scenery_file( std::string const &Name, std::string &Bytes ) {
+
+    std::ifstream file { FileOnDisk( Name ), std::ios_base::binary };
+    if( false == file.is_open() ) { return false; }
+    Bytes.assign( std::istreambuf_iterator<char> { file }, std::istreambuf_iterator<char> {} );
+    return false == file.bad();
+}
+
+// the settings of a load which decide what a map gives: those of the scenery but the text put ahead of the scenario and the
+// trainsets put in place of its own, which concern the scenario file, not its maps
+world_logic_cache::load_settings
+map_settings( world_logic_cache::load_settings Settings ) {
+
+    Settings.prepend.clear();
+    Settings.trainset_overrides.clear();
+    return Settings;
+}
+
+// writes the packages of the maps of the scenario recorded on the tape
+void
+write_world_source( deserializer_state const &State, std::string_view const Tape, std::vector<std::string> const &Files ) {
+
+    world_source::split_result result;
+    if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result ) }; false == failure.empty() ) {
+        ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", State.scenariofile, failure ) );
+        return;
+    }
+    std::map<std::string, std::size_t> reasons;
+    for( auto const &[ file, reason ] : result.skipped ) {
+        ++reasons[ reason ];
+    }
+    for( auto const &[ reason, count ] : reasons ) {
+        WriteLog( std::format( "World source: {} runs of includes of the scenario got no package: {}", count, reason ) );
+    }
+    auto const settings { map_settings( State.cachesettings ) };
+    for( auto &package : result.packages ) {
+        package.source = world_logic_cache::source_hash( package.files, settings );
+        auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
+        if( true == folder.empty() ) {
+            WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
+            continue;
+        }
+        if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package ) }; false == failure.empty() ) {
+            ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
+            continue;
+        }
+        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files)", folder, package.runs.size(), package.files.size() ) );
+    }
+}
+
+// the text of the package of the map read in place of the run of includes from the include of the file on: when there's a package
+// of the file, it stands for that very run and it's current
+std::optional<include_substitute>
+world_source_substitute( std::string const &File, std::string_view const Text, world_logic_cache::load_settings const &Settings ) {
+
+    auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, File ) };
+    world_source::package header;
+    if( true == folder.empty() || false == world_source::read_header( folder, header ) || true == header.stands_for.empty() ) {
+        return std::nullopt;
+    }
+    if( false == Text.starts_with( header.stands_for ) ) {
+        WriteLog( std::format( R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder ) );
+        return std::nullopt;
+    }
+    if( header.source != world_logic_cache::source_hash( header.files, Settings ) ) {
+        WriteLog( std::format( R"(World source: the package "{}" is out of date, its includes are read from their files)", folder ) );
+        return std::nullopt;
+    }
+    include_substitute substitute;
+    if( auto const failure { world_source::read( folder, substitute.text ) }; false == failure.empty() ) {
+        ErrorLog( std::format( R"(Bad world source: "{}" couldn't be read: {})", folder, failure ) );
+        return std::nullopt;
+    }
+    substitute.length = header.stands_for.size();
+    substitute.name = folder.substr( Global.asCurrentSceneryPath.size() );
+    WriteLog( std::format( R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, substitute.text.size() ) );
+    return substitute;
+}
+
 } // namespace
 
 // the hash of this build for the logic cache: the tokens the loader asks for may change with any version
@@ -397,21 +509,18 @@ state_serializer::logic_cache_engine() {
 std::shared_ptr<deserializer_state>
 state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain ) {
 
+    if( true == Global.world_source && false == Global.editor_session && Scenariofile != "$.scn" ) {
+        // the scenario from its file and its maps from their packages, where they're current; no logic cache then
+        auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
+        state->input.substituteIncludes( [ settings = map_settings( current_load_settings( Binaryterrain ) ) ]( std::string const &File, std::string_view const Text ) {
+            return world_source_substitute( File, Text, settings ); } );
+        return state;
+    }
     auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" };
     if( false == cached ) {
         return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
     }
-    world_logic_cache::load_settings settings;
-    settings.load_traction = Global.bLoadTraction;
-    settings.binary_terrain = Binaryterrain;
-    settings.file_binary_terrain = Global.file_binary_terrain;
-    settings.planet = Global.world_planet;
-    settings.prepend = Global.prepend_scn;
-    std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
-    std::ranges::sort( overrides );
-    for( auto const &[ line, text ] : overrides ) {
-        settings.trainset_overrides += std::to_string( line ) + "=" + text + ";";
-    }
+    auto settings { current_load_settings( Binaryterrain ) };
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
@@ -719,6 +828,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
         auto const writtenfile { FileOnDiskToWrite( cachefile ) };
         std::vector<world_logic_cache::segment> segments;
+        if( true == world_source_write_asked() ) {
+            // ahead of the split, which moves the statements of the table onto the tapes of the segments
+            write_world_source( *state, bytes, files );
+        }
         auto error { world_logic_cache::split_tape( bytes, files, includes, state->statements, segments ) };
         if( true == error.empty() ) {
             error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, files, logic_cache_engine(), state->cachesettings, state->statements );

@@ -139,6 +139,12 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
     bool world_binary{ false };
+    // world.source: the maps of a scenario are read from the packages of the source of the new world format (world/worldsource.h)
+    // where there are some and they're current: a run of includes of the scenario file from a package next to the file its first
+    // include opens (scenery/source/<file>.eu07/), the files of the regions of the logic of the map, in the syntax of .scn. the scenario file is read
+    // as it is, and the logic cache (world.binary) isn't used. off by default, and without a package or with one out of date: then the
+    // includes are read from their files, as always
+    bool world_source{ false };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
