@@ -885,7 +885,12 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    file and the split into layers and regions, with the positions by D1 (a); a reader that gives the same scene, checked by a round
    trip `.scn` → source → cache and by physics logs bit for bit; the surroundings as instances, with `.inc` templates as template
    instances; the railway geometry from `//$h`; a command-line entry of the compiler for the release packages, which puts the caches only into the
-   packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default.
+   packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default. Done in #696: the
+   packages of the maps in the syntax of `.scn` (below) and the entry of the compiler, `eu07 --build-caches <scenario>`, which loads
+   one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
+   failed. The railway geometry from `//$h` waits: the game doesn't read the records (only the editor does, by its layers), no
+   scenery of the SVN has one, and the editor lays its tracks from them so that the Bézier is the same to a few millimetres, so the
+   first use is the track meshes of the cache (section 8) or, later, the physics behind a switch.
 2. **The GPU data of the cache and the streaming of the image layers** (section 8), after EU07M (#596) with its compact vertex,
    starting with the measurements of section 14 on Wrzosy; then the import of the terrain files into the height layer.
 3. **E2, the double save** of the editor (section 10).
