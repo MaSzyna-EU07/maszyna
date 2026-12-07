@@ -181,7 +181,7 @@ bool edit_rotation(char const *Label, std::array<float, 4> &Rotation)
 {
 	glm::quat const turn{Rotation[3], Rotation[0], Rotation[1], Rotation[2]};
 	auto angles{glm::degrees(glm::eulerAngles(turn))};
-	if (false == ImGui::DragFloat3(Label, glm::value_ptr(angles), 0.5f, 0.f, 0.f, "%.1f"))
+	if (false == ImGui::DragFloat3(Label, glm::value_ptr(angles), 0.5f, 0.f, 0.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat))
 	{
 		return false;
 	}
@@ -193,7 +193,7 @@ bool edit_rotation(char const *Label, std::array<float, 4> &Rotation)
 // the place of the node in the space of its parent
 bool edit_place(eu07m::node_record &Node)
 {
-	auto changed{ImGui::DragFloat3(STR_C("Position, m"), Node.translation.data(), 0.005f, 0.f, 0.f, "%.3f")};
+	auto changed{ImGui::DragFloat3(STR_C("Position, m"), Node.translation.data(), 0.005f, 0.f, 0.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat)};
 	changed |= edit_rotation(STR_C("Rotation, °"), Node.rotation);
 	return changed;
 }
@@ -204,12 +204,12 @@ bool edit_range(eu07m::node_record &Node)
 	auto from{std::sqrt(std::max(Node.range_min_sq, 0.f))};
 	auto to{std::sqrt(std::max(Node.range_max_sq, 0.f))};
 	auto changed{false};
-	if (ImGui::DragFloat(STR_C("Visible from, m"), &from, 0.5f, 0.f, 100000.f, "%.1f"))
+	if (ImGui::DragFloat(STR_C("Visible from, m"), &from, 0.5f, 0.f, 100000.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat))
 	{
 		Node.range_min_sq = from * from;
 		changed = true;
 	}
-	if (ImGui::DragFloat(STR_C("Visible up to, m (0: no limit)"), &to, 0.5f, 0.f, 100000.f, "%.1f"))
+	if (ImGui::DragFloat(STR_C("Visible up to, m (0: no limit)"), &to, 0.5f, 0.f, 100000.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat))
 	{
 		Node.range_max_sq = to * to;
 		changed = true;
@@ -495,7 +495,7 @@ bool edit_glow(t3d_edit::Look &Look)
 		return false;
 	}
 	auto level{std::clamp(t3d_edit::LightLevel(Look.selfIllum), 0.f, 1.f)};
-	auto const changes{ImGui::SliderFloat(STR_C("Below the light of"), &level, 0.f, 1.f, "%.2f")};
+	auto const changes{ImGui::DragFloat(STR_C("Below the light of"), &level, 0.001f, 0.f, 1.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat | ImGuiSliderFlags_AlwaysClamp)};
 	if (ImGui::IsItemHovered())
 	{
 		ImGui::SetTooltip("%s", STR_C("The light of the day below which the part glows: 0 the darkest night, 1 the full day"));
@@ -781,7 +781,7 @@ bool edit_beam(payload::light &Light)
 	auto changes{false};
 	auto width{cone_degrees(Light.cos_falloff)};
 	auto middle{std::min(cone_degrees(Light.cos_hotspot), width)};
-	if (ImGui::SliderFloat(STR_C("Beam width, °"), &width, 1.f, 89.f, "%.0f"))
+	if (ImGui::DragFloat(STR_C("Beam width, °"), &width, 0.05f, 1.f, 89.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat | ImGuiSliderFlags_AlwaysClamp))
 	{
 		Light.cos_falloff = std::cos(glm::radians(width));
 		Light.cos_hotspot = std::cos(glm::radians(std::min(middle, width)));
@@ -791,7 +791,7 @@ bool edit_beam(payload::light &Light)
 	{
 		ImGui::SetTooltip("%s", STR_C("From the axis of the beam to its edge"));
 	}
-	if (ImGui::SliderFloat(STR_C("Bright middle, °"), &middle, 0.f, width, "%.0f"))
+	if (ImGui::DragFloat(STR_C("Bright middle, °"), &middle, 0.05f, 0.f, width, "%.4f", ImGuiSliderFlags_NoRoundToFormat | ImGuiSliderFlags_AlwaysClamp))
 	{
 		Light.cos_hotspot = std::cos(glm::radians(middle));
 		changes = true;
@@ -2536,12 +2536,12 @@ void eu07m_model_panel::render_light_settings(std::uint32_t const Component)
 		ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
 	}
 	ImGui::NewLine();
-	changes |= ImGui::SliderFloat(STR_C("Brightness"), &light.hotspot_power, 0.f, 10.f, "%.2f");
+	changes |= ImGui::DragFloat(STR_C("Brightness"), &light.hotspot_power, 0.002f, 0.f, 1000.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat | ImGuiSliderFlags_AlwaysClamp);
 	if (ImGui::IsItemHovered())
 	{
 		ImGui::SetTooltip("%s", STR_C("How strongly it lights what is around it. Ctrl+click types a value"));
 	}
-	changes |= ImGui::SliderFloat(STR_C("Glowing spot, m"), &light.radius, 0.f, 1.f, "%.2f");
+	changes |= ImGui::DragFloat(STR_C("Glowing spot, m"), &light.radius, 0.0005f, 0.f, 10.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat | ImGuiSliderFlags_AlwaysClamp);
 	if (ImGui::IsItemHovered())
 	{
 		ImGui::SetTooltip("%s", STR_C("The size of the glowing ball seen where the light is; 0 shows none"));
@@ -5550,11 +5550,11 @@ void eu07m_model_panel::renderMotion(std::uint32_t const Index)
 	}
 	if (moved.slide)
 	{
-		ImGui::SliderFloat(STR_C("Shift, m"), &moved.value, -2.f, 2.f, "%.2f");
+		ImGui::SliderFloat(STR_C("Shift, m"), &moved.value, -2.f, 2.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat);
 	}
 	else
 	{
-		ImGui::SliderFloat(STR_C("Angle, °"), &moved.value, -180.f, 180.f, "%.0f");
+		ImGui::SliderFloat(STR_C("Angle, °"), &moved.value, -180.f, 180.f, "%.4f", ImGuiSliderFlags_NoRoundToFormat);
 	}
 	if (ImGui::Button(STR_C("Reset")))
 	{
