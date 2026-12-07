@@ -130,11 +130,11 @@ void grass_field::upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk 
 		for (int tx = 0; tx < tiles; ++tx)
 		{
 			auto &part{Chunk.parts[static_cast<std::size_t>(tz) * tiles + tx]};
-			auto const range = [](double const From, double const To, double const Step, int const Last) {
+			auto const cellRange = [](double const From, double const To, double const Step, int const Last) {
 				return std::make_pair(std::clamp(static_cast<int>(std::floor(From / Step)), 0, Last), std::clamp(static_cast<int>(std::ceil(To / Step)), 0, Last));
 			};
-			auto const [gx0, gx1]{range(tx * tilesize, (tx + 1) * tilesize, spacing, Source.cells)};
-			auto const [gz0, gz1]{range(tz * tilesize, (tz + 1) * tilesize, spacing, Source.cells)};
+			auto const [gx0, gx1]{cellRange(tx * tilesize, (tx + 1) * tilesize, spacing, Source.cells)};
+			auto const [gz0, gz1]{cellRange(tz * tilesize, (tz + 1) * tilesize, spacing, Source.cells)};
 			part.low = std::numeric_limits<float>::max();
 			part.high = -std::numeric_limits<float>::max();
 			for (int z = gz0; z <= gz1; ++z)
@@ -145,8 +145,8 @@ void grass_field::upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk 
 					part.high = std::max(part.high, height);
 				}
 			part.most.fill(0.f);
-			auto const [sx0, sx1]{range(tx * tilesize, (tx + 1) * tilesize, step, Source.samples)};
-			auto const [sz0, sz1]{range(tz * tilesize, (tz + 1) * tilesize, step, Source.samples)};
+			auto const [sx0, sx1]{cellRange(tx * tilesize, (tx + 1) * tilesize, step, Source.samples)};
+			auto const [sz0, sz1]{cellRange(tz * tilesize, (tz + 1) * tilesize, step, Source.samples)};
 			for (std::size_t kind = 0; kind < kinds; ++kind)
 			{
 				std::uint8_t most{0};
