@@ -86,7 +86,7 @@ void roll_quarter( cantilever_placement &Placement ) {
     auto const cosine { Placement.rotation[ 4 ] };
     auto const sine { Placement.rotation[ 7 ] };
     // kolumny: X = -( dawne Z ), Y bez zmian, Z = dawne X
-    double const rolled[ 9 ] { 0.0, 0.0, 1.0,  sine, cosine, 0.0,  -cosine, sine, 0.0 };
+    std::array const rolled { 0.0, 0.0, 1.0,  sine, cosine, 0.0,  -cosine, sine, 0.0 };
     std::ranges::copy( rolled, std::begin( Placement.rotation ) );
 }
 
@@ -1251,7 +1251,7 @@ private:
                 auto const angle { member.yaw * std::numbers::pi / 180.0 };
                 auto const cosine { std::cos( angle ) };
                 auto const sine { std::sin( angle ) };
-                double const rotation[ 9 ] { cosine, -sine, 0.0,  sine, cosine, 0.0,  0.0, 0.0, 1.0 };
+                std::array const rotation { cosine, -sine, 0.0,  sine, cosine, 0.0,  0.0, 0.0, 1.0 };
                 std::ranges::copy( rotation, std::begin( placement.rotation ) );
                 turn( placement );
                 put( placement );
@@ -1286,20 +1286,20 @@ private:
 
     // część w dowolnym kierunku w przestrzeni: oś spoczynkowa Axis (+y -y +z -z) wzdłuż Direction (wektor jednostkowy X Y Z),
     // oś X części możliwie wzdłuż toru
-    cantilever_placement place_3d( std::string_view Role, std::string_view Part, vec2 const &Origin, double const ( &Direction )[ 3 ], std::string const &Axis ) const {
+    cantilever_placement place_3d( std::string_view Role, std::string_view Part, vec2 const &Origin, std::array<double, 3> const &Direction, std::string const &Axis ) const {
         cantilever_placement placement;
         placement.role = Role;
         placement.part = Part;
         placement.position[ 1 ] = Origin.y;
         placement.position[ 2 ] = Origin.z;
         auto const sign { Axis[ 0 ] == '-' ? -1.0 : 1.0 };
-        double const main[ 3 ] { Direction[ 0 ] * sign, Direction[ 1 ] * sign, Direction[ 2 ] * sign };
+        std::array const main { Direction[ 0 ] * sign, Direction[ 1 ] * sign, Direction[ 2 ] * sign };
         // X części: oś toru bez składowej wzdłuż głównej osi
-        double x[ 3 ] { 1.0 - main[ 0 ] * main[ 0 ], -main[ 0 ] * main[ 1 ], -main[ 0 ] * main[ 2 ] };
+        std::array x { 1.0 - main[ 0 ] * main[ 0 ], -main[ 0 ] * main[ 1 ], -main[ 0 ] * main[ 2 ] };
         auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
         for( auto &value : x ) { value /= size; }
-        double y[ 3 ];
-        double z[ 3 ];
+        std::array<double, 3> y;
+        std::array<double, 3> z;
         if( Axis[ 1 ] == 'z' ) {
             std::ranges::copy( main, std::begin( z ) );
             y[ 0 ] = z[ 1 ] * x[ 2 ] - z[ 2 ] * x[ 1 ]; y[ 1 ] = z[ 2 ] * x[ 0 ] - z[ 0 ] * x[ 2 ]; y[ 2 ] = z[ 0 ] * x[ 1 ] - z[ 1 ] * x[ 0 ];
@@ -1856,7 +1856,7 @@ private:
         if( optional && false == has_role( role ) ) { return; }
         auto const &stretched { part( role ) };
         for( auto const side : { -1.0, 1.0 } ) {
-            double const direction[ 3 ] { side * spread / legs, ( to.y - from.y ) / legs, ( to.z - from.z ) / legs };
+            std::array const direction { side * spread / legs, ( to.y - from.y ) / legs, ( to.z - from.z ) / legs };
             auto placement { place_3d( side < 0.0 ? role : role + "_2", stretched.name, from, direction, w[ 4 ] ) };
             auto const axis { ( w[ 4 ][ 1 ] == 'y' ? 1 : 2 ) };
             if( stretched.length > 1e-6 ) { placement.scale[ axis ] = legs / stretched.length; }
@@ -1900,18 +1900,18 @@ private:
         auto const &[ holdY, holdZ ] { armpart->points.at( "holder" ) };
         auto const foundx { armpart->points_x.find( "holder" ) };
         auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
-        double to[ 3 ];
+        std::array<double, 3> to;
         for( int row = 0; row < 3; ++row ) {
             to[ row ] = arm.position[ row ] + arm.rotation[ row * 3 + 0 ] * holdx + arm.rotation[ row * 3 + 1 ] * holdY + arm.rotation[ row * 3 + 2 ] * holdZ;
         }
-        double d[ 3 ] { to[ 0 ] - from[ 0 ], to[ 1 ] - from[ 1 ], to[ 2 ] - from[ 2 ] };
+        std::array d { to[ 0 ] - from[ 0 ], to[ 1 ] - from[ 1 ], to[ 2 ] - from[ 2 ] };
         auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
         if( span < 1e-6 ) { return; }
         for( auto &value : d ) { value /= span; }
-        double x[ 3 ] { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
+        std::array x { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
         auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
         for( auto &value : x ) { value /= size; }
-        double const y[ 3 ] { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
+        std::array const y { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
         cantilever_placement placement;
         placement.role = Role;
         placement.part = cord.name;
@@ -1984,15 +1984,15 @@ private:
 
     // linka Cord rozciągnięta w przestrzeni od punktu From do punktu To
     void stretchCord( std::string const &Role, cantilever_part const &cord, std::array<double, 3> const &From, std::array<double, 3> const &To ) {
-        double d[ 3 ] { To[ 0 ] - From[ 0 ], To[ 1 ] - From[ 1 ], To[ 2 ] - From[ 2 ] };
+        std::array d { To[ 0 ] - From[ 0 ], To[ 1 ] - From[ 1 ], To[ 2 ] - From[ 2 ] };
         auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
         if( span < 1e-6 ) { return; }
         for( auto &value : d ) { value /= span; }
         // Z części wzdłuż linki, X części: oś toru bez składowej wzdłuż linki
-        double x[ 3 ] { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
+        std::array x { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
         auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
         for( auto &value : x ) { value /= size; }
-        double const y[ 3 ] { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
+        std::array const y { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
         cantilever_placement placement;
         placement.role = Role;
         placement.part = cord.name;
@@ -2274,10 +2274,10 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
     // układ wysięgnika (X wzdłuż toru, Y do konstrukcji, Z w górę) a lokalny układ scenerii: x = -X, y = Z, z = Y.
     // tak samo symulator przestawia osie wierzchołków modelu t3d, więc macierz obrotu części R przechodzi w C R C^T
     auto const &r { Placement.rotation };
-    double const rotation[ 3 ][ 3 ] {
+    std::array<std::array<double, 3>, 3> const rotation { {
         {  r[ 0 ], -r[ 2 ], -r[ 1 ] },
         { -r[ 6 ],  r[ 8 ],  r[ 7 ] },
-        { -r[ 3 ],  r[ 5 ],  r[ 4 ] } };
+        { -r[ 3 ],  r[ 5 ],  r[ 4 ] } } };
     // rozkład na obroty Y, X, Z w kolejności, w jakiej składa je symulator: R = Ry Rx Rz
     auto const pitch { -std::asin( std::clamp( rotation[ 1 ][ 2 ], -1.0, 1.0 ) ) };
     double yaw;
@@ -2533,7 +2533,7 @@ private:
                 auto const angle { pole.turn * std::numbers::pi / 180.0 };
                 auto const c { std::cos( angle ) };
                 auto const s { std::sin( angle ) };
-                double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
+                std::array const turned { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
                 std::ranges::copy( turned, poleParts.back().rotation );
             }
             // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)

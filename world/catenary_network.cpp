@@ -1,6 +1,7 @@
 #include "world/catenary_network.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <format>
@@ -677,13 +678,13 @@ void add_box( std::vector<solid_vertex> &Output, vec3 const &Center, vec3 const 
     vec3 const s { side * ( 0.5 * Width ) };
     vec3 const h { up * ( 0.5 * Height ) };
     // narożniki: bit 0 wzdłuż, bit 1 w bok, bit 2 w górę
-    vec3 corner[ 8 ];
+    std::array<vec3, 8> corner;
     for( int index = 0; index < 8; ++index ) {
         corner[ index ] = Center + a * ( index & 1 ? 1.0 : -1.0 ) + s * ( index & 2 ? 1.0 : -1.0 ) + h * ( index & 4 ? 1.0 : -1.0 );
     }
     // ściany jako czwórki narożników obchodzonych przeciwnie do ruchu wskazówek zegara, patrząc z zewnątrz, i ich normalne
-    int const faces[ 6 ][ 4 ] { { 1, 3, 7, 5 }, { 0, 4, 6, 2 }, { 2, 6, 7, 3 }, { 0, 1, 5, 4 }, { 4, 5, 7, 6 }, { 0, 2, 3, 1 } };
-    vec3 const normals[ 6 ] { Along, Along * -1.0, side, side * -1.0, up, up * -1.0 };
+    std::array<std::array<int, 4>, 6> const faces { { { 1, 3, 7, 5 }, { 0, 4, 6, 2 }, { 2, 6, 7, 3 }, { 0, 1, 5, 4 }, { 4, 5, 7, 6 }, { 0, 2, 3, 1 } } };
+    std::array const normals { Along, Along * -1.0, side, side * -1.0, up, up * -1.0 };
     for( int face = 0; face < 6; ++face ) {
         auto const &f { faces[ face ] };
         auto const &n { normals[ face ] };

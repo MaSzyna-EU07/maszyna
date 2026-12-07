@@ -78,7 +78,7 @@ double component( vec const &A, int const Index ) {
 
 // obrót: kolumny to osie części w układzie urządzenia
 void set_rotation( tensioner_placement &Placement, vec const &X, vec const &Y, vec const &Z ) {
-    vec const axes[ 3 ] { X, Y, Z };
+    std::array const axes { X, Y, Z };
     for( int row = 0; row < 3; ++row ) {
         for( int column = 0; column < 3; ++column ) {
             auto const &axis { axes[ column ] };
@@ -1785,8 +1785,8 @@ void placeGuide( tensioner_device const &device, Mounting const &site, Column co
     result.parts.push_back( turnedToGuide( axis.toward, "guide", device.guide, guide ) );
     result.has_guide = true;
     auto const at { guide + axis.toward * device.guide_mount };
-    copyPoint( at, result.guide_mount );
-    copyPoint( at, result.guide_end );
+    copyPoint( at, result.guide_mount.data() );
+    copyPoint( at, result.guide_end.data() );
     result.guide_end[ 2 ] += device.guide_length;
     if( at.x < 0.0 ) { result.warnings.emplace_back( "the guide mounts are behind the face of the structure" ); }
     if( axis.onFrame && device.frame_owner ) { placeFrames( device, *site.brackets, result ); }
@@ -1795,7 +1795,7 @@ void placeGuide( tensioner_device const &device, Mounting const &site, Column co
         result.warnings.emplace_back( "the guide ring is off the guide" );
     }
     // mocowania prowadnicy w układzie urządzenia
-    for( auto *point : { result.guide_mount, result.guide_end } ) {
+    for( auto *point : { result.guide_mount.data(), result.guide_end.data() } ) {
         auto const p { site.frame.onStructure( vec { point[ 0 ], point[ 1 ], point[ 2 ] } ) };
         point[ 0 ] = p.x; point[ 1 ] = p.y; point[ 2 ] = p.z;
     }

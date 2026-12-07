@@ -25,6 +25,7 @@
 //   linka 4490            zero w dolnym zaczepie (przy obejmie 4210), biegnie w +Z; skalowana wzdłuż Z
 // Części zestawu ramion odciągowych mają położenie i obrót przeniesione wprost z pliku danych.
 #pragma once
+#include <array>
 #include <map>
 #include <set>
 #include <string>
@@ -37,7 +38,7 @@ namespace catenary {
 // względem zera zestawu (osi przewodu odniesienia) i obrót wokół pionu, jak w złożeniu z Blendera
 struct cantilever_member {
     std::string part;
-    double position[ 3 ] { 0.0, 0.0, 0.0 };  // X wzdłuż toru, Y w stronę konstrukcji, Z w górę
+    std::array<double, 3> position { 0.0, 0.0, 0.0 };  // X wzdłuż toru, Y w stronę konstrukcji, Z w górę
     double yaw { 0.0 };                       // stopnie, wokół Z, dodatni przeciwnie do wskazówek zegara patrząc z góry
 };
 
@@ -50,8 +51,8 @@ struct cantilever_part {
     double pin { 0.0 };             // rura: odległość osi otworu sworznia od końca rury
     double radius { 0.019 };        // rura: promień (6011, 6111: 38 mm; 6001, 6002, 6003: 60 mm - Jan)
     double eye { 0.0 };             // uchwyt: odległość ucha od osi rury
-    double hook[ 2 ] { 0.0, 0.0 };  // punkt, którym część wisi na uchu uchwytu 4050 (Y, Z w układzie części): uchwyt liny, hak wysięgu 6011
-    double end[ 2 ] { 0.0, 0.0 };   // uchwyt liny: punkt mocowania linki (Y, Z w układzie części)
+    std::array<double, 2> hook { 0.0, 0.0 };  // punkt, którym część wisi na uchu uchwytu 4050 (Y, Z w układzie części): uchwyt liny, hak wysięgu 6011
+    std::array<double, 2> end { 0.0, 0.0 };   // uchwyt liny: punkt mocowania linki (Y, Z w układzie części)
     std::vector<double> holes;      // końcówka odciągu: odległości otworów od osi ucha
     std::map<std::string, std::pair<double, double>, std::less<>> points; // nazwane punkty modelu (Y, Z w układzie części), np. holder, eye, slide_min
     std::vector<cantilever_member> members; // zestaw ramion z osobnych modeli: składniki stawiane zamiast samego zestawu
@@ -63,8 +64,8 @@ struct cantilever_part {
 // część o stałym położeniu względem przewodów jezdnych
 struct cantilever_item {
     std::string part;
-    double position[ 3 ] { 0.0, 0.0, 0.0 };
-    double rotation[ 9 ] { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
+    std::array<double, 3> position { 0.0, 0.0, 0.0 };
+    std::array<double, 9> rotation { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
 };
 
 // zestaw ramion odciągowych jednego wykonania
@@ -147,10 +148,10 @@ struct cantilever_mount {
     // konsola wysięgników rozstawionych (4890, karty 0517/0518): dwa punkty mocowań w X (wzdłuż toru) i ich odsunięcie od
     // płaszczyzny słupa (Y, ujemne - w stronę toru); na konsoli mocowania -06 (4610-06, 4620-06, 4630-06)
     bool   console { false };
-    double console_x[ 2 ] { 0.0, 0.0 };
+    std::array<double, 2> console_x { 0.0, 0.0 };
     double console_face { 0.0 };
-    double point[ 2 ] { 0.0, 0.0 };     // Y, Z punktu axis (gdy jest zawias) albo eye
-    double hinge_eye[ 2 ] { 0.0, 0.0 }; // Y, Z ucha zawiasu względem jego zera
+    std::array<double, 2> point { 0.0, 0.0 };     // Y, Z punktu axis (gdy jest zawias) albo eye
+    std::array<double, 2> hinge_eye { 0.0, 0.0 }; // Y, Z ucha zawiasu względem jego zera
     // punkt zaczepu izolatora względem zera mocowania
     double attach_y() const { return point[ 0 ] + hinge_eye[ 0 ]; }
     double attach_z() const { return point[ 1 ] + hinge_eye[ 1 ]; }
@@ -327,9 +328,9 @@ void spread_mounts( cantilever_pole const &Pole, cantilever_result const &First,
 
 // część ustawiona w układzie scenerii symulatora (X, Y w górę, Z), względem punktu osi przewodów jezdnych
 struct cantilever_scene_part {
-    double offset[ 3 ] { 0.0, 0.0, 0.0 };   // przesunięcie od punktu osi przewodów jezdnych
-    double angles[ 3 ] { 0.0, 0.0, 0.0 };   // kąty jak w dopisku "angles" wpisu node model [stopnie]: obroty Y, potem X, potem Z
-    double scale[ 3 ] { 1.0, 1.0, 1.0 };    // skala jak w dopisku "scale" wpisu node model
+    std::array<double, 3> offset { 0.0, 0.0, 0.0 };   // przesunięcie od punktu osi przewodów jezdnych
+    std::array<double, 3> angles { 0.0, 0.0, 0.0 };   // kąty jak w dopisku "angles" wpisu node model [stopnie]: obroty Y, potem X, potem Z
+    std::array<double, 3> scale { 1.0, 1.0, 1.0 };    // skala jak w dopisku "scale" wpisu node model
 };
 
 // przelicza część z układu wysięgnika na układ scenerii. Heading to kierunek poziomy od osi przewodów do konstrukcji

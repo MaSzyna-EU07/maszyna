@@ -1692,7 +1692,7 @@ void catenary_editor::catenary_apply(catenary_spot const &Spot)
 	data.umbrella = current->umbrella;
 	data.has_spread = current->has_spread;
 	data.shared_pole = current->shared_pole;
-	std::ranges::copy(current->spread, data.spread);
+	std::ranges::copy(current->spread, data.spread.begin());
 	// dragging a slider changes it many times: all of that is taken back at once
 	if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || last.group != tool.slider_group || tool.slider != 1 || last.chain || last.index != index || last.removed || false == last.before.has_value())
 	{
@@ -1757,7 +1757,7 @@ void catenary_editor::catenary_copy(std::vector<std::size_t> const &Targets)
 		data.umbrella = current->umbrella;
 		data.has_spread = current->has_spread;
 		data.shared_pole = current->shared_pole;
-		std::ranges::copy(current->spread, data.spread);
+		std::ranges::copy(current->spread, data.spread.begin());
 		tool.undo.emplace_back(tool.group, false, index, *current, std::nullopt, false);
 		catenary_scene_update(index, data);
 		tool.spots[index] = spot;
@@ -1805,7 +1805,7 @@ bool catenary_editor::catenary_restagger(std::size_t const Index, double const S
 	data.umbrella = current->umbrella;
 	data.has_spread = current->has_spread;
 	data.shared_pole = current->shared_pole;
-	std::ranges::copy(current->spread, data.spread);
+	std::ranges::copy(current->spread, data.spread.begin());
 	tool.undo.emplace_back(Group, false, Index, *current, std::nullopt, false);
 	catenary_scene_update(Index, data);
 	tool.spots[Index] = spot;
@@ -2444,7 +2444,7 @@ void catenary_editor::catenary_keep_pole(catenary_spot &Spot, catenary::suspensi
 	catenary_compose(Spot, glm::dot(plan_of(plane) - plan_of(Spot.axis), right) - 0.5 * own->depth(0.0), Stagger, Toward, Current.pole_type);
 	std::ranges::copy(Current.pole, Spot.data.pole);
 	Spot.data.has_spread = Current.has_spread;
-	std::ranges::copy(Current.spread, Spot.data.spread);
+	std::ranges::copy(Current.spread, Spot.data.spread.begin());
 }
 
 void catenary_editor::catenary_spread_create(std::size_t const Index)
@@ -2769,7 +2769,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 			{
 				changed.middle = other.middle;
 				changed.middle_device = other.middle_device;
-				std::ranges::copy(other.middle_heights, changed.middle_heights);
+				std::ranges::copy(other.middle_heights, changed.middle_heights.begin());
 			}
 			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
 			catenary_chain_remove(static_cast<std::size_t>(cb));
@@ -3420,7 +3420,7 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 		data.pole[1] = last->has_pole ? last->pole[1] : last->at[1] - static_cast<double>(tool.height);
 		data.pole[2] = at.y;
 	}
-	std::ranges::copy(last->at, data.toward);
+	std::ranges::copy(last->at, data.toward.begin());
 	// from the middle anchor: half of the chain, by default
 	double length{0.0};
 	for (std::size_t k = 1; k < members.size(); ++k)

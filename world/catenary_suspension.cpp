@@ -376,7 +376,7 @@ void readSuspensionKey( EntryReader &entry, Values const &list, suspension &line
         else { entry.bad( "\"shared_pole\" takes no values" ); }
     }
     else if( key == "spread" ) {
-        if( readPoint( list, line.spread ) ) { line.has_spread = true; }
+        if( readPoint( list, line.spread.data() ) ) { line.has_spread = true; }
         else { entry.bad( "\"spread\" needs three numbers: the point on the console in the plane of the cantilever" ); }
     }
     else if( key == "pole" ) { readPole( entry, list, line ); }
@@ -507,7 +507,7 @@ std::string write_suspension( suspension const &Entry ) {
     if( Entry.has_attach ) { text += " attach " + point( Entry.attach ); }
     if( Entry.has_pole ) { text += " pole " + Entry.pole_type + " " + point( Entry.pole ); }
     if( false == Entry.umbrella.empty() ) { text += " umbrella " + Entry.umbrella; }
-    if( Entry.has_spread ) { text += " spread " + point( Entry.spread ); }
+    if( Entry.has_spread ) { text += " spread " + point( Entry.spread.data() ); }
     if( Entry.shared_pole ) { text += " shared_pole"; }
     return text + " endsuspension";
 }
@@ -585,7 +585,7 @@ std::string write_anchor( anchor const &Entry ) {
     if( false == Entry.network.empty() ) { text += " network " + Entry.network; }
     text += " pole " + Entry.pole_type + " " + point( Entry.pole );
     if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
-    text += " toward " + point( Entry.toward ) + " distance " + number( Entry.distance, 1 );
+    text += " toward " + point( Entry.toward.data() ) + " distance " + number( Entry.distance, 1 );
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }
     if( Entry.elongation != 0.0 ) { text += " elongation " + number( Entry.elongation, 3 ); }

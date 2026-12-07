@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 //   pierścień 5080      zero w osi stosu, poziomo, punkt przesuwu po prowadnicy w -X (w stronę konstrukcji); ring_at nad spodem stosu
 //   lina                linka rozciągana (część typu cord, zero w zaczepie, w +Z, skalowana wzdłuż Z)
 #pragma once
+#include <array>
 #include <functional>
 #include <map>
 #include <string>
@@ -302,8 +303,8 @@ struct tensioner_placement {
     std::string role;
     std::string part;
     double position[ 3 ] { 0.0, 0.0, 0.0 };
-    double rotation[ 9 ] { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
-    double scale[ 3 ] { 1.0, 1.0, 1.0 };
+    std::array<double, 9> rotation { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
+    std::array<double, 3> scale { 1.0, 1.0, 1.0 };
 };
 
 struct tensioner_result {
@@ -333,13 +334,13 @@ struct tensioner_result {
     bool fixed { false };                   // kotwienie stałe (bez ciężarów; b, s, naciąg zero)
     double rope_height { 0.0 };             // kotwienie stałe: wysokość uchwytu liny nośnej (height - przewodów)
     double messenger2_end[ 3 ] { 0.0, 0.0, 0.0 };        // druga lina nośna: z drugiej dźwigni albo za wyrównywaczem kotwienia stałego
-    double messenger_tensions[ 2 ] { 0.0, 0.0 };
+    std::array<double, 2> messenger_tensions { 0.0, 0.0 };
     std::vector<std::vector<double>> contact_ends;       // gdzie kończą się przewody jezdne
     bool grounded { false };                // ciężary oparte o grunt: sieć bez naciągu od urządzenia
     // mocowania prowadnicy do wsporników na konstrukcji (dolne i górne, układ urządzenia); has_guide = false bez prowadnicy
     bool has_guide { false };
-    double guide_mount[ 3 ] { 0.0, 0.0, 0.0 };
-    double guide_end[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> guide_mount { 0.0, 0.0, 0.0 };
+    std::array<double, 3> guide_end { 0.0, 0.0, 0.0 };
     std::vector<std::string> warnings;
 };
 
@@ -350,7 +351,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
 // wskazówek zegara patrząc z zewnątrz (w prawoskrętnym układzie urządzenia)
 struct tensioner_vertex {
     double position[ 3 ];
-    double normal[ 3 ];
+    std::array<double, 3> normal;
 };
 
 // lina jako jedna bryła proceduralna: rura o promieniu Radius i Sides ścianach po całej ścieżce Result.rope (łuki na
