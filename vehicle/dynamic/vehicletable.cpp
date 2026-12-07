@@ -1251,12 +1251,12 @@ vehicle_table::make_groups() {
             }
         }
     }
-    auto constexpr none { std::numeric_limits<std::uint32_t>::max() };
-    m_groupof.assign( itemcount, none );
+    auto constexpr nogroup { std::numeric_limits<std::uint32_t>::max() };
+    m_groupof.assign( itemcount, nogroup );
     std::size_t groupcount { 0 };
     for( std::size_t index = 0; index < itemcount; ++index ) {
         auto &group { m_groupof[ root( static_cast<std::uint32_t>( index ) ) ] };
-        if( group == none ) {
+        if( group == nogroup ) {
             group = static_cast<std::uint32_t>( groupcount++ );
             if( m_groups.size() < groupcount ) { m_groups.emplace_back(); }
             m_groups[ group ].clear();
@@ -1332,14 +1332,15 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
     // that the draws of the run don't depend on the groups
     auto const seed { m_owndraws ? frame_draw_seed( m_drawframe, 3 ) : static_cast<std::uint32_t>( Global.random_engine() ) };
     auto &counts { Timer::subsystem.vehicles };
-    counts.movementSingleGroup = ( false == make_groups() );
-    if( counts.movementSingleGroup ) {
-        // a vehicle coupled with one it doesn't see next to it: all of them in one group, one after another in the order of the
-        // table
-        if( m_groups.empty() ) { m_groups.emplace_back(); }
-        m_groups.front().resize( itemcount );
-        std::iota( std::begin( m_groups.front() ), std::end( m_groups.front() ), 0u );
-        m_groupcount = 1;
+    counts.movementSerial = ( false == make_groups() );
+    if( counts.movementSerial ) {
+        // a vehicle coupled with one it doesn't see next to it: each vehicle a group of its own, with an engine of its own as in
+        // update_steps_parallel(), the groups one after another in the order of the table in this thread
+        m_groups.resize( std::max( m_groups.size(), itemcount ) );
+        for( std::size_t index = 0; index < itemcount; ++index ) {
+            m_groups[ index ].assign( 1, static_cast<std::uint32_t>( index ) );
+        }
+        m_groupcount = itemcount;
     }
     // the groups with a vehicle to move, the largest first, for the threads to end close to one another
     m_movinggroups.clear();
@@ -1351,10 +1352,12 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
             movingcount += count;
         }
     }
-    std::ranges::sort(
-        m_movinggroups,
-        [ this ]( std::uint32_t const Left, std::uint32_t const Right ) {
-            return m_groups[ Left ].size() > m_groups[ Right ].size(); } );
+    if( false == counts.movementSerial ) {
+        std::ranges::sort(
+            m_movinggroups,
+            [ this ]( std::uint32_t const Left, std::uint32_t const Right ) {
+                return m_groups[ Left ].size() > m_groups[ Right ].size(); } );
+    }
     auto const movement = [ this, &moving, &Coarse, Deltatime, Totaltime, seed ]( std::size_t const Group ) {
         auto const &members { m_groups[ m_movinggroups[ Group ] ] };
         lazy_random_engine engine;
@@ -1372,7 +1375,10 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
     // a thread for each MOVING_PER_THREAD vehicles moving, up to all the cores and the groups: with fewer, waking the threads takes
     // longer than the work
     std::size_t constexpr MOVING_PER_THREAD { 32 };
-    auto const threads { std::min( { worker_pool::capacity(), m_movinggroups.size(), ( movingcount + MOVING_PER_THREAD / 2 ) / MOVING_PER_THREAD } ) };
+    auto const threads {
+        counts.movementSerial ?
+            std::size_t { 1 } :
+            std::min( { worker_pool::capacity(), m_movinggroups.size(), ( movingcount + MOVING_PER_THREAD / 2 ) / MOVING_PER_THREAD } ) };
     counts.movementThreads = static_cast<unsigned int>( std::max<std::size_t>( threads, 1 ) );
     counts.movementGroups = static_cast<unsigned int>( m_movinggroups.size() );
     if( threads > 1 ) {

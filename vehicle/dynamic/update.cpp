@@ -182,10 +182,11 @@ bool TDynamicObject::UpdateAfterMovement( double const dt, double const dt1, Upd
 bool TDynamicObject::finishUpdate( double const dt, double const dt1, UpdateStage const Stage )
 {
     off_track_watch const watch { offTrackTimed ? this : nullptr };
+    using enum UpdateStage;
     switch( Stage ) {
-        case UpdateStage::finished: { return true; }
-        case UpdateStage::failed: { return false; }
-        case UpdateStage::settling: {
+        case finished: { return true; }
+        case failed: { return false; }
+        case settling: {
             m_offtracktime = dt1;
             Move( 0.0 );
             update_off_track( dt1 );

@@ -921,12 +921,13 @@ void opengl46_renderer::SwapBuffers()
                     "steps on 1 thread of " + std::to_string( counts.capacity ) + ( counts.singlethread.empty() ? std::string{} : ": " + counts.singlethread ) ),
                 "" );
             if( counts.movementThreads > 0 ) {
-                // physics.parallelupdate: the movement of the physics in the vehicle update, by the groups on the threads
+                // physics.parallelupdate: the movement of the physics in the vehicle update, by the groups on the threads. the update
+                // by kind below then adds up the time of the vehicles on all the threads, not the time of the frame
                 text += timeline(
                     3,
                     std::format(
-                        "movement on {} of {} threads: {} groups{}", counts.movementThreads, counts.capacity, counts.movementGroups,
-                        counts.movementSingleGroup ? " (one: a vehicle coupled with one it doesn't see)" : "" ),
+                        "movement on {} of {} threads: {} groups{}, update by kind in cpu time", counts.movementThreads, counts.capacity,
+                        counts.movementGroups, counts.movementSerial ? " one after another (a vehicle coupled with one it doesn't see)" : "" ),
                     "" );
             }
             char const *const kindnames[] = { "rail, within ", "rail, farther", "road, within ", "road, farther" };
