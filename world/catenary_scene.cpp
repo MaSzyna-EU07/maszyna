@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <limits>
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
@@ -289,7 +290,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
     };
     auto const *scheme { Catalog.scheme( data.card, data.execution ) };
     if( scheme == nullptr ) {
-        report( "uses scheme " + std::to_string( data.card ) + " " + std::to_string( data.execution ) + " which isn't in the cantilever catalogue" );
+        report( std::format( "uses scheme {} {} which isn't in the cantilever catalogue", data.card, data.execution ) );
         return 0;
     }
     // kierunek poziomy od przewodów do konstrukcji wyznacza płaszczyznę wysięgnika
@@ -818,7 +819,7 @@ assemble_anchor( scene_anchor &Anchor ) {
                 else if( kind != nullptr ) { device = kind; }
                 // nikt nie ma danych dla tej sieci (brak wpisu "network ... as"): pierwsze dane urządzenia, żeby kotwienie stało
                 if( device->type( input.type ) == nullptr && false == device->types.empty() ) {
-                    WriteLog( ( label + "network type \"" + network + "\" has no data in the anchor devices; device " + device->name + " uses the data of network type " + std::to_string( device->types.front().code ) ).c_str() );
+                    WriteLog( std::format( "{}network type \"{}\" has no data in the anchor devices; device {} uses the data of network type {}", label, network, device->name, device->types.front().code ).c_str() );
                     input.type = device->types.front().code;
                 }
             }
@@ -1284,11 +1285,11 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
     bool anchoreda;
     bool anchoredb;
     if( false == chain_point( Chain, Span, wirea.data(), ropea.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wireb.data(), ropeb.data(), anchoredb ) ) { return {}; }
-    std::string body { data.power + " " + text_number( data.voltage, 1 ) + " " + text_number( data.current, 1 ) + " " + text_number( data.resistivity, 4 ) + " "
-        + data.material + " " + text_number( data.thickness, 2 ) + " " + std::to_string( data.state ) + "\n" };
+    std::string body { std::format( "{} {} {} {} {} {} {}\n", data.power, text_number( data.voltage, 1 ), text_number( data.current, 1 ), text_number( data.resistivity, 4 ),
+        data.material, text_number( data.thickness, 2 ), data.state ) };
     body += point_text( wirea.data() ) + "\n" + point_text( wireb.data() ) + "\n" + point_text( ropea.data() ) + "\n" + point_text( ropeb.data() ) + "\n";
     auto const spacing { anchoreda || anchoredb ? 0.0 : data.hangers[ 1 ] };
-    body += text_number( data.hangers[ 0 ], 3 ) + " " + text_number( spacing, 3 ) + " " + std::to_string( static_cast<int>( data.hangers[ 2 ] ) ) + " " + text_number( data.hangers[ 3 ], 3 ) + " vis";
+    body += std::format( "{} {} {} {} vis", text_number( data.hangers[ 0 ], 3 ), text_number( spacing, 3 ), static_cast<int>( data.hangers[ 2 ] ), text_number( data.hangers[ 3 ], 3 ) );
     if( false == data.type.empty() ) {
         body += " type " + data.type;
         // brakujące ciężary w kotwieniu: mniejszy naciąg, większy zwis (starsze wersje symulatora pomijają ten dopisek)
@@ -1309,7 +1310,7 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
 
 std::string
 span_name( scene_chain const &Chain, std::size_t const Span ) {
-    return ( Chain.data.name.empty() ? std::string( "none" ) : Chain.data.name + "_" + std::to_string( Span + 1 ) );
+    return ( Chain.data.name.empty() ? std::string( "none" ) : std::format( "{}_{}", Chain.data.name, Span + 1 ) );
 }
 
 // prostopadłościan (bryła zastępcza osprzętu bez modelu): środek, oś wzdłuż Along, długość i przekrój
@@ -1803,7 +1804,7 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
     while( true ) {
         auto token { Input.getToken<std::string>( false ) };
         if( token.empty() ) {
-            ErrorLog( "Bad scenario: " + Type + " \"" + Name + "\" without \"" + closing + "\" in file \"" + Input.Name() + "\" (line " + std::to_string( line ) + ")" );
+            ErrorLog( std::format( "Bad scenario: {} \"{}\" without \"{}\" in file \"{}\" (line {})", Type, Name, closing, Input.Name(), line ) );
             return;
         }
         auto lower { token };
@@ -1849,7 +1850,7 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
 
     auto const skin { Input.getToken<std::string>( false ) };
     if( skin.empty() ) {
-        ErrorLog( R"(Bad scenario: "skin" without a texture name in file ")" + Input.Name() + "\" (line " + std::to_string( Input.Line() ) + ")" );
+        ErrorLog( std::format( R"(Bad scenario: "skin" without a texture name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
         return;
     }
     if( false == Global.bLoadTraction ) { return; }
@@ -1887,7 +1888,7 @@ catenary_scene_load( cParser &Input ) {
     // nazwa pliku z zachowaniem wielkości liter, potem reszta dyrektywy do endcatenary
     auto const filename { Input.getToken<std::string>( false ) };
     if( filename.empty() || filename == "endcatenary" ) {
-        ErrorLog( R"(Bad scenario: "catenary" without a file name in file ")" + Input.Name() + "\" (line " + std::to_string( Input.Line() ) + ")" );
+        ErrorLog( std::format( R"(Bad scenario: "catenary" without a file name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
         return;
     }
     {
@@ -1937,7 +1938,7 @@ catenary_scene_load( cParser &Input ) {
         }
         sceneFiles().emplace_back( known );
     }
-    WriteLog( ( "Catenary: " + std::to_string( file.entries.size() ) + " suspension(s) loaded from file \"" + filename + "\"" ).c_str() );
+    WriteLog( std::format( "Catenary: {} suspension(s) loaded from file \"{}\"", file.entries.size(), filename ).c_str() );
     if( Initialized ) {
         // dyrektywa po FirstInit: tory, przęsła i modele już są, więc nie ma na co czekać
         catenary_scene_resolve();
@@ -2015,9 +2016,9 @@ catenary_scene_resolve() {
             for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) { rebuild_span( chain, span ); }
         }
     }
-    WriteLog( ( "Catenary: " + std::to_string( complete ) + " of " + std::to_string( Suspensions.size() - first ) + " suspension(s) linked to supports and traction pieces" ).c_str() );
+    WriteLog( std::format( "Catenary: {} of {} suspension(s) linked to supports and traction pieces", complete, Suspensions.size() - first ).c_str() );
     if( assembled > 0 ) {
-        WriteLog( ( "Catenary: " + std::to_string( assembled ) + " cantilever(s) assembled from " + std::to_string( parts ) + " part(s)" ).c_str() );
+        WriteLog( std::format( "Catenary: {} cantilever(s) assembled from {} part(s)", assembled, parts ).c_str() );
     }
 }
 
@@ -2479,7 +2480,7 @@ catenary_scene_save( std::string &Message ) {
             return false;
         }
         item.file->changed = false;
-        written.push_back( item.file->name + " (" + std::to_string( item.count ) + ")" );
+        written.push_back( std::format( "{} ({})", item.file->name, item.count ) );
     }
     Message.clear();
     for( auto const &name : written ) { Message += ( Message.empty() ? "" : ", " ) + name; }
@@ -2507,7 +2508,7 @@ catenary_scene_new_chain_name( std::string const &File ) {
     // małymi literami: nazwy wpisów node w scenerii parser czyta małymi literami
     std::ranges::transform( stem, stem.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
     for( int number = 1; ; ++number ) {
-        auto const name { stem + "_l" + std::to_string( number ) };
+        auto const name { std::format( "{}_l{}", stem, number ) };
         auto const taken { std::ranges::any_of( Chains, [ & ]( scene_chain const &Chain ) { return Chain.data.name == name; } ) };
         if( false == taken ) { return name; }
     }
@@ -2698,7 +2699,7 @@ catenary_scene_new_gantry_name( std::string const &File ) {
     // małymi literami: nazwy wpisów node w scenerii parser czyta małymi literami
     std::ranges::transform( stem, stem.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
     for( int number = 1; ; ++number ) {
-        auto const name { stem + "_b" + std::to_string( number ) };
+        auto const name { std::format( "{}_b{}", stem, number ) };
         if( std::ranges::none_of( Gantries, [ & ]( scene_gantry const &Gantry ) { return Gantry.data.name == name; } ) ) { return name; }
     }
 }
@@ -2834,7 +2835,7 @@ catenary_anchor_remove( std::size_t const Index ) {
 std::string
 catenary_scene_new_anchor_name( std::string_view const File ) {
     for( int number = 1; ; ++number ) {
-        auto const name { "k" + std::to_string( number ) };
+        auto const name { std::format( "k{}", number ) };
         auto used { false };
         for( auto const &anchor : Anchors ) { if( false == anchor.removed && anchor.file == File && anchor.data.name == name ) { used = true; break; } }
         if( false == used ) { return name; }
