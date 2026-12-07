@@ -89,6 +89,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gfx::geometry_handle Insert(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
     // creates a new geometry chunk of specified type from supplied data, in specified bank. returns: handle to the chunk or NULL
 	gfx::geometry_handle Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
+	// the compact streams stay as they are: a bank whose chunks are all of them keeps them on the gpu, 28 bytes a vertex
+	gfx::geometry_handle Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
+	// until a program can't be had in its variant for the compact layout (gfx::opengl46_vaogeometrybank::CompactUsable())
+	bool Keeps_Compact() const override;
 	std::vector<std::string> Memory_Lines() override;
     // the streaming of the geometry (modelstreaming)
 	bool Streams_Geometry() const override;

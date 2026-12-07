@@ -452,6 +452,22 @@ mat3 effective_modelviewnormal() {
     mat3 instance_normal = transpose(inverse(instance_mv3));
     return instance_normal * modelviewnormal;
 }
+
+#ifdef COMPACT_VERTEX
+// the vertex of the compact layout of the EU07M models (gfx::compact_attributes, opengl46_vaogeometrybank): the tangent frame as a
+// quaternion (x, y, z, w), read as normalised shorts at location 5; its w is negative where the bitangent is flipped. the normal is
+// the third column of its rotation matrix and the tangent the first, made unit by 2 / |q|^2 (gfx::decode_compact())
+layout(location = 5) in vec4 v_qtangent;
+
+void compact_frame(out vec3 Normal, out vec4 Tangent) {
+    vec4 q = v_qtangent;
+    float norm = dot(q, q);
+    float s = norm > 1e-12 ? 2.0 / norm : 0.0;
+    Normal = norm > 1e-12 ? vec3(s * (q.x * q.z + q.w * q.y), s * (q.y * q.z - q.w * q.x), 1.0 - s * (q.x * q.x + q.y * q.y)) : vec3(0.0, 0.0, 1.0);
+    vec3 tangent = norm > 1e-12 ? vec3(1.0 - s * (q.y * q.y + q.z * q.z), s * (q.x * q.y + q.w * q.z), s * (q.x * q.z - q.w * q.y)) : vec3(1.0, 0.0, 0.0);
+    Tangent = vec4(tangent, q.w < 0.0 ? -1.0 : 1.0);
+}
+#endif
 #endif
 
 #endif

@@ -201,6 +201,18 @@ bool check_ogl46(std::string const &Name)
 		if (!check_text(source("#define MODEL_DRAWS 1\n", gl::glsl_common + gl::glsl_settings_defines()), {}))
 			suc = false;
 	}
+	// the compact vertex layout of EU07M models and of the shapes of the scenery, alone and with the multi draws, as
+	// gl::program::compact_layout() puts the definition before the vertex shaders
+	if ((stage == gfx::shader_stage::vertex) && (source({}, {}).text.find("COMPACT_VERTEX") != std::string::npos))
+	{
+		std::cout << "done, compact vertices..." << std::flush;
+		set_features(true);
+		for (std::string_view const defines : {"#define COMPACT_VERTEX 1\n", "#define MODEL_DRAWS 1\n#define COMPACT_VERTEX 1\n"})
+		{
+			if (!check_text(source(std::string{defines}, gl::glsl_common + gl::glsl_settings_defines()), {}))
+				suc = false;
+		}
+	}
 
 	std::cout << "done, spir-v..." << std::flush;
 	if (!check_text(source({}, {}), "-G"))

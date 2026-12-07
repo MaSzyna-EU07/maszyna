@@ -568,7 +568,7 @@ struct global_settings {
     // (opengl 4.6) the geometry of the banks without user data (models, scenery) is kept in a few large buffers shared by them, so
     // the multi draws can take the chunks of many models at once. read when a bank sets its buffers up (load time)
     bool gfx_geometry_shared = true;
-    // (vulkan) the shapes of the scenery (the terrain and the triangles of the .scn) go to the card in the compact layout of the EU07M
+    // (vulkan, opengl 4.6) the shapes of the scenery (the terrain and the triangles of the .scn) go to the card in the compact layout of the EU07M
     // models, 28 bytes a vertex instead of 48, with their vertices welded where they are the same in every bit (rendering/compactmesh.h).
     // read when a section makes its geometry
     bool gfx_geometry_compact = false;
