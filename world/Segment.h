@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "world/worldgeometry.h"
 #include <array>
 #include <optional>
 #include <utility>
@@ -19,7 +20,6 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 #include <memory>
 #include <vector>
-#include <optional>
 #include "world/Knots.h"
 
 struct map_colored_paths {
@@ -32,6 +32,16 @@ struct map_colored_paths {
 
 struct loft_end {
     double bend { 0.0 };
+};
+
+// a rail profile made over below its head into a lower section, as the wing rails of a frog of the section of the blades: its web, its
+// foot inwards and outwards as many times as thick and wide, the top of the edges of its foot and the root of its web as many times as high
+struct loft_low {
+    double web { 1.0 };
+    double inward { 1.0 };
+    double outward { 1.0 };
+    double edge { 1.0 };
+    double root { 1.0 };
 };
 
 struct loft_span {
@@ -53,6 +63,10 @@ struct loft_span {
     loft_end toend;
     knots::line drops;
     glm::dvec2 head { 0.0 };
+    double rise { 0.0 }; // how far the foot of the profile is raised, the web below the head (head.x) shortened by as much
+    knots::line rises; // along the span, in place of rise where given
+    knots::line lows; // along the span, how much of the low section the profile is made over into below its head, 0 to 1
+    loft_low low; // what the profile is made over into along lows
 };
 
 struct segment_data {
@@ -104,8 +118,12 @@ class TSegment
     };
     setting m_setting;
     double fLength { -1.0 }; // długość policzona
-    std::vector<double> fTsBuffer; // wartości parametru krzywej t dla równych odcinków s
-    std::vector<double> fTsSlope; // nachylenie dt/du (= dt/ds * fStep) w tych samych punktach
+    // the curve at equal intervals of s, for FastGetTFromS(): the two it reads of a point side by side, in one cache line
+    struct ts_point {
+        double t; // wartość parametru krzywej t dla równych odcinków s
+        double slope; // nachylenie dt/du (= dt/ds * fStep) w tym punkcie
+    };
+    std::vector<ts_point> fTs;
     double fStep = 0.0;
     int iSegCount = 0; // ilość odcinków do rysowania krzywej
     double fDirection = 0.0; // Ra: kąt prostego w planie; dla łuku kąt od Point1
@@ -137,6 +155,8 @@ class TSegment
     // displacement of a point by the unevenness, at a distance along the path, and by the buckle of the track across it, along Across
     // (none along a zero vector)
     glm::dvec3 stray( glm::dvec3 const &Point, track_uneven::amounts const &Amount, double const Distance, glm::dvec3 const &Across ) const;
+    // the unevenness of RaPositionGet() on a curved body: the field in the local axes of the body at the point, up along its vertical
+    void uneven_on_body( double const Distance, double const Gauge, track_uneven::amounts const &Amount, glm::dvec3 &Position, glm::vec3 &Rotation ) const;
 
 public:
     bool bCurve = false;
@@ -161,17 +181,17 @@ public:
     inline 
     glm::dvec3
         GetDirection1() const {
-            return bCurve ? CPointOut - Point1 : CPointOut; };
+            return world_geometry::view_vector( bCurve ? CPointOut - Point1 : CPointOut ); };
     inline
     glm::dvec3
         GetDirection2() const {
-            return bCurve ? CPointIn - Point2 : CPointIn; };
+            return world_geometry::view_vector( bCurve ? CPointIn - Point2 : CPointIn ); };
 	glm::dvec3
         GetDirection(double const fDistance) const;
     inline
     glm::dvec3
         GetDirection() const {
-            return CPointOut; };
+            return world_geometry::view_vector( CPointOut ); };
 	glm::dvec3
         FastGetDirection(double const fDistance, double const fOffset) const;
 /*
@@ -203,7 +223,10 @@ public:
             return m_setting.designrolls[ End ]; }
     void
         set_joint( int const End, std::optional<std::pair<glm::dvec3, glm::dvec3>> const &Joint, float const Roll ) {
+            // kept in the world: a joint found in a view goes back out of it
             m_setting.joints[ End ] = Joint;
+            if( Joint && world_geometry::current_view() != nullptr ) {
+                m_setting.joints[ End ] = std::make_pair( world_geometry::world_point( Joint->first ), world_geometry::world_vector( Joint->second ) ); }
             ( End == 0 ? fRoll1 : fRoll2 ) = Roll; }
     // second derivative of the displacement along the path; times speed squared: acceleration of an axle
     glm::dvec3
@@ -219,11 +242,11 @@ public:
     inline
     glm::dvec3
         FastGetPoint_0() const {
-            return Point1; };
+            return world_geometry::view_point( Point1 ); };
     inline
     glm::dvec3
         FastGetPoint_1() const {
-            return Point2; };
+            return world_geometry::view_point( Point2 ); };
     inline
     float
         GetRoll(double const Distance) const {
@@ -263,7 +286,7 @@ public:
     inline
     int
         RaSegCount() const {
-            return fTsBuffer.empty() ? 1 : iSegCount; };
+            return fTs.empty() ? 1 : iSegCount; };
 
 	void
 	    render_lines(std::vector<gfx::basic_vertex> &out, float quality = 1.0f) const;

@@ -14,17 +14,18 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/moon.h"
 #include "environment/stars.h"
 #include "environment/skydome.h"
+#include "environment/weather.h"
 #include "rendering/precipitation.h"
 #include "audio/sound.h"
 
-class opengl_renderer;
-class opengl33_renderer;
+#include <array>
+
+class opengl46_renderer;
 
 // wrapper for environment elements -- sky, sun, stars, clouds etc
 class world_environment {
 
-    friend opengl_renderer;
-    friend opengl33_renderer;
+    friend opengl46_renderer;
 
 public:
 // methods
@@ -64,6 +65,19 @@ public:
     inline auto const &
         wind_azimuth() const {
             return m_wind.azimuth; }
+    // the wind as it blows and as it is about to change, for a snapshot of the simulation, which puts it back:
+    // azimuth and its change, velocity and its change, the time to the next change, the vector
+    std::array<float, 8>
+        wind_state() const;
+    void
+        wind_state( std::array<float, 8> const &State );
+    // clouds, fog and precipitation of the scenery, see environment/weather.h
+    inline auto const &
+        weather() const {
+            return m_weather; }
+    inline auto &
+        weather() {
+            return m_weather; }
 
 private:
 // types
@@ -84,11 +98,14 @@ private:
     cStars m_stars;
     cSun m_sun;
     cMoon m_moon;
+    // the sun and the moon are worked out for the place of the camera on a curved body (sky.cameraplace)
+    bool m_observer_at_camera { false };
     float m_lightintensity { 1.f };
     TSky m_clouds;
     basic_precipitation m_precipitation;
     sound_source m_rainsound { sound_placement::external, -1 };
     basic_wind m_wind;
+    world_weather m_weather;
 };
 
 namespace simulation {

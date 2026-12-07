@@ -122,7 +122,6 @@ class map_panel : public ui_panel
 	struct cached_signal_light
 	{
 		TAnimModel *model { nullptr };
-		std::uint64_t revision { 0 };
 		std::chrono::steady_clock::time_point refreshed_at {};
 		glm::dvec2 direction {};
 		std::vector<std::uint32_t> colors;
@@ -166,11 +165,9 @@ class map_panel : public ui_panel
 	map_colored_paths m_colored_paths;
 	scene::basic_region *m_cached_region { nullptr };
 	glm::mat4 m_cached_view_transform { 0.0f };
-	std::uint64_t m_cached_view_scene_revision { 0 };
 	bool m_static_view_cache_valid { false };
 	std::vector<TTrack *> m_visible_switch_tracks;
 	scene::basic_region *m_static_scene_region { nullptr };
-	std::uint64_t m_static_scene_revision { 0 };
 	std::vector<TTrack *> m_switch_tracks;
 	std::vector<signal_track_entry> m_signal_tracks;
 	std::vector<signal_track_node> m_signal_track_tree;
@@ -180,10 +177,6 @@ class map_panel : public ui_panel
 	std::vector<cached_world_lines> m_environment_lines;
 	std::vector<cached_world_lines> m_platform_lines;
 	std::vector<cached_station_label> m_station_labels;
-	scene::basic_region *m_dynamic_tracks_region { nullptr };
-	std::uint64_t m_cached_dynamic_revision { 0 };
-	bool m_dynamic_tracks_cache_valid { false };
-	std::vector<TTrack *> m_occupied_tracks;
 
     const int fb_size = 1024;
 
@@ -191,9 +184,6 @@ class map_panel : public ui_panel
 	float zoom = 1.0f / 1000.0f;
 	float m_manual_rotation { 0.0f };
 	enum { MODE_MANUAL = 0, MODE_CAMERA, MODE_VEHICLE } mode = MODE_MANUAL;
-	bool m_camera_click_pending { false };
-	double m_camera_click_deadline { 0.0 };
-	glm::dvec3 m_camera_click_position{};
 	std::shared_ptr<map::map_object> m_hovered_map_object;
 
 	float get_vehicle_rotation();
@@ -219,6 +209,23 @@ class map_panel : public ui_panel
 	void render_camera_frustum(ImDrawList *draw_list, ImVec2 screen_origin, glm::vec2 surface_size, glm::mat4 transform);
 
 	bool init_done = false;
+
+	// the stations of the scenery, of their W4 stop points (memory cells and events), for the list the camera goes to them by
+	struct station
+	{
+		std::string caption; // as shown, utf-8
+		std::string key; // timetable::station_key(), the stop points of one station gathered by it
+		std::vector<glm::dvec3> stops;
+		std::size_t next{0}; // the stop gone to the next time
+	};
+	std::vector<station> m_stations;
+	std::size_t m_stations_seen{0}; // the count of the memory cells and the events the list was made of
+	bool m_station_list{false};
+	std::array<char, 64> m_station_filter{};
+	void gather_stations();
+	// the list beside the map, the camera taken to the station clicked
+	void render_station_list();
+	void go_to(station &Station);
 
     std::vector<std::pair<TTrack*, int>> highlighted_switches;
 

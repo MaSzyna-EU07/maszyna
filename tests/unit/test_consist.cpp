@@ -4,7 +4,7 @@
 #include "drive.h"
 #include "golden.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 using test::consist;
 using test::definition;
@@ -67,8 +67,8 @@ TEST_CASE("consist: every real electric unit driven whole from its front cab") {
 		// the drive cycle marks the events in the trace it gets; the first car's carries them
 		test::drive_cycle(test::driving(train), test::track{0.15, 0.0, test::catenary_3kv}, *traces.front());
 		// every unit runs off and is braked to a stop, but the EN57, which doesn't get ready (COVERAGE.md)
-		auto const &leading{train[0].mover()};
-		CHECK((leading.DistCounter > 0.2 /* km */) != (std::string{unit.name} == "en57"));
+		auto const &leading{train[0].physics()};
+		CHECK((leading.DistCounter() > 0.2 /* km */) != (std::string{unit.name} == "en57"));
 		CHECK(leading.Vel < 0.5);
 		for (auto const &trace : traces) {
 			trace->check();

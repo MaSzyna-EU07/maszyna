@@ -36,6 +36,17 @@ double &fixed_step()
 	return step;
 }
 
+// the simulation in frames of its own (physics.fixedstep), and the override of the delta the drawn frame had while one runs
+struct simulation_frames {
+	bool on{false};
+	double savedoverride{-1.0};
+};
+simulation_frames &frames()
+{
+	static simulation_frames state;
+	return state;
+}
+
 } // namespace
 
 double GetTime()
@@ -67,6 +78,28 @@ void set_delta_override(double t)
 void set_fixed_step(double t)
 {
 	fixed_step() = t;
+}
+
+void set_simulation_frames(bool const On)
+{
+	frames().on = On;
+}
+
+void begin_simulation_frame(double const Length)
+{
+	frames().savedoverride = override_delta;
+	override_delta = Length;
+	fSimulationTime += Length;
+}
+
+void end_simulation_frame()
+{
+	override_delta = frames().savedoverride;
+}
+
+void set_time(double t)
+{
+	fSimulationTime = t;
 }
 
 void ResetTimers()
@@ -109,7 +142,8 @@ void UpdateTimers(bool pause)
         if (DeltaTime > 1.0)
             DeltaTime = 1.0;
 
-		fSimulationTime += GetDeltaTime();
+		if (false == frames().on)
+			fSimulationTime += GetDeltaTime();
     }
     else
         DeltaTime = 0.0; // wszystko stoi, bo czas nie płynie
@@ -132,6 +166,24 @@ void UpdateTimers(bool pause)
         dwFrames = 0L;
     }
 };
+
+double GetSinceUpdate()
+{
+	if (fixed_step() > 0.0)
+		return 0.0;
+	std::uint64_t now{0};
+	std::uint64_t frequency{1};
+#ifdef _WIN32
+	QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER *>(&frequency));
+	QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER *>(&now));
+#elif __unix__
+	timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	now = static_cast<std::uint64_t>(ts.tv_sec) * 1000000000 + static_cast<std::uint64_t>(ts.tv_nsec);
+	frequency = 1000000000;
+#endif
+	return (now > count ? static_cast<double>(now - count) / static_cast<double>(frequency) : 0.0);
+}
 
 }; // namespace timer
 

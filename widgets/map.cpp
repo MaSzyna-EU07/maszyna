@@ -15,6 +15,12 @@
 #include <ranges>
 #include <tuple>
 #include <cstdint>
+#include "vehicle/DynObj.h"
+#include "physics/vehicle.h"
+#include "world/worldgeometry.h"
+#include "simulation/scenerystations.h"
+#include "world/stationnames.h"
+#include "utilities/utilities.h"
 
 namespace
 {
@@ -235,6 +241,21 @@ bool map_toolbar_icon_button(
 	return clicked;
 }
 
+// where the camera goes for a point of the map: over the track nearest to it, as high as a man's eyes over the rails, or at the
+// height the camera has where no track is near. the point is of the plan the map is drawn in, and goes onto the body (the
+// point itself on the plane)
+glm::dvec3 teleport_target(glm::vec3 const &Point)
+{
+	// [m] of the eyes over the rails
+	constexpr double eye_height{1.8};
+	if (simulation::Region != nullptr)
+	{
+		if (glm::vec3 const nearest{simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{Point}))}; false == glm::isnan(nearest.x))
+			return world_geometry::plan_on_body(glm::dvec3{Point.x, world_geometry::height_above_body(glm::dvec3{nearest}) + eye_height, Point.z});
+	}
+	return world_geometry::plan_on_body(glm::dvec3{Point.x, world_geometry::height_above_body(Global.pCamera.Pos), Point.z});
+}
+
 }
 
 ui::map_panel::map_panel(ui_layer &Owner)
@@ -255,9 +276,7 @@ ui::map_panel::map_panel(ui_layer &Owner, std::string Identifier)
 
 void ui::map_panel::prepare_static_scene_cache()
 {
-	std::uint64_t const scene_revision = TTrack::map_geometry_revision();
-	if (m_static_scene_region == simulation::Region &&
-	    m_static_scene_revision == scene_revision)
+	if (m_static_scene_region == simulation::Region)
 		return;
 
 	m_water_outlines.clear();
@@ -278,9 +297,7 @@ void ui::map_panel::prepare_static_scene_cache()
 	cache_static_platforms();
 	cache_signal_directions();
 	m_static_scene_region = simulation::Region;
-	m_static_scene_revision = scene_revision;
 	m_static_view_cache_valid = false;
-	m_dynamic_tracks_cache_valid = false;
 }
 
 void ui::map_panel::cache_static_water()
@@ -558,7 +575,7 @@ void ui::map_panel::cache_static_station_labels()
 			continue;
 		name = Bezogonkow(name.substr(stop_point_prefix.size()), true);
 		if (!name.empty())
-			m_station_labels.push_back({std::move(name), event->input_location()});
+			m_station_labels.push_back({std::move(name), world_geometry::plan_point(event->input_location())});
 	}
 }
 
@@ -618,7 +635,7 @@ void ui::map_panel::cache_static_platforms()
 float ui::map_panel::get_vehicle_rotation()
 {
 	const TDynamicObject *vehicle = simulation::Train->Dynamic();
-	glm::vec3 front = glm::dvec3(vehicle->VectorFront()) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
+	glm::vec3 front = world_geometry::plan_vector(glm::dvec3(vehicle->VectorFront())) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
 	glm::vec2 north_ptr(0.0f, 1.0f);
 	return glm::atan(front.z, front.x) - glm::atan(north_ptr.y, north_ptr.x);
 }
@@ -627,7 +644,6 @@ void ui::map_panel::prepare_static_view_cache(glm::mat4 const &transform)
 {
 	if (m_static_view_cache_valid &&
 	    m_cached_region == simulation::Region &&
-	    m_cached_view_scene_revision == m_static_scene_revision &&
 	    m_cached_view_transform == transform)
 		return;
 
@@ -637,32 +653,19 @@ void ui::map_panel::prepare_static_view_cache(glm::mat4 const &transform)
 	m_cached_section_lines.clear();
 	m_cached_road_lines.clear();
 
-	for (int row = 0; row < scene::EU07_REGIONSIDESECTIONCOUNT; row++)
+	for (auto const &section : map::Objects.section_geometry)
 	{
-		for (int column = 0; column < scene::EU07_REGIONSIDESECTIONCOUNT; column++)
-		{
-			scene::basic_section *section = simulation::Region->get_section(row * scene::EU07_REGIONSIDESECTIONCOUNT + column);
-			if (!section)
-				continue;
-			auto const &area = section->area();
-			glm::dvec2 const center(area.center.x, area.center.z);
-			glm::dvec2 const radius(area.radius);
-			if (map_world_bounds_visible(
-				    center - radius, center + radius, transform, ImVec2(0.0f, 0.0f),
-				    glm::vec2(2.0f), 0.0f, 0.25f))
-			{
-				const gfx::geometrybank_handle handle = section->get_map_geometry();
-				if (handle != null_handle)
-					m_section_handles.push_back(handle);
-
-				map_colored_paths section_paths;
-				section->get_map_active_paths(section_paths);
-				m_colored_paths.roads.insert(
-					m_colored_paths.roads.end(),
-					section_paths.roads.begin(),
-					section_paths.roads.end());
-			}
-		}
+		if (map_world_bounds_visible(
+			    section.minimum, section.maximum, transform, ImVec2(0.0f, 0.0f),
+			    glm::vec2(2.0f), 0.0f, 0.25f))
+			m_section_handles.push_back(section.geometry);
+	}
+	for (auto const &section : map::Objects.road_geometry)
+	{
+		if (map_world_bounds_visible(
+			    section.minimum, section.maximum, transform, ImVec2(0.0f, 0.0f),
+			    glm::vec2(2.0f), 0.0f, 0.25f))
+			m_colored_paths.roads.push_back(section.geometry);
 	}
 
 	ImVec2 const origin(0.0f, 0.0f);
@@ -704,7 +707,6 @@ void ui::map_panel::prepare_static_view_cache(glm::mat4 const &transform)
 
 	m_cached_region = simulation::Region;
 	m_cached_view_transform = transform;
-	m_cached_view_scene_revision = m_static_scene_revision;
 	m_static_view_cache_valid = true;
 }
 
@@ -713,31 +715,16 @@ void ui::map_panel::collect_map_geometry(glm::mat4 transform)
 	prepare_static_view_cache(transform);
 
 	m_colored_paths.switches.clear();
-	m_colored_paths.occupied.clear();
 	m_colored_paths.future.clear();
 	m_colored_paths.highlighted.clear();
 
 	for (TTrack *track : m_visible_switch_tracks)
 		track->get_map_active_paths(m_colored_paths);
 
-	std::uint64_t const dynamic_revision = TTrack::map_dynamics_revision();
-	if (!m_dynamic_tracks_cache_valid ||
-	    m_dynamic_tracks_region != simulation::Region ||
-	    m_cached_dynamic_revision != dynamic_revision)
+	for (TTrack *track : simulation::Paths.sequence())
 	{
-		m_occupied_tracks.clear();
-		for (TTrack *track : simulation::Paths.sequence())
-		{
-			if (track && track->iCategoryFlag == 1 && !track->Dynamics.empty())
-				m_occupied_tracks.push_back(track);
-		}
-		m_dynamic_tracks_region = simulation::Region;
-		m_cached_dynamic_revision = dynamic_revision;
-		m_dynamic_tracks_cache_valid = true;
-	}
-
-	for (TTrack *track : m_occupied_tracks) {
-		track->get_map_future_paths(m_colored_paths);
+		if (track && track->iCategoryFlag == 1 && !track->Dynamics.empty())
+			track->get_map_future_paths(m_colored_paths);
 	}
 
     for (std::pair<TTrack*, int> &entry : highlighted_switches) {
@@ -949,8 +936,6 @@ void ui::map_panel::render_map_lines(
 		draw_geometry(handle, IM_COL32(180, 180, 65, 255), 1.5f);
 	for (auto const &handle : m_colored_paths.switches)
 		draw_geometry(handle, IM_COL32(0, 255, 0, 255));
-	for (auto const &handle : m_colored_paths.occupied)
-		draw_geometry(handle, IM_COL32(255, 0, 0, 255));
 	for (auto const &handle : m_colored_paths.highlighted)
 		draw_geometry(handle, IM_COL32(75, 75, 255, 255));
 
@@ -1021,7 +1006,6 @@ void ui::map_panel::render_map_lines(
 					cache.valid = false;
 				}
 				if (model && (!cache.valid || cache.model != model ||
-				              cache.revision != model->LightRevision() ||
 				              light_cache_now - cache.refreshed_at >= std::chrono::milliseconds(100))) {
 					cache.colors.clear();
 					for (int i = 0; i < iMaxNumLights; ++i) {
@@ -1042,7 +1026,6 @@ void ui::map_panel::render_map_lines(
 							static_cast<int>(opacity * 255.0f)));
 					}
 					cache.model = model;
-					cache.revision = model->LightRevision();
 					cache.refreshed_at = light_cache_now;
 					cache.valid = true;
 				}
@@ -1467,6 +1450,64 @@ void ui::map_panel::render_map_lines(
 
 }
 
+void ui::map_panel::gather_stations()
+{
+	auto const seen{simulation::StationSourcesRevision()};
+	if (seen == m_stations_seen)
+		return;
+	m_stations_seen = seen;
+	std::vector<station> stations;
+	for (auto &found : simulation::SceneryStations())
+	{
+		station &added{stations.emplace_back()};
+		added.caption = std::move(found.caption);
+		added.key = std::move(found.key);
+		for (auto const &stop : found.stops)
+			added.stops.push_back(stop.point);
+		// the next stop kept for the stations still there
+		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
+			added.next = old->next;
+	}
+	m_stations = std::move(stations);
+}
+
+void ui::map_panel::render_station_list()
+{
+	gather_stations();
+	if (ImGui::BeginChild("##stations", ImVec2(12.0f * ImGui::GetFontSize(), 0.0f), ImGuiChildFlags_Borders))
+	{
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputTextWithHint("##filter", STR_C("Search"), m_station_filter.data(), m_station_filter.size());
+		// the text typed is utf-8, the keys are of the names in windows-1250
+		auto const filter{timetable::station_key(utf8_to_win1250(m_station_filter.data()))};
+		for (std::size_t index{0}; index < m_stations.size(); ++index)
+		{
+			station &entry{m_stations[index]};
+			if (false == filter.empty() && entry.key.find(filter) == std::string::npos)
+				continue;
+			ImGui::PushID(static_cast<int>(index));
+			if (ImGui::Selectable(entry.caption.c_str()))
+				go_to(entry);
+			ImGui::PopID();
+		}
+	}
+	ImGui::EndChild();
+}
+
+void ui::map_panel::go_to(station &Station)
+{
+	if (Station.stops.empty())
+		return;
+	// the stops of the station one after another, at each click
+	// in the plan the map is drawn in: the stop itself on the plane
+	auto const stop{world_geometry::plan_point(Station.stops[Station.next % Station.stops.size()])};
+	++Station.next;
+	Global.CameraTeleport = teleport_target(glm::vec3{stop});
+	// the map panned by hand goes over to the station; the other modes follow the camera or the vehicle anyway
+	if (mode == MODE_MANUAL)
+		translate = glm::vec2(stop.x, stop.z) * -zoom;
+}
+
 void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size)
 {
 	ImDrawList *draw_list = ImGui::GetWindowDrawList();
@@ -1534,7 +1575,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		if (!vehicle->MyTrack || (vehicle->MyTrack->iCategoryFlag & 15) != 1)
 			continue;
 
-		glm::vec4 const ndc_pos = transform * glm::vec4(glm::vec3(vehicle->GetPosition()), 1.0f);
+		glm::vec4 const ndc_pos = transform * glm::vec4(glm::vec3(world_geometry::plan_point(vehicle->GetPosition())), 1.0f);
 		if (glm::abs(ndc_pos.x) > 1.0f || glm::abs(ndc_pos.z) > 1.0f)
 			continue;
 		float const screen_y = map_screen_origin.y + (1.0f - ndc_pos.z) * 0.5f * surface_size.y;
@@ -1552,7 +1593,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		    vehicle != controlled_vehicle)
 			continue;
 		bool const is_train_front = vehicle->Prev() == nullptr;
-		glm::dvec3 front = vehicle->VectorFront();
+		glm::dvec3 front = world_geometry::plan_vector(vehicle->VectorFront());
 		front.y = 0.0;
 		double const front_length = glm::length(front);
 		if (!(front_length > 0.0) || !std::isfinite(front_length))
@@ -1571,7 +1612,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 			    map_screen_origin.x + (point.x + 1.0f) * 0.5f * surface_size.x,
 			    map_screen_origin.y + (1.0f - point.z) * 0.5f * surface_size.y);
 		};
-		glm::dvec3 const center = vehicle->GetPosition();
+		glm::dvec3 const center = world_geometry::plan_point(vehicle->GetPosition());
 		ImVec2 const front_left = to_screen(center + front * half_length + side * half_width);
 		ImVec2 const rear_left = to_screen(center - front * half_length + side * half_width);
 		ImVec2 const rear_right = to_screen(center - front * half_length - side * half_width);
@@ -1595,7 +1636,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		if (!map_has_vertex_budget(
 			    draw_list, static_cast<int>(label.size() * 8 + 16), map_vehicle_vertex_limit))
 			break;
-		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(vehicle->GetPosition()), 1.0f);
+		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(world_geometry::plan_point(vehicle->GetPosition())), 1.0f);
 		if (glm::abs(ndc_pos.x) > 1.0f || glm::abs(ndc_pos.z) > 1.0f)
 			continue;
 
@@ -1620,7 +1661,7 @@ void ui::map_panel::render_camera_frustum(
 	{
 		glm::dvec3 owner_forward = camera.m_owner->VectorFront();
 		if (simulation::Train && simulation::Train->Dynamic() == camera.m_owner && simulation::Train->Occupied())
-			owner_forward *= simulation::Train->Occupied()->CabOccupied < 0 ? -1.0 : 1.0;
+			owner_forward *= simulation::Train->Occupied()->CabOccupied() < 0 ? -1.0 : 1.0;
 		yaw += std::atan2(-owner_forward.x, -owner_forward.z);
 	}
 	glm::dvec3 forward(-std::sin(yaw), 0.0, -std::cos(yaw));
@@ -1633,17 +1674,18 @@ void ui::map_panel::render_camera_frustum(
 	double const half_fov = glm::radians(
 		static_cast<double>(Global.FieldOfView / std::max(Global.ZoomFactor, 0.01f))) * 0.5;
 	double constexpr view_length = 300.0;
+	glm::dvec3 const camera_position = world_geometry::plan_point(camera.Pos);
 	glm::dvec3 const left =
-		camera.Pos + (forward * std::cos(half_fov) - side * std::sin(half_fov)) * view_length;
+		camera_position + (forward * std::cos(half_fov) - side * std::sin(half_fov)) * view_length;
 	glm::dvec3 const right =
-		camera.Pos + (forward * std::cos(half_fov) + side * std::sin(half_fov)) * view_length;
+		camera_position + (forward * std::cos(half_fov) + side * std::sin(half_fov)) * view_length;
 	auto const to_screen = [transform, screen_origin, surface_size](glm::dvec3 const &position) {
 		glm::vec4 const ndc = transform * glm::vec4(glm::vec3(position), 1.0f);
 		return ImVec2(
 			screen_origin.x + (ndc.x + 1.0f) * 0.5f * surface_size.x,
 			screen_origin.y + (1.0f - ndc.z) * 0.5f * surface_size.y);
 	};
-	ImVec2 const origin = to_screen(camera.Pos);
+	ImVec2 const origin = to_screen(camera_position);
 	ImVec2 const left_screen = to_screen(left);
 	ImVec2 const right_screen = to_screen(right);
 	draw_list->AddTriangleFilled(origin, left_screen, right_screen, IM_COL32(100, 190, 255, 35));
@@ -1651,7 +1693,7 @@ void ui::map_panel::render_camera_frustum(
 	draw_list->AddLine(origin, right_screen, IM_COL32(100, 190, 255, 160), 1.0f);
 	draw_list->AddCircleFilled(origin, 5.0f, IM_COL32(100, 190, 255, 255));
 	draw_list->AddCircle(origin, 5.0f, IM_COL32(15, 25, 35, 255), 0, 1.5f);
-	ImVec2 const tip = to_screen(camera.Pos + forward * 9.0);
+	ImVec2 const tip = to_screen(camera_position + forward * 9.0);
 	draw_list->AddLine(origin, tip, IM_COL32(15, 25, 35, 255), 2.0f);
 }
 
@@ -1730,6 +1772,15 @@ void ui::map_panel::render_contents()
 	}
 	bool const open_another_hovered = ImGui::IsItemHovered();
 	toolbar_hovered = toolbar_hovered || open_another_hovered;
+	ImGui::SameLine();
+	ImGui::Checkbox(STR_C("Stations"), &m_station_list);
+	toolbar_hovered = toolbar_hovered || ImGui::IsItemHovered();
+	if (m_station_list)
+	{
+		ImGui::SetCursorScreenPos(ImVec2(screen_origin.x + 10.0f, ImGui::GetItemRectMax().y + ImGui::GetStyle().ItemSpacing.y));
+		render_station_list();
+		toolbar_hovered = toolbar_hovered || ImGui::IsItemHovered();
+	}
 
 	glm::mat4 aspect_transform;
 	float aspect = surface_size.y / surface_size.x;
@@ -1756,8 +1807,8 @@ void ui::map_panel::render_contents()
 
 		transform = glm::rotate(transform, map_rotation, glm::vec3(0.0f, 1.0f, 0.0f));
 
-		follow_position = followed_vehicle->GetPosition();
-		follow_direction = followed_vehicle->VectorFront() * (followed_vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
+		follow_position = world_geometry::plan_point(followed_vehicle->GetPosition());
+		follow_direction = world_geometry::plan_vector(followed_vehicle->VectorFront()) * (followed_vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
 		double const zdirection_length = glm::length(follow_direction);
 		if (zdirection_length > 0.0)
 			follow_direction /= zdirection_length;
@@ -1775,7 +1826,7 @@ void ui::map_panel::render_contents()
 
 		transform = glm::rotate(transform, map_rotation, glm::vec3(0.0f, 1.0f, 0.0f));
 
-		glm::dvec3 position = Global.pCamera.Pos;
+		glm::dvec3 position = world_geometry::plan_point(Global.pCamera.Pos);
 		translate = glm::vec2(position.x, position.z) * -zoom;
 	}
 
@@ -1841,14 +1892,6 @@ void ui::map_panel::render_contents()
 	render_map_lines(draw_list, screen_origin, surface_size, transform, scale_length);
 	draw_list->PopClipRect();
 
-	if (m_camera_click_pending && ImGui::GetTime() >= m_camera_click_deadline)
-	{
-		Global.FreeCameraInit[0] = m_camera_click_position;
-		Global.FreeCameraTeleport = m_camera_click_position;
-		Global.pCamera.Pos = m_camera_click_position;
-		m_camera_click_pending = false;
-	}
-
 	if (map_hovered && !toolbar_hovered)
 	{
 		const ImVec2 screen_pos = ImGui::GetMousePos();
@@ -1856,18 +1899,9 @@ void ui::map_panel::render_contents()
 		const glm::vec2 ndc_pos = surface_pos / surface_size * 2.0f - 1.0f;
 		glm::vec3 const world_pos = glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f);
 		const ImGuiIO &io = ImGui::GetIO();
-		const auto relocate_camera = [&] {
-			glm::vec3 const world_pos = glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f);
-			glm::dvec3 const camera_position(world_pos.x, Global.pCamera.Pos.y, world_pos.z);
-			Global.FreeCameraInit[0] = camera_position;
-			Global.FreeCameraTeleport = camera_position;
-			Global.pCamera.Pos = camera_position;
-		};
-		if (ImGui::IsMouseDoubleClicked(0))
-		{
-			m_camera_click_pending = false;
-			Global.FreeCameraMoveTarget = glm::dvec3(world_pos.x, Global.pCamera.Pos.y, world_pos.z);
-		}
+
+		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+			Global.CameraTeleport = teleport_target(world_pos);
 
 		if (io.MouseWheel != 0.0f &&
 		    base_pixels_per_meter > 0.0f &&
@@ -1883,23 +1917,12 @@ void ui::map_panel::render_contents()
 			translate += (previous_zoom - zoom) * glm::vec2(world_pos.x, world_pos.z);
 		}
 
-		if (FreeFlyModeFlag && Global.pCamera.m_owner == nullptr && ImGui::IsMouseClicked(2))
-			relocate_camera();
-		if (FreeFlyModeFlag && Global.pCamera.m_owner == nullptr
-		    && ImGui::IsMouseReleased(0)
-		    && io.MouseDragMaxDistanceSqr[0] < io.MouseDragThreshold * io.MouseDragThreshold)
-		{
-			m_camera_click_position = glm::dvec3(world_pos.x, Global.pCamera.Pos.y, world_pos.z);
-			m_camera_click_deadline = ImGui::GetTime() + io.MouseDoubleClickTime;
-			m_camera_click_pending = true;
-		}
 		if (mode != MODE_MANUAL && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
 		{
 			glm::vec4 const world_center = glm::inverse(transform) * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
 			translate = -glm::vec2(world_center.x, world_center.z) * zoom;
 			m_manual_rotation = map_rotation;
 			mode = MODE_MANUAL;
-			m_camera_click_pending = false;
 		}
 		if (ImGui::IsMouseDragging(ImGuiMouseButton_Right))
 		{
@@ -1947,7 +1970,6 @@ void ui::map_panel::render_contents()
 				if (clicked_object)
 				{
 					handle_map_object_click(*this, clicked_object);
-					m_camera_click_pending = false;
 				}
 			}
 
@@ -1965,9 +1987,10 @@ void ui::map_panel::render_contents()
 					handle_map_object_click(*this, objects.begin()->second);
 				else
 				{
-					glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_pos);
+					glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{world_pos.x, 0.0, world_pos.z}));
+					auto const nearestplan{glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}))};
 					if (!glm::isnan(nearest.x)
-					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearest.x, nearest.z)) < 60.0f)
+					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearestplan.x, nearestplan.z)) < 60.0f)
 						register_popup(std::make_unique<obstacle_insert_popup>(*this, std::move(nearest)));
 				}
 			}
@@ -2323,7 +2346,7 @@ void ui::obstacle_insert_popup::render_content()
 
 			auto obstacle = std::make_shared<map::obstacle>();
 			obstacle->name = entry.first;
-			obstacle->location = m_position;
+			obstacle->location = world_geometry::plan_point(m_position);
 			obstacle->model_name = name;
 
 			map::Objects.entries.push_back(std::move(obstacle));

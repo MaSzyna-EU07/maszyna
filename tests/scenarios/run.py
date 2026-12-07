@@ -12,7 +12,8 @@ mode should end with, and checks on the vehicle's physics log. The runner:
      that turns on physicslog,
   3. waits until the simulator quits by itself and reads the test result from its exit
      code: pass, fail, signal passed at danger, timeout (after `duration` seconds of
-     simulation, if the case gives one), standstill or error,
+     simulation, if the case gives one), standstill, error or derailment (with
+     test.fail_on_derailment),
   4. compares the result with the one the case expects, evaluates the checks on the
      physicslog and prints PASS/FAIL per check.
 
@@ -22,6 +23,7 @@ install only (--game-dir or EU07_GAME_DIR), not in CI. See README.md.
 Usage:
   python tests/scenarios/run.py --game-dir "E:/.../MaSzyna" -j 4       # all cases
   python tests/scenarios/run.py --game-dir ... eu07_td_timetable       # chosen cases
+  python tests/scenarios/run.py --game-dir ... -j 4 --no-assets        # without models, textures, sounds
 """
 
 from __future__ import annotations
@@ -29,19 +31,22 @@ from __future__ import annotations
 import argparse
 import heapq
 import json
-import os
 import math
+import os
 import re
 import shutil
 import struct
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# the reader of the simulation snapshots lives next to this script, which an isolated Python (-I) doesn't look into
+sys.path.insert(0, str(HERE))
+import snapshots  # noqa: E402
 REPO = HERE.parents[1]
 CASES_DIR = HERE / "cases"
 OUT_DIR = HERE / "out"
@@ -65,6 +70,7 @@ EXIT_RESULTS = {
     12: "timeout",
     13: "standstill",
     14: "error",
+    15: "derailment",
 }
 # the timeout of the simulator's real time watchdog (test.wall_timeout) has the timeout code too; told
 # apart by its verdict, so a run that hung doesn't pass a case that expects the simulation time to run out
@@ -178,13 +184,27 @@ def write_vehicle_variants(case: dict, game_dir: Path, case_name: str) -> None:
     files = {}
     for variant in case.get("vehicle_variants", []):
         source = game_dir / "dynamic" / variant["from"]
+        # the .fiz to copy: the vehicle's own, or another file named in full (fiz_from), e.g. the .fiz.inc a
+        # vehicle's .fiz only includes, as keys added after the include on a second line of the same section
+        # would load that section again
+        fiz_source = game_dir / "dynamic" / variant["fiz_from"] if "fiz_from" in variant else source.with_name(source.name + ".fiz")
+        fiz_name = variant.get("fiz_from", f"{variant['from']}.fiz")
         # .fiz files are cp1250 like the sceneries; latin-1 round-trips every byte
-        fiz = source.with_name(source.name + ".fiz").read_bytes().decode("latin-1")
+        fiz = fiz_source.read_bytes().decode("latin-1")
         for old, new in variant.get("replace", []):
             if old not in fiz:
-                sys.exit(f"vehicle_variants: {variant['from']}.fiz has no {old!r}")
+                sys.exit(f"vehicle_variants: {fiz_name} has no {old!r}")
             fiz = fiz.replace(old, new)
-        mmd = source.with_name(source.name + ".mmd").read_bytes().decode("latin-1").replace("(p2)", source.name)
+        # the .mmd to copy: the vehicle's own, or another file named in full (mmd_from), e.g. the .mmd.inc a vehicle's
+        # .mmd only includes, with replacements of its own (mmd_replace), e.g. sounds the shipped data doesn't have
+        mmd_source = game_dir / "dynamic" / variant["mmd_from"] if "mmd_from" in variant else source.with_name(source.name + ".mmd")
+        mmd_name = variant.get("mmd_from", f"{variant['from']}.mmd")
+        mmd = mmd_source.read_bytes().decode("latin-1")
+        for old, new in variant.get("mmd_replace", []):
+            if old not in mmd:
+                sys.exit(f"vehicle_variants: {mmd_name} has no {old!r}")
+            mmd = mmd.replace(old, new)
+        mmd = mmd.replace("(p2)", source.name)
         fiz_path, mmd_path = variant_paths(game_dir, case_name, variant)
         files[fiz_path], files[mmd_path] = fiz, mmd
     # written once every variant is made, so a case with a wrong replacement leaves nothing in the game dir
@@ -245,9 +265,10 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
         shutil.copyfile(CASES_DIR / case["timetable"], timetable_path(game_dir, case_name))
     # the simulator caches the scenery's static geometry in <name>.sbt and reads it instead of
     # the terrain in the .scn (tracks, events and trainsets always come from the .scn), so
-    # drop the cache once the base scenery has changed
+    # drop the cache once the base scenery, or the fragment of the case (its own terrain), has changed
     cache = scenery_cache(game_dir, case_name)
-    if cache.exists() and cache.stat().st_mtime < (scenery_dir / case["base_scenery"]).stat().st_mtime:
+    sources = [scenery_dir / case["base_scenery"]] + ([CASES_DIR / case["fragment"]] if "fragment" in case else [])
+    if cache.exists() and cache.stat().st_mtime < max(source.stat().st_mtime for source in sources):
         cache.unlink()
     return name
 
@@ -305,6 +326,8 @@ BLACKBOX_TRACK = 0x10  # the map: a rail track, or one way of a switch, as point
 BLACKBOX_VEHICLE = 0x12  # a vehicle: its number and its name
 BLACKBOX_VEHICLES = 0x21  # once a second: the vehicles which moved, changed speed or got another driver
 BLACKBOX_COUPLING = 0x37  # a coupler of a vehicle coupled, uncoupled, or its hoses and cables changed
+BLACKBOX_DERAILMENT = 0x38  # a vehicle derailed (phase 2), left the track or came to rest off it (physics.derailment new)
+DERAILMENT_CAUSES = {1: "flange climbed", 2: "overturned", 3: "end of track", 4: "pulled off", 5: "collision"}
 COUPLING_COUPLER = 0x01  # of the bits telling what is coupled: the coupler itself
 BLACKBOX_DRIVERS = {"none": 0, "user": 1, "ai": 2}  # the driver byte of a vehicle state
 
@@ -332,6 +355,22 @@ class VehicleState:
 
 
 @dataclass
+class Derailment:
+    """A derailment record: a vehicle off the track as it left it (phase 0) or came to rest (phase 1)."""
+    time: float
+    vehicle: int
+    phase: int
+    cause: int  # DERAILMENT_CAUSES
+    position: tuple[float, float, float]
+    heading: float  # rad
+    speed: float  # km/h
+    offset: float  # m from the axis of the track, to the left of its front positive
+    roll: float  # rad, to the left positive
+    travelled: float  # m on the ground since it left the rails
+    lying: bool
+
+
+@dataclass
 class Track:
     """A `track` record: a plain track, or one way of a switch (several records under the number of the switch)."""
     number: int
@@ -346,6 +385,7 @@ class Blackbox:
     vehicles: dict[int, str] = field(default_factory=dict)  # names by number
     tracks: list[Track] = field(default_factory=list)  # the map, in the order written
     couplings: list[Coupling] = field(default_factory=list)  # in the order written
+    derailments: list[Derailment] = field(default_factory=list)  # in the order written
     states: dict[int, list[VehicleState]] = field(default_factory=dict)  # of each vehicle by number, in time order
     end_time: float = 0.0  # of the last `vehicles` record
 
@@ -411,6 +451,11 @@ def read_blackbox(path: Path | None) -> Blackbox | None:
             elif kind == BLACKBOX_COUPLING:
                 # the position of the coupler follows
                 box.couplings.append(Coupling(*struct.unpack_from("<dIBIBBBI", content)))
+            elif kind == BLACKBOX_DERAILMENT:
+                when, number, phase, cause, x, y, z, heading, speed, offset, roll, travelled, lying = \
+                    struct.unpack_from("<dIBB3dfffffB", content)
+                box.derailments.append(Derailment(when, number, phase, cause, (x, y, z), heading, speed, offset, roll,
+                                                  travelled, bool(lying)))
     except (struct.error, IndexError):
         return None  # a record shorter than its kind is
     return box
@@ -438,9 +483,11 @@ class RunResult:
 
 
 def run_simulator(exe: Path, game_dir: Path, scenery: str, ini: Path, physicslog: Path,
-                  duration: float | None, timeout: float, watch: bool, say, expect_rows: bool = True) -> RunResult:
+                  duration: float | None, timeout: float, watch: bool, say, expect_rows: bool = True,
+                  no_assets: bool = False, extra_args: tuple[str, ...] = ()) -> RunResult:
     """Runs the simulator on the scenery. In test mode it quits by itself and the exit code
-    is the result; with watch it runs in a window and gets closed after `duration`."""
+    is the result; with watch it runs in a window and gets closed after `duration`.
+    extra_args are added to the command line of the test mode (the snapshots to load and take)."""
     physicslog.unlink(missing_ok=True)
     if watch:
         cmd = [str(exe), "-s", scenery, "-v", "ghostview", "-ini", str(ini)]
@@ -449,6 +496,10 @@ def run_simulator(exe: Path, game_dir: Path, scenery: str, ini: Path, physicslog
         cmd = [str(exe), "--test", "-s", scenery, "-ini", str(ini), "--test-wall-timeout", f"{timeout:g}"]
         if duration is not None:
             cmd += ["--test-timeout", f"{duration:g}"]
+        if no_assets:
+            # no textures, no sounds, the models read for the layout of their parts only, no terrain (#507)
+            cmd += ["--test-no-assets"]
+        cmd += extra_args
     say("  $ " + " ".join(f'"{c}"' if " " in c else c for c in cmd), progress=True)
     since = time.time() - 1
     started = time.monotonic()
@@ -769,6 +820,23 @@ def check_master_controller(rows, from_distance, to_distance, at_most):
     return True, detail
 
 
+def check_traction_power(rows, max_kw, min_peak_kw=None):
+    """The power at the wheels, the traction force times the vehicle speed, stays at or below max_kw
+    and, given min_peak_kw, reaches it, e.g. a dual-mode vehicle on its genset (eu07/maszyna#536)."""
+    if not rows or len(rows[0]) <= COL_VEHICLE_VELOCITY or rows[0][COL_VEHICLE_VELOCITY] is None:
+        return False, "the physicslog has no vehicle speed column"
+    power = [abs(r[COL_TRACTION_FORCE]) * abs(r[COL_VEHICLE_VELOCITY]) / 3.6 / 1000 for r in rows]
+    peak = max(range(len(rows)), key=power.__getitem__)
+    r = rows[peak]
+    detail = (f"peak {power[peak]:.0f} kW at t={r[COL_TIME]:.1f}s, v={r[COL_VEHICLE_VELOCITY]:.1f} km/h, "
+              f"Ft={r[COL_TRACTION_FORCE] / 1000:.1f} kN")
+    if power[peak] > max_kw:
+        return False, f"{detail}, above {max_kw} kW"
+    if min_peak_kw is not None and power[peak] < min_peak_kw:
+        return False, f"{detail}, below {min_peak_kw} kW"
+    return True, detail
+
+
 CHECKS = {
     "master_controller": check_master_controller,
     "traction": check_traction,
@@ -782,6 +850,7 @@ CHECKS = {
     "stays_stopped": check_stays_stopped,
     "distance": check_distance,
     "ends_moving": check_ends_moving,
+    "traction_power": check_traction_power,
     "keeps_moving": check_keeps_moving,
     "starts_again": check_starts_again,
 }
@@ -795,18 +864,86 @@ def check_log_contains(log, pattern):
     return True, f"log: {found}"
 
 
-def check_log_lacks(log, pattern):
-    """No line of the run's log.txt matches the regex."""
-    found = [line.strip() for line in log.splitlines() if re.search(pattern, line)]
+def check_log_lacks(log, pattern, before=None):
+    """No line of the run's log.txt matches the regex; given `before`, none of the lines before the first one that
+    matches `before` (which has to be there), e.g. nothing derailed before the vehicle that derails first."""
+    lines = log.splitlines()
+    where = ""
+    if before is not None:
+        end = next((i for i, line in enumerate(lines) if re.search(before, line)), None)
+        if end is None:
+            return False, f"no log line matches /{before}/"
+        lines = lines[:end]
+        where = f" before the line matching /{before}/"
+    found = [line.strip() for line in lines if re.search(pattern, line)]
     if found:
-        return False, f"{len(found)} log line(s) match /{pattern}/, first: {found[0]}"
-    return True, f"no log line matches /{pattern}/"
+        return False, f"{len(found)} log line(s) match /{pattern}/{where}, first: {found[0]}"
+    return True, f"no log line matches /{pattern}/{where}"
+
+
+BUFFERSTOP_LINE = re.compile(r"bufferstop: (\S+) hit the buffer stop of (\S+) \((\w+)\) at (\d+) km/h: ([\w ]+), "
+                             r"stop deformed ([\d.]+) m, peak (\d+) kN, slid ([\d.]+) m, absorber ([\d.]+) m, "
+                             r"end crushed ([\d.]+) m")
+
+
+def check_bufferstop(log, vehicle=r"\S+", track=None, outcome=None, min_speed=None, max_speed=None, max_deformed=None,
+                     min_deformed=None, min_slid=None, max_slid=None, max_crushed=None, min_crushed=None, max_peak=None):
+    """A vehicle (a regex of its name) hit a buffer stop (physics.bufferstops), of the track given if one is, and the
+    log tells how the first such hit came out: the outcome (held, damaged, rode_up, demolished, overrun), the speed it
+    hit at [km/h], how far the frame of the stop deformed and the stop slid [m], the peak force [kN] and the crush of
+    the end of the vehicle [m]."""
+    hits = [m for m in (BUFFERSTOP_LINE.search(line) for line in log.splitlines())
+            if m and re.fullmatch(vehicle, m.group(1)) and (track is None or m.group(2).lower() == track.lower())]
+    if not hits:
+        return False, f"no buffer stop hit of /{vehicle}/{'' if track is None else ' on ' + track} in the log"
+    m = hits[0]
+    speed, deformed, peak, slid, crushed = int(m.group(4)), float(m.group(6)), int(m.group(7)), float(m.group(8)), float(m.group(10))
+    detail = (f"{m.group(1)} hit the {m.group(3)} stop of {m.group(2)} at {speed} km/h: {m.group(5)}, stop deformed "
+              f"{deformed:.2f} m, peak {peak} kN, slid {slid:.2f} m, end crushed {crushed:.2f} m")
+    failed = []
+    if outcome is not None and m.group(5).replace(" ", "_") != outcome.replace(" ", "_"):
+        failed.append(f"wanted {outcome}")
+    for value, low, high, name in ((speed, min_speed, max_speed, "speed"), (deformed, min_deformed, max_deformed, "deformation"),
+                                   (slid, min_slid, max_slid, "slide"), (crushed, min_crushed, max_crushed, "crush"),
+                                   (peak, None, max_peak, "peak")):
+        if low is not None and value < low:
+            failed.append(f"{name} under {low}")
+        if high is not None and value > high:
+            failed.append(f"{name} over {high}")
+    return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
 
 
 # checks on the text of the run's log.txt rather than on the physicslog rows
+OVERLAP_LINE = re.compile(r"derailment: the bodies overlap by up to ([\d.]+) m(?: \((.*?)\))? over the last second, "
+                          r"([\d.]+) m now(, all at rest)?")
+
+
+def check_no_overlap(log, max_transient, max_at_rest):
+    """physics.derailment new: the bodies of the vehicles off the track (and of those near them) don't go into each
+    other: the log has the most they overlapped by every second; at most `max_transient` m at any time, and at most
+    `max_at_rest` m once all of them came to rest."""
+    lines = [m for m in (OVERLAP_LINE.search(line) for line in log.splitlines()) if m]
+    if not lines:
+        return False, "no line of the overlap of the bodies in the log"
+    worst = max(lines, key=lambda m: float(m.group(1)))
+    rest = next((m for m in reversed(lines) if m.group(4)), None)
+    detail = f"most {float(worst.group(1)):.2f} m" + (f" ({worst.group(2)})" if worst.group(2) else "")
+    if rest is None:
+        return False, detail + ", the vehicles never all came to rest"
+    detail += f", {float(rest.group(3)):.2f} m at rest"
+    failed = []
+    if float(worst.group(1)) > max_transient:
+        failed.append(f"over {max_transient} m on the way")
+    if float(rest.group(3)) > max_at_rest:
+        failed.append(f"over {max_at_rest} m at rest")
+    return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
+
+
 LOG_CHECKS = {
     "log_contains": check_log_contains,
     "log_lacks": check_log_lacks,
+    "no_overlap": check_no_overlap,
+    "bufferstop": check_bufferstop,
 }
 
 
@@ -948,6 +1085,81 @@ def check_moves(box, vehicle, min_speed, direction="front"):
     return True, f"{vehicle} runs {direction} end leading: {min_speed} km/h at t={first.time:.1f}s, up to {sign * fastest.speed:.1f} km/h"
 
 
+def check_leaves_track(box, vehicle, cause=None, min_offset=None, max_offset=None, min_distance=None, max_distance=None,
+                       lying=None):
+    """The vehicle leaves the track (physics.derailment new) and comes to rest off it: what derailed it, how far from
+    the axis of the track (either side) and how far it went on the ground, and whether it ends on its side."""
+    numbers = {name.lower(): number for number, name in box.vehicles.items()}
+    number = numbers.get(vehicle.lower())
+    if number is None:
+        return False, f"the black box has no vehicle {vehicle}"
+    records = [d for d in box.derailments if d.vehicle == number]
+    left = next((d for d in records if d.phase == 0), None)
+    if left is None:
+        return False, f"{vehicle} never left the track ({len(box.derailments)} derailment record(s) of others)"
+    rest = next((d for d in records if d.phase == 1 and d.time >= left.time), None)
+    detail = (f"{vehicle} left the track at t={left.time:.1f}s at {abs(left.speed):.0f} km/h "
+              f"({DERAILMENT_CAUSES.get(left.cause, left.cause)})")
+    if rest is None:
+        return False, detail + ", and never came to rest"
+    detail += (f", came to rest at t={rest.time:.1f}s {rest.travelled:.1f} m on, {rest.offset:+.1f} m from the axis of the "
+               f"track, roll {math.degrees(rest.roll):+.0f} deg{', on its side' if rest.lying else ''}")
+    failed = []
+    if cause is not None and DERAILMENT_CAUSES.get(left.cause) != cause:
+        failed.append(f"derailed by {DERAILMENT_CAUSES.get(left.cause, left.cause)}, wanted {cause}")
+    if min_offset is not None and abs(rest.offset) < min_offset:
+        failed.append(f"offset under {min_offset} m")
+    if max_offset is not None and abs(rest.offset) > max_offset:
+        failed.append(f"offset over {max_offset} m")
+    if min_distance is not None and rest.travelled < min_distance:
+        failed.append(f"went under {min_distance} m")
+    if max_distance is not None and rest.travelled > max_distance:
+        failed.append(f"went over {max_distance} m")
+    if lying is not None and rest.lying != lying:
+        failed.append("lying on its side" if rest.lying else "upright")
+    return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
+
+
+def check_consist_folds(box, vehicles, min_bend, min_folds=1, alternate=False, both_sides=False):
+    """The vehicles of a train (names, front to back, comma separated) left the track (physics.derailment new) and came
+    to rest folded up: at least `min_folds` of the bends between neighbours at rest (the angle between their headings,
+    either way along) are `min_bend` degrees or more; with `alternate` the bends of neighbouring joints turn opposite
+    ways, a zigzag; with `both_sides` some of them rest on one side of the track and some on the other."""
+    numbers = {name.lower(): number for number, name in box.vehicles.items()}
+    names = [name.strip() for name in vehicles.split(",") if name.strip()]
+    rests = []
+    for name in names:
+        number = numbers.get(name.lower())
+        rests.append(next((d for d in box.derailments if number is not None and d.vehicle == number and d.phase == 1), None))
+    if all(rest is None for rest in rests):
+        return False, f"none of {', '.join(names)} came to rest off the track"
+    bends = []
+    for first, second in zip(rests, rests[1:]):
+        if first is None or second is None:
+            bends.append(None)
+            continue
+        # either way along: a vehicle turned about in the train has its heading the other way
+        bends.append(math.degrees(math.remainder(math.remainder(second.heading - first.heading, 2 * math.pi), math.pi)))
+    folds = [bend for bend in bends if bend is not None and abs(bend) >= min_bend]
+    sides = {1 if rest.offset > 0 else -1 for rest in rests if rest is not None and abs(rest.offset) > 0.5}
+    detail = "at rest: " + "; ".join(
+        f"{name} " + ("on the track" if rest is None else
+                      f"{rest.travelled:.0f} m on, {rest.offset:+.1f} m, heading {math.degrees(rest.heading):+.0f} deg")
+        for name, rest in zip(names, rests))
+    detail += "; bends " + ", ".join("-" if bend is None else f"{bend:+.0f}" for bend in bends) + " deg"
+    failed = []
+    if len(folds) < min_folds:
+        failed.append(f"{len(folds)} bend(s) of {min_bend} deg or more, wanted {min_folds}")
+    if alternate:
+        pairs = [(a, b) for a, b in zip(bends, bends[1:]) if a is not None and b is not None
+                 and abs(a) >= min_bend and abs(b) >= min_bend]
+        if not pairs or any(a * b > 0 for a, b in pairs):
+            failed.append("the bends don't alternate")
+    if both_sides and len(sides) < 2:
+        failed.append("all on one side of the track")
+    return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
+
+
 def _along_track(track, x, z):
     """Where the point (x, z) lies by the track: its level distance [m] from the line of the track, and how far along
     the track [m] from its first point that nearest point of the line is."""
@@ -1041,16 +1253,17 @@ def _coupled_pairs(box, chosen, upto):
             if flags & COUPLING_COUPLER and vehicle in chosen and other in chosen}
 
 
-def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0):
+def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0, exclude=None):
     """Every vehicle whose name starts with `vehicles` stays on the line of a track in every state the black box has of
     it, and the vehicles coupled to each other stay on one way: the way along the tracks from one to the other is no
     more than `max_detour` [m] longer than the straight line between them. A vehicle thrown sideways has its middle off
     any track; one with its bogies on two tracks that part too, once they are apart; and a train whose vehicles went
     two ways at a switch runs on with two coupled vehicles on two tracks, side by side, with the way between them back
-    through the switch."""
+    through the switch. Vehicles whose name starts with `exclude` are left out (a coach running forked, say)."""
     if not box.tracks:
         return False, "the black box has no map of the tracks"
-    chosen = {number: name for number, name in box.vehicles.items() if name.lower().startswith(vehicles.lower())}
+    chosen = {number: name for number, name in box.vehicles.items() if name.lower().startswith(vehicles.lower())
+              and not (exclude and name.lower().startswith(exclude.lower()))}
     if not chosen:
         return False, f"the black box has no vehicle named {vehicles}..."
     network = _TrackMap(box.tracks)
@@ -1103,6 +1316,8 @@ def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0):
 
 # checks on the black box of the run rather than on the physicslog rows
 BLACKBOX_CHECKS = {
+    "leaves_track": check_leaves_track,
+    "consist_folds": check_consist_folds,
     "couples": check_couples,
     "parts": check_parts,
     "driver_changes": check_driver_changes,
@@ -1131,6 +1346,26 @@ def count_lines(path: Path) -> int:
         return 0
 
 
+# the simulator's verdict line: "test: <result> (exit code N) after T s of simulation time: <reason>", the reason
+# of a derailment "<vehicle> derailed (<cause>) on track <track> at <v> km/h"; a run that ended otherwise after a
+# train under test derailed has " [derailed: <the same>]" at its end (simulation/simulationtestrules.h)
+VERDICT_REASON = re.compile(r"^test: .*? \(exit code \d+\) after [\d.]+ s of simulation time: (.*)$")
+VERDICT_DERAILED = re.compile(r" \[derailed: (.*)\]$")
+
+
+def derailment_note(verdict: str, exit_code: int | None) -> str:
+    """What the summary says of a derailment of a train under test, from the verdict line; empty for none."""
+    if EXIT_RESULTS.get(exit_code) == "derailment":
+        reason = VERDICT_REASON.match(verdict)
+        return "derailment: " + (reason.group(1) if reason else verdict)
+    derailed = VERDICT_DERAILED.search(verdict)
+    return "derailed: " + derailed.group(1) if derailed else ""
+
+
+# notes for the summary of the cases run, by name: a derailment of the train under test
+NOTES: dict[str, str] = {}
+
+
 def describe_exit(code: int | None) -> str:
     if code is None:
         return "none, still running"
@@ -1138,15 +1373,20 @@ def describe_exit(code: int | None) -> str:
     return f"{code} ({name})" if name else f"{code} (0x{code & 0xFFFFFFFF:08X}, a crash?)"
 
 
+# wall-clock seconds of the simulator run of each case, for the summary
+WALL_TIMES: dict[str, float] = {}
+
+
 def load_case(name: str) -> dict:
     return json.loads((CASES_DIR / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool, say, seed: str | None = None) -> str:
+def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool, say, seed: str | None = None,
+             no_assets: bool = False) -> str:
     """Runs the case and returns PASS or FAIL; for a case marked `xfail` (a known, reported bug) XFAIL
     when it fails as expected, and XPASS when it passes, which means the mark has to go."""
     case = load_case(name)
-    ok = _run_case(name, case, exe, game_dir, timespeed, watch, say, seed)
+    ok = _run_case(name, case, exe, game_dir, timespeed, watch, say, seed, no_assets)
     if "xfail" not in case or watch:
         return "PASS" if ok else "FAIL"
     if ok:
@@ -1156,18 +1396,172 @@ def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool
     return "XFAIL"
 
 
+def expected_length(name: str) -> tuple[bool, float, float]:
+    """How long a case is likely to run, to start the long ones first with -j: a case marked slow is longer
+    than any other, then the longer simulator timeout, then the longer simulated duration."""
+    case = load_case(name)
+    return (bool(case.get("slow")), float(case.get("timeout", 600)), float(case.get("duration", 0)))
+
+
+# a slow case loads a whole scenery, up to 2.4 GB a simulator: with the default -j at most this many of them
+# run at once, so that the slow ones of a --slow run don't all start together and push a 16 GB machine into swap
+SLOW_AT_ONCE = 2
+
+
+def next_case(pending: list[str], slow: dict[str, bool], slow_running: int, slow_limit: int | None) -> str | None:
+    """The first pending case that may start now: one marked slow only while fewer than slow_limit of those run."""
+    for n in pending:
+        if not slow[n] or slow_limit is None or slow_running < slow_limit:
+            return n
+    return None
+
+
+def run_together(names: list[str], jobs: int, slow_limit: int | None, job):
+    """Runs the cases on `jobs` simulators at once, starting them in the given order, at most slow_limit of those
+    marked slow at a time (None: no limit). Yields what job() returns as each case is done."""
+    slow = {n: bool(load_case(n).get("slow")) for n in names}
+    pending = list(names)
+    running = {}
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        while pending or running:
+            while len(running) < jobs:
+                n = next_case(pending, slow, sum(slow[m] for m in running.values()), slow_limit)
+                if n is None:
+                    break
+                pending.remove(n)
+                print(f"started {n}", flush=True)
+                running[pool.submit(job, n)] = n
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for fut in done:
+                del running[fut]
+                yield fut.result()
+
+
 def exclusive_case(case: dict) -> bool:
     """A case on a mission of the base scenery with the physicslog on: it removes every physicslog written
     while it ran, those of other cases running at the time too, so it has to run alone."""
     return "vehicle" in case and case.get("physicslog", True)
 
 
+# ---------------------------------------------------------------- snapshot cases
+
+# how far the simulation continued from a snapshot may be from the one which ran on, by default; a case sets its own
+SNAPSHOT_TOLERANCES = {"position": 1.0, "speed": 1.0, "pipe": 0.1, "cylinder": 0.1}
+
+
+def check_snapshot_round_trip(first: Path, resaved: Path, allow: int = 0):
+    """A snapshot saved right after it was loaded holds what the loaded one held."""
+    different = snapshots.exact_differences(snapshots.load(first), snapshots.load(resaved))
+    shown = "; ".join(different[:6]) + (f"; ... ({len(different)} in all)" if len(different) > 6 else "")
+    if len(different) > allow:
+        return False, f"{len(different)} value(s) changed between loading and saving again: {shown}"
+    return True, "saved again right after loading it's the same" + (f", but for: {shown}" if different else "")
+
+
+def check_snapshot_continues(reference: Path, continued: Path, tolerances: dict):
+    """The simulation loaded from the snapshot is, at the later time, where the one which ran on is."""
+    result = snapshots.compare(snapshots.load(reference), snapshots.load(continued))
+    limits = {**SNAPSHOT_TOLERANCES, **tolerances}
+    problems = []
+    for what, measured, unit in (("position", result.position, "m"), ("speed", result.velocity * 3.6, "km/h"),
+                                 ("pipe", result.pipe, "bar"), ("cylinder", result.cylinder, "bar")):
+        if measured > limits[what]:
+            problems.append(f"{what} {measured:.3f} {unit} > {limits[what]}")
+    for what, items in (("vehicles in one only", result.missing), ("tracks", result.tracks), ("couplings", result.couplings),
+                        ("memcells", result.memcells), ("switches", result.switches), ("isolated", result.isolated),
+                        ("drivers", result.drivers)):
+        if len(items) > limits.get(what, 0):
+            problems.append(f"{what}: {', '.join(items[:4])}{' ...' if len(items) > 4 else ''}")
+    summary = (f"{result.vehicles} vehicles, position {result.position:.3f} m ({result.position_vehicle}), "
+               f"speed {result.velocity * 3.6:.3f} km/h, pipe {result.pipe:.3f} bar, cylinders {result.cylinder:.3f} bar, "
+               f"{len(result.memcells)} memcells, {len(result.switches)} switches, {len(result.isolated)} isolated sections, "
+               f"{len(result.couplings)} couplings, "
+               f"{len(result.drivers)} drivers, {len(result.events)} queued events differ")
+    if problems:
+        return False, summary + " -- " + "; ".join(problems)
+    return True, summary
+
+
+def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Path, say, seed: str | None) -> bool:
+    """A case with a "snapshot" section: the simulation runs to `until` taking a snapshot at `at` on the way, then
+    again from that snapshot to `until`; the two ends are compared, and so are the snapshot and itself saved again
+    right after loading."""
+    spec = case["snapshot"]
+    at, until = float(spec["at"]), float(spec["until"])
+    vehicle = case.get("vehicle", f"autotest_{name}")
+    scenery = build_scenery(case, game_dir, name, vehicle)
+    ini = out / "autotest.ini"
+    # nothing but the snapshots is written: no physicslogs, no models converted in the game dir
+    settings = ["convertmodels 0", *case.get("ini", []), *([f"randomseed {seed}"] if seed else [])]
+    ini.write_text(TEST_INI.format(timespeed=1.0, physicslog="no") + "".join(line + "\n" for line in settings),
+                   encoding="ascii")
+    physicslog = game_dir / "physicslog" / f"{vehicle}.dat"
+    files = {key: out / f"{key}.snapshot" for key in ("first", "reference", "resaved", "continued")}
+    runs = (
+        ("from the start", until + 1.0,
+         ("--snapshot-at", f"{at:g}", str(files["first"]), "--snapshot-at", f"{until:g}", str(files["reference"]))),
+        ("from the snapshot", until - at + 1.0,
+         ("--load-snapshot", str(files["first"]), "--snapshot-at", f"{at:g}", str(files["resaved"]),
+          "--snapshot-at", f"{until:g}", str(files["continued"]))),
+    )
+    expect = case.get("expect", "timeout")
+    ok = True
+    for index, (label, duration, extra) in enumerate(runs, 1):
+        result = run_simulator(exe, game_dir, scenery, ini, physicslog, duration, float(case.get("timeout", 600)),
+                               False, say, expect_rows=False, extra_args=extra)
+        for kind, path in result.logs.items():
+            shutil.move(path, out / f"{kind}_{index}.txt")
+        if result.blackbox:
+            result.blackbox.unlink(missing_ok=True)
+        got = EXIT_RESULTS.get(result.exit_code) if result.exit_code is not None else None
+        passed = got == expect and not result.failure
+        say(f"  {'PASS' if passed else 'FAIL'}  run {label}: {result.wall_seconds:.0f}s wall, exit code "
+            f"{describe_exit(result.exit_code)}, expected {expect}. {result.verdict or result.failure}")
+        if got in (None, "error") or result.failure:
+            scenery_cache(game_dir, name).unlink(missing_ok=True)
+        if not passed:
+            return False
+    if any(line.split()[:2] == ["file.binary.terrain", "no"] for line in case.get("ini", [])):
+        scenery_cache(game_dir, name).unlink(missing_ok=True)
+
+    missing = [key for key, path in files.items() if not path.exists()]
+    if missing:
+        say(f"  FAIL  snapshot(s) not written: {', '.join(missing)}")
+        return False
+    checks = (
+        ("snapshot_round_trip", lambda: check_snapshot_round_trip(files["first"], files["resaved"],
+                                                                  int(spec.get("round_trip_differences", 0)))),
+        ("snapshot_continues", lambda: check_snapshot_continues(files["reference"], files["continued"],
+                                                                spec.get("tolerances", {}))),
+    )
+    for kind, check in checks:
+        try:
+            passed, detail = check()
+        except ValueError as error:
+            passed, detail = False, str(error)
+        say(f"  {'PASS' if passed else 'FAIL'}  {kind}: {detail}")
+        ok &= passed
+    log = read_text(out / "log_2.txt")
+    for check in case.get("checks", []):
+        if check["type"] not in LOG_CHECKS:
+            sys.exit(f"{name}: a snapshot case can have log checks only ({', '.join(LOG_CHECKS)}), on its second run")
+        params = {k: v for k, v in check.items() if k != "type"}
+        passed, detail = LOG_CHECKS[check["type"]](log, **params) if log.strip() else (False, "log_2.txt is missing or empty")
+        say(f"  {'PASS' if passed else 'FAIL'}  {check['type']}: {detail}")
+        ok &= passed
+    return ok
+
+
 def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float, watch: bool, say,
-              seed: str | None = None) -> bool:
+              seed: str | None = None, no_assets: bool = False) -> bool:
     say(f"\n=== {name}: {case.get('description', '')}")
     out = OUT_DIR / name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    if "snapshot" in case:
+        if watch:
+            sys.exit(f"{name}: a snapshot case can't run with --watch")
+        return _run_snapshot_case(name, case, exe, game_dir, out, say, seed)
 
     # the lead vehicle is named after the case, so parallel runs never share a physicslog. a case on a
     # mission of the base scenery (strip_trainsets false) names one of the scenery's own vehicles instead
@@ -1202,7 +1596,8 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
         scenery = build_scenery(case, game_dir, name, vehicle)
         result = run_simulator(exe, game_dir, scenery, ini, physicslog,
                                duration, float(case.get("timeout", 600)), watch, say,
-                               expect_rows=with_physicslog and not own_vehicle)
+                               expect_rows=with_physicslog and not own_vehicle, no_assets=no_assets)
+        WALL_TIMES[name] = result.wall_seconds
     finally:
         # the case's own files go from the game dir also when the run is broken off (ctrl+c)
         timetable_path(game_dir, name).unlink(missing_ok=True)
@@ -1244,6 +1639,9 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
     else:
         if result.verdict:
             say(f"  {result.verdict}")
+        note = derailment_note(result.verdict, result.exit_code)
+        if note:
+            NOTES[name] = note
         got = EXIT_RESULTS.get(result.exit_code) if result.exit_code is not None else None
         if got == "timeout" and "of real time" in result.verdict:
             got = WALL_TIMEOUT
@@ -1310,13 +1708,32 @@ def main() -> int:
                          "closed after the case's duration; the exit code isn't checked")
     ap.add_argument("--timespeed", type=float, default=1.0,
                     help="with --watch: simulation time multiplier, the simulator offers 1, 5, 20 and 60 (default 1)")
-    ap.add_argument("-j", "--jobs", type=int, default=1,
-                    help="cases run at once, each in a simulator of its own (default 1)")
+    ap.add_argument("-j", "--jobs", type=int, default=None,
+                    help="cases run at once, each in a simulator of its own (default: half the logical CPUs, "
+                         f"about the physical cores, with at most {SLOW_AT_ONCE} cases marked slow at once; "
+                         "1 with --watch)")
     ap.add_argument("--seed", help="seed of the simulator's random numbers for this run (randomseed), a number or a "
                                    "word; the default is the fixed one of the test mode. For bugs that show up only sometimes")
     ap.add_argument("--slow", action="store_true",
                     help="with no cases named: run the ones marked slow too (they are skipped otherwise)")
+    ap.add_argument("--no-assets", action="store_true",
+                    help="run the simulator without models, textures and sounds (--test-no-assets): the models are "
+                         "read for the layout of their parts only and there is no terrain. With no cases named, "
+                         "the cases marked needs_models are skipped")
     args = ap.parse_args()
+    if args.no_assets and args.watch:
+        sys.exit("--no-assets is a switch of the test mode, it can't go with --watch")
+    # a case description may hold characters the console's code page lacks (², ‰), which would stop the run
+    # with UnicodeEncodeError when the output goes to a file or a pipe
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    # with -j given the user chose how many simulators fit in memory, so the slow cases aren't limited then
+    slow_limit = SLOW_AT_ONCE if args.jobs is None else None
+    if args.jobs is None:
+        # one simulator per physical core was the fastest on 6 cores / 12 threads: 86 cases took 73 s with
+        # -j 6 against 89 s with -j 4 and 88 s with -j 8. --watch opens a window per case, so one at a time
+        args.jobs = 1 if args.watch else max(1, (os.cpu_count() or 2) // 2)
 
     if not args.game_dir:
         sys.exit("pass --game-dir or set EU07_GAME_DIR")
@@ -1334,6 +1751,14 @@ def main() -> int:
         if slow:
             names = [n for n in names if n not in slow]
             print(f"skipped {len(slow)} slow case(s), run them by name or with --slow: {', '.join(slow)}")
+    # a case which needs what the simulator leaves out without the assets (the terrain under a derailed train, say)
+    # can't pass with --no-assets; it runs when named
+    if args.no_assets and not args.cases:
+        needing = [n for n in names if load_case(n).get("needs_models")]
+        if needing:
+            names = [n for n in names if n not in needing]
+            print(f"skipped {len(needing)} case(s) marked needs_models, which can't run with --no-assets: "
+                  f"{', '.join(needing)}")
 
     started = time.monotonic()
     results = {}
@@ -1341,12 +1766,14 @@ def main() -> int:
         def say(line, progress=False):
             print(line, flush=True)
         for n in names:
-            results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed)
+            results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed, args.no_assets)
     else:
         # a case on a mission of the base scenery removes the physicslogs written while it ran, so it runs
         # alone, after the others
         alone = [n for n in names if exclusive_case(load_case(n))]
-        together = [n for n in names if n not in alone]
+        # the longest first: a mission marked slow takes up to 25 minutes, and started last among the short
+        # cases it would run on alone long after they are done. sorted() keeps the name order among equals
+        together = sorted((n for n in names if n not in alone), key=expected_length, reverse=True)
         if alone:
             print(f"run alone after the others, they clear the physicslogs of the game dir: {', '.join(alone)}")
         # each case prints its block when it is done, so parallel output does not interleave
@@ -1355,22 +1782,21 @@ def main() -> int:
             def say(line, progress=False):
                 if not progress:
                     lines.append(line)
-            status = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed)
+            status = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed, args.no_assets)
             return n, status, lines
-        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            for n in together:
-                print(f"started {n}", flush=True)
-            for fut in as_completed([pool.submit(job, n) for n in together]):
-                n, status, lines = fut.result()
-                print("\n".join(lines), flush=True)
-                results[n] = status
+        if slow_limit is not None and sum(bool(load_case(n).get("slow")) for n in together) > slow_limit:
+            print(f"at most {slow_limit} slow cases at once, each takes up to 2.4 GB (pass -j to lift the limit)")
+        for n, status, lines in run_together(together, args.jobs, slow_limit, job):
+            print("\n".join(lines), flush=True)
+            results[n] = status
         for n in alone:
             results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch,
-                                  lambda line, progress=False: print(line, flush=True), args.seed)
+                                  lambda line, progress=False: print(line, flush=True), args.seed, args.no_assets)
 
     print(f"\n=== summary ({time.monotonic() - started:.0f}s)")
     for n in names:
-        print(f"  {results[n]:5}  {n}")
+        wall = f"{WALL_TIMES[n]:5.0f}s" if n in WALL_TIMES else "     -"
+        print(f"  {results[n]:5}  {wall}  {n}" + (f"  ({NOTES[n]})" if n in NOTES else ""))
     # a known failure keeps the suite green; one that stopped failing doesn't, so that its mark gets removed
     return 0 if all(status in ("PASS", "XFAIL") for status in results.values()) else 1
 

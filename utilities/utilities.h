@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parser.h"
 
+#include <optional>
+
 /*rozne takie duperele do operacji na stringach w paszczalu, pewnie w delfi sa lepsze*/
 /*konwersja zmiennych na stringi, funkcje matematyczne, logiczne, lancuchowe, I/O etc*/
 
@@ -25,7 +27,16 @@ template <typename T> constexpr T sq(T v)
 	return v * v;
 }
 
-// returns the per-user config path for `filename` (platform-specific dir),
+// a base folder of the XDG base directory spec, of the values of its variable (XDG_CONFIG_HOME, XDG_CACHE_HOME) and
+// of HOME, either of them null when not set: the variable when it holds an absolute path, else `Fallback` (.config,
+// .cache) in the home folder, else an empty path. what Linux uses; apart from the environment, so tests can call it
+std::filesystem::path xdg_base_directory(char const *Variable, char const *Home, char const *Fallback);
+// the folder of the settings on Linux, of the values of XDG_CONFIG_HOME and HOME: MaSzyna in the base folder of the
+// settings, but ~/.config/MaSzyna, where the releases which didn't read XDG_CONFIG_HOME kept them, while it exists and
+// the new one doesn't, so the settings already there keep working. an empty path as xdg_base_directory
+std::filesystem::path xdg_config_folder(char const *Variable, char const *Home);
+// returns the per-user config path for `filename` (platform-specific dir: %APPDATA%\MaSzyna,
+// ~/Library/Application Support/MaSzyna, $XDG_CONFIG_HOME/MaSzyna or ~/.config/MaSzyna),
 // or an empty path if the home/appdata env var is unavailable
 std::filesystem::path user_config_path(const std::string &filename);
 // the per-user path for `filename` among the files kept only to be fetched again faster, which don't roam with the profile:
@@ -70,17 +81,31 @@ double Random(double a, double b);
 // picks what one machine shows (the trivia of the loading screen), and a draw from the engine of the run's seed would
 // put that engine out of step with the other machines of a network session
 int RandomInt(int min, int max);
+// the engine Random() draws from in the calling thread, in place of Global.random_engine, or none for that one again. the threads
+// of worker_pool have engines of their own: the one of the simulation can't be shared between threads
+void set_thread_random_engine(std::mt19937 *Engine); // NOSONAR: randomness of the simulation, not of anything security-relevant
+// the engine set for the calling thread by set_thread_random_engine(), or none
+std::mt19937 *thread_random_engine(); // NOSONAR: randomness of the simulation, not of anything security-relevant
+// a test run without the assets (test.noassets) has the vehicles and the events draw from engines of their own, so that what one
+// draws doesn't depend on what else the scenery has (the road vehicles). the seeds are made of the run's seed, the frame and the
+// part of the frame drawn in (Phase), and of the name of the one drawing
+std::uint32_t own_draw_seed(std::uint64_t Frame, std::uint32_t Phase);
+std::uint32_t own_draw_key(std::string_view Name);
 
 /// @author lxvia
 /// @brief Returns a random seed from the system's entropy source, if available. Otherwise, falls back to a clock-based seed.
 /// @return A random seed as 64 bit unsigned integer
 std::uint64_t true_random_seed();
 
-// The seed a word stands for. A number is taken as it is written; anything else is
+// The seed a word stands for. A number is taken as it is written - the whole text, so
+// "4242abc" is a word, not 4242 - and 0 is a seed like any other; anything else is
 // hashed the way Java's String.hashCode does it, so the same word gives the same
 // world on every platform and every build - which is the whole point of telling
 // somebody a seed.
 std::uint32_t seed_of(std::string const &Text);
+// the seed a text of the settings (randomseed) or of the command line (-seed) gives: none for
+// an empty text, else seed_of() it, 0 included
+std::optional<std::uint32_t> seed_given(std::string const &Text);
 
 std::string generate_uuid_v4();
 double LocalRandom(double a, double b);
@@ -173,16 +198,18 @@ void win1250_to_ascii(std::string &Input);
 // TODO: unify with win1250_to_ascii()
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces = false);
 
+// windows-1250 (ansi) text as utf-8: every character of the code page, the five bytes it has none for as question marks
 std::string win1250_to_utf8(const std::string &input);
-// counterpart of win1250_to_utf8(): the polish letters, the other characters outside of ascii as question marks
+// counterpart of win1250_to_utf8(): utf-8 text as windows-1250. a character the code page doesn't have, or a malformed
+// sequence (skipped by the length its first byte tells), becomes a question mark
 std::string utf8_to_win1250(std::string const &Text);
 // decodes utf-8 encoded text into unicode code points. returns false if the text isn't valid utf-8
 bool utf8_to_utf32(std::string const &Text, std::u32string &Output);
 // decodes windows-1250 (ansi) encoded text into unicode code points
 void win1250_to_utf32(std::string const &Text, std::u32string &Output);
 // a text of the data files as utf-8, for the user interface. the files are in windows-1250, some of the newer ones in
-// utf-8: a text which is valid utf-8 stays as it is, any other is read as windows-1250, every letter of the code page
-// (not only the polish ones win1250_to_utf8() knows) turned into utf-8
+// utf-8: a text which is valid utf-8 stays as it is, any other is read as windows-1250 and turned into utf-8 with
+// win1250_to_utf8()
 std::string data_text_to_utf8(std::string const &Text);
 // the same for a name (of a station, a train, an event, a node, a file) shown in a line of the user interface: what
 // Bezogonkow() is for, but the letters keep their marks. control characters become spaces and, when asked, underscores too
@@ -238,11 +265,34 @@ template <typename Type_> bool extract_value(Type_ &Variable, std::string const 
 template <> bool extract_value(bool &Variable, std::string const &Key, std::string const &Input, std::string const &Default);
 
 bool FileExists(std::string const &Filename);
+// what the scenery loading of a test run reads of the disk, kept until the loading ends: the files the parser reads (the
+// templates, the .fiz and .mmd files of the vehicles, read again for each use) and whether the files looked for exist (the sounds
+// of each vehicle looked for in its folder, then among the common ones, in five formats). nothing writes the files a test run
+// reads while it loads, and opening a file took ~1 ms here; outside a test run the editor and the conversion of the models do
+namespace load_cache {
+// starts keeping (true) or forgets all and stops (false)
+void enable(bool Enable);
+bool enabled();
+// the content of the file, if it was read
+std::shared_ptr<std::string const> file(std::string const &Name);
+void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content);
+// whether the file exists, if it was looked for
+std::optional<bool> exists(std::string const &Name);
+void keep_exists(std::string const &Name, bool Exists);
+} // namespace load_cache
 // the file as it's named on the disk when only the case of its name or of its folders differs, as in the sceneries made on Windows;
-// empty when there's none. on Windows, finding the names in any case itself, the file given or none
+// empty when there's none. on Windows, finding the names in any case itself, the file given or none. a file found only in another
+// case is counted, and written to the log once with logs.filecase in eu07.ini
 std::string FileCased(std::filesystem::path const &Filename);
 // the file to open: as it's named on the disk, the name given when there's none
 std::string FileOnDisk(std::string const &Filename);
+// the file to write: as it's named on the disk when it's there in any case, otherwise a new file of the name given in the folders
+// as they're named on the disk, those missing in any case named as given, to be made
+std::string FileOnDiskToWrite(std::string const &Filename);
+// how many names asked for so far were found on the disk only in another case; none on Windows
+std::size_t FilesInAnotherCase();
+// one line with that count in the log, none when it's 0
+void LogFilesInAnotherCase();
 // the name (relative to the folder, without extension) as it's named on the disk with the first of the extensions it has a file with,
 // found in any case; the name given when there's none
 std::string FileStemOnDisk(std::string const &Folder, std::string const &Name, std::vector<std::string> const &Extensions);

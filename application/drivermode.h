@@ -1,4 +1,4 @@
-/*
+﻿/*
 This Source Code Form is subject to the
 terms of the Mozilla Public License, v.
 2.0. If a copy of the MPL was not
@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "vehicle/Camera.h"
 #include "application/consistviews.h"
+#include "audio/railsinging.h"
 #include "utilities/Classes.h"
 #ifdef WITH_UART
 #include "utilities/uart.h"
@@ -48,8 +49,17 @@ public:
 	void on_window_resize( int w, int h ) override { ; }
     void on_event_poll() override;
     bool is_command_processor() const override;
+    void begin_render() override;
+    void end_render() override;
 
 private:
+    void update_simulation(double deltatime);
+    void update_simulation_fixed(double Deltatime);
+    // physics.fixedstep in this session
+    static bool fixed_step_on();
+    // the smoke and the other particles
+    void update_particles();
+
 // types
     enum view {
         consistfront,
@@ -96,6 +106,9 @@ private:
     };
 
 // methods
+    // the editor opened over this mode. push_mode() doesn't call exit() of the mode it covers, so the singing of the rails is
+    // stopped here: its loops would go on playing in the editor, and the scenery may change there
+    void push_editor();
     void update_camera( const double Deltatime );
     double shake_fraction() const;
     // handles vehicle change flag
@@ -109,6 +122,8 @@ private:
     // places the camera of the view of consist_views for the frame
     void update_consist_view( double const Deltatime );
 	void set_picking( bool const Picking );
+	// the free camera moved to Location, out of the cab if it was in it, looking the way it did
+	void teleport_camera( glm::dvec3 const &Location );
 
 // members
     drivermode_input m_input;
@@ -118,8 +133,6 @@ private:
     int m_externalviewmode { view::consistfront }; // selected external view mode
 	bool m_externalview { true };
     std::array<view_config, view::count_> m_externalviewconfigs;
-    bool m_free_camera_move_active { false };
-    glm::dvec3 m_free_camera_move_target{};
     consist_views m_consistviews; // the orbit, shunting, coupling and trackside views
     TDynamicObject *pDynamicNearest { nullptr }; // vehicle nearest to the active camera. TODO: move to camera
     double fTime50Hz { 0.0 }; // bufor czasu dla komunikacji z PoKeys
@@ -128,7 +141,10 @@ private:
     double m_primaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for core fixed step routines
     double m_secondaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for less important fixed step routines
     int iPause { 0 }; // wykrywanie zmian w zapauzowaniu
+    double m_fixedstepaccumulator { 0.0 }; // with physics.fixedstep: the simulation time not yet taken by a step of the physics
+    double m_drawnleftover { 0.0 }; // with physics.fixedstep: the accumulator as of the moment the frame is drawn, see fixed_step::drawn_leftover()
 	command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
+    audio::rail_singing_effect m_railsinging; // the rail by the listener hissing with the trains coming along it
 };

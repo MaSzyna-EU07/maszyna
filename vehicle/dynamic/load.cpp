@@ -1,0 +1,309 @@
+﻿/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+/*
+    MaSzyna EU07 locomotive simulator
+    Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
+
+*/
+
+// the load of a vehicle, its exchange at the stops, how it shows
+
+#include "stdafx.h"
+#include "vehicle/DynObj.h"
+#include "physics/vehicle.h"
+#include "vehicle/lightsprogrammer.h"
+#include "simulation/simulation.h"
+#include "simulation/blackboxrecorder.h"
+#include "rendering/lightarray.h"
+#include "vehicle/Camera.h"
+#include "vehicle/Train.h"
+#include "vehicle/odometer.h"
+#include "vehicle/pulleemode.h"
+#include "vehicle/Driver.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <format>
+#include <random>
+#include <iterator>
+#include <numbers>
+#include <optional>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+#include "utilities/Globals.h"
+#include "utilities/Timer.h"
+#include "utilities/workerpool.h"
+#include "utilities/Logs.h"
+#include "utilities/glmHelpers.h"
+#include "Console.h"
+#include "world/Traction.h"
+#include "audio/sound.h"
+#include "model/MdlMngr.h"
+#include "model/Model3d.h"
+#include "vehicle/doorwings.h"
+#include "rendering/renderer.h"
+#include "editor/editorTerrainStreamer.hpp"
+#include "application/uitranscripts.h"
+#include "input/messaging.h"
+#include "application/application.h"
+#include "vehicle/Driver.h"
+#include "vehicle/dynamic/internal.h"
+
+
+// initiates load change by specified amounts, with a platform on specified side
+void TDynamicObject::LoadExchange( int const Disembark, int const Embark, int const Platforms ) {
+    if( Platforms == 0 ) { return; } // edge case, if there's no accessible platforms discard the request
+
+    m_exchange.unload_count += Disembark;
+    m_exchange.load_count += Embark;
+    m_exchange.platforms = Platforms;
+    m_exchange.time = 0.0;
+}
+
+// calculates time needed to complete current load change
+float TDynamicObject::LoadExchangeTime( int const Platforms ) {
+
+    m_exchange.platforms = Platforms;
+    return LoadExchangeTime();
+}
+
+float TDynamicObject::LoadExchangeTime() const {
+
+    if( m_exchange.unload_count < 0.01 && m_exchange.load_count < 0.01 ) { return 0.f; }
+
+    auto const baseexchangetime { m_exchange.unload_count / physics->UnLoadSpeed + m_exchange.load_count / physics->LoadSpeed };
+    auto const nominalexchangespeedfactor { ( m_exchange.platforms == 3 ? 2.f : 1.f ) };
+    auto const actualexchangespeedfactor { LoadExchangeSpeed() };
+
+    return baseexchangetime / ( actualexchangespeedfactor > 0.f ? actualexchangespeedfactor : nominalexchangespeedfactor );
+}
+
+// calculates current load exchange rate
+float TDynamicObject::LoadExchangeSpeed() const {
+    // platforms (1:left, 2:right, 3:both)
+    // with exchange performed on both sides waiting times are halved
+    auto exchangespeedfactor { 0.f };
+    auto const lewe { DirectionGet() > 0 ? 1 : 2 };
+    auto const prawe { 3 - lewe };
+    if( m_exchange.platforms & lewe ) {
+        exchangespeedfactor += physics->Doors.instances[VehicleSide::left].is_open ? 1.f : 0.f;
+    }
+    if( m_exchange.platforms & prawe ) {
+        exchangespeedfactor += physics->Doors.instances[VehicleSide::right].is_open ? 1.f : 0.f;
+    }
+
+    return exchangespeedfactor;
+}
+
+namespace {
+
+// the exchange isn't performed at optimal rate, or at all. try to open viable vehicle doors to speed it up
+void
+openDoorsForExchange( physics::Vehicle &vehicle, TDynamicObject::exchange_data const &exchange, int const direction ) {
+
+    using enum VehicleSide;
+    auto const lewe { direction > 0 ? 1 : 2 };
+    auto const prawe { 3 - lewe };
+    if( exchange.platforms & lewe
+     && false == (vehicle.Doors.instances[left].is_open || vehicle.Doors.instances[left].is_opening) ) {
+        // try to open left door
+        vehicle.OperateDoors( left, true, range_t::local );
+    }
+    if( exchange.platforms & prawe
+     && false == (vehicle.Doors.instances[right].is_open || vehicle.Doors.instances[right].is_opening) ) {
+        // try to open right door
+        vehicle.OperateDoors( right, true, range_t::local );
+    }
+}
+
+// the load taken off and then put on the vehicle, a step for each whole second of the exchange
+void
+exchangeLoad( TDynamicObject &vehicle, TDynamicObject::exchange_data &exchange, float const exchangespeed ) {
+
+    while( exchange.unload_count > 0.01
+        && exchange.time >= 1.0 ) {
+
+        exchange.time -= 1.0;
+        auto const exchangesize = std::min( exchange.unload_count, vehicle.physics->UnLoadSpeed * exchangespeed );
+        exchange.unload_count -= exchangesize;
+        vehicle.physics->UnloadStep( exchangesize );
+        vehicle.update_load_visibility();
+    }
+    if( exchange.unload_count < 0.01 ) {
+        // finish any potential unloading operation before adding new load
+        // don't load more than can fit
+        exchange.load_count = std::min( exchange.load_count, vehicle.physics->MaxLoad() - vehicle.physics->LoadAmount() );
+        while( exchange.load_count > 0.01
+            && exchange.time >= 1.0 ) {
+
+            exchange.time -= 1.0;
+            auto const exchangesize = std::min( exchange.load_count, vehicle.physics->LoadSpeed * exchangespeed );
+            exchange.load_count -= exchangesize;
+            vehicle.physics->LoadStep( exchangesize );
+            vehicle.update_load_visibility();
+        }
+    }
+}
+
+// if the exchange is completed (or canceled) close the door, if applicable
+void
+closeDoorsAfterExchange( physics::Vehicle &vehicle ) {
+
+    if( ( vehicle.Doors.close_control == control_t::passenger
+       || vehicle.Doors.close_control == control_t::mixed )
+     && ( vehicle.Vel > 2.0
+       || Random() < (
+              // remotely controlled door are more likely to be left open
+              vehicle.Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) ) {
+
+        vehicle.OperateDoors( VehicleSide::left, false, range_t::local );
+        vehicle.OperateDoors( VehicleSide::right, false, range_t::local );
+    }
+}
+
+} // namespace
+
+// update state of load exchange operation
+void TDynamicObject::update_exchange( double const Deltatime ) {
+
+    // TODO: move offset calculation after initial check, when the loading system is all unified
+    update_load_offset();
+
+    if( m_exchange.unload_count < 0.01 && m_exchange.load_count < 0.01 ) { return; }
+
+    if( physics->Vel < 2.0 ) {
+
+        auto const exchangespeed { LoadExchangeSpeed() };
+
+        if( exchangespeed < ( m_exchange.platforms == 3 ? 2.f : 1.f ) ) {
+            openDoorsForExchange( *physics, m_exchange, DirectionGet() );
+        }
+
+        if( exchangespeed > 0.f ) {
+
+            m_exchange.time += Deltatime;
+            exchangeLoad( *this, m_exchange, exchangespeed );
+        }
+    }
+
+    if( physics->Vel > 2.0 ) {
+        // if the vehicle moves too fast cancel the exchange
+        m_exchange.unload_count = 0;
+        m_exchange.load_count = 0;
+    }
+
+    if( m_exchange.unload_count < 0.01
+     && m_exchange.load_count < 0.01 ) {
+
+        physics->FinishLoadExchange();
+        closeDoorsAfterExchange( *physics );
+        // if the vehicle was emptied potentially switch load visualization model
+        if( physics->LoadAmount() == 0 ) {
+            physics->AssignLoad( "" );
+        }
+    }
+}
+
+void TDynamicObject::LoadUpdate() {
+
+    physics->AcknowledgeLoadExchange(); // po zakończeniu będzie równe zero
+    // przeładowanie modelu ładunku
+    // whether we succeed or not don't try more than once
+    if( physics->TakeLoadTypeChange() ) {
+        // bieżąca ścieżka do tekstur to dynamic/...
+        Global.asCurrentTexturePath = asBaseDir;
+        mdLoad = LoadMMediaFile_mdload( physics->LoadType.name );
+        // TODO: discern from vehicle component which merely uses vehicle directory and has no animations, so it can be initialized outright
+        // and actual vehicles which get their initialization after their animations are set up
+        if( mdLoad != nullptr ) {
+            mdLoad->Init();
+        }
+        // update bindings between lowpoly sections and potential load chunks placed inside them
+        update_load_sections();
+        // z powrotem defaultowa sciezka do tekstur
+        Global.asCurrentTexturePath = std::string( paths::textures );
+    }
+}
+
+void
+TDynamicObject::update_load_sections() {
+
+    SectionLoadOrder.clear();
+
+    for( auto &section : Sections ) {
+
+        section.load = GetSubmodelFromName( mdLoad,  section.compartment->pName );
+
+        if( section.load != nullptr ) {
+            // create entry for each load model chunk assigned to the section
+            // TBD, TODO: store also pointer to chunk submodel and control its visibility more directly, instead of per-section visibility flag?
+            auto loadchunkcount { section.load->count_children() };
+            while( loadchunkcount-- ) {
+                SectionLoadOrder.push_back( &section );
+            }
+            // HACK: disable automatic self-illumination threshold, at least until 3d model update
+            if( physics->CompartmentLights.start_type == start_t::manual ) {
+                section.load->SetSelfIllum( 2.0f, true, false );
+            }
+        }
+    }
+    shuffle_load_order();
+}
+
+void
+TDynamicObject::update_load_visibility() {
+    // start with clean load chunk visibility slate
+    for( auto &section : Sections ) {
+        section.load_chunks_visible = 0;
+    }
+    // each entry in load order sequence matches a single chunk of the section it points to
+    // the length of load order sequence matches total number of load chunks
+    auto const loadpercentage { (
+        physics->MaxLoad() == 0.f ?
+            0.0 :
+            physics->LoadAmount() / physics->MaxLoad() ) };
+    auto visiblechunkcount { (
+        SectionLoadOrder.empty() ?
+            0 :
+            static_cast<int>( std::ceil( loadpercentage * SectionLoadOrder.size() - 0.001f ) ) ) };
+    for( auto *section : SectionLoadOrder ) {
+        if( visiblechunkcount == 0 ) { break; }
+        section->load_chunks_visible++;
+        --visiblechunkcount;
+    }
+}
+
+void
+TDynamicObject::update_load_offset() {
+
+    if( physics->LoadType.offset_min == 0.f ) { return; }
+
+    auto const loadpercentage { (
+        physics->MaxLoad() == 0.f ?
+            0.0 :
+            100.0 * physics->LoadAmount() / physics->MaxLoad() ) };
+
+    LoadOffset = std::lerp( physics->LoadType.offset_min, 0.f, safe_clamp( 0.0, 1.0, loadpercentage * 0.01 ) );
+}
+
+void
+TDynamicObject::shuffle_load_order() {
+
+    // order of visible load chunks, nothing security related -- see the engines in Globals.h
+    std::shuffle( std::begin( SectionLoadOrder ), std::end( SectionLoadOrder ), Global.random_engine ); // NOSONAR
+    // shift chunks assigned to corridors to the end of the list, so they show up last
+    std::stable_partition(
+        std::begin( SectionLoadOrder ), std::end( SectionLoadOrder ),
+        []( vehicle_section const *section ) {
+            return section->compartment->pName.find("compartment") == 0 || section->compartment->pName.find("przedzial") == 0; } );
+    // NOTE: potentially we're left with a mix of corridor and external section loads
+    // but that's not necessarily a wrong outcome, so we leave it this way for the time being
+}

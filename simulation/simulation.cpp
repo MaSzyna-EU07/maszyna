@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "simulation/blackboxrecorder.h"
+#include "physics/bufferstop.h"
 
 #include "utilities/Globals.h"
 #include "world/Event.h"
@@ -21,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/powerline_node.h"
+#include "world/powerline_pole.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "audio/sound.h"
@@ -34,7 +38,13 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "vehicle/Driver.h"
+#include "world/catenary_scene.h"
+#include "physics/vehicle.h"
+
+#include <format>
+#include <utility>
 
 namespace simulation {
 
@@ -46,6 +56,8 @@ road_table Roads;
 sweep_table Sweeps;
 junction_table Junctions;
 roadpoint_table Roadpoints;
+powerline_table PowerLines;
+powerpole_table PowerPoles;
 traction_table Traction;
 powergridsource_table Powergrid;
 instance_table Instances;
@@ -111,8 +123,87 @@ state_manager::init_scripting_interface() {
         simulation::Memory.insert( memorycell );
         simulation::Region->insert( memorycell );
     }
+    {
+        // the weather as a report: text a weather report (METAR) or entries of the weather section, value1 the time of the
+        // change in seconds. holds the report of the weather it goes to
+        auto *memorycell = new TMemCell( {
+            0, -1,
+            "__simulation.metar",
+            "memcell" } );
+        simulation::Memory.insert( memorycell );
+        simulation::Region->insert( memorycell );
+    }
     // the cell a test scenery reports its result to
     simulation::test().init_result_cell();
+}
+
+namespace {
+
+// the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
+// for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
+void tellDerailment( std::string const &Name, std::string const &Text, derailment::notice const &Notice, TDynamicObject const &Vehicle ) {
+
+    if( auto *cell { Memory.find( Name ) } ) {
+        cell->UpdateValues(
+            Text,
+            Notice.velocity,
+            static_cast<double>( static_cast<int>( Notice.why ) ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( Name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
+}
+
+} // namespace
+
+void
+state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) {
+
+    WriteLog( "derailment: " + derailment::describe( Notice ) );
+    auto const text { derailment::cell_text( Notice ) };
+    tellDerailment( std::string( derailment_name ), text, Notice, Vehicle );
+    tellDerailment( derailment::derailed_name( Vehicle.name() ), text, Notice, Vehicle );
+    Blackbox.derailed( &Vehicle, Notice );
+    test().vehicle_derailed( Vehicle, Notice );
+}
+
+void
+state_manager::report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice ) {
+
+    auto const text { bufferstop::cell_text( Notice ) };
+    auto const velocity { Notice.velocity };
+    auto const result { static_cast<double>( static_cast<int>( Notice.result ) ) };
+    auto const tell { [ &text, velocity, result, &Vehicle ]( std::string const &Name ) {
+        if( auto *cell { Memory.find( Name ) } ) {
+            cell->UpdateValues(
+                text,
+                velocity,
+                result,
+                basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+        }
+        if( auto *launched { Events.FindEvent( Name ) } ) {
+            Events.AddToQuery( launched, &Vehicle );
+        }
+    } };
+    tell( std::string( bufferstop_name ) );
+    tell( bufferstop::cell_name( Notice.track ) );
+}
+
+void
+state_manager::report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double const Speed ) {
+
+    auto const name { std::string( run_through_name ) };
+    if( auto *cell { Memory.find( name ) } ) {
+        cell->UpdateValues(
+            ( Switch.name().empty() ? std::string( "none" ) : Switch.name() ) + " " + Vehicle.name(),
+            Speed,
+            static_cast<double>( Switch.SwitchExtension != nullptr ? Switch.SwitchExtension->CurrentIndex : 0 ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
 }
 
 // legacy method, calculates changes in simulation state over specified time
@@ -121,17 +212,45 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     // aktualizacja animacji krokiem FPS: dt=krok czasu [s], dt*iter=czas od ostatnich przeliczeń
     if (Deltatime == 0.0) { return; }
 
+    // ahead of everything which goes through the vehicles, as the added ones change their list
+    place_queued_trainsets();
+
     auto const totaltime { Deltatime * Iterationcount };
     // NOTE: we perform animations first, as they can determine factors like contact with powergrid
+    Timer::subsystem.sim_animations.start();
     TAnimModel::AnimUpdate( totaltime ); // wykonanie zakolejkowanych animacji
+    Timer::subsystem.sim_animations.stop();
 
+    Timer::subsystem.sim_powergrid.start();
     simulation::Powergrid.update( totaltime );
+    Timer::subsystem.sim_powergrid.stop();
     // road junctions, level crossings and the points road vehicles appear at; ahead of the vehicles, so the drivers act on what these decide
+    Timer::subsystem.sim_roads.start();
     simulation::Junctions.update( totaltime );
     simulation::Roadpoints.update( totaltime );
+    Timer::subsystem.sim_roads.stop();
     simulation::Vehicles.update( Deltatime, Iterationcount );
     // the tracks the heat buckles, by itself or under the trains just moved
     TTrack::update_buckling( totaltime );
+}
+
+void
+state_manager::queue_trainsets( std::string Definition ) {
+
+    m_queuedtrainsets.emplace_back( std::move( Definition ) );
+}
+
+void
+state_manager::place_queued_trainsets() {
+
+    if( true == m_queuedtrainsets.empty() ) { return; }
+    // taken out of the queue first, so that what placing the vehicles leads to can queue more for the next update
+    auto const queued { std::exchange( m_queuedtrainsets, {} ) };
+    for( auto const &definition : queued ) {
+        if( auto const vehicles { m_serializer.insert_trainsets( definition ) }; false == vehicles.empty() ) {
+            WriteLog( std::format( "Placed {} vehicle(s) of the trainsets given while the simulation runs, the first of them \"{}\"", vehicles.size(), vehicles.front()->name() ) );
+        }
+    }
 }
 
 void
@@ -148,12 +267,39 @@ state_manager::update_clocks() {
     Global.fClockAngleDeg[ 5 ] = 36.0 * ( time.wHour / 10 ); // dziesiątki godzin
 }
 
+namespace {
+
+// the weather report of the conditions, put together again only when they or the air temperature it reads change: the
+// scripting interface is brought up to date every frame, and the conditions change seldom
+std::string const &metar_of( weather_conditions const &Conditions ) {
+
+    struct made_of {
+        weather_conditions conditions;
+        float airtemperature { 0.f };
+        std::string report;
+        bool made { false };
+    };
+    static made_of last;
+    if( false == last.made
+     || Conditions != last.conditions
+     || Global.AirTemperature != last.airtemperature ) {
+        last.conditions = Conditions;
+        last.airtemperature = Global.AirTemperature;
+        last.report = to_metar( Conditions );
+        last.made = true;
+    }
+    return last.report;
+}
+
+} // namespace
+
 void
 state_manager::update_scripting_interface() {
 
     auto *weather{ Memory.find( "__simulation.weather" ) };
     auto *time{ Memory.find( "__simulation.time" ) };
     auto *date{ Memory.find( "__simulation.date" ) };
+    auto *metar{ Memory.find( "__simulation.metar" ) };
 
     if( weather == nullptr || time == nullptr || date == nullptr ) {
         // scripting interface cells weren't created, nothing to synchronize
@@ -174,6 +320,20 @@ state_manager::update_scripting_interface() {
         m_scriptinginterface.weather = std::make_shared<TMemCell>( scene::node_data() );
         m_scriptinginterface.date = std::make_shared<TMemCell>( scene::node_data() );
         m_scriptinginterface.time = std::make_shared<TMemCell>( scene::node_data() );
+        m_scriptinginterface.metar.clear();
+    }
+
+    if( metar != nullptr ) {
+        if( ( true == simulation::is_ready )
+         && ( metar->Text() != m_scriptinginterface.metar ) ) {
+            // a script or an event put a report or weather entries in, the change takes value1 seconds
+            simulation::Environment.weather().apply_text( metar->Text(), static_cast<float>( metar->Value1() ) );
+        }
+        auto const &report { metar_of( simulation::Environment.weather().target() ) };
+        if( report != metar->Text() ) {
+            metar->UpdateValues( report, 0, 0, basic_event::flags::text );
+        }
+        m_scriptinginterface.metar = report;
     }
 
     // update scripting interface
@@ -210,13 +370,13 @@ void state_manager::process_commands() {
 			TDynamicObject *vehicle = found_vehicle;
 
 			while (vehicle) {
-				vehicle->MoverParameters->Hamulec->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
+				vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
 				vehicle = vehicle->Next();
 			}
 
 			vehicle = found_vehicle;
 			while (vehicle) {
-				vehicle->MoverParameters->Hamulec->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
+				vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
 				vehicle = vehicle->Prev();
 			}
 		}
@@ -278,7 +438,7 @@ void state_manager::process_commands() {
                     targetvehicle->ctOwner == currentvehicle->Mechanik
                  || targetvehicle->ctOwner == currentvehicle->ctOwner };
                 auto const isincharge{ currentvehicle->Mechanik->primary() };
-                auto const aidriveractive{ currentvehicle->Mechanik->AIControllFlag };
+                auto const aidriveractive{ currentvehicle->Mechanik->AIControllFlag() };
                 // TODO: support for primary mode request passed as commanddata.param1
                 if( !sameconsist && isincharge ) {
                     // oddajemy dotychczasowy AI
@@ -365,6 +525,7 @@ void state_manager::process_commands() {
 			Global.AirTemperature = commanddata.param1;
 			Global.Overcast = commanddata.param2;
 			simulation::Environment.compute_weather();
+			catenary_scene_temperature(); // ciężary kotwień idą za temperaturą
 		}
 
 		if (commanddata.command == user_command::insertmodel) {
@@ -401,11 +562,11 @@ void state_manager::process_commands() {
 
 			while (vehicle) {
 				// no damage, back on the rails with the state of the derailment cleared
-				vehicle->MoverParameters->repair_damage();
-				vehicle->MoverParameters->V = 0.000001; // HACK: force vehicle position re-calculation
-				vehicle->MoverParameters->DistCounter = 0.0;
-				vehicle->MoverParameters->OffsetTrackH = 0.0;
-				vehicle->MoverParameters->OffsetTrackV = 0.0;
+				vehicle->physics->repair_damage();
+				vehicle->physics->SetV(0.000001); // HACK: force vehicle position re-calculation
+				vehicle->physics->SetDistCounter(0.0);
+				vehicle->physics->SetOffsetTrackH(0.0);
+				vehicle->physics->SetOffsetTrackV(0.0);
 
 				// pantographs
 				for( auto idx = 0; idx < vehicle->iAnimType[ ANIM_PANTS ]; ++idx ) {
@@ -426,13 +587,13 @@ void state_manager::process_commands() {
 
 		if (commanddata.command == user_command::repaircoupler) {
 			if (auto *vehicle{simulation::Vehicles.find(commanddata.payload)}; vehicle != nullptr) {
-				vehicle->MoverParameters->repair_coupler(static_cast<int>(commanddata.param1) == end::rear ? end::rear : end::front);
+				vehicle->physics->repair_coupler(EndOf(static_cast<int>(commanddata.param1)) == VehicleEnd::rear ? VehicleEnd::rear : VehicleEnd::front);
 			}
 		}
 
 		if (commanddata.command == user_command::fillcompressor) {
 			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
-			vehicle->MoverParameters->CompressedVolume = 8.0f * vehicle->MoverParameters->VeselVolume;
+			vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		}
 
 		if (commanddata.command == user_command::dynamicmove) {
@@ -462,7 +623,7 @@ void state_manager::process_commands() {
 			double offset = 0.0;
 
 			while (vehicle) {
-				offset += vehicle->MoverParameters->Dim.L;
+				offset += vehicle->physics->Dim.L;
 				vehicle->place_on_track(track, offset, false);
 				vehicle = vehicle->Prev();
 			}
@@ -475,7 +636,7 @@ void state_manager::process_commands() {
 		if (commanddata.command == user_command::pullalarmchain) {
 			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
 			if (vehicle)
-				vehicle->MoverParameters->AlarmChainSwitch(true);
+				vehicle->physics->AlarmChainSwitch(true);
 		}
 
 		if (commanddata.command == user_command::sendaicommand) {
@@ -490,6 +651,10 @@ void state_manager::process_commands() {
 			glm::dvec3 location = commanddata.location;
 			if (vehicle && vehicle->Mechanik)
 				vehicle->Mechanik->PutCommand(command, commanddata.param1, commanddata.param2, &location);
+		}
+
+		if (commanddata.command == user_command::snapshotsave && commanddata.action == GLFW_PRESS) {
+			snapshot::save_now();
 		}
 
 		if (commanddata.command == user_command::quitsimulation) {
@@ -511,8 +676,8 @@ void state_manager::process_commands() {
 	}
 }
 
-TAnimModel * state_manager::create_model(const std::string &src, const std::string &name, const glm::dvec3 &position) {
-	return m_serializer.create_model(src, name, position);
+TAnimModel * state_manager::create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle const Layer) {
+	return m_serializer.create_model(src, name, position, Layer);
 }
 
 std::vector<TDynamicObject *> state_manager::insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed) {

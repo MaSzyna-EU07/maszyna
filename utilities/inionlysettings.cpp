@@ -37,7 +37,7 @@ void keep_off(bool &Current, bool const Kept, std::string_view const Key, std::v
 } // namespace
 
 ini_only_settings::ini_only_settings(global_settings const &Settings)
-    : m_exec_on_exit{Settings.exec_on_exit}, m_screenshot_dir{Settings.screenshot_dir}, m_extcam_cmd{Settings.extcam_cmd},
+    : m_exec_on_exit{Settings.exec_on_exit}, m_screenshot_dir{Settings.screenshot_dir}, m_snapshot_dir{Settings.snapshot_dir}, m_extcam_cmd{Settings.extcam_cmd},
       m_extcam_rec{Settings.extcam_rec}, m_network_servers{Settings.network_servers}, m_network_client{Settings.network_client},
 #ifdef WITH_ZMQ
       m_zmq_address{Settings.zmq_address},
@@ -47,7 +47,8 @@ ini_only_settings::ini_only_settings(global_settings const &Settings)
       m_uart{Settings.uart_conf},
 #endif
       m_feedback_mode{Settings.iFeedbackMode}, m_feedback_port{Settings.iFeedbackPort}, m_python_enabled{Settings.python_enabled},
-      m_luascreens_enabled{Settings.luascreens_enabled}, m_lua_fulllibraries{Settings.lua_fulllibraries}, m_wasm_enabled{Settings.wasm_enabled}
+      m_luascreens_enabled{Settings.luascreens_enabled}, m_lua_fulllibraries{Settings.lua_fulllibraries}, m_wasm_enabled{Settings.wasm_enabled},
+      m_odometer_expiry{Settings.odometer_expiry}, m_test_no_assets{Settings.test.no_assets}, m_test_road_traffic{Settings.test.road_traffic}
 {
 }
 
@@ -56,6 +57,7 @@ std::vector<std::string_view> ini_only_settings::restore(global_settings &Settin
 	std::vector<std::string_view> changed;
 	keep(Settings.exec_on_exit, m_exec_on_exit, "execonexit", changed);
 	keep(Settings.screenshot_dir, m_screenshot_dir, "screenshotsdir", changed);
+	keep(Settings.snapshot_dir, m_snapshot_dir, "snapshotsdir", changed);
 	keep(Settings.extcam_cmd, m_extcam_cmd, "extcam.cmd", changed);
 	keep(Settings.extcam_rec, m_extcam_rec, "extcam.rec", changed);
 	keep(Settings.network_servers, m_network_servers, "network.server", changed);
@@ -90,5 +92,9 @@ std::vector<std::string_view> ini_only_settings::restore(global_settings &Settin
 	keep_off(Settings.luascreens_enabled, m_luascreens_enabled, "luascreens.enabled", changed);
 	keep_off(Settings.lua_fulllibraries, m_lua_fulllibraries, "lua.fulllibraries", changed);
 	keep_off(Settings.wasm_enabled, m_wasm_enabled, "wasm.enabled", changed);
+	keep(Settings.odometer_expiry, m_odometer_expiry, "odometer.expiry", changed);
+	// the scenery is being loaded with it already: models and sounds read before the key and after it would differ
+	keep(Settings.test.no_assets, m_test_no_assets, "test.noassets", changed);
+	keep(Settings.test.road_traffic, m_test_road_traffic, "test.roadtraffic", changed);
 	return changed;
 }

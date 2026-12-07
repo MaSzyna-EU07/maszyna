@@ -4,12 +4,59 @@ These are the instructions for every coding agent that works in this repository:
 other tool that reads `AGENTS.md`. `CLAUDE.md` and `GEMINI.md` only point to this file, so a rule is added or changed here, never
 there.
 
+## How to work: think first, keep it simple, change only what the task needs
+
+These rules are against the mistakes coding agents tend to make. The ideas come from Andrej Karpathy's observations, as collected
+in `https://github.com/multica-ai/andrej-karpathy-skills`; the wording here is the project's own. Where one of these rules and a
+project rule in the sections below say different things, the project rule wins. The rules favour care over speed; a trivial task
+doesn't need the whole procedure.
+
+### Before writing code
+
+- Write down what you assume. When something is unclear, ask before you build on a guess.
+- When the request can be read in more than one way, list the readings rather than picking one quietly.
+- When there is a simpler way than the one asked for, say so, and argue against the request where it is wrong.
+- When nobody can answer (a CI or cloud run without a person), don't stop: state the assumption in the PR and go on with the most
+  conservative reading.
+
+### Keep it small
+
+Write the least code that solves the task:
+
+- Nothing beyond what was asked: no extra features, no abstraction for something used once, no error handling for cases that
+  can't happen.
+- No settings or options nobody asked for, except the `eu07.ini` switch that the compatibility rules ("Game data and backward
+  compatibility") ask for whenever a change alters what existing sceneries or vehicles do.
+- If the result looks longer than the problem deserves, rewrite it shorter. Would an experienced reviewer call it overbuilt? Then
+  it is.
+
+### Change only what the task needs
+
+- Leave neighbouring code, comments and formatting alone, and don't refactor what works.
+- Fit the code around it in naming and layout. New code still follows the Sonar rules below (explicit lambda captures,
+  `std::ranges`, `std::format`, no nested `?:` and the rest), even where the old code around it doesn't.
+- Remove what your own change left unused (includes, variables, functions). Dead code that was there before stays; mention it
+  instead.
+- Every changed line should be explainable by the request.
+
+### Work towards a check
+
+Turn the task into something that can be checked, and keep going until the check passes:
+
+- a bug fix starts with a test that shows the bug, then makes it pass;
+- new validation comes with tests for the bad input;
+- a refactor passes the same tests before and after.
+
+For a task of several steps, write a short plan first, each step with how you will check it, for example
+`1. <step> -> check: <how>`. A clear check lets you work without asking at every turn; a vague one ("make it work") doesn't. The
+rules are doing their job when diffs carry fewer unrelated changes, fewer rewrites are needed, and questions come before the code
+rather than after the mistake.
+
 ## The code builds and works with GCC, not only MSVC
 
-The Linux CI (`.github/workflows/build.yml`) builds with GCC 13 on ubuntu-24.04, through the Sonar build-wrapper, and `sonar.yml`
-analyses that build once it has passed. A change that compiles with MSVC only fails there, and a failed GCC build also leaves Sonar
-without an analysis of the PR. So every change has to compile with GCC, and behave the same with it, as well as with MSVC. The CI
-builds with `-DWITH_BETTER_RENDERER=OFF` and Sonar excludes `betterRenderer/`, so that part is neither built on CI nor analysed.
+The "Linux x64 / GCC" job of `.github/workflows/build_bin.yml` builds with GCC 13 on ubuntu-24.04, and it has to pass. A change
+that compiles with MSVC only fails there, as a failed "Build binaries" check. So every change has to compile with GCC, and behave the
+same with it, as well as with MSVC.
 
 Where no GCC is at hand, read the new code for what MSVC lets through and GCC doesn't:
 
@@ -39,8 +86,9 @@ Any bug or vulnerability on the new code lowers its rating below A, so each one 
 positive). Code smells count only together, through the maintainability rating, so a single one rarely fails the gate, but many in a
 large PR can. A hotspot is reviewed by marking it in SonarCloud as safe or fixed, which is the user's step there, not a reason to
 rewrite the code. A remark that doesn't fail the gate doesn't have to be fixed. Leave large restructurings that only answer such a
-remark (splitting a class or a file, rewriting a working algorithm) out of the PR. The analysis runs on the GCC build, so a PR that
-fails to build with GCC gets no analysis at all, and so it doesn't pass the gate.
+remark (splitting a class or a file, rewriting a working algorithm) out of the PR. Sonar doesn't compile anything: it analyses the
+compilation database that `build.yml` writes at configure time, so a PR that fails to build with GCC still gets an analysis, and the
+break shows up as the failed "Build binaries" check instead.
 
 Fixing a remark must not change what the code does:
 
@@ -93,26 +141,70 @@ To keep the gate passing, write new code so that it doesn't raise the rules that
 The project is C++20 (`CMAKE_CXX_STANDARD 20`), so no C++23 library addition is available on any compiler. That rules out
 `std::ranges::to`, `views::zip`, `views::enumerate`, `ranges::contains`, `std::print` and `std::expected`.
 
-## Renderers: the move to OpenGL 4.6 and Vulkan
+## Naming and the vehicle code
 
-The renderers on `master` are to be replaced. `feat/gl46-migration` (PR #216, a draft with milestone 27.04, to be merged after the
-26.11 release) replaces the OpenGL 3.3 renderer with an OpenGL 4.6 core one and adds a Vulkan 1.4 renderer beside it. It also
-removes the legacy OpenGL 2.1, the OpenGL ES / ANGLE and the NVRHI (`betterRenderer/`) paths.
+New code, and code that gets restructured, is named in English with these cases:
 
-- `betterRenderer/` will be removed. Don't put work into it.
-- On that branch, of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` stay. The whole
-  `rendering/opengl33*` family and the rest of the legacy `rendering/opengl*` go, and the new renderers are in
-  `rendering/opengl46/`, `rendering/vulkan14/` and `rendering/common/`. The shared `rendering/renderer.*`, `geometrybank.*`,
-  `particles.*` and the like stay. The shaders move from `shaders/` to `shaders/ogl46/` and `shaders/vk14/`.
-- So a change on `master` to the code that goes away, or to the shaders, may be pointless. Keep it to fixes and to what a feature
-  on `master` needs in order to be drawn at all. For such a change, say in the PR where `feat/gl46-migration` has the counterpart,
-  or that the branch already carries the change.
+- **PascalCase** for types (classes, structs, enums, aliases), for public member functions and for free functions declared in
+  headers.
+- **camelCase** for everything else: private and internal functions (those of an anonymous namespace too), all variables, members
+  (public ones too) and parameters, and the values of enums (`VehicleCommand::mainController`).
+- No prefixes of the type or the kind (`f`, `i`, `b`, `mv`, `p` and the like) and no Polish names (`zaluzje`, `temperatura1`).
+
+Code that isn't otherwise touched keeps its names; renaming a member goes together with the restructuring of its part. What files,
+scripts and the log read stays byte for byte the same whatever the C++ names are: the keywords of the `.fiz` and the scenery, the
+keys of the dictionaries of the Python screens, the texts of the log and of `STR(...)`.
+
+The vehicle code is in `physics/` (the physics of the vehicles: `vehicle.h` with the class `physics::Vehicle`, and `physics/components/*.cpp` by subsystem, `brakes.*`,
+couplers, collisions, derailment) and `vehicle/` (the vehicle in the scenery, the cab, the AI). Keep it that way:
+
+- `physics/vehicletypes.h` holds the vocabulary the rest of the simulator passes around (vehicle ends, sides, couplings, lights,
+  sounds, the types of drive and brake). A header that only names these includes it, not `physics/vehicle.h`; a header that only
+  points at a `physics::Vehicle` or a `TDynamicObject` declares it (`utilities/Classes.h`) and includes neither.
+- A state of several mutually exclusive values is an `enum class`, a set of independent conditions is named fields, not the bits of
+  an `int`. Numbers of the formats (`.scn`, events, the network) are read into these where they come in and written where they go out.
+- The commands between the vehicles are `VehicleCommand` (`physics/vehiclecommand.h`); their text names only matter where a command
+  comes as text.
+- What depends on the kind of drive (`EngineType`) goes into its class in `physics/components/drive.*`, not into a new `switch`.
+- The parts of `physics::Vehicle` are components, as `physics/components/maincircuit.h`, `lowvoltage.h`, `pantographs.h` and
+  `airsupply.h` show: what the `.fiz` defines is in their public `config`, written only by the parser and the setup of the vehicle;
+  their state is private, read through queries and changed through operations named after what happens (`Close()`,
+  `ResetGround()`, `Switch()`). The logic that concerns only a part is its own (`Update()` of the converter, of the compressor, of
+  the air of the pantographs), and the vehicle hands it what it needs as plain values (`ConverterSupply`, `CompressorInputs`) rather
+  than a `physics::Vehicle &`. The vehicle decides when a part acts and follows up what a step of it reports. A test that sets a
+  state directly uses the `...ForTest()` operation of the part, never a back door in the game's code. A new part follows the same
+  pattern, and a part being worked on moves to it.
+- Outside `physics/` the state of a `physics::Vehicle` is changed only through its operations (`SetMainCtrlPos()`,
+  `SetLitLights()`, `UnloadStep()`, `ShakeVertically()`, ...), never by writing its fields; the only exception is its definition,
+  which the scenery and the `.mmd` adjust as the vehicle loads. A field the rest of the simulator only reads is private with a
+  query named as the field was (`Vmax()`, `Ft()`), a field nothing outside uses is private outright, and a new field starts
+  private. The same holds for `TController`: the cab and the events read it through its queries; only the debug and timetable
+  panels are its friends.
+- What concerns a consist rather than a vehicle works on the vehicles of the consist given to it in their order
+  (`physics::ConsistBrakeBlending`), not on `TDynamicObject`, so that it can be tested without the scenery.
+- The renderer and the rest of the simulator outside `physics/` and `vehicle/` read a vehicle through `TDynamicObject` (its
+  dimensions, speed, active cab, lights), not through `physics/vehicle.h`.
+
+## Renderers: OpenGL 4.6 and Vulkan
+
+On `staging` the game draws with an OpenGL 4.6 core renderer (`rendering/opengl46/`, the default) or a Vulkan 1.4 one
+(`rendering/vulkan14/`). The code they share is in `rendering/common/`, and `rendering/nullrenderer.*` draws nothing
+(`gfxrenderer null`, used by test runs). Both came with `feat/gl46-migration` (#468 and #525, 2026-11-27). The legacy OpenGL 2.1,
+OpenGL 3.3, OpenGL ES / ANGLE and NVRHI (`betterRenderer/`) paths are gone. `docs/opengl46-renderer.md` describes the OpenGL 4.6
+renderer.
+
+- Of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` are left beside the new renderers. The shared
+  `rendering/renderer.*`, `geometrybank.*`, `particles.*` and the like are used by both.
+- The shaders are in `shaders/ogl46/` and `shaders/vk14/`. `shaders/README.md` says how their SPIR-V is built.
+- `master` keeps the old renderers until `staging` goes into it. A renderer change goes to `staging`, like any other change.
 
 ## Building, testing and running
 
 - The unit tests (`tests/unit`) run at the end of the build, which prints `Unit tests: N/N passed` and fails on any failed case.
   `-DWITH_TESTS=OFF` builds the game without them.
-- A new feature goes on its own branch from `master`, not on whatever branch is checked out. Say which branch the work lands on
+- A new feature or fix goes on its own branch from `staging`, not on whatever branch is checked out, and its pull request targets
+  `staging`. `staging` goes into `master` through one pull request before a release. When something is merged into `master`
+  directly, it is merged back into `staging` too, so that a branch from `staging` has it. Say which branch the work lands on
   before the first edit. A fresh worktree has empty submodules, so it doesn't build until they are filled.
 - The editor runs a script when `EU07_EDITOR_SELFTEST=<file>` is set: one command per line, `#` for comments. The commands are in
   `application/editormodeselftest*.cpp` (`camera`, `wait`, `select`, `lay`, `screenshot`, `save`, `quit` and many more).

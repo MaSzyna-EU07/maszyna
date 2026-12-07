@@ -511,6 +511,12 @@ TEST_CASE("parser: the text isn't given when the parser would change its tokens"
 		cParser parser("one two three", cParser::buffer_TEXT, "", true, {"x"});
 		CHECK(parser.getToken<std::string>() == "one");
 		CHECK(parser.remainingText().empty());
+		SUBCASE("unless the reader takes them along") {
+			std::vector<std::string const *> parameters;
+			CHECK(std::string{parser.remainingText(&parameters)} == "two three");
+			REQUIRE(parameters.size() == 1);
+			CHECK(*parameters.front() == "x");
+		}
 	}
 	SUBCASE("the comments aren't skipped") {
 		cParser parser("one two three", cParser::buffer_TEXT);
@@ -698,7 +704,7 @@ TEST_CASE("parser: read line by line, a line starting with include is the direct
 
 namespace {
 
-// the lines of a file, read the way the vehicle's .fiz is (TMoverParameters::LoadFIZ_Parse): line by line while the
+// the lines of a file, read the way the vehicle's .fiz is (physics::Vehicle::LoadFIZ_Parse): line by line while the
 // parser is ok
 std::string fiz_lines(cParser &Parser) {
 	std::string joined;

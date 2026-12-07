@@ -5,7 +5,15 @@
 #include "utilities/parser.h"
 #include "world/Event.h"
 
+#include <algorithm>
+#include <cctype>
 #include <sstream>
+#include <string>
+#include <vector>
+
+// the lines logged while capture is on, kept by the engine stubs (engine_stubs.cpp)
+void unit_tests_log_capture(bool Enabled);
+std::vector<std::string> unit_tests_logged_lines();
 
 // the condition block of the multiple and updatevalues events (world/eventconditions.cpp): the scenery editor writes
 // the conditions of the events back with export_as_text(), and what it writes has to read back as the same conditions
@@ -18,13 +26,22 @@ struct event_kind : basic_event {
 };
 using conditions = event_kind::event_conditions;
 
+// the log capture is on while the object lives, so a failed REQUIRE doesn't leave it on for the cases after it
+class log_capture {
+public:
+	log_capture() { unit_tests_log_capture(true); }
+	~log_capture() { unit_tests_log_capture(false); }
+	log_capture(log_capture const &) = delete;
+	log_capture &operator=(log_capture const &) = delete;
+};
+
 // the conditions of an event text, read the way the events read them: the parser stands on the word 'condition'
 conditions read(std::string const &Text) {
 	cParser parser(Text, cParser::buffer_TEXT);
 	parser.getTokens();
 	REQUIRE(parser.peek() == "condition");
 	conditions result;
-	result.deserialize(parser);
+	result.deserialize(parser, "test");
 	// the reading stops at the next keyword of the event and leaves it for the event
 	CHECK(parser.peek() == "endevent");
 	return result;
@@ -57,6 +74,24 @@ comparison_operator const operators[]{comparison_operator::equal, comparison_ope
                                       comparison_operator::gt, comparison_operator::lt_eq, comparison_operator::gt_eq};
 comparison_pass const passes[]{comparison_pass::all, comparison_pass::any, comparison_pass::none};
 
+// memcompareex with the pass and the operator, and the compared values the bits of Used say, reads back the same
+void checkMemcompareex(comparison_pass const Pass, comparison_operator const Op, unsigned int const Used) {
+	std::string text{"condition memcompareex " + to_string(Pass)};
+	text += (Used & 1) ? " " + to_string(Op) + " Zajety_tor" : std::string{" *"};
+	text += (Used & 2) ? " " + to_string(Op) + " -3.25" : std::string{" *"};
+	text += (Used & 4) ? " " + to_string(Op) + " 1250" : std::string{" *"};
+	text += " endevent";
+	CAPTURE(text);
+	auto const conditions{read(text)};
+	CHECK(conditions.flags == Used);
+	if (Used == 0) {
+		// nothing compared is no condition, and no condition is written
+		CHECK(write(conditions).empty());
+		return;
+	}
+	check_same(write_and_read(conditions), conditions);
+}
+
 } // namespace
 
 TEST_CASE("event conditions: each comparison operator and pass is written as the word that reads back as it") {
@@ -86,20 +121,7 @@ TEST_CASE("event conditions: memcompareex reads back the same for every pass, op
 	for (auto const pass : passes) {
 		for (auto const op : operators) {
 			for (unsigned int used{0}; used < 8; ++used) {
-				std::string text{"condition memcompareex " + to_string(pass)};
-				text += (used & 1) ? " " + to_string(op) + " Zajety_tor" : std::string{" *"};
-				text += (used & 2) ? " " + to_string(op) + " -3.25" : std::string{" *"};
-				text += (used & 4) ? " " + to_string(op) + " 1250" : std::string{" *"};
-				text += " endevent";
-				CAPTURE(text);
-				auto const conditions{read(text)};
-				CHECK(conditions.flags == used);
-				if (used == 0) {
-					// nothing compared is no condition, and no condition is written
-					CHECK(write(conditions).empty());
-					continue;
-				}
-				check_same(write_and_read(conditions), conditions);
+				checkMemcompareex(pass, op, used);
 			}
 		}
 	}
@@ -127,4 +149,29 @@ TEST_CASE("event conditions: the track and probability conditions read back alon
 
 TEST_CASE("event conditions: an event without conditions writes none") {
 	CHECK(write(conditions{}).empty());
+}
+
+TEST_CASE("event conditions: a word the reader doesn't know is logged with the event and skipped") {
+	log_capture const capture;
+	// a name after trackfree: the track test takes the targets of the event, the name is skipped
+	auto const result{read("condition trackfree SomeTrack endevent")};
+	auto lines{unit_tests_logged_lines()};
+
+	CHECK(result.flags == basic_event::flags::track_free);
+	REQUIRE(lines.size() == 1);
+	// the parser may give the word in lower case
+	auto &line{lines.front()};
+	std::ranges::transform(line, line.begin(), [](unsigned char const Char) { return static_cast<char>(std::tolower(Char)); });
+	CHECK(line.find("\"test\"") != std::string::npos);
+	CHECK(line.find("\"sometrack\"") != std::string::npos);
+	CHECK(line.find("unknown word") != std::string::npos);
+}
+
+TEST_CASE("event conditions: the known words log nothing") {
+	log_capture const capture;
+	auto const result{read("condition trackoccupied probability 0.5 memcompareex any == 1 * * endevent")};
+	auto const lines{unit_tests_logged_lines()};
+
+	CHECK(result.flags == (basic_event::flags::track_busy | basic_event::flags::probability | basic_event::flags::text));
+	CHECK(lines.empty());
 }

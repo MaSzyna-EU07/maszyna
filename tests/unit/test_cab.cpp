@@ -4,7 +4,7 @@
 #include "scenario.h"
 #include "drive.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 #include "utilities/utilities.h"
 
 // characterisation of what the cab (Train.cpp) and the AI (Driver.cpp, driverhints.cpp) call on a vehicle
@@ -21,9 +21,9 @@ using namespace test::channels;
 
 TEST_CASE("cab: the engine rotation of up to three vehicles in multiple, on the tachometers of the SN61") {
 	consist train;
-	auto &first{train.add(definition::fiz("sn61_v2/sn61"), 1).mover()};
-	auto &second{train.add(definition::fiz("sn61_v2/sn61")).mover()};
-	auto &third{train.add(definition::fiz("sn61_v2/sn61")).mover()};
+	auto &first{train.add(definition::fiz("sn61_v2/sn61"), 1).physics()};
+	auto &second{train.add(definition::fiz("sn61_v2/sn61")).physics()};
+	auto &third{train.add(definition::fiz("sn61_v2/sn61")).physics()};
 	first.enrot = -10.0;
 	second.enrot = 20.0;
 	third.enrot = 30.0;
@@ -37,15 +37,15 @@ TEST_CASE("cab: the engine rotation of up to three vehicles in multiple, on the 
 	CHECK(third.ShowEngineRotation(3) == doctest::Approx(10.0));
 	// no control cable, no reading
 	consist apart;
-	auto const &alone{apart.add(definition::fiz("sn61_v2/sn61"), 1).mover()};
-	apart.add(definition::fiz("sn61_v2/sn61"), 0, coupling::coupler | coupling::brakehose);
+	auto const &alone{apart.add(definition::fiz("sn61_v2/sn61"), 1).physics()};
+	apart.add(definition::fiz("sn61_v2/sn61"), 0, Coupling::coupler | Coupling::brakeHose);
 	CHECK(alone.ShowEngineRotation(2) == doctest::Approx(0.0));
 }
 
 TEST_CASE("cab: the lamps of the overload relay and the starting resistors, read through the control cable") {
 	consist unit;
-	auto &trailer{unit.add(definition::fiz("ed72_v1/5bs-ra"), 1).mover()};
-	auto &motor{unit.add(definition::fiz("ed72_v1/6bs-sa")).mover()};
+	auto &trailer{unit.add(definition::fiz("ed72_v1/5bs-ra"), 1).physics()};
+	auto &motor{unit.add(definition::fiz("ed72_v1/6bs-sa")).physics()};
 	REQUIRE(trailer.Power < 0.01);
 	REQUIRE(motor.Power > 0.01);
 	CHECK_FALSE(trailer.FuseFlagCheck());
@@ -60,7 +60,7 @@ TEST_CASE("cab: the lamps of the overload relay and the starting resistors, read
 
 TEST_CASE("cab: the engine's idle speed, and the ET42's second controller shown in its dynamic brake") {
 	vehicle sn61{definition::fiz("sn61_v2/sn61")};
-	CHECK(sn61->EngineIdleRPM() == doctest::Approx(sn61->dizel_nmin * 60.0));
+	CHECK(sn61->EngineIdleRPM() == doctest::Approx(sn61->diesel.minRevolutions * 60.0));
 	vehicle su45{definition::fiz("su45_v2/301d")};
 	CHECK(su45->EngineIdleRPM() == doctest::Approx(su45->DElist[su45->MainCtrlNoPowerPos()].RPM));
 	vehicle eu07{definition::fiz("4e_v1/4e")};
@@ -68,14 +68,14 @@ TEST_CASE("cab: the engine's idle speed, and the ET42's second controller shown 
 
 	vehicle et42{definition::fiz("et42_v2/112e-a")};
 	CHECK(et42->GetVirtualScndPos() == 0);
-	et42->DynamicBrakeFlag = true;
+	et42->brakes.electrodynamic.on = true;
 	CHECK(et42->GetVirtualScndPos() == -1);
-	et42->ScndCtrlPos = 1;
+	et42->SetScndCtrlPos(1);
 	CHECK(et42->GetVirtualScndPos() == 1);
 	// with a speed control in place of the second controller, either end of it, for the AI
 	vehicle railbus{definition::fiz("21xm_v1/214ma")};
-	REQUIRE(railbus->SpeedCtrl);
-	railbus->ScndCtrlPos = 1;
+	REQUIRE(railbus->SpeedCtrl());
+	railbus->SetScndCtrlPos(1);
 	CHECK(railbus->IsScndCtrlNoPowerPos());
 	CHECK(railbus->IsScndCtrlMaxPowerPos());
 	CHECK(eu07->IsScndCtrlNoPowerPos());
@@ -91,9 +91,9 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	CHECK_FALSE(eu47.IncDynamicBrakeLevel(1.f));
 	CHECK(eu47.DynamicBrakeRatio() == doctest::Approx(0.0));
 
-	scenario.train()[0].mover().SplitEDPneumaticBrake = true;
+	scenario.train()[0].physics().brakes.electrodynamic.splitFromPneumatic = true;
 	REQUIRE(scenario.start_up());
-	REQUIRE(eu47.DynamicBrakeCtrlPosNo == 10);
+	REQUIRE(eu47.brakes.electrodynamic.controllerPositions == 10);
 	CHECK(eu47.DynamicBrakeAvailable());
 	scenario.act("dynamic brake up");
 	for (int i = 0; i < 5; ++i) {
@@ -101,9 +101,9 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	}
 	CHECK(eu47.DynamicBrakeRatio() == doctest::Approx(0.5));
 	scenario.wait(10.0);
-	CHECK(eu47.DynamicBrakeFlag);
+	CHECK(eu47.brakes.electrodynamic.on);
 	CHECK(eu47.Im < -50.0);
-	CHECK(eu47.BrakePress < 0.1);
+	CHECK(eu47.brakes.cylinderPressure < 0.1);
 	scenario.act("dynamic brake full");
 	CHECK(eu47.DynamicBrakeLevelSet(2.0));
 	CHECK(eu47.DynamicBrakeRatio() == doctest::Approx(1.0));
@@ -118,7 +118,7 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	scenario.act("local brake");
 	eu47.IncLocalBrakeLevel(LocalBrakePosNo);
 	scenario.wait(5.0);
-	CHECK(eu47.BrakePress > 1.0);
+	CHECK(eu47.brakes.cylinderPressure > 1.0);
 	scenario.check();
 }
 
@@ -130,10 +130,10 @@ TEST_CASE("cab: the spring brake shut off and released by hand, the ep brake's f
 	scenario.act("spring brake on");
 	railbus.SpringBrakeActivate(true);
 	scenario.wait(10.0);
-	CHECK(railbus.SpringBrake.IsActive);
+	CHECK(railbus.brakes.spring.isActive);
 	// released by hand only with its cylinder empty of the air holding it off
-	auto const pressure{railbus.SpringBrake.Cylinder->P()};
-	CHECK(railbus.SpringBrakeRelease() == (pressure < railbus.SpringBrake.MinForcePressure));
+	auto const pressure{railbus.brakes.spring.cylinder->P()};
+	CHECK(railbus.SpringBrakeRelease() == (pressure < railbus.brakes.spring.minForcePressure));
 	scenario.act("shut off");
 	CHECK(railbus.SpringBrakeShutOff(true));
 	CHECK_FALSE(railbus.SpringBrakeShutOff(true));
@@ -148,9 +148,9 @@ TEST_CASE("cab: the spring brake shut off and released by hand, the ep brake's f
 	CHECK(railbus.EpFuseSwitch(true));
 	// the train brake handle stepped as the AI does, false at its ends
 	scenario.act("handle stepped");
-	railbus.BrakeLevelSet(railbus.Handle->GetPos(bh_RP));
+	railbus.BrakeLevelSet(railbus.brakes.driverValve->GetPos(bh_RP));
 	CHECK(railbus.BrakeLevelAdd(1.0));
-	CHECK(railbus.BrakeCtrlPos == static_cast<int>(railbus.Handle->GetPos(bh_RP)) + 1);
+	CHECK(railbus.brakes.HandlePosition() == static_cast<int>(railbus.brakes.driverValve->GetPos(bh_RP)) + 1);
 	CHECK(railbus.BrakeLevelAdd(-1.0));
 	CHECK_FALSE(railbus.BrakeLevelAdd(-10.0));
 	CHECK_FALSE(railbus.BrakeLevelAdd(100.0));
@@ -164,17 +164,17 @@ TEST_CASE("cab: damaged motors cut off in a car without a driver") {
 	vehicle driven{definition::fiz("ew58_v1/ew58-sa"), 0.0, "test", 1};
 	driven->BatterySwitch(true);
 	REQUIRE(driven->CabActivisation());
-	driven->DamageFlag |= dtrain_engine;
+	driven->DamageFlag |= VehicleDamage::engine;
 	CHECK_FALSE(driven->CutOffEngine());
 	vehicle car{definition::fiz("ew58_v1/ew58-sa")};
-	auto const axles{car->NPoweredAxles};
+	auto const axles{car->NPoweredAxles()};
 	CHECK_FALSE(car->CutOffEngine());
-	car->DamageFlag |= dtrain_engine;
+	car->DamageFlag |= VehicleDamage::engine;
 	CHECK(car->CutOffEngine());
-	CHECK(car->NPoweredAxles == axles / 2);
-	CHECK_FALSE(TestFlag(car->DamageFlag, dtrain_engine));
+	CHECK(car->NPoweredAxles() == axles / 2);
+	CHECK_FALSE(car->DamageFlag.HasAll(VehicleDamage::engine));
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
-	wagon->DamageFlag |= dtrain_engine;
+	wagon->DamageFlag |= VehicleDamage::engine;
 	CHECK_FALSE(wagon->CutOffEngine());
 }
 
@@ -195,7 +195,7 @@ TEST_CASE("cab: a road vehicle moved across its road") {
 	bus.step(test::track{0.15, 0.0, 0.0, 2, 1, 7.0});
 	REQUIRE(TestFlag(bus->CategoryFlag, 2));
 	CHECK(bus->ChangeOffsetH(0.5));
-	CHECK(bus->OffsetTrackH == doctest::Approx(0.5));
+	CHECK(bus->OffsetTrackH() == doctest::Approx(0.5));
 	// off the edge of the road
 	CHECK_FALSE(bus->ChangeOffsetH(100.0));
 	vehicle eu07{definition::fiz("4e_v1/4e")};
@@ -223,7 +223,7 @@ TEST_CASE("cab: the lamps and the buzzer of the security system left unattended"
 	CHECK(blinked);
 	CHECK(beeped);
 	CHECK_FALSE(security.is_cabsignal_beeping());
-	CHECK(eu07.PipePress < 1.0);
+	CHECK(eu07.brakePipe.Pressure() < 1.0);
 	CHECK(security.radiostop_available());
 	scenario.check();
 }
@@ -259,7 +259,7 @@ TEST_CASE("cab: the SM42's vigilance device switched off in the shunt mode, wher
 	REQUIRE(sm42.CurrentSwitch(true));
 	REQUIRE(sm42.ShuntMode);
 	scenario.get_going();
-	sm42.AnPos = 0.3;
+	sm42.SetAnPos(0.3);
 	sm42.IncMainCtrl(1);
 	scenario.act("unattended in shunt mode");
 	bool blinked{false};
@@ -269,7 +269,7 @@ TEST_CASE("cab: the SM42's vigilance device switched off in the shunt mode, wher
 	}
 	CHECK(sm42.Vel > 1.0);
 	CHECK_FALSE(blinked);
-	CHECK(sm42.PipePress > 3.5);
+	CHECK(sm42.brakePipe.Pressure() > 3.5);
 	scenario.act("shunt mode off");
 	scenario.notch_back(0);
 	REQUIRE(sm42.CurrentSwitch(false));
@@ -288,12 +288,12 @@ TEST_CASE("cab: the vigilance device of the SM42 kept in the shunt mode, by defa
 	REQUIRE(sm42.CurrentSwitch(true));
 	REQUIRE(sm42.ShuntMode);
 	scenario.get_going();
-	sm42.AnPos = 0.3;
+	sm42.SetAnPos(0.3);
 	sm42.IncMainCtrl(1);
 	scenario.act("unattended in shunt mode");
 	CHECK(unattended(scenario, 120));
 	CHECK(sm42.ShuntMode);
-	CHECK(sm42.PipePress < 1.0);
+	CHECK(sm42.brakePipe.Pressure() < 1.0);
 	scenario.check();
 }
 
@@ -324,7 +324,7 @@ TEST_CASE("cab: the SM42's vigilance alarm on, not cleared by switching into the
 	CHECK(security.is_vigilance_blinking());
 	CHECK(security.is_beeping());
 	CHECK(security.is_braking());
-	CHECK(sm42.PipePress < 1.0);
+	CHECK(sm42.brakePipe.Pressure() < 1.0);
 	scenario.act("acknowledged");
 	sm42.SecuritySystemReset();
 	scenario.train().run(1.0, scenario.line());
@@ -427,4 +427,55 @@ TEST_CASE("cab: the vigilance button held too long, its alarm not cleared by the
 		security.update(0.1, 20.0, true, 1);
 	}
 	CHECK(security.is_vigilance_blinking());
+}
+
+namespace {
+
+// the mirrors of the vehicle, with the flag and the cab given, at each speed and position of the switch
+void checkMirrorsFold(physics::Vehicle &Mover, int const Flag, int const Cabactive) {
+	auto &mover{Mover};
+	auto const flag{Flag};
+	auto const cabactive{Cabactive};
+	for (auto const fast : {false, true}) {
+		for (auto const forbidden : {false, true}) {
+			CAPTURE(flag);
+			CAPTURE(cabactive);
+			CAPTURE(fast);
+			CAPTURE(forbidden);
+			mover.InactiveCabFlag = flag;
+			mover.CabActive = cabactive;
+			mover.Vel = fast ? 5.1 : 5.0;
+			mover.SetMirrorForbidden(forbidden);
+			auto const inactivefold{cabactive == 0 && (flag & activation::mirrors) != 0};
+			CHECK(mover.MirrorsFold() == (fast || forbidden || inactivefold));
+		}
+	}
+}
+
+} // namespace
+
+// the cab mirrors fold above MirrorVelClose, when switched off (MirrorForbidden), and in an inactive cab only
+// if the vehicle's InactiveCabFlag has the mirrors bit; vehicles without it leave the mirrors alone there
+TEST_CASE("cab: the mirrors folded by speed, by the switch, and in an inactive cab where InactiveCabFlag says so") {
+	vehicle cab{definition::load("cab_vehicle"), 0.0, "test", 1};
+	auto &mover{cab.physics()};
+	REQUIRE(mover.MirrorVelClose == doctest::Approx(5.0));
+	for (auto const flag : {0, int(activation::mirrors), 0xff & ~int(activation::mirrors), 0xff}) {
+		for (auto const cabactive : {0, 1, -1}) {
+			checkMirrorsFold(mover, flag, cabactive);
+		}
+	}
+}
+
+TEST_CASE("cab: the mirrors of a deactivated cab, folded by the Impuls (InactiveCabFlag 239) but not by the Elf 22WEc (9)") {
+	for (auto const &[path, folds] : {std::pair{"impuls_v1/31we-a_pr", true}, std::pair{"elf_v1/22wec-a", false}}) {
+		CAPTURE(path);
+		vehicle unit{definition::fiz(path), 0.0, "test", 1};
+		REQUIRE(unit->CabActivisation());
+		REQUIRE(unit->CabActive == 1);
+		CHECK_FALSE(unit->MirrorsFold());
+		REQUIRE(unit->CabDeactivisation());
+		REQUIRE(unit->CabActive == 0);
+		CHECK(unit->MirrorsFold() == folds);
+	}
 }

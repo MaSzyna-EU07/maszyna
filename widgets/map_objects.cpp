@@ -6,9 +6,12 @@
 #include "vehicle/DynObj.h"
 #include "world/EvLaunch.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
+#include "rendering/renderer.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <ranges>
 #include <string_view>
 #include <unordered_map>
@@ -168,9 +171,74 @@ void collect_group_nodes(
 	}
 }
 
+std::size_t section_index(glm::dvec3 const &location)
+{
+	int const column = std::clamp(
+		static_cast<int>(std::floor(location.x / scene::EU07_SECTIONSIZE +
+		                            scene::EU07_REGIONSIDESECTIONCOUNT / 2.0)),
+		0, scene::EU07_REGIONSIDESECTIONCOUNT - 1);
+	int const row = std::clamp(
+		static_cast<int>(std::floor(location.z / scene::EU07_SECTIONSIZE +
+		                            scene::EU07_REGIONSIDESECTIONCOUNT / 2.0)),
+		0, scene::EU07_REGIONSIDESECTIONCOUNT - 1);
+	return static_cast<std::size_t>(row * scene::EU07_REGIONSIDESECTIONCOUNT + column);
+}
+
+void append_section_geometry(
+	std::vector<map::objects::prepared_section_geometry> &output,
+	scene::basic_section *section,
+	gfx::geometrybank_handle const geometry)
+{
+	if (!section || geometry == null_handle)
+		return;
+
+	auto const &area = section->area();
+	glm::dvec3 const plan_center = world_geometry::plan_point(area.center);
+	glm::dvec2 const center(plan_center.x, plan_center.z);
+	glm::dvec2 const radius(area.radius);
+	output.push_back({center - radius, center + radius, geometry});
+}
+
+void prepare_track_geometry()
+{
+	map::Objects.geometry_bank = GfxRenderer->Create_Bank();
+	map::Objects.section_geometry.clear();
+	map::Objects.road_geometry.clear();
+
+	std::unordered_map<std::size_t, gfx::vertex_array> section_vertices;
+	for (TTrack *track : simulation::Paths.sequence())
+	{
+		if (!track)
+			continue;
+		track->create_map_geometry(
+			section_vertices[section_index(track->location())], map::Objects.geometry_bank);
+	}
+
+	for (auto &[index, vertices] : section_vertices)
+	{
+		if (vertices.empty())
+			continue;
+
+		scene::basic_section *section = simulation::Region->get_section(index);
+		gfx::userdata_array userdata{};
+		gfx::geometrybank_handle const geometry =
+			GfxRenderer->Insert(vertices, userdata, map::Objects.geometry_bank, GL_LINES);
+		append_section_geometry(map::Objects.section_geometry, section, geometry);
+	}
+
+	for (TTrack *track : simulation::Paths.sequence())
+	{
+		if (!track || track->iCategoryFlag != 2 || track->road_map_geometry == null_handle)
+			continue;
+
+		scene::basic_section *section = simulation::Region->get_section(section_index(track->location()));
+		append_section_geometry(map::Objects.road_geometry, section, track->road_map_geometry);
+	}
+}
+
 } // namespace
 
-void map::prepare_objects()
+void map::prepare()
 {
 	Objects.entries.clear();
 
@@ -187,7 +255,7 @@ void map::prepare_objects()
 		auto indicator = std::make_shared<track_indicator>();
 		indicator->indicator_type = *indicator_type;
 		indicator->name = model->Model()->NameGet();
-		indicator->location = model->location();
+		indicator->location = world_geometry::plan_point(model->location());
 		float const rotation_offset = *indicator_type == track_indicator::type::w4 ? 270.0f : 90.0f;
 		float yaw_degrees = model->Angles().y + rotation_offset;
 		if (float const nearest_right_angle = std::round(yaw_degrees / 90.0f) * 90.0f;
@@ -252,7 +320,7 @@ void map::prepare_objects()
 				});
 
 			auto signal = std::make_shared<semaphore>();
-			signal->location = memcell->location();
+			signal->location = world_geometry::plan_point(memcell->location());
 			signal->memcell = memcell;
 			signal->name = signal_name;
 			signal->shunting =
@@ -298,7 +366,7 @@ void map::prepare_objects()
 				if (inserted)
 				{
 					auto repeated_signal = std::make_shared<semaphore>();
-					repeated_signal->location = model->location();
+					repeated_signal->location = world_geometry::plan_point(model->location());
 					repeated_signal->name = model->name();
 					repeated_signal->shunting =
 						repeated_signal->name.starts_with("Tm") || repeated_signal->name.starts_with("tm_");
@@ -312,7 +380,7 @@ void map::prepare_objects()
 				if (std::ranges::find(models, model) == models.end())
 					models.push_back(model);
 				if (!signal_it->second->memcell)
-					signal_it->second->location = model->location();
+					signal_it->second->location = world_geometry::plan_point(model->location());
 			}
 		}
 
@@ -347,7 +415,7 @@ void map::prepare_objects()
 				{
 					auto map_switch = std::make_shared<track_switch>();
 					Objects.entries.push_back(map_switch);
-					map_switch->location = node->location();
+					map_switch->location = world_geometry::plan_point(node->location());
 					map_switch->name = node->name();
 					map_switch->action[0] = switch_plus;
 					map_switch->action[1] = switch_minus;
@@ -386,8 +454,9 @@ void map::prepare_objects()
 				    !assign_cross_switch(*cross_switch, switch_name, "bd", 3))
 					continue;
 
-				cross_switch->location = (cross_switch->track[0]->location() + cross_switch->track[1]->location() +
-				                          cross_switch->track[2]->location() + cross_switch->track[3]->location()) / 4.0;
+				cross_switch->location = world_geometry::plan_point(
+					(cross_switch->track[0]->location() + cross_switch->track[1]->location() +
+					 cross_switch->track[2]->location() + cross_switch->track[3]->location()) / 4.0);
 				Objects.entries.push_back(cross_switch);
 				last_switch_map.erase(switch_name);
 				continue;
@@ -400,7 +469,7 @@ void map::prepare_objects()
 
 			auto map_launcher = std::make_shared<launcher>();
 			Objects.entries.push_back(map_launcher);
-			map_launcher->location = node->location();
+			map_launcher->location = world_geometry::plan_point(node->location());
 			map_launcher->name = node->name();
 			map_launcher->first_event = launcher_node->Event1;
 			map_launcher->second_event = launcher_node->Event2;
@@ -411,6 +480,8 @@ void map::prepare_objects()
 			                         : launcher::level_crossing;
 		}
 	}
+
+	prepare_track_geometry();
 }
 
 map::sorted_object_list map::objects::find_in_range(glm::vec3 from, float distance) const
@@ -443,7 +514,7 @@ map::sorted_object_list map::objects::find_in_range(glm::vec3 from, float distan
 		if (!dynobj->Controller || dynobj->Prev())
 			continue;
 
-		glm::vec3 entry_location = dynobj->GetPosition();
+		glm::vec3 entry_location = world_geometry::plan_point(dynobj->GetPosition());
 		glm::vec3 search_point = from;
 
 		if (glm::isnan(from.y))

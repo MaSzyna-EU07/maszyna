@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "audio/audio.h"
+#include "audio/outputfollow.h"
+#include "audio/fmradio.h"
 #include "audio/startsample.h"
 #include "model/ResourceManager.h"
 #include "application/uitranscripts.h"
@@ -19,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include <stack>
 #include <cstdint>
 #include <atomic>
+#include <optional>
+#include <string_view>
 
 // Definicje dla OpenAL 1.25 jeśli brakuje
 #ifndef ALC_CONNECTED
@@ -31,7 +35,6 @@ http://mozilla.org/MPL/2.0/.
 
 #define EU07_SOUND_PROOFINGUSESRANGE
 
-class opengl_renderer;
 class sound_source;
 
 using uint32_sequence = std::vector<std::uint32_t>;
@@ -106,16 +109,20 @@ private:
 
 class openal_renderer {
 
-    friend opengl_renderer;
-
 public:
     openal_renderer() = default;
     ~openal_renderer();
 
     audio::buffer_handle fetch_buffer( std::string const &Filename );
+    // a buffer of 16 bit mono samples made by the code, under the given name
+    audio::buffer_handle make_buffer( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate );
     audio::openal_buffer const &buffer( audio::buffer_handle const Buffer ) const;
     // makes buffers of all sound files still decoded in the background (sound.asyncload), waiting for them
     void complete_buffers();
+    // forgets which sound files were found and which weren't, for the next scenario load
+    void clear_file_lookups() { m_buffers.clear_file_lookups(); }
+    // the sound buffers and the bytes of their data, for the debug panel
+    memory_count buffers_memory() const { return m_buffers.memory(); }
 
     bool init();
 
@@ -126,6 +133,8 @@ public:
 
     void erase( sound_source const *Controller );
     void update( double const Deltatime );
+    // provides access to the broadcast radio receiver
+    audio::fm_radio &fmradio() { return m_fmradio; }
 
     // choices the library offers, for the settings
     std::vector<std::string> output_devices() const;
@@ -149,10 +158,20 @@ private:
 
     bool init_caps();
     void init_extensions();
+    void log_output_following( std::string_view Version, bool Pinned ) const;
     std::vector<ALCint> device_attributes() const;
     int hrtf_index( std::string const &Name ) const;
     ALint resampler_index() const;
     void configure_source( ALuint const Source ) const;
+    // keeps the sound on an output that works, see audio::output_follower
+    void follow_output();
+    void reopen_output( output_follower::clock::time_point const Now );
+    void restore_preferred_output( output_follower::clock::time_point const Now );
+    void reopen_default_output( bool const Pinned, output_follower::clock::time_point const Now );
+    std::optional<std::string> find_preferred_output() const;
+    bool reopen_output_on( ALCchar const *Devicename );
+    bool output_connected() const;
+    std::string output_name() const;
     audio::openal_source fetch_source();
 
     ALCdevice *m_device { nullptr };
@@ -166,6 +185,7 @@ private:
     buffer_manager m_buffers;
     source_list m_sources;
     source_sequence m_sourcespares;
+    audio::fm_radio m_fmradio; // streamed sound, maintained separately from regular emitters
 
     // OpenAL Soft extension entry points, resolved at runtime via al(c)GetProcAddress
     LPALDEFERUPDATESSOFT m_alDeferUpdatesSOFT { nullptr };
@@ -189,20 +209,19 @@ private:
 
     bool m_candetectdisconnect { false };
     std::vector<ALCint> m_contextattributes; // cached for device reopen
-    double m_devicechecktime { 0.0 };
-    bool m_reopenfailed { false }; // a failed reopen is retried each second, but logged once
+    output_follower m_output; // decides when the device is opened again
 
-    // ALC_SOFT_system_events: event-driven following of output-device / default-output changes.
-    // Preferred over polling because it reliably catches both device removal and default changes
-    // (e.g. re-plugging headphones), which alcGetString(DEFAULT_ALL_DEVICES) does not report live.
+    // ALC_SOFT_system_events: the system reports output devices coming, going and the default one changing.
+    // Used next to the periodic check of the connection, not in place of it: the events catch a change of the
+    // default output at once (e.g. re-plugging headphones), the check catches the losses the system doesn't report.
     LPALCEVENTCONTROLSOFT m_alcEventControlSOFT { nullptr };
     LPALCEVENTCALLBACKSOFT m_alcEventCallbackSOFT { nullptr };
     bool m_usedeviceevents { false };
-    std::atomic<bool> m_outputchanged { false }; // set from the (possibly off-thread) event callback
+    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::event, set from the (possibly off-thread) event callback
     static void ALC_APIENTRY device_event_callback( ALCenum eventtype, ALCenum devicetype, ALCdevice *device, ALCsizei length, ALCchar const *message, void *userparam ) noexcept;
 };
 
 extern openal_renderer renderer;
 extern bool event_volume_change;
 
-} // namespace audio
+} // namespace audio

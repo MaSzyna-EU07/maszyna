@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Event.h"
+#include "world/worldimport.h"
 
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
@@ -33,6 +34,11 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
+#include "utilities/lazyrandom.h"
+#include "physics/vehicle.h"
+
+#include <format>
 
 void
 basic_event::event_conditions::bind( basic_event::node_sequence *Nodes ) {
@@ -41,19 +47,25 @@ basic_event::event_conditions::bind( basic_event::node_sequence *Nodes ) {
 }
 
 void
-basic_event::event_conditions::init() {
+basic_event::event_conditions::init( std::string_view const Eventname ) {
 
     tracks.clear();
 
-    if( flags & ( flags::track_busy | flags::track_free ) ) {
-        for( auto &target : *memcompare_cells ) {
-            tracks.emplace_back( simulation::Paths.find( std::get<std::string>( target ) ) );
-            if( tracks.back() == nullptr ) {
-                // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
-//                m_ignored = true; // deaktywacja
-//                ErrorLog( "Bad event: track \"" + std::get<std::string>( target ) + "\" referenced in event \"" + asName + "\" doesn't exist" );
-                flags &= ~( flags::track_busy | flags::track_free ); // zerowanie flag
-            }
+    if( ( flags & ( flags::track_busy | flags::track_free ) ) == 0 ) {
+        return;
+    }
+    auto const *testname { ( flags & flags::track_free ) != 0 ? "trackfree" : "trackoccupied" };
+    if( memcompare_cells->empty() ) {
+        // the test goes over the targets of the event, so with none it has nothing to test and passes
+        ErrorLog( std::format( "Bad event: \"{}\" has no track to test with {}, so this test passes every time", Eventname, testname ) );
+    }
+    for( auto &target : *memcompare_cells ) {
+        tracks.emplace_back( simulation::Paths.find( std::get<std::string>( target ) ) );
+        if( tracks.back() == nullptr ) {
+            // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
+//            m_ignored = true; // deaktywacja
+            ErrorLog( std::format( "Bad event: \"{}\" can't test \"{}\" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time", Eventname, std::get<std::string>( target ), testname ) );
+            flags &= ~( flags::track_busy | flags::track_free ); // zerowanie flag
         }
     }
 }
@@ -363,7 +375,7 @@ updatevalues_event::init() {
     init_targets( simulation::Memory, "memory cell" );
     // conditional data
     m_conditions.bind( &m_targets );
-    m_conditions.init();
+    m_conditions.init( m_name );
 }
 
 // event type string
@@ -399,7 +411,7 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
         && false == is_keyword(token) ) {
 
         if( token == "condition" ) {
-            m_conditions.deserialize( Input );
+            m_conditions.deserialize( Input, m_name );
             // NOTE: condition deserialization leaves preloaded next token
         }
     }
@@ -606,6 +618,8 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     if( false == Scratchpad.location.offset.empty() ) {
         m_input.location += Scratchpad.location.offset.top();
     }
+    // world.planet: onto the body
+    m_input.location = world_geometry::scenery_point( m_input.location );
 
     std::string token;
     Input.getTokens( 1, false ); // komendy 'case sensitive'
@@ -719,7 +733,7 @@ putvalues_event::run_() {
     else {
         // przekazanie do pojazdu
         WriteLog( " Vehicle: [" + m_activator->name() +"]" );
-        m_activator->MoverParameters->PutCommand(
+        m_activator->physics->PutCommand(
             m_input.data_text,
             m_input.data_value_1,
             m_input.data_value_2,
@@ -936,6 +950,9 @@ whois_event::run_() {
         return;
     }
 
+    // the question asked of the vehicle (world/whoismode.h), +56 asks what +40 asks
+    auto const question { whois::question_of( m_input.flags ) };
+
     for( auto &target : m_targets ) {
         auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
@@ -947,10 +964,8 @@ whois_event::run_() {
         // +16: load type, load amount, max load amount
         // +8: destination, direction, engine power
         // +0: train name, station count, stop on next station
-        if( ( m_input.flags & ( flags::whois_name | flags::whois_load | flags::mode_alt ) )
-            == ( flags::whois_name | flags::whois_load ) ) {
-            // +48 (the whois_name | whois_load combination was unused; +56, same with mode_alt
-            // set, stays free for a future mode)
+        if( question == whois::question::station_after_next ) {
+            // +48
             // the timetable entry one past the next stop, and whether the train stops there
             auto const *owner { (
                 m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
@@ -975,10 +990,10 @@ whois_event::run_() {
                 + "[X], "
                 + "[stop there: " + ( aheadstop != 0 ? "yes" : "no" ) + "]" );
         }
-        else if( m_input.flags & flags::whois_name ) {
+        else if( question == whois::question::next_station || question == whois::question::vehicle_name ) {
             // +32 or +40
             // next station name
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::next_station ) {
                 auto const *owner { (
                     m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
                         m_activator->Mechanik :
@@ -1019,10 +1034,10 @@ whois_event::run_() {
                     + "[X]" );
             }
         }
-        else if( m_input.flags & flags::whois_load ) {
+        else if( question == whois::question::vehicle_type || question == whois::question::load ) {
             // +16 or +24
             // jeśli pytanie o ładunek
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::vehicle_type ) {
                 // jeśli typ pojazdu
                 // TODO: define and recognize individual request types
                 auto const owner { (
@@ -1031,7 +1046,7 @@ whois_event::run_() {
                         m_activator->ctOwner ) };
                 auto const consistbrakelevel { (
                     owner != nullptr ?
-                        owner->fReady :
+                        owner->BrakesReleaseLevel() :
                         -1.0 ) };
                 auto const collisiondistance { (
                     owner != nullptr ?
@@ -1039,45 +1054,45 @@ whois_event::run_() {
                         -1.0 ) };
 
                 targetcell->UpdateValues(
-                    m_activator->MoverParameters->TypeName, // typ pojazdu
+                    m_activator->physics->TypeName, // typ pojazdu
                     consistbrakelevel,
                     collisiondistance,
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
                     "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[type: " + m_activator->MoverParameters->TypeName + "], "
+                    + "[type: " + m_activator->physics->TypeName + "], "
                     + "[consist brake level: " + to_string( consistbrakelevel, 2 ) + "], "
                     + "[obstacle distance: " + to_string( collisiondistance, 2 ) + " m]" );
             }
             else {
                 // jeśli parametry ładunku
                 targetcell->UpdateValues(
-                    m_activator->MoverParameters->LoadType.name, // nazwa ładunku
-                    m_activator->MoverParameters->LoadAmount, // aktualna ilość
-                    m_activator->MoverParameters->MaxLoad, // maksymalna ilość
+                    m_activator->physics->LoadType.name, // nazwa ładunku
+                    m_activator->physics->LoadAmount(), // aktualna ilość
+                    m_activator->physics->MaxLoad(), // maksymalna ilość
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
                     "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[load type: " + m_activator->MoverParameters->LoadType.name + "], "
-                    + "[current load: " + to_string( m_activator->MoverParameters->LoadAmount, 2 ) + "], "
-                    + "[max load: " + to_string( m_activator->MoverParameters->MaxLoad, 2 ) + "]" );
+                    + "[load type: " + m_activator->physics->LoadType.name + "], "
+                    + "[current load: " + to_string( m_activator->physics->LoadAmount(), 2 ) + "], "
+                    + "[max load: " + to_string( m_activator->physics->MaxLoad(), 2 ) + "]" );
             }
         }
         // +8
-        else if( m_input.flags & flags::mode_alt ) { // jeśli miejsce docelowe pojazdu
+        else if( question == whois::question::destination ) { // jeśli miejsce docelowe pojazdu
             targetcell->UpdateValues(
                 m_activator->asDestination, // adres docelowy
                 m_activator->DirectionGet(), // kierunek pojazdu względem czoła składu (1=zgodny,-1=przeciwny)
-                m_activator->MoverParameters->Power, // moc pojazdu silnikowego: 0 dla wagonu
+                m_activator->physics->Power, // moc pojazdu silnikowego: 0 dla wagonu
                 m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
             WriteLog(
                 "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
                 + "[destination: " + m_activator->asDestination + "], "
                 + "[direction: " + std::to_string( m_activator->DirectionGet() ) + "], "
-                + "[engine power: " + to_string( m_activator->MoverParameters->Power, 2 ) + "]" );
+                + "[engine power: " + to_string( m_activator->physics->Power, 2 ) + "]" );
         }
         // +0
         else {
@@ -1172,12 +1187,22 @@ multi_event::init() {
     init_targets( simulation::Memory, "memory cell", conditiontchecksmemcell );
     if( m_ignored ) {
         // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
+        if( conditiontchecksmemcell
+         && std::ranges::any_of( m_targets, []( basic_node const &Target ) { return std::get<scene::basic_node *>( Target ) == nullptr; } ) ) {
+            // init_targets() named the missing cell; say what it does to the event, as it isn't what the scenery asks for
+            // the track and probability tests still apply, only the comparison is off
+            auto const otherconditions { ( m_conditions.flags & ( flags::track_busy | flags::track_free | flags::probability ) ) != 0 };
+            ErrorLog( std::format(
+                "Bad event: \"{}\" compares a memory cell which doesn't exist, so its memcompare test is off{}",
+                m_name,
+                otherconditions ? std::string() : " and it always runs the events before its else" ) );
+        }
         m_conditions.flags &= ~( flags::text | flags::value1 | flags::value2 );
         m_ignored = false;
     }
     // conditional data
     m_conditions.bind( &m_targets );
-    m_conditions.init();
+    m_conditions.init( m_name );
     // child events bindings
     for( auto &childevent : m_children ) {
         std::get<basic_event *>( childevent ) = simulation::Events.FindEvent( std::get<std::string>( childevent ) );
@@ -1245,7 +1270,7 @@ multi_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
         && false == is_keyword(token) ) {
 
         if( token == "condition" ) {
-            m_conditions.deserialize( Input );
+            m_conditions.deserialize( Input, m_name );
             // NOTE: condition block comes last so we can bail out afterwards
             break;
         }
@@ -1641,7 +1666,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     { // animacja z pliku VMD
         {
             m_animationfilename = token;
-            std::ifstream file( paths::models + m_animationfilename, std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
+            std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
             // animation size, previously held in param 7
@@ -1875,6 +1900,12 @@ switch_event::run_() {
     for( auto &target : m_targets ) {
         auto *targettrack { static_cast<TTrack *>( std::get<scene::basic_node *>( target ) ) };
         if( targettrack == nullptr ) { continue; }
+        // a switch run through stays as the wheels left it, out of use until checked (physics.derailment new with
+        // physics.derailment.runthrough yes)
+        if( targettrack->eType == tt_Switch
+         && targettrack->throw_refused( m_switchstate ) ) {
+            continue;
+        }
         // event effect code
         targettrack->Switch(
             m_switchstate,
@@ -2337,10 +2368,24 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
 void
 event_manager::update() {
 
+    auto const owndraws { Global.test.skip_assets() };
+    if( owndraws ) {
+        ++m_drawframe;
+        m_drawruns.clear();
+    }
     // process currently queued events
     CheckQuery();
     // test list of global events for possible new additions to the queue
+    lazy_random_engine engine;
+    auto *const mainengine { thread_lazy_random_engine() };
     for( auto *launcher : m_launcherqueue ) {
+        if( owndraws ) {
+            // a test run without the assets: the launcher draws from an engine of its own, see m_drawframe
+            engine.engine.reset();
+            engine.seed[ 0 ] = own_draw_seed( m_drawframe, 4 );
+            engine.seed[ 1 ] = own_draw_key( launcher->name() );
+            set_thread_lazy_random_engine( &engine );
+        }
 		if (launcher->check_conditions() && launcher->Event1) {
 			// NOTE: we're presuming global events aren't going to use event2
 
@@ -2355,6 +2400,7 @@ event_manager::update() {
 			}
 		}
     }
+    set_thread_lazy_random_engine( mainengine );
 }
 
 // adds provided event to the collection. returns: true on success
@@ -2446,8 +2492,24 @@ event_manager::FindEvent( std::string const &Name )
 bool
 event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, double delay ) {
 
+    if( m_suspended )          { return false; } // a saved state is being put back, see suspend()
     if( Event->m_passive )     { return false; } // jeśli może być dodany do kolejki (nie używany w skanowaniu)
-    if( Event->m_inqueue > 0 ) { return false; } // jeśli nie dodany jeszcze do kolejki
+    if( Event->m_inqueue > 0 ) { // jeśli nie dodany jeszcze do kolejki
+        // a call of another train is lost, the event runs once, for whoever queued it first.
+        // logged once per stay in the queue, as a standing vehicle repeats its event0 call every frame,
+        // and not for the other vehicles of the same train, which repeat its eventall0 call
+        if( Owner != Event->m_activator
+         && false == Event->m_lostcalllogged
+         && false == ( Owner != nullptr && Owner->is_connected( Event->m_activator ) ) ) {
+            Event->m_lostcalllogged = true;
+            WriteLog( std::format(
+                "EVENT ALREADY IN QUEUE, NOT ADDED{}: {}{}",
+                Owner ? " by " + Owner->asName : std::string(),
+                Event->m_name,
+                Event->m_activator ? " (queued by " + Event->m_activator->asName + ")" : std::string() ) );
+        }
+        return false;
+    }
 
     // kolejka eventów jest posortowana względem (fStartTime)
     Event->m_activator = Owner;
@@ -2468,6 +2530,8 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
     if( Event != nullptr
      && false == Event->m_ignored ) {
         // standardowe dodanie do kolejki
+        Event->m_activator = Owner; // a joint event reached above still holds the vehicle of its previous run
+        Event->m_lostcalllogged = false;
         ++Event->m_inqueue; // zabezpieczenie przed podwójnym dodaniem do kolejki
         WriteLog( "EVENT ADDED TO QUEUE" + ( Owner ? " by " + Owner->asName : "" ) + ": " + Event->m_name );
         Event->m_launchtime = delay + std::abs( Event->m_delay ) + Timer::GetTime(); // czas od uruchomienia scenerii
@@ -2527,6 +2591,37 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
     return true;
 }
 
+// takes every event out of the queue
+void
+event_manager::clear_queue() {
+
+    while( QueryRootEvent != nullptr ) {
+        auto *queued { QueryRootEvent };
+        QueryRootEvent = queued->m_next;
+        queued->m_next = nullptr;
+        queued->m_inqueue = 0;
+    }
+}
+
+// puts the event in the queue to run at the given time, with none of its delays added
+bool
+event_manager::restore_queued( basic_event *Event, TDynamicObject const *Activator, double const Launchtime ) {
+
+    if( Event == nullptr || Event->m_inqueue > 0 ) { return false; }
+
+    Event->m_activator = Activator;
+    Event->m_launchtime = Launchtime;
+    Event->m_inqueue = 1;
+    // behind the events which run no later than it does, the way AddToQuery() keeps the queue
+    auto **link { &QueryRootEvent };
+    while( *link != nullptr && ( *link )->m_launchtime <= Launchtime ) {
+        link = &( *link )->m_next;
+    }
+    Event->m_next = *link;
+    *link = Event;
+    return true;
+}
+
 // legacy method, executes queued events
 bool
 event_manager::CheckQuery() {
@@ -2542,6 +2637,7 @@ event_manager::CheckQuery() {
             QueryRootEvent->m_launchtime = m_workevent->m_launchtime; // czas musi być ten sam, bo nie jest aktualizowany
             QueryRootEvent->m_activator = m_workevent->m_activator; // pojazd aktywujący
             QueryRootEvent->m_inqueue = 1;
+            QueryRootEvent->m_lostcalllogged = false;
             // w sumie można by go dodać normalnie do kolejki, ale trzeba te połączone posortować wg czasu wykonania
         }
         else // a jak nazwa jest unikalna, to kolejka idzie dalej
@@ -2549,7 +2645,19 @@ event_manager::CheckQuery() {
         if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
-            m_workevent->run();
+            if( Global.test.skip_assets() ) {
+                // a test run without the assets: the run draws from an engine of its own, see m_drawframe
+                lazy_random_engine engine;
+                engine.seed[ 0 ] = own_draw_seed( m_drawframe, 3 );
+                engine.seed[ 1 ] = own_draw_key( m_workevent->m_name ) + 0x9e3779b9u * m_drawruns[ m_workevent ]++;
+                auto *const mainengine { thread_lazy_random_engine() };
+                set_thread_lazy_random_engine( &engine );
+                m_workevent->run();
+                set_thread_lazy_random_engine( mainengine );
+            }
+            else {
+                m_workevent->run();
+            }
         } // if (tmpEvent->bEnabled)
     } // while
     return true;

@@ -509,25 +509,25 @@ TGauge TGauge::MirrorCopy() const {
     return mirror;
 }
 
-void TGauge::AssignFloat(float *fValue)
+void TGauge::AssignFloat(float const *fValue)
 {
     m_datatype = 'f';
     fData = fValue;
 };
 
-void TGauge::AssignDouble(double *dValue)
+void TGauge::AssignDouble(double const *dValue)
 {
     m_datatype = 'd';
     dData = dValue;
 };
 
-void TGauge::AssignInt(int *iValue)
+void TGauge::AssignInt(int const *iValue)
 {
     m_datatype = 'i';
     iData = iValue;
 };
 
-void TGauge::AssignBool(bool *bValue)
+void TGauge::AssignBool(bool const *bValue)
 {
     m_datatype = 'b';
     bData = bValue;

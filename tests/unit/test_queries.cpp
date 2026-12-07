@@ -9,6 +9,7 @@ using test::definition;
 using test::vehicle;
 
 TEST_CASE("queries: the damage of a vehicle as the driver's panel describes it") {
+	using enum VehicleDamage;
 	vehicle locomotive{definition::fiz("4e_v1/4e")};
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
 	// a powered locomotive and a wagon read some of the flags differently
@@ -16,23 +17,23 @@ TEST_CASE("queries: the damage of a vehicle as the driver's panel describes it")
 	REQUIRE(wagon->Power < 0.1);
 
 	struct damage {
-		int flag;
+		DamageSet flag;
 		char const *locomotive;
 		char const *wagon;
 	};
 	for (auto const &[flag, locomotivetext, wagontext] : {
-	         damage{0, "OK", "OK"},
-	         damage{dtrain_thinwheel, "Thin wheel", "Load shifted"},
-	         damage{dtrain_wheelwear, "Wheel wear", "Wheel wear"},
-	         damage{dtrain_bearing, "Bearing damaged", "Bearing damaged"},
-	         damage{dtrain_coupling, "Coupler broken", "Coupler broken"},
-	         damage{dtrain_loaddamage, "Ventilator damaged", "Load damaged"},
-	         damage{dtrain_loaddestroyed, "Engine damaged", "LOAD DESTROYED"},
-	         damage{dtrain_axle, "Axle broken", "Axle broken"},
-	         damage{dtrain_out, "DERAILED", "DERAILED"},
+	         damage{{}, "OK", "OK"},
+	         damage{thinWheel, "Thin wheel", "Load shifted"},
+	         damage{wheelWear, "Wheel wear", "Wheel wear"},
+	         damage{bearing, "Bearing damaged", "Bearing damaged"},
+	         damage{coupling, "Coupler broken", "Coupler broken"},
+	         damage{loadDamage, "Ventilator damaged", "Load damaged"},
+	         damage{loadDestroyed, "Engine damaged", "LOAD DESTROYED"},
+	         damage{axle, "Axle broken", "Axle broken"},
+	         damage{derailed, "DERAILED", "DERAILED"},
 	         // the last flag of the list wins
-	         damage{dtrain_bearing | dtrain_axle, "Axle broken", "Axle broken"},
-	         damage{255, "WRECKED", "WRECKED"},
+	         damage{bearing | axle, "Axle broken", "Axle broken"},
+	         damage{DamageSet::FromBits(255), "WRECKED", "WRECKED"},
 	     }) {
 		CAPTURE(flag);
 		locomotive->DamageFlag = flag;
@@ -41,8 +42,8 @@ TEST_CASE("queries: the damage of a vehicle as the driver's panel describes it")
 		CHECK(wagon->EngineDescription(0) == wagontext);
 	}
 	// flat wheels count as worn ones
-	wagon->DamageFlag = 0;
-	wagon->WheelFlat = 6.0;
+	wagon->DamageFlag = {};
+	wagon->SetWheelFlat(6.0);
 	CHECK(wagon->EngineDescription(0) == "Wheel wear");
 	// nothing else is described
 	CHECK(wagon->EngineDescription(1) == "Invalid qualifier");
@@ -51,7 +52,7 @@ TEST_CASE("queries: the damage of a vehicle as the driver's panel describes it")
 TEST_CASE("queries: the ammeters of a vehicle without power show the current of the ones it controls") {
 	vehicle unpowered{definition::fiz("en57_v1/6ba_840")};
 	vehicle powered{definition::fiz("en57_v1/5bgb")};
-	unpowered->Attach(end::rear, end::front, &powered.mover(), coupling::control, true, false);
+	unpowered->Attach(VehicleEnd::rear, VehicleEnd::front, &powered.physics(), Coupling::control, true, false);
 	powered->Power = 600.0;
 	powered->Itot = 321.7;
 	unpowered->Power = 0.0;

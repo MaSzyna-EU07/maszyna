@@ -19,7 +19,7 @@ using test::vehicle;
 
 namespace {
 
-// a figure read from a line the way TMoverParameters::LoadFIZ_EngineInductionMotor() reads fcfu
+// a figure read from a line the way physics::Vehicle::LoadFIZ_EngineInductionMotor() reads fcfu
 double read_fcfu(std::string const &Text) {
 	double fcfu{0.0};
 	extract_value(fcfu, "fcfu", "fcfu=" + Text, "");
@@ -52,7 +52,8 @@ std::string exact(double const Value) {
 struct numbers {
 	std::uint64_t state{0x2545f4914f6cdd1dull};
 	std::uint64_t next() {
-		auto value{state += 0x9e3779b97f4a7c15ull};
+		state += 0x9e3779b97f4a7c15ull;
+		auto value{state};
 		value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
 		value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
 		return value ^ (value >> 31);
@@ -79,7 +80,7 @@ TEST_CASE("fcfuH: the figure of the traction is the same, assigned or written ou
 	// figures the game's definitions use (33.5 to 81.5) and the ones around them, and over many others, of up
 	// to six decimals and up to 18 digits, of either sign
 	auto compared{0};
-	auto const check{[&](std::string const &Text) {
+	auto const check{[&compared](std::string const &Text) {
 		auto const fcfu{read_fcfu(Text)};
 		auto const before{fcfuh_before(fcfu)};
 		if (bits(before) != bits(fcfu)) {
@@ -142,12 +143,12 @@ TEST_CASE("fcfuH: the loader gives the dynamic brake the traction's figure when 
 		CAPTURE(fcfu);
 		// the EU47's definition has fcfu only
 		vehicle eu47{definition::fiz("e186_v2/eu47").set("Engine", "fcfu", fcfu)};
-		CHECK(eu47->eimc[eimc_f_cfu] == read_fcfu(fcfu));
-		CHECK(bits(eu47->eimc[eimc_f_cfuH]) == bits(eu47->eimc[eimc_f_cfu]));
-		CHECK(bits(eu47->eimc[eimc_f_cfuH]) == bits(fcfuh_before(read_fcfu(fcfu))));
+		CHECK(eu47->inductionMotor.converter.voltsPerHertz == read_fcfu(fcfu));
+		CHECK(bits(eu47->inductionMotor.converter.brakingVoltsPerHertz) == bits(eu47->inductionMotor.converter.voltsPerHertz));
+		CHECK(bits(eu47->inductionMotor.converter.brakingVoltsPerHertz) == bits(fcfuh_before(read_fcfu(fcfu))));
 		// its own figure is kept
 		vehicle own{definition::fiz("e186_v2/eu47").set("Engine", "fcfu", fcfu).set("Engine", "fcfuH", "40.1")};
-		CHECK(own->eimc[eimc_f_cfu] == read_fcfu(fcfu));
-		CHECK(own->eimc[eimc_f_cfuH] == read_fcfu("40.1"));
+		CHECK(own->inductionMotor.converter.voltsPerHertz == read_fcfu(fcfu));
+		CHECK(own->inductionMotor.converter.brakingVoltsPerHertz == read_fcfu("40.1"));
 	}
 }

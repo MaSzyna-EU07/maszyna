@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "winheaders.h"
 #include "utilities/utilities.h"
 #include "application/uilayer.h"
+#include "utilities/crashdump.h"
 #include <deque>
 
 std::ofstream output; // standardowy "log.txt", można go wyłączyć
@@ -135,11 +136,11 @@ void LogService()
 					{
 						std::string const filename { log_file_name(log_file::log, Global.MultipleLogs, filename_scenery(), filename_date()) };
 						output.open(filename, std::ios::trunc);
+						crashdump_set_log_file(crashdump_log_file::log, filename);
 						// the stack of a crash on Linux goes to the end of this file
 						crash_signals::set_log_path(filename);
 					}
 					output << msg << "\n";
-					output.flush();
 				}
 
 				// log to scrollback imgui
@@ -157,6 +158,11 @@ void LogService()
 				}
 			}
 
+			// the lines of the pass written out together, rather than one by one: at most the 50 ms of a pass after they're logged
+			// (and a crash report takes the last lines from crashdump_note_log() anyway)
+			if (output.is_open())
+				output.flush();
+
 			// --- Obsługa ErrorStack ---
 			while (!ErrorStack.empty())
 			{
@@ -172,7 +178,9 @@ void LogService()
 
 				if (!errors.is_open())
 				{
-					errors.open(log_file_name(log_file::errors, Global.MultipleLogs, filename_scenery(), filename_date()), std::ios::trunc);
+					std::string const filename { log_file_name(log_file::errors, Global.MultipleLogs, filename_scenery(), filename_date()) };
+					errors.open(filename, std::ios::trunc);
+					crashdump_set_log_file(crashdump_log_file::errors, filename);
 					errors << "EU07.EXE " + Global.asVersion << "\n";
 				}
 
@@ -181,7 +189,8 @@ void LogService()
 			}
 		}
 
-		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		if (!last)
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
 	}
 }
 
@@ -209,6 +218,8 @@ void WriteLog(std::string_view str, logtype type, bool isError)
 	const auto message = FormatLogMessage(str);
 
 	std::scoped_lock lock(logMutex);
+	// at once rather than by the log service, which may not get to it before a crash
+	crashdump_note_log(message.data(), message.size());
 	InfoStack.emplace_back(message, isError);
 }
 
@@ -242,15 +253,11 @@ void ErrorLog(const char* str, logtype type)
 
 void Error(const std::string &asMessage, bool /*box*/)
 {
-    // if (box)
-    //	MessageBox(NULL, asMessage.c_str(), string("EU07 " + Global.asRelease).c_str(), MB_OK);
     ErrorLog(asMessage);
 }
 
 void Error(const char *&asMessage, bool /*box*/)
 {
-    // if (box)
-    //	MessageBox(NULL, asMessage, string("EU07 " + Global.asRelease).c_str(), MB_OK);
     ErrorLog(asMessage);
     WriteLog(asMessage);
 }
@@ -269,18 +276,7 @@ void WriteLog(const std::string &str, logtype const Type )
 void CommLog(const char *str)
 { // Ra: warunkowa rejestracja komunikatów
     WriteLog(str);
-    /*    if (Global.iWriteLogEnabled & 4)
-    {
-    if (!comms.is_open())
-    {
-    comms.open("comms.txt", std::ios::trunc);
-    comms << AnsiString("EU07.EXE " + Global.asRelease).c_str() << "\n";
-    }
-    if (str)
-    comms << str;
-    comms << "\n";
-    comms.flush();
-    }*/
+    // the separate comms.txt log (debuglog flag 4) is no longer written
 };
 
 void CommLog(const std::string &str)
