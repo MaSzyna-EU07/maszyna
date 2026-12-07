@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/shadowfit.h"
 
-#include <cstring>
+#include <bit>
 
 #include "rendering/openglcamera.h"
 #include "utilities/Globals.h"
@@ -75,9 +75,7 @@ void shadow_fit::arrived(gl::shadow_fit_data const &Data)
 float shadow_fit::unorder(std::uint32_t const Value)
 {
 	auto const bits{((Value & 0x80000000u) != 0u) ? (Value & 0x7FFFFFFFu) : ~Value};
-	float result;
-	std::memcpy(&result, &bits, sizeof(result));
-	return result;
+	return std::bit_cast<float>(bits);
 }
 
 glm::vec3 shadow_fit::light_vector(glm::vec3 const &Sun)
