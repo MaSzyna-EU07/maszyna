@@ -85,6 +85,8 @@ struct large_lock
 	{
 		g_largelock.clear();
 	}
+	large_lock(large_lock const &) = delete;
+	large_lock &operator=(large_lock const &) = delete;
 };
 
 std::size_t size_class(std::size_t const Size)

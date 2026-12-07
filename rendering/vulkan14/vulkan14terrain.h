@@ -33,6 +33,8 @@ class terrain_materials : public gfx::terrain_materials
 
 	terrain_materials(material_manager &Materials, texture_bank &Textures) : gfx::terrain_materials(Materials, Textures) {}
 	~terrain_materials() override;
+	terrain_materials(terrain_materials const &) = delete;
+	terrain_materials &operator=(terrain_materials const &) = delete;
 
 	// called once, before anything is made
 	void init(resources const &Resources, copy_draw Draw);
