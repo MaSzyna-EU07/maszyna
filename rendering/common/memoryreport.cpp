@@ -132,7 +132,7 @@ std::vector<std::string> memory_report( texture_bank const *Textures, geometryba
         lines.emplace_back( std::format( "  of the shapes {} in the compact layout: {} vertices welded into {}, {} indices, {:.1f} MB on the card instead of {:.1f} MB, made in {:.0f} ms",
             compact.meshes.load(), compact.vertices.load(), compact.welded.load(), compact.indices.load(),
             megabytes( compact.welded * sizeof( glm::vec3 ) + compact.welded * sizeof( compact_attributes ) + compact.indices * sizeof( basic_index ) ),
-            megabytes( compact.vertices * sizeof( basic_vertex ) ), compact.microseconds / 1000.0 ) );
+            megabytes( compact.vertices * sizeof( basic_vertex ) ), static_cast<double>( compact.microseconds.load() ) / 1000.0 ) );
     }
     auto const sounds { audio::renderer.buffers_memory() };
     accounted += sounds.bytes;

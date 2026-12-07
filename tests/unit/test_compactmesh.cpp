@@ -7,7 +7,8 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
+#include <bit>
+#include <cstdint>
 #include <limits>
 #include <utility>
 
@@ -42,14 +43,23 @@ gfx::compact_attributes attributesOf( gfx::basic_vertex const &vertex ) {
     return { eu07m::encode_qtangent( { vertex.normal, glm::vec3 { vertex.tangent }, vertex.tangent.w } ), vertex.texture };
 }
 
+// whether two floats are the same in every bit (a +0 and a -0 aren't)
+bool sameBits( float const left, float const right ) {
+    return std::bit_cast<std::uint32_t>( left ) == std::bit_cast<std::uint32_t>( right );
+}
+
+bool sameBits( glm::vec3 const &left, glm::vec3 const &right ) {
+    return sameBits( left.x, right.x ) && sameBits( left.y, right.y ) && sameBits( left.z, right.z );
+}
+
 bool sameBits( gfx::compact_attributes const &left, gfx::compact_attributes const &right ) {
-    return std::memcmp( &left, &right, sizeof( gfx::compact_attributes ) ) == 0;
+    return ( left.qtangent == right.qtangent ) && sameBits( left.texture.x, right.texture.x ) && sameBits( left.texture.y, right.texture.y );
 }
 
 // whether the corner of the mesh at index is in every bit the vertex given
 bool cornerIs( gfx::CompactMesh const &mesh, std::size_t const index, gfx::basic_vertex const &vertex ) {
     auto const corner { mesh.indices[ index ] };
-    return ( corner < mesh.positions.size() ) && ( std::memcmp( &mesh.positions[ corner ], &vertex.position, sizeof( glm::vec3 ) ) == 0 )
+    return ( corner < mesh.positions.size() ) && sameBits( mesh.positions[ corner ], vertex.position )
         && sameBits( mesh.attributes[ corner ], attributesOf( vertex ) );
 }
 
@@ -63,6 +73,15 @@ bool triangleIs( gfx::CompactMesh const &mesh, std::size_t const first, gfx::ver
         }
     }
     return false;
+}
+
+// the first of the vertices whose triangle is the triangle at first of the mesh and isn't found yet; vertices.size() if none
+std::size_t sourceOf( gfx::CompactMesh const &mesh, std::size_t const first, gfx::vertex_array const &vertices, std::vector<bool> const &found ) {
+    std::size_t source = 0;
+    while( ( source < vertices.size() ) && ( found[ source / 3 ] || ( false == triangleIs( mesh, first, vertices, source ) ) ) ) {
+        source += 3;
+    }
+    return source;
 }
 
 } // namespace
@@ -89,10 +108,7 @@ TEST_CASE( "compact mesh: the corners the same in every bit are welded, and ever
             // the same triangles in another order, each of them once
             std::vector<bool> found( vertices.size() / 3, false );
             for( std::size_t first = 0; first < mesh.indices.size(); first += 3 ) {
-                std::size_t source = 0;
-                while( ( source < vertices.size() ) && ( found[ source / 3 ] || ( false == triangleIs( mesh, first, vertices, source ) ) ) ) {
-                    source += 3;
-                }
+                auto const source { sourceOf( mesh, first, vertices, found ) };
                 REQUIRE( source < vertices.size() );
                 found[ source / 3 ] = true;
             }
