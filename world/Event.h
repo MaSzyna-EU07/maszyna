@@ -801,6 +801,27 @@ public:
     // launchers are the caller's to delete. returns: them
     std::vector<TEventLauncher *>
         take_out_launchers( std::function<bool( TEventLauncher const * )> const &Taken );
+    // world.regions: the birth of the event of the place (table_births)
+    std::uint64_t
+        birth( std::size_t const Index ) const {
+            return Index < m_eventbirths.size() ? m_eventbirths[ Index ] : 0; }
+    // the place of each launcher of launchers() among all the launchers made in the order they came in (table_births): the place in
+    // launchers() with nothing let go of
+    std::vector<std::size_t>
+        launcher_places() const;
+    // world.regions: the launches kept for the regions of the logic not loaded (launch_deferred()), each with the name of the event and
+    // of the vehicle which launched it, for a snapshot
+    std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> const &
+        deferred_launches() const {
+            return m_deferredlaunches; }
+    // a launch kept for a region, as a snapshot has it
+    void
+        keep_launch( std::uint64_t const Region, std::string Event, std::string Owner ) {
+            m_deferredlaunches[ Region ].emplace_back( std::move( Event ), std::move( Owner ) ); }
+    // the launches kept give way to those of a snapshot
+    void
+        clear_deferred_launches() {
+            m_deferredlaunches.clear(); }
     // world.regions: the births of the events and of the launchers (table_births), in their order; 0 for one not in the collection
     std::vector<std::uint64_t>
         births_of( std::span<basic_event * const> Events ) const;

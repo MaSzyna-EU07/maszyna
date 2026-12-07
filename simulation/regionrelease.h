@@ -61,6 +61,23 @@ struct region_births {
 	void append(region_births const &Other);
 };
 
+// what the objects of a scenery loaded by regions count in the fingerprint of a snapshot: the objects by kind, and their names with
+// their births summed, so that the order they're counted in doesn't matter. a region let go of keeps that of its objects, and a
+// snapshot counts them while they're away as a session with them loaded does
+struct region_tally {
+	std::uint64_t tracks{0}; // those made on the run left out
+	std::uint64_t switches{0};
+	std::uint64_t cells{0};
+	std::uint64_t events{0};
+	std::uint64_t launchers{0};
+	std::uint64_t names{0};
+
+	void add(region_tally const &Other);
+	void add_track(TTrack const &Track, std::uint64_t Birth);
+	void add_cell(TMemCell const &Cell, std::uint64_t Birth);
+	void add_event(basic_event const &Event, std::uint64_t Birth);
+};
+
 // what a region let go of keeps of its objects, each kind in the order of region_objects: what the events of a scenery change of
 // them, as a simulation snapshot keeps it, and whether they're visible
 struct region_state {
@@ -106,6 +123,8 @@ std::string refusal(region_objects const &Objects);
 region_state keep(region_objects const &Objects);
 // the births of the objects in their tables, to be kept while they're let go of
 region_births births(region_objects const &Objects);
+// what the objects count in the fingerprint of a snapshot, to be kept while they're let go of
+region_tally tally(region_objects const &Objects, region_births const &Births);
 // puts the objects made anew in place of objects let go of, whose births are given, where those were in their tables. call once
 // what the load of a region does by the places in the tables (from the end of a table on) is done
 void settle(region_objects const &Objects, region_births const &Births);

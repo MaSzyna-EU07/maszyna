@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+#include "simulation/regionrelease.h"
+
 class cParser;
 namespace bufferstop {
 struct state;
@@ -230,6 +232,11 @@ bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
 std::string fingerprint_changes(record const &Saved, record const &Now);
+// with world.regions: what a region let go of keeps of its objects (region_release::region_state), written into an entry and read
+// back. the skins go by the names of their materials: Skinname gives the name of a handle (empty for none), Skinhandle the handle of a
+// name. returns: empty if the entry doesn't hold a whole state, which is refused (refuse())
+void write_region_state(record &Entry, region_release::region_state const &State, std::function<std::string(int)> const &Skinname);
+std::optional<region_release::region_state> read_region_state(record const &Entry, std::function<int(std::string const &)> const &Skinhandle);
 // the regions of the logic a session loaded after its start (world.regions), in groups each loaded at once, in the order they were
 // loaded in. the tables of the scenery fill in that order, and the places in them ("#12") and the fingerprint hold only for a scenery
 // loaded the same way, so a snapshot of a session loaded by regions keeps them in its header ("regions"), and a session which puts

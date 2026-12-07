@@ -137,3 +137,32 @@ TEST_CASE("items made anew with no births given stay where they came in") {
 	CHECK(table.sequence()[1] == added);
 	CHECK(table.find("b") == added);
 }
+
+TEST_CASE("an item which first comes in among items made anew gets the birth it would have with nothing let go of") {
+	basic_table<named> table;
+	for (auto const *label : {"a", "b", "c", "d"})
+		table.insert(new named{label});
+	std::vector<named *> const leaving{table.sequence()[1], table.sequence()[2]};
+	auto const births{table.births_of(leaving)};
+	auto const out{table.take_out([&leaving](named const *Item) { return std::ranges::find(leaving, Item) != leaving.end(); })};
+	// the region comes back together with one loaded for the first time, their statements mixed
+	std::vector<named *> const back{new named{"b"}, new named{"c"}};
+	table.insert(back[0]);
+	auto *first{new named{"e"}};
+	table.insert(first);
+	table.insert(back[1]);
+	table.settle(back, births);
+	std::string order;
+	for (auto const *item : table.sequence())
+		order += item->label;
+	CHECK(order == "abcde");
+	CHECK(table.birth(4) == 5);
+	CHECK(table.last_birth() == 5);
+	// and what comes next follows on
+	table.insert(new named{"f"});
+	CHECK(table.birth(5) == 6);
+	for (std::size_t index = 0; index < table.sequence().size(); ++index)
+		CHECK(table.birth(index) == index + 1);
+	for (auto *item : out)
+		delete item;
+}

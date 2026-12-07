@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <ranges>
+#include <string_view>
 #include <unordered_set>
 
 namespace simulation::region_release {
@@ -53,6 +54,66 @@ void region_births::append(region_births const &Other)
 	sounds.insert(sounds.end(), Other.sounds.begin(), Other.sounds.end());
 	launchers.insert(launchers.end(), Other.launchers.begin(), Other.launchers.end());
 	events.insert(events.end(), Other.events.begin(), Other.events.end());
+}
+
+namespace {
+
+// the name of an object of a kind with its birth, as a number to be summed with the others: FNV-1a, then mixed (splitmix64) so the
+// sum of many keeps their bits
+std::uint64_t name_birth_hash(char const Kind, std::string_view const Name, std::uint64_t const Birth)
+{
+	constexpr std::uint64_t prime{1099511628211ULL};
+	std::uint64_t hash{14695981039346656037ULL};
+	auto const add = [&hash](unsigned char const Byte) {
+		hash ^= Byte;
+		hash *= prime;
+	};
+	add(static_cast<unsigned char>(Kind));
+	for (auto const character : Name)
+		add(static_cast<unsigned char>(character));
+	for (auto shift{0}; shift < 64; shift += 8)
+		add(static_cast<unsigned char>(Birth >> shift));
+	hash ^= hash >> 30;
+	hash *= 0xbf58476d1ce4e5b9ULL;
+	hash ^= hash >> 27;
+	hash *= 0x94d049bb133111ebULL;
+	hash ^= hash >> 31;
+	return hash;
+}
+
+} // namespace
+
+void region_tally::add(region_tally const &Other)
+{
+	tracks += Other.tracks;
+	switches += Other.switches;
+	cells += Other.cells;
+	events += Other.events;
+	launchers += Other.launchers;
+	names += Other.names;
+}
+
+void region_tally::add_track(TTrack const &Track, std::uint64_t const Birth)
+{
+	// a track made on the run isn't the scenery's (TTrack::NullCreate())
+	if ((Track.iCategoryFlag & 0x80) != 0)
+		return;
+	++tracks;
+	if (Track.eType == tt_Switch)
+		++switches;
+	names += name_birth_hash('t', Track.name(), Birth);
+}
+
+void region_tally::add_cell(TMemCell const &Cell, std::uint64_t const Birth)
+{
+	++cells;
+	names += name_birth_hash('m', Cell.name(), Birth);
+}
+
+void region_tally::add_event(basic_event const &Event, std::uint64_t const Birth)
+{
+	++events;
+	names += name_birth_hash('e', Event.m_name, Birth);
 }
 
 bool region_objects::empty() const
@@ -369,6 +430,19 @@ region_births births(region_objects const &Objects)
 	return {Paths.births_of(Objects.tracks),     Traction.births_of(Objects.traction), Memory.births_of(Objects.cells),
 	        Instances.births_of(Objects.models), Sounds.births_of(Objects.sounds),     Events.births_of(Objects.launchers),
 	        Events.births_of(Objects.events)};
+}
+
+region_tally tally(region_objects const &Objects, region_births const &Births)
+{
+	region_tally result;
+	for (std::size_t index = 0; index < std::min(Objects.tracks.size(), Births.tracks.size()); ++index)
+		result.add_track(*Objects.tracks[index], Births.tracks[index]);
+	for (std::size_t index = 0; index < std::min(Objects.cells.size(), Births.cells.size()); ++index)
+		result.add_cell(*Objects.cells[index], Births.cells[index]);
+	for (std::size_t index = 0; index < std::min(Objects.events.size(), Births.events.size()); ++index)
+		result.add_event(*Objects.events[index], Births.events[index]);
+	result.launchers = Objects.launchers.size();
+	return result;
 }
 
 void settle(region_objects const &Objects, region_births const &Births)

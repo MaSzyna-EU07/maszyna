@@ -2948,7 +2948,7 @@ event_manager::births_of( std::span<TEventLauncher * const> Launchers ) const {
 void
 event_manager::settle( std::span<basic_event * const> Events, std::span<std::uint64_t const> Births ) {
 
-    auto const order { table_births::settle( m_events, m_eventbirths, Events, Births ) };
+    auto const order { table_births::settle( m_events, m_eventbirths, m_lastbirth, Events, Births ) };
     if( order.empty() ) {
         return;
     }
@@ -2958,6 +2958,22 @@ event_manager::settle( std::span<basic_event * const> Events, std::span<std::uin
     for( auto &[ name, place ] : m_eventmap ) {
         place = moved[ place ];
     }
+}
+
+std::vector<std::size_t>
+event_manager::launcher_places() const {
+
+    std::vector<std::size_t> places;
+    auto const &input { m_inputdrivenlaunchers.sequence() };
+    for( std::size_t index = 0; index < input.size(); ++index ) {
+        places.push_back( static_cast<std::size_t>( m_inputdrivenlaunchers.birth( index ) ) - 1 );
+    }
+    auto const first { static_cast<std::size_t>( m_inputdrivenlaunchers.last_birth() ) };
+    auto const &radio { m_radiodrivenlaunchers.sequence() };
+    for( std::size_t index = 0; index < radio.size(); ++index ) {
+        places.push_back( first + static_cast<std::size_t>( m_radiodrivenlaunchers.birth( index ) ) - 1 );
+    }
+    return places;
 }
 
 void

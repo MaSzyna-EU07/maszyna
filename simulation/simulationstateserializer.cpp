@@ -63,6 +63,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <array>
 #include <map>
 #include <numeric>
 #include <ranges>
@@ -1123,6 +1124,40 @@ state_serializer::waiting_among( std::vector<std::uint64_t> const &Regions ) con
 }
 
 void
+state_serializer::release_restored( std::map<std::uint64_t, region_release::region_state> States ) {
+
+    if( m_regions.state == nullptr ) {
+        return;
+    }
+    auto const now { Timer::GetTime() };
+    auto const &table { m_regions.state->replaytable };
+    for( auto const &[ region, state ] : States ) {
+        // let go of with its group already, or not loaded
+        if( m_made.contains( region ) ) {
+            release_group( world_logic_cache::with_bound_regions( table, { region } ), now );
+        }
+    }
+    for( auto &[ region, state ] : States ) {
+        if( auto const released { m_released.find( region ) }; released != m_released.end() ) {
+            // what it kept when it was let go of in the session the snapshot was taken in
+            released->second.state = std::move( state );
+            continue;
+        }
+        auto const made { m_made.find( region ) };
+        if( made == m_made.end() ) {
+            continue;
+        }
+        // kept now by what points at it: its objects get the state, and the launches of its events kept for it run
+        if( false == region_release::restore( state, made->second.objects ) ) {
+            ErrorLog( std::format( "Logic regions: the region {:#x} of the snapshot made other objects than it let go of, its state is lost", region ) );
+        }
+        std::array const regions { region };
+        simulation::Events.release_deferred( regions );
+        WriteLog( std::format( "Logic regions: the region {:#x}, let go of when the snapshot was taken, stays loaded", region ) );
+    }
+}
+
+void
 state_serializer::load_waiting_regions() {
 
     if( m_regions.waiting.empty() ) {
@@ -1253,6 +1288,7 @@ state_serializer::release_group( std::vector<std::uint64_t> const &Group, double
         auto &released { m_released[ region ] };
         released.state = region_release::keep( made.objects );
         released.births = region_release::births( made.objects );
+        released.tally = region_release::tally( made.objects, released.births );
         released.statements = made.statements;
         released.chunked = made.chunked;
     }

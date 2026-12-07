@@ -85,9 +85,12 @@ public:
 	// with world.regions: the groups of regions loaded after the start of a scenery loaded by regions, nullopt for one loaded whole
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &
 	    late_regions() const { return m_serializer.late_regions(); }
-	// with world.regions: loads every region of the logic still waiting
+	// with world.regions: the regions of the logic let go of, with what they keep
+	std::map<std::uint64_t, state_serializer::released_region> const &
+	    released_regions() const { return m_serializer.released_regions(); }
+	// with world.regions: lets go of again the regions a snapshot had let go of (state_serializer::release_restored())
 	void
-	    load_waiting_regions() { m_serializer.load_waiting_regions(); }
+	    release_restored( std::map<std::uint64_t, region_release::region_state> States ) { m_serializer.release_restored( std::move( States ) ); }
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;

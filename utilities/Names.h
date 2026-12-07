@@ -74,22 +74,35 @@ of( Sequence_ const &Items, std::vector<std::uint64_t> const &Births, std::span<
         births.push_back( found != places.end() && found->second < Births.size() ? Births[ found->second ] : 0 ); }
     return births; }
 
-// the items given take the births given (0: none), in the births of the places of a table. returns: the order of the places by their
-// births, empty when none of the items is in the table
+// the births the items made anew got as they came in (Holes) are theirs no more: the later ones close up, so the items which came in for
+// the first time since have the births they'd have had with nothing let go of, and so does the next item (Last, the latest birth)
+inline void
+close_holes( std::vector<std::uint64_t> &Births, std::uint64_t &Last, std::vector<std::uint64_t> Holes ) {
+    std::ranges::sort( Holes );
+    for( auto &birth : Births ) {
+        if( birth > Holes.front() ) {
+            birth -= static_cast<std::uint64_t>( std::ranges::lower_bound( Holes, birth ) - Holes.begin() ); } }
+    Last -= Holes.size(); }
+
+// the items given take the births given (0: none), in the births of the places of a table, whose latest birth is Last. returns: the
+// order of the places by their births, empty when none of the items is in the table
 template <typename Sequence_, typename Type_>
 std::vector<std::size_t>
-settle( Sequence_ const &Items, std::vector<std::uint64_t> &Births, std::span<Type_ * const> Reborn, std::span<std::uint64_t const> Given ) {
+settle( Sequence_ const &Items, std::vector<std::uint64_t> &Births, std::uint64_t &Last, std::span<Type_ * const> Reborn, std::span<std::uint64_t const> Given ) {
     std::unordered_map<Type_ const *, std::uint64_t> reborn;
     for( std::size_t index = 0; index < std::min( Reborn.size(), Given.size() ); ++index ) {
         if( Given[ index ] != 0 ) {
             reborn.emplace( Reborn[ index ], Given[ index ] ); } }
     Births.resize( Items.size(), 0 );
-    auto found { false };
+    std::vector<std::uint64_t> holes;
     for( std::size_t index = 0; index < Items.size(); ++index ) {
         if( auto const lookup { reborn.find( Items[ index ] ) }; lookup != reborn.end() ) {
-            Births[ index ] = lookup->second;
-            found = true; } }
-    return found ? order( Births ) : std::vector<std::size_t> {}; }
+            holes.push_back( Births[ index ] );
+            Births[ index ] = lookup->second; } }
+    if( holes.empty() ) {
+        return {}; }
+    close_holes( Births, Last, std::move( holes ) );
+    return order( Births ); }
 
 } // namespace table_births
 
@@ -239,6 +252,14 @@ public:
                 if( false == added && m_orders[ index ] >= m_orders[ entry->second ] ) {
                     entry->second = index; } }
             return out; }
+    // world.regions: the birth of the item of the place (table_births); with nothing let go of, the place plus one
+    std::uint64_t
+        birth( std::size_t const Index ) const {
+            return Index < m_births.size() ? m_births[ Index ] : 0; }
+    // the latest birth: how many items came into the table, those let go of counted once
+    std::uint64_t
+        last_birth() const {
+            return m_lastbirth; }
     // world.regions: the births of the items (table_births), in their order. 0 for one not in the table
     std::vector<std::uint64_t>
         births_of( std::span<Type_ * const> Items ) const {
@@ -247,7 +268,7 @@ public:
     // goes back into the order of the births, the names leading to the same items as before
     void
         settle( std::span<Type_ * const> Items, std::span<std::uint64_t const> Births ) {
-            auto const order { table_births::settle( m_items, m_births, Items, Births ) };
+            auto const order { table_births::settle( m_items, m_births, m_lastbirth, Items, Births ) };
             if( order.empty() ) {
                 return; }
             m_orders.resize( m_items.size(), 0 );

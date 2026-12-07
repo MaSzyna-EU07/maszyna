@@ -126,6 +126,21 @@ public:
 	std::optional<std::vector<std::vector<std::uint64_t>>> const &late_regions() const { return m_lateregions; }
 	// with world.regions: loads every region of the logic still waiting, at once. nothing for a scenery loaded whole
 	void load_waiting_regions();
+	// with world.regions: what a region let go of keeps: the state of its objects, their births in the tables, what they count in the
+	// fingerprint of a snapshot, its statements and the isolated sections to be bound again when it loads anew
+	struct released_region {
+		region_release::region_state state;
+		region_release::region_births births;
+		region_release::region_tally tally;
+		std::vector<std::size_t> statements;
+		std::vector<TIsolated *> unbound;
+		bool chunked { false };
+	};
+	// with world.regions: the regions let go of, for a snapshot
+	std::map<std::uint64_t, released_region> const &released_regions() const { return m_released; }
+	// with world.regions: lets go of again the regions a snapshot put over the scenery had let go of, with the state they kept then. a
+	// region something points at now stays, with that state put over its objects
+	void release_restored( std::map<std::uint64_t, region_release::region_state> States );
 
 private:
 // methods
@@ -241,15 +256,7 @@ private:
         bool chunked { false };
     };
     std::map<std::uint64_t, region_made> m_made;
-    // with world.regions: the regions let go of, each with the state of its objects, its statements and the isolated sections to be
-    // bound again when it loads anew
-    struct released_region {
-        region_release::region_state state;
-        region_release::region_births births;
-        std::vector<std::size_t> statements;
-        std::vector<TIsolated *> unbound;
-        bool chunked { false };
-    };
+    // with world.regions: the regions let go of
     std::map<std::uint64_t, released_region> m_released;
     std::map<std::uint64_t, double> m_regionseen; // the simulation time each region loaded was last needed at
     std::map<std::uint64_t, double> m_regiontried; // when each region was last kept by something pointing at it
