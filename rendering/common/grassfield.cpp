@@ -62,6 +62,31 @@ glm::vec3 grass_season(int const Yearday)
 	return year[std::size(year) - 1].value;
 }
 
+// the lowest and the highest ground of the cells X0..X1, Z0..Z1 of a chunk, into Low and High
+void groundRange(grass_chunk const &Source, int const X0, int const X1, int const Z0, int const Z1, float &Low, float &High)
+{
+	auto const side{Source.cells + 1};
+	for (int z = Z0; z <= Z1; ++z)
+		for (int x = X0; x <= X1; ++x)
+		{
+			auto const height{Source.heights[static_cast<std::size_t>(z) * side + x]};
+			Low = std::min(Low, height);
+			High = std::max(High, height);
+		}
+}
+
+// the densest grass sample of the kind Kind of a chunk within the samples X0..X1, Z0..Z1
+std::uint8_t densestSample(grass_chunk const &Source, std::size_t const Kind, int const X0, int const X1, int const Z0, int const Z1)
+{
+	auto const samples{Source.samples + 1};
+	auto const plane{static_cast<std::size_t>(samples) * samples};
+	std::uint8_t most{0};
+	for (int z = Z0; z <= Z1; ++z)
+		for (int x = X0; x <= X1; ++x)
+			most = std::max(most, Source.density[Kind * plane + static_cast<std::size_t>(z) * samples + x]);
+	return most;
+}
+
 } // namespace
 
 void grass_field::release(std::uint64_t const Id, chunk &Chunk)
@@ -115,9 +140,6 @@ void grass_field::upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk 
 	gpu_upload(Id, Source);
 	Chunk.uploaded = true;
 
-	auto const side{Source.cells + 1};
-	auto const samples{Source.samples + 1};
-	auto const plane{static_cast<std::size_t>(samples) * samples};
 	std::size_t kinds{0};
 	while (kinds < Source.kinds.size() && Source.kinds[kinds] >= 0)
 		++kinds;
@@ -137,24 +159,12 @@ void grass_field::upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk 
 			auto const [gz0, gz1]{cellRange(tz * tilesize, (tz + 1) * tilesize, spacing, Source.cells)};
 			part.low = std::numeric_limits<float>::max();
 			part.high = -std::numeric_limits<float>::max();
-			for (int z = gz0; z <= gz1; ++z)
-				for (int x = gx0; x <= gx1; ++x)
-				{
-					auto const height{Source.heights[static_cast<std::size_t>(z) * side + x]};
-					part.low = std::min(part.low, height);
-					part.high = std::max(part.high, height);
-				}
+			groundRange(Source, gx0, gx1, gz0, gz1, part.low, part.high);
 			part.most.fill(0.f);
 			auto const [sx0, sx1]{cellRange(tx * tilesize, (tx + 1) * tilesize, step, Source.samples)};
 			auto const [sz0, sz1]{cellRange(tz * tilesize, (tz + 1) * tilesize, step, Source.samples)};
 			for (std::size_t kind = 0; kind < kinds; ++kind)
-			{
-				std::uint8_t most{0};
-				for (int z = sz0; z <= sz1; ++z)
-					for (int x = sx0; x <= sx1; ++x)
-						most = std::max(most, Source.density[kind * plane + static_cast<std::size_t>(z) * samples + x]);
-				part.most[kind] = most / 255.f;
-			}
+				part.most[kind] = densestSample(Source, kind, sx0, sx1, sz0, sz1) / 255.f;
 		}
 }
 
