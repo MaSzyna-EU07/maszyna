@@ -33,6 +33,16 @@ struct AtpProblem
 	std::string text;
 };
 
+// a balise group the autobind couldn't bind to a signal, with the signal nearest to it in a straight line
+struct AtpUnbound
+{
+	TrackPoint *point{nullptr};
+	std::string signal; // none if the editor knows no signal
+	double distance{0.0}; // [m]
+	bool read{true}; // a track reads the signal, so the trains see it
+	bool locked{false}; // bound to a signal ahead, but its layer can't be changed
+};
+
 // what a step of the history of the points of the train protection changed
 struct TrackPointChanges
 {
@@ -150,6 +160,9 @@ class AtpTool final : public editor_tool
 	// the points with problems, as all of them were checked last
 	std::vector<std::pair<TrackPoint *, std::vector<AtpProblem>>> checked;
 	bool checkedAll{false};
+	// the balise groups the last autobind left unbound
+	std::vector<AtpUnbound> unbound;
+	bool autobound{false};
 	double draftOffset{0.0}; // of the draft along its track
 	std::string status;
 	bool refused{false};
@@ -190,6 +203,12 @@ class AtpTool final : public editor_tool
 	void bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const;
 	// an SHP point Approach before each signal of the kinds chosen which has none: one step of the history
 	void placeAtSignals();
+	// each balise group which gives the authority and belongs to no signal bound to the signal ahead of it: one step of the
+	// history; those it can't bind go to unbound
+	void autobind();
+	void renderAutobind();
+	// the group with the known signal nearest to it in a straight line
+	AtpUnbound nearestSignal(TrackPoint &Point) const;
 	void renderNew();
 	void renderSignals();
 	void renderSelected();

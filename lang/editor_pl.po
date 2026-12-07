@@ -16751,6 +16751,30 @@ msgstr "Postaw grupy balis ETCS przy sygnalizatorach"
 msgid "Each signal of the kinds chosen gets a balise group of level 1 the distance given before it, unless it has one already: it gives the trains the authority of the route the signal opens. One step of the history"
 msgstr "Każdy sygnalizator wybranych rodzajów dostaje grupę balis poziomu 1 w podanej odległości przed sobą, chyba że już ją ma: daje ona pociągom zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Jeden krok historii"
 
+msgid "Try autobind"
+msgstr "Przypisz automatycznie"
+
+msgid "Each balise group which gives the authority of the route ahead and belongs to no signal is bound to the nearest signal of the kinds chosen ahead of it, for the trains it faces. One step of the history. The groups it can't bind are listed with the signal nearest to them in a straight line"
+msgstr "Każda grupa balis, która daje zezwolenie na jazdę przebiegu przed nią i nie należy do żadnego sygnalizatora, zostaje przypisana do najbliższego sygnalizatora wybranych rodzajów przed nią, dla pociągów, na które jest zwrócona. Jeden krok historii. Grupy, których nie da się przypisać, są wypisane z najbliższym sygnalizatorem w linii prostej"
+
+msgid "Balise groups bound to their signals: %d, not bound: %d"
+msgstr "Grupy balis przypisane do sygnalizatorów: %d, nieprzypisane: %d"
+
+msgid "Not bound, with the signal nearest in a straight line (LMB: select the group and show it):"
+msgstr "Nieprzypisane, z najbliższym sygnalizatorem w linii prostej (LPM: zaznacza grupę i pokazuje ją):"
+
+msgid "%s: no signal known"
+msgstr "%s: edytor nie zna żadnego sygnalizatora"
+
+msgid "%s: %s %.1f m away"
+msgstr "%s: %s w odległości %.1f m"
+
+msgid ", its layer is locked"
+msgstr ", jej warstwa jest zablokowana"
+
+msgid ", no track reads the signal: the trains don't see it"
+msgstr ", żaden tor nie odczytuje sygnalizatora: pociągi go nie widzą"
+
 msgid "Non-stopping area"
 msgstr "Obszar zakazu zatrzymania"
 

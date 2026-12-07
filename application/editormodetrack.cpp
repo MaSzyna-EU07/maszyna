@@ -41,6 +41,7 @@ http:
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <set>
@@ -48,6 +49,25 @@ http:
 #include "application/editormodetrackshared.h"
 
 using namespace track_mode;
+
+namespace
+{
+
+// the name of a point of a track as the scenery file numbers it: the ends point 1 to 4, the control vectors 1 to 4, two of each
+// to a path
+std::string pointCode(editor_track::point_ref const &Point)
+{
+	auto const first{2 * Point.path + 1};
+	switch (Point.kind)
+	{
+	case editor_track::point_kind::start: return std::format("P{}", first);
+	case editor_track::point_kind::end: return std::format("P{}", first + 1);
+	case editor_track::point_kind::control1: return std::format("CV{}", first);
+	default: return std::format("CV{}", first + 1);
+	}
+}
+
+} // namespace
 
 
 TTrack *editor_mode::selected_track() const
@@ -250,6 +270,16 @@ void editor_mode::draw_track_overlay() const
 			}
 			if (selected)
 				drawlist->AddCircle(screen, 10.0f, IM_COL32(255, 220, 40, 255), 16, 2.5f);
+			// in the select tool the points are named as the scenery file has them
+			if (m_track_tab == track_tab::path)
+			{
+				auto const code{pointCode(point)};
+				// those of the second path of a switch above, its start being where the first one starts
+				ImVec2 const at{screen.x + 9.0f, screen.y - 22.0f - 16.0f * static_cast<float>(point.path)};
+				auto const size{ImGui::CalcTextSize(code.c_str())};
+				drawlist->AddRectFilled(ImVec2(at.x - 2.0f, at.y - 1.0f), ImVec2(at.x + size.x + 2.0f, at.y + size.y + 1.0f), IM_COL32(0, 0, 0, 170), 3.0f);
+				drawlist->AddText(at, IM_COL32(255, 255, 255, 255), code.c_str());
+			}
 		}
 	}
 	if (m_track_snap.track != nullptr)

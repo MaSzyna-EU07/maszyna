@@ -68,6 +68,8 @@ double overlapAt(TTrack const &Track)
 }
 double constexpr kBindReach{1500.0}; // [m] ahead of a point, the farthest the signal it's bound to is looked for
 double constexpr kShiftReach{60.0}; // [m] a point placed at a signal goes farther back, off a switch, at most
+// [m] the place of a signal, the place of the route nearest to its cell found a metre at a time, may be so far off where it stands
+double constexpr kPlaceSlack{0.5};
 double constexpr kSignalsPeriod{2.0}; // [s] the signals are looked at again after
 
 ImU32 constexpr kShp{IM_COL32(255, 170, 40, 255)};
@@ -291,7 +293,13 @@ std::optional<Walker> signalPlace(standing_signal const &Signal)
 	if (Signal.track == nullptr || Signal.facing == 0 || Signal.track->CurrentSegment() == nullptr)
 		return std::nullopt;
 	auto const nearest{etcstrackside::NearestOnRoute({Signal.track, -1, offsetOf(*Signal.track, Signal.position), Signal.facing}, Signal.position)};
-	return Walker{nearest.place.track, nearest.place.path, nearest.place.offset, nearest.place.way};
+	Walker const place{nearest.place.track, nearest.place.path, nearest.place.offset, nearest.place.way};
+	// at the end of its track the trains run to, it's the start of the track joined there too: a point standing at the joint, on
+	// that track, has the signal ahead of it
+	auto next{place};
+	if (auto const room{place.way > 0 ? lengthOf(place) - place.offset : place.offset}; room < 1e-3 && stepOn(next))
+		return next;
+	return place;
 }
 
 // the walker back from where the trains reading it meet the signal, Distance against the way they run, onto a plain track.
@@ -324,12 +332,12 @@ bool walkBack(standing_signal const &Signal, double const Distance, Walker &At, 
 	return usable(*At.track);
 }
 
-// the place of the signal lies on the stretch of the walker, to To
-bool onStretch(Walker const &Stretch, double const To, double const At)
+// the place of the signal lies on the stretch of the walker, to To, or Behind before its start at most
+bool onStretch(Walker const &Stretch, double const To, double const At, double const Behind = 1e-6)
 {
 	if (Stretch.way > 0)
-		return At >= Stretch.offset - 1e-6 && At <= To + 1e-6;
-	return At <= Stretch.offset + 1e-6 && At >= To - 1e-6;
+		return At >= Stretch.offset - Behind && At <= To + 1e-6;
+	return At <= Stretch.offset + Behind && At >= To - 1e-6;
 }
 
 // [m] along the tracks from the place on, the way given, to where the trains running that way meet the signal; none past Reach
@@ -340,9 +348,10 @@ std::optional<double> distanceTo(Walker At, standing_signal const &Signal, doubl
 		return std::nullopt;
 	std::optional<double> result;
 	walk(At, Reach, [&place, &result](Walker const &Stretch, double const To, double const Walked) {
-		if (Stretch.track != place->track || place->way != Stretch.way || false == onStretch(Stretch, To, place->offset))
+		auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack};
+		if (Stretch.track != place->track || place->way != Stretch.way || false == onStretch(Stretch, To, place->offset, behind))
 			return false;
-		result = Walked + std::abs(place->offset - Stretch.offset);
+		result = Walked + std::max(0.0, (place->offset - Stretch.offset) * Stretch.way);
 		return true;
 	});
 	return result;
@@ -594,6 +603,30 @@ bool textField(char const *Label, std::string &Value)
 		return false;
 	Value = buffer.data();
 	return true;
+}
+
+// a balise group which gives the authority of the route ahead belongs to the signal it stands at; one ordering level 1 takes
+// the train in from a border, which needn't be at a signal
+bool needsSignal(TrackPointDefinition const &Definition)
+{
+	if (Definition.system != physics::AtpSystem::etcs || Definition.kind == kEtcsMarkerKind || false == Definition.signal.empty())
+		return false;
+	auto const content{ReadEtcsBalise(Definition)};
+	auto const level1{content.levelOrder.has_value() && content.levelOrder->level == physics::EtcsLevel::level1};
+	return content.authority && false == level1;
+}
+
+// a line of the list of the groups the autobind left: the group, the signal nearest to it and why it isn't bound to it
+std::string unboundLabel(AtpUnbound const &Entry)
+{
+	if (Entry.signal.empty())
+		return format(STR_C("%s: no signal known"), Entry.point->name().c_str());
+	auto label{format(STR_C("%s: %s %.1f m away"), Entry.point->name().c_str(), Entry.signal.c_str(), Entry.distance)};
+	if (Entry.locked)
+		label += STR(", its layer is locked");
+	if (false == Entry.read)
+		label += STR(", no track reads the signal: the trains don't see it");
+	return label;
 }
 
 } // namespace
@@ -976,9 +1009,11 @@ std::optional<AtpTool::SignalAhead> AtpTool::signalAhead(TTrack const &Track, do
 			{
 				auto const &signal{known[index]};
 				auto const &place{knownPlaces[index]};
-				if (place.way != Stretch.way || false == takes(signal) || false == onStretch(Stretch, To, place.offset))
+				// a signal where the point stands is ahead of it, though the place found for it be a little behind (kPlaceSlack)
+				auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack};
+				if (place.way != Stretch.way || false == takes(signal) || false == onStretch(Stretch, To, place.offset, behind))
 					continue;
-				if (auto const distance{Walked + std::abs(place.offset - Stretch.offset)}; false == best.has_value() || distance < best->distance)
+				if (auto const distance{Walked + std::max(0.0, (place.offset - Stretch.offset) * Stretch.way)}; false == best.has_value() || distance < best->distance)
 					best = SignalAhead{&signal, distance, way};
 			}
 			return best.has_value() && best->way == way;
@@ -1245,6 +1280,77 @@ void AtpTool::render_options()
 			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", status.c_str());
 		else
 			ImGui::TextWrapped("%s", status.c_str());
+	}
+}
+
+void AtpTool::autobind()
+{
+	refreshSignals(true);
+	unbound.clear();
+	TrackPointChanges changes;
+	for (auto *point : simulation::TrackPoints.sequence())
+	{
+		if (point == nullptr || point->m_editorremoved || point->Track() == nullptr || false == needsSignal(point->Definition()))
+			continue;
+		auto definition{point->Definition()};
+		bind(definition, *point->Track(), point->Offset());
+		auto const editable{scene::Layers.editable(point)};
+		if (definition.signal.empty() || false == editable)
+		{
+			auto &entry{unbound.emplace_back(nearestSignal(*point))};
+			entry.locked = false == definition.signal.empty();
+			continue;
+		}
+		changes.changed.emplace_back(point, point->Definition());
+		apply(*point, definition);
+	}
+	auto const bound{static_cast<int>(changes.changed.size())};
+	if (false == changes.empty())
+		history.push_trackpoint_snapshot(std::move(changes));
+	autobound = true;
+	select(selected);
+	refused = false;
+	status = format(STR_C("Balise groups bound to their signals: %d, not bound: %d"), bound, static_cast<int>(unbound.size()));
+}
+
+AtpUnbound AtpTool::nearestSignal(TrackPoint &Point) const
+{
+	AtpUnbound entry;
+	entry.point = &Point;
+	auto best{std::numeric_limits<double>::max()};
+	for (auto const &signal : known)
+	{
+		auto const distance{glm::distance(signal.position, Point.Place())};
+		if (distance >= best)
+			continue;
+		best = distance;
+		entry.signal = signal.name;
+		entry.distance = distance;
+		entry.read = signal.track != nullptr;
+	}
+	return entry;
+}
+
+void AtpTool::renderAutobind()
+{
+	if (ImGui::Button(STR_C("Try autobind")))
+		autobind();
+	item_tooltip("Each balise group which gives the authority of the route ahead and belongs to no signal is bound to the nearest signal of the kinds chosen ahead of it, for the trains it faces. One step of the history. "
+	             "The groups it can't bind are listed with the signal nearest to them in a straight line");
+	if (false == autobound || unbound.empty())
+		return;
+	ImGui::TextWrapped("%s", STR_C("Not bound, with the signal nearest in a straight line (LMB: select the group and show it):"));
+	for (auto const &entry : unbound)
+	{
+		if (entry.point->m_editorremoved)
+			continue;
+		ImGui::PushID(entry.point);
+		if (ImGui::Selectable(unboundLabel(entry).c_str(), entry.point == selected))
+		{
+			select(entry.point);
+			focus(*entry.point);
+		}
+		ImGui::PopID();
 	}
 }
 
@@ -1713,6 +1819,7 @@ void AtpTool::renderList()
 			ImGui::PopStyleColor();
 	}
 	ImGui::EndChild();
+	renderAutobind();
 	renderCheckAll();
 }
 
@@ -1908,6 +2015,14 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 		selftestCount();
 	else if (Command == "atpcheck")
 		selftestCheck();
+	else if (Command == "atpautobind")
+	{
+		// atpautobind: Try autobind, what it bound and the list of the groups it left
+		autobind();
+		WriteLog("SELFTEST atpautobind: " + status);
+		for (auto const &entry : unbound)
+			WriteLog("SELFTEST atpautobind: " + unboundLabel(entry));
+	}
 	else if (Command == "atppick")
 		selftestPick(values);
 	else
