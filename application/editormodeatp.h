@@ -223,6 +223,12 @@ class AtpTool final : public editor_tool
 	bool renderEvents();
 	// a name typed, or picked from those of the scenery: of the events, or of the memory cells. returns: true once it changed
 	bool nameField(char const *Label, std::string &Value, bool const Events);
+	// the name of the signal the point belongs to typed, or picked of the signals the editor knows and those known by their memory
+	// cell <name>_sem_mem, the nearest first: where the search for the signal ahead doesn't find it
+	bool signalField(std::string &Value);
+	// the draft bound to the signal named (none for empty), what a balise group sends always kept as it was: bound to a signal it
+	// doesn't start giving the authority of its route
+	void setSignal(std::string const &Name);
 	// what is wrong with the point, as its definition given would be (editormodeatpcheck.cpp)
 	std::vector<AtpProblem> problemsOf(TrackPoint const &Point, TrackPointDefinition const &Definition) const;
 	void referenceProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, std::vector<AtpProblem> &Problems) const;

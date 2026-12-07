@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <string>
 #include <typeinfo>
 #include <vector>
@@ -156,7 +157,23 @@ std::optional<RouteEvent> boundDisc(std::string const &Disc, RoutePlace const &P
 	auto routeEvent{RouteEventOf(cell->Command(), cell->Value1(), cell->Value2(), 0.0)};
 	if (false == routeEvent.has_value() || routeEvent->kind != RouteEvent::Kind::crossingDisc)
 		return std::nullopt;
-	routeEvent->at = std::max(NearestOnRoute(Place, cell->location(), kSignalNear).shift, 0.0);
+	// [m] along the route ahead to where it runs nearest to the cell
+	auto const stretches{RouteStretches(Place, 2.0 * kSignalNear)};
+	std::optional<double> along;
+	auto nearest{std::numeric_limits<double>::max()};
+	for (auto const &stretch : stretches)
+	{
+		auto const at{RouteDistance(stretches, stretch.track, cell->location())};
+		auto const point{at.has_value() ? RoutePoint(stretches, *at) : std::nullopt};
+		if (point.has_value() && glm::distance(*point, cell->location()) < nearest)
+		{
+			nearest = glm::distance(*point, cell->location());
+			along = at;
+		}
+	}
+	if (false == along.has_value() || *along >= kSignalNear)
+		return std::nullopt;
+	routeEvent->at = *along;
 	return routeEvent;
 }
 

@@ -17428,3 +17428,9 @@ msgstr "m od grupy##disc"
 
 msgid "m long##disc"
 msgstr "m długości##disc"
+
+msgid "Picks a signal of the scenery, the nearest first, by a part of its name: those the editor knows from the described templates, and those known only by their memory cell <name>_sem_mem"
+msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te, które edytor zna z opisanych szablonów, i te znane tylko z komórki pamięci <nazwa>_sem_mem"
+
+msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
+msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"

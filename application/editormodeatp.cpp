@@ -224,6 +224,41 @@ template <typename Items_> std::vector<std::string> namesHolding(Items_ const &I
 	return names;
 }
 
+// the signals a point may be bound to by name, the nearest to Point first: those the editor knows from the described templates, and
+// those known only by their memory cell <name>_sem_mem (the templates of the signals and the discs name it so), Filter a part of
+// the name
+std::vector<std::string> signalsNamed(std::vector<standing_signal> const &Known, glm::dvec3 const &Point, std::string_view const Filter)
+{
+	std::size_t constexpr limit{60};
+	std::string_view constexpr cellSuffix{"_sem_mem"};
+	auto const filter{ToLower(std::string{Filter})};
+	auto const wanted = [&filter](std::string const &Name) { return false == Name.empty() && (filter.empty() || ToLower(Name).find(filter) != std::string::npos); };
+	std::map<std::string, double> found;
+	for (auto const &signal : Known)
+		if (wanted(signal.name))
+			found.emplace(signal.name, glm::distance(signal.position, Point));
+	for (auto const *cell : simulation::Memory.sequence())
+	{
+		if (cell == nullptr || false == cell->name().ends_with(cellSuffix))
+			continue;
+		auto name{cell->name().substr(0, cell->name().size() - cellSuffix.size())};
+		if (wanted(name))
+			found.emplace(std::move(name), glm::distance(cell->location(), Point));
+	}
+	std::vector<std::pair<double, std::string>> nearest;
+	for (auto const &[name, distance] : found)
+		nearest.emplace_back(distance, name);
+	std::ranges::sort(nearest);
+	std::vector<std::string> names;
+	for (auto const &entry : nearest)
+	{
+		if (names.size() >= limit)
+			break;
+		names.push_back(entry.second);
+	}
+	return names;
+}
+
 // the name of a variant as typed, made one the data takes: lower case, without spaces, @ and colons; "off" isn't one, it switches
 // the point off
 std::string variantName(std::string_view const Typed)
@@ -1544,9 +1579,16 @@ void AtpTool::renderBinding()
 		else
 			ImGui::TextUnformatted(format(STR_C("It belongs to the signal %s, not ahead of it on the tracks"), signal->name.c_str()).c_str());
 	}
+	if (auto name{draft.signal}; signalField(name))
+	{
+		setSignal(name);
+		commit();
+	}
 	if (ImGui::Button(STR_C("Bind to the signal ahead")))
 	{
-		bind(draft, *selected->Track(), selected->Offset());
+		auto bound{draft};
+		bind(bound, *selected->Track(), selected->Offset());
+		setSignal(bound.signal);
 		// with no signal templates described the editor knows no signals, though the trains still read them by the events
 		if (draft.signal.empty())
 			refuse(known.empty() ? STR("No signals found: the signal templates are still being looked for, or the scenery has no signals of the templates") : STR("No signal of the kinds chosen ahead of the point"));
@@ -1557,7 +1599,7 @@ void AtpTool::renderBinding()
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Unbind")))
 		{
-			draft.signal.clear();
+			setSignal({});
 			commit();
 		}
 	}
@@ -1681,6 +1723,57 @@ bool AtpTool::nameField(char const *Label, std::string &Value, bool const Events
 			ImGui::SetKeyboardFocusHere();
 		ImGui::InputTextWithHint("##filter", STR_C("A part of the name"), pickFilter.data(), pickFilter.size());
 		auto const names{Events ? namesHolding(simulation::Events.sequence(), pickFilter.data()) : namesHolding(simulation::Memory.sequence(), pickFilter.data())};
+		if (names.empty())
+			ImGui::TextDisabled("%s", STR_C("None"));
+		for (auto const &name : names)
+		{
+			if (false == ImGui::Selectable(name.c_str()))
+				continue;
+			Value = name;
+			changed = true;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+	ImGui::PopID();
+	return changed;
+}
+
+void AtpTool::setSignal(std::string const &Name)
+{
+	if (draft.system != physics::AtpSystem::etcs)
+	{
+		draft.signal = Name;
+		return;
+	}
+	auto const always{ReadEtcsBalise(draft)};
+	draft.signal = Name;
+	WriteEtcsBalise(always, draft);
+	etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
+}
+
+bool AtpTool::signalField(std::string &Value)
+{
+	ImGui::PushID("signal");
+	ImGui::SetNextItemWidth(180.0f);
+	auto changed{textField("##name", Value)};
+	ImGui::SameLine();
+	if (ImGui::SmallButton("..."))
+	{
+		pickFilter = {};
+		ImGui::OpenPopup("pick");
+	}
+	item_tooltip("Picks a signal of the scenery, the nearest first, by a part of its name: those the editor knows from the described templates, and those known only by their memory cell <name>_sem_mem");
+	ImGui::SameLine();
+	ImGui::TextUnformatted(STR_C("Signal"));
+	item_tooltip("The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc");
+	if (ImGui::BeginPopup("pick"))
+	{
+		ImGui::SetNextItemWidth(220.0f);
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetKeyboardFocusHere();
+		ImGui::InputTextWithHint("##filter", STR_C("A part of the name"), pickFilter.data(), pickFilter.size());
+		auto const names{signalsNamed(known, selected->Definition().position, pickFilter.data())};
 		if (names.empty())
 			ImGui::TextDisabled("%s", STR_C("None"));
 		for (auto const &name : names)
@@ -1976,7 +2069,7 @@ void AtpTool::selftestPick(std::map<std::string, std::string> const &Values)
 
 void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 {
-	// atpset [at=<m>] [facing=<f>] [memcell=<name>] [kind=<kind>] [event=<name>] [eventalong=<name>] [eventagainst=<name>]
+	// atpset [at=<m>] [facing=<f>] [memcell=<name>] [signal=<name>] [kind=<kind>] [event=<name>] [eventalong=<name>] [eventagainst=<name>]
 	// [eventif=any|read] [variant=<name>] [routevia=<track>] [model=0|1] [offset=x,y,z]: the selected point changed, one step; the
 	// variant of a balise group (of the cell, or of the route over the track) is the one edited from then on
 	if (selected == nullptr)
@@ -1990,6 +2083,8 @@ void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 		draft.facing = *facing;
 	if (Values.contains("memcell"))
 		draft.memcell = selftestValue(Values, "memcell");
+	if (Values.contains("signal"))
+		setSignal(selftestValue(Values, "signal"));
 	if (Values.contains("kind"))
 		draft.kind = selftestValue(Values, "kind");
 	for (auto const &[key, field] : {std::pair{"event", &draft.event}, std::pair{"eventalong", &draft.eventAlong}, std::pair{"eventagainst", &draft.eventAgainst}})
@@ -2092,6 +2187,15 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 		selftestCount();
 	else if (Command == "atpmessage")
 		selftestMessage();
+	else if (Command == "atpsignalnames")
+	{
+		// atpsignalnames [filter=<part>]: the first signals the selected point may be bound to by name, the nearest first
+		auto const names{selected != nullptr ? signalsNamed(known, selected->Definition().position, selftestValue(values, "filter")) : std::vector<std::string>{}};
+		std::string text;
+		for (std::size_t i = 0; i < names.size() && i < 5; ++i)
+			text += (i > 0 ? ", " : "") + names[i];
+		WriteLog(std::format("SELFTEST atpsignalnames: {} found: {}", names.size(), text));
+	}
 	else if (Command == "atpcheck")
 		selftestCheck();
 	else if (Command == "atpautobind")
