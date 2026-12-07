@@ -516,15 +516,21 @@ assemble_alone( std::size_t const Index, catenary::cantilever_catalog const &Cat
     return assemble( suspension, Catalog, wire, ropepoint, attach, ( suspension.data.shared_pole ? &own : nullptr ) );
 }
 
-// parasol: oba wysięgniki składane najpierw osobno, żeby poznać wysokości mocowań, potem razem na wspólnym słupie
-void
-assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, std::size_t &Assembled, std::size_t &Parts, bool const Report = true ) {
-    auto const alone = [ & ]( std::size_t const Index ) {
-        auto const count { assemble_alone( Index, Catalog ) };
-        if( count > 0 ) { ++Assembled; Parts += count; }
-    };
+// dwa wysięgniki parasola: punkty, próbne złożenia i ustawienia stron
+struct UmbrellaSides {
+    std::array<glm::dvec3, 2> wires;
+    std::array<glm::dvec3, 2> ropes;
+    std::array<glm::dvec3, 2> poles;
+    std::array<glm::dvec3, 2> attach;
+    std::array<bool, 2> held { false, false };    // punkt liny podany (wprost albo z wysięgnika, który ją tu trzyma)
+    std::array<catenary::cantilever_result, 2> probes;
+    std::array<catenary::cantilever_umbrella, 2> sides;
+};
+
+// czy parasol ma dokładnie dwa podwieszenia na tym samym słupie z katalogu; inaczej (z komunikatem przy wczytaniu) false
+bool
+umbrellaPaired( std::string const &Name, std::vector<std::size_t> const &List, catenary::cantilever_pole const *pole, bool const Report ) {
     auto const &first { Suspensions[ List.front() ].data };
-    auto const *pole { Catalog.pole( first.pole_type ) };
     auto paired { List.size() == 2 && pole != nullptr };
     if( List.size() != 2 ) {
         // w edytorze (kolejne zmiany obu wpisów pary) to stan chwilowy: komunikat tylko przy wczytaniu
@@ -541,22 +547,19 @@ assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List
             paired = false;
         }
     }
-    if( false == paired ) { for( auto const index : List ) { alone( index ); } return; }
-    // wysięgniki rozstawione: oba wpisy z punktem na konsoli; jeden bez niego - błąd, składane osobno
-    auto const spread { first.has_spread && Suspensions[ List.back() ].data.has_spread };
-    if( spread != ( first.has_spread || Suspensions[ List.back() ].data.has_spread ) ) {
-        // w edytorze (kolejne zmiany obu wpisów pary) to stan chwilowy: komunikat tylko przy wczytaniu
-        if( Report ) { ErrorLog( "Bad scenario: umbrella \"" + Name + R"(" has "spread" in one suspension only; they're assembled separately)" ); }
-        for( auto const index : List ) { alone( index ); }
-        return;
-    }
-    std::array<glm::dvec3, 2> wires;
-    std::array<glm::dvec3, 2> ropes;
-    std::array<glm::dvec3, 2> poles;
-    std::array<glm::dvec3, 2> attach;
-    std::array<bool, 2> held { false, false };    // punkt liny podany (wprost albo z wysięgnika, który ją tu trzyma)
-    std::array<catenary::cantilever_result, 2> probes;
-    std::array<catenary::cantilever_umbrella, 2> sides;
+    return paired;
+}
+
+// próbne złożenie obu wysięgników parasola osobno (wysokości mocowań); false, gdy któryś się nie złożył
+bool
+probeUmbrella( std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, bool const spread, UmbrellaSides &Sides ) {
+    auto &wires { Sides.wires };
+    auto &ropes { Sides.ropes };
+    auto &poles { Sides.poles };
+    auto &attach { Sides.attach };
+    auto &held { Sides.held };
+    auto &probes { Sides.probes };
+    auto &sides { Sides.sides };
     auto probed { true };
     for( int side = 0; side < 2; ++side ) {
         auto &suspension { Suspensions[ List[ side ] ] };
@@ -577,17 +580,54 @@ assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List
         probe.pole = false;
         probed = probed && assemble( suspension, Catalog, wires[ side ], ( held[ side ] ? &ropes[ side ] : nullptr ), attach[ side ], ( spread ? &probe : nullptr ), &probes[ side ] ) > 0;
     }
+    return probed;
+}
+
+// oba wysięgniki parasola złożone razem na wspólnym słupie, z ustawieniami stron
+void
+assembleUmbrellaSides( std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, UmbrellaSides &Sides, std::size_t &Assembled, std::size_t &Parts ) {
+    auto const &wires { Sides.wires };
+    auto const &ropes { Sides.ropes };
+    auto const &attach { Sides.attach };
+    auto const &held { Sides.held };
+    auto &sides { Sides.sides };
+    for( int side = 0; side < 2; ++side ) {
+        auto &suspension { Suspensions[ List[ side ] ] };
+        auto const count { assemble( suspension, Catalog, wires[ side ], ( held[ side ] ? &ropes[ side ] : nullptr ), attach[ side ], &sides[ side ] ) };
+        if( count > 0 ) { ++Assembled; Parts += count; }
+    }
+}
+
+// parasol: oba wysięgniki składane najpierw osobno, żeby poznać wysokości mocowań, potem razem na wspólnym słupie
+void
+assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, std::size_t &Assembled, std::size_t &Parts, bool const Report = true ) {
+    auto const alone = [ & ]( std::size_t const Index ) {
+        auto const count { assemble_alone( Index, Catalog ) };
+        if( count > 0 ) { ++Assembled; Parts += count; }
+    };
+    auto const &first { Suspensions[ List.front() ].data };
+    auto const *pole { Catalog.pole( first.pole_type ) };
+    auto const paired { umbrellaPaired( Name, List, pole, Report ) };
+    if( false == paired ) { for( auto const index : List ) { alone( index ); } return; }
+    // wysięgniki rozstawione: oba wpisy z punktem na konsoli; jeden bez niego - błąd, składane osobno
+    auto const spread { first.has_spread && Suspensions[ List.back() ].data.has_spread };
+    if( spread != ( first.has_spread || Suspensions[ List.back() ].data.has_spread ) ) {
+        // w edytorze (kolejne zmiany obu wpisów pary) to stan chwilowy: komunikat tylko przy wczytaniu
+        if( Report ) { ErrorLog( "Bad scenario: umbrella \"" + Name + R"(" has "spread" in one suspension only; they're assembled separately)" ); }
+        for( auto const index : List ) { alone( index ); }
+        return;
+    }
+    UmbrellaSides state;
+    auto const &probes { state.probes };
+    auto &sides { state.sides };
+    auto const probed { probeUmbrella( List, Catalog, spread, state ) };
     if( false == probed ) { for( auto const index : List ) { alone( index ); } return; }
     if( spread ) { catenary::spread_mounts( *pole, probes[ 0 ], probes[ 1 ], sides[ 0 ], sides[ 1 ] ); }
     else { catenary::umbrella_mounts( Catalog, *pole, probes[ 0 ], probes[ 1 ], sides[ 0 ], sides[ 1 ] ); }
     sides[ 0 ].pole = false == first.shared_pole && false == Suspensions[ List.back() ].data.shared_pole;
     sides[ 1 ].pole = false;
     sides[ 1 ].console_parts = false;
-    for( int side = 0; side < 2; ++side ) {
-        auto &suspension { Suspensions[ List[ side ] ] };
-        auto const count { assemble( suspension, Catalog, wires[ side ], ( held[ side ] ? &ropes[ side ] : nullptr ), attach[ side ], &sides[ side ] ) };
-        if( count > 0 ) { ++Assembled; Parts += count; }
-    }
+    assembleUmbrellaSides( List, Catalog, state, Assembled, Parts );
 }
 
 // usuwa ze scenerii części wysięgnika podwieszenia
@@ -619,6 +659,69 @@ gantry_beam_ends( catenary::gantry const &Data, catenary::gantry_mast const &Fir
 
 namespace {
 
+// słupy i dźwigar bramki są w katalogu i pasują do siebie; false (z komunikatem), gdy bramki nie da się postawić
+bool
+gantrySupportsMatch( std::string const &label, catenary::gantry_mast const *first, catenary::gantry_mast const *second, catenary::gantry_beam const *beam, bool const single ) {
+    if( first == nullptr || ( second == nullptr && false == single ) || beam == nullptr ) {
+        ErrorLog( label + "uses a mast or a beam which isn't in the supports catalogue (traction_supports.txt)" );
+        return false;
+    }
+    if( single != beam->single ) {
+        ErrorLog( label + ( single ? "has one mast, but beam \"" + beam->name + "\" isn't a single element" : "has two masts, but beam \"" + beam->name + "\" is a single element" ) );
+        return false;
+    }
+    if( single && false == first->through ) {
+        ErrorLog( label + "has a single beam element on mast \"" + first->name + "\", which is an end mast; it goes on a through mast" );
+    }
+    return true;
+}
+
+// odległość słupów bramki: false (z komunikatem), gdy stoją za blisko; inna niż dla tego dźwigara idzie tylko do logu
+bool
+gantrySpacingOk( std::string const &label, catenary::gantry const &data, catenary::gantry_mast const *first, catenary::gantry_mast const *second, catenary::gantry_beam const *beam, bool const single, double const distance ) {
+    if( distance < ( single ? 0.1 : 1.0 ) ) { ErrorLog( label + ( single ? "has no direction of its single beam element" : "has its masts less than 1 m apart" ) ); return false; }
+    // między ścianami słupów jest o 0,20 m mniej niż numer dźwigara (E101: 9,9 m - użytkownik), osie słupów o offset każdego dalej
+    if( false == single && std::abs( distance - catenary::gantry_spacing( *beam, *first, *second ) ) > 0.05 ) {
+        WriteLog( ( "Catenary: gantry \"" + data.name + "\" has its masts " + text_number( distance, 3 ) + " m apart, beam \"" + beam->name + "\" with these masts needs "
+            + text_number( catenary::gantry_spacing( *beam, *first, *second ), 3 ) + " m" ).c_str() );
+    }
+    return true;
+}
+
+// bramka wieloprzęsłowa: dźwigary z obu stron może mieć tylko słup przelotowy
+void
+reportEndMasts( std::string const &label, catenary::gantry const &data, std::size_t const index, catenary::gantry_mast const *first, catenary::gantry_mast const *second ) {
+    for( int k = 0; k < 2; ++k ) {
+        auto const *type { k == 0 ? first : second };
+        if( type == nullptr ) { continue; }
+        if( index < Gantries.size() && false == type->through && false == gantries_at( data.points[ k ], index ).empty() ) {
+            ErrorLog( label + "has beams on both sides of mast \"" + type->name + "\", which is an end mast; a through mast is needed there" );
+        }
+    }
+}
+
+// modele słupów i dźwigara (ostatni na liście) do scenerii; zwraca liczbę wstawionych
+std::size_t
+placeGantryParts( scene_gantry &Gantry, std::vector<std::pair<catenary::cantilever_placement, double>> const &all, std::string const &skin, std::array<glm::dvec3, 2> const &ends, glm::dvec3 const &a ) {
+    auto const &data { Gantry.data };
+    std::size_t count { 0 };
+    for( auto const &item : all ) {
+        auto const &placement { item.first };
+        auto const part { catenary::cantilever_to_scene( placement, item.second ) };
+        auto const entry {
+            "node " + text_number( data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + placement.model + ".t3d " + skin
+            + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
+        auto const &origin { &placement == &all.back().first ? ends[ 0 ] : a };
+        glm::dvec3 const position { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
+        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
+            catenary_part_detach( model );
+            Gantry.parts.push_back( model );
+            ++count;
+        }
+    }
+    return count;
+}
+
 // wstawia słupy i dźwigar bramki (albo usuwa, gdy bramka usunięta). zwraca liczbę wstawionych modeli
 std::size_t
 assemble_gantry( scene_gantry &Gantry ) {
@@ -633,28 +736,13 @@ assemble_gantry( scene_gantry &Gantry ) {
     auto const single { data.masts[ 1 ].empty() };
     auto const *second { single ? nullptr : catalog->mast( data.masts[ 1 ] ) };
     auto const *beam { catalog->beam( data.beam ) };
-    if( first == nullptr || ( second == nullptr && false == single ) || beam == nullptr ) {
-        ErrorLog( label + "uses a mast or a beam which isn't in the supports catalogue (traction_supports.txt)" );
-        return 0;
-    }
-    if( single != beam->single ) {
-        ErrorLog( label + ( single ? "has one mast, but beam \"" + beam->name + "\" isn't a single element" : "has two masts, but beam \"" + beam->name + "\" is a single element" ) );
-        return 0;
-    }
-    if( single && false == first->through ) {
-        ErrorLog( label + "has a single beam element on mast \"" + first->name + "\", which is an end mast; it goes on a through mast" );
-    }
+    if( false == gantrySupportsMatch( label, first, second, beam, single ) ) { return 0; }
     glm::dvec3 const a { data.points[ 0 ][ 0 ], data.points[ 0 ][ 1 ], data.points[ 0 ][ 2 ] };
     glm::dvec3 const b { data.points[ 1 ][ 0 ], data.points[ 1 ][ 1 ], data.points[ 1 ][ 2 ] };
     auto const dx { b.x - a.x };
     auto const dz { b.z - a.z };
     auto const distance { std::sqrt( dx * dx + dz * dz ) };
-    if( distance < ( single ? 0.1 : 1.0 ) ) { ErrorLog( label + ( single ? "has no direction of its single beam element" : "has its masts less than 1 m apart" ) ); return 0; }
-    // między ścianami słupów jest o 0,20 m mniej niż numer dźwigara (E101: 9,9 m - użytkownik), osie słupów o offset każdego dalej
-    if( false == single && std::abs( distance - catenary::gantry_spacing( *beam, *first, *second ) ) > 0.05 ) {
-        WriteLog( ( "Catenary: gantry \"" + data.name + "\" has its masts " + text_number( distance, 3 ) + " m apart, beam \"" + beam->name + "\" with these masts needs "
-            + text_number( catenary::gantry_spacing( *beam, *first, *second ), 3 ) + " m" ).c_str() );
-    }
+    if( false == gantrySpacingOk( label, data, first, second, beam, single, distance ) ) { return 0; }
     // układ jak wysięgnika: Y wzdłuż dźwigara (od pierwszego słupa do drugiego), X wzdłuż toru, Z w górę
     auto const heading { std::atan2( dx, dz ) };
     std::vector<catenary::cantilever_placement> placements;
@@ -672,13 +760,7 @@ assemble_gantry( scene_gantry &Gantry ) {
     // bramka wieloprzęsłowa: wspólny słup stawia tylko jedno przęsło; dźwigary z obu stron może mieć tylko słup przelotowy
     auto const index { static_cast<std::size_t>( &Gantry - Gantries.data() ) };
     auto const shared = [ & ]( int const K ) { return index < Gantries.size() && mast_shared_earlier( index, K ); };
-    for( int k = 0; k < 2; ++k ) {
-        auto const *type { k == 0 ? first : second };
-        if( type == nullptr ) { continue; }
-        if( index < Gantries.size() && false == type->through && false == gantries_at( data.points[ k ], index ).empty() ) {
-            ErrorLog( label + "has beams on both sides of mast \"" + type->name + "\", which is an end mast; a through mast is needed there" );
-        }
-    }
+    reportEndMasts( label, data, index, first, second );
     if( false == shared( 0 ) ) { add( first->model, 0.0, 0.0, 0.0 ); }
     if( second != nullptr && false == shared( 1 ) ) { add( second->model, 0.0, distance, b.y - a.y ); }
     // dźwigar: każdy koniec na mocowaniu swojego słupa (przesunięcie wzdłuż toru i prześwit), więc przy słupach różnej
@@ -700,25 +782,10 @@ assemble_gantry( scene_gantry &Gantry ) {
         std::ranges::copy( turned, beamplacement.rotation.begin() );
     }
     auto const skin { data.skin.empty() ? std::string( "none" ) : data.skin };
-    std::size_t count { 0 };
     std::vector<std::pair<catenary::cantilever_placement, double>> all;
     for( auto const &placement : placements ) { all.emplace_back( placement, heading ); }
     all.emplace_back( beamplacement, beamheading );
-    for( auto const &item : all ) {
-        auto const &placement { item.first };
-        auto const part { catenary::cantilever_to_scene( placement, item.second ) };
-        auto const entry {
-            "node " + text_number( data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + placement.model + ".t3d " + skin
-            + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
-        auto const &origin { &placement == &all.back().first ? ends[ 0 ] : a };
-        glm::dvec3 const position { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
-            catenary_part_detach( model );
-            Gantry.parts.push_back( model );
-            ++count;
-        }
-    }
-    return count;
+    return placeGantryParts( Gantry, all, skin, ends, a );
 }
 
 std::size_t suspension_named( std::string_view const File, std::string_view const Name );
@@ -1678,6 +1745,26 @@ assemble_middle( scene_chain &Chain ) {
     }
 }
 
+// bryły przęsła k łańcucha rysowane z bliska: liny kotwień na jego końcach i kotwienie środkowe przy nim
+void
+attachSpanSolids( scene_chain const &Chain, std::size_t const Span, TTraction *span ) {
+    std::vector<catenary::solid_vertex> rope;
+    auto const ends { chain_points( Chain ) };
+    for( auto const *name : { Span == 0 ? &Chain.data.anchor_start : nullptr, Span + 2 == ends ? &Chain.data.anchor_end : nullptr,
+                              Span == 0 ? &Chain.data.anchor_start_contact : nullptr, Span + 2 == ends ? &Chain.data.anchor_end_contact : nullptr } ) {
+        if( name == nullptr || name->empty() ) { continue; }
+        if( auto const *anchor { anchor_named( Chain.file, *name ) }; anchor != nullptr && anchor->solved ) {
+            rope.insert( rope.end(), anchor->rope.begin(), anchor->rope.end() );
+        }
+    }
+    // kotwienie środkowe: lina, V i zaciski na przęsłach przed i za podwieszeniem środkowym
+    if( Span == Chain.middle_span || Span == Chain.middle_span + 1 ) {
+        auto const &solid { Chain.middle_solid[ Span == Chain.middle_span ? 0 : 1 ] };
+        rope.insert( rope.end(), solid.begin(), solid.end() );
+    }
+    if( false == rope.empty() ) { catenary_span_attach( *span, rope ); }
+}
+
 // robi od nowa przęsło k łańcucha (przy podwieszeniu przesuniętym w edytorze tylko dwa przęsła przy nim)
 void
 rebuild_span( scene_chain &Chain, std::size_t const Span ) {
@@ -1691,21 +1778,7 @@ rebuild_span( scene_chain &Chain, std::size_t const Span ) {
     Chain.spans[ Span ] = catenary_span_create( span_name( Chain, Span ), Chain.data.range_max, Chain.data.range_min, body, Initialized );
     // przęsło do kotwienia rysuje z bliska jego linę (bryła proceduralna urządzenia naprężającego)
     if( auto *span { Chain.spans[ Span ] }; span != nullptr ) {
-        std::vector<catenary::solid_vertex> rope;
-        auto const ends { chain_points( Chain ) };
-        for( auto const *name : { Span == 0 ? &Chain.data.anchor_start : nullptr, Span + 2 == ends ? &Chain.data.anchor_end : nullptr,
-                                  Span == 0 ? &Chain.data.anchor_start_contact : nullptr, Span + 2 == ends ? &Chain.data.anchor_end_contact : nullptr } ) {
-            if( name == nullptr || name->empty() ) { continue; }
-            if( auto const *anchor { anchor_named( Chain.file, *name ) }; anchor != nullptr && anchor->solved ) {
-                rope.insert( rope.end(), anchor->rope.begin(), anchor->rope.end() );
-            }
-        }
-        // kotwienie środkowe: lina, V i zaciski na przęsłach przed i za podwieszeniem środkowym
-        if( Span == Chain.middle_span || Span == Chain.middle_span + 1 ) {
-            auto const &solid { Chain.middle_solid[ Span == Chain.middle_span ? 0 : 1 ] };
-            rope.insert( rope.end(), solid.begin(), solid.end() );
-        }
-        if( false == rope.empty() ) { catenary_span_attach( *span, rope ); }
+        attachSpanSolids( Chain, Span, span );
     }
 }
 
