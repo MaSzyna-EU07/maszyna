@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
+#include "vehicle/Train.h"
 #include "scene/scenelayers.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -450,11 +451,34 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modeladdlight")
 	{
-		// a light added in the middle of the part picked: spot or point
+		// a light added in the middle of the part picked: spot or point; the log has the tree with the part it hangs on
 		std::string kind;
 		words >> kind;
-		auto const added{ui()->model_panel().add_test_light(kind == "spot")};
-		WriteLog("SELFTEST modeladdlight " + kind + (added ? "" : ": not added"));
+		auto &panel{ui()->model_panel()};
+		auto const added{panel.add_test_light(kind == "spot")};
+		WriteLog("SELFTEST modeladdlight " + kind + (added ? " | " + panel.TreeForTest() : ": not added"));
+		return selftest_result::handled;
+	}
+	if (command == "modelcab")
+	{
+		// another cab of the vehicle driven taken, by its index: 0 the engine room, 1 the front cab, 2 the rear one
+		int index{1};
+		words >> index;
+		auto const taken{(simulation::Train != nullptr) && takeCab(*simulation::Train->Dynamic(), index)};
+		WriteLog("SELFTEST modelcab " + std::to_string(index) + (taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
+		return selftest_result::handled;
+	}
+	if (command == "modelcablight")
+	{
+		// the lamp of the cab of the vehicle driven switched as its switch switches it: 1 on, 0 off
+		int on{0};
+		words >> on;
+		auto *train{simulation::Train};
+		if ((train != nullptr) && (train->CabLightOn(TTrain::cab_light::cab) != (on != 0)))
+		{
+			train->ToggleCabLight(TTrain::cab_light::cab);
+		}
+		WriteLog("SELFTEST modelcablight " + std::to_string(on) + (train != nullptr ? (train->CabLightOn(TTrain::cab_light::cab) ? ": on" : ": off") : ": no train"));
 		return selftest_result::handled;
 	}
 	if (command == "modelundo" || command == "modelredo" || command == "modelremove")

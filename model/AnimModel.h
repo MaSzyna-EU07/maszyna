@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <optional>
 
+#include <vector>
 #include "utilities/Classes.h"
 #include "utilities/Float3d.h"
 #include "model/Model3d.h"
@@ -233,6 +234,8 @@ public:
     std::uint32_t instance_light_bits() const;
     bool has_lights() const {
         return iNumLights > 0; }
+    // the parts its lamps show when lit (the editor hangs light sources on them)
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
     // rotation and scale of the instance as a matrix: rotate y * rotate x * rotate z * scale
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza

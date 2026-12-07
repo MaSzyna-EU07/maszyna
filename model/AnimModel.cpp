@@ -1032,6 +1032,14 @@ void TAnimModel::LightSet(int const n, float const v)
     lsLights[ n ] = v;
 }
 
+void TAnimModel::LampParts( std::vector<TSubModel const *> &Parts ) const {
+    for( int idx = 0; idx < iNumLights; ++idx ) {
+        if( LightsOn[ idx ] != nullptr ) {
+            Parts.emplace_back( LightsOn[ idx ] );
+        }
+    }
+}
+
 std::optional<std::tuple<float, float, std::optional<glm::vec3>> > TAnimModel::LightGet(const int n)
 {
 	if (n >= iMaxNumLights)

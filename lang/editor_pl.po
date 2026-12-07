@@ -17949,3 +17949,45 @@ msgstr "Części z pliku dołączanego z parametrami nie da się skopiować"
 
 msgid "The pivot goes to the origin of the part dropped here"
 msgstr "Pivot przejdzie do początku upuszczonej części"
+
+msgid "Cab light"
+msgstr "Oświetlenie kabiny"
+
+msgid "Desk light"
+msgstr "Oświetlenie pulpitu"
+
+msgid "On"
+msgstr "Wł."
+
+msgid "A light hangs only on a part of the lighting: one the game lights up, as a lamp"
+msgstr "Światło wisi tylko pod częścią oświetlenia: taką, którą gra zapala jak lampę"
+
+msgid "A new light hangs on the lamp clicked, or the nearest one; in the cab on the lamp of the cab. It shines when the game lights the lamp up."
+msgstr "Nowe światło zawiśnie pod klikniętą lampą albo najbliższą, w kabinie pod lampą kabiny. Świeci, gdy gra zapala tę lampę."
+
+msgid "Cab 1"
+msgstr "Kabina 1"
+
+msgid "Cab 2"
+msgstr "Kabina 2"
+
+msgid "Engine room"
+msgstr "Przedział maszynowy"
+
+msgid "That cab couldn't be loaded, the log says why"
+msgstr "Nie udało się wczytać tej kabiny, log mówi dlaczego"
+
+msgid "Save the changes of this cab, or take them back, before going to another one"
+msgstr "Zapisz albo cofnij zmiany tej kabiny, zanim przejdziesz do innej"
+
+msgid "Cab light dimmed"
+msgstr "Przyciemnienie kabiny"
+
+msgid "Instrument light"
+msgstr "Oświetlenie przyrządów"
+
+msgid "Timetable light"
+msgstr "Oświetlenie rozkładu jazdy"
+
+msgid "Compartment lights"
+msgstr "Oświetlenie przedziałów"

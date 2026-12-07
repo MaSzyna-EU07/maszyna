@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruipanels.h"
 #include "input/editormouseinput.h"
 #include "input/editorkeyboardinput.h"
+#include "input/driverkeyboardinput.h"
 #include "vehicle/Camera.h"
 #include "application/editormodegauge.h"
 #include "application/editormoderide.h"
@@ -917,6 +918,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the lamps of the model of the snapshot (Action::Lamps) set as it has them, and the snapshot given those they had
 	void swapLamps(EditorSnapshot &Snapshot);
 	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
+	bool takeCab(TDynamicObject &Vehicle, int Index); // another cab of the vehicle taken, the camera in the seat of its driver
 	// the camera of the cab of the vehicle owning it at its place there, looking ahead of the cab
 	void aim_cab_camera();
 	// the cab model of the vehicle drawn in place of its low poly inside (none: the one drawn before as it was)
@@ -928,6 +930,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::optional<std::pair<std::string, bool>> m_cabdisplayed; // the vehicle whose cab model is drawn for the editor, and whether it was before
 	// the vehicles nobody drove whose front cab the editor took to get in, given back as the editor is left
 	std::set<std::string> m_cabstaken;
+	// the vehicles whose cab was changed in the editor, with the index of the cab they were in before (take_cab())
+	std::map<std::string, int> cabsBefore;
+	// the keys of the game, read from its file when the view of the cab first needs them: those of the lights of the cab switch them
+	// there (cabLightKey())
+	std::optional<driverkeyboard_input> cabKeys;
+	bool cabLightKey(int Key, int Action, int Mods);
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool
 	float m_terrain_baseheight{0.0f}; // height of chunks made where there's no ground
 	int m_terrain_add_count{4};       // chunks along a side added around the camera

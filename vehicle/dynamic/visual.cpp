@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
 #include "vehicle/odometer.h"
+#include <string_view>
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
@@ -820,6 +821,21 @@ char const *TDynamicObject::held_part_name( std::size_t const Part ) {
 
 bool TDynamicObject::held_part_present( std::size_t const Part ) const {
     return ( this->*( held_part_table()[ Part ].part ) ).Active();
+}
+
+void TDynamicObject::LampParts( std::vector<TSubModel const *> &Parts ) const {
+    for( auto const &entry : held_part_table() ) {
+        if( std::string_view const name { entry.name }; name.starts_with( "head" ) || name.starts_with( "high" ) ) {
+            if( auto const *part { ( this->*( entry.part ) ).PartOn() }; part != nullptr ) {
+                Parts.emplace_back( part );
+            }
+        }
+    }
+    for( auto const *signal : { &m_endsignal12, &m_endsignal13, &m_endsignal22, &m_endsignal23, &m_endsignals1, &m_endsignals2 } ) {
+        if( signal->ModelOn() != nullptr ) {
+            Parts.emplace_back( signal->ModelOn() );
+        }
+    }
 }
 
 std::size_t TDynamicObject::part_of( TSubModel const *Submodel ) const {

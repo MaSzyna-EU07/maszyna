@@ -31,6 +31,8 @@ public:
     ///Loads info about coupler.
     void Load(cParser *Parser, TModel3d *Model);
     int GetStatus() const;
+    // the submodel shown when it's on (a lamp lit); none when it has none
+    TSubModel const *PartOn() const { return ModelOn; }
     // whether the submodel is one of those the coupler shows
     bool is_part(TSubModel const *Submodel) const
     {

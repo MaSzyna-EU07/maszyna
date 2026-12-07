@@ -575,6 +575,15 @@ editor_mode::editor_mode() {
 	ui()->set_edit_model([this]() { choose_work_area(work_area::models); });
 	ui()->model_panel().place_model = [this](std::string const &File) { place_model_file(File); };
 	ui()->model_panel().enter_cab = [this](TDynamicObject &Vehicle) { return enter_cab(Vehicle); };
+	ui()->model_panel().take_cab = [this](TDynamicObject &Vehicle, int const Index) { return takeCab(Vehicle, Index); };
+	ui()->model_panel().cab_light_key = [this](int const Light) {
+		if (false == cabKeys.has_value())
+		{
+			cabKeys.emplace();
+			cabKeys->init();
+		}
+		return cabKeys->binding_hint(TTrain::CabLightCommand(static_cast<TTrain::cab_light>(Light)));
+	};
 	ui()->model_panel().set_default_lamps = [this](TAnimModel &Model, std::vector<float> const &Before) { return setDefaultLamps(Model, Before); };
 	ui()->model_panel().place_vehicle = [this]() {
 		// the Trainset tool of the tracks: a click on a track, the vehicle picked, Place
@@ -1765,6 +1774,11 @@ bool editor_mode::update()
                 Camera.m_owneroffset = simulation::Train->pMechSittingPosition;
             }
             Global.pCamera = Camera;
+        }
+        if (m_cabview)
+        {
+            // the train isn't updated here: the lamps and the light of the cab follow their switches all the same
+            simulation::Train->UpdateCabLightsForEditor();
         }
     }
     ui()->set_workspace([this]() {
@@ -5902,6 +5916,56 @@ bool editor_mode::enter_cab(TDynamicObject &Vehicle)
 	return true;
 }
 
+bool editor_mode::takeCab(TDynamicObject &Vehicle, int const Index)
+{
+	auto *train{simulation::Trains.find(Vehicle.name())};
+	if (train == nullptr)
+	{
+		return false;
+	}
+	auto const before{train->CabIndex()};
+	if (false == train->TakeCab(Index))
+	{
+		return false;
+	}
+	cabsBefore.try_emplace(Vehicle.name(), before);
+	// in the seat of the driver of that cab, looking ahead from it
+	Camera.m_owneroffset = train->pMechSittingPosition;
+	Camera.Angle = glm::vec3(0.0f);
+	aim_cab_camera();
+	Global.pCamera = Camera;
+	return true;
+}
+
+bool editor_mode::cabLightKey(int const Key, int const Action, int const Mods)
+{
+    if ((false == m_cabview) || (Action != GLFW_PRESS) || ImGui::GetIO().WantTextInput || (simulation::Train == nullptr))
+    {
+        return false;
+    }
+    if (false == cabKeys.has_value())
+    {
+        cabKeys.emplace();
+        cabKeys->init();
+    }
+    auto code{Key};
+    if ((Mods & GLFW_MOD_SHIFT) != 0)
+    {
+        code |= keyboard_input::keymodifier::shift;
+    }
+    if ((Mods & GLFW_MOD_CONTROL) != 0)
+    {
+        code |= keyboard_input::keymodifier::control;
+    }
+    auto const light{std::ranges::find_if(TTrain::cab_lights, [this, code](TTrain::cab_light const Light) { return cabKeys->binding(TTrain::CabLightCommand(Light)) == code; })};
+    if ((light == TTrain::cab_lights.end()) || (false == simulation::Train->HasCabLight(*light)))
+    {
+        return false;
+    }
+    simulation::Train->ToggleCabLight(*light);
+    return true;
+}
+
 void editor_mode::aim_cab_camera()
 {
 	// as the camera of the driver: at its place in the vehicle, looking ahead of the cab taken, upright with the vehicle
@@ -7965,6 +8029,13 @@ void editor_mode::exit()
     display_cab(nullptr);
     m_cabview = false;
     // a cab the editor took in a vehicle nobody drove is free again, as the starts and the tests of the vehicle go by it
+    // the cabs changed in the editor are as they were
+    for (auto const &[name, index] : cabsBefore)
+    {
+        if (auto *train{simulation::Trains.find(name)}; train != nullptr)
+            train->TakeCab(index);
+    }
+    cabsBefore.clear();
     for (auto const &name : m_cabstaken)
     {
         if (auto *vehicle{simulation::Vehicles.find(name)}; (vehicle != nullptr) && (vehicle->Mechanik == nullptr))
@@ -8122,6 +8193,10 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         if (Key == GLFW_KEY_LEFT_ALT || Key == GLFW_KEY_RIGHT_ALT)
             input::key_alt = false;
     }
+
+    // in the view of the cab the keys of the game switch the lights of the cab
+    if (cabLightKey(Key, Action, Mods))
+        return;
 
     // first give UI a chance to handle the key
     if (!anyModifier && m_userinterface->on_key(Key, Action))

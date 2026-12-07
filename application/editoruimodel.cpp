@@ -1209,6 +1209,10 @@ eu07m_model_panel::target eu07m_model_panel::wanted(scene::basic_node *Selected)
 	if ((result.vehicle != nullptr) && (m_part == 1) && (result.vehicle->mdKabina != nullptr))
 	{
 		result.part = 1;
+		if ((simulation::Train != nullptr) && (simulation::Train->Dynamic() == result.vehicle))
+		{
+			result.cab = simulation::Train->CabIndex();
+		}
 	}
 	return result;
 }
@@ -1616,6 +1620,58 @@ void eu07m_model_panel::render_vehicle_part()
 			fly_to_vehicle(*vehicle);
 		}
 	}
+	if (m_target.part == 1)
+	{
+		renderCabChoice(*vehicle);
+	}
+}
+
+void eu07m_model_panel::renderCabChoice(TDynamicObject &Vehicle)
+{
+	auto const *train{cabTrain()};
+	if ((train == nullptr) || (take_cab == nullptr))
+	{
+		return;
+	}
+	// in the order of the vehicle: the front cab, the rear one, the engine room between them
+	struct cab_entry
+	{
+		int index;
+		char const *label;
+	};
+	std::array const entries{cab_entry{1, STR_C("Cab 1")}, cab_entry{2, STR_C("Cab 2")}, cab_entry{0, STR_C("Engine room")}};
+	auto const defined{train->DefinedCabs()};
+	std::vector<int> indices;
+	std::vector<char const *> labels;
+	std::size_t chosen{0};
+	for (auto const &entry : entries)
+	{
+		if (false == defined[static_cast<std::size_t>(entry.index)])
+		{
+			continue;
+		}
+		if (entry.index == train->CabIndex())
+		{
+			chosen = labels.size();
+		}
+		indices.emplace_back(entry.index);
+		labels.emplace_back(entry.label);
+	}
+	if (labels.size() < 2)
+	{
+		return;
+	}
+	// another cab is another model: the changes of this one are saved or taken back first
+	ImGui::BeginDisabled(m_dirty);
+	if (auto const clicked{choice_buttons("##cab", chosen, labels)}; clicked && (*clicked != chosen) && (false == take_cab(Vehicle, indices[*clicked])))
+	{
+		m_message = STR("That cab couldn't be loaded, the log says why");
+	}
+	ImGui::EndDisabled();
+	if (m_dirty && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+	{
+		ImGui::SetTooltip("%s", STR_C("Save the changes of this cab, or take them back, before going to another one"));
+	}
 }
 
 bool eu07m_model_panel::open_cab()
@@ -1850,6 +1906,11 @@ void eu07m_model_panel::render_lights_page()
 	if (ImGui::IsItemHovered())
 	{
 		ImGui::SetTooltip("%s", STR_C("Ctrl+click picks another light source too, or no longer; Shift+click in the list picks all from the one picked to the one clicked. What is changed then is changed in all the lights picked."));
+	}
+	renderCabLights();
+	if (false == lightingParts().empty())
+	{
+		hint(STR_C("A new light hangs on the lamp clicked, or the nearest one; in the cab on the lamp of the cab. It shines when the game lights the lamp up."));
 	}
 	std::vector<std::uint32_t> listed;
 	std::optional<std::uint32_t> range;
@@ -2162,6 +2223,115 @@ void eu07m_model_panel::renderHolds(TSubModel const &Target)
 		pantograph_hold_row(*m_target.vehicle, pantograph);
 	}
 	ImGui::EndTable();
+}
+
+TTrain *eu07m_model_panel::cabTrain() const
+{
+	if ((m_target.vehicle == nullptr) || (m_target.part != 1) || (simulation::Train == nullptr) || (simulation::Train->Dynamic() != m_target.vehicle))
+	{
+		return nullptr;
+	}
+	return simulation::Train;
+}
+
+std::optional<std::uint32_t> eu07m_model_panel::cabLampPart() const
+{
+	auto const *train{cabTrain()};
+	auto const *lamp{train != nullptr ? train->CabLightSubmodel() : nullptr};
+	auto const found{lamp != nullptr ? std::ranges::find(m_submodels, lamp) : m_submodels.end()};
+	if (found == m_submodels.end())
+	{
+		return std::nullopt;
+	}
+	auto const index{static_cast<std::uint32_t>(std::distance(m_submodels.begin(), found))};
+	return canHoldLight(index) ? std::optional{index} : std::nullopt;
+}
+
+void eu07m_model_panel::renderCabLights()
+{
+	auto *train{cabTrain()};
+	if (train == nullptr)
+	{
+		return;
+	}
+	// as the lights are listed in TTrain::cab_lights
+	std::array const names{STR_C("Cab light"), STR_C("Cab light dimmed"), STR_C("Desk light"), STR_C("Instrument light"), STR_C("Timetable light"), STR_C("Compartment lights")};
+	std::array const states{STR_C("Off"), STR_C("On")};
+	for (std::size_t idx = 0; idx < TTrain::cab_lights.size(); ++idx)
+	{
+		auto const light{TTrain::cab_lights[idx]};
+		if (false == train->HasCabLight(light))
+		{
+			continue;
+		}
+		ImGui::PushID(static_cast<int>(idx));
+		if (auto const clicked{choice_buttons("##cablight", train->CabLightOn(light) ? 1 : 0, states)}; clicked && ((*clicked == 1) != train->CabLightOn(light)))
+		{
+			train->ToggleCabLight(light);
+		}
+		ImGui::SameLine();
+		ImGui::TextUnformatted(names[idx]);
+		if (auto const key{cab_light_key != nullptr ? cab_light_key(static_cast<int>(light)) : std::string{}}; false == key.empty())
+		{
+			ImGui::SameLine();
+			ImGui::TextDisabled("(%s)", key.c_str());
+		}
+		ImGui::PopID();
+	}
+}
+
+std::vector<std::uint32_t> eu07m_model_panel::lightingParts() const
+{
+	std::vector<TSubModel const *> lamps;
+	if (m_target.instance != nullptr)
+	{
+		m_target.instance->LampParts(lamps);
+	}
+	else if ((m_target.vehicle != nullptr) && (m_target.part == 0))
+	{
+		m_target.vehicle->LampParts(lamps);
+	}
+	else if (auto const *train{cabTrain()}; train != nullptr)
+	{
+		train->LampParts(lamps);
+	}
+	std::vector<std::uint32_t> parts;
+	for (std::uint32_t idx = 0; idx < m_submodels.size(); ++idx)
+	{
+		if ((std::ranges::find(lamps, m_submodels[idx]) != lamps.end()) && canHoldLight(idx))
+		{
+			parts.emplace_back(idx);
+		}
+	}
+	return parts;
+}
+
+std::optional<std::uint32_t> eu07m_model_panel::lightingParent(std::optional<std::uint32_t> const Clicked, glm::dvec3 const &Point) const
+{
+	auto const parts{lightingParts()};
+	auto const where{placement()};
+	if (parts.empty() || (false == where.has_value()))
+	{
+		return std::nullopt;
+	}
+	// the part of the lighting clicked, or the one the part clicked is in
+	for (auto part{Clicked.has_value() ? static_cast<std::int32_t>(*Clicked) : -1}; part >= 0; part = m_model.nodes[static_cast<std::size_t>(part)].parent)
+	{
+		if (std::ranges::find(parts, static_cast<std::uint32_t>(part)) != parts.end())
+		{
+			return static_cast<std::uint32_t>(part);
+		}
+	}
+	// in the cab the lamp of the cab, else the part of the lighting nearest to the click
+	if (auto const lamp{cabLampPart()}; lamp.has_value())
+	{
+		return lamp;
+	}
+	auto const distance = [this, &where, &Point](std::uint32_t const Part) {
+		auto const origin{glm::dvec3{(*where * model_space(*m_submodels[Part]))[3]}};
+		return glm::length(origin - Point);
+	};
+	return *std::ranges::min_element(parts, {}, distance);
 }
 
 bool eu07m_model_panel::render_remove(std::uint32_t const Index)
@@ -3087,6 +3257,11 @@ std::optional<std::string> eu07m_model_panel::moveFault(std::uint32_t const Node
 	{
 		return std::string{STR("The file can't name that part as the one this part hangs on: another part has its name, or it isn't written in the files read")};
 	}
+	// a light hangs on a part of the lighting, so that it shines when the game lights that up
+	if (auto const lighting{lightingParts()}; light_of(Node).has_value() && (false == lighting.empty()) && (std::ranges::find(lighting, Parent) == lighting.end()))
+	{
+		return std::string{STR("A light hangs only on a part of the lighting: one the game lights up, as a lamp")};
+	}
 	if (false == writable(Node))
 	{
 		return std::string{STR("This part can't be changed here: another part of the model has the same name, or the file it comes from can't be read.")};
@@ -3484,11 +3659,16 @@ void eu07m_model_panel::place_light(glm::dvec3 const &Point, std::optional<std::
 {
 	auto const spot{m_placing.value_or(false)};
 	m_placing.reset();
-	// on the part clicked; a light clicked gets one beside it rather than under it
+	// on the part of the lighting clicked or nearest (lightingParent()), so that it shines when the game lights that up; on the part
+	// clicked in a model without lighting. a light clicked gets one beside it rather than under it
 	auto parent{Part.value_or(0u)};
 	if (light_of(parent) && (m_model.nodes[parent].parent >= 0))
 	{
 		parent = static_cast<std::uint32_t>(m_model.nodes[parent].parent);
+	}
+	if (auto const lamp{lightingParent(Part, Point)}; lamp.has_value())
+	{
+		parent = *lamp;
 	}
 	auto const *target{submodel(parent)};
 	auto const where{placement()};

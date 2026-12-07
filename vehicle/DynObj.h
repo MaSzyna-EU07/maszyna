@@ -1072,6 +1072,9 @@ public:
     void hold_part( std::size_t Part, part_hold Hold ) { m_heldparts[ Part ] = Hold; }
     // the part the submodel is, or is in; held_part_total when it's none of them
     std::size_t part_of( TSubModel const *Submodel ) const;
+    // the parts of the body its lamps show when lit: the head lamps, the high beams, the head signals and the end signals (the editor
+    // hangs light sources on them)
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
     int pantograph_count() const;
     pantograph_hold held_pantograph( int Pantograph ) const { return m_heldpantographs[ Pantograph ]; }
     // held up or down, the pantograph goes there at its own pace, to the wire above it if there's one

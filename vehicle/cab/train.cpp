@@ -634,6 +634,32 @@ void TTrain::add_distance(double const Distance)
 	}
 }
 
+std::array<bool, 3> TTrain::DefinedCabs() const
+{
+	return cab_definitions::Find(occupied->TypeName + ".mmd", DynamicObject->asBaseDir).defined;
+}
+
+bool TTrain::TakeCab(int const Index)
+{
+	if ((Index < 0) || (Index > 2) || (false == DefinedCabs()[static_cast<std::size_t>(Index)]))
+	{
+		return false;
+	}
+	if (Index == iCabn)
+	{
+		return true;
+	}
+	if ((false == cab_definitions::MoveOccupied(*occupied, Index)) || (false == InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd")))
+	{
+		return false;
+	}
+	if (DynamicObject->Mechanik != nullptr)
+	{
+		DynamicObject->Mechanik->DirectionChange();
+	}
+	return true;
+}
+
 bool TTrain::CabChange(int iDirection)
 { // McZapkie-090902: zmiana kabiny 1->0->2 i z powrotem
 	if (DynamicObject->Mechanik == nullptr || true == DynamicObject->Mechanik->AIControllFlag())

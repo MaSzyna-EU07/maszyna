@@ -32,6 +32,7 @@ class TAnimModel;
 class TDynamicObject;
 class TModel3d;
 class TSubModel;
+class TTrain;
 namespace scene
 {
 class basic_node;
@@ -105,6 +106,11 @@ class eu07m_model_panel
 	// loads the cab of the vehicle the way the game does when someone gets in, and puts the camera in the seat of the driver;
 	// false when the vehicle has no cab of its own
 	std::function<bool(TDynamicObject &)> enter_cab;
+	// another cab of the vehicle taken (its index: 0 the engine room, 1 the front cab, 2 the rear one), the camera in the seat of its
+	// driver; false when it can't be
+	std::function<bool(TDynamicObject &, int)> take_cab;
+	// the key of the game which switches the light of the cab (TTrain::cab_light), as the game shows it
+	std::function<std::string(int)> cab_light_key;
 	// the states of the lamps of the scenery model made those its node starts with in the scenery (its lights), a change of the
 	// scenery taken back with Ctrl+Z of the editor; Before are the states it had. false when the node can't be changed
 	std::function<bool(TAnimModel &, std::vector<float> const &Before)> set_default_lamps;
@@ -202,6 +208,7 @@ class eu07m_model_panel
 		TAnimModel *instance{nullptr};
 		TDynamicObject *vehicle{nullptr};
 		int part{0}; // of the vehicle: 0 the body, 1 the cab
+		int cab{0}; // of the cab part: the index of the cab taken (TTrain::CabIndex())
 		bool operator==(target const &) const = default;
 	};
 	// a change of the tree of the nodes: a light added or taken out, as the model the game has is to follow it
@@ -404,6 +411,20 @@ class eu07m_model_panel
 	void pivotsWritten(std::size_t File);
 	// the button which takes the part out, greyed with the reason when it can't be; true when it was taken out
 	bool render_remove(std::uint32_t Index);
+	// the cab shown, as the driver has it: its train; none for any other model
+	TTrain *cabTrain() const;
+	// the part of the cab the lamp of the cab shows when lit, when a new light can hang on it
+	std::optional<std::uint32_t> cabLampPart() const;
+	// the parts of the lighting a light can hang on: those the game lights up as lamps (the lamps of a scenery model, the lamps and the
+	// signals of a vehicle, the lamps of a cab); none when the model has none
+	std::vector<std::uint32_t> lightingParts() const;
+	// the part of the lighting a light put where the model was clicked hangs on: the one clicked or the one the part clicked is in, in
+	// the cab its lamp, else the nearest one; none when the model has no lighting
+	std::optional<std::uint32_t> lightingParent(std::optional<std::uint32_t> Clicked, glm::dvec3 const &Point) const;
+	// the switches of the lights of the cab it has (TTrain::cab_light), over the lights of the cab
+	void renderCabLights();
+	// the cabs of the vehicle to pick from, those its .mmd defines, when it has more than one
+	void renderCabChoice(TDynamicObject &Vehicle);
 	// over the 3d view: the frame of the part picked, the marks of the light sources and the gizmo
 	void render_view();
 	// the marks of the light sources; a click on one picks its node
