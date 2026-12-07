@@ -804,7 +804,7 @@ applied to this project.
   Parsed in `global_settings::ConfigParse*` and written by `export_as_text` to the log. Off by default, and then the game does exactly
   what it did. Separate switches only for changes of the look, which the player turns on or off apart from the format (the sky,
   section 4). There is no switch for the curvature: it is in the data, and the sphere comes only with an explicit import (section 4).
-  An existing scenery stays on the plane body. Per-vehicle random streams: open decision D2 (`docs/physics-country-scale.md`).
+  An existing scenery stays on the plane body. Per-vehicle random streams: D2, no longer open (`docs/physics-country-scale.md`).
 - **The plane body gives today's numbers.** The vertical (0, 1, 0) everywhere and unit rotations of the tiles, so the physics, the
   editor and the renderer compute exactly what they compute today.
 - **No requirements on the SVN.** The source and the cache are made locally from `.scn`. The caches go only into the packages,
@@ -894,8 +894,8 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
 2. **The GPU data of the cache and the streaming of the image layers** (section 8), after EU07M (#596) with its compact vertex,
    starting with the measurements of section 14 on Wrzosy; then the import of the terrain files into the height layer.
 3. **E2, the double save** of the editor (section 10).
-4. L1 of `docs/scenery-lua.md` and P1 of `docs/physics-country-scale.md` don't wait for any of these; L2 follows the reader of the
-   source format.
+4. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
+   follows the reader of the source format.
 
 **The source in the syntax of `.scn`** (settled 07.12.2026). The records of the source are written as `.scn` writes them, so the
 source is read by today's parser and loader, there is no second syntax to keep, and a region file opens in any text editor. How it is
@@ -1018,7 +1018,7 @@ Open decisions for the maintainers (each with its options and consequences in th
 | | Topic | Options | Where |
 | --- | --- | --- | --- |
 | D1 | Positions of the logic read from `.scn` | (a) exact, int64 µm where the value converts back and double elsewhere, the gate of step 2 bit for bit; (b) compact int64 µm nodes with int32 µm offsets, the gate a tolerance and a change of behaviour. Proposed: (a) on the plane, (b) on a sphere | section 5 |
-| D2 | Per-vehicle random streams | moved with the physics | `docs/physics-country-scale.md` |
+| D2 | Per-vehicle random streams | no longer open: the engines keyed by name serve the test runs and `world.regions` (#676); a network session gets them behind a switch with the multiplayer | `docs/physics-country-scale.md` |
 | D3 | Caches and the SVN, for `.eu07` and EU07M alike | **settled 07.12.2026: (a)**, the SVN keeps the sources and the release tool builds the caches into the packages only; (b), caches in the SVN too, is dropped | section 10 |
 | D4 | The order-dependent rules of loading under region streaming | (a) the compiler settles them in the order of the file and the cache keeps the outcome (proposed); (b) regions load in the order of the file only, which ties streaming to it | section 13 |
 

@@ -79,38 +79,32 @@ all. The exact figures have to be measured (below).
 - The criteria come only from the positions of the trains of all players and the state of the simulation, which each client knows
   from the lockstep. A free camera without a train can ask for F0 by a command that goes through `command_relay` like the others.
 
-**Parallelism by consist** (P1 starts from `update_steps_parallel()`, which already makes most of the islands):
+**Parallelism by consist.** This runs on `staging` (`worker_pool`, `performance.multithreading`, on by default) and is fast enough
+that it isn't a stage of its own any more:
 
-- The unit is an "island": a consist plus everything it touches (coupled consists, a train within contact distance on the same
-  track). The islands are found once per batch of steps. Today's groups of `update_steps_parallel()` are these islands for the force
-  steps.
-- Phase A, in parallel: each island computes its steps. Side effects (changes of occupancy, events to the queue, power drawn, logs) go
-  to the island's buffer, not to the global state. Today only the force steps run in parallel; the movement along the tracks, which
-  makes these side effects, is serial in `Update()`.
-- Phase B, serially: the buffers committed in a fixed order, by the fixed id of the consist. The event queue, the occupancy and the
-  power network see the same result on every machine. This phase is what `staging` doesn't have yet, and it is what lets the
-  parallel steps run in a network session too.
-- Randomness: instead of one shared engine (or today's engine per group, seeded by the group's first vehicle in the table), a stream
-  per vehicle, computed from the seed of the game, the id of the vehicle and the number of the step. The result then depends neither
-  on the order of the threads, nor on how the vehicles fall into groups, nor on the number of cores. It changes the concrete results of
-  draws against today's (e.g. the moment a coupler breaks). Whether this goes behind a switch is open decision D2 (below).
-- Network voltage: the load of the substations summed in phase B, the voltage for the next batch taken from the previous one. The
-  delay of one batch (about 50 ms) is deterministic.
-- `worker_pool` replaces the threads made per call in `train_table::updateAsync` too.
+- The constants of the physics, the neighbours and the facts of each vehicle (`vehicle_table::update_neighbours_and_facts()`) are
+  worked out on the threads of the pool; a vehicle changes only its own.
+- The force steps (`UpdateForce()`, `FastUpdate()`) run in groups of vehicles acting on each other
+  (`vehicle_table::update_steps_parallel()`), the groups being the islands of the earlier design.
+- The air exchange through the hoses goes a cluster of trains at a time on the pool.
+- Each group draws from an engine of its own, seeded from the run's engine and the group, so a run of a seed gives the same draws
+  whichever thread takes the group. Where the draws mustn't depend on what else the scenery holds (a test run without the assets,
+  and the logic loaded by regions, `world.regions` of #676), each vehicle and each event draw from an engine keyed by their names
+  (`own_draw_seed()`, `own_draw_key()`).
+- What stays serial: the movement along the tracks in `Update()`, with its side effects (the occupancy, the events to the queue, the
+  power drawn), and the contacts off the track and at the flanks.
 
-**Open decision D2: random streams per vehicle, with or without a switch.** `AGENTS.md` asks for a switch in `eu07.ini` for a feature
-that changes what the simulator does with existing sceneries and vehicles, and turned off, the simulator behaves as before. A design
-document can't grant an exception to that; a maintainer has to.
+**What's left is for a network session only**, and so it comes with the multiplayer at the end:
 
-- **(a) Behind a switch** (the existing `performance.multithreading`, or a key of its own, working name `physics.randomstreams`).
-  Turned off, the draws come from the shared engine, or from the engines of the groups, as today. As `AGENTS.md` asks. The cost: two
-  ways of drawing to keep, and with the switch off the parallel steps can't run in a network session (as today).
-- **(b) Always, with no switch**, as first planned. One way of drawing, and determinism doesn't depend on a setting. It needs an
-  exception to `AGENTS.md` granted by a maintainer, said plainly in the PR.
-
-Either way, with the streams on every recorded run changes: the scenario cases (`tests/scenarios`, fixed seed in `--test`) and the
-golden traces of the unit tests, wherever a draw enters them, would all have to be recorded again, in the same PR. Under (a) they can keep running with the switch
-off until then. `staging` already did the same once: the engines of the groups behind `performance.multithreading`, on by default.
+- In a network session the steps run on one thread (the reason "network session" on the debug panel). To run them in parallel there,
+  the side effects of the movement go to the buffers of the groups and are committed serially in a fixed order, by the fixed id of
+  the consist, so the event queue, the occupancy and the power network come out the same on every machine. The load of the
+  substations is then summed in that commit, and the voltage for the next batch taken from the one before (a deterministic delay of
+  about 50 ms).
+- The draws for a network session: the engines keyed by name, as already used by the test runs and by `world.regions`, made the rule
+  there, behind a switch in `eu07.ini`, as `AGENTS.md` asks. With it, the scenario cases and golden traces where a draw enters are
+  recorded again in the same PR.
+- `train_table::updateAsync` still makes its threads at each call (`Global.trainThreads`); it can go onto the pool.
 
 **A cheaper AI:**
 
@@ -341,15 +335,12 @@ These stages are the physics' own and don't wait for the world format, except wh
 
 - **P0:** measurement and fixing the dependence of the simulation on the renderer, the camera and the local player
   (`physics.roadlod` included). On `staging`, before the streaming of layers (step 3 of the world format plan).
-- **P1:** islands and the commit in phase B, per-vehicle random streams (D2). It starts from `worker_pool` and
-  `vehicle_table::update_steps_parallel()` behind `performance.multithreading`, which already run the force steps in parallel in groups
-  of vehicles acting on each other. What it adds: the movement along the tracks and its side effects in phase A, the deterministic
-  phase B, draws that depend neither on the grouping nor on the number of cores, the parallel steps in a network session, and
-  `train_table::updateAsync` moved onto the pool.
+- **P1:** the physics on the threads of `worker_pool`: done on `staging` (above, "Parallelism by consist"). What's left of it, the
+  serial commit and the draws by name for a network session, goes with the multiplayer.
 - **P2:** level F1, a consist as one body.
 - **P3:** level F2, timetable motion.
 
-P0 and P1 don't depend on the format. Without P2 and P3, a scenery of the whole of Poland with hundreds of AI trains won't run.
+P0 doesn't depend on the format, and P1 is done. Without P2 and P3, a scenery of the whole of Poland with hundreds of AI trains won't run.
 
 Multiplayer comes last, after the physics is improved (P0–P3). The current network has been analysed already: the master sends the
 time step and the commands executed, and a client joins by replaying the whole session from the start. The conclusions for the physics
@@ -359,7 +350,7 @@ are above (P0). A full design of the network will come as a separate document wh
 
 | | Topic | Options |
 | --- | --- | --- |
-| D2 | Per-vehicle random streams | (a) behind an `eu07.ini` switch, as `AGENTS.md` asks; (b) always, with an exception granted by a maintainer. Either way the scenario cases and the golden traces are recorded again |
+| D2 | Per-vehicle random streams | no longer open: the engines keyed by name are there for the test runs and `world.regions` (#676); for a network session they go behind a switch, as `AGENTS.md` asks, with the multiplayer |
 
 Still to settle: the thresholds of the transitions between F0, F1 and F2 (the F0 radius settled on 26.11.2026: 5 km from the player;
 for a dispatcher, from the signal box).
