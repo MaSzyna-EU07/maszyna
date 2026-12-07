@@ -97,8 +97,7 @@ powerpole_node::powerpole_node(scene::node_data const &Nodedata) : powerline_ent
 
 bool powerpole_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
-	std::string error;
-	if (false == powerline::ReadPole(Input, Offset, entry, error))
+	if (std::string error; false == powerline::ReadPole(Input, Offset, entry, error))
 	{
 		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in file "{}" (line {}): {})", m_name, Input.Name(), Input.Line(), error));
 		return false;

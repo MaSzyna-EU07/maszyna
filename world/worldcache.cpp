@@ -176,8 +176,7 @@ std::string store_blocks(file_contents const &Contents, std::vector<stored_block
 	}
 	auto const key{[](stored_block const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
 	std::ranges::sort(Blocks, {}, key);
-	auto const repeated{std::ranges::adjacent_find(Blocks, {}, key)};
-	if (repeated != Blocks.end())
+	if (auto const repeated{std::ranges::adjacent_find(Blocks, {}, key)}; repeated != Blocks.end())
 		return "a tile repeated in the same level of detail";
 	return {};
 }
@@ -343,8 +342,7 @@ struct reader_limits {
 
 std::string read_header(std::istream &Input, file_header &Header) {
 	auto const magic{sn_utils::ld_uint32(Input)};
-	auto const type{sn_utils::ld_uint32(Input)};
-	if (!Input || magic != file_magic || type != file_type)
+	if (auto const type{sn_utils::ld_uint32(Input)}; !Input || magic != file_magic || type != file_type)
 		return "not a cache file of the world format";
 	Header.major = sn_utils::ld_uint16(Input);
 	Header.minor = sn_utils::ld_uint16(Input);

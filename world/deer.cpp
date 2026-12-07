@@ -216,8 +216,7 @@ struct ground_probe
 	void shape(scene::shape_node const &Shape)
 	{
 		auto const &data{Shape.data()};
-		auto const centre{world_geometry::plan_point(glm::dvec3{data.area.center})};
-		if ((data.area.radius >= 0.f) && (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > data.area.radius))
+		if (auto const centre{world_geometry::plan_point(glm::dvec3{data.area.center})}; (data.area.radius >= 0.f) && (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > data.area.radius))
 		{
 			return;
 		}
