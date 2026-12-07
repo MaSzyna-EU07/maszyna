@@ -688,6 +688,16 @@ bool textField(char const *Label, std::string &Value)
 	return true;
 }
 
+// a field which can't be left empty, as an empty key, value or file can't be written into the scenery: cleared, it keeps what it had
+bool requiredField(char const *Label, std::string &Value)
+{
+	auto edited{Value};
+	if (false == textField(Label, edited) || edited.empty())
+		return false;
+	Value = std::move(edited);
+	return true;
+}
+
 // a balise group which gives the authority of the route ahead belongs to the signal it stands at; one ordering level 1 takes
 // the train in from a border, which needn't be at a signal
 bool needsSignal(TrackPointDefinition const &Definition)
@@ -1895,10 +1905,10 @@ bool AtpTool::renderData(std::vector<std::pair<std::string, std::string>> &Data)
 	{
 		ImGui::PushID(i);
 		ImGui::SetNextItemWidth(110.0f);
-		changed = textField("##key", Data[i].first) || changed;
+		changed = requiredField("##key", Data[i].first) || changed;
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(140.0f);
-		changed = textField("##value", Data[i].second) || changed;
+		changed = requiredField("##value", Data[i].second) || changed;
 		ImGui::SameLine();
 		if (ImGui::SmallButton("x"))
 			erased = i;
@@ -1923,7 +1933,7 @@ bool AtpTool::renderModel(TrackPointModel &Model)
 	auto changed{false};
 	auto live{false};
 	ImGui::SetNextItemWidth(220.0f);
-	changed = textField(STR_C("File"), Model.file) || changed;
+	changed = requiredField(STR_C("File"), Model.file) || changed;
 	ImGui::SetNextItemWidth(220.0f);
 	changed = textField(STR_C("Skin"), Model.skin) || changed;
 	ImGui::SetNextItemWidth(220.0f);
