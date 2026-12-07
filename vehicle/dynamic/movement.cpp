@@ -257,6 +257,11 @@ glm::dvec3 TDynamicObject::get_future_movement() const
 	return m_future_movement;
 }
 
+void TDynamicObject::SetDrawnMovement(glm::dvec3 const &Movement)
+{
+	m_future_movement = Movement;
+}
+
 void TDynamicObject::move_set(double distance)
 {
 	TDynamicObject *d = this;
