@@ -1638,6 +1638,8 @@ void eu07m_model_panel::render_vehicle_part()
 	if (m_target.part == 1)
 	{
 		renderCabChoice(*vehicle);
+		// the lights of the cab switched whatever the tool, as the switches in the cab are
+		renderCabLights();
 	}
 }
 
@@ -1922,7 +1924,6 @@ void eu07m_model_panel::render_lights_page()
 	{
 		ImGui::SetTooltip("%s", STR_C("Ctrl+click picks another light source too, or no longer; Shift+click in the list picks all from the one picked to the one clicked. What is changed then is changed in all the lights picked."));
 	}
-	renderCabLights();
 	if (false == lightingParts().empty())
 	{
 		hint(STR_C("A new light hangs on the lamp clicked, or the nearest one; in the cab on the lamp of the cab. It shines when the game lights the lamp up."));
@@ -4499,6 +4500,147 @@ std::optional<double> ray_box(glm::dvec3 const &Origin, glm::dvec3 const &Direct
 	return nearest;
 }
 
+// where the ray meets the triangle, from either face, as the distance along it in the lengths of Direction; none when it misses it
+// (Moller and Trumbore)
+std::optional<double> ray_triangle(glm::dvec3 const &Origin, glm::dvec3 const &Direction, std::array<glm::dvec3, 3> const &Corners)
+{
+	auto const edge1{Corners[1] - Corners[0]};
+	auto const edge2{Corners[2] - Corners[0]};
+	auto const across{glm::cross(Direction, edge2)};
+	auto const determinant{glm::dot(edge1, across)};
+	if (std::abs(determinant) < 1e-12)
+	{
+		return std::nullopt;
+	}
+	auto const toOrigin{Origin - Corners[0]};
+	auto const u{glm::dot(toOrigin, across) / determinant};
+	if ((u < 0.0) || (u > 1.0))
+	{
+		return std::nullopt;
+	}
+	auto const up{glm::cross(toOrigin, edge1)};
+	auto const v{glm::dot(Direction, up) / determinant};
+	if ((v < 0.0) || (u + v > 1.0))
+	{
+		return std::nullopt;
+	}
+	auto const distance{glm::dot(edge2, up) / determinant};
+	if (distance <= 0.0)
+	{
+		return std::nullopt;
+	}
+	return distance;
+}
+
+// the position of an element of the primitive, in the space of its node; none past the streams
+std::optional<glm::dvec3> element_position(eu07m::model const &Model, eu07m::primitive_record const &Primitive, std::size_t const Element)
+{
+	auto const element{std::size_t{Primitive.first_index} + Element};
+	auto vertex{std::size_t{Primitive.base_vertex}};
+	if ((Primitive.flags & eu07m::primitive_flags::indexed) == 0)
+	{
+		vertex += element;
+	}
+	else if ((Primitive.flags & eu07m::primitive_flags::index32) != 0)
+	{
+		if (element >= Model.indices32.size())
+		{
+			return std::nullopt;
+		}
+		vertex += Model.indices32[element];
+	}
+	else
+	{
+		if (element >= Model.indices16.size())
+		{
+			return std::nullopt;
+		}
+		vertex += Model.indices16[element];
+	}
+	if (vertex >= Model.positions.size())
+	{
+		return std::nullopt;
+	}
+	auto const &point{Model.positions[vertex]};
+	return glm::dvec3{point[0], point[1], point[2]};
+}
+
+// the triangles of a primitive of Count elements, as its topology makes them; none for points and lines
+std::size_t triangle_count(eu07m::topology const Topology, std::size_t const Count)
+{
+	using enum eu07m::topology;
+	if (Topology == triangles)
+	{
+		return Count / 3;
+	}
+	if (((Topology == triangle_strip) || (Topology == triangle_fan)) && (Count >= 3))
+	{
+		return Count - 2;
+	}
+	return 0;
+}
+
+// where the ray meets a triangle of the primitive, in the space of its node
+std::optional<double> ray_primitive_triangle(eu07m::model const &Model, eu07m::primitive_record const &Primitive, std::size_t const Triangle, glm::dvec3 const &Origin,
+                                             glm::dvec3 const &Direction)
+{
+	auto const topology{static_cast<eu07m::topology>(Primitive.flags & eu07m::primitive_flags::topology_mask)};
+	std::array<std::size_t, 3> elements{Triangle * 3, Triangle * 3 + 1, Triangle * 3 + 2};
+	if (topology == eu07m::topology::triangle_strip)
+	{
+		elements = {Triangle, Triangle + 1, Triangle + 2};
+	}
+	else if (topology == eu07m::topology::triangle_fan)
+	{
+		elements = {0, Triangle + 1, Triangle + 2};
+	}
+	std::array<glm::dvec3, 3> corners;
+	for (std::size_t corner = 0; corner < 3; ++corner)
+	{
+		auto const position{element_position(Model, Primitive, elements[corner])};
+		if (false == position.has_value())
+		{
+			return std::nullopt;
+		}
+		corners[corner] = *position;
+	}
+	return ray_triangle(Origin, Direction, corners);
+}
+
+// where the ray meets the geometry of the node first, in its space. Triangles tells whether the node has any to be met: a node of
+// points or lines is hit by its box
+struct geometry_hit
+{
+	bool triangles{false};
+	std::optional<double> distance;
+};
+
+geometry_hit ray_node(eu07m::model const &Model, std::uint32_t const Node, glm::dvec3 const &Origin, glm::dvec3 const &Direction)
+{
+	geometry_hit result;
+	auto const mesh{Model.nodes[Node].mesh};
+	if ((mesh < 0) || (static_cast<std::size_t>(mesh) >= Model.meshes.size()))
+	{
+		return result;
+	}
+	auto const &record{Model.meshes[static_cast<std::size_t>(mesh)]};
+	auto const last{std::min<std::size_t>(std::size_t{record.primitive_first} + record.primitive_count, Model.primitives.size())};
+	for (auto idx = std::size_t{record.primitive_first}; idx < last; ++idx)
+	{
+		auto const &primitive{Model.primitives[idx]};
+		auto const count{triangle_count(static_cast<eu07m::topology>(primitive.flags & eu07m::primitive_flags::topology_mask), primitive.index_count)};
+		result.triangles = result.triangles || (count > 0);
+		for (std::size_t triangle = 0; triangle < count; ++triangle)
+		{
+			if (auto const distance{ray_primitive_triangle(Model, primitive, triangle, Origin, Direction)}; distance.has_value() && ((false == result.distance.has_value()) || (*distance < *result.distance)))
+			{
+				result.distance = distance;
+			}
+		}
+	}
+	return result;
+}
+
 constexpr float degrees_per_pixel{0.5f};
 constexpr float metres_per_pixel{0.005f};
 constexpr ImU32 hint_colour{IM_COL32(255, 220, 90, 255)};
@@ -5396,11 +5538,19 @@ std::optional<std::pair<std::uint32_t, glm::dvec3>> eu07m_model_panel::nodeOnRay
 		}
 		// the ray in the space of the part; the distance along it stays the same
 		auto const inverse{glm::inverse(*where * posedSpace(*target))};
-		auto const distance{ray_box(point_of(inverse, Origin), glm::dvec3{inverse * glm::dvec4{Direction, 0.0}}, *bounds, pick_margin)};
-		if (distance.has_value() && (*distance < nearest))
+		auto const origin{point_of(inverse, Origin)};
+		auto const direction{glm::dvec3{inverse * glm::dvec4{Direction, 0.0}}};
+		auto const distance{ray_box(origin, direction, *bounds, pick_margin)};
+		if ((false == distance.has_value()) || (*distance >= nearest))
+		{
+			continue;
+		}
+		// by its triangles when it has any: the box of a part around the camera, such as the walls of a cab, is met by every ray at once
+		auto const geometry{ray_node(m_model, idx, origin, direction)};
+		if (auto const hit{geometry.triangles ? geometry.distance : distance}; hit.has_value() && (*hit < nearest))
 		{
 			best = idx;
-			nearest = *distance;
+			nearest = *hit;
 		}
 	}
 	if (false == best.has_value())
@@ -5408,6 +5558,13 @@ std::optional<std::pair<std::uint32_t, glm::dvec3>> eu07m_model_panel::nodeOnRay
 		return std::nullopt;
 	}
 	return std::pair{*best, Origin + Direction * nearest};
+}
+
+std::string eu07m_model_panel::ClickForTest(glm::vec2 const Point)
+{
+	pressAt = Point;
+	auto const [part, point]{pickHit()};
+	return part.has_value() ? nameOf(*part) : std::string{};
 }
 
 eu07m_model_panel::PickHit eu07m_model_panel::pickHit() const

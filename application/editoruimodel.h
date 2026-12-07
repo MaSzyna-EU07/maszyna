@@ -128,6 +128,8 @@ class eu07m_model_panel
 	bool select_node(std::string_view Name);
 	// the first node of the name picked too, as a Ctrl+click picks it; false when it isn't picked then (the self-test of the editor)
 	bool PickTooForTest(std::string_view Name);
+	// the part a click at the point of the window would pick, by its name; empty when it would pick none
+	std::string ClickForTest(glm::vec2 Point);
 	// an empty point added under the part picked, or the part copied, as the buttons do; the name of the new part, none when it can't
 	// be (the self-test of the editor)
 	std::optional<std::string> EmptyForTest();
@@ -421,7 +423,7 @@ class eu07m_model_panel
 	// the part of the lighting a light put where the model was clicked hangs on: the one clicked or the one the part clicked is in, in
 	// the cab its lamp, else the nearest one; none when the model has no lighting
 	std::optional<std::uint32_t> lightingParent(std::optional<std::uint32_t> Clicked, glm::dvec3 const &Point) const;
-	// the switches of the lights of the cab it has (TTrain::cab_light), over the lights of the cab
+	// the switches of the lights of the cab it has (TTrain::cab_light), under the choice of the cab
 	void renderCabLights();
 	// the cabs of the vehicle to pick from, those its .mmd defines, when it has more than one
 	void renderCabChoice(TDynamicObject &Vehicle);

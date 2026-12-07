@@ -459,6 +459,14 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST modeladdlight " + kind + (added ? " | " + panel.TreeForTest() : ": not added"));
 		return selftest_result::handled;
 	}
+	if (command == "modelclick")
+	{
+		// the part a click at the point of the window, x y in pixels, would pick in the model shown
+		glm::vec2 point{0.f};
+		words >> point.x >> point.y;
+		WriteLog(std::format("SELFTEST modelclick {} {}: {}", point.x, point.y, ui()->model_panel().ClickForTest(point)));
+		return selftest_result::handled;
+	}
 	if (command == "modelcab")
 	{
 		// another cab of the vehicle driven taken, by its index: 0 the engine room, 1 the front cab, 2 the rear one
