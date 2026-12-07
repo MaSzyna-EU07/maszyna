@@ -29,7 +29,7 @@ constexpr VkDeviceSize READBACK_SIZE{(gl::INSTANCE_COUNTER_HEADER + 16384) * siz
 struct cull_block
 {
 	glm::mat4 view;
-	glm::vec4 planes[6];
+	std::array<glm::vec4, 6> planes;
 	glm::vec4 distance_params;
 	glm::vec4 size_params;
 	glm::mat4 hiz_projection;
@@ -305,8 +305,8 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 
 	// counts and cursors start at zero
 	before_writes(Commands);
-	std::uint32_t const header[gl::INSTANCE_COUNTER_HEADER]{m_setup.frame, 0, m_entries, 0, 0, 0, 0, 0};
-	Commands->update_buffer(m_counters->handle(), 0, sizeof(header), header);
+	std::array<std::uint32_t, gl::INSTANCE_COUNTER_HEADER> const header{m_setup.frame, 0, m_entries, 0, 0, 0, 0, 0};
+	Commands->update_buffer(m_counters->handle(), 0, sizeof(header), header.data());
 	Commands->fill_buffer(m_counters->handle(), sizeof(header), m_countersize - sizeof(header), 0);
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
 	               VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);

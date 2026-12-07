@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
+#include <array>
 #include <format>
 
 namespace
@@ -432,7 +433,7 @@ void vulkan14_renderer::measure_exposure(vk14::image &Image)
 	auto &ctx{*m_context};
 	auto &exposure{ctx.scene.exposure};
 	auto const commands{m_commands};
-	if (float data[4]; exposure.readback.pop(ctx.completed(), data, sizeof(data)))
+	if (std::array<float, 4> data{}; exposure.readback.pop(ctx.completed(), data.data(), sizeof(data)))
 	{
 		std::ranges::copy(data, std::begin(exposure.values));
 	}

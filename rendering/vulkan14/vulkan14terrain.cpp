@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 namespace vk14
@@ -109,10 +110,10 @@ void terrain_materials::upload(texture_handle const Texture, VkFormat const Form
 
 void terrain_materials::gpu_white(texture_source &Texture)
 {
-	std::uint8_t const texel[4]{255, 255, 255, 255};
+	std::array<std::uint8_t, 4> const texel{255, 255, 255, 255};
 	auto &target{static_cast<vulkan14_texture &>(Texture)};
 	auto map{make_image(VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, target.name.c_str())};
-	if ((map != nullptr) && m_resources->uploads->upload(map, texel, sizeof(texel), {{0, {1, 1, 1}}}, false))
+	if ((map != nullptr) && m_resources->uploads->upload(map, texel.data(), sizeof(texel), {{0, {1, 1, 1}}}, false))
 	{
 		target.adopt(map, m_resources->sampling->repeat_nearest);
 	}
@@ -184,10 +185,10 @@ void terrain_materials::let_go(array_images &Images) const
 
 void terrain_materials::gpu_blank(slot const &Slot)
 {
-	std::uint8_t const blank[4]{0, 0, 0, 0};
+	std::array<std::uint8_t, 4> const blank{0, 0, 0, 0};
 	for (auto const handle : Slot.weights)
 	{
-		upload(handle, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, blank, sizeof(blank), true, m_resources->sampling->clamp_linear);
+		upload(handle, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, blank.data(), sizeof(blank), true, m_resources->sampling->clamp_linear);
 	}
 	std::array<float, max_layers * 2 * 4> const zeros{};
 	upload(Slot.table, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, zeros.data(), sizeof(zeros), false, m_resources->sampling->clamp_nearest);

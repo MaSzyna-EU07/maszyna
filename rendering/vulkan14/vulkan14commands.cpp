@@ -230,7 +230,7 @@ struct query_call
 };
 struct label_call
 {
-	float colour[4];
+	std::array<float, 4> colour;
 	std::size_t name;
 };
 
@@ -967,7 +967,7 @@ void command_stream::begin_debug_utils_label(VkDebugUtilsLabelEXT const *Label)
 	auto const call{add(call_begin_label, sizeof(label_call))};
 	auto const name{append(Label->pLabelName, (Label->pLabelName != nullptr) ? std::string_view(Label->pLabelName).size() + 1 : 0)};
 	auto &data{payload<label_call>(call)};
-	std::ranges::copy(Label->color, data.colour);
+	std::ranges::copy(Label->color, data.colour.begin());
 	data.name = name;
 	close(call);
 }

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 namespace vk14
@@ -302,7 +303,7 @@ void imgui_backend::record(command_stream *Commands, VkExtent2D Extent, VkFormat
 	Commands->bind_index_buffer(indices.buffer, indices.offset, sizeof(ImDrawIdx) == 2 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
 
 	// the pixels of the display (top left origin, y down) to the clip space of vulkan (y down too)
-	float transform[4];
+	std::array<float, 4> transform{};
 	transform[0] = 2.f / drawdata->DisplaySize.x;
 	transform[1] = 2.f / drawdata->DisplaySize.y;
 	transform[2] = -1.f - drawdata->DisplayPos.x * transform[0];
@@ -313,7 +314,7 @@ void imgui_backend::record(command_stream *Commands, VkExtent2D Extent, VkFormat
 	push.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
 	push.offset = 0;
 	push.size = sizeof(transform);
-	push.pValues = transform;
+	push.pValues = transform.data();
 	Commands->push_constants2(&push);
 
 	drawLists(Commands, drawdata, Extent);

@@ -131,7 +131,7 @@ struct fastening_row {
     glm::dvec3 worstat { 0.0 };
     std::string worstparts;
     struct overlap {
-        int parts[ 2 ];
+        std::array<int, 2> parts;
         double apart; // of the rails the two lie under
         double over;
         glm::dvec3 at;

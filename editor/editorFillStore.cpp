@@ -243,7 +243,7 @@ std::string model_name(std::string const &Id, std::size_t const Number)
 	return std::format("{}_{}", Id, Number);
 }
 
-bool owns(std::string const &Id, std::string const &Name)
+bool owns(std::string_view const Id, std::string_view const Name)
 {
 	if (Name.size() <= Id.size() + 1 || Name.compare(0, Id.size(), Id) != 0 || Name[Id.size()] != '_')
 		return false;
