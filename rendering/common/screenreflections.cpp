@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/ubo.h"
 #include "utilities/Globals.h"
 
+#include <array>
+
 namespace
 {
 

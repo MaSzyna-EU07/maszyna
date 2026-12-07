@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "gl/vao.h"
 
+#include <array>
+
 namespace
 {
 

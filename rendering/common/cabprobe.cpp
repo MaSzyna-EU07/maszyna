@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/cabprobe.h"
 
+#include <array>
 #include <format>
 
 #include "rendering/common/skyocclusion.h"

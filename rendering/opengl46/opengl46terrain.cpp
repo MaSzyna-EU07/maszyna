@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <array>
+
 namespace
 {
 

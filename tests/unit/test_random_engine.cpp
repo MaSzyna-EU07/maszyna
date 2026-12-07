@@ -5,6 +5,7 @@
 #include "utilities/utilities.h"
 #include "utilities/lazyrandom.h"
 
+#include <array>
 #include <random>
 #include <vector>
 

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 namespace vk14

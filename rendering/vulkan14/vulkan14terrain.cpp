@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 namespace vk14

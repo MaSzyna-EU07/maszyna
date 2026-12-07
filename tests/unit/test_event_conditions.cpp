@@ -6,6 +6,7 @@
 #include "world/Event.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <sstream>
 #include <string>

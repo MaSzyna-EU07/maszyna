@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/station.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
+#include <array>
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"

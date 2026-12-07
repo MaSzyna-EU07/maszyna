@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <format>
 
