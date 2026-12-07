@@ -417,30 +417,40 @@ bool platform_model(TAnimModel const &Instance)
 	return name.find("peron") != std::string::npos;
 }
 
+// a platform model in the cell near the Position, what it is; empty for none
+std::string platformInCell(scene::basic_cell const &Cell, glm::dvec3 const &Position)
+{
+	if (glm::length(Cell.m_area.center - Position) > Cell.m_area.radius + Platformsearch)
+	{
+		return {};
+	}
+	// a long platform (a model of 400 m) is placed by its middle: the reach of the model counts as well
+	auto const nearby{[&Position](TAnimModel *Instance) {
+		return (Instance != nullptr) && (glm::length(Instance->location() - Position) < Platformrange + Instance->radius()) &&
+			   platform_model(*Instance);
+	}};
+	for (auto const *instances : {&Cell.m_instancesopaque, &Cell.m_instancetranslucent})
+	{
+		if (auto const found{std::ranges::find_if(*instances, nearby)}; found != instances->end())
+		{
+			return std::format("platform model {}", (*found)->Model()->NameGet());
+		}
+	}
+	return {};
+}
+
 // a platform about the place: a model of one near it, or the ground beside the track raised to its height. what was found, empty for none
 std::string near_platform(path_place const &Place)
 {
 	// the scenery is looked through in the world
 	auto const position{world_geometry::plan_world_point(Place.position)};
-	for (auto *section : simulation::Region->sections(position, static_cast<float>(Platformsearch)))
+	for (auto const *section : simulation::Region->sections(position, static_cast<float>(Platformsearch)))
 	{
 		for (auto const &cell : section->m_cells)
 		{
-			if (glm::length(cell.m_area.center - position) > cell.m_area.radius + Platformsearch)
+			if (auto const found{platformInCell(cell, position)}; false == found.empty())
 			{
-				continue;
-			}
-			// a long platform (a model of 400 m) is placed by its middle: the reach of the model counts as well
-			auto const nearby{[&position](TAnimModel *Instance) {
-				return (Instance != nullptr) && (glm::length(Instance->location() - position) < Platformrange + Instance->radius()) &&
-					   platform_model(*Instance);
-			}};
-			for (auto const *instances : {&cell.m_instancesopaque, &cell.m_instancetranslucent})
-			{
-				if (auto const found{std::ranges::find_if(*instances, nearby)}; found != instances->end())
-				{
-					return std::format("platform model {}", (*found)->Model()->NameGet());
-				}
+				return found;
 			}
 		}
 	}
