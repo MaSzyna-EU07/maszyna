@@ -43,8 +43,9 @@ struct package {
 	std::string stands_for;
 	// its runs, in the order the scenery reads them
 	std::vector<run> runs;
-	// the files the map was read from, and the hash of the sources made of them
+	// the files the map was read from, their stamps, and the hash of the sources made of them
 	std::vector<std::string> files;
+	std::vector<world_logic_cache::file_stamp> stamps;
 	std::uint64_t source{0};
 };
 
@@ -72,8 +73,8 @@ std::string region_file_name(std::uint64_t Region);
 // writes the package into its folder: the package file, the text it stands for and the file of each region. returns the empty
 // string on success, the reason of the failure otherwise
 std::string write(std::string const &Folder, package const &Package);
-// what the package file says of a package: the text it stands for, its files and the hash of its sources; false if there's no
-// package of this version
+// what the package file says of a package: the text it stands for, its files, their stamps and the hash of its sources; false if
+// there's no package of this version
 bool read_header(std::string const &Folder, package &Header);
 // the text of the map the package holds: the runs of all its regions in their order. returns the empty string on success, the reason
 // why it can't be read otherwise

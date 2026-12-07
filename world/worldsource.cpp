@@ -37,7 +37,8 @@ bool holds_run_mark(std::string_view const Text) {
 constexpr std::string_view package_file{"package.eu07"};
 // the text of the scenario file the package stands for
 constexpr std::string_view stands_for_file{"stands_for.scm"};
-constexpr int package_version{1};
+// 2: the stamps of the files, by their bytes
+constexpr int package_version{2};
 constexpr auto none{static_cast<std::size_t>(-1)};
 
 bool is_transformation(std::string_view const Token) {
@@ -480,8 +481,24 @@ struct package_lines {
 	int version{0};
 	std::uint64_t source{0};
 	std::vector<std::string> files;
+	std::vector<world_logic_cache::file_stamp> stamps;
 	std::vector<std::string> regions;
 };
+
+// a stamp line: the size, the time and the hash of the bytes of a file, hexadecimal
+void read_stamp(std::string_view const Value, std::vector<world_logic_cache::file_stamp> &Stamps) {
+	world_logic_cache::file_stamp stamp;
+	auto const *const last{Value.data() + Value.size()};
+	auto const [afterSize, sizeError]{std::from_chars(Value.data(), last, stamp.size, 16)};
+	if (sizeError != std::errc{} || afterSize == last || *afterSize != ' ')
+		return;
+	auto const [afterTime, timeError]{std::from_chars(afterSize + 1, last, stamp.time, 16)};
+	if (timeError != std::errc{} || afterTime == last || *afterTime != ' ')
+		return;
+	if (auto const [end, error]{std::from_chars(afterTime + 1, last, stamp.content, 16)}; error != std::errc{} || end != last)
+		return;
+	Stamps.push_back(stamp);
+}
 
 void read_package_line(std::string_view const Line, package_lines &Lines) {
 	auto const space{Line.find(' ')};
@@ -495,6 +512,8 @@ void read_package_line(std::string_view const Line, package_lines &Lines) {
 		std::from_chars(value.data(), value.data() + value.size(), Lines.source, 16);
 	else if (key == "file")
 		Lines.files.emplace_back(value);
+	else if (key == "stamp")
+		read_stamp(value, Lines.stamps);
 	else if (key == "region")
 		Lines.regions.emplace_back(value);
 }
@@ -625,6 +644,9 @@ std::string write(std::string const &Folder, package const &Package) {
 			return std::format("the file \"{}\" can't be written", (folder / name).string());
 		text += std::format("region {}\n", name);
 	}
+	// the stamps of the files, in their order: the size, the time and the hash of the bytes
+	for (auto const &stamp : Package.stamps)
+		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	// the package file last, so a package cut short has none and isn't read
 	if (false == write_file(folder / package_file, text))
 		return std::format("the file \"{}\" can't be written", (folder / package_file).string());
@@ -638,6 +660,7 @@ bool read_header(std::string const &Folder, package &Header) {
 	if (false == read_file(std::filesystem::path{Folder} / stands_for_file, Header.stands_for))
 		return false;
 	Header.files = std::move(lines.files);
+	Header.stamps = std::move(lines.stamps);
 	Header.source = lines.source;
 	return true;
 }

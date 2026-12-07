@@ -456,7 +456,8 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
     }
     auto const settings { map_settings( State.cachesettings ) };
     for( auto &package : result.packages ) {
-        package.source = world_logic_cache::source_hash( package.files, settings );
+        package.stamps = world_logic_cache::stamp_files( package.files );
+        package.source = world_logic_cache::source_hash( package.files, package.stamps, settings );
         auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
         if( true == folder.empty() ) {
             WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
@@ -486,8 +487,8 @@ world_source_substitute( std::string const &File, std::string_view const Text, w
         WriteLog( std::format( R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder ) );
         return std::nullopt;
     }
-    if( header.source != world_logic_cache::source_hash( header.files, Settings ) ) {
-        WriteLog( std::format( R"(World source: the package "{}" is out of date, its includes are read from their files)", folder ) );
+    if( auto const reason { world_logic_cache::sources_current( header.files, header.stamps, Settings, header.source ) }; false == reason.empty() ) {
+        WriteLog( std::format( R"(World source: the package "{}" is out of date ({}), its includes are read from their files)", folder, reason ) );
         return std::nullopt;
     }
     include_substitute substitute;
@@ -529,12 +530,15 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
+    // the check of the files may read them: the cache shipped in a package carries the times of another machine
+    auto const checkstart { std::chrono::steady_clock::now() };
     if( true == Global.test.build_caches ) {
         // the caches are written anew, whatever is there
         WriteLog( "Logic cache built: the scenery is read from its files and recorded (--build-caches)" );
     }
     else if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
-        WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({})", cachefile, segments_text( segments ) ) );
+        WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({}); read and checked in {:.2f} s", cachefile, segments_text( segments ),
+            std::chrono::duration<double>( std::chrono::steady_clock::now() - checkstart ).count() ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );

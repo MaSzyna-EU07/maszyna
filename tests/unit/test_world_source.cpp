@@ -253,7 +253,13 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 	// the packages written next to their files, and the scenario read with them in place of their includes
 	for (auto &package : result.packages) {
 		package.source = 0x1234;
+		package.stamps = world_logic_cache::stamp_files(package.files);
 		REQUIRE(world_source::write(world_source::folder_name(folder.path(), package.file), package).empty());
+		world_source::package header;
+		REQUIRE(world_source::read_header(world_source::folder_name(folder.path(), package.file), header));
+		CHECK(header.files == package.files);
+		CHECK(header.stamps == package.stamps);
+		CHECK(header.source == 0x1234);
 	}
 	std::map<std::string, int> substituted;
 	cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
