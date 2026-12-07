@@ -236,7 +236,7 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 			tip[i] = glm::vec4{kind.tip, 0.f};
 			shape[i] = glm::vec4{kind.height, kind.variation, kind.width, kind.bend};
 			dry[i] = glm::vec4{kind.dry, kind.seasonal};
-			share[i] = kind.density / densest;
+			share[static_cast<glm::length_t>(i)] = kind.density / densest;
 		}
 		auto const tallest{std::max({shape[0].x, shape[1].x, shape[2].x, shape[3].x}) * 1.5f + blade_reach};
 		// the distances and the draws in the axes of the chunk
@@ -252,7 +252,7 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 				if (fill <= 0.f)
 					continue;
 				// distance to the box of the tile
-				glm::dvec3 const low{chunk.corner.x + tx * tilesize, part.low, chunk.corner.y + tz * tilesize};
+				glm::dvec3 const low{chunk.corner.x + static_cast<float>(tx) * tilesize, part.low, chunk.corner.y + static_cast<float>(tz) * tilesize};
 				glm::dvec3 const high{low.x + tilesize, part.high + tallest, low.z + tilesize};
 				auto const nearest{glm::clamp(camera, low, high)};
 				auto const distance{static_cast<float>(glm::length(nearest - camera))};
@@ -290,7 +290,7 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 				auto const seedx{static_cast<float>(std::floor(chunk.corner.x / tilesize + 0.5) + tx)};
 				auto const seedz{static_cast<float>(std::floor(chunk.corner.y / tilesize + 0.5) + tz)};
 				tile_draw draw;
-				draw.tile = glm::vec4{tx * tilesize, tz * tilesize, tilesize, std::max(1.f, full)};
+				draw.tile = glm::vec4{static_cast<float>(tx) * tilesize, static_cast<float>(tz) * tilesize, tilesize, std::max(1.f, full)};
 				draw.part = glm::vec4{fill, static_cast<float>(segments), seedx, seedz};
 				draw.count = count;
 				draw.segments = segments;
