@@ -428,7 +428,7 @@ void lay( TTrack &Track, bool const Fastened ) {
     // the rails were made with the blades and the wing rails raised for the chairs of the model the track had then: where the model
     // of the panel raises them otherwise, they're made again, with it. Made again, they keep that model, so this happens once
     if( std::abs( wing_rise( Track ) - rise ) > 1e-4 ) {
-        auto &section { simulation::Region->section( Track.location() ) };
+        auto const &section { simulation::Region->section( Track.location() ) };
         if( section.m_geometrycreated ) {
             Track.rebuild_geometry( section.m_geometrybank );
         }

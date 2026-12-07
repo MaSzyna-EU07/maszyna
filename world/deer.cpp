@@ -345,10 +345,11 @@ struct path_place
 // connected paths. false where the paths end earlier, or reach a crossing of roads or a switch
 bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance, path_place &Place)
 {
-	auto *track{Track};
+	auto const *track{Track};
 	auto left{Distance};
 	// as far as a train could go; a loop of paths ends it as well
-	for (int step = 0; (step < 10000) && (track != nullptr); ++step)
+	int step{0};
+	while ((step < 10000) && (track != nullptr))
 	{
 		auto const length{track->Length()};
 		if (auto const room{Direction > 0.0 ? length - Offset : Offset}; left > room)
@@ -361,6 +362,7 @@ bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance,
 				return false;
 			}
 			Offset = (Direction > 0.0 ? 0.0 : track->Length());
+			++step;
 			continue;
 		}
 		auto const segment{track->CurrentSegment()};

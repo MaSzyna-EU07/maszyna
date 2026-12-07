@@ -45,10 +45,10 @@ bool fastened_rails::rail::guarded( double const Distance ) const {
     return std::ranges::any_of( guards, [&]( glm::dvec2 const &Stretch ) { return Distance >= Stretch.x && Distance <= Stretch.y; } );
 }
 
-fastened_rails::fastened_rails( TTrack &Track ) {
+fastened_rails::fastened_rails( TTrack const &Track ) {
 
     std::vector<TTrack *> tracks;
-    tracks_near( Track, [&]( TTrack *Other ) {
+    tracks_near( Track, [ &tracks ]( TTrack *Other ) {
         if( bedded( *Other ) && std::ranges::find( tracks, Other ) == tracks.end() ) {
             tracks.push_back( Other );
         } } );
@@ -908,14 +908,14 @@ void fastened_rails::lift( std::vector<fastening> &Fastenings, std::vector<hit> 
         result.pad = true;
         return result; };
     // where along the timber the fastening reaches, from and to
-    auto const footprint = [&]( fastening const &Fastening ) {
+    auto const footprint = [ &start, &axis, &Model ]( fastening const &Fastening ) {
         auto const at { glm::dot( plan( Fastening.point ) - start, axis ) };
         auto const turn { glm::dot( Fastening.across, axis ) };
         auto const &span { Model.spans[ Fastening.part ] };
         auto const a { at + turn * Fastening.placed( span.x, Fastening.scale ) };
         auto const b { at + turn * Fastening.placed( span.y, Fastening.scale ) };
         return glm::dvec2 { std::min( a, b ), std::max( a, b ) }; };
-    auto const holds = [&]( fastening const &Fastening, hit const &Rail ) {
+    auto const holds = [ &footprint ]( fastening const &Fastening, hit const &Rail ) {
         auto const reach { footprint( Fastening ) };
         return Fastening.part != part_chair && Rail.at >= reach.x && Rail.at <= reach.y; };
     std::vector<fastening> pads;

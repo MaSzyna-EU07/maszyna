@@ -64,7 +64,7 @@ public:
         double rise { 0.0 };
     };
 
-    explicit fastened_rails( TTrack &Track );
+    explicit fastened_rails( TTrack const &Track );
     // the fastenings of the rails on the timber, of the parts the model has
     std::vector<fastening> on( beam const &Beam, beam_model const &Model ) const;
     // the rails lying on the timber, in the order along it
