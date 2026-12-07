@@ -1,17 +1,19 @@
 // physically based sky after S. Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique"
 // (EGSR 2020): transmittance, multiple scattering and sky-view look-up tables. distances in kilometres, coefficients per
 // kilometre. the planet is centred at the origin; the look-up tables are worked out in a frame with z up at the observer,
-// the world (y up) is mapped to it by the callers. radiance is that of a sun of illuminance 1
+// the world (y up) is mapped to it by the callers. radiance is that of a sun of irradiance 1 at each of the four wavelengths
 
 layout(std140, binding = ATMOSPHERE_UBO_BINDING) uniform atmosphere_ubo
 {
-	// rgb: rayleigh scattering, w: rayleigh scale height
+	// scattering and absorption per kilometre at four wavelengths, x: 630, y: 560, z: 490, w: 430 nm (the light is worked out
+	// at them and turned to rgb with atmo_to_rgb: the colours of the twilight need more than the three channels of rgb)
 	vec4 atmo_rayleigh;
-	// x: mie scattering, y: mie extinction, z: mie scale height, w: mie phase asymmetry
-	vec4 atmo_mie;
-	// rgb: ozone absorption, w: altitude of the middle of the ozone layer
+	vec4 atmo_mie_scattering;
+	vec4 atmo_mie_extinction;
 	vec4 atmo_ozone;
-	// rgb: albedo of the ground, w: half width of the ozone layer
+	// x: rayleigh scale height, y: mie scale height, z: altitude of the middle of the ozone layer, w: its half width
+	vec4 atmo_heights;
+	// x: albedo of the ground, y: asymmetry of the mie phase function
 	vec4 atmo_ground;
 	// world space direction towards the sun (y up)
 	vec4 atmo_sun_direction;
@@ -19,30 +21,46 @@ layout(std140, binding = ATMOSPHERE_UBO_BINDING) uniform atmosphere_ubo
 	float atmo_top_radius;
 	// distance of the observer from the centre of the planet
 	float atmo_observer_radius;
+	// the sky-view table holds the radiance times this (kept near 1 from the day to the deep twilight, for the 16 bit floats)
+	float atmo_skyview_exposure;
+	// xyz: world space direction towards the moon, w: average brightness of the sky it lights, as drawn (0 when it is down)
+	vec4 atmo_moon;
+	// rgb: the night sky without the moon at the zenith, as drawn (airglow and starlight)
+	vec4 atmo_night;
+	// rows of the matrix from the four wavelengths (a sun of irradiance 1 at each) to linear rgb, with the colour of the sun
+	vec4 atmo_spectral_r;
+	vec4 atmo_spectral_g;
+	vec4 atmo_spectral_b;
 };
 
 const float ATMO_PI = 3.14159265359;
 
+// light at the four wavelengths of the atmosphere to linear rgb
+vec3 atmo_to_rgb(vec4 spectral)
+{
+	return vec3(dot(atmo_spectral_r, spectral), dot(atmo_spectral_g, spectral), dot(atmo_spectral_b, spectral));
+}
+
 struct atmo_medium_s
 {
-	vec3 scattering;
-	vec3 extinction;
-	vec3 rayleigh_scattering;
-	vec3 mie_scattering;
+	vec4 scattering;
+	vec4 extinction;
+	vec4 rayleigh_scattering;
+	vec4 mie_scattering;
 };
 
 atmo_medium_s atmo_sample_medium(float radius)
 {
 	float height = max(radius - atmo_bottom_radius, 0.0);
-	float rayleighdensity = exp(-height / atmo_rayleigh.w);
-	float miedensity = exp(-height / atmo_mie.z);
-	float ozonedensity = max(0.0, 1.0 - abs(height - atmo_ozone.w) / atmo_ground.w);
+	float rayleighdensity = exp(-height / atmo_heights.x);
+	float miedensity = exp(-height / atmo_heights.y);
+	float ozonedensity = max(0.0, 1.0 - abs(height - atmo_heights.z) / atmo_heights.w);
 
 	atmo_medium_s medium;
-	medium.rayleigh_scattering = atmo_rayleigh.rgb * rayleighdensity;
-	medium.mie_scattering = vec3(atmo_mie.x * miedensity);
+	medium.rayleigh_scattering = atmo_rayleigh * rayleighdensity;
+	medium.mie_scattering = atmo_mie_scattering * miedensity;
 	medium.scattering = medium.rayleigh_scattering + medium.mie_scattering;
-	medium.extinction = medium.rayleigh_scattering + vec3(atmo_mie.y * miedensity) + atmo_ozone.rgb * ozonedensity;
+	medium.extinction = medium.rayleigh_scattering + atmo_mie_extinction * miedensity + atmo_ozone * ozonedensity;
 	return medium;
 }
 
@@ -74,7 +92,7 @@ float atmo_rayleigh_phase(float cosangle)
 // Cornette-Shanks
 float atmo_mie_phase(float cosangle)
 {
-	float g = atmo_mie.w;
+	float g = atmo_ground.y;
 	float k = 3.0 / (8.0 * ATMO_PI) * (1.0 - g * g) / (2.0 + g * g);
 	return k * (1.0 + cosangle * cosangle) / pow(max(1.0 + g * g - 2.0 * g * cosangle, 1e-4), 1.5);
 }
@@ -191,4 +209,28 @@ vec2 atmo_skyview_uv_world(vec3 viewdirection, vec3 sundirection)
 	vec3 localview = vec3(sqrt(max(1.0 - cosviewzenith * cosviewzenith, 0.0)), 0.0, cosviewzenith);
 	bool intersectsground = atmo_ray_sphere_nearest(origin, localview, atmo_bottom_radius) >= 0.0;
 	return atmo_skyview_uv(intersectsground, cosviewzenith, coslightview, radius);
+}
+
+// the sky of the night as drawn, added to the light of the sun the sky-view table gives: the airglow and the starlight, brighter
+// towards the horizon where the line of sight runs longer through the glowing layer (van Rhijn), and the light of the moon
+// scattered in the air, the day sky's colour and shape at a brightness the eye adapted to the dark sees (the moonlit sky is
+// blue: it is the sunlight scattered twice). the brightnesses come from the cpu (gfx::sky_light) already as drawn
+vec3 atmo_night_sky(vec3 direction)
+{
+	float up = clamp(direction.y, 0.0, 1.0);
+	// van Rhijn for a layer about 90 km up, tempered: at the horizon about 3 times the zenith
+	float rhijn = inversesqrt(max(1.0 - 0.9 * (1.0 - up * up), 0.1));
+	vec3 night = atmo_night.rgb * rhijn;
+	if (atmo_moon.w > 0.0)
+	{
+		vec3 moon = normalize(atmo_moon.xyz);
+		float cosangle = dot(direction, moon);
+		// rayleigh scattering around the moon, brighter towards the horizon, and the aureole of the haze close to the disc
+		float shape = 0.75 * (1.0 + cosangle * cosangle) * (0.55 + 0.9 * (1.0 - up) * (1.0 - up));
+		float aureole = 0.06 / pow(max(1.0001 - cosangle, 1e-4), 0.75);
+		// the colour of the day sky, normalized to luminance 1
+		const vec3 moonsky = vec3(0.50, 0.74, 1.00) / 0.6869;
+		night += atmo_moon.w * moonsky * (shape + aureole);
+	}
+	return night;
 }

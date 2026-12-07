@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorFormat.hpp"
+#include "editor/editorForeign.hpp"
 #include "editor/editorHttp.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "utilities/translation.h"
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 
 namespace
 {
@@ -37,6 +39,15 @@ double constexpr kCentralMeridian{19.0};
 glm::dvec2 const kPolandLow{140000.0, 120000.0};
 glm::dvec2 const kPolandHigh{890000.0, 800000.0};
 std::string const kMapService{"https://mapy.geoportal.gov.pl/wss/ext/OSM/BaseMap/service"};
+// the layer of editor/foreign_sources.txt drawn instead, when the file has it: OpenStreetMap of the whole world, so the
+// neighbours (and Finland) are on the map too. without it the map of geoportal.gov.pl
+std::string const kForeignLayer{"osm"};
+
+bool foreign_map()
+{
+	auto const layers{editor_foreign::layers()};
+	return std::ranges::any_of(layers, [](editor_foreign::layer_info const &Layer) { return Layer.name == kForeignLayer; });
+}
 
 double seconds()
 {
@@ -148,8 +159,10 @@ bool parse_place(std::string const &Text, glm::dvec2 &Point)
 		if (end == numbers[i].c_str() || *end != '\0')
 			return false;
 	}
-	auto const latitude = [](double const Value) { return Value >= 48.0 && Value <= 56.0; };
-	auto const longitude = [](double const Value) { return Value >= 13.0 && Value <= 25.0; };
+	// with the world map of the foreign sources the whole of Europe, Finland too; else around Poland
+	auto const wide{foreign_map()};
+	auto const latitude = [wide](double const Value) { return wide ? Value >= 34.0 && Value <= 72.0 : Value >= 48.0 && Value <= 56.0; };
+	auto const longitude = [wide](double const Value) { return wide ? Value >= -25.0 && Value <= 45.0 : Value >= 13.0 && Value <= 25.0; };
 	if (latitude(values[0]) && longitude(values[1]))
 		Point = to_puwg(values[0], values[1]);
 	else if (longitude(values[0]) && latitude(values[1]))
@@ -158,7 +171,7 @@ bool parse_place(std::string const &Text, glm::dvec2 &Point)
 		Point = {values[1], values[0]};
 	else
 		return false;
-	return in_poland(Point);
+	return wide || in_poland(Point);
 }
 
 } // namespace editor_geo
@@ -323,11 +336,38 @@ bool editor_map::render(glm::vec2 const &Size)
 void editor_map::request(glm::vec2 const &Size)
 {
 	m_dirty = false;
-	auto const width{std::clamp(static_cast<int>(Size.x), 64, 2048)};
-	auto const height{std::clamp(static_cast<int>(Size.y), 64, 2048)};
+	auto width{std::clamp(static_cast<int>(Size.x), 64, 2048)};
+	auto height{std::clamp(static_cast<int>(Size.y), 64, 2048)};
+	auto const foreign{foreign_map()};
+	// the layers of the foreign sources come as squares: one covering the whole map
+	if (foreign)
+		width = height = std::max(width, height);
 	glm::dvec2 const half{width * 0.5 * m_scale, height * 0.5 * m_scale};
 	auto const low{m_centre - half};
 	auto const high{m_centre + half};
+	if (foreign)
+	{
+		m_request = std::async(std::launch::async, [low, high, width]() {
+			image result;
+			result.low = low;
+			result.high = high;
+			editor_http::client client;
+			editor_foreign::area const area{low.x, low.y, high.x, high.y};
+			auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"};
+			if (false == editor_foreign::layer(client, kForeignLayer, area, width, result.pixels, cache, result.error, []() { return false; }, true))
+			{
+				result.pixels.clear();
+				if (result.error.empty())
+					result.error = STR("The map service sent no image");
+				return result;
+			}
+			result.width = width;
+			result.height = width;
+			result.error.clear();
+			return result;
+		});
+		return;
+	}
 	char bbox[160];
 	std::snprintf(bbox, sizeof(bbox), "%.1f,%.1f,%.1f,%.1f", low.x, low.y, high.x, high.y);
 	auto const url{kMapService + "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=osm&STYLES=&SRS=EPSG:2180&BBOX=" + bbox + "&WIDTH=" + std::to_string(width) + "&HEIGHT=" + std::to_string(height) + "&FORMAT=image/png"};
@@ -376,4 +416,13 @@ void editor_map::upload()
 	m_texture = renderer != nullptr ? renderer->Create_Image(result.pixels.data(), result.width, result.height, options) : 0;
 	m_image_low = result.low;
 	m_image_high = result.high;
+}
+
+std::string editor_map::credit()
+{
+	// the credit of the foreign layer, when the map is drawn from it
+	for (auto const &layer : editor_foreign::layers())
+		if (layer.name == kForeignLayer)
+			return layer.credit.empty() ? layer.title : layer.credit;
+	return {};
 }

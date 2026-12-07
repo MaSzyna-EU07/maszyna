@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/glmHelpers.h"
 #include "Console.h"
 #include "world/Traction.h"
+#include "world/catenary_arcing.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
 #include "model/Model3d.h"
@@ -719,12 +720,30 @@ void TDynamicObject::updatePantograph( int const i, double const fPantCurrent, d
     }
     PantDiff = p->PantTraction - p->PantWys; // docelowy-aktualny
     updatePantographVoltage( i, p, PantDiff, fPantCurrent, fCurrent, dt1 );
+    pantograph_arcing( *p, i, PantDiff, fPantCurrent, dt1 );
     updatePantographMotion( i, p, PantDiff, dt1 );
 }
+
+namespace {
+
+// miejsce ślizgu na przęśle (0 - pPoint1, 1 - pPoint2), -1 - nieznane: nowa sieć ma izolator sekcyjny w środku przęsła
+// i obwód, w którym liczy się, gdzie na przęśle jest pobór (world/catenary_power_scene.h)
+double wire_along( TDynamicObject const &Vehicle, TAnimPant const &Pantograph ) {
+    auto const *wire { Pantograph.hvPowerWire };
+    if( wire == nullptr ) { return -1.0; }
+    auto const front { Vehicle.VectorFront() };
+    auto const base { Vehicle.GetPosition() + Vehicle.VectorLeft() * Pantograph.vPos.z + Vehicle.VectorUp() * Pantograph.vPos.y + front * Pantograph.vPos.x };
+    auto const across { glm::dot( wire->vParametric, front ) };
+    if( std::abs( across ) < 1e-9 ) { return -1.0; }
+    return std::clamp( -( glm::dot( wire->pPoint1, front ) - glm::dot( base, front ) ) / across, 0.0, 1.0 );
+}
+
+} // namespace
 
 // the voltage at one pantograph, from the wire it touches, and the energy drawn through it metered
 void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, double const PantDiff, double const fPantCurrent, double &fCurrent, double const dt1 )
 {
+    auto const wireAlong { wire_along( *this, *p ) };
     switch (i) // numer pantografu
     { // trzeba usunąć to rozróżnienie
     case 0:
@@ -743,10 +762,10 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
                 // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
                     // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0 ));
+                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
                 }
                 else {
-                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent ));
+                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent, wireAlong ));
                     if( physics->pantographCircuit.FrontVoltage() > 0.0 ) {
                         fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
                     }
@@ -785,10 +804,10 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
                 // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
                     // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0 ));
+                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
                 }
                 else {
-                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent ));
+                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent, wireAlong ));
                     if( physics->pantographCircuit.RearVoltage() > 0.0 ) {
                         fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
                     }
@@ -814,6 +833,56 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
         ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.RearVoltage() * fPantCurrent * dt1 / 3600000.0;
         break;
     } // pozostałe na razie nie obsługiwane
+}
+
+// iskrzenie pantografu (catenary_arcing): punkt styku ślizgu z przewodem, łuk przy oblodzeniu, przejściu sekcji i oderwaniu pod prądem
+void
+TDynamicObject::pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, double const Current, double const Timedelta ) {
+    if( false == Global.CatenaryArcing || Timedelta <= 0.0 ) { return; }
+    auto const front { VectorFront() }, up { VectorUp() }, left { VectorLeft() };
+    auto const base { GetPosition() + left * Pantograph.vPos.z + up * Pantograph.vPos.y + front * Pantograph.vPos.x };
+    auto point { base + up * Pantograph.PantWys };
+    // nad ślizgiem: punkt przewodu w płaszczyźnie pantografu (jak w vehicle_table::update_traction)
+    if( auto const *wire { Pantograph.hvPowerWire }; wire != nullptr ) {
+        auto const across { glm::dot( wire->vParametric, front ) };
+        if( std::abs( across ) > 1e-9 ) {
+            auto const t { std::clamp( -( glm::dot( wire->pPoint1, front ) - glm::dot( base, front ) ) / across, 0.0, 1.0 ) };
+            point = wire->pPoint1 + t * wire->vParametric;
+        }
+    }
+    auto const side { Index == 0 ? VehicleEnd::front : VehicleEnd::rear };
+    auto const touching {
+        Index < 2
+     && Pantograph.hvPowerWire != nullptr
+     && physics->pantographs[ side ].is_active
+     && Difference < 0.01
+     && ( Index == 0 ? physics->pantographCircuit.FrontVoltage() : physics->pantographCircuit.RearVoltage() ) > 0.0 };
+    float started { 0.f };
+    if( touching && false == Pantograph.ArcContact && Pantograph.ArcKnown ) {
+        // pierwsze dotknięcie: przewód naładowuje to, co za pantografem (przy otwartym wyłączniku tylko odgromnik i woltomierz -
+        // ledwo widoczny błysk; pojazd z falownikami ładuje filtr wejściowy - wyraźny); lód na przewodzie albo szron na ślizgu
+        // (zimny start) - mocniej
+        auto const strength { catenary_arcing::touch_strength( physics->EngineType == TEngineType::ElectricInductionMotor, Current ) };
+        started = catenary_arcing::touch( &Pantograph, point, strength );
+    }
+    if( touching ) {
+        started = std::max( started, catenary_arcing::contact( &Pantograph, point, glm::dvec3 { 0.0 }, Current, Pantograph.hvPowerWire, Timedelta ) );
+        Pantograph.ArcCurrent = Current;
+    }
+    else if( Pantograph.ArcContact ) {
+        // ślizg zszedł z przewodu: łuk, gdy coś pobierało prąd
+        started = catenary_arcing::release( &Pantograph, point, glm::dvec3 { 0.0 }, Pantograph.ArcCurrent );
+        Pantograph.ArcCurrent = 0.0;
+    }
+    Pantograph.ArcContact = touching;
+    Pantograph.ArcKnown = true;
+    // trzask łuku, gdy pojazd ma dźwięk "pantographarc:"
+    if( started > 0.f && static_cast<std::size_t>( Index ) < m_pantographsounds.size() ) {
+        auto &sound { m_pantographsounds[ Index ].arc };
+        if( false == sound.empty() ) {
+            sound.gain( 0.4f + 0.6f * started ).pitch( 0.85f + 0.3f * static_cast<float>( std::rand() % 100 ) / 100.f ).play();
+        }
+    }
 }
 
 // the arms of one pantograph raised by the pressure towards the wire, or lowered

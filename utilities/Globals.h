@@ -195,6 +195,9 @@ struct global_settings {
     std::string Period{}; // time of the day, based on sun position
     bool FullPhysics{ true }; // full calculations performed for each simulation step
     bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
+    // the wind at the ground follows the weather (the wind at the clouds / 1.5, as METAR sets it the other way) with the random gusts
+    // on top; off - the random wind of 0-4 m/s alone, as before (world_environment::update_wind)
+    bool weatherwind{ true };
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
@@ -567,6 +570,10 @@ struct global_settings {
     float gfx_grass_density = 1.f;
     // (opengl 4.6) the smoke is simulated and drawn on the gpu (opengl46_gpu_particles), lit by the sun, the sky and the lamps
     // when gfx_smoke_lighting; false: simulated on the cpu and drawn as before
+    // sieć trakcyjna: iskrzenie pantografu (łuk, iskry) przy oblodzonym przewodzie, oderwaniu pod prądem i przejściu sekcji;
+    // mnożnik częstości i liczby iskier
+    bool CatenaryArcing { true };
+    float CatenaryArcingScale { 1.f };
     bool gfx_smoke_gpu = true;
     bool gfx_smoke_lighting = true;
     // (opengl 4.6) the particles of the gpu fade where they near what is behind them, over this share of their size (smoke) or of
@@ -575,6 +582,9 @@ struct global_settings {
     // (opengl 4.6) rain and snow as particles around the camera, lit like the smoke (opengl46_gpu_particles), at most this many of
     // them in the heaviest rain or snow; false: the textured cylinder, as before
     bool gfx_precipitation_gpu = true;
+    // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
+    // the world, on the tops and the windward sides); false: none, as before
+    bool gfx_catenary_snow = false;
     int gfx_precipitation_particles = 65536;
     // (opengl 4.6) the model block of every draw and the matrices of instances are written to persistently mapped buffers,
     // one for each of the last frames, instead of with glBufferSubData. read at the start
@@ -647,6 +657,9 @@ struct global_settings {
     float gfx_atmosphere_ambient { 1.f }; // brightness of the ambient light
     float gfx_atmosphere_sun { 1.f }; // brightness of the sunlight
     float gfx_atmosphere_haze { 1.f }; // amount of aerosols (mie scattering) on a clear day; grows with the overcast
+    // kind of the aerosols of the place: auto (rural, polar beyond the polar circles), continental (clean), rural, urban, maritime,
+    // desert, polar. they set the colour and the amount of the haze; the season changes their amount and the ozone
+    std::string gfx_atmosphere_aerosol { "auto" };
     float gfx_atmosphere_altitude { 200.f }; // height of the scenery above the sea level, in metres
     bool gfx_postfx_autoexposure { true }; // the exposure follows the brightness of the image, within limits
     float gfx_postfx_autoexposure_key { 0.3f }; // average luminance of the image the exposure is set for

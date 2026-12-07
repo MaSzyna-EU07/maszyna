@@ -24,6 +24,11 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "rendering/lightarray.h"
 #include "rendering/particles.h"
+#include "world/catenary_arcing.h"
+#include "world/catenary_scene.h"
+#include <format>
+#include <typeinfo>
+#include "model/AnimModel.h"
 #include "vehicle/Train.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
@@ -172,6 +177,31 @@ bool driver_mode::init()
 
 // mode-specific update of simulation data. returns: false on error, true otherwise
 namespace {
+
+// the state name of a disconnector of the catenary (0 closed, 1 open, 2 earthed), translated
+std::string disconnector_state_text(int const State)
+{
+	if (State == 2)
+		return STR("earthed");
+	return State == 1 ? STR("open") : STR("closed");
+}
+
+// a disconnector of the catenary under the cursor in the free camera (the user 2026-11-29): name, card, its state and the state a click
+// switches it to; empty for any other node
+std::string disconnector_tooltip(scene::basic_node const *Node)
+{
+	if (Node == nullptr || typeid(*Node) != typeid(TAnimModel))
+		return {};
+	std::string name;
+	std::string card;
+	int state{0};
+	int next{0};
+	if (false == catenary_disconnector_info(static_cast<TAnimModel const *>(Node), name, card, state, next))
+		return {};
+	auto const now{disconnector_state_text(state)};
+	auto const then{disconnector_state_text(next)};
+	return std::vformat(STR("Disconnector {} ({}): {} - LMB: {}"), std::make_format_args(name, card, now, then));
+}
 
 // the camera as the black box tells it: where it is and where it looks, as the heading of a vehicle
 blackbox::camera_state blackbox_camera(TCamera const &Camera, std::uint8_t const Mode, int const View) {
@@ -322,11 +352,16 @@ bool driver_mode::update()
 					set_tooltip(cabcontrol ? cabcontrol->pName : "");
 				}
 			}
-			if (Global.ControlPicking && FreeFlyModeFlag && DebugModeFlag)
+			if (Global.ControlPicking && FreeFlyModeFlag)
 			{
+				// a disconnector of the catenary under the cursor (the user 2026-11-29): its state and what a click does, also outside the debug
+				// mode; otherwise, in the debug mode, the name of the node
 				const auto sceneryNode = GfxRenderer->Pick_Node();
-				const std::string content = sceneryNode ? sceneryNode->tooltip() : "";
-				set_tooltip(content);
+				const auto tip{disconnector_tooltip(sceneryNode)};
+				if (false == tip.empty())
+					set_tooltip(tip);
+				else if (DebugModeFlag)
+					set_tooltip(sceneryNode ? sceneryNode->tooltip() : "");
 			}
 
 			runonce = true;
@@ -376,6 +411,8 @@ bool driver_mode::update()
 	// with physics.fixedstep the smoke comes from where the vehicles are drawn, around Render()
 	if (false == fixed_step_on())
 		update_particles();
+	// iskrzenie pantografów: łuki gasną, iskry lecą (czas symulacji, 0 przy pauzie)
+	catenary_arcing::update(Timer::GetDeltaTime());
 
 	Timer::subsystem.loop_renderer_update.start();
 	GfxRenderer->Update(deltarealtime);

@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "vehicle/Driver.h"
 #include "world/catenary_scene.h"
+#include "world/catenary_power_scene.h"
 #include "physics/vehicle.h"
 
 #include <format>
@@ -223,6 +224,23 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
 
     Timer::subsystem.sim_powergrid.start();
     simulation::Powergrid.update( totaltime );
+    // nowa sieć (łańcuchy): obwód prądu stałego z poborem pojazdów z poprzedniego kroku
+    catenary_power_update( totaltime );
+    // rozebrana sieć: luźne wysięgniki przy kamerze kołyszą się na wietrze. Wiatr przyziemny z pogody (panel pogody, METAR): wiatr chmur
+    // / 1,5 - odwrotnie niż METAR go ustawia (environment/weather.cpp); wiatr otoczenia (losowy, 0-4 m/s) dochodzi jako podmuchy. Przy
+    // weatherwind (eu07.ini) wiatr otoczenia już ma w sobie pogodę
+    {
+        glm::dvec3 surface { 0.0 };
+        if( false == Global.weatherwind ) {
+            auto const clouds { simulation::Environment.weather().cloud_velocity() };
+            surface = glm::dvec3 { clouds.x / 1.5, 0.0, clouds.y / 1.5 };
+        }
+        catenary_scene_sway( totaltime, Global.pCamera.Pos, surface + glm::dvec3 { simulation::Environment.wind() } );
+    }
+    // sieć za zmianą temperatury: po kawałku, najbliższa kamery najpierw
+    catenary_scene_frame( Global.pCamera.Pos );
+    // odłączniki przełączone eventem albo kliknięciem: kołyska / nóż i wajcha dochodzą do nowego położenia
+    catenary_disconnector_animate( totaltime );
     Timer::subsystem.sim_powergrid.stop();
     // road junctions, level crossings and the points road vehicles appear at; ahead of the vehicles, so the drivers act on what these decide
     Timer::subsystem.sim_roads.start();
@@ -525,7 +543,7 @@ void state_manager::process_commands() {
 			Global.AirTemperature = commanddata.param1;
 			Global.Overcast = commanddata.param2;
 			simulation::Environment.compute_weather();
-			catenary_scene_temperature(); // ciężary kotwień idą za temperaturą
+			catenary_scene_temperature_later(); // ciężary kotwień i wysięgniki idą za temperaturą po kawałku (catenary_scene_frame)
 		}
 
 		if (commanddata.command == user_command::insertmodel) {

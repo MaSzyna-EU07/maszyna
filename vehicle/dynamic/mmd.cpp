@@ -1382,6 +1382,16 @@ bool TDynamicObject::loadSoundsDeviceKeyword( cParser &parser, std::string_view 
                     }
                 }
 
+				else if( token == "pantographarc:" ) {
+					// trzask łuku przy iskrzeniu pantografu (catenary_arcing)
+                    sound_source pantographarc { sound_placement::external };
+                    pantographarc.deserialize( parser, sound_type::single );
+                    pantographarc.owner( this );
+                    for( auto &pantograph : m_pantographsounds ) {
+                        pantograph.arc = pantographarc;
+                    }
+                }
+
 				else if( token == "compressor:" ) {
 					// pliki ze sprezarka
                     sCompressor.deserialize( parser, sound_type::multipart, sound_parameters::range );
@@ -2341,6 +2351,7 @@ void TDynamicObject::positionMMediaSoundEmitters() {
                     -pants[ pantographindex ].fParamPants->vPos.x ) };
             pantographsounds.sPantUp.offset( pantographoffset );
             pantographsounds.sPantDown.offset( pantographoffset );
+            pantographsounds.arc.offset( pantographoffset );
             ++pantographindex;
         }
     }

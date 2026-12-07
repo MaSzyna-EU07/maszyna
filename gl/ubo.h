@@ -202,6 +202,22 @@ namespace gl
         glm::vec4 cab_probe_sun_color;
         glm::vec4 cab_probe_sun_box;
         glm::vec4 cab_probe_sun_world;
+        // the dust on the poles and the fittings of the catenary (catenary_dust, the materials with param_dust): xyz the world position
+        // of the camera wrapped to the period of the noise of the dust (catenary_dust::kPeriod), w 1 when it's drawn; rgb its colour
+        // (linear), a its strength; x the share of it on the vertical faces, y on the faces looking down, z how patchy it is, w the
+        // height above the rails taken for the models which don't know theirs; x, y, z the share of the gloss, the metalness and the
+        // reflection full dust takes away, w unused; the profile over the height above the rails, two points (height, amount) a vector
+        glm::vec4 dust_origin;
+        glm::vec4 dust_color;
+        glm::vec4 dust_params;
+        glm::vec4 dust_params2;
+        glm::vec4 dust_profile[4];
+        // the snow on the same parts in winter (dust.glsl): xyz colour (linear), w how much (0: none - not winter, switched off)
+        glm::vec4 snow_color;
+        // x on the tops, y on the windward sides, z on the lee sides and underneath, w patchiness
+        glm::vec4 snow_params;
+        // x, y, z: how much full snow takes of the gloss, the metal and the reflection; w: size of the regions of one wind, m
+        glm::vec4 snow_params2;
         // the insects the vehicle had met (rain_wind.w) when the blades were at the ends of their sweep, as wiper_timer_out and
         // wiper_timer_return (mat_bugs_windscreen: what hit the glass since a blade went over it); -1 not known
         glm::vec4 wiper_bugs_out;
@@ -233,7 +249,7 @@ namespace gl
         glm::vec4 tree_wind;
     };
 
-    static_assert(sizeof(scene_ubs) == 1152 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1328 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -561,13 +577,14 @@ namespace gl
     // layout std140: parameters of the atmosphere (GLSL: atmosphere_ubo). distances in kilometres, coefficients per kilometre
     struct atmosphere_ubs
     {
-        // rgb: rayleigh scattering, w: rayleigh scale height
+        // scattering and absorption per kilometre at four wavelengths: x 630, y 560, z 490, w 430 nm
         glm::vec4 rayleigh;
-        // x: mie scattering, y: mie extinction, z: mie scale height, w: mie phase asymmetry
-        glm::vec4 mie;
-        // rgb: ozone absorption, w: altitude of the middle of the ozone layer
+        glm::vec4 mie_scattering;
+        glm::vec4 mie_extinction;
         glm::vec4 ozone;
-        // rgb: albedo of the ground, w: half width of the ozone layer
+        // x: rayleigh scale height, y: mie scale height, z: altitude of the middle of the ozone layer, w: its half width
+        glm::vec4 heights;
+        // x: albedo of the ground, y: asymmetry of the mie phase function, zw unused
         glm::vec4 ground;
         // world space direction towards the sun (y up), w unused
         glm::vec4 sun_direction;
@@ -575,10 +592,20 @@ namespace gl
         float top_radius;
         // distance of the observer from the centre of the planet
         float observer_radius;
-        float padding;
+        // the sky-view table holds the radiance times this: kept near 1 from the day to the deep twilight, where the radiance
+        // falls by eight orders of magnitude, out of the range of the 16 bit floats of the table
+        float skyview_exposure;
+        // xyz: world space direction towards the moon, w: average brightness of the sky it lights, as drawn (0 when it is down)
+        glm::vec4 moon;
+        // rgb: the night sky without the moon at the zenith, as drawn (airglow and starlight), w unused
+        glm::vec4 night;
+        // rows of the matrix from the light at the four wavelengths (a sun of irradiance 1 at each) to linear rgb
+        glm::vec4 spectral_r;
+        glm::vec4 spectral_g;
+        glm::vec4 spectral_b;
     };
 
-    static_assert(sizeof(atmosphere_ubs) == 96, "bad size of atmosphere_ubs");
+    static_assert(sizeof(atmosphere_ubs) == 208, "bad size of atmosphere_ubs");
 
     // layout std430: what atmosphere_ambient.comp works out for the cpu (GLSL: atmosphere_result_ssbo). radiance with
     // the sun of illuminance 1
