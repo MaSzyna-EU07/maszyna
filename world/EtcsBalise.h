@@ -29,6 +29,9 @@ http://mozilla.org/MPL/2.0/.
 //   data lx <id>:<from m>:<length m>:<km/h>[:<m>]   a level crossing not protected (88), passed at the speed, after a stop in
 //                                                   the area so long before it where that's given
 //   data lxprotected <id>                           the level crossing protected: its earlier information taken back
+//   data crossing disc                              a level crossing (88) as the crossing warning disc of the group shows:
+//                                                   not protected, at its speed, at Osp1 and dark; protected at Osp2. the
+//                                                   encoder of the disc, as the PKP PLK has it (Ir-1b § 2 ust. 6, 8)
 //   data shunting signal|stop                       "danger for shunting" (132): the aspect of the signal of the group for a
 //                                                   train in shunting, stop at a shunting disc at stop or a signal at stop
 //                                                   without Ms2; or stop always, at the border of a shunting area. a train in
@@ -89,6 +92,7 @@ struct EtcsBaliseContent
 	std::vector<physics::EtcsLevelCrossing> levelCrossings;
 	physics::EtcsTrackText text;
 	EtcsBaliseShunting shunting{EtcsBaliseShunting::none};
+	bool crossingDisc{false}; // the crossing of the crossing warning disc of the group, as it shows
 };
 
 // what the group transmits while its cell selects the Variant (none: only what is always sent), read from its point; what

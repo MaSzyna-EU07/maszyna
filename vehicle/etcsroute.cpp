@@ -84,7 +84,8 @@ struct AuthorityWalk
 			lastMarker = Event.at;
 			return true;
 		case RouteEvent::Kind::occupied: return occupied(Event);
-		case RouteEvent::Kind::shuntingStop: return true;
+		case RouteEvent::Kind::shuntingStop:
+		case RouteEvent::Kind::crossingDisc: return true;
 		default:
 		{
 			auto const isOwn{&Event == own};
@@ -199,6 +200,8 @@ std::optional<RouteEvent> RouteEventOf(TCommandType const Command, double const 
 		if (Value1 == 0.0)
 			return RouteEvent{At, RouteEvent::Kind::shuntingStop, 0.0, 0.0};
 		return RouteEvent{At, RouteEvent::Kind::signal, 0.0, 0.0, true};
+	case TCommandType::cm_PointVelocity: return RouteEvent{At, RouteEvent::Kind::crossingDisc, Value1, Value2};
+	case TCommandType::cm_SetProximityVelocity: return RouteEvent{At, RouteEvent::Kind::crossingDisc, Value2, Value1};
 	default: return std::nullopt;
 	}
 }
@@ -209,6 +212,27 @@ std::optional<bool> OwnShuntingStop(RouteFacts const &Facts)
 	if (own == Facts.events.end() || own->at >= kSignalNear)
 		return std::nullopt;
 	return own->kind == RouteEvent::Kind::shuntingStop || (own->AtStop() && false == own->shunting);
+}
+
+std::optional<physics::EtcsLevelCrossing> OwnCrossingDisc(RouteFacts const &Facts, int const Id)
+{
+	double constexpr crossingLength{10.0}; // [m] the road over the track, the cell doesn't tell it
+	auto const disc{std::ranges::find(Facts.events, RouteEvent::Kind::crossingDisc, &RouteEvent::kind)};
+	if (disc == Facts.events.end() || disc->at >= kSignalNear)
+		return std::nullopt;
+	physics::EtcsLevelCrossing crossing;
+	crossing.id = Id;
+	crossing.start = disc->at + std::max(disc->value2, 0.0);
+	crossing.length = crossingLength;
+	crossing.isProtected = disc->value1 < 0.0;
+	crossing.speed = crossing.isProtected ? 0.0 : disc->value1;
+	if (disc->value1 == 0.0)
+	{
+		// stop before it, then over it at the release speed (Q_STOPLX)
+		crossing.stopArea = 50.0;
+		crossing.speed = physics::etcsvalues::releaseSpeed;
+	}
+	return crossing;
 }
 
 std::optional<double> OwnSignalAtStop(RouteFacts const &Facts)

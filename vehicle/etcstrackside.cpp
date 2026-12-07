@@ -18,13 +18,16 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackPoint.h"
 
 #include "world/Event.h"
+#include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <string>
+#include <typeinfo>
 #include <vector>
 
 namespace etcstrackside
@@ -143,6 +146,38 @@ void sampleRoute(RoutePlace const &At, bool const Ahead, double const Reach, std
 	}
 }
 
+// the crossing warning disc a balise group belongs to, read from its memory cell (<disc>_sem_mem of the templates of the discs)
+// as its encoder reads the disc, wherever the scenery has the event the trains read it by: [m] from the place, near it
+std::optional<RouteEvent> boundDisc(std::string const &Disc, RoutePlace const &Place)
+{
+	auto const *cell{simulation::Memory.find(Disc + "_sem_mem")};
+	if (cell == nullptr)
+		return std::nullopt;
+	auto routeEvent{RouteEventOf(cell->Command(), cell->Value1(), cell->Value2(), 0.0)};
+	if (false == routeEvent.has_value() || routeEvent->kind != RouteEvent::Kind::crossingDisc)
+		return std::nullopt;
+	routeEvent->at = std::max(NearestOnRoute(Place, cell->location(), kSignalNear).shift, 0.0);
+	return routeEvent;
+}
+
+// the event of the track read: itself, or for a crossing warning disc of the older templates (top.inc, tsosp.inc of the scenery
+// folder), whose multiple event on the track sets off the getvalues of its cell and its lamps, that getvalues, as the encoder of the
+// disc reads the disc (Ir-1b § 2 ust. 8)
+basic_event const *readEvent(basic_event const &Event)
+{
+	auto const *multiple{dynamic_cast<multi_event const *>(&Event)};
+	if (multiple == nullptr)
+		return &Event;
+	for (auto const *child : multiple->children())
+	{
+		if (child == nullptr || typeid(*child) != typeid(getvalues_event))
+			continue;
+		if (auto const command{child->input_command()}; command == TCommandType::cm_SetProximityVelocity || command == TCommandType::cm_PointVelocity)
+			return child;
+	}
+	return &Event;
+}
+
 // the events of the track for the way the train runs, ahead of where it is, by their place: the signals and the speeds
 std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double const Walked)
 {
@@ -153,11 +188,15 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 	auto const high{std::max(At.offset, To)};
 	for (auto const &entry : list)
 	{
-		auto const *event{entry.second};
-		if (event == nullptr)
+		if (entry.second == nullptr)
 			continue;
+		auto const *event{readEvent(*entry.second)};
 		auto routeEvent{RouteEventOf(event->input_command(), event->input_value(1), event->input_value(2), 0.0)};
 		if (false == routeEvent.has_value())
+			continue;
+		// SetProximityVelocity put by a sign (W 9, W 14) announces a limit; only that of a memory cell is a crossing warning disc,
+		// as only a getvalues event is a signal for the AI
+		if (event->input_command() == TCommandType::cm_SetProximityVelocity && typeid(*event) != typeid(getvalues_event))
 			continue;
 		// a signal is where its memory cell is, by the route: past the end of the track of its event, if it stands beyond it
 		auto const at{offsetOn(segment, event->input_location())};
@@ -512,7 +551,7 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 		variants.emplace_back(Variant);
 	for (auto &variant : routeVariants(Balise, Request))
 		variants.push_back(std::move(variant));
-	auto const content{ReadEtcsBalise(Balise, variants)};
+	auto content{ReadEtcsBalise(Balise, variants)};
 	auto const ordered{content.levelOrder.has_value() ? std::optional<physics::EtcsLevel>{content.levelOrder->level} : std::nullopt};
 	physics::EtcsMessage message;
 	// at a signal: the authority of the route ahead; a train in the national system takes it before the border of level 1
@@ -523,6 +562,23 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 		request.overlap = content.overlap;
 		request.group = true;
 		message = RouteAhead(request);
+	}
+	// the crossing of the crossing warning disc, as the encoder reads the disc: numbered by the place of the group
+	if (content.crossingDisc)
+	{
+		// the disc the group belongs to, else the first one along the route ahead of it
+		RouteFacts facts;
+		if (auto const disc{Balise.signal.empty() ? std::nullopt : boundDisc(Balise.signal, Request.place)}; disc.has_value())
+			facts.events.push_back(*disc);
+		else
+		{
+			auto request{Request};
+			request.reach = kSignalNear;
+			facts = walkRoute(request);
+		}
+		auto const id{static_cast<int>(std::hash<long long>{}(std::llround(Balise.position.x * 10.0) * 1000003LL + std::llround(Balise.position.z * 10.0)) & 0x3fffffff) + 1};
+		if (auto const crossing{OwnCrossingDisc(facts, id)}; crossing.has_value())
+			content.levelCrossings.push_back(*crossing);
 	}
 	addAnnouncements(content, Request.ahead, message);
 	// danger for shunting: the aspect of the signal of the group, or stop at the border of a shunting area

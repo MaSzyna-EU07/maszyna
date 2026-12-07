@@ -64,7 +64,10 @@ struct RouteEvent
 		speed, // SectionVelocity, RoadVelocity: v1 from there on, 0 for none
 		marker, // an ETCS stop marker (W ETCS 10, 11): the end of a block of level 2, a signal or none
 		occupied, // a track with a vehicle on it starts
-		shuntingStop // ShuntVelocity 0: a shunting disc at stop (Ms1), which binds the shunting movements only
+		shuntingStop, // ShuntVelocity 0: a shunting disc at stop (Ms1), which binds the shunting movements only
+		// a crossing warning disc (Osp): value1 [km/h] at the crossing value2 m beyond it, -1 for no limit, 0 to stop before it.
+		// PointVelocity v d of its memory cell (pkp/semafory/tsosp.inc), or SetProximityVelocity d v (the older tsosp.inc)
+		crossingDisc
 	};
 	double at{0.0};
 	Kind kind{Kind::signal};
@@ -115,6 +118,10 @@ std::optional<RouteEvent> RouteEventOf(TCommandType const Command, double const 
 // stop (a shunting disc at stop, a signal at stop without Ms2), false when it lets the shunting on; none without one there. what
 // the group tells a train in shunting (packet 132, Danger for Shunting)
 std::optional<bool> OwnShuntingStop(RouteFacts const &Facts);
+// the level crossing of the crossing warning disc of a balise group, the first one within kSignalNear, as its encoder reads the
+// disc (Ir-1b § 2 ust. 6, 8): not protected at the speed of Osp1 or of the dark disc, protected at Osp2 (packet 88), of the number
+// Id; a stop before it, then the release speed, at 0. none without a disc there. [m] from the place
+std::optional<physics::EtcsLevelCrossing> OwnCrossingDisc(RouteFacts const &Facts, int const Id);
 
 // which of the samples of the route, by their distance along it, is the place nearest to Point: from the sample Origin on, the way
 // the distance to the point shrinks for as long as it shrinks, as the AI places an event (GetDistanceToEvent() of

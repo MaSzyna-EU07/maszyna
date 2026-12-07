@@ -525,6 +525,14 @@ bool renderShunting(EtcsBaliseContent &Content)
 	return changed;
 }
 
+// the crossing of the crossing warning disc of the group (packet 88)
+bool renderCrossingDisc(EtcsBaliseContent &Content)
+{
+	auto const changed{ImGui::Checkbox(STR_C("The crossing of its crossing warning disc (Osp)"), &Content.crossingDisc)};
+	item_tooltip("The group reads the crossing warning disc within 100 m ahead of it, as its encoder does (Ir-1b § 2): at Osp1 and with the disc dark it tells the train of the crossing not protected, at 20 km/h where the disc says it is; at Osp2 that it's protected (packet 88). Its groups are required, Ir-1a § 3.7");
+	return changed;
+}
+
 } // namespace
 
 bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant, std::optional<EtcsPick> &Pick)
@@ -543,6 +551,7 @@ bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool
 	changed = section("modes", [&Content, &Pick]() { return renderModeAreas(Content, Pick); }) || changed;
 	changed = section("crossings", [&Content, &Pick]() { return renderCrossings(Content, Pick); }) || changed;
 	changed = section("shunting", [&Content]() { return renderShunting(Content); }) || changed;
+	changed = section("disc", [&Content]() { return renderCrossingDisc(Content); }) || changed;
 	return section("text", [&Content]() { return renderText(Content); }) || changed;
 }
 
@@ -632,6 +641,8 @@ std::string EtcsBaliseSummary(TrackPointDefinition const &Point)
 		parts.emplace_back(STR("text"));
 	if (content.shunting != EtcsBaliseShunting::none)
 		parts.emplace_back(STR("danger for shunting"));
+	if (content.crossingDisc)
+		parts.emplace_back(STR("crossing disc"));
 	if (auto const variants{EtcsBaliseVariants(Point).size()}; variants > 0)
 		parts.push_back(format(STR_C("variants: %zu"), variants));
 	if (parts.empty())

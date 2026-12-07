@@ -17401,3 +17401,18 @@ msgstr "Opuszczenie pantografów (We 1 - We 3)"
 
 msgid "Sound the horn (W 6, W 6b, W 7)"
 msgstr "Sygnał Rp1 (W 6, W 6b, W 7)"
+
+msgid "At a crossing warning disc (Osp): its crossing"
+msgstr "Przy tarczy ostrzegawczej przejazdowej (Osp): jej przejazd"
+
+msgid "Crossing discs"
+msgstr "Tarcze przejazdowe"
+
+msgid "The crossing of its crossing warning disc (Osp)"
+msgstr "Przejazd jej tarczy ostrzegawczej przejazdowej (Osp)"
+
+msgid "The group reads the crossing warning disc within 100 m ahead of it, as its encoder does (Ir-1b § 2): at Osp1 and with the disc dark it tells the train of the crossing not protected, at 20 km/h where the disc says it is; at Osp2 that it's protected (packet 88). Its groups are required, Ir-1a § 3.7"
+msgstr "Grupa czyta tarczę ostrzegawczą przejazdową do 100 m przed sobą, tak jak jej koder (Ir-1b § 2): przy Osp1 i ciemnej tarczy podaje pociągowi przejazd niestrzeżony, 20 km/h w miejscu, które podaje tarcza; przy Osp2 – że jest strzeżony (pakiet 88). Takie grupy są obowiązkowe, Ir-1a § 3 ust. 7"
+
+msgid "crossing disc"
+msgstr "tarcza przejazdowa"

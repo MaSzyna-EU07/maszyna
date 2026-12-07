@@ -134,7 +134,8 @@ class AtpTool final : public editor_tool
 	bool bindNew{true}; // a point placed by hand belongs to the signal ahead of it
 	// the points placed at the signals
 	double approach{200.0}; // [m] before the signal
-	std::array<bool, 3> kinds{true, true, true}; // the signals they go with: main, block, warning discs
+	// the signals they go with: main, block, warning discs, crossing warning discs (off, as before them)
+	std::array<bool, 4> kinds{true, true, true, false};
 	// what the mouse is over
 	TrackPoint *hovered{nullptr};
 	TTrack const *target{nullptr};
@@ -193,14 +194,15 @@ class AtpTool final : public editor_tool
 	// the signals looked at again, at once (Force) or once they were looked at a while ago
 	void refreshSignals(bool const Force);
 	bool takes(standing_signal const &Signal) const;
-	// the nearest signal the point gets bound to, ahead of the place for the trains it faces, none if there's none near
-	std::optional<SignalAhead> signalAhead(TTrack const &Track, double const Offset, TrackPointFacing const Facing) const;
+	// the nearest signal the point gets bound to, ahead of the place for the trains it faces, none if there's none near: of the kinds
+	// chosen, or of the Kind given
+	std::optional<SignalAhead> signalAhead(TTrack const &Track, double const Offset, TrackPointFacing const Facing, std::string_view const Kind = {}) const;
 	standing_signal const *signalNamed(std::string const &Name) const;
 	// what a balise group of the ETCS placed now is: its kind and the data of its level transition, or the signal it belongs to
 	void defineBalise(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const;
 	void renderBalise();
-	// the definition bound to the signal ahead of the place, or to none
-	void bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const;
+	// the definition bound to the signal ahead of the place (of the kinds chosen, or of the Kind given), or to none
+	void bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset, std::string_view const Kind = {}) const;
 	// an SHP point Approach before each signal of the kinds chosen which has none: one step of the history
 	void placeAtSignals();
 	// each balise group which gives the authority and belongs to no signal bound to the signal ahead of it: one step of the
@@ -254,6 +256,8 @@ class AtpTool final : public editor_tool
 	void selftestPick(std::map<std::string, std::string> const &Values);
 	// atpcheck: the problems of every point told in the log, as Check all the points finds them
 	void selftestCheck();
+	// atpmessage: what a train reads at the selected balise group now, in the log
+	void selftestMessage() const;
 
 	static TrackPoint *create(TrackPointDefinition const &Definition);
 	static void apply(TrackPoint &Point, TrackPointDefinition const &Definition);

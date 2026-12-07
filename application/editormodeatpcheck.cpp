@@ -133,7 +133,8 @@ EtcsBaliseContent contentOf(TrackPointDefinition const &Definition, std::string 
 bool sendsAnything(EtcsBaliseContent const &Content)
 {
 	return Content.authority || Content.levelOrder.has_value() || false == Content.conditions.empty() || false == Content.restrictions.empty() || false == Content.modeAreas.empty() ||
-	       false == Content.revokedRestrictions.empty() || false == Content.levelCrossings.empty() || false == Content.text.text.empty();
+	       false == Content.revokedRestrictions.empty() || false == Content.levelCrossings.empty() || false == Content.text.text.empty() ||
+	       Content.shunting != EtcsBaliseShunting::none || Content.crossingDisc;
 }
 
 // two conditions of a kind over the same track
@@ -397,6 +398,29 @@ void AtpTool::renderProblems() const
 	}
 	for (auto const &problem : problems)
 		problemRow(problem);
+}
+
+void AtpTool::selftestMessage() const
+{
+	if (selected == nullptr || selected->Track() == nullptr)
+	{
+		WriteLog("SELFTEST atpmessage: none");
+		return;
+	}
+	etcstrackside::RouteRequest request;
+	request.place = placeOf(*selected, selected->Definition());
+	auto const message{etcstrackside::BaliseMessage(selected->Definition(), request, selected->Variant())};
+	auto text{message.authority.has_value() ? std::format("authority {:.0f} m", message.authority->endOfAuthority) : std::string{"no authority"}};
+	for (auto const &crossing : message.levelCrossings)
+	{
+		if (crossing.isProtected)
+			text += std::format(", crossing {} protected", crossing.id);
+		else
+			text += std::format(", crossing {} not protected {:.0f} km/h at {:.0f} m", crossing.id, crossing.speed, crossing.start);
+	}
+	if (message.stopIfInShunting)
+		text += ", stop if in shunting";
+	WriteLog("SELFTEST atpmessage: " + text);
 }
 
 void AtpTool::renderPreview()

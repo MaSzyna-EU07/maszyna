@@ -67,6 +67,7 @@ double overlapAt(TTrack const &Track)
 	return speed <= 0.0 || speed > 60.0 ? 100.0 : 50.0;
 }
 double constexpr kBindReach{1500.0}; // [m] ahead of a point, the farthest the signal it's bound to is looked for
+double constexpr kCrossingReach{1000.0}; // [m] from the event a crossing warning disc is read by, the farthest the disc is looked for
 
 // the balise groups the tool places: the first four as they were (the panel and the selftests keep their numbers), then the ones
 // placed most besides them
@@ -84,6 +85,7 @@ enum class BalisePreset
 	neutralSection, // the main circuit breaker open (We 8 - We 9)
 	lowerPantographs, // the pantographs down (We 1 - We 3)
 	horn, // the horn (W 6, W 6b, W 7)
+	crossingDisc, // the crossing as the crossing warning disc (Osp) shows (packet 88), required at the discs (Ir-1a § 3.7)
 	count
 };
 double constexpr kPresetStart{100.0}; // [m] ahead of the group, where what a preset announces starts, picked on the track after
@@ -103,13 +105,14 @@ void presetContent(BalisePreset const Preset, EtcsBaliseContent &Content)
 	case neutralSection: condition(Condition::mainSwitchOff, 50.0); break;
 	case lowerPantographs: condition(Condition::lowerPantograph, 50.0); break;
 	case horn: condition(Condition::soundHorn, 0.0); break;
+	case crossingDisc: Content.crossingDisc = true; break;
 	default: break;
 	}
 }
 
 // the presets as the selftests name them, in their order
 std::array<std::string_view, static_cast<std::size_t>(BalisePreset::count)> constexpr kPresetNames{
-    "signal", "level", "announcements", "marker", "infill", "shuntingdisc", "shuntingborder", "shuntingarea", "tsr", "neutral", "pantographs", "horn"};
+    "signal", "level", "announcements", "marker", "infill", "shuntingdisc", "shuntingborder", "shuntingarea", "tsr", "neutral", "pantographs", "horn", "crossingdisc"};
 double constexpr kShiftReach{60.0}; // [m] a point placed at a signal goes farther back, off a switch, at most
 // [m] the place of a signal, the place of the route nearest to its cell found a metre at a time, may be so far off where it stands
 double constexpr kPlaceSlack{0.5};
@@ -122,7 +125,7 @@ ImU32 constexpr kHovered{IM_COL32(255, 255, 255, 255)};
 ImU32 constexpr kTarget{IM_COL32(255, 170, 40, 140)};
 
 // the kinds of the signals an SHP point goes with, in the order of the switches of the panel
-std::array<std::string_view, 3> constexpr kSignalKinds{"main", "block", "warning"};
+std::array<std::string_view, 4> constexpr kSignalKinds{"main", "block", "warning", "crossing"};
 
 // a rail track a point can be put on
 bool usable(TTrack const &Track)
@@ -335,7 +338,9 @@ std::optional<Walker> signalPlace(standing_signal const &Signal)
 {
 	if (Signal.track == nullptr || Signal.facing == 0 || Signal.track->CurrentSegment() == nullptr)
 		return std::nullopt;
-	auto const nearest{etcstrackside::NearestOnRoute({Signal.track, -1, offsetOf(*Signal.track, Signal.position), Signal.facing}, Signal.position)};
+	// a crossing warning disc of the older templates is read far before it (Tomaszewo: some 460 m), a signal at its cell
+	auto const reach{Signal.kind == "crossing" ? kCrossingReach : etcstrackside::kSignalSearch};
+	auto const nearest{etcstrackside::NearestOnRoute({Signal.track, -1, offsetOf(*Signal.track, Signal.position), Signal.facing}, Signal.position, reach)};
 	Walker const place{nearest.place.track, nearest.place.path, nearest.place.offset, nearest.place.way};
 	// at the end of its track the trains run to, it's the start of the track joined there too: a point standing at the joint, on
 	// that track, has the signal ahead of it
@@ -1038,13 +1043,14 @@ bool AtpTool::takes(standing_signal const &Signal) const
 	return false;
 }
 
-std::optional<AtpTool::SignalAhead> AtpTool::signalAhead(TTrack const &Track, double const Offset, TrackPointFacing const Facing) const
+std::optional<AtpTool::SignalAhead> AtpTool::signalAhead(TTrack const &Track, double const Offset, TrackPointFacing const Facing, std::string_view const Kind) const
 {
+	auto const wanted = [this, Kind](standing_signal const &Signal) { return Kind.empty() ? takes(Signal) : Signal.kind == Kind; };
 	std::optional<SignalAhead> best;
 	for (auto const way : waysOf(Facing))
 	{
 		Walker at{const_cast<TTrack *>(&Track), -1, Offset, way}; // NOSONAR: the walker only reads the tracks, Connected() hands them out non-const
-		walk(at, kBindReach, [this, way, &best](Walker const &Stretch, double const To, double const Walked) {
+		walk(at, kBindReach, [this, way, &best, &wanted](Walker const &Stretch, double const To, double const Walked) {
 			auto const found{knownOn.find(Stretch.track)};
 			if (found == knownOn.end())
 				return false;
@@ -1054,7 +1060,7 @@ std::optional<AtpTool::SignalAhead> AtpTool::signalAhead(TTrack const &Track, do
 				auto const &place{knownPlaces[index]};
 				// a signal where the point stands is ahead of it, though the place found for it be a little behind (kPlaceSlack)
 				auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack};
-				if (place.way != Stretch.way || false == takes(signal) || false == onStretch(Stretch, To, place.offset, behind))
+				if (place.way != Stretch.way || false == wanted(signal) || false == onStretch(Stretch, To, place.offset, behind))
 					continue;
 				if (auto const distance{Walked + std::max(0.0, (place.offset - Stretch.offset) * Stretch.way)}; false == best.has_value() || distance < best->distance)
 					best = SignalAhead{&signal, distance, way};
@@ -1073,9 +1079,9 @@ standing_signal const *AtpTool::signalNamed(std::string const &Name) const
 	return found != known.end() ? &*found : nullptr;
 }
 
-void AtpTool::bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const
+void AtpTool::bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset, std::string_view const Kind) const
 {
-	auto const ahead{signalAhead(Track, Offset, Definition.facing)};
+	auto const ahead{signalAhead(Track, Offset, Definition.facing, Kind)};
 	Definition.signal = ahead.has_value() ? ahead->signal->name : std::string{};
 }
 
@@ -1136,6 +1142,9 @@ void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track
 	}
 	else
 		presetContent(preset, content);
+	// the group of a crossing warning disc belongs to the disc ahead, whatever kinds of the signals are chosen
+	if (preset == BalisePreset::crossingDisc)
+		bind(Definition, Track, Offset, "crossing");
 	WriteEtcsBalise(content, Definition);
 	if (preset == BalisePreset::marker)
 		Definition.kind = kEtcsMarkerKind;
@@ -1186,9 +1195,12 @@ void AtpTool::placeAtSignals()
 		definition.signal = signal.name;
 		if (false == shp)
 		{
+			// a crossing warning disc gives no authority: its group tells the crossing as the disc shows
 			EtcsBaliseContent content;
-			content.authority = true;
-			content.overlap = overlapAt(*at.track);
+			content.crossingDisc = signal.kind == "crossing";
+			content.authority = false == content.crossingDisc;
+			if (content.authority)
+				content.overlap = overlapAt(*at.track);
 			WriteEtcsBalise(content, definition);
 		}
 		if (withModel)
@@ -1430,7 +1442,7 @@ void AtpTool::renderNew()
 
 void AtpTool::renderBalise()
 {
-	std::array<char const *, static_cast<std::size_t>(BalisePreset::count)> const kinds{
+	std::array<char const *, static_cast<std::size_t>(BalisePreset::count)> const presets{
 	    STR_C("At a signal: the authority of its route"),
 	    STR_C("The order of a level transition"),
 	    STR_C("Announcements of the track ahead"),
@@ -1442,9 +1454,10 @@ void AtpTool::renderBalise()
 	    STR_C("Temporary speed restriction (TSR)"),
 	    STR_C("Neutral section (We 8 - We 9)"),
 	    STR_C("Lowering the pantographs (We 1 - We 3)"),
-	    STR_C("Sound the horn (W 6, W 6b, W 7)")};
+	    STR_C("Sound the horn (W 6, W 6b, W 7)"),
+	    STR_C("At a crossing warning disc (Osp): its crossing")};
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::Combo("##atpbalise", &baliseKind, kinds.data(), static_cast<int>(kinds.size()));
+	ImGui::Combo("##atpbalise", &baliseKind, presets.data(), static_cast<int>(presets.size()));
 	item_tooltip("A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens; the infill is the same group 600 m or more before the signal. One with an order tells the trains to change to a level after the distance given. "
 	             "One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected. "
 	             "A stop marker is no balise group: the radio block centre of level 2 ends the authority at the last one before a block with a vehicle on it, where the line has them.\n"
@@ -1481,7 +1494,7 @@ void AtpTool::renderSignals()
 		baliseApproach = std::clamp(baliseApproach, 1.0, 200.0);
 		item_tooltip("How far before a signal its balise group goes, along the tracks: a few metres, so the train reads the signal it passes");
 	}
-	std::array<char const *, 3> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs")};
+	std::array<char const *, 4> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs"), STR_C("Crossing discs")};
 	for (std::size_t i = 0; i < labels.size(); ++i)
 	{
 		if (i > 0)
@@ -2060,8 +2073,10 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 		selftestMove(values);
 	else if (Command == "atpsignals")
 	{
-		// atpsignals [system=shp|etcs] [distance=<m>]: the SHP points or the balise groups placed at the signals
+		// atpsignals [system=shp|etcs] [distance=<m>] [crossing=1]: the SHP points or the balise groups placed at the signals, at the
+		// crossing warning discs too with crossing=1
 		selftestSystem(values);
+		kinds[3] = selftestValue(values, "crossing") == "1";
 		if (auto const distance{selftestValue(values, "distance")}; false == distance.empty())
 			(newSystem == physics::AtpSystem::shp ? approach : baliseApproach) = std::atof(distance.c_str());
 		placeAtSignals();
@@ -2074,6 +2089,8 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 	}
 	else if (Command == "atpcount")
 		selftestCount();
+	else if (Command == "atpmessage")
+		selftestMessage();
 	else if (Command == "atpcheck")
 		selftestCheck();
 	else if (Command == "atpautobind")

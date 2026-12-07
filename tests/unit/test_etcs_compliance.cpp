@@ -151,6 +151,63 @@ TEST_CASE("etcs track side: the aspect of the signal of a group for a shunting m
 	CHECK(stopFor({at(cm_ShuntVelocity, 25.0, 5.0), at(cm_SetVelocity, 0.0, 60.0)}) == std::optional<bool>{false});
 }
 
+TEST_CASE("etcs track side: the group of a crossing warning disc tells the crossing as the disc shows (Ir-1a 3.7, Ir-1b 2.6)") {
+	using enum TCommandType;
+	// the cell of the disc (pkp/semafory/tsosp.inc): PointVelocity v d, v at the crossing d m beyond the disc, -1 for none
+	auto const osp1{etcstrackside::RouteEventOf(cm_PointVelocity, 20.0, 480.0, 30.0)};
+	REQUIRE(osp1.has_value());
+	CHECK(osp1->kind == Kind::crossingDisc);
+	CHECK_FALSE(osp1->AtStop());
+	// it doesn't end the authority
+	etcstrackside::RouteRequest request;
+	auto const message{etcstrackside::RouteMessage(route({{10.0, Kind::signal, -1.0, -1.0}, *osp1}), request)};
+	REQUIRE(message.authority.has_value());
+	CHECK(message.authority->endOfAuthority == doctest::Approx(3000.0));
+	// Osp1 or dark: the crossing not protected, 20 km/h, where the cell says it is
+	auto const unprotected{etcstrackside::OwnCrossingDisc(route({*osp1}), 7)};
+	REQUIRE(unprotected.has_value());
+	CHECK(unprotected->id == 7);
+	CHECK_FALSE(unprotected->isProtected);
+	CHECK(unprotected->start == doctest::Approx(510.0));
+	CHECK(unprotected->speed == doctest::Approx(20.0));
+	CHECK(unprotected->stopArea < 0.0);
+	// Osp2: protected
+	auto const osp2{*etcstrackside::RouteEventOf(cm_PointVelocity, -1.0, 480.0, 30.0)};
+	auto const protectedOne{etcstrackside::OwnCrossingDisc(route({osp2}), 7)};
+	REQUIRE(protectedOne.has_value());
+	CHECK(protectedOne->isProtected);
+	// a disc farther than the signal of a group may be: none
+	auto const distant{*etcstrackside::RouteEventOf(cm_PointVelocity, 20.0, 480.0, 400.0)};
+	CHECK_FALSE(etcstrackside::OwnCrossingDisc(route({distant}), 7).has_value());
+	// the older template (tsosp.inc of the scenery folder): SetProximityVelocity d v, the distance first
+	auto const older{etcstrackside::RouteEventOf(cm_SetProximityVelocity, 500.0, 20.0, 30.0)};
+	REQUIRE(older.has_value());
+	CHECK(older->kind == Kind::crossingDisc);
+	auto const olderCrossing{etcstrackside::OwnCrossingDisc(route({*older}), 7)};
+	REQUIRE(olderCrossing.has_value());
+	CHECK(olderCrossing->start == doctest::Approx(530.0));
+	CHECK(olderCrossing->speed == doctest::Approx(20.0));
+	// a crossing with a signal at stop (SetProximityVelocity d 0): the train stops before it, then passes at 20 km/h
+	auto const stopping{etcstrackside::OwnCrossingDisc(route({*etcstrackside::RouteEventOf(cm_SetProximityVelocity, 500.0, 0.0, 30.0)}), 7)};
+	REQUIRE(stopping.has_value());
+	CHECK_FALSE(stopping->isProtected);
+	CHECK(stopping->stopArea >= 0.0);
+	CHECK(stopping->speed == doctest::Approx(physics::etcsvalues::releaseSpeed));
+}
+
+TEST_CASE("etcs: the balise group data of a crossing warning disc, read and written") {
+	TrackPointDefinition point;
+	point.system = physics::AtpSystem::etcs;
+	CHECK_FALSE(ReadEtcsBalise(point).crossingDisc);
+	point.data = {{"crossing", "disc"}};
+	auto const content{ReadEtcsBalise(point)};
+	CHECK(content.crossingDisc);
+	TrackPointDefinition written;
+	written.system = physics::AtpSystem::etcs;
+	WriteEtcsBalise(content, written);
+	CHECK(ReadEtcsBalise(written).crossingDisc);
+}
+
 TEST_CASE("etcs: in shunting a balise group telling stop if in shunting trips the train (4.4.8.1.1 c)") {
 	auto unit{onboard()};
 	Run run{unit};

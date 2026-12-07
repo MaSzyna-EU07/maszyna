@@ -49,9 +49,9 @@ constexpr std::array<ConditionName, 14> kConditionNames{{{nonStoppingArea, "non_
                                                          {stationPlatform, "platform"}}};
 
 // the keys of the data of the ETCS: the others a point may have are kept as they are
-constexpr std::array<std::string_view, 18> kKeys{"release",   "overlap",   "level",       "distance",   "rbc", "ack",
+constexpr std::array<std::string_view, 19> kKeys{"release",   "overlap",   "level",       "distance",   "rbc", "ack",
                                                  "condition", "tsr",       "mode",        "text",       "authority", "tsrrevoke",
-                                                 "textclass", "textconfirm", "textlength", "lx",         "lxprotected", "shunting"};
+                                                 "textclass", "textconfirm", "textlength", "lx",         "lxprotected", "shunting", "crossing"};
 // the variants sent as the route runs over a track: "route:<track>"
 constexpr std::string_view kRoutePrefix{"route:"};
 // the keys of the authority, which a variant doesn't change: the signal does, by its aspect
@@ -239,6 +239,8 @@ void readEntry(std::string_view const Key, std::string const &Value, EtcsBaliseC
 		readMode(Value, Content);
 	else if (Key == "shunting")
 		Content.shunting = shuntingNamed(Value);
+	else if (Key == "crossing")
+		Content.crossingDisc = Value == "disc";
 	else if (Key.starts_with("text"))
 		readText(Key, Value, Content);
 }
@@ -281,6 +283,8 @@ int contentBits(EtcsBaliseContent const &Content)
 		bits += 100 + 8 * static_cast<int>(Content.text.text.size());
 	if (Content.shunting != EtcsBaliseShunting::none)
 		bits += 24; // danger for shunting (132)
+	if (Content.crossingDisc)
+		bits += 75; // the crossing of the disc (88)
 	return bits;
 }
 
@@ -460,6 +464,8 @@ void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Poi
 	writeText(Content.text, data, Variant);
 	if (Content.shunting != EtcsBaliseShunting::none)
 		data.emplace_back(keyOf("shunting", Variant), Content.shunting == EtcsBaliseShunting::signal ? "signal" : "stop");
+	if (Content.crossingDisc)
+		data.emplace_back(keyOf("crossing", Variant), "disc");
 }
 
 EtcsBaliseGroupSize EtcsBaliseCount(TrackPointDefinition const &Point)
