@@ -32,16 +32,18 @@ physics::EtcsTrainData passengerTrain() {
 struct Run {
 	physics::EtcsOnboard &unit;
 	double brakePipe{5.0};
+	bool aiDriving{false};
 	physics::AtpDemand last;
 
 	void operator()(double const Seconds, double const Speed, double const Step = 0.1) {
 		for (double t = 0.0; t < Seconds; t += Step) {
 			physics::AtpInputs inputs;
-			inputs.velocity = Speed;
+			inputs.velocity = std::abs(Speed);
 			inputs.powered = true;
 			inputs.cab = 1;
 			inputs.moved = Speed / 3.6 * Step;
 			inputs.brakePipe = brakePipe;
+			inputs.aiDriving = aiDriving;
 			last = unit.Update(inputs, Step);
 		}
 	}
@@ -54,6 +56,32 @@ physics::EtcsOnboard onboard() {
 	unit.config.nationalSystem = true;
 	unit.config.maxSpeed = 160.0;
 	return unit;
+}
+
+// the test of the emergency brake with its two valves, standing
+void passBrakeTest(physics::EtcsOnboard &Unit, Run &Driving) {
+	Unit.Request(physics::EtcsRequest::brakeTest, 0);
+	for (int valve = 0; valve < 2; ++valve) {
+		Driving(0.5, 0.0);
+		Driving.brakePipe = 2.0;
+		Driving(0.5, 0.0);
+		Driving.brakePipe = 5.0;
+	}
+	Driving(3.0, 0.0);
+	REQUIRE(Unit.Display().brakeTest == physics::EtcsBrakeTest::passed);
+}
+
+// the mission up to Start: the driver id, level 1, the train data and the train running number
+void enterMissionData(physics::EtcsOnboard &Unit) {
+	Unit.Request(physics::EtcsRequest::driverId, 1234);
+	Unit.Request(physics::EtcsRequest::level, 1);
+	Unit.Request(physics::EtcsRequest::brakeRegime, 1);
+	Unit.Request(physics::EtcsRequest::brakePercentage, 120);
+	Unit.Request(physics::EtcsRequest::trainLength, 300);
+	Unit.Request(physics::EtcsRequest::maxSpeed, 160);
+	Unit.Request(physics::EtcsRequest::confirmTrainData, 0);
+	Unit.Request(physics::EtcsRequest::trainRunningNumber, 12345);
+	REQUIRE(Unit.Display().start == physics::EtcsStartStep::start);
 }
 
 // a balise group of level 1 at a signal: the authority Length ahead, the line speed Speed up to it
@@ -187,6 +215,7 @@ TEST_CASE("etcs: the start of a mission in level 1, the full supervision and the
 	REQUIRE(unit.Display().start == physics::EtcsStartStep::trainRunningNumber);
 	unit.Request(physics::EtcsRequest::trainRunningNumber, 12345);
 	REQUIRE(unit.Display().start == physics::EtcsStartStep::start);
+	passBrakeTest(unit, run);
 	unit.Request(physics::EtcsRequest::start, 0);
 	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::staffResponsible);
 	unit.Request(physics::EtcsRequest::acknowledge, 0);
@@ -307,6 +336,53 @@ TEST_CASE("etcs: the test of the emergency brake, its two valves venting the pip
 	unit.Request(physics::EtcsRequest::brakeTest, 0);
 	run(0.5, 5.0);
 	CHECK(unit.Display().brakeTest == physics::EtcsBrakeTest::aborted);
+}
+
+TEST_CASE("etcs: no Start of a mission before the test of the emergency brake passed") {
+	auto unit{onboard()};
+	Run run{unit};
+	run(9.0, 0.0);
+	enterMissionData(unit);
+	unit.Request(physics::EtcsRequest::start, 0);
+	CHECK(unit.Display().start == physics::EtcsStartStep::start);
+	CHECK(unit.Mode() == physics::EtcsMode::standBy);
+	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::none);
+	passBrakeTest(unit, run);
+	unit.Request(physics::EtcsRequest::start, 0);
+	CHECK(unit.Display().start == physics::EtcsStartStep::running);
+	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::staffResponsible);
+}
+
+TEST_CASE("etcs: standing by, a train moved over D_NVROLL gets the emergency brake till acknowledged at a standstill (3.14.2)") {
+	auto unit{onboard()};
+	Run run{unit};
+	run(9.0, 0.0);
+	REQUIRE(unit.Mode() == physics::EtcsMode::standBy);
+	// within D_NVROLL nothing
+	run(1.0, 5.0);
+	CHECK_FALSE(run.last.emergencyBrake);
+	run(1.0, 5.0);
+	CHECK(run.last.emergencyBrake);
+	CHECK(run.last.tractionCutOff);
+	run(1.0, 0.0);
+	CHECK(run.last.emergencyBrake);
+	REQUIRE(unit.Display().acknowledgement == physics::EtcsAcknowledgement::runaway);
+	unit.Request(physics::EtcsRequest::acknowledge, 0);
+	run(0.5, 0.0);
+	CHECK_FALSE(run.last.emergencyBrake);
+	// backwards as well
+	run(2.0, -5.0);
+	CHECK(run.last.emergencyBrake);
+}
+
+TEST_CASE("etcs: standing by, the train the AI drives isn't held") {
+	auto unit{onboard()};
+	Run run{unit};
+	run.aiDriving = true;
+	run(9.0, 0.0);
+	REQUIRE(unit.Mode() == physics::EtcsMode::standBy);
+	run(10.0, 40.0);
+	CHECK_FALSE(run.last.emergencyBrake);
 }
 
 TEST_CASE("etcs: the brake test in a started mission, and its pipe not charged again") {

@@ -245,15 +245,22 @@ void EtcsOnboard::protectMovement(AtpInputs const &Inputs)
 {
 	// the post trip: back over the distance allowed the service brake, for each further movement back (4.4.14.1.3)
 	postTripBack = mode == EtcsMode::postTrip && Inputs.moved < 0.0 && odometer < postTripFrom - etcsvalues::postTripDistance;
-	auto const guarded{cab != 0 && (mode == EtcsMode::postTrip || forwardOnly(mode))};
+	// the standstill supervision of the stand by mode, of a train the driver works the DMI of (3.14.2)
+	auto const standingBy{mode == EtcsMode::standBy && false == Inputs.aiDriving};
+	auto const guarded{cab != 0 && (mode == EtcsMode::postTrip || forwardOnly(mode) || standingBy)};
 	if (false == guarded || runaway)
 	{
 		farthest = odometer;
 		return;
 	}
 	// the movement against the way allowed, over D_NVROLL from the farthest place reached the allowed way: forward in the post
-	// trip, back otherwise (3.14.3)
-	if (mode == EtcsMode::postTrip)
+	// trip, back otherwise (3.14.3); standing by, either way from where the train stood
+	if (standingBy)
+	{
+		if (std::abs(odometer - farthest) <= etcsvalues::rollAwayDistance)
+			return;
+	}
+	else if (mode == EtcsMode::postTrip)
 	{
 		farthest = std::min(farthest, odometer);
 		if (odometer - farthest <= etcsvalues::rollAwayDistance)
@@ -1013,7 +1020,13 @@ void EtcsOnboard::Request(EtcsRequest const Request, int const Value)
 		if (false == standing)
 			break;
 		if (start == EtcsStartStep::start)
-			startMission();
+		{
+			// the mission starts once the test of the emergency brake passed
+			if (test.result == EtcsBrakeTest::passed)
+				startMission();
+			else
+				say("brake_test_due");
+		}
 		else if (start == EtcsStartStep::running)
 			restart();
 		break;

@@ -308,6 +308,7 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
 // the driver of the vehicle: the integrated controller, the brakes blended over a consist with induction motors, the AI
 void TDynamicObject::updateDriver( double const dt1 )
 {
+    physics->AtpDrivenByAi( Mechanik->AIControllFlag() );
     if( Mechanik->primary() ) {
         physics->SetEquivalentPipePressure( GetEPP() ); // srednie cisnienie w PG
     }
