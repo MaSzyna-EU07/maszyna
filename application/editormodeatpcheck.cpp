@@ -116,6 +116,8 @@ std::vector<Span> spansOf(EtcsBaliseContent const &Content)
 	for (auto const &crossing : Content.levelCrossings)
 		if (false == crossing.isProtected)
 			spans.emplace_back(crossing.start, crossing.start + crossing.length, std::format("LX {:.0f}", crossing.speed), kRestriction, false);
+	if (Content.crossingDisc && Content.crossingStart >= 0.0)
+		spans.emplace_back(Content.crossingStart, Content.crossingStart + Content.crossingLength, std::string{"LX Osp"}, kRestriction, false);
 	for (auto const &area : Content.modeAreas)
 	{
 		auto const shunting{area.mode == physics::EtcsMode::shunting};

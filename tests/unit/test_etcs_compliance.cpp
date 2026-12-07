@@ -206,6 +206,18 @@ TEST_CASE("etcs: the balise group data of a crossing warning disc, read and writ
 	written.system = physics::AtpSystem::etcs;
 	WriteEtcsBalise(content, written);
 	CHECK(ReadEtcsBalise(written).crossingDisc);
+	// the place of the crossing where the cell of the disc doesn't tell it (top.inc: always 500 m)
+	CHECK(content.crossingStart < 0.0);
+	point.data = {{"crossing", "disc:1900:60"}};
+	auto const placed{ReadEtcsBalise(point)};
+	CHECK(placed.crossingDisc);
+	CHECK(placed.crossingStart == doctest::Approx(1900.0));
+	CHECK(placed.crossingLength == doctest::Approx(60.0));
+	TrackPointDefinition again;
+	again.system = physics::AtpSystem::etcs;
+	WriteEtcsBalise(placed, again);
+	CHECK(ReadEtcsBalise(again).crossingStart == doctest::Approx(1900.0));
+	CHECK(ReadEtcsBalise(again).crossingLength == doctest::Approx(60.0));
 }
 
 TEST_CASE("etcs: in shunting a balise group telling stop if in shunting trips the train (4.4.8.1.1 c)") {

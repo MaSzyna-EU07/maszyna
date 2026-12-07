@@ -29,9 +29,10 @@ http://mozilla.org/MPL/2.0/.
 //   data lx <id>:<from m>:<length m>:<km/h>[:<m>]   a level crossing not protected (88), passed at the speed, after a stop in
 //                                                   the area so long before it where that's given
 //   data lxprotected <id>                           the level crossing protected: its earlier information taken back
-//   data crossing disc                              a level crossing (88) as the crossing warning disc of the group shows:
+//   data crossing disc[:<from m>:<length m>]        a level crossing (88) as the crossing warning disc of the group shows:
 //                                                   not protected, at its speed, at Osp1 and dark; protected at Osp2. the
-//                                                   encoder of the disc, as the PKP PLK has it (Ir-1b § 2 ust. 6, 8)
+//                                                   encoder of the disc, as the PKP PLK has it (Ir-1b § 2 ust. 6, 8). the
+//                                                   crossing where the cell of the disc says, or where given
 //   data shunting signal|stop                       "danger for shunting" (132): the aspect of the signal of the group for a
 //                                                   train in shunting, stop at a shunting disc at stop or a signal at stop
 //                                                   without Ms2; or stop always, at the border of a shunting area. a train in
@@ -93,6 +94,9 @@ struct EtcsBaliseContent
 	physics::EtcsTrackText text;
 	EtcsBaliseShunting shunting{EtcsBaliseShunting::none};
 	bool crossingDisc{false}; // the crossing of the crossing warning disc of the group, as it shows
+	// [m] from the group, where that crossing starts; negative: where the cell of the disc says (top.inc says 500 m always)
+	double crossingStart{-1.0};
+	double crossingLength{10.0}; // [m] of that crossing, where its start is given
 };
 
 // what the group transmits while its cell selects the Variant (none: only what is always sent), read from its point; what

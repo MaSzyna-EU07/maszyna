@@ -577,8 +577,16 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 			facts = walkRoute(request);
 		}
 		auto const id{static_cast<int>(std::hash<long long>{}(std::llround(Balise.position.x * 10.0) * 1000003LL + std::llround(Balise.position.z * 10.0)) & 0x3fffffff) + 1};
-		if (auto const crossing{OwnCrossingDisc(facts, id)}; crossing.has_value())
+		if (auto crossing{OwnCrossingDisc(facts, id)}; crossing.has_value())
+		{
+			// the place given for the crossing, where the cell of the disc doesn't tell it
+			if (content.crossingStart >= 0.0)
+			{
+				crossing->start = content.crossingStart;
+				crossing->length = content.crossingLength;
+			}
 			content.levelCrossings.push_back(*crossing);
+		}
 	}
 	addAnnouncements(content, Request.ahead, message);
 	// danger for shunting: the aspect of the signal of the group, or stop at the border of a shunting area

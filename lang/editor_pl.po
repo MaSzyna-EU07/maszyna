@@ -17416,3 +17416,15 @@ msgstr "Grupa czyta tarczę ostrzegawczą przejazdową do 100 m przed sobą, tak
 
 msgid "crossing disc"
 msgstr "tarcza przejazdowa"
+
+msgid "The place of the crossing##disc"
+msgstr "Miejsce przejazdu##disc"
+
+msgid "Where the crossing is, from the group. Unticked: where the memory cell of the disc says, which the older templates (top.inc, tsosp.inc) give as 500 m whatever the crossing; pick it on the track then"
+msgstr "Gdzie jest przejazd, licząc od grupy. Bez zaznaczenia: tam, gdzie mówi komórka pamięci tarczy, a starsze szablony (top.inc, tsosp.inc) podają zawsze 500 m, niezależnie od przejazdu; wtedy wskaż go na torze"
+
+msgid "m from the group##disc"
+msgstr "m od grupy##disc"
+
+msgid "m long##disc"
+msgstr "m długości##disc"

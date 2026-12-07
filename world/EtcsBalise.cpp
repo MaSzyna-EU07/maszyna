@@ -206,6 +206,17 @@ void readText(std::string_view const Key, std::string const &Value, EtcsBaliseCo
 		Content.text.length = std::atof(Value.c_str());
 }
 
+// "disc", or "disc:<from m>:<length m>" with the place of the crossing
+void readCrossingDisc(std::string const &Value, EtcsBaliseContent &Content)
+{
+	auto const bits{parts(Value)};
+	Content.crossingDisc = false == bits.empty() && bits.front() == "disc";
+	if (bits.size() < 2)
+		return;
+	Content.crossingStart = number(bits, 1, -1.0);
+	Content.crossingLength = number(bits, 2, Content.crossingLength);
+}
+
 EtcsBaliseShunting shuntingNamed(std::string_view const Name)
 {
 	if (Name == "signal")
@@ -240,7 +251,7 @@ void readEntry(std::string_view const Key, std::string const &Value, EtcsBaliseC
 	else if (Key == "shunting")
 		Content.shunting = shuntingNamed(Value);
 	else if (Key == "crossing")
-		Content.crossingDisc = Value == "disc";
+		readCrossingDisc(Value, Content);
 	else if (Key.starts_with("text"))
 		readText(Key, Value, Content);
 }
@@ -465,7 +476,12 @@ void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Poi
 	if (Content.shunting != EtcsBaliseShunting::none)
 		data.emplace_back(keyOf("shunting", Variant), Content.shunting == EtcsBaliseShunting::signal ? "signal" : "stop");
 	if (Content.crossingDisc)
-		data.emplace_back(keyOf("crossing", Variant), "disc");
+	{
+		auto value{std::string{"disc"}};
+		if (Content.crossingStart >= 0.0)
+			value += std::format(":{}:{}", metres(Content.crossingStart), metres(Content.crossingLength));
+		data.emplace_back(keyOf("crossing", Variant), value);
+	}
 }
 
 EtcsBaliseGroupSize EtcsBaliseCount(TrackPointDefinition const &Point)

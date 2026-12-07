@@ -29,7 +29,8 @@ struct EtcsPick
 		modeArea,
 		crossing,
 		levelBorder,
-		routeVia // the track a variant of the route is for
+		routeVia, // the track a variant of the route is for
+		crossingDisc // the crossing of the crossing warning disc of the group
 	};
 	List list{List::condition};
 	int index{0};

@@ -525,11 +525,26 @@ bool renderShunting(EtcsBaliseContent &Content)
 	return changed;
 }
 
-// the crossing of the crossing warning disc of the group (packet 88)
-bool renderCrossingDisc(EtcsBaliseContent &Content)
+// the crossing of the crossing warning disc of the group (packet 88), and its place where the cell of the disc doesn't tell it
+bool renderCrossingDisc(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick)
 {
-	auto const changed{ImGui::Checkbox(STR_C("The crossing of its crossing warning disc (Osp)"), &Content.crossingDisc)};
+	auto changed{ImGui::Checkbox(STR_C("The crossing of its crossing warning disc (Osp)"), &Content.crossingDisc)};
 	item_tooltip("The group reads the crossing warning disc within 100 m ahead of it, as its encoder does (Ir-1b § 2): at Osp1 and with the disc dark it tells the train of the crossing not protected, at 20 km/h where the disc says it is; at Osp2 that it's protected (packet 88). Its groups are required, Ir-1a § 3.7");
+	if (false == Content.crossingDisc)
+		return changed;
+	auto given{Content.crossingStart >= 0.0};
+	if (ImGui::Checkbox(STR_C("The place of the crossing##disc"), &given))
+	{
+		Content.crossingStart = given ? 500.0 : -1.0;
+		changed = true;
+	}
+	item_tooltip("Where the crossing is, from the group. Unticked: where the memory cell of the disc says, which the older templates (top.inc, tsosp.inc) give as 500 m whatever the crossing; pick it on the track then");
+	if (false == given)
+		return changed;
+	changed = numberField(STR_C("m from the group##disc"), Content.crossingStart, 0.0, 10000.0, "%.0f") || changed;
+	pickButton("start", Pick, {EtcsPick::List::crossingDisc, 0, false});
+	changed = numberField(STR_C("m long##disc"), Content.crossingLength, 1.0, 1000.0, "%.0f") || changed;
+	pickButton("end", Pick, {EtcsPick::List::crossingDisc, 0, true});
 	return changed;
 }
 
@@ -551,7 +566,7 @@ bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool
 	changed = section("modes", [&Content, &Pick]() { return renderModeAreas(Content, Pick); }) || changed;
 	changed = section("crossings", [&Content, &Pick]() { return renderCrossings(Content, Pick); }) || changed;
 	changed = section("shunting", [&Content]() { return renderShunting(Content); }) || changed;
-	changed = section("disc", [&Content]() { return renderCrossingDisc(Content); }) || changed;
+	changed = section("disc", [&Content, &Pick]() { return renderCrossingDisc(Content, Pick); }) || changed;
 	return section("text", [&Content]() { return renderText(Content); }) || changed;
 }
 
@@ -593,6 +608,10 @@ void ApplyEtcsPick(EtcsBaliseContent &Content, EtcsPick const &Pick, double cons
 	case EtcsPick::List::levelBorder:
 		if (Content.levelOrder.has_value())
 			Content.levelOrder->distance = Distance;
+		break;
+	case EtcsPick::List::crossingDisc:
+		if (Content.crossingDisc)
+			pickStretch(Content.crossingStart, Content.crossingLength, Pick.end && Content.crossingStart >= 0.0, Distance);
 		break;
 	default: break;
 	}

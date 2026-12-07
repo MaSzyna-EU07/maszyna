@@ -1964,7 +1964,8 @@ void AtpTool::selftestPick(std::map<std::string, std::string> const &Values)
 		return;
 	}
 	std::map<std::string, EtcsPick::List, std::less<>> const lists{
-	    {"condition", EtcsPick::List::condition}, {"tsr", EtcsPick::List::restriction}, {"mode", EtcsPick::List::modeArea}, {"border", EtcsPick::List::levelBorder}};
+	    {"condition", EtcsPick::List::condition}, {"tsr", EtcsPick::List::restriction}, {"mode", EtcsPick::List::modeArea}, {"border", EtcsPick::List::levelBorder},
+	    {"disc", EtcsPick::List::crossingDisc}};
 	auto const list{lists.find(selftestValue(Values, "list"))};
 	pick = EtcsPick{list != lists.end() ? list->second : EtcsPick::List::condition, std::atoi(selftestValue(Values, "index").c_str()), selftestValue(Values, "end") == "1"};
 	pickAt = pickDistance(track, pointAt(*track, std::atof(selftestValue(Values, "at").c_str())));
