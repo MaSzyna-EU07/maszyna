@@ -57,9 +57,10 @@ struct chunk_source
 // the vulkan primitive of a primitive of opengl (GL_TRIANGLES ...)
 VkPrimitiveTopology topology_of(unsigned int Type);
 
-// a variant of a scene program for the compact layout didn't compile: the banks of EU07M models are made of basic_vertex
-// from then on, those made already when they are drawn next, so the models stay in sight. told once in the log
-void compact_layout_failed(std::string_view Program);
+// a variant of a scene program for the compact layout didn't compile, or reads what the layout doesn't give (Reason): the banks
+// of EU07M models are made of basic_vertex from then on, those made already when they are drawn next, so the models stay in
+// sight. told once in the log
+void compact_layout_failed(std::string_view Program, std::string_view Reason);
 // false once compact_layout_failed() was called
 bool compact_layout_usable();
 
