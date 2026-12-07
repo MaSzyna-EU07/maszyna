@@ -125,6 +125,41 @@ double patchRepeat(float const Size, IMaterial const *Material)
 	return 8.0;
 }
 
+// the strength a fill paints a point with: inside the outline, led through the blend of Feather across it, the edge shifted by
+// the noise
+double fillStrength(std::vector<glm::dvec2> const &Outline, double const Feather, double const Noise, double const NoiseScale, double const Strength, double const Px, double const Pz)
+{
+	// the blend runs across the outline, half of it inside
+	auto const margin{Feather * 0.5};
+	glm::dvec2 const point{Px, Pz};
+	bool inside{false};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
+	{
+		auto const &a{Outline[i]};
+		auto const &b{Outline[j]};
+		if ((a.y > Pz) != (b.y > Pz) && Px < (b.x - a.x) * (Pz - a.y) / (b.y - a.y) + a.x)
+			inside = !inside;
+		if (Feather > 0.0 || Noise > 0.0)
+		{
+			auto const run{b - a};
+			auto const length{glm::dot(run, run)};
+			auto const t{length > 1e-12 ? std::clamp(glm::dot(point - a, run) / length, 0.0, 1.0) : 0.0};
+			nearest = std::min(nearest, glm::length(point - (a + run * t)));
+		}
+	}
+	if (Feather <= 0.0 && Noise <= 0.0)
+		return inside ? Strength : 0.0;
+	// signed distance from the outline, inside positive, the edge shifted by the noise, led smoothly through the blend
+	auto distance{inside ? nearest : -nearest};
+	if (Noise > 0.0)
+		distance += Noise * heightmap::natural_noise(Px, Pz, NoiseScale, 0);
+	if (Feather <= 0.0)
+		return distance > 0.0 ? Strength : 0.0;
+	auto const t{std::clamp((distance + margin) / Feather, 0.0, 1.0)};
+	return Strength * t * t * (3.0 - 2.0 * t);
+}
+
 } // namespace
 
 terrain_streamer::~terrain_streamer()
@@ -1658,34 +1693,8 @@ bool terrain_streamer::fill(std::vector<glm::dvec2> const &Outline, double Feath
 	// the blend runs across the outline, half of it inside
 	auto const margin{Feather * 0.5};
 	auto const reach{margin + Noise};
-	return paint_area(low - glm::dvec2{reach}, high + glm::dvec2{reach}, Layer, true, [&](double const Px, double const Pz) {
-		glm::dvec2 const point{Px, Pz};
-		bool inside{false};
-		auto nearest{std::numeric_limits<double>::max()};
-		for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
-		{
-			auto const &a{Outline[i]};
-			auto const &b{Outline[j]};
-			if ((a.y > Pz) != (b.y > Pz) && Px < (b.x - a.x) * (Pz - a.y) / (b.y - a.y) + a.x)
-				inside = !inside;
-			if (Feather > 0.0 || Noise > 0.0)
-			{
-				auto const run{b - a};
-				auto const length{glm::dot(run, run)};
-				auto const t{length > 1e-12 ? std::clamp(glm::dot(point - a, run) / length, 0.0, 1.0) : 0.0};
-				nearest = std::min(nearest, glm::length(point - (a + run * t)));
-			}
-		}
-		if (Feather <= 0.0 && Noise <= 0.0)
-			return inside ? Strength : 0.0;
-		// signed distance from the outline, inside positive, the edge shifted by the noise, led smoothly through the blend
-		auto distance{inside ? nearest : -nearest};
-		if (Noise > 0.0)
-			distance += Noise * heightmap::natural_noise(Px, Pz, NoiseScale, 0);
-		if (Feather <= 0.0)
-			return distance > 0.0 ? Strength : 0.0;
-		auto const t{std::clamp((distance + margin) / Feather, 0.0, 1.0)};
-		return Strength * t * t * (3.0 - 2.0 * t);
+	return paint_area(low - glm::dvec2{reach}, high + glm::dvec2{reach}, Layer, true, [&Outline, Feather, Noise, NoiseScale, Strength](double const Px, double const Pz) {
+		return fillStrength(Outline, Feather, Noise, NoiseScale, Strength, Px, Pz);
 	});
 }
 
