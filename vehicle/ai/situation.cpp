@@ -336,7 +336,7 @@ TController::control_pantographs_setup( int const Setup ) {
 }
 
 void
-TController::control_horns( double const Timedelta ) {
+TController::control_horns( [[maybe_unused]] double const Timedelta ) {
     // horn control
     if( fWarningDuration > 0.0 ) {
         // jeśli pozostało coś do wytrąbienia trąbienie trwa nadal

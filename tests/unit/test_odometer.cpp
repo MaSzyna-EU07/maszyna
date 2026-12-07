@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -735,7 +736,8 @@ std::optional<old_state> old_line(std::string_view const Line, std::string &Name
 	double km{0.0};
 	try {
 		km = std::stod(number, &used);
-	} catch (std::exception const &) {
+	} catch (std::logic_error const &) {
+		// std::stod's std::invalid_argument and std::out_of_range
 		return std::nullopt;
 	}
 	Name = Line.substr(separator + 1);
