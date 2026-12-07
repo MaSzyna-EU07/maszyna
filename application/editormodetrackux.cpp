@@ -107,6 +107,32 @@ bool plan_near(bezier const &Curve, glm::dvec2 const &Point, double const Reach)
 	return glm::distance(centre, Point) <= radius + Reach;
 }
 
+// whether the picture of a path on the screen can come nearer to the point than the reach [px]. the path lies in the hull of its four
+// control points, and so does its picture while all of them are in front of the camera; with all of them behind it the whole path is
+// behind it and not seen, with some of them behind its picture can be anywhere
+bool screen_near(screen_projection const &Projection, bezier const &Curve, glm::vec2 const &Point, double const Reach)
+{
+	glm::vec2 low{std::numeric_limits<float>::max()};
+	glm::vec2 high{std::numeric_limits<float>::lowest()};
+	auto behind{0};
+	for (auto const &corner : {Curve.p0, Curve.p1, Curve.p2, Curve.p3})
+	{
+		ImVec2 screen;
+		if (false == Projection.project(corner, screen))
+		{
+			++behind;
+			continue;
+		}
+		low = glm::min(low, glm::vec2{screen.x, screen.y});
+		high = glm::max(high, glm::vec2{screen.x, screen.y});
+	}
+	if (behind > 0)
+		return behind < 4;
+	auto const outside{glm::max(glm::max(low - Point, Point - high), glm::vec2{0.0f})};
+	auto const reach{Reach + 1.0}; // a pixel more for the rounding of the projections
+	return static_cast<double>(glm::dot(outside, outside)) <= reach * reach;
+}
+
 double segment_distance2(glm::vec2 const &Point, glm::vec2 const &A, glm::vec2 const &B, double &T)
 {
 	auto const ab{B - A};
@@ -156,6 +182,9 @@ track_hover editor_mode::track_under_cursor(TTrack const *Only, float const Pixe
 			// the catenary works close to the camera: the paths far away aren't looked at (in a big scenery they cost a lot)
 			if ((cull && false == plan_near(curve, plan_of(origin), reach)) ||
 			    (m_track_tab == track_tab::catenary && glm::distance(curve.point(0.5), glm::dvec3{Global.pCamera.Pos}) > curve.plan_length() * 0.5 + kCatenaryHoverRange))
+				continue;
+			// most paths of a big scenery are far from the cursor on the screen: told by the four control points, not dozens of points
+			if (false == screen_near(projection, curve, mouse, std::sqrt(best)))
 				continue;
 			auto const count{std::clamp(static_cast<int>(curve.plan_length() / 3.0), 6, 64)};
 			auto previous{curve.point(0.0)};

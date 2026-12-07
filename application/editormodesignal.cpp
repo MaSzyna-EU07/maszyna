@@ -591,6 +591,13 @@ bool editor_mode::signal_scan(bool const Wait)
 		}
 		tool.chosen[i] = best;
 	}
+	// the first of a file, as the lookups took it going through the lists
+	tool.template_at.clear();
+	for (std::size_t i = 0; i < tool.templates.size(); ++i)
+		tool.template_at.try_emplace(tool.templates[i].file, i);
+	tool.indicator_at.clear();
+	for (std::size_t i = 0; i < tool.indicators.size(); ++i)
+		tool.indicator_at.try_emplace(tool.indicators[i].file, i);
 	return true;
 }
 
@@ -610,20 +617,14 @@ editor_mode::signal_template const *editor_mode::signal_armed() const
 
 editor_mode::signal_template const *editor_mode::signal_template_of(std::string const &File) const
 {
-	auto const file{ToLower(File)};
-	for (auto const &item : m_signal.templates)
-		if (item.file == file)
-			return &item;
-	return nullptr;
+	auto const found{m_signal.template_at.find(ToLower(File))};
+	return found != m_signal.template_at.end() ? &m_signal.templates[found->second] : nullptr;
 }
 
 editor_mode::indicator_template const *editor_mode::indicator_template_of(std::string const &File) const
 {
-	auto const file{ToLower(File)};
-	for (auto const &item : m_signal.indicators)
-		if (item.file == file)
-			return &item;
-	return nullptr;
+	auto const found{m_signal.indicator_at.find(ToLower(File))};
+	return found != m_signal.indicator_at.end() ? &m_signal.indicators[found->second] : nullptr;
 }
 
 editor_mode::signal_template const *editor_mode::signal_template_for(signal_order const &Order) const

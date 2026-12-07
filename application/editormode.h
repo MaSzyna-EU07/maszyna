@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <random>
+#include <unordered_map>
 
 #include "application/applicationmode.h"
 #include "application/editoruipanels.h"
@@ -2882,18 +2883,20 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::size_t instances{0};
 	};
 	std::optional<drives_named> m_drives_named;
-	// the drives whose switch isn't in the scenery, told once a frame for the list in the switch tool and the marks in the view, and again
-	// after a step made, undone or redone in the frame
+	// the drives whose switch isn't in the scenery, for the list in the switch tool and the marks in the view: told again after a step
+	// made, undone or redone, a track added or taken away, and at least once a second (a big scenery has too many tracks for each frame)
 	struct drives_stray
 	{
 		std::vector<stray_drive> drives;
-		std::optional<int> frame; // none: to be told again
+		std::optional<double> time; // [s] of the ui when told; none: to be told again
 		std::size_t history{0}; // the revision of the undo history
+		std::size_t tracks{0}; // in the scenery when told
 	};
 	drives_stray m_drives_stray;
 	// the include of a drive or a template changed: what's kept of the drives standing is read again
 	void drives_changed();
-	// the drives whose switch isn't in the scenery, checked against the tracks once a frame. the list holds until the next call
+	// the drives whose switch isn't in the scenery, checked against the tracks again as drives_stray tells; Wait checks them now. the
+	// list holds until the next call
 	std::vector<stray_drive> const &stray_drives(bool Wait = false);
 	void render_stray_drives();
 	void draw_stray_drives();
@@ -2981,6 +2984,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		std::vector<signal_template> templates;
 		std::vector<indicator_template> indicators;
+		// the places of the templates and the indicators by their files, for the many includes of a big scenery looked up by the file
+		std::unordered_map<std::string, std::size_t> template_at;
+		std::unordered_map<std::string, std::size_t> indicator_at;
 		int revision{-1};
 		int kind{0};
 		std::array<int, 8> chosen{-1, -1, -1, -1, -1, -1, -1, -1};
