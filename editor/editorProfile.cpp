@@ -79,6 +79,71 @@ void assign_radii(line &Line)
 	}
 }
 
+namespace
+{
+
+// how far from the end of the route the switches and the shared timbers it lies on reach, one after another
+double leadOverSwitches(context const &Context, pvi const &End, double const Direction)
+{
+	auto lead{0.0};
+	for (bool grown{true}; grown;)
+	{
+		grown = false;
+		for (auto const &zone : Context.switches)
+		{
+			auto const to_start{Direction > 0.0 ? zone.from - End.chainage : End.chainage - zone.to};
+			auto const to_end{Direction > 0.0 ? zone.to - End.chainage : End.chainage - zone.from};
+			if (to_start <= lead + 0.5 && to_end > lead)
+			{
+				lead = to_end;
+				grown = true;
+			}
+		}
+	}
+	return lead;
+}
+
+// the vertical curve of the joint starts at the end of the route, off the adjoining track, or past the switches and the shared
+// timbers the end lies on: over them the grade of the adjoining track goes on unchanged
+std::optional<pvi> jointOf(line const &Line, context const &Context, pvi const &End, pvi const &Neighbour, double const Grade, double const Direction)
+{
+	auto const lead{leadOverSwitches(Context, End, Direction)};
+	auto const run{(Neighbour.chainage - End.chainage) * Direction - lead};
+	if (run < 1.0)
+		return std::nullopt;
+	auto const offset{std::abs(Neighbour.elevation - (End.elevation + Grade * (lead + run) * Direction))};
+	if (offset / run * 1000.0 <= Line.norms.curve_threshold + 1e-6)
+	{
+		// no curve needed, but the grade breaks only past the timbers the end lies on
+		if (lead < 0.5)
+			return std::nullopt;
+		pvi result;
+		result.chainage = End.chainage + lead * Direction;
+		result.elevation = End.elevation + Grade * lead * Direction;
+		result.automatic = false;
+		result.joint = true;
+		return result;
+	}
+	auto radius{std::ceil(required_radius(Line) / 10.0) * 10.0};
+	double tangent;
+	if (run * run >= 2.0 * radius * offset)
+		tangent = (run - std::sqrt(run * run - 2.0 * radius * offset)) * 0.5;
+	else
+	{
+		tangent = run * 0.5;
+		radius = run * run / (2.0 * offset);
+	}
+	pvi result;
+	result.chainage = End.chainage + (lead + tangent) * Direction;
+	result.elevation = End.elevation + Grade * (lead + tangent) * Direction;
+	result.radius = radius;
+	result.automatic = false;
+	result.joint = true;
+	return result;
+}
+
+} // namespace
+
 void complete(line &Line, context const &Context)
 {
 	auto &points{Line.points};
@@ -92,62 +157,11 @@ void complete(line &Line, context const &Context)
 	if (end)
 		points.back().elevation = Context.end_elevation;
 
-	// the vertical curve of the joint starts at the end of the route, off the adjoining track, or past the switches and the shared
-	// timbers the end lies on: over them the grade of the adjoining track goes on unchanged
-	auto const joint = [&](pvi const &End, pvi const &Neighbour, double const Grade, double const Direction) -> std::optional<pvi> {
-		auto lead{0.0};
-		for (bool grown{true}; grown;)
-		{
-			grown = false;
-			for (auto const &zone : Context.switches)
-			{
-				auto const to_start{Direction > 0.0 ? zone.from - End.chainage : End.chainage - zone.to};
-				auto const to_end{Direction > 0.0 ? zone.to - End.chainage : End.chainage - zone.from};
-				if (to_start <= lead + 0.5 && to_end > lead)
-				{
-					lead = to_end;
-					grown = true;
-				}
-			}
-		}
-		auto const run{(Neighbour.chainage - End.chainage) * Direction - lead};
-		if (run < 1.0)
-			return std::nullopt;
-		auto const offset{std::abs(Neighbour.elevation - (End.elevation + Grade * (lead + run) * Direction))};
-		if (offset / run * 1000.0 <= Line.norms.curve_threshold + 1e-6)
-		{
-			// no curve needed, but the grade breaks only past the timbers the end lies on
-			if (lead < 0.5)
-				return std::nullopt;
-			pvi result;
-			result.chainage = End.chainage + lead * Direction;
-			result.elevation = End.elevation + Grade * lead * Direction;
-			result.automatic = false;
-			result.joint = true;
-			return result;
-		}
-		auto radius{std::ceil(required_radius(Line) / 10.0) * 10.0};
-		double tangent;
-		if (run * run >= 2.0 * radius * offset)
-			tangent = (run - std::sqrt(run * run - 2.0 * radius * offset)) * 0.5;
-		else
-		{
-			tangent = run * 0.5;
-			radius = run * run / (2.0 * offset);
-		}
-		pvi result;
-		result.chainage = End.chainage + (lead + tangent) * Direction;
-		result.elevation = End.elevation + Grade * (lead + tangent) * Direction;
-		result.radius = radius;
-		result.automatic = false;
-		result.joint = true;
-		return result;
-	};
 	if (start)
-		if (auto const point{joint(points.front(), points[1], Context.start_grade, 1.0)})
+		if (auto const point{jointOf(Line, Context, points.front(), points[1], Context.start_grade, 1.0)})
 			points.insert(points.begin() + 1, *point);
 	if (end)
-		if (auto const point{joint(points.back(), points[points.size() - 2], Context.end_grade, -1.0)})
+		if (auto const point{jointOf(Line, Context, points.back(), points[points.size() - 2], Context.end_grade, -1.0)})
 			points.insert(points.end() - 1, *point);
 	assign_radii(Line);
 }
@@ -217,245 +231,447 @@ double radius_for_sagitta(line const &Line, std::size_t const Point, double cons
 	return std::max(0.0, 8.0 * std::abs(Sagitta) / (change * change));
 }
 
-std::vector<issue> check(line const &Line, context const &Context)
+namespace
 {
+
+double tangentAt(std::vector<curve> const &List, std::size_t const Point)
+{
+	for (auto const &c : List)
+		if (c.point == Point)
+			return c.tangent;
+	return 0.0;
+}
+
+// the faults of a grade line, told check after check
+class Checker
+{
+  public:
+	Checker(line const &Line, context const &Context) : design{Line}, facts{Context} {}
+	std::vector<issue> run();
+
+  private:
+	void add(bool const Error, int const Point, double const Chainage, std::string Text) { result.push_back({Error, Point, Chainage, std::move(Text)}); }
+	void spacingAndGrades();
+	void changesOfGrade();
+	void breakOnSwitches(std::size_t const K);
+	void curvesOnRoute(std::vector<curve> const &List);
+	void curveOnSwitch(curve const &Curve);
+	void constantGrades(std::vector<curve> const &List);
+	void gradesOverSwitches();
+	void fixedPoints();
+	void joinedEnd(bool const Atend);
+
+	line const &design;
+	context const &facts;
 	std::vector<issue> result;
-	auto const &points{Line.points};
-	auto const &norms{Line.norms};
-	auto const add = [&](bool const Error, int const Point, double const Chainage, std::string Text) {
-		result.push_back({Error, Point, Chainage, std::move(Text)});
-	};
-	if (points.size() < 2)
-	{
-		add(true, -1, 0.0, STR_C("The grade line needs at least the two ends"));
-		return result;
-	}
+};
+
+void Checker::spacingAndGrades()
+{
+	auto const &points{design.points};
+	auto const &norms{design.norms};
 	for (std::size_t k = 0; k + 1 < points.size(); ++k)
 	{
 		if (points[k + 1].chainage - points[k].chainage < 0.5)
 			add(true, static_cast<int>(k + 1), points[k + 1].chainage, format(STR_C("Points %zu and %zu are closer than 0.5 m"), k + 1, k + 2));
-		auto const slope{grade_after(Line, k) * 1000.0};
+		auto const slope{grade_after(design, k) * 1000.0};
 		if (std::abs(slope) > norms.grade_max + 1e-6)
 			add(false, static_cast<int>(k), points[k].chainage, format(STR_C("Grade %.2f per mille between points %zu and %zu exceeds %.2f"), slope, k + 1, k + 2, norms.grade_max));
 	}
+}
 
-	auto const list{curves(Line)};
-	auto const required{required_radius(Line)};
+void Checker::changesOfGrade()
+{
+	auto const &points{design.points};
+	auto const &norms{design.norms};
+	auto const required{required_radius(design)};
 	for (std::size_t k = 1; k + 1 < points.size(); ++k)
 	{
-		auto const change{std::abs(grade_after(Line, k) - grade_after(Line, k - 1)) * 1000.0};
+		auto const change{std::abs(grade_after(design, k) - grade_after(design, k - 1)) * 1000.0};
 		auto const radius{points[k].radius};
 		if (radius <= 0.0 && change > norms.curve_threshold + 1e-6)
 			add(false, static_cast<int>(k), points[k].chainage, format(STR_C("Point %zu: change of grade %.2f per mille needs a vertical curve"), k + 1, change));
 		else if (radius > 0.0 && radius < required - 1e-6)
-			add(false, static_cast<int>(k), points[k].chainage, format(STR_C("Point %zu: R %.0f m is below the required %.0f m for %.0f km/h"), k + 1, radius, required, Line.speed));
+			add(false, static_cast<int>(k), points[k].chainage, format(STR_C("Point %zu: R %.0f m is below the required %.0f m for %.0f km/h"), k + 1, radius, required, design.speed));
 		// a change as small as the grade lines laid one after another meet with, a few millimetres over the length of a switch, is no
 		// break of it: the tracks of a slip met so lie in one plane all the same (pila.scn: 0.05 per mille inside shared timbers)
 		if (radius <= 0.0 && change > switch_break)
-			for (auto const &zone : Context.switches)
-				// a break on the bound of a switch is let be, within what the chainages of routes laid over each other differ by
-				if (points[k].chainage > zone.from + 0.05 && points[k].chainage < zone.to - 0.05)
-					add(true, static_cast<int>(k), points[k].chainage, format(STR_C("Point %zu: the grade changes inside switch %s"), k + 1, zone.name.c_str()));
+			breakOnSwitches(k);
 	}
-	for (std::size_t i = 0; i < list.size(); ++i)
+}
+
+void Checker::breakOnSwitches(std::size_t const K)
+{
+	auto const &points{design.points};
+	for (auto const &zone : facts.switches)
+		// a break on the bound of a switch is let be, within what the chainages of routes laid over each other differ by
+		if (points[K].chainage > zone.from + 0.05 && points[K].chainage < zone.to - 0.05)
+			add(true, static_cast<int>(K), points[K].chainage, format(STR_C("Point %zu: the grade changes inside switch %s"), K + 1, zone.name.c_str()));
+}
+
+void Checker::curvesOnRoute(std::vector<curve> const &List)
+{
+	auto const &points{design.points};
+	for (std::size_t i = 0; i < List.size(); ++i)
 	{
-		auto const &c{list[i]};
+		auto const &c{List[i]};
 		auto const point{static_cast<int>(c.point)};
 		if (c.start < points.front().chainage - 1e-6 || c.end > points.back().chainage + 1e-6)
 			add(true, point, points[c.point].chainage, format(STR_C("Point %zu: the vertical curve reaches past the end of the route"), c.point + 1));
-		if (i + 1 < list.size() && c.end > list[i + 1].start + 1e-6)
-			add(true, point, c.end, format(STR_C("Vertical curves of points %zu and %zu overlap by %.2f m"), c.point + 1, list[i + 1].point + 1, c.end - list[i + 1].start));
-		// a switch may lie on a concave curve, and on a convex one no sharper than switch_crest, though better off them; within
-		// what the fit rounds the radius to its room by
-		for (auto const &zone : Context.switches)
-			if (overlaps(c.start, c.end, zone))
-			{
-				auto const on_hump{std::any_of(Context.humps.begin(), Context.humps.end(), [&](context::zone const &Hump) { return points[c.point].chainage >= Hump.from && points[c.point].chainage <= Hump.to; })};
-				if (c.change < 0.0 && points[c.point].radius < switch_crest * 0.99 && false == on_hump)
-					add(true, point, points[c.point].chainage, format(STR_C("Point %zu: the convex vertical curve on switch %s is sharper than %.0f m"), c.point + 1, zone.name.c_str(), switch_crest));
-				else
-					add(false, point, points[c.point].chainage, format(STR_C("Point %zu: the vertical curve lies on switch %s"), c.point + 1, zone.name.c_str()));
-				break;
-			}
+		if (i + 1 < List.size() && c.end > List[i + 1].start + 1e-6)
+			add(true, point, c.end, format(STR_C("Vertical curves of points %zu and %zu overlap by %.2f m"), c.point + 1, List[i + 1].point + 1, c.end - List[i + 1].start));
+		curveOnSwitch(c);
 	}
-	if (norms.element_min > 0.0)
+}
+
+// a switch may lie on a concave curve, and on a convex one no sharper than switch_crest, though better off them; within
+// what the fit rounds the radius to its room by
+void Checker::curveOnSwitch(curve const &Curve)
+{
+	auto const &points{design.points};
+	auto const &c{Curve};
+	auto const found{std::ranges::find_if(facts.switches, [&](context::zone const &Zone) { return overlaps(c.start, c.end, Zone); })};
+	if (found == facts.switches.end())
+		return;
+	auto const &zone{*found};
+	auto const point{static_cast<int>(c.point)};
+	auto const on_hump{std::any_of(facts.humps.begin(), facts.humps.end(), [&](context::zone const &Hump) { return points[c.point].chainage >= Hump.from && points[c.point].chainage <= Hump.to; })};
+	if (c.change < 0.0 && points[c.point].radius < switch_crest * 0.99 && false == on_hump)
+		add(true, point, points[c.point].chainage, format(STR_C("Point %zu: the convex vertical curve on switch %s is sharper than %.0f m"), c.point + 1, zone.name.c_str(), switch_crest));
+	else
+		add(false, point, points[c.point].chainage, format(STR_C("Point %zu: the vertical curve lies on switch %s"), c.point + 1, zone.name.c_str()));
+}
+
+void Checker::constantGrades(std::vector<curve> const &List)
+{
+	auto const &points{design.points};
+	auto const &norms{design.norms};
+	for (std::size_t k = 1; k + 2 < points.size(); ++k)
 	{
-		for (std::size_t k = 1; k + 2 < points.size(); ++k)
-		{
-			auto const tangent = [&](std::size_t const Point) {
-				for (auto const &c : list)
-					if (c.point == Point)
-						return c.tangent;
-				return 0.0;
-			};
-			auto const free{(points[k + 1].chainage - tangent(k + 1)) - (points[k].chainage + tangent(k))};
-			if (free < norms.element_min - 1e-6)
-				add(false, static_cast<int>(k), points[k].chainage, format(STR_C("Constant grade between points %zu and %zu is %.1f m long, less than %.0f m"), k + 1, k + 2, std::max(0.0, free), norms.element_min));
-		}
+		auto const free{(points[k + 1].chainage - tangentAt(List, k + 1)) - (points[k].chainage + tangentAt(List, k))};
+		if (free < norms.element_min - 1e-6)
+			add(false, static_cast<int>(k), points[k].chainage, format(STR_C("Constant grade between points %zu and %zu is %.1f m long, less than %.0f m"), k + 1, k + 2, std::max(0.0, free), norms.element_min));
 	}
-	for (auto const &zone : Context.switches)
+}
+
+void Checker::gradesOverSwitches()
+{
+	auto const &norms{design.norms};
+	for (auto const &zone : facts.switches)
 	{
-		auto const slope{std::abs(grade(Line, (zone.from + zone.to) * 0.5)) * 1000.0};
+		auto const slope{std::abs(grade(design, (zone.from + zone.to) * 0.5)) * 1000.0};
 		if (norms.grade_switch_max > 0.0 && slope > norms.grade_switch_max + 1e-6)
 			add(false, -1, zone.from, format(STR_C("Grade %.2f per mille over switch %s exceeds %.2f"), slope, zone.name.c_str(), norms.grade_switch_max));
 	}
-	for (auto const &fixed : Context.fixed)
+}
+
+void Checker::fixedPoints()
+{
+	for (auto const &fixed : facts.fixed)
 	{
-		auto const departure{elevation(Line, fixed.first) - fixed.second};
-		if (std::abs(departure) > norms.fixed_tolerance)
+		auto const departure{elevation(design, fixed.first) - fixed.second};
+		if (std::abs(departure) > design.norms.fixed_tolerance)
 		{
 			add(true, -1, fixed.first, format(STR_C("At %s the grade line departs %.3f m from a fixed point"), format_chainage(fixed.first).c_str(), departure));
 			break;
 		}
 	}
-	auto const ends = [&](bool const Atend) {
-		auto const joined{Atend ? Context.end_joined : Context.start_joined};
-		if (false == joined)
-			return;
-		auto const chainage{Atend ? points.back().chainage : points.front().chainage};
-		auto const departure{elevation(Line, chainage) - (Atend ? Context.end_elevation : Context.start_elevation)};
-		if (std::abs(departure) > norms.fixed_tolerance)
-			add(false, Atend ? static_cast<int>(points.size()) - 1 : 0, chainage, format(Atend ? STR_C("The end of the grade line is %.3f m off the adjoining track") : STR_C("The start of the grade line is %.3f m off the adjoining track"), departure));
-		auto const slope{grade(Line, chainage)};
-		auto const change{std::abs(slope - (Atend ? Context.end_grade : Context.start_grade)) * 1000.0};
-		if (change > norms.curve_threshold + 1e-6)
-			add(false, Atend ? static_cast<int>(points.size()) - 1 : 0, chainage, format(Atend ? STR_C("Change of grade %.2f per mille against the adjoining track at the end") : STR_C("Change of grade %.2f per mille against the adjoining track at the start"), change));
-	};
-	ends(false);
-	ends(true);
-	std::stable_sort(result.begin(), result.end(), [](issue const &A, issue const &B) { return A.error && false == B.error; });
-	return result;
 }
 
-line recognize(std::vector<double> const &Chainages, std::vector<double> const &Elevations, std::vector<double> const &Grades, recognition const &Options)
+void Checker::joinedEnd(bool const Atend)
 {
-	line result;
-	auto const count{std::min({Chainages.size(), Elevations.size(), Grades.size()})};
-	if (count < 2)
-		return result;
+	auto const &points{design.points};
+	auto const &norms{design.norms};
+	auto const joined{Atend ? facts.end_joined : facts.start_joined};
+	if (false == joined)
+		return;
+	auto const chainage{Atend ? points.back().chainage : points.front().chainage};
+	auto const departure{elevation(design, chainage) - (Atend ? facts.end_elevation : facts.start_elevation)};
+	if (std::abs(departure) > norms.fixed_tolerance)
+		add(false, Atend ? static_cast<int>(points.size()) - 1 : 0, chainage, format(Atend ? STR_C("The end of the grade line is %.3f m off the adjoining track") : STR_C("The start of the grade line is %.3f m off the adjoining track"), departure));
+	auto const slope{grade(design, chainage)};
+	auto const change{std::abs(slope - (Atend ? facts.end_grade : facts.start_grade)) * 1000.0};
+	if (change > norms.curve_threshold + 1e-6)
+		add(false, Atend ? static_cast<int>(points.size()) - 1 : 0, chainage, format(Atend ? STR_C("Change of grade %.2f per mille against the adjoining track at the end") : STR_C("Change of grade %.2f per mille against the adjoining track at the start"), change));
+}
 
-	struct part
+std::vector<issue> Checker::run()
+{
+	if (design.points.size() < 2)
 	{
-		std::size_t first, last;
-		double slope{0.0}, offset{0.0};
-	};
-	auto const fit = [&](part &Part) {
-		double sx{0.0}, sy{0.0}, sxx{0.0}, sxy{0.0};
-		auto const origin{Chainages[Part.first]};
-		auto const n{static_cast<double>(Part.last - Part.first + 1)};
-		for (auto i = Part.first; i <= Part.last; ++i)
-		{
-			auto const x{Chainages[i] - origin};
-			sx += x;
-			sy += Elevations[i];
-			sxx += x * x;
-			sxy += x * Elevations[i];
-		}
-		auto const denominator{n * sxx - sx * sx};
-		Part.slope = std::abs(denominator) > 1e-12 ? (n * sxy - sx * sy) / denominator : 0.0;
-		Part.offset = (sy - Part.slope * sx) / n - Part.slope * origin;
-	};
+		add(true, -1, 0.0, STR_C("The grade line needs at least the two ends"));
+		return std::move(result);
+	}
+	spacingAndGrades();
 
-	std::vector<part> parts;
+	auto const list{curves(design)};
+	changesOfGrade();
+	curvesOnRoute(list);
+	if (design.norms.element_min > 0.0)
+		constantGrades(list);
+	gradesOverSwitches();
+	fixedPoints();
+	joinedEnd(false);
+	joinedEnd(true);
+	std::stable_sort(result.begin(), result.end(), [](issue const &A, issue const &B) { return A.error && false == B.error; });
+	return std::move(result);
+}
+
+} // namespace
+
+std::vector<issue> check(line const &Line, context const &Context)
+{
+	return Checker{Line, Context}.run();
+}
+
+namespace
+{
+
+// the samples of a track its grade line is read off
+struct TrackSamples
+{
+	std::vector<double> const &chainages;
+	std::vector<double> const &elevations;
+	std::size_t count;
+};
+
+// samples one after another of one grade, with the line through their heights
+struct GradePart
+{
+	std::size_t first;
+	std::size_t last;
+	double slope{0.0};
+	double offset{0.0};
+};
+
+void fitPart(TrackSamples const &Track, GradePart &Part)
+{
+	auto const &chainages{Track.chainages};
+	auto const &elevations{Track.elevations};
+	double sx{0.0};
+	double sy{0.0};
+	double sxx{0.0};
+	double sxy{0.0};
+	auto const origin{chainages[Part.first]};
+	auto const n{static_cast<double>(Part.last - Part.first + 1)};
+	for (auto i = Part.first; i <= Part.last; ++i)
+	{
+		auto const x{chainages[i] - origin};
+		sx += x;
+		sy += elevations[i];
+		sxx += x * x;
+		sxy += x * elevations[i];
+	}
+	auto const denominator{n * sxx - sx * sx};
+	Part.slope = std::abs(denominator) > 1e-12 ? (n * sxy - sx * sy) / denominator : 0.0;
+	Part.offset = (sy - Part.slope * sx) / n - Part.slope * origin;
+}
+
+// the stretches of the track whose grades keep within the tolerance, none shorter than the least length
+std::vector<GradePart> gradeParts(TrackSamples const &Track, std::vector<double> const &Grades, recognition const &Options)
+{
+	auto const &chainages{Track.chainages};
+	auto const count{Track.count};
+	std::vector<GradePart> parts;
 	for (std::size_t i = 0; i < count;)
 	{
 		auto j{i};
-		auto low{Grades[i]}, high{Grades[i]};
+		auto low{Grades[i]};
+		auto high{Grades[i]};
 		while (j + 1 < count && std::max(high, Grades[j + 1]) - std::min(low, Grades[j + 1]) <= Options.grade_tolerance)
 		{
 			++j;
 			low = std::min(low, Grades[j]);
 			high = std::max(high, Grades[j]);
 		}
-		if (Chainages[j] - Chainages[i] >= Options.minimum_length)
+		if (chainages[j] - chainages[i] >= Options.minimum_length)
 		{
-			part p{i, j};
-			fit(p);
+			GradePart p{i, j};
+			fitPart(Track, p);
 			parts.push_back(p);
 			i = j + 1;
 		}
 		else
 			++i;
 	}
-	auto const apart = [&](part const &A, part const &B, double const Chainage) { return std::abs((A.slope - B.slope) * Chainage + A.offset - B.offset); };
-	for (std::size_t i = 0; i + 1 < parts.size();)
+	return parts;
+}
+
+double apart(GradePart const &A, GradePart const &B, double const Chainage)
+{
+	return std::abs((A.slope - B.slope) * Chainage + A.offset - B.offset);
+}
+
+// two parts one after another of one grade, their lines meeting between them, are one part
+void mergeParts(TrackSamples const &Track, std::vector<GradePart> &Parts, recognition const &Options)
+{
+	auto const &chainages{Track.chainages};
+	for (std::size_t i = 0; i + 1 < Parts.size();)
 	{
-		if (std::abs(parts[i].slope - parts[i + 1].slope) < Options.grade_tolerance * 0.5 && apart(parts[i], parts[i + 1], (Chainages[parts[i].last] + Chainages[parts[i + 1].first]) * 0.5) <= Options.step)
+		if (std::abs(Parts[i].slope - Parts[i + 1].slope) < Options.grade_tolerance * 0.5 && apart(Parts[i], Parts[i + 1], (chainages[Parts[i].last] + chainages[Parts[i + 1].first]) * 0.5) <= Options.step)
 		{
-			parts[i].last = parts[i + 1].last;
-			fit(parts[i]);
-			parts.erase(parts.begin() + i + 1);
+			Parts[i].last = Parts[i + 1].last;
+			fitPart(Track, Parts[i]);
+			Parts.erase(Parts.begin() + i + 1);
 		}
 		else
 			++i;
 	}
+}
 
-	result.points.push_back({Chainages.front(), Elevations.front(), 0.0});
-	for (std::size_t i = 0; i + 1 < parts.size(); ++i)
+// the point where the grades of two parts one after another meet
+void addPointBetween(line &Result, TrackSamples const &Track, GradePart const &A, GradePart const &B, recognition const &Options)
+{
+	auto const &chainages{Track.chainages};
+	auto const from{chainages[A.last]};
+	auto const to{chainages[B.first]};
+	auto const change{B.slope - A.slope};
+	auto chainage{std::abs(change) > 1e-9 ? (A.offset - B.offset) / change : (from + to) * 0.5};
+	chainage = std::clamp(chainage, from, std::max(from, to));
+	// the grades don't meet between the parts, as at a stretch lifted with the grade it had: a break where each ends
+	if (apart(A, B, chainage) > Options.step)
 	{
-		auto const &a{parts[i]};
-		auto const &b{parts[i + 1]};
-		auto const from{Chainages[a.last]};
-		auto const to{Chainages[b.first]};
-		auto const change{b.slope - a.slope};
-		auto chainage{std::abs(change) > 1e-9 ? (a.offset - b.offset) / change : (from + to) * 0.5};
-		chainage = std::clamp(chainage, from, std::max(from, to));
-		// the grades don't meet between the parts, as at a stretch lifted with the grade it had: a break where each ends
-		if (apart(a, b, chainage) > Options.step)
-		{
-			for (auto const &[at, slope, offset] : {std::tuple{from, a.slope, a.offset}, std::tuple{to, b.slope, b.offset}})
-				if (at - result.points.back().chainage >= 0.5)
-				{
-					pvi point;
-					point.automatic = false;
-					point.chainage = at;
-					point.elevation = slope * at + offset;
-					result.points.push_back(point);
-				}
-			continue;
-		}
-		pvi point;
-		point.automatic = false;
-		point.chainage = chainage;
-		point.elevation = a.slope * chainage + a.offset;
-		auto const gap{to - from};
-		if (gap >= Options.sharp_gap && std::abs(change) > 1e-9)
-			point.radius = std::round(gap / std::abs(change));
-		if (point.chainage - result.points.back().chainage >= 0.5)
-			result.points.push_back(point);
+		for (auto const &[at, slope, offset] : {std::tuple{from, A.slope, A.offset}, std::tuple{to, B.slope, B.offset}})
+			if (at - Result.points.back().chainage >= 0.5)
+			{
+				pvi point;
+				point.automatic = false;
+				point.chainage = at;
+				point.elevation = slope * at + offset;
+				Result.points.push_back(point);
+			}
+		return;
 	}
-	if (Chainages[count - 1] - result.points.back().chainage < 0.5 && result.points.size() > 1)
-		result.points.pop_back();
-	result.points.push_back({Chainages[count - 1], Elevations[count - 1], 0.0});
+	pvi point;
+	point.automatic = false;
+	point.chainage = chainage;
+	point.elevation = A.slope * chainage + A.offset;
+	auto const gap{to - from};
+	if (gap >= Options.sharp_gap && std::abs(change) > 1e-9)
+		point.radius = std::round(gap / std::abs(change));
+	if (point.chainage - Result.points.back().chainage >= 0.5)
+		Result.points.push_back(point);
+}
 
-	// the gap between constant grades is shorter than the curve, the sagitta gives the radius
-	for (std::size_t i = 1; i + 1 < result.points.size(); ++i)
+// the gap between constant grades is shorter than the curve, the sagitta gives the radius
+void radiiBySagitta(line &Result, TrackSamples const &Track)
+{
+	auto const &chainages{Track.chainages};
+	auto const &elevations{Track.elevations};
+	auto const count{Track.count};
+	for (std::size_t i = 1; i + 1 < Result.points.size(); ++i)
 	{
-		auto &point{result.points[i]};
+		auto &point{Result.points[i]};
 		if (point.radius <= 0.0)
 			continue;
-		auto const next{std::lower_bound(Chainages.begin(), Chainages.begin() + count, point.chainage)};
-		if (next == Chainages.begin() || next == Chainages.begin() + count)
+		auto const next{std::lower_bound(chainages.begin(), chainages.begin() + count, point.chainage)};
+		if (next == chainages.begin() || next == chainages.begin() + count)
 			continue;
-		auto const index{static_cast<std::size_t>(std::distance(Chainages.begin(), next))};
-		auto const run{Chainages[index] - Chainages[index - 1]};
-		auto const measured{run > 1e-9 ? Elevations[index - 1] + (Elevations[index] - Elevations[index - 1]) * (point.chainage - Chainages[index - 1]) / run : Elevations[index]};
-		auto radius{radius_for_sagitta(result, i, measured - point.elevation)};
+		auto const index{static_cast<std::size_t>(std::distance(chainages.begin(), next))};
+		auto const run{chainages[index] - chainages[index - 1]};
+		auto const measured{run > 1e-9 ? elevations[index - 1] + (elevations[index] - elevations[index - 1]) * (point.chainage - chainages[index - 1]) / run : elevations[index]};
+		auto radius{radius_for_sagitta(Result, i, measured - point.elevation)};
 		// of a change of grade too small to tell its curve by, the sagitta is the millimetres of the track: the curve is no longer
 		// than half the grades on either side of it, off the curves beside and the ends
 		auto room{std::numeric_limits<double>::max()};
-		if (auto const change{std::abs(grade_after(result, i) - grade_after(result, i - 1))}; change > 1e-9)
-			room = std::min(point.chainage - result.points[i - 1].chainage, result.points[i + 1].chainage - point.chainage) / change;
+		if (auto const change{std::abs(grade_after(Result, i) - grade_after(Result, i - 1))}; change > 1e-9)
+			room = std::min(point.chainage - Result.points[i - 1].chainage, Result.points[i + 1].chainage - point.chainage) / change;
 		if (radius > room)
 			point.radius = std::floor(room);
 		else if (radius > 0.0)
 			point.radius = std::round(radius);
 	}
-	if (Options.detail <= 0.0)
-		return result;
-	std::vector<char> off(count, 0);
-	for (std::size_t i = 0; i < count; ++i)
-		off[i] = std::abs(elevation(result, Chainages[i]) - Elevations[i]) > Options.detail ? 1 : 0;
+}
+
+// the samples which the line read departs from by more than Detail
+std::vector<char> departing(line const &Result, TrackSamples const &Track, double const Detail)
+{
+	std::vector<char> off(Track.count, 0);
+	for (std::size_t i = 0; i < Track.count; ++i)
+		off[i] = std::abs(elevation(Result, Track.chainages[i]) - Track.elevations[i]) > Detail ? 1 : 0;
+	return off;
+}
+
+// of the samples from First to Last those which a line through the others kept would leave by more than half of Detail: the one
+// farthest from the chord of the two ends, and so on on either side of it
+std::vector<char> bendsKept(TrackSamples const &Track, std::size_t const First, std::size_t const Last, double const Detail)
+{
+	auto const &chainages{Track.chainages};
+	auto const &elevations{Track.elevations};
+	std::vector<char> keep(Track.count, 0);
+	keep[First] = 1;
+	keep[Last] = 1;
+	std::vector<std::pair<std::size_t, std::size_t>> stack{{First, Last}};
+	while (false == stack.empty())
+	{
+		auto const [a, b]{stack.back()};
+		stack.pop_back();
+		if (b <= a + 1)
+			continue;
+		auto const run{std::max(1e-9, chainages[b] - chainages[a])};
+		double worst{0.0};
+		std::size_t index{a};
+		for (auto k = a + 1; k < b; ++k)
+		{
+			auto const departure{std::abs(elevations[k] - (elevations[a] + (elevations[b] - elevations[a]) * (chainages[k] - chainages[a]) / run))};
+			if (departure > worst)
+			{
+				worst = departure;
+				index = k;
+			}
+		}
+		if (worst > Detail * 0.5)
+		{
+			keep[index] = 1;
+			stack.emplace_back(a, index);
+			stack.emplace_back(index, b);
+		}
+	}
+	return keep;
+}
+
+// the points of the line read between the samples First and Last go, the samples kept of them are bends to come
+void takeBends(line &Result, TrackSamples const &Track, std::size_t const First, std::size_t const Last, double const Detail, std::vector<pvi> &Bends)
+{
+	auto const &chainages{Track.chainages};
+	auto const &elevations{Track.elevations};
+	auto const count{Track.count};
+	auto const keep{bendsKept(Track, First, Last, Detail)};
+	auto const low{chainages[First]};
+	auto const high{chainages[Last]};
+	Result.points.erase(std::remove_if(Result.points.begin() + 1, Result.points.end() - 1, [&](pvi const &Point) { return Point.chainage >= low - 0.5 && Point.chainage <= high + 0.5; }), Result.points.end() - 1);
+	for (auto k = First; k <= Last; ++k)
+		if (keep[k] != 0 && k > 0 && k + 1 < count)
+		{
+			pvi point;
+			point.automatic = false;
+			point.chainage = chainages[k];
+			point.elevation = elevations[k];
+			Bends.push_back(point);
+		}
+}
+
+// the bends put into the line read, none nearer than 0.5 m to the one before it
+void insertBends(line &Result, std::vector<pvi> const &Bends)
+{
+	Result.points.insert(Result.points.end() - 1, Bends.begin(), Bends.end());
+	std::sort(Result.points.begin(), Result.points.end(), [](pvi const &Left, pvi const &Right) { return Left.chainage < Right.chainage; });
+	std::vector<pvi> points;
+	for (auto const &point : Result.points)
+		if (points.empty() || point.chainage - points.back().chainage >= 0.5 || &point == &Result.points.back())
+		{
+			if (false == points.empty() && point.chainage - points.back().chainage < 0.5)
+				points.pop_back();
+			points.push_back(point);
+		}
+	Result.points = std::move(points);
+}
+
+// where the line read departs from the track by more than Detail, the bends of the track itself
+void addBends(line &Result, TrackSamples const &Track, double const Detail)
+{
+	auto const count{Track.count};
+	auto const off{departing(Result, Track, Detail)};
 	std::vector<pvi> bends;
 	for (std::size_t i = 0; i < count;)
 	{
@@ -468,76 +684,105 @@ line recognize(std::vector<double> const &Chainages, std::vector<double> const &
 		while (i < count && off[i] != 0)
 			++i;
 		auto const last{std::min(i, count - 1)};
-		std::vector<char> keep(count, 0);
-		keep[first] = keep[last] = 1;
-		std::vector<std::pair<std::size_t, std::size_t>> stack{{first, last}};
-		while (false == stack.empty())
-		{
-			auto const [a, b]{stack.back()};
-			stack.pop_back();
-			if (b <= a + 1)
-				continue;
-			auto const run{std::max(1e-9, Chainages[b] - Chainages[a])};
-			double worst{0.0};
-			std::size_t index{a};
-			for (auto k = a + 1; k < b; ++k)
-			{
-				auto const departure{std::abs(Elevations[k] - (Elevations[a] + (Elevations[b] - Elevations[a]) * (Chainages[k] - Chainages[a]) / run))};
-				if (departure > worst)
-				{
-					worst = departure;
-					index = k;
-				}
-			}
-			if (worst > Options.detail * 0.5)
-			{
-				keep[index] = 1;
-				stack.push_back({a, index});
-				stack.push_back({index, b});
-			}
-		}
-		auto const low{Chainages[first]}, high{Chainages[last]};
-		result.points.erase(std::remove_if(result.points.begin() + 1, result.points.end() - 1, [&](pvi const &Point) { return Point.chainage >= low - 0.5 && Point.chainage <= high + 0.5; }), result.points.end() - 1);
-		for (auto k = first; k <= last; ++k)
-			if (keep[k] != 0 && k > 0 && k + 1 < count)
-			{
-				pvi point;
-				point.automatic = false;
-				point.chainage = Chainages[k];
-				point.elevation = Elevations[k];
-				bends.push_back(point);
-			}
+		takeBends(Result, Track, first, last, Detail, bends);
 	}
 	if (bends.empty())
+		return;
+	insertBends(Result, bends);
+}
+
+} // namespace
+
+line recognize(std::vector<double> const &Chainages, std::vector<double> const &Elevations, std::vector<double> const &Grades, recognition const &Options)
+{
+	line result;
+	auto const count{std::min({Chainages.size(), Elevations.size(), Grades.size()})};
+	if (count < 2)
 		return result;
-	result.points.insert(result.points.end() - 1, bends.begin(), bends.end());
-	std::sort(result.points.begin(), result.points.end(), [](pvi const &Left, pvi const &Right) { return Left.chainage < Right.chainage; });
-	std::vector<pvi> points;
-	for (auto const &point : result.points)
-		if (points.empty() || point.chainage - points.back().chainage >= 0.5 || &point == &result.points.back())
-		{
-			if (false == points.empty() && point.chainage - points.back().chainage < 0.5)
-				points.pop_back();
-			points.push_back(point);
-		}
-	result.points = std::move(points);
+
+	TrackSamples const track{Chainages, Elevations, count};
+	auto parts{gradeParts(track, Grades, Options)};
+	mergeParts(track, parts, Options);
+
+	result.points.push_back({Chainages.front(), Elevations.front(), 0.0});
+	for (std::size_t i = 0; i + 1 < parts.size(); ++i)
+		addPointBetween(result, track, parts[i], parts[i + 1], Options);
+	if (Chainages[count - 1] - result.points.back().chainage < 0.5 && result.points.size() > 1)
+		result.points.pop_back();
+	result.points.push_back({Chainages[count - 1], Elevations[count - 1], 0.0});
+
+	radiiBySagitta(result, track);
+	if (Options.detail <= 0.0)
+		return result;
+	addBends(result, track, Options.detail);
 	return result;
 }
 
-std::vector<hump> humps(std::vector<double> const &Chainages, std::vector<double> const &Ground, context const &Context, double const Tolerance, std::vector<double> const &Tolerances)
+namespace
 {
-	std::vector<hump> result;
-	auto const count{std::min(Chainages.size(), Ground.size())};
-	if (count < 2)
-		return result;
+
+// the humps of the ground, looked for crest by crest
+class HumpSearch
+{
+  public:
+	// Count: of the samples, at least two
+	HumpSearch(std::vector<double> const &Chainages, std::vector<double> const &Ground, std::size_t const Count, context const &Context, double const Tolerance, std::vector<double> const &Tolerances);
+	std::vector<hump> all() const;
+
+  private:
 	// the ground every few metres, the mean of the model about each, past its noise
-	double constexpr spacing{5.0};
-	auto const origin{Chainages.front()};
-	auto const end{Chainages[count - 1]};
-	auto const cells{static_cast<std::ptrdiff_t>(std::lround((end - origin) / spacing)) + 1};
-	std::vector<double> level(cells, 0.0);
+	static double constexpr spacing{5.0};
+	// the crest is the highest of the ground about it, the feet where the ground has fallen nearly as far as it falls within
+	// the reach: some metres lower than the crest, not as many as of a hill or a bridge
+	static double constexpr around{60.0}; // m
+	static double constexpr farthest{300.0}; // m
+	static double constexpr lowest{1.0}; // m
+	static double constexpr highest{6.0}; // m
+	// the grades just past the rounding of the crest fall away from it both ways, one of them more steeply than lines and
+	// stations are laid, the two together a change of grade over some 50 m which no curve of 1250 m or more makes
+	static double constexpr inner{10.0}; // m
+	static double constexpr outer{40.0}; // m
+	static double constexpr falling{5.0}; // per mille
+	static double constexpr steep{25.0}; // per mille
+	static double constexpr sharp{40.0}; // per mille
+	// nowhere about the crest as steep as the banks of a bridge, the walls of a cutting
+	static double constexpr wall{80.0}; // per mille
+	// no switch on the crest; past it the fan, switches of their own length, not the shared timbers of the ones beside
+	static double constexpr clear{15.0}; // m
+	static double constexpr fan{150.0}; // m
+	static double constexpr body{15.0}; // m
+	static std::size_t constexpr fanning{2};
+
+	// the grades the ground falls away from a crest with, and whether the fan lies past it
+	struct Sides
+	{
+		double grades{0.0};
+		double steepest{0.0};
+		bool fanned{false};
+	};
+
+	static std::ptrdiff_t cellsOf(double const Distance) { return static_cast<std::ptrdiff_t>(std::lround(Distance / spacing)); }
+	double at(std::ptrdiff_t const K) const { return K >= 0 && K < cells ? level[K] : std::numeric_limits<double>::quiet_NaN(); }
+	bool higherAround(std::ptrdiff_t const C, double const Top) const;
+	bool switchBy(double const Crest) const;
+	std::ptrdiff_t footOf(std::ptrdiff_t const C, int const Side, double const Top, double const Low) const;
+	bool wallBy(std::ptrdiff_t const C, int const Side) const;
+	std::size_t switchesPast(double const Crest, int const Side) const;
+	bool fallsAway(std::ptrdiff_t const C, int const Side, double const Top, hump &Found, Sides &Both) const;
+	std::optional<hump> crestOf(std::ptrdiff_t const C) const;
+
+	context const &facts;
+	double origin;
+	double end;
+	std::ptrdiff_t cells;
+	std::vector<double> level;
+};
+
+HumpSearch::HumpSearch(std::vector<double> const &Chainages, std::vector<double> const &Ground, std::size_t const Count, context const &Context, double const Tolerance, std::vector<double> const &Tolerances)
+	: facts{Context}, origin{Chainages.front()}, end{Chainages[Count - 1]}, cells{static_cast<std::ptrdiff_t>(std::lround((end - origin) / spacing)) + 1}, level(cells, 0.0)
+{
 	std::vector<int> taken(cells, 0);
-	for (std::size_t i = 0; i < count; ++i)
+	for (std::size_t i = 0; i < Count; ++i)
 	{
 		if (false == std::isfinite(Ground[i]) || (i < Tolerances.size() && Tolerances[i] > 0.0 && Tolerances[i] < Tolerance))
 			continue;
@@ -547,140 +792,159 @@ std::vector<hump> humps(std::vector<double> const &Chainages, std::vector<double
 	}
 	for (std::ptrdiff_t k = 0; k < cells; ++k)
 		level[k] = taken[k] > 0 ? level[k] / taken[k] : std::numeric_limits<double>::quiet_NaN();
-	auto const at = [&](std::ptrdiff_t const K) { return K >= 0 && K < cells ? level[K] : std::numeric_limits<double>::quiet_NaN(); };
-	auto const cells_of = [](double const Distance) { return static_cast<std::ptrdiff_t>(std::lround(Distance / spacing)); };
-	// the crest is the highest of the ground about it, the feet where the ground has fallen nearly as far as it falls within
-	// the reach: some metres lower than the crest, not as many as of a hill or a bridge
-	double constexpr around{60.0}; // m
-	double constexpr farthest{300.0}; // m
-	double constexpr lowest{1.0}; // m
-	double constexpr highest{6.0}; // m
-	// the grades just past the rounding of the crest fall away from it both ways, one of them more steeply than lines and
-	// stations are laid, the two together a change of grade over some 50 m which no curve of 1250 m or more makes
-	double constexpr inner{10.0}; // m
-	double constexpr outer{40.0}; // m
-	double constexpr falling{5.0}; // per mille
-	double constexpr steep{25.0}; // per mille
-	double constexpr sharp{40.0}; // per mille
-	// nowhere about the crest as steep as the banks of a bridge, the walls of a cutting
-	double constexpr wall{80.0}; // per mille
-	// no switch on the crest; past it the fan, switches of their own length, not the shared timbers of the ones beside
-	double constexpr clear{15.0}; // m
-	double constexpr fan{150.0}; // m
-	double constexpr body{15.0}; // m
-	std::size_t constexpr fanning{2};
-	auto const crest_of = [&](std::ptrdiff_t const C) -> std::optional<hump> {
-		auto const top{at(C)};
-		if (false == std::isfinite(top))
-			return std::nullopt;
-		for (auto k = C - cells_of(around); k <= C + cells_of(around); ++k)
-			if (auto const other{at(k)}; std::isfinite(other) && (other > top || (other == top && k < C)))
-				return std::nullopt;
-		hump found;
-		found.crest = origin + spacing * static_cast<double>(C);
-		for (auto const &zone : Context.switches)
-			if (zone.from < found.crest + clear && zone.to > found.crest - clear)
-				return std::nullopt;
-		double grades{0.0};
-		double steepest{0.0};
-		bool fanned{false};
-		for (int const side : {-1, 1})
+}
+
+bool HumpSearch::higherAround(std::ptrdiff_t const C, double const Top) const
+{
+	for (auto k = C - cellsOf(around); k <= C + cellsOf(around); ++k)
+		if (auto const other{at(k)}; std::isfinite(other) && (other > Top || (other == Top && k < C)))
+			return true;
+	return false;
+}
+
+bool HumpSearch::switchBy(double const Crest) const
+{
+	return std::ranges::any_of(facts.switches, [&](context::zone const &Zone) { return Zone.from < Crest + clear && Zone.to > Crest - clear; });
+}
+
+// how many cells from the crest its foot lies on the side
+std::ptrdiff_t HumpSearch::footOf(std::ptrdiff_t const C, int const Side, double const Top, double const Low) const
+{
+	auto const reach{cellsOf(farthest)};
+	for (std::ptrdiff_t d = 1; d <= reach; ++d)
+		if (auto const height{at(C + Side * d)}; std::isfinite(height) && Top - height >= 0.9 * (Top - Low))
+			return d;
+	return reach;
+}
+
+bool HumpSearch::wallBy(std::ptrdiff_t const C, int const Side) const
+{
+	for (std::ptrdiff_t d = 0; d + 2 <= cellsOf(around); ++d)
+	{
+		auto const a{at(C + Side * d)};
+		auto const b{at(C + Side * (d + 2))};
+		if (std::isfinite(a) && std::isfinite(b) && std::abs(a - b) / (2.0 * spacing) * 1000.0 > wall)
+			return true;
+	}
+	return false;
+}
+
+std::size_t HumpSearch::switchesPast(double const Crest, int const Side) const
+{
+	std::size_t past{0};
+	for (auto const &zone : facts.switches)
+		if (auto const distance{Side > 0 ? zone.from - Crest : Crest - zone.to}; zone.to - zone.from >= body && distance >= clear && distance <= fan)
+			++past;
+	return past;
+}
+
+// the ground on the side of the crest falls away from it as of a hump; Found takes its foot there, Both the grade
+bool HumpSearch::fallsAway(std::ptrdiff_t const C, int const Side, double const Top, hump &Found, Sides &Both) const
+{
+	auto low{Top};
+	std::ptrdiff_t seen{0};
+	auto const reach{cellsOf(farthest)};
+	for (std::ptrdiff_t d = 1; d <= reach; ++d)
+		if (auto const height{at(C + Side * d)}; std::isfinite(height))
 		{
-			auto low{top};
-			std::ptrdiff_t seen{0};
-			auto const reach{cells_of(farthest)};
-			for (std::ptrdiff_t d = 1; d <= reach; ++d)
-				if (auto const height{at(C + side * d)}; std::isfinite(height))
-				{
-					low = std::min(low, height);
-					++seen;
-				}
-			if (seen < cells_of(around) || top - low < lowest || top - low > highest)
-				return std::nullopt;
-			found.height = std::max(found.height, top - low);
-			auto foot{reach};
-			for (std::ptrdiff_t d = 1; d <= reach; ++d)
-				if (auto const height{at(C + side * d)}; std::isfinite(height) && top - height >= 0.9 * (top - low))
-				{
-					foot = d;
-					break;
-				}
-			// and on past the foot as far as the curve into the grade beyond
-			(side < 0 ? found.from : found.to) = std::clamp(found.crest + side * spacing * static_cast<double>(foot + cells_of(25.0)), origin, end);
-			auto const off{at(C + side * cells_of(inner))};
-			auto const on{at(C + side * cells_of(outer))};
-			if (false == std::isfinite(off) || false == std::isfinite(on))
-				return std::nullopt;
-			auto const grade{(off - on) / (outer - inner) * 1000.0};
-			if (grade < falling)
-				return std::nullopt;
-			grades += grade;
-			steepest = std::max(steepest, grade);
-			for (std::ptrdiff_t d = 0; d + 2 <= cells_of(around); ++d)
-				if (auto const a{at(C + side * d)}, b{at(C + side * (d + 2))}; std::isfinite(a) && std::isfinite(b) && std::abs(a - b) / (2.0 * spacing) * 1000.0 > wall)
-					return std::nullopt;
-			std::size_t past{0};
-			for (auto const &zone : Context.switches)
-				if (auto const distance{side > 0 ? zone.from - found.crest : found.crest - zone.to}; zone.to - zone.from >= body && distance >= clear && distance <= fan)
-					++past;
-			fanned = fanned || past >= fanning;
+			low = std::min(low, height);
+			++seen;
 		}
-		if (steepest < steep || grades < sharp || false == fanned)
+	if (seen < cellsOf(around) || Top - low < lowest || Top - low > highest)
+		return false;
+	Found.height = std::max(Found.height, Top - low);
+	auto const foot{footOf(C, Side, Top, low)};
+	// and on past the foot as far as the curve into the grade beyond
+	(Side < 0 ? Found.from : Found.to) = std::clamp(Found.crest + Side * spacing * static_cast<double>(foot + cellsOf(25.0)), origin, end);
+	auto const off{at(C + Side * cellsOf(inner))};
+	auto const on{at(C + Side * cellsOf(outer))};
+	if (false == std::isfinite(off) || false == std::isfinite(on))
+		return false;
+	auto const slope{(off - on) / (outer - inner) * 1000.0};
+	if (slope < falling)
+		return false;
+	Both.grades += slope;
+	Both.steepest = std::max(Both.steepest, slope);
+	if (wallBy(C, Side))
+		return false;
+	Both.fanned = Both.fanned || switchesPast(Found.crest, Side) >= fanning;
+	return true;
+}
+
+std::optional<hump> HumpSearch::crestOf(std::ptrdiff_t const C) const
+{
+	auto const top{at(C)};
+	if (false == std::isfinite(top))
+		return std::nullopt;
+	if (higherAround(C, top))
+		return std::nullopt;
+	hump found;
+	found.crest = origin + spacing * static_cast<double>(C);
+	if (switchBy(found.crest))
+		return std::nullopt;
+	Sides both;
+	for (int const side : {-1, 1})
+		if (false == fallsAway(C, side, top, found, both))
 			return std::nullopt;
-		return found;
-	};
+	if (both.steepest < steep || both.grades < sharp || false == both.fanned)
+		return std::nullopt;
+	return found;
+}
+
+std::vector<hump> HumpSearch::all() const
+{
+	std::vector<hump> result;
 	for (std::ptrdiff_t c = 0; c < cells; ++c)
-		if (auto const found{crest_of(c)}; found && (result.empty() || found->crest > result.back().to))
+		if (auto const found{crestOf(c)}; found && (result.empty() || found->crest > result.back().to))
 			result.push_back(*found);
 	return result;
 }
 
-line fit_ground(std::vector<double> const &Chainages, std::vector<double> const &Ground, context const &Context, line const &Settings, ground_fit const &Options, std::vector<double> const &Tolerances,
-                std::vector<double> const &Reaches)
-{
-	line result;
-	result.speed = Settings.speed;
-	result.norms = Settings.norms;
-	result.join_start = Settings.join_start;
-	result.join_end = Settings.join_end;
-	auto const count{std::min(Chainages.size(), Ground.size())};
-	if (count < 2 || std::none_of(Ground.begin(), Ground.begin() + count, [](double const Height) { return std::isfinite(Height); }))
-		return result;
-	auto const origin{Chainages.front()};
-	auto const length{Chainages[count - 1] - origin};
-	if (length < 1.0)
-		return result;
+} // namespace
 
-	// the line is sought on nodes a few metres apart, straight between them: the grade can change only at a node
-	auto const nodes{std::max<std::size_t>(3, static_cast<std::size_t>(std::ceil(length / 5.0)) + 1)};
-	auto const step{length / static_cast<double>(nodes - 1)};
-	std::vector<std::size_t> cell(count);
-	std::vector<double> part(count);
-	for (std::size_t i = 0; i < count; ++i)
-	{
-		auto const at{std::clamp((Chainages[i] - origin) / step, 0.0, static_cast<double>(nodes - 1))};
-		cell[i] = std::min(nodes - 2, static_cast<std::size_t>(at));
-		part[i] = at - static_cast<double>(cell[i]);
-	}
-	auto const node = [&](std::size_t const K) { return origin + step * static_cast<double>(K); };
-	// a change of grade at a node is the curve of the required radius around it. On a hump the least radius is the one of the
-	// hump, though a convex curve over a switch is no sharper than switch_crest
-	auto const required{std::ceil(required_radius(result) / 10.0) * 10.0};
-	auto const on_hump = [&](double const Chainage) { return std::any_of(Options.humps.begin(), Options.humps.end(), [&](hump const &Hump) { return Chainage >= Hump.from && Chainage <= Hump.to; }); };
-	auto const least = [&](double const Chainage) { return Options.hump_radius > 0.0 && on_hump(Chainage) ? std::min(required, std::ceil(Options.hump_radius / 10.0) * 10.0) : required; };
-	auto const on_switch = [&](double const From, double const To) { return std::any_of(Context.switches.begin(), Context.switches.end(), [&](auto const &Zone) { return Zone.to > From && Zone.from < To; }); };
-	auto const sharpest{step / (required * 1.001)};
-	std::vector<double> sag_max(nodes), crest_max(nodes);
-	for (std::size_t k = 0; k < nodes; ++k)
-	{
-		auto const radius{least(node(k))};
-		sag_max[k] = crest_max[k] = step / (radius * 1.001);
-		// a sharper one keeps its curve off the switches
-		if (radius < switch_crest)
-			for (auto const &zone : Context.switches)
-				crest_max[k] = std::min(crest_max[k], std::max(step / (switch_crest * 1.001), 2.0 * std::max(zone.from - node(k), node(k) - zone.to) / (radius * 1.001)));
-	}
-	struct held
+std::vector<hump> humps(std::vector<double> const &Chainages, std::vector<double> const &Ground, context const &Context, double const Tolerance, std::vector<double> const &Tolerances)
+{
+	auto const count{std::min(Chainages.size(), Ground.size())};
+	if (count < 2)
+		return {};
+	return HumpSearch{Chainages, Ground, count, Context, Tolerance, Tolerances}.all();
+}
+
+namespace
+{
+
+// what fit_ground was given
+struct FitGiven
+{
+	std::vector<double> const &chainages;
+	std::vector<double> const &ground;
+	context const &facts;
+	line const &settings;
+	ground_fit const &options;
+	std::vector<double> const &tolerances;
+	std::vector<double> const &reaches;
+};
+
+// the grade line laid onto the ground: the line sought on its nodes, then the design which keeps to it
+class GroundFit
+{
+  public:
+	// Unset: the line with its settings and no points yet; Count: of the samples; Length: of their chainages, a metre at least
+	GroundFit(FitGiven const &Given, line const &Unset, std::size_t const Count, double const Length);
+	line run();
+
+  private:
+	// what has to hold, the heights of the joined ends, holds before the grades of the ends, and these before the limits of the
+	// norms. A yielding bound counts as much as a kilometre of the ground off as far, and gives
+	// way to the norms
+	static double constexpr stiff{1e11};
+	static double constexpr firm{1e9};
+	static double constexpr leaning{1e3};
+	// the steepness of the ground over a few metres, past the noise of the model
+	static double constexpr chord{5.0};
+
+	// a height the line keeps between, on the nodes
+	struct Held
 	{
 		std::size_t cell;
 		double part;
@@ -688,16 +952,202 @@ line fit_ground(std::vector<double> const &Chainages, std::vector<double> const 
 		double high;
 		bool yielding;
 	};
-	std::vector<held> bounds;
-	for (auto const &bound : Options.bounds)
+	using TermList = std::initializer_list<std::pair<std::size_t, double>>;
+	// the band of the curvature of the cost factored as L D L^T, with two diagonals below the main one
+	struct Factors
+	{
+		std::vector<double> d;
+		std::vector<double> l1;
+		std::vector<double> l2;
+	};
+	// samples one after another whose ground parted from the line the same way
+	struct PartedRun
+	{
+		std::vector<std::size_t> samples;
+		std::size_t back{0};
+		int side{0};
+		double farthest{0.0};
+		double steepest{0.0};
+	};
+	// the ground parted from the line from a loose end of it on
+	struct LooseStretch
+	{
+		std::vector<std::size_t> samples;
+		std::size_t behind{0};
+		int way{0};
+		double most{0.0};
+	};
+	// of the points of a design the bends of the line they stand for
+	struct Bends
+	{
+		std::vector<double> rooms{0.0};
+		std::vector<double> lengths{0.0};
+		// the first node of the bend of each point and the one past its last
+		std::vector<std::pair<std::size_t, std::size_t>> runs{{0, 0}};
+	};
+
+	double node(std::size_t const K) const { return origin + step * static_cast<double>(K); }
+	bool onHump(double const Chainage) const;
+	double least(double const Chainage) const;
+	bool onSwitch(double const From, double const To) const;
+	void limitBends();
+	void holdHeights();
+	double told(std::size_t const I) const;
+	double own(std::size_t const I) const { return followed[I] > 0.0 ? closeTo : told(I); }
+	double reach(std::size_t const I) const;
+	void followHumps();
+	void startOnGround();
+
+	void add(TermList const Terms, double const Value, double const Slope, double const Curvature);
+	void square(TermList const Terms, double const Off, double const Weight) { add(Terms, Weight * Off * Off, 2.0 * Weight * Off, 2.0 * Weight); }
+	void costOfGround(std::vector<double> const &Line);
+	void costOfBends(std::vector<double> const &Line);
+	void costOfGrades(std::vector<double> const &Line);
+	void costOfEnds(std::vector<double> const &Line);
+	void costOfHeights(std::vector<double> const &Line);
+	double cost(std::vector<double> const &Line, bool const Derivatives);
+	Factors factored() const;
+	std::vector<double> newton() const;
+	void descend();
+	void solve();
+
+	int partedSide(std::size_t const I, double const Off) const;
+	bool closeRun(PartedRun &Run);
+	void startRun(PartedRun &Run, int const Side, std::size_t const Previous) const;
+	void extendRun(PartedRun &Run, std::size_t const I) const;
+	bool followPartedRuns();
+	bool takeIntoStretch(LooseStretch &Stretch, std::size_t const I, bool const Atend) const;
+	bool followLooseEnd(bool const Atend);
+	void followPartedGround();
+
+	double change(std::size_t const K) const { return (x[K - 1] - 2.0 * x[K] + x[K + 1]) / step; }
+	bool bends(std::size_t const K) const { return std::abs(change(K)) >= significant; }
+	void breakGradesNotTaken();
+	void limitDepartures();
+	double departureOf(line const &Line, double const From, double const To) const;
+	std::size_t layPoint(std::size_t const First, std::set<std::size_t> const &Splits, Bends &Laid);
+	void layPoints(std::set<std::size_t> const &Splits, Bends &Laid);
+	void roundPoint(std::size_t const I, Bends const &Laid);
+	bool splitBends(Bends const &Laid, std::set<std::size_t> &Splits) const;
+	void design();
+
+	std::ptrdiff_t errors(line const &Line) const;
+	void widenCrestsOnSwitches(std::ptrdiff_t &Faults);
+	void breakJoints(std::ptrdiff_t &Faults);
+	std::optional<line> withLooseGrades(std::ptrdiff_t const Faults) const;
+	void addMerged(std::size_t const I, double const From, std::vector<std::pair<double, line>> &Candidates) const;
+	std::vector<std::pair<double, line>> simpler() const;
+	void simplify(std::ptrdiff_t Faults);
+
+	std::vector<double> const &chainages;
+	std::vector<double> const &ground;
+	context const &facts;
+	line const &settings;
+	ground_fit const &options;
+	std::vector<double> const &tolerances;
+	std::vector<double> const &reaches;
+	line result;
+	std::size_t count;
+	double origin;
+	// the line is sought on nodes a few metres apart, straight between them: the grade can change only at a node
+	std::size_t nodes;
+	double step;
+	std::vector<std::size_t> cell;
+	std::vector<double> part;
+	// a change of grade at a node is the curve of the required radius around it. On a hump the least radius is the one of the
+	// hump, though a convex curve over a switch is no sharper than switch_crest
+	double required;
+	double sharpest;
+	double significant;
+	std::vector<double> sagMax;
+	std::vector<double> crestMax;
+	std::vector<Held> bounds;
+	bool startFixed;
+	bool endFixed;
+	// a change of grade costs the price times its size, so the line breaks where the ground keeps away from it long enough to
+	// be worth it. The ground costs the square of its distance over its tolerance; past its reach ever less, up to a bound:
+	// what parts from the line, a bridge, a viaduct, a wall, a track on another level, is gone past rather than followed. The
+	// bends are no sharper than the radius of the norms and the grades no steeper than the limit
+	double tolerance;
+	// the ground the line follows however far it parts, and as closely as asked, where it parted longer than a structure would
+	std::vector<double> followed;
+	double closeTo;
+	double price;
+	double gradeMax;
+	std::vector<double> x;
+	// the cost of a line, with its slope and the band of its curvature when asked. The distance of the ground counts up to
+	// its tolerance times the root of the spread, the size of a change of grade is rounded off within the flat
+	double spread{256.0};
+	double flat;
+	std::vector<double> gradient;
+	std::vector<double> diagonal;
+	std::vector<double> firstBelow;
+	std::vector<double> secondBelow;
+	double total{0.0};
+	bool derivatives{false};
+	// the design keeps within half the tolerance of the line found, the one of the ground agreeing with it
+	std::vector<double> limit;
+};
+
+GroundFit::GroundFit(FitGiven const &Given, line const &Unset, std::size_t const Count, double const Length)
+	: chainages{Given.chainages}, ground{Given.ground}, facts{Given.facts}, settings{Given.settings}, options{Given.options}, tolerances{Given.tolerances}, reaches{Given.reaches}, result{Unset}, count{Count},
+	  origin{Given.chainages.front()}, nodes{std::max<std::size_t>(3, static_cast<std::size_t>(std::ceil(Length / 5.0)) + 1)}, step{Length / static_cast<double>(nodes - 1)}, cell(Count), part(Count),
+	  required{std::ceil(required_radius(result) / 10.0) * 10.0}, sharpest{step / (required * 1.001)}, significant{sharpest * 0.01}, sagMax(nodes), crestMax(nodes),
+	  startFixed{Given.settings.join_start && Given.facts.start_joined}, endFixed{Given.settings.join_end && Given.facts.end_joined}, tolerance{std::max(0.01, Given.options.tolerance)}, followed(Count, 0.0),
+	  closeTo{Given.options.follow_tolerance > 0.0 ? std::max(0.005, Given.options.follow_tolerance) : tolerance}, price{24000.0 * tolerance * tolerance},
+	  gradeMax{(Given.options.grade_max > 0.0 ? Given.options.grade_max : result.norms.grade_max) / 1000.0}, x(nodes), flat{sharpest}, gradient(nodes), diagonal(nodes), firstBelow(nodes), secondBelow(nodes)
+{
+	for (std::size_t i = 0; i < count; ++i)
+	{
+		auto const at{std::clamp((chainages[i] - origin) / step, 0.0, static_cast<double>(nodes - 1))};
+		cell[i] = std::min(nodes - 2, static_cast<std::size_t>(at));
+		part[i] = at - static_cast<double>(cell[i]);
+	}
+	limitBends();
+	holdHeights();
+	followHumps();
+}
+
+bool GroundFit::onHump(double const Chainage) const
+{
+	return std::any_of(options.humps.begin(), options.humps.end(), [&](hump const &Hump) { return Chainage >= Hump.from && Chainage <= Hump.to; });
+}
+
+double GroundFit::least(double const Chainage) const
+{
+	return options.hump_radius > 0.0 && onHump(Chainage) ? std::min(required, std::ceil(options.hump_radius / 10.0) * 10.0) : required;
+}
+
+bool GroundFit::onSwitch(double const From, double const To) const
+{
+	return std::any_of(facts.switches.begin(), facts.switches.end(), [&](auto const &Zone) { return Zone.to > From && Zone.from < To; });
+}
+
+void GroundFit::limitBends()
+{
+	for (std::size_t k = 0; k < nodes; ++k)
+	{
+		auto const radius{least(node(k))};
+		crestMax[k] = step / (radius * 1.001);
+		sagMax[k] = crestMax[k];
+		// a sharper one keeps its curve off the switches
+		if (radius < switch_crest)
+			for (auto const &zone : facts.switches)
+				crestMax[k] = std::min(crestMax[k], std::max(step / (switch_crest * 1.001), 2.0 * std::max(zone.from - node(k), node(k) - zone.to) / (radius * 1.001)));
+	}
+}
+
+void GroundFit::holdHeights()
+{
+	for (auto const &bound : options.bounds)
 	{
 		auto const at{std::clamp((bound.chainage - origin) / step, 0.0, static_cast<double>(nodes - 1))};
-		auto const cell{std::min(nodes - 2, static_cast<std::size_t>(at))};
-		bounds.push_back({cell, at - static_cast<double>(cell), std::min(bound.low, bound.high), std::max(bound.low, bound.high), bound.yielding});
+		auto const within{std::min(nodes - 2, static_cast<std::size_t>(at))};
+		bounds.push_back({within, at - static_cast<double>(within), std::min(bound.low, bound.high), std::max(bound.low, bound.high), bound.yielding});
 	}
 	// the bounds which contradict each other about one place, as of two crossovers into lines fitted apart in height, hold as far
 	// as both can: the line keeps between them. Held both, it would tear itself apart over them
-	std::sort(bounds.begin(), bounds.end(), [](held const &A, held const &B) { return A.cell + A.part < B.cell + B.part; });
+	std::sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return A.cell + A.part < B.cell + B.part; });
 	for (std::size_t first = 0; first < bounds.size();)
 	{
 		auto last{first + 1};
@@ -718,479 +1168,658 @@ line fit_ground(std::vector<double> const &Chainages, std::vector<double> const 
 			}
 		first = last;
 	}
-	bool const start_fixed{Settings.join_start && Context.start_joined};
-	bool const end_fixed{Settings.join_end && Context.end_joined};
+}
 
-	// a change of grade costs the price times its size, so the line breaks where the ground keeps away from it long enough to
-	// be worth it. The ground costs the square of its distance over its tolerance; past its reach ever less, up to a bound:
-	// what parts from the line, a bridge, a viaduct, a wall, a track on another level, is gone past rather than followed. The
-	// bends are no sharper than the radius of the norms and the grades no steeper than the limit
-	auto const tolerance{std::max(0.01, Options.tolerance)};
-	auto const told = [&](std::size_t const I) { return I < Tolerances.size() && Tolerances[I] > 0.0 ? std::max(0.005, Tolerances[I]) : tolerance; };
-	// the ground the line follows however far it parts, and as closely as asked, where it parted longer than a structure would
-	std::vector<double> followed(count, 0.0);
-	auto const close_to{Options.follow_tolerance > 0.0 ? std::max(0.005, Options.follow_tolerance) : tolerance};
-	auto const own = [&](std::size_t const I) { return followed[I] > 0.0 ? close_to : told(I); };
-	auto const reach = [&](std::size_t const I) { return followed[I] > 0.0 ? followed[I] : I < Reaches.size() && Reaches[I] > 0.0 ? std::max(0.005, Reaches[I]) : told(I); };
-	for (auto const &hump : Options.humps)
+double GroundFit::told(std::size_t const I) const
+{
+	return I < tolerances.size() && tolerances[I] > 0.0 ? std::max(0.005, tolerances[I]) : tolerance;
+}
+
+double GroundFit::reach(std::size_t const I) const
+{
+	if (followed[I] > 0.0)
+		return followed[I];
+	if (I < reaches.size() && reaches[I] > 0.0)
+		return std::max(0.005, reaches[I]);
+	return told(I);
+}
+
+void GroundFit::followHumps()
+{
+	for (auto const &hump : options.humps)
 		for (std::size_t i = 0; i < count; ++i)
-			if (std::isfinite(Ground[i]) && told(i) >= tolerance && Chainages[i] >= hump.from && Chainages[i] <= hump.to)
+			if (std::isfinite(ground[i]) && told(i) >= tolerance && chainages[i] >= hump.from && chainages[i] <= hump.to)
 				followed[i] = hump.height + tolerance;
-	auto const price{24000.0 * tolerance * tolerance};
-	auto const grade_max{(Options.grade_max > 0.0 ? Options.grade_max : result.norms.grade_max) / 1000.0};
-	// what has to hold, the heights of the joined ends, holds before the grades of the ends, and these before the limits of the
-	// norms. A yielding bound counts as much as a kilometre of the ground off as far, and gives
-	// way to the norms
-	double constexpr stiff{1e11};
-	double constexpr firm{1e9};
-	double constexpr leaning{1e3};
+}
 
-	std::vector<double> x(nodes);
+void GroundFit::startOnGround()
+{
+	std::size_t i{0};
+	for (std::size_t k = 0; k < nodes; ++k)
 	{
-		std::size_t i{0};
-		for (std::size_t k = 0; k < nodes; ++k)
+		while (i + 1 < count && chainages[i] < node(k))
+			++i;
+		auto j{i};
+		while (j > 0 && false == std::isfinite(ground[j]))
+			--j;
+		while (j + 1 < count && false == std::isfinite(ground[j]))
+			++j;
+		x[k] = ground[j];
+	}
+}
+
+void GroundFit::add(TermList const Terms, double const Value, double const Slope, double const Curvature)
+{
+	total += Value;
+	if (false == derivatives)
+		return;
+	for (auto const &[a, ca] : Terms)
+	{
+		gradient[a] += Slope * ca;
+		for (auto const &[b, cb] : Terms)
 		{
-			while (i + 1 < count && Chainages[i] < node(k))
-				++i;
-			auto j{i};
-			while (j > 0 && false == std::isfinite(Ground[j]))
-				--j;
-			while (j + 1 < count && false == std::isfinite(Ground[j]))
-				++j;
-			x[k] = Ground[j];
+			if (b == a)
+				diagonal[a] += Curvature * ca * cb;
+			else if (b == a + 1)
+				firstBelow[a] += Curvature * ca * cb;
+			else if (b == a + 2)
+				secondBelow[a] += Curvature * ca * cb;
 		}
 	}
-	// the cost of a line, with its slope and the band of its curvature when asked. The distance of the ground counts up to
-	// its tolerance times the root of the spread, the size of a change of grade is rounded off within the flat
-	auto spread{256.0};
-	auto flat{sharpest};
-	std::vector<double> gradient(nodes), diagonal(nodes), first(nodes), second(nodes);
-	auto const cost = [&](std::vector<double> const &Line, bool const Derivatives) {
-		if (Derivatives)
-		{
-			std::fill(gradient.begin(), gradient.end(), 0.0);
-			std::fill(diagonal.begin(), diagonal.end(), 1e-9);
-			std::fill(first.begin(), first.end(), 0.0);
-			std::fill(second.begin(), second.end(), 0.0);
-		}
-		auto total{0.0};
-		auto const add = [&](std::initializer_list<std::pair<std::size_t, double>> Terms, double const Value, double const Slope, double const Curvature) {
-			total += Value;
-			if (false == Derivatives)
-				return;
-			for (auto const &[a, ca] : Terms)
-			{
-				gradient[a] += Slope * ca;
-				for (auto const &[b, cb] : Terms)
-				{
-					if (b == a)
-						diagonal[a] += Curvature * ca * cb;
-					else if (b == a + 1)
-						first[a] += Curvature * ca * cb;
-					else if (b == a + 2)
-						second[a] += Curvature * ca * cb;
-				}
-			}
-		};
-		auto const square = [&](std::initializer_list<std::pair<std::size_t, double>> Terms, double const Off, double const Weight) { add(Terms, Weight * Off * Off, 2.0 * Weight * Off, 2.0 * Weight); };
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			if (false == std::isfinite(Ground[i]))
-				continue;
-			auto const off{Line[cell[i]] * (1.0 - part[i]) + Line[cell[i] + 1] * part[i] - Ground[i]};
-			auto const agreeing{spread * reach(i) * reach(i)};
-			auto const share{agreeing / (agreeing + off * off)};
-			auto const weight{tolerance * tolerance / (own(i) * own(i))};
-			add({{cell[i], 1.0 - part[i]}, {cell[i] + 1, part[i]}}, weight * off * off * share, weight * 2.0 * off * share * share, weight * 2.0 * share * share);
-		}
-		for (std::size_t k = 1; k + 1 < nodes; ++k)
-		{
-			auto const terms = {std::pair{k - 1, 1.0 / step}, std::pair{k, -2.0 / step}, std::pair{k + 1, 1.0 / step}};
-			auto const bend{(Line[k - 1] - 2.0 * Line[k] + Line[k + 1]) / step};
-			auto const root{std::sqrt(bend * bend + flat * flat)};
-			add(terms, price * root, price * bend / root, price * flat * flat / (root * root * root));
-			if (auto const most{bend > 0.0 ? sag_max[k] : crest_max[k]}; std::abs(bend) > most)
-				square(terms, bend - std::copysign(most, bend), firm);
-		}
-		for (std::size_t k = 0; k + 1 < nodes; ++k)
-		{
-			auto const grade{(Line[k + 1] - Line[k]) / step};
-			if (std::abs(grade) > grade_max)
-				square({{k, -1.0 / step}, {k + 1, 1.0 / step}}, grade - std::copysign(grade_max, grade), firm);
-		}
-		if (start_fixed)
-		{
-			square({{0, 1.0}}, Line[0] - Context.start_elevation, stiff);
-			if (Options.hold_grades)
-				square({{0, -1.0 / step}, {1, 1.0 / step}}, (Line[1] - Line[0]) / step - Context.start_grade, firm * 10.0);
-		}
-		if (end_fixed)
-		{
-			square({{nodes - 1, 1.0}}, Line[nodes - 1] - Context.end_elevation, stiff);
-			if (Options.hold_grades)
-				square({{nodes - 2, -1.0 / step}, {nodes - 1, 1.0 / step}}, (Line[nodes - 1] - Line[nodes - 2]) / step - Context.end_grade, firm * 10.0);
-		}
-		for (auto const &bound : bounds)
-		{
-			auto const height{Line[bound.cell] * (1.0 - bound.part) + Line[bound.cell + 1] * bound.part};
-			if (height < bound.low || height > bound.high)
-				square({{bound.cell, 1.0 - bound.part}, {bound.cell + 1, bound.part}}, height - std::clamp(height, bound.low, bound.high), bound.yielding ? leaning : firm * 10.0);
-		}
-		return total;
-	};
-	// the step of Newton, the band factored as L D L^T with two diagonals below the main one
-	auto const newton = [&]() {
-		std::vector<double> d(nodes), l1(nodes, 0.0), l2(nodes, 0.0), z(nodes);
-		for (std::size_t i = 0; i < nodes; ++i)
-		{
-			d[i] = diagonal[i] - (i >= 1 ? l1[i - 1] * l1[i - 1] * d[i - 1] : 0.0) - (i >= 2 ? l2[i - 2] * l2[i - 2] * d[i - 2] : 0.0);
-			if (i + 1 < nodes)
-				l1[i] = (first[i] - (i >= 1 ? l2[i - 1] * l1[i - 1] * d[i - 1] : 0.0)) / d[i];
-			if (i + 2 < nodes)
-				l2[i] = second[i] / d[i];
-		}
-		for (std::size_t i = 0; i < nodes; ++i)
-			z[i] = -gradient[i] - (i >= 1 ? l1[i - 1] * z[i - 1] : 0.0) - (i >= 2 ? l2[i - 2] * z[i - 2] : 0.0);
-		for (std::size_t i = 0; i < nodes; ++i)
-			z[i] /= d[i];
-		for (auto i = nodes - 1; i-- > 0;)
-			z[i] -= l1[i] * z[i + 1] + (i + 2 < nodes ? l2[i] * z[i + 2] : 0.0);
-		return z;
-	};
-	// the spread and the flat narrow down level by level, each level going on from the line of the one before: from nearly
-	// all the ground agreeing and changes of grade costing their square, to the tolerance and their size
-	auto const solve = [&]() {
-		spread = 256.0;
-		flat = sharpest;
-		for (;;)
-		{
-			auto current{cost(x, true)};
-			for (int pass = 0; pass < 100; ++pass)
-			{
-				auto const direction{newton()};
-				auto descent{0.0};
-				for (std::size_t k = 0; k < nodes; ++k)
-					descent += gradient[k] * direction[k];
-				std::vector<double> trial(nodes);
-				auto length{1.0};
-				for (;; length *= 0.5)
-				{
-					for (std::size_t k = 0; k < nodes; ++k)
-						trial[k] = x[k] + length * direction[k];
-					if (cost(trial, false) <= current + 1e-4 * length * descent || length < 1e-6)
-						break;
-				}
-				auto moved{0.0};
-				for (std::size_t k = 0; k < nodes; ++k)
-					moved = std::max(moved, std::abs(length * direction[k]));
-				x = std::move(trial);
-				current = cost(x, true);
-				if (moved < 1e-5)
-					break;
-			}
-			if (spread <= 1.0 && flat <= 1e-6)
-				break;
-			spread = std::max(1.0, spread * 0.5);
-			flat = std::max(1e-6, flat * 0.5);
-		}
-	};
-	solve();
-	// the ground parted from the line farther along than a structure is long, not as far as a viaduct or a hill over a tunnel
-	// keep it, and nowhere as steep as the banks and the walls under a bridge, is none: a hump, a rise, a hollow the line goes
-	// over. It agrees with the line however far it is, and the line is sought again. The ground which tells the height no more
-	// closely than the tolerance counts, the model, not the rail tops beside; its steepness over a few metres, past the noise
-	// of the model
-	double constexpr chord{5.0};
-	for (int round = 0; round < 3 && Options.follow_length > 0.0; ++round)
+}
+
+void GroundFit::costOfGround(std::vector<double> const &Line)
+{
+	for (std::size_t i = 0; i < count; ++i)
 	{
-		bool more{false};
-		std::vector<std::size_t> run;
-		std::size_t back{0};
-		std::size_t previous{count};
-		int side{0};
-		double farthest{0.0};
-		double steepest{0.0};
-		auto const close = [&]() {
-			if (side != 0 && Chainages[run.back()] - Chainages[run.front()] > Options.follow_length && farthest <= Options.follow_height && steepest <= Options.follow_steepest / 1000.0)
-			{
-				for (auto const i : run)
-					if (followed[i] <= 0.0)
-						followed[i] = farthest + tolerance;
-				more = true;
-			}
-			side = 0;
-			run.clear();
-		};
-		auto const extend = [&](std::size_t const I) {
-			while (back + 1 < run.size() && Chainages[I] - Chainages[run[back + 1]] >= chord)
-				++back;
-			if (false == run.empty() && Chainages[I] - Chainages[run[back]] >= chord)
-				steepest = std::max(steepest, std::abs(Ground[I] - Ground[run[back]]) / (Chainages[I] - Chainages[run[back]]));
-			run.push_back(I);
-		};
-		for (std::size_t i = 0; i < count; ++i)
+		if (false == std::isfinite(ground[i]))
+			continue;
+		auto const off{Line[cell[i]] * (1.0 - part[i]) + Line[cell[i] + 1] * part[i] - ground[i]};
+		auto const agreeing{spread * reach(i) * reach(i)};
+		auto const share{agreeing / (agreeing + off * off)};
+		auto const weight{tolerance * tolerance / (own(i) * own(i))};
+		add({{cell[i], 1.0 - part[i]}, {cell[i] + 1, part[i]}}, weight * off * off * share, weight * 2.0 * off * share * share, weight * 2.0 * share * share);
+	}
+}
+
+void GroundFit::costOfBends(std::vector<double> const &Line)
+{
+	for (std::size_t k = 1; k + 1 < nodes; ++k)
+	{
+		auto const terms = {std::pair{k - 1, 1.0 / step}, std::pair{k, -2.0 / step}, std::pair{k + 1, 1.0 / step}};
+		auto const bend{(Line[k - 1] - 2.0 * Line[k] + Line[k + 1]) / step};
+		auto const root{std::sqrt(bend * bend + flat * flat)};
+		add(terms, price * root, price * bend / root, price * flat * flat / (root * root * root));
+		if (auto const most{bend > 0.0 ? sagMax[k] : crestMax[k]}; std::abs(bend) > most)
+			square(terms, bend - std::copysign(most, bend), firm);
+	}
+}
+
+void GroundFit::costOfGrades(std::vector<double> const &Line)
+{
+	for (std::size_t k = 0; k + 1 < nodes; ++k)
+	{
+		auto const slope{(Line[k + 1] - Line[k]) / step};
+		if (std::abs(slope) > gradeMax)
+			square({{k, -1.0 / step}, {k + 1, 1.0 / step}}, slope - std::copysign(gradeMax, slope), firm);
+	}
+}
+
+void GroundFit::costOfEnds(std::vector<double> const &Line)
+{
+	if (startFixed)
+	{
+		square({{0, 1.0}}, Line[0] - facts.start_elevation, stiff);
+		if (options.hold_grades)
+			square({{0, -1.0 / step}, {1, 1.0 / step}}, (Line[1] - Line[0]) / step - facts.start_grade, firm * 10.0);
+	}
+	if (endFixed)
+	{
+		square({{nodes - 1, 1.0}}, Line[nodes - 1] - facts.end_elevation, stiff);
+		if (options.hold_grades)
+			square({{nodes - 2, -1.0 / step}, {nodes - 1, 1.0 / step}}, (Line[nodes - 1] - Line[nodes - 2]) / step - facts.end_grade, firm * 10.0);
+	}
+}
+
+void GroundFit::costOfHeights(std::vector<double> const &Line)
+{
+	for (auto const &bound : bounds)
+	{
+		auto const height{Line[bound.cell] * (1.0 - bound.part) + Line[bound.cell + 1] * bound.part};
+		if (height < bound.low || height > bound.high)
+			square({{bound.cell, 1.0 - bound.part}, {bound.cell + 1, bound.part}}, height - std::clamp(height, bound.low, bound.high), bound.yielding ? leaning : firm * 10.0);
+	}
+}
+
+double GroundFit::cost(std::vector<double> const &Line, bool const Derivatives)
+{
+	derivatives = Derivatives;
+	if (Derivatives)
+	{
+		std::fill(gradient.begin(), gradient.end(), 0.0);
+		std::fill(diagonal.begin(), diagonal.end(), 1e-9);
+		std::fill(firstBelow.begin(), firstBelow.end(), 0.0);
+		std::fill(secondBelow.begin(), secondBelow.end(), 0.0);
+	}
+	total = 0.0;
+	costOfGround(Line);
+	costOfBends(Line);
+	costOfGrades(Line);
+	costOfEnds(Line);
+	costOfHeights(Line);
+	return total;
+}
+
+GroundFit::Factors GroundFit::factored() const
+{
+	Factors band{std::vector<double>(nodes), std::vector<double>(nodes, 0.0), std::vector<double>(nodes, 0.0)};
+	auto &d{band.d};
+	auto &l1{band.l1};
+	auto &l2{band.l2};
+	for (std::size_t i = 0; i < nodes; ++i)
+	{
+		d[i] = diagonal[i] - (i >= 1 ? l1[i - 1] * l1[i - 1] * d[i - 1] : 0.0) - (i >= 2 ? l2[i - 2] * l2[i - 2] * d[i - 2] : 0.0);
+		if (i + 1 < nodes)
+			l1[i] = (firstBelow[i] - (i >= 1 ? l2[i - 1] * l1[i - 1] * d[i - 1] : 0.0)) / d[i];
+		if (i + 2 < nodes)
+			l2[i] = secondBelow[i] / d[i];
+	}
+	return band;
+}
+
+// the step of Newton, the band factored as L D L^T with two diagonals below the main one
+std::vector<double> GroundFit::newton() const
+{
+	auto const band{factored()};
+	auto const &d{band.d};
+	auto const &l1{band.l1};
+	auto const &l2{band.l2};
+	std::vector<double> z(nodes);
+	for (std::size_t i = 0; i < nodes; ++i)
+		z[i] = -gradient[i] - (i >= 1 ? l1[i - 1] * z[i - 1] : 0.0) - (i >= 2 ? l2[i - 2] * z[i - 2] : 0.0);
+	for (std::size_t i = 0; i < nodes; ++i)
+		z[i] /= d[i];
+	for (auto i = nodes - 1; i-- > 0;)
+		z[i] -= l1[i] * z[i + 1] + (i + 2 < nodes ? l2[i] * z[i + 2] : 0.0);
+	return z;
+}
+
+// the line taken down the cost as it stands, by steps of Newton, each shortened until the cost falls
+void GroundFit::descend()
+{
+	auto current{cost(x, true)};
+	for (int pass = 0; pass < 100; ++pass)
+	{
+		auto const direction{newton()};
+		auto descent{0.0};
+		for (std::size_t k = 0; k < nodes; ++k)
+			descent += gradient[k] * direction[k];
+		std::vector<double> trial(nodes);
+		auto length{1.0};
+		for (;; length *= 0.5)
 		{
-			if (false == std::isfinite(Ground[i]) || told(i) < tolerance)
-				continue;
-			auto const off{x[cell[i]] * (1.0 - part[i]) + x[cell[i] + 1] * part[i] - Ground[i]};
-			auto const now{followed[i] > 0.0 ? 0 : off > reach(i) ? 1 : off < -reach(i) ? -1 : 0};
-			if (now != side)
-			{
-				close();
-				if (now != 0)
-				{
-					side = now;
-					back = 0;
-					farthest = 0.0;
-					steepest = 0.0;
-					if (previous < count)
-						run.push_back(previous);
-				}
-			}
-			if (now != 0)
-			{
-				farthest = std::max(farthest, std::abs(off));
-				extend(i);
-			}
-			previous = i;
+			for (std::size_t k = 0; k < nodes; ++k)
+				trial[k] = x[k] + length * direction[k];
+			if (cost(trial, false) <= current + 1e-4 * length * descent || length < 1e-6)
+				break;
 		}
-		close();
-		// a structure comes to an end. The ground parted from the line up to a loose end of it, however far, back to the first bank or
-		// wall, is only the line going on at the grade it left the ground with, as six metres under a level field past a viaduct it
-		// had to keep to
-		auto const loose_end = [&](bool const Atend) {
-			std::vector<std::size_t> stretch;
-			std::size_t behind{0};
-			int way{0};
-			double most{0.0};
-			for (std::size_t index = 0; index < count; ++index)
-			{
-				auto const i{Atend ? count - 1 - index : index};
-				if (false == std::isfinite(Ground[i]) || told(i) < tolerance)
-					continue;
-				// the ground coming to an end short of the end of the line: what's past it isn't ground, the line ends on a structure
-				if (stretch.empty() && std::abs(Chainages[i] - Chainages[Atend ? count - 1 : 0]) > chord)
-					break;
-				auto const off{x[cell[i]] * (1.0 - part[i]) + x[cell[i] + 1] * part[i] - Ground[i]};
-				auto const now{followed[i] > 0.0 ? 0 : off > reach(i) ? 1 : off < -reach(i) ? -1 : 0};
-				if (now == 0 || (way != 0 && now != way))
-					break;
-				way = now;
-				while (behind + 1 < stretch.size() && std::abs(Chainages[i] - Chainages[stretch[behind + 1]]) >= chord)
-					++behind;
-				if (false == stretch.empty())
-					if (auto const along{std::abs(Chainages[i] - Chainages[stretch[behind]])}; along >= chord && std::abs(Ground[i] - Ground[stretch[behind]]) / along > Options.follow_steepest / 1000.0)
-						break;
-				most = std::max(most, std::abs(off));
-				stretch.push_back(i);
-			}
-			if (stretch.empty() || std::abs(Chainages[stretch.back()] - Chainages[stretch.front()]) <= Options.follow_length)
-				return;
-			for (auto const i : stretch)
-				followed[i] = most + tolerance;
-			more = true;
-		};
-		if (false == start_fixed)
-			loose_end(false);
-		if (false == end_fixed)
-			loose_end(true);
+		auto moved{0.0};
+		for (std::size_t k = 0; k < nodes; ++k)
+			moved = std::max(moved, std::abs(length * direction[k]));
+		x = std::move(trial);
+		current = cost(x, true);
+		if (moved < 1e-5)
+			break;
+	}
+}
+
+// the spread and the flat narrow down level by level, each level going on from the line of the one before: from nearly
+// all the ground agreeing and changes of grade costing their square, to the tolerance and their size
+void GroundFit::solve()
+{
+	spread = 256.0;
+	flat = sharpest;
+	for (;;)
+	{
+		descend();
+		if (spread <= 1.0 && flat <= 1e-6)
+			break;
+		spread = std::max(1.0, spread * 0.5);
+		flat = std::max(1e-6, flat * 0.5);
+	}
+}
+
+// the way the ground of the sample has parted from the line by Off, farther than its reach: 1 below the line, -1 above it, 0 not
+// parted, or followed already
+int GroundFit::partedSide(std::size_t const I, double const Off) const
+{
+	if (followed[I] > 0.0)
+		return 0;
+	if (Off > reach(I))
+		return 1;
+	if (Off < -reach(I))
+		return -1;
+	return 0;
+}
+
+// the run comes to its end: followed from now on where it is long enough, not too far from the line nor too steep
+bool GroundFit::closeRun(PartedRun &Run)
+{
+	auto &run{Run.samples};
+	auto more{false};
+	if (Run.side != 0 && chainages[run.back()] - chainages[run.front()] > options.follow_length && Run.farthest <= options.follow_height && Run.steepest <= options.follow_steepest / 1000.0)
+	{
+		for (auto const i : run)
+			if (followed[i] <= 0.0)
+				followed[i] = Run.farthest + tolerance;
+		more = true;
+	}
+	Run.side = 0;
+	run.clear();
+	return more;
+}
+
+void GroundFit::startRun(PartedRun &Run, int const Side, std::size_t const Previous) const
+{
+	Run.side = Side;
+	Run.back = 0;
+	Run.farthest = 0.0;
+	Run.steepest = 0.0;
+	if (Previous < count)
+		Run.samples.push_back(Previous);
+}
+
+void GroundFit::extendRun(PartedRun &Run, std::size_t const I) const
+{
+	auto &run{Run.samples};
+	auto &back{Run.back};
+	while (back + 1 < run.size() && chainages[I] - chainages[run[back + 1]] >= chord)
+		++back;
+	if (false == run.empty() && chainages[I] - chainages[run[back]] >= chord)
+		Run.steepest = std::max(Run.steepest, std::abs(ground[I] - ground[run[back]]) / (chainages[I] - chainages[run[back]]));
+	run.push_back(I);
+}
+
+// the ground parted from the line farther along than a structure is long, not as far as a viaduct or a hill over a tunnel
+// keep it, and nowhere as steep as the banks and the walls under a bridge, is none: a hump, a rise, a hollow the line goes
+// over. It agrees with the line however far it is, and the line is sought again. The ground which tells the height no more
+// closely than the tolerance counts, the model, not the rail tops beside; its steepness over a few metres, past the noise
+// of the model
+bool GroundFit::followPartedRuns()
+{
+	auto more{false};
+	PartedRun run;
+	std::size_t previous{count};
+	for (std::size_t i = 0; i < count; ++i)
+	{
+		if (false == std::isfinite(ground[i]) || told(i) < tolerance)
+			continue;
+		auto const off{x[cell[i]] * (1.0 - part[i]) + x[cell[i] + 1] * part[i] - ground[i]};
+		auto const now{partedSide(i, off)};
+		if (now != run.side)
+		{
+			more = closeRun(run) || more;
+			if (now != 0)
+				startRun(run, now, previous);
+		}
+		if (now != 0)
+		{
+			run.farthest = std::max(run.farthest, std::abs(off));
+			extendRun(run, i);
+		}
+		previous = i;
+	}
+	more = closeRun(run) || more;
+	return more;
+}
+
+// the stretch takes the sample, the next one from the loose end on; false: the stretch ends before it
+bool GroundFit::takeIntoStretch(LooseStretch &Stretch, std::size_t const I, bool const Atend) const
+{
+	auto &stretch{Stretch.samples};
+	auto &behind{Stretch.behind};
+	// the ground coming to an end short of the end of the line: what's past it isn't ground, the line ends on a structure
+	if (stretch.empty() && std::abs(chainages[I] - chainages[Atend ? count - 1 : 0]) > chord)
+		return false;
+	auto const off{x[cell[I]] * (1.0 - part[I]) + x[cell[I] + 1] * part[I] - ground[I]};
+	auto const now{partedSide(I, off)};
+	if (now == 0 || (Stretch.way != 0 && now != Stretch.way))
+		return false;
+	Stretch.way = now;
+	while (behind + 1 < stretch.size() && std::abs(chainages[I] - chainages[stretch[behind + 1]]) >= chord)
+		++behind;
+	if (false == stretch.empty())
+		if (auto const along{std::abs(chainages[I] - chainages[stretch[behind]])}; along >= chord && std::abs(ground[I] - ground[stretch[behind]]) / along > options.follow_steepest / 1000.0)
+			return false;
+	Stretch.most = std::max(Stretch.most, std::abs(off));
+	stretch.push_back(I);
+	return true;
+}
+
+// a structure comes to an end. The ground parted from the line up to a loose end of it, however far, back to the first bank or
+// wall, is only the line going on at the grade it left the ground with, as six metres under a level field past a viaduct it
+// had to keep to
+bool GroundFit::followLooseEnd(bool const Atend)
+{
+	LooseStretch found;
+	for (std::size_t index = 0; index < count; ++index)
+	{
+		auto const i{Atend ? count - 1 - index : index};
+		if (false == std::isfinite(ground[i]) || told(i) < tolerance)
+			continue;
+		if (false == takeIntoStretch(found, i, Atend))
+			break;
+	}
+	auto const &stretch{found.samples};
+	if (stretch.empty() || std::abs(chainages[stretch.back()] - chainages[stretch.front()]) <= options.follow_length)
+		return false;
+	for (auto const i : stretch)
+		followed[i] = found.most + tolerance;
+	return true;
+}
+
+void GroundFit::followPartedGround()
+{
+	for (int round = 0; round < 3 && options.follow_length > 0.0; ++round)
+	{
+		auto more{followPartedRuns()};
+		if (false == startFixed)
+			more = followLooseEnd(false) || more;
+		if (false == endFixed)
+			more = followLooseEnd(true) || more;
 		if (false == more)
 			break;
 		solve();
 	}
+}
 
-	// the design: the changes of grade along a bend, one after another the same way, are one point of intersection where
-	// the grades before and after them meet. No change at a node is sharper than the required radius, so the curve of that
-	// radius stays within the nodes of its bend; where the ends held the line sharper, the curve is as sharp as the line
-	auto const change = [&](std::size_t const K) { return (x[K - 1] - 2.0 * x[K] + x[K + 1]) / step; };
-	auto const significant{sharpest * 0.01};
-	auto const bends = [&](std::size_t const K) { return std::abs(change(K)) >= significant; };
-	// an end whose grade the line couldn't take over keeps only its height, the grade breaks at the joint
-	if (start_fixed && std::abs((x[1] - x[0]) / step - Context.start_grade) > significant)
+// an end whose grade the line couldn't take over keeps only its height, the grade breaks at the joint
+void GroundFit::breakGradesNotTaken()
+{
+	if (startFixed && std::abs((x[1] - x[0]) / step - facts.start_grade) > significant)
 		result.join_start = false;
-	if (end_fixed && std::abs((x[nodes - 1] - x[nodes - 2]) / step - Context.end_grade) > significant)
+	if (endFixed && std::abs((x[nodes - 1] - x[nodes - 2]) / step - facts.end_grade) > significant)
 		result.join_end = false;
-	// the design keeps within half the tolerance of the line found, the one of the ground agreeing with it
-	std::vector<double> limit(nodes, tolerance);
+}
+
+void GroundFit::limitDepartures()
+{
+	limit.assign(nodes, tolerance);
 	for (std::size_t i = 0; i < count; ++i)
-		if (std::isfinite(Ground[i]) && std::abs(Ground[i] - (x[cell[i]] * (1.0 - part[i]) + x[cell[i] + 1] * part[i])) <= reach(i))
+		if (std::isfinite(ground[i]) && std::abs(ground[i] - (x[cell[i]] * (1.0 - part[i]) + x[cell[i] + 1] * part[i])) <= reach(i))
 			for (auto const k : {cell[i], cell[i] + 1})
 				limit[k] = std::min(limit[k], own(i));
 	for (auto const &bound : bounds)
 		for (auto const k : {bound.cell, bound.cell + 1})
 			limit[k] = std::min(limit[k], std::max(0.001, (bound.high - bound.low) * 0.5));
-	auto const departure = [&](line const &Line, double const From, double const To) {
-		auto worst{0.0};
-		for (std::size_t k = 0; k < nodes; ++k)
-			if (node(k) >= From && node(k) <= To)
-				worst = std::max(worst, std::abs(elevation(Line, node(k)) - x[k]) / limit[k]);
-		return worst;
-	};
-	// a bend which one point can't keep to, as a long gentle one the curve of the required radius cuts across, is two, split by
-	// its middle, each of them tried again: the nodes a run of bends is split before
+}
+
+double GroundFit::departureOf(line const &Line, double const From, double const To) const
+{
+	auto worst{0.0};
+	for (std::size_t k = 0; k < nodes; ++k)
+		if (node(k) >= From && node(k) <= To)
+			worst = std::max(worst, std::abs(elevation(Line, node(k)) - x[k]) / limit[k]);
+	return worst;
+}
+
+// the point of the bend which starts at the node First; the node past the bend
+std::size_t GroundFit::layPoint(std::size_t const First, std::set<std::size_t> const &Splits, Bends &Laid)
+{
+	auto k{First};
+	auto const sign{change(k) > 0.0};
+	double sum{0.0};
+	double moment{0.0};
+	for (; k + 1 < nodes && bends(k) && (change(k) > 0.0) == sign && (k == First || false == Splits.contains(k)); ++k)
+	{
+		sum += change(k);
+		moment += change(k) * node(k);
+	}
+	auto const at{moment / sum};
+	pvi const point{at, x[First] + (x[First] - x[First - 1]) / step * (at - node(First))};
+	auto const room{std::min(at - node(First) + step * 0.5, node(k - 1) + step * 0.5 - at)};
+	result.points.push_back(point);
+	Laid.rooms.push_back(room);
+	Laid.lengths.push_back(node(k - 1) - node(First) + step);
+	Laid.runs.emplace_back(First, k);
+	return k;
+}
+
+// the design: the changes of grade along a bend, one after another the same way, are one point of intersection where
+// the grades before and after them meet. No change at a node is sharper than the required radius, so the curve of that
+// radius stays within the nodes of its bend; where the ends held the line sharper, the curve is as sharp as the line
+void GroundFit::layPoints(std::set<std::size_t> const &Splits, Bends &Laid)
+{
+	result.points.push_back({origin, x[0]});
+	for (std::size_t k = 1; k + 1 < nodes;)
+	{
+		if (false == bends(k))
+		{
+			++k;
+			continue;
+		}
+		k = layPoint(k, Splits, Laid);
+	}
+	result.points.push_back({node(nodes - 1), x[nodes - 1]});
+	Laid.rooms.push_back(0.0);
+	Laid.lengths.push_back(0.0);
+	Laid.runs.emplace_back(nodes, nodes);
+}
+
+// the curve of the required radius where it has room, off the curves beside; where it hasn't, as sharp as the room lets it
+// be. On a hump as long as the bend of the line, no sharper than the radius of the hump, nor than a switch lets a convex one
+void GroundFit::roundPoint(std::size_t const I, Bends const &Laid)
+{
+	auto const &rooms{Laid.rooms};
+	auto const &lengths{Laid.lengths};
+	auto const turn{std::abs(grade_after(result, I) - grade_after(result, I - 1))};
+	if (turn * 1000.0 <= result.norms.curve_threshold + 1e-6)
+	{
+		// a change no curve needs breaks bare, but not on a switch
+		if (auto const at{result.points[I].chainage}; turn > 1e-9 && onSwitch(at, at))
+		{
+			result.points[I].radius = std::min(required, 2.0 * std::max(0.0, rooms[I] - 1e-4) / turn);
+			result.points[I].automatic = false;
+		}
+		return;
+	}
+	auto const radius{least(result.points[I].chainage)};
+	auto bent{radius < required ? std::clamp(std::ceil(lengths[I] / turn / 10.0) * 10.0, radius, required) : required};
+	if (auto const at{result.points[I].chainage}; bent < switch_crest && grade_after(result, I) < grade_after(result, I - 1) && onSwitch(at - bent * turn * 0.5, at + bent * turn * 0.5))
+		bent = switch_crest;
+	if (bent * turn * 0.5 > rooms[I] - 1e-4)
+	{
+		result.points[I].radius = 2.0 * std::max(0.0, rooms[I] - 1e-4) / turn;
+		result.points[I].automatic = false;
+	}
+	else if (bent < required)
+	{
+		result.points[I].radius = bent;
+		result.points[I].automatic = false;
+	}
+}
+
+// a bend which one point can't keep to, as a long gentle one the curve of the required radius cuts across, is two, split by
+// its middle, each of them tried again: the nodes a run of bends is split before
+bool GroundFit::splitBends(Bends const &Laid, std::set<std::size_t> &Splits) const
+{
+	auto split{false};
+	for (std::size_t i = 1; i + 1 < result.points.size(); ++i)
+	{
+		auto const [first, past]{Laid.runs[i]};
+		if (past - first < 2 || departureOf(result, node(first - 1), node(past)) <= 0.5)
+			continue;
+		auto middle{first + 1};
+		while (middle + 1 < past && node(middle) < result.points[i].chainage)
+			++middle;
+		split = Splits.insert(middle).second || split;
+	}
+	return split;
+}
+
+void GroundFit::design()
+{
 	auto const unset{result};
 	std::set<std::size_t> splits;
 	for (;;)
 	{
 		result = unset;
-		result.points.push_back({origin, x[0]});
-		std::vector<double> rooms{0.0};
-		std::vector<double> lengths{0.0};
-		// the first node of the bend of each point and the one past its last
-		std::vector<std::pair<std::size_t, std::size_t>> runs{{0, 0}};
-		for (std::size_t k = 1; k + 1 < nodes;)
-		{
-			if (false == bends(k))
-			{
-				++k;
-				continue;
-			}
-			auto const first{k};
-			auto const sign{change(k) > 0.0};
-			double sum{0.0}, moment{0.0};
-			for (; k + 1 < nodes && bends(k) && (change(k) > 0.0) == sign && (k == first || false == splits.contains(k)); ++k)
-			{
-				sum += change(k);
-				moment += change(k) * node(k);
-			}
-			auto const at{moment / sum};
-			pvi point{at, x[first] + (x[first] - x[first - 1]) / step * (at - node(first))};
-			auto const room{std::min(at - node(first) + step * 0.5, node(k - 1) + step * 0.5 - at)};
-			result.points.push_back(point);
-			rooms.push_back(room);
-			lengths.push_back(node(k - 1) - node(first) + step);
-			runs.emplace_back(first, k);
-		}
-		result.points.push_back({node(nodes - 1), x[nodes - 1]});
-		rooms.push_back(0.0);
-		lengths.push_back(0.0);
-		runs.emplace_back(nodes, nodes);
-		// the curve of the required radius where it has room, off the curves beside; where it hasn't, as sharp as the room lets it
-		// be. On a hump as long as the bend of the line, no sharper than the radius of the hump, nor than a switch lets a convex one
+		Bends laid;
+		layPoints(splits, laid);
 		for (std::size_t i = 1; i + 1 < result.points.size(); ++i)
-		{
-			auto const turn{std::abs(grade_after(result, i) - grade_after(result, i - 1))};
-			if (turn * 1000.0 <= result.norms.curve_threshold + 1e-6)
-			{
-				// a change no curve needs breaks bare, but not on a switch
-				if (auto const at{result.points[i].chainage}; turn > 1e-9 && on_switch(at, at))
-				{
-					result.points[i].radius = std::min(required, 2.0 * std::max(0.0, rooms[i] - 1e-4) / turn);
-					result.points[i].automatic = false;
-				}
-				continue;
-			}
-			auto const radius{least(result.points[i].chainage)};
-			auto bent{radius < required ? std::clamp(std::ceil(lengths[i] / turn / 10.0) * 10.0, radius, required) : required};
-			if (auto const at{result.points[i].chainage}; bent < switch_crest && grade_after(result, i) < grade_after(result, i - 1) && on_switch(at - bent * turn * 0.5, at + bent * turn * 0.5))
-				bent = switch_crest;
-			if (bent * turn * 0.5 > rooms[i] - 1e-4)
-			{
-				result.points[i].radius = 2.0 * std::max(0.0, rooms[i] - 1e-4) / turn;
-				result.points[i].automatic = false;
-			}
-			else if (bent < required)
-			{
-				result.points[i].radius = bent;
-				result.points[i].automatic = false;
-			}
-		}
+			roundPoint(i, laid);
 		assign_radii(result);
-		auto split{false};
-		for (std::size_t i = 1; i + 1 < result.points.size(); ++i)
-		{
-			auto const [first, past]{runs[i]};
-			if (past - first < 2 || departure(result, node(first - 1), node(past)) <= 0.5)
-				continue;
-			auto middle{first + 1};
-			while (middle + 1 < past && node(middle) < result.points[i].chainage)
-				++middle;
-			split = splits.insert(middle).second || split;
-		}
-		if (false == split)
+		if (false == splitBends(laid, splits))
 			break;
 	}
+}
 
-	// then the simplest design which keeps within half the tolerance of the line found: a point is dropped, or two bending the
-	// same way become one, as long as that departs the least and adds no fault
-	auto const errors = [&](line const &Line) {
-		auto completed{Line};
-		complete(completed, Context);
-		auto const found{check(completed, Context)};
-		return std::count_if(found.begin(), found.end(), [](issue const &Issue) { return Issue.error; });
-	};
-	auto faults{errors(result)};
-	// a convex curve over a switch which the room of its bend cut sharper than a switch may lie on takes the radius it may have,
-	// as far as the curves beside leave it room
-	for (std::size_t i = 1; faults > 0 && i + 1 < result.points.size(); ++i)
+std::ptrdiff_t GroundFit::errors(line const &Line) const
+{
+	auto completed{Line};
+	complete(completed, facts);
+	auto const found{check(completed, facts)};
+	return std::count_if(found.begin(), found.end(), [](issue const &Issue) { return Issue.error; });
+}
+
+// a convex curve over a switch which the room of its bend cut sharper than a switch may lie on takes the radius it may have,
+// as far as the curves beside leave it room
+void GroundFit::widenCrestsOnSwitches(std::ptrdiff_t &Faults)
+{
+	for (std::size_t i = 1; Faults > 0 && i + 1 < result.points.size(); ++i)
 	{
 		auto const turn{grade_after(result, i) - grade_after(result, i - 1)};
 		auto const radius{result.points[i].radius};
 		auto const at{result.points[i].chainage};
-		if (radius <= 0.0 || radius >= switch_crest || turn >= 0.0 || false == on_switch(at + radius * turn * 0.5, at - radius * turn * 0.5))
+		if (radius <= 0.0 || radius >= switch_crest || turn >= 0.0 || false == onSwitch(at + radius * turn * 0.5, at - radius * turn * 0.5))
 			continue;
 		auto wider{result};
 		wider.points[i].radius = switch_crest;
 		wider.points[i].automatic = false;
-		if (auto const fewer{errors(wider)}; fewer < faults)
+		if (auto const fewer{errors(wider)}; fewer < Faults)
 		{
 			result = std::move(wider);
-			faults = fewer;
+			Faults = fewer;
 		}
 	}
-	// an end whose grade the curve of the joint can't take over without a fault breaks at the joint
+}
+
+// an end whose grade the curve of the joint can't take over without a fault breaks at the joint
+void GroundFit::breakJoints(std::ptrdiff_t &Faults)
+{
 	for (auto *join : {&result.join_start, &result.join_end})
-		if (faults > 0 && *join)
+		if (Faults > 0 && *join)
 		{
 			*join = false;
-			if (auto const fewer{errors(result)}; fewer < faults)
-				faults = fewer;
+			if (auto const fewer{errors(result)}; fewer < Faults)
+				Faults = fewer;
 			else
 				*join = true;
 		}
-	// where the line can't bend from the grades of its ends into the ground within the norms, as a short piece between two
-	// lines, the grades break at the joints: the line keeps only the heights of the ends
-	if (faults > 0 && Options.hold_grades && (start_fixed || end_fixed))
+}
+
+// where the line can't bend from the grades of its ends into the ground within the norms, as a short piece between two
+// lines, the grades break at the joints: the line keeps only the heights of the ends
+std::optional<line> GroundFit::withLooseGrades(std::ptrdiff_t const Faults) const
+{
+	if (Faults > 0 && options.hold_grades && (startFixed || endFixed))
 	{
-		auto loose{Options};
+		auto loose{options};
 		loose.hold_grades = false;
-		if (auto again{fit_ground(Chainages, Ground, Context, Settings, loose, Tolerances, Reaches)}; errors(again) < faults)
+		if (auto again{fit_ground(chainages, ground, facts, settings, loose, tolerances, reaches)}; errors(again) < Faults)
 			return again;
 	}
+	return std::nullopt;
+}
+
+// the design with the points I and the one after it, bending the same way, made one
+void GroundFit::addMerged(std::size_t const I, double const From, std::vector<std::pair<double, line>> &Candidates) const
+{
+	auto const &points{result.points};
+	auto const last{points.size() - 1};
+	auto const before{grade_after(result, I - 1)};
+	auto const between{grade_after(result, I)};
+	auto const after{grade_after(result, I + 1)};
+	if ((between - before) * (after - between) <= 0.0)
+		return;
+	auto const at{(points[I + 1].elevation - points[I].elevation + before * points[I].chainage - after * points[I + 1].chainage) / (before - after)};
+	auto merged{result};
+	merged.points[I] = {at, points[I].elevation + before * (at - points[I].chainage)};
+	merged.points.erase(merged.points.begin() + I + 1);
+	assign_radii(merged);
+	Candidates.emplace_back(departureOf(merged, From, points[std::min(last, I + 3)].chainage), std::move(merged));
+}
+
+// the designs a point simpler, each with how far it departs from the line found
+std::vector<std::pair<double, line>> GroundFit::simpler() const
+{
+	auto const &points{result.points};
+	auto const last{points.size() - 1};
+	std::vector<std::pair<double, line>> candidates;
+	for (std::size_t i = 1; i < last; ++i)
+	{
+		auto const from{points[i >= 2 ? i - 2 : 0].chainage};
+		auto dropped{result};
+		dropped.points.erase(dropped.points.begin() + i);
+		assign_radii(dropped);
+		candidates.emplace_back(departureOf(dropped, from, points[std::min(last, i + 2)].chainage), std::move(dropped));
+		if (i + 1 < last)
+			addMerged(i, from, candidates);
+	}
+	return candidates;
+}
+
+// then the simplest design which keeps within half the tolerance of the line found: a point is dropped, or two bending the
+// same way become one, as long as that departs the least and adds no fault
+void GroundFit::simplify(std::ptrdiff_t Faults)
+{
 	for (;;)
 	{
-		auto const &points{result.points};
-		auto const last{points.size() - 1};
-		std::vector<std::pair<double, line>> candidates;
-		for (std::size_t i = 1; i < last; ++i)
-		{
-			auto const from{points[i >= 2 ? i - 2 : 0].chainage};
-			auto dropped{result};
-			dropped.points.erase(dropped.points.begin() + i);
-			assign_radii(dropped);
-			candidates.emplace_back(departure(dropped, from, points[std::min(last, i + 2)].chainage), std::move(dropped));
-			if (i + 1 >= last)
-				continue;
-			auto const before{grade_after(result, i - 1)};
-			auto const between{grade_after(result, i)};
-			auto const after{grade_after(result, i + 1)};
-			if ((between - before) * (after - between) <= 0.0)
-				continue;
-			auto const at{(points[i + 1].elevation - points[i].elevation + before * points[i].chainage - after * points[i + 1].chainage) / (before - after)};
-			auto merged{result};
-			merged.points[i] = {at, points[i].elevation + before * (at - points[i].chainage)};
-			merged.points.erase(merged.points.begin() + i + 1);
-			assign_radii(merged);
-			candidates.emplace_back(departure(merged, from, points[std::min(last, i + 3)].chainage), std::move(merged));
-		}
+		auto candidates{simpler()};
 		std::sort(candidates.begin(), candidates.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
-		auto const chosen{std::find_if(candidates.begin(), candidates.end(), [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= faults; })};
+		auto const chosen{std::find_if(candidates.begin(), candidates.end(), [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= Faults; })};
 		if (chosen == candidates.end())
 			break;
 		result = std::move(chosen->second);
-		faults = errors(result);
+		Faults = errors(result);
 	}
-	return result;
+}
+
+line GroundFit::run()
+{
+	startOnGround();
+	solve();
+	followPartedGround();
+	breakGradesNotTaken();
+	limitDepartures();
+	design();
+	auto faults{errors(result)};
+	widenCrestsOnSwitches(faults);
+	breakJoints(faults);
+	if (auto again{withLooseGrades(faults)})
+		return std::move(*again);
+	simplify(faults);
+	return std::move(result);
+}
+
+} // namespace
+
+line fit_ground(std::vector<double> const &Chainages, std::vector<double> const &Ground, context const &Context, line const &Settings, ground_fit const &Options, std::vector<double> const &Tolerances,
+                std::vector<double> const &Reaches)
+{
+	line result;
+	result.speed = Settings.speed;
+	result.norms = Settings.norms;
+	result.join_start = Settings.join_start;
+	result.join_end = Settings.join_end;
+	auto const count{std::min(Chainages.size(), Ground.size())};
+	if (count < 2 || std::none_of(Ground.begin(), Ground.begin() + count, [](double const Height) { return std::isfinite(Height); }))
+		return result;
+	auto const origin{Chainages.front()};
+	auto const length{Chainages[count - 1] - origin};
+	if (length < 1.0)
+		return result;
+	return GroundFit{{Chainages, Ground, Context, Settings, Options, Tolerances, Reaches}, result, count, length}.run();
 }
 
 std::vector<departure> departures(line const &Line, std::vector<double> const &Chainages, std::vector<double> const &Ground, double const Tolerance)

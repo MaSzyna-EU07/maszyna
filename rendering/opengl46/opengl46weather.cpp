@@ -189,8 +189,11 @@ void opengl46_weather::upload_header()
 
 void opengl46_weather::update(opengl46_sky const &Sky, glm::vec3 const &Keylight, glm::vec3 const &Keycolor, glm::vec3 const &Ambient, glm::vec3 const &Fogcolor, glm::dvec3 const &Camera)
 {
+	// in the local axes of the body at the camera, as the weather is worked out
+	m_state.follow(Camera);
+	auto const place{m_state.place(Camera)};
 	// without the programs the colours of the horizon are worked out here, and the clouds left out
-	m_state.update(Sky.atmosphere_weight(), (Sky.skyview_table() != 0) && (m_horizon_program != nullptr), Keylight, Keycolor, Ambient, Fogcolor, Camera);
+	m_state.update(Sky.atmosphere_weight(), (Sky.skyview_table() != 0) && (m_horizon_program != nullptr), Keylight, Keycolor, Ambient, Fogcolor, place);
 	auto const shadows{m_state.shadows_wanted() && (m_shadow_program != nullptr)};
 	if (shadows)
 	{
@@ -200,7 +203,7 @@ void opengl46_weather::update(opengl46_sky const &Sky, glm::vec3 const &Keylight
 			m_shadow_size = Global.gfx_clouds_shadows_size;
 			m_shadow_map = create_texture(GL_TEXTURE_2D, GL_R16F, glm::ivec3{m_shadow_size, m_shadow_size, 1}, GL_LINEAR, GL_CLAMP_TO_EDGE);
 		}
-		m_state.place_shadows(m_shadow_size, Camera);
+		m_state.place_shadows(m_shadow_size, place);
 	}
 	upload_header();
 
@@ -305,7 +308,9 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		return;
 	auto const level{gfx::weather_state::quality(Global.gfx_clouds, Global.gfx_fog_quality)};
 	prepare_view(Size, level);
-	auto const rotation{glm::mat4{glm::mat3{View}}};
+	// in the local axes of the body at the camera, as the weather is worked out
+	auto const rotation{gfx::weather_rotation(View, Camera)};
+	auto const place{m_state.place(Camera)};
 	auto const inverseprojection{glm::inverse(Projection)};
 	auto const viewtoworld{glm::transpose(rotation)};
 	auto const projectionview{Projection * rotation};
@@ -338,9 +343,9 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glProgramUniformMatrix4fv(*m_temporal_program, 2, 1, GL_FALSE, glm::value_ptr(inverseprojection));
 		glProgramUniformMatrix4fv(*m_temporal_program, 3, 1, GL_FALSE, glm::value_ptr(viewtoworld));
 		glProgramUniformMatrix4fv(*m_temporal_program, 4, 1, GL_FALSE, glm::value_ptr(previousclouds.projection_view));
-		auto const previous{glm::vec3{previousclouds.camera - Camera}};
+		auto const previous{glm::vec3{previousclouds.camera - place}};
 		glProgramUniform3f(*m_temporal_program, 5, previous.x, previous.y, previous.z);
-		glProgramUniform1f(*m_temporal_program, 6, gfx::weather_state::continuity(previousclouds, Camera) ? 0.15f : 1.f);
+		glProgramUniform1f(*m_temporal_program, 6, gfx::weather_state::continuity(previousclouds, place) ? 0.15f : 1.f);
 		m_temporal_program->dispatch(groups(m_view_size.x), groups(m_view_size.y), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
@@ -348,7 +353,7 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glBindTextureUnit(gl::CLOUD_SHAPE_TEX, m_shape_noise);
 		m_clouds_current = next;
 		m_clouds_timer.end();
-		previousclouds = {projectionview, Camera, {}, true};
+		previousclouds = {projectionview, place, {}, true};
 		m_state.clouds_made();
 	}
 	else
@@ -357,7 +362,7 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 	if (Global.gfx_fog == 1)
 	{
 		m_fog_timer.begin();
-		auto const temporal{Global.gfx_fog_temporal && gfx::weather_state::continuity(previousfog, Camera)};
+		auto const temporal{Global.gfx_fog_temporal && gfx::weather_state::continuity(previousfog, place)};
 		auto const jitter{m_state.fog_jitter(temporal)};
 		auto const slicing{gfx::weather_state::fog_slicing(m_fog_grid.z, jitter)};
 		bind_noise();
@@ -369,7 +374,7 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glProgramUniformMatrix4fv(*m_inject_program, 2, 1, GL_FALSE, glm::value_ptr(viewtoworld));
 		glProgramUniform4fv(*m_inject_program, 3, 1, glm::value_ptr(slicing));
 		glProgramUniformMatrix4fv(*m_inject_program, 4, 1, GL_FALSE, glm::value_ptr(previousfog.projection_view));
-		auto const previous{glm::vec3{previousfog.camera - Camera}};
+		auto const previous{glm::vec3{previousfog.camera - place}};
 		glProgramUniform3f(*m_inject_program, 5, previous.x, previous.y, previous.z);
 		auto const sunshadows{Global.gfx_fog_shadows && Global.gfx_shadowmap_enabled};
 		auto const share{temporal ? std::clamp(Global.gfx_fog_temporal_share, 0.02f, 1.f) : 1.f};
@@ -391,7 +396,7 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
 		m_fog_current = next;
 		m_fog_timer.end();
-		previousfog = {projectionview, Camera, slicing, true};
+		previousfog = {projectionview, place, slicing, true};
 		m_state.fog_made(slicing, m_fog_grid);
 	}
 	else

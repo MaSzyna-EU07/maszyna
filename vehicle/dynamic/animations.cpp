@@ -260,16 +260,14 @@ int TDynamicObject::GetPneumatic(bool front, bool red)
     return z;
 }
 
-void TDynamicObject::SetPneumatic(bool front, bool red)
+namespace
+{
+
+// the hoses to show at an end of a vehicle, by the hoses it has there (ten) and those of the vehicle coupled there
+// (tamten): 1=lewy skos,2=prawy skos,3=dwa proste
+int shownPneumatic(int const ten, int const tamten, TCoupling const &coupler)
 {
 	int x = 0;
-	int ten = 0;
-	int tamten = 0;
-    ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
-    if (front && PrevConnected()) // pojazd od strony sprzęgu 0
-        tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
-    if (!front && NextConnected()) // pojazd od strony sprzęgu 1
-        tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
     if (ten == tamten) // jeśli układ jest symetryczny
         switch (ten)
         {
@@ -280,7 +278,7 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
             x = 3;
             break; // mamy prawy skos, dać prawe skosy
         case 3: // wszystkie cztery na prosto
-            if (physics->Couplers[front ? VehicleEnd::front : VehicleEnd::rear].Render)
+            if (coupler.Render)
                 x = 1;
             else
                 x = 4;
@@ -298,6 +296,22 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
             else
                 x = 1;
     }
+    return x;
+}
+
+} // namespace
+
+void TDynamicObject::SetPneumatic(bool front, bool red)
+{
+	int x = 0;
+	int ten = 0;
+	int tamten = 0;
+    ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
+    if (front && PrevConnected()) // pojazd od strony sprzęgu 0
+        tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
+    if (!front && NextConnected()) // pojazd od strony sprzęgu 1
+        tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
+    x = shownPneumatic(ten, tamten, physics->Couplers[front ? VehicleEnd::front : VehicleEnd::rear]);
     if (front)
     {
         if (red)

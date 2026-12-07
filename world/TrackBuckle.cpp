@@ -151,8 +151,7 @@ bool TTrack::buckles_by_heat() const {
     if( radius > 0.0 && radius < 190.0 ) {
         return false;
     }
-    auto const natural { track_buckle::natural( outward != 0 && radius < track_buckle::curve_radius ) };
-    if( Segment->GetLength() < 2.0 * ( track_buckle::reach_share * natural.length + track_buckle::end_margin ) ) {
+    if( auto const natural { track_buckle::natural( outward != 0 && radius < track_buckle::curve_radius ) }; Segment->GetLength() < 2.0 * ( track_buckle::reach_share * natural.length + track_buckle::end_margin ) ) {
         return false;
     }
     return track_buckle::weak_spot( buckle_key(), Global.random_seed, Segment->GetLength(), m_cwr.worked );

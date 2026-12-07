@@ -9,6 +9,7 @@
 #include "object.h"
 #include "bindable.h"
 #include "rendering/common/shadersource.h"
+#include "utilities/detachedcache.h"
 
 namespace gl
 {
@@ -61,7 +62,9 @@ namespace gl
         GLenum m_type{0};
         std::string m_defines;
         bool m_binary{false};
-        mutable GLuint m_source_object{0};
+        // compiled by source_object() for a binary shader, through a const shader (gl::program::link()). made and used by the
+        // thread of the opengl context alone
+        detached_cache<GLuint> m_source_object;
     };
 
     class program : public gfx::shader_program, public object, public bindable<program>

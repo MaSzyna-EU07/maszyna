@@ -34,6 +34,8 @@ public:
     void setTime( int const Hour, int const Minute, int const Second );
 	// sets current geographic location
 	void setLocation( float const Longitude, float const Latitude );
+    // the place of the observer in decimal degrees, east and north (setLocation takes degrees and minutes after the point)
+    void set_observer( double const Longitude, double const Latitude );
 	// sets ambient temperature in degrees C.
 	void setTemperature( float const Temperature );
 	// sets surface pressure in milibars

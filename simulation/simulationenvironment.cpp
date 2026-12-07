@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsounds.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+#include "world/worldgeometry.h"
 
 namespace simulation {
 
@@ -123,6 +124,19 @@ void
 world_environment::update() {
     // the clouds move with the wind, a change of the weather goes on; the overcast and fog range follow a described weather
     m_weather.update( Timer::GetDeltaTime(), Global.pCamera.Pos );
+    // the sky of a curved body is the one over the camera (sky.cameraplace)
+    if( auto const &body { world_geometry::current_body() }; body.curved() && Global.sky_camera_place ) {
+        auto const place { world_geometry::to_geodetic( body, Global.pCamera.Pos ) };
+        m_sun.set_observer( glm::degrees( place.longitude ), glm::degrees( place.latitude ) );
+        m_moon.set_observer( glm::degrees( place.longitude ), glm::degrees( place.latitude ) );
+        m_observer_at_camera = true;
+    }
+    else if( m_observer_at_camera ) {
+        // back to the place they're set to at the start
+        m_sun.setLocation( 19.00f, 52.00f );
+        m_moon.setLocation( 19.00f, 52.00f );
+        m_observer_at_camera = false;
+    }
     // move celestial bodies...
     m_sun.update();
     m_moon.update();
@@ -155,6 +169,9 @@ world_environment::update() {
     auto const moonfadein { std::clamp( ( -18.f - m_sun.getAngle() ) / 2.f, 0.f, 1.f ) };
     auto moonkeylight { false };
 	Global.SunAngle = m_sun.getAngle();
+	// Global.DayLight.position and .direction are in the local axes at the camera (x to the west, y up, z to the north), not in
+	// the axes of the world: on a curved body the renderers turn them into the world (world_frame). anything else that reads them,
+	// a shading of the vehicles or a sound that depends on the sun, turns them the same way
 	if (moonlightlevel > sunlightlevel && Global.SunAngle < -18)
 	{
         // rare situations when the moon is brighter than the sun, typically at night

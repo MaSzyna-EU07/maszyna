@@ -57,18 +57,21 @@ void main()
 		place.xz += amplitude * sin(angle);
 		move.xz += amplitude * frequency * cos(angle);
 	}
-	// within the box around the camera
-	vec3 world = mod(place, size) - 0.5 * size;
+	// within the box around the camera, in the local axes of the body at the camera, which the rain and the snow fall in
+	// (gl::scene_ubs::world_frame); the identity on the plane
+	mat3 toworld = transpose(mat3(world_frame));
+	vec3 local = mod(place, size) - 0.5 * size;
 	float opacity = timing.z;
 	// fading at the walls of the box, where the particles wrap around, and right at the camera
-	vec3 walls = abs(world) / (0.5 * size);
+	vec3 walls = abs(local) / (0.5 * size);
 	opacity *= 1.0 - smoothstep(0.7, 1.0, max(max(walls.x, walls.y), walls.z));
-	opacity *= smoothstep(0.15, 0.6, length(world));
+	opacity *= smoothstep(0.15, 0.6, length(local));
+	vec3 world = toworld * local;
 	// none under the roofs, the bridges, in the tunnels
 	opacity *= 1.0 - sky_occlusion_cover(world);
 	if (opacity <= 0.002)
 		return;
-	vec3 tail = -move * timing.y;
+	vec3 tail = -(toworld * move) * timing.y;
 	float streak = length(tail);
 	if (streak > 3.0)
 		tail *= 3.0 / streak;

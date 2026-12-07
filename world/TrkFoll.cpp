@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "utilities/Logs.h"
 #include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 namespace {
 
@@ -469,6 +470,14 @@ glm::dvec3 TTrackFollower::PathDirection( double const Reach ) const {
     glm::vec3 rotation;
     pCurrentSegment->RaPositionGet( std::clamp( fCurrentDistance + Reach, 0.0, length ), ahead, rotation );
     pCurrentSegment->RaPositionGet( std::clamp( fCurrentDistance - Reach, 0.0, length ), behind, rotation );
+    if( auto const &body { world_geometry::current_body() }; body.curved() ) {
+        // level against the vertical at the axle: a track along the y of the world has no direction in its (x, z)
+        auto const up { body.up( pPosition ) };
+        auto level { ( ahead - behind ) * fDirection };
+        level -= glm::dot( level, up ) * up;
+        auto const size { glm::length( level ) };
+        return size > 1e-6 ? level / size : glm::dvec3 { 0.0 };
+    }
     glm::dvec3 const direction { ( ahead.x - behind.x ) * fDirection, 0.0, ( ahead.z - behind.z ) * fDirection };
     auto const size { glm::length( direction ) };
     return size > 1e-6 ? direction / size : glm::dvec3 { 0.0 };

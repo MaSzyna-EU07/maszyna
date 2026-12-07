@@ -26,7 +26,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
 #include "world/Event.h"
-#include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"

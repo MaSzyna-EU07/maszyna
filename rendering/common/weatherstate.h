@@ -139,7 +139,18 @@ class weather_state
 	view_state previous_clouds;
 	view_state previous_fog;
 
+	// the place of the camera the weather is worked out at, in the local axes of the body (weather_rotation()): the camera itself on
+	// the plane. on a curved body no map of the body keeps the distances everywhere, so the place goes with the camera instead:
+	// follow() adds the steps it made, turned into the local axes, and takes its height above the ellipsoid as the height; place()
+	// gives it for a camera near the one followed last. a jump of more than 10 km starts it again at the camera's arcs of the
+	// equator and of the meridian
+	void follow(glm::dvec3 const &Camera);
+	glm::dvec3 place(glm::dvec3 const &Camera) const;
+
   private:
+	glm::dvec3 m_followed{0.0};
+	glm::dvec3 m_place{0.0};
+	bool m_following{false};
 	gl::weather_ubs m_weather{};
 	bool m_horizon_on_gpu{false};
 	bool m_shadows_wanted{false};
@@ -164,5 +175,10 @@ class weather_state
 	float m_average_transmittance{1.f};
 	std::string m_report;
 };
+
+// the weather (the clouds, the fog, the shadows of the clouds) is worked out in the local axes of the body at the camera
+// (world_geometry::local_frame, gl::scene_ubs::world_frame): the rotation of the view from them, the rotation of View as it is on
+// the plane. the place of the camera in them is weather_state::place()
+glm::mat4 weather_rotation(glm::mat4 const &View, glm::dvec3 const &Camera);
 
 } // namespace gfx

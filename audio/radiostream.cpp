@@ -386,6 +386,8 @@ class radio_session
 	// reads some data from the socket. returns: number of received bytes, or 0 if the connection is done for
 	std::size_t receive(std::uint8_t *Data, std::size_t const Size);
 	bool receive_response(http_response &Response);
+	// connects with the address of the url and asks for the stream. returns: false if it wasn't possible
+	bool open(std::string const &url, stream_address &address, http_response &response, result &failure);
 	// retrieves the playlist and replaces provided address with the one found in it. returns: false if it wasn't possible
 	bool receive_playlist(http_response const &Response, std::string &Url, result &Failure);
 	result receive_audio(http_response const &Response);
@@ -560,34 +562,74 @@ radio_session::result radio_session::fail(std::string const &Reason, result cons
 	return Result;
 }
 
+namespace
+{
+
+// whether the server replied with a playlist rather than with the audio
+bool isPlaylist(std::string_view const contenttype, std::string_view const path)
+{
+	return contenttype.find("mpegurl") != std::string::npos || contenttype.find("scpls") != std::string::npos || path.ends_with(".m3u") || path.ends_with(".pls");
+}
+
+// whether the content type names an audio format we can't decode
+bool isUnsupportedFormat(std::string_view const contenttype)
+{
+	constexpr std::array<char const *, 4> formats{"aac", "ogg", "opus", "flac"};
+	return std::ranges::any_of(formats, [contenttype](char const *format) { return contenttype.find(format) != std::string::npos; });
+}
+
+// what the log is told once the stream is there
+std::string connectedMessage(http_response const &response)
+{
+	auto const name{response.header("icy-name")};
+	auto const bitrate{response.header("icy-br")};
+	return "radio stream: connected" + (name.empty() ? "" : ", station \"" + name + "\"") + (bitrate.empty() ? "" : ", " + bitrate + " kbps");
+}
+
+} // namespace
+
+// connects with the address of the url and asks for the stream. returns: false if it wasn't possible
+bool radio_session::open(std::string const &url, stream_address &address, http_response &response, result &failure)
+{
+	auto const addresserror{parse_address(url, address)};
+	if (false == addresserror.empty())
+	{
+		failure = fail(addresserror + " \"" + url + "\"", result::unsupported);
+		return false;
+	}
+
+	m_owner.status(radio_stream::state::connecting, m_generation);
+	m_owner.post("radio stream: connecting with \"" + url + "\"");
+	{
+		// each hop needs a fresh connection
+		asio::error_code ignored;
+		m_socket.close(ignored);
+	}
+	if (false == connect(address))
+	{
+		failure = fail(m_error);
+		return false;
+	}
+	// NOTE: we don't ask for the in-band metadata, so the content is pure audio
+	auto const request{"GET " + address.target + " HTTP/1.1\r\nHost: " + address.authority() + "\r\nUser-Agent: MaSzyna\r\nAccept: */*\r\nConnection: close\r\n\r\n"};
+	if (false == send(request) || false == receive_response(response))
+	{
+		failure = fail(m_error);
+		return false;
+	}
+	return true;
+}
+
 radio_session::result radio_session::play(std::string Url)
 {
 	for (auto hop{0}; hop <= EU07_RADIOSTREAM_MAXREDIRECTS; ++hop)
 	{
 		stream_address address;
-		auto const addresserror{parse_address(Url, address)};
-		if (false == addresserror.empty())
-		{
-			return fail(addresserror + " \"" + Url + "\"", result::unsupported);
-		}
-
-		m_owner.status(radio_stream::state::connecting, m_generation);
-		m_owner.post("radio stream: connecting with \"" + Url + "\"");
-		{
-			// each hop needs a fresh connection
-			asio::error_code ignored;
-			m_socket.close(ignored);
-		}
-		if (false == connect(address))
-		{
-			return fail(m_error);
-		}
-		// NOTE: we don't ask for the in-band metadata, so the content is pure audio
-		auto const request{"GET " + address.target + " HTTP/1.1\r\nHost: " + address.authority() + "\r\nUser-Agent: MaSzyna\r\nAccept: */*\r\nConnection: close\r\n\r\n"};
 		http_response response;
-		if (false == send(request) || false == receive_response(response))
+		auto unopened{result::failed};
+		if (false == open(Url, address, response, unopened))
 		{
-			return fail(m_error);
+			return unopened;
 		}
 
 		if (response.status >= 300 && response.status < 400)
@@ -607,8 +649,7 @@ radio_session::result radio_session::play(std::string Url)
 
 		auto const contenttype{lowercase(response.header("content-type"))};
 		auto const path{lowercase(address.target.substr(0, address.target.find('?')))};
-		auto const isplaylist{contenttype.find("mpegurl") != std::string::npos || contenttype.find("scpls") != std::string::npos || path.ends_with(".m3u") || path.ends_with(".pls")};
-		if (isplaylist)
+		if (isPlaylist(contenttype, path))
 		{
 			auto failure{result::failed};
 			if (false == receive_playlist(response, Url, failure))
@@ -617,17 +658,12 @@ radio_session::result radio_session::play(std::string Url)
 			}
 			continue;
 		}
-		for (auto const *format : {"aac", "ogg", "opus", "flac"})
+		if (isUnsupportedFormat(contenttype))
 		{
-			if (contenttype.find(format) != std::string::npos)
-			{
-				return fail("unsupported audio format \"" + contenttype + "\", only mp3 streams can be played", result::unsupported);
-			}
+			return fail("unsupported audio format \"" + contenttype + "\", only mp3 streams can be played", result::unsupported);
 		}
 
-		auto const name{response.header("icy-name")};
-		auto const bitrate{response.header("icy-br")};
-		m_owner.post("radio stream: connected" + (name.empty() ? "" : ", station \"" + name + "\"") + (bitrate.empty() ? "" : ", " + bitrate + " kbps"));
+		m_owner.post(connectedMessage(response));
 		return receive_audio(response);
 	}
 	return fail("too many redirects");

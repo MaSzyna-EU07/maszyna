@@ -348,33 +348,65 @@ bool swapchain::build(std::string &Reason)
 	return true;
 }
 
+std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
+{
+	std::string reason;
+	if (false == build(reason))
+	{
+		if (m_devicelost)
+		{
+			log_error(reason);
+			return acquire_result::failed;
+		}
+		// a surface or a swapchain which can't be had now (lost, or the window changed meanwhile) is tried again with the next
+		// frame, the window isn't drawn till then. said once
+		if (false == m_failing)
+		{
+			log_warning(reason + ", trying again with the next frames");
+			m_failing = true;
+		}
+		m_rebuild = true;
+		return acquire_result::skipped;
+	}
+	if (m_failing && (m_swapchain != VK_NULL_HANDLE))
+	{
+		log_info(m_name + ": the swapchain is back");
+		m_failing = false;
+	}
+	return std::nullopt;
+}
+
+// the images of the generated frames, shown before the one drawn; the swapchain has one image more for each of them, so the
+// images of a frame can all be acquired. one which can't be had leaves fewer of them
+void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const Generated)
+{
+	auto const room{std::min(std::min(Generated, m_generatedcapacity), m_acquirable - 1)};
+	for (std::uint32_t i = 0; i < room; ++i)
+	{
+		std::uint32_t image{0};
+		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, UINT64_MAX, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
+		if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
+		{
+			m_rebuild = true;
+			break;
+		}
+		if (extra == VK_SUBOPTIMAL_KHR)
+		{
+			m_rebuild = true;
+		}
+		m_states[image] = image_state{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
+		m_generated.push_back(image);
+	}
+}
+
 swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uint32_t const Generated)
 {
 	m_generated.clear();
 	if (outdated())
 	{
-		std::string reason;
-		if (false == build(reason))
+		if (auto const ended{rebuildForAcquire()}; ended.has_value())
 		{
-			if (m_devicelost)
-			{
-				log_error(reason);
-				return acquire_result::failed;
-			}
-			// a surface or a swapchain which can't be had now (lost, or the window changed meanwhile) is tried again with the next
-			// frame, the window isn't drawn till then. said once
-			if (false == m_failing)
-			{
-				log_warning(reason + ", trying again with the next frames");
-				m_failing = true;
-			}
-			m_rebuild = true;
-			return acquire_result::skipped;
-		}
-		if (m_failing && (m_swapchain != VK_NULL_HANDLE))
-		{
-			log_info(m_name + ": the swapchain is back");
-			m_failing = false;
+			return *ended;
 		}
 	}
 	if ((m_swapchain == VK_NULL_HANDLE) || m_rebuild)
@@ -394,27 +426,9 @@ swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uin
 		++m_acquired;
 		destroy_retired(false);
 	}
-	// the images of the generated frames, shown before the one drawn; the swapchain has one image more for each of them, so the
-	// images of a frame can all be acquired. one which can't be had leaves fewer of them
 	if ((result == VK_SUCCESS) || (result == VK_SUBOPTIMAL_KHR))
 	{
-		auto const room{std::min(std::min(Generated, m_generatedcapacity), m_acquirable - 1)};
-		for (std::uint32_t i = 0; i < room; ++i)
-		{
-			std::uint32_t image{0};
-			auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, UINT64_MAX, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
-			if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
-			{
-				m_rebuild = true;
-				break;
-			}
-			if (extra == VK_SUBOPTIMAL_KHR)
-			{
-				m_rebuild = true;
-			}
-			m_states[image] = image_state{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
-			m_generated.push_back(image);
-		}
+		acquireGenerated(Frame, Generated);
 	}
 	using enum acquire_result;
 	switch (result)

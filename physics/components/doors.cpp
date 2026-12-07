@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -30,6 +29,45 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/internal.h"
 
 
+namespace
+{
+
+// the pantographs raised by the amount of the load named "pantstate": bits 0 and 1 a pantograph each, which one by
+// DoubleTr, which bit 2 turns round
+void presetPantographs(physics::Vehicle &vehicle, float const amount)
+{
+	// wartość niby "pantstate" - nazwa dla formalności, ważna jest ilość
+	auto const pantographsetup{static_cast<int>(amount)};
+	if (pantographsetup & 1 << 2)
+	{
+		vehicle.DoubleTr = -1;
+	}
+	if (pantographsetup & 1 << 0)
+	{
+		if (vehicle.DoubleTr == 1)
+		{
+			vehicle.OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
+		}
+		else
+		{
+			vehicle.OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
+		}
+	}
+	if (pantographsetup & 1 << 1)
+	{
+		if (vehicle.DoubleTr == 1)
+		{
+			vehicle.OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
+		}
+		else
+		{
+			vehicle.OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
+		}
+	}
+}
+
+} // namespace
+
 bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amount)
 {
 
@@ -37,34 +75,7 @@ bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amoun
 	{
 		if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector)
 		{
-			// wartość niby "pantstate" - nazwa dla formalności, ważna jest ilość
-			auto const pantographsetup{static_cast<int>(Amount)};
-			if (pantographsetup & 1 << 2)
-			{
-				DoubleTr = -1;
-			}
-			if (pantographsetup & 1 << 0)
-			{
-				if (DoubleTr == 1)
-				{
-					OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
-				}
-				else
-				{
-					OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
-				}
-			}
-			if (pantographsetup & 1 << 1)
-			{
-				if (DoubleTr == 1)
-				{
-					OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
-				}
-				else
-				{
-					OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
-				}
-			}
+			presetPantographs(*this, Amount);
 			return true;
 		}
 		else

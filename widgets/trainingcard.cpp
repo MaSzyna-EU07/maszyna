@@ -4,6 +4,7 @@
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 
 #ifdef __linux__
 #include <unistd.h>

@@ -1,0 +1,78 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+// Power lines: how a conductor hangs in a span and what it pulls the poles with.
+// The stress of a conductor at a temperature follows from its reference state in the catalogue by the change-of-state
+// equation of overhead lines,
+//   s2 - E (g2 a)^2 / (24 s2^2) = s1 - E (g1 a)^2 / (24 s1^2) - alpha E (t2 - t1),
+// s the horizontal stress, g the specific weight (the weight of a metre over the loaded cross-section), a the span, E the
+// modulus and alpha the expansion of the conductor. The conductor then hangs in a catenary of the parameter s / g.
+// Code independent of the rest of the simulator (the standard library only).
+
+#include "world/powerline_catalog.h"
+
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace powerline
+{
+
+// the horizontal stress (Pa) of the conductor in a span of Length (m) at Temperature (C). LoadFactor scales its own
+// weight (1: the bare conductor; more with ice); the reference state of the catalogue has the load it names
+double StressAt(Conductor const &Wire, double Length, double Temperature, double LoadFactor = 1.0);
+
+// the span a tension section of the Lengths (m) of its spans behaves as (ruling span): sqrt(sum a^3 / sum a). A conductor
+// strung through suspension fittings has one horizontal stress in all the spans of a section, the stress StressAt() gives for
+// this span. nullopt for no spans, or a length not above 0 or not finite
+std::optional<double> RulingSpan(std::span<double const> Lengths);
+
+// the horizontal tension (N) the conductor pulls with at that stress
+double TensionOf(Conductor const &Wire, double Stress);
+
+// the parameter of the catenary the conductor hangs in at that stress (m): the horizontal tension over the weight of a metre
+double CatenaryParameter(Conductor const &Wire, double Stress, double LoadFactor = 1.0);
+
+// a point of a span: Along the span from its start (m), Up from the height of its start (m)
+struct SpanPoint
+{
+	double along{0.0};
+	double up{0.0};
+};
+
+// a catenary of the Parameter between two supports Length apart, the second Rise higher than the first. Samples points
+// from the first support to the second, both of them included. A span hangs for Length and Parameter above 0, all three
+// finite, and Length / (2 Parameter) up to SteepestHalfSpan; for any other the curve is empty, not a made-up one
+std::vector<SpanPoint> SpanCurve(double Length, double Rise, double Parameter, int Samples);
+// past it a rope would hang orders of magnitude lower than its span is long, which no conductor does (and cosh overflows)
+double constexpr SteepestHalfSpan{50.0};
+
+// how far the curve hangs below the straight line between its supports, in the middle of the span; nullopt for a span
+// that doesn't hang (SpanCurve())
+std::optional<double> MidSag(double Length, double Rise, double Parameter);
+
+// the pull of a conductor (or of the conductors of a circuit together) on a pole
+struct Pull
+{
+	double towardX{0.0}; // the level way from the pole toward the span, a unit vector in x and z
+	double towardZ{0.0};
+	double tension{0.0}; // N, horizontal
+	double height{0.0}; // m above the ground it's fixed at
+};
+
+// the force at ForceHeight (m above the ground) that bends the pole as much as the pulls together
+double EquivalentTopForce(std::span<Pull const> Pulls, double ForceHeight);
+
+// the spun pole of the Length from the catalogue that holds Force at its top, the weakest (then the lightest) of those which
+// do; nullptr when none does
+SpunPole const *PickSpun(Catalog const &Catalogue, double Length, double Force);
+
+} // namespace powerline

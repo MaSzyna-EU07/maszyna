@@ -134,7 +134,7 @@ std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const 
 	for (auto const &chunk : chunk_draws())
 	{
 		// the chunk is drawn relative to its corner, the heights as they are
-		Modelview(glm::translate(View, glm::vec3{chunk.offset}));
+		Modelview(chunk.modelview(View));
 		::glUniform4fv(m_uniforms.chunk, 1, glm::value_ptr(chunk.chunk));
 		::glUniform4fv(m_uniforms.camera, 1, glm::value_ptr(chunk.camera));
 		::glUniform4fv(m_uniforms.base, 4, glm::value_ptr(chunk.base[0]));

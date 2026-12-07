@@ -41,8 +41,8 @@ private:
     struct emitter {
         std::array<std::unique_ptr<sound_source>, rail_singing::part_count> sources;
         TTrack const *track { nullptr }; // the rail it's at, kept only until the next scan
-        rail_singing::heard target; // what the trains along the rail give, as the last scan found
-        rail_singing::heard played; // what is played, easing towards the target
+        rail_singing::heard target {}; // what the trains along the rail give, as the last scan found
+        rail_singing::heard played {}; // what is played, easing towards the target
     };
 
     // looks for the rails by the listener and the trains along them

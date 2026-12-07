@@ -19,6 +19,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/comparison.h"
 #include "world/whoismode.h"
 
+#include <map>
+#include <unordered_map>
+
 #ifdef WITH_LUA
 #include "scripting/lua.h"
 #endif

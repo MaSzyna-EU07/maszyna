@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/AnimModel.h"
 #include "widgets/map_objects.h"
+#include "world/worldgeometry.h"
 
 namespace scene {
 
@@ -136,7 +137,7 @@ node_groups::update_map()
 				auto sem_info = std::make_shared<map::semaphore>();
 				map::Objects.entries.push_back(sem_info);
 
-				sem_info->location = node->location();
+				sem_info->location = world_geometry::plan_point(node->location());
 				sem_info->memcell = static_cast<TMemCell*>(node);
 				sem_info->name = sem_name;
 
@@ -226,7 +227,7 @@ node_groups::update_map()
                     if (!assign_cross_switch(*last_switch, sw_name, "bd", 3))
                         continue;
 
-                    last_switch->location = (last_switch->track[0]->location() + last_switch->track[1]->location() + last_switch->track[2]->location() + last_switch->track[3]->location()) / 4.0;
+                    last_switch->location = world_geometry::plan_point((last_switch->track[0]->location() + last_switch->track[1]->location() + last_switch->track[2]->location() + last_switch->track[3]->location()) / 4.0);
                     map::Objects.entries.push_back(last_switch);
 
                     last_switch_map.erase(sw_name);

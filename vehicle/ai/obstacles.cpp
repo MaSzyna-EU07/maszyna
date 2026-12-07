@@ -60,6 +60,25 @@ shunt_signal_behind( double const Velocity ) {
     return TCommandType::cm_ShuntVelocity;
 }
 
+// the track the scan backwards goes on to from the given one, none where the tracks end. turns the direction of the scan
+// round where the two tracks are joined the other way
+TTrack *
+nextTrackBackward( TTrack *track, double &direction ) {
+    if (direction > 0)
+    { // jeśli szukanie od Point1 w kierunku Point2
+        if (track->iNextDirection)
+            direction = -direction;
+        track = track->CurrentNext(); // może być NULL
+    }
+    else // if (fDirection<0)
+    { // jeśli szukanie od Point2 w kierunku Point1
+        if (!track->iPrevDirection)
+            direction = -direction;
+        track = track->CurrentPrev(); // może być NULL
+    }
+    return track;
+}
+
 } // namespace
 
 
@@ -114,18 +133,7 @@ TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, 
     {
         pTrackFrom = Track; // zapamiętanie aktualnego odcinka
         s += fCurrentDistance; // doliczenie kolejnego odcinka do przeskanowanej długości
-        if (fDirection > 0)
-        { // jeśli szukanie od Point1 w kierunku Point2
-            if (Track->iNextDirection)
-                fDirection = -fDirection;
-            Track = Track->CurrentNext(); // może być NULL
-        }
-        else // if (fDirection<0)
-        { // jeśli szukanie od Point2 w kierunku Point1
-            if (!Track->iPrevDirection)
-                fDirection = -fDirection;
-            Track = Track->CurrentPrev(); // może być NULL
-        }
+        Track = nextTrackBackward( Track, fDirection );
         if (Track == pTrackFrom)
             Track = nullptr; // koniec, tak jak dla torów
 

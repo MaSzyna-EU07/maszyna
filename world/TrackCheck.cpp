@@ -90,8 +90,7 @@ derailment::track_state curve_of(track const &Track) {
 void check_limit(track const &Track, std::vector<reference> const &References, collector const &Found) {
 	auto const curve{curve_of(Track)};
 	for (auto const &reference : References) {
-		auto const overturning{derailment::overturning_speed(curve.radius, curve.cant, reference.vehicle.centre_of_gravity, curve.gauge) * kmh};
-		if (overturning > 0.0 && Track.velocity > overturning) {
+		if (auto const overturning{derailment::overturning_speed(curve.radius, curve.cant, reference.vehicle.centre_of_gravity, curve.gauge) * kmh}; overturning > 0.0 && Track.velocity > overturning) {
 			Found.add(kind::overturning, std::format("speed limit {:.0f} km/h over the overturning speed of {} {:.0f} km/h", Track.velocity, reference.name, overturning));
 		}
 		if (auto const climbing{derailment::climbing_speed(reference.vehicle, curve)}; climbing.has_value() && Track.velocity > *climbing * kmh) {
@@ -106,8 +105,7 @@ void check_unlimited(track const &Track, std::vector<reference> const &Reference
 	auto slowest{Settings.unlimited_velocity};
 	std::string what;
 	for (auto const &reference : References) {
-		auto const overturning{derailment::overturning_speed(curve.radius, curve.cant, reference.vehicle.centre_of_gravity, curve.gauge) * kmh};
-		if (overturning > 0.0 && overturning < slowest) {
+		if (auto const overturning{derailment::overturning_speed(curve.radius, curve.cant, reference.vehicle.centre_of_gravity, curve.gauge) * kmh}; overturning > 0.0 && overturning < slowest) {
 			slowest = overturning;
 			what = std::format("the overturning speed of {}", reference.name);
 		}

@@ -63,6 +63,9 @@ existing data.
   (#282 and its review commits). A cut-out skipped on the run is done once the train stands. `ai.brakesetting.cw1 no`
   in eu07.ini restores the earlier behaviour (default yes). Notices: another brake setting of formed freight and
   passenger trains, brakes cut out on some wagons. Needs: nothing.
+- **A locomotive hauled dead counts into the length and mass for G/P** (#634): with `ai.brakesetting.cw1 yes` a freight
+  train hauling a dead locomotive can now get G instead of P. One with a crew that drives it, or worked by multiple
+  control, still doesn't count. Notices: another brake setting of some freight trains. Needs: nothing.
 - **Braking for a stop**: making for a passenger stop leaves room for the brake's fill time only, no look-ahead floor
   (#297); the passenger-stop flag no longer flips on every scan (#295); the W4 stop point is shifted by the margin the
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
@@ -190,6 +193,15 @@ existing data.
   `__simulation.derailment`, the simulator writes the vehicle, the cause, the track, the speed and the code of the
   cause into it on each derailment, then runs the event `__simulation.derailment` and the event `<vehicle>:derailed`
   when the scenery has them. Nothing is made or run for a scenery without them. See `tests/scenarios/README.md`.
+- **`physics.fixedstep yes`** (#654, new, on by default; `physics.fixedstep no` brings back the steps split from the frame time): the simulation runs in frames of 20 ms of its own time,
+  whatever the frame rate, and the vehicles, their headlights, the smoke and the cab shake are drawn between two of
+  them, one such frame (20 ms) behind. The physicslog no longer depends on the frame rate. A drawn frame runs at most
+  10 frames of the simulation and the simulation keeps at most 1 s of lag, both times the time acceleration. Off in a
+  network session, whatever eu07.ini says. Notices with it on: the loading frames pass no time, so vehicles don't move
+  while the scenery loads and a scenario can start differently (on td the EP07-424 consist under the entry signal
+  drives into the station instead of out onto the line, and the free camera starts at rail height).
+  The settings dump at the start of log.txt has the new line `physics.fixedstep`. With `test.step` the test mode
+  shows it: the physicslog stays the same whatever the length of its frames.
 
 ## Data keys that need new data
 

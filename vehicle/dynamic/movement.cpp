@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
 #include "vehicle/odometer.h"
+#include "world/worldgeometry.h"
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
@@ -132,7 +133,9 @@ void TDynamicObject::place_by_axles()
         // else
         // fAdjustment=0.0;
         vFront = glm::normalize(vFront); // kierunek ustawienia pojazdu (wektor jednostkowy)
-		vLeft = glm::normalize(glm::cross(glm::dvec3(vWorldUp), vFront)); // wektor poziomy w lewo,
+		// the vertical of the body at the vehicle: (0, 1, 0) on the plane, as vWorldUp always was
+		auto const &body{world_geometry::current_body()};
+		vLeft = glm::normalize(glm::cross(body.up(vPosition), vFront)); // wektor poziomy w lewo,
         // normalizacja potrzebna z powodu pochylenia (vFront)
         vUp = glm::cross(vFront, vLeft); // wektor w górę, będzie jednostkowy
         modelRot.z = atan2(-vFront.x, vFront.z); // kąt obrotu pojazdu [rad]; z ABuBogies()
@@ -152,10 +155,18 @@ void TDynamicObject::place_by_axles()
         mMatrix = glm::inverse(mMatrix); // wyliczenie macierzy dla pojazdu (potrzebna tylko do wyświetlania?)
         // if (physics->CategoryFlag&2)
         { // przesunięcia są używane po wyrzuceniu pociągu z toru
-            vPosition.x += physics->OffsetTrackH() * vLeft.x; // dodanie przesunięcia w bok
-            vPosition.z += physics->OffsetTrackH() * vLeft.z; // vLeft jest wektorem poprzecznym
-            // if () na przechyłce będzie dodatkowo zmiana wysokości samochodu
-            vPosition.y += physics->OffsetTrackV(); // te offsety są liczone przez the physics
+            if (body.curved())
+            {
+                // across and up against the vertical of the body
+                vPosition += physics->OffsetTrackH() * vLeft + physics->OffsetTrackV() * body.up(vPosition);
+            }
+            else
+            {
+                vPosition.x += physics->OffsetTrackH() * vLeft.x; // dodanie przesunięcia w bok
+                vPosition.z += physics->OffsetTrackH() * vLeft.z; // vLeft jest wektorem poprzecznym
+                // if () na przechyłce będzie dodatkowo zmiana wysokości samochodu
+                vPosition.y += physics->OffsetTrackV(); // te offsety są liczone przez the physics
+            }
         }
         // obliczanie pozycji sprzęgów do liczenia zderzeń
         auto dir = 0.5 * physics->Dim.L * vFront; // wektor sprzęgu

@@ -164,6 +164,48 @@ void TSpeedPos::CommandCheck()
     }
 };
 
+namespace {
+
+// a point of a track or a road: takes its speed anew and looks at its switch again. returns true when the switch has
+// moved under a point not passed yet, so that the route has to be scanned from it again
+bool
+updateTrackPoint( TSpeedPos &point ) {
+    // może być NULL, jeśli koniec toru (???)
+    if( point.trTrack == nullptr ) { return false; }
+    point.fVelNext = point.trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
+
+    if( point.trTrack->iCategoryFlag & 1 ) {
+        using enum SpeedPointFlag;
+        // railways
+        if( point.flags & switchTrack && (point.trTrack->GetSwitchState() & 1) != 0 != (point.flags.HasAny(switchState)) ) {
+            // jeśli odcinek zmienny
+            // czy stan się zmienił?
+            // Ra: zakładam, że są tylko 2 możliwe stany
+            point.flags ^= switchState;
+            if (false == point.flags.HasAny(elapsed))
+            {
+                // jeszcze trzeba skanowanie wykonać od tego toru
+                // problem jest chyba, jeśli zwrotnica się przełoży zaraz po zjechaniu z niej
+                // na Mydelniczce potrafi skanować na wprost mimo pojechania na bok
+                return true;
+            }
+        }
+    }
+    else {
+        // roads and others
+        if( point.crossRoute != 0 && point.crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
+            // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
+            // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
+            // TODO: uzależnić prędkość od promienia;
+            // albo niech będzie ograniczona w skrzyżowaniu (velocity z ujemną wartością)
+            point.fVelNext = 30.0;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 bool TSpeedPos::Update()
 {
     if( fDist < 0.0 ) {
@@ -173,38 +215,7 @@ bool TSpeedPos::Update()
     bSeenAhead = signal_passing::seen_ahead_on_update( fDist, bSeenAhead );
     if (flags & SpeedPointFlag::track) {
         // road/track
-        if (trTrack) {
-            // może być NULL, jeśli koniec toru (???)
-            fVelNext = trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
-
-            if( trTrack->iCategoryFlag & 1 ) {
-                using enum SpeedPointFlag;
-                // railways
-                if( flags & switchTrack && (trTrack->GetSwitchState() & 1) != 0 != (flags.HasAny(switchState)) ) {
-                    // jeśli odcinek zmienny
-					// czy stan się zmienił?
-					// Ra: zakładam, że są tylko 2 możliwe stany
-					flags ^= switchState;
-					if (false == flags.HasAny(elapsed))
-					{
-						// jeszcze trzeba skanowanie wykonać od tego toru
-						// problem jest chyba, jeśli zwrotnica się przełoży zaraz po zjechaniu z niej
-						// na Mydelniczce potrafi skanować na wprost mimo pojechania na bok
-						return true;
-					}
-				}
-            }
-            else {
-                // roads and others
-                if( crossRoute != 0 && crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
-                    // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
-					// ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
-					// TODO: uzależnić prędkość od promienia;
-					// albo niech będzie ograniczona w skrzyżowaniu (velocity z ujemną wartością)
-					fVelNext = 30.0;
-				}
-            }
-        }
+        return updateTrackPoint( *this );
     }
     else if (flags & SpeedPointFlag::event && (false == flags.HasAny(SpeedPointFlag::elapsed) || fVelNext == 0.0)) {
         // jeśli event

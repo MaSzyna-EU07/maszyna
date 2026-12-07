@@ -417,8 +417,27 @@ private:
     void control_wheelslip();
     void control_pantographs();
     void control_pantographs_setup( int const Setup );
+    // the parts of control_pantographs()
+    void raisePantographBehind( bool const useRegularPantographLayout );
+    void lowerPantographAhead( bool const useRegularPantographLayout );
+    void controlPantographsRaised( int const shuntPantographSetup, bool const useRegularPantographLayout );
+    void controlPantographsMoving( int const shuntPantographSetup, bool const useRegularPantographLayout );
+    void controlPantographsIdle( bool const useRegularPantographLayout );
     void control_horns( double const Timedelta );
     void control_security_system( double const Timedelta );
+    // the parts of control_security_system()
+    void controlRadioStop( double const timeDelta );
+    void controlRadioRestore( double const timeDelta );
+    // the parts of control_braking_force()
+    void controlBrakingForceMultipleUnit( double const velocity, double const accDesiredResultant );
+    void controlBrakingForceIncrease( double const accDesiredResultant, bool const slippingBackUphill );
+    void controlBrakingForceDecrease( double const accDesiredResultant );
+    void controlUphillIndependentBrake( double const velocity );
+    void controlBrakingForceTrain( double const velocity, double const accDesiredResultant, bool const slippingBackUphill );
+    void releaseBrakesAfterStop();
+    // the parts of Doors()
+    void openDoors( int const side );
+    void closeDoors();
     void control_handles();
     void control_lights();
     void sync_lights_selector();
@@ -434,6 +453,13 @@ private:
     void UpdateConnect();
     void UpdateDisconnect();
     int unit_count( int const Threshold ) const;
+    // the parts of UpdateConnect() and UpdateDisconnect()
+    void updateConnectAttach( physics::Vehicle *vehicleParameters, int const couplingEnd, neighbour_data const &neighbour );
+    TDynamicObject *findVehicleToUncouple( int &decoupledEnd ) const;
+    void uncoupleVehicle( TDynamicObject *decoupledVehicle, int const decoupledEnd );
+    void updateDisconnectUncouple();
+    void updateDisconnectBrake();
+    void updateDisconnectFinish();
     void UpdateChangeDirection();
     void UpdateLooseShunt();
     void UpdateObeyTrain();
@@ -643,6 +669,23 @@ private:
     void OrdersClear();
     void OrdersDump( std::string const Neworder, bool const Verbose = true );
     std::string Order2Str( DriverOrders Order ) const;
+    // the parts of PutCommand() and OrdersInit()
+    void startTimetable( std::string &newCommand );
+    void putCommandTimetable( std::string &newCommand, double const newValue1, double const newValue2, glm::dvec3 const *newLocation );
+    void putCommandSetVelocity( double const newValue1, double const newValue2, glm::dvec3 const *newLocation, TStopReason const reason );
+    void putCommandShuntVelocity( double const newValue1, double const newValue2, glm::dvec3 const *newLocation, TStopReason const reason );
+    void putCommandWaitForOrders( double const newValue1 );
+    void putCommandChangeDirection( double const newValue1, glm::dvec3 const *newLocation );
+    void putCommandShuntCouple( std::string_view const newCommand, double const newValue1, double const newValue2 );
+    void putCommandShuntUncouple();
+    void putCommandShunt( std::string_view const newCommand, double const newValue1, double const newValue2 );
+    void putCommandJumpToOrder( double const newValue1 );
+    void putCommandWarningSignal( double const newValue1, double const newValue2, glm::dvec3 const *newLocation );
+    void putCommandRadioChannel( double const newValue1 );
+    void putCommandSetSignal( double const newValue1, double const newValue2 );
+    bool putOrderCommand( std::string_view const newCommand, double const newValue1, double const newValue2, glm::dvec3 const *newLocation );
+    void ordersInitTimetableStart( double const velocity );
+    void ordersInitTimetableStops();
 // members
     std::string m_assignment;
     glm::dvec3 vCommandLocation; // polozenie wskaznika, sygnalizatora lub innego obiektu do ktorego odnosi sie komenda // NOTE: not used
@@ -664,6 +707,22 @@ private:
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
     void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
     void TableCheck( double fDistance );
+    // the parts of TableTraceRoute() and TableCheck()
+    struct RouteTraceState;
+    void traceRouteStart( RouteTraceState &state, TDynamicObject *vehicle );
+    void dropStaleTableIndex( std::size_t &index, std::string_view const name, double const scanDistance ) const;
+    bool traceRouteContinue( RouteTraceState &state );
+    void traceRouteStopSignal( RouteTraceState &state, TSpeedPos const &newSpeedPoint );
+    void traceRouteForwardSignal( TSpeedPos &newSpeedPoint );
+    void traceRouteEvent( RouteTraceState &state, basic_event *event );
+    void traceRouteEvents( RouteTraceState &state );
+    void traceRouteCrossing( RouteTraceState &state );
+    void traceRouteNewTrack( RouteTraceState &state );
+    void traceRouteNextTrack( RouteTraceState &state );
+    void traceRouteEnd( RouteTraceState const &state );
+    void tableRescanFrom( int const index, double const scanDistance );
+    void tableCheckPassedPoint( int const index );
+    bool tableCheckPoint( int const index, double const scanDistance );
     // the way of a switch the train runs on, where it isn't the way the switch is set to: the way of the axle on the
     // switch nearest the head of the train, as the switch was thrown under it (world/switchfork.h). -1 for a switch set
     // the way the train runs, a switch the train isn't on, or a track
@@ -679,6 +738,42 @@ private:
     TCommandType TableUpdate( double &fVelDes, double &fDist, double &fNext, double &fAcc );
     bool TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, double const Signaldistance );
     bool TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPos &Point, double &Signaldistance, int const Pointindex );
+    // the parts of TableUpdate(), TableUpdateStopPoint() and TableUpdateEvent()
+    struct TableUpdateState;
+    void tableUpdateApproach( TableUpdateState &state, bool const isPointLimit ) const;
+    void tableUpdatePointAhead( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit ) const;
+    bool tableUpdateTrackBehind( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd );
+    bool tableUpdatePointAcceleration( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit, bool const railwayTrackEnd );
+    void tableUpdateTrackEnd( TableUpdateState &state, TSpeedPos const &point ) const;
+    void tableUpdateTarget( TableUpdateState &state, TSpeedPos const &point );
+    void tableUpdateSpeedLimitEnd( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit );
+    bool tableUpdatePointSpeed( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd );
+    bool tableUpdateNextSignal( TableUpdateState const &state, TSpeedPos const &point );
+    bool tableUpdatePoint( TableUpdateState &state, std::size_t const idx );
+    void tableUpdateOtherStopPoint( TSpeedPos &point );
+    void tableUpdateStationRadioChannel();
+    bool tableUpdateStationPassed( TSpeedPos &point );
+    void tableShiftStopPoint( TSpeedPos &point, double const stopMinProximity ) const;
+    bool tableUpdateStationArrival( TSpeedPos &point );
+    void tableUpdateStationDeparture( TCommandType &command, TSpeedPos &point );
+    void tableUpdateDepartureWait();
+    void tableUpdateEndOfRoute( TSpeedPos &point );
+    bool tableUpdateStandingAtStop( TCommandType &command, TSpeedPos &point );
+    bool tableUpdateStationStop( TCommandType &command, TSpeedPos &point, double const signalDistance );
+    bool tableUpdatePointLimit( TSpeedPos &point );
+    bool tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex );
+    bool tableUpdateEventAhead( TSpeedPos &point, int const pointIndex );
+    void tableUpdateOutsideStation( double &velocity, TSpeedPos const &point );
+    void tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos const &point );
+    bool tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex );
+    void tableUpdateSignalAhead( double &velocity, TSpeedPos const &point, double &signalDistance );
+    void tableUpdateSectionSpeedLength( TSpeedPos &point );
+    void tableUpdateSectionSpeed( TSpeedPos &point );
+    bool tableUpdateEventKind( double &velocity, TSpeedPos &point, double &signalDistance, int const pointIndex );
+    void tableUpdateShuntSignal( double &velocity, TCommandType &command, TSpeedPos &point );
+    void tableUpdateGoSignal( double const velocity, TCommandType &command, TSpeedPos &point );
+    void tableUpdateCellCommand( TCommandType &command, TSpeedPos const &point );
+    void tableUpdateEventCommand( double &velocity, TCommandType &command, TSpeedPos &point );
     bool TableUpdateRoadVelocity( TSpeedPos &Point );
     double held_road_velocity_beyond( TSpeedPos const &Point ) const;
     bool is_road_velocity_held( TSpeedPos const &Point ) const;
@@ -711,6 +806,7 @@ private:
     int TableDirection() { return iTableDirection; }
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
     bool IsOccupiedByAnotherConsist( TTrack *Track, double const Distance = 0 );
+    bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
     basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
     void SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos );
@@ -742,6 +838,9 @@ private:
         bool endknown { false };
     };
     std::vector<point_limit> m_pointlimits;
+    // the parts of update_point_limits()
+    void movePointLimits( glm::dvec3 const &position );
+    bool isPointLimitDone( point_limit const &limit, glm::dvec3 const &travel ) const;
     TDynamicObject const *m_pointlimitsvehicle { nullptr }; // the vehicle whose movement moves the points
     glm::dvec3 m_pointlimitsposition { 0.0 }; // where it was at the last update
     TDynamicObject const *m_pointlimitsends[ 2 ] { nullptr, nullptr }; // the end vehicles of the consist at the last update

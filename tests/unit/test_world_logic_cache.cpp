@@ -1,0 +1,379 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "scratch.h"
+#include "utilities/parser.h"
+#include "world/worldlogiccache.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <format>
+#include <map>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+// the cache of the logic of a scenery (world/worldlogiccache.h): the tape of the parser, in package blocks of a cache file, read
+// back only while the build, the files and the settings are those it was made from
+
+TEST_CASE("the logic cache is named after the scenario file, with the Rainsted marks") {
+	CHECK(world_logic_cache::file_name("scenery/", "linia053_wrzosy.scn") == "scenery/linia053_wrzosy.logic.eu07");
+	// a scenario written by the starter with other trainsets and time has a cache of its own
+	CHECK(world_logic_cache::file_name("scenery/", "$$wrzosy.scn") == "scenery/$$wrzosy.logic.eu07");
+	CHECK(world_logic_cache::file_name("scenery/", "noextension") == "scenery/noextension.logic.eu07");
+}
+
+TEST_CASE("the FNV-1a hash is the standard one") {
+	CHECK(world_logic_cache::fnv1a("") == 0xCBF2'9CE4'8422'2325ull);
+	CHECK(world_logic_cache::fnv1a("a") == 0xAF63'DC4C'8601'EC8Cull);
+}
+
+TEST_CASE("a cache file holds package blocks next to the tiles") {
+	world_cache::file_contents contents;
+	contents.header.layer = world_cache::layer_kind::logic;
+	contents.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(100'000, std::byte{7})});
+	contents.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9})});
+	std::ostringstream output;
+	REQUIRE(world_cache::write(output, contents).empty());
+	std::istringstream input{output.str()};
+	world_cache::reader cache;
+	REQUIRE(cache.open(input).empty());
+	REQUIRE(cache.package().size() == 2);
+	std::vector<std::byte> data;
+	for (std::size_t k = 0; k < 2; ++k) {
+		REQUIRE(cache.read_package_block(input, cache.package()[k], data).empty());
+		CHECK(data == contents.package[k].data);
+	}
+}
+
+TEST_CASE("the logic cache is read back while it's current, and refused when the build, a file or a setting changed") {
+	test::scratch_folder const folder{"logic_cache"};
+	folder.write("main.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\n");
+	folder.write("part.inc", "node 2 0 b model 0 0 0 none 2 endmodel\n");
+	parser_tape::writer recorder;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(recorder);
+		while (!input.getToken<std::string>().empty()) {
+		}
+	}
+	auto const files{recorder.files()};
+	REQUIRE(files.size() >= 2);
+	auto const tape{recorder.finish()};
+	world_logic_cache::load_settings settings;
+	auto const cachefile{folder.path("main.logic.eu07")};
+	constexpr std::uint64_t engine{0x1234};
+	REQUIRE(world_logic_cache::write(cachefile, tape, files, engine, settings).empty());
+
+	std::string back;
+	CHECK(world_logic_cache::read(cachefile, engine, settings, back).empty());
+	CHECK(back == tape);
+
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine + 1, settings, back).empty());
+	auto other{settings};
+	other.load_traction = false;
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, other, back).empty());
+	other = settings;
+	other.trainset_overrides = "3=trainset x endtrainset;";
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, other, back).empty());
+	other = settings;
+	other.file_binary_terrain = true;
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, other, back).empty());
+	other = settings;
+	other.planet = true;
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, other, back).empty());
+	// an included file changed
+	folder.write("part.inc", "node 2 0 b model 0 0 0 none 22 endmodel\n");
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, settings, back).empty());
+	CHECK_FALSE(world_logic_cache::read(folder.path("missing.logic.eu07"), engine, settings, back).empty());
+}
+
+TEST_CASE("the statements of the logic cache: their regions of 8192 m, their transformations and their table as bytes") {
+	// a region of the logic is a tile of level 10 of the plane, 8192 m from the zero of .scn
+	auto const at_zero{world_logic_cache::statement_region(0.0, 0.0)};
+	CHECK(at_zero != 0);
+	CHECK(world_logic_cache::statement_region(8191.999, 8191.999) == at_zero);
+	CHECK(world_logic_cache::statement_region(8192.0, 0.0) != at_zero);
+	CHECK(world_logic_cache::statement_region(-0.001, 0.0) != at_zero);
+	CHECK(world_geometry::tile_id::from_raw(at_zero).level() == world_geometry::logic_region_level);
+	world_logic_cache::statement_table table;
+	world_logic_cache::context plain;
+	world_logic_cache::context moved;
+	moved.has_offset = true;
+	moved.offset_x = 24000.123456789;
+	moved.offset_z = -48000.5;
+	moved.rotation_y = 37.5f;
+	moved.has_scale = true;
+	moved.scale_x = 1.5f;
+	CHECK(table.context_index(plain) == 0);
+	CHECK(table.context_index(plain) == 0);
+	CHECK(table.context_index(moved) == 1);
+	CHECK(table.context_index(plain) == 2);
+	table.statements = {{0, 0, 0}, {17, at_zero, 1}, {17'000'000'000ULL, world_logic_cache::statement_region(400'000.0, -3.5), 1}, {17'000'000'123ULL, 0, 2}};
+	auto const far_east{world_logic_cache::statement_region(400'000.0, -3.5)};
+	world_logic_cache::bind_regions(table, far_east, at_zero);
+	world_logic_cache::bind_regions(table, at_zero, far_east);
+	world_logic_cache::bind_regions(table, at_zero, at_zero);
+	world_logic_cache::bind_regions(table, 0, at_zero);
+	REQUIRE(table.bindings.size() == 1);
+	CHECK(table.bindings.front().first == std::min(at_zero, far_east));
+	auto const bytes{world_logic_cache::encode_statements(table)};
+	world_logic_cache::statement_table back;
+	REQUIRE(world_logic_cache::decode_statements(bytes, back));
+	CHECK(back == table);
+	for (std::size_t length = 0; length < bytes.size(); ++length)
+		CHECK_FALSE(world_logic_cache::decode_statements(std::string_view{bytes}.substr(0, length), back));
+	CHECK_FALSE(world_logic_cache::decode_statements(bytes + "x", back));
+}
+
+namespace {
+
+struct named_item {
+	std::string label;
+	glm::dvec3 place{0.0};
+	std::string const &name() const { return label; }
+	glm::dvec3 const &location() const { return place; }
+};
+
+struct named_table {
+	std::map<std::string, named_item *> items;
+	named_item *find(std::string const &Name) const {
+		auto const lookup{items.find(Name)};
+		return lookup != items.end() ? lookup->second : nullptr;
+	}
+	bool insert(named_item *Item) { return items.try_emplace(Item->name(), Item).second; }
+};
+
+} // namespace
+
+TEST_CASE("a name repeated in two regions binds them while recorded, and only then") {
+	named_table table;
+	named_item first{"cell", {100.0, 0.0, 100.0}};
+	named_item close{"cell", {200.0, 0.0, 300.0}};
+	named_item distant{"cell", {50'000.0, 0.0, 100.0}};
+	named_item other{"other", {50'000.0, 0.0, 100.0}};
+	world_logic_cache::statement_table recording;
+	CHECK(world_logic_cache::insert_binding(table, &first, &recording));
+	CHECK(world_logic_cache::insert_binding(table, &other, &recording));
+	// the same region: nothing to bind
+	CHECK_FALSE(world_logic_cache::insert_binding(table, &close, &recording));
+	CHECK(recording.bindings.empty());
+	// another region: the two are bound, the first item keeps the name
+	CHECK_FALSE(world_logic_cache::insert_binding(table, &distant, &recording));
+	REQUIRE(recording.bindings.size() == 1);
+	auto const here{world_logic_cache::statement_region(100.0, 100.0)};
+	auto const there{world_logic_cache::statement_region(50'000.0, 100.0)};
+	world_logic_cache::region_binding const bound{std::min(here, there), std::max(here, there)};
+	CHECK(recording.bindings.front() == bound);
+	CHECK(table.find("cell") == &first);
+	// not recorded: the plain insert
+	named_table plain;
+	CHECK(world_logic_cache::insert_binding(plain, &first, nullptr));
+	CHECK_FALSE(world_logic_cache::insert_binding(plain, &distant, nullptr));
+	CHECK(plain.find("cell") == &first);
+}
+
+TEST_CASE("the regions bound by repeated names load in groups") {
+	world_logic_cache::statement_table table;
+	CHECK(world_logic_cache::bound_regions(table).empty());
+	// 5-9, 9-3 and 7-12: two groups, joined through 9 and on their own
+	world_logic_cache::bind_regions(table, 5, 9);
+	world_logic_cache::bind_regions(table, 12, 7);
+	world_logic_cache::bind_regions(table, 9, 3);
+	using groups = std::vector<std::vector<std::uint64_t>>;
+	CHECK(world_logic_cache::bound_regions(table) == groups{{3, 5, 9}, {7, 12}});
+	// 12-5 joins them
+	world_logic_cache::bind_regions(table, 12, 5);
+	CHECK(world_logic_cache::bound_regions(table) == groups{{3, 5, 7, 9, 12}});
+	CHECK(table.bindings.size() == 4);
+}
+
+namespace {
+
+// records the scenario as the loader does: a statement at each node, from the place and the state before its keyword
+struct recorded_scenario {
+	std::string tape;
+	std::vector<std::string> files;
+	std::vector<std::size_t> includes;
+	world_logic_cache::statement_table table;
+	// the tokens of each statement
+	std::vector<std::vector<std::string>> tokens;
+};
+
+recorded_scenario record_scenario(test::scratch_folder const &Folder, std::string const &File) {
+	recorded_scenario result;
+	parser_tape::writer recorder;
+	{
+		cParser input{File, cParser::buffer_FILE, Folder.path()};
+		input.startRecording(recorder);
+		while (true) {
+			auto const position{recorder.position()};
+			auto const state{recorder.last_state()};
+			auto token{input.getToken<std::string>()};
+			if (token.empty())
+				break;
+			world_logic_cache::statement item;
+			item.offset = position;
+			item.start = state;
+			item.context = result.table.context_index({});
+			result.table.statements.push_back(item);
+			result.tokens.emplace_back();
+			while (true) {
+				result.tokens.back().push_back(token);
+				if (token == "endmodel")
+					break;
+				token = input.getToken<std::string>();
+			}
+		}
+	}
+	result.files = recorder.files();
+	result.includes = recorder.includes();
+	result.tape = recorder.finish();
+	return result;
+}
+
+// the tokens of the statement replayed from its segment, and the line of the scenario file of its first token
+std::vector<std::string> replayed_tokens(std::vector<world_logic_cache::segment> const &Segments, world_logic_cache::statement_table const &Table, std::size_t const Index, int &Mainline) {
+	auto const &item{Table.statements[Index]};
+	auto const &part{Segments[item.segment]};
+	auto const next{Index + 1 < Table.statements.size() && Table.statements[Index + 1].segment == item.segment};
+	parser_tape::reader reader{part.tape};
+	reader.seek(static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[Index + 1].offset) : part.tape.size() - 1, item.start, part.files);
+	cParser input{reader};
+	std::vector<std::string> result;
+	for (auto token{input.getToken<std::string>()}; !token.empty(); token = input.getToken<std::string>()) {
+		if (result.empty())
+			Mainline = input.LineMain();
+		result.push_back(token);
+	}
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("the tape splits into the segments of the map, shared by the scenarios, and those of each scenario") {
+	test::scratch_folder const folder{"logic_split"};
+	// the map, large enough for a file of its own (world_logic_cache::shared_segment_minimum)
+	std::string map;
+	for (int index = 0; index < 2000; ++index)
+		map += std::format("node {} 0 m{} model {} 0 0 none {} endmodel\n", index, index, index * 10, index);
+	folder.write("part.inc", map);
+	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+	folder.write("b.scn", "// another scenario of the map\n\nnode 5 0 e model 0 0 0 none 5 endmodel\ninclude part.inc end\n");
+	auto a{record_scenario(folder, "a.scn")};
+	auto b{record_scenario(folder, "b.scn")};
+	REQUIRE(a.table.statements.size() == 2002);
+	REQUIRE(b.table.statements.size() == 2001);
+	std::vector<world_logic_cache::segment> segmentsa;
+	std::vector<world_logic_cache::segment> segmentsb;
+	REQUIRE(world_logic_cache::split_tape(a.tape, a.files, a.includes, a.table, segmentsa).empty());
+	REQUIRE(world_logic_cache::split_tape(b.tape, b.files, b.includes, b.table, segmentsb).empty());
+	// a: its node, those of the include, its node; b: its node, those of the include
+	REQUIRE(segmentsa.size() == 3);
+	REQUIRE(segmentsb.size() == 2);
+	CHECK(segmentsa[0].shared == 0);
+	CHECK(segmentsa[1].shared != 0);
+	CHECK(segmentsa[2].shared == 0);
+	// the include sits at another line of each scenario file, after other statements, and still its segment is the same
+	CHECK(segmentsb[1].shared == segmentsa[1].shared);
+	CHECK(segmentsb[1].tape == segmentsa[1].tape);
+	// every statement replays as it was read; the tokens of the include know no line of the scenario file
+	for (std::size_t index = 0; index < a.table.statements.size(); ++index) {
+		int mainline{0};
+		CHECK(replayed_tokens(segmentsa, a.table, index, mainline) == a.tokens[index]);
+		if (index >= 1 && index <= 2000)
+			CHECK(mainline == -1);
+	}
+	int mainline{0};
+	CHECK(replayed_tokens(segmentsb, b.table, 1, mainline) == b.tokens[1]);
+	CHECK(mainline == -1);
+
+	// written and read back: the shared segment once, in its own file
+	world_logic_cache::load_settings settings;
+	constexpr std::uint64_t engine{0x5678};
+	auto const scenery{folder.path()};
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), scenery, segmentsa, a.files, engine, settings, a.table).empty());
+	REQUIRE(world_logic_cache::write_split(folder.path("b.logic.eu07"), scenery, segmentsb, b.files, engine, settings, b.table).empty());
+	std::size_t sharedfiles{0};
+	for (auto const &entry : std::filesystem::directory_iterator{std::filesystem::path{scenery} / "logic"}) {
+		sharedfiles += entry.is_regular_file() ? 1 : 0;
+	}
+	CHECK(sharedfiles == 1);
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table table;
+	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table)};
+	INFO(reason);
+	REQUIRE(reason.empty());
+	CHECK(table == a.table);
+	REQUIRE(back.size() == segmentsa.size());
+	for (std::size_t index = 0; index < back.size(); ++index) {
+		CHECK(back[index].tape == segmentsa[index].tape);
+		CHECK(back[index].shared == segmentsa[index].shared);
+		CHECK(back[index].files == segmentsa[index].files);
+	}
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine + 1, settings, back, table).empty());
+	// the shared file gone: the cache of the scenario isn't current
+	std::filesystem::remove(world_logic_cache::segment_file_name(scenery, segmentsa[1].shared));
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("b.logic.eu07"), scenery, engine, settings, back, table).empty());
+
+	// the map and the events of the scenario included one after the other: the map is still the same segment
+	folder.write("events_d.inc", "node 7 0 g model 0 0 0 none 7 endmodel\n");
+	folder.write("d.scn", "include part.inc end\ninclude events_d.inc end\n");
+	auto d{record_scenario(folder, "d.scn")};
+	std::vector<world_logic_cache::segment> segmentsd;
+	REQUIRE(world_logic_cache::split_tape(d.tape, d.files, d.includes, d.table, segmentsd).empty());
+	REQUIRE(segmentsd.size() == 2);
+	CHECK(segmentsd[0].shared == segmentsa[1].shared);
+	CHECK(segmentsd[1].shared == 0);
+	for (std::size_t index = 0; index < d.table.statements.size(); ++index) {
+		int line{0};
+		CHECK(replayed_tokens(segmentsd, d.table, index, line) == d.tokens[index]);
+	}
+
+	// a small run of an include stays with the scenario
+	folder.write("small.inc", "node 9 0 s model 0 0 0 none 9 endmodel\n");
+	folder.write("c.scn", "include small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+	auto c{record_scenario(folder, "c.scn")};
+	std::vector<world_logic_cache::segment> segmentsc;
+	REQUIRE(world_logic_cache::split_tape(c.tape, c.files, c.includes, c.table, segmentsc).empty());
+	REQUIRE(segmentsc.size() == 2);
+	CHECK(segmentsc[0].shared == 0);
+}
+
+TEST_CASE("the files which give no token count for the cache too: an include of includes, an empty one, a missing one") {
+	test::scratch_folder const folder{"logic_cache_files"};
+	folder.write("main.scn", "include outer.scm end\ninclude empty.scm end\ninclude absent.scm end\n");
+	folder.write("outer.scm", "include inner.scm end\n");
+	folder.write("inner.scm", "node 1 0 a model 0 0 0 none 1 endmodel\n");
+	folder.write("empty.scm", "// nothing here yet\n");
+	parser_tape::writer recorder;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(recorder);
+		while (!input.getToken<std::string>().empty()) {
+		}
+	}
+	auto const files{recorder.files()};
+	auto const listed = [&files](std::string_view const Name) {
+		return std::ranges::any_of(files, [Name](std::string const &File) { return File.ends_with(Name); });
+	};
+	CHECK(listed("outer.scm"));
+	CHECK(listed("inner.scm"));
+	CHECK(listed("empty.scm"));
+	CHECK(listed("absent.scm"));
+	auto const tape{recorder.finish()};
+	world_logic_cache::load_settings const settings;
+	auto const cachefile{folder.path("main.logic.eu07")};
+	REQUIRE(world_logic_cache::write(cachefile, tape, files, 1, settings).empty());
+	std::string back;
+	CHECK(world_logic_cache::read(cachefile, 1, settings, back).empty());
+	// a new include in the file of includes, a line in the empty one, the missing one made: each makes the cache old
+	folder.write("outer.scm", "include inner.scm end\ninclude more.scm end\n");
+	CHECK_FALSE(world_logic_cache::read(cachefile, 1, settings, back).empty());
+	REQUIRE(world_logic_cache::write(cachefile, tape, files, 1, settings).empty());
+	folder.write("empty.scm", "node 2 0 b model 0 0 0 none 2 endmodel\n");
+	CHECK_FALSE(world_logic_cache::read(cachefile, 1, settings, back).empty());
+	REQUIRE(world_logic_cache::write(cachefile, tape, files, 1, settings).empty());
+	folder.write("absent.scm", "node 3 0 c model 0 0 0 none 3 endmodel\n");
+	CHECK_FALSE(world_logic_cache::read(cachefile, 1, settings, back).empty());
+}

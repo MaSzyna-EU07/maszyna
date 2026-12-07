@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Track.h"
 #include "world/Traction.h"
+#include "vehicle/DynObj.h"
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"

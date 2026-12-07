@@ -67,6 +67,10 @@ class grass_field
 		std::size_t first{0}; // tiles drawn, in tile_draws()
 		std::size_t count{0};
 		float nearest{0.f}; // distance to the nearest of its tiles; the chunks are drawn from the nearest one
+		bool placed{false}; // of a scenery put onto a body: turned by its frame
+		glm::mat4 turn{1.f};
+		// the modelview of the chunk under View: moved to its corner, and turned into the world when it's placed
+		glm::mat4 modelview(glm::mat4 const &View) const;
 	};
 	// a tile drawn: Count instances of a strip of 2 * Segments + 1 vertices
 	struct tile_draw
@@ -124,6 +128,12 @@ class grass_field
 		std::array<tile, tiles * tiles> parts;
 		bool uploaded{false}; // has its textures
 		bool listed{false}; // in the last list given
+		bool placed{false}; // see gfx::grass_chunk
+		glm::dvec3 origin{0.0};
+		glm::dmat3 frame{1.0};
+		// a point of the world in the axes of the chunk (the scenery's), and back: the same point unless the chunk is placed
+		glm::dvec3 to_chunk(glm::dvec3 const &World) const;
+		glm::dvec3 to_world(glm::dvec3 const &Point) const;
 	};
 
 	void upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk const &Source);

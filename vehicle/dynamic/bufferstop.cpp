@@ -32,6 +32,51 @@ struct found_stop {
 	std::shared_ptr<bufferstop::installation> stop;
 };
 
+// the track the route goes on to past the end of the given one, none past a free end; the direction of the route (> 0:
+// towards point 2 of the track) turns over where the next track is joined the other way round
+TTrack const *nextOnRoute(TTrack const *track, int &direction) {
+	if (direction > 0) {
+		if (track->iNextDirection) {
+			direction = -direction;
+		}
+		return track->CurrentNext();
+	}
+	if (false == track->iPrevDirection) {
+		direction = -direction;
+	}
+	return track->CurrentPrev();
+}
+
+// the stop at the free end of the route of an end of the vehicle: the route of the end along the tracks from the active
+// axle, as find_vehicle() takes it, up to the free end with a stop
+found_stop findStop(TDynamicObject const &vehicle, VehicleEnd const end) {
+	// the range of the scan of the neighbours
+	auto const range{std::max(10.0, std::abs(vehicle.physics->V())) + 40.0};
+	auto direction{end == VehicleEnd::front ? 1 : -1};
+	auto const *track{vehicle.RaTrackGet()};
+	if (vehicle.RaDirectionGet() < 0) {
+		direction = -direction;
+	}
+	auto distance{direction > 0 ? track->Length() - vehicle.RaTranslationGet() : vehicle.RaTranslationGet()};
+	while (track != nullptr) {
+		auto const trackend{direction > 0 ? 1 : 0};
+		if (auto const &stop{track->bufferstop(trackend)}; stop != nullptr) {
+			return {track, trackend, stop};
+		}
+		if (distance > range) {
+			return {};
+		}
+		auto const *next{nextOnRoute(track, direction)};
+		if (next == nullptr || TestFlag(next->iCategoryFlag, 0x80)) {
+			// a free end without a stop, or the piece past it made for a vehicle that ran off it
+			return {};
+		}
+		track = next;
+		distance += track->Length();
+	}
+	return {};
+}
+
 } // namespace
 
 void TDynamicObject::update_track_ends() {
@@ -57,45 +102,7 @@ void TDynamicObject::update_track_ends() {
 			// coupled, the vehicle there stands between this end and any stop
 			continue;
 		}
-		// the route of the end along the tracks from the active axle, as find_vehicle() takes it, up to the free end with a
-		// stop. the range of the scan of the neighbours
-		auto const range{std::max(10.0, std::abs(physics->V())) + 40.0};
-		auto direction{end == VehicleEnd::front ? 1 : -1};
-		auto const *track{RaTrackGet()};
-		if (RaDirectionGet() < 0) {
-			direction = -direction;
-		}
-		auto distance{direction > 0 ? track->Length() - RaTranslationGet() : RaTranslationGet()};
-		found_stop found;
-		while (track != nullptr) {
-			auto const trackend{direction > 0 ? 1 : 0};
-			if (auto const &stop{track->bufferstop(trackend)}; stop != nullptr) {
-				found = {track, trackend, stop};
-				break;
-			}
-			if (distance > range) {
-				break;
-			}
-			TTrack const *next{nullptr};
-			if (direction > 0) {
-				if (track->iNextDirection) {
-					direction = -direction;
-				}
-				next = track->CurrentNext();
-			}
-			else {
-				if (false == track->iPrevDirection) {
-					direction = -direction;
-				}
-				next = track->CurrentPrev();
-			}
-			if (next == nullptr || TestFlag(next->iCategoryFlag, 0x80)) {
-				// a free end without a stop, or the piece past it made for a vehicle that ran off it
-				break;
-			}
-			track = next;
-			distance += track->Length();
-		}
+		auto const found{findStop(*this, end)};
 		if (found.stop == nullptr || found.stop->now.spent()) {
 			// none, or a wreck: the end is a free one
 			continue;

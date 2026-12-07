@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "widgets/vehicleparams.h"
 #include "utilities/U8.h"
 #include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 #define DRIVER_HINT_CONTENT
 #include "application/driverhints.h"
@@ -99,7 +100,8 @@ drivingaid_panel::update() {
             // grade
             std::string gradetext;
             auto const reverser { ( physics->DirActive > 0 ? 1 : -1 ) };
-            if( auto const grade { controlled->VectorFront().y * 100 * ( controlled->DirectionGet() == reverser ? 1 : -1 ) * reverser }; std::abs( grade ) >= 0.25 ) {
+            // against the vertical at the vehicle: the y of its front on the plane, as always
+            if( auto const grade { -world_geometry::track_gradient( world_geometry::current_body(), controlled->VectorFront(), controlled->GetPosition() ) * 100 * ( controlled->DirectionGet() == reverser ? 1 : -1 ) * reverser }; std::abs( grade ) >= 0.25 ) {
                 std::snprintf(
                     m_buffer.data(), m_buffer.size(),
 				    STR_C(" Grade: %.1f%%%%"),

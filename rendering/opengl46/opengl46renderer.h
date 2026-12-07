@@ -331,6 +331,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void setup_shadow_empty_map();
     void setup_shadow_bind_map();
     void setup_shadow_color( glm::vec4 const &Shadowcolor );
+    // the wind swaying the trees of TreeGenX, in the world, and the time they sway by (tree_sway.glsl): once a frame
+    void setup_tree_wind();
     void setup_env_map(gl::cubemap const *tex);
 	void setup_environment_light(TEnvironmentType const Environment = e_flat);
     void setup_sunlight_intensity( float const Factor = 1.f);
@@ -477,6 +479,12 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::vector<texture_handle> const &Model_Textures( TModel3d *Model );
 	// has the data of the textures read ahead of the camera, with gfx.textures.streaming
 	void Update_Texture_Prefetch();
+	// the parts of the read ahead of textures
+	void Prefetch_Material( material_handle const Material, glm::dvec3 const &Camera );
+	void Prefetch_Model( TModel3d *Model, glm::dvec3 const &Camera );
+	void Prefetch_Cell( scene::basic_section &Section, std::size_t const Cellindex, glm::dvec3 const &Camera, double const Range, double const Margin );
+	void Prefetch_Instances( scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Margin );
+	void Prefetch_Vehicles( glm::dvec3 const &Camera, double const Range );
 	void Render_particles();
 	void Render_precipitation();
 	// the view of the colour pass being drawn, for the particles of the gpu
@@ -581,6 +589,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// what the process and its parts keep in memory, for the debug panel, gathered every 2 s; whether the card tells its memory
 	// (GL_NVX_gpu_memory_info), -1 not asked yet
 	void Update_Memory_Info();
+	memory_report Memory_Report() const override;
 	std::string m_memorytext;
 	std::chrono::steady_clock::time_point m_memorytime {};
 	int m_nvxmemory { -1 };
@@ -914,6 +923,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		gl::query all{gl::query::SAMPLES_PASSED};
 		bool pending{false}; // the queries were issued and their results aren't read yet
 		float share{0.f}; // the part of the point seen, by the last results read
+		// the part of the glare drawn: the share, followed over time with Global.gfx_lights_glare_fade (gfx::glare_fade()) so that
+		// a flake of snow going past the point doesn't blink the glare, the share itself without
+		float shown{0.f};
 		unsigned int frame{0}; // the frame the point was last drawn in the main view
 	};
 	// the visibility of the point the walk draws, for the queries around it (walk_light_query())

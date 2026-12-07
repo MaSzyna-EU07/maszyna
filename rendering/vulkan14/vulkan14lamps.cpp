@@ -374,6 +374,7 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	auto const colorinvview{scene_ubs.inv_view};
 	auto const colorcamerahi{scene_ubs.camera_hi};
 	auto const colorcameralo{scene_ubs.camera_lo};
+	auto const colorworldframe{scene_ubs.world_frame};
 	scene_ubs.projection = projection;
 	// the rotation and the place of the projector, as the ones of the sun in its shadows (walk_cascade())
 	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{camera.modelview()}});
@@ -402,6 +403,7 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	scene_ubs.inv_view = colorinvview;
 	scene_ubs.camera_hi = colorcamerahi;
 	scene_ubs.camera_lo = colorcameralo;
+	scene_ubs.world_frame = colorworldframe;
 	m_renderpass = m_colorpass;
 }
 

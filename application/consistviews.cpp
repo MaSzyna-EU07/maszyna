@@ -83,8 +83,7 @@ glm::dvec3 facing_along(TDynamicObject const *Vehicle, glm::dvec3 const &Way) {
 }
 
 bool usable(cameraviews::placement const &Place) {
-	auto const finite{[](glm::dvec3 const &Value) { return std::isfinite(Value.x) && std::isfinite(Value.y) && std::isfinite(Value.z); }};
-	if (false == (finite(Place.eye) && finite(Place.target) && finite(Place.up))) {
+	if (auto const finite{[](glm::dvec3 const &Value) { return std::isfinite(Value.x) && std::isfinite(Value.y) && std::isfinite(Value.z); }}; false == (finite(Place.eye) && finite(Place.target) && finite(Place.up))) {
 		return false;
 	}
 	auto const look{Place.target - Place.eye};
@@ -255,8 +254,7 @@ cameraviews::placement consist_views::place_coupling(TCamera const &Camera, std:
 }
 
 cameraviews::placement consist_views::place_trackside(std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven) {
-	auto const motion{motion_of(Train, Driven)};
-	if (cameraviews::trackside_expired(m_trackside, motion)) {
+	if (auto const motion{motion_of(Train, Driven)}; cameraviews::trackside_expired(m_trackside, motion)) {
 		m_trackside = cameraviews::trackside_next(m_trackside, motion);
 	}
 	return cameraviews::trackside_placement(m_trackside, cameraviews::orbit_centre(pose_of(m_vehicle)));

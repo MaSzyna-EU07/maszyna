@@ -403,6 +403,16 @@ struct glare_point_hash
 	}
 };
 
+// what the occlusion queries of a point of light told last, and how much of its glare is drawn by it
+struct glare_state
+{
+	bool seen{true}; // any of the point was seen by the last query the gpu was done with
+	// the part of the glare drawn with Global.gfx_lights_glare_fade: follows seen over time (gfx::glare_fade()), so that a flake of
+	// snow going past the point doesn't blink the glare
+	float shown{0.f};
+	unsigned int frame{0}; // the frame the last result of the point came in (scene_state::glare_frame)
+};
+
 // what the scene is drawn with
 struct scene_state
 {
@@ -537,7 +547,18 @@ struct scene_state
 	// for; the glare of a lamp is drawn where its point was seen in the frame the gpu was done with last
 	std::vector<VkQueryPool> occlusion_pools;
 	std::vector<std::vector<glare_point>> occlusion_submodels;
-	std::unordered_map<glare_point, bool, glare_point_hash> glare_visible;
+	std::unordered_map<glare_point, glare_state, glare_point_hash> glare_visible;
+	// the frame being drawn (vulkan14_renderer::m_framestamp of the main renderer), which the frames of glare_visible are counted
+	// from, and the frame the points with no results for long were last dropped in
+	unsigned int glare_frame{0};
+	unsigned int glare_pruned{0};
+	// the points of light of the frame which got no query, there being more of them than queries: their glare stays whole
+	std::vector<glare_point> glare_unasked;
+	// the frames a result is good for past those in flight: a point with none for longer may have something else in front of
+	// it now, and starts over unseen (with gfx.lights.glare.fade)
+	static constexpr unsigned int glare_result_frames{2};
+	// the frames after which the points with no results are dropped
+	static constexpr unsigned int glare_keep_frames{600};
 	static constexpr std::uint32_t occlusion_queries{1024};
 	// the images of the scene were put in their layouts (the stand-ins cleared)
 	bool images_ready{false};

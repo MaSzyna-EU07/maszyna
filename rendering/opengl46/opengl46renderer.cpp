@@ -9,10 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46renderer.h"
+#include "world/worldgeometry.h"
 #include "rendering/common/shadersource.h"
 #include "utilities/color.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+#include "rendering/common/glarefade.h"
 #include "vehicle/Train.h"
 #include "vehicle/Camera.h"
 #include "simulation/simulation.h"
@@ -23,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "audio/sound.h"
 #include "utilities/memorystats.h"
+#include "simulation/memoryreport.h"
 #include "utilities/Logs.h"
 #include "simulation/simulationtime.h"
 #include "application/application.h"
@@ -33,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "utilities/crashdump.h"
 #include "utilities/hardwareinfo.h"
+#include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
 
@@ -44,6 +48,7 @@ void scene_camera_place(gl::scene_ubs &Ubs, glm::dvec3 const &Place)
 	auto const high{glm::floor(Place / 64.0) * 64.0};
 	Ubs.camera_hi = glm::vec4{glm::vec3{high}, 0.f};
 	Ubs.camera_lo = glm::vec4{glm::vec3{Place - high}, 0.f};
+	Ubs.world_frame = glm::mat4{glm::mat3{world_geometry::local_frame(world_geometry::current_body(), Place)}};
 }
 } // namespace
 
@@ -308,8 +313,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 	Bind_Instance_Stream();
 
-	int samples = 1 << Global.iMultisampling;
-	if (samples > 1)
+	if (int samples = 1 << Global.iMultisampling; samples > 1)
 		glEnable(GL_MULTISAMPLE);
 
 	m_pfx_motionblur = std::make_unique<gl::postfx>("motionblur");
@@ -728,8 +732,7 @@ bool opengl46_renderer::Render()
 	opengl_texture::reset_unit_cache();
 	Timer::subsystem.gfx_total.start();
 
-	std::optional<int64_t> result = m_timequery->result();
-	if (result) {
+	if (std::optional<int64_t> result = m_timequery->result(); result) {
 		m_gllasttime = *result;
 		m_timequery->begin();
 	}
@@ -741,6 +744,8 @@ bool opengl46_renderer::Render()
 	if (simulation::is_ready)
 	{
 		m_sunlight = Global.DayLight;
+		// the wind swaying the trees of TreeGenX, the same in every pass of the frame
+		setup_tree_wind();
 		// quantize sun angle to reduce shadow crawl
 		auto const quantizationstep{0.004f};
 		m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
@@ -753,6 +758,10 @@ bool opengl46_renderer::Render()
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
+		// the sky and the weather above take the sun in the local axes of the body at the camera; its light shades the world, whose
+		// axes those are only on the plane
+		if (auto const &body{world_geometry::current_body()}; body.curved())
+			m_sunlight.direction = glm::vec3{glm::transpose(world_geometry::local_frame(body, Global.pCamera.Pos)) * glm::dvec3{m_sunlight.direction}};
 		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
 		if ((false == Global.gfx_skiprendering) && (simulation::Region != nullptr))
 			m_locallights.gather(Global.pCamera.Pos, *simulation::Region, m_geometry, m_framestamp);
@@ -769,6 +778,9 @@ bool opengl46_renderer::Render()
 		m_localshadows.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
 		Clear_Indirect_Records();
+		// and the light points the glares were kept for, with what was seen of them
+		m_glarequery = nullptr;
+		m_glares.clear();
 	}
 	// generate new frame
     opengl_texture::reset_unit_cache();
@@ -1045,8 +1057,7 @@ void opengl46_renderer::SwapBuffers()
             text += m_hiz.info_times( twophase );
             if( auto const prepasstime = m_prepasstimer.result() ) {
                 text += " depth prepass: " + to_string( static_cast<double>( *prepasstime ) / 1000000.0, 3 ) + " ms";
-                auto const firsttime { m_prepassfirsttimer.result() };
-                if( twophase && firsttime )
+                if( auto const firsttime { m_prepassfirsttimer.result() }; twophase && firsttime )
                     text += " (+" + to_string( static_cast<double>( *firsttime ) / 1000000.0, 3 ) + " ms of the instances drawn first)";
                 text += "\n";
             }
@@ -1215,16 +1226,11 @@ void opengl46_renderer::Update_Memory_Info()
 	m_memorytime = now;
 
 	auto const mb = []( std::uint64_t const Bytes ) {
-		return to_string( static_cast<double>( Bytes ) / ( 1024.0 * 1024.0 ), 1 ) + " MB"; };
-	auto const counted = []( memory_count const &Count, char const *Name ) {
-		return std::to_string( Count.count ) + " " + Name; };
+		return memory_megabytes( Bytes ); };
 	std::string text;
 
 	auto const process { query_process_memory() };
-	if( process.valid ) {
-		text += "process: " + mb( process.resident ) + " resident (peak " + mb( process.peak ) + ")"
-			+ ( process.committed > 0 ? ", " + mb( process.committed ) + " private" : std::string{} ) + "\n";
-	}
+	text += process_memory_line( process );
 	// the memory of the card, all processes: GL_NVX_gpu_memory_info (in kB)
 	if( m_nvxmemory < 0 ) {
 		m_nvxmemory = 0;
@@ -1255,132 +1261,46 @@ void opengl46_renderer::Update_Memory_Info()
 		m_memorytext = std::move( text );
 		return;
 	}
-	// what the program took with new: the rest of the private memory is of the drivers, libraries and the c runtime
-	auto const heap { query_heap_memory() };
-	text += "taken with new: " + mb( heap.bytes ) + " in " + std::to_string( heap.blocks ) + " blocks"
-		+ ( process.valid && ( process.committed > heap.bytes ) ? ", the rest of the private memory " + mb( process.committed - heap.bytes ) + " (drivers, libraries)" : std::string{} ) + "\n";
-	// the same by the size of the blocks, in wider ranges
-	{
-		struct range { std::size_t last; char const *name; }; // classes up to last, see heap_memory
-		static range const ranges[] = {
-			{ 6, "below 64 B" }, { 8, "64-255 B" }, { 10, "256 B-1 KB" }, { 12, "1-4 KB" }, { 16, "4-64 KB" }, { 20, "64 KB-1 MB" }, { 24, "1-16 MB" }, { heap_memory::CLASSES - 1, "16 MB and more" } };
-		std::size_t first { 0 };
-		text += " by block size:";
-		for( auto const &item : ranges ) {
-			std::uint64_t bytes { 0 };
-			std::uint64_t blocks { 0 };
-			for( auto index { first }; index <= item.last; ++index ) {
-				bytes += heap.classbytes[ index ];
-				blocks += heap.classblocks[ index ];
-			}
-			first = item.last + 1;
-			if( blocks == 0 ) { continue; }
-			text += std::string( " " ) + item.name + ": " + mb( bytes ) + " in " + std::to_string( blocks ) + ";";
-		}
-		text += "\n";
-	}
-	// where the large blocks come from
-	{
-		auto const large { query_large_blocks() };
-		text += " blocks of " + std::to_string( large_blocks::LARGE_BLOCK / 1024 ) + " KB and more by the place which took them:\n";
-		std::size_t const shown { 15 };
-		std::uint64_t restbytes { 0 };
-		std::uint64_t restblocks { 0 };
-		for( std::size_t index = 0; index < large.sites.size(); ++index ) {
-			auto const &site { large.sites[ index ] };
-			if( index >= shown ) {
-				restbytes += site.bytes;
-				restblocks += site.blocks;
-				continue;
-			}
-			text += "  " + mb( site.bytes ) + " in " + std::to_string( site.blocks ) + ": " + site.place + "\n";
-		}
-		if( restblocks > 0 ) {
-			text += "  " + mb( restbytes ) + " in " + std::to_string( restblocks ) + ": " + std::to_string( large.sites.size() - shown ) + " other places\n";
-		}
-		if( large.untracked > 0 ) {
-			text += "  " + std::to_string( large.untracked ) + " blocks not followed, the table of them was full\n";
-		}
-	}
-	std::uint64_t accounted { 0 };
+	// what the program took with new, by the size of the blocks and the large ones by the place which took them
+	text += heap_memory_report( process, 15 ).text;
+	// what the renderer keeps: the textures and the geometry banks
+	auto const renderer { Memory_Report() };
+	std::uint64_t accounted { renderer.accounted };
+	text += renderer.text;
+	// the models, the scenery, the sounds and the tables of the simulation
+	auto const program { program_memory_report() };
+	accounted += program.accounted;
+	text += program.text;
+	text += accounted_memory_line( process, accounted );
+	text += "gathered in " + to_string( std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - now ).count(), 2 ) + " ms, every 2 s";
+	m_memorytext = std::move( text );
+}
+
+// what the renderer keeps in memory: the copies of the data of the textures and of the geometry chunks in the process, and what
+// it takes the textures on the card to hold
+memory_report opengl46_renderer::Memory_Report() const
+{
+	memory_report result;
 	// textures: the copies of the data kept in the process after the upload
 	auto const textures { m_textures.memory() };
-	accounted += textures.cpu.bytes;
-	accounted += textures.readahead.bytes;
-	text += "textures: " + std::to_string( textures.cpu.count ) + " keep their data in ram, " + mb( textures.cpu.bytes ) + "; "
-		+ std::to_string( textures.gpu.count ) + " on the card, ~" + mb( textures.gpu.bytes ) + "\n";
+	result.accounted += textures.cpu.bytes;
+	result.accounted += textures.readahead.bytes;
+	result.text += std::format(
+		"textures: {} keep their data in ram, {}; {} on the card, ~{}\n", textures.cpu.count, memory_megabytes( textures.cpu.bytes ), textures.gpu.count,
+		memory_megabytes( textures.gpu.bytes ) );
 	if( textures.readahead.count + textures.reading + textures.waiting > 0 ) {
-		text += " streamed: " + std::to_string( textures.readahead.count ) + " read ahead, not drawn yet, " + mb( textures.readahead.bytes ) + "; "
-			+ std::to_string( textures.reading ) + " being read; " + std::to_string( textures.waiting ) + " not read until they're needed\n";
+		result.text += std::format(
+			" streamed: {} read ahead, not drawn yet, {}; {} being read; {} not read until they're needed\n", textures.readahead.count,
+			memory_megabytes( textures.readahead.bytes ), textures.reading, textures.waiting );
 	}
 	// geometry: the copies of the chunks sent to the card
 	auto const geometry { m_geometry.memory() };
-	accounted += geometry.vertices.bytes + geometry.indices.bytes + geometry.userdata.bytes;
-	text += "geometry banks: " + std::to_string( geometry.banks ) + ", " + counted( geometry.vertices, "chunks" ) + ": vertices " + mb( geometry.vertices.bytes )
-		+ ", indices " + mb( geometry.indices.bytes ) + ", user data " + mb( geometry.userdata.bytes ) + "\n";
-	text += gfx::opengl46_vaogeometrybank::shared_info();
-	// models: the geometry their submodels keep of their own
-	auto const models { TModelsManager::memory() };
-	accounted += models.submodels.bytes;
-	text += "models: " + std::to_string( models.models ) + ", " + counted( models.submodels, "submodels" ) + ", their own geometry " + mb( models.submodels.bytes ) + "\n";
-	// scenery: the world space vertices the shapes and lines keep, the transforms of the sleepers, the model instances
-	memory_count shapes;
-	memory_count lines;
-	memory_count sleepers;
-	std::uint64_t instances { 0 };
-	if( simulation::Region != nullptr ) {
-		auto const shape = [ &shapes ]( scene::shape_node const &Shape ) {
-			++shapes.count;
-			shapes.bytes += memory_of( Shape.data().vertices ) + memory_of( Shape.data().userdata ); };
-		for( auto const *section : simulation::Region->m_sections ) {
-			if( section == nullptr ) { continue; }
-			for( auto const &item : section->m_shapes ) { shape( item ); }
-			for( auto const &cell : section->m_cells ) {
-				for( auto const &item : cell.m_shapesopaque ) { shape( item ); }
-				for( auto const &item : cell.m_shapestranslucent ) { shape( item ); }
-				for( auto const &item : cell.m_lines ) {
-					++lines.count;
-					lines.bytes += memory_of( item.data().vertices );
-				}
-				for( auto const *track : cell.m_paths ) {
-					if( track->m_sleeper_local_transforms.empty() ) { continue; }
-					++sleepers.count;
-					sleepers.bytes += memory_of( track->m_sleeper_local_transforms );
-				}
-				instances += cell.m_instancesopaque.size() + cell.m_instancetranslucent.size();
-			}
-		}
-	}
-	accounted += shapes.bytes + lines.bytes + sleepers.bytes;
-	text += "scenery: " + counted( shapes, "shapes" ) + " " + mb( shapes.bytes ) + ", " + counted( lines, "lines" ) + " " + mb( lines.bytes ) + ", sleepers of "
-		+ counted( sleepers, "tracks" ) + " " + mb( sleepers.bytes ) + "\n";
-	// the objects of the model instances themselves, without the strings and the containers they hold
-	accounted += instances * sizeof( TAnimModel );
-	text += "model instances: " + std::to_string( instances ) + ", their objects " + mb( instances * sizeof( TAnimModel ) ) + " (" + std::to_string( sizeof( TAnimModel ) ) + " bytes each)\n";
-	// sounds: the data of the buffers, which the AL keeps in the process
-	auto const sounds { audio::renderer.buffers_memory() };
-	accounted += sounds.bytes;
-	text += "sounds: " + counted( sounds, "buffers" ) + " " + mb( sounds.bytes ) + "\n";
-	text += "vehicles: " + std::to_string( simulation::Vehicles.sequence().size() ) + "\n";
-	// the objects of the tables of the simulation, without what they hold
-	{
-		auto const table = [ & ]( char const *Name, std::size_t const Count, std::size_t const Size ) {
-			return std::string( Name ) + " " + std::to_string( Count ) + " (" + mb( static_cast<std::uint64_t>( Count ) * Size ) + ")"; };
-		auto const tables {
-			table( "tracks", simulation::Paths.sequence().size(), sizeof( TTrack ) ) + ", "
-			+ table( "traction", simulation::Traction.sequence().size(), sizeof( TTraction ) ) + ", "
-			+ table( "memory cells", simulation::Memory.sequence().size(), sizeof( TMemCell ) ) + ", "
-			+ table( "instances in the table", simulation::Instances.sequence().size(), sizeof( TAnimModel ) ) + ", "
-			+ table( "sounds", simulation::Sounds.sequence().size(), sizeof( sound_source ) ) };
-		text += "tables: " + tables + "\n";
-	}
-	if( process.valid ) {
-		auto const total { process.committed > 0 ? process.committed : process.resident };
-		text += "counted above: " + mb( accounted ) + " of " + mb( total ) + ( process.committed > 0 ? " private" : " resident" ) + ", the rest "
-			+ mb( total > accounted ? total - accounted : 0 ) + " (other data, the heaps, the driver)\n";
-	}
-	text += "gathered in " + to_string( std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - now ).count(), 2 ) + " ms, every 2 s";
-	m_memorytext = std::move( text );
+	result.accounted += geometry.vertices.bytes + geometry.indices.bytes + geometry.userdata.bytes;
+	result.text += std::format(
+		"geometry banks: {}, {} chunks: vertices {}, indices {}, user data {}\n", geometry.banks, geometry.vertices.count,
+		memory_megabytes( geometry.vertices.bytes ), memory_megabytes( geometry.indices.bytes ), memory_megabytes( geometry.userdata.bytes ) );
+	result.text += gfx::opengl46_vaogeometrybank::shared_info();
+	return result;
 }
 
 void opengl46_renderer::cpu_timeline::begin( char const *Name )
@@ -1719,8 +1639,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
 			auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
 			m_glasssteptime = scene_ubs.time;
-			auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
-			if (false == insects)
+			if (auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")}; false == insects)
 			{
 				if (m_wiperbugs > 0.0)
 				{
@@ -2027,8 +1946,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// the screen space reflections trace the depth of the whole scene, not only of what the contact shadows reach
 		auto const reflections{m_ssrframe && (false == Global.bWireFrame)};
 		// and so does the ambient occlusion in the light of the surfaces
-		auto const aolighting{Ao_Lighting_Wanted(vp)};
-		if ((Global.gfx_depthprepass_scene || contactshadows || reflections || aolighting) && vp.main && (false == Global.bWireFrame))
+		if (auto const aolighting{Ao_Lighting_Wanted(vp)}; (Global.gfx_depthprepass_scene || contactshadows || reflections || aolighting) && vp.main && (false == Global.bWireFrame))
 		{
 			glDebug("render scene depth");
 			gpupart("scene depth");
@@ -2364,6 +2282,7 @@ if (!Global.gfx_skippipeline)
 		auto const colorinvview { scene_ubs.inv_view };
 		auto const colorcamerahi { scene_ubs.camera_hi };
 		auto const colorcameralo { scene_ubs.camera_lo };
+		auto const colorworldframe { scene_ubs.world_frame };
 		// the cascades fitted to the depth of the view (gfx.shadow.sdsm) go between the distances of its pixels, each map
 		// covering the area of the pixels its cascade takes
 		std::array<std::optional<std::array<glm::vec3, 8>>, gl::MAX_CASCADES> fitareas;
@@ -2416,6 +2335,7 @@ if (!Global.gfx_skippipeline)
 		scene_ubs.inv_view = colorinvview;
 		scene_ubs.camera_hi = colorcamerahi;
 		scene_ubs.camera_lo = colorcameralo;
+		scene_ubs.world_frame = colorworldframe;
 		scene_ubo->update( scene_ubs );
 
 		glDebug("rendermode::shadows end");
@@ -2789,7 +2709,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		auto const lightvector = Shadow_Light_Vector();
 		// ...place the light source at the calculated centre and setup world space light view matrix...
         camera.position() = pass_camera + glm::dvec3{frustumchunkcentre};
-		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{0.f, 1.f, 0.f});
+		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{gfx::shadow_fit::light_up()});
 		// ...projection matrix: calculate boundaries of the frustum chunk in light space...
 		auto const lightviewmatrix = glm::translate(glm::mat4{glm::mat3{viewmatrix}}, -frustumchunkcentre);
 		for (auto &point : frustumchunkshapepoints)
@@ -2983,6 +2903,14 @@ void opengl46_renderer::setup_shadow_bind_map()
 	scene_ubo->update(scene_ubs);
 }
 
+void opengl46_renderer::setup_tree_wind() {
+
+    auto const wind { Global.treegenx_wind ? glm::vec3{ simulation::Environment.wind() } : glm::vec3{ 0.f } };
+    // the time of the simulation (it stands while the game is paused), wrapped where the sway begins anew: after hours of a
+    // session a float no longer tells the frames apart, and the leaves would flutter in steps
+    scene_ubs.tree_wind = glm::vec4{ wind, static_cast<float>( std::fmod( Timer::GetTime(), static_cast<double>( trees::sway_period ) ) ) };
+}
+
 void opengl46_renderer::setup_shadow_color( glm::vec4 const &Shadowcolor ) {
 
     model_ubs.shadow_tone = glm::pow( Shadowcolor.x, 2.2f );
@@ -3101,7 +3029,11 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 
     ::glBlendFunc( GL_SRC_ALPHA, GL_ONE );
 
-	auto const &modelview = OpenGLMatrices.data(GL_MODELVIEW);
+	// the sun, the moon and the stars are in the local axes of the body at the camera: on a curved body the view of the world is
+	// turned to them
+	glm::mat4 modelview{OpenGLMatrices.data(GL_MODELVIEW)};
+	if (auto const &body{world_geometry::current_body()}; body.curved())
+		modelview *= glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, m_renderpass.pass_camera.position()))}};
 
     // stars of the catalogue, turned by the sidereal time; the fog and the clouds go over them
     m_weather.draw_stars(modelview, Environment->m_sun.getAngle(), Environment->m_sun.getSiderealTime(), Environment->m_sun.getLatitude());
@@ -3390,8 +3322,7 @@ std::string opengl46_renderer::Shader_Name(std::shared_ptr<gfx::shader_program> 
 
 std::shared_ptr<gfx::shader_program> opengl46_renderer::Fetch_Shader(const std::string &name)
 {
-	auto it = m_shaders.find(name);
-	if (it == m_shaders.end())
+	if (auto it = m_shaders.find(name); it == m_shaders.end())
 	{
 		gl::shader fragment("mat_" + name + ".frag");
 		gl::program *program{nullptr};
@@ -3678,8 +3609,7 @@ IMaterial const *opengl46_renderer::Material(material_handle const Material) con
 material_handle opengl46_renderer::Terrain_Material(material_handle const Reuse, std::vector<gfx::terrain_layer> const &Layers, int const Samples, std::uint8_t const *Weights, glm::vec3 const &Placement,
                                                      int const HoleSamples, std::uint8_t const *Holes)
 {
-	auto const material{m_terrainmaterials.make(Reuse, Layers, Samples, Weights, Placement, HoleSamples, Holes)};
-	if (material != null_handle)
+	if (auto const material{m_terrainmaterials.make(Reuse, Layers, Samples, Weights, Placement, HoleSamples, Holes)}; material != null_handle)
 		return material;
 	// the terrain shader can't be used, the chunk makes do with a plain material
 	return gfx_renderer::Terrain_Material(Reuse, Layers, Samples, Weights, Placement, HoleSamples, Holes);
@@ -3843,8 +3773,7 @@ int opengl46_renderer::Prepass_Class( material_handle const Material )
 	if( Material == null_handle ) { return 0; }
 	auto const &material { m_materials.material( Material ) };
 	if( ( false == material.is_good ) || ( material.shader == nullptr ) ) { return 0; }
-	auto const lookup { m_prepassclasses.find( static_cast<gl::program const *>( material.shader.get() ) ) };
-	if( lookup != m_prepassclasses.end() ) { return lookup->second; }
+	if( auto const lookup { m_prepassclasses.find( static_cast<gl::program const *>( material.shader.get() ) ) }; lookup != m_prepassclasses.end() ) { return lookup->second; }
 
 	// names the programs are fetched by: mat_<name>.frag
 	static std::unordered_set<std::string> const alphatested {
@@ -4218,13 +4147,13 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 		// the materials with a vertex shader of their own are drawn one by one, with it (Bind_Material_Shadow())
 		auto const ownvertex = [ this ]( material_handle const Material ) {
 			return ( false == m_cubeshadows ) && ( Material_Shadow_Program( Material, Indirect_Shadow_Texture( Material ) != null_handle ) != nullptr ); };
-		auto *multidrawprogram {
-			( m_indirectmultidraw && ( false == ownvertex( draw.material ) ) ) ?
-				( m_cubeshadows ?
-					m_localshadows.multidraw_program( texture != null_handle ) :
-					( texture != null_handle ? m_alpha_shadow_multidraw_shader.get() : m_shadow_multidraw_shader.get() ) ) :
-				nullptr };
-		if( multidrawprogram != nullptr ) {
+		if( auto *multidrawprogram {
+				( m_indirectmultidraw && ( false == ownvertex( draw.material ) ) ) ?
+					( m_cubeshadows ?
+						m_localshadows.multidraw_program( texture != null_handle ) :
+						( texture != null_handle ? m_alpha_shadow_multidraw_shader.get() : m_shadow_multidraw_shader.get() ) ) :
+					nullptr };
+			multidrawprogram != nullptr ) {
 			// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test
 			auto last { index + 1 };
 			while( ( last < count )
@@ -4302,8 +4231,7 @@ gl::program const *opengl46_renderer::Indirect_Program( material_handle Material
 gl::program *opengl46_renderer::Multidraw_Program( gl::program const *Program )
 {
 	if( ( Program == nullptr ) || ( m_vertex_multidraw_shader == nullptr ) || ( m_drawblockstream == nullptr ) ) { return nullptr; }
-	auto const lookup { m_multidrawprograms.find( Program ) };
-	if( lookup != m_multidrawprograms.end() ) { return lookup->second.get(); }
+	if( auto const lookup { m_multidrawprograms.find( Program ) }; lookup != m_multidrawprograms.end() ) { return lookup->second.get(); }
 
 	// the fragment shader of the program by its name, mat_<name>.frag (Fetch_Shader())
 	std::unique_ptr<gl::program> variant;
@@ -4338,8 +4266,7 @@ gl::program *opengl46_renderer::Material_Shadow_Program( material_handle const M
 	auto const *program { static_cast<gl::program const *>( material.shader.get() ) };
 	if( !m_ownvertexprograms.contains( program ) ) { return nullptr; }
 	auto &programs { m_materialshadowprograms[ Alphatest ? 1 : 0 ] };
-	auto const lookup { programs.find( program ) };
-	if( lookup != programs.end() ) { return lookup->second.get(); }
+	if( auto const lookup { programs.find( program ) }; lookup != programs.end() ) { return lookup->second.get(); }
 
 	std::unique_ptr<gl::program> shadow;
 	for( auto const &shader : m_shaders ) {
@@ -4774,8 +4701,7 @@ glm::vec4 const &opengl46_renderer::Chunk_Sphere( gfx::geometry_handle const &Ge
 		return lookup->second;
 	}
 	glm::vec4 sphere { 0.f, 0.f, 0.f, -1.f };
-	auto const &vertices { m_geometry.vertices( Geometry ) };
-	if( false == vertices.empty() ) {
+	if( auto const &vertices { m_geometry.vertices( Geometry ) }; false == vertices.empty() ) {
 		glm::vec3 low { std::numeric_limits<float>::max() };
 		glm::vec3 high { std::numeric_limits<float>::lowest() };
 		for( auto const &vertex : vertices ) {
@@ -4963,147 +4889,57 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	auto const camera{m_colorpass.pass_camera.position()};
 	auto const range{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + margin};
 
-	auto const prefetch_material = [this, &camera](material_handle const Material) {
-		if (Material <= 0)
-		{
-			return;
-		}
-		auto const &material{m_materials.material(Material)};
-		for (auto const texture : material.textures)
-		{
-			m_textures.prefetch(texture, camera);
-		}
-		for (auto const &variant : material.texture_variants)
-		{
-			for (auto const texture : variant)
-			{
-				m_textures.prefetch(texture, camera);
-			}
-		}
-	};
-	auto const prefetch_model = [this, &camera](TModel3d *Model) {
-		if (Model == nullptr)
-		{
-			return;
-		}
-		for (auto const texture : Model_Textures(Model))
-		{
-			m_textures.prefetch(texture, camera);
-		}
-	};
-
 	// the sections around the camera, the same way Render(scene::basic_region *) picks them
 	int constexpr cellspersection{(scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE) * (scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE)};
-	auto const camerax{static_cast<int>(std::floor(camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
-	auto const cameraz{static_cast<int>(std::floor(camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
-	int const segmentcount{2 * static_cast<int>(std::ceil(range / scene::EU07_SECTIONSIZE))};
-	int const side{segmentcount + 1};
-	int const originx{camerax - segmentcount / 2};
-	int const originz{cameraz - segmentcount / 2};
-	auto const cellcount{static_cast<std::size_t>(side) * side * cellspersection};
 	auto *region{simulation::Region};
-
-	// the first time the whole range at once: the textures around the start are read by the workers, not one by one by the first frame
-	auto const steps{m_prefetchcursor == 0 ? cellcount : cellsperframe};
-	for (std::size_t step = 0; step < steps; ++step, ++m_prefetchcursor)
+	if (scene::sections_on_tiles())
 	{
-		auto const index{m_prefetchcursor % cellcount};
-		auto const sectionindex{static_cast<int>(index / cellspersection)};
-		auto const cellindex{index % cellspersection};
-		auto const row{originz + sectionindex / side};
-		auto const column{originx + sectionindex % side};
-		if ((row < 0) || (row >= scene::EU07_REGIONSIDESECTIONCOUNT) || (column < 0) || (column >= scene::EU07_REGIONSIDESECTIONCOUNT))
+		// on a curved body the sections are keyed by the tiles of the cube, which have no rows and columns across the edges of its
+		// faces: the cursor goes through the cells of the sections within the range
+		std::vector<scene::basic_section *> sections;
+		region->sections(camera, static_cast<float>(range), sections);
+		auto const tilecellcount{sections.size() * cellspersection};
+		auto const tilesteps{m_prefetchcursor == 0 ? tilecellcount : cellsperframe};
+		for (std::size_t step = 0; (step < tilesteps) && (tilecellcount > 0); ++step, ++m_prefetchcursor)
 		{
-			continue;
+			auto const index{m_prefetchcursor % tilecellcount};
+			Prefetch_Cell(*sections[index / cellspersection], index % cellspersection, camera, range, margin);
 		}
-		auto *section{region->m_sections[row * scene::EU07_REGIONSIDESECTIONCOUNT + column]};
-		if (section == nullptr)
+	}
+	else
+	{
+		auto const camerax{static_cast<int>(std::floor(camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
+		auto const cameraz{static_cast<int>(std::floor(camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
+		int const segmentcount{2 * static_cast<int>(std::ceil(range / scene::EU07_SECTIONSIZE))};
+		int const side{segmentcount + 1};
+		int const originx{camerax - segmentcount / 2};
+		int const originz{cameraz - segmentcount / 2};
+		auto const cellcount{static_cast<std::size_t>(side) * side * cellspersection};
+
+		// the first time the whole range at once: the textures around the start are read by the workers, not one by one by the first frame
+		auto const steps{m_prefetchcursor == 0 ? cellcount : cellsperframe};
+		for (std::size_t step = 0; step < steps; ++step, ++m_prefetchcursor)
 		{
-			continue;
-		}
-		if ((cellindex == 0) && (glm::length(section->m_area.center - camera) - section->m_area.radius <= range))
-		{
-			for (auto const &shape : section->m_shapes)
+			auto const index{m_prefetchcursor % cellcount};
+			auto const sectionindex{static_cast<int>(index / cellspersection)};
+			auto const row{originz + sectionindex / side};
+			auto const column{originx + sectionindex % side};
+			if (false == scene::section_in_region(row, column))
 			{
-				prefetch_material(shape.data().material);
+				continue;
+			}
+			if (auto *section{region->find_section(row, column)}; section != nullptr)
+			{
+				Prefetch_Cell(*section, index % cellspersection, camera, range, margin);
 			}
 		}
-		auto const &cell{section->m_cells[cellindex]};
-		if ((false == cell.m_active) || (glm::length(cell.m_area.center - camera) - cell.m_area.radius > range))
-		{
-			continue;
-		}
-		for (auto const &shape : cell.m_shapesopaque)
-		{
-			prefetch_material(shape.data().material);
-		}
-		for (auto const &shape : cell.m_shapestranslucent)
-		{
-			prefetch_material(shape.data().material);
-		}
-		for (auto const *track : cell.m_paths)
-		{
-			prefetch_material(track->m_material1);
-			prefetch_material(track->m_material2);
-			prefetch_material(track->m_sleeper_skin);
-			if (track->SwitchExtension != nullptr)
-			{
-				prefetch_material(track->SwitchExtension->m_material3);
-			}
-		}
-		// the instances which will be seen from within the margin. the ones asked for once aren't gone through again until they're
-		// out of reach, it's when their data could have been dropped
-		auto const prefetch_instances = [&](scene::basic_cell::instance_sequence const &Instances) {
-			for (auto *instance : Instances)
-			{
-				auto const distance{glm::length(instance->location() - camera)};
-				auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + margin};
-				if ((distance > reach) || (false == instance->visible()))
-				{
-					if (distance > reach + margin)
-					{
-						instance->m_texturesprefetched = false;
-					}
-					continue;
-				}
-				if (true == instance->m_texturesprefetched)
-				{
-					continue;
-				}
-				instance->m_texturesprefetched = true;
-				prefetch_model(instance->Model());
-				for (auto const skin : instance->Material()->replacable_skins)
-				{
-					prefetch_material(skin);
-				}
-			}
-		};
-		prefetch_instances(cell.m_instancesopaque);
-		prefetch_instances(cell.m_instancetranslucent);
 	}
 
 	auto const now{std::chrono::steady_clock::now()};
 	if (now - m_prefetchvehicletime >= std::chrono::seconds(1))
 	{
 		m_prefetchvehicletime = now;
-		for (auto *vehicle : simulation::Vehicles.sequence())
-		{
-			if ((vehicle == nullptr) || (glm::length(vehicle->vPosition - camera) - vehicle->radius() > range))
-			{
-				continue;
-			}
-			prefetch_model(vehicle->mdModel);
-			prefetch_model(vehicle->mdLowPolyInt);
-			prefetch_model(vehicle->mdLoad);
-			for (auto *attachment : vehicle->mdAttachments)
-			{
-				prefetch_model(attachment);
-			}
-			for (auto const skin : vehicle->m_materialdata.replacable_skins)
-			{
-				prefetch_material(skin);
-			}
-		}
+		Prefetch_Vehicles(camera, range);
 	}
 	// the data read for what wasn't drawn after all goes: when the camera went away from where it was read for (the instances which
 	// wanted it are out of reach then), or after a while (the details of models seen only from close, a turn not taken)
@@ -5114,11 +4950,132 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	}
 }
 
+// reads ahead the textures of the material, its variants included
+void opengl46_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Camera)
+{
+	if (Material <= 0)
+	{
+		return;
+	}
+	auto const &material{m_materials.material(Material)};
+	for (auto const texture : material.textures)
+	{
+		m_textures.prefetch(texture, Camera);
+	}
+	for (auto const &variant : material.texture_variants)
+	{
+		for (auto const texture : variant)
+		{
+			m_textures.prefetch(texture, Camera);
+		}
+	}
+}
+
+// reads ahead the textures of the model
+void opengl46_renderer::Prefetch_Model(TModel3d *Model, glm::dvec3 const &Camera)
+{
+	if (Model == nullptr)
+	{
+		return;
+	}
+	for (auto const texture : Model_Textures(Model))
+	{
+		m_textures.prefetch(texture, Camera);
+	}
+}
+
+// reads ahead the textures of what the cell of the section holds, and of the shapes of the section along with its first cell
+void opengl46_renderer::Prefetch_Cell(scene::basic_section &Section, std::size_t const Cellindex, glm::dvec3 const &Camera, double const Range, double const Margin)
+{
+	if ((Cellindex == 0) && (glm::length(Section.m_area.center - Camera) - Section.m_area.radius <= Range))
+	{
+		for (auto const &shape : Section.m_shapes)
+		{
+			Prefetch_Material(shape.data().material, Camera);
+		}
+	}
+	auto const &cell{Section.m_cells[Cellindex]};
+	if ((false == cell.m_active) || (glm::length(cell.m_area.center - Camera) - cell.m_area.radius > Range))
+	{
+		return;
+	}
+	for (auto const &shape : cell.m_shapesopaque)
+	{
+		Prefetch_Material(shape.data().material, Camera);
+	}
+	for (auto const &shape : cell.m_shapestranslucent)
+	{
+		Prefetch_Material(shape.data().material, Camera);
+	}
+	for (auto const *track : cell.m_paths)
+	{
+		Prefetch_Material(track->m_material1, Camera);
+		Prefetch_Material(track->m_material2, Camera);
+		Prefetch_Material(track->m_sleeper_skin, Camera);
+		if (track->SwitchExtension != nullptr)
+		{
+			Prefetch_Material(track->SwitchExtension->m_material3, Camera);
+		}
+	}
+	Prefetch_Instances(cell.m_instancesopaque, Camera, Margin);
+	Prefetch_Instances(cell.m_instancetranslucent, Camera, Margin);
+}
+
+// the instances which will be seen from within the margin. the ones asked for once aren't gone through again until they're out of
+// reach, it's when their data could have been dropped
+void opengl46_renderer::Prefetch_Instances(scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Margin)
+{
+	for (auto *instance : Instances)
+	{
+		auto const distance{glm::length(instance->location() - Camera)};
+		if (auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + Margin}; (distance > reach) || (false == instance->visible()))
+		{
+			if (distance > reach + Margin)
+			{
+				instance->m_texturesprefetched = false;
+			}
+			continue;
+		}
+		if (true == instance->m_texturesprefetched)
+		{
+			continue;
+		}
+		instance->m_texturesprefetched = true;
+		Prefetch_Model(instance->Model(), Camera);
+		for (auto const skin : instance->Material()->replacable_skins)
+		{
+			Prefetch_Material(skin, Camera);
+		}
+	}
+}
+
+// reads ahead the textures of the vehicles within the range
+void opengl46_renderer::Prefetch_Vehicles(glm::dvec3 const &Camera, double const Range)
+{
+	for (auto *vehicle : simulation::Vehicles.sequence())
+	{
+		if ((vehicle == nullptr) || (glm::length(vehicle->vPosition - Camera) - vehicle->radius() > Range))
+		{
+			continue;
+		}
+		Prefetch_Model(vehicle->mdModel, Camera);
+		Prefetch_Model(vehicle->mdLowPolyInt, Camera);
+		Prefetch_Model(vehicle->mdLoad, Camera);
+		for (auto *attachment : vehicle->mdAttachments)
+		{
+			Prefetch_Model(attachment, Camera);
+		}
+		for (auto const skin : vehicle->m_materialdata.replacable_skins)
+		{
+			Prefetch_Material(skin, Camera);
+		}
+	}
+}
+
 // textures used by materials of the sub-models of specified model, replaceable skins excluded
 std::vector<texture_handle> const &opengl46_renderer::Model_Textures(TModel3d *Model)
 {
-	auto const lookup{m_modeltextures.find(Model)};
-	if (lookup != m_modeltextures.end())
+	if (auto const lookup{m_modeltextures.find(Model)}; lookup != m_modeltextures.end())
 	{
 		return lookup->second;
 	}
@@ -5387,15 +5344,15 @@ void opengl46_renderer::walk_glare_draw(TSubModel *Submodel, gfx::geometry_handl
 		draw(Geometry);
 		return;
 	}
-	// as bright as the part of the point seen in the main view, by the results of an earlier frame; none for a point not seen
-	// lately
+	// as bright as the part of the point seen in the main view, by the results of an earlier frame (followed over time with
+	// gfx.lights.glare.fade); none for a point not seen lately
 	auto const *entry{glare_entry(Submodel, false)};
-	if ((entry == nullptr) || (m_framestamp - entry->frame > GLARE_RESULT_FRAMES) || (entry->share <= 0.f))
+	if ((entry == nullptr) || (m_framestamp - entry->frame > GLARE_RESULT_FRAMES) || (entry->shown <= 0.f))
 	{
 		return;
 	}
 	auto const opacity{model_ubs.param[0].w};
-	model_ubs.param[0].w = opacity * entry->share;
+	model_ubs.param[0].w = opacity * entry->shown;
 	draw(Geometry);
 	model_ubs.param[0].w = opacity;
 }
@@ -5430,6 +5387,7 @@ void opengl46_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
 	{
 		// not drawn lately: what it saw then is no good, it starts over unseen
 		entry.share = 0.f;
+		entry.shown = 0.f;
 		entry.pending = false;
 	}
 	entry.frame = m_framestamp;
@@ -5437,6 +5395,8 @@ void opengl46_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
 	{
 		glare_read(entry);
 	}
+	// once a frame for the point: the glare follows the part seen over time, or is the part seen
+	entry.shown = (Global.gfx_lights_glare_fade ? gfx::glare_fade(entry.shown, entry.share, static_cast<float>(Timer::GetDeltaRenderTime())) : entry.share);
 	if (false == entry.pending)
 	{
 		// new queries once the results of the last ones are read
@@ -5597,8 +5557,7 @@ bool opengl46_renderer::Setup_Particles_Depth(viewport_config &Viewport)
 	// the fading works out the distance from the depth as the contact shadows do (Contact_Shadows_Wanted())
 	if (Global.gfx_skippipeline || Global.bWireFrame || (Viewport.msaa_fb == nullptr))
 		return false;
-	auto const &projection{scene_ubs.projection};
-	if ((projection[2][3] == 0.f) || (projection[2][2] != 0.f) || (projection[3][2] <= 0.f))
+	if (auto const &projection{scene_ubs.projection}; (projection[2][3] == 0.f) || (projection[2][2] != 0.f) || (projection[3][2] <= 0.f))
 		return false;
 	if (false == Resolved_Depth_Target(Viewport))
 		return false;
@@ -5653,10 +5612,10 @@ void opengl46_renderer::Render_precipitation()
 	::glPushMatrix();
 	// tilt the precipitation cone against the velocity vector for crude motion blur
 	// include current wind vector while at it
-	auto const velocity {
-		simulation::Environment.m_precipitation.m_cameramove * -1.0
-		+ glm::dvec3{ simulation::Environment.wind() } * 0.5 };
-	if (glm::length2(velocity) > 0.0)
+	if (auto const velocity {
+			simulation::Environment.m_precipitation.m_cameramove * -1.0
+			+ glm::dvec3{ simulation::Environment.wind() } * 0.5 };
+		glm::length2(velocity) > 0.0)
 	{
 		auto const forward{glm::normalize(velocity)};
 		auto left{glm::cross(forward, {0.0, 1.0, 0.0})};
@@ -5762,8 +5721,7 @@ void opengl46_renderer::Update_Pick_Control()
 {
 	if (!m_picking_pbo->is_busy())
 	{
-		unsigned char pickreadout[4];
-		if (m_picking_pbo->read_data(1, 1, pickreadout))
+		if (unsigned char pickreadout[4]; m_picking_pbo->read_data(1, 1, pickreadout))
 		{
 			auto const controlindex = pick_index(glm::ivec3{pickreadout[0], pickreadout[1], pickreadout[2]});
 			TSubModel const *control{nullptr};
@@ -5806,6 +5764,7 @@ void opengl46_renderer::Update_Pick_Control()
 void opengl46_renderer::Forget_Node(scene::basic_node const *Node)
 {
 	m_locallights.forget(Node);
+	Forget_Indirect_Records(Node);
 	if (m_picksceneryitem == Node)
 		m_picksceneryitem = nullptr;
 	std::replace_if(m_picksceneryitems.begin(), m_picksceneryitems.end(), [Node](scene::basic_node const *Item) { return Item == Node; }, nullptr);
@@ -5815,8 +5774,7 @@ void opengl46_renderer::Update_Pick_Node()
 {
 	if (!m_picking_node_pbo->is_busy())
 	{
-		unsigned char pickreadout[4];
-		if (m_picking_node_pbo->read_data(1, 1, pickreadout))
+		if (unsigned char pickreadout[4]; m_picking_node_pbo->read_data(1, 1, pickreadout))
 		{
 			auto const nodeindex = pick_index(glm::ivec3{pickreadout[0], pickreadout[1], pickreadout[2]});
 			scene::basic_node *node{nullptr};
@@ -5872,8 +5830,7 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 	{
 		// the depths asked for before, around where the cursor was then
 		auto const count{m_cursorblocksize.x * m_cursorblocksize.y};
-		std::array<float, 9> depths{};
-		if ((count > 0) && (count <= static_cast<int>(depths.size())) && m_depth_pointer_pbo->read_data(m_cursorblocksize.x, m_cursorblocksize.y, depths.data(), 4))
+		if (std::array<float, 9> depths{}; (count > 0) && (count <= static_cast<int>(depths.size())) && m_depth_pointer_pbo->read_data(m_cursorblocksize.x, m_cursorblocksize.y, depths.data(), 4))
 		{
 			auto const centre{m_cursorposition - m_cursorblockcorner};
 			auto const depth_at = [&](glm::ivec2 const Pixel) {
@@ -6508,8 +6465,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		auto const ndcmax{tondc(pixelmax + 1)};
 		cropcentre = (ndcmin + ndcmax) * 0.5;
 		// a model fitted to the area keeps clear of the image edges, unless the margin is too thin to tell
-		auto const clipped{(pixelmin.x == 0) || (pixelmin.y == 0) || (pixelmax.x == passsize - 1) || (pixelmax.y == passsize - 1)};
-		if (clipped && ((false == tight) || (Margin * passsize / Size >= 2)))
+		if (auto const clipped{(pixelmin.x == 0) || (pixelmin.y == 0) || (pixelmax.x == passsize - 1) || (pixelmax.y == passsize - 1)}; clipped && ((false == tight) || (Margin * passsize / Size >= 2)))
 		{
 			// part of the model is out of the view, look again from further away
 			cropscale *= 0.5;
@@ -7069,8 +7025,7 @@ void opengl46_renderer::Render_headlight_shadows()
 		float fieldofview;
 		Headlight_Projector(*light, projector, rotation, projection, nearplane, fieldofview);
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
-		auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)};
-		if (false == m_localshadows.headlight_wanted(idx, moved, m_framestamp))
+		if (auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == m_localshadows.headlight_wanted(idx, moved, m_framestamp))
 			continue;
 		if (false == timing)
 		{
@@ -7110,6 +7065,7 @@ void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_ar
 	auto const colorinvview{scene_ubs.inv_view};
 	auto const colorcamerahi{scene_ubs.camera_hi};
 	auto const colorcameralo{scene_ubs.camera_lo};
+	auto const colorworldframe{scene_ubs.world_frame};
 	scene_ubs.projection = projection;
 	// the rotation and the place of the projector, as the ones of the sun in its shadows (see rendermode::shadows)
 	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{camera.modelview()}});
@@ -7132,6 +7088,7 @@ void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_ar
 	scene_ubs.inv_view = colorinvview;
 	scene_ubs.camera_hi = colorcamerahi;
 	scene_ubs.camera_lo = colorcameralo;
+	scene_ubs.world_frame = colorworldframe;
 	scene_ubo->update(scene_ubs);
 	m_renderpass = m_colorpass;
 	glPolygonMode(GL_FRONT_AND_BACK, Global.bWireFrame ? GL_LINE : GL_FILL);

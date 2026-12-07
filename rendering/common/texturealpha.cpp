@@ -37,8 +37,7 @@ bool rgba8_kept(std::span<std::uint8_t const> const Data)
 bool bc1_kept(std::uint8_t const *Block)
 {
 	auto const colour0{static_cast<unsigned>(Block[0]) | (static_cast<unsigned>(Block[1]) << 8)};
-	auto const colour1{static_cast<unsigned>(Block[2]) | (static_cast<unsigned>(Block[3]) << 8)};
-	if (colour0 > colour1)
+	if (auto const colour1{static_cast<unsigned>(Block[2]) | (static_cast<unsigned>(Block[3]) << 8)}; colour0 > colour1)
 	{
 		return true;
 	}

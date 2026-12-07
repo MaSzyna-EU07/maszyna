@@ -99,7 +99,10 @@ TEST_CASE("rail singing: the joints and the switches on the way take a part of t
 TEST_CASE("rail singing: a faster train sings louder, a standing or crawling one not at all") {
 	CHECK(rs::gain( welded( 500.0 ), running( 0.0 ), tuning ) == 0.0);
 	CHECK(rs::gain( welded( 500.0 ), running( tuning.speed_silent ), tuning ) == 0.0);
-	CHECK(rs::gain( welded( 500.0 ), running( 60.0 ), tuning ) < rs::gain( welded( 500.0 ), running( 120.0 ), tuning ));
+	// the rails stay silent under 60 km/h, even with the train right by the listener
+	CHECK(rs::gain( welded( 0.0 ), running( 20.0 ), tuning ) == 0.0);
+	CHECK(rs::gain( welded( 0.0 ), running( 60.0 ), tuning ) == 0.0);
+	CHECK(rs::gain( welded( 500.0 ), running( 80.0 ), tuning ) < rs::gain( welded( 500.0 ), running( 120.0 ), tuning ));
 	// the direction of the run doesn't matter
 	CHECK(rs::gain( welded( 500.0 ), running( -80.0 ), tuning ) == doctest::Approx( rs::gain( welded( 500.0 ), running( 80.0 ), tuning ) ));
 }

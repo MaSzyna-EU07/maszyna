@@ -156,6 +156,30 @@ void keep_axis(walked const &Way, double const Fouling, std::vector<glm::dvec3> 
 	}
 }
 
+// [m] along a way of a switch to its fouling point: to the place the two ways foul each other at when one was found, else
+// the whole of the way walked
+double foulingAlong(walked const &trace, bool const found, glm::dvec3 const &place)
+{
+	if (found)
+	{
+		return along_to(trace, place);
+	}
+	return trace.along.empty() ? 0.0 : trace.along.back();
+}
+
+// the tracks of the zone of a way of a switch past the switch, up to the given distance from its points: over both ways of
+// a switch of a ladder past this one
+void addZoneTracks(TTrack const *track, int const path, double const reach, std::vector<TTrack const *> &tracks)
+{
+	for (auto const *on : flank::ZoneReach(zone_step{track, path, 1.0}, reach, next_steps, step_length))
+	{
+		if (on != track)
+		{
+			tracks.push_back(on);
+		}
+	}
+}
+
 } // namespace
 
 bool flank_zones::built_for(path_table const &Paths)
@@ -201,23 +225,9 @@ void flank_zones::build(path_table const &Paths)
 		for (int path = 0; path < 2; ++path)
 		{
 			auto const &trace{way[path]};
-			if (found)
-			{
-				entry.fouling[path] = along_to(trace, path == 0 ? place.main : place.branch);
-			}
-			else
-			{
-				entry.fouling[path] = trace.along.empty() ? 0.0 : trace.along.back();
-			}
+			entry.fouling[path] = foulingAlong(trace, found, path == 0 ? place.main : place.branch);
 			keep_axis(trace, entry.fouling[path], entry.axes[path]);
-			// over both ways of a switch of a ladder past this one
-			for (auto const *on : flank::ZoneReach(zone_step{track, path, 1.0}, entry.fouling[path] + zoneMargin, next_steps, step_length))
-			{
-				if (on != track)
-				{
-					entry.tracks[path].push_back(on);
-				}
-			}
+			addZoneTracks(track, path, entry.fouling[path] + zoneMargin, entry.tracks[path]);
 		}
 		// a track on both ways (they meet again) is no zone of either: the vehicles on it are in line
 		for (int path = 0; path < 2; ++path)

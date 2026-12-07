@@ -206,8 +206,7 @@ void windscreen_water::rasterize(TSubModel const *Submodel, material_handle cons
 		}
 		// the steps along the glass for the steps of u and v: the edges of the triangle in both spaces
 		glm::mat2 const uvedges{uv[1] - uv[0], uv[2] - uv[0]};
-		auto const det{glm::determinant(uvedges)};
-		if (std::abs(det) < 1e-12f)
+		if (auto const det{glm::determinant(uvedges)}; std::abs(det) < 1e-12f)
 		{
 			continue;
 		}
@@ -233,8 +232,7 @@ void windscreen_water::rasterize(TSubModel const *Submodel, material_handle cons
 			{
 				// the middle of the texel inside the triangle (barycentric)
 				auto const point{(glm::vec2{static_cast<float>(x), static_cast<float>(y)} + 0.5f) / static_cast<float>(size)};
-				auto const weights{inverse * (point - uv[0])};
-				if ((weights.x < -1e-4f) || (weights.y < -1e-4f) || (weights.x + weights.y > 1.f + 1e-4f))
+				if (auto const weights{inverse * (point - uv[0])}; (weights.x < -1e-4f) || (weights.y < -1e-4f) || (weights.x + weights.y > 1.f + 1e-4f))
 				{
 					continue;
 				}
@@ -259,8 +257,7 @@ void windscreen_water::build(TModel3d &Cab)
 	glm::vec3 lower{std::numeric_limits<float>::max()};
 	glm::vec3 upper{std::numeric_limits<float>::lowest()};
 	visit_submodels(root, [&](TSubModel const *Submodel) {
-		auto const &vertices{submodel_vertices(Submodel)};
-		if (false == vertices.empty())
+		if (auto const &vertices{submodel_vertices(Submodel)}; false == vertices.empty())
 		{
 			auto const transform{submodel_transform(Submodel)};
 			for (auto const &vertex : vertices)
@@ -398,8 +395,7 @@ void windscreen_water::update(double const Seconds)
 	auto *cab{vehicle != nullptr ? vehicle->mdKabina : nullptr};
 	// a material of the glasses of another kind: the weather changed, the materials have the shaders of the other weather (the
 	// snow comes with the shader of the snow and goes with it)
-	auto const changed{std::ranges::any_of(m_kinds, [this](auto const &Kind) { return glass_kind(m_host.material(Kind.first)) != Kind.second; })};
-	if ((vehicle != m_vehicle) || (cab != m_cab) || changed)
+	if (auto const changed{std::ranges::any_of(m_kinds, [this](auto const &Kind) { return glass_kind(m_host.material(Kind.first)) != Kind.second; })}; (vehicle != m_vehicle) || (cab != m_cab) || changed)
 	{
 		// another cab: its glasses dry
 		release();

@@ -1031,8 +1031,7 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 			auto const t{road != nullptr ? editor_road::nearest_parameter(road->definition(), tool.mouse) : 0.0};
 			auto const centre{road != nullptr ? road->definition().point(t) : junction->definition().centre};
 			// seen from the junction the road comes from where it's being led from
-			glm::dvec2 const from{tool.point.x - centre.x, tool.point.z - centre.z};
-			if (false == (road != nullptr ? editor_road::branch_from(*road, t, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error) :
+			if (glm::dvec2 const from{tool.point.x - centre.x, tool.point.z - centre.z}; false == (road != nullptr ? editor_road::branch_from(*road, t, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error) :
 			                                editor_road::branch_from(*junction, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error)))
 				return plan;
 			plan.hasend = true;
@@ -1935,7 +1934,10 @@ void editor_mode::push_road_snapshot(editor_road::record Record)
 		return;
 
 	if (m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
+	{
 		m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
+		++m_history_changes;
+	}
 
 	// the entry is listed under the name of the first thing it's about
 	scene::basic_node const *node{nullptr};

@@ -35,8 +35,7 @@ bool ui::weather_controls(world_weather &Weather)
 	edited |= ImGui::SliderFloat("visibility in it, m##weathergroundfogvisibility", &conditions.groundfog_visibility, 20.f, 5000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	edited |= ImGui::SliderFloat("patchiness##weathernoise", &conditions.fog_noise, 0.f, 1.f);
 	char const *precipitations[]{"by the temperature", "none", "rain", "snow"};
-	auto precipitation{static_cast<int>(conditions.precipitation)};
-	if (ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations, IM_ARRAYSIZE(precipitations)))
+	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations, IM_ARRAYSIZE(precipitations)))
 	{
 		conditions.precipitation = static_cast<precipitation_type>(precipitation);
 		edited = true;
@@ -54,16 +53,14 @@ bool ui::weather_controls(world_weather &Weather)
 		auto &layer{conditions.clouds[i]};
 		ImGui::PushID(static_cast<int>(i));
 		ImGui::Separator();
-		auto type{static_cast<int>(layer.type)};
-		if (ImGui::Combo("genus", &type, genera.data(), static_cast<int>(genera.size())))
+		if (auto type{static_cast<int>(layer.type)}; ImGui::Combo("genus", &type, genera.data(), static_cast<int>(genera.size())))
 		{
 			// a new genus gets its typical depth
 			layer.type = static_cast<cloud_type>(type);
 			layer.top = layer.base + cloud_genus_info(layer.type).thickness;
 			edited = true;
 		}
-		auto oktas{layer.coverage * 8.f};
-		if (ImGui::SliderFloat("coverage, oktas", &oktas, 0.f, 8.f, "%.1f"))
+		if (auto oktas{layer.coverage * 8.f}; ImGui::SliderFloat("coverage, oktas", &oktas, 0.f, 8.f, "%.1f"))
 		{
 			layer.coverage = oktas / 8.f;
 			edited = true;

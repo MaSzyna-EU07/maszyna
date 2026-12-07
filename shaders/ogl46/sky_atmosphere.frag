@@ -28,7 +28,8 @@ void main()
 	vec3 domecolor = sky_shoulder(pow(max(f_color.rgb, vec3(0.0)), vec3(2.2)));
 
 	// the dome is drawn around the camera with the rotation of the view only, so the view space position is the direction
-	vec3 direction = normalize(mat3(inv_view) * f_pos.xyz);
+	// in the local axes of the body at the camera, which the tables of the atmosphere are made in (gl::scene_ubs::world_frame)
+	vec3 direction = normalize(mat3(world_frame) * (mat3(inv_view) * f_pos.xyz));
 	// the bottom of the dome reaches a little under the horizon, where the table holds the dark air in front of the ground;
 	// it gets the light of the horizon instead, as the old dome did
 	direction = normalize(vec3(direction.x, max(direction.y, 0.002), direction.z));

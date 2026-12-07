@@ -144,7 +144,8 @@ vec4 fog_analytic(vec3 direction, float near, float far, bool sky)
 	return fog_analytic_with(direction, near, far, sky ? max(fog_haze.x - fog_haze.z, 0.0) : fog_haze.x, fog_ground.x);
 }
 
-// share of the key light the clouds let through to a point, World its offset from the camera
+// share of the key light the clouds let through to a point, World its offset from the camera in the local axes of the body at the
+// camera (gl::scene_ubs::world_frame), which the weather is worked out in
 float cloud_shadow(vec3 world)
 {
 	if (cloud_shadow_params.w < 0.5)

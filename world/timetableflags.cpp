@@ -58,8 +58,7 @@ bool read_flag(std::string_view const Entry, service_flags &Flags) {
 	if (flag == nullptr) {
 		return false;
 	}
-	auto const value{ToLower(std::string{Entry.substr(separator + 1)})};
-	if (value == "tak" || value == "1") {
+	if (auto const value{ToLower(std::string{Entry.substr(separator + 1)})}; value == "tak" || value == "1") {
 		*flag = tristate::yes;
 	}
 	else if (value == "nie" || value == "0") {

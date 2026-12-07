@@ -275,8 +275,7 @@ bool follow(road_node &Road, double const T, bool const Forward, double const Di
 		auto const here{station_at(lengths, from)};
 		auto const available{forward ? lengths.back() - here : here};
 		// what's left of a piece of a roundabout carries on round, so it can be shorter than a road of its own
-		auto const shortest{state.roundabout ? editor_ring::shortest_piece : road_limits_for(state.surfacetype).shortest_road};
-		if (remaining <= 0.0 || available >= remaining + shortest)
+		if (auto const shortest{state.roundabout ? editor_ring::shortest_piece : road_limits_for(state.surfacetype).shortest_road}; remaining <= 0.0 || available >= remaining + shortest)
 		{
 			// the cut is put here; with nothing left to go the piece is kept whole
 			Cut.road = piece;
@@ -1876,8 +1875,7 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 	// how far the junction takes the road back along it and ahead of the centre
 	std::array<double, 2> reaches{reach, reach};
 	glm::dvec2 ringcentre{0.0};
-	double ringradius{0.0};
-	if (layout.roundabout && ring_circle(layout, T, ringcentre, ringradius))
+	if (double ringradius{0.0}; layout.roundabout && ring_circle(layout, T, ringcentre, ringradius))
 	{
 		// the ring bends away from a road leaving it to the outside, so their edges meet sooner than on a straight road; and a road
 		// leaving at a slant meets the edge of the ring sooner on the side it leans away from. the room of a straight road, measured

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -21,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "editor/editorTerrain.hpp"
+#include "world/worldimport.h"
 
 struct world_vertex;
 namespace scene { class basic_section; class basic_cell; }
@@ -50,8 +52,8 @@ class terrain_streamer
 	// the folder of the terrain, with a trailing slash
 	std::string const &directory() const { return m_directory; }
 
-	// loads and unloads the chunks around the camera, and puts finished meshes on the gpu
-	void update(glm::dvec3 const &Camera);
+	// loads and unloads the chunks around the camera (Eye, in the world), and puts finished meshes on the gpu
+	void update(glm::dvec3 const &Eye);
 	// hard reset used when a new scenery loads: drops everything WITHOUT touching scene sections
 	// (the old region is being torn down, so its section pointers are already dangling)
 	void reset();
@@ -73,6 +75,9 @@ class terrain_streamer
 	bool raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direction, double Reach, glm::dvec3 &Hit) const;
 	// triangles of the full grid of the chunks in memory overlapping the rectangle (x, z)
 	void gather_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// the same for a rectangle (x, z) of the plan of the world (world_geometry::plan_point), the triangles in the plan: on the plane
+	// gather_triangles(); on a scenery put onto a body the cells under the rectangle, turned as their chunks are drawn
+	void gather_plan_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const;
 	// true if the geometry belongs to the terrain (or its water)
 	bool owns(gfx::geometry_handle const &Geometry) const;
 	std::size_t resident() const { return m_chunks.size(); }
@@ -212,6 +217,20 @@ class terrain_streamer
 	bool save(std::string *Error = nullptr);
 
   private:
+	// where a piece of the terrain made in the axes of the scenery goes into the world: as it is on the plane; on a scenery put onto a
+	// body (world.planet), turned by the frame of the placement at the middle of the piece and moved to where the middle is placed
+	struct piece_place
+	{
+		glm::dvec3 centre{0.0}; // in the scenery
+		glm::dvec3 world{0.0}; // the centre placed
+		glm::dmat3 frame{1.0};
+		bool turned{false};
+
+		glm::dvec3 point(glm::dvec3 const &Scenery) const;
+		glm::vec3 direction(glm::vec3 const &Direction) const;
+		// the box along the axes of the world around the box Low..High of the scenery
+		std::pair<glm::dvec3, glm::dvec3> box(glm::dvec3 const &Low, glm::dvec3 const &High) const;
+	};
 	struct pack_state
 	{
 		enum class state
@@ -239,7 +258,9 @@ class terrain_streamer
 		heightmap::chunk_ptr data;
 		std::array<heightmap::chunk_ptr, 4> neighbours; // -x, +x, -z, +z
 		int stride{1};
-		glm::dvec3 origin{0.0};
+		glm::dvec3 origin{0.0}; // of the vertices as the mesh is made
+		piece_place place; // turned: the mesh is made around the centre of the chunk and turned into the world
+		glm::dvec3 drawn{0.0}; // what the vertices of a turned mesh are relative to
 		std::uint64_t version{0};
 		double priority{0.0};
 	};
@@ -311,6 +332,12 @@ class terrain_streamer
 	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, std::function<double(double X, double Z)> const &Amount);
 	// hands the renderer the grass of the chunks near the camera
 	void publish_grass(glm::dvec3 const &Camera);
+	// the place in the world of the piece of the terrain around Centre (in the scenery)
+	piece_place piece_at(glm::dvec3 const &Centre) const;
+	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan
+	void gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// the camera in the axes of the scenery
+	glm::dvec3 scenery_camera(glm::dvec3 const &Eye) const;
 	// chunk loaded right away from its pack file, for editing far from the camera
 	editor_terrain *load_now(chunk_key const &Key);
 	// chunks in memory or in the files overlapping the rectangle, loaded if needed
@@ -347,6 +374,8 @@ class terrain_streamer
 	std::set<chunk_key> m_removed; // removed in the editor, still in the files until saved
 	std::vector<geometry_slot> m_slots;
 	bool m_nocut{false}; // the renderer can't change the indices of the chunks: the holes are cut by the materials alone
+	// the placement of a scenery put onto a body (world.planet), kept from open(): the terrain is drawn long after the scenery is read
+	std::optional<world_geometry::scenery_placement> m_placement;
 	std::map<std::uint64_t, int> m_slotofgeometry; // geometry key -> slot
 	std::map<std::uint16_t, material_handle> m_palette;
 	std::vector<water_shape> m_watershapes;

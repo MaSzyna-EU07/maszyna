@@ -165,8 +165,11 @@ class buffer
 	{
 		return m_mapped;
 	}
-	// the device address of the buffer, made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT (the ray tracing)
-	VkDeviceAddress address() const;
+	// the device address of the buffer, made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT (the ray tracing); 0 without it
+	VkDeviceAddress address() const
+	{
+		return m_address;
+	}
 	// makes the writes of the cpu seen by the gpu where the memory isn't coherent
 	void flush(VkDeviceSize Offset, VkDeviceSize Size) const;
 	// makes the writes of the gpu seen by the cpu where the memory isn't coherent (readback memory may be cached)
@@ -182,7 +185,7 @@ class buffer
 	VmaAllocation m_allocation{VK_NULL_HANDLE};
 	VkDeviceSize m_size{0};
 	std::uint8_t *m_mapped{nullptr};
-	mutable VkDeviceAddress m_address{0}; // asked for the first time it's needed
+	VkDeviceAddress m_address{0}; // taken by create() when the usage has VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
 	MemoryCount counted;
 };
 

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Traction.h"
+#include "world/worldimport.h"
 #include "world/catenary_span.h"
 #include "world/TractionTail.h"
 
@@ -22,6 +23,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TractionPower.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
+#include "world/worldview.h"
+
+#include <array>
 #include "utilities/utilities.h"
 
 //---------------------------------------------------------------------------
@@ -133,6 +137,11 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     fHeightDifference = ( pPoint3.y - pPoint1.y + pPoint4.y - pPoint2.y ) * 0.5 - minheight;
     auto const segmentlength { parser->getToken<double>() };
     iNumSections = segmentlength != 0.0 ? static_cast<int>(glm::length(pPoint1 - pPoint2) / segmentlength) : 0;
+    // world.planet: the points onto the body, once the heights and the sections are taken from the scenery
+    pPoint1 = world_geometry::scenery_point( pPoint1 );
+    pPoint2 = world_geometry::scenery_point( pPoint2 );
+    pPoint3 = world_geometry::scenery_point( pPoint3 );
+    pPoint4 = world_geometry::scenery_point( pPoint4 );
     parser->getTokens( 2 );
     *parser
         >> Wires
@@ -163,19 +172,61 @@ TTraction::endpoints() const {
     return { pPoint1, pPoint2 };
 }
 
+namespace {
+
+// on a curved body the points of the wires as the view of this thread sees them, for the life of the scope, then exactly as they were:
+// the wires are made in the local axes at their origin, as on the plane, and turned back into the world as they go to the renderer
+class viewed_points {
+
+public:
+    viewed_points( TTraction &Traction, glm::dvec3 const &Origin ) :
+        m_view { Origin },
+        m_traction { Traction },
+        m_points { Traction.pPoint1, Traction.pPoint2, Traction.pPoint3, Traction.pPoint4 } {
+        if( world_geometry::current_view() == nullptr ) {
+            return;
+        }
+        m_active = true;
+        Traction.pPoint1 = world_geometry::view_point( m_points[ 0 ] );
+        Traction.pPoint2 = world_geometry::view_point( m_points[ 1 ] );
+        Traction.pPoint3 = world_geometry::view_point( m_points[ 2 ] );
+        Traction.pPoint4 = world_geometry::view_point( m_points[ 3 ] );
+    }
+    ~viewed_points() {
+        if( false == m_active ) {
+            return;
+        }
+        m_traction.pPoint1 = m_points[ 0 ];
+        m_traction.pPoint2 = m_points[ 1 ];
+        m_traction.pPoint3 = m_points[ 2 ];
+        m_traction.pPoint4 = m_points[ 3 ];
+    }
+    viewed_points( viewed_points const & ) = delete;
+    viewed_points &operator=( viewed_points const & ) = delete;
+
+private:
+    world_geometry::view_scope m_view;
+    TTraction &m_traction;
+    std::array<glm::dvec3, 4> m_points;
+    bool m_active { false };
+};
+
+} // namespace
+
 std::size_t
 TTraction::create_geometry( gfx::geometrybank_handle const &Geometrybank ) {
     if( m_geometry != null_handle ) {
         return GfxRenderer->Vertices( m_geometry ).size() / 2;
     }
 
+    viewed_points const viewed { *this, m_origin };
     gfx::vertex_array vertices;
 
     if( catenary_span_lines( *this, vertices ) ) {
         // przęsło z typem sieci: lina nośna, podwieszenie Y i wieszaki policzone, zamiast przybliżenia poniżej
         auto const elementcount = vertices.size() / 2;
         gfx::userdata_array empty_userdata{};
-        m_geometry = GfxRenderer->Insert( vertices, empty_userdata, Geometrybank, GL_LINES );
+        m_geometry = world_geometry::insert_in_world( vertices, empty_userdata, Geometrybank, GL_LINES );
         return elementcount;
     }
 
@@ -352,7 +403,7 @@ TTraction::create_geometry( gfx::geometrybank_handle const &Geometrybank ) {
     auto const elementcount = vertices.size() / 2;
 
 	gfx::userdata_array empty_userdata{};
-    m_geometry = GfxRenderer->Insert( vertices, empty_userdata, Geometrybank, GL_LINES );
+    m_geometry = world_geometry::insert_in_world( vertices, empty_userdata, Geometrybank, GL_LINES );
 
     return elementcount;
 }

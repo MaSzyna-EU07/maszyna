@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/SleeperWorker.h"
+#include "world/worldgeometry.h"
 #include "world/SleeperLayout.h"
 #include "world/SleeperRules.h"
 #include "world/Track.h"
@@ -59,7 +60,18 @@ std::shared_ptr<cluster_beams> work_out( TTrack const &Track ) {
     auto const start { std::chrono::steady_clock::now() };
     auto const epoch { layout_epoch().load() };
     auto const tracks { cluster_of( Track ) };
+    // on a curved body laid out in the local axes at the track, as on the plane, and kept in the world
+    world_geometry::view_scope const view { Track.location() };
     auto const laid { lay_out( tracks, epoch ) };
+    if( world_geometry::current_view() != nullptr ) {
+        for( auto &[ track, beams ] : laid->beams ) {
+            for( auto &beam : beams ) {
+                beam.from = world_geometry::world_point( beam.from );
+                beam.to = world_geometry::world_point( beam.to );
+                beam.along = world_geometry::world_vector( beam.along );
+            }
+        }
+    }
     raise_to( faults().slowest, std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count() );
     raise_to( faults().biggest, tracks.size() );
     std::scoped_lock lock { clusters_mutex() };

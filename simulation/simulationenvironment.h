@@ -98,6 +98,8 @@ private:
     cStars m_stars;
     cSun m_sun;
     cMoon m_moon;
+    // the sun and the moon are worked out for the place of the camera on a curved body (sky.cameraplace)
+    bool m_observer_at_camera { false };
     float m_lightintensity { 1.f };
     TSky m_clouds;
     basic_precipitation m_precipitation;

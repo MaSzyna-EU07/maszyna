@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 
 #include "rendering/geometrybank.h"
+#include "simulation/memoryreport.h"
 #include "interfaces/IMaterial.h"
 #include "interfaces/ITexture.h"
 #include "utilities/Globals.h"
@@ -72,6 +73,11 @@ struct grass_chunk
 	std::array<int, 4> kinds{-1, -1, -1, -1}; // indices of the kinds of the samples, -1 unused
 	int holes{0}; // hole samples along a side less one, 0: none
 	std::uint8_t const *hole_mask{nullptr}; // (holes + 1)^2, 255: cut
+	// a chunk of a scenery put onto a body (world.planet): where the point of its corner at the height 0 is in the world, and the
+	// frame turning the axes of the scenery there into the world's. Otherwise the chunk is in the world's axes as it is
+	bool placed{false};
+	glm::dvec3 origin{0.0};
+	glm::dmat3 frame{1.0};
 };
 } // namespace gfx
 
@@ -93,6 +99,8 @@ public:
     // doesn't answer for half a minute at the first start of a new version). returns how many are done and how many there are;
     // a renderer which needs none of it says it's all done
     virtual std::pair<std::size_t, std::size_t> Prewarm_Shaders( double const Milliseconds ) { return { 0, 0 }; }
+    // what the renderer keeps in memory, for the memory report (simulation/memoryreport.h): nothing where it doesn't count it
+    virtual memory_report Memory_Report() const { return {}; }
     virtual void SwapBuffers() = 0;
     virtual auto Framerate() -> float = 0;
     // geometry methods

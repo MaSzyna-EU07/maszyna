@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Event.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Driver.h"
+#include "vehicle/Train.h"
 #include "world/mtable.h"
 #include "utilities/Logs.h"
 #include "physics/vehicle.h"

@@ -119,6 +119,12 @@ void cMoon::setLocation( float const Longitude, float const Latitude ) {
 	m_observer.latitude = (int)Latitude + (Latitude - static_cast<float>((int)Latitude)) * 100.0 / 60.0 ;
 }
 
+void cMoon::set_observer( double const Longitude, double const Latitude ) {
+
+    m_observer.longitude = Longitude;
+    m_observer.latitude = Latitude;
+}
+
 // sets current time, overriding one acquired from the system clock
 void cMoon::setTime( int const Hour, int const Minute, int const Second ) {
 

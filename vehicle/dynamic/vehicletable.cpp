@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/odometer.h"
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
+#include "world/worldgeometry.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -497,10 +498,11 @@ derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
         pose = physics.OffTrack.current();
     }
     else {
-        pose.position = Vehicle.GetPosition();
-        pose.front = Vehicle.VectorFront();
-        pose.left = Vehicle.VectorLeft();
-        pose.up = Vehicle.VectorUp();
+        // in the plan, as the motion off the track is (world_geometry::plan_point)
+        pose.position = world_geometry::plan_point( Vehicle.GetPosition() );
+        pose.front = world_geometry::plan_vector( Vehicle.VectorFront() );
+        pose.left = world_geometry::plan_vector( Vehicle.VectorLeft() );
+        pose.up = world_geometry::plan_vector( Vehicle.VectorUp() );
     }
     auto const &shape { physics.OffTrack.shape() };
     return derail_motion::footprint_of(
@@ -523,11 +525,13 @@ derail_motion::contact_body contact_body_of( TDynamicObject const &Vehicle ) {
     }
     else {
         // on the rails it goes along them only
-        glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
+        // in the plan, as the motion off the track is
+        auto const planfront { world_geometry::plan_vector( Vehicle.VectorFront() ) };
+        glm::dvec3 const front { planfront.x, 0.0, planfront.z };
         auto const length { glm::length( front ) };
         body.guided = true;
         body.guide = length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
-        body.base = Vehicle.GetPosition();
+        body.base = world_geometry::plan_point( Vehicle.GetPosition() );
         body.velocity = body.guide * physics.V();
     }
     return body;
@@ -598,7 +602,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
                 continue;
             }
             // the bounding circles first
-            auto const apart { other->GetPosition() - vehicle->GetPosition() };
+            auto const apart { world_geometry::plan_vector( other->GetPosition() - vehicle->GetPosition() ) };
             auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
             if( glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
                 continue;

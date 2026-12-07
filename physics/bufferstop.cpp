@@ -327,6 +327,217 @@ contact_result after_override(definition const &Stop, state &Stop_state, double 
 	return result;
 }
 
+namespace {
+
+// a slice of the step with the vehicle pressing on the stop: the forces it meets there, and what gave in it
+struct PressedSlice {
+	double deflection{0.0};
+	bool loading{false};
+	double force{0.0};
+	double stage{0.0};
+	double stopForce{0.0};
+	double endForce{0.0};
+	double frameForce{0.0};
+	double yield{0.0};
+	double mass{0.0};
+	bool crushed{false};
+	bool yielded{false};
+};
+
+// the step of contact() under way, integrated slice by slice
+struct ContactRun {
+	definition const &stop;
+	state &now;
+	contact_input const &input;
+	contact_result &result;
+	coupler_physics::spring_curve stopBuffers;
+	double travel{0.0};
+	double transition{0.0};
+	double unloading{0.0};
+	double length{0.0};
+	bool engaged{false};
+	double velocity{0.0};
+	double penetration{0.0};
+	double vehicleCrush{0.0};
+	double time{0.0};
+	outcome ending{outcome::none};
+
+	bool climbs() const {
+		collision::override_input climbing;
+		climbing.crush1 = vehicleCrush;
+		climbing.crush2 = now.crush;
+		climbing.mass1 = input.mass;
+		climbing.mass2 = immovable;
+		climbing.height1 = input.vehicle_height;
+		climbing.height2 = stop.height;
+		climbing.anticlimber1 = engaged;
+		climbing.zone1 = input.zone;
+		climbing.zone2 = stop.demolish;
+		return collision::override_of(climbing).first;
+	}
+
+	// past the crush the end rides up the stop, or the stop is wrecked: whether either ended the hit
+	bool endedByCrush() {
+		if (climbs()) {
+			auto const climbed{after_override(stop, now, input.mass, velocity)};
+			result.climbed = true;
+			result.work += climbed.work;
+			velocity = climbed.velocity;
+			ending = climbed.result;
+			return true;
+		}
+		if (now.crush >= stop.demolish) {
+			now.demolished = true;
+			ending = outcome::demolished;
+			return true;
+		}
+		return false;
+	}
+
+	// the stage before the frame gives: the absorber goes in, or the stop slides
+	void stageGives(PressedSlice &pressed, double const excess) {
+		if (stop.type == kind::hydraulic) {
+			now.absorber = std::min(now.absorber + excess, stop.absorber_stroke);
+		}
+		else {
+			if (false == now.sliding) {
+				// the body of the stop takes its share of the momentum as it starts off
+				velocity *= input.mass / (input.mass + stop.body_mass);
+				now.sliding = true;
+			}
+			now.slid = std::min(now.slid + excess, stop.runout);
+			pressed.mass += stop.body_mass;
+			if (now.slid >= stop.runout - 1e-9) {
+				// slid off the end of its run-out: it goes on with the vehicle, holding nothing
+				now.overrun = true;
+				ending = outcome::overrun;
+			}
+		}
+	}
+
+	// the frame of the stop or the end of the vehicle crushes, the weaker one, both alike when they're alike
+	void framesCrush(PressedSlice &pressed, double const excess) {
+		if (std::abs(pressed.stopForce - pressed.endForce) <= 1e-9 * pressed.yield) {
+			now.crush += 0.5 * excess;
+			vehicleCrush += 0.5 * excess;
+		}
+		else if (pressed.stopForce < pressed.endForce) {
+			now.crush += excess;
+		}
+		else {
+			vehicleCrush += excess;
+		}
+		result.work += pressed.yield * excess;
+		pressed.crushed = true;
+	}
+
+	// the weaker stage gives at its force, the buffers stay pressed as far as that force has them
+	void giveWay(PressedSlice &pressed) {
+		pressed.yielded = true;
+		auto const held{std::min(input.buffers.deflection(pressed.yield) + stopBuffers.deflection(pressed.yield), travel)};
+		auto const excess{std::max(pressed.deflection - held, 0.0)};
+		if (pressed.stage <= pressed.frameForce) {
+			stageGives(pressed, excess);
+		}
+		else {
+			framesCrush(pressed, excess);
+		}
+		pressed.force = pressed.yield;
+		now.elastic.force = pressed.yield;
+		now.elastic.deflection = held;
+	}
+
+	// the buffers solid, the hit goes onto the steel and the frames: the crush takes only what the hit brings past
+	// what the buffers of EN 15551 of the end take in. whether the frames crushed, which ends the step
+	bool hitFrames(PressedSlice const &pressed) {
+		auto const budget{std::min(input.budget, 0.5 * input.mass * velocity * velocity - std::max(0.0, input.vehicle_capacity - now.absorbed))};
+		auto crushedEnd{input};
+		crushedEnd.vehicle_end.crush = vehicleCrush;
+		auto const hit{frame_hit(stop, now, crushedEnd, velocity, pressed.force, input.dt - time, budget)};
+		if (hit.crushing) {
+			vehicleCrush += hit.crush1;
+			now.crush += hit.crush2;
+			result.work += hit.work;
+			result.force = std::max(result.force, hit.force);
+			result.travel += hit.crush1 + hit.crush2;
+			result.duration = std::min(input.dt, result.duration + hit.duration);
+			velocity = hit.velocity;
+			endedByCrush();
+			return true;
+		}
+		// the steel takes it, the vehicle bounces off
+		velocity = -stop.restitution * velocity;
+		return false;
+	}
+
+	// what the buffers took in over the slice, unless a stage gave in it
+	void absorb(PressedSlice const &pressed, double const step) {
+		if (pressed.yielded) {
+			return;
+		}
+		if (pressed.loading && velocity > 0.0) {
+			now.absorbed += pressed.force * velocity * step;
+		}
+		else {
+			now.absorbed = std::min(now.absorbed, 0.5 * pressed.force * pressed.deflection);
+		}
+	}
+
+	// a slice of the step; whether the step goes on past it
+	bool advance() {
+		auto const step{std::min(length, input.dt - time)};
+		auto deflection{penetration - (now.absorber + now.slid + now.crush + vehicleCrush)};
+		if (deflection <= 0.0 && now.absorber > 0.0) {
+			// the absorber springs back after the vehicle, pressing on nothing
+			now.absorber = std::max(0.0, now.absorber + deflection);
+			deflection = 0.0;
+		}
+		if (deflection <= 0.0) {
+			// apart: the buffers unloaded, the body of a sliding stop at rest
+			now.elastic.reset();
+			now.absorbed = 0.0;
+			now.sliding = false;
+			penetration += velocity * step;
+			result.travel += velocity * step;
+			time += step;
+			return true;
+		}
+		result.touched = true;
+		result.duration += step;
+		PressedSlice pressed;
+		pressed.deflection = deflection;
+		pressed.loading = velocity > 0.0;
+		auto const split{coupler_physics::series(input.buffers, stopBuffers, deflection)};
+		pressed.force = now.elastic.update(deflection, split.force, unloading * split.force, transition);
+		pressed.stage = stage_force(stop, now);
+		pressed.stopForce = stop.frame.force(now.crush);
+		pressed.endForce = input.vehicle_end.curve.force(vehicleCrush);
+		pressed.frameForce = std::min(pressed.stopForce, pressed.endForce);
+		pressed.yield = std::min(pressed.stage, pressed.frameForce);
+		pressed.mass = input.mass;
+		if (pressed.loading && pressed.force > pressed.yield) {
+			giveWay(pressed);
+		}
+		else if (pressed.loading && deflection >= travel - 1e-9) {
+			if (hitFrames(pressed)) {
+				return false;
+			}
+		}
+		result.force = std::max(result.force, pressed.force);
+		absorb(pressed, step);
+		velocity -= pressed.force * step / pressed.mass;
+		penetration += velocity * step;
+		result.travel += velocity * step;
+		time += step;
+		if (pressed.crushed && endedByCrush()) {
+			return false;
+		}
+		return false == now.overrun;
+	}
+};
+
+} // namespace
+
 contact_result contact(definition const &Stop, state &Stop_state, contact_input const &Input) {
 	contact_result result;
 	result.velocity = Input.closing;
@@ -349,169 +560,27 @@ contact_result contact(definition const &Stop, state &Stop_state, contact_input 
 	// the end hold a beam off its own height by more than the vertical offset of the design collision of EN 15227 (the
 	// Class 710 of Enfield, built to it, rode up the stop)
 	auto const engaged{Input.anticlimber && std::abs(Input.vehicle_height - Stop.height) < collision::override_height - 1e-9};
-	auto const climbs = [&](double const VehicleCrush) {
-		collision::override_input climbing;
-		climbing.crush1 = VehicleCrush;
-		climbing.crush2 = now.crush;
-		climbing.mass1 = Input.mass;
-		climbing.mass2 = immovable;
-		climbing.height1 = Input.vehicle_height;
-		climbing.height2 = Stop.height;
-		climbing.anticlimber1 = engaged;
-		climbing.zone1 = Input.zone;
-		climbing.zone2 = Stop.demolish;
-		return collision::override_of(climbing).first;
-	};
 
-	auto velocity{Input.closing};
-	auto penetration{Input.penetration};
-	auto vehiclecrush{Input.vehicle_end.crush};
-	auto time{0.0};
-	auto ending{outcome::none};
-	while (Input.dt - time > 1e-12) {
-		auto const step{std::min(length, Input.dt - time)};
-		auto deflection{penetration - (now.absorber + now.slid + now.crush + vehiclecrush)};
-		if (deflection <= 0.0 && now.absorber > 0.0) {
-			// the absorber springs back after the vehicle, pressing on nothing
-			now.absorber = std::max(0.0, now.absorber + deflection);
-			deflection = 0.0;
-		}
-		if (deflection <= 0.0) {
-			// apart: the buffers unloaded, the body of a sliding stop at rest
-			now.elastic.reset();
-			now.absorbed = 0.0;
-			now.sliding = false;
-			penetration += velocity * step;
-			result.travel += velocity * step;
-			time += step;
-			continue;
-		}
-		result.touched = true;
-		result.duration += step;
-		auto const loading{velocity > 0.0};
-		auto const split{coupler_physics::series(Input.buffers, stopbuffers, deflection)};
-		auto force{now.elastic.update(deflection, split.force, unloading * split.force, transition)};
-		auto const stage{stage_force(Stop, now)};
-		auto const stopforce{Stop.frame.force(now.crush)};
-		auto const endforce{Input.vehicle_end.curve.force(vehiclecrush)};
-		auto const frameforce{std::min(stopforce, endforce)};
-		auto const yield{std::min(stage, frameforce)};
-		auto mass{Input.mass};
-		auto crushed{false};
-		auto yielded{false};
-		if (loading && force > yield) {
-			// the weaker stage gives at its force, the buffers stay pressed as far as that force has them
-			yielded = true;
-			auto const held{std::min(Input.buffers.deflection(yield) + stopbuffers.deflection(yield), travel)};
-			auto const excess{std::max(deflection - held, 0.0)};
-			if (stage <= frameforce) {
-				if (Stop.type == kind::hydraulic) {
-					now.absorber = std::min(now.absorber + excess, Stop.absorber_stroke);
-				}
-				else {
-					if (false == now.sliding) {
-						// the body of the stop takes its share of the momentum as it starts off
-						velocity *= Input.mass / (Input.mass + Stop.body_mass);
-						now.sliding = true;
-					}
-					now.slid = std::min(now.slid + excess, Stop.runout);
-					mass += Stop.body_mass;
-					if (now.slid >= Stop.runout - 1e-9) {
-						// slid off the end of its run-out: it goes on with the vehicle, holding nothing
-						now.overrun = true;
-						ending = outcome::overrun;
-					}
-				}
-			}
-			else {
-				// the frame of the stop or the end of the vehicle crushes, the weaker one, both alike when they're alike
-				if (std::abs(stopforce - endforce) <= 1e-9 * yield) {
-					now.crush += 0.5 * excess;
-					vehiclecrush += 0.5 * excess;
-				}
-				else if (stopforce < endforce) {
-					now.crush += excess;
-				}
-				else {
-					vehiclecrush += excess;
-				}
-				result.work += yield * excess;
-				crushed = true;
-			}
-			force = yield;
-			now.elastic.force = yield;
-			now.elastic.deflection = held;
-		}
-		else if (loading && deflection >= travel - 1e-9) {
-			// the buffers solid, the hit goes onto the steel and the frames: the crush takes only what the hit brings past
-			// what the buffers of EN 15551 of the end take in
-			auto const budget{std::min(Input.budget, 0.5 * Input.mass * velocity * velocity - std::max(0.0, Input.vehicle_capacity - now.absorbed))};
-			auto input{Input};
-			input.vehicle_end.crush = vehiclecrush;
-			auto const hit{frame_hit(Stop, now, input, velocity, force, Input.dt - time, budget)};
-			if (hit.crushing) {
-				vehiclecrush += hit.crush1;
-				now.crush += hit.crush2;
-				result.work += hit.work;
-				result.force = std::max(result.force, hit.force);
-				result.travel += hit.crush1 + hit.crush2;
-				result.duration = std::min(Input.dt, result.duration + hit.duration);
-				velocity = hit.velocity;
-				if (climbs(vehiclecrush)) {
-					auto const climbed{after_override(Stop, now, Input.mass, velocity)};
-					result.climbed = true;
-					result.work += climbed.work;
-					velocity = climbed.velocity;
-					ending = climbed.result;
-				}
-				else if (now.crush >= Stop.demolish) {
-					now.demolished = true;
-					ending = outcome::demolished;
-				}
-				break;
-			}
-			// the steel takes it, the vehicle bounces off
-			velocity = -Stop.restitution * velocity;
-		}
-		result.force = std::max(result.force, force);
-		if (false == yielded) {
-			if (loading && velocity > 0.0) {
-				now.absorbed += force * velocity * step;
-			}
-			else {
-				now.absorbed = std::min(now.absorbed, 0.5 * force * deflection);
-			}
-		}
-		velocity -= force * step / mass;
-		penetration += velocity * step;
-		result.travel += velocity * step;
-		time += step;
-		if (crushed) {
-			if (climbs(vehiclecrush)) {
-				auto const climbed{after_override(Stop, now, Input.mass, velocity)};
-				result.climbed = true;
-				result.work += climbed.work;
-				velocity = climbed.velocity;
-				ending = climbed.result;
-				break;
-			}
-			if (now.crush >= Stop.demolish) {
-				now.demolished = true;
-				ending = outcome::demolished;
-				break;
-			}
-		}
-		if (now.overrun) {
-			break;
-		}
+	ContactRun run{Stop, now, Input, result, stopbuffers};
+	run.travel = travel;
+	run.transition = transition;
+	run.unloading = unloading;
+	run.length = length;
+	run.engaged = engaged;
+	run.velocity = Input.closing;
+	run.penetration = Input.penetration;
+	run.vehicleCrush = Input.vehicle_end.crush;
+	auto going{true};
+	while (going && Input.dt - run.time > 1e-12) {
+		going = run.advance();
 	}
-	result.velocity = velocity;
-	result.residual = now.spent() || result.climbed ? std::max(velocity, 0.0) : 0.0;
-	result.impulse = Input.mass * (Input.closing - velocity);
-	result.vehicle_crush = vehiclecrush - Input.vehicle_end.crush;
+	result.velocity = run.velocity;
+	result.residual = now.spent() || result.climbed ? std::max(run.velocity, 0.0) : 0.0;
+	result.impulse = Input.mass * (Input.closing - run.velocity);
+	result.vehicle_crush = run.vehicleCrush - Input.vehicle_end.crush;
 	now.peak_force = std::max(now.peak_force, result.force);
-	if (ending != outcome::none) {
-		result.result = ending;
+	if (run.ending != outcome::none) {
+		result.result = run.ending;
 	}
 	else if (result.touched) {
 		result.result = now.crush >= collision::crush_mark ? outcome::damaged : outcome::held;

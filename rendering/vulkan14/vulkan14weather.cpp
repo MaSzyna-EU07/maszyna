@@ -390,6 +390,9 @@ void vulkan14_renderer::upload_weather_block()
 // shadows of the clouds, a band of the panorama. before the passes of the frame
 void vulkan14_renderer::update_weather()
 {
+	// in the local axes of the body at the camera, as the weather is worked out
+	m_weatherstate.follow(Global.pCamera.Pos);
+	auto const place{m_weatherstate.place(Global.pCamera.Pos)};
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &weather{scene.weather};
@@ -398,7 +401,7 @@ void vulkan14_renderer::update_weather()
 	{
 		make_cloud_noise();
 	}
-	m_weatherstate.update(m_skylight.atmosphere_weight(), true, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
+	m_weatherstate.update(m_skylight.atmosphere_weight(), true, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, place);
 	auto const shadows{m_weatherstate.shadows_wanted()};
 	if (shadows)
 	{
@@ -412,7 +415,7 @@ void vulkan14_renderer::update_weather()
 				vk14::barriers(commands, {vk14::use_of(*weather.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 			}
 		}
-		m_weatherstate.place_shadows(weather.shadow_size, Global.pCamera.Pos);
+		m_weatherstate.place_shadows(weather.shadow_size, place);
 	}
 	upload_weather_block();
 
@@ -525,7 +528,9 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 		}
 		m_weatherstate.previous_fog.valid = false;
 	}
-	auto const rotation{glm::mat4{glm::mat3{View}}};
+	// in the local axes of the body at the camera, as the weather is worked out
+	auto const rotation{gfx::weather_rotation(View, Camera)};
+	auto const place{m_weatherstate.place(Camera)};
 	auto const inverseprojection{glm::inverse(Projection)};
 	auto const viewtoworld{glm::transpose(rotation)};
 	auto const projectionview{Projection * rotation};
@@ -546,7 +551,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 	{
 		ctx.passes.begin_pass("clouds", {vk14::use_of(*weather.clouds_color, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write), vk14::use_of(*weather.clouds_depth, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
 		bind_compute_set(weather.march);
-		auto const cloudscontinue{gfx::weather_state::continuity(previousclouds, Camera)};
+		auto const cloudscontinue{gfx::weather_state::continuity(previousclouds, place)};
 		march_constants constants{};
 		constants.mode = 0;
 		// only with a history to keep where the clouds are left out
@@ -585,7 +590,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 		blend.inverse_projection = inverseprojection;
 		blend.view_to_world = viewtoworld;
 		blend.previous_projection_view = previousclouds.projection_view;
-		blend.previous_camera = glm::vec3{previousclouds.camera - Camera};
+		blend.previous_camera = glm::vec3{previousclouds.camera - place};
 		blend.blend = 1.f;
 		if (interleaved)
 		{
@@ -605,7 +610,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 		                          blend, groups(weather.view_size.x), groups(weather.view_size.y), 1);
 		vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 		weather.clouds_current = next;
-		previousclouds = {projectionview, Camera, {}, true};
+		previousclouds = {projectionview, place, {}, true};
 		m_weatherstate.clouds_made();
 	}
 	else
@@ -617,7 +622,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 	{
 		ctx.passes.begin_pass("fog volume");
 		bind_compute_set(weather.inject);
-		auto const fogcontinues{gfx::weather_state::continuity(previousfog, Camera)};
+		auto const fogcontinues{gfx::weather_state::continuity(previousfog, place)};
 		auto const temporal{Global.gfx_fog_temporal && fogcontinues};
 		auto const jitter{m_weatherstate.fog_jitter(temporal)};
 		auto const slicing{gfx::weather_state::fog_slicing(weather.fog_grid.z, jitter)};
@@ -631,7 +636,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 		block.view_to_world = viewtoworld;
 		block.slicing = slicing;
 		block.previous_projection_view = previousfog.projection_view;
-		block.previous_camera = glm::vec3{previousfog.camera - Camera};
+		block.previous_camera = glm::vec3{previousfog.camera - place};
 		auto const sunshadows{Global.gfx_fog_shadows && Global.gfx_shadowmap_enabled};
 		auto const share{temporal ? std::clamp(Global.gfx_fog_temporal_share, 0.02f, 1.f) : 1.f};
 		block.options = glm::vec4{share, Global.gfx_fog_lights, sunshadows ? 1.f : 0.f, Global.gfx_fog_shadows ? 1.f : 0.f};
@@ -666,7 +671,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 		                           groups(weather.fog_grid.x), groups(weather.fog_grid.y), 1);
 		vk14::barriers(commands, {vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 		weather.fog_current = next;
-		previousfog = {projectionview, Camera, slicing, true};
+		previousfog = {projectionview, place, slicing, true};
 		m_weatherstate.fog_made(slicing, weather.fog_grid);
 	}
 	else

@@ -119,6 +119,8 @@ public:
     audio::openal_buffer const &buffer( audio::buffer_handle const Buffer ) const;
     // makes buffers of all sound files still decoded in the background (sound.asyncload), waiting for them
     void complete_buffers();
+    // forgets which sound files were found and which weren't, for the next scenario load
+    void clear_file_lookups() { m_buffers.clear_file_lookups(); }
     // the sound buffers and the bytes of their data, for the debug panel
     memory_count buffers_memory() const { return m_buffers.memory(); }
 

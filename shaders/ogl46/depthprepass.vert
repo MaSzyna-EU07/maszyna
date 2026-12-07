@@ -6,8 +6,10 @@
 
 layout(location = 0) in vec3 v_vert;
 layout(location = 2) in vec2 v_coord;
+layout(location = 4) in vec4 v_userdata;
 
 #include "common.glsl"
+#include "tree_sway.glsl"
 
 invariant gl_Position;
 
@@ -16,7 +18,7 @@ layout(location = 2) out vec2 f_coord;
 void main()
 {
 	mat4 mv = effective_modelview();
-	vec4 position = mv * vec4(v_vert, 1.0);
+	vec4 position = mv * vec4(v_vert, 1.0) + vec4(tree_sway(v_userdata, mv), 0.0);
 	gl_Position = projection * position;
 	f_coord = v_coord;
 #ifdef MODEL_DRAWS

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 
 #include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace gfx
 {
@@ -75,11 +76,36 @@ void grass_field::clear()
 	m_chunks.clear();
 }
 
+glm::mat4 grass_field::chunk_draw::modelview(glm::mat4 const &View) const
+{
+	auto const moved{glm::translate(View, glm::vec3{offset})};
+	if (false == placed)
+		return moved;
+	return moved * turn;
+}
+
+glm::dvec3 grass_field::chunk::to_chunk(glm::dvec3 const &World) const
+{
+	if (false == placed)
+		return World;
+	return glm::dvec3{corner.x, 0.0, corner.y} + glm::transpose(frame) * (World - origin);
+}
+
+glm::dvec3 grass_field::chunk::to_world(glm::dvec3 const &Point) const
+{
+	if (false == placed)
+		return Point;
+	return origin + frame * (Point - glm::dvec3{corner.x, 0.0, corner.y});
+}
+
 void grass_field::upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk const &Source)
 {
 	release(Id, Chunk);
 	Chunk.version = Source.version;
 	Chunk.corner = Source.corner;
+	Chunk.placed = Source.placed;
+	Chunk.origin = Source.origin;
+	Chunk.frame = Source.frame;
 	Chunk.size = Source.size;
 	Chunk.cells = Source.cells;
 	Chunk.samples = Source.samples;
@@ -175,7 +201,6 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 	auto const reach{std::max(fade + 1.f, Global.gfx_grass_fadedistance)};
 	auto const thinning{std::max(3.f, fade * 0.2f)};
 	auto const multiplier{std::max(0.f, Global.gfx_grass_density)};
-	auto const camera{Camera};
 
 	m_frame.lod = glm::vec4{thinning, fade, reach, 0.f};
 	auto const season{grass_season(simulation::Time.year_day())};
@@ -213,6 +238,8 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 			share[i] = kind.density / densest;
 		}
 		auto const tallest{std::max({shape[0].x, shape[1].x, shape[2].x, shape[3].x}) * 1.5f + blade_reach};
+		// the distances and the draws in the axes of the chunk
+		auto const camera{chunk.to_chunk(Camera)};
 
 		auto const tilesize{chunk.size / tiles};
 		bool set{false};
@@ -230,7 +257,7 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 				auto const distance{static_cast<float>(glm::length(nearest - camera))};
 				if (distance > reach)
 					continue;
-				if (false == Visible(scene::bounding_area{(low + high) * 0.5, static_cast<float>(glm::length(high - low) * 0.5)}))
+				if (false == Visible(scene::bounding_area{chunk.to_world((low + high) * 0.5), static_cast<float>(glm::length(high - low) * 0.5)}))
 					continue;
 				auto const full{tilesize * tilesize * densest * multiplier * fill};
 				auto const count{std::min(max_blades, static_cast<int>(std::ceil(full * lod_share(distance, thinning, fade, reach))))};
@@ -242,7 +269,9 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 					set = true;
 					chunk_draw draw;
 					draw.id = entry.first;
-					draw.offset = glm::dvec3{chunk.corner.x - camera.x, -camera.y, chunk.corner.y - camera.z};
+					draw.offset = chunk.placed ? chunk.origin - Camera : glm::dvec3{chunk.corner.x - camera.x, -camera.y, chunk.corner.y - camera.z};
+					draw.placed = chunk.placed;
+					draw.turn = glm::mat4{glm::mat3{chunk.frame}};
 					draw.chunk = glm::vec4{chunk.size, static_cast<float>(chunk.cells), static_cast<float>(chunk.samples), 0.f};
 					draw.camera = glm::vec4{static_cast<float>(camera.x - chunk.corner.x), static_cast<float>(camera.y), static_cast<float>(camera.z - chunk.corner.y), 0.f};
 					draw.base = base;

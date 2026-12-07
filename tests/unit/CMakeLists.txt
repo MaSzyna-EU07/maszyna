@@ -24,6 +24,8 @@ add_executable(${UNIT_TESTS_NAME}
 	editor_stubs.cpp
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
+	# and the grade lines of the roads, evened out and rounded off
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadGrade.cpp"
 	# and the heights of the tracks laid
 	"${CMAKE_SOURCE_DIR}/editor/editorGroundFollow.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorProfile.cpp"
@@ -50,6 +52,22 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
+	# the tiles of the surroundings the chunks of the scenery keep (test_scenery_chunks.cpp)
+	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
+	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
+	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
+	# and the suspensions and the supports of the catenary
+	"${CMAKE_SOURCE_DIR}/world/catenary_suspension.cpp"
+	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
+	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
+	# and the catalogue of the structures of the catenary, with the choice of a card from it
+	"${CMAKE_SOURCE_DIR}/world/catenary_catalog.cpp"
+	# and the solver of the spans of the catenary
+	"${CMAKE_SOURCE_DIR}/world/catenary_solver.cpp"
+	# and the types of the catenary with the wires and fittings of a span
+	"${CMAKE_SOURCE_DIR}/world/catenary_network.cpp"
+	# and the shader files made ready to compile: their includes, the directives of the materials
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
@@ -81,7 +99,7 @@ if (WITH_WASM)
 endif()
 target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${DEPS_DIR}/doctest")
 # the names the tests CAPTURE are often C strings, shown as text rather than pointers
-target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
+target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" EU07_GAME_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../../data" DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
 # the folders of the tests that write files (the scripts of test_script_screen_host.cpp) are made in the build folder,
 # and removed by the test that made them
 target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
