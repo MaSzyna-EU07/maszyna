@@ -104,6 +104,26 @@ void erase_shape(std::vector<scene::shape_node> &Shapes, gfx::geometry_handle co
 	}
 }
 
+// the material of a patch: its own, else the first of the palette, else grass
+std::string patchMaterial(heightmap::surface_patch const &Patch, heightmap::manifest const &Manifest)
+{
+	if (false == Patch.material.empty())
+		return Patch.material;
+	if (Manifest.layers.empty())
+		return std::string{"grass"};
+	return Manifest.layers.front().material;
+}
+
+// metres the texture of a patch repeats at: its own, else the size given by the material, else 8 m
+double patchRepeat(float const Size, IMaterial const *Material)
+{
+	if (Size > 0.f)
+		return static_cast<double>(Size);
+	if (Material != nullptr && Material->GetSize().x > 0.f)
+		return static_cast<double>(Material->GetSize().x);
+	return 8.0;
+}
+
 } // namespace
 
 terrain_streamer::~terrain_streamer()
@@ -1772,7 +1792,7 @@ bool terrain_streamer::cut(double X, double Z, double Radius, bool Cut)
 	if (Radius <= 0.0)
 		return false;
 	return cut_area(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, Cut, false,
-	                [&](double const Px, double const Pz) { return (Px - X) * (Px - X) + (Pz - Z) * (Pz - Z) <= Radius * Radius; });
+	                [X, Z, Radius](double const Px, double const Pz) { return (Px - X) * (Px - X) + (Pz - Z) * (Pz - Z) <= Radius * Radius; });
 }
 
 bool terrain_streamer::cut(std::vector<glm::dvec2> const &Outline, bool Cut)
@@ -1780,7 +1800,7 @@ bool terrain_streamer::cut(std::vector<glm::dvec2> const &Outline, bool Cut)
 	if (Outline.size() < 3)
 		return false;
 	auto const [low, high]{outline_bounds(Outline)};
-	return cut_area(low, high, Cut, true, [&](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz); });
+	return cut_area(low, high, Cut, true, [&Outline](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz); });
 }
 
 bool terrain_streamer::cut_field(std::vector<glm::dvec2> const &Outline, bool const Cut)
@@ -1788,7 +1808,7 @@ bool terrain_streamer::cut_field(std::vector<glm::dvec2> const &Outline, bool co
 	if (Outline.size() < 3)
 		return false;
 	auto const [low, high]{outline_bounds(Outline)};
-	auto const inside = [&](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz); };
+	auto const inside = [&Outline](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz); };
 	if (cut_area(low, high, Cut, true, inside, kFieldHole) || Cut)
 		return true;
 	return cut_area(low, high, false, true, inside); // cut before the holes of the fields were marked: all of it
@@ -1839,7 +1859,7 @@ bool terrain_streamer::grass(double X, double Z, double Radius, double Strength,
 {
 	if (Radius <= 0.0 || Strength <= 0.0)
 		return false;
-	return grass_area(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, Kind, Erase, false, [&](double const Px, double const Pz) {
+	return grass_area(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, Kind, Erase, false, [X, Z, Radius, Strength](double const Px, double const Pz) {
 		auto const distance{std::sqrt((Px - X) * (Px - X) + (Pz - Z) * (Pz - Z))};
 		return distance > Radius ? 0.0 : Strength * falloff(distance, Radius);
 	});
@@ -1850,7 +1870,7 @@ bool terrain_streamer::grass(std::vector<glm::dvec2> const &Outline, std::uint16
 	if (Outline.size() < 3)
 		return false;
 	auto const [low, high]{outline_bounds(Outline)};
-	return grass_area(low, high, Kind, Erase, true, [&](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz) ? 1.0 : 0.0; });
+	return grass_area(low, high, Kind, Erase, true, [&Outline](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz) ? 1.0 : 0.0; });
 }
 
 bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Kind, bool const Erase, bool const Load, std::function<double(double X, double Z)> const &Amount)
@@ -2836,7 +2856,7 @@ void terrain_streamer::build_water()
 	for (auto const index : m_patchesbuilt)
 	{
 		auto const &patch{m_manifest.patches[index]};
-		auto const surface = [&](double const X, double const Z, double &Height) {
+		auto const surface = [&patch, this](double const X, double const Z, double &Height) {
 			if (false == patch.follow)
 			{
 				if (patch.height(X, Z, Height))
@@ -2871,10 +2891,10 @@ void terrain_streamer::build_water()
 		auto const middle{(low + high) * 0.5};
 		if (false == in_region(middle))
 			continue;
-		auto const name{patch.material.empty() ? (m_manifest.layers.empty() ? std::string{"grass"} : m_manifest.layers.front().material) : patch.material};
+		auto const name{patchMaterial(patch, m_manifest)};
 		auto const material{GfxRenderer->Fetch_Material(name)};
 		auto const *materialdata{GfxRenderer->Material(material)};
-		auto const repeat{patch.size > 0.f ? static_cast<double>(patch.size) : (materialdata != nullptr && materialdata->GetSize().x > 0.f) ? static_cast<double>(materialdata->GetSize().x) : 8.0};
+		auto const repeat{patchRepeat(patch.size, materialdata)};
 		glm::dvec3 const centre{middle.x, 0.5 * (bottom + top), middle.y};
 		auto const piece{piece_at(centre)};
 		auto const placed{piece.point(centre)};
