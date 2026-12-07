@@ -274,13 +274,33 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 	CHECK(substituted == std::map<std::string, int>{{folder.path() + "map/a.scm", 1}, {folder.path() + "map/d.scm", 1}});
 }
 
+TEST_CASE("a map with a comment like the mark of the runs gets no package") {
+	test::scratch_folder const folder{"world_source_mark"};
+	folder.write("main.scn", "include map/e.scm end\n");
+	folder.write("map/e.scm", "//$x 3 a comment which looks like the mark of a run\nnode 900 0 E1 model 1 2 3 none 3 endmodel\n");
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	world_source::split_result result;
+	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result).empty());
+	CHECK(result.packages.empty());
+	REQUIRE(result.skipped.size() == 1);
+	CHECK(result.skipped[0].second.find("//$x") != std::string::npos);
+}
+
 TEST_CASE("the runs of a package read back only whole") {
 	std::string text;
-	CHECK(world_source::join_regions({"//$r 1\nb\n", "//$r 0\na\n"}, text).empty());
+	CHECK(world_source::join_regions({"//$x 1\nb\n", "//$x 0\na\n"}, text).empty());
 	CHECK(text == "a\nb\n");
-	CHECK_FALSE(world_source::join_regions({"//$r 0\na\n", "//$r 2\nc\n"}, text).empty());
-	CHECK_FALSE(world_source::join_regions({"//$r 0\na\n", "//$r 0\nb\n"}, text).empty());
-	CHECK_FALSE(world_source::join_regions({"//$r 0"}, text).empty());
+	CHECK_FALSE(world_source::join_regions({"//$x 0\na\n", "//$x 2\nc\n"}, text).empty());
+	CHECK_FALSE(world_source::join_regions({"//$x 0\na\n", "//$x 0\nb\n"}, text).empty());
+	CHECK_FALSE(world_source::join_regions({"//$x 0"}, text).empty());
 	CHECK(world_source::folder_name("scenery/", "scenery/td/drogi.scm") == "scenery/source/td/drogi.eu07");
 	CHECK(world_source::folder_name("scenery/", "models/drogi.scm").empty());
 	CHECK(world_source::folder_name("scenery/", "scenery/../drogi.scm").empty());

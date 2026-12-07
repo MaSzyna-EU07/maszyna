@@ -27,8 +27,13 @@ namespace world_source {
 namespace {
 
 // the line each run of a region file starts with, its place in the order of the package after it. a comment, so a region file is a
-// scenery file of its own too
-constexpr std::string_view run_mark{"//$r "};
+// scenery file of its own too. a mark no other tool writes: //$r is the editor's switch store's, and the starters' and Rainsted's
+constexpr std::string_view run_mark{"//$x "};
+
+// whether a line of the text starts with the mark of the runs: a copied comment which does would be read as the start of a run
+bool holds_run_mark(std::string_view const Text) {
+	return Text.starts_with(run_mark) || Text.find(std::format("\n{}", run_mark)) != std::string_view::npos;
+}
 constexpr std::string_view package_file{"package.eu07"};
 // the text of the scenario file the package stands for
 constexpr std::string_view stands_for_file{"stands_for.scm"};
@@ -422,6 +427,8 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 		return skip("the run of includes brings only templates, whose directives the scenario has itself");
 	if (false == Run.invalid.empty())
 		return skip(Run.invalid);
+	if (std::ranges::any_of(Run.items, [](item const &Item) { return holds_run_mark(Item.text); }))
+		return skip("a comment of the map starts with //$x, the mark of the runs of a package");
 	if (false == Run.first_context.has_value())
 		return skip("the run of includes gives no statement");
 	if (moved(context_of(m_table, *Run.first_context)))
