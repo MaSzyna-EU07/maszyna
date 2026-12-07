@@ -1221,6 +1221,7 @@ eu07m_model_panel::target eu07m_model_panel::wanted(scene::basic_node *Selected)
 void eu07m_model_panel::release_holds()
 {
 	restoreLamps();
+	undoLampTests();
 	lightUpClose(m_target.instance, false);
 	restPoses();
 	if ((m_target.vehicle != nullptr) && vehicle_exists(m_target.vehicle))
@@ -2236,7 +2237,7 @@ void eu07m_model_panel::setLampTest(std::string const &Name, bool const Lit)
 {
 	if (m_source != lampTestModel)
 	{
-		lampTests.clear();
+		undoLampTests();
 		lampTestModel = m_source;
 	}
 	auto *on{m_source != nullptr ? m_source->GetFromName(Name) : nullptr};
@@ -2261,11 +2262,30 @@ void eu07m_model_panel::setLampTest(std::string const &Name, bool const Lit)
 	}
 }
 
+void eu07m_model_panel::undoLampTests()
+{
+	if (lampTestModel != nullptr)
+	{
+		for (auto const &[name, before] : lampTests)
+		{
+			if (auto *on{lampTestModel->GetFromName(name)}; on != nullptr)
+			{
+				on->iVisible = before.on;
+			}
+			if (auto *off{lampTestModel->GetFromName(lamp_off_name(name))}; off != nullptr)
+			{
+				off->iVisible = before.off;
+			}
+		}
+	}
+	lampTests.clear();
+}
+
 void eu07m_model_panel::ShowLampTests()
 {
 	if ((m_source == nullptr) || (m_source != lampTestModel))
 	{
-		lampTests.clear();
+		undoLampTests();
 		return;
 	}
 	for (auto const &[name, before] : lampTests)
