@@ -689,9 +689,11 @@ void gfx::local_lights::add_lamp_points(TSubModel const &Submodel, glm::mat4 con
 
 bool gfx::local_lights::has_light_points(TModel3d *Model)
 {
-	if (auto lookup{m_modellights.find(Model)}; lookup != m_modellights.end())
+	// made anew when the model has changed since, as when the editor has added the first light to it
+	auto const version{Model->state_version()};
+	if (auto lookup{m_modellights.find(Model)}; (lookup != m_modellights.end()) && (lookup->second.version == version))
 	{
-		return lookup->second;
+		return lookup->second.found;
 	}
 	auto found{false};
 	std::vector<TSubModel const *> pending{Model->Root};
@@ -712,7 +714,7 @@ bool gfx::local_lights::has_light_points(TModel3d *Model)
 			}
 		}
 	}
-	m_modellights.emplace(Model, found);
+	m_modellights.insert_or_assign(Model, model_lights{version, found});
 	return found;
 }
 
@@ -772,11 +774,13 @@ gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const
 
 gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d *Model, gfx::geometrybank_manager const &Geometry)
 {
-	if (auto lookup{m_models.find(Model)}; lookup != m_models.end())
+	auto const version{Model->state_version()};
+	if (auto lookup{m_models.find(Model)}; (lookup != m_models.end()) && (lookup->second.version == version))
 	{
 		return lookup->second;
 	}
 	section_data data;
+	data.version = version;
 	glm::vec3 min{std::numeric_limits<float>::max()};
 	glm::vec3 max{std::numeric_limits<float>::lowest()};
 	extend_bounds(Model->Root, glm::mat4{1.f}, Geometry, true, min, max, data.has_light_points);
@@ -785,7 +789,7 @@ gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d 
 		data.center = 0.5f * (min + max);
 		data.extent = 0.5f * (max - min);
 	}
-	return m_models.emplace(Model, data).first->second;
+	return m_models.insert_or_assign(Model, data).first->second;
 }
 
 bool gfx::local_lights::cab_bounds(TModel3d *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent)

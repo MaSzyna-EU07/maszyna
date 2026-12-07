@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <map>
 #include <ranges>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string_view>
@@ -1382,14 +1383,28 @@ void eu07m_model_panel::readIncludes(std::size_t const File, int const Depth)
 
 void eu07m_model_panel::linkText(bool const Keep)
 {
-	// the submodels of the files by their parent and their name; a pair written twice can't be told apart
+	// the submodels of the files by their parent and their name; a pair written twice can't be told apart. a submodel whose parent none
+	// of the files has hangs at the top, as the game puts it (TModel3d::AddTo())
+	std::set<std::string> names;
+	for (auto const &read : t3dFiles)
+	{
+		for (auto const &submodel : read.text.submodels)
+		{
+			names.insert(lowered(submodel.name));
+		}
+	}
 	std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::size_t, std::size_t>>> records;
 	for (std::size_t file = 0; file < t3dFiles.size(); ++file)
 	{
 		auto const &submodels{t3dFiles[file].text.submodels};
 		for (std::size_t idx = 0; idx < submodels.size(); ++idx)
 		{
-			records[{lowered(submodels[idx].parent), lowered(submodels[idx].name)}].emplace_back(file, idx);
+			auto parent{lowered(submodels[idx].parent)};
+			if (false == names.contains(parent))
+			{
+				parent = "none";
+			}
+			records[{std::move(parent), lowered(submodels[idx].name)}].emplace_back(file, idx);
 		}
 	}
 	std::vector<std::pair<std::string, std::string>> keys;

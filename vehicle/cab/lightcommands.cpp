@@ -1187,7 +1187,7 @@ void TTrain::ToggleCabLight(cab_light const Light)
 
 void TTrain::UpdateCabLightsForEditor()
 {
-	Cabine[iCabn].Update(occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable());
+	Cabine[iCabn].Update(true);
 	updateHeatingAndInstrumentLights();
 	updateButtons();
 	updateCabLightLevels();

@@ -5929,6 +5929,13 @@ bool editor_mode::takeCab(TDynamicObject &Vehicle, int const Index)
 	{
 		return false;
 	}
+	// a cab the .mmd defines without a model of its own has nothing to edit: the one before is taken again
+	if ((Vehicle.mdKabina == nullptr) || (Vehicle.mdKabina == Vehicle.mdModel))
+	{
+		WriteLog(std::format("Editor: cab {} of {} has no model of its own, cab {} stays", Index, Vehicle.name(), before));
+		train->TakeCab(before);
+		return false;
+	}
 	cabsBefore.try_emplace(Vehicle.name(), before);
 	// in the seat of the driver of that cab, looking ahead from it
 	Camera.m_owneroffset = train->pMechSittingPosition;

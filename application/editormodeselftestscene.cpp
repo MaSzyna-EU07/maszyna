@@ -464,7 +464,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		// another cab of the vehicle driven taken, by its index: 0 the engine room, 1 the front cab, 2 the rear one
 		int index{1};
 		words >> index;
-		auto const taken{(simulation::Train != nullptr) && takeCab(*simulation::Train->Dynamic(), index)};
+		auto const taken{(simulation::Train != nullptr) && takeCab(*simulation::Train->Dynamic(), index) && (simulation::Train->Dynamic()->mdKabina != nullptr)};
 		WriteLog("SELFTEST modelcab " + std::to_string(index) + (taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
 		return selftest_result::handled;
 	}
