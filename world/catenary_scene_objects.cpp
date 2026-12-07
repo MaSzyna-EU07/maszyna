@@ -121,7 +121,7 @@ refresh_crossings( TTraction const &Span ) {
 }
 
 TTraction *
-catenary_span_create( std::string const &Name, double const RangeMax, double const RangeMin, std::string const &Body, bool const Link ) {
+catenary_span_create( std::string_view const Name, double const RangeMax, double const RangeMin, std::string const &Body, bool const Link ) {
 
     scene::node_data nodedata;
     nodedata.name = Name;
@@ -129,11 +129,12 @@ catenary_span_create( std::string const &Name, double const RangeMax, double con
     nodedata.range_max = RangeMax;
     nodedata.range_min = RangeMin;
     cParser parser( Body );
-    auto *span { new TTraction( nodedata ) };
+    auto owned { std::make_unique<TTraction>( nodedata ) };
+    auto *span { owned.get() };
     span->Load( &parser, glm::dvec3() );
     span->m_catenary = true;
     catenary_power_changed();
-    if( false == simulation::Traction.insert( span ) ) {
+    if( false == simulation::Traction.insert( owned.release() ) ) {
         ErrorLog( "Bad scenario: duplicate traction piece name \"" + span->name() + "\" made by a catenary chain" );
     }
     simulation::Region->insert_and_register( span );

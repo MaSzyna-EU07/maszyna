@@ -758,6 +758,111 @@ std::vector<grass_def> const &grass_presets()
 	return presets;
 }
 
+namespace
+{
+
+// the outline of a patch, and the grid of its heights where it has one of its own
+void readShape(YAML::Node const &entry, surface_patch &patch)
+{
+	if (auto const outline{entry["outline"]}; outline && outline.IsSequence())
+		for (auto const &point : outline)
+			if (point.IsSequence() && point.size() >= 2)
+				patch.outline.emplace_back(point[0].as<double>(), point[1].as<double>());
+	if (auto const grid{entry["grid"]}; grid && grid.IsSequence() && grid.size() >= 5)
+	{
+		patch.origin = {grid[0].as<double>(), grid[1].as<double>()};
+		patch.spacing = std::max(0.1, grid[2].as<double>());
+		patch.columns = std::max(0, grid[3].as<int>());
+		patch.rows = std::max(0, grid[4].as<int>());
+	}
+	if (auto const heights{entry["heights"]}; heights && heights.IsSequence())
+	{
+		patch.heights.reserve(heights.size());
+		for (auto const &height : heights)
+			patch.heights.push_back(height.as<float>());
+	}
+}
+
+// a patch of the manifest, kept where it has an outline and heights to follow or of its own
+void readPatch(YAML::Node const &entry, std::vector<surface_patch> &patches)
+{
+	surface_patch patch;
+	if (auto const name{entry["name"]})
+		patch.name = name.as<std::string>();
+	if (auto const material{entry["material"]})
+		patch.material = material.as<std::string>();
+	if (auto const size{entry["size"]})
+		patch.size = std::max(0.f, size.as<float>());
+	if (auto const rotation{entry["rotation"]})
+		patch.rotation = rotation.as<float>();
+	if (auto const lift{entry["lift"]})
+		patch.lift = lift.as<float>();
+	readShape(entry, patch);
+	if (auto const follow{entry["follow"]})
+		patch.follow = follow.as<bool>();
+	if (auto const paint{entry["paint"]})
+	{
+		patch.paint = paint.as<bool>();
+		patch.follow = patch.follow || patch.paint;
+	}
+	if (auto const field{entry["feather"]})
+		patch.feather = std::max(0.f, field.as<float>());
+	if (auto const field{entry["noise"]})
+		patch.noise = std::max(0.f, field.as<float>());
+	if (auto const field{entry["noise_scale"]})
+		patch.noise_scale = std::max(0.5f, field.as<float>());
+	if (auto const field{entry["shape"]})
+		patch.shape = field.as<std::string>();
+	if (auto const field{entry["grass"]})
+		patch.grass = std::max(-2, field.as<int>());
+	if (patch.follow && !entry["grid"] && !entry["spacing"])
+		patch.spacing = 2.0;
+	if (auto const spacing{entry["spacing"]})
+		patch.spacing = std::max(0.1, spacing.as<double>());
+	if (patch.outline.size() >= 3 && (patch.follow || (patch.columns >= 2 && patch.rows >= 2 && patch.heights.size() == static_cast<std::size_t>(patch.columns) * patch.rows)))
+		patches.push_back(std::move(patch));
+}
+
+// a modifier of the manifest, kept where it has two points or more
+void readModifier(YAML::Node const &entry, std::vector<modifier> &modifiers)
+{
+	modifier item;
+	if (auto const name{entry["name"]})
+		item.name = name.as<std::string>();
+	if (auto const slope{entry["slope"]})
+		item.slope = slope.as<double>();
+	if (auto const reach{entry["reach"]})
+		item.reach = reach.as<double>();
+	if (auto const rounding{entry["rounding"]})
+		item.rounding = rounding.as<double>();
+	// natural: {wander: , scale: , gentler: , soften: , roughness: }
+	if (auto const natural{entry["natural"]}; natural && natural.IsMap())
+	{
+		auto const take = [&natural](char const *Key, double &Value) {
+			if (auto const node{natural[Key]})
+				Value = std::max(0.0, node.as<double>());
+		};
+		take("wander", item.natural.wander);
+		take("scale", item.natural.scale);
+		take("gentler", item.natural.gentler);
+		take("soften", item.natural.soften);
+		take("roughness", item.natural.roughness);
+		item.natural.scale = std::max(0.5, item.natural.scale);
+	}
+	if (auto const open{entry["open_start"]})
+		item.open_start = open.as<bool>();
+	if (auto const open{entry["open_end"]})
+		item.open_end = open.as<bool>();
+	if (auto const points{entry["points"]}; points && points.IsSequence())
+		for (auto const &point : points)
+			if (point.IsSequence() && point.size() >= 4)
+				item.points.push_back({{point[0].as<double>(), point[1].as<double>()}, point[2].as<double>(), point[3].as<double>()});
+	if (item.points.size() >= 2)
+		modifiers.push_back(std::move(item));
+}
+
+} // namespace
+
 bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error)
 {
 	try
@@ -815,59 +920,7 @@ bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Err
 			}
 		if (auto const node{document["patches"]}; node && node.IsSequence())
 			for (auto const &entry : node)
-			{
-				surface_patch patch;
-				if (auto const name{entry["name"]})
-					patch.name = name.as<std::string>();
-				if (auto const material{entry["material"]})
-					patch.material = material.as<std::string>();
-				if (auto const size{entry["size"]})
-					patch.size = std::max(0.f, size.as<float>());
-				if (auto const rotation{entry["rotation"]})
-					patch.rotation = rotation.as<float>();
-				if (auto const lift{entry["lift"]})
-					patch.lift = lift.as<float>();
-				if (auto const outline{entry["outline"]}; outline && outline.IsSequence())
-					for (auto const &point : outline)
-						if (point.IsSequence() && point.size() >= 2)
-							patch.outline.emplace_back(point[0].as<double>(), point[1].as<double>());
-				if (auto const grid{entry["grid"]}; grid && grid.IsSequence() && grid.size() >= 5)
-				{
-					patch.origin = {grid[0].as<double>(), grid[1].as<double>()};
-					patch.spacing = std::max(0.1, grid[2].as<double>());
-					patch.columns = std::max(0, grid[3].as<int>());
-					patch.rows = std::max(0, grid[4].as<int>());
-				}
-				if (auto const heights{entry["heights"]}; heights && heights.IsSequence())
-				{
-					patch.heights.reserve(heights.size());
-					for (auto const &height : heights)
-						patch.heights.push_back(height.as<float>());
-				}
-				if (auto const follow{entry["follow"]})
-					patch.follow = follow.as<bool>();
-				if (auto const paint{entry["paint"]})
-				{
-					patch.paint = paint.as<bool>();
-					patch.follow = patch.follow || patch.paint;
-				}
-				if (auto const field{entry["feather"]})
-					patch.feather = std::max(0.f, field.as<float>());
-				if (auto const field{entry["noise"]})
-					patch.noise = std::max(0.f, field.as<float>());
-				if (auto const field{entry["noise_scale"]})
-					patch.noise_scale = std::max(0.5f, field.as<float>());
-				if (auto const field{entry["shape"]})
-					patch.shape = field.as<std::string>();
-				if (auto const field{entry["grass"]})
-					patch.grass = std::max(-2, field.as<int>());
-				if (patch.follow && !entry["grid"] && !entry["spacing"])
-					patch.spacing = 2.0;
-				if (auto const spacing{entry["spacing"]})
-					patch.spacing = std::max(0.1, spacing.as<double>());
-				if (patch.outline.size() >= 3 && (patch.follow || (patch.columns >= 2 && patch.rows >= 2 && patch.heights.size() == static_cast<std::size_t>(patch.columns) * patch.rows)))
-					result.patches.push_back(std::move(patch));
-			}
+				readPatch(entry, result.patches);
 		if (auto const node{document["patches_file"]})
 		{
 			result.patches_file = patches_file_name(node.as<std::string>());
@@ -876,41 +929,7 @@ bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Err
 		}
 		if (auto const node{document["modifiers"]}; node && node.IsSequence())
 			for (auto const &entry : node)
-			{
-				modifier item;
-				if (auto const name{entry["name"]})
-					item.name = name.as<std::string>();
-				if (auto const slope{entry["slope"]})
-					item.slope = slope.as<double>();
-				if (auto const reach{entry["reach"]})
-					item.reach = reach.as<double>();
-				if (auto const rounding{entry["rounding"]})
-					item.rounding = rounding.as<double>();
-				// natural: {wander: , scale: , gentler: , soften: , roughness: }
-				if (auto const natural{entry["natural"]}; natural && natural.IsMap())
-				{
-					auto const take = [&](char const *Key, double &Value) {
-						if (auto const node{natural[Key]})
-							Value = std::max(0.0, node.as<double>());
-					};
-					take("wander", item.natural.wander);
-					take("scale", item.natural.scale);
-					take("gentler", item.natural.gentler);
-					take("soften", item.natural.soften);
-					take("roughness", item.natural.roughness);
-					item.natural.scale = std::max(0.5, item.natural.scale);
-				}
-				if (auto const open{entry["open_start"]})
-					item.open_start = open.as<bool>();
-				if (auto const open{entry["open_end"]})
-					item.open_end = open.as<bool>();
-				if (auto const points{entry["points"]}; points && points.IsSequence())
-					for (auto const &point : points)
-						if (point.IsSequence() && point.size() >= 4)
-							item.points.push_back({{point[0].as<double>(), point[1].as<double>()}, point[2].as<double>(), point[3].as<double>()});
-				if (item.points.size() >= 2)
-					result.modifiers.push_back(std::move(item));
-			}
+				readModifier(entry, result.modifiers);
 		if (auto const node{document["grass"]}; node && node.IsSequence())
 			for (auto const &entry : node)
 			{
@@ -948,6 +967,55 @@ bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Err
 		return false;
 	}
 }
+
+namespace
+{
+
+// one patch kept in the manifest itself
+void writePatch(YAML::Emitter &out, surface_patch const &patch)
+{
+	out << YAML::BeginMap;
+	out << YAML::Key << "name" << YAML::Value << patch.name;
+	if (false == patch.material.empty())
+		out << YAML::Key << "material" << YAML::Value << patch.material;
+	if (patch.size > 0.f)
+		out << YAML::Key << "size" << YAML::Value << patch.size;
+	if (patch.rotation != 0.f)
+		out << YAML::Key << "rotation" << YAML::Value << patch.rotation;
+	if (patch.lift != 0.f)
+		out << YAML::Key << "lift" << YAML::Value << patch.lift;
+	out << YAML::Key << "outline" << YAML::Value << YAML::BeginSeq;
+	for (auto const &point : patch.outline)
+		out << YAML::Flow << YAML::BeginSeq << point.x << point.y << YAML::EndSeq;
+	out << YAML::EndSeq;
+	if (false == patch.shape.empty())
+		out << YAML::Key << "shape" << YAML::Value << patch.shape;
+	if (patch.grass != -2)
+		out << YAML::Key << "grass" << YAML::Value << patch.grass;
+	if (patch.paint)
+	{
+		out << YAML::Key << "paint" << YAML::Value << true;
+		out << YAML::Key << "feather" << YAML::Value << patch.feather;
+		out << YAML::Key << "noise" << YAML::Value << patch.noise;
+		out << YAML::Key << "noise_scale" << YAML::Value << patch.noise_scale;
+	}
+	else if (patch.follow)
+	{
+		out << YAML::Key << "follow" << YAML::Value << true;
+		out << YAML::Key << "spacing" << YAML::Value << patch.spacing;
+	}
+	else
+	{
+		out << YAML::Key << "grid" << YAML::Value << YAML::Flow << YAML::BeginSeq << patch.origin.x << patch.origin.y << patch.spacing << patch.columns << patch.rows << YAML::EndSeq;
+		out << YAML::Key << "heights" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+		for (auto const height : patch.heights)
+			out << std::round(height * 1000.f) / 1000.f;
+		out << YAML::EndSeq;
+	}
+	out << YAML::EndMap;
+}
+
+} // namespace
 
 bool save_manifest(std::string const &Path, manifest const &Manifest, std::string *Error)
 {
@@ -1007,52 +1075,14 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 		}
 	}
 	// with the file, only the patches with heights of their own stay here
-	if (auto const inline_patch = [&](surface_patch const &Patch) { return sidecar.empty() || false == Patch.follow; }; std::any_of(Manifest.patches.begin(), Manifest.patches.end(), inline_patch))
+	if (auto const inline_patch = [&sidecar](surface_patch const &Patch) { return sidecar.empty() || false == Patch.follow; }; std::ranges::any_of(Manifest.patches, inline_patch))
 	{
 		out << YAML::Key << "patches" << YAML::Value << YAML::BeginSeq;
 		for (auto const &patch : Manifest.patches)
 		{
 			if (false == inline_patch(patch))
 				continue;
-			out << YAML::BeginMap;
-			out << YAML::Key << "name" << YAML::Value << patch.name;
-			if (false == patch.material.empty())
-				out << YAML::Key << "material" << YAML::Value << patch.material;
-			if (patch.size > 0.f)
-				out << YAML::Key << "size" << YAML::Value << patch.size;
-			if (patch.rotation != 0.f)
-				out << YAML::Key << "rotation" << YAML::Value << patch.rotation;
-			if (patch.lift != 0.f)
-				out << YAML::Key << "lift" << YAML::Value << patch.lift;
-			out << YAML::Key << "outline" << YAML::Value << YAML::BeginSeq;
-			for (auto const &point : patch.outline)
-				out << YAML::Flow << YAML::BeginSeq << point.x << point.y << YAML::EndSeq;
-			out << YAML::EndSeq;
-			if (false == patch.shape.empty())
-				out << YAML::Key << "shape" << YAML::Value << patch.shape;
-			if (patch.grass != -2)
-				out << YAML::Key << "grass" << YAML::Value << patch.grass;
-			if (patch.paint)
-			{
-				out << YAML::Key << "paint" << YAML::Value << true;
-				out << YAML::Key << "feather" << YAML::Value << patch.feather;
-				out << YAML::Key << "noise" << YAML::Value << patch.noise;
-				out << YAML::Key << "noise_scale" << YAML::Value << patch.noise_scale;
-			}
-			else if (patch.follow)
-			{
-				out << YAML::Key << "follow" << YAML::Value << true;
-				out << YAML::Key << "spacing" << YAML::Value << patch.spacing;
-			}
-			else
-			{
-				out << YAML::Key << "grid" << YAML::Value << YAML::Flow << YAML::BeginSeq << patch.origin.x << patch.origin.y << patch.spacing << patch.columns << patch.rows << YAML::EndSeq;
-				out << YAML::Key << "heights" << YAML::Value << YAML::Flow << YAML::BeginSeq;
-				for (auto const height : patch.heights)
-					out << std::round(height * 1000.f) / 1000.f;
-				out << YAML::EndSeq;
-			}
-			out << YAML::EndMap;
+			writePatch(out, patch);
 		}
 		out << YAML::EndSeq;
 	}

@@ -115,7 +115,7 @@ void TController::control_field_shunting() {
 
 // ensure relays are active
 void TController::control_relays() {
-    using enum driver_hint;
+    using driver_hint::maincircuitgroundreset, driver_hint::tractionnmotoroverloadreset, driver_hint::mastercontrollersetzerospeed;
 
     control_field_shunting();
 

@@ -80,6 +80,8 @@ bool is_ready { false };
 std::shared_ptr<deserializer_state>
 state_manager::deserialize_begin(std::string const &Scenariofile) {
 
+	// the tracks the heat buckles are those of this scenery, not of one loaded before in the same run
+	TTrack::reset_buckling();
 	return m_serializer.deserialize_begin( Scenariofile );
 }
 

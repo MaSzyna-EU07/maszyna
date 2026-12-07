@@ -154,7 +154,7 @@ double consist_views::gap_beyond(TDynamicObject const *Vehicle, VehicleEnd const
 	return std::max(0.0, static_cast<double>(neighbour.distance));
 }
 
-consist_views::coupling_place consist_views::coupling_at(std::vector<TDynamicObject *> const &Train, int const Index) {
+consist_views::coupling_place consist_views::coupling_at(std::span<TDynamicObject *const> const Train, int const Index) {
 	auto const count{static_cast<int>(Train.size())};
 	coupling_place place;
 	if (Index > 0 && Index < count) {
@@ -232,7 +232,7 @@ cameraviews::placement consist_views::place_orbit(TCamera &Camera, double const 
 	return cameraviews::orbit_placement(m_orbit, pose);
 }
 
-cameraviews::placement consist_views::place_shunting(TCamera const &Camera, std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven, double const Seconds) {
+cameraviews::placement consist_views::place_shunting(TCamera const &Camera, std::span<TDynamicObject *const> const Train, TDynamicObject const *Driven, double const Seconds) {
 	auto const pose{pose_of(m_vehicle)};
 	auto length{0.0};
 	for (auto const *vehicle : Train) {

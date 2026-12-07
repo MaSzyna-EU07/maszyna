@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace
@@ -72,7 +73,7 @@ struct oriented_piece
 
 // the pieces of a road in order along it, each with the way it goes: from an end no other piece of the road meets; at a fork
 // the run stops
-std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces)
+std::vector<oriented_piece> ordered_chain(std::span<road_node *const> const Pieces)
 {
 	auto const &pieces{Pieces};
 	using oriented = oriented_piece;
@@ -91,7 +92,7 @@ std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces
 		start_reversed = meets(end_of(*open, 0), *open);
 	}
 	std::vector<oriented> order{{start, start_reversed}};
-	std::vector<road_node *> left{pieces};
+	std::vector<road_node *> left(pieces.begin(), pieces.end());
 	left.erase(std::ranges::find(left, start));
 	while (false == left.empty())
 	{
@@ -472,15 +473,15 @@ void write_run_end(chain_profile const &Profile, std::size_t const End, double c
 	}
 	if (false == moved)
 		return;
-	for (auto const &arm : editor_road::arms_at(Profile.positions[End]))
+	for (auto const &[junctionNode, armIndex] : editor_road::arms_at(Profile.positions[End]))
 	{
-		auto entry{std::ranges::find_if(Junctions, [&arm](auto const &Listed) { return Listed.first == arm.first; })};
+		auto entry{std::ranges::find_if(Junctions, [junctionNode](auto const &Listed) { return Listed.first == junctionNode; })};
 		if (entry == Junctions.end())
 		{
-			Junctions.emplace_back(arm.first, arm.first->definition());
+			Junctions.emplace_back(junctionNode, junctionNode->definition());
 			entry = std::prev(Junctions.end());
 		}
-		entry->second.arms[arm.second].position.y = Height;
+		entry->second.arms[armIndex].position.y = Height;
 	}
 }
 

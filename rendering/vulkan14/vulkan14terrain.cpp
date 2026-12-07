@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <span>
 #include <string_view>
 
 namespace vk14
@@ -88,7 +89,7 @@ std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std:
 	return result;
 }
 
-void terrain_materials::upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, bool const Mips, VkSampler const Sampler)
+void terrain_materials::upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::span<std::byte const> const Data, bool const Mips, VkSampler const Sampler)
 {
 	auto &target{texture(Texture)};
 	auto map{target.adopted()};
@@ -102,7 +103,7 @@ void terrain_materials::upload(texture_handle const Texture, VkFormat const Form
 		}
 	}
 	// the frames sent before are done with the content the upload replaces before it's written (the barrier of the upload)
-	if (m_resources->uploads->upload(map, Data, Size, {{0, {Width, Height, 1}}}, generate))
+	if (m_resources->uploads->upload(map, Data.data(), Data.size(), {{0, {Width, Height, 1}}}, generate))
 	{
 		target.adopt(map, Sampler);
 	}
@@ -188,30 +189,30 @@ void terrain_materials::gpu_blank(slot const &Slot)
 	std::array<std::uint8_t, 4> const blank{0, 0, 0, 0};
 	for (auto const handle : Slot.weights)
 	{
-		upload(handle, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, blank.data(), sizeof(blank), true, m_resources->sampling->clamp_linear);
+		upload(handle, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, std::as_bytes(std::span{blank}), true, m_resources->sampling->clamp_linear);
 	}
 	std::array<float, max_layers * 2 * 4> const zeros{};
-	upload(Slot.table, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, zeros.data(), sizeof(zeros), false, m_resources->sampling->clamp_nearest);
+	upload(Slot.table, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, std::as_bytes(std::span{zeros}), false, m_resources->sampling->clamp_nearest);
 	// led between the samples, so the edges of the holes run smoothly across the cells
 	std::uint8_t const none{0};
-	upload(Slot.holes, VK_FORMAT_R8_UNORM, 1, 1, &none, 1, false, m_resources->sampling->clamp_linear);
+	upload(Slot.holes, VK_FORMAT_R8_UNORM, 1, 1, std::as_bytes(std::span{&none, 1}), false, m_resources->sampling->clamp_linear);
 }
 
 void terrain_materials::gpu_weights(texture_handle const Texture, int const Side, std::uint8_t const *Texels)
 {
 	auto const side{static_cast<std::uint32_t>(Side)};
-	upload(Texture, VK_FORMAT_R8G8B8A8_UNORM, side, side, Texels, static_cast<VkDeviceSize>(side) * side * 4, true, m_resources->sampling->clamp_linear);
+	upload(Texture, VK_FORMAT_R8G8B8A8_UNORM, side, side, std::as_bytes(std::span{Texels, static_cast<std::size_t>(side) * side * 4}), true, m_resources->sampling->clamp_linear);
 }
 
 void terrain_materials::gpu_table(texture_handle const Texture, float const *Table)
 {
-	upload(Texture, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, Table, max_layers * 2 * 4 * sizeof(float), false, m_resources->sampling->clamp_nearest);
+	upload(Texture, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, std::as_bytes(std::span{Table, max_layers * 2 * 4}), false, m_resources->sampling->clamp_nearest);
 }
 
 void terrain_materials::gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples)
 {
 	auto const side{static_cast<std::uint32_t>(Side)};
-	upload(Texture, VK_FORMAT_R8_UNORM, side, side, Samples, static_cast<VkDeviceSize>(side) * side, false, m_resources->sampling->clamp_linear);
+	upload(Texture, VK_FORMAT_R8_UNORM, side, side, std::as_bytes(std::span{Samples, static_cast<std::size_t>(side) * side}), false, m_resources->sampling->clamp_linear);
 }
 
 void terrain_materials::begin_frame(command_stream *const Commands, std::uint64_t const Value)

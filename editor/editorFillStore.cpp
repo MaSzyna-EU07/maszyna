@@ -31,8 +31,18 @@ namespace
 
 std::string const kMark{"//$u"};
 
-std::vector<area> g_areas;
-bool g_loaded{false};
+// the areas read from the scenery, and whether they were
+std::vector<area> &storedAreas()
+{
+	static std::vector<area> kept;
+	return kept;
+}
+
+bool &storeLoaded()
+{
+	static bool done{false};
+	return done;
+}
 
 // format of the lines, coordinates in the space of the file:
 //   area <id> seed <seed> density <per ha> spacing <m> scale <min> <max> rotation <random|fixed> <deg> ground <0|1>
@@ -56,7 +66,7 @@ void mark(scene::layer_handle const Layer)
 		return;
 	auto const &context{scene::Layers.layer(Layer).context_insert()};
 	std::vector<std::string> lines;
-	for (auto const &entry : g_areas)
+	for (auto const &entry : storedAreas())
 	{
 		if (entry.layer != Layer)
 			continue;
@@ -144,7 +154,7 @@ struct AreaReader
 	{
 		open = false;
 		if (entry.outline.size() >= 3)
-			g_areas.push_back(std::move(entry));
+			storedAreas().push_back(std::move(entry));
 	}
 
 	void readLine(std::string const &text)
@@ -167,43 +177,43 @@ struct AreaReader
 
 void reset()
 {
-	g_areas.clear();
-	g_loaded = false;
+	storedAreas().clear();
+	storeLoaded() = false;
 }
 
 void load()
 {
-	if (g_loaded || scene::Layers.empty())
+	if (storeLoaded() || scene::Layers.empty())
 		return;
-	g_loaded = true;
-	g_areas.clear();
+	storeLoaded() = true;
+	storedAreas().clear();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
 	{
 		AreaReader reader{layer, scene::Layers.layer(layer).context_insert()};
 		for (auto const &text : scene::Layers.marked(layer, kMark))
 			reader.readLine(text);
 	}
-	if (false == g_areas.empty())
-		WriteLog(std::format("Editor: {} filled area(s) read from the scenery", g_areas.size()), logtype::generic);
+	if (false == storedAreas().empty())
+		WriteLog(std::format("Editor: {} filled area(s) read from the scenery", storedAreas().size()), logtype::generic);
 }
 
 std::vector<area> const &areas()
 {
 	load();
-	return g_areas;
+	return storedAreas();
 }
 
 area const *find(std::string const &Id)
 {
 	load();
-	auto const lookup{std::ranges::find_if(g_areas, [&](area const &Entry) { return Entry.id == Id; })};
-	return lookup != g_areas.end() ? std::to_address(lookup) : nullptr;
+	auto const lookup{std::ranges::find_if(storedAreas(), [&Id](area const &Entry) { return Entry.id == Id; })};
+	return lookup != storedAreas().end() ? std::to_address(lookup) : nullptr;
 }
 
 std::string next_id()
 {
 	load();
-	for (std::size_t number = g_areas.size() + 1;; ++number)
+	for (std::size_t number = storedAreas().size() + 1;; ++number)
 	{
 		auto const id{std::format("fill{}", number)};
 		if (find(id) == nullptr && simulation::Instances.find(model_name(id, 0)) == nullptr)
@@ -215,13 +225,13 @@ void put(area Entry)
 {
 	load();
 	std::set layers{Entry.layer};
-	if (auto const existing{std::ranges::find_if(g_areas, [&](area const &Other) { return Other.id == Entry.id; })}; existing != g_areas.end())
+	if (auto const existing{std::ranges::find_if(storedAreas(), [&Entry](area const &Other) { return Other.id == Entry.id; })}; existing != storedAreas().end())
 	{
 		layers.insert(existing->layer);
 		*existing = std::move(Entry);
 	}
 	else
-		g_areas.push_back(std::move(Entry));
+		storedAreas().push_back(std::move(Entry));
 	for (auto const layer : layers)
 		mark(layer);
 }
@@ -230,10 +240,10 @@ void forget(std::string const &Id)
 {
 	load();
 	std::set<scene::layer_handle> layers;
-	for (auto const &entry : g_areas)
+	for (auto const &entry : storedAreas())
 		if (entry.id == Id)
 			layers.insert(entry.layer);
-	std::erase_if(g_areas, [&Id](area const &Entry) { return Entry.id == Id; });
+	std::erase_if(storedAreas(), [&Id](area const &Entry) { return Entry.id == Id; });
 	for (auto const layer : layers)
 		mark(layer);
 }

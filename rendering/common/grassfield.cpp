@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 
 #include <algorithm>
+#include <array>
+#include <ranges>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace gfx
@@ -47,9 +49,9 @@ glm::vec3 grass_season(int const Yearday)
 		float day;
 		glm::vec3 value;
 	};
-	static point const year[]{{1.f, {0.80f, 0.f, 0.55f}},    {65.f, {0.80f, 0.f, 0.55f}},   {100.f, {0.45f, 0.3f, 0.70f}}, {135.f, {0.05f, 1.f, 0.90f}},
-	                          {170.f, {0.f, 0.4f, 1.f}},     {200.f, {0.10f, 0.f, 1.f}},    {240.f, {0.35f, 0.f, 1.f}},    {280.f, {0.50f, 0.f, 0.95f}},
-	                          {320.f, {0.65f, 0.f, 0.80f}},  {341.f, {0.80f, 0.f, 0.60f}},  {367.f, {0.80f, 0.f, 0.55f}}};
+	static std::array<point, 11> const year{{{1.f, {0.80f, 0.f, 0.55f}},    {65.f, {0.80f, 0.f, 0.55f}},   {100.f, {0.45f, 0.3f, 0.70f}}, {135.f, {0.05f, 1.f, 0.90f}},
+	                                         {170.f, {0.f, 0.4f, 1.f}},     {200.f, {0.10f, 0.f, 1.f}},    {240.f, {0.35f, 0.f, 1.f}},    {280.f, {0.50f, 0.f, 0.95f}},
+	                                         {320.f, {0.65f, 0.f, 0.80f}},  {341.f, {0.80f, 0.f, 0.60f}},  {367.f, {0.80f, 0.f, 0.55f}}}};
 	auto const day{std::clamp(static_cast<float>(Yearday), 1.f, 366.f)};
 	for (std::size_t i = 1; i < std::size(year); ++i)
 		if (day <= year[i].day)
@@ -58,6 +60,31 @@ glm::vec3 grass_season(int const Yearday)
 			return glm::mix(year[i - 1].value, year[i].value, t * t * (3.f - 2.f * t));
 		}
 	return year[std::size(year) - 1].value;
+}
+
+// the lowest and the highest ground of the cells X0..X1, Z0..Z1 of a chunk, into Low and High
+void groundRange(grass_chunk const &Source, int const X0, int const X1, int const Z0, int const Z1, float &Low, float &High)
+{
+	auto const side{Source.cells + 1};
+	for (int z = Z0; z <= Z1; ++z)
+		for (int x = X0; x <= X1; ++x)
+		{
+			auto const height{Source.heights[static_cast<std::size_t>(z) * side + x]};
+			Low = std::min(Low, height);
+			High = std::max(High, height);
+		}
+}
+
+// the densest grass sample of the kind Kind of a chunk within the samples X0..X1, Z0..Z1
+std::uint8_t densestSample(grass_chunk const &Source, std::size_t const Kind, int const X0, int const X1, int const Z0, int const Z1)
+{
+	auto const samples{Source.samples + 1};
+	auto const plane{static_cast<std::size_t>(samples) * samples};
+	std::uint8_t most{0};
+	for (int z = Z0; z <= Z1; ++z)
+		for (int x = X0; x <= X1; ++x)
+			most = std::max(most, Source.density[Kind * plane + static_cast<std::size_t>(z) * samples + x]);
+	return most;
 }
 
 } // namespace
@@ -71,8 +98,8 @@ void grass_field::release(std::uint64_t const Id, chunk &Chunk)
 
 void grass_field::clear()
 {
-	for (auto &entry : m_chunks)
-		release(entry.first, entry.second);
+	for (auto &[chunkId, owned] : m_chunks)
+		release(chunkId, owned);
 	m_chunks.clear();
 }
 
@@ -113,9 +140,6 @@ void grass_field::upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk 
 	gpu_upload(Id, Source);
 	Chunk.uploaded = true;
 
-	auto const side{Source.cells + 1};
-	auto const samples{Source.samples + 1};
-	auto const plane{static_cast<std::size_t>(samples) * samples};
 	std::size_t kinds{0};
 	while (kinds < Source.kinds.size() && Source.kinds[kinds] >= 0)
 		++kinds;
@@ -128,39 +152,27 @@ void grass_field::upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk 
 		for (int tx = 0; tx < tiles; ++tx)
 		{
 			auto &part{Chunk.parts[static_cast<std::size_t>(tz) * tiles + tx]};
-			auto const range = [](double const From, double const To, double const Step, int const Last) {
+			auto const cellRange = [](double const From, double const To, double const Step, int const Last) {
 				return std::make_pair(std::clamp(static_cast<int>(std::floor(From / Step)), 0, Last), std::clamp(static_cast<int>(std::ceil(To / Step)), 0, Last));
 			};
-			auto const [gx0, gx1]{range(tx * tilesize, (tx + 1) * tilesize, spacing, Source.cells)};
-			auto const [gz0, gz1]{range(tz * tilesize, (tz + 1) * tilesize, spacing, Source.cells)};
+			auto const [gx0, gx1]{cellRange(tx * tilesize, (tx + 1) * tilesize, spacing, Source.cells)};
+			auto const [gz0, gz1]{cellRange(tz * tilesize, (tz + 1) * tilesize, spacing, Source.cells)};
 			part.low = std::numeric_limits<float>::max();
 			part.high = -std::numeric_limits<float>::max();
-			for (int z = gz0; z <= gz1; ++z)
-				for (int x = gx0; x <= gx1; ++x)
-				{
-					auto const height{Source.heights[static_cast<std::size_t>(z) * side + x]};
-					part.low = std::min(part.low, height);
-					part.high = std::max(part.high, height);
-				}
+			groundRange(Source, gx0, gx1, gz0, gz1, part.low, part.high);
 			part.most.fill(0.f);
-			auto const [sx0, sx1]{range(tx * tilesize, (tx + 1) * tilesize, step, Source.samples)};
-			auto const [sz0, sz1]{range(tz * tilesize, (tz + 1) * tilesize, step, Source.samples)};
+			auto const [sx0, sx1]{cellRange(tx * tilesize, (tx + 1) * tilesize, step, Source.samples)};
+			auto const [sz0, sz1]{cellRange(tz * tilesize, (tz + 1) * tilesize, step, Source.samples)};
 			for (std::size_t kind = 0; kind < kinds; ++kind)
-			{
-				std::uint8_t most{0};
-				for (int z = sz0; z <= sz1; ++z)
-					for (int x = sx0; x <= sx1; ++x)
-						most = std::max(most, Source.density[kind * plane + static_cast<std::size_t>(z) * samples + x]);
-				part.most[kind] = most / 255.f;
-			}
+				part.most[kind] = densestSample(Source, kind, sx0, sx1, sz0, sz1) / 255.f;
 		}
 }
 
 void grass_field::update(std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks)
 {
 	m_kinds = Kinds;
-	for (auto &entry : m_chunks)
-		entry.second.listed = false;
+	for (auto &owned : m_chunks | std::views::values)
+		owned.listed = false;
 	if (false == Global.gfx_grass)
 	{
 		clear();
@@ -235,7 +247,7 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 			tip[i] = glm::vec4{kind.tip, 0.f};
 			shape[i] = glm::vec4{kind.height, kind.variation, kind.width, kind.bend};
 			dry[i] = glm::vec4{kind.dry, kind.seasonal};
-			share[i] = kind.density / densest;
+			share[static_cast<glm::length_t>(i)] = kind.density / densest;
 		}
 		auto const tallest{std::max({shape[0].x, shape[1].x, shape[2].x, shape[3].x}) * 1.5f + blade_reach};
 		// the distances and the draws in the axes of the chunk
@@ -251,7 +263,7 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 				if (fill <= 0.f)
 					continue;
 				// distance to the box of the tile
-				glm::dvec3 const low{chunk.corner.x + tx * tilesize, part.low, chunk.corner.y + tz * tilesize};
+				glm::dvec3 const low{chunk.corner.x + static_cast<float>(tx) * tilesize, part.low, chunk.corner.y + static_cast<float>(tz) * tilesize};
 				glm::dvec3 const high{low.x + tilesize, part.high + tallest, low.z + tilesize};
 				auto const nearest{glm::clamp(camera, low, high)};
 				auto const distance{static_cast<float>(glm::length(nearest - camera))};
@@ -289,7 +301,7 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 				auto const seedx{static_cast<float>(std::floor(chunk.corner.x / tilesize + 0.5) + tx)};
 				auto const seedz{static_cast<float>(std::floor(chunk.corner.y / tilesize + 0.5) + tz)};
 				tile_draw draw;
-				draw.tile = glm::vec4{tx * tilesize, tz * tilesize, tilesize, std::max(1.f, full)};
+				draw.tile = glm::vec4{static_cast<float>(tx) * tilesize, static_cast<float>(tz) * tilesize, tilesize, std::max(1.f, full)};
 				draw.part = glm::vec4{fill, static_cast<float>(segments), seedx, seedz};
 				draw.count = count;
 				draw.segments = segments;

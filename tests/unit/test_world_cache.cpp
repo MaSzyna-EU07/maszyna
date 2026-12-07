@@ -5,6 +5,7 @@
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the cache file of the new world format (docs/world-format-eu07.md, section 7): the header, the name table, the directory of tiles
@@ -14,7 +15,7 @@ using world_geometry::tile_id;
 
 namespace {
 
-std::vector<std::byte> bytes_of(std::string const &Text) {
+std::vector<std::byte> bytes_of(std::string_view const Text) {
 	std::vector<std::byte> bytes(Text.size());
 	std::memcpy(bytes.data(), Text.data(), Text.size());
 	return bytes;
@@ -36,8 +37,8 @@ file_contents sample() {
 	contents.header.package = 1;
 	contents.header.layer = layer_kind::surroundings;
 	contents.header.lod_count = 2;
-	contents.header.engine_hash = 0x1122'3344'5566'7788ull;
-	contents.header.source_hash = 0x99AA'BBCC'DDEE'FF00ull;
+	contents.header.engine_hash = 0x1122'3344'5566'7788ULL;
+	contents.header.source_hash = 0x99AA'BBCC'DDEE'FF00ULL;
 	contents.names = {"", "linia053_wrzosy", "models/tree.t3d", "zażółć"};
 	auto const a{world_geometry::plane_tile_at({}, 13)};
 	auto const b{a.edge_neighbours()[1]};
@@ -61,8 +62,8 @@ TEST_SUITE("world cache") {
 
 TEST_CASE("the CRC-32 is zlib's") {
 	auto const text{bytes_of("123456789")};
-	CHECK(crc32(text.data(), text.size()) == 0xCBF4'3926u);
-	CHECK(crc32(nullptr, 0) == 0u);
+	CHECK(crc32(text) == 0xCBF4'3926u);
+	CHECK(crc32(std::span<std::byte const>{}) == 0u);
 }
 
 TEST_CASE("a cache file is written and read back: header, names, directory and blocks") {
@@ -102,7 +103,7 @@ TEST_CASE("a cache file is written and read back: header, names, directory and b
 TEST_CASE("a large block is packed in frames of 64 KB and shrinks; the same contents give the same bytes") {
 	auto contents{sample()};
 	auto const repeated{std::vector<std::byte>(300'000, std::byte{0x5A})};
-	contents.tiles[1].chunks.push_back({four_cc('I', 'D', 'X', '4'), 0, repeated});
+	contents.tiles[1].chunks.emplace_back(four_cc('I', 'D', 'X', '4'), 0, repeated);
 	auto const file{written(contents)};
 	CHECK(file == written(contents));
 	std::istringstream input{file};

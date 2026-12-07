@@ -30,7 +30,6 @@
 #include <set>
 #include <string_view>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace catenary {
@@ -489,7 +488,7 @@ struct cantilever_input {
     cantilever_point strut_mount;       // zaczep izolatora ukośnika
     cantilever_point steady_mount;      // zaczep izolatora wysięgu pomocniczego; tylko dla schematów z trzema zaczepami
     cantilever_point messenger;         // oś liny nośnej
-    std::map<std::string, std::string> overrides; // podmiany części: rola -> część
+    std::map<std::string, std::string, std::less<>> overrides; // podmiany części: rola -> część
     std::map<std::string, cantilever_point, std::less<>> points; // dodatkowe punkty wejściowe dla sposobu składania (nazwa -> punkt)
 };
 
@@ -502,9 +501,9 @@ struct cantilever_placement {
     std::string role;
     std::string part;
     std::string model;                  // ścieżka modelu względem katalogu modeli symulatora, gdy część leży poza katalogiem części (słup)
-    double position[ 3 ] { 0.0, 0.0, 0.0 };
-    double rotation[ 9 ] { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
-    double scale[ 3 ] { 1.0, 1.0, 1.0 };
+    std::array<double, 3> position { 0.0, 0.0, 0.0 };
+    std::array<double, 9> rotation { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
+    std::array<double, 3> scale { 1.0, 1.0, 1.0 };
 };
 
 struct cantilever_result {
@@ -530,7 +529,7 @@ bool solve_cantilever( cantilever_catalog const &Catalog, cantilever_scheme cons
 // wyżej niż w schemacie), odległość od osi z głębokości słupa na wysokości mocowania i z punktów mocowania. Oś śrub
 // mocowania odciągu nie wychodzi ponad mount_max słupa. Do Result.parts trafia też słup, mocowania, tyły, zawias i pręt.
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides, cantilever_result &Result );
+    double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, cantilever_result &Result );
 
 // parasol: drugi wysięgnik na tym samym słupie, po przeciwnej stronie. Wysokości mocowań (stay, strut, steady) liczone od główki
 // szyny; mocowanie z listy Shared idzie na podaną wysokość jako połówka mocowania dwustronnego (bez tyłu; role z Nuts dostają
@@ -551,7 +550,7 @@ struct cantilever_umbrella {
     double lean { 0.0 };
 };
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
+    double Distance, double RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     cantilever_umbrella const &Umbrella, cantilever_result &Result );
 // wspólne mocowania parasola z wysokości wyliczonych osobno dla obu stron (wartości "mount.<rola>" z wyników): pary mocowań
 // z połówką z nakrętkami, których wysokości różnią się najwyżej o rules.umbrella_spread, idą na średnią wysokość. Ta sama rola

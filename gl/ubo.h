@@ -6,6 +6,8 @@
 #include "world/worldgeometry.h"
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <cmath>
+#include <vector>
 #include <cstddef>
 #include <array>
 #include <utility>
@@ -273,6 +275,74 @@ namespace gl
         auto const last{wiper_pass_bucket(std::max(From, To))};
         for (auto bucket{wiper_pass_bucket(std::min(From, To))}; bucket <= last; ++bucket)
             Scene.wiper_rain_pass[bucket][Wiper] = Value;
+    }
+
+    // the place of a blade (dWiperPos) the glasses are given: 0 where it is not a number (the park), as nothing of the glass is wiped
+    inline double wiper_place(double const Position)
+    {
+        return std::isfinite(Position) ? Position : 0.0;
+    }
+
+    // the moments blade Wiper left its park and its far end (scene_ubs::wiper_timer_out, wiper_timer_return) and the insects met
+    // then (wiper_bugs_out, wiper_bugs_return), which give the glass under the blade its insects (mat_bugs_windscreen): taken in the
+    // frames the blade goes by an end, from it or to it, and kept while it rests at one (the moment made anew in every frame of the
+    // rest gave a place which took it a new set of insects in every frame: they flickered where the blades go, until a blade moved).
+    // A blade leaving an end in one step past its band (dWiperPos goes by dt / WiperSpeed a frame: past .025 at once below 50 fps
+    // for 0.8 s) takes the moment in that step, as it came from the end. Last: the place of the blade in the frame before, -1 for
+    // none yet. A blade at rest keeps its place exactly (the park 0, the far end 1); a change below a millionth counts as rest
+    inline void wiper_moments(scene_ubs &Scene, glm::length_t const Wiper, double const Position, double const Last, float const Bugs)
+    {
+        if ((Last >= 0.0) && (std::abs(Position - Last) < 1e-6))
+            return;
+        auto const from{(Last < 0.0) ? Position : Last};
+        if (std::min(Position, from) < .025)
+        {
+            Scene.wiper_timer_out[Wiper] = Scene.time;
+            Scene.wiper_bugs_out[Wiper] = Bugs;
+        }
+        if (std::max(Position, from) > .975)
+        {
+            Scene.wiper_timer_return[Wiper] = Scene.time;
+            Scene.wiper_bugs_return[Wiper] = Bugs;
+        }
+    }
+
+    // blade Wiper of the vehicle the camera is in, for the glasses of this frame: the places of its sweep it went over since the
+    // frame before get the rain fallen now (wiper_pass_mark), its place goes to scene_ubs::wiper_pos (+1 on its way Back) and the
+    // moments it left its ends are kept (wiper_moments). Position: dWiperPos; Last: its place in the frame before, -1 for none
+    // yet. Gives back its place now, the Last of the next frame
+    inline double wiper_blade(scene_ubs &Scene, glm::length_t const Wiper, double const Position, bool const Back, double const Last, float const Rain, float const Bugs)
+    {
+        auto const position{wiper_place(Position)};
+        wiper_pass_mark(Scene, Wiper, (Last < 0.0) ? position : Last, position, Rain);
+        Scene.wiper_pos[Wiper] = static_cast<float>(((position > 0.0) && Back) ? position + 1.0 : position);
+        wiper_moments(Scene, Wiper, position, Last, Bugs);
+        return position;
+    }
+
+    // the blades of the vehicle the camera is in, for the glasses of this frame (wiper_blade), in the channels of the masks: the
+    // Positions (dWiperPos) and the Directions (wiperDirection) of the vehicle, the other way round from its rear cab (Reversed).
+    // Last: their places in the frame before, kept for the next one. a channel with no blade gets none: not wiped, no moments
+    inline void wiper_blades(scene_ubs &Scene, std::array<double, 4> &Last, std::vector<double> const &Positions, std::vector<bool> const &Directions, bool const Reversed, float const Rain, float const Bugs)
+    {
+        auto const count{Positions.size()};
+        for (std::size_t blade = 0; blade < Last.size(); ++blade)
+        {
+            auto const wiper{static_cast<glm::length_t>(blade)};
+            if (blade < count)
+            {
+                auto const index{Reversed ? count - 1 - blade : blade};
+                Last[blade] = wiper_blade(Scene, wiper, Positions[index], Directions[index], Last[blade], Rain, Bugs);
+                continue;
+            }
+            Scene.wiper_pos[wiper] = 0.f;
+            Scene.wiper_timer_out[wiper] = -1000.f;
+            Scene.wiper_timer_return[wiper] = -1000.f;
+            Scene.wiper_bugs_out[wiper] = -1.f;
+            Scene.wiper_bugs_return[wiper] = -1.f;
+            wiper_pass_mark(Scene, wiper, 0.0, 1.0, -1.f);
+            Last[blade] = -1.0;
+        }
     }
 
     // the camera of a pass in the world for the scene block (scene_ubs::camera_hi, camera_lo)

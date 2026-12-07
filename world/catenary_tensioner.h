@@ -282,8 +282,8 @@ struct tensioner_input {
     // punkty, w które celują łańcuchy do liny nośnej i do przewodów jezdnych (ostatnie podwieszenie, układ urządzenia);
     // bez nich łańcuchy poziomo wzdłuż +X
     bool aimed { false };
-    double messenger_target[ 3 ] { 0.0, 0.0, 0.0 };
-    double contact_target[ 3 ] { 0.0, 0.0, 0.0 };        // stare złożenie (druty zaśniedziałe): uchwyty krańcowe przewodów 5110 zamiast 5120
+    std::array<double, 3> messenger_target { 0.0, 0.0, 0.0 };
+    std::array<double, 3> contact_target { 0.0, 0.0, 0.0 };        // stare złożenie (druty zaśniedziałe): uchwyty krańcowe przewodów 5110 zamiast 5120
     double height { 0.0 };              // oś rolek nad główką szyny; 0 = z tablicy. Wyżej/niżej: ciężary o tyle samo (lina ta sama)
     double rope_height { 0.0 };         // kotwienie stałe: uchwyt liny nośnej nad główką; 0 = jak drut przy ostatnim podwieszeniu
     double ground { -0.50 };            // najniższe położenie spodu ciężarów względem główki szyny (grunt, fundament); ZAŁOŻENIE
@@ -305,7 +305,7 @@ struct tensioner_input {
 struct tensioner_placement {
     std::string role;
     std::string part;
-    double position[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> position { 0.0, 0.0, 0.0 };
     std::array<double, 9> rotation { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
     std::array<double, 3> scale { 1.0, 1.0, 1.0 };
 };
@@ -334,13 +334,13 @@ struct tensioner_result {
     double nominal_tension { 0.0 };         // daN, naciąg od pełnego stosu (jak w tablicy)
     double shortening { 0.0 };              // m, o ile rolka odjechała od tablicy przez mniejszy naciąg (sprężystość i zwis)
     double messenger_tension { 0.0 }, contact_tension { 0.0 };
-    double messenger_end[ 3 ] { 0.0, 0.0, 0.0 };         // gdzie kończy się lina nośna (uchwyt krańcowy)
+    std::array<double, 3> messenger_end { 0.0, 0.0, 0.0 };         // gdzie kończy się lina nośna (uchwyt krańcowy)
     std::vector<std::vector<double>> rope2;  // kotwienie rozdzielone: lina urządzenia przewodów (rope - urządzenia liny)
     // dźwignie szeregowo: druga lina nośna (z drugiej dźwigni) i naciągi obu lin osobno (messenger_tension to ich suma)
     bool cascade { false };
     bool fixed { false };                   // kotwienie stałe (bez ciężarów; b, s, naciąg zero)
     double rope_height { 0.0 };             // kotwienie stałe: wysokość uchwytu liny nośnej (height - przewodów)
-    double messenger2_end[ 3 ] { 0.0, 0.0, 0.0 };        // druga lina nośna: z drugiej dźwigni albo za wyrównywaczem kotwienia stałego
+    std::array<double, 3> messenger2_end { 0.0, 0.0, 0.0 };        // druga lina nośna: z drugiej dźwigni albo za wyrównywaczem kotwienia stałego
     std::array<double, 2> messenger_tensions { 0.0, 0.0 };
     std::vector<std::vector<double>> contact_ends;       // gdzie kończą się przewody jezdne
     bool grounded { false };                // ciężary oparte o grunt: sieć bez naciągu od urządzenia
@@ -357,7 +357,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
 // wierzchołek bryły proceduralnej w układzie urządzenia; kolejne trójki to trójkąty, obchodzone przeciwnie do ruchu
 // wskazówek zegara patrząc z zewnątrz (w prawoskrętnym układzie urządzenia)
 struct tensioner_vertex {
-    double position[ 3 ];
+    std::array<double, 3> position;
     std::array<double, 3> normal;
 };
 

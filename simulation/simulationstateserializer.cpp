@@ -1444,7 +1444,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             else {
                 // if binary terrain file was present, we already have this data
                 ++Scratchpad.binary.geometry_skipped;
-                skip_until( Input, "endmodel" );
+                Input.SkipUntil( "endmodel" );
             }
         }
         else if( true == nodedata.name.empty() && true == Global.test.skip_assets() ) {
@@ -1520,7 +1520,13 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 replace_slashes( token );
                 material = GfxRenderer->Fetch_Material( token );
             }
-            skip_until( Input, "endtri" );
+            if( true == Scratchpad.binary.terrain ) {
+                Input.SkipUntil( "endtri" );
+            }
+            else {
+                // the geometry of the switches is left out by a setting the logic cache doesn't follow, so its tape keeps it whole
+                skip_until( Input, "endtri" );
+            }
         }
         if( nodedata.layer != null_handle && Input.InLayerFile() ) {
             scene::Layers.shape( material, { sourcebegin, Input.TokenEnd() } );
@@ -1541,7 +1547,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         else {
             // all lines were already loaded from the binary version of the file
             ++Scratchpad.binary.geometry_skipped;
-            skip_until( Input, "endline" );
+            Input.SkipUntil( "endline" );
         }
     }
     else if( nodedata.type == "memcell" ) {

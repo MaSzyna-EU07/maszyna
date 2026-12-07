@@ -45,7 +45,7 @@ GLuint make_cube(GLenum const Format, int const Size, bool const Mipmaps)
 
 opengl46_cab_probe::~opengl46_cab_probe()
 {
-	gpu_release();
+	opengl46_cab_probe::gpu_release();
 	if (m_empty != 0)
 		glDeleteTextures(1, &m_empty);
 	if (m_white != 0)

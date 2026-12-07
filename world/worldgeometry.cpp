@@ -44,8 +44,7 @@ std::int64_t micrometres(double const Metres) {
 
 std::optional<std::int64_t> checked_micrometres(double const Metres) {
 	// within ±9.2·10¹² m, so that the product and its rounding stay inside an int64
-	constexpr double limit{9.2e12};
-	if (!std::isfinite(Metres) || std::abs(Metres) > limit)
+	if (constexpr double limit{9.2e12}; !std::isfinite(Metres) || std::abs(Metres) > limit)
 		return std::nullopt;
 	return micrometres(Metres);
 }
@@ -288,8 +287,7 @@ glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	auto const up{Body.up(Point)};
 	// the east is the pole's axis crossed with the vertical; it vanishes only at a pole
 	glm::dvec3 east{-up.y, up.x, 0.0};
-	auto const length{std::sqrt(east.x * east.x + east.y * east.y)};
-	if (length < 1e-12)
+	if (auto const length{std::sqrt(east.x * east.x + east.y * east.y)}; length < 1e-12)
 		east = {0.0, 1.0, 0.0};
 	else
 		east /= length;

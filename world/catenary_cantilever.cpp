@@ -52,10 +52,10 @@ std::string to_text( double const Value, int const Precision = 3 ) {
 struct vec2 {
     double y { 0.0 };
     double z { 0.0 };
+    friend vec2 operator+( vec2 const &Left, vec2 const &Right ) { return { Left.y + Right.y, Left.z + Right.z }; }
+    friend vec2 operator-( vec2 const &Left, vec2 const &Right ) { return { Left.y - Right.y, Left.z - Right.z }; }
+    friend vec2 operator*( vec2 const &Vector, double const Factor ) { return { Vector.y * Factor, Vector.z * Factor }; }
 };
-vec2 operator+( vec2 const &Left, vec2 const &Right ) { return { Left.y + Right.y, Left.z + Right.z }; }
-vec2 operator-( vec2 const &Left, vec2 const &Right ) { return { Left.y - Right.y, Left.z - Right.z }; }
-vec2 operator*( vec2 const &Vector, double const Factor ) { return { Vector.y * Factor, Vector.z * Factor }; }
 double dot( vec2 const &Left, vec2 const &Right ) { return Left.y * Right.y + Left.z * Right.z; }
 double length( vec2 const &Vector ) { return std::sqrt( dot( Vector, Vector ) ); }
 vec2 unit( vec2 const &Vector ) { auto const size { length( Vector ) }; return ( size > 1e-9 ? Vector * ( 1.0 / size ) : vec2 { -1.0, 0.0 } ); }
@@ -2624,8 +2624,8 @@ bool solve_cantilever_once( cantilever_catalog const &Catalog, cantilever_scheme
                     vec2 along;
                     builder.line_direction( "strut", along );
                     auto const at { ( top->position[ 1 ] - strut->position[ 1 ] ) * along.y + ( top->position[ 2 ] - strut->position[ 2 ] ) * along.z };
-                    if( std::abs( gap( link->position, foot->position ) - footpart->eye ) > 0.005 ) { reason = "its lower hole isn't at the clamp on the steady arm"; }
-                    else if( std::abs( gap( upper, top->position ) - toppart->eye ) > 0.005 ) { reason = "its upper hole isn't at the clamp on the strut"; }
+                    if( std::abs( gap( link->position.data(), foot->position.data() ) - footpart->eye ) > 0.005 ) { reason = "its lower hole isn't at the clamp on the steady arm"; }
+                    else if( std::abs( gap( upper, top->position.data() ) - toppart->eye ) > 0.005 ) { reason = "its upper hole isn't at the clamp on the strut"; }
                     else if( at < 0.0 || at > strutpart->length ) { reason = "the clamp would be off the strut"; }
                 }
                 if( false == reason.empty() ) {
@@ -2761,12 +2761,12 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
 
 namespace {
 bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result );
 }
 
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides, cantilever_result &Result ) {
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, cantilever_result &Result ) {
     return solve_cantilever_on_pole( Catalog, Scheme, Pole, Distance, RailHead, Messenger, Overrides, cantilever_umbrella(), Result );
 }
 
@@ -2828,7 +2828,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
 }
 
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
     auto const *registration { Catalog.registration( Scheme.registration ) };
@@ -2845,7 +2845,7 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
 
 namespace {
 bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
     Result = cantilever_result();
@@ -2941,7 +2941,7 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
             auto const angle { Pole.turn * 3.14159265358979323846 / 180.0 };
             auto const c { std::cos( angle ) }, s { std::sin( angle ) };
             double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-            std::copy( std::begin( turned ), std::end( turned ), poleparts.back().rotation );
+            std::copy( std::begin( turned ), std::end( turned ), poleparts.back().rotation.begin() );
         }
         // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
         if( false == Pole.foundation.empty() ) { add( "foundation", Pole.name + "_foundation", Pole.foundation, Distance, RailHead + Pole.lift, polex ); }
@@ -3050,7 +3050,7 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
                 rotated[ 3 + column ] = leancos * r[ 3 + column ] - leansin * r[ 6 + column ];
                 rotated[ 6 + column ] = leansin * r[ 3 + column ] + leancos * r[ 6 + column ];
             }
-            std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation );
+            std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
         }
         Result.values[ "pole.lean" ] = Umbrella.lean;
     }
@@ -3069,7 +3069,7 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
                 rotated[ 3 + column ] = s * r[ 0 + column ] + c * r[ 3 + column ];
                 rotated[ 6 + column ] = r[ 6 + column ];
             }
-            std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation );
+            std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
         }
         Result.values[ "pole.turn" ] = Umbrella.turn;
     }

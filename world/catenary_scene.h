@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #include <utility>
@@ -41,7 +42,7 @@ void catenary_scene_resolve();
 // przed wczytaniem nowej scenerii: usuwa podwieszenia poprzedniej
 void catenary_scene_clear();
 // zmienia katalog, z którego czytany jest katalog wysięgników (traction_cantilevers.txt i traction_supports.txt); domyślnie "data/"
-void catenary_scene_data( std::string const &Directory );
+void catenary_scene_data( std::string_view Directory );
 
 // ---- edytor scenerii: podwieszenia zmieniane na żywo -----------------------------------------------------------------
 // Każde podwieszenie ma numer (miejsce na liście, stały do końca sesji; usunięte zostaje na liście jako puste).
@@ -279,7 +280,7 @@ struct catenary_anchor_card {
     std::string title;      // opis z danych (odmiany pokazane osobno, np. 0461-2x2)
 };
 // Only: puste - kotwienia całości; "messenger" / "contact" - samej liny / samych przewodów (przewody zakotwione osobno)
-std::vector<catenary_anchor_card> catenary_anchor_devices( std::string const &Only = {} );
+std::vector<catenary_anchor_card> catenary_anchor_devices( std::string_view Only = {} );
 // katalog urządzeń naprężających (traction_tensioners.txt); nullptr, gdy go nie ma
 catenary::tensioner_catalog const *catenary_scene_tensioners();
 // zestawy izolatorów wysięgników do wyboru (wpis "insulators <zestaw>"): końcówki nazw części-izolatorów NNNN-<zestaw> wspólne dla
@@ -292,7 +293,7 @@ std::size_t catenary_anchor_add( std::string const &File, catenary::anchor const
 // zmienia kotwienie (także przywraca usunięte) i przebudowuje łańcuchy, które go używają
 bool catenary_anchor_update( std::size_t Index, catenary::anchor const &Data );
 void catenary_anchor_remove( std::size_t Index );
-std::string catenary_scene_new_anchor_name( std::string const &File );
+std::string catenary_scene_new_anchor_name( std::string_view File );
 // po zmianie temperatury powietrza: kotwienia złożone przy innej (różnica od 0,5 °C) składa od nowa, z przęsłami do nich
 void catenary_scene_temperature();
 // zmiana temperatury w grze i w edytorze (Jan 2026-12-05: wszystko naraz zamrażało grę): tylko zaznacza, przelicza catenary_scene_frame

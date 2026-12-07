@@ -17,7 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <format>
+#include <functional>
 #include <mutex>
+#include <string_view>
 #include <unordered_map>
 
 namespace {
@@ -26,7 +28,12 @@ namespace {
 // extension, so the answers are kept while a scenario loads and runs
 struct texture_lookups {
     std::mutex mutex;
-    std::unordered_map<std::string, std::string> found;
+    // transparent hasher, so the strings can be looked up with any string type without a temporary std::string
+    struct StringHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view const Text) const noexcept { return std::hash<std::string_view>{}(Text); }
+    };
+    std::unordered_map<std::string, std::string, StringHash, std::equal_to<>> found;
 };
 
 texture_lookups &
