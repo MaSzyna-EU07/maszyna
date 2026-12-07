@@ -67,6 +67,49 @@ double overlapAt(TTrack const &Track)
 	return speed <= 0.0 || speed > 60.0 ? 100.0 : 50.0;
 }
 double constexpr kBindReach{1500.0}; // [m] ahead of a point, the farthest the signal it's bound to is looked for
+
+// the balise groups the tool places: the first four as they were (the panel and the selftests keep their numbers), then the ones
+// placed most besides them
+enum class BalisePreset
+{
+	signal, // the authority of the route of the signal ahead
+	level, // the order of a level transition
+	announcements, // filled in once placed
+	marker, // a stop marker of level 2
+	infill, // the authority of the signal ahead, 600 m or more before it (Ie-4 § 59)
+	shuntingDisc, // the aspect of a shunting disc (Tm) for a train in shunting (packet 132)
+	shuntingBorder, // stop in shunting at the border of shunting, the sign W 5 (Ie-1)
+	shuntingArea, // a train enters shunting: the mode profile SH
+	restriction, // a temporary speed restriction
+	neutralSection, // the main circuit breaker open (We 8 - We 9)
+	lowerPantographs, // the pantographs down (We 1 - We 3)
+	horn, // the horn (W 6, W 6b, W 7)
+	count
+};
+double constexpr kPresetStart{100.0}; // [m] ahead of the group, where what a preset announces starts, picked on the track after
+
+// what a preset of announcements or of shunting tells, the places of its stretches to be picked once it's placed
+void presetContent(BalisePreset const Preset, EtcsBaliseContent &Content)
+{
+	using enum BalisePreset;
+	using Condition = physics::EtcsTrackConditionKind;
+	auto const condition = [&Content](Condition const Kind, double const Length) { Content.conditions.emplace_back(Kind, kPresetStart, Length, 0); };
+	switch (Preset)
+	{
+	case shuntingDisc: Content.shunting = EtcsBaliseShunting::signal; break;
+	case shuntingBorder: Content.shunting = EtcsBaliseShunting::stop; break;
+	case shuntingArea: Content.modeAreas.emplace_back(physics::EtcsMode::shunting, kPresetStart, 500.0, physics::etcsvalues::shuntingSpeed); break;
+	case restriction: Content.restrictions.emplace_back(kPresetStart, 500.0, 40.0, 0); break;
+	case neutralSection: condition(Condition::mainSwitchOff, 50.0); break;
+	case lowerPantographs: condition(Condition::lowerPantograph, 50.0); break;
+	case horn: condition(Condition::soundHorn, 0.0); break;
+	default: break;
+	}
+}
+
+// the presets as the selftests name them, in their order
+std::array<std::string_view, static_cast<std::size_t>(BalisePreset::count)> constexpr kPresetNames{
+    "signal", "level", "announcements", "marker", "infill", "shuntingdisc", "shuntingborder", "shuntingarea", "tsr", "neutral", "pantographs", "horn"};
 double constexpr kShiftReach{60.0}; // [m] a point placed at a signal goes farther back, off a switch, at most
 // [m] the place of a signal, the place of the route nearest to its cell found a metre at a time, may be so far off where it stands
 double constexpr kPlaceSlack{0.5};
@@ -1072,14 +1115,15 @@ TrackPointChanges AtpTool::FollowSignal(standing_signal const &Before, standing_
 void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const
 {
 	EtcsBaliseContent content;
-	if (baliseKind == 0)
+	auto const preset{static_cast<BalisePreset>(baliseKind)};
+	if (preset == BalisePreset::signal || preset == BalisePreset::infill)
 	{
-		// at a signal: the authority of the route it opens
+		// at a signal, or the infill before it: the authority of the route it opens
 		content.authority = true;
 		content.overlap = overlapAt(Track);
 		bind(Definition, Track, Offset);
 	}
-	else if (baliseKind == 1)
+	else if (preset == BalisePreset::level)
 	{
 		std::array const levels{physics::EtcsLevel::level0, physics::EtcsLevel::level1, physics::EtcsLevel::level2, physics::EtcsLevel::ntc};
 		EtcsBaliseLevelOrder order;
@@ -1090,8 +1134,10 @@ void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track
 		// into level 1 the train takes the authority before the border, from this group
 		content.authority = order.level == physics::EtcsLevel::level1;
 	}
+	else
+		presetContent(preset, content);
 	WriteEtcsBalise(content, Definition);
-	if (baliseKind == 3)
+	if (preset == BalisePreset::marker)
 		Definition.kind = kEtcsMarkerKind;
 }
 
@@ -1384,14 +1430,27 @@ void AtpTool::renderNew()
 
 void AtpTool::renderBalise()
 {
-	std::array<char const *, 4> const kinds{STR_C("At a signal: the authority of its route"), STR_C("The order of a level transition"), STR_C("Announcements of the track ahead"),
-	                                        STR_C("A stop marker of level 2 (W ETCS 10, 11)")};
+	std::array<char const *, static_cast<std::size_t>(BalisePreset::count)> const kinds{
+	    STR_C("At a signal: the authority of its route"),
+	    STR_C("The order of a level transition"),
+	    STR_C("Announcements of the track ahead"),
+	    STR_C("A stop marker of level 2 (W ETCS 10, 11)"),
+	    STR_C("Infill: the authority, 600 m or more before the signal"),
+	    STR_C("At a shunting disc (Tm): its aspect for shunting"),
+	    STR_C("Border of shunting (W 5): stop in shunting"),
+	    STR_C("Into a shunting area: the mode SH"),
+	    STR_C("Temporary speed restriction (TSR)"),
+	    STR_C("Neutral section (We 8 - We 9)"),
+	    STR_C("Lowering the pantographs (We 1 - We 3)"),
+	    STR_C("Sound the horn (W 6, W 6b, W 7)")};
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::Combo("##atpbalise", &baliseKind, kinds.data(), static_cast<int>(kinds.size()));
-	item_tooltip("A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given. "
+	item_tooltip("A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens; the infill is the same group 600 m or more before the signal. One with an order tells the trains to change to a level after the distance given. "
 	             "One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected. "
-	             "A stop marker is no balise group: the radio block centre of level 2 ends the authority at the last one before a block with a vehicle on it, where the line has them");
-	if (baliseKind != 1)
+	             "A stop marker is no balise group: the radio block centre of level 2 ends the authority at the last one before a block with a vehicle on it, where the line has them.\n"
+	             "At a shunting disc the group tells a train in shunting the aspect of the disc: Ms1 trips it. At the sign W 5, the border of shunting, facing the trains running out to the line, it trips a train in shunting always. "
+	             "Into a shunting area asks the driver to acknowledge the mode SH. The neutral section, the pantographs, the horn and the restriction start 100 m ahead: pick their places on the track once the group is placed");
+	if (static_cast<BalisePreset>(baliseKind) != BalisePreset::level)
 		return;
 	std::array<char const *, 4> const levels{STR_C("Level 0"), STR_C("Level 1"), STR_C("Level 2"), STR_C("SHP (national system)")};
 	ImGui::SetNextItemWidth(160.0f);
@@ -1868,12 +1927,14 @@ void AtpTool::selftestPlace(std::map<std::string, std::string> const &Values)
 
 void AtpTool::selftestSystem(std::map<std::string, std::string> const &Values)
 {
-	// system=shp|etcs [kind=signal|level] [level=0|1|2|shp] [distance=<m>] [rbc=<n>]: what is placed next
+	// system=shp|etcs [kind=signal|level|announcements|marker|infill|shuntingdisc|shuntingborder|shuntingarea|tsr|neutral|pantographs|horn]
+	// [level=0|1|2|shp] [distance=<m>] [rbc=<n>]: what is placed next
 	newSystem = physics::AtpSystemNamed(selftestValue(Values, "system")).value_or(physics::AtpSystem::shp);
-	baliseKind = selftestValue(Values, "kind") == "level" ? 1 : 0;
+	auto const named{std::ranges::find(kPresetNames, selftestValue(Values, "kind"))};
+	baliseKind = named == kPresetNames.end() ? 0 : static_cast<int>(named - kPresetNames.begin());
 	auto const level{selftestValue(Values, "level")};
 	transitionLevel = level == "shp" ? 3 : std::clamp(std::atoi(level.c_str()), 0, 2);
-	if (auto const distance{selftestValue(Values, "distance")}; false == distance.empty() && baliseKind == 1)
+	if (auto const distance{selftestValue(Values, "distance")}; false == distance.empty() && static_cast<BalisePreset>(baliseKind) == BalisePreset::level)
 		transitionDistance = std::atoi(distance.c_str());
 	if (auto const rbc{selftestValue(Values, "rbc")}; false == rbc.empty())
 		transitionRbc = std::atoi(rbc.c_str());

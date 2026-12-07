@@ -17306,8 +17306,8 @@ msgstr "Grupa infill %.0f m przed swoim semaforem: ma o nim informować z co naj
 msgid "No infill group before the signal %s: a train learns it cleared only at this group, braking to it (Ie-4 § 59)"
 msgstr "Brak grupy infill przed semaforem %s: pociąg dowiaduje się o zmianie sygnału dopiero przy tej grupie, hamując do niej (Ie-4 § 59)"
 
-msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given. One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected. A stop marker is no balise group: the radio block centre of level 2 ends the authority at the last one before a block with a vehicle on it, where the line has them"
-msgstr "Grupa balis przy semaforze należy do semafora przed nią i daje pociągom w poziomie 1 zezwolenie na jazdę przebiegiem, który semafor otwiera. Grupa z rozkazem każe pociągom zmienić poziom po podanej odległości. Grupa zapowiedzi informuje o torze przed pociągiem: warunki torowe (sekcje neutralne, opuszczenie pantografów, sygnał Rp1), ograniczenia prędkości, tekst; wypełnia się je po postawieniu i zaznaczeniu grupy. Wskaźnik zatrzymania nie jest grupą balis: RBC poziomu 2 kończy zezwolenie na ostatnim wskaźniku przed odstępem zajętym przez pojazd, na linii, która je ma"
+msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens; the infill is the same group 600 m or more before the signal. One with an order tells the trains to change to a level after the distance given. One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected. A stop marker is no balise group: the radio block centre of level 2 ends the authority at the last one before a block with a vehicle on it, where the line has them.\nAt a shunting disc the group tells a train in shunting the aspect of the disc: Ms1 trips it. At the sign W 5, the border of shunting, facing the trains running out to the line, it trips a train in shunting always. Into a shunting area asks the driver to acknowledge the mode SH. The neutral section, the pantographs, the horn and the restriction start 100 m ahead: pick their places on the track once the group is placed"
+msgstr "Grupa balis przy semaforze należy do semafora przed nią i daje pociągom w poziomie 1 zezwolenie na jazdę przebiegiem, który semafor otwiera; infill to ta sama grupa 600 m lub więcej przed semaforem. Grupa z rozkazem każe pociągom zmienić poziom po podanej odległości. Grupa zapowiedzi informuje o torze przed pociągiem: warunki torowe (sekcje neutralne, opuszczenie pantografów, sygnał Rp1), ograniczenia prędkości, tekst; wypełnia się je po postawieniu i zaznaczeniu grupy. Wskaźnik zatrzymania nie jest grupą balis: RBC poziomu 2 kończy zezwolenie na ostatnim wskaźniku przed odstępem zajętym przez pojazd, na linii, która je ma.\nPrzy tarczy manewrowej grupa podaje pociągowi w trybie SH wskazanie tarczy: przy Ms1 zatrzymuje go (TR). Przy wskaźniku W 5, granicy przetaczania, zwrócona do pociągów jadących w stronę szlaku, zatrzymuje pociąg w SH zawsze. „Wjazd w obszar manewrowy” prosi maszynistę o potwierdzenie trybu SH. Sekcja neutralna, pantografy, Rp1 i ograniczenie zaczynają się 100 m przed grupą: po postawieniu wskaż ich miejsca na torze"
 
 msgid "A stop marker of level 2 (W ETCS 10, 11)"
 msgstr "Wskaźnik zatrzymania poziomu 2 (W ETCS 10, 11)"
@@ -17377,3 +17377,27 @@ msgstr "Co grupa mówi pociągowi w trybie manewrowym (pakiet 132): wskazanie je
 
 msgid "danger for shunting"
 msgstr "stój dla manewrów"
+
+msgid "Infill: the authority, 600 m or more before the signal"
+msgstr "Infill: zezwolenie na jazdę, 600 m lub więcej przed semaforem"
+
+msgid "At a shunting disc (Tm): its aspect for shunting"
+msgstr "Przy tarczy manewrowej (Tm): jej wskazanie dla manewrów"
+
+msgid "Border of shunting (W 5): stop in shunting"
+msgstr "Granica przetaczania (W 5): stój w trybie SH"
+
+msgid "Into a shunting area: the mode SH"
+msgstr "Wjazd w obszar manewrowy: tryb SH"
+
+msgid "Temporary speed restriction (TSR)"
+msgstr "Doraźne ograniczenie prędkości (TSR)"
+
+msgid "Neutral section (We 8 - We 9)"
+msgstr "Sekcja neutralna (We 8 - We 9)"
+
+msgid "Lowering the pantographs (We 1 - We 3)"
+msgstr "Opuszczenie pantografów (We 1 - We 3)"
+
+msgid "Sound the horn (W 6, W 6b, W 7)"
+msgstr "Sygnał Rp1 (W 6, W 6b, W 7)"
