@@ -1032,6 +1032,46 @@ Open decisions for the maintainers (each with its options and consequences in th
 
 Still to settle:
 
-- [ ] The size of the logic per region of level 10, and the reach around the trains (about 20 km). To be measured on Wrzosy.
-- [ ] The size of a cache block of the surroundings at level 13. To be measured on Wrzosy.
-- [ ] How many vertices does indexing save on real sceneries? To be measured in step 2.
+- [x] The size of the logic per region of level 10, and the reach around the trains (about 20 km). Measured on Wrzosy, 07.12.2026:
+  `wrzosy_eie2620.scn` with its `.sbt`, replayed from the logic cache of `world.binary`; each statement of the tape counted in its
+  region with the bytes of the tape up to the next statement. "Logic" is the tape without the plain models, shapes and lines; zstd
+  is level 6 over the bytes of a region. The map spans 56 regions (11 × 26), 31 of them with tracks; the other 25 hold a few models
+  or a lone memory cell with its event. Per region with tracks, median / 90th percentile / maximum:
+
+  | | Median | p90 | Max |
+  | --- | --- | --- | --- |
+  | tracks | 375 | 664 | 1495 |
+  | traction pieces | 271 | 477 | 777 |
+  | events | 389 | 1612 | 1831 |
+  | memory cells | 24 | 80 | 99 |
+  | named models | 283 | 962 | 1401 |
+  | logic, tape / zstd | 331 KB / 31 KB | 634 KB / 54 KB | 1.27 MB / 101 KB |
+  | with the plain models, tape / zstd | 1.8 MB / 150 KB | 3.8 MB / 321 KB | 5.3 MB / 594 KB |
+
+  The whole package adds 8.0 MB of logic tape (0.7 MB zstd), 6.6 MB of it 220 thousand `origin`, `rotate` and `endorigin`
+  statements, and 9731 events with no place. Around a train standing in a region with tracks, the 3 × 3 regions of #676 hold 1.7 /
+  2.4 / 2.5 MB of logic tape (167 / 226 / 229 KB zstd; median / p90 / max over the 31 regions), and the 5 × 5 regions that cover
+  about 20 km hold 3.2 / 3.6 / 4.8 MB (307 / 338 / 431 KB zstd) in 11 / 14 / 16 regions with content, against 11.4 MB in all the
+  regions. 48 of the 56 regions lie within 20 km of a track, so on a scenery of one line the reach of all its trains is nearly the
+  whole map. Loaded by regions (`world.regions`), the scenario starts with 43 of the 56 regions and 667 645 of 671 271 statements:
+  its 364 consists stand all along the line, and 24 pairs of regions bound by events (up to 9 regions apart) make one group of 18.
+  Level 10 stays: a ring of 5 × 5 regions is a few hundred KB compressed. The size doesn't limit the streaming on Wrzosy; the spread
+  of the consists and the bindings of the events do.
+- [x] The size of a cache block of the surroundings at level 13. Measured on Wrzosy, 07.12.2026, with `world.chunks` on the same
+  scenario: 324 341 plain model instances in 351 tiles of 1024 m (16 fit no tile). Per tile, median / p90 / maximum: 495 / 2153 /
+  12 013 instances; as instance records of 32 B (section 8) 16 / 69 / 384 KB, 10.4 MB for the map; in today's
+  `.surroundings.eu07` (records of 53 B, zstd) 5.8 / 27 / 170 KB, 4.3 MB. 91 tiles are larger than one zstd frame of 64 KB
+  unpacked. Level 13 stays; level 14 isn't needed for the instances. The models the instances refer to aren't in the block.
+- [x] How many vertices does indexing save on real sceneries? Measured on Wrzosy, 07.12.2026: every section of `wrzosy_eie2620.scn`
+  built with the null renderer, and in each chunk handed to the renderer the vertices with the same position, normal and UV, bit
+  for bit, welded. Without the 3D sleepers, which the null renderer doesn't lay; the models are those loaded, the vehicles too.
+
+  | Geometry | Chunks | Vertices | Welded | 28 B, no indices | 28 B, indexed |
+  | --- | --- | --- | --- | --- | --- |
+  | shapes (terrain and other triangles) | 43 431 | 1 197 405 | 785 977 (−34 %) | 33.5 MB | 24.4 MB (−27 %) |
+  | tracks (96 % of the chunks triangle strips) | 41 765 | 10 344 304 | 9 037 032 (−13 %) | 289.6 MB as strips | 314.0 MB as lists, 273.7 MB as indexed strips (−5.5 %) |
+  | models (`.e3d`, `.t3d`, indexed already) | 20 773 | 34 715 966 | 30 805 075 (−11 %) | | |
+
+  With the tangent each vertex gets today (per triangle) as part of the key, welding saves 19 % on shapes, 2 % on tracks and 1 % on
+  models: the welded vertex gets its tangent frame (QTangent) computed anew. Indexing pays for the shapes; the tracks gain little,
+  and as triangle lists they would grow. The larger saving is the vertex of 28 B instead of 48 B.
