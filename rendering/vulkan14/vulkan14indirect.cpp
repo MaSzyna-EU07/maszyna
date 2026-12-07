@@ -259,6 +259,7 @@ void vulkan14_renderer::resume_rendering()
 	auto const blending{draw.blending};
 	auto const cullface{draw.cullface};
 	auto const glare{draw.glare};
+	auto const additive{draw.additive};
 	auto const depthmask_off{draw.depthmask_off};
 	auto const decal{draw.decal};
 	auto const biasHeld{draw.biasHeld};
@@ -268,6 +269,7 @@ void vulkan14_renderer::resume_rendering()
 	draw.blending = blending;
 	draw.cullface = cullface;
 	draw.glare = glare;
+	draw.additive = additive;
 	draw.depthmask_off = depthmask_off;
 	draw.decal = decal;
 	draw.biasHeld = biasHeld;

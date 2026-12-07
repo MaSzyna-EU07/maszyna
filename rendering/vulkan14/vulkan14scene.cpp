@@ -256,6 +256,9 @@ std::array<std::array<VkImageView, vk14::bindings::PASS_BINDING_COUNT>, 3> pass_
 		auto const *occlusion{scene.skyocclusion.occlusion()};
 		views[SKY_OCCLUSION_HEIGHT_TEX] = (occlusionheights != nullptr ? occlusionheights->view() : scene.skyocclusion_heights_empty->view());
 		views[SKY_OCCLUSION_TEX] = (occlusion != nullptr ? occlusion->view() : scene.skyocclusion_empty->view());
+		// the haze of the snow the vehicles throw up, which the fog volume of the main view takes in
+		auto const *snowwake{scene.snowwake.Map()};
+		views[SNOW_WAKE_TEX] = (snowwake != nullptr ? snowwake->view() : scene.snowwake_empty->view());
 	}
 	return result;
 }
@@ -724,6 +727,8 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		scene.prepass_alpha = program("depthprepass.vert", "depthprepass_alpha.frag", vk14::vertex_kind::scene);
 		scene.cube_shadow = program("shadowcube.vert", "shadowmap.frag", vk14::vertex_kind::scene);
 		scene.cube_alpha_shadow = program("shadowcube.vert", "alphashadowmap.frag", vk14::vertex_kind::scene);
+		scene.wire_shadow = program("wireshadow.vert", "shadowmap.frag", vk14::vertex_kind::scene);
+		scene.cube_wire_shadow = program("wireshadowcube.vert", "shadowmap.frag", vk14::vertex_kind::scene);
 		scene.quad = ctx.shaders.get("quad.vert");
 		for (auto const *name : {"copy.frag", "present.frag", "postfx_tonemapping.frag", "postfx_motionblur.frag", "postfx_chromaticaberration.frag"})
 		{
@@ -778,6 +783,13 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			return false;
 		}
 		scene.skyocclusion.init(ctx.memory, ctx.deletions);
+		// and of the map of the haze of the snow the vehicles throw up
+		if (false == standin(scene.snowwake_empty, VK_FORMAT_R16G16B16A16_SFLOAT, "empty snow wake"))
+		{
+			Reason = "no stand-in of the map of the snow wake";
+			return false;
+		}
+		scene.snowwake.Init(ctx.memory, ctx.deletions);
 	}
 
 	scene.lamps.init(device, ctx.memory, ctx.deletions);
@@ -994,6 +1006,8 @@ void vulkan14_renderer::destroy_scene()
 	scene.skyocclusion.destroy();
 	scene.skyocclusion_heights_empty.reset();
 	scene.skyocclusion_empty.reset();
+	scene.snowwake.Destroy();
+	scene.snowwake_empty.reset();
 	for (auto *pool : scene.occlusion_pools)
 	{
 		vkDestroyQueryPool(device, pool, nullptr);
@@ -1206,6 +1220,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		write(handle, CAB_PROBE_MASK_TEX, nullptr, image(ctx.sampling.clamp_linear, views[CAB_PROBE_MASK_TEX]));
 		write(handle, SKY_OCCLUSION_HEIGHT_TEX, nullptr, image(ctx.sampling.repeat_nearest, views[SKY_OCCLUSION_HEIGHT_TEX]));
 		write(handle, SKY_OCCLUSION_TEX, nullptr, image(ctx.sampling.repeat_nearest, views[SKY_OCCLUSION_TEX]));
+		write(handle, SNOW_WAKE_TEX, nullptr, image(ctx.sampling.clamp_linear, views[SNOW_WAKE_TEX]));
 	}
 	vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
@@ -1902,6 +1917,9 @@ void vulkan14_renderer::walk_program(walk_shader const Program)
 	case line:
 		m_draw->program = scene.line.get();
 		break;
+	case line_shadow:
+		m_draw->program = (m_cubeshadows ? scene.cube_wire_shadow.get() : scene.wire_shadow.get());
+		break;
 	case billboard:
 		m_draw->program = scene.billboard.get();
 		break;
@@ -2004,6 +2022,12 @@ void vulkan14_renderer::walk_glare(bool const Enabled)
 {
 	// without the depth test, added to what is there
 	m_draw->glare = Enabled;
+}
+
+void vulkan14_renderer::walk_additive(bool const Enabled)
+{
+	// added to what is there, with the depth test
+	m_draw->additive = Enabled;
 }
 
 void vulkan14_renderer::walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry)
@@ -2409,7 +2433,7 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	auto &scene{ctx.scene};
 	auto const commands{draw.commands};
 	// the pipeline for the state of the walk, of the variant of the program for the vertices of the chunk
-	auto const blend{draw.glare ? vk14::blend_mode::scene_additive : (draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none)};
+	auto const blend{(draw.glare || draw.additive) ? vk14::blend_mode::scene_additive : (draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none)};
 	auto *program{program_for(*draw.program, chunk)};
 	if ((program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, blend, static_cast<int>(chunk.topology))))
 	{

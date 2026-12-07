@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14context.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace vk14
@@ -129,7 +130,7 @@ void gpu_particles::let_go(std::shared_ptr<buffer> &Buffer)
 	if ((Buffer != nullptr) && (m_deletions != nullptr))
 	{
 		// the frames in flight may still read it
-		m_deletions->push(m_uploads->current_value(), [old = std::move(Buffer)]() {});
+		m_deletions->push(m_uploads->current_value(), [old = std::move(Buffer)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	Buffer.reset();
 }
@@ -283,7 +284,7 @@ void gpu_particles::gpu_render_smoke(smoke_draw const &Draw, std::size_t &Drawn)
 	constants.origin = Draw.origin;
 	constants.view = Draw.view;
 	constants.options = Draw.options;
-	std::copy(Draw.planes.begin(), Draw.planes.end(), constants.planes);
+	std::ranges::copy(Draw.planes, constants.planes);
 	m_host.bind(m_smokeprepare);
 	m_smokeprepare.dispatch(commands,
 	                        {buffer_descriptor(m_particles->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_sources->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_owners->handle(), 0, VK_WHOLE_SIZE),
@@ -314,13 +315,13 @@ void gpu_particles::gpu_render_precipitation(precipitation_draw const &Draw)
 	}
 	precipitation_block block{};
 	block.counts = Draw.counts;
-	std::copy(Draw.offsets.begin(), Draw.offsets.end(), block.offsets);
+	std::ranges::copy(Draw.offsets, block.offsets);
 	block.sizes = Draw.sizes;
 	block.velocity = Draw.velocity;
 	block.timing = Draw.timing;
 	block.view = Draw.view;
 	block.options = Draw.options;
-	std::copy(Draw.planes.begin(), Draw.planes.end(), block.planes);
+	std::ranges::copy(Draw.planes, block.planes);
 	auto const slice{m_ring->allocate(sizeof(block), m_alignment)};
 	if (false == bool(slice))
 	{

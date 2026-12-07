@@ -58,8 +58,7 @@ std::vector<std::string_view> words_of(std::string_view Line)
 bool number_of(std::string_view const Word, float &Value)
 {
 	auto read{0.f};
-	auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), read)};
-	if (result.ec != std::errc{} || result.ptr != Word.data() + Word.size() || false == std::isfinite(read))
+	if (auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), read)}; result.ec != std::errc{} || result.ptr != Word.data() + Word.size() || false == std::isfinite(read))
 		return false;
 	Value = read;
 	return true;
@@ -68,8 +67,7 @@ bool number_of(std::string_view const Word, float &Value)
 bool number_of(std::string_view const Word, int &Value)
 {
 	auto read{0};
-	auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), read)};
-	if (result.ec != std::errc{} || result.ptr != Word.data() + Word.size())
+	if (auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), read)}; result.ec != std::errc{} || result.ptr != Word.data() + Word.size())
 		return false;
 	Value = read;
 	return true;

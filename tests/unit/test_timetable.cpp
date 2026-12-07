@@ -47,8 +47,10 @@ std::string const timetable_text{
     "[_______|_____|__________________________________2_________|________]\n"};
 
 std::string replaced(std::string Text, std::string const &Key, std::string const &Value) {
-	for (auto at{Text.find(Key)}; at != std::string::npos; at = Text.find(Key, at + Value.size())) {
+	auto at{Text.find(Key)};
+	while (at != std::string::npos) {
 		Text.replace(at, Key.size(), Value);
+		at = Text.find(Key, at + Value.size());
 	}
 	return Text;
 }
@@ -334,7 +336,7 @@ TEST_CASE("timetable: the timetables of the game, when asked for") {
 		for (auto i{0}; i <= data.StationCount; ++i) {
 			CHECK(data.TimeTable[i].flags.empty());
 		}
-		dump += std::format("== {} error {}\n", name, error) + contents(data);
+		dump += std::format("== {} error {}\n{}", name, error, contents(data));
 	}
 	MESSAGE(std::format("{} files, {} read as timetables", files.size(), timetables));
 	if (auto const *output{std::getenv("EU07_UNIT_TESTS_TIMETABLES_DUMP")}; output != nullptr) {

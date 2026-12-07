@@ -1104,9 +1104,9 @@ bool dlss::compiled()
 	return false;
 }
 
-void dlss::instance_extensions(std::vector<std::string> &) {}
+void dlss::instance_extensions(std::vector<std::string> &) { /* no extensions without the sdk */ }
 
-void dlss::device_extensions(VkInstance, VkPhysicalDevice, std::vector<std::string> &) {}
+void dlss::device_extensions(VkInstance, VkPhysicalDevice, std::vector<std::string> &) { /* no extensions without the sdk */ }
 
 bool dlss::init(VkInstance, VkPhysicalDevice, VkDevice, std::string &Reason)
 {
