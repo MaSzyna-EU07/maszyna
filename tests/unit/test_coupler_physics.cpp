@@ -2,13 +2,14 @@
 #include "doctest.h"
 #include "vehicle.h"
 #include "consist.h"
-#include "McZapkie/couplerphysics.h"
+#include "physics/couplerphysics.h"
 #include "utilities/Globals.h"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
-// the physical model of the couplings (McZapkie/couplerphysics.h, couplerphysics in eu07.ini): progressive buffers and
+// the physical model of the couplings (physics/couplerphysics.h, couplerphysics in eu07.ini): progressive buffers and
 // draw gear with friction hysteresis, pressed in series, the play of the coupling, its yield and its breaking
 
 using test::definition;
@@ -268,9 +269,9 @@ TEST_CASE("coupler physics: a jerk on the solid draw gear breaks the coupling by
 namespace {
 
 // couples the facing ends of the two vehicles, as the scenery does
-void join(vehicle &First, int FirstEnd, vehicle &Second, int SecondEnd, int Coupling = coupling::coupler) {
-	REQUIRE(First->Attach(FirstEnd, SecondEnd, &Second.mover(), Coupling, true, false));
-	REQUIRE(Second->Attach(SecondEnd, FirstEnd, &First.mover(), Coupling, true, false));
+void join(vehicle &First, VehicleEnd FirstEnd, vehicle &Second, VehicleEnd SecondEnd, CouplingSet const couplings = Coupling::coupler) {
+	REQUIRE(First->Attach(FirstEnd, SecondEnd, &Second.physics(), couplings, true, false));
+	REQUIRE(Second->Attach(SecondEnd, FirstEnd, &First.physics(), couplings, true, false));
 }
 
 // the wagon of data/wagon.json with the given play of its screw couplings
@@ -279,16 +280,16 @@ vehicle loose_wagon(double Slack, double Velocity, std::string const &Name) {
 }
 
 bool coupler_damaged(vehicle &Vehicle) {
-	return TestFlag(Vehicle->DamageFlag, dtrain_coupling);
+	return Vehicle->DamageFlag.HasAll(VehicleDamage::coupling);
 }
 
 } // namespace
 
 TEST_CASE("coupler physics: the play of the coupling and the parameters of the model come from the vehicle definition") {
 	auto loose{loose_wagon(0.05, 0.0, "loose")};
-	auto const &physics{loose->Couplers[end::front].physics};
+	auto const &physics{loose->Couplers[VehicleEnd::front].physics};
 	CHECK(physics.slack == doctest::Approx(0.05));
-	CHECK(loose->Couplers[end::rear].physics.slack == doctest::Approx(0.05));
+	CHECK(loose->Couplers[VehicleEnd::rear].physics.slack == doctest::Approx(0.05));
 	CHECK(physics.buffers.stiffness == doctest::Approx(9200e3));
 	CHECK(physics.buffers.travel == doctest::Approx(0.11));
 	CHECK(physics.draw_gear.end_force() == doctest::Approx(450e3));
@@ -300,11 +301,11 @@ TEST_CASE("coupler physics: the play of the coupling and the parameters of the m
 	CHECK(physics.link.breakable);
 
 	auto tight{vehicle{definition::load("wagon"), 0.0, "tight"}};
-	CHECK(tight->Couplers[end::front].physics.slack == 0.0);
+	CHECK(tight->Couplers[VehicleEnd::front].physics.slack == 0.0);
 	auto automatic{vehicle{definition::load("wagon").set("BuffCoupl", "CType", "Automatic"), 0.0, "automatic"}};
-	CHECK(automatic->Couplers[end::front].physics.slack == doctest::Approx(0.005));
+	CHECK(automatic->Couplers[VehicleEnd::front].physics.slack == doctest::Approx(0.005));
 	auto articulated{vehicle{definition::load("wagon").set("BuffCoupl", "CType", "Articulated"), 0.0, "articulated"}};
-	CHECK_FALSE(articulated->Couplers[end::front].physics.link.breakable);
+	CHECK_FALSE(articulated->Couplers[VehicleEnd::front].physics.link.breakable);
 }
 
 TEST_CASE("coupler physics: a coupling with play pulls only once the play is taken up") {
@@ -313,15 +314,15 @@ TEST_CASE("coupler physics: a coupling with play pulls only once the play is tak
 	flag_setting const crashdamage{Global.crash_damage, true};
 	auto front{loose_wagon(0.05, 3.0, "front")};
 	auto rear{loose_wagon(0.05, 0.1, "rear")};
-	join(rear, end::front, front, end::rear);
-	test::pair pair{rear, end::front, front, end::rear, 0.0};
+	join(rear, VehicleEnd::front, front, VehicleEnd::rear);
+	test::pair pair{rear, VehicleEnd::front, front, VehicleEnd::rear, 0.0};
 	front.hold_brake_pipe(5.0);
 	rear.hold_brake_pipe(5.0);
 
 	auto pulledwithinplay{false};
 	for (int i = 0; i < 300 && pair.gap() < 0.09; ++i) {
 		pair.step();
-		pulledwithinplay = pulledwithinplay || rear->Couplers[end::front].CForce != 0.0;
+		pulledwithinplay = pulledwithinplay || rear->Couplers[VehicleEnd::front].CForce != 0.0;
 	}
 	REQUIRE(pair.gap() >= 0.09);
 	CHECK_FALSE(pulledwithinplay);
@@ -336,6 +337,63 @@ TEST_CASE("coupler physics: a coupling with play pulls only once the play is tak
 	CHECK(front.speed() < 2.5);
 }
 
+TEST_CASE("coupler physics: off the track, ends gone past each other pull the coupling taut, it holds or breaks") {
+	// eu07_td_off_track_buckle: the locomotive lay at rest beside the track, the coach coupled to it ran on past it along
+	// the rails. the gap between their ends grew with the run of the coach, but the model took the run along the track,
+	// as closing the gap: the draw gear unloaded, the coupling carried 0 N while the gap grew to 30 m, and it never broke
+	flag_setting const physics{Global.coupler_physics, true};
+	flag_setting const everywhere{Global.coupler_physics_all, true};
+	auto running{loose_wagon(0.05, 30.0, "running")};
+	auto lying{loose_wagon(0.05, 0.0, "lying")};
+	join(running, VehicleEnd::front, lying, VehicleEnd::rear);
+	test::pair pair{running, VehicleEnd::front, lying, VehicleEnd::rear, 0.0};
+	running.hold_brake_pipe(5.0);
+	lying.hold_brake_pipe(5.0);
+	// as TDynamicObject::update_neighbours() measures the ends where they are: gone past each other, the run of the
+	// running wagon forwards opens the gap, the other one running after it closes it. from where the pair stands at
+	// the first step, the ends at one place
+	std::optional<double> start;
+	auto const gap = [&]() { return (running->Loc().X - lying->Loc().X) - start.value_or(running->Loc().X - lying->Loc().X); };
+	pair.neighbours_found = [&]() {
+		if (false == start.has_value()) {
+			start = running->Loc().X - lying->Loc().X;
+		}
+		auto const gap{(running->Loc().X - lying->Loc().X) - *start};
+		auto &fromrunning{running->Neighbours[VehicleEnd::front]};
+		fromrunning.distance = static_cast<float>(gap);
+		fromrunning.off_track = true;
+		fromrunning.own_share = 1.0;
+		fromrunning.other_share = -1.0;
+		auto &fromlying{lying->Neighbours[VehicleEnd::rear]};
+		fromlying.distance = static_cast<float>(gap);
+		fromlying.off_track = true;
+		fromlying.own_share = -1.0;
+		fromlying.other_share = 1.0;
+	};
+
+	SUBCASE("with crash damage, the jerk breaks it") {
+		flag_setting const crashdamage{Global.crash_damage, true};
+		pair.run(1.0);
+		CHECK_FALSE(pair.coupled());
+		CHECK((coupler_damaged(running) || coupler_damaged(lying)));
+	}
+	SUBCASE("without it, the coupling holds: the wagon running past is held back, the gap stays within the draw gear") {
+		flag_setting const crashdamage{Global.crash_damage, false};
+		auto pulled{false};
+		auto widest{0.0};
+		for (int i = 0; i < 300; ++i) {
+			pair.step();
+			pulled = pulled || running->Couplers[VehicleEnd::front].CForce != 0.0;
+			widest = std::max(widest, gap());
+		}
+		CHECK(pulled);
+		CHECK(pair.coupled());
+		// it ran 25 m on past the other one, the coupling carrying nothing
+		CHECK(widest < 0.5);
+		CHECK(running.speed() == doctest::Approx(lying.speed()).epsilon(0.2));
+	}
+}
+
 TEST_CASE("coupler physics: buffers hit at a walking pace give back less than they took") {
 	flag_setting const physics{Global.coupler_physics, true};
 	flag_setting const everywhere{Global.coupler_physics_all, true};
@@ -343,7 +401,7 @@ TEST_CASE("coupler physics: buffers hit at a walking pace give back less than th
 	auto moving{vehicle{definition::load("wagon"), 5.0, "moving"}};
 	// barely moving, so that its brakes are released
 	auto standing{vehicle{definition::load("wagon"), 0.1, "standing"}};
-	test::pair pair{moving, end::front, standing, end::rear, 0.3};
+	test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 0.3};
 	moving.hold_brake_pipe(5.0);
 	standing.hold_brake_pipe(5.0);
 
@@ -352,7 +410,7 @@ TEST_CASE("coupler physics: buffers hit at a walking pace give back less than th
 	for (int i = 0; i < 500; ++i) {
 		pair.step();
 		touched = touched || pair.gap() < 0.0;
-		solid = solid || moving->Couplers[end::front].physics_state.stop != 0;
+		solid = solid || moving->Couplers[VehicleEnd::front].physics_state.stop != 0;
 		if (touched && pair.gap() > 0.3) {
 			break; // parted
 		}
@@ -373,12 +431,13 @@ TEST_CASE("coupler physics: buffers hit at a walking pace give back less than th
 }
 
 TEST_CASE("coupler physics: coupled vehicles at rest stay at rest") {
+	using enum VehicleEnd;
 	flag_setting const physics{Global.coupler_physics, true};
 	flag_setting const everywhere{Global.coupler_physics_all, true};
 	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};
 	auto second{vehicle{definition::load("wagon"), 0.0, "second"}};
-	join(first, end::rear, second, end::front);
-	test::pair pair{first, end::rear, second, end::front, 0.0};
+	join(first, rear, second, front);
+	test::pair pair{first, rear, second, front, 0.0};
 
 	pair.run(5.0);
 	CHECK(std::abs(first.speed()) < 0.01);
@@ -391,8 +450,8 @@ TEST_CASE("coupler physics: a jerk on a coupling with play breaks it, the brake 
 	flag_setting const everywhere{Global.coupler_physics_all, true};
 	auto front{loose_wagon(0.05, 20.0, "front")};
 	auto rear{loose_wagon(0.05, 0.1, "rear")};
-	join(rear, end::front, front, end::rear, coupling::coupler | coupling::brakehose);
-	test::pair pair{rear, end::front, front, end::rear, 0.0};
+	join(rear, VehicleEnd::front, front, VehicleEnd::rear, Coupling::coupler | Coupling::brakeHose);
+	test::pair pair{rear, VehicleEnd::front, front, VehicleEnd::rear, 0.0};
 	front.hold_brake_pipe(5.0);
 	rear.hold_brake_pipe(5.0);
 
@@ -402,8 +461,8 @@ TEST_CASE("coupler physics: a jerk on a coupling with play breaks it, the brake 
 		CHECK_FALSE(pair.coupled());
 		CHECK((coupler_damaged(rear) || coupler_damaged(front)));
 		// both parts of the train brake, their pipe vented through the torn hoses
-		CHECK(rear->AlarmChainFlag);
-		CHECK(front->AlarmChainFlag);
+		CHECK(rear->brakes.alarmChain);
+		CHECK(front->brakes.alarmChain);
 		// the front wagon runs away from the rear one
 		CHECK(front.speed() > rear.speed() + 5.0);
 		CHECK(pair.gap() > 0.3);
@@ -424,83 +483,85 @@ TEST_CASE("coupler physics: a gentle pull on a coupling with play doesn't hurt i
 	flag_setting const crashdamage{Global.crash_damage, true};
 	auto front{loose_wagon(0.05, 3.0, "front")};
 	auto rear{loose_wagon(0.05, 0.1, "rear")};
-	join(rear, end::front, front, end::rear);
-	test::pair pair{rear, end::front, front, end::rear, 0.0};
+	join(rear, VehicleEnd::front, front, VehicleEnd::rear);
+	test::pair pair{rear, VehicleEnd::front, front, VehicleEnd::rear, 0.0};
 	front.hold_brake_pipe(5.0);
 	rear.hold_brake_pipe(5.0);
 
 	pair.run(3.0);
 	CHECK(pair.coupled());
 	CHECK_FALSE(coupler_damaged(rear));
-	CHECK(rear->Couplers[end::front].physics_state.elongation == 0.0);
+	CHECK(rear->Couplers[VehicleEnd::front].physics_state.elongation == 0.0);
 }
 
 TEST_CASE("coupler physics: automatic couplers still catch a wagon rolling into a standing one") {
 	flag_setting const physics{Global.coupler_physics, true};
 	flag_setting const everywhere{Global.coupler_physics_all, true};
 	flag_setting const crashdamage{Global.crash_damage, true};
-	auto automatic{definition::load("wagon").set("BuffCoupl", "CType", "Automatic").set("BuffCoupl", "AutomaticFlag", coupling::coupler | coupling::brakehose)};
+	auto automatic{definition::load("wagon").set("BuffCoupl", "CType", "Automatic").set("BuffCoupl", "AutomaticFlag", Coupling::coupler | Coupling::brakeHose)};
 	auto moving{vehicle{automatic, 5.0, "moving"}};
 	auto standing{vehicle{automatic, 0.0, "standing"}};
-	test::pair pair{moving, end::front, standing, end::rear, 1.0};
+	test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 1.0};
 
 	pair.run(3.0);
 	REQUIRE(pair.coupled());
 	pair.run(2.0);
 	CHECK(moving.speed() == doctest::Approx(standing.speed()).epsilon(0.1));
-	CHECK_FALSE(TestFlag(moving->DamageFlag, dtrain_out));
+	CHECK_FALSE(moving->DamageFlag.HasAll(VehicleDamage::derailed));
 }
 
 TEST_CASE("couplers: a broken coupling of vehicles facing each other uncouples the ends coupled") {
+	using enum VehicleEnd;
 	// it used to uncouple the far end of the other vehicle, presuming the vehicles faced the same way
 	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};
 	auto second{vehicle{definition::load("wagon"), 0.0, "second"}};
 	auto third{vehicle{definition::load("wagon"), 0.0, "third"}};
-	join(first, end::front, second, end::front);
-	join(second, end::rear, third, end::front);
+	join(first, front, second, front);
+	join(second, rear, third, front);
 
-	first->damage_coupler(end::front);
-	CHECK(first->Couplers[end::front].CouplingFlag == coupling::faux);
-	CHECK(second->Couplers[end::front].CouplingFlag == coupling::faux);
+	first->damage_coupler(front);
+	CHECK(first->Couplers[front].CouplingFlag == Coupling::none);
+	CHECK(second->Couplers[front].CouplingFlag == Coupling::none);
 	// the other coupling of the second vehicle stays
-	CHECK(second->Couplers[end::rear].CouplingFlag == coupling::coupler);
+	CHECK(second->Couplers[rear].CouplingFlag == Coupling::coupler);
 }
 
 TEST_CASE("couplers: a broken coupler is repaired alone, with the one of the vehicle it was coupled with") {
+	using enum VehicleEnd;
 	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};
 	auto second{vehicle{definition::load("wagon"), 0.0, "second"}};
 	auto third{vehicle{definition::load("wagon"), 0.0, "third"}};
-	join(first, end::rear, second, end::front, coupling::coupler | coupling::brakehose);
-	join(second, end::rear, third, end::front, coupling::coupler | coupling::brakehose);
+	join(first, rear, second, front, Coupling::coupler | Coupling::brakeHose);
+	join(second, rear, third, front, Coupling::coupler | Coupling::brakeHose);
 
 	// both couplings of the second wagon break
-	second->damage_coupler(end::front);
-	second->damage_coupler(end::rear);
-	REQUIRE(second->Couplers[end::front].broken);
-	REQUIRE(first->Couplers[end::rear].broken);
-	REQUIRE(third->Couplers[end::front].broken);
-	REQUIRE(TestFlag(second->DamageFlag, dtrain_coupling));
+	second->damage_coupler(front);
+	second->damage_coupler(rear);
+	REQUIRE(second->Couplers[front].broken);
+	REQUIRE(first->Couplers[rear].broken);
+	REQUIRE(third->Couplers[front].broken);
+	REQUIRE(second->DamageFlag.HasAll(VehicleDamage::coupling));
 
 	// nothing to repair at the far end of the first wagon
-	CHECK_FALSE(first->repair_coupler(end::front));
+	CHECK_FALSE(first->repair_coupler(front));
 
 	// repaired from the first wagon: the coupling between the first two, the other one stays broken
-	CHECK(first->repair_coupler(end::rear));
-	CHECK_FALSE(first->Couplers[end::rear].broken);
-	CHECK_FALSE(second->Couplers[end::front].broken);
-	CHECK(second->Couplers[end::rear].broken);
-	CHECK(third->Couplers[end::front].broken);
+	CHECK(first->repair_coupler(rear));
+	CHECK_FALSE(first->Couplers[rear].broken);
+	CHECK_FALSE(second->Couplers[front].broken);
+	CHECK(second->Couplers[rear].broken);
+	CHECK(third->Couplers[front].broken);
 	// the second wagon keeps its damage, and its emergency braking, while a coupler of it is broken
-	CHECK(TestFlag(second->DamageFlag, dtrain_coupling));
-	CHECK(second->AlarmChainFlag);
+	CHECK(second->DamageFlag.HasAll(VehicleDamage::coupling));
+	CHECK(second->brakes.alarmChain);
 
-	CHECK(third->repair_coupler(end::front));
-	CHECK_FALSE(second->Couplers[end::rear].broken);
-	CHECK_FALSE(TestFlag(second->DamageFlag, dtrain_coupling));
-	CHECK_FALSE(second->AlarmChainFlag);
+	CHECK(third->repair_coupler(front));
+	CHECK_FALSE(second->Couplers[rear].broken);
+	CHECK_FALSE(second->DamageFlag.HasAll(VehicleDamage::coupling));
+	CHECK_FALSE(second->brakes.alarmChain);
 	// repaired, not coupled: the vehicles are coupled again as usual
-	CHECK(second->Couplers[end::rear].CouplingFlag == coupling::faux);
-	CHECK(second->Attach(end::rear, end::front, &third.mover(), coupling::coupler, true, false));
+	CHECK(second->Couplers[rear].CouplingFlag == Coupling::none);
+	CHECK(second->Attach(rear, front, &third.physics(), Coupling::coupler, true, false));
 }
 
 TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehicle covered take the physical model") {
@@ -508,28 +569,28 @@ TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehic
 	flag_setting const everywhere{Global.coupler_physics_all, false};
 	auto moving{vehicle{definition::load("wagon"), 5.0, "moving"}};
 	auto standing{vehicle{definition::load("wagon"), 0.1, "standing"}};
-	test::pair pair{moving, end::front, standing, end::rear, 0.1};
+	test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 0.1};
 
 	SUBCASE("neither covered: the legacy model") {
 		pair.run(1.0);
-		CHECK_FALSE(moving->coupler_physics_at(end::front));
-		CHECK_FALSE(standing->coupler_physics_at(end::rear));
+		CHECK_FALSE(moving->coupler_physics_at(VehicleEnd::front));
+		CHECK_FALSE(standing->coupler_physics_at(VehicleEnd::rear));
 		// the state of the physical model untouched
-		CHECK(moving->Couplers[end::front].physics_state.gap == 0.0);
+		CHECK(moving->Couplers[VehicleEnd::front].physics_state.gap == 0.0);
 	}
 	SUBCASE("one covered: both compute the pair physically") {
 		// as the player's train closing in on the other one
-		moving->CouplerPhysics = true;
+		moving->SetCouplerPhysics(true);
 		pair.run(1.0);
-		CHECK(moving->coupler_physics_at(end::front));
-		CHECK(standing->coupler_physics_at(end::rear));
-		CHECK(moving->Couplers[end::front].physics_state.gap != 0.0);
-		CHECK(standing->Couplers[end::rear].physics_state.gap == moving->Couplers[end::front].physics_state.gap);
+		CHECK(moving->coupler_physics_at(VehicleEnd::front));
+		CHECK(standing->coupler_physics_at(VehicleEnd::rear));
+		CHECK(moving->Couplers[VehicleEnd::front].physics_state.gap != 0.0);
+		CHECK(standing->Couplers[VehicleEnd::rear].physics_state.gap == moving->Couplers[VehicleEnd::front].physics_state.gap);
 	}
 	SUBCASE("the setting off: the legacy model, covered or not") {
 		flag_setting const off{Global.coupler_physics, false};
-		moving->CouplerPhysics = true;
-		CHECK_FALSE(moving->coupler_physics_at(end::front));
+		moving->SetCouplerPhysics(true);
+		CHECK_FALSE(moving->coupler_physics_at(VehicleEnd::front));
 	}
 }
 
@@ -543,7 +604,7 @@ TEST_CASE("coupler physics: a hit on a braked train runs through it as a wave, w
 		train.add(definition::load("wagon"));
 	}
 	// a wagon rolling at 15 km/h into the rear of the standing train, its brakes applied
-	train.add(definition::load("wagon"), 0, coupling::faux, 15.0, 0.3);
+	train.add(definition::load("wagon"), 0, Coupling::none, 15.0, 0.3);
 
 	std::vector<double> peak(wagons, 0.0);
 	std::vector<double> started(wagons, -1.0);
@@ -560,7 +621,7 @@ TEST_CASE("coupler physics: a hit on a braked train runs through it as a wave, w
 		CAPTURE(i);
 		CAPTURE(peak[i]);
 		REQUIRE(started[i] >= 0.0);
-		CHECK_FALSE(TestFlag(train[i]->DamageFlag, dtrain_out));
+		CHECK_FALSE(train[i]->DamageFlag.HasAll(VehicleDamage::derailed));
 	}
 	// the wagon hit first takes less than the hit, the one at the far end the least
 	CHECK(peak[wagons - 1] < 12.0);

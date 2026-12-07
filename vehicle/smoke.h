@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-class TMoverParameters;
+namespace physics { class Vehicle; }
 
 // the smoke of a vehicle's engine, let out by the smoke sources of its model (rendering/particles.h)
 namespace smoke {
@@ -25,7 +25,8 @@ struct spawn_rate {
 // number of particles the smoke source of a vehicle has to spawn after Timedelta seconds: the steady rate of the
 // source, plus a share which grows with the work of its engine. a vehicle taken off the tracks (Ontracks false: gone through a portal, or waiting in the pool of the road
 // traffic) puffs no more, the particles it already let out fade away as usual
-// an engine the starter turns but which hasn't fired yet (TMoverParameters::dizel_FiringCountdown) lets out no smoke either
-float vehicle_spawn_count(TMoverParameters const &Mover, bool Ontracks, spawn_rate const &Rate, double Timedelta);
+// an engine the starter turns but which hasn't fired yet (physics::Vehicle::diesel.firingCountdown) lets out no smoke either.
+// on a dual-mode vehicle the smoke is its genset's: none unless the genset runs, more the more of its power it gives
+float vehicle_spawn_count(physics::Vehicle const &Physics, bool Ontracks, spawn_rate const &Rate, double Timedelta);
 
 } // namespace smoke

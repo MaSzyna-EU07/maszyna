@@ -20,47 +20,48 @@ void lights_check(vehicle &Car) {
 TEST_CASE("compartment lights: the lights need low voltage power and the switch") {
 	vehicle car{definition::fiz("elf_v1/21we-a")};
 	REQUIRE(car->CompartmentLights.start_type == start_t::manual);
-	car->Power24vIsAvailable = false;
-	car->Power110vIsAvailable = false;
+	car->lowVoltage.Set24vAvailableForTest(false);
+	car->lowVoltage.Set110vAvailableForTest(false);
 
 	car->CompartmentLightsSwitch(true, range_t::local); // switch on, no power
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active);
 
-	car->Power110vIsAvailable = true; // converter on
+	car->lowVoltage.Set110vAvailableForTest(true); // converter on
 	lights_check(car);
 	CHECK(car->CompartmentLights.is_active);
 	CHECK(car->CompartmentLights.intensity == doctest::Approx(1.0));
 
-	car->Power110vIsAvailable = false; // battery only: the lights stay on, dimmed
-	car->Power24vIsAvailable = true;
+	car->lowVoltage.Set110vAvailableForTest(false); // battery only: the lights stay on, dimmed
+	car->lowVoltage.Set24vAvailableForTest(true);
 	lights_check(car);
 	CHECK(car->CompartmentLights.is_active);
 	CHECK(car->CompartmentLights.intensity == doctest::Approx(0.5));
 
-	car->Power24vIsAvailable = false; // no power at all
+	car->lowVoltage.Set24vAvailableForTest(false); // no power at all
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active);
 }
 
 TEST_CASE("compartment lights: the off switch turns the lights off, the on switch back on") {
+	using enum range_t;
 	vehicle car{definition::fiz("elf_v1/21we-a")};
-	car->Power110vIsAvailable = true;
+	car->lowVoltage.Set110vAvailableForTest(true);
 
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active); // manual start: off until switched on
 
 	// push buttons: the on button latches the lights, they stay on once it is released
-	car->CompartmentLightsSwitch(true, range_t::local);
+	car->CompartmentLightsSwitch(true, local);
 	lights_check(car);
-	car->CompartmentLightsSwitch(false, range_t::local);
+	car->CompartmentLightsSwitch(false, local);
 	lights_check(car);
 	CHECK(car->CompartmentLights.is_active);
 
-	car->CompartmentLightsSwitchOff(true, range_t::local);
+	car->CompartmentLightsSwitchOff(true, local);
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active);
-	car->CompartmentLightsSwitchOff(false, range_t::local);
+	car->CompartmentLightsSwitchOff(false, local);
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active); // still off once the off button is released
 }
@@ -68,13 +69,13 @@ TEST_CASE("compartment lights: the off switch turns the lights off, the on switc
 TEST_CASE("compartment lights: lights started automatically come on with the power alone") {
 	vehicle car{definition::fiz("elf_v1/21we-a").set("Cntrl", "CompartmentLightsStart", "Automatic")};
 	REQUIRE(car->CompartmentLights.start_type == start_t::automatic);
-	car->Power24vIsAvailable = false;
-	car->Power110vIsAvailable = false;
+	car->lowVoltage.Set24vAvailableForTest(false);
+	car->lowVoltage.Set110vAvailableForTest(false);
 
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active);
 
-	car->Power110vIsAvailable = true;
+	car->lowVoltage.Set110vAvailableForTest(true);
 	lights_check(car);
 	CHECK(car->CompartmentLights.is_active);
 }

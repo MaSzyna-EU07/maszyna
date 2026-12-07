@@ -28,9 +28,23 @@ void set_delta_override(double v);
 // every frame advances the clocks by this many seconds, whatever the real time; 0 = real time (test mode)
 void set_fixed_step(double v);
 
+// with physics.fixedstep the simulation goes in frames of its own between the frames drawn. while one runs, GetDeltaTime() is its
+// length and GetTime() the time at its end; after it, GetDeltaTime() is the delta of the drawn frame again. the time of the
+// simulation then goes only by these frames, not by the frames drawn
+void set_simulation_frames(bool On);
+void begin_simulation_frame(double Length);
+void end_simulation_frame();
+
 void ResetTimers();
 
+// sets the time of the simulation GetTime() goes on from: the one a loaded simulation snapshot was taken at
+void set_time(double v);
+
 void UpdateTimers(bool pause);
+
+// the real time gone by since UpdateTimers() took the time of the frame, seconds: how long the work of the frame has taken so far.
+// 0 with the fixed step of the test mode, whose frames last as long as said
+double GetSinceUpdate();
 
 class stopwatch {
 
@@ -88,7 +102,7 @@ private:
     float m_accumulator { 0.f };
 };
 
-// what resets TMoverParameters::LastSwitchingTime, which keeps the physics of a vehicle on for 5 s: counted over a second,
+// what resets physics::Vehicle::LastSwitchingTime, which keeps the physics of a vehicle on for 5 s: counted over a second,
 // with the vehicle which did it most often, for the debug panel
 class switching_counter {
 
@@ -98,7 +112,7 @@ public:
         compressor_off,
         mains,
         diesel,
-        // switch_physics( true ) of a vehicle whose physics was off, by TMoverParameters::wake_cause, in its order
+        // switch_physics( true ) of a vehicle whose physics was off, by physics::Vehicle::wake_cause, in its order
         wake,
         wake_mainpipe,
         wake_scndpipe,
@@ -213,12 +227,12 @@ struct subsystem_stopwatches {
         unsigned int largestgroup { 0 };
         unsigned int maingroups { 0 };
         // rail vehicles standing still (below 0.01 km/h) with the physics on, and what keeps it on by the test of
-        // TMoverParameters::ComputeTotalForce(); a vehicle can have several of these
+        // physics::Vehicle::ComputeTotalForce(); a vehicle can have several of these
         struct awake_reasons {
             unsigned int vehicles { 0 };
             unsigned int cab { 0 }; // CabActive
             unsigned int speed { 0 }; // Vel above 0.0001 km/h
-            unsigned int acceleration { 0 }; // AccS above 0.0001 m/s2, and not held by the brakes (TMoverParameters::accelerating())
+            unsigned int acceleration { 0 }; // AccS above 0.0001 m/s2, and not held by the brakes (physics::Vehicle::accelerating())
             unsigned int switching { 0 }; // LastSwitchingTime below 5 s
             unsigned int multipleunit { 0 }; // EZT, DMU
             unsigned int neighbour { 0 }; // a neighbour moving or accelerating

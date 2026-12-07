@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Logs.h"
 #include "vehicle/smoke.h"
+#include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
 
 
 void
@@ -174,7 +176,7 @@ smoke_source::accumulate_spawns( double const Timedelta, bool const Onlydespawn 
 
     if( m_ownertype == owner_type::vehicle ) {
 
-        auto const &mover { *m_owner.vehicle->MoverParameters };
+        auto const &physics { *m_owner.vehicle->physics };
         // NOTE: the smoke keeps the colour of its template, cold engine or not. a grey for a cold engine was once meant
         // here, but the line compared instead of assigning; made an assignment, it set 128 on the 0-1 scale of the
         // emitter colour, so the smoke turned pure white, glowing at night, and never changed back
@@ -183,7 +185,7 @@ smoke_source::accumulate_spawns( double const Timedelta, bool const Onlydespawn 
         m_spawncount = (
             ( true == spawning ) ?
                 smoke::vehicle_spawn_count(
-                    mover, m_owner.vehicle->bEnabled,
+                    physics, m_owner.vehicle->bEnabled,
                     { m_spawncount, m_spawnrate, Global.SmokeFidelity, static_cast<float>( m_max_particles ) },
                     Timedelta ) :
                 0.f );
@@ -308,6 +310,10 @@ smoke_source::location() const {
             auto const rotationy { glm::angleAxis( glm::radians( m_owner.node->Angles().y ), glm::vec3{ 0.f, 1.f, 0.f } ) };
             auto const rotationz { glm::angleAxis( glm::radians( m_owner.node->Angles().z ), glm::vec3{ 0.f, 0.f, 1.f } ) };
             location = rotationy * rotationx * rotationz * glm::vec3{ m_offset };
+            if( m_owner.node->has_basis() ) {
+                // the axes of a scenery put on a curved body
+                location = m_owner.node->basis() * location;
+            }
             location += m_owner.node->location();
             break;
         }
@@ -329,7 +335,8 @@ smoke_source::initialize( smoke_particle &Particle ) {
     Particle.position = location();
 
     if( m_ownertype == owner_type::vehicle ) {
-        float velocityscale, opacityscale;
+        float velocityscale;
+        float opacityscale;
         launch_scales( velocityscale, opacityscale );
         Particle.opacity *= opacityscale;
         Particle.velocity *= velocityscale;
@@ -344,22 +351,7 @@ smoke_source::launch_scales( float &Velocity, float &Opacity ) const {
     Opacity = 1.f;
     if( m_ownertype != owner_type::vehicle ) { return; }
 
-    Opacity = static_cast<float>(m_owner.vehicle->MoverParameters->dizel_fill);
-        if (m_owner.vehicle->MoverParameters->EngineType == TEngineType::DieselElectric)
-        {
-                if (m_owner.vehicle->MoverParameters->dizel_spinup == true)
-                {
-                Velocity = static_cast<float>(0.38*(((m_owner.vehicle->MoverParameters->enrot)/2)*0.5));  // / m_owner.vehicle->MoverParameters->dizel_fill *0.01)) ; 
-                
-                }
-                else 
-                {
-              
-                Velocity = static_cast<float>((((m_owner.vehicle->MoverParameters->enrot)/60)*0.6) * (m_owner.vehicle->MoverParameters->EnginePower *0.03));  // / m_owner.vehicle->MoverParameters->dizel_fill *0.01)) ; 
-                //Particle.velocity *= m_owner.vehicle->GetVelocity();  // / m_owner.vehicle->MoverParameters->dizel_fill *0.01)) ; 
-                }
-
-        }
+    m_owner.vehicle->ExhaustScales( Velocity, Opacity );
 }
 
 // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
@@ -395,8 +387,19 @@ smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, doubl
     Particle.velocity.y = std::max<float>( static_cast<float>(0.25 * ( 2.f - Global.Overcast )), Particle.velocity.y ); // put a cap on deceleration
 	}
     
-    Particle.position += Particle.velocity * static_cast<float>( Timedelta );
-    Particle.position += 0.1f * Particle.age * simulation::Environment.wind() * static_cast<float>( Timedelta );
+    auto const climb { Particle.velocity * static_cast<float>( Timedelta ) };
+    auto const drift { 0.1f * Particle.age * simulation::Environment.wind() * static_cast<float>( Timedelta ) };
+    if( auto const &body { world_geometry::current_body() }; body.curved() ) {
+        // the velocities and the wind are in the local axes of the body (x to the west, y up, z to the north), the position in
+        // the world's
+        auto const toworld { glm::transpose( world_geometry::local_frame( body, Particle.position ) ) };
+        Particle.position += toworld * glm::dvec3 { climb };
+        Particle.position += toworld * glm::dvec3 { drift };
+    }
+    else {
+        Particle.position += climb;
+        Particle.position += drift;
+    }
 //    m_velocitymodifier.update( Particle.velocity, Timedelta );
 
     Particle.age += static_cast<float>(Timedelta);
@@ -428,7 +431,8 @@ smoke_source::update_gpu( double const Timedelta, bool const Onlydespawn ) {
     m_gpu.location = here;
     m_gpu.started = true;
 
-    float velocityscale, opacityscale;
+    float velocityscale;
+    float opacityscale;
     launch_scales( velocityscale, opacityscale );
     for( int limit = value_limit::min; limit <= value_limit::max; ++limit ) {
         m_gpu.inclination[ limit ] = glm::radians( m_emitter.inclination[ limit ] );

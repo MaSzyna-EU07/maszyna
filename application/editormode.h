@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <random>
+
 #include "application/applicationmode.h"
 #include "application/editoruipanels.h"
 #include "input/editormouseinput.h"
@@ -44,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSpeed.hpp"
 #include "editor/editorRoad.hpp"
+#include "editor/editorScatter.hpp"
 #include "editor/editorProfile.hpp"
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorInfra.hpp"
@@ -214,7 +217,29 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// swaps the kilometrage with the one the snapshot keeps
 	void restore_kilometrage(EditorSnapshot &Snapshot);
 	bool m_history_busy{false}; // undo or redo under way
+	std::size_t m_history_changes{0}; // undos, redos and the steps dropped off the full history: with its size, a change of the history is seen by
 	void handle_brush_mouse_hold(int Action, int Button);
+	// the brush of models (editormodebrush.cpp): the press starts a stroke of many, or puts one model; the point on the ground under
+	// the cursor, the height of the ground near a height, a model of the template the brush paints, turned and scaled as it says
+	void brush_press();
+	void end_brush_stroke();
+	void draw_brush_cursor();
+	bool brush_ground(glm::dvec3 &Point);
+	double brush_height(glm::dvec2 const &Point, double Around);
+	// one dab of the stroke of many models, at the cursor on the ground
+	void brush_dab();
+	// the step of the history of the stroke going on, looked up by its serial; Make: made if the stroke has none yet, with its
+	// first model. nullptr: the stroke has no step (yet, or any more)
+	EditorSnapshot *brush_step(bool Make);
+	// the places (x, z) of the models of the scene within Reach of Centre
+	std::vector<glm::dvec2> brush_standing(glm::dvec2 const &Centre, double Reach) const;
+	// the many along a line: a point of it at the cursor, the models put along it, the line and its band drawn on the ground
+	// the brush is the one of many models along a line: the keys of the line (Enter, Backspace, Esc) are its
+	bool brush_on_line() const;
+	void brush_line_point();
+	void brush_line_finish();
+	void draw_brush_line(glm::dvec3 const *Cursor);
+	TAnimModel *place_brush_model(glm::dvec3 const &At, float Scale = 1.0f);
 	void apply_rotation_for_new_node(scene::basic_node *node, int rotation_mode, float fixed_rotation_value);
 	// members
 	state_backup m_statebackup; // helper, cached variables to be restored on mode exit
@@ -243,8 +268,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::pair<TAnimModel *, int>> m_retired; // models replaced after changes of includes, with the frames left until they're destroyed
 	bool m_takesnapshot{true}; // helper, hints whether snapshot of selected node(s) should be taken before modification
 	bool m_dragging = false;
-	glm::dvec3 oldPos; // world position of the last brush placement
-	bool m_brush_has_last{false}; // false at the start of a brush stroke, so the first placement ignores spacing
+	glm::dvec3 oldPos; // world position of the last dab of the brush
+	bool m_brush_has_last{false}; // false at the start of a brush stroke, so the first dab ignores the step
+	bool m_brush_stroke{false}; // a stroke of the brush of many models is on
+	std::uint64_t m_brush_step{0}; // the serial of the step of the history the stroke puts its models into, 0 before its first model
+	scatter::stroke m_brush_done; // what the stroke has done so far: the places of its models and the circles of its dabs
+	std::vector<glm::dvec3> m_brush_line; // the points of the line the brush of many puts models along, in the order clicked
+	std::mt19937 m_brush_random{std::random_device{}()}; // NOSONAR(cpp:S2245) where the brush puts models, not security
 	bool m_draw_cursor{false}; // the cursor drawn into the picture (View menu), on only while the editor is
 	bool mouseHold{false};
 	float kMaxPlacementDistance = 200.0f;
@@ -505,6 +535,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool offered{false}; // the terrain was offered to the scenery begun without it
 		bool prompt{false}; // the offer is shown
 		bool moving{false}; // the place being picked again
+		bool chosen{false}; // a place was clicked on the map or typed in this panel, not just the old one shown
 		char place[96]{}; // typed: degrees or PUWG 1992
 		int shown{-1}; // the frame the terrain panel showed how far the work got
 	};
@@ -708,8 +739,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool pick_terrain_target();
 	bool terrain_clicking() const
 	{
-		return m_terrain_tool == terrain_tool::chunks || m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::water || m_terrain_tool == terrain_tool::fill ||
-		       m_terrain_tool == terrain_tool::fields;
+		using enum terrain_tool;
+		return m_terrain_tool == chunks || m_terrain_tool == spacing || m_terrain_tool == water || m_terrain_tool == fill ||
+		       m_terrain_tool == fields;
 	}
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();
@@ -948,6 +980,20 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool restart_editor(std::string const &Scenery);
 	bool m_openscenery_asked{false};
 	bool m_opened_at_track{false};
+	// the tracks whose names have letters outside of ASCII, listed once the scenery is opened for editing and in a window of their
+	// own: nothing is renamed, the names the scenery has go on working as they did; the editor gives no new name outside of ASCII
+	struct track_name_entry
+	{
+		std::string name; // as it reads (UTF-8)
+		std::string ascii; // the name without the letters outside of ASCII
+		bool clash{false}; // another path has that name already, or another name gives the same
+		bool include{false}; // given by a parameter of an include, which names more than the track with it
+		bool written{true}; // in a file the editor writes
+	};
+	std::vector<track_name_entry> m_track_names;
+	bool m_track_names_open{false};
+	void check_track_names(bool Report);
+	void render_track_names_window();
 	bool m_turntable_included{false};
 	bool turntable_controls(std::vector<std::string> &Rootstatements);
 	bool m_nose_included{false};
@@ -998,6 +1044,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec2 m_georeference_origin{0.0}; // northing, easting
 	std::string m_georeference_line;
 	void read_georeference();
+	void read_georeference(std::vector<std::filesystem::path> &Files, std::size_t Index);
 	void draw_orthophoto();
 	void draw_ortho_compass() const;
 	// picks up the stored settings and the origin of the current scenery, and the offset of the terrain model the scenery has
@@ -3666,6 +3713,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float lift_mouse{0.0f}; // where on the screen the drag began, pixels down
 		double lift_scale{0.0}; // metres for a pixel at the point picked
 		std::vector<double> lift_from; // the heights of the selected points when the drag began
+		// the profile of a road evened out: the steepest grade, the smallest radii of the vertical curves over a hilltop and in a dip
+		float maxgrade{6.0f}; // %
+		float crest{1500.0f}; // m
+		float sag{800.0f}; // m
 		bool ring{false}; // the build tool makes roundabouts
 		float ringradius{15.f}; // of the middle of the road going around
 		std::string island{"none"}; // what the middle of a roundabout is covered with
@@ -3710,6 +3761,54 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_lift_start();
 	void road_lift_finish();
 	double road_lift_offset() const;
+	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
+	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
+	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)
+	struct road_profile_view
+	{
+		bool open{false};
+		road_node *road{nullptr}; // the profile shown is of the road this piece belongs to
+		// the id of that piece: another road made at the address of one which is gone (another scenery loaded) isn't taken for it
+		UID road_id{};
+		void follow(road_node *Road);
+		std::vector<float> runs; // m from the start of the road, seen from above
+		std::vector<float> heights; // of the road
+		std::vector<float> ground_runs; // where the ground was looked up
+		std::vector<float> ground; // under it, NaN where there's none
+		std::vector<float> node_runs;
+		std::vector<float> node_heights;
+		std::vector<glm::dvec3> node_positions;
+		std::vector<char> selected; // of the nodes
+		std::vector<glm::dvec3> synced; // the points of the road tool as they were last matched to the nodes
+		std::size_t history{0}; // length of the undo history the profile was read at
+		std::size_t history_changes{0}; // and m_history_changes then
+		int exaggeration{4}; // index of the stretch of the heights: fit, 1, 2, 5, 10, 20, 50
+		bool dragging{false}; // nodes dragged up or down in the graph
+		float drag_mouse{0.0f};
+		float drag_scale{0.0f}; // metres for a pixel of the graph
+		bool boxing{false}; // a stretch being boxed in the graph
+		ImVec2 box_from{0.0f, 0.0f};
+		int op{0}; // 0 level, 1 one grade, 2 a vertical curve, 3 over the ground, 4 up or down by, 5 evened out
+		float level{0.0f}; // m
+		float grade{2.0f}; // %
+		bool grade_ends{true}; // the grade from the first selected node to the last, not the one typed in
+		float radius{2000.0f}; // m, of the vertical curve
+		float offset{0.3f}; // m over the ground
+		float shift{-0.5f}; // m up or down
+		int road_class{2};
+	};
+	road_profile_view m_road_profile;
+	void road_profile_window_open();
+	void road_profile_window_toggle();
+	void road_profile_sample();
+	void road_profile_select_points();
+	// the heights and the grades of the nodes of the road written into its pieces, as one step of the history
+	bool road_profile_commit(road_node *Road, std::vector<double> const &Heights, std::vector<double> const &Grades);
+	// the whole road evened out by the grade and the radii set
+	void road_profile_smooth();
+	// what's chosen in the window done to the selected nodes
+	void road_profile_operation();
+	void render_road_profile_window();
 	void road_select(road_node *Road);
 	void junction_select(junction_node *Junction);
 	void road_apply();

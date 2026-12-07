@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "world/worldgeometry.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -210,20 +211,23 @@ double sum( wave_set<Count> const &Waves, glm::dvec3 const &Point ) {
 // displacement at the point for an amplitude of 1, sideways within +-1, up and down within +-1.69
 inline glm::dvec3 field( glm::dvec3 const &Point ) {
 
-    return { sum( x_waves, Point ), sum( up_waves, Point ), sum( z_waves, Point ) };
+    auto const plan { world_geometry::plan_point( Point ) };
+    return { sum( x_waves, plan ), sum( up_waves, plan ), sum( z_waves, plan ) };
 }
 
 // how much lower the rail towards Across lies by settling apart, for an amplitude of 1. A tilt of the plan, so tracks laid towards each
 // other meet at one cant. Follows the middle of a path, so plain tracks only
 inline double level( glm::dvec3 const &Point, glm::dvec3 const &Across ) {
 
-    return cross_share * ( Across.x * sum( tilt_x_waves, Point ) + Across.z * sum( tilt_z_waves, Point ) );
+    auto const plan { world_geometry::plan_point( Point ) };
+    return cross_share * ( Across.x * sum( tilt_x_waves, plan ) + Across.z * sum( tilt_z_waves, plan ) );
 }
 
 // roll made by the field for an amplitude of 1; positive lowers the rail towards Across, as the roll of a path
 inline double roll( glm::dvec3 const &Point, glm::dvec3 const &Across, double const Gauge ) {
 
-    return ( sum( up_waves, Point - Across * ( 0.5 * Gauge ) ) - sum( up_waves, Point + Across * ( 0.5 * Gauge ) ) ) / Gauge;
+    return ( sum( up_waves, world_geometry::plan_point( Point - Across * ( 0.5 * Gauge ) ) )
+           - sum( up_waves, world_geometry::plan_point( Point + Across * ( 0.5 * Gauge ) ) ) ) / Gauge;
 }
 
 // value at a distance along a track: Full inside, exactly Atstart and Atend at its ends where it meets the neighbours

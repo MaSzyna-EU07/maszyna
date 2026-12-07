@@ -26,6 +26,84 @@ float constexpr default_repeat{8.f};
 // array textures: diffuse, normal maps, specular/gloss maps
 std::array<int, 3> constexpr array_sizes{1024, 512, 256};
 
+// the texels of one of the two textures of the weights, four layers to a texture: the weights of the layers painted (samples
+// of them for each layer in turn), or the first layer alone all over
+void fillWeightTexels(std::vector<std::uint8_t> &texels, std::size_t const texture, std::size_t const count, bool const painted, std::uint8_t const *weights, std::size_t const samples)
+{
+	std::fill(texels.begin(), texels.end(), 0);
+	for (std::size_t channel = 0; channel < 4; ++channel)
+	{
+		auto const layer{texture * 4 + channel};
+		if (layer >= count)
+			break;
+		if (false == painted)
+		{
+			if (layer == 0)
+				texels[channel] = 255;
+			continue;
+		}
+		auto const *source{weights + layer * samples};
+		for (std::size_t i = 0; i < samples; ++i)
+			texels[i * 4 + channel] = source[i];
+	}
+}
+
+// the program of the chunks with holes; left as it was when it can't be used
+void fetchHolesProgram(std::shared_ptr<gfx::shader_program> &program)
+{
+	try
+	{
+		program = GfxRenderer->Fetch_Shader("terrain_holes");
+	}
+	catch (gfx::shader_exception const &e)
+	{
+		ErrorLog("heightmap terrain: can't use the shader of the holes: " + std::string(e.what()));
+	}
+}
+
+// the unit the shader of the material takes the texture of the name at, -1 when it doesn't take it; the fallback for a
+// material without a shader
+int textureSlot(opengl_material const &material, char const *name, int const fallback)
+{
+	if (material.shader)
+	{
+		if (auto const lookup{material.shader->texture_conf.find(name)}; lookup != material.shader->texture_conf.end())
+			return static_cast<int>(lookup->second.id);
+		return -1;
+	}
+	return fallback;
+}
+
+// what became of a texture of a layer which wasn't ready to be copied
+enum class TextureState
+{
+	ready, // it can be copied
+	missing, // the layer goes without it
+	awaited // it may be there in another frame
+};
+
+// reads and makes a texture which isn't ready; attempts: the frames the layer has waited for its textures
+TextureState prepareTexture(texture_source &texture, int &attempts)
+{
+	// a texture which is on the card already may have dropped its data after the upload (create() would refuse it then),
+	// one released by the sweep or never read has to be read first
+	if (texture.data_state == resource_state::none)
+	{
+		texture.reload_on_use = false;
+		texture.load();
+	}
+	if (texture.data_state == resource_state::failed)
+		return TextureState::missing;
+	if (false == texture.create())
+	{
+		if (++attempts < copy_attempts)
+			return TextureState::awaited;
+		WriteLog("heightmap terrain: texture \"" + texture.name + "\" isn't ready, the terrain goes without it");
+		return TextureState::missing; // waited long enough, the layer goes without it
+	}
+	return TextureState::ready;
+}
+
 } // namespace
 
 bool terrain_materials::init()
@@ -82,8 +160,8 @@ void terrain_materials::read_material(layer &Layer)
 {
 	auto const &material{m_materials.material(Layer.material)};
 	Layer.repeat = (Layer.size > 0.f ? Layer.size : (material.size.x > 0.f ? material.size.x : default_repeat));
-	Layer.normalmap = (material.shader && material.shader->texture_conf.count("normalmap") > 0);
-	Layer.specgloss = (material.shader && material.shader->texture_conf.count("specgloss") > 0);
+	Layer.normalmap = (material.shader && material.shader->texture_conf.contains("normalmap"));
+	Layer.specgloss = (material.shader && material.shader->texture_conf.contains("specgloss"));
 	Layer.reflection = (std::isfinite(material.params[1].z) ? material.params[1].z : 0.f);
 }
 
@@ -105,7 +183,7 @@ int terrain_materials::layer_index(gfx::terrain_layer const &Layer)
 	{
 		// more room: the arrays are made anew, and every layer copied again
 		auto const capacity{m_capacity * 2};
-		for (auto &array : m_arrays)
+		for (auto const &array : m_arrays)
 			gpu_storage(array, capacity, true);
 		m_capacity = capacity;
 		for (auto &existing : m_layers)
@@ -195,22 +273,7 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 	std::vector<std::uint8_t> texels(samples * 4);
 	for (std::size_t texture = 0; texture < 2; ++texture)
 	{
-		std::fill(texels.begin(), texels.end(), 0);
-		for (std::size_t channel = 0; channel < 4; ++channel)
-		{
-			auto const layer{texture * 4 + channel};
-			if (layer >= count)
-				break;
-			if (false == painted)
-			{
-				if (layer == 0)
-					texels[channel] = 255;
-				continue;
-			}
-			auto const *source{Weights + layer * samples};
-			for (std::size_t i = 0; i < samples; ++i)
-				texels[i * 4 + channel] = source[i];
-		}
+		fillWeightTexels(texels, texture, count, painted, Weights, samples);
 		gpu_weights(entry.weights[texture], side, texels.data());
 	}
 	entry.count = count;
@@ -230,16 +293,7 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 	auto &material{m_materials.material(entry.material)};
 	material.params[2] = glm::vec4(Placement.x, Placement.y, 1.f / std::max(1.f, Placement.z), static_cast<float>(side - 1));
 	if (m_holesprogram == nullptr && cut)
-	{
-		try
-		{
-			m_holesprogram = GfxRenderer->Fetch_Shader("terrain_holes");
-		}
-		catch (gfx::shader_exception const &e)
-		{
-			ErrorLog("heightmap terrain: can't use the shader of the holes: " + std::string(e.what()));
-		}
-	}
+		fetchHolesProgram(m_holesprogram);
 	// the program of the holes discards fragments, which the depth prepass of the plain one never does
 	material.shader = (cut && m_holesprogram != nullptr) ? m_holesprogram : m_program;
 	return entry.material;
@@ -273,8 +327,7 @@ void terrain_materials::on_environment_change()
 	bool changed{false};
 	for (auto &layer : m_layers)
 	{
-		auto const &material{m_materials.material(layer.material)};
-		if (false == (material.update_on_season_change || material.update_on_weather_change))
+		if (auto const &material{m_materials.material(layer.material)}; false == (material.update_on_season_change || material.update_on_weather_change))
 			continue;
 		// the reloaded material can have other textures, other maps and another size
 		read_material(layer);
@@ -303,17 +356,7 @@ void terrain_materials::release(material_handle const Material)
 bool terrain_materials::copy_layer(layer &Layer)
 {
 	auto const &material{m_materials.material(Layer.material)};
-	auto const slot = [&](char const *Name, int const Fallback) {
-		if (material.shader)
-		{
-			auto const lookup{material.shader->texture_conf.find(Name)};
-			if (lookup != material.shader->texture_conf.end())
-				return static_cast<int>(lookup->second.id);
-			return -1;
-		}
-		return Fallback;
-	};
-	std::array<int, 3> const slots{slot("diffuse", 0), Layer.normalmap ? slot("normalmap", 1) : -1, Layer.specgloss ? slot("specgloss", 2) : -1};
+	std::array<int, 3> const slots{textureSlot(material, "diffuse", 0), Layer.normalmap ? textureSlot(material, "normalmap", 1) : -1, Layer.specgloss ? textureSlot(material, "specgloss", 2) : -1};
 	// all maps of the layer have to be ready, so they go together
 	std::array<texture_source *, 3> sources{};
 	for (std::size_t i = 0; i < slots.size(); ++i)
@@ -323,22 +366,11 @@ bool terrain_materials::copy_layer(layer &Layer)
 		auto &texture{m_textures.mark_as_used(material.textures[slots[i]])};
 		if (false == texture.is_ready)
 		{
-			// a texture which is on the card already may have dropped its data after the upload (create() would refuse it then),
-			// one released by the sweep or never read has to be read first
-			if (texture.data_state == resource_state::none)
-			{
-				texture.reload_on_use = false;
-				texture.load();
-			}
-			if (texture.data_state == resource_state::failed)
+			auto const state{prepareTexture(texture, Layer.attempts)};
+			if (state == TextureState::awaited)
+				return false;
+			if (state == TextureState::missing)
 				continue;
-			if (false == texture.create())
-			{
-				if (++Layer.attempts < copy_attempts)
-					return false;
-				WriteLog("heightmap terrain: texture \"" + texture.name + "\" isn't ready, the terrain goes without it");
-				continue; // waited long enough, the layer goes without it
-			}
 		}
 		sources[i] = &texture;
 	}

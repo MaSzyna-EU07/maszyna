@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
+#include "utilities/detachedcache.h"
 
 #include <limits>
 #include <map>
@@ -113,6 +114,9 @@ struct catenary_editor
 		std::map<std::size_t, catenary_spot> spots; // where the suspensions are by the track, by their numbers
 		std::vector<catenary_change> undo;
 		int group{0};
+		// the undo group a control of the panel opened: its next changes join it only while nothing else came between
+		int slider_group{0};
+		int slider{0}; // ... which control: 1 the settings of the pole, 2 of the chain, 3 the heights of a gantry, 4 its turn
 		catenary::cantilever_result probe;
 		bool probed{false};
 		bool probe_good{false};
@@ -209,10 +213,20 @@ struct catenary_editor
 	// the settings of the panel which make a cantilever, kept while one pole is composed with its own
 	struct panel_settings
 	{
-		int pole{0}, execution{1}, catalog_card{0}, bend{0};
-		bool swinging{true}, insulators25{false}, toward{true};
-		std::string catalog_kind, catalog_group, catalog_family;
-		float stagger{0.30f}, height{5.60f}, system_height{0.0f}, clearance{2.50f};
+		int pole{0};
+		int execution{1};
+		int catalog_card{0};
+		int bend{0};
+		bool swinging{true};
+		bool insulators25{false};
+		bool toward{true};
+		std::string catalog_kind;
+		std::string catalog_group;
+		std::string catalog_family;
+		float stagger{0.30f};
+		float height{5.60f};
+		float system_height{0.0f};
+		float clearance{2.50f};
 	};
 	panel_settings panel_save() const;
 	void panel_restore(panel_settings const &Settings);
@@ -239,11 +253,14 @@ struct catenary_editor
 	{
 		std::size_t signature{0};
 		double length{0.0};
-		double shortest{0.0}, longest{0.0};
+		double shortest{0.0};
+		double longest{0.0};
 		std::vector<chain_issue> issues;
 		std::vector<std::pair<std::size_t, double>> staggers; // the stagger at each pole, + towards its pole
 	};
-	mutable std::map<std::size_t, chain_report> m_chain_reports;
+	// catenary_chain_report() fills the reports through a const editor (the overlay asks for them); only the thread of the user
+	// interface gets to them
+	detached_cache<std::map<std::size_t, chain_report>> m_chain_reports;
 	chain_report const &catenary_chain_report(std::size_t const Chain) const;
 	void render_catenary_zigzag_ui();
 	void render_catenary_chain_report(std::size_t const Chain);
@@ -256,9 +273,14 @@ struct catenary_editor
 		std::string pole;
 		bool error{false};
 	};
-	mutable std::vector<std::pair<TTrack const *, int>> m_switch_paths; // the paths of switches, gathered again when the number of tracks changes
-	mutable std::size_t m_switch_tracks{static_cast<std::size_t>(-1)};
-	mutable std::map<std::size_t, switch_check> m_switch_checks;
+	struct SwitchCache
+	{
+		std::vector<std::pair<TTrack const *, int>> paths; // the paths of switches, gathered again when the number of tracks changes
+		std::size_t tracks{static_cast<std::size_t>(-1)};
+		std::map<std::size_t, switch_check> checks;
+	};
+	// catenary_switch_error() fills it through a const editor; only the thread of the user interface gets to it
+	detached_cache<SwitchCache> switchCache;
 	// superelevation of the track at the spot (radians, unsigned) and the horizontal shift of the axis of a leaning
 	// pantograph at Height above the rail heads, towards the inside of the bend (table 23-0007, curve with superelevation)
 	static double catenary_cant(catenary_spot const &Spot);
@@ -301,7 +323,9 @@ struct catenary_editor
 	{
 		int chain{-1};
 		std::size_t after{0}; // the new pole goes after this position of the chain
-		std::size_t from{0}, to{0}; // the suspensions at both ends of the span
+		// the suspensions at both ends of the span
+		std::size_t from{0};
+		std::size_t to{0};
 	};
 	bool catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const;
 	// the next pole placed starts a new chain

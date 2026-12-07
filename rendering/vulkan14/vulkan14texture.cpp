@@ -16,17 +16,23 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
 #include <cstring>
 #include <exception>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace vk14
 {
 
 namespace
 {
+
+// the use the memory of the images of the textures counts to: they are named after their files
+constexpr std::string_view textureMemoryUse{"textures"};
 
 // the data a texture is made of, for the alpha test of the shadow maps
 struct alpha_source
@@ -61,6 +67,7 @@ bool texels_pass_alpha_test(texture_format const &Format, alpha_source const &So
 		return false;
 	}
 	std::span const data{Source.data, static_cast<std::size_t>(Source.size)};
+	using enum gfx::alpha_layout;
 	switch (Format.format)
 	{
 	case VK_FORMAT_BC1_RGBA_SRGB_BLOCK:
@@ -104,6 +111,51 @@ struct job_ticket
 	std::atomic<bool> taken{false};
 };
 
+// the sampler of a texture of the scene by the traits of its file: s clamps u, t clamps v, each on its own (opengl_texture sets
+// GL_TEXTURE_WRAP_S and GL_TEXTURE_WRAP_T apart). a forest wall with the t trait repeats along its length
+VkSampler scene_sampler(samplers const &Samplers, std::string_view const Traits)
+{
+	auto const clamps{Traits.find('s') != std::string_view::npos};
+	auto const clampt{Traits.find('t') != std::string_view::npos};
+	if (clamps && clampt)
+	{
+		return Samplers.clamp_aniso;
+	}
+	if (clamps)
+	{
+		return Samplers.clamp_s_aniso;
+	}
+	if (clampt)
+	{
+		return Samplers.clamp_t_aniso;
+	}
+	return Samplers.repeat_aniso;
+}
+
+// the image of a texture. one to be filled by the host (HostCopy) which can't be made is tried again to be filled through a staging
+// buffer, HostCopy cleared. only when that one can be made is it the host transfer the driver can't do, and the next images of the
+// format are filled through staging buffers too; when it can't either, it's something else (the memory ran out) and the format keeps
+// the host copy
+bool createTextureImage(image &Target, allocator const &Memory, uploader &Uploads, image_desc &Desc, std::string const &Name, bool &HostCopy)
+{
+	if (Target.create(Memory, Desc, Name, textureMemoryUse))
+	{
+		return true;
+	}
+	if (false == HostCopy)
+	{
+		return false;
+	}
+	Desc.usage &= ~VkImageUsageFlags{VK_IMAGE_USAGE_HOST_TRANSFER_BIT};
+	if (false == Target.create(Memory, Desc, Name, textureMemoryUse))
+	{
+		return false;
+	}
+	HostCopy = false;
+	Uploads.RefuseHostCopy(Desc.format);
+	return true;
+}
+
 } // namespace
 
 // uploader
@@ -117,7 +169,7 @@ void uploader::init(allocator const &Allocator, deletion_queue &Deletions, VkPhy
 
 void uploader::reset()
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_allocator = nullptr;
 	m_deletions = nullptr;
 	m_physical = VK_NULL_HANDLE;
@@ -134,7 +186,7 @@ void uploader::reset()
 
 bool uploader::can_blit(VkFormat Format) const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const lookup{m_blittable.find(Format)};
 	if (lookup != m_blittable.end())
 	{
@@ -148,17 +200,53 @@ bool uploader::can_blit(VkFormat Format) const
 	return result;
 }
 
-bool uploader::can_host_copy(VkFormat Format) const
+bool uploader::can_host_copy(VkFormat Format, VkExtent3D const &Extent, std::uint32_t const Mips) const
 {
 	if (false == m_hostcopy)
 	{
 		return false;
 	}
-	std::lock_guard<std::mutex> lock(m_mutex);
-	auto const lookup{m_hostcopyable.find(Format)};
-	if (lookup != m_hostcopyable.end())
+	auto const limits{hostCopyLimits(Format)};
+	return limits.usable && (Extent.width <= limits.maxExtent.width) && (Extent.height <= limits.maxExtent.height) && (Extent.depth <= limits.maxExtent.depth) &&
+	       (Mips <= limits.maxMips);
+}
+
+void uploader::RefuseHostCopy(VkFormat Format)
+{
+	auto refused{false};
 	{
-		return lookup->second;
+		std::scoped_lock lock(m_mutex);
+		auto &limits{m_hostcopyable[Format]};
+		refused = limits.usable;
+		limits.usable = false;
+	}
+	if (refused)
+	{
+		log_warning(std::format("the textures of format {} are filled through staging buffers: the driver can't make their images to be filled by the host, although it says it can (the error above, recovered from)", static_cast<int>(Format)));
+	}
+}
+
+uploader::HostCopyLimits uploader::hostCopyLimits(VkFormat Format) const
+{
+	{
+		std::scoped_lock lock(m_mutex);
+		if (auto const lookup{m_hostcopyable.find(Format)}; lookup != m_hostcopyable.end())
+		{
+			return lookup->second;
+		}
+	}
+	// asked outside of the lock (the allocator makes a trial image); two threads asking at once find the same, the first one kept
+	auto const limits{probeHostCopy(Format)};
+	std::scoped_lock lock(m_mutex);
+	return m_hostcopyable.try_emplace(Format, limits).first->second;
+}
+
+uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
+{
+	HostCopyLimits limits;
+	if (m_allocator == nullptr)
+	{
+		return limits;
 	}
 	// the format filled by the host, and an image which can be is as fast for the gpu as one which can't
 	VkFormatProperties3 properties3{};
@@ -167,29 +255,72 @@ bool uploader::can_host_copy(VkFormat Format) const
 	properties.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2;
 	properties.pNext = &properties3;
 	vkGetPhysicalDeviceFormatProperties2(m_physical, Format, &properties);
-	auto result{(properties3.optimalTilingFeatures & VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT) != 0};
-	if (result)
+	if ((properties3.optimalTilingFeatures & VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT) == 0)
 	{
-		VkHostImageCopyDevicePerformanceQuery performance{};
-		performance.sType = VK_STRUCTURE_TYPE_HOST_IMAGE_COPY_DEVICE_PERFORMANCE_QUERY;
-		VkImageFormatProperties2 imageproperties{};
-		imageproperties.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2;
-		imageproperties.pNext = &performance;
-		VkPhysicalDeviceImageFormatInfo2 info{};
-		info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2;
-		info.format = Format;
-		info.type = VK_IMAGE_TYPE_2D;
-		info.tiling = VK_IMAGE_TILING_OPTIMAL;
-		info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_HOST_TRANSFER_BIT;
-		result = (vkGetPhysicalDeviceImageFormatProperties2(m_physical, &info, &imageproperties) == VK_SUCCESS) && (performance.optimalDeviceAccess == VK_TRUE);
+		return limits;
 	}
-	m_hostcopyable.emplace(Format, result);
-	return result;
+	auto const usage{VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_HOST_TRANSFER_BIT};
+	VkHostImageCopyDevicePerformanceQuery performance{};
+	performance.sType = VK_STRUCTURE_TYPE_HOST_IMAGE_COPY_DEVICE_PERFORMANCE_QUERY;
+	VkImageFormatProperties2 imageproperties{};
+	imageproperties.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2;
+	imageproperties.pNext = &performance;
+	VkPhysicalDeviceImageFormatInfo2 formatinfo{};
+	formatinfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2;
+	formatinfo.format = Format;
+	formatinfo.type = VK_IMAGE_TYPE_2D;
+	formatinfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+	formatinfo.usage = usage;
+	if ((vkGetPhysicalDeviceImageFormatProperties2(m_physical, &formatinfo, &imageproperties) != VK_SUCCESS) || (performance.optimalDeviceAccess != VK_TRUE))
+	{
+		return limits;
+	}
+	auto const &formatlimits{imageproperties.imageFormatProperties};
+	if ((formatlimits.maxExtent.width == 0) || (formatlimits.maxExtent.height == 0) || (formatlimits.maxMipLevels == 0))
+	{
+		return limits;
+	}
+	// the memory: the host transfer usage is among what decides the memory types an image can be in (its size and levels aren't), and
+	// a driver can have none for it although the format allows the usage (a geforce gtx 1050 with the driver 582.28 did). the allocator
+	// makes a trial image of the textures' kind and finds the memory it would go to
+	VkImageCreateInfo imageinfo{};
+	imageinfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+	imageinfo.imageType = VK_IMAGE_TYPE_2D;
+	imageinfo.format = Format;
+	imageinfo.extent = {std::min(64u, formatlimits.maxExtent.width), std::min(64u, formatlimits.maxExtent.height), 1};
+	imageinfo.mipLevels = 1;
+	imageinfo.arrayLayers = 1;
+	imageinfo.samples = VK_SAMPLE_COUNT_1_BIT;
+	imageinfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+	imageinfo.usage = usage;
+	imageinfo.sharingMode = m_allocator->sharing(false, imageinfo.queueFamilyIndexCount, imageinfo.pQueueFamilyIndices);
+	imageinfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	VmaAllocationCreateInfo allocation{};
+	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+	std::uint32_t memorytype{0};
+	if (auto const result{vmaFindMemoryTypeIndexForImageInfo(m_allocator->handle(), &imageinfo, &allocation, &memorytype)}; result != VK_SUCCESS)
+	{
+		log_info(std::format("the textures of format {} are filled through staging buffers: no memory for images filled by the host (vkresult {})", static_cast<int>(Format), static_cast<int>(result)));
+		return limits;
+	}
+	VkMemoryPropertyFlags memoryflags{0};
+	vmaGetMemoryTypeProperties(m_allocator->handle(), memorytype, &memoryflags);
+	if ((memoryflags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0)
+	{
+		// in the memory of the host the gpu would read them slower than the copies of staging buffers
+		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to the memory of the host", static_cast<int>(Format)));
+		return limits;
+	}
+	log_info(std::format("the textures of format {} are filled by the host (memory type {})", static_cast<int>(Format), memorytype));
+	limits.usable = true;
+	limits.maxExtent = formatlimits.maxExtent;
+	limits.maxMips = formatlimits.maxMipLevels;
+	return limits;
 }
 
 void uploader::begin_frame(command_stream *Commands, std::uint64_t Value)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_commands = Commands;
 	m_value = Value;
 	m_recorded = false;
@@ -203,7 +334,7 @@ void uploader::begin_frame(command_stream *Commands, std::uint64_t Value)
 
 bool uploader::end_frame()
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if (m_buffercopies && (m_commands != nullptr))
 	{
 		// the draws of the frame read what was copied
@@ -238,7 +369,7 @@ bool uploader::upload_buffer(std::shared_ptr<buffer> const &Target, void const *
 		upload.parts.emplace_back(0, Size);
 	}
 	upload.staging = std::make_shared<buffer>();
-	if ((false == upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload)) || (upload.staging->mapped() == nullptr))
+	if ((false == upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (upload.staging->mapped() == nullptr))
 	{
 		log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
 		return false;
@@ -246,7 +377,7 @@ bool uploader::upload_buffer(std::shared_ptr<buffer> const &Target, void const *
 	std::memcpy(upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	upload.staging->flush(0, Size);
 	m_uploaded += Size;
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if (m_commands != nullptr)
 	{
 		record(upload);
@@ -275,7 +406,7 @@ bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, Vk
 	Upload.levels = Levels;
 	Upload.mipmaps = Mipmaps;
 	Upload.staging = std::make_shared<buffer>();
-	if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload)) || (Upload.staging->mapped() == nullptr))
+	if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (Upload.staging->mapped() == nullptr))
 	{
 		log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
 		Upload = prepared{};
@@ -298,7 +429,7 @@ void uploader::submit(prepared &&Upload)
 	upload.staging = std::move(Upload.staging);
 	upload.levels = std::move(Upload.levels);
 	upload.mipmaps = Upload.mipmaps;
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if (m_commands != nullptr)
 	{
 		record(upload);
@@ -442,7 +573,7 @@ void uploader::record(job &Job)
 
 std::uint64_t image_table::add(std::shared_ptr<image> const &Image, VkSampler Sampler)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	std::uint64_t id;
 	if (false == m_free.empty())
 	{
@@ -460,7 +591,7 @@ std::uint64_t image_table::add(std::shared_ptr<image> const &Image, VkSampler Sa
 
 void image_table::replace(std::uint64_t Id, std::shared_ptr<image> const &Image, VkSampler Sampler)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if ((Id > 0) && (Id < m_entries.size()))
 	{
 		m_entries[Id] = entry{Image, Sampler};
@@ -469,7 +600,7 @@ void image_table::replace(std::uint64_t Id, std::shared_ptr<image> const &Image,
 
 void image_table::remove(std::uint64_t Id, deletion_queue &Deletions, std::uint64_t Value)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if ((Id == 0) || (Id >= m_entries.size()) || (m_entries[Id].target == nullptr))
 	{
 		return;
@@ -481,7 +612,7 @@ void image_table::remove(std::uint64_t Id, deletion_queue &Deletions, std::uint6
 
 image_table::entry const *image_table::find(std::uint64_t Id) const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if ((Id == 0) || (Id >= m_entries.size()) || (m_entries[Id].target == nullptr))
 	{
 		return nullptr;
@@ -491,17 +622,57 @@ image_table::entry const *image_table::find(std::uint64_t Id) const
 
 void image_table::clear()
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_entries.assign(1, entry{});
 	m_free.clear();
 }
 
 // formats
 
+namespace
+{
+
+// the compressed formats only the ktx2 files give, which hold no alpha: it reads 1 as it does in opengl, so the alpha test of the
+// shadow maps keeps every texel. bc4, bc5 and bc6h have no srgb variants, their values are taken as they are (as in the opengl
+// renderer). nothing for the other formats
+std::optional<texture_format> alphaless_format_of(GLint const Format, bool const Srgb)
+{
+	texture_format result;
+	result.compressed = true;
+	result.components.a = VK_COMPONENT_SWIZZLE_ONE;
+	switch (Format)
+	{
+	case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:
+	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
+		result.format = ((Srgb || (Format == GL_COMPRESSED_SRGB_S3TC_DXT1_EXT)) ? VK_FORMAT_BC1_RGB_SRGB_BLOCK : VK_FORMAT_BC1_RGB_UNORM_BLOCK);
+		result.block_bytes = 8;
+		return result;
+	case GL_COMPRESSED_RED_RGTC1:
+	case GL_COMPRESSED_SIGNED_RED_RGTC1:
+		result.format = (Format == GL_COMPRESSED_RED_RGTC1 ? VK_FORMAT_BC4_UNORM_BLOCK : VK_FORMAT_BC4_SNORM_BLOCK);
+		result.block_bytes = 8;
+		return result;
+	case GL_COMPRESSED_RG_RGTC2:
+	case GL_COMPRESSED_SIGNED_RG_RGTC2:
+		result.format = (Format == GL_COMPRESSED_RG_RGTC2 ? VK_FORMAT_BC5_UNORM_BLOCK : VK_FORMAT_BC5_SNORM_BLOCK);
+		result.block_bytes = 16;
+		return result;
+	case GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT:
+	case GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT:
+		result.format = (Format == GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT ? VK_FORMAT_BC6H_UFLOAT_BLOCK : VK_FORMAT_BC6H_SFLOAT_BLOCK);
+		result.block_bytes = 16;
+		return result;
+	default:
+		return std::nullopt;
+	}
+}
+
+} // namespace
+
 texture_format texture_format_of(GLint Format, GLint Hint)
 {
 	// (etc2 of the ktx files isn't mapped: the desktop gpus don't sample it, and the feature isn't enabled on the device; the
-	// opengl driver decodes it)
+	// opengl driver decodes it. the bc formats of the ktx2 files are: all of them are part of textureCompressionBC)
 	// the material wants srgb colours (the default), or values: the compressed formats keep their alpha either way, as in the
 	// opengl renderer (opengl_texture::mapping)
 	auto const srgb{(Hint == 0) || (Hint == GL_SRGB_ALPHA) || (Hint == GL_SRGB)};
@@ -533,6 +704,15 @@ texture_format texture_format_of(GLint Format, GLint Hint)
 		result.compressed = true;
 		result.block_bytes = 16;
 		return result;
+	default:
+		break;
+	}
+	if (auto const alphaless{alphaless_format_of(Format, srgb)}; alphaless.has_value())
+	{
+		return *alphaless;
+	}
+	switch (Format)
+	{
 	case GL_RGBA:
 	case GL_BGRA:
 	case GL_RGB:
@@ -574,10 +754,10 @@ vulkan14_texture::~vulkan14_texture()
 	wait_job();
 	if (m_resources.pending != nullptr)
 	{
-		std::lock_guard<std::mutex> lock(m_resources.pending->mutex);
+		std::scoped_lock lock(m_resources.pending->mutex);
 		for (auto *list : {&m_resources.pending->textures, &m_resources.pending->made})
 		{
-			list->erase(std::remove(list->begin(), list->end(), this), list->end());
+			std::erase(*list, this);
 		}
 	}
 }
@@ -637,17 +817,18 @@ bool vulkan14_texture::create(bool const Static)
 	}
 	auto const result{make(false)};
 	auto ready{true};
+	using enum make_result;
 	switch (result)
 	{
-	case make_result::none:
+	case none:
 		ready = false;
 		break;
-	case make_result::done:
+	case done:
 		break;
-	case make_result::failed:
+	case failed:
 		is_ready = true;
 		break;
-	case make_result::made:
+	case made:
 		if (type == "make:")
 		{
 			// for generated textures send a request to have the actual content of the texture generated
@@ -719,7 +900,7 @@ bool vulkan14_texture::request_background()
 		}
 		m_madefailed = (result == make_result::failed);
 		m_madeempty = (result == make_result::none);
-		std::lock_guard<std::mutex> lock(m_resources.pending->mutex);
+		std::scoped_lock lock(m_resources.pending->mutex);
 		m_job = job_done;
 		m_resources.pending->made.push_back(this);
 	});
@@ -818,7 +999,8 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 	std::vector<std::uint8_t> expanded;
 	std::uint8_t const *source{data.data()};
 	VkDeviceSize size{data.size()};
-	auto width{data_width}, height{data_height};
+	auto width{data_width};
+	auto height{data_height};
 	if (format.compressed)
 	{
 		VkDeviceSize offset{0};
@@ -883,15 +1065,15 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 	auto const generate{(levels.size() == 1) && (false == format.compressed) && m_resources.uploads->can_blit(format.format)};
 	// the levels the file gives are filled by the host where it can, by a background thread (what the gpu makes goes through the
 	// commands of a frame)
-	auto const hostcopy{Background && (false == generate) && m_resources.uploads->can_host_copy(format.format)};
 	image_desc desc;
 	desc.format = format.format;
 	desc.extent = {data_width, data_height, 1};
 	desc.mips = (generate ? static_cast<std::uint32_t>(std::floor(std::log2(std::max(data_width, data_height)))) + 1 : static_cast<std::uint32_t>(levels.size()));
+	auto hostcopy{Background && (false == generate) && m_resources.uploads->can_host_copy(format.format, desc.extent, desc.mips)};
 	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (generate ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0) | (hostcopy ? VK_IMAGE_USAGE_HOST_TRANSFER_BIT : 0);
 	desc.components = format.components;
 	auto image{std::make_shared<vk14::image>()};
-	if (false == image->create(*m_resources.memory, desc, name))
+	if (false == createTextureImage(*image, *m_resources.memory, *m_resources.uploads, desc, name, hostcopy))
 	{
 		ErrorLog("Bad texture: no gpu image for \"" + name + "\"", logtype::texture);
 		return failed();
@@ -946,9 +1128,8 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 		return failed();
 	}
 
-	// the traits of the file: clamped along s or t
-	auto const clamped{(traits.find('s') != std::string::npos) || (traits.find('t') != std::string::npos)};
-	auto const sampler{clamped ? m_resources.sampling->clamp_aniso : m_resources.sampling->repeat_aniso};
+	// the traits of the file: clamped along s, along t or both, each axis on its own as in the opengl renderer
+	auto const sampler{scene_sampler(*m_resources.sampling, traits)};
 	if (Background)
 	{
 		// the thread of the renderer puts it in the table (publish())
@@ -1018,9 +1199,9 @@ void vulkan14_texture::destroy()
 		// made and not taken over: what was made goes now
 		if (m_resources.pending != nullptr)
 		{
-			std::lock_guard<std::mutex> lock(m_resources.pending->mutex);
+			std::scoped_lock lock(m_resources.pending->mutex);
 			auto &list{m_resources.pending->made};
-			list.erase(std::remove(list.begin(), list.end(), this), list.end());
+			std::erase(list, this);
 		}
 		m_madeimage.reset();
 		m_madeupload = uploader::prepared{};
@@ -1054,13 +1235,13 @@ void vulkan14_texture::update_from_memory(size_t width, size_t height, const uin
 	if (std::this_thread::get_id() != m_resources.thread)
 	{
 		// the renderer takes it over in its frame (apply_pending())
-		std::lock_guard<std::mutex> lock(m_pendingmutex);
+		std::scoped_lock lock(m_pendingmutex);
 		m_pending.assign(raw, raw + width * height * 4);
 		m_pendingwidth = width;
 		m_pendingheight = height;
 		if (m_resources.pending != nullptr)
 		{
-			std::lock_guard<std::mutex> listlock(m_resources.pending->mutex);
+			std::scoped_lock listlock(m_resources.pending->mutex);
 			auto &list{m_resources.pending->textures};
 			if (std::find(list.begin(), list.end(), this) == list.end())
 			{
@@ -1075,9 +1256,10 @@ void vulkan14_texture::update_from_memory(size_t width, size_t height, const uin
 void vulkan14_texture::apply_pending()
 {
 	std::vector<std::uint8_t> pending;
-	std::size_t width{0}, height{0};
+	std::size_t width{0};
+	std::size_t height{0};
 	{
-		std::lock_guard<std::mutex> lock(m_pendingmutex);
+		std::scoped_lock lock(m_pendingmutex);
 		pending.swap(m_pending);
 		width = m_pendingwidth;
 		height = m_pendingheight;
@@ -1118,7 +1300,8 @@ void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler cons
 void vulkan14_texture::upload_rgba(std::uint8_t const *Data, std::size_t Width, std::size_t Height)
 {
 	// as the opengl renderer: srgb rgba with mipmaps, the image made anew when the size changes
-	auto const width{static_cast<std::uint32_t>(Width)}, height{static_cast<std::uint32_t>(Height)};
+	auto const width{static_cast<std::uint32_t>(Width)};
+	auto const height{static_cast<std::uint32_t>(Height)};
 	auto const format{VK_FORMAT_R8G8B8A8_SRGB};
 	auto const generate{m_resources.uploads->can_blit(format)};
 	auto target{m_image};
@@ -1131,7 +1314,7 @@ void vulkan14_texture::upload_rgba(std::uint8_t const *Data, std::size_t Width, 
 		desc.mips = (generate ? static_cast<std::uint32_t>(std::floor(std::log2(std::max(width, height)))) + 1 : 1);
 		desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (generate ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
 		target = std::make_shared<vk14::image>();
-		if (false == target->create(*m_resources.memory, desc, name))
+		if (false == target->create(*m_resources.memory, desc, name, textureMemoryUse))
 		{
 			return;
 		}

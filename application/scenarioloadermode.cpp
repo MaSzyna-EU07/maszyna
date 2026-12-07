@@ -15,12 +15,14 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/memoryreport.h"
 #include "application/application.h"
 #include "application/scenarioloaderuilayer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "audio/audiorenderer.h"
+#include "model/materialdata.h"
 
 #include <format>
 
@@ -110,6 +112,8 @@ bool scenarioloader_mode::update() {
 	audio::renderer.complete_buffers();
 
 	WriteLog( "Scenario loading time: " + std::to_string( std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) + " seconds" );
+	// with debug.memorystats: where the memory of the scenery went
+	log_memory_report( "after loading the scenery" );
 	// TODO: implement and use next mode cue
 
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).
@@ -132,6 +136,9 @@ void scenarioloader_mode::enter() {
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 
     simulation::is_ready = false;
+    // a file the last load missed may have been put in since; the lookups are made again for this load
+    audio::renderer.clear_file_lookups();
+    ClearTextureTests();
 
     Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
 	m_userinterface->set_progress(STR("Loading scenery"));

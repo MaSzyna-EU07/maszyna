@@ -7,6 +7,7 @@
 #include "simulation/simulation.h"
 #include "scripting/luasandbox.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
 
 lua::lua()
 {
@@ -38,6 +39,7 @@ lua::lua()
 		{"isolated_isoccupied_n", scriptapi_isolated_isoccupied_n},
 		{"train_getname", scriptapi_train_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
+		{"spawn_trainset", scriptapi_spawn_trainset},
 		{"memcell_find", scriptapi_memcell_find},
 		{"memcell_read", scriptapi_memcell_read},
 		{"memcell_read_n", scriptapi_memcell_read_n},
@@ -350,7 +352,15 @@ int lua::scriptapi_dynobj_putvalues(lua_State *L)
 	if (dyn->Mechanik)
 		dyn->Mechanik->PutCommand(str, num1, num2, loc);
 	else
-		dyn->MoverParameters->PutCommand(str, num1, num2, loc);
+		dyn->physics->PutCommand(str, num1, num2, loc);
+	return 0;
+}
+
+/// Places the trainsets of a definition written as in a scenery file (`trainset ... endtrainset`), for example one copied
+/// from the scenario starter. They're placed at the start of the next simulation update, and the log says why if they can't be.
+int lua::scriptapi_spawn_trainset(lua_State *L)
+{
+	simulation::State.queue_trainsets(luaL_checkstring(L, 1));
 	return 0;
 }
 

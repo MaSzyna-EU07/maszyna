@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14passes.h"
 
 #include <algorithm>
+#include <optional>
 
 namespace vk14
 {
@@ -61,7 +62,7 @@ class swapchain
 	bool latency_sleep(VkSemaphore Semaphore, std::uint64_t Value) const;
 	// reflex: the point Marker of the frame with the id PresentId reached
 	void latency_marker(std::uint64_t PresentId, VkLatencyMarkerNV Marker) const;
-	void destroy();
+	void destroy() noexcept;
 
 	// the image of the frame Frame (index of the frame in flight), and Generated more for the frames generated from it, which are
 	// shown before it (as many of them as there is room for, generated_count())
@@ -104,6 +105,12 @@ class swapchain
 	}
 	// the result of the presentation of the image: out of date or suboptimal makes the swapchain anew before the next image
 	void presented(VkResult const Result);
+	// the images acquired for a frame left out aren't presented: they stay acquired and their present semaphores signalled, so the
+	// swapchain is made anew before the next image
+	void drop_images()
+	{
+		m_rebuild = true;
+	}
 	// the most images of the generated frames it can acquire with an image (as made, within what the program may hold at once)
 	std::uint32_t generated_room() const
 	{
@@ -168,9 +175,17 @@ class swapchain
 	bool restore_surface(std::string &Reason);
 	// what a result of the surface, the swapchain or a present says of them: the device or the surface is lost
 	void note_failure(VkResult Result);
+	// the views of the images go, their present semaphores are kept till the presentation is done with them (destroy_retired())
 	void release_images();
+	// the present semaphores of the swapchains before this one, once an image of this one came back from the presentation: the
+	// presents queued before it are done by then. all of them with Now
+	void destroy_retired(bool Now);
 	// whether the swapchain has to be made anew before the next image
 	bool outdated() const;
+	// the outdated swapchain made anew for acquire(): what acquire() ends with when it can't be had now, nothing when it goes on
+	std::optional<acquire_result> rebuildForAcquire();
+	// the images of the generated frames of the frame, acquired after the one drawn
+	void acquireGenerated(std::uint32_t Frame, std::uint32_t Generated);
 
 	instance const *m_instance{nullptr};
 	device const *m_device{nullptr};
@@ -200,6 +215,11 @@ class swapchain
 	std::vector<VkImageView> m_views;
 	// one per image: a semaphore given to the presentation can be reused only once the image comes back
 	std::vector<VkSemaphore> m_presentsemaphores;
+	// those of the swapchains before this one: a wait of the queue doesn't say the presentation is done with them (that only
+	// VK_KHR_swapchain_maintenance1 tells, which the device isn't made with), an image of this one acquired twice does. the images
+	// acquired from this one so far
+	std::vector<VkSemaphore> m_retiredsemaphores;
+	std::size_t m_acquired{0};
 	// one per frame in flight (and one more for each generated frame): free again once the frame which waited for it is done
 	std::vector<VkSemaphore> m_acquiresemaphores;
 	std::uint32_t m_image{0};

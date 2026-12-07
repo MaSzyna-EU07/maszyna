@@ -6,6 +6,7 @@
 #include "vehicle/DynObj.h"
 #include "world/EvLaunch.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 #include "rendering/renderer.h"
 
 #include <algorithm>
@@ -168,7 +169,8 @@ void append_section_geometry(
 		return;
 
 	auto const &area = section->area();
-	glm::dvec2 const center(area.center.x, area.center.z);
+	glm::dvec3 const plan_center = world_geometry::plan_point(area.center);
+	glm::dvec2 const center(plan_center.x, plan_center.z);
 	glm::dvec2 const radius(area.radius);
 	output.push_back({center - radius, center + radius, geometry});
 }
@@ -270,7 +272,7 @@ void map::prepare()
 				});
 
 			auto signal = std::make_shared<semaphore>();
-			signal->location = memcell->location();
+			signal->location = world_geometry::plan_point(memcell->location());
 			signal->memcell = memcell;
 			signal->name = signal_name;
 			signal->shunting =
@@ -316,7 +318,7 @@ void map::prepare()
 				if (inserted)
 				{
 					auto repeated_signal = std::make_shared<semaphore>();
-					repeated_signal->location = model->location();
+					repeated_signal->location = world_geometry::plan_point(model->location());
 					repeated_signal->name = model->name();
 					repeated_signal->shunting =
 						repeated_signal->name.starts_with("Tm") || repeated_signal->name.starts_with("tm_");
@@ -330,7 +332,7 @@ void map::prepare()
 				if (std::ranges::find(models, model) == models.end())
 					models.push_back(model);
 				if (!signal_it->second->memcell)
-					signal_it->second->location = model->location();
+					signal_it->second->location = world_geometry::plan_point(model->location());
 			}
 		}
 
@@ -361,7 +363,7 @@ void map::prepare()
 				{
 					auto map_switch = std::make_shared<track_switch>();
 					Objects.entries.push_back(map_switch);
-					map_switch->location = node->location();
+					map_switch->location = world_geometry::plan_point(node->location());
 					map_switch->name = node->name();
 					map_switch->action[0] = switch_plus;
 					map_switch->action[1] = switch_minus;
@@ -400,8 +402,9 @@ void map::prepare()
 				    !assign_cross_switch(*cross_switch, switch_name, "bd", 3))
 					continue;
 
-				cross_switch->location = (cross_switch->track[0]->location() + cross_switch->track[1]->location() +
-				                          cross_switch->track[2]->location() + cross_switch->track[3]->location()) / 4.0;
+				cross_switch->location = world_geometry::plan_point(
+					(cross_switch->track[0]->location() + cross_switch->track[1]->location() +
+					 cross_switch->track[2]->location() + cross_switch->track[3]->location()) / 4.0);
 				Objects.entries.push_back(cross_switch);
 				last_switch_map.erase(switch_name);
 				continue;
@@ -414,7 +417,7 @@ void map::prepare()
 
 			auto map_launcher = std::make_shared<launcher>();
 			Objects.entries.push_back(map_launcher);
-			map_launcher->location = node->location();
+			map_launcher->location = world_geometry::plan_point(node->location());
 			map_launcher->name = node->name();
 			map_launcher->first_event = launcher_node->Event1;
 			map_launcher->second_event = launcher_node->Event2;
@@ -457,7 +460,7 @@ map::sorted_object_list map::objects::find_in_range(glm::vec3 from, float distan
 		if (!dynobj->Controller || dynobj->Prev())
 			continue;
 
-		glm::vec3 entry_location = dynobj->GetPosition();
+		glm::vec3 entry_location = world_geometry::plan_point(dynobj->GetPosition());
 		glm::vec3 search_point = from;
 
 		if (glm::isnan(from.y))

@@ -26,7 +26,7 @@ http://mozilla.org/MPL/2.0/.
 class CSkyDome;
 
 // light of the sky for the opengl 4.6 renderer:
-// - the directional part of the ambient light, as spherical harmonics in sky_ssbo, worked out from the colours of the sky
+// - the directional part of the ambient light, as spherical harmonics in sky_ubo, worked out from the colours of the sky
 //   dome or from the physical atmosphere. the shading adds it to the uniform ambient light (light_common.glsl), so the
 //   average of the ambient light stays what the rest of the renderer sets
 // - the physical atmosphere (Hillaire 2020, atmosphere_*.comp): look-up tables made in compute passes, the sky drawn from
@@ -43,7 +43,8 @@ class opengl46_sky
 	opengl46_sky(const opengl46_sky &) = delete;
 	opengl46_sky &operator=(const opengl46_sky &) = delete;
 
-	// creates the buffers, tables and programs. throws gl::shader_exception
+	// creates the buffers, tables and programs. a shader which doesn't compile is logged, and gfx.atmosphere or gfx.envmap.ggx
+	// switched off
 	void init();
 	// binds the buffers the shaders read; bindings are context state, so done in every context
 	void bind();
@@ -94,7 +95,7 @@ class opengl46_sky
 	// lines for the gpu times of the debug panel
 	std::string info_times();
 	// controls of the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   private:
 	// sets up the parameters of the atmosphere for the frame and runs the passes whose input changed
@@ -103,7 +104,7 @@ class opengl46_sky
 	static GLuint create_table(GLsizei Width, GLsizei Height);
 
 	// buffers the shaders read
-	std::unique_ptr<gl::ssbo> m_sky_ssbo;
+	std::unique_ptr<gl::ubo> m_sky_ubo;
 	std::unique_ptr<gl::ubo> m_atmosphere_ubo;
 	std::unique_ptr<gl::ssbo> m_atmosphere_result_ssbo;
 	gl::sky_data m_sky_data{};

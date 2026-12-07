@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
 #include "audio/audiorenderer_extra.h"
+#include "physics/vehicle.h"
 
 // constructors
 sound_source::sound_source( sound_placement const Placement, float const Range ) :
@@ -939,6 +940,13 @@ sound_source::range() const {
     return m_range;
 }
 
+// sets the main sound of the emitter to specified buffer, such as one made by the code
+void
+sound_source::main_buffer( audio::buffer_handle const Buffer ) {
+
+    sound( sound_id::main ).buffer = Buffer;
+}
+
 void
 sound_source::update_counter( sound_handle const Sound, int const Value ) {
 
@@ -977,7 +985,7 @@ sound_source::update_soundproofing() {
             listenervehicle ?
                 3 : // external view
                 4 ) : // free roam view
-        listenervehicle->MoverParameters->CabOccupied ) }; // some internal view so we can be sure listener isn't a nullptr
+        listenervehicle->physics->CabOccupied() ) }; // some internal view so we can be sure listener isn't a nullptr
     // location-based gain factor:
     std::uintptr_t soundproofingstamp =
         reinterpret_cast<std::uintptr_t>( listenervehicle )

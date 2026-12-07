@@ -66,7 +66,7 @@ void instance_cull::skip_bucket(scene::basic_cell::instance_bucket const &Bucket
 	if (!m_inpass)
 		return;
 	++m_counts.skippedbuckets;
-	m_counts.skippedinstances += Bucket.records.size();
+	m_counts.skippedinstances += Bucket.cache->records.size();
 }
 
 void instance_cull::add_sleepers(scene::basic_cell::instance_bucket_key const &Key, scene::basic_cell::instance_bucket const &Bucket, scene::bounding_area const &Area)
@@ -76,7 +76,7 @@ void instance_cull::add_sleepers(scene::basic_cell::instance_bucket_key const &K
 
 void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene::basic_cell::instance_bucket const &Bucket, scene::bounding_area const &Area, bool const Sleepers)
 {
-	if (!m_inpass || Bucket.records.empty() || Key.pModel == nullptr)
+	if (!m_inpass || Bucket.cache->records.empty() || Key.pModel == nullptr)
 		return;
 
 	// range of the squared distances the instances of the bucket can be at, scaled as in the culling, with some slack for
@@ -122,7 +122,7 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 					break;
 				}
 			}
-			m_drawgroups.push_back({&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax});
+			m_drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax);
 		}
 	}
 	else
@@ -151,15 +151,16 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 	{
 		// the places in the record buffer the passes share are given by one walk at a time (walk_sync)
 		auto const &shared{*m_records};
-		gfx::walk_sync::change change{(Bucket.gpugeneration != shared.recordgeneration) || Bucket.gpustale};
+		gfx::walk_sync::change change{(Bucket.cache->gpugeneration != shared.recordgeneration) || Bucket.cache->gpustale};
 		place(Bucket);
 	}
 
+	auto const &cache{*Bucket.cache};
 	gl::instance_cull_job job{};
-	job.origin = packed_vec3{Bucket.recordorigin - m_setup.camera};
-	job.first = Bucket.gpufirst;
-	job.distanceorigin = packed_vec3{Bucket.recordorigin - m_setup.distancecamera};
-	job.count = static_cast<std::uint32_t>(Bucket.records.size());
+	job.origin = packed_vec3{cache.recordorigin - m_setup.camera};
+	job.first = cache.gpufirst;
+	job.distanceorigin = packed_vec3{cache.recordorigin - m_setup.distancecamera};
+	job.count = static_cast<std::uint32_t>(cache.records.size());
 	job.group = lookup->second.index;
 	job.candidatestart = m_candidates;
 	job.flags = (Sleepers ? gl::INSTANCE_JOB_SLEEPERS : 0u);
@@ -179,33 +180,34 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 
 void instance_cull::place(scene::basic_cell::instance_bucket const &Bucket)
 {
+	auto &cache{*Bucket.cache};
 	auto &shared{*m_records};
-	auto const count{static_cast<std::uint32_t>(Bucket.records.size())};
-	auto const current{Bucket.gpugeneration == shared.recordgeneration};
-	if (current && !Bucket.gpustale)
+	auto const count{static_cast<std::uint32_t>(cache.records.size())};
+	auto const current{cache.gpugeneration == shared.recordgeneration};
+	if (current && !cache.gpustale)
 		return;
-	if (current && count <= Bucket.gpucapacity)
+	if (current && count <= cache.gpucapacity)
 	{
-		send_records(Bucket.gpufirst, Bucket.records.data(), count);
+		send_records(cache.gpufirst, cache.records.data(), count);
 		m_counts.sentrecords += count;
-		Bucket.gpustale = false;
+		cache.gpustale = false;
 		return;
 	}
 
 	// a new place, with some room for instances the editor adds
 	auto const allocate = [this, &shared](scene::basic_cell::instance_bucket const &Target) {
-		auto const records{static_cast<std::uint32_t>(Target.records.size())};
-		Target.gpufirst = shared.recordfill;
-		Target.gpucapacity = records + records / 4;
-		Target.gpugeneration = shared.recordgeneration;
-		Target.gpustale = false;
-		shared.recordfill += Target.gpucapacity;
-		send_records(Target.gpufirst, Target.records.data(), records);
+		auto &target{*Target.cache};
+		auto const records{static_cast<std::uint32_t>(target.records.size())};
+		target.gpufirst = shared.recordfill;
+		target.gpucapacity = records + records / 4;
+		target.gpugeneration = shared.recordgeneration;
+		target.gpustale = false;
+		shared.recordfill += target.gpucapacity;
+		send_records(target.gpufirst, target.records.data(), records);
 		m_counts.sentrecords += records;
 	};
 
-	auto const capacity{static_cast<std::uint32_t>(record_buffer_size() / RECORD_SIZE)};
-	if (shared.recordfill + count + count / 4 > capacity)
+	if (auto const capacity{static_cast<std::uint32_t>(record_buffer_size() / RECORD_SIZE)}; shared.recordfill + count + count / 4 > capacity)
 	{
 		// the buffer is started over, and only the buckets of this pass get places again. the places left behind by
 		// buckets which were made anew or are out of sight are dropped this way. the passes of a frame queue different
@@ -213,9 +215,8 @@ void instance_cull::place(scene::basic_cell::instance_bucket const &Bucket)
 		// so a buffer started over again in the same or the next frame grows
 		std::int64_t live{count + count / 4};
 		for (auto const *bucket : m_buckets)
-			live += bucket->records.size() + bucket->records.size() / 4;
-		auto const again{shared.restarted && (m_setup.frame - shared.restartframe <= 1)};
-		if ((2 * live * RECORD_SIZE > record_buffer_size()) || again)
+			live += bucket->cache->records.size() + bucket->cache->records.size() / 4;
+		if (auto const again{shared.restarted && (m_setup.frame - shared.restartframe <= 1)}; (2 * live * RECORD_SIZE > record_buffer_size()) || again)
 			resize_record_buffer(std::max(2 * live * RECORD_SIZE, 2 * record_buffer_size()));
 		else
 			restart_records();
@@ -227,7 +228,7 @@ void instance_cull::place(scene::basic_cell::instance_bucket const &Bucket)
 		for (std::size_t job = 0; job < m_buckets.size(); ++job)
 		{
 			allocate(*m_buckets[job]);
-			m_joblist[job].first = m_buckets[job]->gpufirst;
+			m_joblist[job].first = m_buckets[job]->cache->gpufirst;
 		}
 	}
 	allocate(Bucket);
@@ -236,8 +237,7 @@ void instance_cull::place(scene::basic_cell::instance_bucket const &Bucket)
 void instance_cull::refresh_places()
 {
 	auto const &shared{*m_records};
-	auto const moved{std::any_of(m_buckets.begin(), m_buckets.end(), [&](scene::basic_cell::instance_bucket const *Bucket) { return (Bucket->gpugeneration != shared.recordgeneration) || Bucket->gpustale; })};
-	if (moved)
+	if (auto const moved{std::ranges::any_of(m_buckets, [&](scene::basic_cell::instance_bucket const *Bucket) { return (Bucket->cache->gpugeneration != shared.recordgeneration) || Bucket->cache->gpustale; })}; moved)
 	{
 		for (std::size_t job = 0; job < m_buckets.size(); ++job)
 		{
@@ -247,7 +247,7 @@ void instance_cull::refresh_places()
 	// another pass which started the buffer over placed the buckets it shares with this one anew, current again
 	for (std::size_t job = 0; job < m_buckets.size(); ++job)
 	{
-		m_joblist[job].first = m_buckets[job]->gpufirst;
+		m_joblist[job].first = m_buckets[job]->cache->gpufirst;
 	}
 }
 
@@ -324,7 +324,7 @@ void instance_cull::end_pass()
 		std::uint64_t total{0};
 		for (auto const count : m_cpucounts)
 			total += count;
-		m_cpupasses.push_back({m_setup.frame, m_cpucounts, total});
+		m_cpupasses.emplace_back(m_setup.frame, m_cpucounts, total);
 		// the gpu is never this far behind
 		while (m_cpupasses.size() > 8)
 			m_cpupasses.pop_front();
@@ -381,7 +381,7 @@ void instance_cull::collect()
 		++m_mismatchedframes;
 }
 
-std::string instance_cull::info(std::string const &Label, bool const Occlusion)
+std::string instance_cull::info(std::string const &Label, bool const Occlusion) const
 {
 	if (Global.gfx_gpucull == 0)
 		return {};

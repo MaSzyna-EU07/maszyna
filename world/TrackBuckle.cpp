@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "vehicle/DynObj.h"
+#include "physics/vehicle.h"
 
 #include <format>
 
@@ -45,7 +46,10 @@ double TTrack::plan_radius( double const Distance, int &Outward ) const {
     auto const length { Segment->GetLength() };
     auto const reach { std::min( 5.0, 0.25 * length ) };
     auto const at { std::clamp( Distance, reach, length - reach ) };
-    glm::dvec3 behind, middle, ahead, across;
+    glm::dvec3 behind;
+    glm::dvec3 middle;
+    glm::dvec3 ahead;
+    glm::dvec3 across;
     Segment->plan_frame( at - reach, behind, across );
     Segment->plan_frame( at + reach, ahead, across );
     Segment->plan_frame( at, middle, across );
@@ -147,8 +151,7 @@ bool TTrack::buckles_by_heat() const {
     if( radius > 0.0 && radius < 190.0 ) {
         return false;
     }
-    auto const natural { track_buckle::natural( outward != 0 && radius < track_buckle::curve_radius ) };
-    if( Segment->GetLength() < 2.0 * ( track_buckle::reach_share * natural.length + track_buckle::end_margin ) ) {
+    if( auto const natural { track_buckle::natural( outward != 0 && radius < track_buckle::curve_radius ) }; Segment->GetLength() < 2.0 * ( track_buckle::reach_share * natural.length + track_buckle::end_margin ) ) {
         return false;
     }
     return track_buckle::weak_spot( buckle_key(), Global.random_seed, Segment->GetLength(), m_cwr.worked );
@@ -213,8 +216,8 @@ void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
         return;
     }
     ++m_buckle_passes;
-    auto const *mover { Dynamic.MoverParameters };
-    auto const train { mover != nullptr && track_buckle::stirs( std::abs( mover->Vel ), mover->BrakePress > 0.5 ) };
+    auto const *physics { Dynamic.physics };
+    auto const train { physics != nullptr && track_buckle::stirs( std::abs( physics->Vel ), physics->brakes.cylinderPressure > 0.5 ) };
     auto const rise { rail_temperature_now() - m_cwr.neutral };
     auto const draw { track_buckle::draw( buckle_key(), Global.random_seed, track_buckle::pass, m_buckle_passes ) };
     m_buckle_armed = ( track_buckle::decide( rise, buckle_limits(), train, draw ) != track_buckle::verdict::none );

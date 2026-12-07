@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Float3d.h"
 #include "rendering/geometrybank.h"
 #include "model/material.h"
-#include "gl/query.h"
 
 #include <string_view>
 
@@ -102,6 +101,9 @@ public:
 				// bit 13: =1 wystarczy przesunięcie zamiast mnożenia macierzy (trzy jedynki)
 				// bit 14: =1 wymagane przechowanie macierzy (animacje)
 				// bit 15: =1 wymagane przechowanie macierzy (transform niejedynkowy)
+	// the pass bits (0x30) weren't in the file but guessed on load from the material (BinInit); a converter keeps them out,
+	// so the guess is made again with the real material where the model is drawn
+	bool m_passguessed{false};
 	union
 	{ // transform, nie każdy submodel musi mieć
 		float4x4 *fMatrix = nullptr; // pojedyncza precyzja wystarcza
@@ -265,7 +267,6 @@ public:
     void ReplaceMaterial(const std::string &name);
 	float MaxY( float4x4 const &m );
     std::shared_ptr<std::vector<glm::vec2>> screen_touch_list; // for python screen touching
-	std::optional<gl::query> occlusion_query;
     glm::mat4 future_transform;
 
 	void deserialize(std::istream&);
@@ -304,18 +305,28 @@ private:
     int iSubModelsCount { 0 }; // Ra: używane do tworzenia binarnych
 	std::string asBinary; // nazwa pod którą zapisać model binarny
     std::string m_filename;
+    bool m_sways{false};
     nameoffset_sequence m_smokesources; // list of particle sources defined in the model
     instance_submodels m_instancesubmodels; // filled on first use, see instance_parts()
     bool m_instancesubmodelslocated { false };
     std::vector<float> m_lodbounds; // filled on first use, see lod_bounds()
     bool m_lodboundsfound { false };
+    bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
+    float m_swayreach { 0.f }; // see sway_reach()
+    bool m_layoutonly { false }; // read without the geometry, see LoadFromBinFile()
 
 public:
     TModel3d() = default;
     ~TModel3d();
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
+    // how far beyond its bounds the vertex shaders can take the model, metres in the world whatever the scale of its node: the
+    // sway of a tree of TreeGenX in the wind (model/TreeGenXModels.cpp). the instances are culled with bounds this much larger
+    float sway_reach() const {
+        return m_swayreach; }
+    void sway_reach( float const Reach ) {
+        m_swayreach = Reach; }
 	inline TSubModel * GetSMRoot() { return Root; };
 	TSubModel * GetFromName(std::string const &Name) const;
     // returns submodels which scenery instances of the model refer to by name. the search for a name goes through the whole
@@ -324,6 +335,9 @@ public:
     // returns the distinct bounds of the visibility ranges of the submodels (fSquareMinDist and fSquareMaxDist, squared), sorted:
     // they split the distance into bands in which the same submodels are drawn. found once for the model, like instance_parts()
     std::vector<float> const & lod_bounds();
+    // whether the model holds light points seen from afar: freespot lights which aren't only lights (lightonly:). found as it loads
+    bool HasLightPoints() const {
+        return m_lightpoints; }
     // the submodels of the model are shared by everything drawn with it, which sets their state (lights, animations, visibility)
     // before it's drawn. the version changes when something which may set it differently than the last time did, or the submodels
     // changed, so the renderer can tell whether what it worked out from them still holds
@@ -338,17 +352,24 @@ public:
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
     TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
-	void SaveToBinFile(std::string const &FileName);
+	// returns: whether the whole of the file was written
+	bool SaveToBinFile(std::string const &FileName);
 	uint32_t Flags() const { return iFlags; };
 	void Init();
 	// assigns each top level branch of the model, and everything below it, its own variant group id
 	void assign_variant_groups();
 	std::string NameGet() const { return m_filename; };
+	// a tree of TreeGenX, which sways in the wind (gl::model_ubs::swaying): told by the file it was loaded from, never by its vertices
+	bool sways() const { return m_sways; }
     nameoffset_sequence const & smoke_sources() const {
         return m_smokesources; }
 	int TerrainCount() const;
 	TSubModel * TerrainSquare(int n);
 	void deserialize(std::istream &s, size_t size, bool dynamic);
+    // the model holds the submodels, their names and transforms, but none of their geometry (a model of the scenery in a
+    // test run with test.noassets)
+    bool layout_only() const {
+        return m_layoutonly; }
 };
 
 //---------------------------------------------------------------------------

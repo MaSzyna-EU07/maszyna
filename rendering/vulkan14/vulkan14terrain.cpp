@@ -13,11 +13,16 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 #include "utilities/Logs.h"
 
+#include <string_view>
+
 namespace vk14
 {
 
 namespace
 {
+
+// the use the memory of the maps of the terrain counts to: they are named after the textures they're made for
+constexpr std::string_view terrainMemoryUse{"terrain maps"};
 
 std::uint32_t mip_count(std::uint32_t const Size)
 {
@@ -65,7 +70,7 @@ vulkan14_texture &terrain_materials::texture(texture_handle const Handle)
 	return static_cast<vulkan14_texture &>(m_textures.texture(Handle));
 }
 
-std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name)
+std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name) const
 {
 	image_desc desc;
 	desc.format = Format;
@@ -73,7 +78,7 @@ std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std:
 	desc.mips = Mips;
 	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	auto result{std::make_shared<image>()};
-	if (false == result->create(*m_resources->memory, desc, Name))
+	if (false == result->create(*m_resources->memory, desc, Name, terrainMemoryUse))
 	{
 		ErrorLog(std::string("heightmap terrain: no gpu image for ") + Name);
 		return nullptr;
@@ -127,7 +132,7 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	auto &target{texture(Array.handle)};
 	auto map{std::make_shared<image>()};
-	if (false == map->create(*m_resources->memory, desc, target.name))
+	if (false == map->create(*m_resources->memory, desc, target.name, terrainMemoryUse))
 	{
 		ErrorLog("heightmap terrain: no gpu image for the layers of \"" + target.name + "\"");
 		return;
@@ -161,7 +166,7 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 	target.adopt(map, m_resources->sampling->repeat_aniso);
 }
 
-void terrain_materials::let_go(array_images &Images)
+void terrain_materials::let_go(array_images &Images) const
 {
 	if (Images.layers.empty() && (Images.map == nullptr))
 	{

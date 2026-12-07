@@ -209,6 +209,23 @@ class map_panel : public ui_panel
 
 	bool init_done = false;
 
+	// the stations of the scenery, of their W4 stop points (memory cells and events), for the list the camera goes to them by
+	struct station
+	{
+		std::string caption; // as shown, utf-8
+		std::string key; // timetable::station_key(), the stop points of one station gathered by it
+		std::vector<glm::dvec3> stops;
+		std::size_t next{0}; // the stop gone to the next time
+	};
+	std::vector<station> m_stations;
+	std::size_t m_stations_seen{0}; // the count of the memory cells and the events the list was made of
+	bool m_station_list{false};
+	std::array<char, 64> m_station_filter{};
+	void gather_stations();
+	// the list beside the map, the camera taken to the station clicked
+	void render_station_list();
+	void go_to(station &Station);
+
     std::vector<std::pair<TTrack*, int>> highlighted_switches;
 
   public:

@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationtestrules.h"
 
+#include "simulation/simulationsnapshot.h"
+
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -28,11 +30,6 @@ std::string reason_suffix(std::string_view const Reason)
 	return Reason.empty() ? std::string() : std::format(" ({})", Reason);
 }
 
-// options of the simulator which take a value, see eu07_application::init_settings()
-bool takes_value(std::string_view const Option)
-{
-	return Option == "-s" || Option == "-v" || Option == "-seed" || Option == "-ini";
-}
 
 // a number of seconds given to Option, at Index of Arguments; the index is moved past the value
 std::optional<double> option_seconds(std::span<char const *const> const Arguments, std::size_t &Index)
@@ -58,6 +55,7 @@ std::string_view to_string(test_result const Result)
 	case timeout: return "timeout";
 	case standstill: return "standstill";
 	case error: return "error";
+	case derailment: return "derailment";
 	}
 	return "unknown";
 }
@@ -81,6 +79,10 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		{
 			result.enabled = true;
 		}
+		else if (option == "--test-no-assets")
+		{
+			result.no_assets = true;
+		}
 		else if (option == "--test-timeout" || option == "--test-wall-timeout")
 		{
 			auto const seconds{option_seconds(Arguments, i)};
@@ -96,11 +98,15 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 			else
 				result.wall_timeout = seconds;
 		}
-		else if (takes_value(option))
+		else
 		{
-			++i;
+			// the values of the other options, see eu07_application::init_settings()
+			i += static_cast<std::size_t>(snapshot::option_value_count(option));
 		}
 	}
+	// a game started without the test mode loads the assets, it can't do without them
+	if (result.no_assets && false == result.enabled && result.error.empty())
+		result.error = "--test-no-assets needs --test";
 	return result;
 }
 
@@ -120,6 +126,13 @@ std::string describe_exception(std::exception_ptr const &Exception)
 	{
 		return "critical error: an exception of unknown type";
 	}
+}
+
+double test_frame_step(double const Configured)
+{
+	if (false == (Configured > 0.0))
+		return default_test_frame_step;
+	return std::clamp(Configured, 0.01, longest_test_frame_step);
 }
 
 double wall_clock_limit(std::optional<double> const Given, double const Simulationtimeout)
@@ -157,6 +170,25 @@ std::optional<test_verdict> evaluate_frame(test_progress &Progress, test_frame c
 	if (Limits.timeout > 0.0 && Progress.time >= Limits.timeout)
 		return test_verdict{timeout, std::format("no result after {:.0f} s", Limits.timeout)};
 	return std::nullopt;
+}
+
+std::optional<test_verdict> evaluate_derailment(test_progress &Progress, bool const Tested, std::string_view const Description, test_limits const &Limits)
+{
+	if (false == Tested)
+		return std::nullopt;
+	if (Limits.fail_on_derailment)
+		return test_verdict{test_result::derailment, std::string(Description)};
+	if (Progress.derailments++ == 0)
+		Progress.firstderailment = Description;
+	return std::nullopt;
+}
+
+std::string verdict_reason(test_verdict const &Verdict, test_progress const &Progress)
+{
+	if (Verdict.result == test_result::derailment || Progress.derailments <= 0)
+		return Verdict.reason;
+	return std::format("{} [derailed: {}{}]", Verdict.reason, Progress.firstderailment,
+	                   Progress.derailments > 1 ? std::format(", and {} more", Progress.derailments - 1) : std::string());
 }
 
 } // namespace simulation

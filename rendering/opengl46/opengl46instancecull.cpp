@@ -12,7 +12,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Texture.h"
 #include "utilities/Globals.h"
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
+
+#include <format>
 
 namespace
 {
@@ -32,6 +35,9 @@ void opengl46_instance_cull::init(opengl46_instance_cull const *Shared)
 {
 	if (Shared != nullptr)
 	{
+		// nothing to share when the programs of the one shared aren't there
+		if (false == Shared->available())
+			return;
 		m_shared = Shared->m_shared;
 		share_records(*Shared);
 	}
@@ -41,10 +47,21 @@ void opengl46_instance_cull::init(opengl46_instance_cull const *Shared)
 			gl::shader shader(Name);
 			return std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{shader});
 		};
-		m_shared = std::make_shared<shared_data>();
-		m_shared->cull_program = make_compute("instance_cull.comp");
-		m_shared->offsets_program = make_compute("instance_cull_offsets.comp");
-		m_shared->commands_program = make_compute("instance_cull_commands.comp");
+		auto shared{std::make_shared<shared_data>()};
+		try
+		{
+			shared->cull_program = make_compute("instance_cull.comp");
+			shared->offsets_program = make_compute("instance_cull_offsets.comp");
+			shared->commands_program = make_compute("instance_cull_commands.comp");
+		}
+		catch (gl::shader_exception const &e)
+		{
+			// the instances are culled on the cpu
+			ErrorLog(std::format("instance culling on the gpu not available: {}", e.what()));
+			Global.gfx_gpucull = 0;
+			return;
+		}
+		m_shared = std::move(shared);
 		m_shared->records = std::make_unique<gl::ssbo>(65536 * RECORD_SIZE, gl::INSTANCE_RECORD_SSBO_BINDING);
 	}
 
@@ -88,7 +105,7 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	glProgramUniformMatrix4fv(*m_shared->cull_program, 0, 1, GL_FALSE, glm::value_ptr(View));
 	glProgramUniform4fv(*m_shared->cull_program, 1, 6, glm::value_ptr(planes[0]));
 	glProgramUniform4f(*m_shared->cull_program, 7, m_setup.distancescale, m_setup.distanceoffset, m_setup.distancerange, m_setup.drawrange);
-	glProgramUniform4f(*m_shared->cull_program, 8, m_setup.zoom, 0.f, 0.f, 0.f);
+	glProgramUniform4f(*m_shared->cull_program, 8, m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), 0.f, 0.f);
 	glProgramUniform4ui(*m_shared->offsets_program, 0, m_entries, 0, 0, 0);
 	// the occlusion test only when the instances are drawn from the result, the cpu doesn't make it
 	m_occlusion = (m_setup.drawing && (Occlusion != nullptr) && (Occlusion->pyramid != 0));
@@ -131,7 +148,7 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	dispatch_end();
 }
 
-void opengl46_instance_cull::bind_buffers()
+void opengl46_instance_cull::bind_buffers() const
 {
 	m_shared->records->bind_base();
 	m_jobs->bind_base();
@@ -192,7 +209,7 @@ void opengl46_instance_cull::fill_commands(std::vector<gl::instance_draw_command
 	gl::memory_barrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
 }
 
-void opengl46_instance_cull::bind_draw()
+void opengl46_instance_cull::bind_draw() const
 {
 	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, *m_commands);
 	// the way gl::ssbo binds, leaving the general binding point alone

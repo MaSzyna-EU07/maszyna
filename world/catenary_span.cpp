@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
 #include "utilities/utilities.h"
+#include "world/worldgeometry.h"
 
 #include <fstream>
 #include <locale>
@@ -32,6 +33,7 @@ struct catenary_span {
     std::vector<double> hangergaps;                             // odstępy wieszaków dobrane do rozpiętości; puste = odcinek bez wieszaków
     gfx::geometrybank_handle solidbank;                         // osobny bank na bryły tego przęsła
     catenary_solid solid;                                       // bryły do oglądania z bliska
+    catenary_solid chunks;                                      // fragmenty banku zrobione dla brył, używane ponownie
     bool solidloaded { false };
     std::vector<catenary::solid_vertex> attached;               // bryła dołączona (lina kotwienia), układ scenerii
     std::shared_ptr<catenary::network_definition> own;          // kopia typu z naciągiem z dopisku "tension"
@@ -94,8 +96,7 @@ y_at( TTraction const &Traction, int const End ) {
     auto const *neighbourdefinition { definition( *neighbour ) };
     if( own == nullptr || neighbourdefinition == nullptr ) { return false; }
     auto const &type { own->type };
-    auto const &neighbourtype { neighbourdefinition->type };
-    if( type.y_tension != neighbourtype.y_tension
+    if( auto const &neighbourtype { neighbourdefinition->type }; type.y_tension != neighbourtype.y_tension
      || type.y_mass != neighbourtype.y_mass
      || type.messenger_count != neighbourtype.messenger_count ) {
         return false;
@@ -112,8 +113,7 @@ solve( TTraction &Traction, catenary::span_solution &Solution ) {
     auto const *type { definition( Traction ) };
     if( type == nullptr ) { return false; }
 
-    std::string error;
-    if( false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, points( Traction ), y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
+    if( std::string error; false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, points( Traction ), y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
         ErrorLog(
             "Bad scenario: traction piece \"" + Traction.name() + "\" of type \"" + Traction.m_catenaryspan->symbol + "\" at location " + to_string( Traction.pPoint1 )
             + " can't be calculated, " + error + "; legacy geometry used instead" );
@@ -210,6 +210,25 @@ release( gfx::geometry_handle const &Geometry ) {
     GfxRenderer->Replace( empty, userdata, Geometry, GL_TRIANGLES );
 }
 
+// bryła w fragmencie banku przęsła: fragment zrobiony wcześniej dostaje ją w miejsce dawnej zawartości, nowy powstaje tylko
+// za pierwszym razem. Pusta bryła zostawia fragment pusty; zwraca uchwyt do rysowania, pusty, gdy nie ma czego rysować
+gfx::geometry_handle
+fill_chunk( TTraction &Traction, gfx::geometry_handle &Chunk, std::vector<catenary::solid_vertex> const &Solid ) {
+    if( Solid.empty() ) {
+        release( Chunk );
+        return {};
+    }
+    auto data { vertices( Traction, Solid ) };
+    gfx::userdata_array userdata;
+    if( Chunk == null_handle ) {
+        Chunk = GfxRenderer->Insert( data, userdata, Traction.m_catenaryspan->solidbank, GL_TRIANGLES );
+    }
+    else {
+        GfxRenderer->Replace( data, userdata, Chunk, GL_TRIANGLES );
+    }
+    return Chunk;
+}
+
 // wygląd metalu: [ metal: miedź, aluminium ][ przewód, osprzęt ][ stan: nowa, przejściowa, zaśniedziała ]
 // osprzęt sieci miedzianej jest z brązu albo mosiądzu
 catenary_metal Metals[ 2 ][ 2 ][ 3 ] {
@@ -230,11 +249,12 @@ load_metals() {
     int linenumber { 0 };
     while( std::getline( file, line ) ) {
         ++linenumber;
-        auto const comment { line.find( "//" ) };
-        if( comment != std::string::npos ) { line.erase( comment ); }
+        if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         std::istringstream stream { line };
         stream.imbue( std::locale::classic() );
-        std::string metal, part, state;
+        std::string metal;
+        std::string part;
+        std::string state;
         if( !( stream >> metal ) ) { continue; } // pusty wiersz
         catenary_metal value {};
         stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
@@ -335,6 +355,9 @@ catenary_solid
 catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
 
     if( definition( Traction ) == nullptr ) { return {}; }
+    // on a curved body the solids aren't made yet: they're laid out from the points in the world with +y as up, and so would stand
+    // askew there. the lines of the span, turned into the world as the rest of the traction, show it from every distance
+    if( true == world_geometry::current_body().curved() ) { return {}; }
     auto &span { *Traction.m_catenaryspan };
     // odległość kamery od odcinka łączącego końce przewodu jezdnego
     auto const axis { Traction.pPoint2 - Traction.pPoint1 };
@@ -364,26 +387,18 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
 
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry ) ) { return {}; }
-    std::vector<catenary::solid_vertex> wires, fittings;
+    std::vector<catenary::solid_vertex> wires;
+    std::vector<catenary::solid_vertex> fittings;
     catenary::build_solid( *definition( Traction ), geometry, wires, fittings );
     if( wires.empty() ) { return {}; }
     if( span.solidbank == null_handle ) {
         span.solidbank = GfxRenderer->Create_Bank();
     }
-    // każde ponowne wczytanie tworzy nowe fragmenty w banku tego przęsła; poprzednie zostały opróżnione przy zwalnianiu
-    gfx::userdata_array userdata;
-    {
-        auto data { vertices( Traction, wires ) };
-        span.solid.wires = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
-    }
-    if( false == fittings.empty() ) {
-        auto data { vertices( Traction, fittings ) };
-        span.solid.fittings = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
-    }
-    if( false == span.attached.empty() ) {
-        auto data { vertices( Traction, span.attached ) };
-        span.solid.rope = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
-    }
+    // ponowne wczytanie wypełnia fragmenty banku zrobione za pierwszym razem (opróżnione przy zwalnianiu), nowe powstają
+    // tylko za pierwszym razem; bank nie rośnie przy każdym podejściu kamery
+    span.solid.wires = fill_chunk( Traction, span.chunks.wires, wires );
+    span.solid.fittings = fill_chunk( Traction, span.chunks.fittings, fittings );
+    span.solid.rope = fill_chunk( Traction, span.chunks.rope, span.attached );
     span.solidloaded = ( span.solid.wires != null_handle );
     return ( span.solidloaded ? span.solid : catenary_solid() );
 }

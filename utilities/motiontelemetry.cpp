@@ -4,8 +4,8 @@
 #include "utilities/Logs.h"
 #include "vehicle/Train.h"
 #include "utilities/Timer.h"
-#include "vehicle/Driver.h"
 #include "simulation/simulation.h"
+#include "physics/vehicle.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -92,14 +92,14 @@ void motiontelemetry::update()
 	if (conf.latposbased)
 		local_acc.x -= glm::dot(acc, leftvector);
 	else
-		local_acc.x -= t->Occupied()->AccN;
+		local_acc.x -= t->Occupied()->AccN();
 
-	local_acc.y += glm::dot(acc, up) + t->Occupied()->AccVert * conf.axlebumpscale;
+	local_acc.y += glm::dot(acc, up) + t->Occupied()->AccVert() * conf.axlebumpscale;
 
 	if (conf.fwdposbased)
 		local_acc.z += glm::dot(acc, frontvector);
 	else
-		local_acc.z += t->Occupied()->AccSVBased;
+		local_acc.z += t->Occupied()->AccSVBased();
 
 	local_acc /= 9.81;
 
@@ -129,7 +129,7 @@ void motiontelemetry::update()
 
 	glm::dvec3 rot(asin(-frontvector.y), atan2(frontvector.x, frontvector.z), asin(sinroll));
 
-	double velocity = t->Occupied()->V;
+	double velocity = t->Occupied()->V();
 	double yaw_vel = (rot.y - last_yaw) / dt;
 
 	last_yaw = rot.y;

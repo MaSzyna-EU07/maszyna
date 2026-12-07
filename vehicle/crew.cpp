@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/crew.h"
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 #include "vehicle/handover.h"
 
 namespace crew {
@@ -23,17 +23,18 @@ char lower_ascii(char const Character) {
 }
 
 // the controllers of the vehicle to the positions giving no power, and the vehicles it controls told so
-void cut_power(TMoverParameters &Vehicle) {
-	Vehicle.MainCtrlPos = Vehicle.MainCtrlNoPowerPos();
-	Vehicle.ScndCtrlPos = 0;
+void cut_power(physics::Vehicle &Vehicle) {
+	using enum VehicleCommand;
+	Vehicle.SetMainCtrlPos(Vehicle.MainCtrlNoPowerPos());
+	Vehicle.SetScndCtrlPos(0);
 	// what the integrated handle and the cruise control asked for last stays in force until somebody drives
 	Vehicle.eimic = 0.0;
-	Vehicle.eimic_real = 0.0;
+	Vehicle.SetEimicReal(0.0);
 	Vehicle.SpeedCtrlValue = 0.0;
 	Vehicle.SpeedCtrlUnit.IsActive = false;
-	Vehicle.SendCtrlToNext("MainCtrl", Vehicle.MainCtrlPosForCoupled(), Vehicle.CabActive);
-	Vehicle.SendCtrlToNext("ScndCtrl", Vehicle.ScndCtrlPos, Vehicle.CabActive);
-	Vehicle.SendCtrlToNext("EIMIC", 0.0, Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(mainController, Vehicle.MainCtrlPosForCoupled(), Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(secondaryController, Vehicle.ScndCtrlPos(), Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(integratedController, 0.0, Vehicle.CabActive);
 }
 
 } // namespace
@@ -81,7 +82,8 @@ action decide(request const &Request, vehicle_state const &State) {
 }
 
 bool changes_crew(action const Action) {
-	return Action == action::add_front || Action == action::add_rear || Action == action::remove;
+	using enum action;
+	return Action == add_front || Action == add_rear || Action == remove;
 }
 
 std::string_view describe(action const Action) {
@@ -110,17 +112,17 @@ std::string_view describe(action const Action) {
 	}
 }
 
-void secure(TMoverParameters &Occupied, TMoverParameters &Controlling) {
+void secure(physics::Vehicle &Occupied, physics::Vehicle &Controlling) {
 	handover::release_ai_controls(Occupied, Controlling);
 	cut_power(Controlling);
 	if (&Occupied != &Controlling) {
 		cut_power(Occupied);
 	}
 	// the emergency position vents the brake pipe whatever the brake mode, and with nobody in the cab too
-	Occupied.BrakeLevelSet(Occupied.Handle->GetPos(bh_EB));
+	Occupied.BrakeLevelSet(Occupied.brakes.driverValve->GetPos(bh_EB));
 	// a vehicle with no train brake (a car, a draisine) gets the brake its driver stops it with, in full
-	if (Occupied.BrakeSystem == TBrakeSystem::Individual) {
-		if (Occupied.LocalBrake == TLocalBrake::ManualBrake) {
+	if (Occupied.brakes.config.kind == TBrakeSystem::Individual) {
+		if (Occupied.brakes.config.localKind == TLocalBrake::ManualBrake) {
 			Occupied.IncManualBrakeLevel(ManualBrakePosNo);
 		}
 		else {
@@ -128,7 +130,7 @@ void secure(TMoverParameters &Occupied, TMoverParameters &Controlling) {
 		}
 	}
 	Occupied.CabDeactivisation();
-	Occupied.CabOccupied = 0;
+	Occupied.SetCabOccupied(0);
 }
 
 } // namespace crew

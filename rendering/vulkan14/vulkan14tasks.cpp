@@ -28,7 +28,7 @@ void background_tasks::start(std::size_t const Threads)
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_stop = false;
 	}
 	for (std::size_t i = 0; i < Threads; ++i)
@@ -40,7 +40,7 @@ void background_tasks::start(std::size_t const Threads)
 void background_tasks::stop()
 {
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_stop = true;
 		m_queue.clear();
 	}
@@ -55,7 +55,7 @@ void background_tasks::stop()
 void background_tasks::add(std::function<void()> Task, bool const Urgent)
 {
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		if (Urgent)
 		{
 			m_queue.emplace_front(std::move(Task));
@@ -70,19 +70,19 @@ void background_tasks::add(std::function<void()> Task, bool const Urgent)
 
 void background_tasks::wait_idle()
 {
-	std::unique_lock<std::mutex> lock(m_mutex);
+	std::unique_lock lock(m_mutex);
 	m_idle.wait(lock, [this]() { return m_queue.empty() && (m_busy == 0); });
 }
 
 std::size_t background_tasks::pending() const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	return m_queue.size() + m_busy;
 }
 
 void background_tasks::work()
 {
-	std::unique_lock<std::mutex> lock(m_mutex);
+	std::unique_lock lock(m_mutex);
 	while (true)
 	{
 		m_wake.wait(lock, [this]() { return m_stop || (false == m_queue.empty()); });

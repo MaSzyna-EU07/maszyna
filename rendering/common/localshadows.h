@@ -25,8 +25,8 @@ class opengl_camera;
 namespace gfx
 {
 
-// the shadow maps of the lamps (Global.gfx_lights_shadows), the part shared by the renderers (stage P4 of
-// claude/vulkan14-renderer-plan.md): which lamps and headlights get maps, when they are drawn, what the shading reads; the
+// the shadow maps of the lamps (Global.gfx_lights_shadows), the part shared by the renderers:
+// which lamps and headlights get maps, when they are drawn, what the shading reads; the
 // backend (opengl46_local_shadows, the vulkan renderer) keeps the maps and draws to them through the gpu_* methods.
 // - the lights of the occupied cab (gfx::local_lights::cab_lights(): its lamps, the lights of its desk), the brightest
 //   Global.gfx_lights_shadows_cab of them, with the shadows cast by the cab (the model drawn by Render_cab()). the map of a light is
@@ -34,6 +34,7 @@ namespace gfx
 //   every few frames (for the moving parts of the cab: levers, doors, wipers; a few maps per frame) or when the light, the cab or the
 //   level change. a light keeps its map (slot) while it's among those picked; the other lights of the cab take the map of the
 //   closest light with one. the near plane of these maps is a few centimetres: the desk right under its lights holds their light back;
+// - the flashlight of the player (Global.flashlight), in a map kept as those of the lamps are, in a slot of its own past theirs
 // - the lamps of scenery models closest to the camera (Global.gfx_lights_shadows_lamps of them, within
 //   Global.gfx_lights_shadows_lamps_range). the map of such a lamp is kept in world axes, centred on the lamp, and has two parts:
 //   the scenery (drawn once, when the lamp gets its slot or the scene changes) and a working copy of it, with the vehicles near
@@ -134,7 +135,8 @@ class local_shadows
 	{
 		return m_slots[Slot];
 	}
-	// whether the scenery part of the map of the slot is to be drawn in this frame. a few per frame at most, by the level
+	// whether the scenery part of the map of the slot is to be drawn in this frame. a few per frame at most, by the level; the
+	// map of the flashlight of the player whenever it needs it, beside those
 	bool scenery_wanted(std::size_t const Slot);
 	// whether the working copy of the slot, with vehicles, is to be drawn in this frame (every few frames, by the level)
 	bool vehicles_wanted(std::size_t const Slot, unsigned int const Framestamp) const;
@@ -226,7 +228,7 @@ class local_shadows
 	// lines for the statistics of the debug panel
 	std::string info() const;
 	// controls for the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   protected:
 	// size, refresh interval (frames), filter radius (texels, 0: the 2x2 filter of the hardware) of a level, the number of
@@ -287,6 +289,11 @@ class local_shadows
 	std::vector<std::size_t> m_wanted;
 	unsigned int m_frame{0}; // framestamp of the last update_lamps()
 	int m_sceneryleft{0}; // scenery parts which may still be drawn in this frame
+	// the flashlight of the player (Global.flashlight) has a slot of its own, the last one, beside the
+	// Global.gfx_lights_shadows_lamps slots of the lamps: from when it is first switched on
+	bool m_flashlightslot{false};
+	// gives the flashlight its slot for the frame; its map is drawn anew when it was switched on or moved
+	void place_flashlight(gfx::local_lights::light const &Light, unsigned int const Framestamp);
 	bool m_lampstiming{false};
 	std::vector<TDynamicObject *> m_lampvehicles;
 	std::vector<TDynamicObject *> m_slotvehicles;

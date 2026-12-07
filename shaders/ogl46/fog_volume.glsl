@@ -38,7 +38,8 @@ vec4 fog_along_view(vec3 view, vec2 fragcoord)
 	float span_distance = length(view);
 	if (span_distance <= 0.0)
 		return vec4(0.0, 0.0, 0.0, 1.0);
-	vec3 direction = mat3(inv_view) * (view / span_distance);
+	// the fog is worked out in the local axes of the body at the camera (gl::scene_ubs::world_frame)
+	vec3 direction = mat3(world_frame) * (mat3(inv_view) * (view / span_distance));
 	if (fog_volume_params.x < 0.5)
 		return fog_analytic(direction, 0.0, span_distance, false);
 	// slices are spaced exponentially in the view depth plus FOG_VOLUME_BIAS; slice k holds the fog up to its far side
@@ -61,7 +62,7 @@ vec4 fog_along_view(vec3 view, vec2 fragcoord)
 vec4 fog_sky(vec3 viewdirection, vec2 fragcoord)
 {
 	vec3 view = normalize(viewdirection);
-	vec3 direction = mat3(inv_view) * view;
+	vec3 direction = mat3(world_frame) * (mat3(inv_view) * view);
 	if (fog_volume_params.x < 0.5 || view.z > -1e-3)
 		return fog_analytic(direction, 0.0, 200000.0, true);
 	float slices = fog_volume_params.w;

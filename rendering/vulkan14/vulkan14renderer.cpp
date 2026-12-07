@@ -19,6 +19,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
 
+#include <format>
+#include <ranges>
+
 namespace
 {
 
@@ -79,6 +82,35 @@ std::size_t render_threads()
 	}
 	auto const cores{static_cast<std::size_t>(std::thread::hardware_concurrency())};
 	return (cores > 3 ? cores - 2 : 1);
+}
+
+// the device local memory by its uses: those which hold the most of it, then the free space in the blocks of the allocator and what the
+// process holds outside of it (the swapchain, the driver's own, dlss)
+std::string memoryUsesInfo(vk14::allocator const &Memory)
+{
+	constexpr std::size_t listed{10};
+	auto const heaps{Memory.Heaps()};
+	auto const uses{Memory.Uses()};
+	std::string text{"device memory by use:\n"};
+	for (auto const &use : uses | std::views::take(listed))
+	{
+		text += std::format("  {}: {} in {}\n", use.group, vk14::memory_size_string(use.bytes), use.count);
+	}
+	VkDeviceSize otherBytes{0};
+	std::uint32_t otherCount{0};
+	for (auto const &use : uses | std::views::drop(listed))
+	{
+		otherBytes += use.bytes;
+		otherCount += use.count;
+	}
+	if (otherCount > 0)
+	{
+		text += std::format("  the others: {} in {}\n", vk14::memory_size_string(otherBytes), otherCount);
+	}
+	auto const freeInBlocks{heaps.blocks > heaps.allocations ? heaps.blocks - heaps.allocations : 0};
+	auto const outside{heaps.usage > heaps.blocks ? heaps.usage - heaps.blocks : 0};
+	text += std::format("  free in the blocks of the allocator: {}\n  outside the allocator (swapchain, driver, dlss): {}\n", vk14::memory_size_string(freeInBlocks), vk14::memory_size_string(outside));
+	return text;
 }
 
 } // namespace
@@ -273,8 +305,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	}
 	if (false == record(frame, Job.uploaded, Job.async))
 	{
-		Failure = "recording a frame";
-		return false;
+		return skip_frame(Job, false, "recording a frame", Failure);
 	}
 	if (Job.async)
 	{
@@ -300,10 +331,15 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		compute.pCommandBufferInfos = &buffer;
 		compute.signalSemaphoreInfoCount = 1;
 		compute.pSignalSemaphoreInfos = &signal;
-		if (!VK14_VERIFY(vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)))
+		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", __FILE__, __LINE__))
 		{
-			Failure = "submitting the async compute of a frame";
-			return false;
+			// a failed submit leaves the semaphores as they were: the frame is left out, unless the device is lost
+			if (result == VK_ERROR_DEVICE_LOST)
+			{
+				Failure = "submitting the async compute of a frame";
+				return false;
+			}
+			return skip_frame(Job, false, "submitting the async compute of a frame", Failure);
 		}
 	}
 	// the uploads first, in the same submit: their barriers make them done before the frame uses what they copied
@@ -359,14 +395,64 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	submit.pCommandBufferInfos = commands.data() + (Job.async ? first : 0);
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
-	if (!VK14_VERIFY(vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)))
+	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", __FILE__, __LINE__))
 	{
-		Failure = "submitting a frame";
-		return false;
+		if (result == VK_ERROR_DEVICE_LOST)
+		{
+			Failure = "submitting a frame";
+			return false;
+		}
+		return skip_frame(Job, Job.async, "submitting a frame", Failure);
 	}
 	if (lowlatency)
 	{
 		main->latency_marker(Job.present_id, VK_LATENCY_MARKER_RENDERSUBMIT_END_NV);
+	}
+	return true;
+}
+
+// the timeline reaches the value of the frame and the semaphores of its images are waited for and signalled as with the frame drawn;
+// the uploads go with it, as what they copy is used by the frames after it. the images of the windows stay acquired, their
+// swapchains are made anew (the main thread drops those it presents itself, Render())
+bool vulkan14_renderer::context::skip_frame(render_job &Job, bool const Compute, char const *What, char const *&Failure)
+{
+	auto waits{Job.waits};
+	if (Compute)
+	{
+		VkSemaphoreSubmitInfo compute{};
+		compute.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+		compute.semaphore = compute_timeline;
+		compute.value = Job.value;
+		compute.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		waits.push_back(compute);
+	}
+	VkCommandBufferSubmitInfo uploadbuffer{};
+	uploadbuffer.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+	uploadbuffer.commandBuffer = Job.target->uploads;
+	VkSubmitInfo2 empty{};
+	empty.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+	empty.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
+	empty.pWaitSemaphoreInfos = waits.data();
+	empty.commandBufferInfoCount = (Job.uploaded ? 1 : 0);
+	empty.pCommandBufferInfos = &uploadbuffer;
+	empty.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
+	empty.pSignalSemaphoreInfos = Job.signals.data();
+	if (false == VK14_VERIFY(vkQueueSubmit2(device.graphics_queue(), 1, &empty, VK_NULL_HANDLE)))
+	{
+		Failure = What;
+		return false;
+	}
+	for (auto *window : Job.windows)
+	{
+		window->drop_images();
+	}
+	Job.windows.clear();
+	Job.skipped = true;
+	// said the first time, then now and then while it goes on
+	++skipped_frames;
+	if ((skipped_frames % 600) == 1)
+	{
+		vk14::log_error(std::string(What) + " failed, the frame is left out (" + std::to_string(skipped_frames) + " so far)");
 	}
 	return true;
 }
@@ -430,8 +516,8 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	std::vector<VkSwapchainKHR> swapchains;
 	std::vector<std::uint32_t> images;
 	std::vector<std::uint64_t> presentids;
-	std::vector<VkResult> results(Windows.size(), VK_SUCCESS);
-	for (auto *window : Windows)
+	std::vector results(Windows.size(), VK_SUCCESS);
+	for (auto const *window : Windows)
 	{
 		waits.push_back(window->present_semaphore());
 		swapchains.push_back(window->handle());
@@ -476,7 +562,7 @@ void vulkan14_renderer::context::start_render_thread()
 {
 	render_stop = false;
 	render_thread = std::thread([this]() {
-		std::unique_lock<std::mutex> lock(render_mutex);
+		std::unique_lock lock(render_mutex);
 		while (true)
 		{
 			render_wake.wait(lock, [this]() { return render_stop || render_queued; });
@@ -503,7 +589,7 @@ void vulkan14_renderer::context::start_render_thread()
 				}
 				present_last = handed;
 				{
-					std::lock_guard<std::mutex> submitted(render_mutex);
+					std::scoped_lock submitted(render_mutex);
 					render_submitted = true;
 				}
 				render_idle.notify_all();
@@ -541,7 +627,7 @@ void vulkan14_renderer::context::stop_render_thread()
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> lock(render_mutex);
+		std::scoped_lock lock(render_mutex);
 		render_stop = true;
 	}
 	render_wake.notify_all();
@@ -551,7 +637,7 @@ void vulkan14_renderer::context::stop_render_thread()
 void vulkan14_renderer::context::hand_over(render_job &&Job)
 {
 	{
-		std::unique_lock<std::mutex> lock(render_mutex);
+		std::unique_lock lock(render_mutex);
 		render_idle.wait(lock, [this]() { return false == render_queued; });
 		render_pending = std::move(Job);
 		render_pending.handed = std::chrono::steady_clock::now();
@@ -568,7 +654,7 @@ void vulkan14_renderer::context::wait_submitted()
 		return;
 	}
 	auto const start{std::chrono::steady_clock::now()};
-	std::unique_lock<std::mutex> lock(render_mutex);
+	std::unique_lock lock(render_mutex);
 	render_idle.wait(lock, [this]() { return (false == render_queued) || render_submitted; });
 	render_wait = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
@@ -580,7 +666,7 @@ char const *vulkan14_renderer::context::drain()
 		return nullptr;
 	}
 	auto const start{std::chrono::steady_clock::now()};
-	std::unique_lock<std::mutex> lock(render_mutex);
+	std::unique_lock lock(render_mutex);
 	render_idle.wait(lock, [this]() { return false == render_queued; });
 	render_wait = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	auto const failure{render_failure};
@@ -1217,9 +1303,10 @@ void vulkan14_renderer::update_info()
 	              " ms, present: " + to_string(Timer::subsystem.gfx_swap.average(), 2) + " ms\n" + "command buffers recorded: " + to_string(ctx.record_time, 2) + " ms, " + std::to_string(ctx.record_calls) + " calls in " +
 	              std::to_string(ctx.record_chunks) + " chunks, " + std::to_string(ctx.record_threads) + (ctx.record_threads == 1 ? " thread" : " threads") +
 	              (ctx.render_threaded() ? ", on the render thread; waited for it: " + to_string(ctx.render_wait, 2) + " ms\n" : "\n") + "gpu frame parts:\n" + ctx.passes.info();
-	VkDeviceSize usage{0}, budget{0};
+	VkDeviceSize usage{0};
+	VkDeviceSize budget{0};
 	ctx.memory.budget(usage, budget);
-	m_infostats = "device memory: " + vk14::memory_size_string(usage) + " of " + vk14::memory_size_string(budget) + (ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)") + "\n" + "images: " + std::to_string(ctx.images.size()) +
+	m_infostats = "device memory: " + vk14::memory_size_string(usage) + " of " + vk14::memory_size_string(budget) + (ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)") + "\n" + memoryUsesInfo(ctx.memory) + "images: " + std::to_string(ctx.images.size()) +
 	              ", uploaded " + vk14::memory_size_string(ctx.uploads.uploaded()) + ", waiting for the gpu to be deleted: " + std::to_string(ctx.deletions.size()) + "\n" + (ctx.textures ? ctx.textures->info() + "\n" : std::string{}) + ctx.shaders.info() +
 	              "\n" + ctx.pipelines.info() + "\n" + background_info() + "frame ring: " + vk14::memory_size_string(ctx.ring.used()) + " of " + vk14::memory_size_string(ctx.ring.capacity()) + ", of the draws: " +
 	              vk14::memory_size_string(ctx.scene.draws.ring.used()) + " of " + vk14::memory_size_string(ctx.scene.draws.ring.capacity()) + ", of the instances: " +
