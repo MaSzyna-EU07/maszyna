@@ -610,7 +610,9 @@ gantry_beam_ends( catenary::gantry const &Data, catenary::gantry_mast const &Fir
     auto const inward { plan * ( 1.0 / length ) };
     auto const from { a + inward * First.offset + glm::dvec3 { 0.0, Data.high ? First.mount_high : First.mount_low, 0.0 } };
     // pojedynczy element (bez drugiego słupa): poziomo od ściany słupa na swoją długość
-    auto const to { Second != nullptr ? b - inward * Second->offset + glm::dvec3 { 0.0, Data.high ? Second->mount_high : Second->mount_low, 0.0 } : from + inward * Span };
+    glm::dvec3 to;
+    if( Second != nullptr ) { to = b - inward * Second->offset + glm::dvec3 { 0.0, Data.high ? Second->mount_high : Second->mount_low, 0.0 }; }
+    else { to = from + inward * Span; }
     From[ 0 ] = from.x; From[ 1 ] = from.y; From[ 2 ] = from.z;
     To[ 0 ] = to.x; To[ 1 ] = to.y; To[ 2 ] = to.z;
 }
@@ -995,10 +997,10 @@ assemble_anchor( scene_anchor &Anchor ) {
             axes[ a ] = toscene( unit.data() ) - base;
         }
         // przeliczenie na scenerię może odbijać (zamiana osi): wtedy odwrócić kolejność wierzchołków trójkątów
-        auto const &ax { axes[ 0 ] };
-        auto const &ay { axes[ 1 ] };
-        auto const &az { axes[ 2 ] };
-        auto const mirrored { ax.x * ( ay.y * az.z - ay.z * az.y ) + ax.y * ( ay.z * az.x - ay.x * az.z ) + ax.z * ( ay.x * az.y - ay.y * az.x ) < 0.0 };
+        auto const &axisX { axes[ 0 ] };
+        auto const &axisY { axes[ 1 ] };
+        auto const &axisZ { axes[ 2 ] };
+        auto const mirrored { axisX.x * ( axisY.y * axisZ.z - axisY.z * axisZ.y ) + axisX.y * ( axisY.z * axisZ.x - axisY.x * axisZ.z ) + axisX.z * ( axisY.x * axisZ.y - axisY.y * axisZ.x ) < 0.0 };
         Anchor.rope.clear();
         Anchor.rope.reserve( tube.size() );
         for( std::size_t k = 0; k < tube.size(); ++k ) {
@@ -1007,9 +1009,9 @@ assemble_anchor( scene_anchor &Anchor ) {
             catenary::solid_vertex vertex;
             vertex.position = catenary::vec3 { at.x, at.y, at.z };
             vertex.normal = catenary::vec3 {
-                ax.x * item.normal[ 0 ] + ay.x * item.normal[ 1 ] + az.x * item.normal[ 2 ],
-                ax.y * item.normal[ 0 ] + ay.y * item.normal[ 1 ] + az.y * item.normal[ 2 ],
-                ax.z * item.normal[ 0 ] + ay.z * item.normal[ 1 ] + az.z * item.normal[ 2 ] };
+                axisX.x * item.normal[ 0 ] + axisY.x * item.normal[ 1 ] + axisZ.x * item.normal[ 2 ],
+                axisX.y * item.normal[ 0 ] + axisY.y * item.normal[ 1 ] + axisZ.y * item.normal[ 2 ],
+                axisX.z * item.normal[ 0 ] + axisY.z * item.normal[ 1 ] + axisZ.z * item.normal[ 2 ] };
             Anchor.rope.push_back( vertex );
         }
     }
@@ -1301,7 +1303,9 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
     // kotwienie z dwiema liniami: dolna lina przęsła kończy się na swoim uchwycie krańcowym
     for( auto const end : { 0, 1 } ) {
         if( ( end == 0 ? anchoreda : anchoredb ) == false ) { continue; }
-        auto const *anchor { anchor_named( Chain.file, end == 0 ? ( Span == 0 ? data.anchor_start : std::string() ) : data.anchor_end ) };
+        std::string_view anchorName { data.anchor_end };
+        if( end == 0 ) { anchorName = ( Span == 0 ? std::string_view { data.anchor_start } : std::string_view {} ); }
+        auto const *anchor { anchor_named( Chain.file, anchorName ) };
         if( anchor == nullptr || false == anchor->has_messenger2 ) { continue; }
         body += std::string( " rope2 " ) + ( end == 0 ? "start " : "end " ) + point_text( anchor->messenger2.data() );
     }
@@ -1826,7 +1830,7 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
         known.name = File;
         sceneFiles().emplace_back( known );
     }
-    fileLayers().emplace( File, static_cast<std::size_t>( scene::Layers.handle() ) );
+    fileLayers().try_emplace( File, static_cast<std::size_t>( scene::Layers.handle() ) );
     if( Initialized ) {
         // wpis po FirstInit: tory, przęsła i modele już są
         add_content( file, File );
@@ -1876,8 +1880,8 @@ catenary_scene_loaded() {
 
     auto pending { std::move( Pending ) };
     Pending.clear();
-    for( auto const &file : pending ) {
-        add_content( file.second, file.first );
+    for( auto const &[ name, content ] : pending ) {
+        add_content( content, name );
     }
 }
 
@@ -1921,7 +1925,7 @@ catenary_scene_load( cParser &Input ) {
     }
     add_content( file, filename );
     // wczytywany z pliku tej warstwy (tylko przy otwarciu scenerii do edycji, inaczej warstw nie ma)
-    fileLayers().emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
+    fileLayers().try_emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
     if( file_named( filename ) == nullptr ) {
         // komentarze z początku pliku, żeby zapis z edytora ich nie zgubił
         scene_file known;
@@ -2219,7 +2223,8 @@ catenary_scene_update( std::size_t const Index, catenary::suspension const &Data
     auto const before { suspension.data.umbrella };
     suspension.data = Data;
     auto const *file { file_named( suspension.file ) };
-    suspension.skin = ( Data.skin.empty() ? ( file != nullptr ? file->skin : std::string() ) : Data.skin );
+    if( false == Data.skin.empty() ) { suspension.skin = Data.skin; }
+    else { suspension.skin = ( file != nullptr ? file->skin : std::string() ); }
     mark_changed( suspension.file );
     if( false == before.empty() && before != Data.umbrella ) {
         drop_parts( suspension );
@@ -2254,7 +2259,7 @@ catenary_scene_remove( std::size_t const Index ) {
             // lina nośna trzymana przez nie albo w jego punkcie: wraca do wysięgnika z listy
             auto &pairs { chain.data.messenger_from };
             auto const pairsbefore { pairs.size() };
-            std::erase_if( pairs, [ & ]( auto const &Pair ) { return Pair.first == suspension.data.name || Pair.second == suspension.data.name; } );
+            std::erase_if( pairs, [ &suspension ]( auto const &Pair ) { return Pair.first == suspension.data.name || Pair.second == suspension.data.name; } );
             if( names.size() == before && pairs.size() == pairsbefore ) { continue; }
             if( names.size() < 2 ) { chain.removed = true; }
             rebuild_chain( chain );
@@ -2280,8 +2285,8 @@ catenary_scene_probe( catenary::suspension const &Data, catenary::cantilever_res
 
     Result = catenary::cantilever_result();
     auto const *catalog { cantilevers() };
-    if( catalog == nullptr ) { Result.warnings.push_back( "the cantilever catalogue isn't loaded" ); return false; }
-    if( false == Data.has_at || false == ( Data.has_pole || Data.has_attach ) ) { Result.warnings.push_back( "the suspension has no explicit points" ); return false; }
+    if( catalog == nullptr ) { Result.warnings.emplace_back( "the cantilever catalogue isn't loaded" ); return false; }
+    if( false == Data.has_at || false == ( Data.has_pole || Data.has_attach ) ) { Result.warnings.emplace_back( "the suspension has no explicit points" ); return false; }
     scene_suspension probe;
     probe.data = Data;
     glm::dvec3 wire;
@@ -2468,7 +2473,8 @@ catenary_scene_save( std::string &Message ) {
         aside.emplace_back( &file, path, count );
     }
     std::vector<std::string> written;
-    for( std::size_t index = 0; index < aside.size(); ++index ) {
+    std::size_t index { 0 };
+    while( index < aside.size() ) {
         auto const &item { aside[ index ] };
         std::error_code error;
         std::filesystem::rename( item.path + ".tmp", item.path, error );
@@ -2481,6 +2487,7 @@ catenary_scene_save( std::string &Message ) {
         }
         item.file->changed = false;
         written.push_back( std::format( "{} ({})", item.file->name, item.count ) );
+        ++index;
     }
     Message.clear();
     for( auto const &name : written ) { Message += ( Message.empty() ? "" : ", " ) + name; }
@@ -2556,7 +2563,7 @@ catenary_chain_update( std::size_t const Index, catenary::chain const &Data ) {
     // podwieszenia, których linę trzyma (trzymał) inny wysięgnik: ich linki celują w linę, więc składane od nowa
     std::set<std::string, std::less<>> held;
     for( auto const *pairs : { &static_cast<catenary::chain const &>( chain.data ).messenger_from, &Data.messenger_from } ) {
-        for( auto const &pair : *pairs ) { if( pair.first != pair.second ) { held.insert( pair.first ); } }
+        for( auto const &[ listed, holder ] : *pairs ) { if( listed != holder ) { held.insert( listed ); } }
     }
     chain.data = Data;
     chain.removed = Data.suspensions.size() < 2;
@@ -2578,7 +2585,8 @@ catenary_chain_remove( std::size_t const Index ) {
 
 bool
 catenary_chain_middle( std::size_t const Index, std::size_t &Parts, std::size_t &Triangles ) {
-    Parts = Triangles = 0;
+    Parts = 0;
+    Triangles = 0;
     if( Index >= Chains.size() || Chains[ Index ].removed || Chains[ Index ].data.middle.empty() ) { return false; }
     auto const &chain { Chains[ Index ] };
     Parts = chain.middle_parts.size();
@@ -2760,7 +2768,7 @@ catenary_anchor_devices( std::string_view const Only ) {
             auto const dash { device.name.find( '-' ) };
             auto const half { dash != std::string::npos && ( device.name.substr( dash ) == "-m" || device.name.substr( dash ) == "-c" ) };
             if( dash == std::string::npos || false == device.title.empty() || ( false == Only.empty() && half ) ) {
-                result.push_back( { device.name, device.fixed, false == device.small_pulley.empty() || device.split, device.split, device.title } );
+                result.emplace_back( device.name, device.fixed, false == device.small_pulley.empty() || device.split, device.split, device.title );
             }
         }
     }
