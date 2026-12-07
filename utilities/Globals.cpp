@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/inionlysettings.h"
 #include "utilities/utilities.h"
 #include "world/catenary_span.h"
+#include "world/worldimport.h"
 #include "Console.h"
 #include "scripting/PyInt.h"
 #include "utilities/Timer.h"
@@ -606,6 +607,8 @@ bool global_settings::ConfigParseInput(cParser& Parser, const std::string& token
         ParseOne(Parser, FreeFlyModeFlag);
         Parser.getTokens(3, false);
         Parser >> FreeCameraInit[0].x >> FreeCameraInit[0].y >> FreeCameraInit[0].z;
+        // from the config block of a scenery put onto the planet (world.planet), onto the planet as well
+        FreeCameraInit[0] = world_geometry::scenery_point(FreeCameraInit[0]);
         return true;
     }
 
@@ -1128,6 +1131,45 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "file.binary.terrain")
     {
         ParseOne(Parser, file_binary_terrain, 1, false);
+        return true;
+    }
+
+    if (token == "world.binary")
+    {
+        ParseOne(Parser, world_binary, 1, false);
+        return true;
+    }
+    if (token == "world.chunks")
+    {
+        ParseOne(Parser, world_chunks, 1, false);
+        return true;
+    }
+
+    if (token == "world.planet")
+    {
+        ParseOne(Parser, world_planet, 1, false);
+        return true;
+    }
+
+    if (token == "world.planet.radius")
+    {
+        Parser.getTokens(1, false);
+        Parser >> world_planet_radius;
+        // a sphere smaller than a kilometre has its tracks bend more than the physics expects; 0 is the ellipsoid
+        if (world_planet_radius < 1000.0)
+            world_planet_radius = 0.0;
+        return true;
+    }
+
+    if (token == "world.planet.ecef")
+    {
+        ParseOne(Parser, world_planet_ecef, 1, false);
+        return true;
+    }
+
+    if (token == "sky.cameraplace")
+    {
+        ParseOne(Parser, sky_camera_place, 1, false);
         return true;
     }
 
@@ -2169,6 +2211,26 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_gpucull_models;
     }
+    else if (Token == "treegenx.share")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_share;
+    }
+    else if (Token == "treegenx.season")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_season;
+    }
+    else if (Token == "treegenx.wind")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_wind;
+    }
+    else if (Token == "treegenx.generate")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_generate;
+    }
     else if (Token == "gfx.gpucull.bucketrange")
     {
         Parser.getTokens(1);
@@ -2937,6 +2999,12 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "latitude", fLatitudeDeg );
     export_as_text( Output, "convertmodels", iConvertModels );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
+    export_as_text( Output, "world.binary", world_binary );
+    export_as_text( Output, "world.chunks", world_chunks );
+    export_as_text( Output, "sky.cameraplace", sky_camera_place );
+    export_as_text( Output, "world.planet", world_planet );
+    export_as_text( Output, "world.planet.radius", world_planet_radius );
+    export_as_text( Output, "world.planet.ecef", world_planet_ecef );
     export_as_text( Output, "file.binary.terrain.checksum", std::string( file_binary_terrain_checksum == 0 ? "off" : file_binary_terrain_checksum == 1 ? "simple" : "full" ) );
     export_as_text( Output, "inactivepause", bInactivePause );
     export_as_text( Output, "slowmotion", iSlowMotionMask );
@@ -3088,6 +3156,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.shadows.lamps", gfx_gpucull_shadows_lamps );
     export_as_text( Output, "gfx.gpucull.sleepers", gfx_gpucull_sleepers );
     export_as_text( Output, "gfx.gpucull.models", gfx_gpucull_models );
+    export_as_text( Output, "treegenx.share", treegenx_share );
+    export_as_text( Output, "treegenx.wind", treegenx_wind );
+    export_as_text( Output, "treegenx.season", treegenx_season );
+    export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "world/worldgeometry.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
@@ -545,6 +546,26 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	return true;
 }
 
+// the sky and the weather take the sun in the local axes of the body at the camera; its light shades the world, whose axes those are
+// only on the plane: on a curved body the direction is turned to the world
+glm::vec3 sunlight_in_world(glm::vec3 const &Direction, glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if (false == body.curved())
+		return Direction;
+	return glm::vec3{glm::transpose(world_geometry::local_frame(body, Camera)) * glm::dvec3{Direction}};
+}
+
+// the sun, the moon and the stars are in the local axes of the body at the camera: on a curved body the view of the world is turned
+// to them
+glm::mat4 view_in_local_axes(glm::mat4 const &Modelview, glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if (false == body.curved())
+		return Modelview;
+	return Modelview * glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, Camera))}};
+}
+
 } // namespace
 
 // the frame
@@ -844,6 +865,8 @@ bool vulkan14_renderer::Render()
 			ctx.passes.end_async();
 			m_commands = ctx.commands;
 		}
+		// the sky and the weather above take the sun in the local axes of the body at the camera
+		m_sunlight.direction = sunlight_in_world(m_sunlight.direction, Global.pCamera.Pos);
 		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
 		if ((false == Global.gfx_skiprendering) && (simulation::Region != nullptr))
 		{
@@ -1430,7 +1453,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		auto const lightvector{gfx::shadow_fit::light_vector(m_sunlight.direction)};
 		// ...place the light source at the calculated centre and setup world space light view matrix...
 		camera.position() = pass_camera + glm::dvec3{frustumchunkcentre};
-		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{0.f, 1.f, 0.f});
+		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{gfx::shadow_fit::light_up()});
 		// ...projection matrix: calculate boundaries of the frustum chunk in light space...
 		auto const lightviewmatrix = glm::translate(glm::mat4{glm::mat3{viewmatrix}}, -frustumchunkcentre);
 		for (auto &point : frustumchunkshapepoints)
@@ -2530,6 +2553,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	auto const colorinvview{scene_ubs.inv_view};
 	auto const colorcamerahi{scene_ubs.camera_hi};
 	auto const colorcameralo{scene_ubs.camera_lo};
+	auto const colorworldframe{scene_ubs.world_frame};
 	for (std::size_t idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
 		ctx.passes.begin_pass(parts[idx], {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
@@ -2556,6 +2580,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	scene_ubs.inv_view = colorinvview;
 	scene_ubs.camera_hi = colorcamerahi;
 	scene_ubs.camera_lo = colorcameralo;
+	scene_ubs.world_frame = colorworldframe;
 	vk14::barriers(commands, {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 }
 
@@ -2828,7 +2853,8 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 		::glPopMatrix();
 	}
 
-	auto const &modelview = OpenGLMatrices.data(GL_MODELVIEW);
+	// the sun, the moon and the stars are in the local axes of the body at the camera
+	glm::mat4 const modelview{view_in_local_axes(OpenGLMatrices.data(GL_MODELVIEW), m_renderpass.pass_camera.position())};
 	// stars of the catalogue, turned by the sidereal time; the fog and the clouds go over them
 	render_stars(modelview);
 	// the bodies give their colour premultiplied, and as alpha how much of the sky behind them they hide (celestial.frag)
@@ -3050,7 +3076,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 			continue;
 		}
 		// the chunk is drawn relative to its corner, the heights as they are
-		model_ubs.set_modelview(glm::translate(view, glm::vec3{chunk.offset}));
+		model_ubs.set_modelview(chunk.modelview(view));
 		auto const block{push_draw_block()};
 		if (block == ~0u)
 		{
@@ -4525,6 +4551,7 @@ scene::basic_node const *vulkan14_renderer::Pick_Node() const
 void vulkan14_renderer::Forget_Node(scene::basic_node const *Node)
 {
 	m_locallights.forget(Node);
+	Forget_Indirect_Records(Node);
 	if (m_picksceneryitem == Node)
 	{
 		m_picksceneryitem = nullptr;

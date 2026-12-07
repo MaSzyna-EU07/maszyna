@@ -166,6 +166,7 @@ set(SOURCES
 "world/Fouling.cpp"
 "world/RoadPoint.cpp"
 "world/powerline_node.cpp"
+"world/powerline_pole.cpp"
 "world/Traction.cpp"
 "world/catenary_solver.cpp"
 "world/catenary_network.cpp"
@@ -251,6 +252,7 @@ set(SOURCES
 "utilities/crashdump.cpp"
 "utilities/crashdump_writer.cpp"
 "model/MdlMngr.cpp"
+"model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
 "model/Model3d.cpp"
 "world/mtable.cpp"
@@ -303,6 +305,9 @@ set(SOURCES
 "world/station.cpp"
 "application/application.cpp"
 "simulation/simulationtime.cpp"
+"simulation/memoryreport.cpp"
+"simulation/scenerychunks.cpp"
+"simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
@@ -325,6 +330,7 @@ set(SOURCES
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
 "editor/editorRoad.cpp"
+"editor/editorRoadGrade.cpp"
 "editor/editorAlignment.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
@@ -371,6 +377,7 @@ set(SOURCES
 "application/editormodetrackux.cpp"
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
+"application/editormoderoadprofile.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
 "application/editormodegauge.cpp"
@@ -417,6 +424,7 @@ set(SOURCES
 "scene/sceneterrain.cpp"
 "scene/heightmapterrain.cpp"
 "scene/scenemodelentries.cpp"
+"scene/scenerychunks.cpp"
 "simulation/simulationenvironment.cpp"
 "simulation/simulationstateserializer.cpp"
 "rendering/precipitation.cpp"
@@ -824,6 +832,7 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
@@ -868,6 +877,8 @@ set(CORE_SOURCES
 "physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
+# the tape a scenery parser records and replays, for the cache of the world format
+"utilities/parsertape.cpp"
 "utilities/utilities.cpp"
 "utilities/workerpool.cpp"
 "utilities/hardwareinfo.cpp"
@@ -920,7 +931,18 @@ set(CORE_SOURCES
 "world/powerline_span.cpp"
 "world/powerline_reader.cpp"
 "world/powerline_line.cpp"
+"world/powerline_model.cpp"
+"world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
+# the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
+"world/worldgeometry.cpp"
+"world/worldtiles.cpp"
+# and the import of a flat scenery onto a curved body
+"world/worldimport.cpp"
+# and its cache files: the header, the name table, the directory of tiles and the tile blocks
+"world/worldcache.cpp"
+# and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
+"world/worldlogiccache.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"
@@ -930,7 +952,13 @@ set(CORE_SOURCES
 "${DEPS_DIR}/zstd/zstd.c"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
-target_link_libraries(eu07_core PUBLIC eu07_settings)
+target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
+	# allows by default (docs/world-format-eu07.md, section 6). eu07_core passes eu07_settings on to what links it, so
+	# this reaches the whole game and the tests, not only eu07_core
+	target_compile_options(eu07_settings INTERFACE -ffp-contract=off)
+endif()
 set_target_properties(eu07_core PROPERTIES
 	ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	FOLDER "libraries")
@@ -1338,6 +1366,44 @@ if (MSVC)
 	target_compile_options(eu07_starter PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
 	target_link_libraries(eu07_starter PRIVATE dbghelp version shell32 user32)
 	add_dependencies(${PROJECT_NAME} eu07_starter)
+endif()
+
+# the tree generator (world/trees): engine-free, so the unit tests and eu07_treegen use it as it is. a seed gives the same tree on
+# every compiler only if a*b+c is never contracted into one instruction, which GCC and Clang do by default where there's FMA.
+# its headers are read by the game as well, so it's built with the switches of GLM the game has (utilities/glmconfig.h) and for the
+# same instruction set, which GLM takes its own switches from: built otherwise it would bring a second body of each inline function
+# of GLM into the game
+add_library(eu07_trees STATIC
+	"world/trees/treespecies.cpp"
+	"world/trees/treespeciesbuiltin.cpp"
+	"world/trees/treeskeleton.cpp"
+	"world/trees/treemesh.cpp"
+	"world/trees/treeexport.cpp"
+	"world/trees/treepool.cpp"
+	"world/trees/treemodels.cpp"
+	"world/trees/treehabitat.cpp"
+	"world/trees/treetexture.cpp")
+target_include_directories(eu07_trees PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" ${GLM_INCLUDE_DIR})
+if (MSVC)
+	target_compile_options(eu07_trees PRIVATE /utf-8 /fp:precise)
+else()
+	target_compile_options(eu07_trees PRIVATE -ffp-contract=off)
+endif()
+if(EU07_AVX2_TARGET)
+	if (MSVC)
+		target_compile_options(eu07_trees PUBLIC /arch:AVX2)
+	else()
+		target_compile_options(eu07_trees PUBLIC -mavx2)
+	endif()
+endif()
+set_target_properties(eu07_trees PROPERTIES FOLDER "trees")
+
+# a tool of those who tune the species, not a part of the game: built where asked for (the builds of the CI ask)
+option(WITH_TREEGEN "Build eu07_treegen, which writes trees of the generator as .t3d models" OFF)
+if(WITH_TREEGEN)
+	add_executable(eu07_treegen "tools/treegen/treegen.cpp")
+	target_link_libraries(eu07_treegen PRIVATE eu07_trees)
+	set_target_properties(eu07_treegen PROPERTIES FOLDER "tools")
 endif()
 
 if(WITH_TESTS)

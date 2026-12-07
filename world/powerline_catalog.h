@@ -91,6 +91,38 @@ struct LightingPole
 	double doorBottom{0.0}; // m above the butt
 };
 
+// how a steel pole stands: bolted by the plate at its foot to a foundation, or set straight in the ground
+enum class SteelMount
+{
+	flange,
+	buried
+};
+
+// a round steel lighting pole: a galvanised tube tapering evenly from the foot to the top
+struct SteelPole
+{
+	EntryInfo info;
+	SteelMount mount{SteelMount::flange};
+	double height{0.0}; // m above the foundation (on a flange) or above the ground (set in it), as the makers give it
+	double depth{0.0}; // m in the ground of one set in it, the maker's; 0 on a flange
+	double topDiameter{0.0}; // m
+	double baseDiameter{0.0}; // m, at its foot: the plate, or the butt in the ground
+	double wall{0.0}; // m, the thickness of the tube
+	double mass{0.0}; // kg
+	double moment{0.0}; // N m, the bending moment it bears at the foot; 0: the source doesn't give it
+	double doorHeight{0.0}; // m; 0: the source doesn't give the door
+	double doorWidth{0.0}; // m
+	double doorBottom{0.0}; // m above the foundation or the ground
+	std::string foundation; // the foundation it's bolted to, the maker's type
+	double plinth{0.0}; // m, the side of the square top of the foundation
+	double bolts{0.0}; // m, between the anchor bolts of the foundation, square
+	// m, the whole tube from the foot to the top
+	double Length() const
+	{
+		return height + depth;
+	}
+};
+
 // an arm for a luminaire: a tube up the head of the pole, a bend, then the reach at its tilt
 struct Arm
 {
@@ -169,7 +201,8 @@ enum class PoleFamily
 {
 	spun,
 	zn,
-	lighting
+	lighting,
+	steel
 };
 
 struct Embedment
@@ -177,6 +210,36 @@ struct Embedment
 	EntryInfo info; // the code is the family
 	PoleFamily family{PoleFamily::spun};
 	double depth{0.0}; // m
+};
+
+// the fitting a bundle (AsXSn) hangs on: a bracket with its clamp on the side of the pole
+struct Clamp
+{
+	EntryInfo info;
+	double drop{0.0}; // m below the top of the pole
+	double offset{0.0}; // m from the face of the pole to where the bundle hangs
+	double width{0.0}; // m, the bracket
+	double height{0.0};
+	double depth{0.0};
+};
+
+// a crossarm of a medium voltage line with its pin insulators, the conductors on their tops
+struct Crossarm
+{
+	EntryInfo info;
+	double drop{0.0}; // m below the top of the pole
+	double length{0.0}; // m, of the arm
+	double section{0.0}; // m, its square section
+	std::vector<double> positions; // m along the arm from the pole of the insulators, one a phase
+	double insulatorHeight{0.0}; // m
+	double insulatorDiameter{0.0}; // m
+};
+
+// how the light of the luminaires is told to the simulator
+struct Photometry
+{
+	EntryInfo info;
+	double referenceIntensity{0.0}; // cd: the luminous intensity of a light of HotspotPower 100 %
 };
 
 struct Clearance
@@ -217,6 +280,10 @@ class Catalog
 	{
 		return lightingList;
 	}
+	std::vector<SteelPole> const &SteelPoles() const
+	{
+		return steelList;
+	}
 	std::vector<Arm> const &Arms() const
 	{
 		return armList;
@@ -237,6 +304,19 @@ class Catalog
 	{
 		return clearanceList;
 	}
+	std::vector<Clamp> const &Clamps() const
+	{
+		return clampList;
+	}
+	std::vector<Crossarm> const &Crossarms() const
+	{
+		return crossarmList;
+	}
+	// the photometry of the catalogue; nullopt when it doesn't say
+	std::optional<Photometry> const &Light() const
+	{
+		return photometry;
+	}
 	std::vector<Remark> const &Errors() const
 	{
 		return errorList;
@@ -249,10 +329,13 @@ class Catalog
 	SpunPole const *FindSpun(std::string_view Code) const;
 	ZnPole const *FindZn(std::string_view Code) const;
 	LightingPole const *FindLighting(std::string_view Code) const;
+	SteelPole const *FindSteel(std::string_view Code) const;
 	Arm const *FindArm(std::string_view Code) const;
 	Conductor const *FindConductor(std::string_view Code) const;
 	Luminaire const *FindLuminaire(std::string_view Code) const;
 	Source const *FindSource(std::string_view Id) const;
+	Clamp const *FindClamp(std::string_view Code) const;
+	Crossarm const *FindCrossarm(std::string_view Code) const;
 	// how deep a pole of the family is set; nullopt when the catalogue doesn't say
 	std::optional<double> EmbedmentDepth(PoleFamily Family) const;
 	std::optional<double> ClearanceHeight(std::string_view Over) const;
@@ -265,11 +348,15 @@ class Catalog
 	void addSpun(Line &Entry);
 	void addZn(Line &Entry);
 	void addLighting(Line &Entry);
+	void addSteel(Line &Entry);
 	void addArm(Line &Entry);
 	void addConductor(Line &Entry);
 	void addLuminaire(Line &Entry);
 	void addEmbedment(Line &Entry);
 	void addClearance(Line &Entry);
+	void addClamp(Line &Entry);
+	void addCrossarm(Line &Entry);
+	void addPhotometry(Line &Entry);
 	void finish(Line &Entry);
 	void checkSources();
 
@@ -277,11 +364,15 @@ class Catalog
 	std::vector<SpunPole> spunList;
 	std::vector<ZnPole> znList;
 	std::vector<LightingPole> lightingList;
+	std::vector<SteelPole> steelList;
 	std::vector<Arm> armList;
 	std::vector<Conductor> conductorList;
 	std::vector<Luminaire> luminaireList;
 	std::vector<Embedment> embedmentList;
 	std::vector<Clearance> clearanceList;
+	std::vector<Clamp> clampList;
+	std::vector<Crossarm> crossarmList;
+	std::optional<Photometry> photometry;
 	std::vector<Remark> errorList;
 	std::vector<Remark> warningList;
 	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read

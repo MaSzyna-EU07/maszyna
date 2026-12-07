@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
-#include "world/powerline_node.h"
+#include "world/powerline_entry.h"
 
 #include "simulation/simulation.h"
 #include "model/AnimModel.h"
@@ -1044,10 +1044,10 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		state.patches[source.layer].edits.emplace_back(std::move(edit));
 		rewritten.emplace(point);
 	}
-	// the conductors of the power lines
-	std::vector<powerline_node *> savedlines;
-	std::vector<powerline_node const *> droppedlines;
-	for (auto *line : simulation::PowerLines.sequence())
+	// the conductors of the power lines and their poles
+	std::vector<powerline_entry *> savedlines;
+	std::vector<powerline_entry const *> droppedlines;
+	for (auto *line : PowerlineEntries())
 	{
 		if (line == nullptr || line->from_template())
 		{

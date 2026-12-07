@@ -67,7 +67,7 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          avx2='{"name":"AVX2","suffix":"avx2","cmake_flags":"-DENABLE_AVX2=ON","tests":true}'
+          avx2='{"name":"AVX2","suffix":"avx2","cmake_flags":"-DENABLE_AVX2=ON -DWITH_TREEGEN=ON","tests":true}'
           noavx2='{"name":"No AVX2","suffix":"noavx2","cmake_flags":"-DENABLE_AVX2=OFF -DWITH_TESTS=OFF","tests":false}'
           if [ "$EVENT_NAME" = workflow_dispatch ] \
             || { [ "$EVENT_NAME" = push ] && [ "$REF" = refs/heads/master ]; } \
