@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/handover.h"
 #include "physics/vehicle.h"
 
+#include <format>
+
 namespace crew {
 
 namespace {
@@ -81,10 +83,10 @@ void add_driver(TDynamicObject &Vehicle, int const Cab) {
 // a coupler broken under force or in a collision (physics::Vehicle::damage_coupler()) parts the train and leaves
 // the vehicles parted from it in the driver's charge, as uncoupling (TDynamicObject::Dettach()) doesn't
 void remove_driver(TDynamicObject &Vehicle) {
-	auto *driver{Vehicle.Mechanik};
+	auto *leaving{Vehicle.Mechanik};
 	auto &occupied{*Vehicle.physics};
 	auto &controlling{*Vehicle.FindPowered()->physics};
-	if (driver->primary()) {
+	if (leaving->primary()) {
 		// the train this driver was in charge of stops and stays braked
 		secure(occupied, controlling);
 	}
@@ -96,13 +98,13 @@ void remove_driver(TDynamicObject &Vehicle) {
 	Vehicle.Mechanik = nullptr;
 	auto released{0};
 	for (auto *other : simulation::Vehicles.sequence()) {
-		if (other->ctOwner == driver) {
+		if (other->ctOwner == leaving) {
 			other->ctOwner = nullptr;
 			++released;
 		}
 	}
-	WriteLog("Crew: [" + Vehicle.name() + "] the driver was in charge of " + std::to_string(released) + (released == 1 ? " vehicle" : " vehicles"));
-	delete driver;
+	WriteLog(std::format("Crew: [{}] the driver was in charge of {}{}", Vehicle.name(), released, released == 1 ? " vehicle" : " vehicles"));
+	delete leaving;
 }
 
 } // namespace
@@ -119,7 +121,7 @@ void change(request const &Request, TDynamicObject const *Activator) {
 		return;
 	}
 	if (Request.flags != 0) {
-		WriteLog("Crew: [" + name + "] flags " + std::to_string(Request.flags) + " ignored, none is defined yet");
+		WriteLog(std::format("Crew: [{}] flags {} ignored, none is defined yet", name, Request.flags));
 	}
 	auto const decision{decide(Request, state_of(*vehicle))};
 	WriteLog("Crew: [" + name + "] " + std::string{describe(decision)});

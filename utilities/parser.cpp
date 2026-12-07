@@ -755,6 +755,27 @@ void cParser::recordFile(std::string const &Name)
 	}
 }
 
+void cParser::SkipUntil(std::string_view const Endmark)
+{
+	// the tokens on the way are left out of the recording as the parser's own reads are; the side effects of the includes among
+	// them still go in
+	auto const recording{m_recorder != nullptr && m_recordDepth == 0};
+	if (recording)
+	{
+		++m_recordDepth;
+	}
+	auto token{getToken<std::string>()};
+	while (false == token.empty() && token != Endmark)
+	{
+		token = getToken<std::string>();
+	}
+	if (recording)
+	{
+		--m_recordDepth;
+		recordToken(token);
+	}
+}
+
 void cParser::recordToken(std::string const &Token)
 {
 	if (Token.empty())

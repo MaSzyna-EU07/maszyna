@@ -206,7 +206,7 @@ TEST_CASE("cab: the lamps and the buzzer of the security system left unattended"
 	scenario scenario{"cab/security system", motion() + brakes()};
 	scenario.add("4e_v1/4e", 1);
 	REQUIRE(scenario.start_up());
-	auto &eu07{scenario.cab()};
+	auto const &eu07{scenario.cab()};
 	scenario.get_going();
 	scenario.full_power(10.0);
 	auto const &security{eu07.SecuritySystem};

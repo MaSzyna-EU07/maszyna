@@ -67,15 +67,15 @@ class deer_herd
 		double pitch{0.0}; // up the slope it runs on, degrees
 		double moved{0.0}; // the time of the simulation it was last moved at, seconds
 	};
-	// the train at Train going Speed (m/s), its horn sounding, at the time Now: the deer takes fright, runs, or goes (true) once the
+	// the train at trainPosition going Speed (m/s), its horn sounding, at the time Now: the deer takes fright, runs, or goes (true) once the
 	// train is past it
-	bool tend(deer &Animal, glm::dvec3 const &Train, double const Speed, bool const Horn, double const Now) const;
+	bool tend(deer &Animal, glm::dvec3 const &trainPosition, double const Speed, bool const Horn, double const Now) const;
 	// puts a deer on the path ahead of the train, where it's plain track (no switch) with ground beside it it can run over (slopes
 	// of embankments and cuttings too) and no platform near;
 	// false where there's none
 	bool spawn(TDynamicObject const &Vehicle);
 	// the deer took fright: when it starts, where it looks
-	void alarm(deer &Animal, glm::dvec3 const &Train, double const Now) const;
+	void alarm(deer &Animal, glm::dvec3 const &trainPosition, double const Now) const;
 	// the deer starts to run
 	void flee(deer &Animal) const;
 	// moves a running deer, true when it stopped

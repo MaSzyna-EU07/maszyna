@@ -71,6 +71,8 @@ void render_poses::before_frame() {
 	m_physics.resize(vehicles.size());
 	m_stepframe.resize(vehicles.size(), 0);
 	m_ticks.resize(vehicles.size());
+	m_drawn.resize(vehicles.size());
+	m_drawnframe.resize(vehicles.size(), 0);
 	select_near(Global.pCamera);
 	for (auto const index : m_near) {
 		auto const now { pose_of(*vehicles[index]) };
@@ -111,6 +113,7 @@ void render_poses::apply(double const Leftover, TCamera &Camera, bool const Ride
 	auto const &vehicles { Vehicles.sequence() };
 	// the time of the simulation the vehicles are drawn at, one frame of it behind
 	auto const drawnat { Timer::GetTime() - ( 1.0 - fraction ) * fixed_step::frame };
+	++m_drawnframes;
 	for (auto const index : m_near) {
 		auto *vehicle { vehicles[index] };
 		m_physics[index] = pose_of(*vehicle);
@@ -122,6 +125,13 @@ void render_poses::apply(double const Leftover, TCamera &Camera, bool const Ride
 		        fixed_step::blend(tick.from, tick.to, std::clamp((drawnat - tick.at) / tick.span, 0.0, 1.0)) :
 		        fixed_step::blend(m_before[index], m_physics[index], fraction) ) };
 		set_pose(*vehicle, drawn);
+		// the physics gives its speed times the length of the frame, but the drawn poses don't go on as evenly: a frame which runs no
+		// frame of the simulation, or two, moves them by more or less. the temporal anti-aliasing would take the vehicle from where
+		// it wasn't in the frame before
+		if (m_drawnframe[index] != 0 && m_drawnframe[index] + 1 == m_drawnframes)
+			vehicle->SetDrawnMovement(fixed_step::drawn_movement(m_drawn[index], drawn.position));
+		m_drawn[index] = drawn.position;
+		m_drawnframe[index] = m_drawnframes;
 		if (vehicle == Camera.m_owner) {
 			// the camera goes with its vehicle: in its cab, or watching it from where it was put against it
 			if (Rides)

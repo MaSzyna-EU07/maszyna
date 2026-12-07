@@ -1,6 +1,7 @@
 // Sieć trakcyjna: wpisy podwieszeń (wysięgniki, zwisy, podwieszenia na bramkach) z pliku dołączanego dyrektywą "catenary"
 // oraz rejestr konstrukcji wsporczych. Kod niezależny od reszty symulatora (C++17, tylko biblioteka standardowa).
 #pragma once
+#include <array>
 #include <map>
 #include <string>
 #include <utility>
@@ -43,7 +44,7 @@ struct suspension {
     // słup stawia inny wpis w tym samym miejscu (trzeci wysięgnik przy rozstawionych, w osi słupa): ten tylko z niego korzysta
     bool   shared_pole { false };
     bool   has_spread { false };
-    double spread[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> spread { 0.0, 0.0, 0.0 };
 };
 
 // łańcuch sieci: kolejne przęsła między podwieszeniami z listy (od kotwy do kotwy), wpis
@@ -61,7 +62,7 @@ struct chain {
     double      thickness { 3.0 };          // grubość rysowanego drutu (rysowanie bez typu sieci)
     int         state { 0 };                // stan drutów: 0 nowe, 2 przejściowe, 1 zaśniedziałe
     std::string type;                       // symbol typu sieci, np. YwsC120-2C
-    double      hangers[ 4 ] { 0.4, 4.0, 3.0, 0.04 }; // jak w node traction: najniższy wieszak, odstęp, liczba drutów, odstęp drutów
+    std::array<double, 4> hangers { 0.4, 4.0, 3.0, 0.04 }; // jak w node traction: najniższy wieszak, odstęp, liczba drutów, odstęp drutów
     std::string parallel;                   // przęsło bieżni wspólnej (jak "parallel" w node traction); puste = brak
     // kotwienia (wpisy "anchor") przed pierwszym i za ostatnim podwieszeniem; puste = brak
     std::string anchor_start;
@@ -74,7 +75,7 @@ struct chain {
     // i karta (0406 z izolacją, 0408 bez); lina idzie do słupów sąsiednich podwieszeń. Puste = brak
     std::string middle;
     std::string middle_device { "0406" };
-    double      middle_heights[ 2 ] { 0.0, 0.0 };  // uchwyty liny kotwienia na słupach przed i za (nad główką); 0 = lina nośna sąsiada
+    std::array<double, 2> middle_heights { 0.0, 0.0 };  // uchwyty liny kotwienia na słupach przed i za (nad główką); 0 = lina nośna sąsiada
     // lina nośna z innego podwieszenia niż przewody jezdne (wysięgniki rozstawione na konsoli 4890, wysięgnik samej liny przy
     // odciągu przewodów): w punkcie łańcucha <podwieszenie z listy> przewody idą przez jego "at", lina przez "rope" podwieszenia
     // <trzymające linę>. Wpis "messenger_from <z listy> <trzymające linę>", przed "suspensions"
@@ -102,7 +103,7 @@ struct anchor {
     double      pole[ 3 ] { 0.0, 0.0, 0.0 };
     std::string on;                         // kotwienie na istniejącym słupie: nazwa podwieszenia (z tego pliku), którego słup to
                                             // jest; słupa nie stawia, typ i punkt bierze z tamtego wpisu (pole tylko zapasowo)
-    double      toward[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> toward { 0.0, 0.0, 0.0 };
     double      distance { 700.0 };
     std::string color;
     std::string top_color;
@@ -131,7 +132,7 @@ struct gantry {
     std::string beam;
     bool        high { false };             // górne mocowanie dźwigara
     int         side { 1 };
-    std::string masts[ 2 ];
+    std::array<std::string, 2> masts;
     double      points[ 2 ][ 3 ] { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
     std::string skin;
 };
@@ -179,7 +180,7 @@ public:
     std::size_t size() const { return m_supports.size(); }
 
 private:
-    std::map<std::string, support_data> m_supports;
+    std::map<std::string, support_data, std::less<>> m_supports;
 };
 
 } // namespace catenary

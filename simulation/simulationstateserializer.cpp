@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationsounds.h"
 #include "simulation/simulationenvironment.h"
+#include "environment/liveweather.h"
 #include "simulation/simulationtest.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
@@ -1048,7 +1049,8 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
 
 void state_serializer::init_time() {
 	auto &time = simulation::Time.data();
-	if( true == Global.ScenarioTimeCurrent ) {
+	// the live weather is the weather of now: the clock of the scenario goes by the one of the system too
+	if( ( true == Global.ScenarioTimeCurrent ) || live_weather::active() ) {
 		// calculate time shift required to match scenario time with local clock
 		auto const localtime = utc_tm( Global.starting_timestamp );
 		Global.ScenarioTimeOffset = ( localtime.tm_hour * 60 + localtime.tm_min - ( time.wHour * 60 + time.wMinute ) ) / 60.f;
@@ -1434,7 +1436,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             else {
                 // if binary terrain file was present, we already have this data
                 ++Scratchpad.binary.geometry_skipped;
-                skip_until( Input, "endmodel" );
+                Input.SkipUntil( "endmodel" );
             }
         }
         else if( true == nodedata.name.empty() && true == Global.test.skip_assets() ) {
@@ -1510,7 +1512,13 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 replace_slashes( token );
                 material = GfxRenderer->Fetch_Material( token );
             }
-            skip_until( Input, "endtri" );
+            if( true == Scratchpad.binary.terrain ) {
+                Input.SkipUntil( "endtri" );
+            }
+            else {
+                // the geometry of the switches is left out by a setting the logic cache doesn't follow, so its tape keeps it whole
+                skip_until( Input, "endtri" );
+            }
         }
         if( nodedata.layer != null_handle && Input.InLayerFile() ) {
             scene::Layers.shape( material, { sourcebegin, Input.TokenEnd() } );
@@ -1531,7 +1539,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         else {
             // all lines were already loaded from the binary version of the file
             ++Scratchpad.binary.geometry_skipped;
-            skip_until( Input, "endline" );
+            Input.SkipUntil( "endline" );
         }
     }
     else if( nodedata.type == "memcell" ) {
