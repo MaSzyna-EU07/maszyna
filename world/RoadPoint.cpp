@@ -731,7 +731,7 @@ void roadpoint_node::bind_crossing()
 	{
 		auto *track{reached[idx].track};
 		auto const ends{reached[idx].ends};
-		auto const crossed{ends[0] >= 0.0};
+		auto const ofCrossing{ends[0] >= 0.0};
 		double length{0.0};
 		for (auto const &path : track->m_paths)
 		{
@@ -739,7 +739,7 @@ void roadpoint_node::bind_crossing()
 		}
 		// distance from the crossing to the tracks joined at Point1 and at Point2 of this one
 		auto const travelled{reached[idx].distance + length};
-		std::array<double, 2> const onwards{crossed ? ends[0] : travelled, crossed ? ends[1] : travelled};
+		std::array<double, 2> const onwards{ofCrossing ? ends[0] : travelled, ofCrossing ? ends[1] : travelled};
 		std::vector<std::pair<TTrack *, int>> neighbours{{track->trPrev, 0}, {track->trNext, 1}};
 		if (track->SwitchExtension != nullptr)
 		{

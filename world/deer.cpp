@@ -489,8 +489,8 @@ float vat_turn(glm::dvec3 const &Heading, vat_clip const &Animation, int const C
 // scenery put onto a body the model gets the axes of the scenery at its zero, the axes of the plan its heading is in
 TAnimModel *make_deer(vat_clip const &Animation, glm::dvec3 const &Position, float const Turn, float const Pitch, bool const Moving)
 {
-	auto const range{static_cast<int>(std::ceil(Global.deer_distance + 500.0))};
-	auto const definition{std::format("node {} 0 none model 0 0 0 0 {}.t3d none endmodel", range, Animation.model)};
+	auto const rangeMax{static_cast<int>(std::ceil(Global.deer_distance + 500.0))};
+	auto const definition{std::format("node {} 0 none model 0 0 0 0 {}.t3d none endmodel", rangeMax, Animation.model)};
 	auto *model{simulation::State.create_model(definition, "none", Position)};
 	if (model == nullptr)
 	{
@@ -632,9 +632,9 @@ void simulation::deer_herd::update(double const Deltatime)
 	std::erase_if(m_deer, [this, &train, speed, horn, now](deer &Animal) { return tend(Animal, train, speed, horn, now); });
 }
 
-bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &Train, double const Speed, bool const Horn, double const Now) const
+bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &trainPosition, double const Speed, bool const Horn, double const Now) const
 {
-	auto const distance{glm::length(Animal.model->location() - Train)};
+	auto const distance{glm::length(Animal.model->location() - trainPosition)};
 	Animal.closest = std::min(Animal.closest, distance);
 	if (((Animal.closest < Passedclose) && (distance > Animal.closest + Passedmargin)) || (distance > Global.deer_distance + 1500.0))
 	{
@@ -649,7 +649,7 @@ bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &Train, double c
 		// the train the time to get away from it (deer.reactiontime) off, or the horn: the faster the train, the sooner
 		if ((Horn && (distance < Global.deer_hornrange)) || (distance < std::max(static_cast<double>(Global.deer_reactiondistance), Speed * Global.deer_reactiontime)))
 		{
-			alarm(Animal, Train, Now);
+			alarm(Animal, trainPosition, Now);
 		}
 		break;
 	case alarmed:
@@ -742,7 +742,7 @@ bool simulation::deer_herd::spawn(TDynamicObject const &Vehicle)
 	return true;
 }
 
-void simulation::deer_herd::alarm(deer &Animal, glm::dvec3 const &Train, double const Now) const
+void simulation::deer_herd::alarm(deer &Animal, glm::dvec3 const &trainPosition, double const Now) const
 {
 	// it starts from the moment of the grazing nearest ahead whose start it has (every Window seconds)
 	auto const grazed{fraction((Animal.frame + (Now - Animal.time) * Grazing.fps) / Grazing.frames) * Grazing.frames / Grazing.fps};
@@ -754,7 +754,7 @@ void simulation::deer_herd::alarm(deer &Animal, glm::dvec3 const &Train, double 
 	Animal.clip = window;
 	Animal.time = Now + std::max(0.0, wait);
 	// it looks at the train
-	Animal.look = look_clip(Animal.heading, world_geometry::plan_vector(Train - Animal.model->location()));
+	Animal.look = look_clip(Animal.heading, world_geometry::plan_vector(trainPosition - Animal.model->location()));
 	Animal.state = deer_state::alarmed;
 }
 

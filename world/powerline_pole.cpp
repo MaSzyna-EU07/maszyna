@@ -156,8 +156,8 @@ void powerpole_node::makeInstance()
 	{
 		return;
 	}
-	auto const range{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
-	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, made.file)};
+	auto const rangeMax{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
+	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", rangeMax, std::sqrt(m_rangesquaredmin), entry.yaw, made.file)};
 	// asked before the instance is made: the table maps a name to the newest of its items, so afterwards the name always
 	// finds the pole's own (a model read after the pole is told by its own loading, as a duplicate)
 	auto const taken{simulation::Instances.find(m_name) != nullptr};
