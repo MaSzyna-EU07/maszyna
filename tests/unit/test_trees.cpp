@@ -831,6 +831,50 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 	CHECK(taken * 8 < nearest);
 }
 
+namespace
+{
+
+// the height of the highest vertex of the mesh
+float highestVertex(trees::tree_mesh const &Mesh)
+{
+	auto height{0.f};
+	for (auto const &part : Mesh.parts)
+		for (auto const &point : part.vertices)
+			height = std::max(height, point.position.y);
+	return height;
+}
+
+// the largest bound of the sway of the vertices of the mesh, no wind taking a vertex past its bound
+float checkSway(trees::tree_mesh const &Mesh, trees::species const &Species, float const Height, std::vector<glm::vec3> const &Winds)
+{
+	auto reachMost{0.f};
+	std::size_t index{0};
+	for (auto const &part : Mesh.parts)
+	{
+		for (auto const &point : part.vertices)
+		{
+			// every vertex is bounded; the sway is tried at one in seven
+			auto const userdata{trees::sway_of(point.position.y, point.flex, point.phase, Height, Species.stiffness)};
+			auto const reach{trees::sway_reach(userdata)};
+			REQUIRE(std::isfinite(reach));
+			reachMost = std::max(reachMost, reach);
+			if (++index % 7 != 0)
+				continue;
+			for (auto const &wind : Winds)
+			{
+				auto const time{static_cast<float>(index % 613) * 1.027f};
+				glm::vec2 const place{static_cast<float>(index % 97) * 13.7f - 600.f, static_cast<float>(index % 89) * 9.1f};
+				auto const shift{trees::sway_shift(userdata, wind, time, place)};
+				REQUIRE(finite(shift));
+				REQUIRE(glm::length(shift) <= reach + 1e-4f);
+			}
+		}
+	}
+	return reachMost;
+}
+
+} // namespace
+
 TEST_CASE("treegenx: the wind never takes a vertex further than the bounds of the tree are widened by")
 {
 	// every species the game knows, a small tree and a tall one, as its vertices are written; winds from none to a hurricane from
@@ -848,32 +892,8 @@ TEST_CASE("treegenx: the wind never takes a vertex further than the bounds of th
 		{
 			auto const tree{tree_of(species, 11, share)};
 			auto const mesh{trees::build_mesh(trees::grow(species, tree), species, tree, 0)};
-			auto height{0.f};
-			for (auto const &part : mesh.parts)
-				for (auto const &point : part.vertices)
-					height = std::max(height, point.position.y);
-			std::size_t index{0};
-			for (auto const &part : mesh.parts)
-			{
-				for (auto const &point : part.vertices)
-				{
-					// every vertex is bounded; the sway is tried at one in seven
-					auto const userdata{trees::sway_of(point.position.y, point.flex, point.phase, height, species.stiffness)};
-					auto const reach{trees::sway_reach(userdata)};
-					REQUIRE(std::isfinite(reach));
-					reach_most = std::max(reach_most, reach);
-					if (++index % 7 != 0)
-						continue;
-					for (auto const &wind : winds)
-					{
-						auto const time{static_cast<float>(index % 613) * 1.027f};
-						glm::vec2 const place{static_cast<float>(index % 97) * 13.7f - 600.f, static_cast<float>(index % 89) * 9.1f};
-						auto const shift{trees::sway_shift(userdata, wind, time, place)};
-						REQUIRE(finite(shift));
-						REQUIRE(glm::length(shift) <= reach + 1e-4f);
-					}
-				}
-			}
+			auto const height{highestVertex(mesh)};
+			reach_most = std::max(reach_most, checkSway(mesh, species, height, winds));
 		}
 	}
 	// the tallest of them go a metre or so, not tens of them
