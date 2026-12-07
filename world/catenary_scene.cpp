@@ -1940,7 +1940,7 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
     while( true ) {
         auto token { Input.getToken<std::string>( false ) };
         if( token.empty() ) {
-            ErrorLog( std::format( "Bad scenario: {} \"{}\" without \"{}\" in file \"{}\" (line {})", Type, Name, closing, Input.Name(), line ) );
+            ErrorLog( std::format( R"fmt(Bad scenario: {} "{}" without "{}" in file "{}" (line {}))fmt", Type, Name, closing, Input.Name(), line ) );
             return;
         }
         auto lower { token };
