@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 namespace script_screens
@@ -425,7 +426,7 @@ double pattern_cost(std::string_view const Pattern, std::size_t const Size, std:
 		}
 		if (item->type == pattern_item::kind::scan && Pattern[item->begin + 1] == 'b')
 		{
-			cost *= balance_cost(Pattern, *item, Subject, positions, false == anchored && first != items.end() && &*item == &*first);
+			cost *= balance_cost(Pattern, *item, Subject, positions, false == anchored && first != items.end() && std::to_address(item) == std::to_address(first));
 			only_end = false;
 			rest = rest_match::maybe;
 			continue;
