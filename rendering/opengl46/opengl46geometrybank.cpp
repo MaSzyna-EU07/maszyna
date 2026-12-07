@@ -147,7 +147,7 @@ void
 opengl46_vaogeometrybank::create_( gfx::geometry_handle const &Geometry ) {
     // adding a chunk means we'll be (re)building the buffer, which will fill the chunk records, amongst other things.
     // thus we don't need to initialize the values here
-    m_chunkrecords.emplace_back( chunk_record() );
+    m_chunkrecords.emplace_back();
     // kiss the existing buffer goodbye, new overall data size means we'll be making a new one
     delete_buffer();
 }

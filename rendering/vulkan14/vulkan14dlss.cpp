@@ -1114,7 +1114,7 @@ bool dlss::init(VkInstance, VkPhysicalDevice, VkDevice, std::string &Reason)
 	return false;
 }
 
-void dlss::shutdown() {}
+void dlss::shutdown() { /* nothing was made without the sdk */ }
 
 bool dlss::available() const
 {
@@ -1136,7 +1136,7 @@ std::uint32_t dlss::jitter_phases() const
 	return 8;
 }
 
-void dlss::evaluate(command_stream &, frame_inputs const &, deletion_queue &, std::uint64_t) {}
+void dlss::evaluate(command_stream &, frame_inputs const &, deletion_queue &, std::uint64_t) { /* no upscaling without the sdk */ }
 
 std::uint32_t dlss::generation_max() const
 {
@@ -1148,7 +1148,7 @@ bool dlss::generation_failed() const
 	return false;
 }
 
-void dlss::generate(command_stream &, generation_inputs const &, deletion_queue &, std::uint64_t) {}
+void dlss::generate(command_stream &, generation_inputs const &, deletion_queue &, std::uint64_t) { /* no frame generation without the sdk */ }
 
 std::string dlss::sync()
 {

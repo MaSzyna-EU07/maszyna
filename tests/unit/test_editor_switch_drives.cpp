@@ -121,8 +121,8 @@ TEST_CASE("switch drives: the drive of a double switch stands while one of its f
 TEST_CASE("switch drives: the switches of a template are read once while the templates stay the same")
 {
 	switch_drives::template_switches templates;
-	std::map<std::string, int> reads;
-	std::map<std::string, std::vector<std::string>> files{{"napedy/naped_l.inc", {""}}, {"napedy/dkw.inc", {"a", "b", "c", "d"}}, {"podsypka.inc", {}}};
+	std::map<std::string, int, std::less<>> reads;
+	std::map<std::string, std::vector<std::string>, std::less<>> files{{"napedy/naped_l.inc", {""}}, {"napedy/dkw.inc", {"a", "b", "c", "d"}}, {"podsypka.inc", {}}};
 	auto const read = [&reads, &files](std::string const &File, std::vector<std::string> &Suffixes) {
 		++reads[File];
 		auto const found{files.find(File)};

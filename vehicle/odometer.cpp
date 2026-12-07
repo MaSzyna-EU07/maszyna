@@ -182,7 +182,7 @@ void store::write(std::ostream &Output) const {
 	Output << "# the states after a line \"" << stamp_prefix << "<yyyy-mm-dd>\" were last updated on that day (UTC)\n";
 	Output << std::fixed << std::setprecision(4);
 	// by the day, then by the name as the map has them
-	std::vector<std::map<std::string, state>::value_type const *> entries;
+	std::vector<std::map<std::string, state, std::less<>>::value_type const *> entries;
 	entries.reserve(m_states.size());
 	for (auto const &entry : m_states)
 		entries.push_back(&entry);

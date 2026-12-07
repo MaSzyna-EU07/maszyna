@@ -43,12 +43,13 @@ http://mozilla.org/MPL/2.0/.
 #include "world/station.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
+#include <array>
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
 
 
-std::string StopReasonTable[] = {
+std::array<std::string, 13> StopReasonTable = {
     // przyczyny zatrzymania ruchu AI
     "", // stopNone, //nie ma powodu - powinien jechać
     "Off", // stopSleep, //nie został odpalony, to nie pojedzie

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <numbers>
+#include <string_view>
 
 namespace audio
 {
@@ -52,15 +53,15 @@ auto const EU07_FMRADIO_LIMITERKNEE{0.9f}; // output level above which the peaks
 auto const EU07_FMRADIO_LOUDNESS{3.f};
 auto const EU07_FMRADIO_PI{std::numbers::pi_v<float>};
 
-std::string trim(std::string const &Text)
+std::string trim(std::string_view const Text)
 {
 	auto const first{Text.find_first_not_of(" \t\r\n")};
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 	{
 		return {};
 	}
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
 // moves the two most recent samples of station audio on, by the whole samples the phase has passed

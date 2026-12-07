@@ -28,9 +28,22 @@ namespace
 
 constexpr std::int64_t RECORD_SIZE{sizeof(scene::basic_cell::instance_record)};
 
+// the first instance of the bucket, none when it has none
+TAnimModel *firstInstance(scene::basic_cell::instance_bucket const &Bucket)
+{
+	for (auto *candidate : Bucket.instances)
+	{
+		if (candidate != nullptr)
+		{
+			return candidate;
+		}
+	}
+	return nullptr;
+}
+
 } // namespace
 
-instance_cull::instance_cull() : m_records{std::make_shared<record_state>()}
+instance_cull::instance_cull()
 {
 	m_readbackdata.resize(gl::INSTANCE_COUNTER_HEADER + READBACK_ENTRIES);
 }
@@ -116,15 +129,7 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 		if (m_setup.drawing)
 		{
 			// any instance of the group serves; it's only prepared and asked for its material
-			TAnimModel *instance{nullptr};
-			for (auto *candidate : Bucket.instances)
-			{
-				if (candidate != nullptr)
-				{
-					instance = candidate;
-					break;
-				}
-			}
+			TAnimModel *instance{firstInstance(Bucket)};
 			m_drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax);
 		}
 	}
@@ -139,14 +144,7 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 			drawgroup.distancemax = lookup->second.distancemax;
 			if (drawgroup.instance == nullptr)
 			{
-				for (auto *candidate : Bucket.instances)
-				{
-					if (candidate != nullptr)
-					{
-						drawgroup.instance = candidate;
-						break;
-					}
-				}
+				drawgroup.instance = firstInstance(Bucket);
 			}
 		}
 	}
@@ -261,7 +259,7 @@ bool instance_cull::dispatch_begin()
 	return (m_inpass && !m_joblist.empty());
 }
 
-void instance_cull::frustum_planes(glm::vec4 (&Planes)[6]) const
+void instance_cull::frustum_planes(std::array<glm::vec4, 6> &Planes) const
 {
 	auto const &frustumplanes{m_setup.frustum->planes()};
 	for (int plane = 0; plane < 6; ++plane)

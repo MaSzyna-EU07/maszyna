@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iomanip>
 #include <locale>
 #include <sstream>
+#include <string_view>
 
 namespace scene::scenery_text
 {
@@ -295,7 +296,7 @@ std::string detect_eol(std::string const &Text, std::string const &Fallback)
 	return (linebreak > 0 && Text[linebreak - 1] == '\r') ? "\r\n" : "\n";
 }
 
-void ensure_newline(std::string &Text, std::string const &Eol)
+void ensure_newline(std::string &Text, std::string_view const Eol)
 {
 	if (false == Text.empty() && Text.back() != '\n')
 	{

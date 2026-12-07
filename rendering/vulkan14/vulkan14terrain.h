@@ -17,7 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/terrainmaterials.h"
 #include "rendering/vulkan14/vulkan14texture.h"
 
+#include <cstddef>
 #include <functional>
+#include <span>
 
 namespace vk14
 {
@@ -31,6 +33,8 @@ class terrain_materials : public gfx::terrain_materials
 
 	terrain_materials(material_manager &Materials, texture_bank &Textures) : gfx::terrain_materials(Materials, Textures) {}
 	~terrain_materials() override;
+	terrain_materials(terrain_materials const &) = delete;
+	terrain_materials &operator=(terrain_materials const &) = delete;
 
 	// called once, before anything is made
 	void init(resources const &Resources, copy_draw Draw);
@@ -71,7 +75,7 @@ class terrain_materials : public gfx::terrain_materials
 	// an image of Format, Width x Height, a single layer, with Mips levels, sampled and uploaded to
 	std::shared_ptr<image> make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name) const;
 	// Data into the image of the texture, made anew of Format when there is none of the size; mipmaps made of the first level when Mips
-	void upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, bool const Mips, VkSampler const Sampler);
+	void upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::span<std::byte const> Data, bool const Mips, VkSampler const Sampler);
 	void let_go(array_images &Images) const;
 	void make_mipmaps(image &Map);
 

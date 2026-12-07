@@ -166,7 +166,7 @@ std::uint64_t shader_file_hash(std::string_view Text);
 // line (#version 460 core put first when the file has none) the defines of the variant, the preamble of the renderer and,
 // where the file doesn't set it, the define of its stage. Basedir: the directory of the sources, shader_source_dir() when empty.
 // a missing file is an error unless Allowmissing (the source then comes back with has_source false). throws shader_exception
-shader_source preprocess_shader(shader_api Api, std::string const &Name, std::string const &Defines, std::string const &Preamble, bool const Allowmissing = false,
+shader_source preprocess_shader(shader_api Api, std::string const &Name, std::string const &Defines, std::string_view Preamble, bool const Allowmissing = false,
                                 std::string const &Basedir = {});
 
 // the SPIR-V binary of a shader from the directory of the binaries of its api. empty when there's none, when the manifest of the

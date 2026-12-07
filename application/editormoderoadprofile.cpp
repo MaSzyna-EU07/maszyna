@@ -21,9 +21,11 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace
@@ -71,7 +73,7 @@ struct oriented_piece
 
 // the pieces of a road in order along it, each with the way it goes: from an end no other piece of the road meets; at a fork
 // the run stops
-std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces)
+std::vector<oriented_piece> ordered_chain(std::span<road_node *const> const Pieces)
 {
 	auto const &pieces{Pieces};
 	using oriented = oriented_piece;
@@ -90,7 +92,7 @@ std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces
 		start_reversed = meets(end_of(*open, 0), *open);
 	}
 	std::vector<oriented> order{{start, start_reversed}};
-	std::vector<road_node *> left{pieces};
+	std::vector<road_node *> left(pieces.begin(), pieces.end());
 	left.erase(std::ranges::find(left, start));
 	while (false == left.empty())
 	{
@@ -336,7 +338,7 @@ struct road_class
 	float crest; // m
 	float sag; // m
 };
-road_class const kRoadClasses[]{
+std::array<road_class, 8> const kRoadClasses{{
     {"Field or forest track", 12.0f, 300.0f, 200.0f},
     {"Access road (D)", 10.0f, 600.0f, 300.0f},
     {"Local road (L)", 8.0f, 1000.0f, 600.0f},
@@ -345,7 +347,7 @@ road_class const kRoadClasses[]{
     {"Main road of fast traffic (GP)", 5.0f, 4500.0f, 2500.0f},
     {"Expressway (S)", 4.5f, 8000.0f, 3500.0f},
     {"Motorway (A)", 4.0f, 12000.0f, 4500.0f},
-};
+}};
 
 // a node of the run whose grade the operation changed: only there the handles of the parts are given the grade
 bool grade_changed(chain_profile const &Profile, std::vector<double> const &Grades, std::size_t const Node)
@@ -471,15 +473,15 @@ void write_run_end(chain_profile const &Profile, std::size_t const End, double c
 	}
 	if (false == moved)
 		return;
-	for (auto const &arm : editor_road::arms_at(Profile.positions[End]))
+	for (auto const &[junctionNode, armIndex] : editor_road::arms_at(Profile.positions[End]))
 	{
-		auto entry{std::ranges::find_if(Junctions, [&arm](auto const &Listed) { return Listed.first == arm.first; })};
+		auto entry{std::ranges::find_if(Junctions, [junctionNode](auto const &Listed) { return Listed.first == junctionNode; })};
 		if (entry == Junctions.end())
 		{
-			Junctions.emplace_back(arm.first, arm.first->definition());
+			Junctions.emplace_back(junctionNode, junctionNode->definition());
 			entry = std::prev(Junctions.end());
 		}
-		entry->second.arms[arm.second].position.y = Height;
+		entry->second.arms[armIndex].position.y = Height;
 	}
 }
 
@@ -925,10 +927,10 @@ void editor_mode::render_road_profile_window()
 	if (ImGui::SmallButton(STR_C("Read again##roadprofile")))
 		road_profile_sample();
 	ImGui::SameLine();
-	char const *const exaggerations[]{STR_C("fit to the window"), "1 : 1", "1 : 2", "1 : 5", "1 : 10", "1 : 20", "1 : 50"};
-	int const factors[]{0, 1, 2, 5, 10, 20, 50};
+	std::array<char const *, 7> const exaggerations{STR_C("fit to the window"), "1 : 1", "1 : 2", "1 : 5", "1 : 10", "1 : 20", "1 : 50"};
+	std::array const factors{0, 1, 2, 5, 10, 20, 50};
 	ImGui::SetNextItemWidth(150.0f);
-	ImGui::Combo(STR_C("Heights stretched##roadprofile"), &view.exaggeration, exaggerations, IM_ARRAYSIZE(exaggerations));
+	ImGui::Combo(STR_C("Heights stretched##roadprofile"), &view.exaggeration, exaggerations.data(), static_cast<int>(exaggerations.size()));
 	item_tooltip("How much more the heights are drawn than the lengths: fit to the window shows every little change as a hill;\n1:10 is what the profiles of roads are usually drawn at");
 
 	// the graph
@@ -975,7 +977,7 @@ void editor_mode::render_road_profile_window()
 	draw->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
 	// the grid: heights every round number of metres, the run every round number of metres
 	auto const round_step = [](float const Range, float const Lines) {
-		float const steps[]{0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f};
+		std::array const steps{0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f};
 		for (auto const step : steps)
 			if (Range / step <= Lines)
 				return step;
@@ -1170,9 +1172,9 @@ void editor_mode::render_road_profile_window()
 		ImGui::TextDisabled("%s", STR_C("none: click the nodes in the graph or the points in the view"));
 	else
 		ImGui::Text(STR_C("%zu, from %.0f m to %.0f m"), count, view.node_runs[first], view.node_runs[last]);
-	char const *const operations[]{STR_C("Level##roadop"), STR_C("One grade"), STR_C("Vertical curve"), STR_C("Over the ground"), STR_C("Up or down by"), STR_C("Even out")};
+	std::array<char const *, 6> const operations{STR_C("Level##roadop"), STR_C("One grade"), STR_C("Vertical curve"), STR_C("Over the ground"), STR_C("Up or down by"), STR_C("Even out")};
 	ImGui::SetNextItemWidth(200.0f);
-	ImGui::Combo(STR_C("What to make of them##roadprofile"), &view.op, operations, IM_ARRAYSIZE(operations));
+	ImGui::Combo(STR_C("What to make of them##roadprofile"), &view.op, operations.data(), static_cast<int>(operations.size()));
 	switch (view.op)
 	{
 	case 0:

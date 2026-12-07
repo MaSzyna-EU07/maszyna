@@ -235,7 +235,7 @@ bool is_portable_name(std::string_view const Name)
 // true when Path, a canonical path, is Folder, a canonical path, or inside it
 bool is_inside(std::filesystem::path const &Path, std::filesystem::path const &Folder)
 {
-	return std::mismatch(Folder.begin(), Folder.end(), Path.begin(), Path.end()).first == Folder.end();
+	return std::ranges::mismatch(Folder, Path).in1 == Folder.end();
 }
 
 file_folders const &folders_of(lua_State *L)

@@ -22,7 +22,9 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <optional>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -35,16 +37,33 @@ namespace
 // the profiles of species which the game takes before the ones it knows: a file a species, named by its id
 constexpr char const *profiles_folder{"data/treegenx/"};
 
-// the variants the scenery asked for, with the time of the year and the share of the leaves it was loaded with
-trees::session_models models;
-// whether the folder of the models made can be written to: not known till a model has to be made, and found out once a scenery
-std::optional<bool> folder_writable;
-// the variants left without a model because the folder can't be written to: told of once, not one by one
-std::size_t unwritten{0};
-// the species whose profiles (data/treegenx/) were told to have slips in them: once a species, not for each of its variants
-std::unordered_set<std::string> told_profiles;
-// the variants left without a model because the game isn't to make any (treegenx.generate no): told of once
-std::size_t ungenerated{0};
+// transparent hasher, so the names of the species can be looked up with any string type without a temporary std::string
+struct NameHash
+{
+	using is_transparent = void;
+	std::size_t operator()(std::string_view const Text) const noexcept { return std::hash<std::string_view>{}(Text); }
+};
+
+// what is kept of the trees of the scenery loaded, till reset()
+struct SessionState
+{
+	// the variants the scenery asked for, with the time of the year and the share of the leaves it was loaded with
+	trees::session_models models;
+	// whether the folder of the models made can be written to: not known till a model has to be made, and found out once a scenery
+	std::optional<bool> folderWritable;
+	// the variants left without a model because the folder can't be written to: told of once, not one by one
+	std::size_t unwritten{0};
+	// the species whose profiles (data/treegenx/) were told to have slips in them: once a species, not for each of its variants
+	std::unordered_set<std::string, NameHash, std::equal_to<>> toldProfiles;
+	// the variants left without a model because the game isn't to make any (treegenx.generate no): told of once
+	std::size_t ungenerated{0};
+};
+
+SessionState &state()
+{
+	static SessionState kept;
+	return kept;
+}
 
 // the day of the year the scenery starts on: the one the scenery or eu07.ini sets, else the date it starts at. the clock of the
 // simulation is set only once the scenery is loaded, so it isn't asked
@@ -72,6 +91,7 @@ trees::season season_now()
 
 trees::session_models &session()
 {
+	auto &models{state().models};
 	if (false == models.begun())
 	{
 		models.begin(season_now(), Global.treegenx_share);
@@ -120,9 +140,10 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 		return false;
 	}
 	// growing a tree takes a third of a second: where its model couldn't be written anyway it isn't grown
-	if (false == folder_writable.has_value())
-		folder_writable = can_write(std::filesystem::path{path}.parent_path());
-	if (false == *folder_writable)
+	auto &kept{state()};
+	if (false == kept.folderWritable.has_value())
+		kept.folderWritable = can_write(std::filesystem::path{path}.parent_path());
+	if (false == *kept.folderWritable)
 	{
 		Error = std::format("the folder {} can't be written to", std::filesystem::path{path}.parent_path().generic_string());
 		return false;
@@ -132,20 +153,20 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 	auto written{false};
 	try
 	{
-		written = trees::write_variant(Variant, models.time(), models.share(), profiles_folder, path + ".t3d", Error, &warnings);
+		written = trees::write_variant(Variant, kept.models.time(), kept.models.share(), profiles_folder, path + ".t3d", Error, &warnings);
 	}
 	catch (std::exception const &fault)
 	{
 		// the disk full, a path the system refuses: the tree is left out, the scenery loads
 		Error = fault.what();
 	}
-	if ((false == warnings.empty()) && told_profiles.insert(Variant.species).second)
+	if ((false == warnings.empty()) && kept.toldProfiles.insert(Variant.species).second)
 		for (auto const &warning : warnings)
 			ErrorLog("TreeGenX: " + warning, logtype::model);
 	if (false == written)
 		return false;
 	auto const took{std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()};
-	WriteLog(std::format("TreeGenX: made the model of {} for the {} in {:.2f} s", Variant.name(), trees::season_name(models.time()), took), logtype::model);
+	WriteLog(std::format("TreeGenX: made the model of {} for the {} in {:.2f} s", Variant.name(), trees::season_name(kept.models.time()), took), logtype::model);
 	return true;
 }
 
@@ -154,15 +175,16 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 void failed(trees::variant const &Variant, std::string const &Error)
 {
 	using enum logtype;
+	auto &kept{state()};
 	if (false == Global.treegenx_generate)
 	{
-		if (0 == ungenerated++)
+		if (0 == kept.ungenerated++)
 			ErrorLog(std::format("TreeGenX: {}; the trees whose models aren't there yet are left out ({} the first of them)", Error, Variant.name()), model);
 		return;
 	}
-	if (folder_writable.has_value() && (false == *folder_writable))
+	if (kept.folderWritable.has_value() && (false == *kept.folderWritable))
 	{
-		if (0 == unwritten++)
+		if (0 == kept.unwritten++)
 			ErrorLog(std::format("TreeGenX: {}; the trees whose models aren't there yet are left out ({} the first of them)", Error, Variant.name()), model);
 		return;
 	}
@@ -221,11 +243,12 @@ float sway_reach(TModel3d const &Model)
 
 void reset()
 {
-	models.reset();
-	folder_writable.reset();
-	unwritten = 0;
-	ungenerated = 0;
-	told_profiles.clear();
+	auto &kept{state()};
+	kept.models.reset();
+	kept.folderWritable.reset();
+	kept.unwritten = 0;
+	kept.ungenerated = 0;
+	kept.toldProfiles.clear();
 }
 
 } // namespace treegenx

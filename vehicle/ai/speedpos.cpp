@@ -72,7 +72,9 @@ void TSpeedPos::Clear()
 
 void TSpeedPos::CommandCheck()
 { // sprawdzenie typu komendy w evencie i określenie prędkości
-    using enum SpeedPointFlag;
+    using SpeedPointFlag::passengerStop, SpeedPointFlag::stopOnAutomaticBlock, SpeedPointFlag::shuntSignal,
+        SpeedPointFlag::outsideStation, SpeedPointFlag::signal, SpeedPointFlag::roadSpeed, SpeedPointFlag::sectionSpeed,
+        SpeedPointFlag::proximitySpeed, SpeedPointFlag::pointSpeed, SpeedPointFlag::signalAreaEnd;
     TCommandType command = evEvent->input_command();
     double value1 = evEvent->input_value(1);
     double value2 = evEvent->input_value(2);
@@ -175,7 +177,7 @@ updateTrackPoint( TSpeedPos &point ) {
     point.fVelNext = point.trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
 
     if( point.trTrack->iCategoryFlag & 1 ) {
-        using enum SpeedPointFlag;
+        using SpeedPointFlag::switchTrack, SpeedPointFlag::switchState, SpeedPointFlag::elapsed;
         // railways
         if( point.flags & switchTrack && (point.trTrack->GetSwitchState() & 1) != 0 != (point.flags.HasAny(switchState)) ) {
             // jeśli odcinek zmienny
@@ -251,7 +253,7 @@ std::string TSpeedPos::TableText() const
 
 bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 { // sprawdzenie czy semafor jest zgodny z trybem jazdy
-	using enum SpeedPointFlag;
+	using SpeedPointFlag::shuntSignal, SpeedPointFlag::outsideStation, SpeedPointFlag::signal;
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
         if (flags & (signal | shuntSignal))
