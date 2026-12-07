@@ -106,6 +106,95 @@ TEST_CASE("etcs track side: a group at its signal at stop sends no authority, on
 	CHECK_FALSE(infill.stopIfInStaffResponsible);
 }
 
+TEST_CASE("etcs track side: a signal showing shunting allowed (Ms2) ends the authority of a train, a shunting disc at stop doesn't") {
+	using enum TCommandType;
+	// the commands of the memory cells as the route takes them
+	auto const ms2{etcstrackside::RouteEventOf(cm_ShuntVelocity, 25.0, 0.0, 600.0)};
+	REQUIRE(ms2.has_value());
+	CHECK(ms2->kind == Kind::signal);
+	CHECK(ms2->AtStop());
+	CHECK_FALSE(ms2->LetsOn());
+	CHECK(ms2->at == doctest::Approx(600.0));
+	// a shunting disc at stop (Ms1) binds the shunting only
+	auto const ms1{etcstrackside::RouteEventOf(cm_ShuntVelocity, 0.0, 0.0, 300.0)};
+	REQUIRE(ms1.has_value());
+	CHECK(ms1->kind == Kind::shuntingStop);
+	CHECK_FALSE(ms1->AtStop());
+	auto const proceed{etcstrackside::RouteEventOf(cm_SetVelocity, -1.0, 100.0, 300.0)};
+	REQUIRE(proceed.has_value());
+	CHECK(proceed->kind == Kind::signal);
+	CHECK_FALSE(proceed->AtStop());
+	auto const section{etcstrackside::RouteEventOf(cm_SectionVelocity, 60.0, 0.0, 100.0)};
+	REQUIRE(section.has_value());
+	CHECK(section->kind == Kind::speed);
+	CHECK_FALSE(etcstrackside::RouteEventOf(cm_PassengerStopPoint, 0.0, 0.0, 100.0).has_value());
+	// the authority of the signal before ends at the one showing Ms2, with the overlap behind it
+	etcstrackside::RouteRequest request;
+	auto const message{etcstrackside::RouteMessage(route({{10.0, Kind::signal, -1.0, -1.0}, *ms1, *ms2}), request)};
+	REQUIRE(message.authority.has_value());
+	CHECK(message.authority->endOfAuthority == doctest::Approx(600.0));
+	CHECK(message.authority->dangerPoint == doctest::Approx(request.overlap));
+}
+
+TEST_CASE("etcs track side: the aspect of the signal of a group for a shunting movement (packet 132)") {
+	using enum TCommandType;
+	auto const at = [](TCommandType const Command, double const Value1, double const At) { return *etcstrackside::RouteEventOf(Command, Value1, 0.0, At); };
+	auto const stopFor = [](std::vector<etcstrackside::RouteEvent> const &Events) { return etcstrackside::OwnShuntingStop(route(Events)); };
+	// a shunting disc at stop, a signal at stop: stop; a signal showing Ms2, a disc showing it, a signal showing proceed: go
+	CHECK(stopFor({at(cm_ShuntVelocity, 0.0, 8.0)}) == std::optional<bool>{true});
+	CHECK(stopFor({at(cm_SetVelocity, 0.0, 8.0)}) == std::optional<bool>{true});
+	CHECK(stopFor({at(cm_ShuntVelocity, 25.0, 8.0)}) == std::optional<bool>{false});
+	CHECK(stopFor({at(cm_SetVelocity, -1.0, 8.0)}) == std::optional<bool>{false});
+	// no signal near the group: nothing told
+	CHECK_FALSE(stopFor({at(cm_ShuntVelocity, 0.0, 400.0)}).has_value());
+	// the first one near the group counts
+	CHECK(stopFor({at(cm_ShuntVelocity, 25.0, 5.0), at(cm_SetVelocity, 0.0, 60.0)}) == std::optional<bool>{false});
+}
+
+TEST_CASE("etcs: in shunting a balise group telling stop if in shunting trips the train (4.4.8.1.1 c)") {
+	auto unit{onboard()};
+	Run run{unit};
+	run(9.0, 0.0);
+	// shunting selected at a standstill, before any mission
+	unit.Request(physics::EtcsRequest::shunting, 1);
+	REQUIRE(unit.Mode() == physics::EtcsMode::shunting);
+	run(1.0, 10.0);
+	physics::EtcsMessage go;
+	CHECK(unit.Read(telegramOf(go)));
+	CHECK(unit.Mode() == physics::EtcsMode::shunting);
+	physics::EtcsMessage stop;
+	stop.stopIfInShunting = true;
+	CHECK(unit.Read(telegramOf(stop)));
+	CHECK(unit.Mode() == physics::EtcsMode::trip);
+	run(0.5, 10.0);
+	CHECK(run.last.emergencyBrake);
+	CHECK(says(unit, "trip_stop_in_shunting"));
+	// a train in full supervision passes it
+	auto other{onboard()};
+	other.StartForTest(physics::EtcsLevel::level1, passengerTrain());
+	Run running{other};
+	running(1.0, 30.0);
+	REQUIRE(other.Read(balise(2000.0, 100.0)));
+	REQUIRE(other.Mode() == physics::EtcsMode::fullSupervision);
+	other.Read(telegramOf(stop));
+	CHECK(other.Mode() == physics::EtcsMode::fullSupervision);
+}
+
+TEST_CASE("etcs: the balise group data of the aspect for shunting, read and written") {
+	TrackPointDefinition point;
+	point.system = physics::AtpSystem::etcs;
+	CHECK(ReadEtcsBalise(point).shunting == EtcsBaliseShunting::none);
+	point.data = {{"shunting", "signal"}};
+	CHECK(ReadEtcsBalise(point).shunting == EtcsBaliseShunting::signal);
+	point.data = {{"shunting", "stop"}};
+	auto const content{ReadEtcsBalise(point)};
+	CHECK(content.shunting == EtcsBaliseShunting::stop);
+	TrackPointDefinition written;
+	written.system = physics::AtpSystem::etcs;
+	WriteEtcsBalise(content, written);
+	CHECK(ReadEtcsBalise(written).shunting == EtcsBaliseShunting::stop);
+}
+
 TEST_CASE("etcs track side: a signal at stop which lets the train on gives on sight to the next signal (Ir-1a 7.3, 7.7)") {
 	etcstrackside::RouteRequest request;
 	request.group = true;

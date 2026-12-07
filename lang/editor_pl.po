@@ -17356,3 +17356,24 @@ msgstr "Przejazd %d strzeżony"
 
 msgid "Level crossing %d not protected, %.0f km/h: %.0f - %.0f m"
 msgstr "Przejazd %d niestrzeżony, %.0f km/h: %.0f - %.0f m"
+
+msgid "Shunting"
+msgstr "Manewry"
+
+msgid "Nothing"
+msgstr "Nic"
+
+msgid "The aspect of its signal"
+msgstr "Wskazanie jej sygnalizatora"
+
+msgid "Stop: the border of a shunting area"
+msgstr "Stój: granica obszaru manewrowego"
+
+msgid "Danger for shunting"
+msgstr "Stój dla manewrów"
+
+msgid "What the group tells a train in shunting mode (packet 132): the aspect of its signal, the first one within 100 m, stop at a shunting disc showing Ms1 or a signal at stop without Ms2; or stop always, at the border of a shunting area. A train in shunting trips at a stop, Ir-1a § 3.7 puts groups at the shunting discs"
+msgstr "Co grupa mówi pociągowi w trybie manewrowym (pakiet 132): wskazanie jej sygnalizatora, pierwszego w promieniu 100 m – stój przy tarczy manewrowej z Ms1 albo semaforze „stój” bez Ms2; albo stój zawsze, na granicy obszaru manewrowego. Pociąg w trybie manewrowym przy „stój” jest zatrzymywany przez system (TR); Ir-1a § 3 ust. 7 stawia grupy przy tarczach manewrowych"
+
+msgid "danger for shunting"
+msgstr "stój dla manewrów"

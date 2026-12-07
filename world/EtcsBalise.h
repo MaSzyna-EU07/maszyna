@@ -29,6 +29,10 @@ http://mozilla.org/MPL/2.0/.
 //   data lx <id>:<from m>:<length m>:<km/h>[:<m>]   a level crossing not protected (88), passed at the speed, after a stop in
 //                                                   the area so long before it where that's given
 //   data lxprotected <id>                           the level crossing protected: its earlier information taken back
+//   data shunting signal|stop                       "danger for shunting" (132): the aspect of the signal of the group for a
+//                                                   train in shunting, stop at a shunting disc at stop or a signal at stop
+//                                                   without Ms2; or stop always, at the border of a shunting area. a train in
+//                                                   shunting trips at a stop
 //
 // the distances are from the balise group, the way the trains it faces run. a condition, a restriction, a mode area and a text
 // may come more than once.
@@ -64,6 +68,14 @@ struct EtcsBaliseLevelOrder
 	double acknowledge{-1.0}; // [m] in rear of the border the driver acknowledges from; negative: as the order comes
 };
 
+// what a group tells a train in shunting (packet 132)
+enum class EtcsBaliseShunting
+{
+	none,
+	signal, // the aspect of its signal
+	stop // stop always: the border of a shunting area
+};
+
 struct EtcsBaliseContent
 {
 	bool authority{false}; // of the route ahead: a group at a signal
@@ -76,6 +88,7 @@ struct EtcsBaliseContent
 	std::vector<int> revokedRestrictions; // NID_TSR
 	std::vector<physics::EtcsLevelCrossing> levelCrossings;
 	physics::EtcsTrackText text;
+	EtcsBaliseShunting shunting{EtcsBaliseShunting::none};
 };
 
 // what the group transmits while its cell selects the Variant (none: only what is always sent), read from its point; what

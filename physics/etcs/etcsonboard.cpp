@@ -636,7 +636,17 @@ bool EtcsOnboard::brakeTestAllowed() const
 
 bool EtcsOnboard::Read(AtpTelegram const &Telegram)
 {
-	if (Telegram.system != AtpSystem::etcs || false == Telegram.etcs.has_value() || start != EtcsStartStep::running)
+	if (Telegram.system != AtpSystem::etcs || false == Telegram.etcs.has_value())
+		return false;
+	// in shunting, with or without a mission, a balise group only trips the train by "stop if in shunting"; the rest isn't taken
+	// (SUBSET-026 4.4.8.1.1, 4.4.8.1.5)
+	if (mode == EtcsMode::shunting)
+	{
+		if (Telegram.etcs->stopIfInShunting)
+			trip("trip_stop_in_shunting");
+		return true;
+	}
+	if (start != EtcsStartStep::running)
 		return false;
 	if (false == running(mode) && mode != EtcsMode::trip)
 		return false;

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "physics/etcs/etcscurves.h"
 #include "physics/etcs/etcstypes.h"
+#include "utilities/Classes.h"
 
 class TTrack;
 
@@ -62,12 +63,14 @@ struct RouteEvent
 		signal, // SetVelocity v1 v2: v1 0 at stop, v2 not 0 then: the train may go on after it stopped, at v2 (-1 any)
 		speed, // SectionVelocity, RoadVelocity: v1 from there on, 0 for none
 		marker, // an ETCS stop marker (W ETCS 10, 11): the end of a block of level 2, a signal or none
-		occupied // a track with a vehicle on it starts
+		occupied, // a track with a vehicle on it starts
+		shuntingStop // ShuntVelocity 0: a shunting disc at stop (Ms1), which binds the shunting movements only
 	};
 	double at{0.0};
 	Kind kind{Kind::signal};
 	double value1{0.0};
 	double value2{0.0};
+	bool shunting{false}; // a signal of ShuntVelocity: at stop for a train, it lets a shunting movement on (Ms2)
 
 	// a signal at stop: the authority ends at it
 	bool AtStop() const { return kind == Kind::signal && value1 == 0.0; }
@@ -102,6 +105,16 @@ struct RouteSample
 	double along{0.0}; // [m]
 	glm::dvec3 point{0.0};
 };
+
+// the event of the route the command of a memory cell At [m] from the place makes: SetVelocity a signal, SectionVelocity and
+// RoadVelocity a speed. ShuntVelocity lets a shunting movement on (Ms2 of a signal or of a shunting disc): a train doesn't go past it
+// (the AI turns to shunting there), so it's a signal at stop for the authority; ShuntVelocity 0 is a shunting disc at stop, which
+// binds no train, only a shunting movement. none for the other commands
+std::optional<RouteEvent> RouteEventOf(TCommandType const Command, double const Value1, double const Value2, double const At);
+// the aspect for a shunting movement of the signal of a balise group, the first signal or shunting disc within kSignalNear: true at
+// stop (a shunting disc at stop, a signal at stop without Ms2), false when it lets the shunting on; none without one there. what
+// the group tells a train in shunting (packet 132, Danger for Shunting)
+std::optional<bool> OwnShuntingStop(RouteFacts const &Facts);
 
 // which of the samples of the route, by their distance along it, is the place nearest to Point: from the sample Origin on, the way
 // the distance to the point shrinks for as long as it shrinks, as the AI places an event (GetDistanceToEvent() of

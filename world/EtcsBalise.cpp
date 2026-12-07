@@ -49,9 +49,9 @@ constexpr std::array<ConditionName, 14> kConditionNames{{{nonStoppingArea, "non_
                                                          {stationPlatform, "platform"}}};
 
 // the keys of the data of the ETCS: the others a point may have are kept as they are
-constexpr std::array<std::string_view, 17> kKeys{"release",   "overlap",   "level",       "distance",   "rbc", "ack",
+constexpr std::array<std::string_view, 18> kKeys{"release",   "overlap",   "level",       "distance",   "rbc", "ack",
                                                  "condition", "tsr",       "mode",        "text",       "authority", "tsrrevoke",
-                                                 "textclass", "textconfirm", "textlength", "lx",         "lxprotected"};
+                                                 "textclass", "textconfirm", "textlength", "lx",         "lxprotected", "shunting"};
 // the variants sent as the route runs over a track: "route:<track>"
 constexpr std::string_view kRoutePrefix{"route:"};
 // the keys of the authority, which a variant doesn't change: the signal does, by its aspect
@@ -206,6 +206,15 @@ void readText(std::string_view const Key, std::string const &Value, EtcsBaliseCo
 		Content.text.length = std::atof(Value.c_str());
 }
 
+EtcsBaliseShunting shuntingNamed(std::string_view const Name)
+{
+	if (Name == "signal")
+		return EtcsBaliseShunting::signal;
+	if (Name == "stop")
+		return EtcsBaliseShunting::stop;
+	return EtcsBaliseShunting::none;
+}
+
 void readEntry(std::string_view const Key, std::string const &Value, EtcsBaliseContent &Content)
 {
 	if (Key == "release")
@@ -228,6 +237,8 @@ void readEntry(std::string_view const Key, std::string const &Value, EtcsBaliseC
 		Content.revokedRestrictions.push_back(std::atoi(Value.c_str()));
 	else if (Key == "mode")
 		readMode(Value, Content);
+	else if (Key == "shunting")
+		Content.shunting = shuntingNamed(Value);
 	else if (Key.starts_with("text"))
 		readText(Key, Value, Content);
 }
@@ -268,6 +279,8 @@ int contentBits(EtcsBaliseContent const &Content)
 		bits += 50 + 45 * count(Content.modeAreas);
 	if (false == Content.text.text.empty())
 		bits += 100 + 8 * static_cast<int>(Content.text.text.size());
+	if (Content.shunting != EtcsBaliseShunting::none)
+		bits += 24; // danger for shunting (132)
 	return bits;
 }
 
@@ -445,6 +458,8 @@ void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Poi
 	for (auto const &area : Content.modeAreas)
 		data.emplace_back(keyOf("mode", Variant), std::format("{}:{}:{}:{}", modeAreaName(area.mode), metres(area.start), metres(area.length), metres(area.speed)));
 	writeText(Content.text, data, Variant);
+	if (Content.shunting != EtcsBaliseShunting::none)
+		data.emplace_back(keyOf("shunting", Variant), Content.shunting == EtcsBaliseShunting::signal ? "signal" : "stop");
 }
 
 EtcsBaliseGroupSize EtcsBaliseCount(TrackPointDefinition const &Point)

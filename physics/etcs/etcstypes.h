@@ -197,6 +197,7 @@ struct EtcsMessage
 	std::vector<EtcsLevelCrossing> levelCrossings;
 	std::optional<EtcsLevelTransition> levelTransition;
 	bool stopIfInStaffResponsible{false}; // a balise group at a signal at stop: a train in SR passing it trips
+	bool stopIfInShunting{false}; // a balise group of a shunting signal at stop, or of the border of a shunting area (packet 132)
 	EtcsTrackText text; // a text message for the driver, none for an empty text
 	// the radio block centre: an unconditional emergency stop (message 16); its next message without it revokes it (message 18)
 	bool emergencyStop{false};

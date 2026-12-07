@@ -156,8 +156,8 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 		auto const *event{entry.second};
 		if (event == nullptr)
 			continue;
-		auto const command{event->input_command()};
-		if (command != TCommandType::cm_SetVelocity && command != TCommandType::cm_SectionVelocity && command != TCommandType::cm_RoadVelocity)
+		auto routeEvent{RouteEventOf(event->input_command(), event->input_value(1), event->input_value(2), 0.0)};
+		if (false == routeEvent.has_value())
 			continue;
 		// a signal is where its memory cell is, by the route: past the end of the track of its event, if it stands beyond it
 		auto const at{offsetOn(segment, event->input_location())};
@@ -168,8 +168,8 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 		// one whose cell stands behind the start of the walk is passed already
 		if (place < -kEndTolerance)
 			continue;
-		auto const kind{command == TCommandType::cm_SetVelocity ? RouteEvent::Kind::signal : RouteEvent::Kind::speed};
-		events.emplace_back(std::max(place, 0.0), kind, event->input_value(1), event->input_value(2));
+		routeEvent->at = std::max(place, 0.0);
+		events.push_back(*routeEvent);
 	}
 	std::ranges::sort(events, {}, &RouteEvent::at);
 	return events;
@@ -525,6 +525,15 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 		message = RouteAhead(request);
 	}
 	addAnnouncements(content, Request.ahead, message);
+	// danger for shunting: the aspect of the signal of the group, or stop at the border of a shunting area
+	if (content.shunting == EtcsBaliseShunting::stop)
+		message.stopIfInShunting = true;
+	else if (content.shunting == EtcsBaliseShunting::signal)
+	{
+		auto request{Request};
+		request.reach = kSignalNear;
+		message.stopIfInShunting = OwnShuntingStop(walkRoute(request)).value_or(false);
+	}
 	if (false == ordered.has_value())
 		return message;
 	physics::EtcsLevelTransition transition;

@@ -512,6 +512,19 @@ bool renderText(EtcsBaliseContent &Content)
 	return renderTextValues(Content.text) || changed;
 }
 
+// danger for shunting (packet 132): what the group tells a train in shunting
+bool renderShunting(EtcsBaliseContent &Content)
+{
+	ImGui::SeparatorText(STR_C("Shunting"));
+	std::array const labels{STR_C("Nothing"), STR_C("The aspect of its signal"), STR_C("Stop: the border of a shunting area")};
+	auto value{static_cast<int>(Content.shunting)};
+	auto const changed{comboField(STR_C("Danger for shunting"), value, labels, ImGui::GetContentRegionAvail().x * 0.6f)};
+	item_tooltip("What the group tells a train in shunting mode (packet 132): the aspect of its signal, the first one within 100 m, stop at a shunting disc showing Ms1 or a signal at stop without Ms2; or stop always, at the border of a shunting area. A train in shunting trips at a stop, Ir-1a § 3.7 puts groups at the shunting discs");
+	if (changed)
+		Content.shunting = static_cast<EtcsBaliseShunting>(value);
+	return changed;
+}
+
 } // namespace
 
 bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant, std::optional<EtcsPick> &Pick)
@@ -529,6 +542,7 @@ bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool
 	changed = section("restrictions", [&Content, &Pick]() { return renderRestrictions(Content, Pick); }) || changed;
 	changed = section("modes", [&Content, &Pick]() { return renderModeAreas(Content, Pick); }) || changed;
 	changed = section("crossings", [&Content, &Pick]() { return renderCrossings(Content, Pick); }) || changed;
+	changed = section("shunting", [&Content]() { return renderShunting(Content); }) || changed;
 	return section("text", [&Content]() { return renderText(Content); }) || changed;
 }
 
@@ -616,6 +630,8 @@ std::string EtcsBaliseSummary(TrackPointDefinition const &Point)
 		parts.push_back(format(STR_C("TSR revoked: %zu"), content.revokedRestrictions.size()));
 	if (false == content.text.text.empty())
 		parts.emplace_back(STR("text"));
+	if (content.shunting != EtcsBaliseShunting::none)
+		parts.emplace_back(STR("danger for shunting"));
 	if (auto const variants{EtcsBaliseVariants(Point).size()}; variants > 0)
 		parts.push_back(format(STR_C("variants: %zu"), variants));
 	if (parts.empty())
