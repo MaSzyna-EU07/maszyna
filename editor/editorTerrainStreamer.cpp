@@ -160,6 +160,15 @@ double fillStrength(std::vector<glm::dvec2> const &Outline, double const Feather
 	return Strength * t * t * (3.0 - 2.0 * t);
 }
 
+// whether a hole sample stays as it is: a marked cut leaves the holes there are, a marked close closes those of its own mark only,
+// and the holes cut by hand leave the holes of the fields (FieldHole) both ways
+bool holeKept(bool const Marked, bool const Cut, std::uint8_t const Sample, std::uint8_t const Mark, std::uint8_t const FieldHole)
+{
+	if (false == Marked)
+		return Sample == FieldHole;
+	return Cut ? Sample != 0 : Sample != Mark;
+}
+
 } // namespace
 
 terrain_streamer::~terrain_streamer()
@@ -1832,40 +1841,45 @@ bool terrain_streamer::cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bo
 {
 	bool changed{false};
 	for (auto *chunk : chunks_in(Min, Max, Load))
-	{
-		auto const &current{chunk->data()};
-		if (false == Cut && false == current.has_holes())
-			continue; // nothing to close
-		auto data{std::make_shared<heightmap::chunk_data>(current)};
-		data->ensure_holes();
-		auto const step{heightmap::chunk_size / data->holes};
-		auto const low{data->corner()};
-		auto const xs{index_range(low.x, step, data->holes + 1, Min.x, Max.x)};
-		auto const zs{index_range(low.y, step, data->holes + 1, Min.y, Max.y)};
-		std::uint8_t const value{Cut ? Mark : std::uint8_t{0}};
-		auto const marked{Mark != 255};
-		bool touched{false};
-		for (int iz = zs.first; iz <= zs.second; ++iz)
-			for (int ix = xs.first; ix <= xs.second; ++ix)
-			{
-				auto &sample{data->hole_mask[static_cast<std::size_t>(iz) * (data->holes + 1) + ix]};
-				// a marked cut leaves the holes there are as they are, a marked close closes its own only; the holes cut by hand (the
-				// Holes tool, the Fill section) leave the holes of the fields as they are both ways: a field is closed only by giving
-				// it back, and its mesh never stands over closed ground
-				if (auto const kept{marked ? (Cut ? sample != 0 : sample != Mark) : sample == kFieldHole}; sample == value || kept || false == Inside(low.x + ix * step, low.y + iz * step))
-					continue;
-				sample = value;
-				touched = true;
-			}
-		if (false == touched)
-			continue;
-		data->compact_holes();
-		remember(*chunk);
-		// the mesh leaves the cells cut out entirely, the material cuts the rest
-		chunk->replace(std::move(data), true, true);
-		changed = true;
-	}
+		if (cutChunk(*chunk, Min, Max, Cut, Inside, Mark))
+			changed = true;
 	return changed;
+}
+
+bool terrain_streamer::cutChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Cut, std::function<bool(double X, double Z)> const &Inside,
+                                std::uint8_t const Mark)
+{
+	auto const &current{Chunk.data()};
+	if (false == Cut && false == current.has_holes())
+		return false; // nothing to close
+	auto data{std::make_shared<heightmap::chunk_data>(current)};
+	data->ensure_holes();
+	auto const step{heightmap::chunk_size / data->holes};
+	auto const low{data->corner()};
+	auto const [xFirst, xLast]{index_range(low.x, step, data->holes + 1, Min.x, Max.x)};
+	auto const [zFirst, zLast]{index_range(low.y, step, data->holes + 1, Min.y, Max.y)};
+	std::uint8_t const value{Cut ? Mark : std::uint8_t{0}};
+	auto const marked{Mark != 255};
+	bool touched{false};
+	for (int iz = zFirst; iz <= zLast; ++iz)
+		for (int ix = xFirst; ix <= xLast; ++ix)
+		{
+			auto &sample{data->hole_mask[static_cast<std::size_t>(iz) * (data->holes + 1) + ix]};
+			// a marked cut leaves the holes there are as they are, a marked close closes its own only; the holes cut by hand (the
+			// Holes tool, the Fill section) leave the holes of the fields as they are both ways: a field is closed only by giving
+			// it back, and its mesh never stands over closed ground
+			if (auto const kept{holeKept(marked, Cut, sample, Mark, kFieldHole)}; sample == value || kept || false == Inside(low.x + ix * step, low.y + iz * step))
+				continue;
+			sample = value;
+			touched = true;
+		}
+	if (false == touched)
+		return false;
+	data->compact_holes();
+	remember(Chunk);
+	// the mesh leaves the cells cut out entirely, the material cuts the rest
+	Chunk.replace(std::move(data), true, true);
+	return true;
 }
 
 bool terrain_streamer::grass(double X, double Z, double Radius, double Strength, std::uint16_t Kind, bool Erase)
