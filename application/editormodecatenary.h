@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
+#include "utilities/detachedcache.h"
 
 #include <array>
 #include <cstdint>
@@ -400,7 +401,9 @@ struct catenary_editor
 		std::vector<chain_issue> issues;
 		std::vector<std::pair<std::size_t, double>> staggers; // the stagger at each pole, + towards its pole
 	};
-	mutable std::map<std::size_t, chain_report> m_chain_reports;
+	// catenary_chain_report() fills the reports through a const editor (the overlay asks for them); only the thread of the user
+	// interface gets to them
+	detached_cache<std::map<std::size_t, chain_report>> m_chain_reports;
 	chain_report const &catenary_chain_report(std::size_t const Chain) const;
 	void render_catenary_zigzag_ui();
 	void render_catenary_overlaps(std::size_t const Chain);
@@ -432,9 +435,14 @@ struct catenary_editor
 	bool earthing_join(std::size_t Index, std::size_t Other);
 	void render_earthing_join(std::size_t Index, catenary::earthing const &Earthing);
 	static double span_track_radius(catenary_spot const &A, catenary_spot const &B);
-	mutable std::vector<std::pair<TTrack const *, int>> m_switch_paths; // the paths of switches, gathered again when the number of tracks changes
-	mutable std::size_t m_switch_tracks{static_cast<std::size_t>(-1)};
-	mutable std::map<std::size_t, switch_check> m_switch_checks;
+	struct SwitchCache
+	{
+		std::vector<std::pair<TTrack const *, int>> paths; // the paths of switches, gathered again when the number of tracks changes
+		std::size_t tracks{static_cast<std::size_t>(-1)};
+		std::map<std::size_t, switch_check> checks;
+	};
+	// catenary_switch_error() fills it through a const editor; only the thread of the user interface gets to it
+	detached_cache<SwitchCache> switchCache;
 	// superelevation of the track at the spot (radians, unsigned) and the horizontal shift of the axis of a leaning
 	// pantograph at Height above the rail heads, towards the inside of the bend (table 23-0007, curve with superelevation)
 	static double catenary_cant(catenary_spot const &Spot);

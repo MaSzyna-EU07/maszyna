@@ -197,7 +197,7 @@ struct global_settings {
     bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
     // the wind at the ground follows the weather (the wind at the clouds / 1.5, as METAR sets it the other way) with the random gusts
     // on top; off - the random wind of 0-4 m/s alone, as before (world_environment::update_wind)
-    bool weatherwind{ true };
+    bool weatherwind{ false };
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
@@ -572,7 +572,7 @@ struct global_settings {
     // when gfx_smoke_lighting; false: simulated on the cpu and drawn as before
     // sieć trakcyjna: iskrzenie pantografu (łuk, iskry) przy oblodzonym przewodzie, oderwaniu pod prądem i przejściu sekcji;
     // mnożnik częstości i liczby iskier
-    bool CatenaryArcing { true };
+    bool CatenaryArcing { false };
     float CatenaryArcingScale { 1.f };
     bool gfx_smoke_gpu = true;
     bool gfx_smoke_lighting = true;
@@ -657,7 +657,11 @@ struct global_settings {
     float gfx_atmosphere_ambient { 1.f }; // brightness of the ambient light
     float gfx_atmosphere_sun { 1.f }; // brightness of the sunlight
     float gfx_atmosphere_haze { 1.f }; // amount of aerosols (mie scattering) on a clear day; grows with the overcast
-    // kind of the aerosols of the place: auto (rural, polar beyond the polar circles), continental (clean), rural, urban, maritime,
+    // the spectral atmosphere (gfx.atmosphere.spectral): the sky worked out at four wavelengths from the day through the twilight into
+    // the night, the aerosols and the ozone by the place and the season, the blue of the far land, the light of a thick fog; off, the
+    // sky and the fog are as they were
+    bool gfx_atmosphere_spectral { false };
+    // kind of the aerosols of the place, with the spectral atmosphere: auto (rural, polar beyond the polar circles), continental (clean), rural, urban, maritime,
     // desert, polar. they set the colour and the amount of the haze; the season changes their amount and the ozone
     std::string gfx_atmosphere_aerosol { "auto" };
     float gfx_atmosphere_altitude { 200.f }; // height of the scenery above the sea level, in metres

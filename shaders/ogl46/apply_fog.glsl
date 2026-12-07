@@ -34,13 +34,13 @@ float get_fog_amount()
 // from it is reddened. for a uniform layer of air the light of an infinitely long path is the light of the sky at the horizon
 // (the colours of the far fog, fog_color_world), so a path of transmittance T adds that times 1 - T, channel by channel. the
 // haze (aerosols) is the fog's (fog_haze), this is the air alone: rayleigh scattering at sea level, scale height 8 km. done
-// where the sky is the atmosphere's (fog_volume_target.w: share of the old sky)
+// where the sky is the spectral atmosphere's (sky_model.x; fog_volume_target.w: share of the old sky)
 const vec3 AIR_RAYLEIGH = vec3(5.802e-6, 13.558e-6, 33.1e-6);
 const float AIR_SCALE_HEIGHT = 8000.0;
 
 vec3 apply_air(vec3 color, vec3 view)
 {
-	float share = 1.0 - fog_volume_target.w;
+	float share = sky_model.x * (1.0 - fog_volume_target.w);
 	float distance = length(view);
 	if (share <= 0.0 || distance <= 1.0)
 		return color;

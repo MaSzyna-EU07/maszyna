@@ -178,6 +178,7 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	m_weather.weather_ambient = glm::vec4{Ambient * 1.3f, m_cloud_sky_scale};
 	m_weather.fog_volume_params = glm::vec4{0.f, FOG_VOLUME_NEAR, 1.f, 1.f};
 	m_weather.fog_volume_target = glm::vec4{1.f, 1.f, Global.gfx_fog_range, 1.f - Atmosphereweight};
+	m_weather.sky_model = glm::vec4{Global.gfx_atmosphere_spectral ? 1.f : 0.f, 0.f, 0.f, 0.f};
 
 	// the colours of the horizon: from the atmosphere on the gpu, the old fog colour otherwise
 	m_horizon_on_gpu = (Atmosphereweight > 0.f) && Skyview;

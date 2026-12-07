@@ -584,7 +584,7 @@ namespace gl
         glm::vec4 ozone;
         // x: rayleigh scale height, y: mie scale height, z: altitude of the middle of the ozone layer, w: its half width
         glm::vec4 heights;
-        // x: albedo of the ground, y: asymmetry of the mie phase function, zw unused
+        // x: albedo of the ground, y: asymmetry of the mie phase function, z: 1 with the spectral atmosphere, w unused
         glm::vec4 ground;
         // world space direction towards the sun (y up), w unused
         glm::vec4 sun_direction;
@@ -664,14 +664,16 @@ namespace gl
         glm::vec4 weather_ambient;
         glm::vec4 cloud_shadow_params;
         glm::vec4 cloud_wind;
+        // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog
+        glm::vec4 sky_model;
         cloud_layer_ubs cloud_layers[MAX_CLOUD_LAYERS];
         // filled on the gpu (fog_horizon.comp) while the atmosphere is used, by the cpu otherwise
         glm::vec4 fog_horizon[FOG_HORIZON_SAMPLES];
     };
 
-    static_assert(offsetof(weather_ubs, cloud_layers) == 192, "bad layout of weather_ubs");
-    static_assert(offsetof(weather_ubs, fog_horizon) == 192 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
-    static_assert(sizeof(weather_ubs) == 192 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
+    static_assert(offsetof(weather_ubs, cloud_layers) == 208, "bad layout of weather_ubs");
+    static_assert(offsetof(weather_ubs, fog_horizon) == 208 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
+    static_assert(sizeof(weather_ubs) == 208 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
 
     // the weather buffer is written by fog_horizon.comp as a storage block bound here for the pass. the point is one of the
     // instance culling, which binds its buffers before every use

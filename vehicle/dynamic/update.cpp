@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include "utilities/utilities.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
@@ -880,7 +881,7 @@ TDynamicObject::pantograph_arcing( TAnimPant &Pantograph, int const Index, doubl
     if( started > 0.f && static_cast<std::size_t>( Index ) < m_pantographsounds.size() ) {
         auto &sound { m_pantographsounds[ Index ].arc };
         if( false == sound.empty() ) {
-            sound.gain( 0.4f + 0.6f * started ).pitch( 0.85f + 0.3f * static_cast<float>( std::rand() % 100 ) / 100.f ).play();
+            sound.gain( 0.4f + 0.6f * started ).pitch( 0.85f + 0.3f * static_cast<float>( LocalRandom() ) ).play();
         }
     }
 }

@@ -36,12 +36,15 @@ void main()
 	vec3 sundirection = normalize(atmo_sun_direction.xyz);
 	vec3 atmosphere = textureLod(sky_view_lut, atmo_skyview_uv_world(direction, sundirection), 0.0).rgb;
 	atmosphere *= param[1].rgb * param[0].y;
-	atmosphere = min(atmosphere, vec3(SKY_RADIANCE_MAX));
-	// the night sky: airglow, starlight and the light of the moon. by day it is lost in the light of the sun
+	if (atmo_ground.z > 0.5)
+		atmosphere = min(atmosphere, vec3(SKY_RADIANCE_MAX));
+	// the night sky (of the spectral atmosphere): airglow, starlight and the light of the moon. by day it is lost in the light of the sun
 	atmosphere += atmo_night_sky(direction);
 	// an overcast sky is greyer and more even than the clear one the atmosphere describes
 	vec3 overcast = vec3(param[0].w) * (0.75 + 0.5 * clamp(direction.y, 0.0, 1.0));
 	atmosphere = mix(atmosphere, overcast, param[0].z);
+	if (atmo_ground.z < 0.5)
+		atmosphere = min(atmosphere, vec3(SKY_RADIANCE_MAX));
 
 	vec3 col = mix(domecolor, atmosphere, param[0].x);
 	if (any(isnan(col)) || any(isinf(col)))

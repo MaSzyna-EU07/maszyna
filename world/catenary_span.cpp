@@ -36,12 +36,19 @@ catenary_settings CatenarySettings;
 catenary_crossing_candidates CatenaryCrossingCandidates { nullptr };
 catenary_fitting_hooks CatenaryFittings;
 
+// bank na bryły przęsła z fragmentami zrobionymi w nim dotąd: ponowne wczytanie brył wypełnia te same fragmenty (opróżnione przy
+// zwalnianiu), nowe powstają tylko za pierwszym razem - bank nie rośnie przy każdym podejściu kamery
+struct solid_bank {
+    gfx::geometrybank_handle handle;
+    catenary_solid chunks;
+};
+
 // stan przęsła rysowanego wg typu sieci
 struct catenary_span {
     std::string symbol;                                         // typ sieci z dopisku "type"
     catenary::network_definition const *definition { nullptr }; // opis typu z katalogu; nullptr gdy brak albo przęsła nie da się policzyć
     std::vector<double> hangergaps;                             // odstępy wieszaków dobrane do rozpiętości; puste = odcinek bez wieszaków
-    gfx::geometrybank_handle solidbank;                         // osobny bank na bryły tego przęsła
+    solid_bank solidbank;                                       // osobny bank na bryły tego przęsła
     catenary_solid solid;                                       // bryły do oglądania z bliska
     bool solidloaded { false };
     bool solidprofiled { false };                               // przewód jezdny brył profilowany (Djp), nie sześciokąt
@@ -337,7 +344,22 @@ release( gfx::geometry_handle const &Geometry ) {
 
 // banki brył przęseł usuniętych albo wczytanych od nowa, do ponownego użycia. Menedżer banków nie usuwa banków, a edytor
 // przy przeciąganiu suwaka robił przęsło od nowa co klatkę - każde z własnym, nowym bankiem (2026-11-06)
-std::vector<gfx::geometrybank_handle> SolidBanks;
+std::vector<solid_bank> SolidBanks;
+
+// bryła w fragmencie banku przęsła: fragment zrobiony wcześniej dostaje ją w miejsce dawnej zawartości (opróżnionej przy zwalnianiu),
+// nowy powstaje tylko za pierwszym razem. Zwraca uchwyt do rysowania; pusty, gdy nie ma czego rysować
+gfx::geometry_handle
+fill_chunk( gfx::geometrybank_handle const &Bank, gfx::geometry_handle &Chunk, gfx::vertex_array Data ) {
+    if( Data.empty() ) { return {}; }
+    gfx::userdata_array userdata;
+    if( Chunk == null_handle ) {
+        Chunk = GfxRenderer->Insert( Data, userdata, Bank, GL_TRIANGLES );
+    }
+    else {
+        GfxRenderer->Replace( Data, userdata, Chunk, GL_TRIANGLES );
+    }
+    return Chunk;
+}
 
 // bryły przęsła opróżnione; bank zostaje przy opisie (Keep) albo wraca do puli
 void
@@ -353,7 +375,7 @@ give_back_solid( catenary_span &Span, bool const Keep ) {
     }
     Span.solid = {};
     Span.solidloaded = false;
-    if( Keep || Span.solidbank == null_handle ) { return; }
+    if( Keep || Span.solidbank.handle == null_handle ) { return; }
     SolidBanks.push_back( Span.solidbank );
     Span.solidbank = {};
 }
@@ -440,14 +462,14 @@ void
 catenary_span_assign( TTraction &Traction, std::string const &Symbol, double const Messenger, double const Contact, glm::dvec3 const *Rope2, bool const *Rope2set, double const *Spread, double const *Pull ) {
 
     // przęsło wczytane od nowa (edytor, catenary_span_reload): bank brył przechodzi na nowy opis, bryły zrobią się od nowa
-    gfx::geometrybank_handle bank;
+    solid_bank bank;
     if( Traction.m_catenaryspan ) {
         give_back_solid( *Traction.m_catenaryspan, true );
         bank = Traction.m_catenaryspan->solidbank;
     }
     Traction.m_catenaryspan.reset();
     if( Symbol.empty() ) {
-        if( bank != null_handle ) { SolidBanks.push_back( bank ); }
+        if( bank.handle != null_handle ) { SolidBanks.push_back( bank ); }
         return;
     }
 
@@ -1135,50 +1157,33 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
             }
         }
     }
-    if( span.solidbank == null_handle ) {
+    if( span.solidbank.handle == null_handle ) {
         if( false == SolidBanks.empty() ) {
             span.solidbank = SolidBanks.back();
             SolidBanks.pop_back();
         }
         else {
-            span.solidbank = GfxRenderer->Create_Bank();
+            span.solidbank.handle = GfxRenderer->Create_Bank();
         }
     }
     fetch_solid_material();
-    // każde ponowne wczytanie tworzy nowe fragmenty w banku tego przęsła; poprzednie zostały opróżnione przy zwalnianiu
-    gfx::userdata_array userdata;
-    if( false == wires.empty() ) {
-        auto data { vertices( Traction, wires ) };
-        span.solid.wires = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
-    }
-    if( false == fittings.empty() ) {
-        auto data { vertices( Traction, fittings ) };
-        span.solid.fittings = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
-    }
+    auto const &bank { span.solidbank.handle };
+    auto &chunks { span.solidbank.chunks };
+    span.solid.wires = fill_chunk( bank, chunks.wires, vertices( Traction, wires ) );
+    span.solid.fittings = fill_chunk( bank, chunks.fittings, vertices( Traction, fittings ) );
     if( false == clamps.empty() ) {
         gfx::vertex_array data;
         for( auto const &batch : clamps ) { CatenaryFittings.build( batch.model, lod, batch.places, Traction.m_origin, data ); }
         if( false == data.empty() ) {
-            span.solid.textured = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
+            span.solid.textured = fill_chunk( bank, chunks.textured, std::move( data ) );
             span.solid.textured_material = CatenaryFittings.material( Traction.DamageFlag );
         }
     }
-    if( false == steel.empty() ) {
-        auto data { vertices( Traction, steel ) };
-        span.solid.rope = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
-    }
-    if( false == bronze.empty() ) {
-        auto data { vertices( Traction, bronze ) };
-        span.solid.bronze = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
-    }
-    if( false == span.attached_copper.empty() ) {
-        auto data { vertices( Traction, span.attached_copper ) };
-        span.solid.copper = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
-    }
+    span.solid.rope = fill_chunk( bank, chunks.rope, vertices( Traction, steel ) );
+    span.solid.bronze = fill_chunk( bank, chunks.bronze, vertices( Traction, bronze ) );
+    span.solid.copper = fill_chunk( bank, chunks.copper, vertices( Traction, span.attached_copper ) );
     for( std::size_t bucket = 0; bucket < kAluStates; ++bucket ) {
-        if( span.attached_alu[ bucket ].empty() ) { continue; }
-        auto data { vertices( Traction, span.attached_alu[ bucket ] ) };
-        span.solid.alu[ bucket ] = GfxRenderer->Insert( data, userdata, span.solidbank, GL_TRIANGLES );
+        span.solid.alu[ bucket ] = fill_chunk( bank, chunks.alu[ bucket ], vertices( Traction, span.attached_alu[ bucket ] ) );
     }
     // przęsło bez drutów (nosiciel sieci w budowie / rozebranej - całe w przerwie): same bryły dołączone (linki wysięgników, liny
     // uszynienia); bez tego linki były tylko liniami (Jan 2026-12-05)

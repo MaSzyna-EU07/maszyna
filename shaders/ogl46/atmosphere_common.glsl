@@ -13,7 +13,8 @@ layout(std140, binding = ATMOSPHERE_UBO_BINDING) uniform atmosphere_ubo
 	vec4 atmo_ozone;
 	// x: rayleigh scale height, y: mie scale height, z: altitude of the middle of the ozone layer, w: its half width
 	vec4 atmo_heights;
-	// x: albedo of the ground, y: asymmetry of the mie phase function
+	// x: albedo of the ground, y: asymmetry of the mie phase function, z: 1 with the spectral atmosphere. without it the first
+	// three wavelengths are the red, the green and the blue of the light, and the night sky is black
 	vec4 atmo_ground;
 	// world space direction towards the sun (y up)
 	vec4 atmo_sun_direction;

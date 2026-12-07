@@ -53,6 +53,8 @@ layout(std140, binding = WEATHER_UBO_BINDING) uniform weather_ubo
 	// xy: world x and z of the direction the wind at the clouds blows to (unit), z: its speed, m/s, w: scale of the erosion of the
 	// edges of the clouds by the detail noise
 	vec4 cloud_wind;
+	// x: 1 with the spectral atmosphere (gfx.atmosphere.spectral)
+	vec4 sky_model;
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];
 	// colour of the fog towards the horizon by the angle from the azimuth of the sun, 0 to 180 degrees, in the units of the
 	// scene. filled on the gpu from the sky-view table of the atmosphere
@@ -136,7 +138,9 @@ vec3 fog_whiten(vec3 color, float ground)
 // only a small bright halo is left around the sun (the droplets send the light forward in a narrow lobe), when it is up
 vec3 fog_light_color(vec3 direction, float ground, float extinction)
 {
-	// the ground fog: the colours of the horizon towards, across and away from the sun, evened out (Jan 2026-11-14: good as it is)
+	if (sky_model.x < 0.5)
+		return fog_whiten(fog_color_world(direction), ground);
+	// the ground fog: the colours of the horizon towards, across and away from the sun, evened out
 	float groundshare = clamp(ground, 0.0, 1.0);
 	vec3 color = fog_color_world(direction);
 	vec3 horizon = 0.25 * (fog_horizon[0].rgb + 2.0 * fog_horizon[FOG_HORIZON_SAMPLES / 2].rgb + fog_horizon[FOG_HORIZON_SAMPLES - 1].rgb);

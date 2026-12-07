@@ -43,6 +43,7 @@ struct power_state {
     bool dirty { true };
     std::size_t disconnectors { 0 };                           // licznik zmian odłączników (catenary_disconnector_generation)
     std::size_t spancount { 0 };
+    std::size_t tractioncount { 0 };                           // przęsła scenerii razem ze starymi drutami
     std::size_t sourcecount { 0 };
 };
 
@@ -161,6 +162,7 @@ void rebuild() {
         if( span != nullptr && span->m_catenary ) { spans.push_back( span ); }
     }
     State.spancount = spans.size();
+    State.tractioncount = simulation::Traction.sequence().size();
     State.sourcecount = simulation::Powergrid.sequence().size();
     std::unordered_map<TTraction const *, int> index;
     for( std::size_t item = 0; item < spans.size(); ++item ) { index.emplace( spans[ item ], static_cast<int>( item ) ); }
@@ -350,12 +352,15 @@ void refresh() {
         rebuild();
     }
     else {
+        // sceneria bez nowej sieci i bez nowych przęseł od ostatniego razu: nie ma czego liczyć
+        if( State.spancount == 0 && State.tractioncount == simulation::Traction.sequence().size() ) { return; }
         // przęsła dodane albo usunięte bez zgłoszenia: liczba się nie zgadza
         std::size_t count { 0 };
         for( auto const *span : simulation::Traction.sequence() ) {
             if( span != nullptr && span->m_catenary ) { ++count; }
         }
         if( count != State.spancount ) { rebuild(); }
+        State.tractioncount = simulation::Traction.sequence().size();
     }
 }
 

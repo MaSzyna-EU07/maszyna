@@ -101,6 +101,8 @@ class sky_light
 	// spherical harmonics of order 2, rgb
 	using sh_coefficients = std::array<glm::vec3, gl::SKY_SH_COEFFICIENTS>;
 
+	// atmosphere_changed() without the spectral atmosphere
+	bool rgb_atmosphere_changed(glm::vec3 const &Sundirection, bool &Medium);
 	// the scale from the radiance of the atmosphere to the drawn sky, by the average radiance of the sun's sky (the result,
 	// or the estimate until there is one), the moon's and the night's; also the moon's direction and the radiance of its sky
 	void update_sky_scale(float const Sunelevation);

@@ -2543,17 +2543,17 @@ bool catenary_editor::catenary_by_switch(glm::dvec3 const &Foot, TTrack const *T
 	if (Track != nullptr && Track->eType == tt_Switch)
 		return true;
 	auto const &tracks{simulation::Paths.sequence()};
-	if (tracks.size() != m_switch_tracks)
+	if (tracks.size() != switchCache->tracks)
 	{
-		m_switch_tracks = tracks.size();
-		m_switch_paths.clear();
-		m_switch_checks.clear();
+		switchCache->tracks = tracks.size();
+		switchCache->paths.clear();
+		switchCache->checks.clear();
 		for (auto const *track : tracks)
 			if (track != nullptr && track->eType == tt_Switch)
 				for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-					m_switch_paths.emplace_back(track, path);
+					switchCache->paths.emplace_back(track, path);
 	}
-	for (auto const &[track, path] : m_switch_paths)
+	for (auto const &[track, path] : switchCache->paths)
 	{
 		if (track->m_editorremoved)
 			continue;
@@ -2572,7 +2572,7 @@ bool catenary_editor::catenary_switch_error(std::size_t const Index) const
 	if (data == nullptr || false == data->has_pole)
 		return false;
 	auto const foot{pole_of(*data)};
-	auto &check{m_switch_checks[Index]};
+	auto &check{switchCache->checks[Index]};
 	if (check.pole != data->pole_type || check.foot != foot)
 	{
 		check.pole = data->pole_type;
@@ -3609,7 +3609,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 	mix_length(tool.zigzag_curve);
 	mix_length(tool.zigzag_straight);
 	mix(std::hash<std::string>{}(panel_network()));
-	auto &report{m_chain_reports[Chain]};
+	auto &report{(*m_chain_reports)[Chain]};
 	if (report.signature == signature && signature != 0)
 		return report;
 	report = chain_report{};
@@ -4240,7 +4240,7 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	auto const *scheme{current != nullptr && catalog != nullptr ? catalog->scheme(current->card, current->execution) : nullptr};
 	auto const steadyonly{scheme != nullptr && scheme->roles.count("strut") == 0 && scheme->roles.count("stay") == 0};
 	auto const consolename{pole == nullptr ? std::string{} : steadyonly && false == pole->steady_console.empty() ? pole->steady_console : pole->console};
-	auto const *console{false == consolename.empty() ? catalog->mount(consolename) : nullptr};
+	auto const *console{false == consolename.empty() && catalog != nullptr ? catalog->mount(consolename) : nullptr};
 	if (current == nullptr || found == nullptr || false == current->has_pole || current->has_spread)
 		return;
 	if (console == nullptr || false == console->console)

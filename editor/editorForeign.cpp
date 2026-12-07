@@ -269,8 +269,7 @@ struct source
 
 char const *const file_name{"editor/foreign_sources.txt"};
 
-// nothing is built in: without the file there are no other sources and no map layers. a sample of the file, with the sources
-// tried out, is docs/foreign_sources.txt
+// nothing is built in: without the file there are no other sources and no map layers
 
 struct registry
 {
@@ -687,6 +686,9 @@ bool decode(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std:
 
 // a GeoTIFF of one band: 32/64-bit floats or 16/32-bit integers, in strips or in tiles, not compressed or deflated with no
 // predictor; placed by the tie point and the scale or by the transformation. its nodata and anything past 1e30 is NaN
+// the longest side of a raster taken, pixels
+constexpr int kMaxRasterSide{16384};
+
 bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 {
 	if (false == is_tiff(Data))
@@ -755,6 +757,9 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 	bool const colour{samples == 3 || samples == 4};
 	if (width < 1 || height < 1 || (samples != 1 && false == colour) || std::max(1u, number(284, 0)) != 1 || (compression != 1 && compression != 8 && compression != 32946) ||
 	    std::max(1u, number(317, 0)) != 1)
+		return false;
+	// a picture no service is asked for: the size comes from the answer, which may be anything
+	if (width > kMaxRasterSide || height > kMaxRasterSide)
 		return false;
 	if (colour ? (bits != 8 || format == 3) : false == ((format == 3 && (bits == 32 || bits == 64)) || (format != 3 && (bits == 16 || bits == 32))))
 		return false;
