@@ -37,6 +37,12 @@ layout(push_constant) uniform kernel_constants
 	uint seed;
 };
 
+// a step in the local axes of the body at the emitter, in the world
+vec3 to_world(smoke_source_s source, vec3 along)
+{
+	return source.axis_x.xyz * along.x + source.axis_y.xyz * along.y + source.axis_z.xyz * along.z;
+}
+
 // smoke_source::update( Particle ); false when the particle is dead
 bool advance(inout smoke_particle_s particle, smoke_source_s source, float seconds)
 {
@@ -59,8 +65,8 @@ bool advance(inout smoke_particle_s particle, smoke_source_s source, float secon
 		particle.velocity.y -= source.motion.y * particle.velocity.y * seconds;
 		particle.velocity.y = max(source.motion.z, particle.velocity.y);
 	}
-	particle.position.xyz += particle.velocity.xyz * seconds;
-	particle.position.xyz += 0.1 * particle.state.y * wind.xyz * seconds;
+	particle.position.xyz += to_world(source, particle.velocity.xyz * seconds);
+	particle.position.xyz += to_world(source, 0.1 * particle.state.y * wind.xyz * seconds);
 	particle.state.y += seconds;
 	return true;
 }

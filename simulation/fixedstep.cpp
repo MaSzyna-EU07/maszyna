@@ -28,6 +28,10 @@ plan plan_frames(double const Accumulator, double const Drawn, double const Time
 	return result;
 }
 
+double drawn_leftover(double const Leftover, double const Since, double const Timespeed) {
+	return Leftover + std::max(Since, 0.0) * std::max(Timespeed, 0.0);
+}
+
 double drawn_fraction(double const Leftover) {
 	// the drawn time is one frame of the simulation before now, and now is Leftover after the end of the last one
 	return std::clamp(Leftover / frame, 0.0, 1.0);

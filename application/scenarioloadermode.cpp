@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/memoryreport.h"
 #include "application/application.h"
 #include "application/scenarioloaderuilayer.h"
 #include "rendering/renderer.h"
@@ -111,6 +112,8 @@ bool scenarioloader_mode::update() {
 	audio::renderer.complete_buffers();
 
 	WriteLog( "Scenario loading time: " + std::to_string( std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) + " seconds" );
+	// with debug.memorystats: where the memory of the scenery went
+	log_memory_report( "after loading the scenery" );
 	// TODO: implement and use next mode cue
 
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).

@@ -28,6 +28,11 @@ struct smoke_source_s
 	vec4 color; // rgb: colour of the smoke, lit by the lights of the pass
 	vec4 oldcolor; // rgb: colour lit as the cpu does it, without the lights (gfx.smoke.lighting off)
 	vec4 span; // xyz: the births are spread along this vector, half of it to either side of the emitter, w: 1 when they're launched across it, to either side
+	// xyz: the local axes of the body at the emitter (x to the west, y up, z to the north) in the world, which the velocities of the
+	// particles and the wind are in; the axes of the world on the plane
+	vec4 axis_x;
+	vec4 axis_y;
+	vec4 axis_z;
 };
 
 // what a draw of a particle reads, as attributes of an instance

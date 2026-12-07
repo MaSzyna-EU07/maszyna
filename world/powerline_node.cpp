@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "world/powerline_pole.h"
 
 #include <algorithm>
 #include <format>
@@ -23,6 +24,9 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
+
+// a fixing of a pole farther than this from the point of a line naming it is told
+double constexpr farFromWritten{5.0};
 
 // the tube near the camera, round; far from it, a thin prism: a conductor of a few centimetres is a line there anyway
 int constexpr nearSides{8};
@@ -68,7 +72,7 @@ bool groundLoaded(glm::dvec3 const &Point)
 
 } // namespace
 
-powerline_node::powerline_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
+powerline_node::powerline_node(scene::node_data const &Nodedata) : powerline_entry(Nodedata) {}
 
 bool powerline_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
@@ -82,6 +86,7 @@ bool powerline_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 	{
 		location(entry.points.front().position);
 	}
+	hung = entry;
 	spans.clear();
 	spans.resize(entry.points.size() - 1);
 	return true;
@@ -91,6 +96,7 @@ void powerline_node::Define(powerline::LineDefinition const &Line)
 {
 	Hide();
 	entry = Line;
+	hung = entry;
 	spans.clear();
 	spans.resize(entry.points.size() > 1 ? entry.points.size() - 1 : 0);
 	if (false == entry.points.empty())
@@ -103,8 +109,8 @@ void powerline_node::showSpan(std::size_t const Index, double const Stress)
 {
 	auto &span{spans[Index]};
 	span.shapes.hide();
-	auto const &start{entry.points[Index]};
-	auto const &end{entry.points[Index + 1]};
+	auto const &start{hung.points[Index]};
+	auto const &end{hung.points[Index + 1]};
 	std::vector<scene::shape_node> shapes;
 	lighting_data paint;
 	paint.diffuse = glm::vec4{glm::vec3{entry.colour} / 255.f, 1.f};
@@ -126,11 +132,12 @@ void powerline_node::Show(double const Temperature)
 	{
 		return;
 	}
+	hung = hungLine();
 	auto const heightmap{EditorTerrain.active()};
-	auto const stresses{powerline::SpanStresses(entry, Temperature)};
+	auto const stresses{powerline::SpanStresses(hung, Temperature)};
 	for (std::size_t i = 0; i < spans.size(); ++i)
 	{
-		auto const ground{heightmap && groundLoaded(middleOf(entry.points[i], entry.points[i + 1]))};
+		auto const ground{heightmap && groundLoaded(middleOf(hung.points[i], hung.points[i + 1]))};
 		spans[i].ground = ground;
 		if (heightmap && false == ground)
 		{
@@ -160,18 +167,46 @@ void powerline_node::Update(double const Temperature)
 	std::vector<double> stresses;
 	for (std::size_t i = 0; i < spans.size(); ++i)
 	{
-		auto const ground{groundLoaded(middleOf(entry.points[i], entry.points[i + 1]))};
+		auto const ground{groundLoaded(middleOf(hung.points[i], hung.points[i + 1]))};
 		if (ground && false == spans[i].ground)
 		{
 			// the chunk has just been loaded: the span hangs as the air is now
 			if (stresses.empty())
 			{
-				stresses = powerline::SpanStresses(entry, Temperature);
+				stresses = powerline::SpanStresses(hung, Temperature);
 			}
 			showSpan(i, stresses[i]);
 		}
 		spans[i].ground = ground;
 	}
+}
+
+powerline::LineDefinition powerline_node::hungLine() const
+{
+	auto line{entry};
+	for (auto &point : line.points)
+	{
+		if (point.pole.empty())
+		{
+			continue;
+		}
+		// on the fitting of the pole it names, the one nearest to where the point is
+		auto const *pole{simulation::PowerPoles.find(point.pole)};
+		if (pole == nullptr)
+		{
+			continue;
+		}
+		if (auto const fixing{pole->NearestFixing(point.position)}; fixing.has_value())
+		{
+			// far from where it was written: another pole named by mistake, or a pole moved without its lines
+			if (auto const moved{glm::distance(point.position, *fixing)}; moved > farFromWritten)
+			{
+				ErrorLog(std::format(R"(Bad scenario: power line "{}" is drawn to pole "{}", {:.1f} m from the point written for it)", name(), point.pole, moved));
+			}
+			point.position = *fixing;
+		}
+	}
+	return line;
 }
 
 std::size_t powerline_node::SpansShown() const
@@ -201,10 +236,10 @@ void powerline_node::deserialize_(std::istream & /*Input*/)
 
 void powerline_node::export_as_text_(std::ostream &Output) const
 {
-	Output << powerline::LineText(entry, exportOffset) << "\n";
+	Output << powerline::LineText(entry, ExportOffset()) << "\n";
 }
 
-std::string powerline_node::TextAt(glm::dvec3 const &Offset) const
+std::string powerline_entry::TextAt(glm::dvec3 const &Offset) const
 {
 	exportOffset = Offset;
 	std::string text;

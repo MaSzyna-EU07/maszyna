@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationstateserializer.h"
 #include "utilities/Classes.h"
 #include "world/Event.h"
-#include "vehicle/Train.h"
 #include "rendering/particles.h"
 
 #ifdef WITH_LUA
@@ -20,6 +19,9 @@ http://mozilla.org/MPL/2.0/.
 #endif
 
 namespace bufferstop {
+struct notice;
+}
+namespace derailment {
 struct notice;
 }
 
@@ -133,6 +135,7 @@ extern sweep_table Sweeps;
 extern junction_table Junctions;
 extern roadpoint_table Roadpoints;
 extern powerline_table PowerLines;
+extern powerpole_table PowerPoles;
 extern traction_table Traction;
 extern powergridsource_table Powergrid;
 extern instance_table Instances;

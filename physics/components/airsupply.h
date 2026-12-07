@@ -174,23 +174,7 @@ class AirCompressor
 		auto const maxpressure{config.list[cl_MaxFactor][listPosition] * config.maxPressure};
 		auto const minpressure{config.list[cl_MinFactor][listPosition] * config.minPressure};
 		auto const speed{config.list[cl_SpeedFactor][listPosition] * config.speed};
-		// checking the impact on the compressor allowance
-		if (auto const allowfactor{config.list[cl_Allow][listPosition]}; allowfactor > 0.5)
-		{
-			allow = allowfactor > 1.5;
-		}
-		switch (config.supply)
-		{
-		case CompressorSupply::converter:
-			allow = Inputs.converterAllowed;
-			break;
-		case CompressorSupply::engine:
-			// HACK: make sure compressor coupled with diesel engine is always ready for work
-			config.start = start_t::automatic;
-			break;
-		default:
-			break;
-		}
+		updateAllowance(Inputs);
 
 		// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
 		auto const power{config.supply == CompressorSupply::mainCircuit || config.supply == CompressorSupply::engine ? Inputs.mainCircuitPowered : Inputs.lowVoltage110v};
@@ -221,35 +205,13 @@ class AirCompressor
 		}
 
 		// working compressor adds air to the air reservoir
-		if (config.supply == CompressorSupply::engine)
-		{
-			// the compressor is coupled with the diesel engine, engine revolutions affect the output
-			CompressedVolume += speed * (2.0 * maxpressure - ReservoirPressure) / maxpressure * Inputs.engineRpmRatio * dt * (governorLock ? 0.0 : 1.0); // with the lock active air is vented out
-		}
-		else
-		{
-			// the compressor is a stand-alone device, working at steady pace
-			CompressedVolume += speed * (2.0 * maxpressure - ReservoirPressure) / maxpressure * dt;
-		}
+		CompressedVolume += airAdded(Inputs, speed, maxpressure, ReservoirPressure, dt);
 
 		if (pressuretoohigh && (false == governorlockpresent || config.supply == CompressorSupply::engine))
 		{
 			// vent some air out if there's no governor lock to stop the compressor from exceeding acceptable pressure level
 			step.vented = true;
-			auto ventedfraction{0.999}; // HACK: drop a tiny bit so the sound doesn't trigger repeatedly
-			if (false == governorlockpresent)
-			{
-				ventedfraction = 0.80; // arbitrary amount
-			}
-			else if (config.tankValve)
-			{
-				ventedfraction = minpressure / maxpressure; // drop to mincompressor level
-			}
-			CompressedVolume *= ventedfraction;
-			if (false == governorlockpresent || config.tankValve)
-			{
-				governorLock = false;
-			}
+			vent(CompressedVolume, minpressure, maxpressure, governorlockpresent);
 		}
 		return step;
 	}
@@ -279,6 +241,58 @@ class AirCompressor
 	}
 
   private:
+	// checking the impact on the compressor allowance
+	void updateAllowance(CompressorInputs const &inputs)
+	{
+		if (auto const allowfactor{config.list[cl_Allow][listPosition]}; allowfactor > 0.5)
+		{
+			allow = allowfactor > 1.5;
+		}
+		switch (config.supply)
+		{
+		case CompressorSupply::converter:
+			allow = inputs.converterAllowed;
+			break;
+		case CompressorSupply::engine:
+			// HACK: make sure compressor coupled with diesel engine is always ready for work
+			config.start = start_t::automatic;
+			break;
+		default:
+			break;
+		}
+	}
+
+	// the air a working compressor adds to the reservoir over the step
+	double airAdded(CompressorInputs const &inputs, double const speed, double const maxpressure, double const reservoirPressure, double const dt) const
+	{
+		if (config.supply == CompressorSupply::engine)
+		{
+			// the compressor is coupled with the diesel engine, engine revolutions affect the output
+			return speed * (2.0 * maxpressure - reservoirPressure) / maxpressure * inputs.engineRpmRatio * dt * (governorLock ? 0.0 : 1.0); // with the lock active air is vented out
+		}
+		// the compressor is a stand-alone device, working at steady pace
+		return speed * (2.0 * maxpressure - reservoirPressure) / maxpressure * dt;
+	}
+
+	// the air let out over the top pressure, where no governor lock stops the compressor there
+	void vent(double &compressedVolume, double const minpressure, double const maxpressure, bool const governorlockpresent)
+	{
+		auto ventedfraction{0.999}; // HACK: drop a tiny bit so the sound doesn't trigger repeatedly
+		if (false == governorlockpresent)
+		{
+			ventedfraction = 0.80; // arbitrary amount
+		}
+		else if (config.tankValve)
+		{
+			ventedfraction = minpressure / maxpressure; // drop to mincompressor level
+		}
+		compressedVolume *= ventedfraction;
+		if (false == governorlockpresent || config.tankValve)
+		{
+			governorLock = false;
+		}
+	}
+
 	bool running{false};
 	bool allow{false};
 	bool allowLocal{true};

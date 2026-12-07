@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma GCC diagnostic ignored "-Wwrite-strings"
 #endif
 #include <simulation/simulation.h>
+#include "vehicle/Train.h"
 
 namespace
 {
