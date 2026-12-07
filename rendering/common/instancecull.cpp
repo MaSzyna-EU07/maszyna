@@ -30,7 +30,7 @@ constexpr std::int64_t RECORD_SIZE{sizeof(scene::basic_cell::instance_record)};
 
 } // namespace
 
-instance_cull::instance_cull() : m_records{std::make_shared<record_state>()}
+instance_cull::instance_cull()
 {
 	m_readbackdata.resize(gl::INSTANCE_COUNTER_HEADER + READBACK_ENTRIES);
 }

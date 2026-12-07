@@ -257,7 +257,7 @@ class instance_cull
 	// finds a place for the records of a bucket in the record buffer and sends them
 	void place(scene::basic_cell::instance_bucket const &Bucket);
 
-	std::shared_ptr<record_state> m_records;
+	std::shared_ptr<record_state> m_records{std::make_shared<record_state>()};
 
 	bool m_inpass{false};
 	bool m_ran{false};
