@@ -472,15 +472,15 @@ void write_run_end(chain_profile const &Profile, std::size_t const End, double c
 	}
 	if (false == moved)
 		return;
-	for (auto const &arm : editor_road::arms_at(Profile.positions[End]))
+	for (auto const &[junctionNode, armIndex] : editor_road::arms_at(Profile.positions[End]))
 	{
-		auto entry{std::ranges::find_if(Junctions, [&arm](auto const &Listed) { return Listed.first == arm.first; })};
+		auto entry{std::ranges::find_if(Junctions, [junctionNode](auto const &Listed) { return Listed.first == junctionNode; })};
 		if (entry == Junctions.end())
 		{
-			Junctions.emplace_back(arm.first, arm.first->definition());
+			Junctions.emplace_back(junctionNode, junctionNode->definition());
 			entry = std::prev(Junctions.end());
 		}
-		entry->second.arms[arm.second].position.y = Height;
+		entry->second.arms[armIndex].position.y = Height;
 	}
 }
 

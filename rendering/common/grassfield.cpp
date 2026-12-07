@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 
 #include <algorithm>
+#include <ranges>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace gfx
@@ -71,8 +72,8 @@ void grass_field::release(std::uint64_t const Id, chunk &Chunk)
 
 void grass_field::clear()
 {
-	for (auto &entry : m_chunks)
-		release(entry.first, entry.second);
+	for (auto &[chunkId, owned] : m_chunks)
+		release(chunkId, owned);
 	m_chunks.clear();
 }
 
@@ -159,8 +160,8 @@ void grass_field::upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk 
 void grass_field::update(std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks)
 {
 	m_kinds = Kinds;
-	for (auto &entry : m_chunks)
-		entry.second.listed = false;
+	for (auto &owned : m_chunks | std::views::values)
+		owned.listed = false;
 	if (false == Global.gfx_grass)
 	{
 		clear();

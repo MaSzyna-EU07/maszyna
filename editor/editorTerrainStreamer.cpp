@@ -904,9 +904,9 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
 			kinds.push_back(entry);
 		}
 		auto const reach{static_cast<double>(std::max(Global.gfx_grass_distance, Global.gfx_grass_fadedistance)) + 2.0};
-		for (auto const &entry : m_chunks)
+		for (auto const &[chunkKey, owned] : m_chunks)
 		{
-			auto const &chunk{*entry.second};
+			auto const &chunk{*owned};
 			auto const &data{chunk.data()};
 			auto const count{data.grass_count()};
 			if (count == 0 || data.grass_density.size() != static_cast<std::size_t>(data.grass + 1) * (data.grass + 1) * count || false == data.valid())
@@ -936,7 +936,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
 			if (m_placement)
 			{
 				// turned as the mesh of the chunk is
-				auto const piece{piece_at(chunk_centre(entry.first))};
+				auto const piece{piece_at(chunk_centre(chunkKey))};
 				grass.placed = true;
 				grass.origin = piece.point(glm::dvec3{low.x, 0.0, low.y});
 				grass.frame = piece.frame;
@@ -1001,10 +1001,10 @@ bool terrain_streamer::waits_for_ground(heightmap::surface_patch const &Patch) c
 	glm::dvec2 low;
 	glm::dvec2 high;
 	Patch.bounds(low, high);
-	auto const first{heightmap::chunk_at(low.x, low.y)};
-	auto const last{heightmap::chunk_at(high.x, high.y)};
-	for (auto z{std::min(first.second, last.second)}; z <= std::max(first.second, last.second); ++z)
-		for (auto x{std::min(first.first, last.first)}; x <= std::max(first.first, last.first); ++x)
+	auto const [firstX, firstZ]{heightmap::chunk_at(low.x, low.y)};
+	auto const [lastX, lastZ]{heightmap::chunk_at(high.x, high.y)};
+	for (auto z{std::min(firstZ, lastZ)}; z <= std::max(firstZ, lastZ); ++z)
+		for (auto x{std::min(firstX, lastX)}; x <= std::max(firstX, lastX); ++x)
 		{
 			using enum pack_state::state;
 			chunk_key const key{x, z};
