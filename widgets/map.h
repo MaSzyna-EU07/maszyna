@@ -159,26 +159,50 @@ class map_panel : public ui_panel
 		glm::dvec3 position;
 	};
 
+	// what the map shows of the scenery that doesn't change, in the plan: made once for the objects of the scenery
+	// (map::objects::revision), shared by all the maps open
+	struct static_scene
+	{
+		std::size_t objects_revision { 0 };
+		std::size_t generation { 0 }; // counted up each time it's made anew
+		std::vector<TTrack *> switch_tracks;
+		std::vector<signal_track_entry> signal_tracks;
+		std::vector<signal_track_node> signal_track_tree;
+		std::unordered_map<map::semaphore const *, cached_semaphore> signal_caches;
+		std::vector<cached_water_outline> water_outlines;
+		std::vector<cached_world_lines> river_lines;
+		std::vector<cached_world_lines> environment_lines;
+		std::vector<cached_world_lines> platform_lines;
+		std::vector<cached_station_label> station_labels;
+	};
+	static static_scene &shared_scene();
+
+	// what drawing the objects of the map needs to know of the view
+	struct object_view
+	{
+		ImDrawList *draw_list { nullptr };
+		ImVec2 origin;
+		glm::vec2 surface_size;
+		glm::mat4 transform;
+		double scale_length { 0.0 };
+		bool mouse_over_map { false };
+		ImVec2 mouse_position;
+		std::chrono::steady_clock::time_point now;
+
+		ImVec2 to_screen(glm::vec3 const &Position) const;
+		// the direction of the plan Direction points in on the screen, of unit length
+		glm::vec2 screen_direction(glm::dvec2 const &Direction) const;
+	};
+
+	static_scene &m_scene;
+	std::size_t m_cached_scene_generation { 0 };
 	std::vector<gfx::geometrybank_handle> m_section_handles;
 	std::vector<glm::vec4> m_cached_section_lines;
 	std::vector<glm::vec4> m_cached_road_lines;
 	map_colored_paths m_colored_paths;
-	scene::basic_region *m_cached_region { nullptr };
 	glm::mat4 m_cached_view_transform { 0.0f };
 	bool m_static_view_cache_valid { false };
 	std::vector<TTrack *> m_visible_switch_tracks;
-	scene::basic_region *m_static_scene_region { nullptr };
-	std::vector<TTrack *> m_switch_tracks;
-	std::vector<signal_track_entry> m_signal_tracks;
-	std::vector<signal_track_node> m_signal_track_tree;
-	std::unordered_map<map::semaphore const *, cached_semaphore> m_signal_caches;
-	std::vector<cached_water_outline> m_water_outlines;
-	std::vector<cached_world_lines> m_river_lines;
-	std::vector<cached_world_lines> m_environment_lines;
-	std::vector<cached_world_lines> m_platform_lines;
-	std::vector<cached_station_label> m_station_labels;
-
-    const int fb_size = 1024;
 
 	glm::vec2 translate;
 	float zoom = 1.0f / 1000.0f;
@@ -207,6 +231,21 @@ class map_panel : public ui_panel
 	void render_map_lines(ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 transform, double scale_length);
 	void render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size);
 	void render_camera_frustum(ImDrawList *draw_list, ImVec2 screen_origin, glm::vec2 surface_size, glm::mat4 transform);
+	void render_background_lines(object_view const &view);
+	void render_objects(object_view const &view);
+	void draw_signal(object_view const &view, std::shared_ptr<map::semaphore> const &sem);
+	void draw_signal_head(
+		object_view const &view, std::shared_ptr<map::semaphore> const &sem, TAnimModel *model, glm::dvec3 const &location,
+		cached_signal_light &cache);
+	void draw_shunting_head(
+		object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 center, glm::vec2 post_direction,
+		cached_signal_light const &cache);
+	void draw_main_head(
+		object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 center, glm::vec2 post_direction,
+		cached_signal_light const &cache);
+	void draw_track_indicator(object_view const &view, map::track_indicator const &indicator, ImVec2 object_position) const;
+	void render_scale_and_compass(
+		ImVec2 screen_origin, glm::vec2 surface_size, glm::mat4 const &transform, double scale_distance) const;
 
 	bool init_done = false;
 

@@ -17,28 +17,6 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/CMake_modules/")
 set(DEPS_DIR ${DEPS_DIR} "${CMAKE_CURRENT_SOURCE_DIR}/ref")
 project("eu07")
 
-# Fast developer configuration: no optimization and no debug information.
-# Available as -DCMAKE_BUILD_TYPE=Development (Ninja/Makefiles) or as a
-# configuration in multi-config generators (Visual Studio, Xcode, Ninja Multi-Config).
-if(CMAKE_CONFIGURATION_TYPES)
-    list(APPEND CMAKE_CONFIGURATION_TYPES Development)
-    list(REMOVE_DUPLICATES CMAKE_CONFIGURATION_TYPES)
-    set(CMAKE_CONFIGURATION_TYPES "${CMAKE_CONFIGURATION_TYPES}" CACHE STRING
-        "Available build configurations" FORCE)
-endif()
-
-if(MSVC)
-    set(CMAKE_C_FLAGS_DEVELOPMENT "/Od /DNDEBUG" CACHE STRING
-        "Flags used by the C compiler during Development builds")
-    set(CMAKE_CXX_FLAGS_DEVELOPMENT "/Od /DNDEBUG" CACHE STRING
-        "Flags used by the C++ compiler during Development builds")
-else()
-    set(CMAKE_C_FLAGS_DEVELOPMENT "-O0 -DNDEBUG" CACHE STRING
-        "Flags used by the C compiler during Development builds")
-    set(CMAKE_CXX_FLAGS_DEVELOPMENT "-O0 -DNDEBUG" CACHE STRING
-        "Flags used by the C++ compiler during Development builds")
-endif()
-
 # the submodules a clone hasn't filled (an older clone, whose .gitmodules didn't list them yet): told at once, before the error of the
 # first one used, which names only its missing file
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.gitmodules")
@@ -1308,9 +1286,8 @@ if(GENERATE_PDB)
         set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Zi /MD")
 
         # Add compile options for debugging
-        # Keep Development builds quick; retain symbols for Debug/Release.
-        add_compile_options($<$<NOT:$<CONFIG:Development>>:/Zi>)
-        add_link_options($<$<NOT:$<CONFIG:Development>>:/DEBUG> /MAP)
+        add_compile_options(/Zi)   # Always enable debug symbols
+        add_link_options(/DEBUG /MAP)
 
         # Ensure that the PCH is built with the correct runtime library for each configuration
         # added to the options the targets have, not put in their place: setting COMPILE_OPTIONS dropped /utf-8 and the rest
@@ -1318,8 +1295,8 @@ if(GENERATE_PDB)
             target_compile_options(${target} PRIVATE "$<$<CONFIG:Debug>:/MDd>$<$<CONFIG:Release>:/MD>")
         endforeach()
     else()
-        # GCC/Clang: omit debug symbols in Development to keep builds quick.
-        add_compile_options($<$<NOT:$<CONFIG:Development>>:-g>)
+        # GCC/Clang (ensure -g is set for all configurations)
+        add_compile_options(-g)
     endif()
 endif()
 

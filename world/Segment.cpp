@@ -1559,10 +1559,15 @@ void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) 
 
 void TSegment::plan_bounds(glm::dvec2 &minimum, glm::dvec2 &maximum) const
 {
+	// in the plan the map is drawn in (world_geometry::plan_point), as render_lines() gives the lines
+	auto const plan = [](glm::dvec3 const &Point) {
+		glm::dvec3 const point { world_geometry::plan_point(Point) };
+		return glm::dvec2(point.x, point.z);
+	};
 	if (!bCurve && iSegCount == 1)
 	{
-		minimum = glm::min(glm::dvec2(Point1.x, Point1.z), glm::dvec2(Point2.x, Point2.z));
-		maximum = glm::max(glm::dvec2(Point1.x, Point1.z), glm::dvec2(Point2.x, Point2.z));
+		minimum = glm::min(plan(Point1), plan(Point2));
+		maximum = glm::max(plan(Point1), plan(Point2));
 		return;
 	}
 
@@ -1571,7 +1576,7 @@ void TSegment::plan_bounds(glm::dvec2 &minimum, glm::dvec2 &maximum) const
 	maximum = glm::dvec2(std::numeric_limits<double>::lowest());
 	for (glm::dvec3 const &control_point : control_points)
 	{
-		glm::dvec2 const point(control_point.x, control_point.z);
+		glm::dvec2 const point = plan(control_point);
 		minimum = glm::min(minimum, point);
 		maximum = glm::max(maximum, point);
 	}

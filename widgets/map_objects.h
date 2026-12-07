@@ -15,9 +15,6 @@ struct map_object
 	glm::vec3 location; // in the plan the map is drawn in (world_geometry::plan_point)
 
 	virtual ~map_object() = default;
-	virtual gfx::basic_vertex vertex() {
-		return gfx::basic_vertex(location, glm::vec3(), glm::vec2(0.0f, 0.20f));
-	}
 };
 
 using object_list = std::vector<std::shared_ptr<map_object>>;
@@ -31,12 +28,6 @@ struct semaphore : map_object
 	TMemCell *memcell = nullptr;
 	bool shunting { false };
 	bool shaped { false };
-
-	gfx::basic_vertex vertex() override {
-		bool stop_signal = memcell && memcell->IsVelocity() && (memcell->Value1() == 0.0);
-		return gfx::basic_vertex(location, glm::vec3(),
-		    (!stop_signal) ? glm::vec2(0.0f, 0.2f) : glm::vec2(0.2f, 0.4f));
-	}
 };
 
 // event launcher description (only for minimap purposes)
@@ -50,11 +41,6 @@ struct launcher : map_object
 		level_crossing
 	};
 	type_e type;
-
-	gfx::basic_vertex vertex() override {
-		return gfx::basic_vertex(location, glm::vec3(),
-		    type == track_switch ? glm::vec2(0.4f, 0.6f) : glm::vec2(0.6f, 0.8f));
-	}
 };
 
 // switch description (only for minimap purposes)
@@ -63,10 +49,6 @@ struct track_switch : map_object
     std::array<basic_event*, 4> action = { nullptr };
     std::array<char[4], 4> preview;
     std::array<TTrack*, 4> track = { nullptr };
-
-    gfx::basic_vertex vertex() override {
-        return gfx::basic_vertex(location, glm::vec3(), glm::vec2(0.4f, 0.6f));
-    }
 };
 
 struct track_indicator : map_object
@@ -86,10 +68,6 @@ struct track_indicator : map_object
 struct obstacle : map_object
 {
 	std::string model_name;
-
-	gfx::basic_vertex vertex() override {
-		return gfx::basic_vertex(location, glm::vec3(), glm::vec2(0.8f, 1.0f));
-	}
 };
 
 struct vehicle : map_object
@@ -110,11 +88,14 @@ struct objects
 	gfx::geometrybank_handle geometry_bank;
 	std::vector<prepared_section_geometry> section_geometry;
 	std::vector<prepared_section_geometry> road_geometry;
-	bool poi_dirty = true;
+	std::size_t revision { 0 }; // counted up each time the objects are gathered anew
 	sorted_object_list find_in_range(glm::vec3 from, float distance) const;
 };
 
+// the objects of the scenery shown on the map, gathered once it's loaded
 void prepare();
+// the lines of the tracks and the roads, made the first time the map is drawn
+void prepare_geometry();
 
 extern objects Objects;
 
