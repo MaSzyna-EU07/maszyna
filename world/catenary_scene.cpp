@@ -272,6 +272,192 @@ text_number( double const Value, int const Precision = 4 ) {
     return stream.str();
 }
 
+using InsulatorFits = std::vector<std::pair<std::string, std::vector<std::string>>>;
+
+// zestaw izolatorów (np. "25" - 25 kV): każdy izolator schematu NNNN-xx podmieniony na NNNN-<zestaw>, jeśli taka część jest;
+// potem nadpisania pojedynczych ról ze scenerii. Quiet: bez komunikatów o brakujących częściach (próbne złożenie)
+void
+applyOverrides( catenary::cantilever_scheme const &scheme, catenary::cantilever_catalog const &Catalog, catenary::suspension const &data,
+    std::string const &label, bool const Quiet, catenary::cantilever_input &input ) {
+    if( false == data.insulators.empty() ) {
+        for( auto const &[ role, partname ] : scheme.roles ) {
+            if( auto const *part { Catalog.part( partname ) }; part == nullptr || part->kind != "insulator" ) { continue; }
+            auto const dash { partname.find( '-' ) };
+            auto const variant { partname.substr( 0, dash == std::string::npos ? partname.size() : dash ) + "-" + data.insulators };
+            if( Catalog.part( variant ) != nullptr ) { input.overrides[ role ] = variant; }
+            else if( false == Quiet ) { ErrorLog( label + "asks for insulator set \"" + data.insulators + "\", but part \"" + variant + "\" isn't in the cantilever catalogue; \"" + partname + "\" kept" ); }
+        }
+    }
+    for( auto const &[ role, partname ] : data.overrides ) {
+        input.overrides[ role ] = partname;
+    }
+}
+
+// słup wpisu z katalogu; false, gdy go tam nie ma. Wysięgnik na słupie bramki: mocowania najwyżej pod dźwigarem, na poziomie
+// tej bramki, której słup tu stoi; słup z tak ograniczonymi mocowaniami trafia do Onmast, a Pole wskazuje na niego
+bool
+pickPole( catenary::cantilever_catalog const &Catalog, catenary::suspension const &data, catenary::cantilever_pole &onmast,
+    catenary::cantilever_pole const *&pole, auto const &report ) {
+    if( false == data.has_pole ) { return true; }
+    pole = Catalog.pole( data.pole_type );
+    if( pole == nullptr ) {
+        report( "uses pole \"" + data.pole_type + "\" which isn't in the cantilever catalogue" );
+        return false;
+    }
+    if( pole->gantry ) {
+        onmast = *pole;
+        if( auto const *gantry { gantry_at_mast( data.pole_type, data.pole ) }; gantry != nullptr ) {
+            onmast.mount_max = ( gantry->high ? pole->mast_high : pole->mast_low ) - pole->below_beam;
+        }
+        else {
+            report( "stands on mast \"" + data.pole_type + "\", but no gantry has that mast there; the mounts go under the lower beam level" );
+        }
+        pole = &onmast;
+    }
+    return true;
+}
+
+// rury do wypróbowania w miejsce rury Tube przy innym zestawie izolatorów: najbliższa długości pierwotnej minus przyrost
+// izolatora (pierwsza) i po jednej z każdej strony; pusta lista, gdy tej rury się nie dobiera
+std::vector<std::string>
+tubeCandidates( char const *tube, catenary::cantilever_scheme const &scheme, catenary::cantilever_catalog const &Catalog,
+    catenary::suspension const &data, catenary::cantilever_input const &input ) {
+    auto const role { scheme.roles.find( tube ) };
+    auto const insulator { scheme.roles.find( std::string( tube ) + "_insulator" ) };
+    auto const replaced { input.overrides.find( std::string( tube ) + "_insulator" ) };
+    if( role == scheme.roles.end() || insulator == scheme.roles.end() || replaced == input.overrides.end() ) { return {}; }
+    if( std::ranges::any_of( data.overrides, [ tube ]( std::pair<std::string, std::string> const &O ) { return O.first == tube; } ) ) { return {}; }
+    auto const *original { Catalog.part( role->second ) };
+    auto const *oldins { Catalog.part( insulator->second ) };
+    auto const *newins { Catalog.part( replaced->second ) };
+    auto const dash { role->second.find( '-' ) };
+    if( original == nullptr || oldins == nullptr || newins == nullptr || dash == std::string::npos ) { return {}; }
+    auto const family { role->second.substr( 0, dash + 1 ) };
+    auto const target { original->length - ( newins->length - oldins->length ) };
+    std::vector<std::pair<double, std::string>> sorted;
+    for( auto const &[ name, part ] : Catalog.parts() ) {
+        if( name.compare( 0, family.size(), family ) == 0 && part.kind == original->kind ) { sorted.emplace_back( part.length, name ); }
+    }
+    std::ranges::sort( sorted );
+    if( sorted.empty() ) { return {}; }
+    std::size_t nearest { 0 };
+    for( std::size_t index = 1; index < sorted.size(); ++index ) {
+        if( std::abs( sorted[ index ].first - target ) < std::abs( sorted[ nearest ].first - target ) ) { nearest = index; }
+    }
+    std::vector<std::string> candidates { sorted[ nearest ].second };   // pierwszy = najbliższy
+    if( nearest > 0 ) { candidates.push_back( sorted[ nearest - 1 ].second ); }
+    if( nearest + 1 < sorted.size() ) { candidates.push_back( sorted[ nearest + 1 ].second ); }
+    return candidates;
+}
+
+// inny zestaw izolatorów (25 kV) bez kart katalogowych (Jan 2026-10-17: „lepić na oko”): rury ukośnika, odciągu i wysięgu
+// z izolatorem dobierane z tej samej rodziny części - długość bliska pierwotnej minus przyrost izolatora i po jednym
+// kroku w obie strony; wygrywa złożenie z najmniejszą liczbą uwag solvera, przy równej - najbliższe tej długości.
+// Rury podane w scenerii przez override nie są ruszane. Gdy mimo to zostają uwagi (zwykle uchwyt wysięgu 4050 wchodzi na
+// dłuższy izolator ukośnika - Jan 2026-10-17, 1232), dolny zaczep ukośnika schodzi co 0,1 m (najwyżej 0,5 m), aż uwag
+// nie będzie; zostaje najmniejsze obniżenie z najmniejszą liczbą uwag.
+InsulatorFits
+insulatorFits( catenary::cantilever_scheme const &scheme, catenary::cantilever_catalog const &Catalog, catenary::suspension const &data,
+    catenary::cantilever_input const &input ) {
+    InsulatorFits fits;
+    if( data.insulators.empty() ) { return fits; }
+    for( auto const *tube : { "strut", "stay", "steady" } ) {
+        auto candidates { tubeCandidates( tube, scheme, Catalog, data, input ) };
+        if( candidates.empty() ) { continue; }
+        fits.emplace_back( tube, candidates );
+    }
+    return fits;
+}
+
+// następna kombinacja (kolejność: najbliższe długości najpierw, więc przy równej liczbie uwag zostaje pierwsza);
+// false, gdy były już wszystkie
+bool
+nextChoice( std::vector<std::size_t> &choice, InsulatorFits const &fits ) {
+    std::size_t index { 0 };
+    while( index < fits.size() ) {
+        ++choice[ index ];
+        if( choice[ index ] != fits[ index ].second.size() ) { break; }
+        choice[ index ] = 0;
+        ++index;
+    }
+    return index != fits.size();
+}
+
+// składa wysięgnik z doborem rur do innego zestawu izolatorów (patrz insulatorFits()); zwraca, czy się złożył
+bool
+solveWithFits( auto const &solve, catenary::cantilever_input const &input, InsulatorFits const &fits, catenary::cantilever_result &result ) {
+    auto solved { false };
+    auto best { std::numeric_limits<std::size_t>::max() };
+    std::size_t baseline { 0 };     // uwagi niezależne od doboru (np. mocowanie odciągu ścięte do mount_max)
+    { catenary::cantilever_result plain; solve( input.overrides, 0.0, plain );
+      for( auto const &warning : plain.warnings ) { if( warning.find( "highest mount position" ) != std::string::npos ) { ++baseline; } } }
+    for( int step = 0; step <= 5; ++step ) {
+        if( best <= baseline ) { break; }
+        auto const drop { 0.1 * step };
+        std::vector<std::size_t> choice( fits.size(), 0 );
+        while( true ) {
+            auto overrides { input.overrides };
+            for( std::size_t index = 0; index < fits.size(); ++index ) { overrides[ fits[ index ].first ] = fits[ index ].second[ choice[ index ] ]; }
+            if( catenary::cantilever_result attempt; solve( overrides, drop, attempt ) && attempt.warnings.size() < best ) {
+                best = attempt.warnings.size();
+                result = attempt;
+                result.values[ "strut_mount.drop" ] = drop;
+                solved = true;
+            }
+            if( false == nextChoice( choice, fits ) ) { break; }
+        }
+    }
+    if( false == solved ) { solved = solve( input.overrides, 0.0, result ); }
+    return solved;
+}
+
+// uwagi solvera to informacja o dopasowaniu części, nie błąd scenerii; błędem jest dopiero wysięgnik, którego nie da się złożyć
+void
+reportSolverWarnings( std::vector<std::string> const &Warnings, bool const Solved, std::string const &Name, std::string const &label ) {
+    for( auto const &warning : Warnings ) {
+        if( false == Solved ) {
+            ErrorLog( label + "can't be assembled: " + warning );
+            continue;
+        }
+        if( Notes.insert( warning ).second ) { WriteLog( ( "Catenary: " + warning + " (first seen in suspension \"" + ( Name.empty() ? std::string( "none" ) : Name ) + "\")" ).c_str() ); }
+    }
+}
+
+// każda część złożonego wysięgnika to zwykły egzemplarz modelu, taki sam jak z wpisu node model; zwraca liczbę wstawionych
+std::size_t
+placeParts( scene_suspension &Suspension, catenary::cantilever_catalog const &Catalog, catenary::cantilever_result const &result, double const heading, glm::dvec3 const &Wire ) {
+    auto const &data { Suspension.data };
+    std::size_t count { 0 };
+    auto const skin { Suspension.skin.empty() ? std::string( "none" ) : Suspension.skin };
+    Suspension.has_saddle = false;
+    for( auto const &placement : result.parts ) {
+        if( false == Suspension.has_saddle && placement.role == "messenger_clamp" ) {
+            Suspension.has_saddle = true;
+            Suspension.saddle = placement;
+            Suspension.saddle_model = ( placement.model.empty() ? Catalog.models() + placement.part : placement.model );
+            Suspension.saddle_heading = heading;
+            Suspension.saddle_origin = glm::dvec3 { Wire.x, Wire.y, Wire.z };
+        }
+        auto const part { catenary::cantilever_to_scene( placement, heading ) };
+        auto entry {
+            "node " + text_number( data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 "
+            + ( placement.model.empty() ? Catalog.models() + placement.part : placement.model ) + ".t3d " + skin
+            + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) };
+        if( part.scale[ 0 ] != 1.0 || part.scale[ 1 ] != 1.0 || part.scale[ 2 ] != 1.0 ) {
+            entry += " scale " + text_number( part.scale[ 0 ], 5 ) + " " + text_number( part.scale[ 1 ], 5 ) + " " + text_number( part.scale[ 2 ], 5 );
+        }
+        entry += " endmodel";
+        glm::dvec3 const position { Wire.x + part.offset[ 0 ], Wire.y + part.offset[ 1 ], Wire.z + part.offset[ 2 ] };
+        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
+            // części należą do pliku sieci, nie do pliku scenerii: zapis scenerii w edytorze ich nie przepisuje
+            catenary_part_detach( model );
+            Suspension.parts.push_back( model );
+            ++count;
+        }
+    }
+    return count;
+}
+
 // składa wysięgnik podwieszenia z części katalogowych i wstawia części do scenerii jako egzemplarze modeli.
 // zwraca liczbę wstawionych części; 0 gdy wysięgnika nie dało się złożyć
 // Wire: oś przewodów jezdnych przy podwieszeniu, Rope: oś liny nośnej, Attach: pion przez zaczepy izolatorów,
@@ -317,40 +503,11 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
     input.stay_mount = { reach, scheme->mount_stay + raise };
     input.strut_mount = { reach, scheme->mount_strut + ( scheme->steady_mounted ? raise : 0.0 ) };
     input.steady_mount = { reach, scheme->mount_steady };
-    // zestaw izolatorów (np. "25" - 25 kV): każdy izolator schematu NNNN-xx podmieniony na NNNN-<zestaw>, jeśli taka część jest
-    if( false == data.insulators.empty() ) {
-        for( auto const &role : scheme->roles ) {
-            if( auto const *part { Catalog.part( role.second ) }; part == nullptr || part->kind != "insulator" ) { continue; }
-            auto const dash { role.second.find( '-' ) };
-            auto const variant { role.second.substr( 0, dash == std::string::npos ? role.second.size() : dash ) + "-" + data.insulators };
-            if( Catalog.part( variant ) != nullptr ) { input.overrides[ role.first ] = variant; }
-            else if( Probe == nullptr ) { ErrorLog( label + "asks for insulator set \"" + data.insulators + "\", but part \"" + variant + "\" isn't in the cantilever catalogue; \"" + role.second + "\" kept" ); }
-        }
-    }
-    for( auto const &replacement : data.overrides ) {
-        input.overrides[ replacement.first ] = replacement.second;
-    }
+    applyOverrides( *scheme, Catalog, data, label, Probe != nullptr, input );
 
     catenary::cantilever_pole const *pole { nullptr };
     catenary::cantilever_pole onmast;
-    if( data.has_pole ) {
-        pole = Catalog.pole( data.pole_type );
-        if( pole == nullptr ) {
-            report( "uses pole \"" + data.pole_type + "\" which isn't in the cantilever catalogue" );
-            return 0;
-        }
-        if( pole->gantry ) {
-            // wysięgnik na słupie bramki: mocowania najwyżej pod dźwigarem, na poziomie tej bramki, której słup tu stoi
-            onmast = *pole;
-            if( auto const *gantry { gantry_at_mast( data.pole_type, data.pole ) }; gantry != nullptr ) {
-                onmast.mount_max = ( gantry->high ? pole->mast_high : pole->mast_low ) - pole->below_beam;
-            }
-            else {
-                report( "stands on mast \"" + data.pole_type + "\", but no gantry has that mast there; the mounts go under the lower beam level" );
-            }
-            pole = &onmast;
-        }
-    }
+    if( false == pickPole( Catalog, data, onmast, pole, report ) ) { return 0; }
     // Drop: obniżenie dolnego zaczepu ukośnika (dobór przy innym zestawie izolatorów, niżej)
     auto const solve = [ & ]( std::map<std::string, std::string, std::less<>> const &Overrides, double const Drop, catenary::cantilever_result &Result ) {
         if( pole != nullptr ) {
@@ -365,118 +522,20 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         attempt.strut_mount.z -= Drop;
         return catenary::solve_cantilever( Catalog, *scheme, attempt, Result );
     };
-    // inny zestaw izolatorów (25 kV) bez kart katalogowych (Jan 2026-10-17: „lepić na oko”): rury ukośnika, odciągu i wysięgu
-    // z izolatorem dobierane z tej samej rodziny części - długość bliska pierwotnej minus przyrost izolatora i po jednym
-    // kroku w obie strony; wygrywa złożenie z najmniejszą liczbą uwag solvera, przy równej - najbliższe tej długości.
-    // Rury podane w scenerii przez override nie są ruszane. Gdy mimo to zostają uwagi (zwykle uchwyt wysięgu 4050 wchodzi na
-    // dłuższy izolator ukośnika - Jan 2026-10-17, 1232), dolny zaczep ukośnika schodzi co 0,1 m (najwyżej 0,5 m), aż uwag
-    // nie będzie; zostaje najmniejsze obniżenie z najmniejszą liczbą uwag.
-    std::vector<std::pair<std::string, std::vector<std::string>>> fits;
-    if( false == data.insulators.empty() ) {
-        for( auto const *tube : { "strut", "stay", "steady" } ) {
-            auto const role { scheme->roles.find( tube ) };
-            auto const insulator { scheme->roles.find( std::string( tube ) + "_insulator" ) };
-            auto const replaced { input.overrides.find( std::string( tube ) + "_insulator" ) };
-            if( role == scheme->roles.end() || insulator == scheme->roles.end() || replaced == input.overrides.end() ) { continue; }
-            if( std::any_of( data.overrides.begin(), data.overrides.end(), [ & ]( std::pair<std::string, std::string> const &O ) { return O.first == tube; } ) ) { continue; }
-            auto const *original { Catalog.part( role->second ) };
-            auto const *oldins { Catalog.part( insulator->second ) };
-            auto const *newins { Catalog.part( replaced->second ) };
-            auto const dash { role->second.find( '-' ) };
-            if( original == nullptr || oldins == nullptr || newins == nullptr || dash == std::string::npos ) { continue; }
-            auto const family { role->second.substr( 0, dash + 1 ) };
-            auto const target { original->length - ( newins->length - oldins->length ) };
-            std::vector<std::pair<double, std::string>> sorted;
-            for( auto const &part : Catalog.parts() ) {
-                if( part.first.compare( 0, family.size(), family ) == 0 && part.second.kind == original->kind ) { sorted.emplace_back( part.second.length, part.first ); }
-            }
-            std::ranges::sort( sorted );
-            if( sorted.empty() ) { continue; }
-            std::size_t nearest { 0 };
-            for( std::size_t index = 1; index < sorted.size(); ++index ) {
-                if( std::abs( sorted[ index ].first - target ) < std::abs( sorted[ nearest ].first - target ) ) { nearest = index; }
-            }
-            std::vector<std::string> candidates { sorted[ nearest ].second };   // pierwszy = najbliższy
-            if( nearest > 0 ) { candidates.push_back( sorted[ nearest - 1 ].second ); }
-            if( nearest + 1 < sorted.size() ) { candidates.push_back( sorted[ nearest + 1 ].second ); }
-            fits.emplace_back( tube, candidates );
-        }
-    }
+    auto const fits { insulatorFits( *scheme, Catalog, data, input ) };
     catenary::cantilever_result result;
     auto solved { false };
     if( data.insulators.empty() ) {
         solved = solve( input.overrides, 0.0, result );
     }
     else {
-        auto best { std::numeric_limits<std::size_t>::max() };
-        std::size_t baseline { 0 };     // uwagi niezależne od doboru (np. mocowanie odciągu ścięte do mount_max)
-        { catenary::cantilever_result plain; solve( input.overrides, 0.0, plain );
-          for( auto const &warning : plain.warnings ) { if( warning.find( "highest mount position" ) != std::string::npos ) { ++baseline; } } }
-        for( int step = 0; step <= 5 && best > baseline; ++step ) {
-            auto const drop { 0.1 * step };
-            std::vector<std::size_t> choice( fits.size(), 0 );
-            while( true ) {
-                auto overrides { input.overrides };
-                for( std::size_t index = 0; index < fits.size(); ++index ) { overrides[ fits[ index ].first ] = fits[ index ].second[ choice[ index ] ]; }
-                if( catenary::cantilever_result attempt; solve( overrides, drop, attempt ) && attempt.warnings.size() < best ) {
-                    best = attempt.warnings.size();
-                    result = attempt;
-                    result.values[ "strut_mount.drop" ] = drop;
-                    solved = true;
-                }
-                // następna kombinacja (kolejność: najbliższe długości najpierw, więc przy równej liczbie uwag zostaje pierwsza)
-                std::size_t index { 0 };
-                while( index < fits.size() ) {
-                    ++choice[ index ];
-                    if( choice[ index ] != fits[ index ].second.size() ) { break; }
-                    choice[ index ] = 0;
-                    ++index;
-                }
-                if( index == fits.size() ) { break; }
-            }
-        }
-        if( false == solved ) { solved = solve( input.overrides, 0.0, result ); }
+        solved = solveWithFits( solve, input, fits, result );
     }
     if( Probe != nullptr ) { *Probe = result; return ( solved ? 1 : 0 ); }
-    // uwagi solvera to informacja o dopasowaniu części, nie błąd scenerii; błędem jest dopiero wysięgnik, którego nie da się złożyć
-    for( auto const &warning : result.warnings ) {
-        if( solved ) {
-            if( Notes.insert( warning ).second ) { WriteLog( ( "Catenary: " + warning + " (first seen in suspension \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\")" ).c_str() ); }
-        }
-        else { ErrorLog( label + "can't be assembled: " + warning ); }
-    }
+    reportSolverWarnings( result.warnings, solved, data.name, label );
     if( false == solved ) { return 0; }
 
-    // każda część to zwykły egzemplarz modelu, taki sam jak z wpisu node model
-    std::size_t count { 0 };
-    auto const skin { Suspension.skin.empty() ? std::string( "none" ) : Suspension.skin };
-    Suspension.has_saddle = false;
-    for( auto const &placement : result.parts ) {
-        if( false == Suspension.has_saddle && placement.role == "messenger_clamp" ) {
-            Suspension.has_saddle = true;
-            Suspension.saddle = placement;
-            Suspension.saddle_model = ( placement.model.empty() ? Catalog.models() + placement.part : placement.model );
-            Suspension.saddle_heading = heading;
-            Suspension.saddle_origin = glm::dvec3 { Wire.x, Wire.y, Wire.z };
-        }
-        auto const part { catenary::cantilever_to_scene( placement, heading ) };
-        auto entry {
-            "node " + text_number( data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 "
-            + ( placement.model.empty() ? Catalog.models() + placement.part : placement.model ) + ".t3d " + skin
-            + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) };
-        if( part.scale[ 0 ] != 1.0 || part.scale[ 1 ] != 1.0 || part.scale[ 2 ] != 1.0 ) {
-            entry += " scale " + text_number( part.scale[ 0 ], 5 ) + " " + text_number( part.scale[ 1 ], 5 ) + " " + text_number( part.scale[ 2 ], 5 );
-        }
-        entry += " endmodel";
-        glm::dvec3 const position { Wire.x + part.offset[ 0 ], Wire.y + part.offset[ 1 ], Wire.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
-            // części należą do pliku sieci, nie do pliku scenerii: zapis scenerii w edytorze ich nie przepisuje
-            catenary_part_detach( model );
-            Suspension.parts.push_back( model );
-            ++count;
-        }
-    }
-    return count;
+    return placeParts( Suspension, Catalog, result, heading, Wire );
 }
 
 
