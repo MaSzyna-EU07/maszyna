@@ -5807,6 +5807,21 @@ msgstr "Dodaje do zaznaczenia połączone tory, według ustawień „Zaznaczanie
 msgid "Selects the tracks of the whole scenery which have the same rails, trackbed, speed... as the selected ones"
 msgstr "Zaznacza w całej scenerii tory, które mają te same szyny, podsypkę, prędkość... co zaznaczone"
 
+msgid "Route between"
+msgstr "Trasa między"
+
+msgid "Selects all the tracks of the route between the first and the last track of a stretch, through the switches between them: select the two with Shift+click, then set the speed or another property of the whole stretch below"
+msgstr "Zaznacza wszystkie tory trasy między pierwszym a ostatnim torem odcinka, przez rozjazdy między nimi: zaznacz oba z Shift+klik, a potem ustaw poniżej prędkość albo inną właściwość całego odcinka"
+
+msgid "The route from %s to %s: %s selected"
+msgstr "Trasa od %s do %s: zaznaczono %s"
+
+msgid "Select the first and the last path of the route"
+msgstr "Zaznacz pierwszy i ostatni tor trasy"
+
+msgid "No route connects the selected paths"
+msgstr "Żadna trasa nie łączy zaznaczonych torów"
+
 msgid "The same rails"
 msgstr "Te same szyny"
 
