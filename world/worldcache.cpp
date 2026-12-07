@@ -386,6 +386,7 @@ std::string read_sections(std::istream &Input, std::uint64_t const Filesize, sec
 	if (!Input || count > section_limit)
 		return "the table of sections isn't valid";
 	for (std::uint32_t k = 0; k < count; ++k) {
+		using enum section_id;
 		auto const id{sn_utils::ld_uint32(Input)};
 		section_entry entry;
 		entry.offset = sn_utils::ld_uint64(Input);
@@ -394,11 +395,11 @@ std::string read_sections(std::istream &Input, std::uint64_t const Filesize, sec
 		if (!Input || entry.offset > Filesize || entry.size > Filesize - entry.offset)
 			return "a section lies beyond the end of the cache file";
 		// a section of a newer minor version is skipped
-		if (id == static_cast<std::uint32_t>(section_id::names))
+		if (id == static_cast<std::uint32_t>(names))
 			Sections.names = entry;
-		else if (id == static_cast<std::uint32_t>(section_id::directory))
+		else if (id == static_cast<std::uint32_t>(directory))
 			Sections.directory = entry;
-		else if (id == static_cast<std::uint32_t>(section_id::package))
+		else if (id == static_cast<std::uint32_t>(package))
 			Sections.package = entry;
 	}
 	if (!Sections.names.present || !Sections.directory.present)
