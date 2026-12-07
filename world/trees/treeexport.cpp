@@ -16,7 +16,6 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <filesystem>
 #include <format>
-#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -111,7 +110,8 @@ struct taken_vertices
 };
 
 // the triangles of a part the filter keeps, as a submodel; nothing is written when none is kept
-void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part, std::function<bool(vertex const &)> const &Keep)
+template <class Filter_>
+void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part, Filter_ const &Keep)
 {
 	std::vector<std::uint32_t> indices;
 	taken_vertices taken;
