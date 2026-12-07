@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 
 terrain_streamer EditorTerrain;
 
@@ -1898,9 +1899,7 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 				auto const count{data->grass_count()};
 				if (count >= heightmap::max_chunk_grass)
 				{
-					WriteLog("Editor: chunk " + std::to_string(current.key.first) + "," + std::to_string(current.key.second) + " has " + std::to_string(count) +
-					             " kinds of grass already, no room for another",
-					         logtype::generic);
+					WriteLog(std::format("Editor: chunk {},{} has {} kinds of grass already, no room for another", current.key.first, current.key.second, count), logtype::generic);
 					continue;
 				}
 				slot = static_cast<int>(count);
