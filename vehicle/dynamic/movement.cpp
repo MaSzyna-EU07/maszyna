@@ -249,13 +249,15 @@ void TDynamicObject::updateEtcsRadio()
     }
     if (false == physics->atp.Etcs().RadioSession())
     {
-        etcsRadioTimer = 0.0;
+        etcsRadioNext = 0.0;
         return;
     }
-    etcsRadioTimer -= Timer::GetDeltaTime();
-    if (etcsRadioTimer > 0.0)
+    // by the clock of the simulation: the axles move several times a frame, in the steps of the physics. a time far ahead is one
+    // from before the clock was set back (a loaded snapshot)
+    auto const now{Timer::GetTime()};
+    if (now < etcsRadioNext && etcsRadioNext - now <= period)
         return;
-    etcsRadioTimer = period;
+    etcsRadioNext = now + period;
     auto request{etcsRouteRequest()};
     if (request.place.track == nullptr)
         return;

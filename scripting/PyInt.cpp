@@ -35,9 +35,16 @@ std::mutex &pendingCommandsMutex()
 	return mutex;
 }
 
-std::vector<command_data> &pendingCommands()
+// a command of a screen, with the name it was sent by, for the log
+struct PendingCommand
 {
-	static std::vector<command_data> commands;
+	command_data data;
+	std::string name;
+};
+
+std::vector<PendingCommand> &pendingCommands()
+{
+	static std::vector<PendingCommand> commands;
 	return commands;
 }
 
@@ -318,17 +325,15 @@ void render_task::run()
 				auto it = simulation::commandMap.find(baseCmd);
 				if (it != simulation::commandMap.end())
 				{
-					command_data cd;
+					command_data cd{};
 					cd.command = it->second;
 					cd.action = GLFW_PRESS;
 					cd.param1 = p1;
 					cd.param2 = p2;
-
-					WriteLog("Python: Executing command [" + baseCmd + "] with params: P1=" + std::to_string(p1) + " P2=" + std::to_string(p2) +
-					         " Target ID=" + std::to_string(simulation::Train->id()));
+					cd.location = glm::vec3{0.0f};
 
 					std::scoped_lock lock(pendingCommandsMutex());
-					pendingCommands().push_back(cd);
+					pendingCommands().emplace_back(cd, baseCmd);
 				}
 				else
 				{
@@ -819,14 +824,19 @@ void python_taskqueue::update()
 {
 	{
 		// the commands of the screens go to the train driven now
-		std::vector<command_data> commands;
+		std::vector<PendingCommand> commands;
 		{
 			std::scoped_lock lock(pendingCommandsMutex());
 			commands.swap(pendingCommands());
 		}
 		for (auto const &command : commands)
-			if (simulation::Train != nullptr)
-				simulation::Commands.push(command, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
+		{
+			if (simulation::Train == nullptr)
+				continue;
+			WriteLog("Python: Executing command [" + command.name + "] with params: P1=" + std::to_string(static_cast<int>(command.data.param1)) +
+			         " P2=" + std::to_string(static_cast<int>(command.data.param2)) + " Target ID=" + std::to_string(simulation::Train->id()));
+			simulation::Commands.push(command.data, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
+		}
 	}
 	std::scoped_lock lock(m_uploadtasks.mutex);
 

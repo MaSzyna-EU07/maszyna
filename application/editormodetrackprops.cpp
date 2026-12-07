@@ -934,6 +934,9 @@ bool editor_mode::select_route_between(std::vector<TTrack *> const &Tracks)
 				from = Tracks[i];
 				to = Tracks[j];
 			}
+	// fewer than two tracks: no route between them
+	if (from == nullptr || to == nullptr)
+		return false;
 	editor_track::route route;
 	std::string error;
 	if (false == editor_track::find_route(from, to, route, error))

@@ -17339,6 +17339,9 @@ msgstr "Komórki pamięci %s nie ma w scenerii"
 msgid "The event %s isn't in the scenery"
 msgstr "Eventu %s nie ma w scenerii"
 
+msgid "The track condition %s is of a kind the trains don't know: they don't get it"
+msgstr "Warunek torowy %s jest rodzaju, którego pociągi nie znają: nie dostają go"
+
 msgid "The signal %s it belongs to isn't found among the signals of the scenery: the point won't move with it"
 msgstr "Nie znaleziono sygnalizatora %s, do którego należy, wśród sygnalizatorów scenerii: punkt nie będzie się z nim przesuwał"
 

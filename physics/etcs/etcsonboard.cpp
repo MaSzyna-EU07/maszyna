@@ -230,8 +230,11 @@ void EtcsOnboard::moveOn(AtpInputs const &Inputs, double const dt)
 	if (Inputs.cab != cab)
 	{
 		// driven from the other cab the train faces the other way: the movement it supervises starts anew
+		auto const closed{cab != 0};
 		cab = Inputs.cab;
 		farthest = odometer;
+		if (closed)
+			closeDesk();
 	}
 	trackConditions.Update({odometer, train.length, speed, clock});
 	auto const rear{odometer - train.length};
@@ -239,6 +242,27 @@ void EtcsOnboard::moveOn(AtpInputs const &Inputs, double const dt)
 		supervisorDirty = true;
 	if (std::erase_if(crossings, [rear](Crossing const &Stored) { return Stored.crossing.start + Stored.crossing.length < rear; }) > 0)
 		supervisorDirty = true;
+}
+
+// the desk of the cab closed: the mission ends and the system stands by (SUBSET-026 4.6.3, transition 29). what it was given lies
+// along the odometer, which runs the other way from the other cab; the train data stays, as the EVC stores it
+void EtcsOnboard::closeDesk()
+{
+	if (mode == EtcsMode::isolation || mode == EtcsMode::systemFailure || mode == EtcsMode::nonLeading)
+		return;
+	enterMode(EtcsMode::standBy);
+	if (start != EtcsStartStep::notStarted)
+		start = EtcsStartStep::driverId;
+	acks.clear();
+	authorityRequested = false;
+	overrideActive = false;
+	staffResponsible = {};
+	hasTransition = false;
+	transitionAckDue = false;
+	postTripBack = false;
+	restrictions.clear();
+	trackConditions.Clear();
+	supervisorDirty = true;
 }
 
 void EtcsOnboard::protectMovement(AtpInputs const &Inputs)
@@ -403,7 +427,8 @@ std::optional<double> EtcsOnboard::staffResponsibleEnd() const
 
 std::vector<EtcsSpeedStep> EtcsOnboard::mostRestrictiveProfile() const
 {
-	auto const ceiling{std::min({trainDataValid ? train.maxSpeed : config.maxSpeed, config.maxSpeed, modeSpeed()})};
+	// the speed of the train as last confirmed, which the brake model takes too: data being entered anew doesn't change it
+	auto const ceiling{std::min({train.Valid() ? train.maxSpeed : config.maxSpeed, config.maxSpeed, modeSpeed()})};
 	if (false == supervisesAuthority())
 		return {{odometer, ceiling}};
 	// the static profile, the temporary restrictions and the areas of the mode profile: a higher speed is in force once the
@@ -427,6 +452,8 @@ std::vector<EtcsSpeedStep> EtcsOnboard::mostRestrictiveProfile() const
 		if (span.end < std::numeric_limits<double>::max())
 			places.push_back(span.end + train.length);
 	}
+	// a place that is not a number can't be ordered: sorting it is undefined
+	std::erase_if(places, [](double const Place) { return std::isnan(Place); });
 	std::ranges::sort(places);
 	std::vector<EtcsSpeedStep> profile;
 	for (auto const place : places)
@@ -1128,7 +1155,7 @@ void EtcsOnboard::setStaffResponsible(EtcsRequest const Request, int const Value
 {
 	if (Request == EtcsRequest::staffResponsibleSpeed)
 	{
-		auto const most{std::min(etcsvalues::staffResponsibleSpeedMost, trainDataValid ? train.maxSpeed : config.maxSpeed)};
+		auto const most{std::min(etcsvalues::staffResponsibleSpeedMost, train.Valid() ? train.maxSpeed : config.maxSpeed)};
 		if (Value < kLeastStaffResponsibleSpeed || Value > most)
 		{
 			say("data_invalid");

@@ -33,6 +33,7 @@ struct Run {
 	physics::EtcsOnboard &unit;
 	double brakePipe{5.0};
 	bool personDriving{true};
+	int cab{1};
 	physics::AtpDemand last;
 
 	void operator()(double const Seconds, double const Speed, double const Step = 0.1) {
@@ -40,7 +41,7 @@ struct Run {
 			physics::AtpInputs inputs;
 			inputs.velocity = std::abs(Speed);
 			inputs.powered = true;
-			inputs.cab = 1;
+			inputs.cab = cab;
 			inputs.moved = Speed / 3.6 * Step;
 			inputs.brakePipe = brakePipe;
 			inputs.personDriving = personDriving;
@@ -185,6 +186,14 @@ TEST_CASE("etcs: the supervision of a train braking to the end of its authority"
 		input.speed = 16.0;
 		CHECK(supervisor.Supervise(input).emergencyBrake);
 	}
+	SUBCASE("in the release speed monitoring the permitted speed is the release speed (3.13.9.4)") {
+		input.front = 2990.0;
+		input.speed = 14.0;
+		input.releaseSpeed = 15.0;
+		auto const result{supervisor.Supervise(input)};
+		REQUIRE(result.monitoring == physics::EtcsMonitoring::release);
+		CHECK(result.permitted == doctest::Approx(15.0));
+	}
 	SUBCASE("the release speed shown all the way of the target speed monitoring") {
 		input.front = 1800.0;
 		input.releaseSpeed = 15.0;
@@ -192,6 +201,72 @@ TEST_CASE("etcs: the supervision of a train braking to the end of its authority"
 		CHECK(result.monitoring == physics::EtcsMonitoring::target);
 		CHECK(result.releaseSpeed == doctest::Approx(15.0));
 	}
+}
+
+TEST_CASE("etcs: the acceleration the train still gains before the brake acts counts up to 0.4 m/s2 (3.13.9.3.2.10)") {
+	physics::EtcsBrakeModel model;
+	model.train = passengerTrain();
+	// a traction cut off slow enough that the train still gains speed under traction before the brake acts
+	model.tractionCutOff = 10.0;
+	physics::EtcsSupervisor supervisor;
+	supervisor.Prepare(model, {{physics::EtcsTarget::Kind::supervisedLocation, 3000.0, 0.0, true}}, {});
+	physics::EtcsSupervisionInput input;
+	input.profile = {{0.0, 120.0}};
+	input.speed = 100.0;
+	input.front = 1800.0;
+	input.acceleration = 0.4;
+	auto const capped{supervisor.Supervise(input)};
+	input.acceleration = 2.0;
+	auto const steep{supervisor.Supervise(input)};
+	CHECK(steep.ebi == doctest::Approx(capped.ebi));
+	CHECK(steep.permitted == doctest::Approx(capped.permitted));
+}
+
+TEST_CASE("etcs: the desk closed ends the mission: the train stands by, its authority gone, the train data kept") {
+	auto unit{onboard()};
+	Run run{unit};
+	run(9.0, 0.0);
+	REQUIRE(unit.Mode() == physics::EtcsMode::standBy);
+	enterMissionData(unit);
+	passBrakeTest(unit, run);
+	unit.Request(physics::EtcsRequest::start, 0);
+	unit.Request(physics::EtcsRequest::acknowledge, 0);
+	REQUIRE(unit.Mode() == physics::EtcsMode::staffResponsible);
+	run(1.0, 30.0);
+	REQUIRE(unit.Read(balise(800.0, 120.0)));
+	REQUIRE(unit.Mode() == physics::EtcsMode::fullSupervision);
+	run(1.0, 0.0);
+	// from the other cab the odometer runs the other way: what the mission had along it no longer holds
+	run.cab = 0;
+	run(1.0, 0.0);
+	CHECK(unit.Mode() == physics::EtcsMode::standBy);
+	CHECK(unit.Display().start == physics::EtcsStartStep::driverId);
+	run.cab = -1;
+	run(1.0, 0.0);
+	CHECK(unit.Mode() == physics::EtcsMode::standBy);
+	CHECK_FALSE(run.last.emergencyBrake);
+	CHECK(unit.Display().trainDataValid);
+}
+
+TEST_CASE("etcs: the train data entered anew at a standstill doesn't change the ceiling till confirmed") {
+	auto unit{onboard()};
+	Run run{unit};
+	run(9.0, 0.0);
+	enterMissionData(unit);
+	unit.Request(physics::EtcsRequest::maxSpeed, 100);
+	unit.Request(physics::EtcsRequest::confirmTrainData, 0);
+	passBrakeTest(unit, run);
+	unit.Request(physics::EtcsRequest::start, 0);
+	unit.Request(physics::EtcsRequest::acknowledge, 0);
+	run(1.0, 30.0);
+	REQUIRE(unit.Read(balise(3000.0, 160.0)));
+	REQUIRE(unit.Mode() == physics::EtcsMode::fullSupervision);
+	run(1.0, 0.0);
+	CHECK(unit.Display().supervision.permitted == doctest::Approx(100.0));
+	unit.Request(physics::EtcsRequest::maxSpeed, 140);
+	run(1.0, 0.0);
+	CHECK_FALSE(unit.Display().trainDataValid);
+	CHECK(unit.Display().supervision.permitted == doctest::Approx(100.0));
 }
 
 TEST_CASE("etcs: the start of a mission in level 1, the full supervision and the trip") {

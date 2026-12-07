@@ -85,6 +85,25 @@ TEST_CASE("atp: a track point with all its properties, written and read back the
 	CHECK(moved.position == glm::dvec3{0.0, 1.0, 2.0});
 }
 
+TEST_CASE("atp: a key or a value cleared in the editor, or a model without a file, isn't written: the entries after it read as they were") {
+	TrackPointDefinition point;
+	point.position = {1.0, 2.0, 3.0};
+	point.memcell = "sem_a";
+	point.data = {{"nid_c", "51"}, {"", "lost"}, {"text", ""}, {"speed", "40"}};
+	point.event = "p_any";
+	point.model = TrackPointModel{};
+	point.model->file.clear();
+	std::vector<std::string> problems;
+	auto const again{read_point(TrackPointText(point), problems)};
+	CHECK(problems.empty());
+	REQUIRE(again.data.size() == 2);
+	CHECK(again.data[0] == std::pair<std::string, std::string>{"nid_c", "51"});
+	CHECK(again.data[1] == std::pair<std::string, std::string>{"speed", "40"});
+	CHECK(again.event == "p_any");
+	CHECK(again.memcell == "sem_a");
+	CHECK_FALSE(again.model.has_value());
+}
+
 TEST_CASE("atp: what can't be read of a track point is told, the rest is read") {
 	std::vector<std::string> problems;
 	auto const point{read_point("trackpoint 0 0 0 facing sideways system lzb colour memcell none track none signal none endtrackpoint", problems)};

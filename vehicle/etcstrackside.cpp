@@ -98,6 +98,8 @@ bool stepOn(RoutePlace &At)
 
 // [m] a place so near an end of its track is at that end
 double constexpr kEndTolerance{0.5};
+// the most tracks a walk along the route goes over: a ring of tracks of no length can't hold it up
+int constexpr kMostTracks{10000};
 
 // a walk along the route a metre at a time, for the samples of NearestOnRoute()
 struct SampleWalk
@@ -282,7 +284,7 @@ void eventsBehind(RouteFacts &Facts, RoutePlace const &Start)
 	back.way = -Start.way;
 	// [m] from the place back to the end of the track it is on
 	auto behind{Start.way > 0 ? Start.offset : segmentOf(*Start.track, Start.path)->GetLength() - Start.offset};
-	while (behind < kSignalSearch && stepOn(back))
+	for (int tracks = 0; tracks < kMostTracks && behind < kSignalSearch && stepOn(back); ++tracks)
 	{
 		auto const length{segmentOf(*back.track, back.path)->GetLength()};
 		// the track behind, walked the way the train runs: from its end farther from the place to the one nearer
@@ -309,7 +311,7 @@ RouteFacts walkRoute(RouteRequest const &Request)
 	auto walked{0.0};
 	if (at.track != nullptr)
 		eventsBehind(facts, at);
-	while (at.track != nullptr)
+	for (int tracks = 0; tracks < kMostTracks && at.track != nullptr; ++tracks)
 	{
 		auto const length{segmentOf(*at.track, at.path)->GetLength()};
 		auto const room{at.way > 0 ? length - at.offset : at.offset};
@@ -550,6 +552,8 @@ RouteNearest NearestOnRoute(RoutePlace const &At, glm::dvec3 const &Point, doubl
 	if (endAhead)
 		sampleRoute(At, true, Reach, samples, places);
 	auto const nearest{NearestSample(samples, origin, Point)};
+	if (nearest >= samples.size())
+		return {At, 0.0};
 	return {places[nearest], samples[nearest].along};
 }
 
@@ -569,7 +573,6 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 	for (auto &variant : routeVariants(Balise, Request))
 		variants.push_back(std::move(variant));
 	auto content{ReadEtcsBalise(Balise, variants)};
-	auto const ordered{content.levelOrder.has_value() ? std::optional<physics::EtcsLevel>{content.levelOrder->level} : std::nullopt};
 	physics::EtcsMessage message;
 	// at a signal: the authority of the route ahead; a train in the national system takes it before the border of level 1
 	if (content.authority)
@@ -615,14 +618,15 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 		request.reach = kSignalNear;
 		message.stopIfInShunting = OwnShuntingStop(walkRoute(request)).value_or(false);
 	}
-	if (false == ordered.has_value())
+	auto const &order{content.levelOrder};
+	if (false == order.has_value())
 		return message;
 	physics::EtcsLevelTransition transition;
-	transition.level = *ordered;
-	transition.at = std::max(content.levelOrder->distance - Request.ahead, 0.0);
-	if (*ordered == physics::EtcsLevel::level2)
-		transition.rbc = std::to_string(content.levelOrder->rbc);
-	transition.acknowledgeWindow = content.levelOrder->acknowledge;
+	transition.level = order->level;
+	transition.at = std::max(order->distance - Request.ahead, 0.0);
+	if (order->level == physics::EtcsLevel::level2)
+		transition.rbc = std::to_string(order->rbc);
+	transition.acknowledgeWindow = order->acknowledge;
 	message.levelTransition = transition;
 	return message;
 }

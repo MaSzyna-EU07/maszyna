@@ -138,8 +138,9 @@ double EtcsBasicDeceleration(double const Speed, double const Lambda)
 	auto const limit{16.85 * std::pow(lambda, 0.428)};
 	if (Speed <= limit)
 		return 0.0075 * lambda + 0.076;
+	// the last band is open upwards; a speed that is not a number falls through all of them to it too
 	auto const band{std::ranges::find_if(kBands, [Speed](Band const &Entry) { return Speed <= Entry.upTo; })};
-	auto const &a{band->a};
+	auto const &a{band == kBands.end() ? kBands.back().a : band->a};
 	return ((a[0] * lambda + a[1]) * lambda + a[2]) * lambda + a[3];
 }
 
@@ -236,6 +237,9 @@ double EtcsBrakingCurve::SpeedAt(double const Location) const
 		return points.back().speed;
 	// the places fall along the points: the first point at or before the place
 	auto const after{std::ranges::partition_point(points, [Location](Point const &Entry) { return Entry.location > Location; })};
+	// a place that is not a number is past none of the points
+	if (after == points.begin() || after == points.end())
+		return footSpeed;
 	auto const &before{*(after - 1)};
 	auto const share{(before.location - Location) / std::max(before.location - after->location, 1e-9)};
 	return std::lerp(before.speed, after->speed, share);
@@ -248,6 +252,9 @@ double EtcsBrakingCurve::LocationOf(double const Speed) const
 	if (Speed >= points.back().speed)
 		return points.back().location;
 	auto const after{std::ranges::partition_point(points, [Speed](Point const &Entry) { return Entry.speed < Speed; })};
+	// a speed that is not a number is below none of the points
+	if (after == points.begin() || after == points.end())
+		return foot;
 	auto const &before{*(after - 1)};
 	auto const share{(Speed - before.speed) / std::max(after->speed - before.speed, 1e-9)};
 	return std::lerp(before.location, after->location, share);
@@ -299,7 +306,7 @@ EtcsSupervisor::Limits EtcsSupervisor::limitsOf(Curve const &Target, EtcsSupervi
 	auto const emergencyBuildUp{model.EmergencyBuildUp(toStop)};
 	auto const traction{std::max(model.tractionCutOff - (etcsvalues::tWarning + serviceBuildUp), 0.0)};
 	auto const remaining{std::max(emergencyBuildUp - traction, 0.0)};
-	auto const gain1{std::max(Input.acceleration, 0.0) * traction};
+	auto const gain1{std::clamp(Input.acceleration, 0.0, 0.4) * traction};
 	auto const gain2{std::clamp(Input.acceleration, 0.0, 0.4) * remaining};
 	auto const compensated{std::max(speed + gain1, target) + gain2};
 	auto const run{std::max(speed + 0.5 * gain1, target) * traction + (std::max(speed + gain1, target) + 0.5 * gain2) * remaining};
@@ -389,8 +396,10 @@ EtcsSupervision EtcsSupervisor::Supervise(EtcsSupervisionInput const &Input) con
 		if (target.target.location < Input.front && false == endOfMovement)
 			continue;
 		auto const limits{limitsOf(target, Input)};
-		result.permitted = std::min(result.permitted, limits.permittedSpeed);
-		if (target.target.release && inRelease)
+		auto const releasing{target.target.release && inRelease};
+		// in the release speed monitoring the permitted speed is the release speed (3.13.9.4)
+		result.permitted = std::min(result.permitted, releasing ? release : limits.permittedSpeed);
+		if (releasing)
 		{
 			// near the end the release speed is its EBI, with no SBI, warning or permitted speed of its own (3.13.9.4.1)
 			result.ebi = std::min(result.ebi, release);

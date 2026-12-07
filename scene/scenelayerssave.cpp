@@ -407,7 +407,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	}
 	auto const root{layer_handle{1}};
 	// what is read of the files is read again once they're written, also those left half way by a failed save
-	m_directives.clear();
+	m_directives->clear();
 	save_state state;
 	auto const fail = [&](std::string const &Message) {
 		result.message = format(STR_C("Scenery not saved: %s"), Message.c_str());
@@ -1648,7 +1648,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 
 	// the scenery files now match the scene, update the bookkeeping to reflect it
 	Groups.saved();
-	m_directives.clear();
+	m_directives->clear();
 	auto removedterrain{false};
 	for (auto const output : outputs)
 	{

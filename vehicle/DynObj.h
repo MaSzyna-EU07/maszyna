@@ -869,7 +869,7 @@ private:
     std::array<TTrackFollower, 2> atpAntennas;
     std::array<std::vector<TTrackFollower::Passage>, 2> atpPassages;
     bool atpPlaced { false };
-    double etcsRadioTimer { 0.0 }; // [s] to the next message of the radio block centre
+    double etcsRadioNext { 0.0 }; // [s] the time of the simulation of the next message of the radio block centre
     std::string etcsLogged; // the mode and the level of the ETCS the log told of last
     // the vehicle placed on the track by its axles
     void place_by_axles();

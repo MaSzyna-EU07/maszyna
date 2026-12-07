@@ -19,8 +19,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <format>
+#include <limits>
 
 namespace
 {
@@ -98,9 +100,23 @@ std::vector<std::string> parts(std::string const &Value)
 	}
 }
 
+// a number of the data; one that is not finite ("nan", "inf") is taken as the default
+double numberOf(std::string const &Value, double const Default = 0.0)
+{
+	auto const value{std::atof(Value.c_str())};
+	return std::isfinite(value) ? value : Default;
+}
+
 double number(std::vector<std::string> const &Parts, std::size_t const Index, double const Default = 0.0)
 {
-	return Index < Parts.size() && false == Parts[Index].empty() ? std::atof(Parts[Index].c_str()) : Default;
+	return Index < Parts.size() && false == Parts[Index].empty() ? numberOf(Parts[Index], Default) : Default;
+}
+
+// a whole number of the data, held within the range of an int
+int integer(std::vector<std::string> const &Parts, std::size_t const Index)
+{
+	auto const value{number(Parts, Index)};
+	return static_cast<int>(std::clamp(value, static_cast<double>(std::numeric_limits<int>::min()), static_cast<double>(std::numeric_limits<int>::max())));
 }
 
 std::string metres(double const Value)
@@ -124,11 +140,11 @@ void readLevelValue(std::string_view const Key, std::string const &Value, EtcsBa
 	if (false == Content.levelOrder.has_value())
 		Content.levelOrder.emplace();
 	if (Key == "distance")
-		Content.levelOrder->distance = std::atof(Value.c_str());
+		Content.levelOrder->distance = numberOf(Value);
 	else if (Key == "rbc")
 		Content.levelOrder->rbc = std::atoi(Value.c_str());
 	else
-		Content.levelOrder->acknowledge = std::atof(Value.c_str());
+		Content.levelOrder->acknowledge = numberOf(Value);
 }
 
 void readCondition(std::string const &Value, EtcsBaliseContent &Content)
@@ -137,13 +153,13 @@ void readCondition(std::string const &Value, EtcsBaliseContent &Content)
 	auto const kind{EtcsTrackConditionNamed(bits.front())};
 	if (false == kind.has_value())
 		return;
-	Content.conditions.push_back({*kind, number(bits, 1), number(bits, 2), static_cast<int>(number(bits, 3))});
+	Content.conditions.push_back({*kind, number(bits, 1), number(bits, 2), integer(bits, 3)});
 }
 
 void readRestriction(std::string const &Value, EtcsBaliseContent &Content)
 {
 	auto const bits{parts(Value)};
-	Content.restrictions.push_back({number(bits, 1), number(bits, 2), number(bits, 0), static_cast<int>(number(bits, 3))});
+	Content.restrictions.push_back({number(bits, 1), number(bits, 2), number(bits, 0), integer(bits, 3)});
 }
 
 struct ModeAreaName
@@ -181,7 +197,7 @@ void readCrossing(std::string const &Value, bool const Protected, EtcsBaliseCont
 {
 	auto const bits{parts(Value)};
 	physics::EtcsLevelCrossing crossing;
-	crossing.id = static_cast<int>(number(bits, 0));
+	crossing.id = integer(bits, 0);
 	crossing.isProtected = Protected;
 	if (false == Protected)
 	{
@@ -203,7 +219,7 @@ void readText(std::string_view const Key, std::string const &Value, EtcsBaliseCo
 	else if (Key == "textconfirm")
 		Content.text.confirm = std::clamp(std::atoi(Value.c_str()), 0, 3);
 	else
-		Content.text.length = std::atof(Value.c_str());
+		Content.text.length = numberOf(Value);
 }
 
 // "disc", or "disc:<from m>:<length m>" with the place of the crossing
@@ -229,9 +245,9 @@ EtcsBaliseShunting shuntingNamed(std::string_view const Name)
 void readEntry(std::string_view const Key, std::string const &Value, EtcsBaliseContent &Content)
 {
 	if (Key == "release")
-		Content.releaseSpeed = std::atof(Value.c_str());
+		Content.releaseSpeed = numberOf(Value);
 	else if (Key == "overlap")
-		Content.overlap = std::atof(Value.c_str());
+		Content.overlap = numberOf(Value);
 	else if (Key == "authority")
 		Content.authority = Value != "0";
 	else if (Key == "level")

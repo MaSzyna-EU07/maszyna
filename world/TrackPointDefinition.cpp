@@ -132,7 +132,7 @@ bool readProperty(cParser &Input, std::string const &Token, TrackPointDefinition
 // a value of the data as the entry writes it: in quotes when it has a space, so it's read back whole
 std::string valueText(std::string const &Value)
 {
-	if (Value.empty() || Value.find_first_of(" 	") != std::string::npos)
+	if (Value.find_first_of(" 	") != std::string::npos)
 		return std::format("\"{}\"", Value);
 	return Value;
 }
@@ -214,14 +214,17 @@ std::string TrackPointText(TrackPointDefinition const &Definition, glm::dvec3 co
 		text += std::format(" memcell {}", Definition.memcell);
 	if (false == Definition.signal.empty())
 		text += std::format(" signal {}", Definition.signal);
+	// an empty key or value can't be read back: the parser would take the next keyword for it
 	for (auto const &[key, value] : Definition.data)
-		text += std::format(" data {} {}", key, valueText(value));
+		if (false == key.empty() && false == value.empty())
+			text += std::format(" data {} {}", key, valueText(value));
 	for (auto const &[keyword, name] : {std::pair{"event", &Definition.event}, std::pair{"eventalong", &Definition.eventAlong}, std::pair{"eventagainst", &Definition.eventAgainst}})
 		if (false == name->empty())
 			text += std::format(" {} {}", keyword, *name);
 	if (Definition.eventIfRead)
 		text += " eventif read";
-	if (Definition.model.has_value())
+	// a model without a file can't be read back either
+	if (Definition.model.has_value() && false == Definition.model->file.empty())
 	{
 		auto const &model{*Definition.model};
 		text += std::format(" model {} {} offset {} rotation {} scale {} endmodel", model.file, model.skin.empty() ? std::string{"none"} : model.skin, vectorText(model.offset), vectorText(model.rotation),

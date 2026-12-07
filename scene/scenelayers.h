@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/scenenode.h"
 #include "scene/scenerytext.h"
+#include "utilities/detachedcache.h"
 
 #include <filesystem>
 #include <limits>
@@ -386,7 +387,8 @@ class node_layers
 	std::vector<include_instance> m_instances; // includes of the templates; instance handle is index in the vector + 1
 	// the directives as read from the scenery files, by the include: the tools of the editor read them over and over, the files change
 	// only when saved
-	mutable std::unordered_map<instance_handle, std::string> m_directives;
+	// directive() keeps the texts read from the files through a const node_layers; only the thread of the editor gets to them
+	detached_cache<std::unordered_map<instance_handle, std::string>> m_directives;
 	instance_handle m_instance{0}; // helper, include whose template is being loaded
 	bool m_initialized{false}; // helper, the scenario initialization was performed already
 	bool m_terraindirective{false};

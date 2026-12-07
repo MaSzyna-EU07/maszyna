@@ -244,6 +244,7 @@ class EtcsOnboard final : public AtpUnit
 	// the steps of an update
 	void power(AtpInputs const &Inputs, double const dt);
 	void moveOn(AtpInputs const &Inputs, double const dt);
+	void closeDesk();
 	// the protections against a movement the mode doesn't allow: backwards, or beyond the distance of the post trip (3.14)
 	void protectMovement(AtpInputs const &Inputs);
 	void transitions(AtpInputs const &Inputs, double const dt);

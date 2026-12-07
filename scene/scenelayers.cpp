@@ -139,7 +139,7 @@ void node_layers::clear()
 	m_shapeserased = false;
 	m_templates.clear();
 	m_instances.clear();
-	m_directives.clear();
+	m_directives->clear();
 	m_instance = 0;
 	m_initialized = false;
 	m_terraindirective = false;
@@ -1151,7 +1151,7 @@ std::string node_layers::directive(instance_handle const Instance) const
 	{
 		return included.directive;
 	}
-	if (auto const kept{m_directives.find(Instance)}; kept != m_directives.end())
+	if (auto const kept{m_directives->find(Instance)}; kept != m_directives->end())
 	{
 		return kept->second;
 	}
@@ -1161,7 +1161,7 @@ std::string node_layers::directive(instance_handle const Instance) const
 	{
 		return {};
 	}
-	m_directives.emplace(Instance, text);
+	m_directives->emplace(Instance, text);
 	return text;
 }
 
