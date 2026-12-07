@@ -666,3 +666,12 @@ TEST_CASE("etcs: the signal of a balise group at stop, which the editor marks, i
 	CHECK_FALSE(OwnSignalAtStop(route({{3.5, Kind::signal, 0.0, 20.0}})).has_value());
 	CHECK_FALSE(OwnSignalAtStop(route({{150.0, Kind::signal, 0.0, 0.0}})).has_value());
 }
+
+TEST_CASE("etcs: the own signal of a balise group, which the editor checks the group stands far enough before, shows anything") {
+	using etcstrackside::OwnSignal;
+	auto const proceed{OwnSignal(route({{1.5, Kind::signal, -1.0, -1.0}, {900.0, Kind::signal, 0.0, 0.0}}))};
+	REQUIRE(proceed.has_value());
+	CHECK(*proceed == doctest::Approx(1.5));
+	CHECK(OwnSignal(route({{3.5, Kind::signal, 0.0, 0.0}})).has_value());
+	CHECK_FALSE(OwnSignal(route({{150.0, Kind::signal, -1.0, -1.0}})).has_value());
+}
