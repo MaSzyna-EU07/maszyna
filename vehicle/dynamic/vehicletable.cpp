@@ -151,6 +151,13 @@ std::uint32_t vehicle_draw_key( TDynamicObject const &Vehicle ) {
     return *Vehicle.m_drawkey;
 }
 
+// the time of the step of the vehicle at Index in vehicle_table::update(): the ones going by one step take it with the time of all
+// the steps (Coarse)
+double step_time( std::vector<std::uint8_t> const &Coarse, std::size_t const Index, double const Deltatime, double const Totaltime ) {
+
+    return ( ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ) ) ? Totaltime : Deltatime;
+}
+
 } // namespace
 
 // the physical coupler model covers the player's train and the trains it closes in on, on the same track; the others
@@ -216,6 +223,26 @@ vehicle_table::update_neighbours_and_facts() {
             vehicle->update_neighbours();
         }
     };
+    if( auto const threads { std::min( { worker_pool::capacity(), parts, itemcount / VEHICLES_PER_THREAD } ) }; threads > 1 ) {
+        Workers().run( parts, threads, part );
+    }
+    else {
+        for( std::size_t index = 0; index < parts; ++index ) {
+            part( index );
+        }
+    }
+    take_all_facts();
+}
+
+// the facts of all the vehicles (take_facts()), on the threads of worker_pool as update_neighbours_and_facts() does its part: each
+// vehicle writes only its own facts and reads only the places of the others
+void
+vehicle_table::take_all_facts() {
+
+    std::size_t constexpr VEHICLES_PER_PART { 16 };
+    std::size_t constexpr VEHICLES_PER_THREAD { 64 };
+    auto const itemcount { m_items.size() };
+    auto const parts { ( itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
     auto const factpart = [ this, itemcount ]( std::size_t const Part ) {
         auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
         for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
@@ -223,12 +250,8 @@ vehicle_table::update_neighbours_and_facts() {
         }
     };
     if( auto const threads { std::min( { worker_pool::capacity(), parts, itemcount / VEHICLES_PER_THREAD } ) }; threads > 1 ) {
-        Workers().run( parts, threads, part );
         Workers().run( parts, threads, factpart );
         return;
-    }
-    for( std::size_t index = 0; index < parts; ++index ) {
-        part( index );
     }
     for( std::size_t index = 0; index < parts; ++index ) {
         factpart( index );
@@ -447,7 +470,10 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     update_flank_contacts( totaltime );
 
     Timer::subsystem.vehicles_update.start();
-    {
+    if( Global.physics_parallelupdate && false == network ) {
+        update_staged( Deltatime, totaltime, coarse );
+    }
+    else {
         std::size_t index { 0 };
         // a test run without the assets: each vehicle draws from an engine of its own, see m_owndraws
         lazy_random_engine engine;
@@ -1104,43 +1130,10 @@ vehicle_table::save_odometers() {
 bool
 vehicle_table::update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads ) {
 
-    // the places of the vehicles in the table (m_tableindex) and what the groups are made of are in vehicle_facts, from update()
-    auto const itemcount { m_items.size() };
-    // the groups, by joining the vehicles with the ones they act on. the coupled ones are those next to them
-    m_groupparent.resize( itemcount );
-    std::iota( std::begin( m_groupparent ), std::end( m_groupparent ), 0u );
-    auto const root = [ this ]( std::uint32_t Index ) {
-        while( m_groupparent[ Index ] != Index ) {
-            m_groupparent[ Index ] = m_groupparent[ m_groupparent[ Index ] ];
-            Index = m_groupparent[ Index ];
-        }
-        return Index; };
-    for( std::size_t index = 0; index < itemcount; ++index ) {
-        for( auto const other : m_facts[ index ].neighbours ) {
-            // coupled with one it doesn't see next to it, or (shouldn't happen) one not in the table
-            if( other == vehicle_facts::unseen ) {
-                return false;
-            }
-            if( other == vehicle_facts::nowhere ) { continue; }
-            auto const left { root( static_cast<std::uint32_t>( index ) ) };
-            auto const right { root( other ) };
-            if( left != right ) {
-                m_groupparent[ std::max( left, right ) ] = std::min( left, right );
-            }
-        }
+    if( false == make_groups() ) {
+        return false;
     }
-    auto constexpr none { std::numeric_limits<std::uint32_t>::max() };
-    m_groupof.assign( itemcount, none );
-    std::size_t groupcount { 0 };
-    for( std::size_t index = 0; index < itemcount; ++index ) {
-        auto &group { m_groupof[ root( static_cast<std::uint32_t>( index ) ) ] };
-        if( group == none ) {
-            group = static_cast<std::uint32_t>( groupcount++ );
-            if( m_groups.size() < groupcount ) { m_groups.emplace_back(); }
-            m_groups[ group ].clear();
-        }
-        m_groups[ group ].push_back( static_cast<std::uint32_t>( index ) );
-    }
+    auto const groupcount { m_groupcount };
     // the groups done in the main thread, and the others largest first, for the threads to end close to one another
     m_threadgroups.clear();
     m_maingroups.clear();
@@ -1214,6 +1207,163 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         steps( group );
     }
     return true;
+}
+
+// the groups of the vehicles which act on nothing outside them, in m_groups (m_groupcount of them, the vehicles of each in the
+// order of the table), from the vehicles each one is next to in vehicle_facts. returns false, having made none, when a vehicle
+// is coupled with one it doesn't see next to it, which the groups don't account for
+bool
+vehicle_table::make_groups() {
+
+    // the places of the vehicles in the table (m_tableindex) and what the groups are made of are in vehicle_facts, from update()
+    auto const itemcount { m_items.size() };
+    // the groups, by joining the vehicles with the ones they act on. the coupled ones are those next to them
+    m_groupparent.resize( itemcount );
+    std::iota( std::begin( m_groupparent ), std::end( m_groupparent ), 0u );
+    auto const root = [ this ]( std::uint32_t Index ) {
+        while( m_groupparent[ Index ] != Index ) {
+            m_groupparent[ Index ] = m_groupparent[ m_groupparent[ Index ] ];
+            Index = m_groupparent[ Index ];
+        }
+        return Index; };
+    for( std::size_t index = 0; index < itemcount; ++index ) {
+        for( auto const other : m_facts[ index ].neighbours ) {
+            // coupled with one it doesn't see next to it, or (shouldn't happen) one not in the table
+            if( other == vehicle_facts::unseen ) {
+                return false;
+            }
+            if( other == vehicle_facts::nowhere ) { continue; }
+            auto const left { root( static_cast<std::uint32_t>( index ) ) };
+            auto const right { root( other ) };
+            if( left != right ) {
+                m_groupparent[ std::max( left, right ) ] = std::min( left, right );
+            }
+        }
+    }
+    auto constexpr none { std::numeric_limits<std::uint32_t>::max() };
+    m_groupof.assign( itemcount, none );
+    std::size_t groupcount { 0 };
+    for( std::size_t index = 0; index < itemcount; ++index ) {
+        auto &group { m_groupof[ root( static_cast<std::uint32_t>( index ) ) ] };
+        if( group == none ) {
+            group = static_cast<std::uint32_t>( groupcount++ );
+            if( m_groups.size() < groupcount ) { m_groups.emplace_back(); }
+            m_groups[ group ].clear();
+        }
+        m_groups[ group ].push_back( static_cast<std::uint32_t>( index ) );
+    }
+    m_groupcount = groupcount;
+    return true;
+}
+
+// the update of the vehicles (TDynamicObject::Update()) with physics.parallelupdate: its three stages, each for all the vehicles
+// before the next one. what comes before the movement (the drivers among it) and what follows it (the move along the tracks, the
+// events) go one vehicle after another in the order of the table, as in update(); the movement of the physics, which acts on the
+// vehicle and the ones coupled with it or next to it only, goes by the groups of make_groups() on the threads of worker_pool, each
+// group in one thread, its vehicles in their order. the drivers see the vehicles as the frame before left them, and the movement
+// comes after all of them acted: so the results differ from those of one Update() after another, but not with the number of the
+// threads. Coarse: as in update()
+void
+vehicle_table::update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse ) {
+
+    auto const itemcount { m_items.size() };
+    m_stages.resize( itemcount );
+    // a test run without the assets: each vehicle draws from an engine of its own in each stage, see m_owndraws
+    lazy_random_engine engine;
+    auto *const mainengine { thread_lazy_random_engine() };
+    auto const owndraws = [ this, &engine ]( TDynamicObject const &Vehicle, std::uint32_t const Phase ) {
+        if( false == m_owndraws ) { return; }
+        engine.engine.reset();
+        engine.seed[ 0 ] = frame_draw_seed( m_drawframe, Phase );
+        engine.seed[ 1 ] = vehicle_draw_key( Vehicle );
+        set_thread_lazy_random_engine( &engine ); };
+
+    for( std::size_t index = 0; index < itemcount; ++index ) {
+        owndraws( *m_items[ index ], 2 );
+        m_stages[ index ] = m_items[ index ]->UpdateBeforeMovement( Totaltime );
+    }
+    set_thread_lazy_random_engine( mainengine );
+
+    update_movement( Deltatime, Totaltime, Coarse );
+
+    // the vehicles whose hoses exchange their air after the loop are taken right after their update, see update()
+    m_brakepipes.clear();
+    for( std::size_t index = 0; index < itemcount; ++index ) {
+        auto *vehicle { m_items[ index ] };
+        owndraws( *vehicle, 4 );
+        // Ra 2015-01: tylko tu przelicza sieć trakcyjną
+        vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] );
+        collect_brake_pipes( vehicle );
+    }
+    set_thread_lazy_random_engine( mainengine );
+}
+
+// the movement of the physics of update_staged(), of the vehicles whose stage before it left it to do. the drivers may have coupled
+// vehicles in that stage, so the facts the groups are made of are taken again
+void
+vehicle_table::update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse ) {
+
+    take_all_facts();
+    auto const itemcount { m_items.size() };
+    auto const moving = [ this ]( std::uint32_t const Index ) {
+        return m_stages[ Index ] == TDynamicObject::UpdateStage::moving; };
+    // the draws of Random() of a group come from an engine of its own, as in update_steps_parallel(); drawn in every frame, so
+    // that the draws of the run don't depend on the groups
+    auto const seed { m_owndraws ? frame_draw_seed( m_drawframe, 3 ) : static_cast<std::uint32_t>( Global.random_engine() ) };
+    if( false == make_groups() ) {
+        // a vehicle coupled with one it doesn't see next to it: one after another, in the order of the table
+        lazy_random_engine engine;
+        auto *const mainengine { thread_lazy_random_engine() };
+        for( std::uint32_t index = 0; index < itemcount; ++index ) {
+            if( false == moving( index ) ) { continue; }
+            if( m_owndraws ) {
+                engine.engine.reset();
+                engine.seed[ 0 ] = seed;
+                engine.seed[ 1 ] = vehicle_draw_key( *m_items[ index ] );
+                set_thread_lazy_random_engine( &engine );
+            }
+            m_items[ index ]->UpdateMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime );
+        }
+        set_thread_lazy_random_engine( mainengine );
+        return;
+    }
+    // the groups with a vehicle to move, the largest first, for the threads to end close to one another
+    m_movinggroups.clear();
+    std::size_t movingcount { 0 };
+    for( std::size_t group = 0; group < m_groupcount; ++group ) {
+        auto const count { static_cast<std::size_t>( std::ranges::count_if( m_groups[ group ], moving ) ) };
+        if( count > 0 ) {
+            m_movinggroups.push_back( static_cast<std::uint32_t>( group ) );
+            movingcount += count;
+        }
+    }
+    std::ranges::sort(
+        m_movinggroups,
+        [ this ]( std::uint32_t const Left, std::uint32_t const Right ) {
+            return m_groups[ Left ].size() > m_groups[ Right ].size(); } );
+    auto const movement = [ this, &moving, &Coarse, Deltatime, Totaltime, seed ]( std::size_t const Group ) {
+        auto const &members { m_groups[ m_movinggroups[ Group ] ] };
+        lazy_random_engine engine;
+        engine.seed[ 0 ] = seed;
+        engine.seed[ 1 ] = m_owndraws ? vehicle_draw_key( *m_items[ members.front() ] ) : members.front();
+        auto *const threadengine { thread_lazy_random_engine() };
+        set_thread_lazy_random_engine( &engine );
+        for( auto const index : members ) {
+            if( moving( index ) ) {
+                m_items[ index ]->UpdateMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime );
+            }
+        }
+        set_thread_lazy_random_engine( threadengine ); };
+    // a thread for each VEHICLES_PER_THREAD vehicles moving, up to all the cores: with fewer, waking the threads takes longer
+    // than the work
+    std::size_t constexpr VEHICLES_PER_THREAD { 32 };
+    if( auto const threads { std::min( worker_pool::capacity(), ( movingcount + VEHICLES_PER_THREAD / 2 ) / VEHICLES_PER_THREAD ) }; threads > 1 ) {
+        Workers().run( m_movinggroups.size(), threads, movement );
+        return;
+    }
+    for( std::size_t group = 0; group < m_movinggroups.size(); ++group ) {
+        movement( group );
+    }
 }
 
 // legacy method, checks for presence and height of traction wire for specified vehicle

@@ -801,7 +801,26 @@ private:
     // feeds the script destination sign with fresh data, when it is shown and due
     void update_script_destination();
     bool Update(double dt, double dt1);
+    // Update() in its three stages, which vehicle_table::update() with physics.parallelupdate makes for all the vehicles one
+    // stage after another: what comes before the movement of the physics (the driver among it), the movement
+    // (physics::Vehicle::ComputeMovement(), which acts on the vehicle and those coupled with it or next to it only), and what
+    // follows it (the move along the tracks with its events, the pantographs, the load)
+    enum class UpdateStage : std::uint8_t {
+        finished, // Update() returns true
+        failed, // Update() returns false
+        settling, // the physics off, a vehicle off the track still settling on the ground
+        moving // the movement and what follows it to do
+    };
+    UpdateStage UpdateBeforeMovement( double dt1 );
+    void UpdateMovement( double dt, double dt1 );
+    bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
 private:
+    // the time of the update of a vehicle off the track, told in the log when it is long (vehicle/dynamic/update.cpp)
+    class off_track_watch;
+    // what follows the movement in Update(), without the watch over its time
+    bool finishUpdate( double dt, double dt1, UpdateStage Stage );
+    // the distance of the movement of the physics, from UpdateMovement() to what follows it
+    double stagedMove { 0.0 };
     // the steps of Update() (vehicle/dynamic/update.cpp)
     void updateTrackParameters();
     void updateCouplingState();
@@ -809,7 +828,7 @@ private:
     void updateDriver( double dt1 );
     void distributeInductionBraking( double dt1 );
     void switchOffMainsWithoutBattery();
-    double moveByPhysics( double dt, double dt1 );
+    void moveByPhysics( double moveLength, double dt1 );
     void updateAxleClatter( double dDOMoveLen );
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
@@ -1181,6 +1200,9 @@ public:
     // the steps of the physics of update() on up to Threads threads, see the definition. false: they can't be split, nothing done
     bool
         update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads );
+    // the update of the vehicles in its stages, the movement of the physics on the threads (physics.parallelupdate), see the definition
+    void
+        update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
     // legacy method, sends list of vehicles over network
     void
         DynamicList( bool const Onlycontrolled = false ) const;
@@ -1230,11 +1252,24 @@ private:
     // the facts of the vehicle at Index in the table, once the places of all of them are set
     void
         take_facts( std::size_t const Index );
-    // working space of update_steps_parallel(), kept between the updates: the groups of the vehicles (joined by union find), the
-    // group of each root, the groups done on the threads and in the main thread
+    // the facts of all the vehicles, on the threads of worker_pool
+    void
+        take_all_facts();
+    // the groups of the vehicles which act on nothing outside them, from vehicle_facts. false: they can't be made, see the definition
+    bool
+        make_groups();
+    // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
+    void
+        update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
+    // working space of update_steps_parallel() and update_staged(), kept between the updates: the groups of the vehicles (joined
+    // by union find), the group of each root, the groups done on the threads and in the main thread, the groups with a vehicle
+    // to move, the stage of the update of each vehicle
     std::vector<std::uint32_t> m_groupparent;
     std::vector<std::uint32_t> m_groupof;
     std::vector<std::vector<std::uint32_t>> m_groups;
+    std::size_t m_groupcount { 0 };
+    std::vector<std::uint32_t> m_movinggroups;
+    std::vector<TDynamicObject::UpdateStage> m_stages;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
     std::vector<vehicle_facts> m_facts; // by the place of the vehicle in the table, refilled at each update()
