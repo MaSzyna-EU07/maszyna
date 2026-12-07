@@ -2562,6 +2562,9 @@ event_manager::insert( basic_event *Event ) {
     }
 
     m_events.emplace_back( Event );
+    m_eventbirths.resize( m_events.size(), 0 );
+    ++m_lastbirth;
+    m_eventbirths.back() = m_lastbirth;
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
         m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
@@ -2786,12 +2789,12 @@ event_manager::InitEvents() {
 }
 
 void
-event_manager::InitEvents( std::size_t const First ) {
+event_manager::InitEvents( std::size_t const First, std::unordered_set<basic_event const *> const &Reloaded ) {
     //łączenie eventów z pozostałymi obiektami
     for( auto index { First }; index < m_events.size(); ++index ) {
         auto *event { m_events[ index ] };
         event->init();
-        if( event->m_delay < 0 ) { AddToQuery( event, nullptr ); }
+        if( event->m_delay < 0 && false == Reloaded.contains( event ) ) { AddToQuery( event, nullptr ); }
     }
 }
 
@@ -2864,6 +2867,7 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
     auto constexpr gone { static_cast<std::size_t>( -1 ) };
     std::vector<std::size_t> places( m_events.size(), gone );
     event_sequence events;
+    std::vector<std::uint64_t> births;
     for( std::size_t index = 0; index < m_events.size(); ++index ) {
         auto *event { m_events[ index ] };
         if( event != nullptr && Taken( event ) ) {
@@ -2872,27 +2876,29 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
         }
         places[ index ] = events.size();
         events.push_back( event );
+        births.push_back( index < m_eventbirths.size() ? m_eventbirths[ index ] : 0 );
     }
     if( out.empty() ) {
         return out;
     }
     m_events = std::move( events );
+    m_eventbirths = std::move( births );
     // a name leads to the first event of the name, the later ones are appended to it (insert())
-    std::vector<std::string> orphaned;
+    std::unordered_set<std::string> orphaned;
     for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
         if( auto const place { places[ entry->second ] }; place != gone ) {
             entry->second = place;
             ++entry;
         }
         else {
-            orphaned.push_back( entry->first );
+            orphaned.insert( entry->first );
             entry = m_eventmap.erase( entry );
         }
     }
-    for( auto const &name : orphaned ) {
-        if( auto const first { std::ranges::find_if( m_events, [ &name ]( basic_event const *Event ) { return Event != nullptr && Event->m_name == name; } ) };
-            first != m_events.end() ) {
-            m_eventmap.emplace( name, static_cast<std::size_t>( first - m_events.begin() ) );
+    // one pass over the events left for all the names: the first of each takes it
+    for( std::size_t index = 0; false == orphaned.empty() && index < m_events.size(); ++index ) {
+        if( m_events[ index ] != nullptr && orphaned.contains( m_events[ index ]->m_name ) ) {
+            m_eventmap.try_emplace( m_events[ index ]->m_name, index );
         }
     }
     std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
@@ -2919,6 +2925,46 @@ event_manager::take_out_launchers( std::function<bool( TEventLauncher const * )>
     std::unordered_set<TEventLauncher const *> const taken { out.begin(), out.end() };
     std::erase_if( m_launcherqueue, [ &taken ]( TEventLauncher const *Launcher ) { return taken.contains( Launcher ); } );
     return out;
+}
+
+std::vector<std::uint64_t>
+event_manager::births_of( std::span<basic_event * const> Events ) const {
+
+    return table_births::of( m_events, m_eventbirths, Events );
+}
+
+std::vector<std::uint64_t>
+event_manager::births_of( std::span<TEventLauncher * const> Launchers ) const {
+
+    // each launcher is in one of the two tables, the other one gives it none
+    auto births { m_inputdrivenlaunchers.births_of( Launchers ) };
+    auto const radio { m_radiodrivenlaunchers.births_of( Launchers ) };
+    for( std::size_t index = 0; index < births.size(); ++index ) {
+        births[ index ] = std::max( births[ index ], radio[ index ] );
+    }
+    return births;
+}
+
+void
+event_manager::settle( std::span<basic_event * const> Events, std::span<std::uint64_t const> Births ) {
+
+    auto const order { table_births::settle( m_events, m_eventbirths, Events, Births ) };
+    if( order.empty() ) {
+        return;
+    }
+    table_births::reorder( m_events, order );
+    table_births::reorder( m_eventbirths, order );
+    auto const moved { table_births::moves( order ) };
+    for( auto &[ name, place ] : m_eventmap ) {
+        place = moved[ place ];
+    }
+}
+
+void
+event_manager::settle( std::span<TEventLauncher * const> Launchers, std::span<std::uint64_t const> Births ) {
+
+    m_inputdrivenlaunchers.settle( Launchers, Births );
+    m_radiodrivenlaunchers.settle( Launchers, Births );
 }
 
 void

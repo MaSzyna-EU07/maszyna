@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -760,9 +761,10 @@ public:
     // legacy method, initializes events after deserialization from scenario file
     void
         InitEvents();
-    // initializes the events added from the index on, for a region of the logic loaded during the simulation
+    // initializes the events added from the index on, for a region of the logic loaded during the simulation. those of regions let go
+    // of which load anew (Reloaded) ran their negative delay when they loaded first, and don't go to the queue again
     void
-        InitEvents( std::size_t First );
+        InitEvents( std::size_t First, std::unordered_set<basic_event const *> const &Reloaded = {} );
     // legacy method, initializes event launchers after deserialization from scenario file
     void
         InitLaunchers();
@@ -799,6 +801,17 @@ public:
     // launchers are the caller's to delete. returns: them
     std::vector<TEventLauncher *>
         take_out_launchers( std::function<bool( TEventLauncher const * )> const &Taken );
+    // world.regions: the births of the events and of the launchers (table_births), in their order; 0 for one not in the collection
+    std::vector<std::uint64_t>
+        births_of( std::span<basic_event * const> Events ) const;
+    std::vector<std::uint64_t>
+        births_of( std::span<TEventLauncher * const> Launchers ) const;
+    // world.regions: the events and the launchers made anew in place of those let go of take their births, and the collections go back
+    // into the order of the births (basic_table::settle())
+    void
+        settle( std::span<basic_event * const> Events, std::span<std::uint64_t const> Births );
+    void
+        settle( std::span<TEventLauncher * const> Launchers, std::span<std::uint64_t const> Births );
     // world.regions: while a region of the logic let go of loads again, its events named onstart don't go to the queue: they ran
     // when it loaded first
     void
@@ -853,6 +866,9 @@ private:
         rebind_deferred();
 // members
     event_sequence m_events;
+    // the birth of each event, and the latest one (table_births)
+    std::vector<std::uint64_t> m_eventbirths;
+    std::uint64_t m_lastbirth { 0 };
     bool m_quietstart { false }; // see quiet_start()
     // the events of the regions of the logic not loaded yet, by name, with their regions; and the launches kept for each region, the
     // name of the event and of the vehicle which launched it

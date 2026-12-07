@@ -2,7 +2,10 @@
 #include "doctest.h"
 #include "utilities/Names.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 // the table of names: a repeated name goes to the later item, and while the statements of a scenery load out of the order of the file,
 // to the item of the later statement (docs/world-format-eu07.md, D4)
@@ -88,4 +91,49 @@ TEST_CASE("a repeated name of an item taken out goes to the latest item of it le
 	CHECK(table.find("tor1") == back);
 	for (auto *item : out)
 		delete item;
+}
+
+TEST_CASE("items let go of and made anew go back to their places, found by their names, after the items added since") {
+	basic_table<named> table;
+	for (auto const *label : {"a", "b", "c", "d"})
+		table.insert(new named{label});
+	std::vector<named *> const leaving{table.sequence()[1], table.sequence()[2]};
+	auto const births{table.births_of(leaving)};
+	CHECK(births == std::vector<std::uint64_t>{2, 3});
+	auto const out{table.take_out([&leaving](named const *Item) { return std::ranges::find(leaving, Item) != leaving.end(); })};
+	REQUIRE(out.size() == 2);
+	// a region loaded for the first time while they were away, then they come back, made anew
+	table.insert(new named{"e"});
+	std::vector<named *> const back{new named{"b"}, new named{"c"}};
+	for (auto *item : back)
+		table.insert(item);
+	table.settle(back, births);
+	REQUIRE(table.sequence().size() == 5);
+	std::string order;
+	for (auto const *item : table.sequence())
+		order += item->label;
+	CHECK(order == "abcde");
+	CHECK(table.find("b") == back[0]);
+	CHECK(table.find("c") == back[1]);
+	CHECK(table.find("e") == table.sequence()[4]);
+	CHECK(table.find("d") == table.sequence()[3]);
+	// what the births of the table give for those back, and none for an item not in it
+	named stranger{"x"};
+	std::vector<named *> const asked{back[1], &stranger};
+	CHECK(table.births_of(asked) == std::vector<std::uint64_t>{3, 0});
+	for (auto *item : out)
+		delete item;
+}
+
+TEST_CASE("items made anew with no births given stay where they came in") {
+	basic_table<named> table;
+	table.insert(new named{"a"});
+	auto *added{new named{"b"}};
+	table.insert(added);
+	std::vector<named *> const items{added};
+	std::vector<std::uint64_t> const none{0};
+	table.settle(items, none);
+	REQUIRE(table.sequence().size() == 2);
+	CHECK(table.sequence()[1] == added);
+	CHECK(table.find("b") == added);
 }

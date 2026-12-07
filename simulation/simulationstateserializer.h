@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace simulation {
@@ -146,10 +147,14 @@ private:
     void release_regions();
     // lets go of the group of bound regions, if nothing outside it points at its objects. returns: whether it went
     bool release_group( std::vector<std::uint64_t> const &Group, double const Now );
-    // puts back the state of the regions let go of which just loaded anew, and binds their isolated sections again
-    void restore_released( std::vector<std::uint64_t> const &Regions );
-    // with world.regions: notes what the statement of the index made, from the sizes of the tables before it (table_sizes())
-    void note_made( std::uint64_t Region, std::size_t Index, std::vector<std::size_t> const &Before );
+    // puts back the state of the regions let go of which just loaded anew, and binds their isolated sections again. returns: the
+    // objects they made anew, with the births of those they let go of, for region_release::settle()
+    std::pair<region_release::region_objects, region_release::region_births> restore_released( std::vector<std::uint64_t> const &Regions );
+    // with world.regions: notes what the statement of the index made, from the sizes of the tables before it (table_sizes()), and
+    // the statement itself if it made something or is an isolated statement (Isolated)
+    void note_made( std::uint64_t Region, std::size_t Index, std::vector<std::size_t> const &Before, bool Isolated );
+    // the events made by those of the regions which were let go of and load anew
+    std::unordered_set<basic_event const *> reloaded_events( std::vector<std::uint64_t> const &Regions ) const;
     // loads the regions of each group which still wait, each group at once, in the order given
     void load_region_groups( std::vector<std::vector<std::uint64_t>> const &Groups );
     // loads the region of the vehicle the player starts in (-v, humanctrlvehicle, the snapshot), with the regions bound to it, if
@@ -240,6 +245,7 @@ private:
     // bound again when it loads anew
     struct released_region {
         region_release::region_state state;
+        region_release::region_births births;
         std::vector<std::size_t> statements;
         std::vector<TIsolated *> unbound;
         bool chunked { false };
@@ -247,6 +253,8 @@ private:
     std::map<std::uint64_t, released_region> m_released;
     std::map<std::uint64_t, double> m_regionseen; // the simulation time each region loaded was last needed at
     std::map<std::uint64_t, double> m_regiontried; // when each region was last kept by something pointing at it
+    std::map<std::uint64_t, std::string> m_regionrefused; // why the group of each region was last kept, as the log told it
+    std::size_t m_isolatedread { 0 }; // the isolated statements read, by which note_made() tells one
     // the statement being replayed is of a region let go of which loads anew, and its plain model instances are in the tiles
     bool m_reloading { false };
     bool m_reloadchunked { false };

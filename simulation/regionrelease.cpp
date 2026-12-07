@@ -44,6 +44,17 @@ void region_objects::append(region_objects const &Other)
 	events.insert(events.end(), Other.events.begin(), Other.events.end());
 }
 
+void region_births::append(region_births const &Other)
+{
+	tracks.insert(tracks.end(), Other.tracks.begin(), Other.tracks.end());
+	traction.insert(traction.end(), Other.traction.begin(), Other.traction.end());
+	cells.insert(cells.end(), Other.cells.begin(), Other.cells.end());
+	models.insert(models.end(), Other.models.begin(), Other.models.end());
+	sounds.insert(sounds.end(), Other.sounds.begin(), Other.sounds.end());
+	launchers.insert(launchers.end(), Other.launchers.begin(), Other.launchers.end());
+	events.insert(events.end(), Other.events.begin(), Other.events.end());
+}
+
 bool region_objects::empty() const
 {
 	return tracks.empty() && traction.empty() && cells.empty() && models.empty() && sounds.empty() && launchers.empty() && events.empty();
@@ -94,7 +105,8 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 	{
 		if (vehicle == nullptr)
 			continue;
-		if (track(vehicle->GetTrack()))
+		// either axle, and the track it's listed on, which may be another one than that of its leading axle
+		if (track(vehicle->MyTrack) || track(vehicle->Axle0.GetTrack()) || track(vehicle->Axle1.GetTrack()))
 			return std::format("the vehicle \"{}\" is on its track", vehicle->name());
 		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, event))
 			return std::format("the driver of \"{}\" keeps its track or signal from the scan", vehicle->name());
@@ -157,6 +169,8 @@ std::string refusal_of_tracks(object_sets const &Sets, region_objects const &Obj
 	}
 	for (auto *track : Objects.tracks)
 	{
+		if (false == track->Dynamics.empty())
+			return std::format("a vehicle stands on its track \"{}\"", track->name());
 		if (track->InMovement() || (track->SwitchExtension != nullptr && track->SwitchExtension->pNextAnim != nullptr))
 			return std::format("its track \"{}\" is moving", track->name());
 		for (auto const *isolated : track->Isolated)
@@ -255,16 +269,64 @@ void release_nodes(region_objects const &Objects)
 		delete sound;
 }
 
+std::string refusal_of_models(region_objects const &Objects)
+{
+	for (auto *model : Objects.models)
+	{
+		// the sources of smoke keep the address of their model
+		if (model->Model() != nullptr && false == model->Model()->smoke_sources().empty())
+			return std::format("its model \"{}\" makes smoke", model->name());
+		// a part on the move ends with an event, and is kept where it stops
+		if (std::ranges::any_of(model->Animations(), [](auto const &Part) { return Part->InMovement(); }))
+			return std::format("its model \"{}\" is moving", model->name());
+	}
+	return {};
+}
+
+void keep_model(TAnimModel *Model, region_state::model &Kept)
+{
+	for (auto light{0}; light < iMaxNumLights; ++light)
+	{
+		auto const lightstate{Model->LightGet(light)};
+		Kept.lights.push_back(lightstate.has_value() ? std::optional<float>{std::get<0>(*lightstate)} : std::nullopt);
+	}
+	for (auto const &part : Model->Animations())
+	{
+		if (auto const kinds{part->PoseKinds()}; kinds != 0 && false == part->NameGet().empty())
+			Kept.poses.emplace_back(part->NameGet(), kinds, part->RotateAngles(), part->Translation());
+	}
+	for (std::size_t skin = 0; skin < Kept.skins.size(); ++skin)
+		Kept.skins[skin] = Model->Material()->replacable_skins[skin + 1];
+	Kept.visible = Model->visible();
+}
+
+void restore_model(region_state::model const &Kept, TAnimModel *Model)
+{
+	for (std::size_t light = 0; light < Kept.lights.size(); ++light)
+	{
+		if (Kept.lights[light].has_value())
+			Model->LightSet(static_cast<int>(light), *Kept.lights[light]);
+	}
+	for (auto const &pose : Kept.poses)
+	{
+		if (auto const part{Model->GetContainer(pose.part)}; part != nullptr)
+			part->SetPose(pose.angles, pose.shift, pose.kinds);
+	}
+	for (std::size_t skin = 0; skin < Kept.skins.size(); ++skin)
+	{
+		// only a changed one: a skin set takes the model out of the instanced draws
+		if (Model->Material()->replacable_skins[skin + 1] != Kept.skins[skin])
+			Model->SkinSet(static_cast<int>(skin + 1), Kept.skins[skin]);
+	}
+	Model->visible(Kept.visible);
+}
+
 } // namespace
 
 std::string refusal(region_objects const &Objects)
 {
-	// the sources of smoke keep the address of their model
-	for (auto *model : Objects.models)
-	{
-		if (model->Model() != nullptr && false == model->Model()->smoke_sources().empty())
-			return std::format("its model \"{}\" makes smoke", model->name());
-	}
+	if (auto reason{refusal_of_models(Objects)}; false == reason.empty())
+		return reason;
 	object_sets const sets{Objects};
 	if (auto reason{refusal_of_vehicles(sets)}; false == reason.empty())
 		return reason;
@@ -296,18 +358,28 @@ region_state keep(region_objects const &Objects)
 	for (auto const *cell : Objects.cells)
 		state.cells.push_back({cell->Text(), cell->Value1(), cell->Value2(), false == cell->StopCommand(), cell->visible()});
 	for (auto *model : Objects.models)
-	{
-		auto &kept{state.models.emplace_back()};
-		for (auto light{0}; light < iMaxNumLights; ++light)
-		{
-			auto const lightstate{model->LightGet(light)};
-			kept.lights.push_back(lightstate.has_value() ? std::optional<float>{std::get<0>(*lightstate)} : std::nullopt);
-		}
-		kept.visible = model->visible();
-	}
+		keep_model(model, state.models.emplace_back());
 	for (auto const *launcher : Objects.launchers)
 		state.launchers.push_back(launcher->timer());
 	return state;
+}
+
+region_births births(region_objects const &Objects)
+{
+	return {Paths.births_of(Objects.tracks),     Traction.births_of(Objects.traction), Memory.births_of(Objects.cells),
+	        Instances.births_of(Objects.models), Sounds.births_of(Objects.sounds),     Events.births_of(Objects.launchers),
+	        Events.births_of(Objects.events)};
+}
+
+void settle(region_objects const &Objects, region_births const &Births)
+{
+	Paths.settle(Objects.tracks, Births.tracks);
+	Traction.settle(Objects.traction, Births.traction);
+	Memory.settle(Objects.cells, Births.cells);
+	Instances.settle(Objects.models, Births.models);
+	Sounds.settle(Objects.sounds, Births.sounds);
+	Events.settle(Objects.launchers, Births.launchers);
+	Events.settle(Objects.events, Births.events);
 }
 
 std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t const LogicRegion)
@@ -376,16 +448,7 @@ bool restore(region_state const &State, region_objects const &Objects)
 		cell->visible(kept.visible);
 	}
 	for (std::size_t index = 0; index < Objects.models.size(); ++index)
-	{
-		auto *model{Objects.models[index]};
-		auto const &kept{State.models[index]};
-		for (std::size_t light = 0; light < kept.lights.size(); ++light)
-		{
-			if (kept.lights[light].has_value())
-				model->LightSet(static_cast<int>(light), *kept.lights[light]);
-		}
-		model->visible(kept.visible);
-	}
+		restore_model(State.models[index], Objects.models[index]);
 	for (std::size_t index = 0; index < Objects.launchers.size(); ++index)
 		Objects.launchers[index]->timer(State.launchers[index]);
 	return true;

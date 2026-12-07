@@ -9,10 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include <glm/glm.hpp>
 
 class TTrack;
 class TTraction;
@@ -44,6 +47,20 @@ struct region_objects {
 	bool empty() const;
 };
 
+// the births of the objects of a region in their tables (table_births, utilities/Names.h), each kind in the order of region_objects: the
+// objects a region let go of makes anew go back to the places of those in the tables (settle())
+struct region_births {
+	std::vector<std::uint64_t> tracks;
+	std::vector<std::uint64_t> traction;
+	std::vector<std::uint64_t> cells;
+	std::vector<std::uint64_t> models;
+	std::vector<std::uint64_t> sounds;
+	std::vector<std::uint64_t> launchers;
+	std::vector<std::uint64_t> events;
+
+	void append(region_births const &Other);
+};
+
 // what a region let go of keeps of its objects, each kind in the order of region_objects: what the events of a scenery change of
 // them, as a simulation snapshot keeps it, and whether they're visible
 struct region_state {
@@ -63,8 +80,17 @@ struct region_state {
 		bool sent{false};
 		bool visible{true};
 	};
+	// a part of a model its events moved, where they left it
+	struct pose {
+		std::string part;
+		int kinds{0}; // +1 the rotation, +2 the shift
+		glm::vec3 angles{0.0f};
+		glm::dvec3 shift{0.0};
+	};
 	struct model {
 		std::vector<std::optional<float>> lights;
+		std::vector<pose> poses;
+		std::array<int, 4> skins{}; // the replaceable skins 1 to 4, as the texture events set them
 		bool visible{true};
 	};
 	std::vector<track> tracks;
@@ -78,6 +104,11 @@ struct region_state {
 std::string refusal(region_objects const &Objects);
 // the state of the objects, to be kept while they're let go of
 region_state keep(region_objects const &Objects);
+// the births of the objects in their tables, to be kept while they're let go of
+region_births births(region_objects const &Objects);
+// puts the objects made anew in place of objects let go of, whose births are given, where those were in their tables. call once
+// what the load of a region does by the places in the tables (from the end of a table on) is done
+void settle(region_objects const &Objects, region_births const &Births);
 // takes the objects out of the scenery and deletes them; their events are deferred to the region, as the events of a region
 // not loaded yet are. the isolated sections whose events or memory cell went are returned, to be bound again when the region
 // loads anew
