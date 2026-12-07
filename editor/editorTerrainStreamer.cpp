@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "world/worldgeometry.h"
 
 #include <algorithm>
 #include <chrono>
@@ -51,6 +52,18 @@ double steady_seconds()
 std::uint64_t geometry_key(gfx::geometry_handle const &Geometry)
 {
 	return (static_cast<std::uint64_t>(Geometry.bank) << 32) | Geometry.chunk;
+}
+
+// the vertices of a mesh made around the middle of its piece, turned by Frame into the world and moved by Offset, from the middle
+// placed to what they're drawn relative to
+void turn_vertices(gfx::vertex_array &Vertices, glm::dvec3 const &Offset, glm::dmat3 const &Frame)
+{
+	for (auto &vertex : Vertices)
+	{
+		vertex.position = glm::vec3(Offset + Frame * glm::dvec3{vertex.position});
+		vertex.normal = glm::vec3(Frame * glm::dvec3{vertex.normal});
+		vertex.tangent = glm::vec4{glm::vec3(Frame * glm::dvec3{vertex.tangent}), vertex.tangent.w};
+	}
 }
 
 bool in_region(glm::dvec2 const &Point)
@@ -104,9 +117,63 @@ std::string terrain_streamer::pack_path(heightmap::pack_key const &Key) const
 	return FileOnDisk(m_directory + heightmap::pack_file_name(Key));
 }
 
+glm::dvec3 terrain_streamer::piece_place::point(glm::dvec3 const &Scenery) const
+{
+	if (false == turned)
+		return Scenery;
+	return world + frame * (Scenery - centre);
+}
+
+glm::vec3 terrain_streamer::piece_place::direction(glm::vec3 const &Direction) const
+{
+	if (false == turned)
+		return Direction;
+	return glm::vec3(frame * glm::dvec3{Direction});
+}
+
+std::pair<glm::dvec3, glm::dvec3> terrain_streamer::piece_place::box(glm::dvec3 const &Low, glm::dvec3 const &High) const
+{
+	if (false == turned)
+		return {Low, High};
+	glm::dvec3 low{std::numeric_limits<double>::max()};
+	glm::dvec3 high{-std::numeric_limits<double>::max()};
+	for (int corner = 0; corner < 8; ++corner)
+	{
+		glm::dvec3 const scenery{(corner & 1) != 0 ? High.x : Low.x, (corner & 2) != 0 ? High.y : Low.y, (corner & 4) != 0 ? High.z : Low.z};
+		auto const placed{point(scenery)};
+		low = glm::min(low, placed);
+		high = glm::max(high, placed);
+	}
+	return {low, high};
+}
+
+terrain_streamer::piece_place terrain_streamer::piece_at(glm::dvec3 const &Centre) const
+{
+	piece_place piece;
+	piece.centre = Centre;
+	piece.world = Centre;
+	if (m_placement)
+	{
+		piece.world = m_placement->place(Centre);
+		piece.frame = m_placement->frame(Centre);
+		piece.turned = true;
+	}
+	return piece;
+}
+
+glm::dvec3 terrain_streamer::scenery_camera(glm::dvec3 const &Eye) const
+{
+	if (false == m_placement.has_value())
+		return Eye;
+	return m_placement->locate(Eye);
+}
+
 bool terrain_streamer::open(std::string const &Name)
 {
 	close();
+	// a scenery put onto a body: its terrain goes where the scenery went
+	if (auto const *placement{world_geometry::current_scenery_placement()}; placement != nullptr)
+		m_placement = *placement;
 	m_name = Name;
 	// the folder as it's named on the disk, the editor writes the files of the terrain into it
 	m_directory = FileOnDiskToWrite("terrain/" + Name) + "/";
@@ -150,6 +217,7 @@ void terrain_streamer::close()
 	m_active = false;
 	m_name.clear();
 	m_directory.clear();
+	m_placement.reset();
 	if (GfxRenderer)
 		GfxRenderer->Terrain_Grass({}, {});
 }
@@ -178,6 +246,7 @@ void terrain_streamer::reset()
 	m_active = false;
 	m_name.clear();
 	m_directory.clear();
+	m_placement.reset();
 	m_hascamera = false;
 	if (GfxRenderer)
 		GfxRenderer->Terrain_Grass({}, {});
@@ -282,6 +351,8 @@ void terrain_streamer::worker()
 				                      return false;
 			                      },
 			                      done.mesh);
+			if (task.place.turned)
+				turn_vertices(done.mesh.vertices, task.place.world - task.drawn, task.place.frame);
 			break;
 		}
 		}
@@ -477,14 +548,16 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 	// the shape gets just two bounding vertices: they give it its area, and leave no triangles behind for code which
 	// reads the source vertices of the section shapes; the terrain answers questions about the ground itself
 	auto const centre{chunk_centre(Chunk.key())};
-	auto &section{simulation::Region->section(centre)};
+	auto const piece{piece_at(centre)};
+	auto &section{simulation::Region->section(piece.point(centre))};
 	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
 	section.create_geometry();
 	auto const low{Mesh.low};
 	auto const high{Mesh.high};
+	auto const [lowest, highest]{piece.box(low, high)};
 	std::vector<world_vertex> bounds(2);
-	bounds[0].position = low;
-	bounds[1].position = high;
+	bounds[0].position = lowest;
+	bounds[1].position = highest;
 	scene::shape_node shape;
 	shape.make_terrain(Chunk.m_material, std::move(bounds), section.m_area.center);
 	shape.geometry(slot.geometry);
@@ -506,7 +579,7 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 	if (false == replaced)
 		section.m_shapes.emplace_back(shape);
 	// the section reaches far enough for the chunk not to be culled at its edges
-	section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - Mesh.centre) + Mesh.radius));
+	section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - piece.point(Mesh.centre)) + Mesh.radius));
 	Chunk.m_section = &section;
 	Chunk.m_geometry = slot.geometry;
 	Chunk.m_triangles = triangles;
@@ -585,7 +658,10 @@ void terrain_streamer::request_mesh(editor_terrain &Chunk, int const Stride, dou
 	auto const key{Chunk.key()};
 	task.neighbours = {neighbour({key.first - 1, key.second}), neighbour({key.first + 1, key.second}), neighbour({key.first, key.second - 1}), neighbour({key.first, key.second + 1})};
 	task.stride = Stride;
-	task.origin = simulation::Region->section(centre).m_area.center;
+	task.place = piece_at(centre);
+	task.drawn = simulation::Region->section(task.place.point(centre)).m_area.center;
+	// a turned mesh is made around the centre of the chunk, in the axes of the scenery
+	task.origin = task.place.turned ? centre : task.drawn;
 	task.version = Chunk.m_shapeversion;
 	task.priority = Priority;
 	Chunk.m_building = true;
@@ -593,10 +669,12 @@ void terrain_streamer::request_mesh(editor_terrain &Chunk, int const Stride, dou
 	submit(std::move(task));
 }
 
-void terrain_streamer::update(glm::dvec3 const &Camera)
+void terrain_streamer::update(glm::dvec3 const &Eye)
 {
 	if (false == m_active || simulation::Region == nullptr)
 		return;
+	// the chunks are kept and walked in the axes of the scenery
+	auto const Camera{scenery_camera(Eye)};
 
 	// where the camera is heading
 	auto const now{steady_seconds()};
@@ -855,6 +933,14 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
 				grass.holes = data.holes;
 				grass.hole_mask = data.hole_mask.data();
 			}
+			if (m_placement)
+			{
+				// turned as the mesh of the chunk is
+				auto const piece{piece_at(chunk_centre(entry.first))};
+				grass.placed = true;
+				grass.origin = piece.point(glm::dvec3{low.x, 0.0, low.y});
+				grass.frame = piece.frame;
+			}
 			chunks.push_back(grass);
 		}
 	}
@@ -1003,6 +1089,32 @@ bool terrain_streamer::height_at(double X, double Z, double &Height) const
 
 void terrain_streamer::gather_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const
 {
+	gather_cells(Min, Max, false, Out);
+}
+
+void terrain_streamer::gather_plan_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const
+{
+	if (false == m_placement.has_value())
+	{
+		gather_cells(Min, Max, false, Out);
+		return;
+	}
+	// the rectangle of the scenery around the corners of the one of the plan, put on the body and located in the scenery, with a
+	// metre for the bend of its sides between them
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
+	for (int corner = 0; corner < 4; ++corner)
+	{
+		glm::dvec3 const plan{(corner & 1) != 0 ? Max.x : Min.x, 0.0, (corner & 2) != 0 ? Max.y : Min.y};
+		auto const scenery{m_placement->locate(world_geometry::plan_on_body(plan))};
+		low = glm::min(low, glm::dvec2{scenery.x, scenery.z});
+		high = glm::max(high, glm::dvec2{scenery.x, scenery.z});
+	}
+	gather_cells(low - 1.0, high + 1.0, true, Out);
+}
+
+void terrain_streamer::gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const
+{
 	auto const first{heightmap::chunk_at(Min.x, Min.y)};
 	auto const last{heightmap::chunk_at(Max.x, Max.y)};
 	for (int cz = first.second; cz <= last.second; ++cz)
@@ -1017,7 +1129,11 @@ void terrain_streamer::gather_triangles(glm::dvec2 const &Min, glm::dvec2 const 
 			// the cells overlapping the rectangle
 			auto const xs{index_range(low.x, step, data.cells, Min.x - step, Max.x)};
 			auto const zs{index_range(low.y, step, data.cells, Min.y - step, Max.y)};
-			auto const point = [&](int const Ix, int const Iz) { return glm::dvec3{low.x + Ix * step, data.height(Ix, Iz), low.y + Iz * step}; };
+			auto const piece{piece_at(chunk_centre({cx, cz}))};
+			auto const point = [&data, &low, step, Plan, &piece](int const Ix, int const Iz) {
+				glm::dvec3 const scenery{low.x + Ix * step, data.height(Ix, Iz), low.y + Iz * step};
+				return Plan ? world_geometry::plan_point(piece.point(scenery)) : scenery;
+			};
 			for (int iz = zs.first; iz <= zs.second && iz < data.cells; ++iz)
 				for (int ix = xs.first; ix <= xs.second && ix < data.cells; ++ix)
 				{
@@ -2659,12 +2775,14 @@ void terrain_streamer::build_water()
 		auto const *materialdata{GfxRenderer->Material(material)};
 		auto const repeat{body.size > 0.f ? static_cast<double>(body.size) : (materialdata != nullptr && materialdata->GetSize().x > 0.f) ? static_cast<double>(materialdata->GetSize().x) : 8.0};
 		glm::dvec3 const centre{centroid.x, body.level, centroid.y};
-		auto &section{simulation::Region->section(centre)};
+		auto const piece{piece_at(centre)};
+		auto const placed{piece.point(centre)};
+		auto &section{simulation::Region->section(placed)};
 		// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
 		section.create_geometry();
 		// translucent water goes with the translucent geometry of the cell around its middle, drawn relative to the cell
 		auto const translucent{materialdata != nullptr && materialdata->is_translucent()};
-		auto &cell{section.cell(centre)};
+		auto &cell{section.cell(placed)};
 		auto const origin{translucent ? cell.m_area.center : section.m_area.center};
 		gfx::vertex_array vertices;
 		vertices.reserve(indices.size());
@@ -2675,10 +2793,10 @@ void terrain_streamer::build_water()
 			{
 				auto const &point{body.outline[index]};
 				gfx::basic_vertex vertex;
-				vertex.position = glm::vec3(glm::dvec3{point.x, body.level, point.y} - origin);
-				vertex.normal = {0.f, 1.f, 0.f};
+				vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, body.level, point.y}) - origin);
+				vertex.normal = piece.direction(glm::vec3{0.f, 1.f, 0.f});
 				vertex.texture = {static_cast<float>((point.x - centroid.x) / repeat), static_cast<float>((centroid.y - point.y) / repeat)};
-				vertex.tangent = {1.f, 0.f, 0.f, 1.f};
+				vertex.tangent = glm::vec4{piece.direction(glm::vec3{1.f, 0.f, 0.f}), 1.f};
 				vertices.push_back(vertex);
 				reach = std::max(reach, glm::length(point - centroid));
 			}
@@ -2687,16 +2805,17 @@ void terrain_streamer::build_water()
 		if (entry.geometry.chunk == 0)
 			continue;
 		// two bounding vertices give the shape its area, the triangles are in the geometry
+		auto const [lowest, highest]{piece.box(glm::dvec3{centroid.x - reach, body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, body.level, centroid.y + reach})};
 		std::vector<world_vertex> bounds(2);
-		bounds[0].position = glm::dvec3{centroid.x - reach, body.level, centroid.y - reach};
-		bounds[1].position = glm::dvec3{centroid.x + reach, body.level, centroid.y + reach};
+		bounds[0].position = lowest;
+		bounds[1].position = highest;
 		scene::shape_node shape;
 		shape.make_terrain(material, std::move(bounds), origin);
 		shape.geometry(entry.geometry);
 		if (translucent)
 		{
 			cell.m_shapestranslucent.emplace_back(std::move(shape));
-			cell.m_area.radius = std::max(cell.m_area.radius, static_cast<float>(glm::length(cell.m_area.center - centre) + reach));
+			cell.m_area.radius = std::max(cell.m_area.radius, static_cast<float>(glm::length(cell.m_area.center - placed) + reach));
 			cell.m_active = true;
 			entry.cell = &cell;
 		}
@@ -2704,7 +2823,7 @@ void terrain_streamer::build_water()
 		{
 			section.m_shapes.emplace_back(std::move(shape));
 		}
-		section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - centre) + reach));
+		section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - placed) + reach));
 		entry.section = &section;
 		m_watershapes.push_back(entry);
 	}
@@ -2757,7 +2876,9 @@ void terrain_streamer::build_water()
 		auto const *materialdata{GfxRenderer->Material(material)};
 		auto const repeat{patch.size > 0.f ? static_cast<double>(patch.size) : (materialdata != nullptr && materialdata->GetSize().x > 0.f) ? static_cast<double>(materialdata->GetSize().x) : 8.0};
 		glm::dvec3 const centre{middle.x, 0.5 * (bottom + top), middle.y};
-		auto &section{simulation::Region->section(centre)};
+		auto const piece{piece_at(centre)};
+		auto const placed{piece.point(centre)};
+		auto &section{simulation::Region->section(placed)};
 		section.create_geometry();
 		auto const origin{section.m_area.center};
 		auto const angle{glm::radians(static_cast<double>(patch.rotation))};
@@ -2780,10 +2901,10 @@ void terrain_streamer::build_water()
 		{
 			glm::dvec2 const local{point.x - patch.origin.x, point.z - patch.origin.y};
 			gfx::basic_vertex vertex;
-			vertex.position = glm::vec3(point - origin);
-			vertex.normal = normal_at(point.x, point.z);
+			vertex.position = glm::vec3(piece.point(point) - origin);
+			vertex.normal = piece.direction(normal_at(point.x, point.z));
 			vertex.texture = {static_cast<float>(glm::dot(local, along) / repeat), static_cast<float>(-glm::dot(local, across) / repeat)};
-			vertex.tangent = {static_cast<float>(along.x), 0.f, static_cast<float>(along.y), 1.f};
+			vertex.tangent = glm::vec4{piece.direction(glm::vec3{static_cast<float>(along.x), 0.f, static_cast<float>(along.y)}), 1.f};
 			vertices.push_back(vertex);
 		}
 		water_shape entry;
@@ -2791,14 +2912,15 @@ void terrain_streamer::build_water()
 		if (entry.geometry.chunk == 0)
 			continue;
 		auto const reach{glm::length(high - low) * 0.5};
+		auto const [lowest, highest]{piece.box(glm::dvec3{low.x, bottom, low.y}, glm::dvec3{high.x, top, high.y})};
 		std::vector<world_vertex> bounds(2);
-		bounds[0].position = glm::dvec3{low.x, bottom, low.y};
-		bounds[1].position = glm::dvec3{high.x, top, high.y};
+		bounds[0].position = lowest;
+		bounds[1].position = highest;
 		scene::shape_node shape;
 		shape.make_terrain(material, std::move(bounds), origin);
 		shape.geometry(entry.geometry);
 		section.m_shapes.emplace_back(std::move(shape));
-		section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - centre) + reach));
+		section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - placed) + reach));
 		entry.section = &section;
 		m_watershapes.push_back(entry);
 	}

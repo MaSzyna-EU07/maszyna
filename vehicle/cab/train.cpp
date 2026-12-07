@@ -400,6 +400,16 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	return dict;
 }
 
+int TTrain::RadioChannel() const
+{
+	return Dynamic()->Mechanik ? Dynamic()->Mechanik->RadioChannel() : 1;
+}
+
+void TTrain::SetRadioChannel(int const Channel)
+{
+	Dynamic()->Mechanik->SetRadioChannel(Channel);
+}
+
 TTrain::state_t TTrain::get_state() const
 {
 

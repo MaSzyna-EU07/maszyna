@@ -56,6 +56,8 @@ class TrackPoint; // a point of the train protection on a track: an SHP resonato
 class TrackPointTable;
 class powerline_node; // a conductor of a power line hung from point to point (world/powerline_node.h)
 class powerline_table;
+class powerpole_node; // a pole of a power line, showing the model the editor made of it (world/powerline_pole.h)
+class powerpole_table;
 struct dictionary_source;
 class trainset_desc;
 class scenery_desc;

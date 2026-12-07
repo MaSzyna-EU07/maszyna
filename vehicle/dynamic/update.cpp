@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
 #include "physics/vehicle.h"
 #include "physics/jointjolt.h"
 #include "vehicle/lightsprogrammer.h"
@@ -193,11 +194,37 @@ bool TDynamicObject::Update(double dt, double dt1)
 	return true; // Ra: chyba tak?
 }
 
+namespace {
+
+// the radius of the curve under a vehicle on a curved body, from the turn of the track between its outer axles about the vertical at
+// the vehicle, as the plane takes it from the angles of the axles in the plan (x, z) of the world, which a track along the y of the
+// world doesn't have: 0 for a straight track
+double radius_on_body( TTrackFollower const &Front, TTrackFollower const &Rear, glm::dvec3 const &Position, double const Base ) {
+
+    auto const frame { world_geometry::local_frame( world_geometry::current_body(), Position ) };
+    auto const yaw = [ &frame ]( glm::dvec3 const &Direction ) {
+        auto const local { frame * Direction };
+        return -std::atan2( local.x, local.z ); };
+    auto turn { yaw( Front.PathDirection() ) - yaw( Rear.PathDirection() ) };
+    if( turn > std::numbers::pi ) {
+        turn -= 2.0 * std::numbers::pi;
+    }
+    else if( turn < -std::numbers::pi ) {
+        turn += 2.0 * std::numbers::pi;
+    }
+    return turn != 0.0 ? -0.5 * Base / std::sin( turn * 0.5 ) : 0.0;
+}
+
+} // namespace
+
 // the shape and the parameters of the track under the vehicle, for its physics
 void TDynamicObject::updateTrackParameters()
 {
     // McZapkie: parametry powinny byc pobierane z toru
-    if (Axle0.vAngles.z != Axle1.vAngles.z)
+    if( world_geometry::current_body().curved() ) {
+        ts.R = radius_on_body( Axle0, Axle1, vPosition, physics->BDist() );
+    }
+    else if (Axle0.vAngles.z != Axle1.vAngles.z)
     { // wyliczenie promienia z obrotów osi - modyfikację zgłosił youBy
         ts.R = Axle0.vAngles.z - Axle1.vAngles.z; // różnica może dawać stałą ±M_2PI
         if( ts.R > 15000.0 || ts.R < -15000.0 ) {
@@ -221,7 +248,11 @@ void TDynamicObject::updateTrackParameters()
     // Ra: składową pochylenia wzdłużnego mamy policzoną w jednostkowym wektorze
     // vFront
     ts.Len = 1.0; // std::max(physics->BDist(),physics->ADist());
-    ts.dHtrack = -vFront.y; // Axle1.pPosition.y-Axle0.pPosition.y; //wektor
+    // the gradient against the vertical at the vehicle: on the plane body -vFront.y, as always (world/worldgeometry.h). vPosition is in
+    // the body's own system, centred on it: on a curved body the simulation keeps its positions in metres of the body (ECEF for the
+    // Earth), and only what is drawn goes into the views of the image and of the tiles. a position kept against a local origin would
+    // need that origin added here, or the vertical of its tile passed in
+    ts.dHtrack = world_geometry::track_gradient( world_geometry::current_body(), vFront, vPosition ); // Axle1.pPosition.y-Axle0.pPosition.y; //wektor
     // między skrajnymi osiami
     // (!!!odwrotny)
     ts.dHrail = (Axle1.GetRoll() + Axle0.GetRoll()) * 0.5; //średnia przechyłka pudła

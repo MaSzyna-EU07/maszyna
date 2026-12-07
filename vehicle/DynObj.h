@@ -1133,6 +1133,9 @@ public:
     std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material );
     void OverheadTrack(float o);
     glm::dvec3 get_future_movement() const;
+    // the vehicle drawn Movement metres from where it was drawn in the frame before (physics.fixedstep, simulation/renderposes.h): the
+    // movement the velocities of the frame take, for the motion blur and the temporal anti-aliasing
+    void SetDrawnMovement(glm::dvec3 const &Movement);
 	void move_set(double distance);
     // playes specified announcement, potentially preceding it with a chime
     void announce( announcement_t const Announcement, bool const Chime = true );

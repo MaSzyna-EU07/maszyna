@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "world/worldimport.h"
 #include <array>
 #include <ostream>
 #include <string>
@@ -41,7 +42,7 @@ read_traction_tail( cParser &Parser, glm::dvec3 const &Origin, traction_tail &Ta
         }
         else if( token == "rope2" ) {
             auto const which { Parser.getToken<std::string>() };
-            auto const point { LoadPoint( Parser ) + Origin };
+            auto const point { world_geometry::scenery_point( LoadPoint( Parser ) + Origin ) };
             auto const end { which == "end" ? 1 : 0 };
             Tail.rope2[ end ] = point;
             Tail.rope2set[ end ] = true;

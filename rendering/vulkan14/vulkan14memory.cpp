@@ -539,12 +539,16 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		m_allocation = VK_NULL_HANDLE;
 		return false;
 	}
-	if (registered)
+	if ((info.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0)
 	{
+		// taken here for every buffer which has one, so address() only reads it
 		VkBufferDeviceAddressInfo addressinfo{};
 		addressinfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
 		addressinfo.buffer = m_buffer;
 		m_address = vkGetBufferDeviceAddress(Allocator.device_handle(), &addressinfo);
+	}
+	if (registered)
+	{
 		address_registry::add(handle_value(m_buffer), {m_address, allocated.deviceMemory, allocated.offset, info.size, Name.empty() ? std::string("unnamed") : Name, false, false, {}});
 	}
 	m_allocator = Allocator.handle();
@@ -571,21 +575,6 @@ void buffer::destroy()
 	m_size = 0;
 	m_mapped = nullptr;
 	m_address = 0;
-}
-
-VkDeviceAddress buffer::address() const
-{
-	if ((m_buffer == VK_NULL_HANDLE) || (m_address != 0))
-	{
-		return m_address;
-	}
-	VmaAllocatorInfo allocator{};
-	vmaGetAllocatorInfo(m_allocator, &allocator);
-	VkBufferDeviceAddressInfo info{};
-	info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-	info.buffer = m_buffer;
-	m_address = vkGetBufferDeviceAddress(allocator.device, &info);
-	return m_address;
 }
 
 void buffer::flush(VkDeviceSize Offset, VkDeviceSize Size) const

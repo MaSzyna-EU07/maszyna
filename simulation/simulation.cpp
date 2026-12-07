@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/RoadPoint.h"
 #include "world/TrackPoint.h"
 #include "world/powerline_node.h"
+#include "world/powerline_pole.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "audio/sound.h"
@@ -58,6 +59,7 @@ junction_table Junctions;
 roadpoint_table Roadpoints;
 TrackPointTable TrackPoints;
 powerline_table PowerLines;
+powerpole_table PowerPoles;
 traction_table Traction;
 powergridsource_table Powergrid;
 instance_table Instances;

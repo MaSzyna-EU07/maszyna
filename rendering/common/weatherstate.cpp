@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/weatherstate.h"
+#include "world/worldgeometry.h"
 
 #include "environment/starcatalog.h"
 #include "environment/weather.h"
@@ -342,6 +343,40 @@ void weather_state::draw_debug_ui()
 	ImGui::Text("fog range %.0f m, sun share of the fog light %.2f, clouds let through %.2f on average", m_fog_range, m_sun_share, m_average_transmittance);
 	ImGui::Separator();
 	ui::weather_controls(simulation::Environment.weather());
+}
+
+void weather_state::follow(glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+	{
+		m_following = false;
+		return;
+	}
+	auto const arcs{world_geometry::to_geodetic(body, Camera)};
+	if (m_following && (glm::length(Camera - m_followed) < 10000.0))
+		m_place = place(Camera);
+	else
+		m_place = {-arcs.longitude * body.a * std::cos(arcs.latitude), 0.0, arcs.latitude * body.a};
+	m_place.y = arcs.height;
+	m_followed = Camera;
+	m_following = true;
+}
+
+glm::dvec3 weather_state::place(glm::dvec3 const &Camera) const
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved() || !m_following)
+		return Camera;
+	return m_place + world_geometry::local_frame(body, m_followed) * (Camera - m_followed);
+}
+
+glm::mat4 weather_rotation(glm::mat4 const &View, glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+		return glm::mat4{glm::mat3{View}};
+	return glm::mat4{glm::mat3{View} * glm::mat3{glm::transpose(world_geometry::local_frame(body, Camera))}};
 }
 
 } // namespace gfx
