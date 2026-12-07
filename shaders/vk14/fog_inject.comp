@@ -368,7 +368,10 @@ void main()
 				}
 				lamps += partlamps * (partspan / max(span, 1e-4));
 			}
-			light += lamps * options.y;
+			// henyey_greenstein() is 4 pi times the phase, as the light of the sky needs it (an even light of 1 scatters 1), while
+			// the lamps come in the units of the shading, the irradiance over pi (light_common.glsl): their irradiance times the
+			// phase is the light times henyey_greenstein() over 4
+			light += lamps * (0.25 * options.y);
 		}
 		result = vec4(light * fog_haze.w * extinction, extinction);
 	}
