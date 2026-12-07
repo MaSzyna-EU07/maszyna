@@ -1233,7 +1233,7 @@ std::vector<std::pair<terrain_streamer::chunk_key, int>> terrain_streamer::store
 		auto const cells{file.chunk_cells()};
 		result.insert(result.end(), cells.begin(), cells.end());
 	}
-	std::sort(result.begin(), result.end());
+	std::ranges::sort(result);
 	return result;
 }
 
