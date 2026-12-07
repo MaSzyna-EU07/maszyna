@@ -138,8 +138,12 @@ std::pair<double, double> shared_zone( TTrack const &Track, int const Path ) {
 
 namespace {
 
-// the instances made so far, of all the tracks
-std::uint64_t makings { 0 };
+// the number of the next making of the instances, counted over all the tracks
+std::uint64_t nextMaking() {
+
+    static std::uint64_t makings { 0 };
+    return ++makings;
+}
 
 // the lengths along x of the parts of the model a timber is put together from
 struct part_lengths {
@@ -306,7 +310,7 @@ void instance( TTrack &Track, std::vector<beam> &&Beams, bool const Fastened ) {
     world_geometry::view_scope const view { Track.m_origin };
     view_beams( Beams );
     auto &laid { Track.m_sleepers3d };
-    laid.made = ++makings;
+    laid.made = nextMaking();
     for( auto &instances : laid.instances ) {
         instances.clear();
     }
