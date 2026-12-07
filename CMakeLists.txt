@@ -82,6 +82,7 @@ option(WITH_ZMQ "Compile with cppzmq" OFF)
 option(WITH_CRASHPAD "Compile with crashpad" OFF)
 option(WITH_DISCORD_RPC "Compile with DISCORD RICH PRESENCE" ON)
 option(USE_LTO "Use link-time optimization" OFF)
+option(DISABLE_OPTIMIZATION "Disable compiler optimizations" OFF)
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
@@ -92,6 +93,14 @@ option(BUNDLE_VC_RUNTIME "Copy the Visual C++ runtime libraries next to the exec
 option(ADD_VERSION_SUFFIX "Add date and commit hash to the executable name" ON)
 option(USE_SYSTEM_JSON "Use an installed nlohmann_json (3.9 or newer) instead of the ref/json submodule" OFF)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+if (DISABLE_OPTIMIZATION)
+	if (MSVC)
+		add_compile_options(/Od)
+	else()
+		add_compile_options(-O0)
+	endif()
+endif()
 
 # vcpkg init
 set(VCPKG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ref/vcpkg")
@@ -858,7 +867,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 	endif()
 endif()
 
-if (USE_LTO)
+if (USE_LTO AND NOT DISABLE_OPTIMIZATION)
 	set_property(TARGET ${PROJECT_NAME} eu07_core PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
 
