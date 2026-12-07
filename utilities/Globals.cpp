@@ -2148,6 +2148,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_geometry_compact;
     }
+    else if (Token == "gfx.geometry.compact.cache")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_geometry_compact_cache;
+    }
     else if (Token == "gfx.depthprepass.scene")
     {
         Parser.getTokens(1);
@@ -3033,6 +3038,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
     export_as_text( Output, "gfx.geometry.compact", gfx_geometry_compact );
+    export_as_text( Output, "gfx.geometry.compact.cache", gfx_geometry_compact_cache );
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );

@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sn_utils.h"
 #include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
+#include "scene/shapeblocks.h"
 #include "rendering/renderer.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
@@ -34,8 +35,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <format>
+#include <stdexcept>
 #include <set>
 
 namespace scene {
@@ -1198,12 +1201,99 @@ basic_section::create_geometry() {
         shapeBank = GfxRenderer->Create_Bank();
     }
 
+    create_shapes_from_block();
     for( auto &shape : m_shapes ) {
         shape.create_geometry( ShapeBank() );
     }
     for( auto &cell : m_cells ) {
         cell.create_geometry( m_geometrybank, ShapeBank() );
     }
+}
+
+std::vector<shape_node *>
+basic_section::ShapesInOrder() {
+
+    std::vector<shape_node *> shapes;
+    for( auto &shape : m_shapes ) {
+        shapes.push_back( &shape );
+    }
+    for( auto &cell : m_cells ) {
+        if( false == cell.m_active ) { continue; }
+        for( auto &shape : cell.m_shapesopaque ) {
+            shapes.push_back( &shape );
+        }
+        for( auto &shape : cell.m_shapestranslucent ) {
+            shapes.push_back( &shape );
+        }
+    }
+    return shapes;
+}
+
+namespace {
+
+static_assert( EU07_SECTIONTILELEVEL == 14, "the blocks of the cache of the shapes are kept under the tiles of the sections (scene/shapeblocks.cpp)" );
+
+// the name of the material of the shape, as the blocks of the cache of the shapes keep it
+std::string
+shape_material( shape_node const &Shape ) {
+
+    auto const material { Shape.data().material };
+    return ( material != null_handle ? GfxRenderer->Material( material )->GetName() : std::string {} );
+}
+
+// whether the block was made of the shapes loaded: the same count, and each of the same size, material and kind
+bool
+block_matches( shape_blocks::SectionBlock const &Block, std::vector<shape_node *> const &Shapes, shape_blocks::Reader const &Reader ) {
+
+    if( Block.shapes.size() != Shapes.size() ) { return false; }
+    for( std::size_t index = 0; index < Shapes.size(); ++index ) {
+        auto const &record { Block.shapes[ index ] };
+        auto const &data { Shapes[ index ]->data() };
+        if( ( record.sourceVertices != data.vertices.size() ) || ( record.translucent != data.translucent )
+         || ( ( record.vertexCount > 0 ) && ( record.userdata == data.userdata.empty() ) )
+         || ( Reader.Name( record.material ) != shape_material( *Shapes[ index ] ) ) ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+void
+basic_section::create_shapes_from_block() {
+
+    if( false == shapeBlock.has_value() ) { return; }
+    auto const source { std::move( *shapeBlock ) };
+    shapeBlock.reset();
+    if( false == shape_node::CompactGeometry() ) { return; }
+
+    auto const start { std::chrono::steady_clock::now() };
+    shape_blocks::SectionBlock block;
+    std::string reason;
+    if( false == source.reader->Read( source.tile, block, reason ) ) {
+        // a block the file says it has, which can't be read: the file is damaged. the shapes are made as always
+        static std::atomic<bool> told { false };
+        if( false == told.exchange( true ) ) {
+            WriteLog( "Shape cache: a block can't be read (" + reason + "), the shapes of its section are made from the scenery" );
+        }
+        return;
+    }
+    auto const shapes { ShapesInOrder() };
+    if( false == block_matches( block, shapes, *source.reader ) ) { return; }
+    auto &stats { gfx::CompactShapeStats() };
+    for( std::size_t index = 0; index < shapes.size(); ++index ) {
+        auto const &record { block.shapes[ index ] };
+        if( record.vertexCount == 0 ) { continue; }
+        auto mesh { block.Mesh( index ) };
+        ++stats.meshes;
+        ++stats.cached;
+        stats.vertices += record.sourceVertices;
+        stats.welded += mesh.positions.size();
+        stats.indices += mesh.indices.size();
+        shapes[ index ]->CreateGeometry( ShapeBank(), mesh );
+    }
+    stats.cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
 }
 
 namespace {
@@ -1706,6 +1796,102 @@ basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile )
     }
 
     return true;
+}
+
+namespace {
+
+// the names of the materials of the blocks of the cache of the shapes, each once
+struct material_names {
+    std::vector<std::string> names;
+    std::unordered_map<std::string, std::uint32_t> index;
+
+    std::uint32_t of( std::string const &Name ) {
+        auto const [ entry, added ] { index.try_emplace( Name, static_cast<std::uint32_t>( names.size() ) ) };
+        if( added ) { names.push_back( Name ); }
+        return entry->second;
+    }
+};
+
+// the block of the shapes of a section, the meshes as create_geometry() makes them
+shape_blocks::SectionBlock
+make_shape_block( std::vector<shape_node *> const &Shapes, material_names &Names, std::size_t &Welded ) {
+
+    shape_blocks::SectionBlock block;
+    for( auto const *shape : Shapes ) {
+        shape_blocks::ShapeRecord record;
+        record.material = Names.of( shape_material( *shape ) );
+        record.sourceVertices = static_cast<std::uint32_t>( shape->data().vertices.size() );
+        record.translucent = shape->data().translucent;
+        gfx::CompactMesh mesh;
+        if( false == shape->MakeCompactMesh( mesh ) ) {
+            // made as it always was, when its section's geometry is made
+            mesh = {};
+        }
+        Welded += mesh.positions.size();
+        block.Add( record, mesh );
+    }
+    return block;
+}
+
+// the cache of the shapes made of the shapes of all the sections, those waiting in the region and terrain files loaded for it.
+// returns: whether it was written
+bool
+write_shape_blocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    std::vector<std::pair<world_geometry::tile_id, shape_blocks::SectionBlock>> blocks;
+    material_names names;
+    std::size_t shapecount { 0 };
+    std::size_t welded { 0 };
+    for( auto const &[ key, section ] : Sections ) {
+        auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
+        if( false == tile.has_value() ) { continue; }
+        section->load_region_blocks();
+        if( false == section->m_terrain.empty() ) {
+            section->load_terrain();
+        }
+        if( true == section->m_geometrycreated ) { continue; }
+        auto const shapes { section->ShapesInOrder() };
+        if( true == shapes.empty() ) { continue; }
+        shapecount += shapes.size();
+        blocks.emplace_back( *tile, make_shape_block( shapes, names, welded ) );
+    }
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, blocks, names.names, Engine, Source ) }; false == failure.empty() ) {
+            throw std::runtime_error( failure );
+        } } ) };
+    if( false == error.empty() ) {
+        ErrorLog( "Bad shape cache: \"" + Filename + "\" couldn't be written: " + error );
+        return false;
+    }
+    WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, in {} ms", Filename, blocks.size(), shapecount, welded,
+        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    return true;
+}
+
+} // namespace
+
+void
+basic_region::AttachShapeBlocks( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    auto reader { std::make_shared<shape_blocks::Reader>() };
+    if( auto const reason { reader->Open( FileOnDisk( Filename ), Engine, Source ) }; false == reason.empty() ) {
+        WriteLog( "Shape cache not used (" + reason + "), made of the shapes of the scenery" );
+        if( false == write_shape_blocks( m_sections, Filename, Engine, Source ) ) { return; }
+        reader = std::make_shared<shape_blocks::Reader>();
+        if( auto const reopened { reader->Open( FileOnDisk( Filename ), Engine, Source ) }; false == reopened.empty() ) {
+            ErrorLog( "Bad shape cache: \"" + Filename + "\" written can't be read: " + reopened );
+            return;
+        }
+    }
+    std::size_t attached { 0 };
+    for( auto &[ key, section ] : m_sections ) {
+        auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
+        if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) || ( false == reader->HasBlock( *tile ) ) ) { continue; }
+        section->shapeBlock = basic_section::ShapeBlockSource { reader, *tile };
+        ++attached;
+    }
+    WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it", Filename, attached ) );
 }
 
 // looks through the region file whose layout was checked, and gives each section its place in the file to load its geometry from when

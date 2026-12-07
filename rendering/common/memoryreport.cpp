@@ -133,6 +133,9 @@ std::vector<std::string> memory_report( texture_bank const *Textures, geometryba
             compact.meshes.load(), compact.vertices.load(), compact.welded.load(), compact.indices.load(),
             megabytes( compact.welded * sizeof( glm::vec3 ) + compact.welded * sizeof( compact_attributes ) + compact.indices * sizeof( basic_index ) ),
             megabytes( compact.vertices * sizeof( basic_vertex ) ), static_cast<double>( compact.microseconds.load() ) / 1000.0 ) );
+        if( compact.cached > 0 ) {
+            lines.emplace_back( std::format( "    {} of them from the cache of the shapes, read in {:.0f} ms", compact.cached.load(), static_cast<double>( compact.cachedMicroseconds.load() ) / 1000.0 ) );
+        }
     }
     auto const sounds { audio::renderer.buffers_memory() };
     accounted += sounds.bytes;

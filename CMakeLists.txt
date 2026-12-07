@@ -950,6 +950,8 @@ set(CORE_SOURCES
 "model/eu07m/eu07m_geometry.cpp"
 # the static geometry of the scenery in the compact layout of EU07M, welded
 "rendering/compactmesh.cpp"
+# and its blocks in the cache of the shapes of a scenario (world.binary)
+"scene/shapeblocks.cpp"
 "model/skinning.cpp"
 "model/clip.cpp"
 # the text of the T3D models as the editor of the models changes it

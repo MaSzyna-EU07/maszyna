@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "rendering/geometrybank.h"
 #include "scene/scenenode.h"
+#include "scene/shapeblocks.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -506,11 +507,25 @@ public:
 	// generates renderable version of held non-instanced geometry
     void
         create_geometry();
+    // makes the geometry of the shapes from the block of the cache of the shapes of the section, if it has one that goes with the
+    // shapes loaded; the shapes it doesn't make are made as always
+    void
+        create_shapes_from_block();
     // the bank the geometry of the shapes goes to: one of their own when they go in the compact layout (shape_node::CompactGeometry()),
     // the bank of the section otherwise. made with the geometry of the section
     gfx::geometrybank_handle const &
         ShapeBank() const {
             return ( shapeBank != null_handle ? shapeBank : m_geometrybank ); }
+    // the shapes of the section in the order it makes their geometry: its own, then those of its cells, opaque and translucent (the
+    // blocks of the cache of the shapes keep them in this order)
+    std::vector<shape_node *>
+        ShapesInOrder();
+    // the block of the cache of the shapes of the section, waiting for its geometry (scene/shapeblocks.h): the file and the tile
+    struct ShapeBlockSource {
+        std::shared_ptr<shape_blocks::Reader> reader;
+        world_geometry::tile_id tile;
+    };
+    std::optional<ShapeBlockSource> shapeBlock;
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
@@ -696,6 +711,12 @@ public:
     // loads all geometry kept in binary terrain files which wasn't needed so far
     void
         load_terrain();
+    // the blocks of the cache of the shapes (gfx.geometry.compact with world.binary, scene/shapeblocks.h): read from the file if it's
+    // current, otherwise made of the shapes of all the sections (those waiting in the region and terrain files loaded for it) and
+    // written first. the sections whose geometry isn't made yet get their blocks. Source: the source hash of the logic cache the
+    // scenery was loaded with
+    void
+        AttachShapeBlocks( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
         defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );

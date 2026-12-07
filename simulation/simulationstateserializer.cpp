@@ -384,6 +384,16 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
 }
 
+// the source hash of the logic cache in the file, current as it was just read; 0 when it can't be had
+std::uint64_t
+logic_source( std::string const &Cachefile ) {
+
+    std::ifstream input( Cachefile, std::ios::binary );
+    world_cache::reader cache;
+    if( ( false == input.is_open() ) || ( false == cache.open( input ).empty() ) ) { return 0; }
+    return cache.header().source_hash;
+}
+
 } // namespace
 
 // the hash of this build for the logic cache: the tokens the loader asks for may change with any version
@@ -418,6 +428,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
         WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({})", cachefile, segments_text( segments ) ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
+        state->logicsource = logic_source( cachefile );
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );
         if( false == state->order.empty() ) {
@@ -727,6 +738,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
         }
         else {
+            state->logicsource = world_logic_cache::source_hash( files, state->cachesettings );
             std::set<std::uint64_t> regions;
             std::size_t packagewide { 0 };
             for( auto const &item : state->statements.statements ) {
@@ -770,6 +782,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Roadpoints.create_geometry();
 	simulation::PowerLines.CreateGeometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
+
+	// the shapes of the sections from the blocks of their cache (gfx.geometry.compact.cache), made now when it isn't current: with the
+	// logic cache, once all the shapes are in place
+	if( Global.gfx_geometry_compact_cache && ( state->logicsource != 0 ) && scene::shape_node::CompactGeometry() ) {
+		Region->AttachShapeBlocks(
+			scene::shape_blocks::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::shape_blocks::EngineHash( logic_cache_engine() ), state->logicsource );
+	}
 
 	load_cache::enable(false);
 

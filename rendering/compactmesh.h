@@ -42,6 +42,8 @@ struct CompactMeshStats {
     std::atomic<std::uint64_t> welded { 0 }; // left of them
     std::atomic<std::uint64_t> indices { 0 };
     std::atomic<std::uint64_t> microseconds { 0 }; // spent making them
+    std::atomic<std::uint64_t> cached { 0 }; // of the meshes, those taken from the cache of the shapes (scene/shapeblocks.h)
+    std::atomic<std::uint64_t> cachedMicroseconds { 0 }; // spent reading and checking the blocks of them
 };
 CompactMeshStats &CompactShapeStats();
 
