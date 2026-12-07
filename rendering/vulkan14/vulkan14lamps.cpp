@@ -44,7 +44,7 @@ void vulkan14_renderer::begin_local_shadow_rendering()
 
 void vulkan14_renderer::begin_local_shadow_target()
 {
-	auto &ctx{*m_context};
+	auto const &ctx{*m_context};
 	auto const &scene{ctx.scene};
 	auto const &target{m_draw->local_target};
 	auto const commands{m_commands};
@@ -155,7 +155,7 @@ void vulkan14_renderer::render_lamp_shadows()
 	// vehicles near the camera cast the shadows of the lamps, and the occupied cab
 	lamps.lamp_vehicles(Global.pCamera.Pos);
 	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	auto *cab{vehiclesrange > 0.0 ? lamps.shadow_cab() : nullptr};
+	auto *cab{vehiclesrange > 0.0 ? vk14::local_shadow_maps::shadow_cab() : nullptr};
 
 	auto timing{false};
 	for (auto const idx : slots)
@@ -302,7 +302,7 @@ void vulkan14_renderer::render_headlight_shadows()
 		return;
 	}
 	// the occupied cab, as in render_lamp_shadows()
-	auto *cab{lamps.shadow_cab()};
+	auto *cab{vk14::local_shadow_maps::shadow_cab()};
 	auto timing{false};
 	for (auto const idx : slots)
 	{
@@ -382,7 +382,7 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	begin_local_shadow_rendering();
 	// the instances culled on the gpu, each slot with a culling of its own; the occupied cab, within the reach
 	auto *cull{light_shadow_cull(m_context->scene.cull.headlights, Slot, Global.gfx_gpucull_shadows_headlights)};
-	auto *cab{((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector) <= reach + Cab->radius())) ? Cab : nullptr};
+	auto const *cab{((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector) <= reach + Cab->radius())) ? Cab : nullptr};
 	auto const *owner{Light.owner};
 	if (walks_wanted())
 	{
