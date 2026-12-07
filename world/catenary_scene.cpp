@@ -179,7 +179,7 @@ gantries_at( double const *Point, std::size_t const Except ) {
 
 // bramka, której słup Mast stoi w punkcie Point (oś słupa na wysokości główki szyny, w planie do 0,10 m); nullptr gdy żadna
 catenary::gantry const *
-gantry_at_mast( std::string const &Mast, double const *Point ) {
+gantry_at_mast( std::string_view const Mast, double const *Point ) {
     for( auto const &gantry : Gantries ) {
         if( gantry.removed ) { continue; }
         for( int k = 0; k < 2; ++k ) {
@@ -193,7 +193,7 @@ gantry_at_mast( std::string const &Mast, double const *Point ) {
 }
 
 scene_file *
-file_named( std::string const &Name ) {
+file_named( std::string_view const Name ) {
     for( auto &file : sceneFiles() ) { if( file.name == Name ) { return &file; } }
     return nullptr;
 }
@@ -655,7 +655,7 @@ assemble_gantry( scene_gantry &Gantry ) {
     // układ jak wysięgnika: Y wzdłuż dźwigara (od pierwszego słupa do drugiego), X wzdłuż toru, Z w górę
     auto const heading { std::atan2( dx, dz ) };
     std::vector<catenary::cantilever_placement> placements;
-    auto const add = [ & ]( std::string const &Model, double const X, double const Y, double const Z ) {
+    auto const add = [ & ]( std::string_view const Model, double const X, double const Y, double const Z ) {
         catenary::cantilever_placement placement;
         placement.model = Model;
         placement.position[ 0 ] = X;
@@ -718,10 +718,10 @@ assemble_gantry( scene_gantry &Gantry ) {
     return count;
 }
 
-std::size_t suspension_named( std::string const &File, std::string const &Name );
+std::size_t suspension_named( std::string_view const File, std::string_view const Name );
 // czy łańcuch kończy się na tym kotwieniu (lina z całością albo same przewody: anchor_*_contact); Start - na początku łańcucha
 inline bool
-anchors_chain( catenary::chain const &Chain, std::string const &Name, bool *Start = nullptr ) {
+anchors_chain( catenary::chain const &Chain, std::string_view const Name, bool *Start = nullptr ) {
     if( Name.empty() ) { return false; }
     auto const start { Chain.anchor_start == Name || Chain.anchor_start_contact == Name };
     if( Start != nullptr ) { *Start = start; }
@@ -1106,7 +1106,7 @@ assemble_anchor( scene_anchor &Anchor ) {
 
 // kotwienie o podanej nazwie z podanego pliku; nullptr gdy nie ma
 scene_anchor *
-anchor_named( std::string const &File, std::string const &Name ) {
+anchor_named( std::string_view const File, std::string_view const Name ) {
     if( Name.empty() ) { return nullptr; }
     for( auto &anchor : Anchors ) {
         if( false == anchor.removed && anchor.file == File && anchor.data.name == Name ) { return &anchor; }
@@ -1116,7 +1116,7 @@ anchor_named( std::string const &File, std::string const &Name ) {
 
 // numer podwieszenia o podanej nazwie z podanego pliku; Suspensions.size() gdy nie ma
 std::size_t
-suspension_named( std::string const &File, std::string const &Name ) {
+suspension_named( std::string_view const File, std::string_view const Name ) {
     for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
         auto const &suspension { Suspensions[ index ] };
         if( false == suspension.removed && suspension.file == File && suspension.data.name == Name ) { return index; }
@@ -1719,7 +1719,7 @@ rebuild_chain( scene_chain &Chain ) {
 
 // numery podwieszeń parasola o podanej nazwie (bez usuniętych)
 std::vector<std::size_t>
-umbrella_members( std::string const &Name ) {
+umbrella_members( std::string_view const Name ) {
     std::vector<std::size_t> list;
     for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
         if( false == Suspensions[ index ].removed && Suspensions[ index ].data.has_at && Suspensions[ index ].data.umbrella == Name ) { list.push_back( index ); }
@@ -2023,7 +2023,7 @@ catenary_scene_resolve() {
 
 // zmienia katalog, z którego czytany jest katalog wysięgników; domyślnie "data/". do testów poza symulatorem
 void
-catenary_scene_data( std::string const &Directory ) {
+catenary_scene_data( std::string_view const Directory ) {
 
     auto &directory { dataDirectory() };
     directory = Directory;
@@ -2748,7 +2748,7 @@ catenary_anchor_result( std::size_t const Index ) {
 }
 
 std::vector<catenary_anchor_card>
-catenary_anchor_devices( std::string const &Only ) {
+catenary_anchor_devices( std::string_view const Only ) {
     std::vector<catenary_anchor_card> result;
     // urządzenia kotwienia środkowego (lina kotwienia środkowego) nie są kotwieniem końca łańcucha
     static std::set<std::string, std::less<>> const middle { "0406", "0406-2", "0408", "0408-2", "0418", "0418-2" };
@@ -2832,7 +2832,7 @@ catenary_anchor_remove( std::size_t const Index ) {
 }
 
 std::string
-catenary_scene_new_anchor_name( std::string const &File ) {
+catenary_scene_new_anchor_name( std::string_view const File ) {
     for( int number = 1; ; ++number ) {
         auto const name { "k" + std::to_string( number ) };
         auto used { false };
