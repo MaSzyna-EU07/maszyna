@@ -128,6 +128,8 @@ public:
         gfx::position_array().swap( Positions );
         gfx::compact_array().swap( Attributes );
         return Indices.empty() ? Insert( vertices, Userdata, Geometry, Type ) : Insert( Indices, vertices, Userdata, Geometry, Type ); }
+    // whether Insert_Compact() keeps the compact streams on the card as they are, rather than getting them as basic_vertex
+    virtual auto Keeps_Compact() const -> bool { return false; }
     // what the process and its parts keep in memory, in lines of text (rendering/common/memoryreport.h), for the self-test
     virtual auto Memory_Lines() -> std::vector<std::string> { return {}; }
     // the streaming of the geometry of the scenery models (modelstreaming, rendering/geometrystreamer.h). whether the renderer streams

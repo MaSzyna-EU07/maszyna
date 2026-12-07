@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/MdlMngr.h"
 #include "model/Texture.h"
 #include "world/Track.h"
+#include "rendering/compactmesh.h"
 #include "rendering/geometrybank.h"
 #include "rendering/geometrystreamer.h"
 #include "scene/scene.h"
@@ -126,6 +127,13 @@ std::vector<std::string> memory_report( texture_bank const *Textures, geometryba
     lines.emplace_back( std::format( "scenery: {} shapes {:.1f} MB, {} lines {:.1f} MB, sleepers of {} tracks {:.1f} MB, {} model instances {:.1f} MB", scenery.shapes.count,
         megabytes( scenery.shapes.bytes ), scenery.lines.count, megabytes( scenery.lines.bytes ), scenery.sleepers.count, megabytes( scenery.sleepers.bytes ), scenery.instances,
         megabytes( scenery.instances * sizeof( TAnimModel ) ) ) );
+    if( auto const &compact { CompactShapeStats() }; compact.meshes > 0 ) {
+        // what the vertices and the indices of the shapes take on the card, against the basic_vertex of their triangles
+        lines.emplace_back( std::format( "  of the shapes {} in the compact layout: {} vertices welded into {}, {} indices, {:.1f} MB on the card instead of {:.1f} MB, made in {:.0f} ms",
+            compact.meshes.load(), compact.vertices.load(), compact.welded.load(), compact.indices.load(),
+            megabytes( compact.welded * sizeof( glm::vec3 ) + compact.welded * sizeof( compact_attributes ) + compact.indices * sizeof( basic_index ) ),
+            megabytes( compact.vertices * sizeof( basic_vertex ) ), compact.microseconds / 1000.0 ) );
+    }
     auto const sounds { audio::renderer.buffers_memory() };
     accounted += sounds.bytes;
     lines.emplace_back( std::format( "sounds: {} buffers {:.1f} MB", sounds.count, megabytes( sounds.bytes ) ) );

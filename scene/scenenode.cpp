@@ -12,9 +12,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
+#include "rendering/compactmesh.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/Globals.h"
 #include "scene/sn_utils.h"
+
+#include <chrono>
 
 // stores content of the struct in provided output stream
 void
@@ -533,8 +537,31 @@ shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
     for( auto const &vertex : m_data.vertices ) {
         vertices.emplace_back(gfx::basic_vertex::convert(vertex, m_data.origin));
     }
+    if( CompactGeometry() ) {
+        // the tangents of the triangles apart, as the renderer makes them of basic_vertex, so the welding changes nothing drawn
+        gfx::calculate_tangents( vertices, gfx::index_array(), GL_TRIANGLES );
+        auto const start { std::chrono::steady_clock::now() };
+        if( gfx::CompactMesh mesh; gfx::MakeCompactMesh( vertices, m_data.userdata, m_data.translucent, mesh ) ) {
+            auto &stats { gfx::CompactShapeStats() };
+            stats.microseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+            ++stats.meshes;
+            stats.vertices += vertices.size();
+            stats.welded += mesh.positions.size();
+            stats.indices += mesh.indices.size();
+            m_data.geometry = GfxRenderer->Insert_Compact( mesh.indices, mesh.positions, mesh.attributes, mesh.userdata, Bank, GL_TRIANGLES );
+            gfx::userdata_array().swap( m_data.userdata );
+            std::vector<world_vertex>().swap( m_data.vertices );
+            return;
+        }
+    }
     m_data.geometry = GfxRenderer->Insert(vertices, m_data.userdata, Bank, GL_TRIANGLES);
     std::vector<world_vertex>().swap( m_data.vertices ); // hipster shrink_to_fit
+}
+
+bool
+shape_node::CompactGeometry() {
+
+    return Global.gfx_geometry_compact && GfxRenderer->Keeps_Compact();
 }
 
 // calculates shape's bounding radius

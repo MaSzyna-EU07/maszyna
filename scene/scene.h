@@ -266,9 +266,9 @@ public:
     // sets center point of the cell
     void
         center( glm::dvec3 Center );
-	// generates renderable version of held non-instanced geometry in specified geometry bank
+	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
-        create_geometry( gfx::geometrybank_handle const &Bank );
+        create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void
@@ -506,6 +506,11 @@ public:
 	// generates renderable version of held non-instanced geometry
     void
         create_geometry();
+    // the bank the geometry of the shapes goes to: one of their own when they go in the compact layout (shape_node::CompactGeometry()),
+    // the bank of the section otherwise. made with the geometry of the section
+    gfx::geometrybank_handle const &
+        ShapeBank() const {
+            return ( shapeBank != null_handle ? shapeBank : m_geometrybank ); }
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
@@ -562,6 +567,7 @@ public:
     // TODO: implement dedicated, higher fidelity, fixed resolution terrain mesh item
 	// gfx renderer data
     gfx::geometrybank_handle m_geometrybank;
+    gfx::geometrybank_handle shapeBank; // see ShapeBank()
     bool m_geometrycreated { false };
 
     gfx::geometrybank_handle m_map_geometryhandle;

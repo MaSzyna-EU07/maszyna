@@ -800,12 +800,12 @@ basic_cell::center( glm::dvec3 Center ) {
 
 // generates renderable version of held non-instanced geometry
 void
-basic_cell::create_geometry( gfx::geometrybank_handle const &Bank ) {
+basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
 
     if( false == m_active ) { return; } // nothing to do here
 
-    for( auto &shape : m_shapesopaque )      { shape.create_geometry( Bank ); }
-    for( auto &shape : m_shapestranslucent ) { shape.create_geometry( Bank ); }
+    for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
+    for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
     for( auto *path : m_paths )              { path->create_geometry( Bank ); }
     for( auto *traction : m_traction )       { traction->create_geometry( Bank ); }
     for( auto &lines : m_lines )             { lines.create_geometry( Bank ); }
@@ -1194,12 +1194,15 @@ basic_section::create_geometry() {
     if( m_geometrybank == null_handle ) {
         m_geometrybank = GfxRenderer->Create_Bank();
     }
+    if( ( shapeBank == null_handle ) && shape_node::CompactGeometry() ) {
+        shapeBank = GfxRenderer->Create_Bank();
+    }
 
     for( auto &shape : m_shapes ) {
-        shape.create_geometry( m_geometrybank );
+        shape.create_geometry( ShapeBank() );
     }
     for( auto &cell : m_cells ) {
-        cell.create_geometry( m_geometrybank );
+        cell.create_geometry( m_geometrybank, ShapeBank() );
     }
 }
 

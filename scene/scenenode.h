@@ -143,6 +143,11 @@ public:
     // generates renderable version of held non-instanced geometry in specified geometry bank
     void
         create_geometry( gfx::geometrybank_handle const &Bank );
+    // whether the shapes go to the renderer in the compact layout (gfx.geometry.compact, a renderer which keeps it): in banks of their
+    // own then, as a bank is drawn in the compact layout only when all its chunks are of it
+    static
+    bool
+        CompactGeometry();
     // calculates shape's bounding radius
     void
 	    compute_radius();

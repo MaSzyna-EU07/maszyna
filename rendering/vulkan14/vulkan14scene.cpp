@@ -1359,6 +1359,11 @@ gfx::geometry_handle vulkan14_renderer::Insert_Compact(gfx::index_array &Indices
 	return m_geometry.create_chunk_compact(Indices, Positions, Attributes, Userdata, Geometry, Type);
 }
 
+bool vulkan14_renderer::Keeps_Compact() const
+{
+	return vk14::compact_layout_usable();
+}
+
 std::vector<std::string> vulkan14_renderer::Memory_Lines()
 {
 	return gfx::memory_report(m_context ? m_context->textures.get() : nullptr, m_geometry);
