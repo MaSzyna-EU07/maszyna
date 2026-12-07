@@ -369,6 +369,9 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	Entry.set("orders", join(std::span{OrderList}.first(static_cast<std::size_t>(std::clamp(OrderTop, 0, maxorders)))));
 	// the timetable
 	Entry.set("train", TrainParams.TrainName);
+	// a timetable given as text (TController::PutTimetableText()) has no file to be read again from
+	if (false == TrainParams.sourceText.empty())
+		Entry.set("tttext", TrainParams.sourceText);
 	Entry.set("station", TrainParams.StationIndex);
 	Entry.set("stationstart", TrainParams.StationStart);
 	Entry.set("nextstation", TrainParams.NextStationName);
@@ -504,8 +507,15 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	using members = snapshot_members;
 	auto converted{members::take(*this)};
 	load_visit const load{Entry};
-	// the timetable: the scenery gave the train the one it started with, which another may have replaced since
-	if (auto const train{Entry.text("train", TrainParams.TrainName)}; train != TrainParams.TrainName)
+	// the timetable: the scenery gave the train the one it started with, which another may have replaced since. one given
+	// as text comes back from its text, which the entry holds
+	if (auto const *text{Entry.find("tttext")}; text != nullptr)
+	{
+		TrainParams = TTrainParameters("");
+		if (TrainParams.LoadTTtext(*text, 0) != 0)
+			ErrorLog(std::format("snapshot: the timetable text of {} can't be read", OwnerName()));
+	}
+	else if (auto const train{Entry.text("train", TrainParams.TrainName)}; train != TrainParams.TrainName)
 	{
 		TrainParams = TTrainParameters(train);
 		if (train != "none" && false == TrainParams.LoadTTfile(Global.asCurrentSceneryPath, 0, Entry.value("ttvmax", 0.0)))

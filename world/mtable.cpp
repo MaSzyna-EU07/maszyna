@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/stationnames.h"
 
+#include <sstream>
+
 double TTrainParameters::CheckTrainLatency() const
 {
     if (LastStationLatency > 1.0 || LastStationLatency < 0)
@@ -265,6 +267,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     Relation2 = "";
     RelationLabel1 = "";
     RelationLabel2 = "";
+    sourceText.clear();
     for (auto &tableline : TimeTable)
     {
         tableline = TMTableLine();
@@ -288,6 +291,30 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
 }
 
 namespace {
+
+// the timetable read from Input into the train. returns the conversion error, 0 when there is none
+int readTimetable(TTrainParameters &train, std::istream &input)
+{
+    timetable_data data;
+    data.TrainName = train.TrainName;
+    auto const conversionError{read_timetable(input, data)};
+    train.TrainName = data.TrainName;
+    train.TrainCategory = data.TrainCategory;
+    train.TrainLabel = data.TrainLabel;
+    train.Relation1 = data.Relation1;
+    train.Relation2 = data.Relation2;
+    train.RelationLabel1 = data.RelationLabel1;
+    train.RelationLabel2 = data.RelationLabel2;
+    train.BrakeRatio = data.BrakeRatio;
+    train.LocSeries = data.LocSeries;
+    train.LocLoad = data.LocLoad;
+    train.StationCount = data.StationCount;
+    for (auto i = 0; i <= MaxTTableSize; ++i)
+    {
+        static_cast<TMTableEntry &>(train.TimeTable[i]) = data.TimeTable[i];
+    }
+    return conversionError;
+}
 
 // the timetable of the train read from its file next to the scenery, or the speed which a number in place of the name
 // of the timetable gives. returns the conversion error, 0 when there is none
@@ -327,24 +354,8 @@ int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vm
     }
     else
     { /*analiza rozkładu jazdy*/
-        timetable_data data;
-        data.TrainName = train.TrainName;
-        conversionerror = read_timetable( fin, data );
+        conversionerror = readTimetable( train, fin );
         fin.close();
-        train.TrainName = data.TrainName;
-        train.TrainCategory = data.TrainCategory;
-        train.TrainLabel = data.TrainLabel;
-        train.Relation1 = data.Relation1;
-        train.Relation2 = data.Relation2;
-        train.RelationLabel1 = data.RelationLabel1;
-        train.RelationLabel2 = data.RelationLabel2;
-        train.BrakeRatio = data.BrakeRatio;
-        train.LocSeries = data.LocSeries;
-        train.LocLoad = data.LocLoad;
-        train.StationCount = data.StationCount;
-        for( auto i = 0; i <= MaxTTableSize; ++i ) {
-            static_cast<TMTableEntry &>( train.TimeTable[ i ] ) = data.TimeTable[ i ];
-        }
     }
     return conversionerror;
 }
@@ -363,6 +374,21 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     {
         conversionerror = loadTimetable( *this, scnpath, vmax );
     }
+    sourceText.clear();
+    return finishLoading( conversionerror, iPlus );
+}
+
+int TTrainParameters::LoadTTtext(std::string_view const Text, int const iPlus)
+{
+    std::istringstream input{std::string{Text}};
+    auto const conversionError{readTimetable(*this, input)};
+    sourceText = Text;
+    finishLoading(conversionError, iPlus);
+    return conversionError;
+}
+
+bool TTrainParameters::finishLoading(int const conversionerror, int const iPlus)
+{
     // jeśli nazwa pierwszego zgodna z relacją (bez względu na wielkość liter)
     if (conversionerror == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
     { // to mamy zatrzymanie na pierwszym, a nie przelot

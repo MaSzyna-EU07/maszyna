@@ -271,6 +271,12 @@ and works with memcells, tracks and vehicles through the table `eu07.events` (`e
   functions give for a missing object, is taken as no object, as before. An event run without a vehicle gives its
   handler `nil` for the vehicle.
 
+`eu07.events.dynobj_settimetable(vehicle, text[, speed[, shift]])` gives the driver of a vehicle a timetable read from
+`text`, in the format of the timetable files, as the command `Timetable` sent with `dynobj_putvalues` gives one from a
+file next to the scenery; `speed` and `shift` are the two values of that command. It returns `true`, or `nil` and the
+reason (no vehicle, a vehicle without a driver, a text which can't be read). A snapshot keeps the text of such a
+timetable, so it comes back without a file.
+
 Instead of `io`, a scenery script reads and writes files through `eu07`, as the Lua screens read theirs:
 
 | function                         | meaning                                                                                  |
