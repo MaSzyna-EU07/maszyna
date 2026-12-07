@@ -128,7 +128,7 @@ std::string store_package(file_contents const &Contents, std::vector<stored_pack
 			return "a package block couldn't be packed";
 		stored.entry.raw_size = static_cast<std::uint32_t>(block.data.size());
 		stored.entry.stored_size = static_cast<std::uint32_t>(stored.bytes.size());
-		stored.entry.crc = crc32(stored.bytes.data(), stored.bytes.size());
+		stored.entry.crc = crc32(stored.bytes);
 		Blocks.push_back(std::move(stored));
 	}
 	return {};
@@ -136,7 +136,7 @@ std::string store_package(file_contents const &Contents, std::vector<stored_pack
 
 // unpacks stored bytes checked by their CRC
 std::string unpack(std::vector<std::byte> const &Stored, std::uint32_t const Crc, std::vector<std::byte> &Raw) {
-	if (crc32(Stored.data(), Stored.size()) != Crc)
+	if (crc32(Stored) != Crc)
 		return "the CRC of a block doesn't match";
 	if (!Raw.empty()) {
 		auto const size{ZSTD_decompress(Raw.data(), Raw.size(), Stored.data(), Stored.size())};
@@ -170,7 +170,7 @@ std::string store_blocks(file_contents const &Contents, std::vector<stored_block
 				return "a tile block couldn't be packed";
 			block.entry.raw_size = static_cast<std::uint32_t>(raw.size());
 			block.entry.stored_size = static_cast<std::uint32_t>(block.bytes.size());
-			block.entry.crc = crc32(block.bytes.data(), block.bytes.size());
+			block.entry.crc = crc32(block.bytes);
 		}
 		Blocks.push_back(std::move(block));
 	}
@@ -251,9 +251,9 @@ std::string split_chunks(std::vector<std::byte> const &Raw, std::vector<chunk> &
 
 } // namespace
 
-std::uint32_t crc32(std::byte const *Data, std::size_t const Size) {
+std::uint32_t crc32(std::span<std::byte const> const Data) {
 	std::uint32_t crc{0xFFFF'FFFFu};
-	for (std::size_t k = 0; k < Size; ++k)
+	for (std::size_t k = 0; k < Data.size(); ++k)
 		crc = crc_lookup[(crc ^ static_cast<std::uint32_t>(Data[k])) & 0xFFu] ^ (crc >> 8);
 	return crc ^ 0xFFFF'FFFFu;
 }

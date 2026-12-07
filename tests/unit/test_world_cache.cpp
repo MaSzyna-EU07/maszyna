@@ -62,8 +62,8 @@ TEST_SUITE("world cache") {
 
 TEST_CASE("the CRC-32 is zlib's") {
 	auto const text{bytes_of("123456789")};
-	CHECK(crc32(text.data(), text.size()) == 0xCBF4'3926u);
-	CHECK(crc32(nullptr, 0) == 0u);
+	CHECK(crc32(text) == 0xCBF4'3926u);
+	CHECK(crc32(std::span<std::byte const>{}) == 0u);
 }
 
 TEST_CASE("a cache file is written and read back: header, names, directory and blocks") {
