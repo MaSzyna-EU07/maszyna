@@ -266,9 +266,9 @@ struct cantilever_placement {
     std::string role;
     std::string part;
     std::string model;                  // ścieżka modelu względem katalogu modeli symulatora, gdy część leży poza katalogiem części (słup)
-    double position[ 3 ] { 0.0, 0.0, 0.0 };
-    double rotation[ 9 ] { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
-    double scale[ 3 ] { 1.0, 1.0, 1.0 };
+    std::array<double, 3> position { 0.0, 0.0, 0.0 };
+    std::array<double, 9> rotation { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
+    std::array<double, 3> scale { 1.0, 1.0, 1.0 };
 };
 
 struct cantilever_result {

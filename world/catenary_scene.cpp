@@ -666,7 +666,7 @@ assemble_gantry( scene_gantry &Gantry ) {
         placement.position[ 2 ] = Z;
         // słup: X modelu (szerokość) wzdłuż dźwigara, jak dźwigar
         std::array<double, 9> const turned { 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 };
-        std::ranges::copy( turned, placement.rotation );
+        std::ranges::copy( turned, placement.rotation.begin() );
         placements.push_back( placement );
     };
     // bramka wieloprzęsłowa: wspólny słup stawia tylko jedno przęsło; dźwigary z obu stron może mieć tylko słup przelotowy
@@ -697,7 +697,7 @@ assemble_gantry( scene_gantry &Gantry ) {
         auto const c { std::cos( pitch ) };
         auto const s { std::sin( pitch ) };
         std::array<double, 9> const turned { 0.0, -1.0, 0.0, c, 0.0, -s, s, 0.0, c };
-        std::ranges::copy( turned, beamplacement.rotation );
+        std::ranges::copy( turned, beamplacement.rotation.begin() );
     }
     auto const skin { data.skin.empty() ? std::string( "none" ) : data.skin };
     std::size_t count { 0 };
@@ -930,7 +930,7 @@ assemble_anchor( scene_anchor &Anchor ) {
     auto const heading { std::atan2( dz, -dx ) };
     auto const toscene = [ & ]( double const *Point ) {
         catenary::cantilever_placement placement;
-        std::copy( Point, Point + 3, placement.position );
+        std::copy( Point, Point + 3, placement.position.begin() );
         auto const part { catenary::cantilever_to_scene( placement, heading ) };
         return glm::dvec3 { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
     };
@@ -962,8 +962,8 @@ assemble_anchor( scene_anchor &Anchor ) {
             if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { break; }
             std::array<double, 3> rope;
             rope_of( Suspensions[ index ].data, rope.data() );
-            todevice( Suspensions[ index ].data.at, input.contact_target );
-            todevice( rope.data(), input.messenger_target );
+            todevice( Suspensions[ index ].data.at, input.contact_target.data() );
+            todevice( rope.data(), input.messenger_target.data() );
             input.aimed = true;
             break;
         }
@@ -1005,7 +1005,7 @@ assemble_anchor( scene_anchor &Anchor ) {
         Anchor.rope.reserve( tube.size() );
         for( std::size_t k = 0; k < tube.size(); ++k ) {
             auto const &item { tube[ mirrored ? ( k - k % 3 ) + ( 2 - k % 3 ) : k ] };
-            auto const at { toscene( item.position ) };
+            auto const at { toscene( item.position.data() ) };
             catenary::solid_vertex vertex;
             vertex.position = catenary::vec3 { at.x, at.y, at.z };
             vertex.normal = catenary::vec3 {
@@ -1018,7 +1018,7 @@ assemble_anchor( scene_anchor &Anchor ) {
     Anchor.temperature = Global.AirTemperature;
 
     {
-        auto const messenger { toscene( result.messenger_end ) };
+        auto const messenger { toscene( result.messenger_end.data() ) };
         std::array<double, 3> contact { 0.0, 0.0, 0.0 };
         for( auto const &end : result.contact_ends ) {
             std::array<double, 3> point { end[ 0 ], end[ 1 ], end[ 2 ] };
@@ -1035,7 +1035,7 @@ assemble_anchor( scene_anchor &Anchor ) {
         auto const second { result.messenger2_end[ 0 ] != 0.0 || result.messenger2_end[ 1 ] != 0.0 || result.messenger2_end[ 2 ] != 0.0 };
         Anchor.has_messenger2 = second && input.messengers >= 2;
         if( Anchor.has_messenger2 ) {
-            auto const at { toscene( result.messenger2_end ) };
+            auto const at { toscene( result.messenger2_end.data() ) };
             Anchor.messenger2[ 0 ] = at.x;
             Anchor.messenger2[ 1 ] = at.y;
             Anchor.messenger2[ 2 ] = at.z;
@@ -1090,16 +1090,16 @@ assemble_anchor( scene_anchor &Anchor ) {
             auto const c { std::cos( angle ) };
             auto const s { std::sin( angle ) };
             std::array<double, 9> const turned { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-            std::ranges::copy( turned, placement.rotation );
+            std::ranges::copy( turned, placement.rotation.begin() );
         }
         place( pole->model, placement, poleheading, axis );
         if( false == pole->foundation.empty() ) { place( pole->foundation, placement, poleheading, axis ); }
     }
     for( auto const &item : result.parts ) {
         catenary::cantilever_placement placement;
-        std::ranges::copy( item.position, placement.position );
-        std::ranges::copy( item.rotation, placement.rotation );
-        std::ranges::copy( item.scale, placement.scale );
+        std::ranges::copy( item.position, placement.position.begin() );
+        std::ranges::copy( item.rotation, placement.rotation.begin() );
+        std::ranges::copy( item.scale, placement.scale.begin() );
         auto const *part { catalog->part( item.part ) };
         auto const model { catalog->models() + ( part != nullptr && false == part->model.empty() ? part->model : item.part ) };
         place( model, placement, heading, origin );
@@ -1463,7 +1463,7 @@ assemble_middle( scene_chain &Chain ) {
                 // przesunięcie o tyle samo w stronę konstrukcji (oś Y wysięgnika w scenerii)
                 std::array<double, 3> const unit { 0.0, 1.0, 0.0 };
                 catenary::cantilever_placement axis;
-                std::ranges::copy( unit, axis.position );
+                std::ranges::copy( unit, axis.position.begin() );
                 auto const toward { catenary::cantilever_to_scene( axis, own.saddle_heading ) };
                 collar = middlerope + glm::dvec3 { toward.offset[ 0 ], toward.offset[ 1 ], toward.offset[ 2 ] } * beside;
             }
@@ -1550,7 +1550,7 @@ assemble_middle( scene_chain &Chain ) {
                 auto const heading { std::atan2( way.y, -way.x ) };
                 auto const toscene = [ & ]( double const *Point ) {
                     catenary::cantilever_placement placement;
-                    std::copy( Point, Point + 3, placement.position );
+                    std::copy( Point, Point + 3, placement.position.begin() );
                     auto const part { catenary::cantilever_to_scene( placement, heading ) };
                     return glm::dvec3 { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
                 };
@@ -1577,19 +1577,19 @@ assemble_middle( scene_chain &Chain ) {
                 input.depth = [ pole ]( double const Height ) { return pole->width > 0.0 ? pole->width : pole->depth( Height ); };
                 input.structure_angle = std::atan2( glm::dot( glm::dvec3 { structure.x, 0.0, structure.y }, axes[ 1 ] ), glm::dot( glm::dvec3 { structure.x, 0.0, structure.y }, axes[ 0 ] ) );
                 input.aimed = true;
-                todevice( clamp, input.messenger_target );
-                todevice( vec( wires[ neighbour ] ), input.contact_target );
+                todevice( clamp, input.messenger_target.data() );
+                todevice( vec( wires[ neighbour ] ), input.contact_target.data() );
                 input.rope_height = data.middle_heights[ side ] > 0.0 ? data.middle_heights[ side ] : ropes[ neighbour ][ 1 ] - axis.y;
                 input.height = wires[ neighbour ][ 1 ] - axis.y;
                 catenary::tensioner_result result;
                 if( catenary::solve_tensioner( *devices, *device, input, result ) ) {
-                    ropeend = toscene( result.messenger_end );
+                    ropeend = toscene( result.messenger_end.data() );
                     auto const skin { std::string( "none" ) };
                     for( auto const &item : result.parts ) {
                         catenary::cantilever_placement placement;
-                        std::ranges::copy( item.position, placement.position );
-                        std::ranges::copy( item.rotation, placement.rotation );
-                        std::ranges::copy( item.scale, placement.scale );
+                        std::ranges::copy( item.position, placement.position.begin() );
+                        std::ranges::copy( item.rotation, placement.rotation.begin() );
+                        std::ranges::copy( item.scale, placement.scale.begin() );
                         auto const *part { catalog->part( item.part ) };
                         auto const model { catalog->models() + ( part != nullptr && false == part->model.empty() ? part->model : item.part ) };
                         auto const scened { catenary::cantilever_to_scene( placement, heading ) };

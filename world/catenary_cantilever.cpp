@@ -2534,7 +2534,7 @@ private:
                 auto const c { std::cos( angle ) };
                 auto const s { std::sin( angle ) };
                 std::array const turned { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-                std::ranges::copy( turned, poleParts.back().rotation );
+                std::ranges::copy( turned, poleParts.back().rotation.begin() );
             }
             // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
             if( false == pole.foundation.empty() ) { add( "foundation", pole.name + "_foundation", pole.foundation, distance, railHead, poleX ); }
