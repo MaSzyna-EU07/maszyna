@@ -372,8 +372,11 @@ class submodel_reader
 		{
 			return std::nullopt;
 		}
+		// each counted item takes a token at least: a count over those the file has left is a fault of the file, and may be a number
+		// too big to be cast
 		auto const count{number_of(m_tokens[m_at + 1].text)};
-		if ((false == count.has_value()) || (*count < 0.f))
+		auto const left{static_cast<float>(m_tokens.size() - m_at - 2)};
+		if ((false == count.has_value()) || (false == ((*count >= 0.f) && (*count <= left))))
 		{
 			return std::nullopt;
 		}

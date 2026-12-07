@@ -201,8 +201,8 @@ class TTrain {
     // defines
     int CabIndex() const { return iCabn; }
     std::array<bool, 3> DefinedCabs() const;
-    // the cab of the index taken as the change of the cab of the player takes it, its model loaded; false when the .mmd defines none
-    // there or it doesn't load
+    // the model and the controls of the cab of the index loaded to be looked at, while the vehicle stays occupied, driven and set as
+    // it was; false when the .mmd defines no such cab or it doesn't load, the cab loaded before staying then
     bool TakeCab( int Index );
     // the parts of the cab model its lamps show when lit, the lights of the desk, the instruments and the timetable too (the editor
     // hangs light sources on them)

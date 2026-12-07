@@ -61,6 +61,7 @@ extern char **environ;
 #include "model/Model3d.h"
 #include "model/MdlMngr.h"
 #include "model/defaultskin.h"
+#include "model/t3dedit.h"
 #include "world/Track.h"
 #include "utilities/Float3d.h"
 #include "scene/scene.h"
@@ -5971,7 +5972,10 @@ void editor_mode::aim_cab_camera()
 	// as the camera of the driver: at its place in the vehicle, looking ahead of the cab taken, upright with the vehicle
 	// (driver_mode::CabView)
 	auto const *vehicle{Camera.m_owner};
-	auto const side{vehicle->OccupiedCab() < 0 ? -1.0 : 1.0};
+	// the cab shown, which may be another than the one the vehicle is occupied from (takeCab())
+	auto const *train{simulation::Trains.find(vehicle->name())};
+	auto const rear{(train != nullptr) ? (train->CabIndex() == 2) : (vehicle->OccupiedCab() < 0)};
+	auto const side{rear ? -1.0 : 1.0};
 	Camera.Pos = vehicle->GetWorldPosition(Camera.m_owneroffset);
 	Camera.LookAt = Camera.Pos + vehicle->VectorFront() * 5.0 * side;
 	Camera.vUp = vehicle->VectorUp();
@@ -6024,7 +6028,9 @@ std::string skin_to_put(std::string const &File)
 	auto const folder{std::filesystem::path{File}.parent_path()};
 	for (std::filesystem::directory_iterator entry{std::filesystem::path{paths::textures} / folder, error}, end; (false == static_cast<bool>(error)) && (entry != end); entry.increment(error))
 	{
-		textures.push_back(entry->path().filename().string());
+		// a name in a line of the scenery ends at a space: a texture with one couldn't be written there
+		if (auto name{entry->path().filename().string()}; t3d_edit::Writable(name))
+			textures.push_back(std::move(name));
 	}
 	auto skin{default_skin::Guess(File, textures)};
 	return skin.empty() ? std::string{"none"} : skin;
@@ -8029,7 +8035,7 @@ void editor_mode::exit()
     display_cab(nullptr);
     m_cabview = false;
     // a cab the editor took in a vehicle nobody drove is free again, as the starts and the tests of the vehicle go by it
-    // the cabs changed in the editor are as they were
+    // the cabs shown in the editor are the ones the vehicles are occupied from again
     for (auto const &[name, index] : cabsBefore)
     {
         if (auto *train{simulation::Trains.find(name)}; train != nullptr)

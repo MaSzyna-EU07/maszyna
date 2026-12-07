@@ -258,6 +258,18 @@ TEST_CASE("t3d edit: a mesh whose vertices run short has no positions to move") 
 	CHECK(t3d_edit::PositionEdits(document.submodels[0], glm::vec3{1.f, 0.f, 0.f}).empty());
 }
 
+TEST_CASE("t3d edit: a count over what the file holds gives no geometry, and no memory is taken for it") {
+	for (std::string const count : {"1e12", "1e30", "nan"}) {
+		CAPTURE(count);
+		auto text{door};
+		text.replace(text.find("NumVerts: 6"), 11, "NumVerts: " + count);
+		auto const document{parsed(text)};
+		REQUIRE(false == document.submodels.empty());
+		CHECK_FALSE(document.submodels[0].geometry);
+		CHECK(document.submodels[0].points.empty());
+	}
+}
+
 TEST_CASE("t3d edit: the look of a mesh and of a light is found") {
 	auto const document{parsed(lamp)};
 	auto const &mesh{document.submodels[0]};

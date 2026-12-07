@@ -649,15 +649,7 @@ bool TTrain::TakeCab(int const Index)
 	{
 		return true;
 	}
-	if ((false == cab_definitions::MoveOccupied(*occupied, Index)) || (false == InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd")))
-	{
-		return false;
-	}
-	if (DynamicObject->Mechanik != nullptr)
-	{
-		DynamicObject->Mechanik->DirectionChange();
-	}
-	return true;
+	return InitializeCab(cab_definitions::CabNumber(Index), occupied->TypeName + ".mmd");
 }
 
 bool TTrain::CabChange(int iDirection)
