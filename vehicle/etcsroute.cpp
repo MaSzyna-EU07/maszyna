@@ -187,14 +187,6 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	return message;
 }
 
-std::optional<double> OwnSignal(RouteFacts const &Facts)
-{
-	auto const own{std::ranges::find(Facts.events, RouteEvent::Kind::signal, &RouteEvent::kind)};
-	if (own == Facts.events.end() || own->at >= kSignalNear)
-		return std::nullopt;
-	return own->at;
-}
-
 std::optional<double> OwnSignalAtStop(RouteFacts const &Facts)
 {
 	auto const own{std::ranges::find(Facts.events, RouteEvent::Kind::signal, &RouteEvent::kind)};

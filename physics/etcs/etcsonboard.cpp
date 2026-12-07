@@ -314,7 +314,10 @@ void EtcsOnboard::transitions(AtpInputs const &Inputs, double const dt)
 			unsay("override_active");
 		}
 	}
-	if (supervisesAuthority() && hasAuthority && false == overrideActive && odometer > authority.endOfAuthority + kTripTolerance)
+	// in level 1 the train trips once its antenna is past the end, so it reads the group at the signal before (3.13.10.2.7); in
+	// level 2 once its head is (3.13.10.2.6)
+	auto const passing{level == EtcsLevel::level1 ? odometer - config.antenna : odometer};
+	if (supervisesAuthority() && hasAuthority && false == overrideActive && passing > authority.endOfAuthority + kTripTolerance)
 		trip("trip_end_of_authority");
 	passCrossings();
 	auto const pastCrossing = [this](Crossing const &Stored) { return false == Stored.passing && odometer > Stored.crossing.start + kTripTolerance; };

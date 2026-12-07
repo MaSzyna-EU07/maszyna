@@ -190,6 +190,21 @@ TEST_CASE("etcs: the post trip lets the train neither back past D_NVPOTRP, 0 m o
 	CHECK_FALSE(says(unit, "trip_end_of_authority"));
 }
 
+TEST_CASE("etcs: in level 1 the train trips once its antenna, not its head, is past the end of the authority (3.13.10.2.7)") {
+	auto unit{onboard()};
+	unit.config.antenna = 9.0;
+	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
+	Run run{unit};
+	run(1.0, 0.0);
+	REQUIRE(unit.Read(balise(100.0, 60.0)));
+	// at 10 km/h, below the release speed: the head 105 m on, 5 m past the end, the antenna 4 m before it
+	run(37.8, 10.0);
+	CHECK(unit.Mode() != physics::EtcsMode::trip);
+	// the antenna past the end by more than the tolerance
+	run(5.0, 10.0);
+	CHECK(unit.Mode() == physics::EtcsMode::trip);
+}
+
 TEST_CASE("etcs: a movement back in full supervision over D_NVROLL: the emergency brake till acknowledged (3.14.3)") {
 	auto unit{onboard()};
 	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
@@ -665,13 +680,4 @@ TEST_CASE("etcs: the signal of a balise group at stop, which the editor marks, i
 	CHECK_FALSE(OwnSignalAtStop(route({{3.5, Kind::signal, -1.0, -1.0}})).has_value());
 	CHECK_FALSE(OwnSignalAtStop(route({{3.5, Kind::signal, 0.0, 20.0}})).has_value());
 	CHECK_FALSE(OwnSignalAtStop(route({{150.0, Kind::signal, 0.0, 0.0}})).has_value());
-}
-
-TEST_CASE("etcs: the own signal of a balise group, which the editor checks the group stands far enough before, shows anything") {
-	using etcstrackside::OwnSignal;
-	auto const proceed{OwnSignal(route({{1.5, Kind::signal, -1.0, -1.0}, {900.0, Kind::signal, 0.0, 0.0}}))};
-	REQUIRE(proceed.has_value());
-	CHECK(*proceed == doctest::Approx(1.5));
-	CHECK(OwnSignal(route({{3.5, Kind::signal, 0.0, 0.0}})).has_value());
-	CHECK_FALSE(OwnSignal(route({{150.0, Kind::signal, -1.0, -1.0}})).has_value());
 }

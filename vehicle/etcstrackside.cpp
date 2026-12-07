@@ -460,33 +460,15 @@ std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, 
 	return std::nullopt;
 }
 
-namespace
-{
-
-// the route a balise group at the place looks at for its own signal
-RouteFacts groupRoute(RoutePlace const &Place)
-{
-	RouteRequest request;
-	request.place = Place;
-	request.reach = kSignalNear;
-	request.group = true;
-	return walkRoute(request);
-}
-
-} // namespace
-
 std::optional<double> GroupSignalAtStop(RoutePlace const &Place)
 {
 	if (Place.track == nullptr)
 		return std::nullopt;
-	return OwnSignalAtStop(groupRoute(Place));
-}
-
-std::optional<double> GroupSignal(RoutePlace const &Place)
-{
-	if (Place.track == nullptr)
-		return std::nullopt;
-	return OwnSignal(groupRoute(Place));
+	RouteRequest request;
+	request.place = Place;
+	request.reach = kSignalNear;
+	request.group = true;
+	return OwnSignalAtStop(walkRoute(request));
 }
 
 RouteNearest NearestOnRoute(RoutePlace const &At, glm::dvec3 const &Point, double const Reach)

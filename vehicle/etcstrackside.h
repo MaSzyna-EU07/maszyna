@@ -57,8 +57,6 @@ std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, 
 // [m] ahead of the place, the signal of a balise group there while it shows stop: the group then gives no authority but "stop if
 // in staff responsible" (OwnSignalAtStop()); none otherwise
 std::optional<double> GroupSignalAtStop(RoutePlace const &Place);
-// [m] ahead of the place, the signal of a balise group there (OwnSignal()), whatever it shows; none if there's none so near
-std::optional<double> GroupSignal(RoutePlace const &Place);
 
 // the place of the route nearest to a point beside the tracks
 struct RouteNearest

@@ -166,10 +166,6 @@ double brakingDistance(double const Speed)
 
 double constexpr kOverlapFast{100.0}; // [m] the overlap of a route entered faster than 60 km/h, Ie-4 § 13
 double constexpr kInfillLeast{600.0}; // [m] an infill group tells of its signal from so far before it at least, Ie-4 § 59
-// [m] a group at its signal stands so far before it at least: the antenna of a train, at the magnet of the SHP (half the length of
-// the vehicle less 0.5 m from its head unless its .fiz says otherwise), reads it before the head is past the end of the authority
-// at the signal by the tolerance of the trip, for a vehicle 20 m long
-double constexpr kGroupBeforeSignal{9.0};
 
 void problemsOfContent(EtcsBaliseContent const &Content, std::string const &Variant, double const Route, std::vector<AtpProblem> &Problems)
 {
@@ -365,11 +361,7 @@ void AtpTool::plkProblems(TrackPoint const &Point, TrackPointDefinition const &D
 		else if (restriction.start < braking)
 			Problems.emplace_back(false, format(STR_C("The restriction %.0f km/h starts %.0f m ahead, within the braking distance of %.0f m: the group of Ie-30 § 6 is to be that far before it at least"), restriction.speed, restriction.start, braking));
 	}
-	if (false == Content.authority)
-		return;
-	if (auto const own{etcstrackside::GroupSignal(placeOf(Point, Definition))}; own.has_value() && *own < kGroupBeforeSignal)
-		Problems.emplace_back(false, format(STR_C("The group stands %.1f m before its signal: a train reads it with its antenna, up to about 10 m behind its head, so the head passes the end of the authority at the signal first and the train trips. Place it 10 m before the signal"), *own));
-	if (Definition.signal.empty())
+	if (false == Content.authority || Definition.signal.empty())
 		return;
 	auto const *signal{signalNamed(Definition.signal)};
 	auto const distance{signal != nullptr ? distanceToSignal(Point, *signal) : std::nullopt};

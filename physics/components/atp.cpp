@@ -82,6 +82,7 @@ void Atp::Configure()
 	etcs.config.nationalSystem = config.shp;
 	etcs.config.tractionCutOff = config.tractionCutOff;
 	etcs.config.trainInterface = config.etcsTrainInterface;
+	etcs.config.antenna = config.antennaLocation;
 	if (config.maxSpeed > 0.0)
 		etcs.config.maxSpeed = config.maxSpeed;
 }

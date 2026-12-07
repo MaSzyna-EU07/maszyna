@@ -166,6 +166,7 @@ class EtcsOnboard final : public AtpUnit
 		double tractionCutOff{1.0}; // [s] of the vehicle
 		double maxSpeed{160.0}; // [km/h] of the vehicle, offered at the train data
 		bool trainInterface{false}; // the vehicle lowers the pantographs over a powerless section by itself
+		double antenna{0.0}; // [m] the Eurobalise antenna behind the head of the train
 	};
 	Config config;
 
