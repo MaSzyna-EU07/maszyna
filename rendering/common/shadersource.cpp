@@ -359,7 +359,12 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 	Text = std::move(result);
 }
 
-std::mutex manifest_mutex;
+// guards the manifests read
+std::mutex &manifestMutex()
+{
+	static std::mutex guard;
+	return guard;
+}
 
 // the manifest of the binaries of a directory: binary -> (source file, hash)
 struct manifest_data
@@ -627,7 +632,7 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 		return {};
 	}
 	// the sources the binary was compiled from, as the manifest has them: a binary older than its sources isn't taken
-	std::scoped_lock lock(manifest_mutex);
+	std::scoped_lock lock(manifestMutex());
 	auto const &manifest{manifest_of(directory)};
 	auto const entry{manifest.entries.find(name)};
 	if ((entry == manifest.entries.end()) && Source.has_source)
