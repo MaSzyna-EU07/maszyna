@@ -606,7 +606,7 @@ int option_value_count(std::string_view const Option)
 	if (Option == "--snapshot-at")
 		return 2;
 	if (Option == "-s" || Option == "-v" || Option == "-seed" || Option == "-ini" || Option == "--test-timeout" || Option == "--test-wall-timeout" ||
-	    Option == "--load-snapshot")
+	    Option == "--load-snapshot" || Option == "--build-caches")
 		return 1;
 	return 0;
 }

@@ -128,6 +128,8 @@ struct global_settings {
         bool road_traffic{ false };
         // the road vehicles of the scenery and of its spawn points are left out
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
+        // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
+        bool build_caches{ false };
     };
     test_settings test;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap

@@ -105,6 +105,13 @@ bool scenarioloader_mode::update() {
 		Application.push_mode(eu07_application::mode::launcher);
 		return true;
 	}
+	if (Global.test.build_caches) {
+		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
+		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures)};
+		state.reset();
+		simulation::test().finish(verdict.result, verdict.reason);
+		return true;
+	}
 	// the loading state holds the scenario file open, which on some systems keeps the file from being replaced
 	// when the scenery is saved in the editor. it'd also get in the way of another load
 	state.reset();

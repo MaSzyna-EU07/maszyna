@@ -40,6 +40,19 @@ std::optional<double> option_seconds(std::span<char const *const> const Argument
 	return simulation::parse_seconds(Arguments[Index]);
 }
 
+// the texts one after another, Separator between them
+std::string joined(std::span<std::string const> const Texts, std::string_view const Separator)
+{
+	std::string result;
+	for (auto const &text : Texts)
+	{
+		if (false == result.empty())
+			result += Separator;
+		result += text;
+	}
+	return result;
+}
+
 } // namespace
 
 namespace simulation {
@@ -98,6 +111,15 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 			else
 				result.wall_timeout = seconds;
 		}
+		else if (option == "--build-caches")
+		{
+			// a run of the test mode: no window, nothing drawn, and the exit code says how it went
+			result.enabled = true;
+			if (i + 1 < Arguments.size())
+				result.build_caches = Arguments[++i];
+			if (result.build_caches.empty() && result.error.empty())
+				result.error = "--build-caches needs a scenario file";
+		}
 		else
 		{
 			// the values of the other options, see eu07_application::init_settings()
@@ -107,6 +129,9 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 	// a game started without the test mode loads the assets, it can't do without them
 	if (result.no_assets && false == result.enabled && result.error.empty())
 		result.error = "--test-no-assets needs --test";
+	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
+	if (result.no_assets && false == result.build_caches.empty() && result.error.empty())
+		result.error = "--build-caches loads the assets, it can't go with --test-no-assets";
 	return result;
 }
 
@@ -189,6 +214,15 @@ std::string verdict_reason(test_verdict const &Verdict, test_progress const &Pro
 		return Verdict.reason;
 	return std::format("{} [derailed: {}{}]", Verdict.reason, Progress.firstderailment,
 	                   Progress.derailments > 1 ? std::format(", and {} more", Progress.derailments - 1) : std::string());
+}
+
+test_verdict cache_build_verdict(std::span<std::string const> const Written, std::span<std::string const> const Failures)
+{
+	if (false == Failures.empty())
+		return test_verdict{test_result::error, std::format("the caches weren't built: {}", joined(Failures, "; "))};
+	if (Written.empty())
+		return test_verdict{test_result::error, "no cache was written"};
+	return test_verdict{test_result::pass, std::format("caches built: {}", joined(Written, ", "))};
 }
 
 } // namespace simulation

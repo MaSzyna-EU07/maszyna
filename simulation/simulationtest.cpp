@@ -101,6 +101,14 @@ void apply_test_mode_settings()
 #endif
 	Global.iMultiplayer = 0;
 	Global.exec_on_exit.clear();
+	if (Global.test.build_caches)
+	{
+		// the caches are those of world.binary, recorded from the files with the assets: the maps aren't read from their packages
+		// (world.source), and the terrain isn't left out (test.noassets)
+		Global.world_binary = true;
+		Global.world_source = false;
+		Global.test.no_assets = false;
+	}
 	if (Global.test.skip_assets())
 	{
 		// without the assets (test.noassets) there's nothing for the screens of the vehicles to show, nor anybody to see them

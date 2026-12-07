@@ -46,6 +46,9 @@ struct test_command_line {
 	std::optional<double> timeout; // --test-timeout <seconds of simulation time>
 	std::optional<double> wall_timeout; // --test-wall-timeout <seconds of real time>
 	bool no_assets{false}; // --test-no-assets: no models, textures nor sounds (eu07/maszyna#507); with --test only
+	// --build-caches <scenario>: a run of the test mode which loads the scenario only to write the caches of the world format
+	// (docs/world-format-eu07.md, section 10), for the release packages, and ends with what became of them
+	std::string build_caches;
 	std::string error; // what's wrong with them; empty if nothing
 };
 
@@ -117,5 +120,8 @@ std::optional<test_verdict> evaluate_derailment(test_progress &Progress, bool Te
 // the reason the verdict line gives: that of the verdict, and when the test went on after a tested train derailed
 // " [derailed: <the first>]" (", and N more" inside the brackets for more of them) at its end
 std::string verdict_reason(test_verdict const &Verdict, test_progress const &Progress);
+
+// how a run of --build-caches ended: a pass with the files and folders it wrote, an error with what failed, or with nothing written
+test_verdict cache_build_verdict(std::span<std::string const> Written, std::span<std::string const> Failures);
 
 } // namespace simulation

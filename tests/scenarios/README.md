@@ -270,6 +270,29 @@ a driver isn't watched, and neither is a signal the driver never scanned (a trai
 100 km/h 150 m before a signal at stop got past it before its AI first looked ahead; at
 60 km/h it was caught). Outside the test mode the same is written to the log, nothing more.
 
+## Building the caches of the world format
+
+```
+eu07 --build-caches <scenario.scn> [-ini <settings file>] [--test-wall-timeout <seconds>]
+```
+
+builds the caches of the world format of a scenario for the release packages, which carry them while the
+SVN keeps only the sources (docs/world-format-eu07.md, section 10, D3 (a)). It is a run of the test mode,
+with all that the test mode turns off, which loads the scenario from its files with `world.binary` on and
+`world.source` off, whatever the settings say, and writes, next to the scenario in the folder of the sceneries:
+
+- the logic cache, `<scenario>.logic.eu07`, and the files of the segments it shares with other scenarios,
+  `logic/<hash>.tape.eu07`, even when they are current,
+- the packages of the maps of the scenario, `source/<file>.eu07/`, read with `world.source`.
+
+It ends once the scenario is loaded, with no simulation, and its `test: ...` line lists what it wrote: the exit
+code is `pass` (0) when all of it was written, `error` (14) when anything failed or nothing was written. The
+assets are loaded (the terrain is a part of the caches), so it can't go with `--test-no-assets`, and
+`test.noassets` is ignored. It doesn't write the binary terrain file (`.sbt`), which would make the caches
+recorded without it out of date. The caches stand for the settings they were recorded with (`loadtraction`,
+`file.binary.terrain` and whether there is an `.sbt`), so it is run with the `eu07.ini` the package ships.
+One scenario per run, so that a large scenery leaves nothing behind in memory for the next one.
+
 ## Simulation snapshots
 
 A snapshot is a text file with the state of a running simulation: the clock, the weather, the memory cells,

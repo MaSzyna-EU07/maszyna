@@ -407,11 +407,13 @@ current_load_settings( bool const Binaryterrain ) {
 }
 
 // the package of the source of the world format (world/worldsource.h) written as a scenery is recorded into the logic cache
-// (world.binary), asked for by EU07_WORLD_SOURCE=write: a debugging aid until the compiler has an entry of its own
-// (docs/world-format-eu07.md, section 13), not a setting for players. the package is read with world.source in eu07.ini
+// (world.binary), asked for by --build-caches, the entry of the compiler for the release packages (docs/world-format-eu07.md,
+// section 13), or by EU07_WORLD_SOURCE=write, a debugging aid, not a setting for players. the package is read with world.source in
+// eu07.ini
 bool
 world_source_write_asked() {
 
+    if( true == Global.test.build_caches ) { return true; }
     auto const *asked { std::getenv( "EU07_WORLD_SOURCE" ) };
     return asked != nullptr && std::string_view { asked } == "write";
 }
@@ -435,13 +437,14 @@ map_settings( world_logic_cache::load_settings Settings ) {
     return Settings;
 }
 
-// writes the packages of the maps of the scenario recorded on the tape
+// writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state
 void
-write_world_source( deserializer_state const &State, std::string_view const Tape, std::vector<std::string> const &Files ) {
+write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files ) {
 
     world_source::split_result result;
     if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", State.scenariofile, failure ) );
+        State.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
         return;
     }
     std::map<std::string, std::size_t> reasons;
@@ -461,9 +464,11 @@ write_world_source( deserializer_state const &State, std::string_view const Tape
         }
         if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package ) }; false == failure.empty() ) {
             ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
+            State.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", folder, failure ) );
             continue;
         }
         WriteLog( std::format( R"(World source written: "{}", {} runs from {} files)", folder, package.runs.size(), package.files.size() ) );
+        State.cachefiles.emplace_back( folder );
     }
 }
 
@@ -524,7 +529,11 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
-    if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
+    if( true == Global.test.build_caches ) {
+        // the caches are written anew, whatever is there
+        WriteLog( "Logic cache built: the scenery is read from its files and recorded (--build-caches)" );
+    }
+    else if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
         WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({})", cachefile, segments_text( segments ) ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
         state->cachesettings = std::move( settings );
@@ -838,8 +847,15 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
         if( false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
+            state->cachefailures.emplace_back( std::format( "{} couldn't be written: {}", cachefile, error ) );
         }
         else {
+            state->cachefiles.emplace_back( cachefile );
+            for( auto const &part : segments ) {
+                if( part.shared != 0 ) {
+                    state->cachefiles.emplace_back( world_logic_cache::segment_file_name( cache_folder( writtenfile ), part.shared ) );
+                }
+            }
             std::set<std::uint64_t> regions;
             std::size_t packagewide { 0 };
             for( auto const &item : state->statements.statements ) {
@@ -864,7 +880,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	 && false == world_geometry::current_body().curved()
 	 && state->scenariofile != "$.scn"
      // a test run without the assets left the geometry out, the cache made of what it has would be missing it
-     && false == Global.test.skip_assets() ) {
+     && false == Global.test.skip_assets()
+     // the caches built for the packages stand for a load without the file, which would make them out of date once it's there
+     && false == Global.test.build_caches ) {
 		// if we didn't find usable binary version of the scenario files, create them now for future use
 		// as long as the scenario file wasn't rainsted-created base file override.
 		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary

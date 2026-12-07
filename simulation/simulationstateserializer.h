@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <chrono>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace simulation {
 
@@ -38,6 +40,10 @@ struct deserializer_state {
 	bool replaying { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
+	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
+	// of them failed, for --build-caches
+	std::vector<std::string> cachefiles;
+	std::vector<std::string> cachefailures;
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;
