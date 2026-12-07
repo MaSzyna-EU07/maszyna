@@ -581,10 +581,10 @@ enum class fetched
 // the address for the log, with the keys of the services hidden
 std::string loggable(std::string Url)
 {
-	for (char const *const name : {"api-key=", "api_key=", "apikey=", "key=", "token="})
+	for (std::string_view const name : {"api-key=", "api_key=", "apikey=", "key=", "token="})
 		for (std::size_t at{0}; (at = Url.find(name, at)) != std::string::npos;)
 		{
-			at += std::strlen(name);
+			at += name.size();
 			auto const end{Url.find('&', at)};
 			Url.replace(at, (end == std::string::npos ? Url.size() : end) - at, "***");
 		}

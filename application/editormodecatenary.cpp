@@ -7389,7 +7389,9 @@ void catenary_editor::render_catenary_power_ui()
 		for (std::size_t chain = 0; chain < catenary_chain_size(); ++chain)
 		{
 			auto const *data{catenary_chain_get(chain)};
-			auto const marks{data != nullptr ? catenary_chain_insulators(chain) : std::vector<catenary_insulator_mark>{}};
+			if (data == nullptr)
+				continue;
+			auto const marks{catenary_chain_insulators(chain)};
 			for (std::size_t k = 0; k < marks.size(); ++k)
 			{
 				auto const &mark{marks[k]};

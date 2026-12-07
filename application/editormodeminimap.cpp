@@ -421,7 +421,7 @@ void minimap_tool::render_windows()
 {
 	if (false == m_open)
 	{
-		if (m_underlaid)
+		if (m_underlaid && m_underlay != nullptr)
 			m_underlay->release();
 		m_underlaid = false;
 		return;
@@ -449,7 +449,7 @@ void minimap_tool::render_windows()
 	}
 	// what's under the tracks, when there's something to draw there
 	auto const underlaid{m_underlay != nullptr && m_underlay->controls()};
-	if (m_underlaid && false == underlaid)
+	if (m_underlaid && false == underlaid && m_underlay != nullptr)
 		m_underlay->release();
 	m_underlaid = underlaid;
 	auto const line{m_underlaid ? ImGui::GetTextLineHeightWithSpacing() : 0.0f};

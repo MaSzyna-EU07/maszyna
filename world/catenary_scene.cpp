@@ -897,7 +897,7 @@ rope_direction( scene_suspension const &Suspension, glm::dvec2 &Direction ) {
 // część, która zostaje przy obrocie wysięgnika na zawiasach (słup, fundament, mocowania z tyłami, konsole, pręty odciągu)
 bool
 swing_fixed( std::string const &Role ) {
-    auto const ends = [ &Role ]( char const *Tail ) { auto const n { std::strlen( Tail ) }; return Role.size() >= n && Role.compare( Role.size() - n, n, Tail ) == 0; };
+    auto const ends = [ &Role ]( std::string_view const Tail ) { return Role.ends_with( Tail ); };
     // odgromnik siedzi na słupie (Jan 2026-12-06: obracał się z wysięgnikiem od temperatury)
     return Role == "pole" || Role == "foundation" || Role == "arrester" || ends( "_mount" ) || ends( "_back" ) || ends( "_console" ) || ends( "_rod" );
 }
@@ -933,14 +933,13 @@ cord_random( glm::dvec3 const &At, std::uint32_t const Salt ) {
 }
 
 bool
-role_ends( std::string const &Role, char const *Tail ) {
-    auto const length { std::strlen( Tail ) };
-    return Role.size() >= length && Role.compare( Role.size() - length, length, Tail ) == 0;
+role_ends( std::string_view const Role, std::string_view const Tail ) {
+    return Role.ends_with( Tail );
 }
 
 bool
-role_starts( std::string const &Role, char const *Head ) {
-    return Role.compare( 0, std::strlen( Head ), Head ) == 0;
+role_starts( std::string_view const Role, std::string_view const Head ) {
+    return Role.starts_with( Head );
 }
 
 // część, która zostaje na gołym słupie: słup, fundament, mocowania z tyłami, prętami, zawiasami i konsolami (stal przykręcona do słupa)
@@ -12183,7 +12182,8 @@ catenary_scene_frame( glm::dvec3 const &Camera ) {
             break;
         }
         if( next.chain != nullptr ) { temperature_chain_step( *next.chain ); }
-        else { temperature_anchor( *next.anchor ); }
+        else if( next.anchor != nullptr ) { temperature_anchor( *next.anchor ); }
+        else { break; }
         ++done;
         if( std::chrono::duration<double>( std::chrono::steady_clock::now() - start ).count() > kTemperatureBudget ) { break; }
     }

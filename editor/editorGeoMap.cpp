@@ -347,7 +347,8 @@ void editor_map::request(glm::vec2 const &Size)
 	auto const high{m_centre + half};
 	if (foreign)
 	{
-		m_request = std::async(std::launch::async, [low, high, width]() {
+		// the future has to wait for its request when it is let go of, as that of the other map does
+		m_request = std::async(std::launch::async, [low, high, width]() { // NOSONAR(cpp:S8460)
 			image result;
 			result.low = low;
 			result.high = high;

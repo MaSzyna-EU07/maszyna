@@ -46,7 +46,7 @@ std::unordered_map<void const *, pantograph_state> Pantographs;
 std::vector<arc> Arcs;
 std::vector<spark> Sparks;
 std::size_t Revision { 0 };
-std::mt19937 Random { 0x1907u };
+std::mt19937 Random { 0x1907u }; // NOSONAR(cpp:S2245) the sparks of a pantograph, not security
 
 float uniform( float const Low, float const High ) {
     return std::uniform_real_distribution<float>( Low, High )( Random );

@@ -5769,7 +5769,7 @@ void opengl46_renderer::Render_catenary_arcing()
 				auto point{centre};
 				for (int step = 0; step < 4; ++step)
 				{
-					auto const next{point + glm::vec3{(std::rand() % 200 - 100) * 0.01f, (std::rand() % 200 - 100) * 0.01f, (std::rand() % 200 - 100) * 0.01f} * reach * 0.5f};
+					auto const next{point + glm::vec3{glm::dvec3{LocalRandom(-1.0, 1.0), LocalRandom(-1.0, 1.0), LocalRandom(-1.0, 1.0)}} * reach * 0.5f};
 					groups[kHeats].emplace_back(point, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{});
 					groups[kHeats].emplace_back(next, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{});
 					point = next;
