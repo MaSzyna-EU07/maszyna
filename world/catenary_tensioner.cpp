@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 
 namespace catenary {
@@ -40,7 +41,7 @@ bool number_of( std::string const &Word, double &Value ) {
         Value = std::stod( Word, &used );
         return used == Word.size();
     }
-    catch( ... ) { return false; }
+    catch( std::logic_error const & ) { return false; }   // std::stod: std::invalid_argument, std::out_of_range
 }
 
 // położenie z interpolacją liniową w tablicy rosnącej; Index i Fraction między Index a Index + 1. false poza zakresem
@@ -61,10 +62,10 @@ struct vec {
     double x { 0.0 };
     double y { 0.0 };
     double z { 0.0 };
+    friend vec operator+( vec const &A, vec const &B ) { return { A.x + B.x, A.y + B.y, A.z + B.z }; }
+    friend vec operator-( vec const &A, vec const &B ) { return { A.x - B.x, A.y - B.y, A.z - B.z }; }
+    friend vec operator*( vec const &A, double const B ) { return { A.x * B, A.y * B, A.z * B }; }
 };
-vec operator+( vec const &A, vec const &B ) { return { A.x + B.x, A.y + B.y, A.z + B.z }; }
-vec operator-( vec const &A, vec const &B ) { return { A.x - B.x, A.y - B.y, A.z - B.z }; }
-vec operator*( vec const &A, double const B ) { return { A.x * B, A.y * B, A.z * B }; }
 double dot( vec const &A, vec const &B ) { return A.x * B.x + A.y * B.y + A.z * B.z; }
 vec cross( vec const &A, vec const &B ) { return { A.y * B.z - A.z * B.y, A.z * B.x - A.x * B.z, A.x * B.y - A.y * B.x }; }
 double length( vec const &A ) { return std::sqrt( dot( A, A ) ); }
@@ -1228,7 +1229,6 @@ struct SagShift {
 SagShift sagShiftOf( tensioner_input const &input, tensioner_result const &result, Shares const &share, double const run ) {
     auto const messenger0 { result.nominal_tension * share.rope };
     auto const messenger { result.tension * share.rope };
-    auto const contact0 { result.nominal_tension * share.wires };
     auto const contact { result.tension * share.wires };
     SagShift shift;
     if( input.load > 0.0 && input.span > 0.0 && messenger0 > 0.0 && messenger + contact > 0.0 ) {

@@ -68,6 +68,9 @@ struct vec3 {
     double x;
     double y;
     double z;
+    friend vec3 operator+( vec3 const &Left, vec3 const &Right ) { return { Left.x + Right.x, Left.y + Right.y, Left.z + Right.z }; }
+    friend vec3 operator-( vec3 const &Left, vec3 const &Right ) { return { Left.x - Right.x, Left.y - Right.y, Left.z - Right.z }; }
+    friend vec3 operator*( vec3 const &Left, double const Right ) { return { Left.x * Right, Left.y * Right, Left.z * Right }; }
 };
 
 // położenie przęsła w scenerii: końce przewodu jezdnego (osi sieci) i końce liny nośnej
