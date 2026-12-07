@@ -39,10 +39,10 @@ std::string to_text( double const Value, int const Precision = 3 ) {
 struct vec2 {
     double y { 0.0 };
     double z { 0.0 };
+    friend vec2 operator+( vec2 const &Left, vec2 const &Right ) { return { Left.y + Right.y, Left.z + Right.z }; }
+    friend vec2 operator-( vec2 const &Left, vec2 const &Right ) { return { Left.y - Right.y, Left.z - Right.z }; }
+    friend vec2 operator*( vec2 const &Vector, double const Factor ) { return { Vector.y * Factor, Vector.z * Factor }; }
 };
-vec2 operator+( vec2 const &Left, vec2 const &Right ) { return { Left.y + Right.y, Left.z + Right.z }; }
-vec2 operator-( vec2 const &Left, vec2 const &Right ) { return { Left.y - Right.y, Left.z - Right.z }; }
-vec2 operator*( vec2 const &Vector, double const Factor ) { return { Vector.y * Factor, Vector.z * Factor }; }
 double dot( vec2 const &Left, vec2 const &Right ) { return Left.y * Right.y + Left.z * Right.z; }
 double length( vec2 const &Vector ) { return std::sqrt( dot( Vector, Vector ) ); }
 vec2 unit( vec2 const &Vector ) { auto const size { length( Vector ) }; return ( size > 1e-9 ? Vector * ( 1.0 / size ) : vec2 { -1.0, 0.0 } ); }
@@ -2311,12 +2311,12 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
 
 namespace {
 bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result );
 }
 
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides, cantilever_result &Result ) {
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, cantilever_result &Result ) {
     return solve_cantilever_on_pole( Catalog, Scheme, Pole, Distance, RailHead, Messenger, Overrides, cantilever_umbrella(), Result );
 }
 
@@ -2380,7 +2380,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
 }
 
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
     auto const *registration { Catalog.registration( Scheme.registration ) };
@@ -2407,7 +2407,7 @@ public:
           // oś słupa wzdłuż toru: przy wysięgnikach rozstawionych przesunięta od płaszczyzny wysięgnika
           poleX( Umbrella.spread ? Umbrella.console_x : 0.0 ) {}
 
-    bool solve( cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides, std::map<std::string, cantilever_point, std::less<>> const &Points ) {
+    bool solve( cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, std::map<std::string, cantilever_point, std::less<>> const &Points ) {
         if( false == findConsoles() ) { return false; }
         auto const *strut { mountPart( onConsole( pole.strut ), "strut" ) };
         auto const *stay { mountPart( onConsole( pole.stay ), "stay" ) };
@@ -2534,7 +2534,7 @@ private:
                 auto const c { std::cos( angle ) };
                 auto const s { std::sin( angle ) };
                 std::array const turned { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-                std::ranges::copy( turned, poleParts.back().rotation );
+                std::ranges::copy( turned, poleParts.back().rotation.begin() );
             }
             // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
             if( false == pole.foundation.empty() ) { add( "foundation", pole.name + "_foundation", pole.foundation, distance, railHead, poleX ); }
@@ -2560,7 +2560,7 @@ private:
 
     // szekla odciągu wisi na uchu mocowania, a izolator na szekli: zaczep izolatora leży o długość szekli dalej wzdłuż odciągu,
     // którego kierunek zależy od złożenia, więc dwa przebiegi
-    double shackleLength( std::map<std::string, std::string> const &Overrides ) const {
+    double shackleLength( std::map<std::string, std::string, std::less<>> const &Overrides ) const {
         std::string shacklename;
         if( Overrides.contains( "stay_shackle" ) ) { shacklename = Overrides.at( "stay_shackle" ); }
         else if( scheme.roles.contains( "stay_shackle" ) ) { shacklename = scheme.roles.at( "stay_shackle" ); }
@@ -2648,7 +2648,7 @@ private:
 };
 
 bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
     std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
     Result = cantilever_result();

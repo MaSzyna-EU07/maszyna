@@ -52,6 +52,48 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackSleepers.h"
 #include "world/SleeperFastenings.h"
 
+namespace
+{
+
+// the rails lying on a timber, as the fastenings command writes them
+std::string lyingRailsText(track_sleepers::fastened_rails const &Rails, track_sleepers::beam const &Beam)
+{
+	auto const span{Beam.to - Beam.from};
+	auto const length{glm::length(glm::dvec2{span.x, span.z})};
+	std::string text{" rails"};
+	for (auto const &rail : Rails.lying(Beam))
+	{
+		auto const at{Beam.from + span * (rail.at / length)};
+		text += format(" %.3f %.3f k%d r%.3f;", at.x, at.z, static_cast<int>(rail.kind), rail.rise);
+	}
+	text += " parts";
+	return text;
+}
+
+// a fastening as the fastenings command writes it (Rails: with how it's narrowed), counted by its part unless it's a pad
+std::string fasteningText(track_sleepers::fastening const &Fastening, bool const Rails, std::array<int, track_sleepers::part_count> &Counts)
+{
+	auto text{format(" %s%s %.3f %.3f %+.0f", Fastening.pad ? "pad:" : "", track_sleepers::part_names[Fastening.part], Fastening.point.x, Fastening.point.z, glm::degrees(std::atan2(Fastening.across.y, Fastening.across.x)))};
+	if (Fastening.lift != 0.f)
+		text += format(" ^%.3f", Fastening.lift);
+	if (Rails && (Fastening.scale != 1.f || Fastening.shift != 0.f))
+		text += format(" s%.3f/%.3f/%.3f", Fastening.scale, Fastening.pivot, Fastening.shift);
+	if (false == Fastening.pad)
+		++Counts[Fastening.part];
+	return text;
+}
+
+// the bare rails and the overlapping fastenings of a track of the fastencheck command, one line each
+void logFastenDetails(track_sleepers::fastening_row const &Row)
+{
+	for (auto const &at : Row.bares)
+		WriteLog(format("SELFTEST fastencheck bare %s at %.3f %.3f", Row.track.c_str(), at.x, at.y));
+	for (auto const &overlap : Row.cases)
+		WriteLog(format("SELFTEST fastencheck overlap %s %d %d apart %.3f over %.3f at %.2f %.2f", Row.track.c_str(), overlap.parts[0], overlap.parts[1], overlap.apart, overlap.over, overlap.at.x, overlap.at.z));
+}
+
+} // namespace
+
 editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &command, std::istringstream &words)
 {
 	if (command == "beams")
@@ -174,27 +216,9 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 			auto const middle{0.5 * (beam.from + beam.to)};
 			std::string text{format("SELFTEST fastenings %s at %.2f %.2f:", track->name().c_str(), middle.x, middle.z)};
 			if (detail == "rails")
-			{
-				auto const span{beam.to - beam.from};
-				auto const length{glm::length(glm::dvec2{span.x, span.z})};
-				text += " rails";
-				for (auto const &rail : rails.lying(beam))
-				{
-					auto const at{beam.from + span * (rail.at / length)};
-					text += format(" %.3f %.3f k%d r%.3f;", at.x, at.z, static_cast<int>(rail.kind), rail.rise);
-				}
-				text += " parts";
-			}
+				text += lyingRailsText(rails, beam);
 			for (auto const &fastening : rails.on(beam, *model))
-			{
-				text += format(" %s%s %.3f %.3f %+.0f", fastening.pad ? "pad:" : "", track_sleepers::part_names[fastening.part], fastening.point.x, fastening.point.z, glm::degrees(std::atan2(fastening.across.y, fastening.across.x)));
-				if (fastening.lift != 0.f)
-					text += format(" ^%.3f", fastening.lift);
-				if (detail == "rails" && (fastening.scale != 1.f || fastening.shift != 0.f))
-					text += format(" s%.3f/%.3f/%.3f", fastening.scale, fastening.pivot, fastening.shift);
-				if (false == fastening.pad)
-					++counts[fastening.part];
-			}
+				text += fasteningText(fastening, detail == "rails", counts);
 			WriteLog(text);
 		}
 		WriteLog(format("SELFTEST fastenings %s: %d plates, %d chairs, %d checks", track->name().c_str(), counts[track_sleepers::part_plate], counts[track_sleepers::part_chair], counts[track_sleepers::part_check]));
@@ -250,11 +274,7 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 			    row.track.c_str(), row.beams, row.parts[track_sleepers::part_plate], row.parts[track_sleepers::part_chair], row.parts[track_sleepers::part_check], row.bares.size(), row.overlaps,
 			    row.overlaps > 0 ? format(", worst %.3f m %s at %.2f %.2f", row.worst, row.worstparts.c_str(), row.worstat.x, row.worstat.z).c_str() : ""));
 			if (verbose)
-				for (auto const &at : row.bares)
-					WriteLog(format("SELFTEST fastencheck bare %s at %.3f %.3f", row.track.c_str(), at.x, at.y));
-			if (verbose)
-				for (auto const &overlap : row.cases)
-					WriteLog(format("SELFTEST fastencheck overlap %s %d %d apart %.3f over %.3f at %.2f %.2f", row.track.c_str(), overlap.parts[0], overlap.parts[1], overlap.apart, overlap.over, overlap.at.x, overlap.at.z));
+				logFastenDetails(row);
 		}
 		WriteLog(format("SELFTEST fastencheck: %zu tracks, %zu timbers, %zu plates, %zu chairs, %zu checks, %zu bare rails, %zu overlaps on %zu tracks; in %.1f ms",
 		    rows.size(), beams, parts[track_sleepers::part_plate], parts[track_sleepers::part_chair], parts[track_sleepers::part_check], bare, overlaps, tracks,

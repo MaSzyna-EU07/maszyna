@@ -114,7 +114,7 @@ bool opengl46_timbers::restart(std::uint32_t const Needed)
 	return true;
 }
 
-bool opengl46_timbers::place(std::vector<TTrack *> const &Tracks, bool const Restart)
+bool opengl46_timbers::place(std::span<TTrack *const> const Tracks, bool const Restart)
 {
 	auto const placed_now = [&](TTrack const &Track) {
 		auto const found{m_tracks.find(&Track)};

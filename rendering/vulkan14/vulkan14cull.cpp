@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/frustum.h"
 #include "utilities/Globals.h"
 
+#include <cstddef>
+
 namespace vk14
 {
 
@@ -392,7 +394,7 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 	else
 	{
 		// the ring of the frame is full: the commands written in pieces with the commands of the frame
-		auto const *data{reinterpret_cast<std::uint8_t const *>(Commands_.data())};
+		auto const *data{reinterpret_cast<std::byte const *>(Commands_.data())};
 		for (VkDeviceSize offset = 0; offset < size; offset += 65536)
 		{
 			Commands->update_buffer(m_commands->handle(), offset, std::min<VkDeviceSize>(65536, size - offset), data + offset);

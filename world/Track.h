@@ -480,6 +480,9 @@ public:
     bool buckle_now( track_buckle::declared const &Values, std::string const &Cause );
     // the buckling of the tracks by the temperature of the rails, physics.trackbuckling auto; once a minute
     static void update_buckling( double const Deltatime );
+    // forgets the tracks found for the buckling by the heat, so that the next update looks for them in the scenery loaded then; at the
+    // start of loading a scenery
+    static void reset_buckling();
     // the radius of the path in the plan at the distance, 0 straight, and the side away from its centre: -1 left, 1 right, 0 straight
     double plan_radius( double const Distance, int &Outward ) const;
     // the curvature the buckle adds at the distance, averaged over Base around it, 1/m: positive bending with the curve, on a straight

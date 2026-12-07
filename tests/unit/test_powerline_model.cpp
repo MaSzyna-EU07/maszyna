@@ -297,10 +297,10 @@ TEST_CASE("power line model: the colour of a light follows its colour temperatur
 	CHECK(sodium.r == doctest::Approx(255.0));
 	CHECK(sodium.g > sodium.b);
 	CHECK(sodium.b < 60.0);
-	auto const daylight{powerline::ColourOf(6600.0)};
-	CHECK(daylight.r > 250.0);
-	CHECK(daylight.g > 245.0);
-	CHECK(daylight.b > 245.0);
+	auto const daylightColour{powerline::ColourOf(6600.0)};
+	CHECK(daylightColour.r > 250.0);
+	CHECK(daylightColour.g > 245.0);
+	CHECK(daylightColour.b > 245.0);
 	auto const cold{powerline::ColourOf(10000.0)};
 	CHECK(cold.b == doctest::Approx(255.0));
 	CHECK(cold.r < cold.b);
@@ -549,22 +549,23 @@ bool finite(t3d::Model const &Model)
 // the families and the codes of all the poles of the catalogue
 std::vector<std::pair<powerline::PoleFamily, std::string>> allPoles(powerline::Catalog const &Catalogue)
 {
+	using enum powerline::PoleFamily;
 	std::vector<std::pair<powerline::PoleFamily, std::string>> poles;
 	for (auto const &pole : Catalogue.SpunPoles())
 	{
-		poles.emplace_back(powerline::PoleFamily::spun, pole.info.code);
+		poles.emplace_back(spun, pole.info.code);
 	}
 	for (auto const &pole : Catalogue.ZnPoles())
 	{
-		poles.emplace_back(powerline::PoleFamily::zn, pole.info.code);
+		poles.emplace_back(zn, pole.info.code);
 	}
 	for (auto const &pole : Catalogue.LightingPoles())
 	{
-		poles.emplace_back(powerline::PoleFamily::lighting, pole.info.code);
+		poles.emplace_back(lighting, pole.info.code);
 	}
 	for (auto const &pole : Catalogue.SteelPoles())
 	{
-		poles.emplace_back(powerline::PoleFamily::steel, pole.info.code);
+		poles.emplace_back(steel, pole.info.code);
 	}
 	return poles;
 }

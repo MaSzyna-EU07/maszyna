@@ -641,12 +641,7 @@ class builder
 		auto const scale{std::min(4.f, std::sqrt(1.f / share))};
 		if (m_species.flower_size > 0.f)
 		{
-			auto &flowers{part_of(part::flowers, true)};
-			auto const keep{std::min(1.f, 2400.f * share / std::max(1.f, static_cast<float>(ends.size()) * 3.f))};
-			for (auto const index : ends)
-				for (int flower = 0; flower < 3; ++flower)
-					if (random.chance(keep))
-						blossom(flowers, index, m_species.flower_size * scale, random);
+			makeFlowers(ends, share, scale, random);
 		}
 		if (m_species.fruit_size > 0.f)
 		{
@@ -656,6 +651,17 @@ class builder
 				if (random.chance(keep))
 					fruit(fruits, index, m_species.fruit_size * std::sqrt(scale), random);
 		}
+	}
+
+	// three flowers at each end of a twig, as many of them kept as the share of the leaves takes
+	void makeFlowers(std::vector<int> const &Ends, float const Share, float const Scale, random &Random)
+	{
+		auto &flowers{part_of(part::flowers, true)};
+		auto const keep{std::min(1.f, 2400.f * Share / std::max(1.f, static_cast<float>(Ends.size()) * 3.f))};
+		for (auto const index : Ends)
+			for (int flower = 0; flower < 3; ++flower)
+				if (Random.chance(keep))
+					blossom(flowers, index, m_species.flower_size * Scale, Random);
 	}
 
 	// five petals round a centre, facing out and up

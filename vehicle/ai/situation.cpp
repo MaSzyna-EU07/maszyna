@@ -96,7 +96,8 @@ TController::update_logs( double const dt ) {
 
 void
 TController::control_wheelslip() {
-    using enum driver_hint;
+    using driver_hint::sandingon, driver_hint::sandingoff, driver_hint::tractiveforcedecrease, driver_hint::brakingforcedecrease,
+        driver_hint::antislip;
     // a start that has slipped once keeps the sand on until the train is under way. with the sand off as soon as the
     // wheels grip again, the next notch slips again, and a heavy train on poor rails slips, grips and snatches over
     // and over, and may never get going (#187). a vehicle without sand starts as before
@@ -198,7 +199,8 @@ void TController::controlPantographsRaised( int const shuntPantographSetup, bool
         else {
             // use suggested pantograph setup
             if( occupied->Vel > 5 ) {
-                using enum driver_hint;
+                using driver_hint::frontpantographvalveon, driver_hint::frontpantographvalveoff, driver_hint::rearpantographvalveon,
+                    driver_hint::rearpantographvalveoff;
                 auto const pantographsetup{ occupied->AIHintPantstate() };
                 cue_action(
                     pantographsetup & 1 << 0 ? frontpantographvalveon : frontpantographvalveoff );
@@ -310,7 +312,8 @@ TController::control_pantographs() {
 // a pantograph of the setup collects the voltage, so the vehicle doesn't lose its power on the way
 void
 TController::control_pantographs_setup( int const Setup ) {
-    using enum driver_hint;
+    using driver_hint::frontpantographvalveon, driver_hint::frontpantographvalveoff, driver_hint::rearpantographvalveon,
+        driver_hint::rearpantographvalveoff;
 
     auto const front { ( Setup & 1 << 0 ) != 0 };
     auto const rear { ( Setup & 1 << 1 ) != 0 };
@@ -333,7 +336,7 @@ TController::control_pantographs_setup( int const Setup ) {
 }
 
 void
-TController::control_horns( double const Timedelta ) {
+TController::control_horns( [[maybe_unused]] double const Timedelta ) {
     // horn control
     if( fWarningDuration > 0.0 ) {
         // jeśli pozostało coś do wytrąbienia trąbienie trwa nadal
@@ -406,7 +409,7 @@ void TController::controlRadioRestore( double const timeDelta ) {
 void
 TController::control_security_system( double const Timedelta ) {
     if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
-        using enum driver_hint;
+        using driver_hint::trainbrakerelease, driver_hint::directionforward, driver_hint::shpsystemreset;
         // jak zadziałało SHP
         if( false == is_emu()
          && occupied->DirActive == 0 ) {
@@ -421,7 +424,7 @@ TController::control_security_system( double const Timedelta ) {
     }
 
     if( occupied->SecuritySystem.is_blinking() ) {
-        using enum driver_hint;
+        using driver_hint::trainbrakerelease, driver_hint::directionforward, driver_hint::securitysystemreset;
         // jak zadziałało CA/SHP
         if( false == is_emu()
          && occupied->DirActive == 0 ) {

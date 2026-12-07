@@ -734,7 +734,7 @@ radio_session::result radio_session::receive_audio(http_response const &Response
 			if (auto const samplecount{::drmp3dec_decode_frame(decoder.get(), input.data() + position, static_cast<int>(input.size() - position), frame.data(), &info)}; samplecount > 0)
 			{
 				mixDown(frame, samplecount, info.channels);
-				m_owner.store(frame.data(), static_cast<std::size_t>(samplecount), static_cast<unsigned int>(info.sample_rate), m_generation);
+				m_owner.store(std::span{frame.data(), static_cast<std::size_t>(samplecount)}, static_cast<unsigned int>(info.sample_rate), m_generation);
 				m_delivered = true;
 				junksize = 0;
 				threshold = std::clamp(static_cast<std::size_t>(info.frame_bytes) * 3, EU07_RADIOSTREAM_MINDECODETHRESHOLD, EU07_RADIOSTREAM_DECODETHRESHOLD);
@@ -873,7 +873,7 @@ bool radio_stream::fetch_message(message &Message)
 	return true;
 }
 
-void radio_stream::run(std::stop_token Stoptoken, std::string Url, std::uint32_t const Generation, std::shared_ptr<std::atomic<bool>> Finished)
+void radio_stream::run(std::stop_token Stoptoken, std::string const &Url, std::uint32_t const Generation, std::shared_ptr<std::atomic<bool>> Finished)
 {
 	auto failures{0};
 	while (false == Stoptoken.stop_requested())
@@ -885,13 +885,13 @@ void radio_stream::run(std::stop_token Stoptoken, std::string Url, std::uint32_t
 			result = session.play(Url);
 			delivered = session.delivered();
 		}
-		if (result == radio_session::result::stopped || Stoptoken.stop_requested())
-		{
-			break;
-		}
-		if (result == radio_session::result::unsupported)
+		auto const stopped{result == radio_session::result::stopped || Stoptoken.stop_requested()};
+		if (false == stopped && result == radio_session::result::unsupported)
 		{
 			status(state::failed, Generation);
+		}
+		if (stopped || result == radio_session::result::unsupported)
+		{
 			break;
 		}
 		// try again after a pause, which gets longer if the server keeps refusing to cooperate
@@ -909,7 +909,7 @@ void radio_stream::run(std::stop_token Stoptoken, std::string Url, std::uint32_t
 }
 
 // stores decoded samples, discarding oldest data if there's no room left. data from outdated workers is ignored
-void radio_stream::store(std::int16_t const *Samples, std::size_t const Count, unsigned int const Rate, std::uint32_t const Generation)
+void radio_stream::store(std::span<std::int16_t const> const Samples, unsigned int const Rate, std::uint32_t const Generation)
 {
 	std::scoped_lock lock{m_mutex};
 	if (Generation != m_generation || Rate == 0)
@@ -925,7 +925,7 @@ void radio_stream::store(std::int16_t const *Samples, std::size_t const Count, u
 		m_rate = Rate;
 	}
 	auto const capacity{m_samples.size()};
-	for (std::size_t index{0}; index < Count; ++index)
+	for (std::size_t index{0}; index < Samples.size(); ++index)
 	{
 		m_samples[(m_samplesstart + m_samplescount) % capacity] = Samples[index];
 		if (m_samplescount < capacity)

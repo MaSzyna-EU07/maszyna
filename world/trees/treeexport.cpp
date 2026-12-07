@@ -16,7 +16,6 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <filesystem>
 #include <format>
-#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -111,7 +110,8 @@ struct taken_vertices
 };
 
 // the triangles of a part the filter keeps, as a submodel; nothing is written when none is kept
-void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part, std::function<bool(vertex const &)> const &Keep)
+template <class Filter_>
+void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part, Filter_ const &Keep)
 {
 	std::vector<std::uint32_t> indices;
 	taken_vertices taken;
@@ -282,48 +282,61 @@ struct level_submodels
 	}
 };
 
+// the height of the tree, for its sway in the wind: the highest point of its nearest level
+float tallest(std::vector<tree_mesh> const &Levels)
+{
+	float height{0.f};
+	if (false == Levels.empty())
+		for (auto const &part : Levels.front().parts)
+			for (auto const &point : part.vertices)
+				height = std::max(height, point.position.y);
+	return height;
+}
+
+void writeLeaves(std::ostream &Out, level_submodels const &Submodels, mesh_part const &Leaves, species const &Species, season_look const &Look)
+{
+	// three shades, by how deep in the crown the leaves are, of those the time of the year leaves on (by their rank); the
+	// colours of the season are in the texture
+	auto const leavesOn{Look.leaves};
+	for (int shade = 0; shade < leaf_shades; ++shade)
+	{
+		write_part(Out, Submodels.mapped(Species, std::format("leaves{}", shade), darker(mix(Look.first, Look.last, 0.5f), shade), std::format("leaves{}", shade)), Leaves,
+		           [shade, leavesOn](vertex const &Vertex) { return Vertex.rank < leavesOn && shade_of(Vertex.shade) == shade; });
+	}
+}
+
+// the submodels of a level of detail, drawn between the distances of the settings for it
+void writeLevel(std::ostream &Out, tree_mesh const &Level, species const &Species, export_settings const &Settings, season_look const &Look, float const Height)
+{
+	auto const index{static_cast<std::size_t>(std::max(0, Level.level))};
+	auto const closest{index == 0 || index > Settings.distances.size() ? 0.f : Settings.distances[index - 1]};
+	auto const farthest{index < Settings.distances.size() ? Settings.distances[index] : 3000.f};
+	level_submodels const submodels{Level.level, closest, farthest, Height, Species.stiffness, Settings.textured};
+	if (auto const *bark{Level.find(part::bark)})
+	{
+		// the trunk in the colour of the bark, the branches in that of the twigs: the white birch has dark twigs
+		write_part(Out, submodels.mapped(Species, "bark", Species.bark, "bark"), *bark, [](vertex const &Vertex) { return Vertex.flex <= 0.f; });
+		write_part(Out, submodels.mapped(Species, "branches", twig_colour(Species), "twig"), *bark, [](vertex const &Vertex) { return Vertex.flex > 0.f; });
+	}
+	if (auto const *leaves{Level.find(part::leaves)}; leaves != nullptr && Look.leaves > 0.f)
+		writeLeaves(Out, submodels, *leaves, Species, Look);
+	if (auto const *twigs{Level.find(part::twigs)})
+		write_part(Out, submodels.mapped(Species, "twigs", twig_colour(Species), "twig"), *twigs, [](vertex const &) { return true; });
+	if (auto const *flowers{Level.find(part::flowers)}; flowers != nullptr && Look.flowers)
+		write_part(Out, submodels.named("flowers", Species.flower), *flowers, [](vertex const &) { return true; });
+	if (auto const *fruits{Level.find(part::fruits)}; fruits != nullptr && Look.fruits)
+		write_part(Out, submodels.named("fruits", Species.fruit), *fruits, [](vertex const &) { return true; });
+}
+
 } // namespace
 
 void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species const &Species, export_settings const &Settings)
 {
 	Out << std::format("// {} ({}), made by the tree generator of MaSzyna\n\n", Species.name, Species.id);
 	auto const look{look_of(Species, Settings.time)};
-	// the height of the tree, for its sway in the wind: the highest point of its nearest level
-	float height{0.f};
-	if (false == Levels.empty())
-		for (auto const &part : Levels.front().parts)
-			for (auto const &point : part.vertices)
-				height = std::max(height, point.position.y);
+	auto const height{tallest(Levels)};
 	for (auto const &level : Levels)
-	{
-		auto const index{static_cast<std::size_t>(std::max(0, level.level))};
-		auto const closest{index == 0 || index > Settings.distances.size() ? 0.f : Settings.distances[index - 1]};
-		auto const farthest{index < Settings.distances.size() ? Settings.distances[index] : 3000.f};
-		level_submodels const submodels{level.level, closest, farthest, height, Species.stiffness, Settings.textured};
-		if (auto const *bark{level.find(part::bark)})
-		{
-			// the trunk in the colour of the bark, the branches in that of the twigs: the white birch has dark twigs
-			write_part(Out, submodels.mapped(Species, "bark", Species.bark, "bark"), *bark, [](vertex const &Vertex) { return Vertex.flex <= 0.f; });
-			write_part(Out, submodels.mapped(Species, "branches", twig_colour(Species), "twig"), *bark, [](vertex const &Vertex) { return Vertex.flex > 0.f; });
-		}
-		if (auto const *leaves{level.find(part::leaves)}; leaves != nullptr && look.leaves > 0.f)
-		{
-			// three shades, by how deep in the crown the leaves are, of those the time of the year leaves on (by their rank); the
-				// colours of the season are in the texture
-				auto const leaves_on{look.leaves};
-				for (int shade = 0; shade < leaf_shades; ++shade)
-				{
-					write_part(Out, submodels.mapped(Species, std::format("leaves{}", shade), darker(mix(look.first, look.last, 0.5f), shade), std::format("leaves{}", shade)), *leaves,
-					           [shade, leaves_on](vertex const &Vertex) { return Vertex.rank < leaves_on && shade_of(Vertex.shade) == shade; });
-				}
-		}
-		if (auto const *twigs{level.find(part::twigs)})
-			write_part(Out, submodels.mapped(Species, "twigs", twig_colour(Species), "twig"), *twigs, [](vertex const &) { return true; });
-		if (auto const *flowers{level.find(part::flowers)}; flowers != nullptr && look.flowers)
-			write_part(Out, submodels.named("flowers", Species.flower), *flowers, [](vertex const &) { return true; });
-		if (auto const *fruits{level.find(part::fruits)}; fruits != nullptr && look.fruits)
-			write_part(Out, submodels.named("fruits", Species.fruit), *fruits, [](vertex const &) { return true; });
-	}
+		writeLevel(Out, level, Species, Settings, look, height);
 }
 
 bool write_textures(species const &Species, season const Season, std::string const &Folder, std::string &Error)

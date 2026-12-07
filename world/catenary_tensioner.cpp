@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 
 namespace catenary {
@@ -40,7 +41,7 @@ bool number_of( std::string const &Word, double &Value ) {
         Value = std::stod( Word, &used );
         return used == Word.size();
     }
-    catch( ... ) { return false; }
+    catch( std::logic_error const & ) { return false; }   // std::stod: std::invalid_argument, std::out_of_range
 }
 
 // położenie z interpolacją liniową w tablicy rosnącej; Index i Fraction między Index a Index + 1. false poza zakresem
@@ -61,10 +62,10 @@ struct vec {
     double x { 0.0 };
     double y { 0.0 };
     double z { 0.0 };
+    friend vec operator+( vec const &A, vec const &B ) { return { A.x + B.x, A.y + B.y, A.z + B.z }; }
+    friend vec operator-( vec const &A, vec const &B ) { return { A.x - B.x, A.y - B.y, A.z - B.z }; }
+    friend vec operator*( vec const &A, double const B ) { return { A.x * B, A.y * B, A.z * B }; }
 };
-vec operator+( vec const &A, vec const &B ) { return { A.x + B.x, A.y + B.y, A.z + B.z }; }
-vec operator-( vec const &A, vec const &B ) { return { A.x - B.x, A.y - B.y, A.z - B.z }; }
-vec operator*( vec const &A, double const B ) { return { A.x * B, A.y * B, A.z * B }; }
 double dot( vec const &A, vec const &B ) { return A.x * B.x + A.y * B.y + A.z * B.z; }
 vec cross( vec const &A, vec const &B ) { return { A.y * B.z - A.z * B.y, A.z * B.x - A.x * B.z, A.x * B.y - A.y * B.x }; }
 double length( vec const &A ) { return std::sqrt( dot( A, A ) ); }
@@ -992,17 +993,17 @@ bool solve_fixed( tensioner_device const &Device, tensioner_type const &Type, te
     if( false == Type.messenger_clamp.empty() ) { messengerclamp.name = Type.messenger_clamp; }
     // kotwienie samych przewodów (only contact, 0404): bez łańcucha liny
     if( Device.only != "contact" ) {
-        fixedWires( site, Device, { "messenger", messengerheight, Input.messenger_target, Device.messenger, Device.messenger_equalizer, Input.messengers, Device.equalizer_spread,
+        fixedWires( site, Device, { "messenger", messengerheight, Input.messenger_target.data(), Device.messenger, Device.messenger_equalizer, Input.messengers, Device.equalizer_spread,
             Device.messenger_each, messengerclamp, true }, ropes );
     }
     auto const &clamp { Input.old_fittings && false == Device.contact_clamp_old.name.empty() ? Device.contact_clamp_old : Device.contact_clamp };
     // kotwienie środkowe: tylko lina kotwienia (only messenger)
     if( Device.only != "messenger" ) {
-        fixedWires( site, Device, { "contact", contactheight, Input.contact_target, Device.contact, Device.equalizer, Input.contacts, Device.equalizer_spread, Device.contact_each, clamp, false }, contacts );
+        fixedWires( site, Device, { "contact", contactheight, Input.contact_target.data(), Device.contact, Device.equalizer, Input.contacts, Device.equalizer_spread, Device.contact_each, clamp, false }, contacts );
     }
     // lina nośna przęsła to górna (dolna o odstęp lin niżej, jak w typie sieci)
-    if( false == ropes.empty() ) { copyPoint( ropes.back(), Result.messenger_end ); }
-    if( ropes.size() >= 2 ) { copyPoint( ropes.front(), Result.messenger2_end ); }
+    if( false == ropes.empty() ) { copyPoint( ropes.back(), Result.messenger_end.data() ); }
+    if( ropes.size() >= 2 ) { copyPoint( ropes.front(), Result.messenger2_end.data() ); }
     for( auto const &end : contacts ) { Result.contact_ends.push_back( { end.x, end.y, end.z } ); }
     // obrys dla edytora: od czoła do końca przegubu, na wysokości przewodów
     Result.b = site.pivotx + ( Device.mount.empty() ? 0.0 : Device.mount.front().length );
@@ -1228,7 +1229,6 @@ struct SagShift {
 SagShift sagShiftOf( tensioner_input const &input, tensioner_result const &result, Shares const &share, double const run ) {
     auto const messenger0 { result.nominal_tension * share.rope };
     auto const messenger { result.tension * share.rope };
-    auto const contact0 { result.nominal_tension * share.wires };
     auto const contact { result.tension * share.wires };
     SagShift shift;
     if( input.load > 0.0 && input.span > 0.0 && messenger0 > 0.0 && messenger + contact > 0.0 ) {
@@ -1437,10 +1437,10 @@ struct Levers {
     // kierunek, w którym przewody (albo druga dźwignia) ciągną pierwszą
     vec contactWay( tensioner_input const &input, Shares const &share ) {
         bool tooShort { false };
-        if( false == cascade ) { return aim( input, holePoint( *holes.contact ), input.contact_target, tooShort ); }
+        if( false == cascade ) { return aim( input, holePoint( *holes.contact ), input.contact_target.data(), tooShort ); }
         // druga dźwignia ciągnie pierwszą wzdłuż swojej wypadkowej
-        auto const wm2 { aim( input, secondHole( *secondHoles.messenger ), input.messenger_target, tooShort ) };
-        auto const wc2 { aim( input, secondHole( *secondHoles.contact ), input.contact_target, tooShort ) };
+        auto const wm2 { aim( input, secondHole( *secondHoles.messenger ), input.messenger_target.data(), tooShort ) };
+        auto const wc2 { aim( input, secondHole( *secondHoles.contact ), input.contact_target.data(), tooShort ) };
         flatPull( wm2 * share.secondLever + wc2 * ( 1.0 - share.secondLever ), secondPull );
         return secondPull;
     }
@@ -1448,7 +1448,7 @@ struct Levers {
     bool tilt( tensioner_input const &input, Shares const &share, int const pass ) {
         bool tooShort { false };
         auto const previous { pull };
-        auto const wm { aim( input, holePoint( *holes.messenger ), input.messenger_target, tooShort ) };
+        auto const wm { aim( input, holePoint( *holes.messenger ), input.messenger_target.data(), tooShort ) };
         if( auto const wc { contactWay( input, share ) };
             false == flatPull( wm * share.messenger + wc * ( 1.0 - share.messenger ), pull ) ) { return false; }
         leverFrame();
@@ -1561,7 +1561,7 @@ struct WireChains {
     void twinRopes() const {
         auto &result { site.result };
         auto const start { levers.holePoint( *parts.holes.messenger ) };
-        auto const way { site.aimed( start, site.input.messenger_target ) };
+        auto const way { site.aimed( start, site.input.messenger_target.data() ) };
         auto end { place_chain( device.messenger, "messenger", start, way, result ) };
         vec const up { -way.x * way.z, -way.y * way.z, way.x * way.x + way.y * way.y };
         auto const across { unit( up ) };
@@ -1574,13 +1574,13 @@ struct WireChains {
             auto const tag { std::format( "messenger_each.{}", k + 1 ) };
             // każda lina celuje w ostatnie podwieszenie osobno (rozstaw dźwigni 6403 zbiega się w przęśle)
             auto const from { end + across * ( ( k - 0.5 ) * device.messenger_spread ) };
-            auto const own { site.aimed( from, k == 1 ? site.input.messenger_target : lowerTarget.data() ) };
+            auto const own { site.aimed( from, k == 1 ? site.input.messenger_target.data() : lowerTarget.data() ) };
             auto at { place_chain( device.messenger_each, tag, from, own, result ) };
             if( false == clamp.empty() ) {
                 result.parts.push_back( placed_along( std::format( "messenger_clamp.{}", k + 1 ), clamp, at, own ) );
                 at = at + own * device.messenger_clamp.length;
             }
-            copyPoint( at, k == 1 ? result.messenger_end : result.messenger2_end );
+            copyPoint( at, ( k == 1 ? result.messenger_end : result.messenger2_end ).data() );
         }
     }
     // końce przewodów za łańcuchem: za wyrównywaczem każdy przewód osobno
@@ -1607,7 +1607,7 @@ struct WireChains {
         auto &result { site.result };
         auto const cascade { parts.cascade };
         auto const start { cascade ? levers.secondHole( *parts.secondHoles.contact ) : levers.holePoint( *parts.holes.contact ) };
-        auto const way { site.aimed( start, input.contact_target ) };
+        auto const way { site.aimed( start, input.contact_target.data() ) };
         auto const &links { input.old_contact && false == cascade && false == device.contact_old.empty() ? device.contact_old : device.contact };
         auto const ends { contactStarts( place_chain( links, "contact", start, way, result ), way ) };
         auto const &clamp { input.old_fittings && false == device.contact_clamp_old.name.empty() ? device.contact_clamp_old : device.contact_clamp };
@@ -1632,9 +1632,9 @@ struct WireChains {
         }
         else if( false == only || onlymessenger ) {
             auto const old { input.old_messenger && false == cascade && false == device.messenger_old.empty() };
-            ropeChain( levers.holePoint( *parts.holes.messenger ), old ? device.messenger_old : device.messenger, "messenger", result.messenger_end, input.messenger_target );
+            ropeChain( levers.holePoint( *parts.holes.messenger ), old ? device.messenger_old : device.messenger, "messenger", result.messenger_end.data(), input.messenger_target.data() );
         }
-        if( cascade ) { ropeChain( levers.secondHole( *parts.secondHoles.messenger ), device.messenger2, "messenger2", result.messenger2_end, lowerTarget.data() ); }
+        if( cascade ) { ropeChain( levers.secondHole( *parts.secondHoles.messenger ), device.messenger2, "messenger2", result.messenger2_end.data(), lowerTarget.data() ); }
         if( false == only || false == onlymessenger ) { contactChain(); }
     }
 };
