@@ -291,7 +291,7 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 	inputs.cab = CabActive;
 	inputs.moved = travelSpeed * dt * CabActive;
 	inputs.brakePipe = brakePipe.Pressure();
-	inputs.aiDriving = atpAiDriving;
+	inputs.personDriving = atpPersonDriving;
 	atp.Update(inputs, dt);
 	followAtpOrders();
 
@@ -323,9 +323,9 @@ void physics::Vehicle::AtpDmi(EtcsRequest const Request, int const Value)
 	atp.EtcsRequest(Request, Value);
 }
 
-void physics::Vehicle::AtpDrivenByAi(bool const Ai)
+void physics::Vehicle::AtpPersonDriving(bool const Person)
 {
-	atpAiDriving = Ai;
+	atpPersonDriving = Person;
 }
 
 // a point of the train protection run over: the unit of its system takes it, an SHP resonator sets off the cab signal

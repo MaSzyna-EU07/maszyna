@@ -35,7 +35,9 @@ struct AtpInputs
 	int cab{0}; // the cab driven from: 1, -1, 0 for none
 	double moved{0.0}; // [m] in the step, positive the way the cab driven from faces
 	double brakePipe{0.0}; // [bar] the pressure of the brake pipe
-	bool aiDriving{false}; // the AI drives: it doesn't work the DMI, so the ETCS on standby doesn't hold its train
+	// a person drives from the cab of this vehicle and works its DMI. the ETCS on standby holds the train only then: not when the
+	// AI drives, which doesn't work the DMI, nor in the far cab of a unit, which takes the activation of the cab driven from
+	bool personDriving{false};
 };
 
 // a system of the train protection on board

@@ -245,8 +245,8 @@ void EtcsOnboard::protectMovement(AtpInputs const &Inputs)
 {
 	// the post trip: back over the distance allowed the service brake, for each further movement back (4.4.14.1.3)
 	postTripBack = mode == EtcsMode::postTrip && Inputs.moved < 0.0 && odometer < postTripFrom - etcsvalues::postTripDistance;
-	// the standstill supervision of the stand by mode, of a train the driver works the DMI of (3.14.2)
-	auto const standingBy{mode == EtcsMode::standBy && false == Inputs.aiDriving};
+	// the standstill supervision of the stand by mode, of a train a person drives working the DMI (3.14.2)
+	auto const standingBy{mode == EtcsMode::standBy && Inputs.personDriving};
 	auto const guarded{cab != 0 && (mode == EtcsMode::postTrip || forwardOnly(mode) || standingBy)};
 	if (false == guarded || runaway)
 	{

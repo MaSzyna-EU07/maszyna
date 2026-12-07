@@ -1417,8 +1417,8 @@ class Vehicle
 	bool AtpRadio(EtcsMessage const &Message);
 	// what the DMI of the ETCS hands over
 	void AtpDmi(EtcsRequest const Request, int const Value);
-	// the AI drives the vehicle, or a person: the AI doesn't work the DMI of the ETCS
-	void AtpDrivenByAi(bool const Ai);
+	// a person drives from the cab of the vehicle, working the DMI of the ETCS; not the AI, nor nobody
+	void AtpPersonDriving(bool const Person);
 
 	bool BatterySwitch(bool State, range_t const Notify = range_t::consist);
 	bool EpFuseSwitch(bool State);
@@ -1876,7 +1876,7 @@ class Vehicle
 		bool pantographsDown{false};
 	};
 	AtpOrdersFollowed atpOrders;
-	bool atpAiDriving{false}; // AtpDrivenByAi()
+	bool atpPersonDriving{false}; // AtpPersonDriving()
 	void followAtpOrders();
 	double eimicReal = 0;
 	std::string chkPath;

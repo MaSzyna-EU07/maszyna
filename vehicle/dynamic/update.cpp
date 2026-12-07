@@ -121,6 +121,8 @@ bool TDynamicObject::Update(double dt, double dt1)
     // McZapkie: Vel ma wymiar [km/h] (absolutny), V ma wymiar [m/s], taka przyjalem notacje
     tp.Velmax = MyTrack->VelocityGet();
 
+    // set each step on every vehicle: the cab a person left, or a vehicle with no driver, doesn't keep it
+    physics->AtpPersonDriving( Mechanik != nullptr && false == Mechanik->AIControllFlag() );
     if (Mechanik)
     { // Ra 2F3F: do Driver.cpp to przenieść?
         updateDriver( dt1 );
@@ -308,7 +310,6 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
 // the driver of the vehicle: the integrated controller, the brakes blended over a consist with induction motors, the AI
 void TDynamicObject::updateDriver( double const dt1 )
 {
-    physics->AtpDrivenByAi( Mechanik->AIControllFlag() );
     if( Mechanik->primary() ) {
         physics->SetEquivalentPipePressure( GetEPP() ); // srednie cisnienie w PG
     }

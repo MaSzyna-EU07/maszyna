@@ -32,7 +32,7 @@ physics::EtcsTrainData passengerTrain() {
 struct Run {
 	physics::EtcsOnboard &unit;
 	double brakePipe{5.0};
-	bool aiDriving{false};
+	bool personDriving{true};
 	physics::AtpDemand last;
 
 	void operator()(double const Seconds, double const Speed, double const Step = 0.1) {
@@ -43,7 +43,7 @@ struct Run {
 			inputs.cab = 1;
 			inputs.moved = Speed / 3.6 * Step;
 			inputs.brakePipe = brakePipe;
-			inputs.aiDriving = aiDriving;
+			inputs.personDriving = personDriving;
 			last = unit.Update(inputs, Step);
 		}
 	}
@@ -375,10 +375,10 @@ TEST_CASE("etcs: standing by, a train moved over D_NVROLL gets the emergency bra
 	CHECK(run.last.emergencyBrake);
 }
 
-TEST_CASE("etcs: standing by, the train the AI drives isn't held") {
+TEST_CASE("etcs: standing by, a unit no person drives isn't held: the AI drives it, or it's the far cab of the train") {
 	auto unit{onboard()};
 	Run run{unit};
-	run.aiDriving = true;
+	run.personDriving = false;
 	run(9.0, 0.0);
 	REQUIRE(unit.Mode() == physics::EtcsMode::standBy);
 	run(10.0, 40.0);
