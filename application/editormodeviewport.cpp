@@ -282,7 +282,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		    {icon::insert, STR_C("Insert"), "2", nodebank_panel::ADD,
 		     STR_C("LMB puts the model chosen in the node bank where you click. The node bank opens at the bottom.")},
 		    {icon::brush, STR_C("Brush"), "3", nodebank_panel::BRUSH,
-		     STR_C("Dragged with LMB, it scatters the models chosen in the node bank over the ground, as the tool options set.")},
+		     STR_C("Puts models of the node bank on the ground, in the way chosen in the tool options. Single model: each LMB click puts one at the cross. Many models in a circle: dragged with LMB, it scatters them along the cursor's path, and one Ctrl+Z takes the whole stroke back. Many models along a line: LMB clicks the points of a line on the ground, Enter fills a band along it, Backspace takes the last point back and Esc drops the line.")},
 		    {icon::area_fill, STR_C("Area fill"), "4", nodebank_panel::FILL,
 		     STR_C("LMB adds the points of the outline of an area, which is then filled with the models of the node bank, spread over it as the tool options set.")},
 		    {icon::copy_to_bank, STR_C("Copy to bank"), "5", nodebank_panel::COPY,

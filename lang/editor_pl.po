@@ -16869,8 +16869,8 @@ msgstr "LPM zaznacza model, Shift+LPM dodaje kolejny do zaznaczenia. Gizmo przes
 msgid "LMB puts the model chosen in the node bank where you click. The node bank opens at the bottom."
 msgstr "LPM stawia model wybrany w banku obiektów w klikniętym miejscu. Bank obiektów otwiera się na dole."
 
-msgid "Dragged with LMB, it scatters the models chosen in the node bank over the ground, as the tool options set."
-msgstr "Przeciągany z LPM rozrzuca po gruncie modele wybrane w banku obiektów, według opcji narzędzia."
+msgid "Puts models of the node bank on the ground, in the way chosen in the tool options. Single model: each LMB click puts one at the cross. Many models in a circle: dragged with LMB, it scatters them along the cursor's path, and one Ctrl+Z takes the whole stroke back. Many models along a line: LMB clicks the points of a line on the ground, Enter fills a band along it, Backspace takes the last point back and Esc drops the line."
+msgstr "Stawia na gruncie modele z banku obiektów, w sposób wybrany w opcjach narzędzia. Pojedynczy model: każde kliknięcie LPM stawia jeden w miejscu krzyżyka. Wiele modeli w kole: przeciągany z LPM rozrzuca je wzdłuż drogi kursora, a jedno Ctrl+Z cofa całe pociągnięcie. Wiele modeli wzdłuż linii: LPM wskazuje punkty linii na gruncie, Enter wypełnia modelami pas wzdłuż niej, Backspace cofa ostatni punkt, a Esc porzuca linię."
 
 msgid "LMB adds the points of the outline of an area, which is then filled with the models of the node bank, spread over it as the tool options set."
 msgstr "LPM dodaje punkty obrysu obszaru, który potem wypełnia się modelami z banku obiektów, rozłożonymi według opcji narzędzia."
