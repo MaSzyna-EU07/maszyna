@@ -141,7 +141,7 @@ int physics::Vehicle::DettachStatus(int ConnectNo)
 
 bool physics::Vehicle::Dettach(int ConnectNo)
 { // rozlaczanie
-	using enum Coupling;
+	using Coupling::coupler, Coupling::brakeHose, Coupling::mainHose, Coupling::control, Coupling::gangway, Coupling::heating;
 
 	auto &thiscoupler{Couplers[ConnectNo]};
 	auto &othervehicle{thiscoupler.Connected};
@@ -157,8 +157,8 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 	if (couplingstate < 0)
 	{
 		// gdy scisniete zderzaki, chyba ze zerwany sprzeg (wirtualnego nie odpinamy z drugiej strony)
-		std::tie(othercoupler.Connected, othercoupler.ConnectedNr, othercoupler.CouplingFlag) = std::make_tuple(nullptr, -1, none);
-		std::tie(thiscoupler.Connected, thiscoupler.ConnectedNr, thiscoupler.CouplingFlag) = std::make_tuple(nullptr, -1, none);
+		std::tie(othercoupler.Connected, othercoupler.ConnectedNr, othercoupler.CouplingFlag) = std::make_tuple(nullptr, -1, Coupling::none);
+		std::tie(thiscoupler.Connected, thiscoupler.ConnectedNr, thiscoupler.CouplingFlag) = std::make_tuple(nullptr, -1, Coupling::none);
 	}
 	else if (couplingstate > 0)
 	{ // odłączamy węże i resztę, pozostaje sprzęg fizyczny, który wymaga dociśnięcia (z wirtualnym nic)
@@ -221,7 +221,7 @@ enum class traction_kind
 
 traction_kind traction_of(TEngineType const Engine)
 {
-	using enum traction_kind;
+	using traction_kind::electric, traction_kind::diesel;
 	using enum TEngineType;
 	switch (Engine)
 	{
@@ -232,7 +232,7 @@ traction_kind traction_of(TEngineType const Engine)
 	case DieselElectric:
 		return diesel;
 	default:
-		return none;
+		return traction_kind::none;
 	}
 }
 
@@ -256,7 +256,7 @@ bool physics::Vehicle::ControlCouplingAllowed(VehicleEnd const End, physics::Veh
 
 CouplingSet physics::Vehicle::CompatibleCoupling(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const
 {
-	using enum Coupling;
+	using Coupling::control, Coupling::permanent;
 	if (false == CouplingType.HasAny(control) || CouplingType.HasAny(permanent) || ControlCouplingAllowed(End, Other, OtherEnd))
 	{
 		return CouplingType;
