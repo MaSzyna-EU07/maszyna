@@ -2022,6 +2022,74 @@ catenary_scene_load( cParser &Input ) {
     }
 }
 
+namespace {
+
+// przęsła o podanych nazwach; zwraca false, gdy któregoś nie ma albo nie ma ono typu sieci
+bool
+findSpans( std::string const &label, std::vector<std::string> const &Names, std::vector<TTraction *> &Spans ) {
+    bool good { true };
+    Spans.clear();
+    for( auto const &name : Names ) {
+        auto *span { simulation::Traction.find( name ) };
+        if( span == nullptr ) {
+            ErrorLog( label + "refers to nonexistent traction piece \"" + name + "\"" );
+            good = false;
+            continue;
+        }
+        if( catenary_span_symbol( *span ).empty() ) {
+            ErrorLog( label + "refers to traction piece \"" + name + "\" which has no network type" );
+            good = false;
+        }
+        Spans.emplace_back( span );
+    }
+    return good;
+}
+
+// wiąże wpis z modelem konstrukcji wsporczej i z przęsłami; zwraca true, gdy wszystko się znalazło
+bool
+linkSuspension( scene_suspension &suspension ) {
+    auto const &data { suspension.data };
+    auto const label { "Bad scenario: suspension \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
+    bool good { true };
+    suspension.support = simulation::Instances.find( data.support );
+    if( suspension.support == nullptr ) {
+        ErrorLog( label + "refers to nonexistent support model \"" + data.support + "\"" );
+        good = false;
+    }
+    if( false == findSpans( label, data.messenger, suspension.messenger ) ) { good = false; }
+    if( false == findSpans( label, data.contact, suspension.contact ) ) { good = false; }
+    return good;
+}
+
+// wpis z punktami podanymi wprost: nie ma czego wiązać, od razu składanie wysięgnika; parasole po pętli, parami
+void
+assembleExplicit( std::size_t const Index, std::map<std::string, std::vector<std::size_t>, std::less<>> &umbrellas, std::size_t &assembled, std::size_t &parts ) {
+    auto const *catalog { cantilevers() };
+    if( catalog == nullptr ) { return; }
+    if( auto const &data { Suspensions[ Index ].data }; false == data.umbrella.empty() ) { umbrellas[ data.umbrella ].push_back( Index ); return; }
+    if( auto const count { assemble_alone( Index, *catalog ) }; count > 0 ) { ++assembled; parts += count; }
+}
+
+// kotwienia środkowe przy teownikach od nowa: obejma liny kotwienia staje obok siodła liny nośnej, a wysięgniki złożyły
+// się dopiero teraz (łańcuchy powstały przy wczytaniu)
+void
+reassembleTeeMiddles() {
+    auto const anymiddle { std::ranges::any_of( Chains, []( scene_chain const &Chain ) { return false == Chain.removed && false == Chain.data.middle.empty(); } ) };
+    auto const *cantilevercatalog { anymiddle ? cantilevers() : nullptr };
+    if( cantilevercatalog == nullptr ) { return; }
+    for( auto &chain : Chains ) {
+        if( chain.removed || chain.data.middle.empty() ) { continue; }
+        auto const index { suspension_named( chain.file, chain.data.middle ) };
+        if( index >= Suspensions.size() || false == Suspensions[ index ].has_saddle ) { continue; }
+        if( auto const *scheme { cantilevercatalog->scheme( Suspensions[ index ].data.card, Suspensions[ index ].data.execution ) }; scheme == nullptr || scheme->assembly.rfind( "tee_", 0 ) != 0 ) { continue; }
+        assemble_middle( chain );
+        if( chain.middle_span == static_cast<std::size_t>( -1 ) ) { continue; }
+        for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) { rebuild_span( chain, span ); }
+    }
+}
+
+} // namespace
+
 // po wczytaniu scenerii: wiąże podwieszenia z konstrukcjami wsporczymi i przęsłami po nazwach, zgłasza braki
 void
 catenary_scene_resolve() {
@@ -2039,60 +2107,17 @@ catenary_scene_resolve() {
     for( ; Resolved < Suspensions.size(); ++Resolved ) {
         auto &suspension { Suspensions[ Resolved ] };
         if( suspension.removed ) { continue; }
-        auto const &data { suspension.data };
-        auto const label { "Bad scenario: suspension \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
-        if( data.has_at ) {
-            // wpis z punktami podanymi wprost: nie ma czego wiązać, od razu składanie wysięgnika
+        if( suspension.data.has_at ) {
             ++complete;
-            auto const *catalog { cantilevers() };
-            if( catalog == nullptr ) { continue; }
-            if( false == data.umbrella.empty() ) { umbrellas[ data.umbrella ].push_back( Resolved ); continue; }   // parasole po pętli, parami
-            if( auto const count { assemble_alone( Resolved, *catalog ) }; count > 0 ) { ++assembled; parts += count; }
+            assembleExplicit( Resolved, umbrellas, assembled, parts );
             continue;
         }
-        bool good { true };
-        suspension.support = simulation::Instances.find( data.support );
-        if( suspension.support == nullptr ) {
-            ErrorLog( label + "refers to nonexistent support model \"" + data.support + "\"" );
-            good = false;
-        }
-        auto const find_spans = [ & ]( std::vector<std::string> const &Names, std::vector<TTraction *> &Spans ) {
-            Spans.clear();
-            for( auto const &name : Names ) {
-                auto *span { simulation::Traction.find( name ) };
-                if( span == nullptr ) {
-                    ErrorLog( label + "refers to nonexistent traction piece \"" + name + "\"" );
-                    good = false;
-                    continue;
-                }
-                if( catenary_span_symbol( *span ).empty() ) {
-                    ErrorLog( label + "refers to traction piece \"" + name + "\" which has no network type" );
-                    good = false;
-                }
-                Spans.emplace_back( span );
-            }
-        };
-        find_spans( data.messenger, suspension.messenger );
-        find_spans( data.contact, suspension.contact );
-        if( good ) { ++complete; }
+        if( linkSuspension( suspension ) ) { ++complete; }
     }
     if( auto const *catalog { umbrellas.empty() ? nullptr : cantilevers() }; catalog != nullptr ) {
         for( auto const &umbrella : umbrellas ) { assemble_umbrella( umbrella.first, umbrella.second, *catalog, assembled, parts ); }
     }
-    // kotwienia środkowe przy teownikach od nowa: obejma liny kotwienia staje obok siodła liny nośnej, a wysięgniki złożyły
-    // się dopiero teraz (łańcuchy powstały przy wczytaniu)
-    auto const anymiddle { std::any_of( Chains.begin(), Chains.end(), []( scene_chain const &Chain ) { return false == Chain.removed && false == Chain.data.middle.empty(); } ) };
-    if( auto const *cantilevercatalog { anymiddle ? cantilevers() : nullptr }; cantilevercatalog != nullptr ) {
-        for( auto &chain : Chains ) {
-            if( chain.removed || chain.data.middle.empty() ) { continue; }
-            auto const index { suspension_named( chain.file, chain.data.middle ) };
-            if( index >= Suspensions.size() || false == Suspensions[ index ].has_saddle ) { continue; }
-            if( auto const *scheme { cantilevercatalog->scheme( Suspensions[ index ].data.card, Suspensions[ index ].data.execution ) }; scheme == nullptr || scheme->assembly.rfind( "tee_", 0 ) != 0 ) { continue; }
-            assemble_middle( chain );
-            if( chain.middle_span == static_cast<std::size_t>( -1 ) ) { continue; }
-            for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) { rebuild_span( chain, span ); }
-        }
-    }
+    reassembleTeeMiddles();
     WriteLog( std::format( "Catenary: {} of {} suspension(s) linked to supports and traction pieces", complete, Suspensions.size() - first ).c_str() );
     if( assembled > 0 ) {
         WriteLog( std::format( "Catenary: {} cantilever(s) assembled from {} part(s)", assembled, parts ).c_str() );
@@ -2207,6 +2232,64 @@ reassemble( std::size_t const Index ) {
     assemble_alone( Index, *catalog );
 }
 
+// trzyma linę w miejscu innych podwieszeń: ich linki celują w nią
+void
+reassembleHeld( std::size_t const Index ) {
+    auto const &suspension { Suspensions[ Index ] };
+    for( auto const &chain : Chains ) {
+        if( chain.removed || chain.file != suspension.file ) { continue; }
+        for( auto const &[ held, holder ] : chain.data.messenger_from ) {
+            if( holder != suspension.data.name || held == holder ) { continue; }
+            if( auto const index { suspension_named( chain.file, held ) }; index < Suspensions.size() && index != Index ) { reassemble( index ); }
+        }
+    }
+}
+
+// kotwienie przy skrajnym podwieszeniu łańcucha: Start przy pierwszym, End przy ostatnim, przy pozostałych żadne
+std::string const *
+chainEndAnchor( std::string const &Start, std::string const &End, std::size_t const Position, std::size_t const Count ) {
+    if( Position == 0 ) { return &Start; }
+    if( Position + 1 == Count ) { return &End; }
+    return nullptr;
+}
+
+// składa od nowa kotwienie o podanej nazwie, o ile nazwa jest podana i kotwienie istnieje
+void
+assembleNamedAnchor( std::string_view const File, std::string const *Name ) {
+    if( Name == nullptr || Name->empty() ) { return; }
+    if( auto *anchor { anchor_named( File, *Name ) }; anchor != nullptr ) { assemble_anchor( *anchor ); }
+}
+
+// kotwienie środkowe przy podwieszeniu z miejsca Position listy albo przy sąsiednim: od nowa, z oboma przęsłami przy nim
+// (poza przęsłami przy punkcie Point, które składa wołający)
+void
+rebuildMiddleNear( scene_chain &chain, std::size_t const position, std::size_t const point ) {
+    if( chain.data.middle.empty() ) { return; }
+    auto const &names { chain.data.suspensions };
+    auto const middle { std::ranges::find( names, chain.data.middle ) };
+    auto const at { static_cast<std::size_t>( middle - names.begin() ) };
+    if( middle != names.end() && position + 1 >= at && position <= at + 1 ) {
+        assemble_middle( chain );
+        for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) {
+            if( span != point && span + 1 != point ) { rebuild_span( chain, span ); }
+        }
+    }
+}
+
+// przęsła łańcucha przy podwieszeniu z miejsca Position listy od nowa, razem z kotwieniami, które w nie celują
+void
+followChainAt( scene_chain &chain, std::size_t const position ) {
+    auto const &names { chain.data.suspensions };
+    // skrajne podwieszenie: kotwienie celuje w nie łańcuchami do drutów
+    assembleNamedAnchor( chain.file, chainEndAnchor( chain.data.anchor_start, chain.data.anchor_end, position, names.size() ) );
+    // przewody zakotwione osobno
+    assembleNamedAnchor( chain.file, chainEndAnchor( chain.data.anchor_start_contact, chain.data.anchor_end_contact, position, names.size() ) );
+    auto const point { position + ( chain.data.anchor_start.empty() ? 0 : 1 ) };
+    rebuildMiddleNear( chain, position, point );
+    if( point > 0 ) { rebuild_span( chain, point - 1 ); }
+    rebuild_span( chain, point );
+}
+
 // przęsła łańcuchów przy podwieszeniu idą za nim, kotwienia na jego słupie też
 void
 follow_chains( std::size_t const Index ) {
@@ -2217,41 +2300,13 @@ follow_chains( std::size_t const Index ) {
         assemble_anchor( anchor );
         follow_anchor( anchor );
     }
-    // trzyma linę w miejscu innych podwieszeń: ich linki celują w nią
-    for( auto const &chain : Chains ) {
-        if( chain.removed || chain.file != suspension.file ) { continue; }
-        for( auto const &pair : chain.data.messenger_from ) {
-            if( pair.second != suspension.data.name || pair.first == pair.second ) { continue; }
-            if( auto const index { suspension_named( chain.file, pair.first ) }; index < Suspensions.size() && index != Index ) { reassemble( index ); }
-        }
-    }
+    reassembleHeld( Index );
     for( auto &chain : Chains ) {
         if( chain.removed || chain.file != suspension.file ) { continue; }
         auto const &names { chain.data.suspensions };
         for( std::size_t position = 0; position < names.size(); ++position ) {
             if( names[ position ] != suspension.data.name && catenary::messenger_holder( chain.data, names[ position ] ) != suspension.data.name ) { continue; }
-            // skrajne podwieszenie: kotwienie celuje w nie łańcuchami do drutów
-            if( std::string const *end { position == 0 ? &chain.data.anchor_start : position + 1 == names.size() ? &chain.data.anchor_end : nullptr }; end != nullptr && false == end->empty() ) {
-                if( auto *anchor { anchor_named( chain.file, *end ) }; anchor != nullptr ) { assemble_anchor( *anchor ); }
-            }
-            // przewody zakotwione osobno
-            if( std::string const *endcontact { position == 0 ? &chain.data.anchor_start_contact : position + 1 == names.size() ? &chain.data.anchor_end_contact : nullptr }; endcontact != nullptr && false == endcontact->empty() ) {
-                if( auto *anchor { anchor_named( chain.file, *endcontact ) }; anchor != nullptr ) { assemble_anchor( *anchor ); }
-            }
-            auto const point { position + ( chain.data.anchor_start.empty() ? 0 : 1 ) };
-            // kotwienie środkowe przy tym podwieszeniu albo przy sąsiednim: od nowa, z oboma przęsłami przy nim
-            if( false == chain.data.middle.empty() ) {
-                auto const middle { std::ranges::find( names, chain.data.middle ) };
-                auto const at { static_cast<std::size_t>( middle - names.begin() ) };
-                if( middle != names.end() && position + 1 >= at && position <= at + 1 ) {
-                    assemble_middle( chain );
-                    for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) {
-                        if( span != point && span + 1 != point ) { rebuild_span( chain, span ); }
-                    }
-                }
-            }
-            if( point > 0 ) { rebuild_span( chain, point - 1 ); }
-            rebuild_span( chain, point );
+            followChainAt( chain, position );
         }
     }
 }
