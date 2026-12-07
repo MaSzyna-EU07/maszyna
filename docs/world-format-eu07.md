@@ -935,8 +935,16 @@ made:
   made without it doesn't stand for a load with it, and the other way round.
 - **The numbers are those of the file.** A copied value reads back as the same double, so D1 (a) holds on the plane with nothing
   converted. The positions in µm come with an import onto a sphere.
-- **Left for later.** A stand-alone `group` whose nodes lie in several regions stays with the package. The surroundings as instance
-  records (2d), the terrain (step 3), and writing the source from the editor (E2) aren't part of it.
+- **The surroundings, a layer of their own (2d, #702).** A model instance nothing can refer to (what `world.chunks` takes into its
+  tiles) goes into `surroundings/<tile>.scm`, the tile of level 13 of the plane body (1024 m) it stands in. A template instance goes
+  there as its include directive when it holds only such instances, shapes or lines, and transformations, in the tile of the first
+  of them. Everything else stays in the logic, plain shapes too, as they may be the terrain. The runs keep their `//$x` numbers, so
+  the reader joins both layers in the order of the package, and the package lists the tiles as `region`, which a reader of #696
+  reads as it is. The two layers alternate in the order of the file, so a large map has many more runs (Tomaszewo 21 138 →
+  150 831), which costs text, not load time.
+- **Left for later.** A stand-alone `group` whose nodes lie in several regions stays with the package. Loading the surroundings by
+  tile and the terrain (step 3), the instance records of section 7 (E3), and writing the source from the editor (E2) aren't part of
+  it. Whether the ground patches of field templates (`wiejskie/pole1.inc`) go to the terrain is settled with its layers.
 - **Check.** Unit tests on a small scenery with `origin`, `rotate`, `scale`, a plain include and a template: written, read back, the
   same tokens and states. In the game: `td.scn`, `Glinojeck.scn` and `tomaszewo_eie1411.scn` loaded from the package give physics
   logs the same bit for bit as from their files.
