@@ -442,7 +442,7 @@ void
 write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files ) {
 
     world_source::split_result result;
-    if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result ) }; false == failure.empty() ) {
+    if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result, State.surroundings ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", State.scenariofile, failure ) );
         State.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
         return;
@@ -467,7 +467,11 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
             State.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", folder, failure ) );
             continue;
         }
-        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files)", folder, package.runs.size(), package.files.size() ) );
+        std::set<std::uint64_t> tiles;
+        for( auto const &run : package.runs ) {
+            if( true == run.surroundings ) { tiles.insert( run.region ); }
+        }
+        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles)", folder, package.runs.size(), package.files.size(), tiles.size() ) );
         State.cachefiles.emplace_back( folder );
     }
 }
@@ -744,6 +748,30 @@ state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::s
     return false;
 }
 
+// what the statement just read made of the surroundings, for the source of the world format (world/worldsource.h): a node of one
+// model instance of the surroundings, or a node of geometry, in the tile it went into, or with the binary terrain, which leaves the
+// geometry out, in the tile of the origin it was read in
+world_source::statement_surroundings
+state_serializer::made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const {
+
+    world_source::statement_surroundings result;
+    if( Token != "node" ) { return result; }
+    if( m_statementmade.models == 1 && m_statementmade.tile != 0 ) {
+        result.part = world_source::surroundings_part::instance;
+        result.tile = m_statementmade.tile;
+    }
+    else if( m_statementmade.models == 0 && true == m_statementmade.geometry ) {
+        result.part = world_source::surroundings_part::geometry;
+        if( Location.has_value() ) {
+            result.tile = world_source::surroundings_tile( Location->x, Location->z );
+        }
+        else if( true == Context.has_offset ) {
+            result.tile = world_source::surroundings_tile( Context.offset_x, Context.offset_z );
+        }
+    }
+    return result;
+}
+
 template <typename Table_, typename Item_>
 bool
 state_serializer::insert_named( Table_ &Table, Item_ *Item ) {
@@ -786,6 +814,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         if( true == state->recording ) {
             simulation::Region->take_insert();
             context = transformations_of( Scratchpad.location );
+            m_statementmade = {};
         }
         deserialize_statement( *state, token );
 
@@ -793,11 +822,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             world_logic_cache::statement item;
             item.offset = statementstart;
             item.start = statementstate;
-            if( auto const location { simulation::Region->take_insert() }; location.has_value() ) {
+            auto const location { simulation::Region->take_insert() };
+            if( location.has_value() ) {
                 item.region = world_logic_cache::statement_region( location->x, location->z );
             }
             item.context = state->statements.context_index( context );
             state->statements.statements.push_back( item );
+            state->surroundings.push_back( made_surroundings( token, location, context ) );
             statementstart = state->recorder.position();
             statementstate = state->recorder.last_state();
         }
@@ -1301,6 +1332,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         >> nodedata.range_min
         >> nodedata.name
         >> nodedata.type;
+    if( m_recording != nullptr ) {
+        // shapes and lines, for the source of the world format, see made_surroundings()
+        m_statementmade.geometry = ( nodedata.type.starts_with( "triangle" ) || nodedata.type.starts_with( "line" ) );
+    }
     if( nodedata.name == "none" ) { nodedata.name.clear(); }
     // type-based deserialization. not elegant but it'll do
     if( nodedata.type == "dynamic" ) {
@@ -1745,6 +1780,13 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 bool
 state_serializer::insert_model( TAnimModel *Instance, cParser const &Input, std::size_t const Line, scene::source_span const &Span ) {
 
+    if( m_recording != nullptr ) {
+        // where the source of the world format puts the statement, see made_surroundings()
+        ++m_statementmade.models;
+        if( m_statementmade.models == 1 && true == surroundings_instance( *Instance ) ) {
+            m_statementmade.tile = world_source::surroundings_tile( Instance->location().x, Instance->location().z );
+        }
+    }
     if( true == chunk_instance( *Instance ) ) {
         delete Instance;
         return false;

@@ -18,6 +18,9 @@ namespace simulation {
 // the chunks of the scenery with world.chunks (scene/scenerychunks.h): the model instances nothing can refer to are kept in the tiles
 // of the layer of the surroundings, and made only while the camera is within their range
 
+// whether the instance is one of the surroundings, which a record of a tile keeps whole: a model nothing can refer to, with no name,
+// lights, smoke, nor a platform. whatever world.chunks is set to: the source of the world format puts these apart (world/worldsource.h)
+bool surroundings_instance( TAnimModel const &Instance );
 // takes the instance into a tile of the surroundings, while the scenery loads. returns: true if it went into one, and then the caller
 // deletes the instance; false if it stays as it is (world.chunks off, the editor, a curved body, a name, lights, smoke, a platform)
 bool chunk_instance( TAnimModel const &Instance );

@@ -141,13 +141,23 @@ void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
     }
 }
 
+// an instance with no name and a model with no smoke, which isn't a platform: what a tile may keep, if a record holds all of it
+bool unnamed_plain_model( TAnimModel const &Instance ) {
+
+    if( false == Instance.name().empty() ) { return false; }
+    return Instance.Model() != nullptr && Instance.Model()->smoke_sources().empty() && false == platform_model( *Instance.Model() );
+}
+
 } // namespace
+
+bool surroundings_instance( TAnimModel const &Instance ) {
+
+    return unnamed_plain_model( Instance ) && Instance.surroundings().has_value();
+}
 
 bool chunk_instance( TAnimModel const &Instance ) {
 
-    if( false == chunking() ) { return false; }
-    if( false == Instance.name().empty() ) { return false; }
-    if( Instance.Model() == nullptr || false == Instance.Model()->smoke_sources().empty() || platform_model( *Instance.Model() ) ) { return false; }
+    if( false == chunking() || false == unnamed_plain_model( Instance ) ) { return false; }
     auto const appearance { Instance.surroundings() };
     if( false == appearance.has_value() ) { return false; }
 

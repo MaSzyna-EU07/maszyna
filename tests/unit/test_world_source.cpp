@@ -44,37 +44,58 @@ struct transformations {
 struct load {
 	std::vector<std::string> transcript;
 	world_logic_cache::statement_table table;
+	// what each statement made of the surroundings, as the loader notes it for the source
+	std::vector<world_source::statement_surroundings> surroundings;
 };
 
-// a statement of the small grammar of the test: a transformation, or a node read up to its end keyword
-void read_statement(cParser &Input, std::string const &Keyword, transformations &Location, std::vector<std::string> &Transcript) {
+// what a node with the tokens makes of the surroundings, as the loader notes it: a model with no name is an instance, at its x and z
+// moved by the origin; triangles are geometry, at the origin, as the loader has them with the binary terrain
+world_source::statement_surroundings surroundings_of(std::vector<std::string> const &Tokens, world_logic_cache::context const &Context) {
+	world_source::statement_surroundings result;
+	if (Tokens.size() >= 7 && Tokens[2] == "none" && Tokens[3] == "model") {
+		result.part = world_source::surroundings_part::instance;
+		result.tile = world_source::surroundings_tile(std::stod(Tokens[4]) + Context.offset_x, std::stod(Tokens[6]) + Context.offset_z);
+	}
+	else if (Tokens.size() >= 4 && Tokens[3] == "triangles") {
+		result.part = world_source::surroundings_part::geometry;
+		result.tile = Context.has_offset ? world_source::surroundings_tile(Context.offset_x, Context.offset_z) : 0;
+	}
+	return result;
+}
+
+// a statement of the small grammar of the test: a transformation, or a node read up to its end keyword. returns what it made of the
+// surroundings
+world_source::statement_surroundings read_statement(cParser &Input, std::string const &Keyword, transformations &Location, std::vector<std::string> &Transcript) {
 	if (Keyword == "origin") {
 		glm::dvec3 offset;
 		Input.getTokens(3);
 		Input >> offset.x >> offset.y >> offset.z;
 		Location.offset.emplace(offset + (Location.offset.empty() ? glm::dvec3{} : Location.offset.top()));
-		return;
+		return {};
 	}
 	if (Keyword == "endorigin") {
 		Location.offset.pop();
-		return;
+		return {};
 	}
 	if (Keyword == "rotate") {
 		Input.getTokens(3);
 		Input >> Location.rotation.x >> Location.rotation.y >> Location.rotation.z;
-		return;
+		return {};
 	}
 	auto line{std::format("{} [{}]", Keyword, std::string{Input.headerText(3)})};
+	std::vector<std::string> tokens;
 	while (true) {
 		auto const token{Input.getToken<std::string>()};
 		if (token.empty())
 			break;
 		line += " " + token;
+		tokens.push_back(token);
 		if (token.starts_with("end"))
 			break;
 	}
 	auto const context{Location.context()};
 	Transcript.push_back(std::format("{} | at {} {} {} turned {} | main line {}", line, context.offset_x, context.offset_y, context.offset_z, context.rotation_y, Input.LineMain()));
+	return Keyword == "node" ? surroundings_of(tokens, context) : world_source::statement_surroundings{};
 }
 
 // reads the scenery, recording its tape when one is given and noting its statements as the loader does, the nodes in two regions
@@ -89,8 +110,9 @@ load read_scenery(cParser &Input, parser_tape::writer *Tape) {
 	while (false == keyword.empty()) {
 		auto const context{location.context()};
 		auto const before{result.transcript.size()};
-		read_statement(Input, keyword, location, result.transcript);
+		auto const made{read_statement(Input, keyword, location, result.transcript)};
 		if (Tape != nullptr) {
+			result.surroundings.push_back(made);
 			world_logic_cache::statement item;
 			item.offset = start;
 			item.start = startstate;
@@ -306,4 +328,114 @@ TEST_CASE("the runs of a package read back only whole") {
 	CHECK(world_source::folder_name("scenery/", "scenery/../drogi.scm").empty());
 	CHECK(world_source::region_file_name(0) == "logic/package.scm");
 	CHECK(world_source::region_file_name(0x1A) == "logic/000000000000001a.scm");
+}
+
+TEST_CASE("the model instances of the surroundings go into the tiles of their layer, and read back give the same scenery") {
+	test::scratch_folder const folder{"world_source_surroundings"};
+	folder.write("main.scn",
+		"node 1000 0 Signal_A model 1.5 2.0 -3.25 Textures/Sem.DDS 7 endmodel\n"
+		"include map/s.scm end\n"
+		"node 500 0 Last track 0 0 0 Rail none endtrack\n");
+	folder.write("map/s.scm",
+		"// a tree\n"
+		"node 900 0 none model 10 0 10 tree.t3d 3 endmodel\n"
+		"node 900 0 Wire model 1 2 3 none 3 endmodel\n"
+		"rotate 0 30 0\n"
+		"node 900 0 none model 2000 0 10 tree.t3d 3 endmodel\n"
+		"// a template of trees\n"
+		"include tpl/tree.inc 3000 endmodel end\n"
+		"include tpl/mixed.inc 50 endmodel end\n"
+		"include tpl/bush.inc 5000 0 0 end\n"
+		"node 300 0 none triangles ground.dds 0 0 0 end\n"
+		"origin 100 0 0\n"
+		"node 900 0 none model 20 0 10 tree.t3d 3 endmodel\n"
+		"endorigin\n");
+	folder.write("tpl/tree.inc",
+		"node 300 0 none model (p1) 0 0 tree.t3d 1 (p2)\n"
+		"rotate 0 45 0\n"
+		"node 300 0 none model (p1) 5 0 tree.t3d 1 (p2)\n");
+	folder.write("tpl/bush.inc",
+		"origin (p1) (p2) (p3)\n"
+		"node 300 0 none triangles bush.dds 0 0 0 end\n"
+		"node 300 0 none triangles bush.dds 1 0 0 end\n"
+		"endorigin\n");
+	folder.write("tpl/mixed.inc",
+		"node 300 0 none model (p1) 0 0 tree.t3d 1 (p2)\n"
+		"node 300 0 Mixed model (p1) 0 0 pole.t3d 1 (p2)\n");
+
+	auto const nearest{world_source::surroundings_tile(10.0, 10.0)};
+	auto const distant{world_source::surroundings_tile(2000.0, 10.0)};
+	auto const templated{world_source::surroundings_tile(3000.0, 0.0)};
+	REQUIRE(nearest != 0);
+	CHECK(world_source::surroundings_tile(120.0, 10.0) == nearest);
+	CHECK(distant != nearest);
+	CHECK(templated != distant);
+	CHECK(world_source::surroundings_tile(1.0e7, 0.0) == 0);
+	CHECK(world_source::surroundings_file_name(0x1A) == "surroundings/000000000000001a.scm");
+
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	REQUIRE(recorded.transcript.size() == 13);
+
+	world_source::split_result result;
+	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result, recorded.surroundings).empty());
+	REQUIRE(result.packages.size() == 1);
+	auto const &map{result.packages[0]};
+	auto const nearby{world_source::region_text(map, nearest, true)};
+	// the trees with no name, with the comments ahead of them and the transformations they were read with; the second one in the
+	// same tile goes into the same file as a run of its own, after the others in the order of the package
+	CHECK(nearby.find("// a tree\nnode 900 0 none model 10 0 10 tree.t3d 3 endmodel") != std::string::npos);
+	auto const shifted{nearby.find("node 900 0 none model 20 0 10 tree.t3d 3 endmodel\nendorigin")};
+	CHECK(shifted != std::string::npos);
+	CHECK(nearby.rfind("origin 100 0 0\n", shifted) != std::string::npos);
+	auto const away{world_source::region_text(map, distant, true)};
+	CHECK(away.find("node 900 0 none model 2000 0 10 tree.t3d 3 endmodel") > away.find("rotate 0 30 0\n"));
+	// a template of trees only stays one instance, in the tile of its first tree; one with a node of a name goes with the logic; a
+	// template of geometry goes into the surroundings as well, at the origin it is read in, though plain geometry doesn't
+	CHECK(world_source::region_text(map, templated, true).find("// a template of trees\ninclude tpl/tree.inc 3000 endmodel end") != std::string::npos);
+	CHECK(world_source::region_text(map, world_source::surroundings_tile(5000.0, 0.0), true).find("include tpl/bush.inc 5000 0 0 end") != std::string::npos);
+	std::string logic;
+	for (auto const &run : map.runs) {
+		if (false == run.surroundings)
+			logic += run.text;
+	}
+	CHECK(logic.find("Wire") != std::string::npos);
+	CHECK(logic.find("include tpl/mixed.inc 50 endmodel end") != std::string::npos);
+	CHECK(logic.find("node 300 0 none triangles ground.dds 0 0 0 end") != std::string::npos);
+	CHECK(logic.find("tree.t3d") == std::string::npos);
+	CHECK(logic.find("bush") == std::string::npos);
+	CHECK(nearby.find("Wire") == std::string::npos);
+
+	// written, the tiles in the folder of the surroundings, and the scenario read with it gives the same scenery
+	auto const packagefolder{world_source::folder_name(folder.path(), map.file)};
+	REQUIRE(world_source::write(packagefolder, map).empty());
+	std::string packagefile;
+	REQUIRE(read_file(packagefolder + "/package.eu07", packagefile));
+	CHECK(packagefile.find(std::format("region {}\n", world_source::surroundings_file_name(nearest))) != std::string::npos);
+	std::string tilefile;
+	REQUIRE(read_file(packagefolder + "/" + world_source::surroundings_file_name(nearest), tilefile));
+	CHECK(tilefile == nearby);
+	cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+	auto substituted{0};
+	input.substituteIncludes([&substituted, &packagefolder](std::string const &, std::string_view const Text) -> std::optional<include_substitute> {
+		world_source::package header;
+		if (false == world_source::read_header(packagefolder, header) || false == Text.starts_with(header.stands_for))
+			return std::nullopt;
+		include_substitute substitute;
+		if (false == world_source::read(packagefolder, substitute.text).empty())
+			return std::nullopt;
+		substitute.length = header.stands_for.size();
+		++substituted;
+		return substitute;
+	});
+	auto const frompackage{read_scenery(input, nullptr)};
+	CHECK(substituted == 1);
+	CHECK(frompackage.transcript == recorded.transcript);
 }
