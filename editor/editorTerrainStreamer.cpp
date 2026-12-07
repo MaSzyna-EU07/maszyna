@@ -339,18 +339,8 @@ void terrain_streamer::worker()
 		switch (task.type)
 		{
 		case job::kind::pack:
-		{
-			auto const path{pack_path(task.pack)};
-			std::error_code ec;
-			if (std::filesystem::exists(path, ec))
-			{
-				auto file{std::make_shared<heightmap::pack_file>()};
-				std::scoped_lock lock{m_filemutex};
-				if (file->open(path, &done.error))
-					done.file = file;
-			}
+			readPack(task, done);
 			break;
-		}
 		case job::kind::chunk:
 		{
 			std::scoped_lock lock{m_filemutex};
@@ -380,6 +370,19 @@ void terrain_streamer::worker()
 		std::scoped_lock lock{m_mutex};
 		m_results.push_back(std::move(done));
 		--m_busy;
+	}
+}
+
+void terrain_streamer::readPack(job const &Task, result &Done)
+{
+	auto const path{pack_path(Task.pack)};
+	std::error_code ec;
+	if (std::filesystem::exists(path, ec))
+	{
+		auto file{std::make_shared<heightmap::pack_file>()};
+		std::scoped_lock lock{m_filemutex};
+		if (file->open(path, &Done.error))
+			Done.file = file;
 	}
 }
 

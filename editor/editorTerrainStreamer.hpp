@@ -302,6 +302,8 @@ class terrain_streamer
 	void start_workers();
 	void stop_workers();
 	void worker();
+	// the pack file of a job opened by a worker, when it is there
+	void readPack(job const &Task, result &Done);
 	void submit(job Job);
 	void process(result &Result);
 	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
