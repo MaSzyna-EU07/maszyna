@@ -1378,6 +1378,11 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	Vadd /= 3.6;
 	extract_value(PowerCorRatio, "Cr", Input, "");
 	extract_value(RelayType, "RelayType", Input, "");
+	// the relays of RelayType=3 (physics/components/shuntcurrentrelay.h); without them, no current relay and no delay
+	extract_value(shuntRelay.config.currentBlock, "ShuntCurrentBlock", Input, "");
+	extract_value(shuntRelay.config.currentRelease, "ShuntCurrentRelease", Input, "");
+	extract_value(shuntRelay.config.delay, "ShuntDelay", Input, "");
+	extract_value(shuntRelay.config.speedHysteresis, "ShuntSpeedHysteresis", Input, "");
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 

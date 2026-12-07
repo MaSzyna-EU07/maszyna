@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
+#include "physics/components/shuntcurrentrelay.h"
 
 class TractionDrive;
 
@@ -785,6 +786,8 @@ class Vehicle
 	double CtrlDelay = 0.0; /* -//-  -//- miedzy kolejnymi poz.*/
 	double CtrlDownDelay = 0.0; /* -//-  -//- przy schodzeniu z poz.*/ /*hunter-101012*/
 	int BackwardsBranchesAllowed = 1;
+	// the shunt field relays by the speed and the current of a motor, RelayType=3 (physics/components/shuntcurrentrelay.h)
+	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -1498,13 +1501,14 @@ class Vehicle
 	void SeriesMotorTractionForce(double dt);
 	void SeriesMotorDynamicBrake(double dt);
 	void DieselEngineTractionForce(double dt, double dmoment, double dtrans);
-	void DieselElectricTractionForce(double tmp);
+	void DieselElectricTractionForce(double tmp, double dt);
 	void DieselElectricShuntForce(double tmpV, double &tmp);
 	double DieselElectricDigitalForce(double tmpV, double &tempUmax, double &tempImax);
 	double DieselElectricForce(double tmpV, double LinePower, double Ratio, double HyperbolaPower) const;
 	void DieselElectricShuntPower(double tmp);
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
-	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp);
+	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
+	void ShuntFieldRelaysType3(double dt);
 	void ShuntFieldRelaysType2(double tmp);
 	void ShuntFieldRelaysType41(double tmpV);
 	void ShuntFieldRelaysType45();
@@ -1998,6 +2002,7 @@ class Vehicle
 	double uniCtrlValStep{0.0};
 	int imaxLo = 0;
 	int autoRelayType = 0;
+	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;

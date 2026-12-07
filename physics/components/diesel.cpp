@@ -373,7 +373,7 @@ void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment
 }
 
 // tmp: the revolutions the engine aims at [1/s], see UpdateEngineRevolutions()
-void physics::Vehicle::DieselElectricTractionForce(double tmp)
+void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 {
 	double PosRatio;
 	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute};
@@ -417,7 +417,8 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 		PosRatio = tmp / DElist[MainCtrlPosNo].GenPower;
 	}
 
-	if (FuseFlag)
+	// a stage of the relays of RelayType=3 waiting to go up: the excitation of the generator at its minimum, taken as none
+	if (FuseFlag || shuntRelay.IsExcitationMin())
 		ft = 0;
 	else
 		ft = ft * DirAbsolute; // DirActive * CabActive; //zwrot sily i jej wartosc
@@ -446,11 +447,17 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 	    false == lineContactors.IsClosed() || ShuntMode || fieldshuntingcontrol == fieldshunting::control::off)
 	{
 		scndCtrlPos = 0;
+		shuntRelay.Reset();
 	}
 	else if (autoRelayFlag)
 	{
 		// the shunting relays set the field shunting (fieldshunting::control::automatic)
-		ShuntFieldRelaysCheck(tmpV, PosRatio, tmp);
+		ShuntFieldRelaysCheck(tmpV, PosRatio, tmp, dt);
+	}
+	else
+	{
+		// the driver sets it: nothing left waiting from the relays
+		shuntRelay.Reset();
 	}
 }
 
