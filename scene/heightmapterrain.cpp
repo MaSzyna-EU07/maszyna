@@ -624,8 +624,7 @@ namespace
 // saved, so it is taken as the default name instead
 std::string patches_file_name(std::string_view const Name)
 {
-	std::filesystem::path const name{Name};
-	if (false == Name.empty() && name.filename() == name && Name != "." && Name != "..")
+	if (std::filesystem::path const name{Name}; false == Name.empty() && name.filename() == name && Name != "." && Name != "..")
 		return std::string{Name};
 	ErrorLog(std::format("Bad terrain: patches_file \"{}\" isn't a plain file name, patches.txt used instead", Name), logtype::file);
 	return "patches.txt";
@@ -1004,8 +1003,7 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 		}
 	}
 	// with the file, only the patches with heights of their own stay here
-	auto const inline_patch = [&](surface_patch const &Patch) { return sidecar.empty() || false == Patch.follow; };
-	if (std::any_of(Manifest.patches.begin(), Manifest.patches.end(), inline_patch))
+	if (auto const inline_patch = [&](surface_patch const &Patch) { return sidecar.empty() || false == Patch.follow; }; std::any_of(Manifest.patches.begin(), Manifest.patches.end(), inline_patch))
 	{
 		out << YAML::Key << "patches" << YAML::Value << YAML::BeginSeq;
 		for (auto const &patch : Manifest.patches)
@@ -1225,6 +1223,32 @@ std::vector<chunk_key> pack_file::chunks() const
 	return result;
 }
 
+namespace
+{
+
+// the number of the cells of a chunk, read from the first of its slices that holds the chunk; 0 when it can't be read
+template <typename Slices_> int chunkCellCount(std::ifstream &file, Slices_ const &slices)
+{
+	int cells{0};
+	for (auto const &slice : slices)
+	{
+		if (slice.tag != tag_chunk)
+			continue;
+		std::vector<std::uint8_t> data;
+		std::uint16_t count{0};
+		if (file.is_open() && load_slice(file, slice, data))
+		{
+			reader input{data.data(), data.size()};
+			if (input.get(count))
+				cells = count;
+		}
+		break;
+	}
+	return cells;
+}
+
+} // namespace
+
 std::vector<std::pair<chunk_key, int>> pack_file::chunk_cells() const
 {
 	std::vector<std::pair<chunk_key, int>> result;
@@ -1235,21 +1259,7 @@ std::vector<std::pair<chunk_key, int>> pack_file::chunk_cells() const
 			auto const &slices{m_slices[static_cast<std::size_t>(z) * pack_side + x]};
 			if (slices.empty())
 				continue;
-			int cells{0};
-			for (auto const &slice : slices)
-			{
-				if (slice.tag != tag_chunk)
-					continue;
-				std::vector<std::uint8_t> data;
-				std::uint16_t count{0};
-				if (file.is_open() && load_slice(file, slice, data))
-				{
-					reader input{data.data(), data.size()};
-					if (input.get(count))
-						cells = count;
-				}
-				break;
-			}
+			auto const cells{chunkCellCount(file, slices)};
 			result.emplace_back(chunk_key{m_key.first * pack_side + x, m_key.second * pack_side + z}, cells);
 		}
 	return result;
@@ -1522,6 +1532,58 @@ void surface_patch::bounds(glm::dvec2 &Low, glm::dvec2 &High) const
 	}
 }
 
+namespace
+{
+
+// the fields of a line of the patches file, apart by tabs
+std::vector<std::string> tabFields(std::string const &line)
+{
+	std::vector<std::string> fields;
+	std::size_t start{0};
+	for (;;)
+	{
+		auto const tab{line.find('\t', start)};
+		fields.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
+		if (tab == std::string::npos)
+			break;
+		start = tab + 1;
+	}
+	return fields;
+}
+
+// the patch of a line of the patches file, of its 7 fields or more
+surface_patch patchOfFields(std::vector<std::string> const &fields)
+{
+	auto const kinded{fields.size() >= 11 && (fields[6] == "paint" || fields[6] == "surface")};
+	surface_patch patch;
+	patch.follow = true;
+	patch.name = fields[0];
+	patch.material = fields[1];
+	patch.size = std::max(0.f, static_cast<float>(std::atof(fields[2].c_str())));
+	patch.rotation = static_cast<float>(std::atof(fields[3].c_str()));
+	patch.lift = static_cast<float>(std::atof(fields[4].c_str()));
+	patch.spacing = std::max(0.1, std::atof(fields[5].c_str()));
+	if (kinded)
+	{
+		patch.paint = fields[6] == "paint";
+		patch.feather = std::max(0.f, static_cast<float>(std::atof(fields[7].c_str())));
+		patch.noise = std::max(0.f, static_cast<float>(std::atof(fields[8].c_str())));
+		patch.noise_scale = std::max(0.5f, static_cast<float>(std::atof(fields[9].c_str())));
+	}
+	std::istringstream points{fields[kinded ? 10 : 6]};
+	if (kinded && fields.size() >= 12)
+		patch.shape = fields[11];
+	if (kinded && fields.size() >= 13)
+		patch.grass = std::max(-2, std::atoi(fields[12].c_str()));
+	double x{0.0};
+	double z{0.0};
+	while (points >> x >> z)
+		patch.outline.emplace_back(x, z);
+	return patch;
+}
+
+} // namespace
+
 // the patches file: a line a patch, its fields apart by tabs: name, material, repeat, rotation, lift, spacing, kind (paint or
 // surface), transition, noise, the waves of the noise, then the outline as x z pairs apart by spaces. Lines starting with # are
 // left out. The patches of it follow the terrain. The files written before the kind came have the outline right after the spacing
@@ -1537,43 +1599,10 @@ bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches)
 			continue;
 		if (line.back() == '\r')
 			line.pop_back();
-		std::vector<std::string> fields;
-		std::size_t start{0};
-		for (;;)
-		{
-			auto const tab{line.find('\t', start)};
-			fields.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
-			if (tab == std::string::npos)
-				break;
-			start = tab + 1;
-		}
+		auto const fields{tabFields(line)};
 		if (fields.size() < 7)
 			continue;
-		auto const kinded{fields.size() >= 11 && (fields[6] == "paint" || fields[6] == "surface")};
-		surface_patch patch;
-		patch.follow = true;
-		patch.name = fields[0];
-		patch.material = fields[1];
-		patch.size = std::max(0.f, static_cast<float>(std::atof(fields[2].c_str())));
-		patch.rotation = static_cast<float>(std::atof(fields[3].c_str()));
-		patch.lift = static_cast<float>(std::atof(fields[4].c_str()));
-		patch.spacing = std::max(0.1, std::atof(fields[5].c_str()));
-		if (kinded)
-		{
-			patch.paint = fields[6] == "paint";
-			patch.feather = std::max(0.f, static_cast<float>(std::atof(fields[7].c_str())));
-			patch.noise = std::max(0.f, static_cast<float>(std::atof(fields[8].c_str())));
-			patch.noise_scale = std::max(0.5f, static_cast<float>(std::atof(fields[9].c_str())));
-		}
-		std::istringstream points{fields[kinded ? 10 : 6]};
-		if (kinded && fields.size() >= 12)
-			patch.shape = fields[11];
-		if (kinded && fields.size() >= 13)
-			patch.grass = std::max(-2, std::atoi(fields[12].c_str()));
-		double x{0.0};
-		double z{0.0};
-		while (points >> x >> z)
-			patch.outline.emplace_back(x, z);
+		auto patch{patchOfFields(fields)};
 		if (patch.outline.size() >= 3)
 			Patches.push_back(std::move(patch));
 	}

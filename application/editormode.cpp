@@ -30,6 +30,7 @@ extern char **environ;
 #include "application/editorprojection.h"
 
 #include "application/application.h"
+#include "editor/editorGeoreference.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/editorModelSets.hpp"
@@ -863,6 +864,7 @@ void editor_mode::push_snapshot(scene::basic_node *node, EditorSnapshot::Action 
     if(m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
     {
         m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
+        ++m_history_changes;
     }
 
     EditorSnapshot snap;
@@ -995,6 +997,7 @@ void editor_mode::undo_last()
     first_step_done(first_step::undo);
     // the warning by the cursor told of the step taken back now: "Ctrl+Z takes it back" is done
     ui()->drop_refusal();
+    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // a change of the terrain made a moment ago is a step of its own before it's taken back
     m_history_busy = true;
     terrain_history_step();
@@ -1191,6 +1194,7 @@ void editor_mode::undo_one()
 
 void editor_mode::redo_last()
 {
+    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // a change of the terrain made since the undo goes to the history, and the redo steps are dropped with it
     m_history_busy = true;
     terrain_history_step();
@@ -1586,6 +1590,9 @@ bool editor_mode::update()
     area_update();
     draw_download_area();
     steps.step("imagery");
+
+    // the profile of a road, in a window of its own whichever part of the editor is open
+    render_road_profile_window();
 
     // --- ImGuizmo: in-viewport transform gizmo for the selected node ---
     render_gizmo();
@@ -2591,6 +2598,8 @@ void editor_mode::render_orthophoto_ui()
                 config.east = m_orthophoto_origin_edit.y;
                 changed = true;
                 persist = true;
+                // the same as "The middle the scenery file gives" of the terrain model: the heights fitted at the place before mean nothing here
+                nmt_place_scenery({config.east, config.north});
             }
         }
     }
@@ -3037,11 +3046,8 @@ namespace
             dropped += drop ? 1 : 0;
             return drop;
         };
-        for (std::size_t i = 0; i < sq(scene::EU07_REGIONSIDESECTIONCOUNT); ++i)
+        for (auto const &[key, section] : simulation::Region->all_sections())
         {
-            auto *section = simulation::Region->get_section(i);
-            if (section == nullptr)
-                continue;
             section->m_shapes.erase(std::remove_if(section->m_shapes.begin(), section->m_shapes.end(), dropping), section->m_shapes.end());
             for (auto &cell : section->m_cells)
             {
@@ -3384,8 +3390,7 @@ bool editor_mode::save()
     infra_store();
     for (auto const &file : catenary_scene_new_files())
     {
-        auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))};
-        if (layer > 1 && scene::Layers.accepts(layer))
+        if (auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))}; layer > 1 && scene::Layers.accepts(layer))
             statements[scene::Layers.resolve(layer)].emplace_back("catenary " + file + " endcatenary");
         else
             rootstatements.emplace_back("catenary " + file + " endcatenary");
@@ -4154,6 +4159,25 @@ void editor_mode::drop_model_instances()
     ui()->set_status(status);
 }
 
+namespace
+{
+
+// Rainsted writes the origin of the scenery as: //$g <system> <easting> <northing>, in kilometres. The origin read from
+// what follows the mark, as northing and easting in metres
+std::optional<glm::dvec2> georeference_origin(std::string const &Text)
+{
+    std::istringstream words(Text);
+    std::string system;
+    double east{0.0};
+    double north{0.0};
+    if (false == static_cast<bool>(words >> system >> east >> north) || system.find("1992") == std::string::npos)
+        return std::nullopt;
+    auto const scale = (east < 10000.0 && north < 10000.0) ? 1000.0 : 1.0;
+    return glm::dvec2{north * scale, east * scale};
+}
+
+} // namespace
+
 void editor_mode::read_georeference()
 {
     if (m_georeference_read)
@@ -4161,51 +4185,42 @@ void editor_mode::read_georeference()
     m_georeference_read = true;
     m_georeference = false;
     m_georeference_line.clear();
-    // the name of the scenery is kept in lower case, the file may have capitals in its name
-    std::filesystem::path file{Global.asCurrentSceneryPath + Global.SceneryFile};
-    std::error_code error;
-    if (false == std::filesystem::exists(file, error))
-    {
-        for (std::filesystem::directory_iterator entry{Global.asCurrentSceneryPath, error}, end; entry != end; entry.increment(error))
-        {
-            std::string name;
-            try
-            {
-                name = entry->path().filename().string();
-            }
-            catch (std::exception const &)
-            {
-                continue;
-            }
-            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-            if (name == Global.SceneryFile)
-            {
-                file = entry->path();
-                break;
-            }
-        }
-    }
-    std::ifstream stream(file);
+    // the scenery file first, then the files it includes near its top: a scenery made of an include (the IRT one) keeps its
+    // origin in the included file. The name of the scenery is kept in lower case, the file may have capitals in its name
+    std::vector<std::filesystem::path> files{FileOnDisk(Global.asCurrentSceneryPath + Global.SceneryFile)};
+    for (std::size_t index = 0; index < files.size() && false == m_georeference; ++index)
+        read_georeference(files, index);
+}
+
+// looks for the origin in the first lines of a file of the scenery; the files the scenery file itself includes are added
+// to the ones to look in (one level down only)
+void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, std::size_t const Index)
+{
+    std::ifstream stream(Files[Index]);
+    georeference::IncludeScanner includes;
     std::string line;
     for (int count = 0; count < 200 && std::getline(stream, line); ++count)
     {
+        auto const name{includes.Take(line)};
         auto const mark = line.find("//$g");
         if (mark == std::string::npos)
+        {
+            if (Index == 0 && Files.size() < 8 && false == name.empty())
+                Files.emplace_back(FileOnDisk(Global.asCurrentSceneryPath + name));
             continue;
-        // Rainsted writes the origin of the scenery as: //$g <system> <easting> <northing>, in kilometres
-        std::istringstream words(line.substr(mark + 4));
-        std::string system;
-        double east{0.0};
-        double north{0.0};
-        if (false == static_cast<bool>(words >> system >> east >> north) || system.find("1992") == std::string::npos)
+        }
+        auto const origin{georeference_origin(line.substr(mark + 4))};
+        if (false == origin.has_value())
             continue;
-        auto const scale = (east < 10000.0 && north < 10000.0) ? 1000.0 : 1.0;
-        m_georeference_origin = {north * scale, east * scale};
+        m_georeference_origin = *origin;
         m_georeference_line = line.substr(mark);
         if (false == m_georeference_line.empty() && m_georeference_line.back() == '\r')
             m_georeference_line.pop_back();
+        // a line out of an included file names it, as the panels show it
+        if (Index > 0)
+            m_georeference_line += " (" + Files[Index].filename().string() + ")";
         m_georeference = true;
-        break;
+        return;
     }
 }
 
@@ -6956,6 +6971,7 @@ void editor_mode::render_shortcuts_window()
 	      {"Ctrl held", "Build: straight ahead"},
 	      {"Shift+LMB", "Select: add a point, or take it out"},
 	      {"K", "Split the road at the cursor, or make a point there"},
+	      {"P", "The vertical profile of the selected road, in a window of its own"},
 	      {"Del", "Delete the selected"}}},
 	    {"Terrain", {{"LMB", "Sculpt: raise; smooth: even out; chunks: add one"}, {"Shift+LMB", "Sculpt: lower; chunks: delete one"}}},
 	};
@@ -8169,6 +8185,12 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             route_trace_end(true);
         break;
 
+    case GLFW_KEY_P:
+        // the vertical profile of the selected road, in its own window
+        if (is_press(Action) && false == anyModifier && false == ImGui::GetIO().WantTextInput && current_work_area() == work_area::roads)
+            road_profile_window_toggle();
+        break;
+
     case GLFW_KEY_K:
         if (is_press(Action) && road_split())
         {
@@ -8566,6 +8588,7 @@ void editor_mode::render_change_history(){
         {
             auto remove_count = (int)m_history.size() - m_max_history_size;
             m_history.erase(m_history.begin(), m_history.begin() + remove_count);
+            ++m_history_changes;
             // adjust selected index
             if (m_selected_history_idx >= (int)m_history.size())
                 m_selected_history_idx = (int)m_history.size() - 1;

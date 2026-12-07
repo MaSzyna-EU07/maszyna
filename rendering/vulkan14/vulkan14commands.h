@@ -156,6 +156,15 @@ class command_stream
 	};
 	// the state the calls of the part leave behind, over the state the parts before it left
 	void leave_state(std::size_t Piece, merged_state &State) const;
+	// the state a part begins with: what the parts before it left
+	static void inheritState(piece &part, merged_state const &state);
+	// the place of the split (m_split) among the chunks in their order (m_order), when it's in a part of the stream itself
+	void findSplitChunk();
+	// the calls of execute() which take more than a line or two
+	void executeBeginRendering(std::size_t Call, VkCommandBuffer Buffer, VkRenderingFlags Flags) const;
+	void executeBarrier(std::size_t Call, VkCommandBuffer Buffer) const;
+	void executeBeginLabel(std::size_t Call, VkCommandBuffer Buffer) const;
+	void executeBuild(std::size_t Call, VkCommandBuffer Buffer) const;
 	// the calls of the state a chunk sets again; the dynamic states have a slot each
 	enum state_slot : std::uint32_t
 	{

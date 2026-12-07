@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "world/worldimport.h"
 
 #include <cmath>
 #include <numbers>
@@ -183,6 +184,8 @@ file_named( std::string const &Name ) {
 std::size_t Resolved { 0 };
 // czy sceneria przeszła już inicjalizację (FirstInit); plik podwieszeń dołączony później jest wiązany od razu
 bool Initialized { false };
+// whether the skip of the catenary files on a scenery put onto a body (world.planet) is in the log already, once per scenery
+bool PlanetSkipLogged { false };
 // wpisy node sieci z plików scenerii przed FirstInit, po plikach w kolejności wczytania: dodawane razem tuż przed InitTraction,
 // jak plik z dyrektywy - wtedy kolejność wpisów w pliku nie ma znaczenia (łańcuch przed swoimi bramkami i kotwieniami)
 std::vector<std::pair<std::string, catenary::suspension_file>> Pending;
@@ -228,8 +231,7 @@ layout() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        auto const filename { Datadirectory + "traction_layout.txt" };
-        if( false == tables.load( filename, errors ) ) {
+        if( auto const filename { Datadirectory + "traction_layout.txt" }; false == tables.load( filename, errors ) ) {
             WriteLog( ( "Catenary: file \"" + filename + "\" is missing, spans won't be checked against the catalogue" ).c_str() );
         }
         for( auto const &error : errors ) { ErrorLog( error ); }
@@ -296,8 +298,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
     // zestaw izolatorów (np. "25" - 25 kV): każdy izolator schematu NNNN-xx podmieniony na NNNN-<zestaw>, jeśli taka część jest
     if( false == data.insulators.empty() ) {
         for( auto const &role : scheme->roles ) {
-            auto const *part { Catalog.part( role.second ) };
-            if( part == nullptr || part->kind != "insulator" ) { continue; }
+            if( auto const *part { Catalog.part( role.second ) }; part == nullptr || part->kind != "insulator" ) { continue; }
             auto const dash { role.second.find( '-' ) };
             auto const variant { role.second.substr( 0, dash == std::string::npos ? role.second.size() : dash ) + "-" + data.insulators };
             if( Catalog.part( variant ) != nullptr ) { input.overrides[ role.first ] = variant; }
@@ -395,8 +396,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
             while( true ) {
                 auto overrides { input.overrides };
                 for( std::size_t index = 0; index < fits.size(); ++index ) { overrides[ fits[ index ].first ] = fits[ index ].second[ choice[ index ] ]; }
-                catenary::cantilever_result attempt;
-                if( solve( overrides, drop, attempt ) && attempt.warnings.size() < best ) {
+                if( catenary::cantilever_result attempt; solve( overrides, drop, attempt ) && attempt.warnings.size() < best ) {
                     best = attempt.warnings.size();
                     result = attempt;
                     result.values[ "strut_mount.drop" ] = drop;
@@ -1173,8 +1173,7 @@ held_rope( scene_chain const &Chain, std::size_t const Position, double *Rope ) 
     rope_of( holding, Rope );
     // przesunięcie tylko, gdy ten sam wysięgnik trzyma linę także w sąsiednim punkcie listy (para wysięgów pomocniczych z
     // wysięgnikiem samej liny między nimi); sam jeden (rozstawione na konsoli) - lina łamie się w punkcie trzymającego
-    auto const sameholder = [ & ]( std::size_t const K ) { return K < names.size() && K != Position && catenary::messenger_holder( Chain.data, names[ K ] ) == holder; };
-    if( false == sameholder( Position + 1 ) && ( Position == 0 || false == sameholder( Position - 1 ) ) ) { return true; }
+    if( auto const sameholder = [ & ]( std::size_t const K ) { return K < names.size() && K != Position && catenary::messenger_holder( Chain.data, names[ K ] ) == holder; }; false == sameholder( Position + 1 ) && ( Position == 0 || false == sameholder( Position - 1 ) ) ) { return true; }
     // kierunek łańcucha w tym miejscu: od poprzedniego do następnego podwieszenia listy
     auto const at = [ & ]( std::size_t const K ) {
         auto const index { suspension_named( Chain.file, names[ K ] ) };
@@ -1746,6 +1745,18 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
     }
 }
 
+// the catenary files hold the points of the plane scenery (poles, spreads, anchors) and lay their wires in its axes, so they are
+// left out on a scenery put onto a body (world.planet); the traction nodes of the scenery itself are placed as usual
+bool
+skipped_on_planet() {
+    if( world_geometry::current_scenery_placement() == nullptr ) { return false; }
+    if( false == PlanetSkipLogged ) {
+        WriteLog( "Catenary files are left out on a scenery put onto a planet" );
+        PlanetSkipLogged = true;
+    }
+    return true;
+}
+
 } // namespace
 
 void
@@ -1767,6 +1778,7 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
         if( lower == closing ) { tokens.back() = closing; break; }
     }
     if( false == Global.bLoadTraction ) { return; }
+    if( skipped_on_planet() ) { return; }
     catenary::suspension_file file;
     std::vector<std::string> errors;
     catenary::parse_suspensions( tokens, File, file, errors );
@@ -1807,6 +1819,7 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
         return;
     }
     if( false == Global.bLoadTraction ) { return; }
+    if( skipped_on_planet() ) { return; }
     InlineFiles.emplace( File );
     if( file_named( File ) == nullptr ) {
         scene_file known;
@@ -1850,6 +1863,7 @@ catenary_scene_load( cParser &Input ) {
         } while( false == token.empty() && token != "endcatenary" );
     }
     if( false == Global.bLoadTraction ) { return; }
+    if( skipped_on_planet() ) { return; }
 
     std::vector<std::string> tokens;
     {
@@ -1921,8 +1935,7 @@ catenary_scene_resolve() {
             auto const *catalog { cantilevers() };
             if( catalog == nullptr ) { continue; }
             if( false == data.umbrella.empty() ) { umbrellas[ data.umbrella ].push_back( Resolved ); continue; }   // parasole po pętli, parami
-            auto const count { assemble_alone( Resolved, *catalog ) };
-            if( count > 0 ) { ++assembled; parts += count; }
+            if( auto const count { assemble_alone( Resolved, *catalog ) }; count > 0 ) { ++assembled; parts += count; }
             continue;
         }
         bool good { true };
@@ -1951,8 +1964,7 @@ catenary_scene_resolve() {
         find_spans( data.contact, suspension.contact );
         if( good ) { ++complete; }
     }
-    auto const *catalog { umbrellas.empty() ? nullptr : cantilevers() };
-    if( catalog != nullptr ) {
+    if( auto const *catalog { umbrellas.empty() ? nullptr : cantilevers() }; catalog != nullptr ) {
         for( auto const &umbrella : umbrellas ) { assemble_umbrella( umbrella.first, umbrella.second, *catalog, assembled, parts ); }
     }
     // kotwienia środkowe przy teownikach od nowa: obejma liny kotwienia staje obok siodła liny nośnej, a wysięgniki złożyły
@@ -1963,8 +1975,7 @@ catenary_scene_resolve() {
             if( chain.removed || chain.data.middle.empty() ) { continue; }
             auto const index { suspension_named( chain.file, chain.data.middle ) };
             if( index >= Suspensions.size() || false == Suspensions[ index ].has_saddle ) { continue; }
-            auto const *scheme { cantilevercatalog->scheme( Suspensions[ index ].data.card, Suspensions[ index ].data.execution ) };
-            if( scheme == nullptr || scheme->assembly.rfind( "tee_", 0 ) != 0 ) { continue; }
+            if( auto const *scheme { cantilevercatalog->scheme( Suspensions[ index ].data.card, Suspensions[ index ].data.execution ) }; scheme == nullptr || scheme->assembly.rfind( "tee_", 0 ) != 0 ) { continue; }
             assemble_middle( chain );
             if( chain.middle_span == static_cast<std::size_t>( -1 ) ) { continue; }
             for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) { rebuild_span( chain, span ); }
@@ -1999,6 +2010,7 @@ catenary_scene_clear() {
     Notes.clear();
     Resolved = 0;
     Initialized = false;
+    PlanetSkipLogged = false;
 }
 
 // ---- edytor scenerii -------------------------------------------------------------------------------------------------
@@ -2020,8 +2032,7 @@ catenary_scene_structures() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        auto const filename { Datadirectory + "traction_catalog.txt" };
-        if( false == catalog.load( filename, errors ) ) {
+        if( auto const filename { Datadirectory + "traction_catalog.txt" }; false == catalog.load( filename, errors ) ) {
             WriteLog( ( "Catenary: file \"" + filename + "\" is missing, the editor picks the cards without the described catalogue" ).c_str() );
         }
         for( auto const &error : errors ) { ErrorLog( error ); }
@@ -2107,13 +2118,11 @@ follow_chains( std::size_t const Index ) {
         for( std::size_t position = 0; position < names.size(); ++position ) {
             if( names[ position ] != suspension.data.name && catenary::messenger_holder( chain.data, names[ position ] ) != suspension.data.name ) { continue; }
             // skrajne podwieszenie: kotwienie celuje w nie łańcuchami do drutów
-            std::string const *end { position == 0 ? &chain.data.anchor_start : position + 1 == names.size() ? &chain.data.anchor_end : nullptr };
-            if( end != nullptr && false == end->empty() ) {
+            if( std::string const *end { position == 0 ? &chain.data.anchor_start : position + 1 == names.size() ? &chain.data.anchor_end : nullptr }; end != nullptr && false == end->empty() ) {
                 if( auto *anchor { anchor_named( chain.file, *end ) }; anchor != nullptr ) { assemble_anchor( *anchor ); }
             }
             // przewody zakotwione osobno
-            std::string const *endcontact { position == 0 ? &chain.data.anchor_start_contact : position + 1 == names.size() ? &chain.data.anchor_end_contact : nullptr };
-            if( endcontact != nullptr && false == endcontact->empty() ) {
+            if( std::string const *endcontact { position == 0 ? &chain.data.anchor_start_contact : position + 1 == names.size() ? &chain.data.anchor_end_contact : nullptr }; endcontact != nullptr && false == endcontact->empty() ) {
                 if( auto *anchor { anchor_named( chain.file, *endcontact ) }; anchor != nullptr ) { assemble_anchor( *anchor ); }
             }
             auto const point { position + ( chain.data.anchor_start.empty() ? 0 : 1 ) };

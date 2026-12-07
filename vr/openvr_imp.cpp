@@ -4,6 +4,7 @@
 #include "utilities/Globals.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
+#include "vehicle/Train.h"
 #include "application/application.h"
 
 vr_openvr::vr_openvr()

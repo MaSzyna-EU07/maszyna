@@ -362,6 +362,9 @@ class scene_walk
 	void Expire_Indirect_Records();
 	// a scenery is being loaded: the tracks and the models the records were made for may be gone
 	void Clear_Indirect_Records();
+	// the node is about to be deleted: the records of the model drawn on its own let go of it, so that an instance made later at
+	// its address doesn't get them
+	void Forget_Indirect_Records(scene::basic_node const *Node);
 
 	// members
 	renderpass_config m_renderpass; // parameters for current render pass
