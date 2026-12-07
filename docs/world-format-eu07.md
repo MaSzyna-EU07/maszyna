@@ -396,6 +396,13 @@ They don't go into the source, and stage E3 ("the source format as the source", 
 
 ### Packages and names
 
+**Two layouts.** What this section describes is the layout the source reaches at E3, when it becomes the source of truth (section
+10): a package as a unit of authorship with an id, a package file with an anchor, a mask, a priority and layers, positions as µm
+integers written as text. Until then, in E1 and E2, the source is the one of section 13, "The source in the syntax of `.scn`": a
+package stands for a run of includes of a scenario, its `package.eu07` holds the version, the body, the hash of the sources and the
+regions, and its numbers are the doubles of the files they were copied from. That one is implemented now (#696); the layout below
+comes with E3, not before.
+
 - A package is a unit of authorship (a scenery or a part of one) with an id of its own. The world is a body and an ordered list of
   packages. On shared tiles a package of a higher priority replaces the terrain within its mask, and the objects add up.
 - The full name of an object is the package id plus the local name. A reference to an object of another package is explicit, and the
@@ -648,21 +655,22 @@ format of `.eu07` (section 7) becomes the source, and `.scn` comes from an expor
   means compiling again.
 - It replaces `.sbt`. The game still reads existing `.sbt` when there is no `.eu07`, but with `.eu07` on it doesn't write new ones.
 
-**Distribution.** Settled on 07.12.2026 (D3 (a)): the caches are only in the packages, built by the release tool, and the SVN keeps
-the sources. Before that it was open, for `.eu07` and for the models alike. #521 had a rule:
+**Distribution.** Settled on 07.12.2026 as D3 (a) ([the decision](https://github.com/MaSzyna-EU07/maszyna/pull/516#issuecomment-7489440079)): the caches are only in the
+packages, built by the release tool, and the SVN keeps the sources, for `.eu07` and for the models of EU07M alike. How it was weighed:
+#521 had a rule:
 the SVN keeps the sources (`.t3d`), and the compiled format is only in the distribution, built by one command, so nobody uploads
 compiled files by hand. EU07M, which goes in instead of #521, doesn't state that rule: `docs/eu07m-format.md` on `feat/eu07m-gref`
 says nothing about the SVN or the release, and #545 leaves packing the converted models in the SVN as a separate step, not part of the
-PR. The proposal is one rule and one build command for both formats, settled together with the maintainers:
+PR. One rule and one build command for both formats, of these two:
 
-- **(a) The SVN keeps the sources** (`.scn`, `.t3d` / `.e3d`, and from E3 the source format of `.eu07`), and the release tool builds
+- **(a), chosen: the SVN keeps the sources** (`.scn`, `.t3d` / `.e3d`, and from E3 the source format of `.eu07`), and the release tool builds
   the caches of `.eu07`, `.eu07m` and the family stores into the packages (Steam, GOG). The SVN stays diffable, and no compiled file
   goes out of date against its source. Those who work from the SVN (scenery makers) compile locally: the game does it in the
   background (E1), and the release tool does it on demand.
-- **(b) Compiled files in the SVN** next to their sources. Every user of the SVN has them ready, but every change of a source needs the
+- **(b), dropped: compiled files in the SVN** next to their sources. Every user of the SVN has them ready, but every change of a source needs the
   compiled file committed again, and a stale one is detected only by its source hash.
 
-Either way the game compiles locally only sceneries without `.eu07`, sceneries the player changed (the source hash doesn't match) and
+With (a) the game compiles locally only sceneries without `.eu07`, sceneries the player changed (the source hash doesn't match) and
 files of an older major version of the format, so `.scn` still ships in the package next to `.eu07` until E3.
 
 **E2: double save.**
@@ -908,8 +916,10 @@ made:
   caches are: `stands_for.scm`, the text of the directives it stands for, byte for byte; `package.eu07`, the version, the body, the
   hash of its sources (the files read through the run and the settings of the load which change what they give) and the list of
   its region files; and `logic/<region>.scm`, one file per region of level 10 and one for the statements of the whole package. Each
-  run of statements in a region file starts with a comment line `//$r <n>`, its place in the order of the package, so a whole load
-  reads them in the order of the files; a load by regions follows #676.
+  run of statements in a region file starts with a comment line `//$x <n>`, its place in the order of the package, so a whole load
+  reads them in the order of the files; a load by regions follows #676. No other tool writes `//$x` (`//$r` is taken by the
+  editor's switch store, Rainsted and the starters). A run whose copied text has a line starting with `//$x`, a comment of the map
+  that looks like a mark, gets no package, and the log says so, as the reader would take that line for the start of a run.
 - **Reading it.** With `world.source` in `eu07.ini` (off by default) the scenario file is read as always, and at each of its
   include directives the parser looks for the package of the file it includes. When the text from the directive on is the text the
   package stands for and the package is current, the package is read in place of those directives, which are passed over with
