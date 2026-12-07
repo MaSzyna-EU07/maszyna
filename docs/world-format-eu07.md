@@ -892,7 +892,9 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    scenery of the SVN has one, and the editor lays its tracks from them so that the Bézier is the same to a few millimetres, so the
    first use is the track meshes of the cache (section 8) or, later, the physics behind a switch.
 2. **The GPU data of the cache and the streaming of the image layers** (section 8), after EU07M (#596) with its compact vertex,
-   starting with the measurements of section 14 on Wrzosy; then the import of the terrain files into the height layer.
+   after the measurements of section 14 on Wrzosy (done). The first slice is in #705: the shapes of the sections welded into the
+   compact vertex, behind `gfx.geometry.compact` (Vulkan), 48 % less of their geometry on the card on Wrzosy. Next the GPU blocks of
+   the cache holding those streams, then the import of the terrain files into the height layer.
 3. **E2, the double save** of the editor (section 10).
 4. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
    follows the reader of the source format.
