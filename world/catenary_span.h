@@ -133,7 +133,7 @@ void catenary_fittings_register();
 
 // wygląd metalu brył: kolor własny (sRGB), metaliczność, połysk i siła odbicia otoczenia, każde w zakresie 0–1
 struct catenary_metal {
-    float color[ 3 ];
+    std::array<float, 3> color;
     float metalness;
     float gloss;
     float reflection;

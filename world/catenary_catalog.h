@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace catenary {
@@ -74,8 +75,8 @@ public:
     std::vector<catalog_group> const &groups() const { return m_groups; }
     std::vector<catalog_family> const &families() const { return m_families; }
     std::vector<catalog_polegroup> const &polegroups() const { return m_polegroups; }
-    catalog_group const *group( std::string const &Id ) const;
-    catalog_family const *family( std::string const &Id ) const;
+    catalog_group const *group( std::string_view Id ) const;
+    catalog_family const *family( std::string_view Id ) const;
     // rodzina, do której należy karta; nullptr gdy żadna
     catalog_family const *family_of( int Card ) const;
     // grupa słupów, do której należy słup; nullptr gdy żadna

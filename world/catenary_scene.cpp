@@ -6728,7 +6728,7 @@ earthing_place_of( std::size_t const Suspension, catenary::earthing_holder const
     if( false == ongantry && false == usearm && pole->earthing.empty() ) { Place.problem = "pole " + data.pole_type + " carries no earthing holder (6120)"; return false; }
     // obrót słupa: płaszczyzna wysięgnika, który go stawia; przy rozstawionych przez punkt na konsoli (słup stoi równolegle do niej,
     // przesunięty wzdłuż toru), nie od przewodu do osi słupa
-    auto const *toward { data.has_spread ? data.spread : data.pole };
+    auto const *toward { data.has_spread ? data.spread.data() : data.pole };
     auto const towardx { toward[ 0 ] - data.at[ 0 ] }, towardz { toward[ 2 ] - data.at[ 2 ] };
     if( towardx * towardx + towardz * towardz < 0.01 ) { Place.problem = "no direction"; return false; }
     Place.heading = std::atan2( towardx, towardz );

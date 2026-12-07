@@ -1540,15 +1540,15 @@ namespace
 {
 
 // the fields of a line of the patches file, apart by tabs
-std::vector<std::string> tabFields(std::string const &line)
+std::vector<std::string> tabFields(std::string_view const line)
 {
 	std::vector<std::string> fields;
 	std::size_t start{0};
 	for (;;)
 	{
 		auto const tab{line.find('\t', start)};
-		fields.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
-		if (tab == std::string::npos)
+		fields.emplace_back(line.substr(start, tab == std::string_view::npos ? std::string_view::npos : tab - start));
+		if (tab == std::string_view::npos)
 			break;
 		start = tab + 1;
 	}

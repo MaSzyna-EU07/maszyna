@@ -1,4 +1,5 @@
 #include "world/catenary_cantilever.h"
+#include <format>
 #include <unordered_map>
 
 #include <algorithm>
@@ -8,8 +9,10 @@
 #include <initializer_list>
 #include <iterator>
 #include <locale>
+#include <ranges>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace catenary {
 
@@ -77,7 +80,7 @@ vec2 const upward { 0.0, 1.0 };
 
 // część leżąca w płaszczyźnie wysięgnika: zero w podanym punkcie, obrócona wokół osi X (wzdłuż toru) tak,
 // żeby kierunek spoczynkowy Rest z modelu pokrył się z kierunkiem Direction
-cantilever_placement place( std::string const &Role, std::string const &Part, vec2 const &Origin, vec2 const &Direction, vec2 const &Rest ) {
+cantilever_placement place( std::string_view Role, std::string_view Part, vec2 const &Origin, vec2 const &Direction, vec2 const &Rest ) {
     cantilever_placement placement;
     placement.role = Role;
     placement.part = Part;
@@ -96,8 +99,8 @@ void roll_quarter( cantilever_placement &Placement ) {
     auto const cosine { Placement.rotation[ 4 ] };
     auto const sine { Placement.rotation[ 7 ] };
     // kolumny: X = -( dawne Z ), Y bez zmian, Z = dawne X
-    double const rolled[ 9 ] { 0.0, 0.0, 1.0,  sine, cosine, 0.0,  -cosine, sine, 0.0 };
-    std::copy( std::begin( rolled ), std::end( rolled ), std::begin( Placement.rotation ) );
+    std::array const rolled { 0.0, 0.0, 1.0,  sine, cosine, 0.0,  -cosine, sine, 0.0 };
+    std::ranges::copy( rolled, std::begin( Placement.rotation ) );
 }
 
 std::set<std::string> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit" };
@@ -982,7 +985,7 @@ cantilever_input cantilever_nominal_input( cantilever_scheme const &Scheme, doub
     return input;
 }
 
-cantilever_placement const *cantilever_result::find( std::string const &Role ) const {
+cantilever_placement const *cantilever_result::find( std::string_view Role ) const {
     for( auto const &placement : parts ) { if( placement.role == Role ) { return &placement; } }
     return nullptr;
 }
@@ -992,7 +995,7 @@ namespace {
 // ---- sposób składania: wyrażenia, odwołania do punktów, kierunki
 
 // znane pola części dostępne w wyrażeniach jako <rola>.<pole>
-bool part_field( cantilever_part const &Part, std::string const &Field, double &Value ) {
+bool part_field( cantilever_part const &Part, std::string_view Field, double &Value ) {
     if( Field == "length" ) { Value = Part.length; }
     else if( Field == "clearance" ) { Value = Part.clearance; }
     else if( Field == "pin" ) { Value = Part.pin; }
@@ -1056,15 +1059,12 @@ expression_terms( std::string const &Text ) {
 
 bool is_name( std::string const &Text ) {
     if( Text.empty() ) { return false; }
-    for( auto const c : Text ) {
-        if( false == ( std::isalnum( static_cast<unsigned char>( c ) ) || c == '_' || c == '.' ) ) { return false; }
-    }
-    return true;
+    return std::ranges::all_of( Text, []( char const c ) { return std::isalnum( static_cast<unsigned char>( c ) ) || c == '_' || c == '.'; } );
 }
 
 // rodzaje argumentów klocków: n nazwa nowego symbolu, p punkt (nazwa albo <człon>@<wyrażenie>), l człon, e wyrażenie,
 // E wyrażenie albo "-", r rola (z ? na początku: opcjonalna), R rola albo "-", d kierunek, a oś spoczynkowa części, i liczba całkowita
-std::map<std::string, std::string> const step_arguments {
+std::map<std::string, std::string, std::less<>> const step_arguments {
     { "point", "np" }, { "shift", "npee" }, { "side", "nlee" }, { "line", "np" }, { "hang", "rpp" },
     { "tangent", "nppen" }, { "level", "lnpe" }, { "project", "lnpee" }, { "limit", "lnee" }, { "window", "lnEE" },
     { "chain", "lnpeernEEE" }, { "place", "rpda" }, { "roll", "rR" }, { "stretch", "rppa" }, { "registration", "" },
@@ -1116,7 +1116,7 @@ bool valid_step( std::string const &Op, std::vector<std::string> const &Words, s
     return true;
 }
 
-vec2 rest_axis( std::string const &Axis ) {
+vec2 rest_axis( std::string_view Axis ) {
     if( Axis == "+y" ) { return toward_support; }
     if( Axis == "-y" ) { return toward_track; }
     if( Axis == "+z" ) { return upward; }
@@ -1128,7 +1128,7 @@ struct line {
     vec2 origin;
     vec2 direction;
     vec2 normal;                        // prostopadła skierowana w górę
-    std::map<std::string, double> stations;
+    std::map<std::string, double, std::less<>> stations;
     vec2 at( double const Distance ) const { return origin + direction * Distance; }
 };
 
@@ -1137,7 +1137,7 @@ class assembler {
 public:
     assembler( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_input const &Input, cantilever_registration const *Registration, cantilever_result &Result )
         : m_catalog( Catalog ), m_scheme( Scheme ), m_input( Input ), m_registration( Registration ), m_result( Result ),
-          m_label( std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) ) {
+          m_label( std::format( "{}-{}", Scheme.card, Scheme.execution ) ) {
         m_points[ "wire" ] = { 0.0, 0.0 };
         m_points[ "messenger" ] = to_vec( Input.messenger );
         m_points[ "strut_mount" ] = to_vec( Input.strut_mount );
@@ -1313,7 +1313,8 @@ private:
         if( suffix( ".up" ) ) { side = 1; name.erase( name.size() - 3 ); }
         else if( suffix( ".down" ) ) { side = -1; name.erase( name.size() - 5 ); }
         auto const &found { line_named( name ) };
-        auto const result { side == 0 ? found.direction : ( side > 0 ? found.normal : found.normal * -1.0 ) };
+        auto const across { side > 0 ? found.normal : found.normal * -1.0 };
+        auto const result { side == 0 ? found.direction : across };
         return ( reverse ? result * -1.0 : result );
     }
     line &make_line( std::string const &Name, vec2 const &Origin, vec2 const &Direction ) {
@@ -1363,7 +1364,7 @@ private:
             for( std::size_t index = 0; index < set.members.size(); ++index ) {
                 auto const &member { set.members[ index ] };
                 cantilever_placement placement;
-                placement.role = setrole + "." + std::to_string( index + 1 );
+                placement.role = std::format( "{}.{}", setrole, index + 1 );
                 placement.part = member.part;
                 auto const moved { spread > 0.0 && std::abs( member.position[ 0 ] ) > 1e-6 };
                 auto const x { moved ? std::copysign( spread, member.position[ 0 ] ) : member.position[ 0 ] };
@@ -1373,8 +1374,8 @@ private:
                 auto const angle { member.yaw * 3.14159265358979323846 / 180.0 };
                 auto const cosine { std::cos( angle ) };
                 auto const sine { std::sin( angle ) };
-                double const rotation[ 9 ] { cosine, -sine, 0.0,  sine, cosine, 0.0,  0.0, 0.0, 1.0 };
-                std::copy( std::begin( rotation ), std::end( rotation ), std::begin( placement.rotation ) );
+                std::array const rotation { cosine, -sine, 0.0,  sine, cosine, 0.0,  0.0, 0.0, 1.0 };
+                std::ranges::copy( rotation, std::begin( placement.rotation ) );
                 turn( placement );
                 put( placement );
                 // zaczep przewodu każdego ramienia zestawu (zero modelu ramienia) - dane dla edytora
@@ -1421,32 +1422,33 @@ private:
         }
         m_result.parts.push_back( Placement );
     }
-    cantilever_placement *placed( std::string const &Role ) {
+    cantilever_placement *placed( std::string_view Role ) {
         for( auto &placement : m_result.parts ) { if( placement.role == Role ) { return &placement; } }
         return nullptr;
     }
 
     // część w dowolnym kierunku w przestrzeni: oś spoczynkowa Axis (+y -y +z -z) wzdłuż Direction (wektor jednostkowy X Y Z),
     // oś X części możliwie wzdłuż toru
-    cantilever_placement place_3d( std::string const &Role, std::string const &Part, vec2 const &Origin, double const ( &Direction )[ 3 ], std::string const &Axis ) {
+    cantilever_placement place_3d( std::string_view Role, std::string_view Part, vec2 const &Origin, std::array<double, 3> const &Direction, std::string const &Axis ) const {
         cantilever_placement placement;
         placement.role = Role;
         placement.part = Part;
         placement.position[ 1 ] = Origin.y;
         placement.position[ 2 ] = Origin.z;
         auto const sign { Axis[ 0 ] == '-' ? -1.0 : 1.0 };
-        double const main[ 3 ] { Direction[ 0 ] * sign, Direction[ 1 ] * sign, Direction[ 2 ] * sign };
+        std::array const main { Direction[ 0 ] * sign, Direction[ 1 ] * sign, Direction[ 2 ] * sign };
         // X części: oś toru bez składowej wzdłuż głównej osi
-        double x[ 3 ] { 1.0 - main[ 0 ] * main[ 0 ], -main[ 0 ] * main[ 1 ], -main[ 0 ] * main[ 2 ] };
+        std::array x { 1.0 - main[ 0 ] * main[ 0 ], -main[ 0 ] * main[ 1 ], -main[ 0 ] * main[ 2 ] };
         auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
         for( auto &value : x ) { value /= size; }
-        double y[ 3 ], z[ 3 ];
+        std::array<double, 3> y;
+        std::array<double, 3> z;
         if( Axis[ 1 ] == 'z' ) {
-            std::copy( std::begin( main ), std::end( main ), std::begin( z ) );
+            std::ranges::copy( main, std::begin( z ) );
             y[ 0 ] = z[ 1 ] * x[ 2 ] - z[ 2 ] * x[ 1 ]; y[ 1 ] = z[ 2 ] * x[ 0 ] - z[ 0 ] * x[ 2 ]; y[ 2 ] = z[ 0 ] * x[ 1 ] - z[ 1 ] * x[ 0 ];
         }
         else {
-            std::copy( std::begin( main ), std::end( main ), std::begin( y ) );
+            std::ranges::copy( main, std::begin( y ) );
             z[ 0 ] = x[ 1 ] * y[ 2 ] - x[ 2 ] * y[ 1 ]; z[ 1 ] = x[ 2 ] * y[ 0 ] - x[ 0 ] * y[ 2 ]; z[ 2 ] = x[ 0 ] * y[ 1 ] - x[ 1 ] * y[ 0 ];
         }
         for( int row = 0; row < 3; ++row ) {
@@ -2142,7 +2144,7 @@ private:
             if( optional && false == has_role( role ) ) { return; }
             auto const &stretched { part( role ) };
             for( auto const side : { -1.0, 1.0 } ) {
-                double const direction[ 3 ] { side * spread / legs, ( to.y - from.y ) / legs, ( to.z - from.z ) / legs };
+                std::array<double, 3> const direction { side * spread / legs, ( to.y - from.y ) / legs, ( to.z - from.z ) / legs };
                 auto placement { place_3d( side < 0.0 ? role : role + "_2", stretched.name, from, direction, w[ 4 ] ) };
                 auto const axis { ( w[ 4 ][ 1 ] == 'y' ? 1 : 2 ) };
                 if( stretched.length > 1e-6 ) { placement.scale[ axis ] = legs / stretched.length; }
@@ -2579,7 +2581,7 @@ namespace {
 bool solve_cantilever_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_input const &Input, cantilever_result &Result ) {
 
     Result = {};
-    auto const label { std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) };
+    auto const label { std::format( "{}-{}", Scheme.card, Scheme.execution ) };
     auto const *assembly { Catalog.assembly( Scheme.assembly ) };
     if( assembly == nullptr ) {
         Result.warnings.push_back( "cantilever " + label + ": unknown assembly \"" + Scheme.assembly + "\"" );
@@ -2678,7 +2680,7 @@ std::vector<double> tube_raises( cantilever_scheme const &Scheme ) {
     if( Scheme.tube_steps.empty() ) { return { 0.0 }; }
     auto raises { Scheme.tube_steps };
     // od najbliższego preferowanemu; przy równej odległości niższe
-    std::stable_sort( raises.begin(), raises.end(), [ & ]( double const Left, double const Right ) {
+    std::ranges::stable_sort( raises, [ & ]( double const Left, double const Right ) {
         return std::abs( Left - Scheme.tube_prefer ) < std::abs( Right - Scheme.tube_prefer ) - 1e-9; } );
     return raises;
 }
@@ -2709,7 +2711,7 @@ bool solve_cantilever( cantilever_catalog const &Catalog, cantilever_scheme cons
 
     if( Scheme.tube_steps.empty() ) { return solve_cantilever_once( Catalog, Scheme, Input, Result ); }
     auto const *registration { Catalog.registration( Scheme.registration ) };
-    return solve_with_raises( Scheme, Result, [ & ]( double const Raise, cantilever_result &Attempt ) {
+    return solve_with_raises( Scheme, Result, [ &Catalog, &Scheme, &Input, registration ]( double const Raise, cantilever_result &Attempt ) {
         auto input { Input };
         if( registration != nullptr ) { input.points[ "registration" ] = { registration->clamp, registration->tube + Raise }; }
         // zaczepy w schemacie odpowiadają podniesieniu preferowanemu
@@ -2723,10 +2725,10 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
     // układ wysięgnika (X wzdłuż toru, Y do konstrukcji, Z w górę) a lokalny układ scenerii: x = -X, y = Z, z = Y.
     // tak samo symulator przestawia osie wierzchołków modelu t3d, więc macierz obrotu części R przechodzi w C R C^T
     auto const &r { Placement.rotation };
-    double const rotation[ 3 ][ 3 ] {
+    std::array<std::array<double, 3>, 3> const rotation { {
         {  r[ 0 ], -r[ 2 ], -r[ 1 ] },
         { -r[ 6 ],  r[ 8 ],  r[ 7 ] },
-        { -r[ 3 ],  r[ 5 ],  r[ 4 ] } };
+        { -r[ 3 ],  r[ 5 ],  r[ 4 ] } } };
     // rozkład na obroty Y, X, Z w kolejności, w jakiej składa je symulator: R = Ry Rx Rz
     auto const pitch { -std::asin( std::clamp( rotation[ 1 ][ 2 ], -1.0, 1.0 ) ) };
     double yaw, roll;
@@ -2760,7 +2762,7 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
 namespace {
 bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
     double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
-    std::map<std::string, cantilever_point> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result );
+    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result );
 }
 
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
@@ -2778,7 +2780,8 @@ void spread_mounts( cantilever_pole const &Pole, cantilever_result const &First,
         if( a == First.values.end() || b == Second.values.end() ) { continue; }
         auto shared { 0.5 * ( a->second + b->second ) };
         if( Pole.mount_max != 0.0 ) { shared = std::min( shared, std::max( Pole.mount_max, std::min( a->second, b->second ) ) ); }
-        FirstSide.shared[ role ] = SecondSide.shared[ role ] = shared;
+        SecondSide.shared[ role ] = shared;
+        FirstSide.shared[ role ] = shared;
     }
 }
 
@@ -2787,7 +2790,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
 
     FirstSide.shared.clear(); FirstSide.nuts.clear();
     SecondSide.shared.clear(); SecondSide.nuts.clear();
-    std::map<std::string, std::string const *> const roles { { "stay", &Pole.stay }, { "strut", &Pole.strut }, { "steady", &Pole.steady } };
+    std::map<std::string, std::string const *, std::less<>> const roles { { "stay", &Pole.stay }, { "strut", &Pole.strut }, { "steady", &Pole.steady } };
     auto const height = [ & ]( cantilever_result const &Result, std::string const &Role, double &Height ) {
         auto const *mount { Catalog.mount( *roles.at( Role ) ) };
         if( mount == nullptr || mount->twin.empty() ) { return false; }
@@ -2803,12 +2806,12 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
         if( false == height( First, A, a ) || false == height( Second, B, b ) ) { return; }
         auto const gap { std::abs( a - b ) };
         if( gap > Catalog.rules.umbrella_spread + 1e-9 ) { return; }
-        candidates.push_back( { gap, A, B, Nutside } );
+        candidates.emplace_back( gap, A, B, Nutside );
     };
     for( auto const *role : { "stay", "strut", "steady" } ) { consider( role, role, 1 ); }
     consider( "strut", "stay", 1 );     // 4670: śruby po stronie ukośnika
     consider( "stay", "strut", 0 );
-    std::stable_sort( candidates.begin(), candidates.end(), []( candidate const &L, candidate const &R ) { return L.gap < R.gap; } );
+    std::ranges::stable_sort( candidates, []( candidate const &L, candidate const &R ) { return L.gap < R.gap; } );
     for( auto const &pair : candidates ) {
         if( FirstSide.shared.count( pair.first ) || SecondSide.shared.count( pair.second ) ) { continue; }
         double a, b;
@@ -2817,7 +2820,8 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
         // średnia nie wychodzi ponad najwyższe położenie mocowania na słupie (odciąg ścięty do mount_max po jednej stronie)
         auto shared { 0.5 * ( a + b ) };
         if( Pole.mount_max != 0.0 ) { shared = std::min( shared, std::max( Pole.mount_max, std::min( a, b ) ) ); }
-        FirstSide.shared[ pair.first ] = SecondSide.shared[ pair.second ] = shared;
+        SecondSide.shared[ pair.second ] = shared;
+        FirstSide.shared[ pair.first ] = shared;
         if( pair.nutside == 0 ) { FirstSide.nuts.insert( pair.first ); }
         else { SecondSide.nuts.insert( pair.second ); }
     }
@@ -2828,13 +2832,13 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
     cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
     auto const *registration { Catalog.registration( Scheme.registration ) };
-    return solve_with_raises( Scheme, Result, [ & ]( double const Raise, cantilever_result &Attempt ) {
+    return solve_with_raises( Scheme, Result, [ &Catalog, &Scheme, &Pole, Distance, RailHead, &Messenger, &Overrides, &Umbrella, registration ]( double const Raise, cantilever_result &Attempt ) {
         // schemat bez regulacji, z dolnym zaczepem ukośnika podniesionym razem z rurą wysięgu
         auto scheme { Scheme };
         scheme.tube_steps.clear();
         scheme.tube_prefer = 0.0;
         scheme.mount_strut += Raise - Scheme.tube_prefer;
-        std::map<std::string, cantilever_point> points;
+        std::map<std::string, cantilever_point, std::less<>> points;
         if( registration != nullptr && Raise != 0.0 ) { points[ "registration" ] = { registration->clamp, registration->tube + Raise }; }
         return solve_on_pole_once( Catalog, scheme, Pole, Distance, RailHead, Messenger, Overrides, points, Umbrella, Attempt ); } );
 }
@@ -2842,7 +2846,7 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
 namespace {
 bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
     double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string> const &Overrides,
-    std::map<std::string, cantilever_point> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
+    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
     Result = cantilever_result();
     auto const label { std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) + " on pole \"" + Pole.name + "\"" };

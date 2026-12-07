@@ -19,6 +19,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -706,7 +707,7 @@ TEST_CASE("treegenx: a variant is looked at once a scenery, whether its model is
 	int asked{0};
 	int told{0};
 	std::string made_as;
-	trees::session_models::maker const make{[&asked, &made_as](trees::variant const &Variant, std::string const &Made, std::string &Error)
+	trees::session_models::maker const make{[&asked, &made_as](trees::variant const &Variant, std::string_view const Made, std::string &Error)
 	                                        {
 		                                        ++asked;
 		                                        if (Variant.species == "brak")
@@ -799,7 +800,7 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 	float farthest{0.f};
 	std::size_t taken{0};
 	std::size_t nearest{0};
-	std::set<std::string> levels_taken;
+	std::set<std::string, std::less<>> levels_taken;
 	while (std::getline(file, line))
 	{
 		if (line.starts_with("Name: "))

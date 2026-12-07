@@ -28,7 +28,7 @@ public:
     std::vector<std::string> symbols() const;
 
 private:
-    std::map<std::string, std::pair<double, double>> m_spans;
+    std::map<std::string, std::pair<double, double>, std::less<>> m_spans;
     double m_curvestagger { 0.40 };
     std::vector<std::pair<double, double>> m_messengeroutward { { 300.0, 0.10 }, { 600.0, 0.07 }, { 1000.0, 0.05 }, { 2000.0, 0.02 }, { 4000.0, 0.0 } };
     bool m_messengeroutwardread { false };   // pierwszy wiersz z pliku zastępuje tablicę domyślną

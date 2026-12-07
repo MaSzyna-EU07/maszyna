@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <locale>
+#include <ranges>
 #include <sstream>
 #include <utility>
 
@@ -175,7 +176,7 @@ double layout_tables::nominal_span( std::string const &Symbol, int const Zone ) 
 std::vector<std::string> layout_tables::symbols() const {
 
     std::vector<std::string> result;
-    for( auto const &span : m_spans ) { result.push_back( span.first ); }
+    for( auto const &symbol : std::views::keys( m_spans ) ) { result.push_back( symbol ); }
     return result;
 }
 

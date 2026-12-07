@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -208,7 +209,7 @@ class instance_cull
 	// the start of the dispatch of the first phase: false when there's nothing to cull
 	bool dispatch_begin();
 	// planes of the frustum of the pass moved to its camera, in double precision: the cpu tests world coordinates
-	void frustum_planes(glm::vec4 (&Planes)[6]) const;
+	void frustum_planes(std::array<glm::vec4, 6> &Planes) const;
 	// the end of the dispatch of the first phase
 	void dispatch_end();
 	// the buckets of the pass placed again where the record buffer was started over by another pass since they were placed, and the

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <format>
 
@@ -170,7 +171,7 @@ void opengl46_timbers::expand(std::vector<glm::mat4> const &Origins, std::vector
 	std::memcpy(m_upload.data() + originbytes, Ranges.data(), Ranges.size() * sizeof(gl::timber_range));
 	auto const origins{m_ranges->push(m_upload.data(), static_cast<GLsizeiptr>(m_upload.size()))};
 	auto const ranges{origins + static_cast<GLintptr>(originbytes)};
-	GLuint const buffers[]{m_buffer, m_ranges->buffer()};
+	std::array<GLuint, 2> const buffers{m_buffer, m_ranges->buffer()};
 	::glBindBuffersBase(GL_SHADER_STORAGE_BUFFER, gl::TIMBER_LOCAL_SSBO_BINDING, 1, &buffers[0]);
 	::glBindBuffersBase(GL_SHADER_STORAGE_BUFFER, gl::TIMBER_RANGE_SSBO_BINDING, 1, &buffers[1]);
 	::glBindBuffersBase(GL_SHADER_STORAGE_BUFFER, gl::TIMBER_OUTPUT_SSBO_BINDING, 1, &Output);

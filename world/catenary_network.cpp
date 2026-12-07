@@ -1,5 +1,6 @@
 #include "world/catenary_network.h"
 
+#include <format>
 #include <algorithm>
 #include <array>
 #include <map>
@@ -17,11 +18,11 @@ namespace {
 
 constexpr double dan { 10.0 }; // naciągi w plikach są w daN, jak w katalogu
 
-std::string trim( std::string const &Text ) {
+std::string trim( std::string_view Text ) {
     auto const first { Text.find_first_not_of( " \t\r\n" ) };
     if( first == std::string::npos ) { return {}; }
     auto const last { Text.find_last_not_of( " \t\r\n" ) };
-    return Text.substr( first, last - first + 1 );
+    return std::string( Text.substr( first, last - first + 1 ) );
 }
 
 std::string strip_comment( std::string const &Line ) {
@@ -66,7 +67,7 @@ type_registry &types() {
     return registry;
 }
 
-void type_registry::directory( std::string const &Path ) {
+void type_registry::directory( std::string_view Path ) {
     std::lock_guard<std::mutex> lock { m_mutex };
     m_directory = Path;
     if( false == m_directory.empty() && m_directory.back() != '/' && m_directory.back() != '\\' ) { m_directory += '/'; }
@@ -100,7 +101,7 @@ void type_registry::load_tables() {
         if( kind == "wire" ) {
             double mass { 0.0 }, diameter { 0.0 };
             stream >> mass >> diameter;
-            if( stream.fail() || mass <= 0.0 ) { report( "Catenary: bad wire entry in \"" + filename + "\" (line " + std::to_string( linenumber ) + ")" ); continue; }
+            if( stream.fail() || mass <= 0.0 ) { report( std::format( "Catenary: bad wire entry in \"{}\" (line {})", filename, linenumber ) ); continue; }
             // dalej opcjonalnie: przekrój mm² i moduł sprężystości GPa
             double area { 0.0 }, modulus { 0.0 };
             if( stream >> area ) { stream >> modulus; }
@@ -248,13 +249,13 @@ std::vector<double> type_registry::hanger_gaps( std::string const &Table, double
             if( span - previous->first < nearest->first - span ) { nearest = previous; }
         }
         auto const &gaps { nearest->second };
-        return rule_gaps( Length, gaps.front(), *std::max_element( gaps.begin(), gaps.end() ) );
+        return rule_gaps( Length, gaps.front(), *std::ranges::max_element( gaps ) );
     }
     auto gaps { row->second };
     // różnicę do rozpiętości całkowitej przejmują po równo największe (środkowe) odstępy
     auto const difference { Length - std::accumulate( gaps.begin(), gaps.end(), 0.0 ) };
-    auto const largest { *std::max_element( gaps.begin(), gaps.end() ) };
-    auto const count { std::count_if( gaps.begin(), gaps.end(), [ & ]( double const Gap ) { return std::abs( Gap - largest ) < 1e-6; } ) };
+    auto const largest { *std::ranges::max_element( gaps ) };
+    auto const count { std::ranges::count_if( gaps, [ & ]( double const Gap ) { return std::abs( Gap - largest ) < 1e-6; } ) };
     for( auto &gap : gaps ) {
         if( std::abs( gap - largest ) < 1e-6 ) { gap += difference / static_cast<double>( count ); }
     }
@@ -280,11 +281,15 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
     auto solved { false };
     // nietypowe przęsła (niska wysokość konstrukcyjna jednego końca, naciąg liny obniżony brakującymi ciężarami poniżej naciągu
     // linki Y): zamiast rysowania po staremu najpierw bez linek Y, potem jako odcinek bez wieszaków
-    for( int attempt = 0; attempt < 3 && false == solved; ++attempt ) {
+    int attempt { 0 };
+    while( attempt < 3 && false == solved ) {
         try {
             if( attempt == 2 || Hangergaps.empty() ) { result = solve_free_span( type, length, input.height_start, input.height_end ); }
             else {
-                if( attempt == 1 ) { input.y_at_start = input.y_at_end = false; }
+                if( attempt == 1 ) {
+                    input.y_at_end = false;
+                    input.y_at_start = false;
+                }
                 result = solve_span( type, input, 4.0 );
             }
             solved = true;
@@ -292,6 +297,7 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
         catch( std::exception const &exception ) {
             Error = exception.what();
         }
+        ++attempt;
     }
     if( false == solved ) { return false; }
     // lina poniżej przewodu jezdnego (przęsło za długie albo za mała wysokość konstrukcyjna dla tego typu sieci): podciągnięta
@@ -623,13 +629,13 @@ void add_box( std::vector<solid_vertex> &Output, vec3 const &Center, vec3 const 
     vec3 const side { Along.z, 0.0, -Along.x }, up { 0.0, 1.0, 0.0 };
     vec3 const a { Along * ( 0.5 * Length ) }, s { side * ( 0.5 * Width ) }, h { up * ( 0.5 * Height ) };
     // narożniki: bit 0 wzdłuż, bit 1 w bok, bit 2 w górę
-    vec3 corner[ 8 ];
+    std::array<vec3, 8> corner;
     for( int index = 0; index < 8; ++index ) {
         corner[ index ] = Center + a * ( index & 1 ? 1.0 : -1.0 ) + s * ( index & 2 ? 1.0 : -1.0 ) + h * ( index & 4 ? 1.0 : -1.0 );
     }
     // ściany jako czwórki narożników obchodzonych przeciwnie do ruchu wskazówek zegara, patrząc z zewnątrz, i ich normalne
-    int const faces[ 6 ][ 4 ] { { 1, 3, 7, 5 }, { 0, 4, 6, 2 }, { 2, 6, 7, 3 }, { 0, 1, 5, 4 }, { 4, 5, 7, 6 }, { 0, 2, 3, 1 } };
-    vec3 const normals[ 6 ] { Along, Along * -1.0, side, side * -1.0, up, up * -1.0 };
+    std::array<std::array<int, 4>, 6> const faces { { { 1, 3, 7, 5 }, { 0, 4, 6, 2 }, { 2, 6, 7, 3 }, { 0, 1, 5, 4 }, { 4, 5, 7, 6 }, { 0, 2, 3, 1 } } };
+    std::array const normals { Along, Along * -1.0, side, side * -1.0, up, up * -1.0 };
     for( int face = 0; face < 6; ++face ) {
         auto const &f { faces[ face ] };
         auto const &n { normals[ face ] };

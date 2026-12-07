@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -42,11 +42,11 @@ bool structure_catalog::load( std::string const &Filename, std::vector<std::stri
 
 namespace {
 
-std::string trimmed( std::string const &Text ) {
+std::string trimmed( std::string_view Text ) {
     auto const first { Text.find_first_not_of( " \t" ) };
     if( first == std::string::npos ) { return {}; }
     auto const last { Text.find_last_not_of( " \t" ) };
-    return Text.substr( first, last - first + 1 );
+    return std::string( Text.substr( first, last - first + 1 ) );
 }
 
 // karty: "1110-1119" (zakres) albo "0111"
@@ -190,26 +190,26 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
     }
 }
 
-catalog_group const *structure_catalog::group( std::string const &Id ) const {
+catalog_group const *structure_catalog::group( std::string_view Id ) const {
     for( auto const &group : m_groups ) { if( group.id == Id ) { return &group; } }
     return nullptr;
 }
 
-catalog_family const *structure_catalog::family( std::string const &Id ) const {
+catalog_family const *structure_catalog::family( std::string_view Id ) const {
     for( auto const &family : m_families ) { if( family.id == Id ) { return &family; } }
     return nullptr;
 }
 
 catalog_family const *structure_catalog::family_of( int const Card ) const {
     for( auto const &family : m_families ) {
-        if( std::find( family.cards.begin(), family.cards.end(), Card ) != family.cards.end() ) { return &family; }
+        if( std::ranges::find( family.cards, Card ) != family.cards.end() ) { return &family; }
     }
     return nullptr;
 }
 
 catalog_polegroup const *structure_catalog::polegroup_of( std::string const &Pole ) const {
     for( auto const &polegroup : m_polegroups ) {
-        if( std::find( polegroup.poles.begin(), polegroup.poles.end(), Pole ) != polegroup.poles.end() ) { return &polegroup; }
+        if( std::ranges::find( polegroup.poles, Pole ) != polegroup.poles.end() ) { return &polegroup; }
     }
     return nullptr;
 }

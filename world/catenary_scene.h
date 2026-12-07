@@ -14,6 +14,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <string>
 #include <unordered_map>
+#include <vector>
+#include <utility>
+#include "world/catenary_suspension.h"
+#include "world/catenary_cantilever.h"
+#include "world/catenary_layout.h"
+#include "world/catenary_catalog.h"
+#include "world/catenary_tensioner.h"
 
 class cParser;
 class TAnimModel;
@@ -39,14 +46,6 @@ void catenary_scene_data( std::string const &Directory );
 // ---- edytor scenerii: podwieszenia zmieniane na żywo -----------------------------------------------------------------
 // Każde podwieszenie ma numer (miejsce na liście, stały do końca sesji; usunięte zostaje na liście jako puste).
 // Zmiany trafiają do plików sieci dopiero przy catenary_scene_save().
-
-#include <vector>
-#include <utility>
-#include "world/catenary_suspension.h"
-#include "world/catenary_cantilever.h"
-#include "world/catenary_layout.h"
-#include "world/catenary_catalog.h"
-#include "world/catenary_tensioner.h"
 
 // katalog wysięgników (części, karty, słupy, mocowania); nullptr gdy nie dało się go wczytać
 catenary::cantilever_catalog const *catenary_scene_catalog();

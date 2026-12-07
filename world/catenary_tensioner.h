@@ -39,9 +39,11 @@ http://mozilla.org/MPL/2.0/.
 //   pręt 5050           zero w środku płaskownika, w +Z; w modelu ustawiony jak w pierścieniu od strony -X, obracany wokół osi stosu
 //   lina                linka rozciągana (część typu cord, zero w zaczepie, w +Z, skalowana wzdłuż Z)
 #pragma once
+#include <array>
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace catenary {
@@ -77,7 +79,7 @@ struct tensioner_weight {
 
 // numer koloru ciężaru w modelach (wykonania 1-4, Jan 2026-10-23): 1 żółty, 2 szary ładny, 3 żółty pędzlowany, 4 szary brzydki;
 // przyjmuje nazwę (zolty, szary, zolty_pedzel, szary_brzydki) albo cyfrę; 0 gdy nieznany
-int tensioner_color( std::string const &Name );
+int tensioner_color( std::string_view Name );
 
 struct tensioner_pulley {
     std::string name;
@@ -91,7 +93,7 @@ struct tensioner_pulley {
 
 struct tensioner_lever {
     std::string name;
-    std::map<std::string, std::pair<double, double>> holes; // nazwa otworu -> (wzdłuż osi od otworu I, odsunięcie w bok)
+    std::map<std::string, std::pair<double, double>, std::less<>> holes; // nazwa otworu -> (wzdłuż osi od otworu I, odsunięcie w bok)
 };
 
 // część liniowa w łańcuchu
@@ -232,13 +234,13 @@ class tensioner_catalog {
 public:
     bool load( std::string const &Filename, std::vector<std::string> &Errors );
     void parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors );
-    tensioner_table const *table( std::string const &Name ) const;
-    tensioner_weight const *weight( std::string const &Name ) const;
-    tensioner_pulley const *pulley( std::string const &Name ) const;
-    tensioner_lever const *lever( std::string const &Name ) const;
-    tensioner_device const *device( std::string const &Name ) const;
+    tensioner_table const *table( std::string_view Name ) const;
+    tensioner_weight const *weight( std::string_view Name ) const;
+    tensioner_pulley const *pulley( std::string_view Name ) const;
+    tensioner_lever const *lever( std::string_view Name ) const;
+    tensioner_device const *device( std::string_view Name ) const;
     std::vector<tensioner_device> const &devices() const { return m_devices; }
-    std::map<std::string, double> const &part_lengths() const { return m_lengths; } // długości części liniowych (pręt)
+    std::map<std::string, double, std::less<>> const &part_lengths() const { return m_lengths; } // długości części liniowych (pręt)
     // numer typu sieci dla urządzeń: sieć bez własnych danych bierze dane innej (wpis "network <symbol> as <kod>"), inaczej jej kod
     int code_for( std::string const &Symbol, int Code ) const;
 
@@ -248,8 +250,8 @@ private:
     std::vector<tensioner_pulley> m_pulleys;
     std::vector<tensioner_lever> m_levers;
     std::vector<tensioner_device> m_devices;
-    std::map<std::string, double> m_lengths;
-    std::map<std::string, int> m_networks;
+    std::map<std::string, double, std::less<>> m_lengths;
+    std::map<std::string, int, std::less<>> m_networks;
 };
 
 struct tensioner_input {
@@ -304,8 +306,8 @@ struct tensioner_placement {
     std::string role;
     std::string part;
     double position[ 3 ] { 0.0, 0.0, 0.0 };
-    double rotation[ 9 ] { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
-    double scale[ 3 ] { 1.0, 1.0, 1.0 };
+    std::array<double, 9> rotation { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
+    std::array<double, 3> scale { 1.0, 1.0, 1.0 };
 };
 
 // przegub urządzenia (rozbiórka, Jan 2026-11-25): po ucięciu drutów części grupy zwisają z niego swobodnie w dół. Grupa: "*" - całe
@@ -339,12 +341,13 @@ struct tensioner_result {
     bool fixed { false };                   // kotwienie stałe (bez ciężarów; b, s, naciąg zero)
     double rope_height { 0.0 };             // kotwienie stałe: wysokość uchwytu liny nośnej (height - przewodów)
     double messenger2_end[ 3 ] { 0.0, 0.0, 0.0 };        // druga lina nośna: z drugiej dźwigni albo za wyrównywaczem kotwienia stałego
-    double messenger_tensions[ 2 ] { 0.0, 0.0 };
+    std::array<double, 2> messenger_tensions { 0.0, 0.0 };
     std::vector<std::vector<double>> contact_ends;       // gdzie kończą się przewody jezdne
     bool grounded { false };                // ciężary oparte o grunt: sieć bez naciągu od urządzenia
     // mocowania prowadnicy do wsporników na konstrukcji (dolne i górne, układ urządzenia); has_guide = false bez prowadnicy
     bool has_guide { false };
-    double guide_mount[ 3 ] { 0.0, 0.0, 0.0 }, guide_end[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> guide_mount { 0.0, 0.0, 0.0 };
+    std::array<double, 3> guide_end { 0.0, 0.0, 0.0 };
     std::vector<std::string> warnings;
 };
 
@@ -355,7 +358,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
 // wskazówek zegara patrząc z zewnątrz (w prawoskrętnym układzie urządzenia)
 struct tensioner_vertex {
     double position[ 3 ];
-    double normal[ 3 ];
+    std::array<double, 3> normal;
 };
 
 // lina jako jedna bryła proceduralna: rura o promieniu Radius i Sides ścianach po całej ścieżce Result.rope (łuki na

@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 opengl46_sky::~opengl46_sky()
 {
-	GLuint const tables[]{m_transmittance_table, m_multiscattering_table, m_skyview_table};
+	std::array<GLuint, 3> const tables{m_transmittance_table, m_multiscattering_table, m_skyview_table};
 	for (auto const table : tables)
 	{
 		if (table != 0)
@@ -38,8 +38,8 @@ GLuint opengl46_sky::create_table(GLsizei const Width, GLsizei const Height)
 	glTextureParameteri(table, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTextureParameteri(table, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTextureParameteri(table, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	float const black[4]{0.f, 0.f, 0.f, 0.f};
-	glClearTexImage(table, 0, GL_RGBA, GL_FLOAT, black);
+	std::array<float, 4> const black{0.f, 0.f, 0.f, 0.f};
+	glClearTexImage(table, 0, GL_RGBA, GL_FLOAT, black.data());
 	return table;
 }
 

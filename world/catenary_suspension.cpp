@@ -1,3 +1,4 @@
+#include <format>
 #include <cmath>
 #include "world/catenary_suspension.h"
 
@@ -20,16 +21,16 @@ bool to_number( std::string const &Text, double &Value ) {
     return false == stream.fail() && stream.eof();
 }
 
-std::string trim( std::string const &Text ) {
+std::string trim( std::string_view Text ) {
     auto const first { Text.find_first_not_of( " \t\r\n" ) };
     if( first == std::string::npos ) { return {}; }
     auto const last { Text.find_last_not_of( " \t\r\n" ) };
-    return Text.substr( first, last - first + 1 );
+    return std::string( Text.substr( first, last - first + 1 ) );
 }
 
 // ścieżka modelu w postaci do porównań: małe litery, ukośniki w jedną stronę
 std::string normalize_path( std::string Path ) {
-    std::transform( Path.begin(), Path.end(), Path.begin(), []( unsigned char const Character ) { return static_cast<char>( Character == '\\' ? '/' : std::tolower( Character ) ); } );
+    std::ranges::transform( Path, Path.begin(), []( unsigned char const Character ) { return static_cast<char>( Character == '\\' ? '/' : std::tolower( Character ) ); } );
     return Path;
 }
 
@@ -436,7 +437,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                 if( key == "device" ) { line.device = one(); }
                 else if( key == "network" ) { line.network = one(); }
                 else if( key == "pole" ) { line.pole_type = one(); point( line.pole ); haspole = true; }
-                else if( key == "toward" ) { point( line.toward ); hastoward = true; }
+                else if( key == "toward" ) { point( line.toward.data() ); hastoward = true; }
                 else if( key == "on" ) { line.on = one(); }
                 else if( key == "gantry" ) {
                     line.gantry = one();
@@ -753,11 +754,11 @@ std::string write_suspension( suspension const &Entry ) {
     auto const join = []( std::vector<std::string> const &Names ) { std::string list; for( auto const &name : Names ) { list += " " + name; } return list; };
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " suspension" };
     if( false == Entry.support.empty() ) { text += " support " + Entry.support; }
-    if( Entry.card != 0 ) { text += " scheme " + std::to_string( Entry.card ) + " " + std::to_string( Entry.execution ); }
+    if( Entry.card != 0 ) { text += std::format( " scheme {} {}", Entry.card, Entry.execution ); }
     if( false == Entry.messenger.empty() ) { text += " messenger" + join( Entry.messenger ); }
     if( false == Entry.contact.empty() ) { text += " contact" + join( Entry.contact ); }
     if( false == Entry.insulators.empty() ) { text += " insulators " + Entry.insulators; }
-    for( auto const &replacement : Entry.overrides ) { text += " override " + replacement.first + " " + replacement.second; }
+    for( auto const &[ overrideRole, overridePart ] : Entry.overrides ) { text += " override " + overrideRole + " " + overridePart; }
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     if( false == Entry.pole_skin.empty() ) { text += " pole_skin " + Entry.pole_skin; }
     if( Entry.has_at ) { text += " at " + point( Entry.at ); }
@@ -765,7 +766,7 @@ std::string write_suspension( suspension const &Entry ) {
     if( Entry.has_attach ) { text += " attach " + point( Entry.attach ); }
     if( Entry.has_pole ) { text += " pole " + Entry.pole_type + " " + point( Entry.pole ); }
     if( false == Entry.umbrella.empty() ) { text += " umbrella " + Entry.umbrella; }
-    if( Entry.has_spread ) { text += " spread " + point( Entry.spread ); }
+    if( Entry.has_spread ) { text += " spread " + point( Entry.spread.data() ); }
     if( Entry.shared_pole ) { text += " shared_pole"; }
     if( Entry.above_pole ) { text += " above_pole"; }
     if( Entry.stay_shift != 0.0 ) { text += " stay_shift " + number( Entry.stay_shift, 3 ); }
@@ -799,8 +800,8 @@ std::string write_suspension( suspension const &Entry ) {
 }
 
 std::string const &messenger_holder( chain const &Chain, std::string const &Listed ) {
-    for( auto const &pair : Chain.messenger_from ) {
-        if( pair.first == Listed && false == pair.second.empty() ) { return pair.second; }
+    for( auto const &[ wireName, holderName ] : Chain.messenger_from ) {
+        if( wireName == Listed && false == holderName.empty() ) { return holderName; }
     }
     return Listed;
 }
@@ -815,7 +816,7 @@ std::string write_chain( chain const &Entry ) {
     };
     std::string text { "node " + number( Entry.range_max ) + " " + number( Entry.range_min ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " chain" };
     text += " power " + Entry.power + " voltage " + number( Entry.voltage ) + " current " + number( Entry.current ) + " resistivity " + number( Entry.resistivity );
-    text += " material " + Entry.material + " thickness " + number( Entry.thickness ) + " state " + std::to_string( Entry.state );
+    text += std::format( " material {} thickness {} state {}", Entry.material, number( Entry.thickness ), Entry.state );
     if( false == Entry.type.empty() ) { text += " type " + Entry.type; }
     text += " hangers " + number( Entry.hangers[ 0 ] ) + " " + number( Entry.hangers[ 1 ] ) + " " + number( Entry.hangers[ 2 ] ) + " " + number( Entry.hangers[ 3 ] );
     if( false == Entry.parallel.empty() ) { text += " parallel " + Entry.parallel; }
@@ -992,7 +993,7 @@ std::string write_gantry( gantry const &Entry ) {
         return stream.str();
     };
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " gantry" };
-    text += " beam " + Entry.beam + " level " + ( Entry.high ? "high" : "low" ) + " side " + std::to_string( Entry.side );
+    text += std::format( " beam {} level {} side {}", Entry.beam, Entry.high ? "high" : "low", Entry.side );
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     for( int mast = 0; mast < 2; ++mast ) {
         // pojedynczy element dźwigara: zamiast drugiego słupa koniec wspornika
@@ -1027,11 +1028,11 @@ std::string write_anchor( anchor const &Entry ) {
     text += " pole " + Entry.pole_type + " " + point( Entry.pole );
     if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
     if( false == Entry.gantry.empty() ) { text += " gantry " + Entry.gantry + " " + std::to_string( Entry.mast + 1 ); }
-    text += " toward " + point( Entry.toward ) + " distance " + number( Entry.distance, 1 );
+    text += " toward " + point( Entry.toward.data() ) + " distance " + number( Entry.distance, 1 );
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }
     if( Entry.elongation != 0.0 ) { text += " elongation " + number( Entry.elongation, 3 ); }
-    if( Entry.missing != 0 ) { text += " missing " + std::to_string( Entry.missing ); }
+    if( Entry.missing != 0 ) { text += std::format( " missing {}", Entry.missing ); }
     if( Entry.ground != -0.50 ) { text += " ground " + number( Entry.ground, 2 ); }
     if( Entry.height > 0.0 ) { text += " height " + number( Entry.height, 3 ); }
     if( Entry.rope_height > 0.0 ) { text += " rope_height " + number( Entry.rope_height, 3 ); }
@@ -1115,9 +1116,9 @@ shift_suspensions( suspension_file &File, double const *Offset, double const Sig
     if( Offset == nullptr ) { return; }
     auto const shift = [ & ]( double *Point ) { for( int i = 0; i < 3; ++i ) { Point[ i ] += Sign * Offset[ i ]; } };
     for( auto &entry : File.entries ) {
-        shift( entry.at ); shift( entry.attach ); shift( entry.rope ); shift( entry.pole ); shift( entry.spread );
+        shift( entry.at ); shift( entry.attach ); shift( entry.rope ); shift( entry.pole ); shift( entry.spread.data() );
     }
-    for( auto &anchor : File.anchors ) { shift( anchor.pole ); shift( anchor.toward ); }
+    for( auto &anchor : File.anchors ) { shift( anchor.pole ); shift( anchor.toward.data() ); }
     for( auto &gantry : File.gantries ) { shift( gantry.points[ 0 ] ); shift( gantry.points[ 1 ] ); }
     for( auto &station : File.substations ) { shift( station.at ); }
 }

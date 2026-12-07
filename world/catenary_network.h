@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "world/catenary_solver.h"
@@ -40,7 +41,7 @@ struct network_definition {
 class type_registry {
 public:
     // katalog z plikami traction_<symbol>.txt i traction_tables.txt
-    void directory( std::string const &Path );
+    void directory( std::string_view Path );
     // odbiorca komunikatów o błędach w danych
     std::function<void( std::string const & )> on_error;
     // zwraca opis typu albo nullptr, gdy pliku nie ma lub jest niekompletny. Wskaźnik pozostaje ważny do końca programu
@@ -58,10 +59,10 @@ private:
     std::mutex m_mutex;
     std::string m_directory { "data/" };
     bool m_tablesloaded { false };
-    std::map<std::string, wire_data> m_wires;
-    std::map<std::string, std::map<int, std::vector<double>>> m_spacing;
-    std::map<std::string, std::unique_ptr<network_definition>> m_types; // nullptr = typ błędny, już zgłoszony
-    std::map<std::string, bool> m_reported;
+    std::map<std::string, wire_data, std::less<>> m_wires;
+    std::map<std::string, std::map<int, std::vector<double>>, std::less<>> m_spacing;
+    std::map<std::string, std::unique_ptr<network_definition>, std::less<>> m_types; // nullptr = typ błędny, już zgłoszony
+    std::map<std::string, bool, std::less<>> m_reported;
 };
 
 // wspólny katalog typów

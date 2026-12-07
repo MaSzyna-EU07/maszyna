@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/catenary_tensioner.h"
 
+#include <format>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -61,14 +62,20 @@ double dot( vec const &A, vec const &B ) { return A.x * B.x + A.y * B.y + A.z * 
 vec cross( vec const &A, vec const &B ) { return { A.y * B.z - A.z * B.y, A.z * B.x - A.x * B.z, A.x * B.y - A.y * B.x }; }
 double length( vec const &A ) { return std::sqrt( dot( A, A ) ); }
 vec unit( vec const &A ) { auto const l { length( A ) }; return l > 1e-12 ? A * ( 1.0 / l ) : vec { 1.0, 0.0, 0.0 }; }
+// składowa wektora: 0 - x, 1 - y, 2 - z
+double component( vec const &A, int const Index ) {
+    if( Index == 0 ) { return A.x; }
+    if( Index == 1 ) { return A.y; }
+    return A.z;
+}
 
 // obrót: kolumny to osie części w układzie urządzenia
 void set_rotation( tensioner_placement &Placement, vec const &X, vec const &Y, vec const &Z ) {
-    vec const axes[ 3 ] { X, Y, Z };
+    std::array const axes { X, Y, Z };
     for( int row = 0; row < 3; ++row ) {
         for( int column = 0; column < 3; ++column ) {
             auto const &axis { axes[ column ] };
-            Placement.rotation[ row * 3 + column ] = ( row == 0 ? axis.x : row == 1 ? axis.y : axis.z );
+            Placement.rotation[ row * 3 + column ] = component( axis, row );
         }
     }
 }
@@ -80,7 +87,7 @@ vec side_of( vec const &Direction ) {
     return length( side ) > 1e-9 ? unit( side ) : vec { 0.0, 0.0, 1.0 };
 }
 
-tensioner_placement placed( std::string const &Role, std::string const &Part, vec const &At ) {
+tensioner_placement placed( std::string_view Role, std::string_view Part, vec const &At ) {
     tensioner_placement placement;
     placement.role = Role;
     placement.part = Part;
@@ -108,7 +115,7 @@ vec place_chain( std::vector<tensioner_link> const &Links, std::string const &Ro
         auto const reversed { false == link.name.empty() && link.name[ 0 ] == '~' };
         auto const name { reversed ? link.name.substr( 1 ) : link.name };
         auto const end { From + step * link.length };
-        auto placement { placed_along( Role + "." + std::to_string( ++index ), name, reversed ? end : From, reversed ? step * -1.0 : step ) };
+        auto placement { placed_along( std::format( "{}.{}", Role, ++index ), name, reversed ? end : From, reversed ? step * -1.0 : step ) };
         if( link.roll != 0.0 ) {
             // obrót wokół osi części (kolumna X): Y i Z obracają się w swojej płaszczyźnie
             auto const angle { link.roll * kPi / 180.0 };
@@ -133,7 +140,7 @@ void tensioner_table::formula_values( double const Temperature, double const Dis
     S = sn - 4.0 * shift;
 }
 
-int tensioner_color( std::string const &Name ) {
+int tensioner_color( std::string_view Name ) {
     if( Name == "zolty" || Name == "1" ) { return 1; }
     if( Name == "szary" || Name == "2" ) { return 2; }
     if( Name == "zolty_pedzel" || Name == "3" ) { return 3; }
@@ -593,15 +600,15 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
     if( device != nullptr ) { report( "device " + device->name + " without enddevice" ); }
 }
 
-tensioner_table const *tensioner_catalog::table( std::string const &Name ) const {
+tensioner_table const *tensioner_catalog::table( std::string_view Name ) const {
     for( auto const &entry : m_tables ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
-tensioner_weight const *tensioner_catalog::weight( std::string const &Name ) const {
+tensioner_weight const *tensioner_catalog::weight( std::string_view Name ) const {
     for( auto const &entry : m_weights ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
-tensioner_pulley const *tensioner_catalog::pulley( std::string const &Name ) const {
+tensioner_pulley const *tensioner_catalog::pulley( std::string_view Name ) const {
     for( auto const &entry : m_pulleys ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
@@ -627,7 +634,7 @@ tensioner_device::ring_bracket_set const *tensioner_device::ring_brackets_for( s
     return best;
 }
 
-tensioner_lever const *tensioner_catalog::lever( std::string const &Name ) const {
+tensioner_lever const *tensioner_catalog::lever( std::string_view Name ) const {
     for( auto const &entry : m_levers ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
@@ -636,7 +643,7 @@ int tensioner_catalog::code_for( std::string const &Symbol, int const Code ) con
     return ( found != m_networks.end() ? found->second : Code );
 }
 
-tensioner_device const *tensioner_catalog::device( std::string const &Name ) const {
+tensioner_device const *tensioner_catalog::device( std::string_view Name ) const {
     for( auto const &entry : m_devices ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
 }
@@ -1272,7 +1279,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         end = end + way * Device.messenger_equalizer.length;
         auto const clamp { type->messenger_clamp.empty() ? Device.messenger_clamp.name : type->messenger_clamp };
         for( int k = 0; k < 2; ++k ) {
-            auto const tag { "messenger_each." + std::to_string( k + 1 ) };
+            auto const tag { std::format( "messenger_each.{}", k + 1 ) };
             // każda lina celuje w ostatnie podwieszenie osobno (rozstaw dźwigni 6403 zbiega się w przęśle)
             auto const from { end + across * ( ( k - 0.5 ) * Device.messenger_spread ) };
             auto const own { aimed( from, k == 1 ? Input.messenger_target : lowertarget ) };
@@ -1446,9 +1453,9 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         Result.parts.push_back( turned( "guide", Device.guide, guide ) );
         Result.has_guide = true;
         auto const at { guide + toward * Device.guide_mount };
-        double const mount[ 3 ] { at.x, at.y, at.z };
-        std::copy( mount, mount + 3, Result.guide_mount );
-        std::copy( mount, mount + 3, Result.guide_end );
+        std::array<double, 3> const mount { at.x, at.y, at.z };
+        Result.guide_mount = mount;
+        Result.guide_end = mount;
         Result.guide_end[ 2 ] += Device.guide_length;
         if( mount[ 0 ] < 0.0 ) { Result.warnings.push_back( "the guide mounts are behind the face of the structure" ); }
         // uchwyty prowadnicy (karta 33-0455): dolny poz. 2 przy spodzie, górny poz. 1 przy końcu; otwory w mount / end
@@ -1478,7 +1485,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
             Result.warnings.push_back( "the guide ring is off the guide" );
         }
         // mocowania prowadnicy w układzie urządzenia
-        for( auto *point : { Result.guide_mount, Result.guide_end } ) {
+        for( auto *mount : { &Result.guide_mount, &Result.guide_end } ) {
+            auto &point { *mount };
             auto const p { onstructure( vec { point[ 0 ], point[ 1 ], point[ 2 ] } ) };
             point[ 0 ] = p.x; point[ 1 ] = p.y; point[ 2 ] = p.z;
         }
@@ -1564,13 +1572,15 @@ void tensioner_rope_solid( tensioner_result &Result, double const Radius, int co
     for( std::size_t k = 0; k < count; ++k ) {
         auto const before { k > 0 ? unit( points[ k ] - points[ k - 1 ] ) : vec {} };
         auto const after { k + 1 < count ? unit( points[ k + 1 ] - points[ k ] ) : vec {} };
-        along[ k ] = k == 0 ? after : k + 1 == count ? before : unit( before + after );
+        if( k == 0 ) { along[ k ] = after; }
+        else if( k + 1 == count ) { along[ k ] = before; }
+        else { along[ k ] = unit( before + after ); }
         auto const reference { k == 0 ? side_of( along[ 0 ] ) : across[ k - 1 ] };
         across[ k ] = unit( reference - along[ k ] * dot( reference, along[ k ] ) );
     }
     auto const ring = [ & ]( std::size_t const Point, int const Side, vec &Position, vec &Normal ) {
         auto const angle { 2.0 * kPi * ( Side % sides ) / sides };
-        auto const u { across[ Point ] };
+        auto const &u { across[ Point ] };
         auto const v { cross( along[ Point ], u ) };
         Normal = u * std::cos( angle ) + v * std::sin( angle );
         Position = points[ Point ] + Normal * Radius;
