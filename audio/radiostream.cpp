@@ -17,6 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #define ASIO_DISABLE_VISIBILITY
 #include <asio.hpp>
 
+#include <algorithm>
+#include <format>
+
 #define DR_MP3_IMPLEMENTATION
 #define DR_MP3_NO_STDIO
 #include "ref/dr_libs/dr_mp3.h"
@@ -43,7 +46,7 @@ std::size_t const EU07_RADIOSTREAM_MAXJUNKSIZE{512 * 1024};
 
 std::string lowercase(std::string Text)
 {
-	std::transform(std::begin(Text), std::end(Text), std::begin(Text), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
+	std::ranges::transform(Text, std::begin(Text), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
 	return Text;
 }
 
@@ -106,8 +109,7 @@ std::string parse_address(std::string const &Url, stream_address &Address)
 		}
 	}
 	// credentials aren't supported, but shouldn't prevent the connection
-	auto const credentialsend{authority.rfind('@')};
-	if (credentialsend != std::string::npos)
+	if (auto const credentialsend{authority.rfind('@')}; credentialsend != std::string::npos)
 	{
 		authority.erase(0, credentialsend + 1);
 	}
@@ -254,8 +256,7 @@ class content_decoder
 			{
 			case stage::size:
 			{
-				auto const character{static_cast<char>(Data[index++])};
-				if (false == feedSize(character))
+				if (auto const character{static_cast<char>(Data[index++])}; false == feedSize(character))
 				{
 					return false;
 				}
@@ -408,8 +409,7 @@ bool radio_session::wait(bool const &Done, std::chrono::seconds const Timeout)
 	auto const deadline{std::chrono::steady_clock::now() + Timeout};
 	while (false == Done)
 	{
-		auto const timedout{std::chrono::steady_clock::now() >= deadline};
-		if (timedout || m_stoptoken.stop_requested())
+		if (auto const timedout{std::chrono::steady_clock::now() >= deadline}; timedout || m_stoptoken.stop_requested())
 		{
 			m_error = (timedout ? "operation timed out" : "");
 			// abort the operation, then let its completion handler run as it refers to data of our caller
@@ -591,8 +591,7 @@ std::string connectedMessage(http_response const &response)
 // connects with the address of the url and asks for the stream. returns: false if it wasn't possible
 bool radio_session::open(std::string const &url, stream_address &address, http_response &response, result &failure)
 {
-	auto const addresserror{parse_address(url, address)};
-	if (false == addresserror.empty())
+	if (auto const addresserror{parse_address(url, address)}; false == addresserror.empty())
 	{
 		failure = fail(addresserror + " \"" + url + "\"", result::unsupported);
 		return false;
@@ -611,8 +610,7 @@ bool radio_session::open(std::string const &url, stream_address &address, http_r
 		return false;
 	}
 	// NOTE: we don't ask for the in-band metadata, so the content is pure audio
-	auto const request{"GET " + address.target + " HTTP/1.1\r\nHost: " + address.authority() + "\r\nUser-Agent: MaSzyna\r\nAccept: */*\r\nConnection: close\r\n\r\n"};
-	if (false == send(request) || false == receive_response(response))
+	if (auto const request{"GET " + address.target + " HTTP/1.1\r\nHost: " + address.authority() + "\r\nUser-Agent: MaSzyna\r\nAccept: */*\r\nConnection: close\r\n\r\n"}; false == send(request) || false == receive_response(response))
 	{
 		failure = fail(m_error);
 		return false;
@@ -626,8 +624,7 @@ radio_session::result radio_session::play(std::string Url)
 	{
 		stream_address address;
 		http_response response;
-		auto unopened{result::failed};
-		if (false == open(Url, address, response, unopened))
+		if (auto unopened{result::failed}; false == open(Url, address, response, unopened))
 		{
 			return unopened;
 		}
@@ -644,15 +641,13 @@ radio_session::result radio_session::play(std::string Url)
 		}
 		if (response.status != 200)
 		{
-			return fail("server replied with status " + std::to_string(response.status));
+			return fail(std::format("server replied with status {}", response.status));
 		}
 
 		auto const contenttype{lowercase(response.header("content-type"))};
-		auto const path{lowercase(address.target.substr(0, address.target.find('?')))};
-		if (isPlaylist(contenttype, path))
+		if (auto const path{lowercase(address.target.substr(0, address.target.find('?')))}; isPlaylist(contenttype, path))
 		{
-			auto failure{result::failed};
-			if (false == receive_playlist(response, Url, failure))
+			if (auto failure{result::failed}; false == receive_playlist(response, Url, failure))
 			{
 				return failure;
 			}
@@ -734,8 +729,7 @@ radio_session::result radio_session::receive_audio(http_response const &Response
 		while (input.size() - position >= threshold)
 		{
 			drmp3dec_frame_info info{};
-			auto const samplecount{::drmp3dec_decode_frame(decoder.get(), input.data() + position, static_cast<int>(input.size() - position), frame.data(), &info)};
-			if (samplecount > 0)
+			if (auto const samplecount{::drmp3dec_decode_frame(decoder.get(), input.data() + position, static_cast<int>(input.size() - position), frame.data(), &info)}; samplecount > 0)
 			{
 				mixDown(frame, samplecount, info.channels);
 				m_owner.store(frame.data(), static_cast<std::size_t>(samplecount), static_cast<unsigned int>(info.sample_rate), m_generation);
@@ -902,7 +896,7 @@ void radio_stream::run(std::stop_token Stoptoken, std::string Url, std::uint32_t
 		failures = (delivered ? 0 : failures + 1);
 		auto const pause{std::chrono::seconds{std::min(15, 1 << std::min(failures, 4))}};
 		status(state::waiting, Generation);
-		post("radio stream: next connection attempt in " + std::to_string(pause.count()) + " s");
+		post(std::format("radio stream: next connection attempt in {} s", pause.count()));
 		auto const deadline{std::chrono::steady_clock::now() + pause};
 		while (false == Stoptoken.stop_requested() && std::chrono::steady_clock::now() < deadline)
 		{

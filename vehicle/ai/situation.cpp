@@ -100,8 +100,7 @@ TController::control_wheelslip() {
     // a start that has slipped once keeps the sand on until the train is under way. with the sand off as soon as the
     // wheels grip again, the next notch slips again, and a heavy train on poor rails slips, grips and snatches over
     // and over, and may never get going (#187). a vehicle without sand starts as before
-    auto const velocity { std::abs( occupied->Vel ) };
-    if( mvControlling->SlippingWheels()
+    if( auto const velocity { std::abs( occupied->Vel ) }; mvControlling->SlippingWheels()
      && velocity < EU07_AI_SANDEDSTARTVELOCITY
      && false == mvControlling->IsMainCtrlNoPowerPos()
      && mvControlling->Sand > 0.0 ) {
@@ -237,6 +236,7 @@ void TController::controlPantographsMoving( int const shuntPantographSetup, bool
 void TController::controlPantographsIdle( bool const useRegularPantographLayout ) {
     if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
     {
+        // the pantographs stay as they are
     }
     else
     {
@@ -358,7 +358,7 @@ TController::control_horns( double const Timedelta ) {
      && mvControlling->MainCtrlPowerPos() > 0 ) {
         // uruchomienie trąbienia przed ruszeniem
         fWarningDuration = 0.3; // czas trąbienia
-        cue_action( driver_hint::hornon, pVehicle->iHornWarning ); // wysokość tonu (2=wysoki)
+        cue_action( driver_hint::hornon, static_cast<float>( pVehicle->iHornWarning ) ); // wysokość tonu (2=wysoki)
         drivingFlags.startHornDone = true; // nie trąbić aż do ruszenia
         drivingFlags.startHornNow = false; // trąbienie zostało zorganizowane
     }
@@ -450,13 +450,11 @@ TController::control_handles() {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
         // if the power station is heavily burdened drop down to series mode to reduce the load
-        auto const useseriesmodevoltage {
+        if( auto const useseriesmodevoltage {
             std::lerp(
                 mvControlling->EnginePowerSource.CollectorParameters.MinV,
                 mvControlling->EnginePowerSource.CollectorParameters.MaxV,
-                IsHeavyCargoTrain ? 0.35 : 0.40 ) };
-
-        if( fVoltage <= useseriesmodevoltage ) {
+                IsHeavyCargoTrain ? 0.35 : 0.40 ) }; fVoltage <= useseriesmodevoltage ) {
             cue_action( driver_hint::mastercontrollersetseriesmode );
         }
         // sanity check

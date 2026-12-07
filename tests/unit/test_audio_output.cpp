@@ -237,8 +237,12 @@ TEST_CASE("audio output: the default output opened anew after a failed move back
 		rig.follower.restore_failed(rig.now);
 		CHECK(rig.follower.fallback());
 		action next{action::none};
-		for (int frame = 0; frame < 1000 && next == action::none; ++frame)
+		int frame = 0;
+		while (frame < 1000 && next == action::none)
+		{
 			next = rig.step(milliseconds{10});
+			++frame;
+		}
 		CHECK(next == action::restore_preferred);
 	}
 	rig.follower.succeeded(true, rig.now);

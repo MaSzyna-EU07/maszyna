@@ -71,7 +71,7 @@ void TTrain::update_screens(double dt)
 void TTrain::update_script_screens()
 {
 	auto &queue{Application.screens()};
-	for (auto &entry : m_scriptscreens)
+	for (auto const &entry : m_scriptscreens)
 	{
 		if (false == queue.due(*entry.screen))
 		{

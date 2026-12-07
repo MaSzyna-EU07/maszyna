@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -1128,7 +1129,7 @@ TEST_CASE("odometer: the states dropped are logged once, by the save that writes
 
 	// the file aside can't be written: each save fails, none logs the states dropped
 	auto temporary{path};
-	temporary += "." + std::to_string(process_id()) + ".tmp";
+	temporary += std::format(".{}.tmp", process_id());
 	std::filesystem::create_directories(temporary / "blocked");
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));

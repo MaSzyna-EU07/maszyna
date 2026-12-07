@@ -415,11 +415,11 @@ void TNESt3::CheckState(double const BCP, double & /*dV1*/) // glowny przyrzad r
 
     // sprawdzanie stanu
     if (double const cel{ CelBCP( CVP, VVP ) }; BCP < cel - 0.01 * BVM && Przys_blok)
-        BrakeStatus |= b_on | b_hld; // hamowanie stopniowe;
+        BrakeStatus |= b_on | b_hld; // hamowanie stopniowe
     else if (BCP - 0.1 > cel + 0.01 * BVM)
         BrakeStatus &= ~( b_on | b_hld ); // release
     else if (BCP > cel)
-        BrakeStatus &= ~b_on; // zatrzymanie napelaniania;
+        BrakeStatus &= ~b_on; // zatrzymanie napelaniania
     else if (BCP - 0.1 < cel && BCP > 0.25) // zatrzymanie luzowania
         BrakeStatus |= b_hld;
 

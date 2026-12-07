@@ -17,8 +17,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstdlib>
+#include <format>
+#include <memory>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace fill_store
 {
@@ -38,13 +41,13 @@ bool g_loaded{false};
 //   template <node template to the end of the line>
 //   end
 
-std::string trimmed(std::string Text)
+std::string trimmed(std::string_view const Text)
 {
 	auto const first{Text.find_first_not_of(" \t")};
 	if (first == std::string::npos)
 		return {};
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
 void mark(scene::layer_handle const Layer)
@@ -181,7 +184,7 @@ void load()
 			reader.readLine(text);
 	}
 	if (false == g_areas.empty())
-		WriteLog("Editor: " + std::to_string(g_areas.size()) + " filled area(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} filled area(s) read from the scenery", g_areas.size()), logtype::generic);
 }
 
 std::vector<area> const &areas()
@@ -193,8 +196,8 @@ std::vector<area> const &areas()
 area const *find(std::string const &Id)
 {
 	load();
-	auto const lookup{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Entry) { return Entry.id == Id; })};
-	return lookup != g_areas.end() ? &(*lookup) : nullptr;
+	auto const lookup{std::ranges::find_if(g_areas, [&](area const &Entry) { return Entry.id == Id; })};
+	return lookup != g_areas.end() ? std::to_address(lookup) : nullptr;
 }
 
 std::string next_id()
@@ -202,7 +205,7 @@ std::string next_id()
 	load();
 	for (std::size_t number = g_areas.size() + 1;; ++number)
 	{
-		auto const id{"fill" + std::to_string(number)};
+		auto const id{std::format("fill{}", number)};
 		if (find(id) == nullptr && simulation::Instances.find(model_name(id, 0)) == nullptr)
 			return id;
 	}
@@ -212,7 +215,7 @@ void put(area Entry)
 {
 	load();
 	std::set layers{Entry.layer};
-	if (auto const existing{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Other) { return Other.id == Entry.id; })}; existing != g_areas.end())
+	if (auto const existing{std::ranges::find_if(g_areas, [&](area const &Other) { return Other.id == Entry.id; })}; existing != g_areas.end())
 	{
 		layers.insert(existing->layer);
 		*existing = std::move(Entry);
@@ -230,14 +233,14 @@ void forget(std::string const &Id)
 	for (auto const &entry : g_areas)
 		if (entry.id == Id)
 			layers.insert(entry.layer);
-	std::erase_if(g_areas, [&](area const &Entry) { return Entry.id == Id; });
+	std::erase_if(g_areas, [&Id](area const &Entry) { return Entry.id == Id; });
 	for (auto const layer : layers)
 		mark(layer);
 }
 
 std::string model_name(std::string const &Id, std::size_t const Number)
 {
-	return Id + "_" + std::to_string(Number);
+	return std::format("{}_{}", Id, Number);
 }
 
 bool owns(std::string const &Id, std::string const &Name)

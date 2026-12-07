@@ -300,12 +300,14 @@ double valve_gear::link_angle(double const Crank)
 	vec2 const foot{-g.link_foot_setback, -std::sqrt(g.link_foot * g.link_foot - g.link_foot_setback * g.link_foot_setback)};
 	auto angle{m_link};
 	auto step{1.0};
-	for (auto iteration{0}; iteration < iterations && std::abs(step) >= 1.0e-13; ++iteration)
+	auto iteration{0};
+	while (iteration < iterations && std::abs(step) >= 1.0e-13)
 	{
 		auto const rod{pivot + rotated(foot, angle) - returncrank};
 		auto const swing{rotated({-foot.y, foot.x}, angle)};
 		step = (dot(rod, rod) - g.eccentric_rod * g.eccentric_rod) / (2.0 * dot(rod, swing));
 		angle -= step;
+		++iteration;
 	}
 	m_link = angle;
 	return angle;
@@ -362,7 +364,8 @@ valve_position valve_gear::solve(double const Crank, double const Weighshaft)
 	auto const crossheadx{crosshead(Crank)};
 	auto x{m_solved ? m_unknowns : unknowns{g.valve_centre, 0.0, 0.0}};
 	auto converged{false};
-	for (auto iteration{0}; iteration < iterations && !converged; ++iteration)
+	auto iteration{0};
+	while (iteration < iterations && !converged)
 	{
 		auto const step{newton_step(x, link, crossheadx, Weighshaft)};
 		for (std::size_t index{0}; index < 3; ++index)
@@ -370,6 +373,7 @@ valve_position valve_gear::solve(double const Crank, double const Weighshaft)
 			x[index] -= step[index];
 		}
 		converged = std::max({std::abs(step[0]), std::abs(step[1]) / 1.0e-3, std::abs(step[2])}) < 1.0e-9;
+		++iteration;
 	}
 	m_unknowns = x;
 	m_solved = true;

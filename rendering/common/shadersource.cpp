@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <mutex>
 #include <optional>
@@ -182,7 +183,7 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 		}
 		else if (conf.id >= MAX_SHADER_TEXTURES)
 		{
-			log_error(Source.name, "invalid texture binding: " + std::to_string(conf.id));
+			log_error(Source.name, std::format("invalid texture binding: {}", conf.id));
 		}
 		else
 		{
@@ -228,15 +229,15 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 		}
 		else if (conf.location >= MAX_SHADER_PARAMS)
 		{
-			log_error(Source.name, "invalid param binding: " + std::to_string(conf.location));
+			log_error(Source.name, std::format("invalid param binding: {}", conf.location));
 		}
 		else if (conf.offset > 3)
 		{
-			log_error(Source.name, "invalid offset: " + std::to_string(conf.offset));
+			log_error(Source.name, std::format("invalid offset: {}", conf.offset));
 		}
 		else if (conf.offset + conf.size > 4)
 		{
-			log_error(Source.name, "invalid size: " + std::to_string(conf.size));
+			log_error(Source.name, std::format("invalid size: {}", conf.size));
 		}
 		else
 		{
@@ -253,7 +254,7 @@ std::size_t count_lines(std::string const &Text, std::size_t const End)
 // the number of the file in the list of the files of the source, added when it isn't there
 std::size_t file_number(shader_source &Source, std::string const &File)
 {
-	if (auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)}; lookup != Source.files.end())
+	if (auto const lookup{std::ranges::find(Source.files, File)}; lookup != Source.files.end())
 	{
 		return static_cast<std::size_t>(lookup - Source.files.begin());
 	}
@@ -309,7 +310,7 @@ void appendIncluded(std::string &result, std::string const &filename, std::strin
 	auto const number{file_number(source, filename)};
 	auto content{read_file(basedir + filename)};
 	expand_includes(content, number, basedir, source, depth);
-	result += "#line 1 " + std::to_string(number) + "\n";
+	result += std::format("#line 1 {}\n", number);
 	result += content;
 	if ((false == content.empty()) && (content.back() != '\n'))
 	{
@@ -341,7 +342,7 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 		if (auto const filename{includedFile(line)}; filename.has_value())
 		{
 			appendIncluded(result, *filename, Basedir, Source, Depth + 1);
-			result += "#line " + std::to_string(linenumber + 1) + " " + std::to_string(Number);
+			result += std::format("#line {} {}", linenumber + 1, Number);
 		}
 		else
 		{
@@ -407,6 +408,7 @@ manifest_data const &manifest_of(std::string const &Directory)
 			}
 			catch (std::exception const &)
 			{
+				// an entry without a valid hash is left out of the manifest
 			}
 		}
 	}
@@ -512,7 +514,7 @@ std::string shader_variant_of(std::string const &Defines, bool &Plain)
 
 std::uint64_t shader_file_hash(std::string_view const Text)
 {
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (std::size_t i = 0; i < Text.size(); ++i)
 	{
 		auto const c{Text[i]};
@@ -521,7 +523,7 @@ std::uint64_t shader_file_hash(std::string_view const Text)
 			continue;
 		}
 		hash ^= static_cast<std::uint8_t>(c);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return hash;
 }
@@ -585,7 +587,7 @@ shader_source preprocess_shader(shader_api const Api, std::string const &Name, s
 		// the includes come after the #version line, which is where it was
 		versionend = text.find('\n', text.find("#version"));
 		auto const line{count_lines(text, versionend) + 2};
-		text.insert(versionend + 1, preamble + "#line " + std::to_string(line) + " 0\n");
+		text.insert(versionend + 1, std::format("{}#line {} 0\n", preamble, line));
 	}
 	else
 	{
@@ -728,6 +730,7 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 		}
 		catch (std::exception const &)
 		{
+			// not a number: the value stays as it was written
 		}
 		return Value;
 	};

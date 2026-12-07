@@ -153,19 +153,20 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 // can't be written to leaves out
 void failed(trees::variant const &Variant, std::string const &Error)
 {
+	using enum logtype;
 	if (false == Global.treegenx_generate)
 	{
 		if (0 == ungenerated++)
-			ErrorLog(std::format("TreeGenX: {}; the trees whose models aren't there yet are left out ({} the first of them)", Error, Variant.name()), logtype::model);
+			ErrorLog(std::format("TreeGenX: {}; the trees whose models aren't there yet are left out ({} the first of them)", Error, Variant.name()), model);
 		return;
 	}
 	if (folder_writable.has_value() && (false == *folder_writable))
 	{
 		if (0 == unwritten++)
-			ErrorLog(std::format("TreeGenX: {}; the trees whose models aren't there yet are left out ({} the first of them)", Error, Variant.name()), logtype::model);
+			ErrorLog(std::format("TreeGenX: {}; the trees whose models aren't there yet are left out ({} the first of them)", Error, Variant.name()), model);
 		return;
 	}
-	ErrorLog(std::format("TreeGenX: the model of {} can't be made, its trees are left out: {}", Variant.name(), Error), logtype::model);
+	ErrorLog(std::format("TreeGenX: the model of {} can't be made, its trees are left out: {}", Variant.name(), Error), model);
 }
 
 } // namespace

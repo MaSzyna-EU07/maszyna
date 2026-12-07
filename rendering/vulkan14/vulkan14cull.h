@@ -177,7 +177,7 @@ class hiz_pyramid
 	{
 		return m_projectionview;
 	}
-	static constexpr std::uint64_t no_frame{~0ull};
+	static constexpr std::uint64_t no_frame{~0ULL};
 
   private:
 	std::uint64_t m_frame{no_frame};

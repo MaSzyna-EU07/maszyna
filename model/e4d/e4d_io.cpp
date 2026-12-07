@@ -69,19 +69,19 @@ std::uint64_t hash_bytes(std::span<std::byte const> const Data, std::uint64_t co
 	auto hash{Seed};
 	for (auto const byte : Data) {
 		hash ^= std::to_integer<std::uint64_t>(byte);
-		hash *= 0x100000001b3ull;
+		hash *= 0x100000001b3ULL;
 	}
 	return hash;
 }
 
 std::uint64_t hash_name(std::string_view const Name) {
-	std::uint64_t hash{0xcbf29ce484222325ull};
+	std::uint64_t hash{0xcbf29ce484222325ULL};
 	for (auto const character : Name) {
 		auto byte{static_cast<unsigned char>(character)};
 		if (byte >= 'A' && byte <= 'Z')
 			byte = static_cast<unsigned char>(byte - 'A' + 'a');
 		hash ^= byte;
-		hash *= 0x100000001b3ull;
+		hash *= 0x100000001b3ULL;
 	}
 	return hash;
 }
@@ -135,7 +135,7 @@ class file_builder {
 	void add(std::uint32_t const Id, bool const Required, std::size_t const Alignment, std::vector<std::byte> Data) {
 		m_sections.emplace_back(Id, Required ? section_flags::required : 0u, Alignment, std::move(Data));
 	}
-	std::vector<std::byte> finish(model const &Model, write_options const &Options);
+	std::vector<std::byte> finish(model const &Model, write_options const &Options) const;
 
   private:
 	static void pad_to(std::vector<std::byte> &Output, std::size_t const Alignment) {
@@ -159,7 +159,7 @@ bool file_builder::compress(pending_section const &Section, std::vector<std::byt
 	return true;
 }
 
-std::vector<std::byte> file_builder::finish(model const &Model, write_options const &Options) {
+std::vector<std::byte> file_builder::finish(model const &Model, write_options const &Options) const {
 	std::vector<std::byte> output(sizeof(file_header) + m_sections.size() * sizeof(section_entry));
 	std::vector<section_entry> entries;
 	entries.reserve(m_sections.size());
@@ -362,8 +362,7 @@ bool file_reader::unpack(section_entry const &Entry, std::vector<std::byte> &Sto
 	if (ZSTD_getFrameContentSize(stored.data(), stored.size()) != Entry.size)
 		return fail(std::format("section {} doesn't unpack to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	Storage.resize(Entry.size);
-	auto const size{ZSTD_decompress(Storage.data(), Storage.size(), stored.data(), stored.size())};
-	if (ZSTD_isError(size) || size != Entry.size)
+	if (auto const size{ZSTD_decompress(Storage.data(), Storage.size(), stored.data(), stored.size())}; ZSTD_isError(size) || size != Entry.size)
 		return fail(std::format("section {} doesn't unpack to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	Bytes = Storage;
 	return true;
@@ -680,8 +679,7 @@ void validator::nodes() {
 	for (std::uint32_t idx = 0; idx < m_model.nodes.size() && false == full(); ++idx) {
 		while (false == open.empty() && m_model.nodes[open.back()].subtree_end <= idx)
 			open.pop_back();
-		auto const holder{open.empty() ? std::int64_t{-1} : std::int64_t{open.back()}};
-		if (m_model.nodes[idx].parent != holder)
+		if (auto const holder{open.empty() ? std::int64_t{-1} : std::int64_t{open.back()}}; m_model.nodes[idx].parent != holder)
 			fault(std::format("node {} has parent {}, but lies in the subtree of node {}", idx, m_model.nodes[idx].parent, holder));
 		open.push_back(idx);
 	}
@@ -706,8 +704,7 @@ void validator::meshes() {
 
 void validator::indices(std::uint32_t const Index, primitive_record const &Primitive) {
 	auto const wide{(Primitive.flags & primitive_flags::index32) != 0};
-	auto const available{wide ? m_model.indices32.size() : m_model.indices16.size()};
-	if (std::uint64_t{Primitive.first_index} + Primitive.index_count > available) {
+	if (auto const available{wide ? m_model.indices32.size() : m_model.indices16.size()}; std::uint64_t{Primitive.first_index} + Primitive.index_count > available) {
 		fault(std::format("primitive {} has indices out of range", Index));
 		return;
 	}

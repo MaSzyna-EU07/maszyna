@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 // "treegenx/dab_szypulkowy_h14_o_v2" needs nothing else: the game makes the model of the variant the first time it's asked for,
 // for the time of the year of the scenery, and keeps it. engine-free
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -94,7 +95,7 @@ inline constexpr std::array<float, levels> pool_distances{300.f, 700.f, 1500.f, 
 // a distance a level is drawn at, the middle of its range
 constexpr float level_distance(int const Level)
 {
-	auto const level{static_cast<std::size_t>(Level < 0 ? 0 : Level >= levels ? levels - 1 : Level)};
+	auto const level{static_cast<std::size_t>(std::clamp(Level, 0, levels - 1))};
 	return 0.5f * ((level == 0 ? 0.f : pool_distances[level - 1]) + pool_distances[level]);
 }
 // the level a tree shades the sky with (rendering/common/skyocclusion.cpp): its crown as full as the nearest, of a thousand

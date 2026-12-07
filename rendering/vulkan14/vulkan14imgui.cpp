@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 #include "imgui/imgui.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace vk14
@@ -152,7 +153,7 @@ std::uint64_t imgui_backend::Update_Image(std::uint64_t const Id, std::uint8_t c
 		return Id;
 	}
 	// only the images made here are given new content; another id (released, or of a texture) gets a new image
-	auto const *current{(std::find(m_images.begin(), m_images.end(), Id) != m_images.end()) ? m_resources->images->find(Id) : nullptr};
+	auto const *current{(std::ranges::find(m_images, Id) != m_images.end()) ? m_resources->images->find(Id) : nullptr};
 	auto const Image{current != nullptr ? Id : 0};
 	auto const format{Options.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM};
 	auto const width{static_cast<std::uint32_t>(Width)};
@@ -193,7 +194,7 @@ std::uint64_t imgui_backend::Update_Image(std::uint64_t const Id, std::uint8_t c
 		if (current->target != target)
 		{
 			// the old image goes once the frames which drew it are done
-			m_resources->deletions->push(m_resources->uploads->current_value(), [old = current->target]() {});
+			m_resources->deletions->push(m_resources->uploads->current_value(), [old = current->target]() { /* destroyed with the capture once the frames in flight are done */ });
 		}
 		m_resources->images->replace(Image, target, sampler);
 		return Image;
@@ -209,7 +210,7 @@ void imgui_backend::Release_Image(std::uint64_t const Image)
 	{
 		return;
 	}
-	auto const lookup{std::find(m_images.begin(), m_images.end(), Image)};
+	auto const lookup{std::ranges::find(m_images, Image)};
 	if (lookup == m_images.end())
 	{
 		// not one of the images of the user interface
@@ -324,7 +325,7 @@ void imgui_backend::drawLists(command_stream *Commands, ImDrawData const *drawda
 	auto const clipoffset{drawdata->DisplayPos};
 	std::uint32_t vertexoffset{0};
 	std::uint32_t indexoffset{0};
-	std::uint64_t pushed{~0ull};
+	std::uint64_t pushed{~0ULL};
 	for (int list = 0; list < drawdata->CmdListsCount; ++list)
 	{
 		auto const *commands{drawdata->CmdLists[list]};

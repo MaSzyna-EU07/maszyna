@@ -31,13 +31,14 @@ constexpr float tallest_class{45.f};
 
 char form_letter(form const Grown)
 {
+	using enum form;
 	switch (Grown)
 	{
-	case form::forest:
+	case forest:
 		return 'f';
-	case form::edge:
+	case edge:
 		return 'e';
-	case form::open:
+	case open:
 	default:
 		return 'o';
 	}
@@ -45,14 +46,15 @@ char form_letter(form const Grown)
 
 std::optional<form> form_of_letter(char const Letter)
 {
+	using enum form;
 	switch (Letter)
 	{
 	case 'f':
-		return form::forest;
+		return forest;
 	case 'e':
-		return form::edge;
+		return edge;
 	case 'o':
-		return form::open;
+		return open;
 	default:
 		return std::nullopt;
 	}
@@ -176,15 +178,16 @@ season season_of(int const YearDay)
 
 std::string_view season_name(season const Season)
 {
+	using enum season;
 	switch (Season)
 	{
-	case season::spring:
+	case spring:
 		return "spring";
-	case season::autumn:
+	case autumn:
 		return "autumn";
-	case season::winter:
+	case winter:
 		return "winter";
-	case season::summer:
+	case summer:
 	default:
 		return "summer";
 	}

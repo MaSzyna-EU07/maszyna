@@ -18,6 +18,7 @@ namespace trees
 
 std::string variant_of(std::string_view Name, std::string_view const Models)
 {
+	using enum season;
 	// a variant is named straight in the folder of the pool; the models made sit a folder deeper, in the folder of a time of the
 	// year (a scenery saved before the variants were written out names them so)
 	if ((false == Models.empty()) && Name.starts_with(Models))
@@ -28,11 +29,10 @@ std::string variant_of(std::string_view Name, std::string_view const Models)
 	if (auto const slash{rest.find('/')}; slash != std::string_view::npos)
 	{
 		auto const folder{rest.substr(0, slash)};
-		auto const made{std::ranges::any_of(std::array{season::spring, season::summer, season::autumn, season::winter}, [&folder](season const Season) {
+		if (auto const made{std::ranges::any_of(std::array{spring, summer, autumn, winter}, [&folder](season const Season) {
 			auto const name{season_name(Season)};
 			return folder.size() > name.size() && folder.starts_with(name) && folder[name.size()] == '_';
-		})};
-		if (false == made)
+		})}; false == made)
 			return {};
 		rest.remove_prefix(slash + 1);
 	}
@@ -44,7 +44,11 @@ std::string variant_of(std::string_view Name, std::string_view const Models)
 bool is_tree(std::string_view const Name)
 {
 	std::string name{Name};
-	std::ranges::transform(name, name.begin(), [](char const Letter) { return Letter == '\\' ? '/' : (Letter >= 'A' && Letter <= 'Z') ? static_cast<char>(Letter - 'A' + 'a') : Letter; });
+	std::ranges::transform(name, name.begin(), [](char const Letter) {
+		if (Letter == '\\')
+			return '/';
+		return (Letter >= 'A' && Letter <= 'Z') ? static_cast<char>(Letter - 'A' + 'a') : Letter;
+	});
 	if (auto const dot{name.rfind('.')}; dot != std::string::npos && name.find('/', dot) == std::string::npos)
 		name.erase(dot);
 	return false == variant_of(name).empty();

@@ -150,7 +150,7 @@ bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const 
 	if (Buffer)
 	{
 		// the frames in flight may still read it
-		environment.deletions->push(environment.uploads->current_value(), [old = std::move(Buffer)]() {});
+		environment.deletions->push(environment.uploads->current_value(), [old = std::move(Buffer)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	Buffer = std::move(replacement);
 	return true;
@@ -172,7 +172,7 @@ void instance_cull::resize_record_buffer(std::int64_t const Size)
 		return;
 	}
 	// the passes culled before in the frame keep the old buffer, with its records
-	environment.deletions->push(environment.uploads->current_value(), [old = std::move(shared.records)]() {});
+	environment.deletions->push(environment.uploads->current_value(), [old = std::move(shared.records)]() { /* destroyed with the capture once the frames in flight are done */ });
 	shared.records = std::move(replacement);
 	shared.pending.clear();
 	shared.parts.clear();
@@ -373,8 +373,7 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 		return;
 	}
 	before_writes(Commands);
-	auto const slice{environment.ring->allocate(size, 16)};
-	if (slice)
+	if (auto const slice{environment.ring->allocate(size, 16)}; slice)
 	{
 		std::memcpy(slice.data, Commands_.data(), static_cast<std::size_t>(size));
 		VkBufferCopy2 region{};
@@ -607,8 +606,7 @@ void shadow_fitter::measure(command_stream *Commands, VkImageView const Depth, V
 
 shadow_fitter::result const *shadow_fitter::latest(std::uint64_t const Completed)
 {
-	gl::shadow_fit_data data;
-	if (m_readback.pop(Completed, &data, sizeof(data)))
+	if (gl::shadow_fit_data data; m_readback.pop(Completed, &data, sizeof(data)))
 	{
 		arrived(data);
 	}

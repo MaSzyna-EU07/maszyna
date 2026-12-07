@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <bit>
 #include <cstdlib>
+#include <format>
 #include <new>
 
 #include <mutex>
@@ -140,7 +141,9 @@ void note_large(void *Block, std::size_t const Size)
 void forget_large(void *Block)
 {
 	large_lock lock;
-	for (std::size_t slot = 0; slot < g_largeused; ++slot)
+	// the count changes only on the way out
+	auto const used{g_largeused};
+	for (std::size_t slot = 0; slot < used; ++slot)
 	{
 		if (g_large[slot].block != Block)
 		{
@@ -423,8 +426,7 @@ frame_name name_frame(void *Address)
 		}
 	}
 #else
-	Dl_info info{};
-	if (::dladdr(reinterpret_cast<void *>(address), &info) != 0)
+	if (Dl_info info{}; ::dladdr(reinterpret_cast<void *>(address), &info) != 0)
 	{
 		if (info.dli_sname != nullptr)
 		{
@@ -437,24 +439,22 @@ frame_name name_frame(void *Address)
 		{
 			// without the names of the functions of the executable (no -rdynamic): addr2line -f -C -e <file> <offset> tells them
 			std::string file{info.dli_fname};
-			std::ostringstream name;
-			name << file.substr(file.find_last_of('/') + 1) << "+0x" << std::hex << (address - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
-			result.function = name.str();
+			result.function = std::format("{}+0x{:x}", file.substr(file.find_last_of('/') + 1), address - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
 		}
 	}
 #endif
 	if (result.function.empty())
 	{
-		std::ostringstream name;
-		name << "0x" << std::hex << address;
-		result.function = name.str();
+		result.function = std::format("0x{:x}", address);
 	}
 	// the qualified name, without what the demangled names of gcc have around it: the type returned, the parameters
 	auto function{result.function};
 	{
 		int depth{0};
 		std::size_t start{0};
-		for (std::size_t index = 0; index < function.size(); ++index)
+		// the name is cut only on the way out
+		auto const length{function.size()};
+		for (std::size_t index = 0; index < length; ++index)
 		{
 			auto const character{function[index]};
 			if (character == '<')
@@ -511,7 +511,7 @@ large_blocks query_large_blocks()
 		auto lookup{names.find(Address)};
 		if (lookup == names.end())
 		{
-			lookup = names.emplace(Address, name_frame(Address)).first;
+			lookup = names.try_emplace(Address, name_frame(Address)).first;
 		}
 		return lookup->second;
 	};
@@ -543,7 +543,7 @@ large_blocks query_large_blocks()
 		auto lookup{sites.find(site)};
 		if (lookup == sites.end())
 		{
-			lookup = sites.emplace(site, result.sites.size()).first;
+			lookup = sites.try_emplace(site, result.sites.size()).first;
 			result.sites.emplace_back(site);
 		}
 		auto &target{result.sites[lookup->second]};

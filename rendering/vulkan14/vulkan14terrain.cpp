@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
 #include <string_view>
 
 namespace vk14
@@ -91,8 +92,7 @@ void terrain_materials::upload(texture_handle const Texture, VkFormat const Form
 	auto &target{texture(Texture)};
 	auto map{target.adopted()};
 	auto const generate{Mips && m_resources->uploads->can_blit(Format)};
-	auto const mips{generate ? mip_count(std::max(Width, Height)) : 1u};
-	if ((map == nullptr) || (map->desc().format != Format) || (map->desc().extent.width != Width) || (map->desc().extent.height != Height) || (map->desc().mips != mips))
+	if (auto const mips{generate ? mip_count(std::max(Width, Height)) : 1u}; (map == nullptr) || (map->desc().format != Format) || (map->desc().extent.width != Width) || (map->desc().extent.height != Height) || (map->desc().mips != mips))
 	{
 		map = make_image(Format, Width, Height, mips, target.name.c_str());
 		if (map == nullptr)
@@ -275,7 +275,7 @@ void terrain_materials::gpu_copy(texture_array const &Array, int const Layer, te
 	attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	if (Source == nullptr)
 	{
-		std::copy(Default.begin(), Default.end(), attachment.clearValue.color.float32);
+		std::ranges::copy(Default, attachment.clearValue.color.float32);
 	}
 	else
 	{

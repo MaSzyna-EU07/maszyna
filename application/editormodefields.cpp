@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <limits>
 #include <optional>
 #include <sstream>
@@ -76,9 +76,9 @@ namespace
 // value noise of the waves, 0..1, smooth, the same for the same place: the waves of the ground don't change as it's cut again
 double wave_hash(std::int64_t const X, std::int64_t const Z)
 {
-	auto h{static_cast<std::uint64_t>(X) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(Z) * 0xC2B2AE3D27D4EB4Full};
+	auto h{static_cast<std::uint64_t>(X) * 0x9E3779B97F4A7C15ULL ^ static_cast<std::uint64_t>(Z) * 0xC2B2AE3D27D4EB4FULL};
 	h ^= h >> 31;
-	h *= 0xBF58476D1CE4E5B9ull;
+	h *= 0xBF58476D1CE4E5B9ULL;
 	h ^= h >> 29;
 	return static_cast<double>(h & 0xffffff) / static_cast<double>(0xffffff);
 }
@@ -226,7 +226,7 @@ void editor_mode::cut_out_field()
 		patch.outline.emplace_back(point.x, point.z);
 	auto patches{m_streamer.patches()};
 	// the outline of a field put back to be drawn again: that field gets it, the rest of it as it was
-	auto const again{std::find_if(patches.begin(), patches.end(), [this](heightmap::surface_patch const &Other) { return Other.name == m_patch_reoutline; })};
+	auto const again{std::ranges::find_if(patches, [this](heightmap::surface_patch const &Other) { return Other.name == m_patch_reoutline; })};
 	m_patch_reoutline.clear();
 	if (again != patches.end())
 	{
@@ -260,7 +260,7 @@ void editor_mode::cut_out_field()
 	for (int number = static_cast<int>(patches.size()) + 1;; ++number)
 	{
 		patch.name = format(STR_C("field %d"), number);
-		if (std::none_of(patches.begin(), patches.end(), [&](heightmap::surface_patch const &Other) { return Other.name == patch.name; }))
+		if (std::ranges::none_of(patches, [&](heightmap::surface_patch const &Other) { return Other.name == patch.name; }))
 			break;
 	}
 	auto const name{patch.name};
@@ -682,8 +682,7 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 	}
 	auto const shaper{waveShaper(m_waves, Outline, low, high)};
 	auto const first{heightmap::chunk_at(low.x, low.y)};
-	auto const last{heightmap::chunk_at(high.x, high.y)};
-	if (refineChunks(m_streamer, first, last, shaper.spacingNeeded()))
+	if (auto const last{heightmap::chunk_at(high.x, high.y)}; refineChunks(m_streamer, first, last, shaper.spacingNeeded()))
 	{
 		// as after Point spacing: the tiles of the ground made from the old grid
 		forget_ground_in(heightmap::chunk_corner(first), heightmap::chunk_corner(last) + glm::dvec2{heightmap::chunk_size});
@@ -713,7 +712,7 @@ bool editor_mode::paint_patch(heightmap::surface_patch const &Patch)
 bool editor_mode::grass_choice(char const *Label, int &Choice)
 {
 	auto const &kinds{m_streamer.grass_kinds()};
-	auto const name = [&](int const Value) -> std::string {
+	auto const name = [&](int const Value) {
 		if (Value == -2)
 			return STR("left as it grows");
 		if (Value == -1)
@@ -830,7 +829,7 @@ std::vector<std::size_t> paintOrder(std::vector<heightmap::surface_patch> const 
 	for (std::size_t i = 0; i < all.size(); ++i)
 		if (paint[i] != 0)
 			order.push_back(i);
-	std::stable_sort(order.begin(), order.end(), [&](std::size_t const A, std::size_t const B) { return paint_priority(all[A]) < paint_priority(all[B]); });
+	std::ranges::stable_sort(order, [&](std::size_t const A, std::size_t const B) { return paint_priority(all[A]) < paint_priority(all[B]); });
 	return order;
 }
 } // namespace
@@ -846,7 +845,8 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 		base.size = 0.f;
 		base.rotation = 0.f;
 		// the grass back as the terrain grows it most: the first kind of the palette, where it was taken away
-		base.grass = gone.grass == -2 ? -2 : (m_streamer.grass_kinds().empty() ? -1 : 0);
+		if (gone.grass != -2)
+			base.grass = m_streamer.grass_kinds().empty() ? -1 : 0;
 		paint_patch(base);
 	}
 	std::size_t failed{0};
@@ -869,7 +869,7 @@ std::vector<std::string> filterWords(char const *filter)
 		std::string word;
 		while (split >> word)
 		{
-			std::transform(word.begin(), word.end(), word.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			std::ranges::transform(word, word.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
 			words.push_back(word);
 		}
 	}
@@ -894,8 +894,8 @@ std::vector<int> const &shownPatches(std::vector<heightmap::surface_patch> const
 		for (int i = 0; i < static_cast<int>(patches.size()); ++i)
 		{
 			auto name{patches[i].name};
-			std::transform(name.begin(), name.end(), name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-			if (std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
+			std::ranges::transform(name, name.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			if (std::ranges::all_of(words, [&](std::string const &Word) { return name.find(Word) != std::string::npos; }))
 				shown.push_back(i);
 		}
 	}
@@ -954,10 +954,14 @@ bool renderPatchMaterial(heightmap::surface_patch &patch)
 {
 	bool changed{false};
 	char buffer[256];
-	std::snprintf(buffer, sizeof(buffer), "%s", patch.material.c_str());
+	auto const written{std::format_to_n(buffer, static_cast<std::ptrdiff_t>(sizeof(buffer)) - 1, "{}", patch.material)};
+	*written.out = '\0';
 	ImGui::SetNextItemWidth(220.0f);
 	if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
-		patch.material = buffer, changed = true;
+	{
+		patch.material = buffer;
+		changed = true;
+	}
 	return changed;
 }
 
@@ -1061,8 +1065,7 @@ void editor_mode::render_patches_list()
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("%s", STR_C("The material chosen in the palette, with its repeat and rotation, to all the surfaces the filter shows"));
     }
-    auto const dropped{renderPatchEntries(patches, shown, m_patch_selected, m_patch_reoutline, [](std::string &Name) { return material_drop(Name); })};
-    if (dropped)
+    if (auto const dropped{renderPatchEntries(patches, shown, m_patch_selected, m_patch_reoutline, [](std::string &Name) { return material_drop(Name); })}; dropped)
     {
         auto changed{patches};
         changed[dropped->first].material = dropped->second;
@@ -1082,7 +1085,10 @@ void editor_mode::render_patches_list()
     auto &patch{m_patch_edit};
     bool changed{renderPatchMaterial(patch)};
     if (std::string name; material_drop(name))
-        patch.material = name, changed = true;
+    {
+        patch.material = name;
+        changed = true;
+    }
     changed |= renderPatchValues(patch, m_streamer.manifest().layers, m_terrain_layer);
     if (patch.paint)
         changed |= grass_choice(STR_C("3D grass under it##patch"), patch.grass);

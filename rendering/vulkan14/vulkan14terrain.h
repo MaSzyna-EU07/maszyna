@@ -47,7 +47,7 @@ class terrain_materials : public gfx::terrain_materials
 
   protected:
 	bool gpu_init() override;
-	void gpu_texture(texture_source &Texture, texture_kind const Kind) override {}
+	void gpu_texture(texture_source &Texture, texture_kind const Kind) override { /* nothing to make before the content: the image comes with the upload */ }
 	void gpu_white(texture_source &Texture) override;
 	void gpu_storage(texture_array const &Array, int const Layers, bool const Fresh) override;
 	void gpu_blank(slot const &Slot) override;
