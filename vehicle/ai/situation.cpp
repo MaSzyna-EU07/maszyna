@@ -139,6 +139,126 @@ TController::control_wheelslip() {
     }
 }
 
+// running on the rear pantograph: raises the pantograph behind, as the vehicle runs
+void TController::raisePantographBehind( bool const useRegularPantographLayout ) {
+    if( iDirection >= 0 && useRegularPantographLayout ) {
+        // jak jedzie w kierunku sprzęgu 0
+        if( pantographUnit->pantographCircuit.RearVoltage() == 0.0
+            // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
+         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
+           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
+            cue_action( driver_hint::rearpantographvalveon );
+        }
+    }
+    else {
+        // jak jedzie w kierunku sprzęgu 0
+        if( pantographUnit->pantographCircuit.FrontVoltage() == 0.0
+            // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
+         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
+           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
+            cue_action( driver_hint::frontpantographvalveon );
+        }
+    }
+}
+
+// running on the rear pantograph: lowers the pantograph ahead once the vehicle is up to speed, if it has more than one
+void TController::lowerPantographAhead( bool const useRegularPantographLayout ) {
+    if( occupied->Vel > 5 && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) {
+        // opuszczenie przedniego po rozpędzeniu się o ile jest więcej niż jeden
+        if (iDirection >= 0 && useRegularPantographLayout) // jak jedzie w kierunku sprzęgu 0
+        { // poczekać na podniesienie tylnego
+            if (pantographUnit->pantographCircuit.FrontVoltage() != 0.0 && pantographUnit->pantographCircuit.RearVoltage() != 0.0)
+            { // czy jest napięcie zasilające na tylnym?
+                cue_action(driver_hint::frontpantographvalveoff); // opuszcza od sprzęgu 0
+            }
+        }
+        else
+        { // poczekać na podniesienie przedniego
+            if (pantographUnit->pantographCircuit.RearVoltage() != 0.0 && pantographUnit->pantographCircuit.FrontVoltage() != 0.0)
+            { // czy jest napięcie zasilające na przednim?
+                cue_action(driver_hint::rearpantographvalveoff); // opuszcza od sprzęgu 1
+            }
+        }
+    }
+}
+
+// the pantographs of a moving vehicle which doesn't have to keep them down
+void TController::controlPantographsRaised( int const shuntPantographSetup, bool const useRegularPantographLayout ) {
+    if( fActionTime > 0.0 ) {
+        if( shuntPantographSetup != 0 ) {
+            // shunting with the pantograph setup the .fiz suggests for it
+            control_pantographs_setup( shuntPantographSetup );
+        }
+        else if( occupied->AIHintPantstate() == 0 ) {
+            // jazda na tylnym
+            raisePantographBehind( useRegularPantographLayout );
+
+            lowerPantographAhead( useRegularPantographLayout );
+
+        }
+        else {
+            // use suggested pantograph setup
+            if( occupied->Vel > 5 ) {
+                using enum driver_hint;
+                auto const pantographsetup{ occupied->AIHintPantstate() };
+                cue_action(
+                    pantographsetup & 1 << 0 ? frontpantographvalveon : frontpantographvalveoff );
+                cue_action(
+                    pantographsetup & 1 << 1 ? rearpantographvalveon : rearpantographvalveoff );
+            }
+        }
+    }
+}
+
+// the pantographs of a moving vehicle
+void TController::controlPantographsMoving( int const shuntPantographSetup, bool const useRegularPantographLayout ) {
+    if( fOverhead2 >= 0.0 || iOverheadZero ) {
+        // jeśli jazda bezprądowa albo z opuszczonym pantografem
+        cue_action( driver_hint::mastercontrollersetzerospeed );
+    }
+
+    if( fOverhead2 > 0.0 || iOverheadDown ) {
+        // jazda z opuszczonymi pantografami
+        if( pantographUnit->pantographs[ VehicleEnd::front ].is_active ) {
+            cue_action( driver_hint::frontpantographvalveoff );
+        }
+        if( pantographUnit->pantographs[ VehicleEnd::rear ].is_active ) {
+            cue_action( driver_hint::rearpantographvalveoff );
+        }
+    }
+    else {
+        // jeśli nie trzeba opuszczać pantografów
+        // TODO: check if faction alone reduces frequency enough
+        controlPantographsRaised( shuntPantographSetup, useRegularPantographLayout );
+    }
+}
+
+// the pantographs of a vehicle standing for longer
+void TController::controlPantographsIdle( bool const useRegularPantographLayout ) {
+    if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
+    {
+    }
+    else
+    {
+        // spending a longer at a stop, raise also front pantograph
+        if (iDirection >= 0 && useRegularPantographLayout)
+        {
+            // jak jedzie w kierunku sprzęgu 0
+            if (pantographUnit->pantographCircuit.FrontVoltage() == 0.0)
+            {
+                cue_action(driver_hint::frontpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
+            }
+        }
+        else
+        {
+            if (pantographUnit->pantographCircuit.RearVoltage() == 0.0)
+            {
+                cue_action(driver_hint::rearpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
+            }
+        }
+    }
+}
+
 void
 TController::control_pantographs() {
 
@@ -173,81 +293,7 @@ TController::control_pantographs() {
 
     if( occupied->Vel > EU07_AI_NOMOVEMENT ) {
 
-        if( fOverhead2 >= 0.0 || iOverheadZero ) {
-            // jeśli jazda bezprądowa albo z opuszczonym pantografem
-            cue_action( driver_hint::mastercontrollersetzerospeed );
-        }
-
-        if( fOverhead2 > 0.0 || iOverheadDown ) {
-            // jazda z opuszczonymi pantografami
-            if( pantographUnit->pantographs[ VehicleEnd::front ].is_active ) {
-                cue_action( driver_hint::frontpantographvalveoff );
-            }
-            if( pantographUnit->pantographs[ VehicleEnd::rear ].is_active ) {
-                cue_action( driver_hint::rearpantographvalveoff );
-            }
-        }
-        else {
-            // jeśli nie trzeba opuszczać pantografów
-            // TODO: check if faction alone reduces frequency enough
-            if( fActionTime > 0.0 ) {
-                if( shuntpantographsetup != 0 ) {
-                    // shunting with the pantograph setup the .fiz suggests for it
-                    control_pantographs_setup( shuntpantographsetup );
-                }
-                else if( occupied->AIHintPantstate() == 0 ) {
-                    // jazda na tylnym
-                    if( iDirection >= 0 && useregularpantographlayout ) {
-                        // jak jedzie w kierunku sprzęgu 0
-                        if( pantographUnit->pantographCircuit.RearVoltage() == 0.0
-                            // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
-                         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
-                           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
-                            cue_action( driver_hint::rearpantographvalveon );
-                        }
-                    }
-                    else {
-                        // jak jedzie w kierunku sprzęgu 0
-                        if( pantographUnit->pantographCircuit.FrontVoltage() == 0.0
-                            // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
-                         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
-                           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
-                            cue_action( driver_hint::frontpantographvalveon );
-                        }
-                    }
-
-                    if( occupied->Vel > 5 && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) {
-                        // opuszczenie przedniego po rozpędzeniu się o ile jest więcej niż jeden
-						if (iDirection >= 0 && useregularpantographlayout) // jak jedzie w kierunku sprzęgu 0
-						{ // poczekać na podniesienie tylnego
-							if (pantographUnit->pantographCircuit.FrontVoltage() != 0.0 && pantographUnit->pantographCircuit.RearVoltage() != 0.0)
-							{ // czy jest napięcie zasilające na tylnym?
-								cue_action(driver_hint::frontpantographvalveoff); // opuszcza od sprzęgu 0
-							}
-						}
-						else
-						{ // poczekać na podniesienie przedniego
-							if (pantographUnit->pantographCircuit.RearVoltage() != 0.0 && pantographUnit->pantographCircuit.FrontVoltage() != 0.0)
-							{ // czy jest napięcie zasilające na przednim?
-								cue_action(driver_hint::rearpantographvalveoff); // opuszcza od sprzęgu 1
-							}
-						}
-					}
-
-                }
-                else {
-                    // use suggested pantograph setup
-                    if( occupied->Vel > 5 ) {
-                        using enum driver_hint;
-                        auto const pantographsetup{ occupied->AIHintPantstate() };
-                        cue_action(
-                            pantographsetup & 1 << 0 ? frontpantographvalveon : frontpantographvalveoff );
-                        cue_action(
-                            pantographsetup & 1 << 1 ? rearpantographvalveon : rearpantographvalveoff );
-                    }
-                }
-            }
-        }
+        controlPantographsMoving( shuntpantographsetup, useregularpantographlayout );
     }
     else if( shuntpantographsetup != 0 ) {
         // shunting with the suggested setup, also while standing, and without raising more pantographs when idling
@@ -256,28 +302,7 @@ TController::control_pantographs() {
         }
     }
     else {
-        if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
-		{
-		}
-		else
-		{
-			// spending a longer at a stop, raise also front pantograph
-			if (iDirection >= 0 && useregularpantographlayout)
-			{
-				// jak jedzie w kierunku sprzęgu 0
-				if (pantographUnit->pantographCircuit.FrontVoltage() == 0.0)
-				{
-					cue_action(driver_hint::frontpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
-				}
-			}
-			else
-			{
-				if (pantographUnit->pantographCircuit.RearVoltage() == 0.0)
-				{
-					cue_action(driver_hint::rearpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
-				}
-			}
-		}
+        controlPantographsIdle( useregularpantographlayout );
 	}
 }
 
@@ -339,6 +364,45 @@ TController::control_horns( double const Timedelta ) {
     }
 }
 
+// the radio turned off after the radio-stop has stopped the vehicle
+void TController::controlRadioStop( double const timeDelta ) {
+    // basic emergency stop handling, while at it
+    if( true == occupied->RadioStopFlag() // radio-stop
+     && occupied->Vel < 0.01 // and actual stop
+     && true == occupied->Radio() ) { // and we didn't touch the radio yet
+        // turning off the radio should reset the flag, during security system check
+        if( m_radiocontroltime > 5.0 ) { // arbitrary delay between stop and disabling the radio
+            cue_action( driver_hint::radiooff );
+        }
+        else {
+            m_radiocontroltime += timeDelta;
+        }
+    }
+}
+
+// the radio turned back on
+void TController::controlRadioRestore( double const timeDelta ) {
+    if( iEngineActive
+     && ( false == occupied->Radio() || false == occupied->RadioFuse() )
+     && false == occupied->RadioStopFlag() ) {
+        // otherwise if it's safe to do so, turn the radio back on
+        // arbitrary 5 sec delay before switching radio back on
+        m_radiocontroltime = std::min( m_radiocontroltime, 5.0 );
+        if( m_radiocontroltime < 0.0 ) {
+            // hint at whichever of the two is open, the radio's switch or the cut-off in its power supply
+            if( false == occupied->RadioFuse() ) {
+                cue_action( driver_hint::radiofuseon );
+            }
+            if( false == occupied->Radio() ) {
+                cue_action( driver_hint::radioon );
+            }
+        }
+        else {
+            m_radiocontroltime -= timeDelta;
+        }
+    }
+}
+
 void
 TController::control_security_system( double const Timedelta ) {
     if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
@@ -370,37 +434,8 @@ TController::control_security_system( double const Timedelta ) {
             cue_action( trainbrakerelease );
         }
     }
-    // basic emergency stop handling, while at it
-    if( true == occupied->RadioStopFlag() // radio-stop
-     && occupied->Vel < 0.01 // and actual stop
-     && true == occupied->Radio() ) { // and we didn't touch the radio yet
-        // turning off the radio should reset the flag, during security system check
-        if( m_radiocontroltime > 5.0 ) { // arbitrary delay between stop and disabling the radio
-            cue_action( driver_hint::radiooff );
-        }
-        else {
-            m_radiocontroltime += Timedelta;
-        }
-    }
-    if( iEngineActive
-     && ( false == occupied->Radio() || false == occupied->RadioFuse() )
-     && false == occupied->RadioStopFlag() ) {
-        // otherwise if it's safe to do so, turn the radio back on
-        // arbitrary 5 sec delay before switching radio back on
-        m_radiocontroltime = std::min( m_radiocontroltime, 5.0 );
-        if( m_radiocontroltime < 0.0 ) {
-            // hint at whichever of the two is open, the radio's switch or the cut-off in its power supply
-            if( false == occupied->RadioFuse() ) {
-                cue_action( driver_hint::radiofuseon );
-            }
-            if( false == occupied->Radio() ) {
-                cue_action( driver_hint::radioon );
-            }
-        }
-        else {
-            m_radiocontroltime -= Timedelta;
-        }
-    }
+    controlRadioStop( Timedelta );
+    controlRadioRestore( Timedelta );
 }
 
 void

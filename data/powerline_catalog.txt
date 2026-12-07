@@ -14,6 +14,10 @@
 #                  force_x, force_y daN; mass kg; openings: from, to (share of the length from the top), count, tie (mm)
 #   pole_lighting  length m; top, base, upper, lower (diameters: at the top, at the butt, above and below the step) mm;
 #                  step (height of the step above the butt) mm; force, break kN; mass kg; door (height x width, bottom) mm
+#   pole_steel     mount flange (on a concrete foundation: foundation, its name; plinth, the side of its top; bolts, their
+#                  spacing, mm) or buried (depth m, set in the ground); height (above the ground or the plate) m; top, base
+#                  (diameters), wall mm; mass kg; moment (the allowed bending moment at the foot, optional) kNm; door
+#                  (height x width, bottom above the ground) mm
 #   arm            reach (W) cm; tilt degrees (0 to 45); height (H) cm; mass kg; tube (diameter) mm; vertical (straight
 #                  part) mm; bend (radius) mm
 #   conductor      cores; area (one core, aluminium) mm2; diameter mm; mass kg/km; modulus MPa; expansion 1/K;
@@ -45,6 +49,8 @@ source rosa_iskra url="https://chmielnik.biuletyn.net/fls/bip_pliki/2022_04/BIPF
 source ledvance_slv url="https://ledvance.com/pl/product-datasheet/9035/136559" title="Ledvance: Streetlight Value 60 W 3000 K, karta produktu"
 source simulator url="https://github.com/MaSzyna-EU07/maszyna" title="A convention of the simulator itself, not of a catalogue"
 source spectrum_streetos url="https://sklep.elektrospark.pl/upload/m/download/18671637/streetos-100w-uliczna-sli027015nw-pw.pdf" title="Spectrum LED: STREETOS 100 W, karta katalogowa"
+source elektromontaz_pc3 url="https://www.elektromontaz.com.pl/storage/file/core_files/2020/7/2/3c71ee6c32ded89180ed8abe580495ff/Katalog_2020A.pdf" title="Elektromontaz Rzeszow: katalog 2020, slupy stalowe okragle S-60...S-120PC-3, strona 32"
+source rms_sso url="https://www.rms.com.pl/obrazki/dokumenty/slupy_oswietleniowe.pdf" title="RMS: slupy oswietleniowe stalowe okragle SSO, tabele i fundamenty FBw/FS"
 
 # Spun prestressed poles of type E: all of them taper 15 mm/m. mark: the colour of the band on the head (the force)
 pole_spun E9/2,5 length=9 force=2.5 break=4.5 top=173 base=308 mass=755 transport_mass=800 mark=bialy src=strunobet_e row=1
@@ -135,6 +141,68 @@ pole_zn ZN12/300 length=12.0 top_a=120 top_b=170 base_c=204 base_d=290 force_x=3
 pole_lighting EOP9/2,5 length=9.0 top=150 base=330 upper=240 lower=285 step=3500 force=2.5 break=4.5 mass=800 door=400x265 door_bottom=2210 src=strunobet_eop check="door width estimated"
 pole_lighting EOP10,5/2,5 length=10.5 top=150 base=352 upper=262 lower=285 step=3500 force=2.5 break=4.5 mass=1000 door=400x265 door_bottom=2210 src=strunobet_eop check="door width estimated"
 pole_lighting EOP12/2,5 length=12.0 top=150 base=375 upper=281 lower=330 step=3500 force=2.5 break=4.5 mass=1185 door=400x265 door_bottom=2210 src=strunobet_eop check="door width estimated"
+
+# Round tapered steel lighting poles, hot-dip galvanised. Elektromontaz PC-3: on a flange, wall 3 mm, the foundation F100/200
+# up to 7 m and F150/200 above, its top 0.3 m square, the bolts 200 mm apart
+pole_steel S-60PC-3 mount=flange foundation=F100/200 plinth=300 bolts=200 height=6.0 top=60 base=136 wall=3 mass=48 moment=5.7 door=400x85 door_bottom=400 src=elektromontaz_pc3
+pole_steel S-70PC-3 mount=flange foundation=F100/200 plinth=300 bolts=200 height=7.0 top=60 base=148.5 wall=3 mass=58 moment=7.2 door=400x85 door_bottom=400 src=elektromontaz_pc3
+pole_steel S-80PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=8.0 top=60 base=161 wall=3 mass=69 moment=8.5 door=400x90 door_bottom=600 src=elektromontaz_pc3
+pole_steel S-90PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=9.0 top=60 base=173.5 wall=3 mass=81 moment=10.2 door=400x90 door_bottom=600 src=elektromontaz_pc3
+pole_steel S-100PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=10.0 top=60 base=186 wall=3 mass=94 moment=12.1 door=400x90 door_bottom=600 src=elektromontaz_pc3
+pole_steel S-110PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=11.0 top=60 base=198.5 wall=3 mass=107 moment=14.1 door=400x90 door_bottom=600 src=elektromontaz_pc3
+pole_steel S-120PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=12.0 top=60 base=210 wall=3 mass=122 moment=16.1 door=400x90 door_bottom=600 src=elektromontaz_pc3
+# RMS SSO on a flange (P): the foundation FBw-150 (FBw-100 for the park poles up to 5.5 m), the bolts 220 (190) mm apart.
+# The side of the top of the foundation isn't in the table and is read off the drawing
+pole_steel SSO60/60/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=6.0 top=60 base=120 wall=3 mass=52 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/70/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=7.0 top=60 base=130 wall=3 mass=62 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/80/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=8.0 top=60 base=140 wall=3 mass=72 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/90/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=9.0 top=60 base=150 wall=3 mass=82 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/100/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=10.0 top=60 base=160 wall=3 mass=95 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/110/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=11.0 top=60 base=170 wall=3 mass=107 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/120/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=12.0 top=60 base=180 wall=3 mass=120 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/60/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=6.0 top=76 base=136 wall=3 mass=60 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/70/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=7.0 top=76 base=146 wall=3 mass=71 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/80/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=8.0 top=76 base=156 wall=3 mass=82 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/90/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=9.0 top=76 base=166 wall=3 mass=95 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/100/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=10.0 top=76 base=176 wall=3 mass=108 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/110/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=11.0 top=76 base=186 wall=3 mass=121 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/60/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=6.0 top=76 base=136 wall=4 mass=76 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/70/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=7.0 top=76 base=146 wall=4 mass=91 src=rms_sso check="plinth read off the drawing; height printed 7,6 in the table, 7.0 by the code and the base"
+pole_steel SSO76/80/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=8.0 top=76 base=156 wall=4 mass=106 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/90/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=9.0 top=76 base=166 wall=4 mass=123 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/100/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=10.0 top=76 base=176 wall=4 mass=140 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/110/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=11.0 top=76 base=186 wall=4 mass=158 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/30/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=3.0 top=60 base=90 wall=3 mass=22 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/35/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=3.5 top=60 base=95 wall=3 mass=26 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/40/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=4.0 top=60 base=100 wall=3 mass=30 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/45/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=4.5 top=60 base=105 wall=3 mass=34 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/50/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=5.0 top=60 base=110 wall=3 mass=38 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/55/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=5.5 top=60 base=115 wall=3 mass=48 src=rms_sso check="plinth read off the drawing"
+# RMS SSO set in the ground: the height above the ground and the depth below it
+pole_steel SSO60/60/3 mount=buried height=6.0 depth=0.9 top=60 base=129 wall=3 mass=50 src=rms_sso
+pole_steel SSO60/70/3 mount=buried height=7.0 depth=1.0 top=60 base=140 wall=3 mass=61 src=rms_sso
+pole_steel SSO60/80/3 mount=buried height=8.0 depth=1.1 top=60 base=151 wall=3 mass=74 src=rms_sso
+pole_steel SSO60/90/3 mount=buried height=9.0 depth=1.2 top=60 base=162 wall=3 mass=87 src=rms_sso
+pole_steel SSO60/100/3 mount=buried height=10.0 depth=1.3 top=60 base=173 wall=3 mass=102 src=rms_sso
+pole_steel SSO60/110/3 mount=buried height=11.0 depth=1.4 top=60 base=184 wall=3 mass=117 src=rms_sso
+pole_steel SSO76/60/3 mount=buried height=6.0 depth=1.0 top=76 base=146 wall=3 mass=59 src=rms_sso
+pole_steel SSO76/70/3 mount=buried height=7.0 depth=1.1 top=76 base=157 wall=3 mass=72 src=rms_sso
+pole_steel SSO76/80/3 mount=buried height=8.0 depth=1.2 top=76 base=168 wall=3 mass=85 src=rms_sso
+pole_steel SSO76/90/3 mount=buried height=9.0 depth=1.3 top=76 base=179 wall=3 mass=100 src=rms_sso
+pole_steel SSO76/100/3 mount=buried height=10.0 depth=1.4 top=76 base=190 wall=3 mass=116 src=rms_sso
+pole_steel SSO76/110/3 mount=buried height=11.0 depth=1.5 top=76 base=200 wall=3 mass=133 src=rms_sso
+pole_steel SSO76/60/4 mount=buried height=6.0 depth=0.9 top=76 base=144 wall=4 mass=78 src=rms_sso
+pole_steel SSO76/70/4 mount=buried height=7.0 depth=1.0 top=76 base=156 wall=4 mass=95 src=rms_sso
+pole_steel SSO76/80/4 mount=buried height=8.0 depth=1.1 top=76 base=167 wall=4 mass=113 src=rms_sso
+pole_steel SSO76/90/4 mount=buried height=9.0 depth=1.2 top=76 base=178 wall=4 mass=132 src=rms_sso
+pole_steel SSO76/100/4 mount=buried height=10.0 depth=1.3 top=76 base=189 wall=4 mass=153 src=rms_sso
+pole_steel SSO76/110/4 mount=buried height=11.0 depth=1.4 top=76 base=200 wall=4 mass=175 src=rms_sso check="height printed 10,0 in the table, 11.0 by the code"
+pole_steel SSO60/30/3 mount=buried height=3.0 depth=0.7 top=60 base=97 wall=3 mass=23 src=rms_sso
+pole_steel SSO60/35/3 mount=buried height=3.5 depth=0.7 top=60 base=102 wall=3 mass=26 src=rms_sso
+pole_steel SSO60/40/3 mount=buried height=4.0 depth=0.8 top=60 base=108 wall=3 mass=31 src=rms_sso
+pole_steel SSO60/45/3 mount=buried height=4.5 depth=0.8 top=60 base=113 wall=3 mass=35 src=rms_sso
+pole_steel SSO60/50/3 mount=buried height=5.0 depth=0.8 top=60 base=118 wall=3 mass=39 src=rms_sso
+pole_steel SSO60/55/3 mount=buried height=5.5 depth=0.9 top=60 base=124 wall=3 mass=45 src=rms_sso
 
 # Single arms W1: a tube 48.3 mm, 300 mm straight on the head, a bend of radius 170 mm, then the reach at its tilt
 arm W1-50/0 reach=50 tilt=0 height=49 mass=2.58 tube=48.3 vertical=300 bend=170 src=strunobet_w1

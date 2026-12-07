@@ -56,6 +56,23 @@ TEST_CASE("power pole entry: read with the case of its names, written back byte 
 	CHECK(powerline::PoleText(moved, origin) == entry);
 }
 
+TEST_CASE("power pole entry: a steel pole is read and written with its family, without a depth when it has none")
+{
+	std::string const steel{"powerpole 1.0000 2.0000 3.0000 0.0000 family steel code S-80PC-3 lamp W1-150/5 BRP102-LED110 0.0000 lights 3 endpowerpole"};
+	powerline::PoleEntry pole;
+	std::string error;
+	REQUIRE(read(steel, pole, error));
+	CHECK(pole.spec.family == powerline::PoleFamily::steel);
+	CHECK(pole.spec.code == "S-80PC-3");
+	CHECK_FALSE(pole.spec.depth.has_value());
+	CHECK(powerline::PoleText(pole, glm::dvec3{0.0}) == steel);
+	CHECK(powerline::FamilyName(powerline::PoleFamily::steel) == "steel");
+	// a family no release knows is told with the ones there are
+	powerline::PoleEntry wrong;
+	CHECK_FALSE(read("powerpole 1.0000 2.0000 3.0000 0.0000 family wooden code X endpowerpole", wrong, error));
+	CHECK(error.find("steel") != std::string::npos);
+}
+
 TEST_CASE("power pole entry: the model an earlier editor named is read past and not written")
 {
 	std::string const named{"powerpole 12.5000 7.2500 -40.0000 90.0000 model generated/powerline/E12_10_d200_ABC-bracket.t3d family spun code E12/10 depth 2.0000 fitting clamp ABC-bracket "
@@ -101,7 +118,7 @@ TEST_CASE("power pole entry: a broken one is told and skipped")
 		CHECK(error.find(Reason) != std::string::npos);
 	};
 	broken("powerpole 1 2 x 0 model m family spun code c endpowerpole", "four numbers");
-	broken("powerpole 1 2 3 0 model m family steel code c endpowerpole", "family");
+	broken("powerpole 1 2 3 0 model m family wooden code c endpowerpole", "family");
 	broken("powerpole 1 2 3 0 model m family spun code c fitting hook h endpowerpole", "fitting");
 	broken("powerpole 1 2 3 0 model m family spun code c lamp a l north endpowerpole", "heading");
 	broken("powerpole 1 2 3 0 model m family spun code c tower 3 endpowerpole", "\"tower\"");

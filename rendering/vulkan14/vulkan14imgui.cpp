@@ -219,6 +219,26 @@ void imgui_backend::Release_Image(std::uint64_t const Image)
 	m_resources->images->remove(Image, *m_resources->deletions, m_resources->uploads->current_value());
 }
 
+namespace
+{
+
+// a command which is a callback rather than a draw is run; false when it's a draw
+bool runCallback(ImDrawList const *commands, ImDrawCmd const &command)
+{
+	if (command.UserCallback == nullptr)
+	{
+		return false;
+	}
+	// no callbacks in the user interface of the simulator; the one which resets the state is all there is to do
+	if (command.UserCallback != ImDrawCallback_ResetRenderState)
+	{
+		command.UserCallback(commands, &command);
+	}
+	return true;
+}
+
+} // namespace
+
 void imgui_backend::record(command_stream *Commands, VkExtent2D Extent, VkFormat Format, bool Srgb, bool const Keep)
 {
 	auto const *drawdata{m_drawdata};
@@ -230,7 +250,6 @@ void imgui_backend::record(command_stream *Commands, VkExtent2D Extent, VkFormat
 	{
 		return;
 	}
-	auto const scale{drawdata->FramebufferScale};
 	if ((drawdata->DisplaySize.x <= 0.f) || (drawdata->DisplaySize.y <= 0.f))
 	{
 		return;
@@ -296,6 +315,12 @@ void imgui_backend::record(command_stream *Commands, VkExtent2D Extent, VkFormat
 	push.pValues = transform;
 	Commands->push_constants2(&push);
 
+	drawLists(Commands, drawdata, Extent);
+}
+
+void imgui_backend::drawLists(command_stream *Commands, ImDrawData const *drawdata, VkExtent2D Extent) const
+{
+	auto const scale{drawdata->FramebufferScale};
 	auto const clipoffset{drawdata->DisplayPos};
 	std::uint32_t vertexoffset{0};
 	std::uint32_t indexoffset{0};
@@ -306,13 +331,8 @@ void imgui_backend::record(command_stream *Commands, VkExtent2D Extent, VkFormat
 		for (int index = 0; index < commands->CmdBuffer.Size; ++index)
 		{
 			auto const &command{commands->CmdBuffer[index]};
-			if (command.UserCallback != nullptr)
+			if (runCallback(commands, command))
 			{
-				// no callbacks in the user interface of the simulator; the one which resets the state is all there is to do
-				if (command.UserCallback != ImDrawCallback_ResetRenderState)
-				{
-					command.UserCallback(commands, &command);
-				}
 				continue;
 			}
 			// the clip rectangle in the pixels of the image

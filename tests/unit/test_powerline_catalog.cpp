@@ -41,6 +41,7 @@ TEST_CASE("power line catalogue: the real file reads without a fault")
 	CHECK(catalogue.SpunPoles().size() == 72);
 	CHECK(catalogue.ZnPoles().size() == 6);
 	CHECK(catalogue.LightingPoles().size() == 3);
+	CHECK(catalogue.SteelPoles().size() == 56);
 	CHECK(catalogue.Arms().size() == 25);
 	CHECK(catalogue.Conductors().size() == 12);
 	CHECK(catalogue.Luminaires().size() == 9);
@@ -96,6 +97,63 @@ TEST_CASE("power line catalogue: the values are converted from the units of the 
 	CHECK(catalogue.ClearanceHeight("ground_lv").value() == doctest::Approx(5.0));
 }
 
+TEST_CASE("power line catalogue: a steel pole stands on a flange or is set in the ground, its values in metres")
+{
+	auto const catalogue{realCatalogue()};
+	auto const *const flange{catalogue.FindSteel("S-120PC-3")};
+	REQUIRE(flange != nullptr);
+	CHECK(flange->mount == powerline::SteelMount::flange);
+	CHECK(flange->height == doctest::Approx(12.0));
+	CHECK(flange->depth == doctest::Approx(0.0));
+	CHECK(flange->Length() == doctest::Approx(12.0));
+	CHECK(flange->topDiameter == doctest::Approx(0.060));
+	CHECK(flange->baseDiameter == doctest::Approx(0.210));
+	CHECK(flange->wall == doctest::Approx(0.003));
+	CHECK(flange->mass == doctest::Approx(122.0));
+	CHECK(flange->moment == doctest::Approx(16100.0)); // 16.1 kNm
+	CHECK(flange->foundation == "F150/200");
+	CHECK(flange->plinth == doctest::Approx(0.300));
+	CHECK(flange->bolts == doctest::Approx(0.200));
+	CHECK(flange->doorHeight == doctest::Approx(0.400));
+	CHECK(flange->doorWidth == doctest::Approx(0.090));
+	CHECK(flange->doorBottom == doctest::Approx(0.600));
+	CHECK(flange->info.check.empty());
+	CHECK(catalogue.FindSteel("S-60PC-3")->foundation == "F100/200");
+
+	auto const *const buried{catalogue.FindSteel("SSO60/60/3")};
+	REQUIRE(buried != nullptr);
+	CHECK(buried->mount == powerline::SteelMount::buried);
+	CHECK(buried->height == doctest::Approx(6.0));
+	CHECK(buried->depth == doctest::Approx(0.9));
+	CHECK(buried->Length() == doctest::Approx(6.9));
+	CHECK(buried->moment == doctest::Approx(0.0)); // the table doesn't give it
+	CHECK(buried->doorHeight == doctest::Approx(0.0));
+	// the rows the table misprints say so
+	CHECK_FALSE(catalogue.FindSteel("SSO76/70/4P")->info.check.empty());
+	CHECK_FALSE(catalogue.FindSteel("SSO76/110/4")->info.check.empty());
+}
+
+TEST_CASE("power line catalogue: every steel pole is a tube wider at its foot, deeper in the ground the taller it is")
+{
+	auto const catalogue{realCatalogue()};
+	for (auto const &pole : catalogue.SteelPoles())
+	{
+		INFO(pole.info.code);
+		CHECK(pole.baseDiameter > pole.topDiameter);
+		CHECK(2.0 * pole.wall < pole.topDiameter);
+		if (pole.mount == powerline::SteelMount::flange)
+		{
+			CHECK(pole.depth == 0.0);
+			CHECK(pole.bolts < pole.plinth);
+			CHECK_FALSE(pole.foundation.empty());
+			continue;
+		}
+		// the tables set a pole a tenth of its height and 0.2 to 0.4 m more in the ground
+		CHECK(pole.depth - 0.1 * pole.height >= 0.19);
+		CHECK(pole.depth - 0.1 * pole.height <= 0.41);
+	}
+}
+
 TEST_CASE("power line catalogue: every spun pole tapers 15 mm/m and breaks well past its force")
 {
 	auto const catalogue{realCatalogue()};
@@ -142,6 +200,15 @@ TEST_CASE("power line catalogue: a pole's profile follows its entry")
 	CHECK(lighting.At(3.5001).across == doctest::Approx(0.281).epsilon(1e-3));
 	CHECK(lighting.At(12.0).across == doctest::Approx(0.150));
 	CHECK(lighting.Breaks() == std::vector{0.0, 3.5, 12.0});
+
+	// a steel pole set in the ground: its length is its height and its depth, its butt as wide as the table says
+	auto const steel{powerline::PoleProfile::Of(*catalogue.FindSteel("SSO76/100/3"))};
+	CHECK(steel.Family() == powerline::PoleFamily::steel);
+	CHECK(steel.Length() == doctest::Approx(11.4));
+	CHECK(steel.At(0.0).across == doctest::Approx(0.190));
+	CHECK(steel.At(11.4).across == doctest::Approx(0.076));
+	CHECK(steel.At(0.0).shape == powerline::SectionShape::round);
+	CHECK(powerline::HeightAboveGround(steel, catalogue.FindSteel("SSO76/100/3")->depth) == doctest::Approx(10.0));
 }
 
 TEST_CASE("power line catalogue: a broken line is reported and the rest read")
@@ -320,4 +387,41 @@ TEST_CASE("power line catalogue: counts are whole numbers, not rounded into one"
 	REQUIRE(catalogue.ZnPoles().size() == 2);
 	CHECK(catalogue.ZnPoles()[0].openings == 9);
 	CHECK(catalogue.ZnPoles()[1].openings == 0);
+}
+
+TEST_CASE("power line catalogue: an embedment of the steel poles is reported, as a steel pole is set as deep as its maker says")
+{
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource("embedment steel depth=1.5 src=a\n"
+	                           "embedment spun depth=2.0 src=a\n"));
+	REQUIRE(catalogue.Errors().size() == 1);
+	CHECK(catalogue.Errors().front().text.find("spun, zn or lighting") != std::string::npos);
+	CHECK_FALSE(catalogue.EmbedmentDepth(powerline::PoleFamily::steel).has_value());
+	CHECK(catalogue.EmbedmentDepth(powerline::PoleFamily::spun).value() == doctest::Approx(2.0));
+}
+
+TEST_CASE("power line catalogue: a steel pole without its mount, on a foundation its bolts don't fit, or narrower at the foot is reported")
+{
+	auto const tail{std::string{" height=8 top=60 base=160 wall=3 mass=70 src=a\n"}};
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource("pole_steel S1 mount=flange foundation=F plinth=300 bolts=200" + tail +
+	                           "pole_steel S2 mount=buried depth=1.1" + tail +
+	                           "pole_steel S3 mount=hung" + tail +
+	                           "pole_steel S4" + tail +
+	                           "pole_steel S5 mount=buried" + tail +
+	                           "pole_steel S6 mount=flange foundation=F plinth=200 bolts=200" + tail +
+	                           "pole_steel S7 mount=flange foundation=F plinth=300 bolts=200 height=8 top=160 base=60 wall=3 mass=70 src=a\n"
+	                           "pole_steel S8 mount=flange foundation=F plinth=300 bolts=200 height=8 top=60 base=160 wall=30 mass=70 src=a\n"
+	                           "pole_steel S9 mount=flange plinth=300 bolts=200" + tail +
+	                           "pole_steel S10 mount=buried depth=1.1 moment=7.2 door=400x90 door_bottom=600" + tail +
+	                           "pole_steel S10 mount=buried depth=1.2" + tail));
+	CHECK(errorLinesOf(catalogue) == std::vector<std::size_t>{4, 5, 6, 7, 8, 9, 10, 12});
+	REQUIRE(catalogue.SteelPoles().size() == 3);
+	CHECK(catalogue.FindSteel("S1")->Length() == doctest::Approx(8.0));
+	CHECK(catalogue.FindSteel("S2")->Length() == doctest::Approx(9.1));
+	auto const *const doored{catalogue.FindSteel("S10")};
+	REQUIRE(doored != nullptr);
+	CHECK(doored->depth == doctest::Approx(1.1));
+	CHECK(doored->moment == doctest::Approx(7200.0));
+	CHECK(doored->doorWidth == doctest::Approx(0.090));
 }

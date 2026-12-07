@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <system_error>
 
@@ -260,6 +261,62 @@ std::size_t file_number(shader_source &Source, std::string const &File)
 	return Source.files.size() - 1;
 }
 
+// the character which ends the name of a file in an include, by the one it starts with: > for <, " for ". '\0' for any other
+char includeClose(char const open)
+{
+	if (open == '<')
+	{
+		return '>';
+	}
+	return (open == '"') ? '"' : '\0';
+}
+
+// the file a line includes: the line starts with #include (blanks before it allowed), and the name comes in "" or in <>.
+// nothing for any other line
+std::optional<std::string> includedFile(std::string_view const line)
+{
+	auto position{line.find_first_not_of(" \t")};
+	if ((position == std::string_view::npos) || (line.compare(position, 8, "#include") != 0))
+	{
+		return std::nullopt;
+	}
+	position = line.find_first_not_of(" \t", position + 8);
+	if (position == std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+	auto const close{includeClose(line[position])};
+	auto const end{(close != '\0') ? line.find(close, position + 1) : std::string_view::npos};
+	if (end == std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+	std::string filename{line.substr(position + 1, end - position - 1)};
+	if (filename == "common")
+	{
+		// the name the shaders used for the block of the game before it became a file
+		filename = "common.glsl";
+	}
+	return filename;
+}
+
+void expand_includes(std::string &Text, std::size_t Number, std::string const &Basedir, shader_source &Source, int Depth);
+
+// adds the content of an included file to the text, its own includes expanded (at the depth given), after the #line directive
+// which starts the numbers of its lines
+void appendIncluded(std::string &result, std::string const &filename, std::string const &basedir, shader_source &source, int const depth)
+{
+	auto const number{file_number(source, filename)};
+	auto content{read_file(basedir + filename)};
+	expand_includes(content, number, basedir, source, depth);
+	result += "#line 1 " + std::to_string(number) + "\n";
+	result += content;
+	if ((false == content.empty()) && (content.back() != '\n'))
+	{
+		result += '\n';
+	}
+}
+
 // replaces the includes of Text (the content of the file number Number) with the content of the files they name, with #line
 // directives which keep the numbers of the lines of each file in the messages of the compiler. an include is a line which
 // starts with #include (blanks before it allowed)
@@ -281,39 +338,12 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 			lineend = Text.size();
 		}
 		std::string_view const line{Text.data() + linestart, lineend - linestart};
-		auto position{line.find_first_not_of(" \t")};
-		bool included{false};
-		if ((position != std::string_view::npos) && (line.compare(position, 8, "#include") == 0))
+		if (auto const filename{includedFile(line)}; filename.has_value())
 		{
-			position = line.find_first_not_of(" \t", position + 8);
-			if (position != std::string_view::npos)
-			{
-				auto const open{line[position]};
-				auto const close{(open == '<') ? '>' : (open == '"') ? '"' : '\0'};
-				auto const end{(close != '\0') ? line.find(close, position + 1) : std::string_view::npos};
-				if (end != std::string_view::npos)
-				{
-					std::string filename{line.substr(position + 1, end - position - 1)};
-					if (filename == "common")
-					{
-						// the name the shaders used for the block of the game before it became a file
-						filename = "common.glsl";
-					}
-					auto const number{file_number(Source, filename)};
-					auto content{read_file(Basedir + filename)};
-					expand_includes(content, number, Basedir, Source, Depth + 1);
-					result += "#line 1 " + std::to_string(number) + "\n";
-					result += content;
-					if ((false == content.empty()) && (content.back() != '\n'))
-					{
-						result += '\n';
-					}
-					result += "#line " + std::to_string(linenumber + 1) + " " + std::to_string(Number);
-					included = true;
-				}
-			}
+			appendIncluded(result, *filename, Basedir, Source, Depth + 1);
+			result += "#line " + std::to_string(linenumber + 1) + " " + std::to_string(Number);
 		}
-		if (false == included)
+		else
 		{
 			result.append(line);
 		}
