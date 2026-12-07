@@ -902,10 +902,22 @@ made:
   as the same double (at the root, offset + 0 is exact), `scale` and `rotate` likewise for their floats. So a region file stands on
   its own.
 - **What a package is.** The scenario file stays as it is: its trainsets, its events and its time are what scenarios differ in, and
-  the starter refers to its lines. A package stands for a run of the scenario's includes, the map, as the shared segments of the split
-  cache do. It is a folder `scenery/<map>.eu07/`: the package file (id, body, the include lines it stands for, the source hash, and the
-  order: runs of statements, each a region file and a count) and `logic/<region>.scm`, one file per region of level 10 and one for
-  the statements of the whole package. The order keeps a whole load the same as from the files; a load by regions follows #676.
+  the starter refers to its lines. A package stands for a run of the scenario's includes with no statement of the scenario between
+  them, the map, and is shared by the scenarios which have the same run. It is a folder `scenery/source/<file>.eu07/`, named after the
+  file the first include of the run opens (relative to the folder of the sceneries), apart from the files of the sceneries as the
+  caches are: `stands_for.scm`, the text of the directives it stands for, byte for byte; `package.eu07`, the version, the body, the
+  hash of its sources (the files read through the run and the settings of the load which change what they give) and the list of
+  its region files; and `logic/<region>.scm`, one file per region of level 10 and one for the statements of the whole package. Each
+  run of statements in a region file starts with a comment line `//$r <n>`, its place in the order of the package, so a whole load
+  reads them in the order of the files; a load by regions follows #676.
+- **Reading it.** With `world.source` in `eu07.ini` (off by default) the scenario file is read as always, and at each of its
+  include directives the parser looks for the package of the file it includes. When the text from the directive on is the text the
+  package stands for and the package is current, the package is read in place of those directives, which are passed over with
+  their lines counted, so the lines of the scenario stay as they were. Otherwise the includes are read from their files. A run read
+  inside an `origin` or a `scale` of the scenario, or leaving one open, gets no package, as the package writes its positions out
+  whole. A rotation set by the map stays after it, as it does after a file, so the package ends with the rotation the map leaves.
+  The binary terrain (`.sbt`) is one of the settings of the hash: with it the parser leaves the terrain files out, so a package
+  made without it doesn't stand for a load with it, and the other way round.
 - **The numbers are those of the file.** A copied value reads back as the same double, so D1 (a) holds on the plane with nothing
   converted. The positions in µm come with an import onto a sphere.
 - **Left for later.** A stand-alone `group` whose nodes lie in several regions stays with the package. The surroundings as instance
