@@ -2642,9 +2642,10 @@ catenary_scene_save( std::string &Message ) {
         std::size_t count;
     };
     std::vector<pending> aside;
-    auto const drop_aside = [ &aside ]() {
+    // usuwa pliki tymczasowe od From dalej; te przed From są już na swoim miejscu
+    auto const drop_aside = [ &aside ]( std::size_t const From ) {
         std::error_code error;
-        for( auto const &item : aside ) { std::filesystem::remove( item.path + ".tmp", error ); }
+        for( auto position { From }; position < aside.size(); ++position ) { std::filesystem::remove( aside[ position ].path + ".tmp", error ); }
     };
     for( auto &file : sceneFiles() ) {
         // wpisy w pliku scenerii zapisuje zapis scenerii
@@ -2653,7 +2654,7 @@ catenary_scene_save( std::string &Message ) {
         auto const text { file_text( file, count ) };
         auto const path { Global.asCurrentSceneryPath + file.name };
         if( false == write_aside( path + ".tmp", text ) ) {
-            drop_aside();
+            drop_aside( 0 );
             Message = "catenary file \"" + file.name + "\" can't be written";
             return false;
         }
@@ -2668,8 +2669,7 @@ catenary_scene_save( std::string &Message ) {
         if( error ) {
             // te przed nim są już na miejscu (i zapisane), ten i dalsze zostają zmienione do następnego zapisu
             Message = "catenary file \"" + item.file->name + "\" can't be written";
-            aside.erase( aside.begin(), aside.begin() + static_cast<std::ptrdiff_t>( index ) );
-            drop_aside();
+            drop_aside( index );
             return false;
         }
         item.file->changed = false;
