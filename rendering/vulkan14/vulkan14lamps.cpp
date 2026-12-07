@@ -327,8 +327,7 @@ void vulkan14_renderer::render_headlight_shadows()
 		float fieldofview;
 		headlight_projector(*light, projector, rotation, projection, nearplane, fieldofview);
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
-		auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)};
-		if (false == lamps.headlight_wanted(idx, moved, m_framestamp))
+		if (auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == lamps.headlight_wanted(idx, moved, m_framestamp))
 		{
 			continue;
 		}
@@ -442,8 +441,7 @@ vk14::instance_cull *vulkan14_renderer::light_shadow_cull(std::vector<std::uniqu
 	{
 		// the buffers of its own, the records and the kernels of the main view
 		auto culling{std::make_unique<vk14::instance_cull>()};
-		vk14::cull_environment environment;
-		if (false == culling->init(environment, ctx.device.handle(), ctx.pipelines, ctx.shaders, ctx.scene.pass_layout, &cull.main))
+		if (vk14::cull_environment environment; false == culling->init(environment, ctx.device.handle(), ctx.pipelines, ctx.shaders, ctx.scene.pass_layout, &cull.main))
 		{
 			culling->destroy(ctx.device.handle());
 			return nullptr;

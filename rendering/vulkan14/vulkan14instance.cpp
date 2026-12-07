@@ -96,8 +96,7 @@ void fill_messenger_info(VkDebugUtilsMessengerCreateInfoEXT &Info)
 bool load_vulkan(std::string &Reason)
 {
 	// the loader is loaded once for the run; volk keeps it
-	static VkResult const loaded{volkInitialize()};
-	if (loaded != VK_SUCCESS)
+	if (static VkResult const loaded{volkInitialize()}; loaded != VK_SUCCESS)
 	{
 		Reason = "no vulkan loader (vulkan-1.dll / libvulkan.so.1) on the machine; the graphics driver has no vulkan";
 		return false;
