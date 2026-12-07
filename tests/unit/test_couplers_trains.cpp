@@ -20,13 +20,13 @@ namespace {
 // the given model of collisions for the test, restored after it
 class model_setting {
 public:
-	explicit model_setting(global_settings::collision_model Model) : m_previous{Global.collisions} { Global.collisions = Model; }
+	explicit model_setting(global_settings::collision_model Model) { Global.collisions = Model; }
 	~model_setting() { Global.collisions = m_previous; }
 	model_setting(model_setting const &) = delete;
 	model_setting &operator=(model_setting const &) = delete;
 
 private:
-	global_settings::collision_model m_previous;
+	global_settings::collision_model m_previous{Global.collisions};
 };
 
 } // namespace
