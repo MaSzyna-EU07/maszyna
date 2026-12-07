@@ -217,6 +217,11 @@ void TTrack::update_buckling( double const Deltatime ) {
     }
 }
 
+void TTrack::reset_buckling() {
+
+    heating() = HeatState {};
+}
+
 void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
 
     if( Global.track_buckling != global_settings::track_buckling_mode::automatic || is_buckled() || false == heating().sitesFound ) {
