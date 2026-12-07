@@ -29,6 +29,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
+#include <format>
+
 namespace
 {
 
@@ -965,8 +967,8 @@ void roadpoint_node::update_crossing(double const Deltatime)
 	auto const closed{control > 0.0 || (control == 0.0 && m_hold > 0.0)};
 	if (closed != m_closed)
 	{
-		WriteLog("Level crossing \"" + m_name + "\" " + (closed ? "closed" : "opened") + (control != 0.0 && m_memcell != nullptr ? " by memory cell \"" + m_memcell->name() + "\"" : " by the trains") + ", stops: " +
-		         std::to_string(m_stops.size()));
+		WriteLog(std::format("Level crossing \"{}\" {}{}, stops: {}", m_name, closed ? "closed" : "opened",
+		                     control != 0.0 && m_memcell != nullptr ? std::format(" by memory cell \"{}\"", m_memcell->name()) : std::string{" by the trains"}, m_stops.size()));
 		close(closed);
 	}
 }
