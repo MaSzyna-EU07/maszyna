@@ -702,7 +702,7 @@ void roadpoint_node::bind_crossing()
 		std::array<double, 2> ends; // for a track of the crossing: to each of its ends, Point1 and Point2; negative for a track led to
 	};
 	std::vector<rail_reach> reached;
-	auto const known = [&reached](TTrack const *Track) { return std::any_of(reached.begin(), reached.end(), [Track](rail_reach const &Entry) { return Entry.track == Track; }); };
+	auto const known = [&reached](TTrack const *Track) { return std::ranges::any_of(reached, [Track](rail_reach const &Entry) { return Entry.track == Track; }); };
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)

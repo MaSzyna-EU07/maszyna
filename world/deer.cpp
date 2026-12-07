@@ -161,7 +161,7 @@ bool is_water(scene::shape_node const &Shape)
 		return false;
 	}
 	auto name{material->GetName()};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return (name.find("water") != std::string::npos) || (name.find("woda") != std::string::npos) || (name.find("wody") != std::string::npos);
 }
 
@@ -412,7 +412,7 @@ bool platform_model(TAnimModel const &Instance)
 		return false;
 	}
 	auto name{model->NameGet()};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return name.find("peron") != std::string::npos;
 }
 

@@ -89,7 +89,7 @@ PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 		Error = std::format(R"(the model "{}" can't be written)", model.file);
 		return {};
 	}
-	made.emplace(key, model);
+	made.try_emplace(key, model);
 	return model;
 }
 
