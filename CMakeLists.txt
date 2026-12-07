@@ -948,6 +948,8 @@ set(CORE_SOURCES
 "model/eu07m/eu07m_store.cpp"
 "model/eu07m/eu07m_pack.cpp"
 "model/eu07m/eu07m_geometry.cpp"
+# the static geometry of the scenery in the compact layout of EU07M, welded
+"rendering/compactmesh.cpp"
 "model/skinning.cpp"
 "model/clip.cpp"
 # the text of the T3D models as the editor of the models changes it
@@ -961,6 +963,10 @@ set(CORE_SOURCES
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
 "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
+# the welding and the ordering of the compact meshes of the scenery (rendering/compactmesh.cpp)
+"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp"
+"${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
+"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
@@ -1048,6 +1054,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 		set_source_files_properties("/glad/src/glad.c" "ref/dds-ktx/src/dds-ktx.c" "ref/zstd/zstd.c" "stb/stb_image.c"
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
 			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
+			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"
 			PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
 	endif()
 endif()
