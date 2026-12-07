@@ -1369,8 +1369,9 @@ void AtpTool::renderBinding()
 	if (ImGui::Button(STR_C("Bind to the signal ahead")))
 	{
 		bind(draft, *selected->Track(), selected->Offset());
+		// with no signal templates described the editor knows no signals, though the trains still read them by the events
 		if (draft.signal.empty())
-			refuse(STR("No signal of the kinds chosen ahead of the point"));
+			refuse(known.empty() ? STR("No signals found: the signal templates are still being looked for, or the scenery has no signals of the templates") : STR("No signal of the kinds chosen ahead of the point"));
 		commit();
 	}
 	if (false == draft.signal.empty())
