@@ -732,15 +732,14 @@ void driver_mode::update_simulation(double const deltatime)
 
 // with physics.fixedstep: the frames of the simulation, each simulation::fixed_step::frame long, the time of the drawn frame gives,
 // with what the frames before left. the clocks go by these frames while they run. the poses of the vehicles before the last of them
-// are kept, for the vehicles to be drawn between them and the poses after it. not in the test mode, which draws nothing: without them
-// the vehicles are drawn where they are (render_poses::apply())
+// are kept, for the vehicles to be drawn between them and the poses after it
 void driver_mode::update_simulation_fixed(double const Deltatime)
 {
 	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime, Global.fTimeSpeed)};
 	m_fixedstepaccumulator = plan.leftover;
 	for (int frame = 0; frame < plan.frames; ++frame)
 	{
-		auto const last{frame + 1 == plan.frames && false == Global.test.enabled};
+		auto const last{frame + 1 == plan.frames};
 		if (last)
 			simulation::RenderPoses().before_frame();
 		Timer::begin_simulation_frame(simulation::fixed_step::frame);

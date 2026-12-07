@@ -815,9 +815,14 @@ private:
     void UpdateMovement( double dt, double dt1 );
     bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
 private:
-    // the time of the update of a vehicle off the track, told in the log when it is long (vehicle/dynamic/update.cpp)
+    // a stage of the update of a vehicle off the track, timed: its time added to offTrackTook (vehicle/dynamic/update.cpp)
     class off_track_watch;
-    // what follows the movement in Update(), without the watch over its time
+    // the stages of the update of the vehicle are timed, off the track at UpdateBeforeMovement(), and the time of them all
+    bool offTrackTimed { false };
+    double offTrackTook { 0.0 };
+    // a warning in the log when the stages of the update of the vehicle off the track took long, once a second at most
+    void reportOffTrackTime( double frame );
+    // what follows the movement in Update(), without telling the time of the stages
     bool finishUpdate( double dt, double dt1, UpdateStage Stage );
     // the distance of the movement of the physics, from UpdateMovement() to what follows it
     double stagedMove { 0.0 };
@@ -1202,7 +1207,7 @@ public:
         update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads );
     // the update of the vehicles in its stages, the movement of the physics on the threads (physics.parallelupdate), see the definition
     void
-        update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
+        update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse, bool const Timed );
     // legacy method, sends list of vehicles over network
     void
         DynamicList( bool const Onlycontrolled = false ) const;
@@ -1261,15 +1266,19 @@ private:
     // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
     void
         update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
+    // the time of the vehicle at Index in update_staged(), null when it isn't timed
+    float *
+        update_time( std::size_t const Index );
     // working space of update_steps_parallel() and update_staged(), kept between the updates: the groups of the vehicles (joined
     // by union find), the group of each root, the groups done on the threads and in the main thread, the groups with a vehicle
-    // to move, the stage of the update of each vehicle
+    // to move, the stage of the update of each vehicle and its time in all the stages in milliseconds (when timed)
     std::vector<std::uint32_t> m_groupparent;
     std::vector<std::uint32_t> m_groupof;
     std::vector<std::vector<std::uint32_t>> m_groups;
     std::size_t m_groupcount { 0 };
     std::vector<std::uint32_t> m_movinggroups;
     std::vector<TDynamicObject::UpdateStage> m_stages;
+    std::vector<float> m_updatetimes;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
     std::vector<vehicle_facts> m_facts; // by the place of the vehicle in the table, refilled at each update()

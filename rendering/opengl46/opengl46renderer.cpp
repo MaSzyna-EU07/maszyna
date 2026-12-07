@@ -920,6 +920,15 @@ void opengl46_renderer::SwapBuffers()
                         + std::to_string( counts.largestgroup ) + ", " + std::to_string( counts.maingroups ) + " in the main thread (forces by kind not timed)" :
                     "steps on 1 thread of " + std::to_string( counts.capacity ) + ( counts.singlethread.empty() ? std::string{} : ": " + counts.singlethread ) ),
                 "" );
+            if( counts.movementThreads > 0 ) {
+                // physics.parallelupdate: the movement of the physics in the vehicle update, by the groups on the threads
+                text += timeline(
+                    3,
+                    std::format(
+                        "movement on {} of {} threads: {} groups{}", counts.movementThreads, counts.capacity, counts.movementGroups,
+                        counts.movementSingleGroup ? " (one: a vehicle coupled with one it doesn't see)" : "" ),
+                    "" );
+            }
             char const *const kindnames[] = { "rail, within ", "rail, farther", "road, within ", "road, farther" };
             text += timeline( 3, "by kind (near: " + nearlimit + ")", " count  stand  forces  update" );
             for( std::size_t kind = 0; kind < 4; ++kind ) {

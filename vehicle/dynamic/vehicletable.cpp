@@ -32,10 +32,12 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <random>
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <string_view>
 #include <unordered_set>
@@ -158,6 +160,39 @@ double step_time( std::vector<std::uint8_t> const &Coarse, std::size_t const Ind
     return ( ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ) ) ? Totaltime : Deltatime;
 }
 
+// the loops over all the vehicles of the table on the threads of worker_pool go by parts of VEHICLES_PER_PART vehicles, with a thread
+// for each VEHICLES_PER_THREAD vehicles, up to all the cores: with fewer, waking the threads takes longer than the work
+std::size_t constexpr VEHICLES_PER_PART { 16 };
+std::size_t constexpr VEHICLES_PER_THREAD { 64 };
+
+// Range( first, last ) for each part of Itemcount vehicles, on the threads of worker_pool when they are worth it
+void for_each_part( std::size_t const Itemcount, std::function<void( std::size_t, std::size_t )> const &Range ) {
+
+    auto const parts { ( Itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
+    auto const part = [ Itemcount, &Range ]( std::size_t const Part ) {
+        Range( Part * VEHICLES_PER_PART, std::min( Itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) ); };
+    if( auto const threads { std::min( { worker_pool::capacity(), parts, Itemcount / VEHICLES_PER_THREAD } ) }; threads > 1 ) {
+        Workers().run( parts, threads, part );
+        return;
+    }
+    for( std::size_t index = 0; index < parts; ++index ) {
+        part( index );
+    }
+}
+
+// Work(), its time added to Time in milliseconds when there is one
+template <typename Job>
+void timed( float *const Time, Job const &Work ) {
+
+    if( Time == nullptr ) {
+        Work();
+        return;
+    }
+    auto const started { std::chrono::steady_clock::now() };
+    Work();
+    *Time += std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - started ).count();
+}
+
 } // namespace
 
 // the physical coupler model covers the player's train and the trains it closes in on, on the same track; the others
@@ -208,29 +243,15 @@ vehicle_table::update_coupler_physics() const {
 void
 vehicle_table::update_neighbours_and_facts() {
 
-    std::size_t constexpr VEHICLES_PER_PART { 16 };
-    std::size_t constexpr VEHICLES_PER_THREAD { 64 };
-    auto const itemcount { m_items.size() };
-    auto const parts { ( itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
-    m_facts.resize( itemcount );
-    auto const part = [ this, itemcount ]( std::size_t const Part ) {
-        auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
-        for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
+    m_facts.resize( m_items.size() );
+    for_each_part( m_items.size(), [ this ]( std::size_t const First, std::size_t const Last ) {
+        for( auto index { First }; index < Last; ++index ) {
             auto *vehicle { m_items[ index ] };
             vehicle->m_tableindex = static_cast<std::uint32_t>( index );
             if( false == vehicle->bEnabled ) { continue; }
             vehicle->physics->ComputeConstans();
             vehicle->update_neighbours();
-        }
-    };
-    if( auto const threads { std::min( { worker_pool::capacity(), parts, itemcount / VEHICLES_PER_THREAD } ) }; threads > 1 ) {
-        Workers().run( parts, threads, part );
-    }
-    else {
-        for( std::size_t index = 0; index < parts; ++index ) {
-            part( index );
-        }
-    }
+        } } );
     take_all_facts();
 }
 
@@ -239,23 +260,10 @@ vehicle_table::update_neighbours_and_facts() {
 void
 vehicle_table::take_all_facts() {
 
-    std::size_t constexpr VEHICLES_PER_PART { 16 };
-    std::size_t constexpr VEHICLES_PER_THREAD { 64 };
-    auto const itemcount { m_items.size() };
-    auto const parts { ( itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
-    auto const factpart = [ this, itemcount ]( std::size_t const Part ) {
-        auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
-        for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
+    for_each_part( m_items.size(), [ this ]( std::size_t const First, std::size_t const Last ) {
+        for( auto index { First }; index < Last; ++index ) {
             take_facts( index );
-        }
-    };
-    if( auto const threads { std::min( { worker_pool::capacity(), parts, itemcount / VEHICLES_PER_THREAD } ) }; threads > 1 ) {
-        Workers().run( parts, threads, factpart );
-        return;
-    }
-    for( std::size_t index = 0; index < parts; ++index ) {
-        factpart( index );
-    }
+        } } );
 }
 
 // the facts of the vehicle at Index in the table (vehicle_facts), once the places of all of them (m_tableindex) are set
@@ -471,7 +479,10 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
 
     Timer::subsystem.vehicles_update.start();
     if( Global.physics_parallelupdate && false == network ) {
-        update_staged( Deltatime, totaltime, coarse );
+        update_staged( Deltatime, totaltime, coarse, counted );
+        for( std::size_t index = 0; index < m_updatetimes.size(); ++index ) {
+            Timer::subsystem.vehicles_update_kind[ kinds[ index ] ].add( m_updatetimes[ index ] );
+        }
     }
     else {
         std::size_t index { 0 };
@@ -1262,12 +1273,13 @@ vehicle_table::make_groups() {
 // vehicle and the ones coupled with it or next to it only, goes by the groups of make_groups() on the threads of worker_pool, each
 // group in one thread, its vehicles in their order. the drivers see the vehicles as the frame before left them, and the movement
 // comes after all of them acted: so the results differ from those of one Update() after another, but not with the number of the
-// threads. Coarse: as in update()
+// threads. Coarse: as in update(). Timed: the time of each vehicle in all the stages is kept in m_updatetimes, for the debug panel
 void
-vehicle_table::update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse ) {
+vehicle_table::update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse, bool const Timed ) {
 
     auto const itemcount { m_items.size() };
     m_stages.resize( itemcount );
+    m_updatetimes.assign( Timed ? itemcount : 0, 0.f );
     // a test run without the assets: each vehicle draws from an engine of its own in each stage, see m_owndraws
     lazy_random_engine engine;
     auto *const mainengine { thread_lazy_random_engine() };
@@ -1280,7 +1292,8 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
 
     for( std::size_t index = 0; index < itemcount; ++index ) {
         owndraws( *m_items[ index ], 2 );
-        m_stages[ index ] = m_items[ index ]->UpdateBeforeMovement( Totaltime );
+        timed( update_time( index ), [ this, index, Totaltime ]() {
+            m_stages[ index ] = m_items[ index ]->UpdateBeforeMovement( Totaltime ); } );
     }
     set_thread_lazy_random_engine( mainengine );
 
@@ -1292,10 +1305,18 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
         auto *vehicle { m_items[ index ] };
         owndraws( *vehicle, 4 );
         // Ra 2015-01: tylko tu przelicza sieć trakcyjną
-        vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] );
+        timed( update_time( index ), [ this, vehicle, index, &Coarse, Deltatime, Totaltime ]() {
+            vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] ); } );
         collect_brake_pipes( vehicle );
     }
     set_thread_lazy_random_engine( mainengine );
+}
+
+// the time of the update of the vehicle at Index in update_staged(), when it is timed
+float *
+vehicle_table::update_time( std::size_t const Index ) {
+
+    return Index < m_updatetimes.size() ? &m_updatetimes[ Index ] : nullptr;
 }
 
 // the movement of the physics of update_staged(), of the vehicles whose stage before it left it to do. the drivers may have coupled
@@ -1310,22 +1331,15 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
     // the draws of Random() of a group come from an engine of its own, as in update_steps_parallel(); drawn in every frame, so
     // that the draws of the run don't depend on the groups
     auto const seed { m_owndraws ? frame_draw_seed( m_drawframe, 3 ) : static_cast<std::uint32_t>( Global.random_engine() ) };
-    if( false == make_groups() ) {
-        // a vehicle coupled with one it doesn't see next to it: one after another, in the order of the table
-        lazy_random_engine engine;
-        auto *const mainengine { thread_lazy_random_engine() };
-        for( std::uint32_t index = 0; index < itemcount; ++index ) {
-            if( false == moving( index ) ) { continue; }
-            if( m_owndraws ) {
-                engine.engine.reset();
-                engine.seed[ 0 ] = seed;
-                engine.seed[ 1 ] = vehicle_draw_key( *m_items[ index ] );
-                set_thread_lazy_random_engine( &engine );
-            }
-            m_items[ index ]->UpdateMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime );
-        }
-        set_thread_lazy_random_engine( mainengine );
-        return;
+    auto &counts { Timer::subsystem.vehicles };
+    counts.movementSingleGroup = ( false == make_groups() );
+    if( counts.movementSingleGroup ) {
+        // a vehicle coupled with one it doesn't see next to it: all of them in one group, one after another in the order of the
+        // table
+        if( m_groups.empty() ) { m_groups.emplace_back(); }
+        m_groups.front().resize( itemcount );
+        std::iota( std::begin( m_groups.front() ), std::end( m_groups.front() ), 0u );
+        m_groupcount = 1;
     }
     // the groups with a vehicle to move, the largest first, for the threads to end close to one another
     m_movinggroups.clear();
@@ -1350,14 +1364,18 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
         set_thread_lazy_random_engine( &engine );
         for( auto const index : members ) {
             if( moving( index ) ) {
-                m_items[ index ]->UpdateMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime );
+                timed( update_time( index ), [ this, index, &Coarse, Deltatime, Totaltime ]() {
+                    m_items[ index ]->UpdateMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime ); } );
             }
         }
         set_thread_lazy_random_engine( threadengine ); };
-    // a thread for each VEHICLES_PER_THREAD vehicles moving, up to all the cores: with fewer, waking the threads takes longer
-    // than the work
-    std::size_t constexpr VEHICLES_PER_THREAD { 32 };
-    if( auto const threads { std::min( worker_pool::capacity(), ( movingcount + VEHICLES_PER_THREAD / 2 ) / VEHICLES_PER_THREAD ) }; threads > 1 ) {
+    // a thread for each MOVING_PER_THREAD vehicles moving, up to all the cores and the groups: with fewer, waking the threads takes
+    // longer than the work
+    std::size_t constexpr MOVING_PER_THREAD { 32 };
+    auto const threads { std::min( { worker_pool::capacity(), m_movinggroups.size(), ( movingcount + MOVING_PER_THREAD / 2 ) / MOVING_PER_THREAD } ) };
+    counts.movementThreads = static_cast<unsigned int>( std::max<std::size_t>( threads, 1 ) );
+    counts.movementGroups = static_cast<unsigned int>( m_movinggroups.size() );
+    if( threads > 1 ) {
         Workers().run( m_movinggroups.size(), threads, movement );
         return;
     }

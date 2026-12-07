@@ -226,6 +226,11 @@ struct subsystem_stopwatches {
         unsigned int groups { 0 };
         unsigned int largestgroup { 0 };
         unsigned int maingroups { 0 };
+        // physics.parallelupdate: the movement of the physics in the vehicle update, threads (0: not done in stages), the groups
+        // with a vehicle to move, all of them in one group (vehicle_table::update_movement())
+        unsigned int movementThreads { 0 };
+        unsigned int movementGroups { 0 };
+        bool movementSingleGroup { false };
         // rail vehicles standing still (below 0.01 km/h) with the physics on, and what keeps it on by the test of
         // physics::Vehicle::ComputeTotalForce(); a vehicle can have several of these
         struct awake_reasons {
