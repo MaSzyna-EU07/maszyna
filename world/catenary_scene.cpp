@@ -50,7 +50,11 @@ void catenary_span_delete( TTraction *Span );
 namespace {
 
 // katalog z plikami danych sieci, z ukośnikiem na końcu
-std::string Datadirectory { "data/" };
+std::string &
+dataDirectory() {
+    static std::string directory { "data/" };
+    return directory;
+}
 
 // podwieszenie powiązane z obiektami scenerii
 struct scene_suspension {
@@ -80,11 +84,23 @@ struct scene_file {
     bool created { false };             // założony w edytorze, sceneria go jeszcze nie dołącza
     bool changed { false };             // są zmiany do zapisania
 };
-std::vector<scene_file> Files;
+std::vector<scene_file> &
+sceneFiles() {
+    static std::vector<scene_file> files;
+    return files;
+}
 // warstwa scenerii (plik), która dołącza plik sieci dyrektywą "catenary"; dla plików z edytora ta, do której trafi dyrektywa
-std::map<std::string, std::size_t> FileLayers;
+std::map<std::string, std::size_t, std::less<>> &
+fileLayers() {
+    static std::map<std::string, std::size_t, std::less<>> layers;
+    return layers;
+}
 // "pliki" sieci, których wpisy są zwykłymi wpisami node w pliku scenerii (warstwie): zapisuje je zapis scenerii, nie catenary_scene_save()
-std::set<std::string> InlineFiles;
+std::set<std::string, std::less<>> &
+inlineFiles() {
+    static std::set<std::string, std::less<>> files;
+    return files;
+}
 
 // łańcuch sieci z pliku: przęsła od podwieszenia do podwieszenia
 struct scene_chain {
@@ -178,7 +194,7 @@ gantry_at_mast( std::string const &Mast, double const *Point ) {
 
 scene_file *
 file_named( std::string const &Name ) {
-    for( auto &file : Files ) { if( file.name == Name ) { return &file; } }
+    for( auto &file : sceneFiles() ) { if( file.name == Name ) { return &file; } }
     return nullptr;
 }
 // ile podwieszeń z początku listy jest już powiązanych i złożonych
@@ -186,12 +202,16 @@ std::size_t Resolved { 0 };
 // czy sceneria przeszła już inicjalizację (FirstInit); plik podwieszeń dołączony później jest wiązany od razu
 bool Initialized { false };
 // whether the skip of the catenary files on a scenery put onto a body (world.planet) is in the log already, once per scenery
-bool PlanetSkipLogged { false };
+bool &
+planetSkipLogged() {
+    static bool logged { false };
+    return logged;
+}
 // wpisy node sieci z plików scenerii przed FirstInit, po plikach w kolejności wczytania: dodawane razem tuż przed InitTraction,
 // jak plik z dyrektywy - wtedy kolejność wpisów w pliku nie ma znaczenia (łańcuch przed swoimi bramkami i kotwieniami)
 std::vector<std::pair<std::string, catenary::suspension_file>> Pending;
 // uwagi solvera już wypisane do logu; ta sama uwaga dla tej samej karty idzie tylko raz, żeby nie zalać logu
-std::set<std::string> Notes;
+std::set<std::string, std::less<>> Notes;
 
 // katalog wysięgników: części, zestawy ramion i schematy kart (traction_cantilevers.txt) oraz słupy i mocowania
 // (traction_supports.txt); czytany przy pierwszym użyciu
@@ -204,14 +224,14 @@ cantilevers() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        auto const filename { Datadirectory + "traction_cantilevers.txt" };
+        auto const filename { dataDirectory() + "traction_cantilevers.txt" };
         good = catalog.load( filename, errors );
         if( false == good ) {
             ErrorLog( "Catenary: file \"" + filename + "\" is missing, cantilevers won't be assembled" );
         }
         // słupy i mocowania do słupów: osobny plik pisany ręcznie (generator go nie rusza), dopisywany do tego samego katalogu
         if( good ) {
-            auto const supports { Datadirectory + "traction_supports.txt" };
+            auto const supports { dataDirectory() + "traction_supports.txt" };
             if( false == catalog.load( supports, errors ) ) {
                 ErrorLog( "Catenary: file \"" + supports + "\" is missing, cantilevers on poles won't be assembled" );
             }
@@ -232,7 +252,7 @@ layout() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        if( auto const filename { Datadirectory + "traction_layout.txt" }; false == tables.load( filename, errors ) ) {
+        if( auto const filename { dataDirectory() + "traction_layout.txt" }; false == tables.load( filename, errors ) ) {
             WriteLog( ( "Catenary: file \"" + filename + "\" is missing, spans won't be checked against the catalogue" ).c_str() );
         }
         for( auto const &error : errors ) { ErrorLog( error ); }
@@ -721,7 +741,7 @@ tensioners() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        auto const filename { Datadirectory + "traction_tensioners.txt" };
+        auto const filename { dataDirectory() + "traction_tensioners.txt" };
         good = catalog.load( filename, errors );
         if( false == good ) { ErrorLog( "Catenary: file \"" + filename + "\" is missing, anchors won't be assembled" ); }
         for( auto const &error : errors ) { ErrorLog( error ); }
@@ -1764,9 +1784,9 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
 bool
 skipped_on_planet() {
     if( world_geometry::current_scenery_placement() == nullptr ) { return false; }
-    if( false == PlanetSkipLogged ) {
+    if( false == planetSkipLogged() ) {
         WriteLog( "Catenary files are left out on a scenery put onto a planet" );
-        PlanetSkipLogged = true;
+        planetSkipLogged() = true;
     }
     return true;
 }
@@ -1799,13 +1819,13 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
     for( auto const &error : errors ) {
         ErrorLog( error );
     }
-    InlineFiles.emplace( File );
+    inlineFiles().emplace( File );
     if( file_named( File ) == nullptr ) {
         scene_file known;
         known.name = File;
-        Files.emplace_back( known );
+        sceneFiles().emplace_back( known );
     }
-    FileLayers.emplace( File, static_cast<std::size_t>( scene::Layers.handle() ) );
+    fileLayers().emplace( File, static_cast<std::size_t>( scene::Layers.handle() ) );
     if( Initialized ) {
         // wpis po FirstInit: tory, przęsła i modele już są
         add_content( file, File );
@@ -1834,11 +1854,11 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
     }
     if( false == Global.bLoadTraction ) { return; }
     if( skipped_on_planet() ) { return; }
-    InlineFiles.emplace( File );
+    inlineFiles().emplace( File );
     if( file_named( File ) == nullptr ) {
         scene_file known;
         known.name = File;
-        Files.emplace_back( known );
+        sceneFiles().emplace_back( known );
     }
     file_named( File )->skin = skin;
     if( Initialized ) { return; }
@@ -1900,7 +1920,7 @@ catenary_scene_load( cParser &Input ) {
     }
     add_content( file, filename );
     // wczytywany z pliku tej warstwy (tylko przy otwarciu scenerii do edycji, inaczej warstw nie ma)
-    FileLayers.emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
+    fileLayers().emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
     if( file_named( filename ) == nullptr ) {
         // komentarze z początku pliku, żeby zapis z edytora ich nie zgubił
         scene_file known;
@@ -1915,7 +1935,7 @@ catenary_scene_load( cParser &Input ) {
             if( line.compare( first, 2, "//" ) != 0 ) { break; }
             known.header += line + "\n";
         }
-        Files.emplace_back( known );
+        sceneFiles().emplace_back( known );
     }
     WriteLog( ( "Catenary: " + std::to_string( file.entries.size() ) + " suspension(s) loaded from file \"" + filename + "\"" ).c_str() );
     if( Initialized ) {
@@ -1937,7 +1957,7 @@ catenary_scene_resolve() {
     std::size_t complete { 0 };
     std::size_t assembled { 0 };
     std::size_t parts { 0 };
-    std::map<std::string, std::vector<std::size_t>> umbrellas;     // parasole: nazwa -> wpisy
+    std::map<std::string, std::vector<std::size_t>, std::less<>> umbrellas;     // parasole: nazwa -> wpisy
     for( ; Resolved < Suspensions.size(); ++Resolved ) {
         auto &suspension { Suspensions[ Resolved ] };
         if( suspension.removed ) { continue; }
@@ -2005,8 +2025,9 @@ catenary_scene_resolve() {
 void
 catenary_scene_data( std::string const &Directory ) {
 
-    Datadirectory = Directory;
-    if( false == Datadirectory.empty() && Datadirectory.back() != '/' && Datadirectory.back() != '\\' ) { Datadirectory += '/'; }
+    auto &directory { dataDirectory() };
+    directory = Directory;
+    if( false == directory.empty() && directory.back() != '/' && directory.back() != '\\' ) { directory += '/'; }
 }
 
 // przed wczytaniem nowej scenerii: usuwa podwieszenia poprzedniej
@@ -2017,14 +2038,14 @@ catenary_scene_clear() {
     Chains.clear();
     Gantries.clear();
     Anchors.clear();
-    Files.clear();
-    FileLayers.clear();
-    InlineFiles.clear();
+    sceneFiles().clear();
+    fileLayers().clear();
+    inlineFiles().clear();
     Pending.clear();
     Notes.clear();
     Resolved = 0;
     Initialized = false;
-    PlanetSkipLogged = false;
+    planetSkipLogged() = false;
 }
 
 // ---- edytor scenerii -------------------------------------------------------------------------------------------------
@@ -2046,7 +2067,7 @@ catenary_scene_structures() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        if( auto const filename { Datadirectory + "traction_catalog.txt" }; false == catalog.load( filename, errors ) ) {
+        if( auto const filename { dataDirectory() + "traction_catalog.txt" }; false == catalog.load( filename, errors ) ) {
             WriteLog( ( "Catenary: file \"" + filename + "\" is missing, the editor picks the cards without the described catalogue" ).c_str() );
         }
         for( auto const &error : errors ) { ErrorLog( error ); }
@@ -2078,7 +2099,7 @@ catenary_scene_parts( std::size_t const Index ) {
 std::vector<std::string>
 catenary_scene_files() {
     std::vector<std::string> names;
-    for( auto const &file : Files ) { names.push_back( file.name ); }
+    for( auto const &file : sceneFiles() ) { names.push_back( file.name ); }
     return names;
 }
 
@@ -2172,7 +2193,7 @@ catenary_scene_add( std::string const &File, catenary::suspension const &Data ) 
         created.name = File;
         created.created = true;
         created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
-        Files.emplace_back( created );
+        sceneFiles().emplace_back( created );
     }
     scene_suspension suspension;
     suspension.data = Data;
@@ -2271,25 +2292,25 @@ catenary_scene_probe( catenary::suspension const &Data, catenary::cantilever_res
 
 bool
 catenary_scene_changed() {
-    return std::ranges::any_of( Files, []( scene_file const &File ) { return File.changed; } );
+    return std::ranges::any_of( sceneFiles(), []( scene_file const &File ) { return File.changed; } );
 }
 
 std::vector<std::string>
 catenary_scene_new_files() {
     std::vector<std::string> names;
-    for( auto const &file : Files ) { if( file.created && !InlineFiles.contains( file.name ) ) { names.push_back( file.name ); } }
+    for( auto const &file : sceneFiles() ) { if( file.created && !inlineFiles().contains( file.name ) ) { names.push_back( file.name ); } }
     return names;
 }
 
 bool
 catenary_scene_file_inline( std::string const &File ) {
-    return InlineFiles.contains( File );
+    return inlineFiles().contains( File );
 }
 
 void
 catenary_scene_file_inline( std::string const &File, bool const Inline ) {
-    if( Inline ) { InlineFiles.emplace( File ); }
-    else { InlineFiles.erase( File ); }
+    if( Inline ) { inlineFiles().emplace( File ); }
+    else { inlineFiles().erase( File ); }
 }
 
 bool
@@ -2358,15 +2379,15 @@ catenary_scene_part_owner( void const *Part, std::size_t &Index ) {
 
 std::size_t
 catenary_scene_file_layer( std::string const &File ) {
-    auto const found { FileLayers.find( File ) };
-    return ( found != FileLayers.end() ? found->second : 0 );
+    auto const found { fileLayers().find( File ) };
+    return ( found != fileLayers().end() ? found->second : 0 );
 }
 
 void
 catenary_scene_file_layer( std::string const &File, std::size_t const Layer ) {
     // plik już dołączony przez scenerię zostaje przy swojej warstwie
     if( auto const *file { file_named( File ) }; file != nullptr && false == file->created ) { return; }
-    FileLayers[ File ] = Layer;
+    fileLayers()[ File ] = Layer;
 }
 
 namespace {
@@ -2432,9 +2453,9 @@ catenary_scene_save( std::string &Message ) {
         std::error_code error;
         for( auto const &item : aside ) { std::filesystem::remove( item.path + ".tmp", error ); }
     };
-    for( auto &file : Files ) {
+    for( auto &file : sceneFiles() ) {
         // wpisy w pliku scenerii zapisuje zapis scenerii
-        if( false == file.changed || InlineFiles.contains( file.name ) ) { continue; }
+        if( false == file.changed || inlineFiles().contains( file.name ) ) { continue; }
         std::size_t count { 0 };
         auto const text { file_text( file, count ) };
         auto const path { Global.asCurrentSceneryPath + file.name };
@@ -2532,7 +2553,7 @@ catenary_chain_update( std::size_t const Index, catenary::chain const &Data ) {
     if( Index >= Chains.size() ) { return false; }
     auto &chain { Chains[ Index ] };
     // podwieszenia, których linę trzyma (trzymał) inny wysięgnik: ich linki celują w linę, więc składane od nowa
-    std::set<std::string> held;
+    std::set<std::string, std::less<>> held;
     for( auto const *pairs : { &static_cast<catenary::chain const &>( chain.data ).messenger_from, &Data.messenger_from } ) {
         for( auto const &pair : *pairs ) { if( pair.first != pair.second ) { held.insert( pair.first ); } }
     }
@@ -2626,7 +2647,7 @@ catenary_gantry_add( std::string const &File, catenary::gantry const &Data ) {
         created.name = File;
         created.created = true;
         created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
-        Files.emplace_back( created );
+        sceneFiles().emplace_back( created );
     }
     scene_gantry gantry;
     gantry.data = Data;
@@ -2730,7 +2751,7 @@ std::vector<catenary_anchor_card>
 catenary_anchor_devices( std::string const &Only ) {
     std::vector<catenary_anchor_card> result;
     // urządzenia kotwienia środkowego (lina kotwienia środkowego) nie są kotwieniem końca łańcucha
-    static std::set<std::string> const middle { "0406", "0406-2", "0408", "0408-2", "0418", "0418-2" };
+    static std::set<std::string, std::less<>> const middle { "0406", "0406-2", "0408", "0408-2", "0418", "0418-2" };
     if( auto const *devices { tensioners() }; devices != nullptr ) {
         for( auto const &device : devices->devices() ) {
             if( device.only != Only || middle.contains( device.name ) ) { continue; }
@@ -2775,7 +2796,7 @@ catenary_anchor_add( std::string const &File, catenary::anchor const &Data ) {
         scene_file created;
         created.name = File;
         created.created = true;
-        Files.emplace_back( created );
+        sceneFiles().emplace_back( created );
     }
     scene_anchor anchor;
     anchor.data = Data;
