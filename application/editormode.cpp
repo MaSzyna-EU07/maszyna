@@ -1780,6 +1780,7 @@ bool editor_mode::update()
         {
             // the train isn't updated here: the lamps and the light of the cab follow their switches all the same
             simulation::Train->UpdateCabLightsForEditor();
+            ui()->model_panel().ShowLampTests();
         }
     }
     ui()->set_workspace([this]() {

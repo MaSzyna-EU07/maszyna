@@ -459,6 +459,16 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST modeladdlight " + kind + (added ? " | " + panel.TreeForTest() : ": not added"));
 		return selftest_result::handled;
 	}
+	if (command == "modellamptest")
+	{
+		// the lamp of the cab of the name, a part ..._on, lit to be looked at (1) or no longer (0)
+		std::string name;
+		int lit{0};
+		words >> name >> lit;
+		auto const done{ui()->model_panel().LampTestForTest(name, lit != 0)};
+		WriteLog("SELFTEST modellamptest " + name + " " + std::to_string(lit) + (done ? "" : ": no such part"));
+		return selftest_result::handled;
+	}
 	if (command == "modelclick")
 	{
 		// the part a click at the point of the window, x y in pixels, would pick in the model shown
@@ -478,15 +488,18 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modelcablight")
 	{
-		// the lamp of the cab of the vehicle driven switched as its switch switches it: 1 on, 0 off
+		// a light of the cab of the vehicle driven switched as its switch switches it: 1 on, 0 off; then which, as TTrain::cab_lights
+		// lists them, the lamp of the cab when it isn't given
 		int on{0};
-		words >> on;
+		std::size_t which{0};
+		words >> on >> which;
+		auto const light{TTrain::cab_lights[std::min(which, TTrain::cab_lights.size() - 1)]};
 		auto *train{simulation::Train};
-		if ((train != nullptr) && (train->CabLightOn(TTrain::cab_light::cab) != (on != 0)))
+		if ((train != nullptr) && (train->CabLightOn(light) != (on != 0)))
 		{
-			train->ToggleCabLight(TTrain::cab_light::cab);
+			train->ToggleCabLight(light);
 		}
-		WriteLog("SELFTEST modelcablight " + std::to_string(on) + (train != nullptr ? (train->CabLightOn(TTrain::cab_light::cab) ? ": on" : ": off") : ": no train"));
+		WriteLog("SELFTEST modelcablight " + std::to_string(on) + " " + std::to_string(which) + (train != nullptr ? (train->CabLightOn(light) ? ": on" : ": off") : ": no train"));
 		return selftest_result::handled;
 	}
 	if (command == "modelundo" || command == "modelredo" || command == "modelremove")

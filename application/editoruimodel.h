@@ -86,6 +86,11 @@ class eu07m_model_panel
 	// the parts and the pantographs held on the vehicle shown let go of: the editor is left, and the simulation goes on with the
 	// vehicle as it sets them itself
 	void release_holds();
+	// the lamps of the cab lit to be looked at (renderLampTest()) shown lit, once the cab has set its lamps for the frame
+	void ShowLampTests();
+	// the lamp of the cab of the name lit to be looked at, or no longer, as its buttons do; false when the model has no such part (the
+	// self-test of the editor)
+	bool LampTestForTest(std::string const &Name, bool Lit);
 	bool marks_shown() const { return m_marks; }
 	void show_marks(bool Shown) { m_marks = Shown; }
 	bool turning() const { return m_gizmo == gizmo::turn; }
@@ -361,6 +366,13 @@ class eu07m_model_panel
 	// what is only shown (the lamps, the parts of the vehicle held, how the part moves) apart from what Save writes
 	// what the part picked is, and the button taking the camera to it
 	void renderKind(std::uint32_t Index) const;
+	// a lamp of the cab, a part named ..._on, lit to be looked at, or no longer
+	void renderLampTest(std::uint32_t Index);
+	// all the lamps of the cab, each lit to be looked at or not, under the switches of its lights
+	void renderCabLamps();
+	// whether the part is a lamp of the cab: a part ..._on, which a button or an indicator of the cab shows lit
+	bool cabLamp(std::uint32_t Node) const;
+	void setLampTest(std::string const &Name, bool Lit);
 	void renderPreview(std::optional<std::uint32_t> Picked);
 	void renderChanges(std::optional<std::uint32_t> Picked);
 	void renderHolds(TSubModel const &Target);
@@ -448,8 +460,11 @@ class eu07m_model_panel
 	std::optional<glm::dmat4> placement() const;
 	// the part of the model at the point of the world: the smallest box of geometry holding it
 	std::optional<std::uint32_t> node_at(glm::dvec3 const &Point) const;
-	// the part whose box of geometry the ray from Origin along Direction meets first, and where it meets it
-	std::optional<std::pair<std::uint32_t, glm::dvec3>> nodeOnRay(glm::dvec3 const &Origin, glm::dvec3 const &Direction) const;
+	// the part the ray from Origin along Direction meets first, and where it meets it; with After, the part it meets next behind that
+	// one (the first again past the last)
+	std::optional<std::pair<std::uint32_t, glm::dvec3>> nodeOnRay(glm::dvec3 const &Origin, glm::dvec3 const &Direction, std::optional<std::uint32_t> After = std::nullopt) const;
+	// how far along the ray it meets the part, by its triangles or, without any, by its box; none when it misses it
+	std::optional<double> partOnRay(std::uint32_t Node, glm::dmat4 const &Placement, glm::dvec3 const &Origin, glm::dvec3 const &Direction) const;
 	// what the press under the cursor hit: the part along the ray under the cursor first, as the depth the renderer reads there holds
 	// the ground alone; else the point of the ground and the part holding it
 	PickHit pickHit() const;
@@ -506,6 +521,14 @@ class eu07m_model_panel
 	int m_part{0}; // of a vehicle, the one wanted: 0 the body, 1 the cab
 	scene::basic_node *m_lastselected{nullptr};
 	TModel3d *m_source{nullptr}; // the model shown, as the game has it
+	// the lamps of the cab lit to be looked at, by the names of their ..._on parts, with how the ..._on and the ..._off were shown before
+	struct lamp_test
+	{
+		int on{0};
+		int off{0};
+	};
+	std::map<std::string, lamp_test> lampTests;
+	TModel3d const *lampTestModel{nullptr}; // the model the lamps lit are of
 	std::string m_path; // of the .t3d file, empty when the model has none
 	std::string m_problem; // why the model shown can't be edited
 	eu07m::model m_model;
@@ -559,4 +582,8 @@ class eu07m_model_panel
 	std::int64_t typedFor{-1}; // the node typedName and typedMap are of
 	std::vector<float> lampDefaults; // the states of the lamps of the scenery model before one was picked here; empty when none was
 	glm::vec2 pressAt{0.f}; // where the left button came down in the view last: the pick of the press comes a few frames later
+	// the part the last click in the view hit, and where it was: a click again there goes on to the part behind it, as the needle
+	// behind the glass of a gauge
+	std::optional<std::uint32_t> lastHit;
+	glm::vec2 lastHitAt{0.f};
 };

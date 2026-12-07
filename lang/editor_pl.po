@@ -17991,3 +17991,12 @@ msgstr "Oświetlenie rozkładu jazdy"
 
 msgid "Compartment lights"
 msgstr "Oświetlenie przedziałów"
+
+msgid "Lamp (in the editor only)"
+msgstr "Lampka (tylko w edytorze)"
+
+msgid "Lamps of the cab ({})"
+msgstr "Lampki kabiny ({})"
+
+msgid "Lit here in the editor only, to see them and to hang a light source on them: it shines when the game lights the lamp up."
+msgstr "Zapalane tylko tu, w edytorze, żeby je zobaczyć i postawić na nich źródło światła: świeci, gdy gra zapala lampkę."

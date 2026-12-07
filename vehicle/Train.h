@@ -194,7 +194,8 @@ class TTrain {
     bool CabLightOn( cab_light Light ) const;
     void ToggleCabLight( cab_light Light );
     // the lamps and the switches of the cab and its light brought in line with their states, each frame the editor shows the cab: a lamp
-    // shows lit when its switch is on, also in a vehicle whose batteries are off, so that the light sources hung on it can be seen
+    // shows lit when its switch is on, also in a vehicle whose batteries are off, so that the light sources hung on it can be seen; so
+    // do the lights of the instruments, the desk and the timetable
     void UpdateCabLightsForEditor();
     // the submodel of the cab model the lamp of the cab (i-cablight:) shows when it's lit; none when the cab has no such lamp
     TSubModel const *CabLightSubmodel() const;

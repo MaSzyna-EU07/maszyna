@@ -1189,6 +1189,9 @@ void TTrain::UpdateCabLightsForEditor()
 {
 	Cabine[iCabn].Update(true);
 	updateHeatingAndInstrumentLights();
+	btInstrumentLight.Turn(InstrumentLightActive);
+	btDashboardLight.Turn(DashboardLightActive);
+	btTimetableLight.Turn(TimetableLightActive);
 	updateButtons();
 	updateCabLightLevels();
 }

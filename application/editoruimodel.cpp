@@ -1640,6 +1640,7 @@ void eu07m_model_panel::render_vehicle_part()
 		renderCabChoice(*vehicle);
 		// the lights of the cab switched whatever the tool, as the switches in the cab are
 		renderCabLights();
+		renderCabLamps();
 	}
 }
 
@@ -2129,6 +2130,7 @@ void eu07m_model_panel::render_selection()
 		else
 		{
 			renderKind(index);
+			renderLampTest(index);
 		}
 	}
 	renderPreview(picked);
@@ -2151,6 +2153,142 @@ void eu07m_model_panel::renderKind(std::uint32_t const Index) const
 	{
 		fly_to(Index);
 	}
+}
+
+namespace
+{
+
+// the part shown when the lamp of the part ..._on is dark
+std::string lamp_off_name(std::string_view const On)
+{
+	return std::string{On.substr(0, On.size() - 3)} + "_off";
+}
+
+} // namespace
+
+bool eu07m_model_panel::cabLamp(std::uint32_t const Node) const
+{
+	return (m_target.part == 1) && (m_source != nullptr) && lowered(nameOf(Node)).ends_with("_on");
+}
+
+void eu07m_model_panel::renderCabLamps()
+{
+	std::vector<std::uint32_t> lamps;
+	for (std::uint32_t idx = 0; idx < m_model.nodes.size(); ++idx)
+	{
+		if (cabLamp(idx))
+		{
+			lamps.emplace_back(idx);
+		}
+	}
+	if (lamps.empty())
+	{
+		return;
+	}
+	auto const count{lamps.size()};
+	ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+	if (false == ImGui::TreeNode("##cablamps", "%s", std::vformat(STR("Lamps of the cab ({})"), std::make_format_args(count)).c_str()))
+	{
+		return;
+	}
+	hint(STR_C("Lit here in the editor only, to see them and to hang a light source on them: it shines when the game lights the lamp up."));
+	ImGui::BeginChild("##cablamplist", ImVec2(0.f, static_cast<float>(std::min<std::size_t>(count, 8)) * ImGui::GetFrameHeightWithSpacing()));
+	std::array const states{STR_C("Off"), STR_C("On")};
+	for (auto const idx : lamps)
+	{
+		auto const name{nameOf(idx)};
+		ImGui::PushID(static_cast<int>(idx));
+		auto const lit{lampTests.contains(name)};
+		if (auto const clicked{choice_buttons("##lamp", lit ? 1 : 0, states)}; clicked && ((*clicked == 1) != lit))
+		{
+			setLampTest(name, *clicked == 1);
+		}
+		ImGui::SameLine();
+		if (ImGui::Selectable(name.substr(0, name.size() - 3).c_str(), m_selected == static_cast<std::int64_t>(idx)))
+		{
+			select(idx);
+			m_scrolltoselected = true;
+		}
+		ImGui::PopID();
+	}
+	ImGui::EndChild();
+	ImGui::TreePop();
+}
+
+void eu07m_model_panel::renderLampTest(std::uint32_t const Index)
+{
+	auto const name{nameOf(Index)};
+	if (false == cabLamp(Index))
+	{
+		return;
+	}
+	std::array const states{STR_C("Off"), STR_C("On")};
+	auto const lit{lampTests.contains(name)};
+	if (auto const clicked{choice_buttons("##lamptest", lit ? 1 : 0, states)}; clicked && ((*clicked == 1) != lit))
+	{
+		setLampTest(name, *clicked == 1);
+	}
+	ImGui::SameLine();
+	ImGui::TextUnformatted(STR_C("Lamp (in the editor only)"));
+}
+
+void eu07m_model_panel::setLampTest(std::string const &Name, bool const Lit)
+{
+	if (m_source != lampTestModel)
+	{
+		lampTests.clear();
+		lampTestModel = m_source;
+	}
+	auto *on{m_source != nullptr ? m_source->GetFromName(Name) : nullptr};
+	if (on == nullptr)
+	{
+		return;
+	}
+	auto *off{m_source->GetFromName(lamp_off_name(Name))};
+	if (Lit)
+	{
+		lampTests.try_emplace(Name, lamp_test{on->iVisible, off != nullptr ? off->iVisible : 0});
+		return;
+	}
+	if (auto const found{lampTests.find(Name)}; found != lampTests.end())
+	{
+		on->iVisible = found->second.on;
+		if (off != nullptr)
+		{
+			off->iVisible = found->second.off;
+		}
+		lampTests.erase(found);
+	}
+}
+
+void eu07m_model_panel::ShowLampTests()
+{
+	if ((m_source == nullptr) || (m_source != lampTestModel))
+	{
+		lampTests.clear();
+		return;
+	}
+	for (auto const &[name, before] : lampTests)
+	{
+		if (auto *on{m_source->GetFromName(name)}; on != nullptr)
+		{
+			on->iVisible = 1;
+		}
+		if (auto *off{m_source->GetFromName(lamp_off_name(name))}; off != nullptr)
+		{
+			off->iVisible = 0;
+		}
+	}
+}
+
+bool eu07m_model_panel::LampTestForTest(std::string const &Name, bool const Lit)
+{
+	if ((m_source == nullptr) || (m_source->GetFromName(Name) == nullptr))
+	{
+		return false;
+	}
+	setLampTest(Name, Lit);
+	return true;
 }
 
 void eu07m_model_panel::renderPreview(std::optional<std::uint32_t> const Picked)
@@ -2314,7 +2452,7 @@ std::vector<std::uint32_t> eu07m_model_panel::lightingParts() const
 	std::vector<std::uint32_t> parts;
 	for (std::uint32_t idx = 0; idx < m_submodels.size(); ++idx)
 	{
-		if ((std::ranges::find(lamps, m_submodels[idx]) != lamps.end()) && canHoldLight(idx))
+		if (((std::ranges::find(lamps, m_submodels[idx]) != lamps.end()) || cabLamp(idx)) && canHoldLight(idx))
 		{
 			parts.emplace_back(idx);
 		}
@@ -3713,6 +3851,8 @@ bool eu07m_model_panel::pick(scene::basic_node const *Picked)
 		return false;
 	}
 	auto const [part, point]{pickHit()};
+	lastHit = part;
+	lastHitAt = pressAt;
 	if (false == point.has_value())
 	{
 		return m_target.instance != nullptr;
@@ -5518,52 +5658,66 @@ std::optional<std::string> eu07m_model_panel::PoseSelectedForTest(float const Va
 	return std::string{m_model.string(m_model.nodes[*moving].name)};
 }
 
-std::optional<std::pair<std::uint32_t, glm::dvec3>> eu07m_model_panel::nodeOnRay(glm::dvec3 const &Origin, glm::dvec3 const &Direction) const
+std::optional<double> eu07m_model_panel::partOnRay(std::uint32_t const Node, glm::dmat4 const &Placement, glm::dvec3 const &Origin, glm::dvec3 const &Direction) const
+{
+	auto const &bounds{m_boxes[Node]};
+	auto const *target{m_submodels[Node]};
+	// a part hidden now, such as a lamp off, isn't what was clicked
+	if ((false == bounds.has_value()) || (target == nullptr) || (target->iVisible == 0))
+	{
+		return std::nullopt;
+	}
+	// the ray in the space of the part; the distance along it stays the same
+	auto const inverse{glm::inverse(Placement * posedSpace(*target))};
+	auto const origin{point_of(inverse, Origin)};
+	auto const direction{glm::dvec3{inverse * glm::dvec4{Direction, 0.0}}};
+	auto const distance{ray_box(origin, direction, *bounds, pick_margin)};
+	if (false == distance.has_value())
+	{
+		return std::nullopt;
+	}
+	// by its triangles when it has any: the box of a part around the camera, such as the walls of a cab, is met by every ray at once
+	auto const geometry{ray_node(m_model, Node, origin, direction)};
+	return geometry.triangles ? geometry.distance : distance;
+}
+
+std::optional<std::pair<std::uint32_t, glm::dvec3>> eu07m_model_panel::nodeOnRay(glm::dvec3 const &Origin, glm::dvec3 const &Direction, std::optional<std::uint32_t> const After) const
 {
 	auto const where{placement()};
 	if (false == where.has_value())
 	{
 		return std::nullopt;
 	}
-	std::optional<std::uint32_t> best;
-	auto nearest{std::numeric_limits<double>::max()};
+	std::vector<std::pair<std::uint32_t, double>> hits;
 	for (std::uint32_t idx = 0; (idx < m_boxes.size()) && (idx < m_submodels.size()); ++idx)
 	{
-		auto const &bounds{m_boxes[idx]};
-		auto const *target{m_submodels[idx]};
-		// a part hidden now, such as a lamp off, isn't what was clicked
-		if ((false == bounds.has_value()) || (target == nullptr) || (target->iVisible == 0))
+		if (auto const distance{partOnRay(idx, *where, Origin, Direction)}; distance.has_value())
 		{
-			continue;
-		}
-		// the ray in the space of the part; the distance along it stays the same
-		auto const inverse{glm::inverse(*where * posedSpace(*target))};
-		auto const origin{point_of(inverse, Origin)};
-		auto const direction{glm::dvec3{inverse * glm::dvec4{Direction, 0.0}}};
-		auto const distance{ray_box(origin, direction, *bounds, pick_margin)};
-		if ((false == distance.has_value()) || (*distance >= nearest))
-		{
-			continue;
-		}
-		// by its triangles when it has any: the box of a part around the camera, such as the walls of a cab, is met by every ray at once
-		auto const geometry{ray_node(m_model, idx, origin, direction)};
-		if (auto const hit{geometry.triangles ? geometry.distance : distance}; hit.has_value() && (*hit < nearest))
-		{
-			best = idx;
-			nearest = *hit;
+			hits.emplace_back(idx, *distance);
 		}
 	}
-	if (false == best.has_value())
+	if (hits.empty())
 	{
 		return std::nullopt;
 	}
-	return std::pair{*best, Origin + Direction * nearest};
+	std::ranges::sort(hits, {}, &std::pair<std::uint32_t, double>::second);
+	auto chosen{hits.begin()};
+	if (After.has_value())
+	{
+		if (auto const found{std::ranges::find(hits, *After, &std::pair<std::uint32_t, double>::first)}; (found != hits.end()) && (std::next(found) != hits.end()))
+		{
+			chosen = std::next(found);
+		}
+	}
+	return std::pair{chosen->first, Origin + Direction * chosen->second};
 }
 
 std::string eu07m_model_panel::ClickForTest(glm::vec2 const Point)
 {
 	pressAt = Point;
 	auto const [part, point]{pickHit()};
+	lastHit = part;
+	lastHitAt = pressAt;
 	return part.has_value() ? nameOf(*part) : std::string{};
 }
 
@@ -5573,7 +5727,9 @@ eu07m_model_panel::PickHit eu07m_model_panel::pickHit() const
 	glm::dvec3 origin;
 	glm::dvec3 direction;
 	screen_projection{}.ray(ImVec2(pressAt.x, pressAt.y), origin, direction);
-	if (auto const hit{nodeOnRay(origin, direction)}; hit.has_value())
+	// a click again where the last one was goes on to the part behind the one it hit
+	auto const again{lastHit.has_value() && (glm::distance(pressAt, lastHitAt) < 4.f)};
+	if (auto const hit{nodeOnRay(origin, direction, again ? lastHit : std::nullopt)}; hit.has_value())
 	{
 		result.part = hit->first;
 		result.point = hit->second;
