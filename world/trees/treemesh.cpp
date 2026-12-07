@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <span>
 
@@ -113,7 +114,8 @@ outline_point widest_of(foliage const Leaves)
 
 bool needles(foliage const Leaves)
 {
-	return Leaves == foliage::needle_tuft || Leaves == foliage::needle_brush || Leaves == foliage::needle_flat;
+	using enum foliage;
+	return Leaves == needle_tuft || Leaves == needle_brush || Leaves == needle_flat;
 }
 
 // one leaf, a tuft or a spray of needles to be made
@@ -164,8 +166,7 @@ class builder
 
 	mesh_part &part_of(part const Kind, bool const TwoSided)
 	{
-		auto found{std::ranges::find(m_mesh.parts, Kind, &mesh_part::kind)};
-		if (found != m_mesh.parts.end())
+		if (auto found{std::ranges::find(m_mesh.parts, Kind, &mesh_part::kind)}; found != m_mesh.parts.end())
 			return *found;
 		mesh_part made;
 		made.kind = Kind;
@@ -727,7 +728,7 @@ std::size_t tree_mesh::triangles() const
 mesh_part const *tree_mesh::find(part const Kind) const
 {
 	auto const found{std::ranges::find(parts, Kind, &mesh_part::kind)};
-	return found == parts.end() ? nullptr : &*found;
+	return found == parts.end() ? nullptr : std::to_address(found);
 }
 
 tree_mesh build_mesh(skeleton const &Skeleton, species const &Species, instance const &Tree, int const Level, float const Share, bool const Bare)

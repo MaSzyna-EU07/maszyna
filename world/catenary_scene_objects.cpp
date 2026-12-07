@@ -200,6 +200,7 @@ catenary_span_reload( TTraction *Span, std::string const &Name, std::string cons
     }
     gfx::vertex_array vertices;
     if( false == catenary_span_lines( *Span, vertices ) ) { return false; }
+    Span->sway_vertices( vertices, true );
     gfx::userdata_array userdata;
     GfxRenderer->Replace( vertices, userdata, Span->m_geometry, GL_LINES );
     // sąsiedzi: wspólna linka Y i końce zależą od tego przęsła

@@ -133,7 +133,7 @@ void opengl46_ao::end_timing()
 std::string opengl46_ao::info_times()
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 		text += " ambient occlusion: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }

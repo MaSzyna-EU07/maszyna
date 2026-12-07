@@ -43,7 +43,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <format>
 #include <map>
+#include <ranges>
 #include <sstream>
 #include "application/editormodeselftest.h"
 
@@ -210,15 +212,14 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 		{
 			if (track == nullptr || track->m_editorremoved || (track->eType != tt_Switch && track->m_crossings.empty()) || false == track_sleepers::lays(*track))
 				continue;
-			auto const at{track->location()};
-			stops.emplace(std::make_pair(std::lround(std::floor(at.x / cell)), std::lround(std::floor(at.z / cell))), at);
+			auto const &at{track->location()};
+			stops.try_emplace(std::make_pair(std::lround(std::floor(at.x / cell)), std::lround(std::floor(at.z / cell))), at);
 		}
 		std::vector<std::string> steps;
-		for (auto const &stop : stops)
+		for (auto const &at : stops | std::views::values)
 		{
-			auto const &at{stop.second};
 			steps.push_back(format("camera %.2f %.2f %.2f %.2f %.2f %.2f", at.x, at.y + 60.0, at.z + 1.0, at.x, at.y, at.z));
-			steps.push_back("wait " + std::to_string(frames));
+			steps.push_back(std::format("wait {}", frames));
 		}
 		m_selftest.lines.insert(m_selftest.lines.begin() + static_cast<std::ptrdiff_t>(m_selftest.next), steps.begin(), steps.end());
 		WriteLog(format("SELFTEST fastentour: %zu stops of %.0f m", stops.size(), cell));

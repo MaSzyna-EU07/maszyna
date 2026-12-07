@@ -159,9 +159,8 @@ void TController::control_tractive_force() {
 	                    VelDesired :
 	                    VelDesired - fVelMinus) &&
 	    (ActualProximityDist > (is_car() ? fMinProximityDist : // cars are allowed to move within min proximity distance
-	                                       fMaxProximityDist) ? // other vehicle types keep wider margin
-	         true :
-	         velocity + 1.0 < VelNext
+	                                       fMaxProximityDist) // other vehicle types keep wider margin
+	         || velocity + 1.0 < VelNext
 	             // uphill, a train told to hold its speed on the way to a stop needs the power to do it
 	             || VelNext == 0.0 && OrderCurrentGet().HasAny(DriverOrder::obeyTrain) && AccDesired >= 0.0 && fAccGravity < -0.025 && ActualProximityDist > fMinProximityDist) ) {
         // ...jeśli prędkość w kierunku czoła jest mniejsza od dozwolonej o margines...
@@ -465,7 +464,7 @@ void TController::controlBrakingForceIncrease( double const accDesiredResultant,
         // TODO: check whether brake delay variable still has any purpose
         cue_action(driver_hint::brakingforceincrease,
                    // Ra: ten czas należy zmniejszyć, jeśli czas dojazdu do zatrzymania jest mniejszy
-                   (3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[1] : occupied->brakes.config.delays[3]) - 3.0)) * 0.5); // Ra: tymczasowo, bo przeżyna S1
+                   static_cast<float>((3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[1] : occupied->brakes.config.delays[3]) - 3.0)) * 0.5)); // Ra: tymczasowo, bo przeżyna S1
     }
     else if( ( BrakeSystem == TBrakeSystem::Pneumatic )
           && ( AccDesired < 0.0 )
@@ -499,7 +498,7 @@ void TController::controlBrakingForceDecrease( double const accDesiredResultant 
         // sanity check to prevent unintended brake release on sharp slopes
         // TODO: check whether brake delay variable still has any purpose
         cue_action(driver_hint::brakingforcedecrease,
-                   (occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[0] : occupied->brakes.config.delays[2]) / 3.0 * 0.5); // Ra: tymczasowo, bo przeżyna S1
+                   static_cast<float>((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[0] : occupied->brakes.config.delays[2]) / 3.0 * 0.5)); // Ra: tymczasowo, bo przeżyna S1
     }
 }
 
@@ -617,15 +616,13 @@ void TController::control_releaser() {
     // TODO: replace handle and system conditions with flag indicating releaser presence
     if( BrakeSystem != TBrakeSystem::Pneumatic ) { return; }
 
-    auto const hasreleaser {
+    if( auto const hasreleaser {
         false == (is_dmu() || is_emu()) // TODO: a more refined test than rejecting these types wholesale
      && ( occupied->brakes.config.driverValveType == TBrakeHandle::FV4a
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_6P
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K5P
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K8P
-       || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) };
-
-    if( false == hasreleaser ) { return; }
+       || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) }; false == hasreleaser ) { return; }
 
     brake_releaser::conditions state;
     state.acceleration_desired = AccDesired;
@@ -694,8 +691,7 @@ void TController::control_main_pipe() {
      || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K8P
      || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) {
 
-        auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) };
-        if( (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
+        if( auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) }; (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
 		    ( occupied->brakes.equivalentPipePressure < 4.5 || departblocked ) // don't charge with a risk of overcharging the main pipe
 		    && occupied->air.MainReservoirPressure() >= 7.5 // don't charge without sufficient pressure in the tank
 		    && BrakeChargingCooldown >= 0.0 // don't charge while cooldown is active

@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "utilities/color.h"
+#include "rendering/common/snowwakeview.h"
 
 #include <chrono>
 
@@ -677,6 +678,7 @@ bool vulkan14_renderer::Render()
 	scene.lamps.begin_frame(m_commands, value);
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
+	scene.snowwake.BeginFrame(value, slot);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -773,7 +775,7 @@ bool vulkan14_renderer::Render()
 		scene.images_ready = true;
 		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get()};
+		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get()};
 		std::vector<vk14::image_use> clears;
 		for (auto *image : standins)
 		{
@@ -859,6 +861,16 @@ bool vulkan14_renderer::Render()
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
 		{
+			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
+			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
+			// map lies: the fog volume reads this frame's map from this frame's place. the copy to the map is recorded below
+			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), false)};
+			simulation::Particles.snow_sight(wakeview.sight.range);
+			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
 			update_weather();
 		}
 		if (m_asyncframe)
@@ -884,6 +896,8 @@ bool vulkan14_renderer::Render()
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
 		scene.skyocclusion.clear();
+		scene.snowwake.Clear();
+		m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
 		scene.lamps.reset_lamps();
 		scene.lamps.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
@@ -904,6 +918,8 @@ bool vulkan14_renderer::Render()
 	}
 	// what the maps of the occlusion of the sky were given, copied to them
 	scene.skyocclusion.flush(m_commands);
+	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
+	scene.snowwake.Flush(m_commands);
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -1230,6 +1246,7 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.block = ~0u;
 	draw.cullface = true;
 	draw.glare = false;
+	draw.additive = false;
 	draw.depthmask_off = false;
 	vk14::set_draw_state(draw.commands, draw.extent);
 	// the faces counter-clockwise in the window of opengl are clockwise in the framebuffer of vulkan, which counts its rows the
@@ -2251,7 +2268,7 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 {
 	auto &draw{*m_draw};
-	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare)
+	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare || draw.additive)
 	{
 		return;
 	}
@@ -3425,6 +3442,9 @@ void vulkan14_renderer::render_editor_overlay()
 	draw.cullface = false;
 	draw.depthmask_off = true;
 	walk_program(walk_shader::line);
+	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 	auto const &batches{EditorOverlay.batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{

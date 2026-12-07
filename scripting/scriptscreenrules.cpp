@@ -368,7 +368,7 @@ balance_walks balance_walks_of(char const Open, char const Close, std::string_vi
 		{
 			if (open.size() >= max_balance_depth)
 			{
-				auto const openings{static_cast<double>(std::count(Subject.begin(), Subject.end(), Open))};
+				auto const openings{static_cast<double>(std::ranges::count(Subject, Open))};
 				return {static_cast<double>(size), openings * static_cast<double>(size)};
 			}
 			open.push_back(idx);
@@ -416,7 +416,7 @@ double pattern_cost(std::string_view const Pattern, std::size_t const Size, std:
 	auto rest{rest_match::always};
 	auto only_end{true};
 	// the first item that isn't a capture: a %bxy there is tried once from each position
-	auto const first{std::find_if(items.begin(), items.end(), [](pattern_item const &Item) { return Item.type != pattern_item::kind::paren; })};
+	auto const first{std::ranges::find_if(items, [](pattern_item const &Item) { return Item.type != pattern_item::kind::paren; })};
 	for (auto item{items.rbegin()}; item != items.rend(); ++item)
 	{
 		if (item->type == pattern_item::kind::single && item->quantifier == '?')
@@ -430,12 +430,12 @@ double pattern_cost(std::string_view const Pattern, std::size_t const Size, std:
 			rest = rest_match::maybe;
 			continue;
 		}
-		auto const repeated{item->type == pattern_item::kind::scan
-		                    || (item->type == pattern_item::kind::single && item->quantifier != 0 && item->quantifier != '?')};
 		// a repetition followed by what always matches is tried once (as one that ends the pattern): past it the match
 		// is over. otherwise the rest is tried at each length it takes, as many as the subject has positions; before
 		// '$' alone, as many as its longest run in the subject, past which it stops
-		if (repeated && rest != rest_match::always)
+		if (auto const repeated{item->type == pattern_item::kind::scan
+		                        || (item->type == pattern_item::kind::single && item->quantifier != 0 && item->quantifier != '?')};
+		    repeated && rest != rest_match::always)
 		{
 			auto const before_end{only_end && rest == rest_match::at_end && item->type == pattern_item::kind::single};
 			cost *= before_end && Subject != nullptr ? static_cast<double>(longest_run(Pattern, *item, *Subject)) + 1.0 : positions;

@@ -213,8 +213,7 @@ placement coupler_placement(coupler_view const &View, coupler const &Coupler, gl
 int first_coupling(double const Frontgap, double const Reargap, int const Count) {
 	auto const watched{[](double const Gap) { return Gap >= 0.0 && Gap <= coupler_watch_range; }};
 	auto const front{watched(Frontgap)};
-	auto const rear{watched(Reargap)};
-	if (rear && (false == front || Reargap < Frontgap)) {
+	if (auto const rear{watched(Reargap)}; rear && (false == front || Reargap < Frontgap)) {
 		return std::max(Count, 0);
 	}
 	return 0;

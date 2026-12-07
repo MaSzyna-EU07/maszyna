@@ -349,8 +349,10 @@ std::vector<solid_bank> SolidBanks;
 // bryła w fragmencie banku przęsła: fragment zrobiony wcześniej dostaje ją w miejsce dawnej zawartości (opróżnionej przy zwalnianiu),
 // nowy powstaje tylko za pierwszym razem. Zwraca uchwyt do rysowania; pusty, gdy nie ma czego rysować
 gfx::geometry_handle
-fill_chunk( gfx::geometrybank_handle const &Bank, gfx::geometry_handle &Chunk, gfx::vertex_array Data ) {
+fill_chunk( TTraction const &Traction, gfx::geometrybank_handle const &Bank, gfx::geometry_handle &Chunk, gfx::vertex_array Data ) {
     if( Data.empty() ) { return {}; }
+    // the wire where the wind blows it (TTraction::sway_at())
+    Traction.sway_vertices( Data, false );
     gfx::userdata_array userdata;
     if( Chunk == null_handle ) {
         Chunk = GfxRenderer->Insert( Data, userdata, Bank, GL_TRIANGLES );
@@ -1169,21 +1171,21 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     fetch_solid_material();
     auto const &bank { span.solidbank.handle };
     auto &chunks { span.solidbank.chunks };
-    span.solid.wires = fill_chunk( bank, chunks.wires, vertices( Traction, wires ) );
-    span.solid.fittings = fill_chunk( bank, chunks.fittings, vertices( Traction, fittings ) );
+    span.solid.wires = fill_chunk( Traction, bank, chunks.wires, vertices( Traction, wires ) );
+    span.solid.fittings = fill_chunk( Traction, bank, chunks.fittings, vertices( Traction, fittings ) );
     if( false == clamps.empty() ) {
         gfx::vertex_array data;
         for( auto const &batch : clamps ) { CatenaryFittings.build( batch.model, lod, batch.places, Traction.m_origin, data ); }
         if( false == data.empty() ) {
-            span.solid.textured = fill_chunk( bank, chunks.textured, std::move( data ) );
+            span.solid.textured = fill_chunk( Traction, bank, chunks.textured, std::move( data ) );
             span.solid.textured_material = CatenaryFittings.material( Traction.DamageFlag );
         }
     }
-    span.solid.rope = fill_chunk( bank, chunks.rope, vertices( Traction, steel ) );
-    span.solid.bronze = fill_chunk( bank, chunks.bronze, vertices( Traction, bronze ) );
-    span.solid.copper = fill_chunk( bank, chunks.copper, vertices( Traction, span.attached_copper ) );
+    span.solid.rope = fill_chunk( Traction, bank, chunks.rope, vertices( Traction, steel ) );
+    span.solid.bronze = fill_chunk( Traction, bank, chunks.bronze, vertices( Traction, bronze ) );
+    span.solid.copper = fill_chunk( Traction, bank, chunks.copper, vertices( Traction, span.attached_copper ) );
     for( std::size_t bucket = 0; bucket < kAluStates; ++bucket ) {
-        span.solid.alu[ bucket ] = fill_chunk( bank, chunks.alu[ bucket ], vertices( Traction, span.attached_alu[ bucket ] ) );
+        span.solid.alu[ bucket ] = fill_chunk( Traction, bank, chunks.alu[ bucket ], vertices( Traction, span.attached_alu[ bucket ] ) );
     }
     // przęsło bez drutów (nosiciel sieci w budowie / rozebranej - całe w przerwie): same bryły dołączone (linki wysięgników, liny
     // uszynienia); bez tego linki były tylko liniami (Jan 2026-12-05)
@@ -1223,6 +1225,7 @@ catenary_span_refresh( TTraction &Traction ) {
     if( Traction.m_geometry == null_handle ) { return; }
     gfx::vertex_array vertices;
     if( false == catenary_span_lines( Traction, vertices ) ) { return; }
+    Traction.sway_vertices( vertices, true );
     gfx::userdata_array userdata;
     GfxRenderer->Replace( vertices, userdata, Traction.m_geometry, GL_LINES );
 }
@@ -1252,7 +1255,10 @@ catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vertex> c
         if( Traction.m_geometry != null_handle ) {
             gfx::vertex_array vertices;
             gfx::userdata_array userdata;
-            if( catenary_span_lines( Traction, vertices ) ) { GfxRenderer->Replace( vertices, userdata, Traction.m_geometry, GL_LINES ); }
+            if( catenary_span_lines( Traction, vertices ) ) {
+                Traction.sway_vertices( vertices, true );
+                GfxRenderer->Replace( vertices, userdata, Traction.m_geometry, GL_LINES );
+            }
         }
     }
     return ( Traction.m_catenaryspan->definition != nullptr );

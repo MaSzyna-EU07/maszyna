@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
+#include "audio/audiorenderer.h"
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
@@ -111,6 +112,39 @@ void read_driver_position(cParser &Parser, std::string_view const Token, std::ar
 
 // McZapkie-250202
 // wczytywanie pliku z danymi multimedialnymi (dzwieki)
+namespace {
+
+// the crackle of an arc struck between the strip of a pantograph and an iced wire, made where the data has no sound for it: a hiss
+// fluttering with the burning arc, with sharp cracks, coming on at once and dying away in a few tenths of a second
+std::vector<std::int16_t> arc_crackle( unsigned int const Rate ) {
+
+    std::mt19937 random { 0x5ea7u }; // NOSONAR(cpp:S2245) the noise of a sound made the same every time, not security
+    std::uniform_real_distribution<double> signed_unit { -1.0, 1.0 };
+    std::uniform_real_distribution<double> unit { 0.0, 1.0 };
+    auto const count { static_cast<std::size_t>( 0.35 * Rate ) };
+    std::vector<std::int16_t> samples( count );
+    auto const crackdecay { std::exp( -1.0 / ( 0.0015 * Rate ) ) };
+    auto crack { 0.0 };
+    auto hiss { 0.0 };
+    for( std::size_t i = 0; i < count; ++i ) {
+        auto const t { static_cast<double>( i ) / Rate };
+        auto const envelope { t < 0.004 ? t / 0.004 : std::exp( -( t - 0.004 ) / 0.12 ) };
+        // the hiss, a little brighter than white noise
+        auto const noise { signed_unit( random ) };
+        hiss = noise - 0.35 * hiss;
+        if( unit( random ) < 0.004 ) {
+            crack = ( signed_unit( random ) > 0.0 ? 1.0 : -1.0 ) * ( 0.6 + 0.4 * unit( random ) );
+        }
+        crack *= crackdecay;
+        auto const flutter { 0.6 + 0.4 * std::sin( 2.0 * M_PI * 97.0 * t ) };
+        auto const value { envelope * ( 0.45 * hiss * flutter + 0.8 * crack ) };
+        samples[ i ] = static_cast<std::int16_t>( std::clamp( value, -1.0, 1.0 ) * 0.8 * 32767.0 );
+    }
+    return samples;
+}
+
+} // namespace
+
 void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string const &ReplacableSkin ) {
 	rTypeName = TypeName;
 	rReplacableSkin = ReplacableSkin;
@@ -1372,6 +1406,16 @@ bool TDynamicObject::loadSoundsDeviceKeyword( cParser &parser, std::string_view 
                     }
                 }
 
+				else if( token == "pantographarc:" ) {
+					// the crackle of an arc at a break of the contact (physics.weather.arcs)
+                    sound_source pantographarc { sound_placement::external, 250.f };
+                    pantographarc.deserialize( parser, sound_type::single );
+                    pantographarc.owner( this );
+                    for( auto &pantograph : m_pantographsounds ) {
+                        pantograph.arc = pantographarc;
+                    }
+                }
+
 				else if( token == "pantographdown:" ) {
 					// pliki dzwiekow pantografow
                     sound_source pantographdown { sound_placement::external };
@@ -1379,16 +1423,6 @@ bool TDynamicObject::loadSoundsDeviceKeyword( cParser &parser, std::string_view 
                     pantographdown.owner( this );
                     for( auto &pantograph : m_pantographsounds ) {
                         pantograph.sPantDown = pantographdown;
-                    }
-                }
-
-				else if( token == "pantographarc:" ) {
-					// trzask łuku przy iskrzeniu pantografu (catenary_arcing)
-                    sound_source pantographarc { sound_placement::external };
-                    pantographarc.deserialize( parser, sound_type::single );
-                    pantographarc.owner( this );
-                    for( auto &pantograph : m_pantographsounds ) {
-                        pantograph.arc = pantographarc;
                     }
                 }
 
@@ -2351,6 +2385,16 @@ void TDynamicObject::positionMMediaSoundEmitters() {
                     -pants[ pantographindex ].fParamPants->vPos.x ) };
             pantographsounds.sPantUp.offset( pantographoffset );
             pantographsounds.sPantDown.offset( pantographoffset );
+            if( pantographsounds.arc.empty() ) {
+                // no sound of the arc in the .mmd: the one the simulator makes (or sounds/pantograph_arc of the data)
+                // the samples are worked out once for all the pantographs of all the vehicles. the buffer is made here, while the
+                // vehicle loads, not at the first arc: the weather in the physics can be turned on while driving
+                unsigned int constexpr rate { 22050 };
+                static std::vector<std::int16_t> const crackle { arc_crackle( rate ) };
+                audio::renderer.generated_buffer( "pantograph_arc", crackle, rate );
+                pantographsounds.arc.deserialize( std::string { "pantograph_arc" }, sound_type::single );
+                pantographsounds.arc.owner( this );
+            }
             pantographsounds.arc.offset( pantographoffset );
             ++pantographindex;
         }

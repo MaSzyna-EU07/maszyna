@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/scenewalk.h"
+#include "simulation/simulationenvironment.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/swayscope.h"
 #include "utilities/color.h"
@@ -31,6 +32,10 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
+#include "rendering/common/arcflicker.h"
+#include "rendering/common/wireice.h"
+#include "utilities/Timer.h"
+#include "physics/vehicle.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -2977,13 +2982,35 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 
 	// McZapkie-261102: kolor zalezy od materialu i zasniedzenia
 	model_ubs.param[0] = glm::vec4(Traction->wire_color(), glm::min(1.0f, linealpha));
+	// the wind blowing the span aside (traction.vert), as the pantographs meet the wire
+	auto const swayaxis{Traction->sway_axis()};
+	// and the ice on the wires (environment/snowcover.h, the ice the pantographs meet): w its radial thickness, m, which the solids up
+	// close grow by; param[2] each kind, mm (the glaze, the hard rime, the soft rime, the wet snow), which colour the wires
+	// the ice is shown with the weather in the physics (physics.weather), as the pantographs meet it and the wind sways the wires;
+	// without it the wires look as they did before
+	// every value of the ice the draw takes comes from gfx::wire_ice_plan() (rendering/common/wireice.h), which has the switch
+	auto icestate{gfx::wire_ice_now()};
+	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
+	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
+	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
+	icestate.target_height = Global.gfx_buffer_size().y;
+	auto const wireice{gfx::wire_ice_plan(icestate)};
+	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
+	model_ubs.param[2] = wireice.kinds_mm;
 
 	// up close a span drawn by the type of the catenary has solids: the wires and ropes in their real thickness and the fittings.
 	// then the lines aren't drawn - by themselves they'd show wherever they don't lie inside the solids (Jan 2026-11-06: lines by the Y)
 	auto const solid{catenary_span_solid(*Traction, Global.pCamera.Pos)};
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
-		walk_shadow_material(null_handle);
+	{
+		// the shadows go with the wires blown aside (physics.weather.wireshadows, with the weather in the physics), or stay as the
+		// wires stand still, drawn by the program they always were
+		if (Global.physics_weather.enabled && Global.physics_weather.wire_shadows)
+			walk_program(walk_shader::line_shadow);
+		else
+			walk_shadow_material(null_handle);
+	}
 	else
 		walk_program( walk_shader::line );
 
@@ -2994,6 +3021,18 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 
 	if (false == solids)
 		walk_draw(Traction->m_geometry);
+	// iced wires: their lines drawn again a pixel aside (wire_pixel() of traction.vert), so they show wider than a pixel; the
+	// second pixel comes in by its opacity as the ice grows
+	if (false == solids && wireice.wider)
+	{
+		auto const opacity{model_ubs.param[0].a};
+		model_ubs.param[0].a = opacity * wireice.opacity;
+		model_ubs.param[1].w = wireice.pixel;
+		walk_draw(Traction->m_geometry);
+		++m_renderpass.draw_stats.drawcalls;
+		model_ubs.param[0].a = opacity;
+		model_ubs.param[1].w = wireice.thickness;
+	}
 
 	// the solids are opaque, so they're drawn without blending and write the depth; otherwise they'd cover one another by the order they're drawn in
 	if (solids)
@@ -3003,9 +3042,10 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 			walk_blending(false);
 		// lit by a material of their own (Jan 2026-11-28: "po ludzku, z materiałem uczciwym"): the colour of the metal goes as the
 		// diffuse of the lighting, the sun and the lights of the scene shade it like any model. The debug colours of the powered
-		// sections, the shadows and the picking keep the flat colour of the line shader
+		// sections, the shadows and the picking keep the flat colour of the line shader, and so do the wires the wind sways or the ice
+		// lies on (physics.weather): only the line shader moves and thickens them
 		auto const material{catenary_solid_material()};
-		auto const lit{material != null_handle && false == DebugTractionFlag &&
+		auto const lit{material != null_handle && false == DebugTractionFlag && false == TTraction::sway_cut() && wireice.thickness <= 0.f &&
 		               (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::reflections)};
 		auto const draw = [this, lit, material](gfx::geometry_handle const Geometry, catenary_metal const &Metal, glm::vec3 const &Flat) {
 			if (Geometry == null_handle)
@@ -3058,6 +3098,10 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 			walk_blending(blending);
 	}
 
+	// the lines drawn next by the same program (lines_node) neither sway nor carry ice
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+
 	// debug data
 	++m_renderpass.draw_stats.traction;
 	++m_renderpass.draw_stats.drawcalls;
@@ -3080,6 +3124,10 @@ void scene_walk::Render_Alpha(scene::lines_node const &Lines)
 	    (data.line_width > 0.f ? 10.f * data.line_width / std::max(0.5f * data.area.radius + 1.f, distance - (0.5f * data.area.radius)) : 1.f); // negative width means the lines are always opague
 
 	model_ubs.param[0] = glm::vec4(glm::vec3(data.lighting.diffuse * walk_sun_ambient()), glm::min(1.0f, linealpha));
+	// the program of the lines is the one of the wires, which reads the sway and the ice from param[1] and param[2]: whatever the last
+	// material left there would blow these lines aside or tint them as iced
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
 		walk_shadow_material(null_handle);
@@ -3226,10 +3274,52 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 
 	model_ubs.future = future_stack;
 
+	// the arcs at its pantographs
+	Render_arcs(Dynamic);
+
 	if (Dynamic->btnOn)
 		Dynamic->TurnOff(); // przywrócenie domyślnych pozycji submodeli
 
 	return true;
+}
+
+void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
+{
+	if ((m_renderpass.draw_mode != rendermode::color) || (false == Global.physics_weather.arcs) || (Dynamic->pants == nullptr))
+		return;
+	auto const camera{m_renderpass.pass_camera.position()};
+	for (int index = 0; index < Dynamic->iAnimType[ANIM_PANTS]; ++index)
+	{
+		auto const *pantograph{Dynamic->pants[index].fParamPants};
+		if ((pantograph == nullptr) || (pantograph->arc <= 0.f))
+			continue;
+		// the place of the arc in the view, pulled a little towards the camera out of the strip and the wire; drawn with the depth
+		// test, so the roof of the cab and a bridge hide it
+		auto const &view = OpenGLMatrices.data(GL_MODELVIEW);
+		auto center{view * glm::vec4(glm::vec3(pantograph->arc_position - camera), 1.f)};
+		auto const distance{glm::length(glm::vec3(center))};
+		if (distance > 0.5f)
+			center -= glm::vec4(glm::vec3(center) * (0.3f / distance), 0.f);
+		// the flicker of its light as well (gfx::local_lights)
+		auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(Dynamic), index, Timer::GetTime())};
+		auto const strength{std::clamp(pantograph->arc * flicker * Global.physics_weather.arc_brightness, 0.f, 1.f)};
+		::glPushMatrix();
+		::glLoadIdentity();
+		::glTranslatef(center.x, center.y, center.z);
+		::glRotated(std::atan2(center.x, center.z) * 180.0 / M_PI, 0.0, 1.0, 0.0);
+		// the billboard is 2.5 m across: the flash some 0.6..1 m
+		auto const scale{0.25f + 0.15f * strength};
+		::glScalef(scale, scale, scale);
+		walk_program(walk_shader::billboard);
+		walk_texture(0, m_glaretexture);
+		// blue-white and brighter than white, the bloom of the post processing takes it further
+		model_ubs.param[0] = glm::vec4(glm::vec3{2.4f, 2.8f, 3.4f} * strength, strength);
+		// added to what is behind it like the glare of a lamp, a flash rather than a sprite
+		walk_additive(true);
+		walk_draw(m_billboardgeometry);
+		walk_additive(false);
+		::glPopMatrix();
+	}
 }
 
 bool scene_walk::Render_Alpha(TModel3d *Model, material_data const *Material, float const Squaredistance)

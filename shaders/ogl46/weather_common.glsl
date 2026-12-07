@@ -53,6 +53,27 @@ layout(std140, binding = WEATHER_UBO_BINDING) uniform weather_ubo
 	// xy: world x and z of the direction the wind at the clouds blows to (unit), z: its speed, m/s, w: scale of the erosion of the
 	// edges of the clouds by the detail noise
 	vec4 cloud_wind;
+	// the snow lying on the ground (gl::weather_ubs::snow_cover, snow.glsl): x the depth over open flat ground, m, y the share of it
+	// the wind can carry, z how wet it is, w how heavily the snow falls now. not named snow_cover here: snow_sprites.glsl of the
+	// snow on the glasses has a constant of that name, and mat_snow_windscreen.frag takes both
+	vec4 snow_ground;
+	// xy: world x and z of where the wind which made the drifts blew to (unit), z: how far the drifts are made, w: its speed, m/s
+	vec4 snow_drift;
+	// xy: world x and z of the wind at the ground now, m/s, z: the snow it carries along the ground, w: the snow stuck to the faces
+	// turned to the wind
+	vec4 snow_wind;
+	// what lies on the heads of the rails and the surfaces in the open (environment/railsurface.h, the state the adhesion of the
+	// rails comes from): x the water, y the ice, z the leaves, 0..1, w the ice on the wires of the catenary, mm
+	vec4 surface_state;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake, gl::weather_ubs::snow_wake_*, snow_wake_map): xy world x and z of
+	// the middle of its map from the camera, z the height the bases of its texels are from, from the camera, w 1 when it holds any
+	vec4 snow_wake_origin;
+	// x: 1 / the side of the map, m, y: texels across it, z: the share of the side the haze fades out over at its edge, w: how much
+	// the haze billows, 0..1
+	vec4 snow_wake_params;
+	// the vehicle the camera is in, whose air is clear of that haze: the world around the camera of the fog volume
+	// to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
+	mat4 snow_wake_clear;
 	// x: 1 with the spectral atmosphere (gfx.atmosphere.spectral)
 	vec4 sky_model;
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];

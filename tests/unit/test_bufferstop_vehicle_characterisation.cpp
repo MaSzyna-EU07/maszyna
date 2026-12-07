@@ -89,7 +89,8 @@ hit_outcome run_into(physics::Vehicle &Vehicle, VehicleEnd const End, double con
 	test::log_capture const log;
 	auto const steps{static_cast<int>(Seconds / Dt)};
 	auto done{false};
-	for (auto index{0}; index < steps && false == done; ++index) {
+	auto index{0};
+	while (index < steps && false == done) {
 		contact.gap = Gap;
 		Vehicle.buffer_stop_contact(Dt);
 		if (result.reported.empty() && contact.reported) {
@@ -97,6 +98,7 @@ hit_outcome run_into(physics::Vehicle &Vehicle, VehicleEnd const End, double con
 		}
 		Gap -= direction * Vehicle.V() * Dt;
 		done = Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) || (contact.pending.has_value() && direction * Vehicle.V() <= 0.0 && Gap > 0.2);
+		++index;
 	}
 	// once more, off the rails or off the stop
 	contact.gap = Gap;
@@ -141,18 +143,19 @@ TEST_CASE("bufferstop characterisation: a locomotive at speed wrecks a rigid sto
 }
 
 TEST_CASE("bufferstop characterisation: a wagon too fast for a hydraulic stop crushes its end on it") {
+	using enum VehicleEnd;
 	settings const on{global_settings::bufferstop_mode::marked, global_settings::collision_model::physical};
 	vehicle wagon{definition::fiz("430w_v2/430w"), 0.0, "wagon"};
 	SUBCASE("the front end at 35 km/h, the coupler lost, the wagon thrown back") {
-		wagon->TrackEnds[VehicleEnd::front].stop = stop_of(bs::kind::hydraulic);
-		auto const hit{run_into(wagon.physics(), VehicleEnd::front, 35.0 * kmh, 0.02)};
+		wagon->TrackEnds[front].stop = stop_of(bs::kind::hydraulic);
+		auto const hit{run_into(wagon.physics(), front, 35.0 * kmh, 0.02)};
 		CHECK(hit.reported == "v -0.407, touching true, reported true, speed 35.0, worst held, crushed 0.253, pending wagon|stub|held|35.0; stop: absorber 0.600, slid 0.000, crush 0.000, demolished false, overrun false, climbed false, peak 3000 kN; end: crush 0.253, broken true, derailed false");
 		CHECK(hit.state == "v -1.251, touching false, reported false, speed 35.0, worst none, crushed 0.000, pending wagon|stub|held|35.0; stop: absorber 0.000, slid 0.000, crush 0.000, demolished false, overrun false, climbed false, peak 3000 kN; end: crush 0.253, broken true, derailed false");
 		CHECK(hit.log == "Bad driving: wagon hit the buffer stop of stub (hydraulic) at 35 km/h, the front end of wagon crushed by 0.09 m / Bad driving: wagon broke a coupler / bufferstop: wagon hit the buffer stop of stub (hydraulic) at 35 km/h: held, stop deformed 0.00 m, peak 3000 kN, slid 0.00 m, absorber 0.60 m, end crushed 0.25 m / ");
 	}
 	SUBCASE("the rear end at 60 km/h, the stop wrecked as well") {
-		wagon->TrackEnds[VehicleEnd::rear].stop = stop_of(bs::kind::hydraulic);
-		auto const hit{run_into(wagon.physics(), VehicleEnd::rear, 60.0 * kmh, 0.02)};
+		wagon->TrackEnds[rear].stop = stop_of(bs::kind::hydraulic);
+		auto const hit{run_into(wagon.physics(), rear, 60.0 * kmh, 0.02)};
 		CHECK(hit.reported == "v -6.253, touching true, reported true, speed 60.0, worst demolished, crushed 0.457, pending wagon|stub|demolished|60.0; stop: absorber 0.600, slid 0.000, crush 0.400, demolished true, overrun false, climbed true, peak 3000 kN; end: crush 0.457, broken true, derailed true");
 		CHECK(hit.state == "v -6.253, touching true, reported true, speed 60.0, worst demolished, crushed 0.457, pending wagon|stub|demolished|60.0; stop: absorber 0.600, slid 0.000, crush 0.400, demolished true, overrun false, climbed true, peak 3000 kN; end: crush 0.457, broken true, derailed true");
 		CHECK(hit.log == "Bad driving: wagon hit the buffer stop of stub (hydraulic) at 60 km/h, the rear end of wagon crushed by 0.06 m / Bad driving: wagon broke a coupler / Bad driving: wagon derailed in a collision, overriding: wagon hit the buffer stop of stub (hydraulic) at 60 km/h and rode up onto it, its buffers at 1065 mm, the beam at 1040 mm; stop deformed 0.40 m, peak 3000 kN, slid 0.00 m, absorber 0.60 m, end crushed 0.46 m / bufferstop: wagon hit the buffer stop of stub (hydraulic) at 60 km/h: demolished, stop deformed 0.40 m, peak 3000 kN, slid 0.00 m, absorber 0.60 m, end crushed 0.46 m / ");
@@ -160,27 +163,28 @@ TEST_CASE("bufferstop characterisation: a wagon too fast for a hydraulic stop cr
 }
 
 TEST_CASE("bufferstop characterisation: the stops with a stage before the frame") {
+	using enum VehicleEnd;
 	settings const on{global_settings::bufferstop_mode::automatic, global_settings::collision_model::physical};
 	SUBCASE("a buffered stop holds a wagon") {
 		vehicle wagon{definition::fiz("430w_v2/430w"), 0.0, "wagon"};
-		wagon->TrackEnds[VehicleEnd::front].stop = stop_of(bs::kind::buffered);
-		auto const hit{run_into(wagon.physics(), VehicleEnd::front, 5.0 * kmh, 0.02)};
+		wagon->TrackEnds[front].stop = stop_of(bs::kind::buffered);
+		auto const hit{run_into(wagon.physics(), front, 5.0 * kmh, 0.02)};
 		CHECK(hit.reported == "v -0.106, touching true, reported true, speed 5.0, worst held, crushed 0.000, pending wagon|stub|held|5.0; stop: absorber 0.000, slid 0.000, crush 0.000, demolished false, overrun false, climbed false, peak 387 kN; end: crush 0.000, broken false, derailed false");
 		CHECK(hit.state == "v -0.727, touching false, reported false, speed 5.0, worst none, crushed 0.000, pending wagon|stub|held|5.0; stop: absorber 0.000, slid 0.000, crush 0.000, demolished false, overrun false, climbed false, peak 387 kN; end: crush 0.000, broken false, derailed false");
 		CHECK(hit.log == "bufferstop: wagon hit the buffer stop of stub (buffered) at 5 km/h: held, stop deformed 0.00 m, peak 387 kN, slid 0.00 m, absorber 0.00 m, end crushed 0.00 m / ");
 	}
 	SUBCASE("a hydraulic stop takes a locomotive within its stroke") {
 		vehicle locomotive{definition::fiz("4e_v1/4e"), 0.0, "loco"};
-		locomotive->TrackEnds[VehicleEnd::rear].stop = stop_of(bs::kind::hydraulic);
-		auto const hit{run_into(locomotive.physics(), VehicleEnd::rear, 8.0 * kmh, 0.02)};
+		locomotive->TrackEnds[rear].stop = stop_of(bs::kind::hydraulic);
+		auto const hit{run_into(locomotive.physics(), rear, 8.0 * kmh, 0.02)};
 		CHECK(hit.reported == "v 0.038, touching true, reported true, speed 8.0, worst held, crushed 0.000, pending loco|stub|held|8.0; stop: absorber 0.374, slid 0.000, crush 0.000, demolished false, overrun false, climbed false, peak 560 kN; end: crush 0.000, broken false, derailed false");
 		CHECK(hit.state == "v 0.380, touching false, reported false, speed 8.0, worst none, crushed 0.000, pending loco|stub|held|8.0; stop: absorber 0.000, slid 0.000, crush 0.000, demolished false, overrun false, climbed false, peak 560 kN; end: crush 0.000, broken false, derailed false");
 		CHECK(hit.log == "bufferstop: loco hit the buffer stop of stub (hydraulic) at 8 km/h: held, stop deformed 0.00 m, peak 560 kN, slid 0.00 m, absorber 0.37 m, end crushed 0.00 m / ");
 	}
 	SUBCASE("a sliding stop is overrun by a locomotive too fast for it") {
 		vehicle locomotive{definition::fiz("4e_v1/4e"), 0.0, "loco"};
-		locomotive->TrackEnds[VehicleEnd::front].stop = stop_of(bs::kind::friction);
-		auto const hit{run_into(locomotive.physics(), VehicleEnd::front, 25.0 * kmh, 0.02)};
+		locomotive->TrackEnds[front].stop = stop_of(bs::kind::friction);
+		auto const hit{run_into(locomotive.physics(), front, 25.0 * kmh, 0.02)};
 		CHECK(hit.reported == "v 2.818, touching true, reported true, speed 25.0, worst overrun, crushed 0.000, pending loco|stub|overrun|25.0; stop: absorber 0.000, slid 8.000, crush 0.000, demolished false, overrun true, climbed false, peak 240 kN; end: crush 0.000, broken false, derailed false");
 		CHECK(hit.state == "v 2.818, touching true, reported true, speed 25.0, worst overrun, crushed 0.000, pending loco|stub|overrun|25.0; stop: absorber 0.000, slid 8.000, crush 0.000, demolished false, overrun true, climbed false, peak 240 kN; end: crush 0.000, broken false, derailed false");
 		CHECK(hit.log == "bufferstop: loco hit the buffer stop of stub (friction) at 25 km/h: overrun, stop deformed 0.00 m, peak 240 kN, slid 8.00 m, absorber 0.00 m, end crushed 0.00 m / ");

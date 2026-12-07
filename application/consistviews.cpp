@@ -106,11 +106,13 @@ std::vector<TDynamicObject *> consist_views::train_of(TDynamicObject *Driven) {
 	if (first == nullptr) {
 		first = Driven;
 	}
-	for (auto *vehicle{first}; vehicle != nullptr && train.size() < train_limit; vehicle = vehicle->Next()) {
+	auto *vehicle{first};
+	while (vehicle != nullptr && train.size() < train_limit) {
 		if (std::ranges::find(train, vehicle) != train.end()) {
 			break;
 		}
 		train.push_back(vehicle);
+		vehicle = vehicle->Next();
 	}
 	if (std::ranges::find(train, Driven) == train.end()) {
 		// the controller's list is behind the couplings: the driven vehicle alone, until it catches up
@@ -170,7 +172,10 @@ consist_views::coupling_place consist_views::coupling_at(std::vector<TDynamicObj
 	// an end of the train, perhaps with another vehicle coming closer to it
 	auto const front{Index <= 0};
 	auto *vehicle{front ? Train.front() : Train.back()};
-	auto const *inner{count > 1 ? Train[front ? 1 : count - 2] : nullptr};
+	TDynamicObject const *inner{nullptr};
+	if (count > 1) {
+		inner = Train[front ? 1 : count - 2];
+	}
 	auto const outer{outer_end(vehicle, inner, NumberOf(front ? VehicleEnd::front : VehicleEnd::rear))};
 	place.vehicle = vehicle;
 	place.coupler = coupler_of(vehicle, EndOf(outer));
@@ -290,19 +295,20 @@ TDynamicObject *consist_views::update(TCamera &Camera, TDynamicObject *Driven, d
 	}
 	pick(train, Driven);
 	cameraviews::placement place;
+	using enum kind;
 	switch (m_view) {
-	case kind::orbit:
+	case orbit:
 		place = place_orbit(Camera, Seconds);
 		break;
-	case kind::shunting:
+	case shunting:
 		// straight down, the mouse would only tilt it off the train
 		Camera.Angle = {};
 		place = place_shunting(Camera, train, Driven, Seconds);
 		break;
-	case kind::coupling:
+	case coupling:
 		place = place_coupling(Camera, train, Seconds);
 		break;
-	case kind::trackside:
+	case trackside:
 		place = place_trackside(train, Driven);
 		break;
 	}

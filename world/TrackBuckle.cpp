@@ -120,7 +120,7 @@ bool TTrack::buckle_now( track_buckle::declared const &Values, std::string const
     // made again with the buckle, which the rails, the sleepers and the axles on the track follow
     init_segments( false );
     auto const rebuild = []( TTrack &Track ) {
-        auto &section { simulation::Region->section( Track.location() ) };
+        auto const &section { simulation::Region->section( Track.location() ) };
         Track.rebuild_geometry( section.m_geometrycreated ? section.m_geometrybank : gfx::geometrybank_handle {} ); };
     rebuild( *this );
     for( auto *crossing : m_crossings ) {

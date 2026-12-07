@@ -721,7 +721,8 @@ void physics::Vehicle::ComputeConstans(void)
 		{
 			dragarea = std::max(0.0, dragarea - 0.85 * previousvehicle->Dim.W * previousvehicle->Dim.H);
 		}
-		FrictConst1 += Cx * dragarea;
+		dragConst = Cx * dragarea;
+		FrictConst1 += dragConst;
 	}
 
 	if (CategoryFlag & 1)
@@ -812,6 +813,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 
 	// juz zoptymalizowane:
 	FStand = FrictionForce(); // siła oporów ruchu
+	FStand += SnowForce();
 	if (true == DamageFlag.HasAll(VehicleDamage::derailed))
 	{
 		if (derailOutcome != derailment::outcome::none)
@@ -855,6 +857,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		FTrain *= FT_factor;
 	}
 
+	UpdateBrakeWeather(dt);
 	brakingForce = BrakeForce(RunningTrack);
 	// poslizg
 	auto Fwheels{FTrain - brakingForce * Sign(travelSpeed)};
@@ -940,6 +943,8 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	// doliczenie składowej stycznej grawitacji
 	FTrain /= FT_factor;
 	FTrain += TotalMassxg * RunningShape.dHtrack;
+	// the wind pushes the body, as the gravity does: against the vehicle, or on with it
+	FTrain += WeatherDragForce();
 	//! niejawne przypisanie zmiennej!
 	FTotal = FTrain - Sign(travelSpeed) * FStand;
 }
@@ -1060,6 +1065,54 @@ double physics::Vehicle::BrakeForce(TTrackParam const & /*Track*/)
 // Q: 20160713
 // Obliczanie siły tarcia
 // *************************************************************************************************
+double physics::Vehicle::SnowForce() const
+{
+	if (RunningTrack.snow <= 0.0)
+		return 0.0;
+	// m the heads of the rails stand over the snow lying beside the sleepers; m the snow is pushed aside over (the width of the
+	// front of a vehicle), and m the flanges cut through the snow between the rails
+	double constexpr railhead{0.17};
+	double constexpr width{3.0};
+	double constexpr flanges{0.15};
+	double const over{std::max(RunningTrack.snow - railhead, 0.0)};
+	double const between{std::min(RunningTrack.snow, railhead)};
+	// the snow set moving at the speed of the vehicle, and what it takes to break it up and press it when it hardly moves
+	double const moving{travelSpeed * travelSpeed + 10.0};
+	return RunningTrack.snow_density * (width * over + flanges * between) * moving;
+}
+
+double physics::Vehicle::WeatherDragForce() const
+{
+	auto const &settings{Global.physics_weather};
+	if ((false == settings.enabled) || (dragConst <= 0.0))
+		return 0.0;
+	auto const wind{settings.wind};
+	auto const along{wind ? runningWeather.wind_along : 0.0};
+	auto const across{wind ? runningWeather.wind_across : 0.0};
+	auto const density{settings.air_density ? runningWeather.air_density : 1.0};
+	if ((along == 0.0) && (across == 0.0) && (density == 1.0))
+		return 0.0;
+	// the drag of the weather, less the one of the calm air FrictionForce() has already
+	return weather_physics::aerodynamic_force(dragConst, travelSpeed, along, across, density, settings.wind_yaw) + Sign(travelSpeed) * dragConst * travelSpeed * travelSpeed;
+}
+
+void physics::Vehicle::UpdateBrakeWeather(double const dt)
+{
+	if (brakes.distributor == nullptr)
+		return;
+	auto const &settings{Global.physics_weather};
+	if ((false == settings.enabled) || (false == settings.brakes))
+	{
+		brakeWeather = weather_physics::brake_state{};
+		brakes.distributor->weather_factor(1.0);
+		return;
+	}
+	// the heat of the braking of the previous step dries and thaws the blocks
+	weather_physics::brake_weather const weather{runningWeather.rain, runningWeather.snow, runningWeather.temperature};
+	weather_physics::update_brakes(brakeWeather, weather, travelSpeed, std::abs(brakingForce * travelSpeed), totalMass, dt);
+	brakes.distributor->weather_factor(weather_physics::brake_factor(settings, brakes.distributor->material(), brakeWeather));
+}
+
 double physics::Vehicle::FrictionForce() const
 {
 	double FF = 0;
@@ -1121,7 +1174,11 @@ double physics::Vehicle::Adhesive(double staticfriction) const
 	double deltaV = travelSpeed - Vwheels; // poślizg - różnica prędkości w punkcie styku koła i szyny
 	deltaV = std::max(0.0, std::abs(deltaV) - 0.25); // mikropoślizgi do ok. 0,25 m/s nie zrywają przyczepności
 	Vwheels = std::abs(Vwheels);
-	adhesion = staticfriction * (28 + Vwheels) / (14 + Vwheels) * ((sandDose ? sandfactor : 1) - (1 - adh_factor) * (deltaV / (deltaV + slipfactor)));
+	// the sand gives a share more on a dry rail, and on a slippery one at least a share of the dry one (physics.weather.sand)
+	auto sanding{sandfactor};
+	if (sandDose && Global.physics_weather.enabled && Global.physics_weather.adhesion && RunningTrack.friction_dry > 0.0)
+		sanding = weather_physics::sanded(Global.physics_weather, staticfriction, RunningTrack.friction_dry, sandfactor);
+	adhesion = staticfriction * (28 + Vwheels) / (14 + Vwheels) * ((sandDose ? sanding : 1) - (1 - adh_factor) * (deltaV / (deltaV + slipfactor)));
 
 	return adhesion;
 }

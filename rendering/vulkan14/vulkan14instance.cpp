@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace vk14
@@ -22,7 +23,7 @@ char const *const validation_layer_name = "VK_LAYER_KHRONOS_validation";
 
 bool contains(std::vector<char const *> const &List, char const *Name)
 {
-	return std::any_of(List.begin(), List.end(), [Name](char const *Entry) { return std::strcmp(Entry, Name) == 0; });
+	return std::ranges::any_of(List, [Name](char const *Entry) { return std::strcmp(Entry, Name) == 0; });
 }
 
 std::vector<VkExtensionProperties> instance_extensions(char const *Layer)
@@ -42,7 +43,7 @@ std::vector<VkExtensionProperties> instance_extensions(char const *Layer)
 
 bool has_extension(std::vector<VkExtensionProperties> const &Extensions, char const *Name)
 {
-	return std::any_of(Extensions.begin(), Extensions.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
+	return std::ranges::any_of(Extensions, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
 }
 
 // the kind of a message of the validation layers, as the log names it
@@ -107,9 +108,8 @@ bool load_vulkan(std::string &Reason)
 		return false;
 	}
 
-	auto const loaderversion{volkGetInstanceVersion()};
 	// an instance of vulkan 1.4 needs a loader of 1.1 or newer; the device has to give 1.4 itself
-	if (loaderversion < VK_API_VERSION_1_1)
+	if (auto const loaderversion{volkGetInstanceVersion()}; loaderversion < VK_API_VERSION_1_1)
 	{
 		Reason = "the vulkan loader is of version " + version_string(loaderversion) + ", update the graphics driver";
 		return false;
@@ -191,11 +191,9 @@ bool instance::create(instance_config const &Config, std::string &Reason)
 		validation.enabledValidationFeatureCount = static_cast<std::uint32_t>(validationfeatures.size());
 		validation.pEnabledValidationFeatures = validationfeatures.data();
 		*tail = &validation;
-		tail = &validation.pNext;
 	}
 
-	auto const result{vkCreateInstance(&create, nullptr, &m_instance)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkCreateInstance(&create, nullptr, &m_instance)}; result != VK_SUCCESS)
 	{
 		m_instance = VK_NULL_HANDLE;
 		Reason = (result == VK_ERROR_INCOMPATIBLE_DRIVER ? std::string("no installed driver gives vulkan 1.4 (vkCreateInstance: VK_ERROR_INCOMPATIBLE_DRIVER)") : std::string("vkCreateInstance failed with ") + result_string(result));
@@ -239,7 +237,7 @@ bool instance::collect_layers(std::vector<char const *> &Layers, instance_config
 		return false;
 	}
 
-	if (std::any_of(available.begin(), available.end(), [](VkLayerProperties const &Layer) { return std::strcmp(Layer.layerName, validation_layer_name) == 0; }))
+	if (std::ranges::any_of(available, [](VkLayerProperties const &Layer) { return std::strcmp(Layer.layerName, validation_layer_name) == 0; }))
 	{
 		Layers.push_back(validation_layer_name);
 		m_validation_enabled = true;

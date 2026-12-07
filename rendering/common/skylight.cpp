@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
+#include "simulation/simulationenvironment.h"
 
 #include <numbers>
 
@@ -313,6 +314,10 @@ sky_light::sh_coefficients sky_light::dome_directional(CSkyDome const &Skydome, 
 void sky_light::begin_update()
 {
 	m_overcast = std::clamp(Global.Overcast, 0.f, 1.f);
+	auto const described{simulation::Environment.weather().described_look()};
+	m_greyness = (described ? 0.95f : 0.5f) * m_overcast;
+	m_falling_share = described ? 1.f - 0.4f * std::clamp(Global.Overcast - 1.f, 0.f, 1.f) : 1.f;
+	m_overcast_fog = described ? m_overcast : 0.f;
 	m_weight = 0.f;
 	m_sky_weight = 0.f;
 }
@@ -466,7 +471,7 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 		}
 		else
 		{
-			m_sky_scale = ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky;
+			m_sky_scale = ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky * m_falling_share;
 			m_sky_drawn_average = luminance(glm::vec3{result.average} * m_white_balance * m_sky_scale);
 			m_moon_radiance = 0.f;
 		}
@@ -474,13 +479,17 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 		// the atmosphere has no clouds: the overcast takes away the sunlight, greys the sky and evens out its light
 		// with the shadows of the clouds the sun is held back where they are, not everywhere. the sun under the horizon gives
 		// no light (its transmittance is 0 once the planet is in the way): the land isn't lit from below the horizon at dusk
-		auto const overcastsun{m_cloud_shadows ? 1.f : (1.f - 0.65f * m_overcast)};
+		// a described weather: what its clouds let through on average goes everywhere, the fog of the view and the far scenery
+		// beyond the map of the shadows of the clouds too (a low sun under a sky covered over coloured them orange)
+		auto overcastsun{m_cloud_shadows ? 1.f : (1.f - 0.65f * m_overcast)};
+		if (m_overcast_fog > 0.f)
+			overcastsun = 1.f - 0.95f * m_overcast;
 		auto const sun{glm::vec3{result.sun_transmittance} * m_white_balance * (ATMOSPHERE_SUN_SCALE * Global.gfx_atmosphere_sun) * overcastsun * gain};
-		auto const ambientscale{ATMOSPHERE_AMBIENT_SCALE * Global.gfx_atmosphere_ambient * gain};
+		auto const ambientscale{ATMOSPHERE_AMBIENT_SCALE * Global.gfx_atmosphere_ambient * gain * m_falling_share};
 		// the night sky and the moonlit one light the land evenly
 		auto const nightsky{spectral ? NIGHT_SKY_COLOR * NIGHT_SKY_RADIANCE + MOON_SKY_COLOR * m_moon_radiance : glm::vec3{0.f}};
-		auto const ambient{desaturate(glm::vec3{result.radiance_sh[0]} * SH_Y00 * m_white_balance * ambientscale + nightsky * ambientscale, 0.5f * m_overcast)};
-		auto const fog{desaturate((glm::vec3{result.horizon} * m_white_balance + nightsky) * m_sky_scale, 0.5f * m_overcast)};
+		auto const ambient{desaturate(glm::vec3{result.radiance_sh[0]} * SH_Y00 * m_white_balance * ambientscale + nightsky * ambientscale, m_greyness)};
+		auto const fog{desaturate((glm::vec3{result.horizon} * m_white_balance + nightsky) * m_sky_scale, m_greyness)};
 		m_sky_flat_luminance = m_sky_drawn_average;
 
 		// the moon as the key light stays as the simulation set it
@@ -495,7 +504,7 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 			auto const evenness{1.f - 0.75f * m_overcast};
 			for (std::size_t c = 1; c < directional.size(); ++c)
 			{
-				auto const atmosphere{desaturate(glm::vec3{result.radiance_sh[c]} * m_white_balance * (SH_IRRADIANCE_BAND[SH_BAND[c]] * ambientscale * evenness), 0.5f * m_overcast)};
+				auto const atmosphere{desaturate(glm::vec3{result.radiance_sh[c]} * m_white_balance * (SH_IRRADIANCE_BAND[SH_BAND[c]] * ambientscale * evenness), m_greyness)};
 				directional[c] = glm::mix(directional[c], atmosphere, m_weight);
 			}
 		}

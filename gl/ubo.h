@@ -110,6 +110,16 @@ namespace gl
     // the probe of the cab drawn last, a small level of its albedo, which the drawing of the probe reads to tell where the windows of
     // the cab are (gfx::cab_probe, gl::scene_ubs::cab_probe_sun). bound directly, like the ones above
     const size_t CAB_PROBE_MASK_TEX = MAX_TEXTURES + HELPER_TEXTURES + 19;
+    // the haze of the snow the vehicles throw up, a map around the camera (gfx.snow.wake, gfx::SnowWakeField,
+    // gl::weather_ubs::snow_wake_*; RGBA16F: the extinction at the ground, the height of its top, the height of its base), which the
+    // fog volume takes into its density. bound directly, like the ones above (20 and 21 are WATER_SNOW_*_TEX, below)
+    const size_t SNOW_WAKE_TEX = MAX_TEXTURES + HELPER_TEXTURES + 22;
+    // the snow lying around the camera (opengl46_snow, snow.glsl): a texel of four floats (RGBA32F) for every texel of the maps of
+    // the occlusion of the sky (gfx::sky_occlusion), toroidal as they are: the height of the surface of the snow, its depth, the
+    // ceiling over it and how much it is blown off (-1) or blown in (1). a texture and not a storage buffer: integrated Intel
+    // graphics offer 16 storage buffer points, and the point 18 it had was the one of the cells of the rain as well. bound directly
+    // with every pass, a stand-in of one texel without the drifts
+    const size_t SNOW_CELLS_TEX = MAX_TEXTURES + HELPER_TEXTURES + 23;
 
     struct scene_ubs
     {
@@ -533,6 +543,8 @@ namespace gl
     // compute passes
     const GLuint CAB_PROBE_UBO_BINDING = 7;
     const GLuint CAB_PROBE_SSBO_BINDING = 9;
+    // the work groups of the passes working the drifts of the snow out (opengl46_snow), 8x8 cells
+    const GLuint SNOW_GROUP_SIZE = 8;
     // the face of the level of the probe the spherical harmonics are taken from, at most, and the work group of cabprobe_sh.comp
     const size_t CAB_PROBE_SH_SIZE = 16;
     // the face of the level of the probe CAB_PROBE_MASK_TEX is a copy of, at most
@@ -664,6 +676,28 @@ namespace gl
         glm::vec4 weather_ambient;
         glm::vec4 cloud_shadow_params;
         glm::vec4 cloud_wind;
+        // the snow cover (environment/snowcover.h, snow.glsl): x the depth over open flat ground, m, y the share of it the wind can
+        // carry, z how wet it is, w how heavily the snow falls now, 0..1
+        glm::vec4 snow_cover;
+        // xy world x and z of the direction the wind which made the drifts blew to (unit), z how far the drifts are made, 0..1, w the
+        // speed of that wind, m/s
+        glm::vec4 snow_drift;
+        // xy world x and z of the wind at the ground now, m/s, z how much snow it carries along the ground, 0..1, w how much snow is
+        // stuck to the faces turned to the wind (the wind of the drifts), 0..1
+        glm::vec4 snow_wind;
+        // what lies on the heads of the rails and the surfaces in the open (environment/railsurface.h, the same state the adhesion of
+        // the rails comes from): x the water, y the ice, z the leaves, 0..1, w the ice on the wires of the catenary, mm
+        glm::vec4 surface_state;
+        // the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::SnowWakeField, SNOW_WAKE_TEX): xy world x and z of the
+        // middle of its map from the camera of the pass, z the height the bases of its texels are from, from the camera, w 1 when the
+        // map holds any
+        glm::vec4 snow_wake_origin;
+        // x 1 / the side of the map, m, y the texels across it, z the width of its edge the haze fades out over, as a share of the
+        // side, w how much the haze billows (the noise of the fog taken into its density and its top), 0..1
+        glm::vec4 snow_wake_params;
+        // the vehicle the camera is in, whose air is clear of that haze (gfx::SnowWakeField::ClearBoxOf()): the world around the
+        // camera of the fog volume to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
+        glm::mat4 snow_wake_clear;
         // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog
         glm::vec4 sky_model;
         cloud_layer_ubs cloud_layers[MAX_CLOUD_LAYERS];
@@ -671,9 +705,10 @@ namespace gl
         glm::vec4 fog_horizon[FOG_HORIZON_SAMPLES];
     };
 
-    static_assert(offsetof(weather_ubs, cloud_layers) == 208, "bad layout of weather_ubs");
-    static_assert(offsetof(weather_ubs, fog_horizon) == 208 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
-    static_assert(sizeof(weather_ubs) == 208 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
+    static_assert(offsetof(weather_ubs, snow_wake_clear) == 288, "bad layout of weather_ubs");
+    static_assert(offsetof(weather_ubs, cloud_layers) == 368, "bad layout of weather_ubs");
+    static_assert(offsetof(weather_ubs, fog_horizon) == 368 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
+    static_assert(sizeof(weather_ubs) == 368 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
 
     // the weather buffer is written by fog_horizon.comp as a storage block bound here for the pass. the point is one of the
     // instance culling, which binds its buffers before every use
@@ -760,13 +795,16 @@ namespace gl
         glm::vec4 settling;
         glm::vec4 color;
         glm::vec4 oldcolor;
+        // xyz: the births are spread along this vector, half of it to either side of the emitter (the cloud of snow of a vehicle,
+        // along it), w: 1 when the particles are launched across it, to either side, instead of all around
+        glm::vec4 span;
         // the local axes of the body at the emitter (x to the west, y up, z to the north) in the world: the velocities of the
         // particles and the wind are in them. the axes of the world on the plane
         glm::vec4 axis_x;
         glm::vec4 axis_y;
         glm::vec4 axis_z;
     };
-    static_assert(sizeof(particle_smoke_source) == 224, "bad size of particle_smoke_source");
+    static_assert(sizeof(particle_smoke_source) == 240, "bad size of particle_smoke_source");
 
     // layout std430: GLSL particle_draw_s, read by the draws as attributes of instances
     struct particle_draw

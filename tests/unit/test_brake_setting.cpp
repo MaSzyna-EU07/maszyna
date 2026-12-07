@@ -638,7 +638,7 @@ TEST_CASE("brake setting: a dead locomotive without G in a train on G brakes on 
 }
 
 TEST_CASE("brake setting: a dead locomotive isn't a wagon, a light engine hauling one stays a light engine") {
-	std::vector<brake_setting::vehicle> const consist{locomotive(), dead_locomotive(G | P)};
+	std::vector const consist{locomotive(), dead_locomotive(G | P)};
 	CHECK(brake_setting::choose_train_setting(consist) == train_setting::light_engine);
 	auto const settings{brake_setting::choose(consist, as_train)};
 	CHECK(settings[0] == R);

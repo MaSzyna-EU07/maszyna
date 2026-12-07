@@ -204,9 +204,9 @@ double soft_max(double const A, double const B, double const K)
 double natural_noise(double const X, double const Z, double const Scale, int const Channel)
 {
 	auto const hash = [](std::int64_t const Ix, std::int64_t const Iz) {
-		auto h{static_cast<std::uint64_t>(Ix) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(Iz) * 0xC2B2AE3D27D4EB4Full};
+		auto h{static_cast<std::uint64_t>(Ix) * 0x9E3779B97F4A7C15ULL ^ static_cast<std::uint64_t>(Iz) * 0xC2B2AE3D27D4EB4FULL};
 		h ^= h >> 31;
-		h *= 0xBF58476D1CE4E5B9ull;
+		h *= 0xBF58476D1CE4E5B9ULL;
 		h ^= h >> 29;
 		return static_cast<double>(h & 0xffffff) / static_cast<double>(0xffffff) * 2.0 - 1.0;
 	};
@@ -539,7 +539,7 @@ void chunk_data::ensure_holes()
 
 void chunk_data::compact_holes()
 {
-	if (has_holes() && std::any_of(hole_mask.begin(), hole_mask.end(), [](std::uint8_t const Value) { return Value != 0; }))
+	if (has_holes() && std::ranges::any_of(hole_mask, [](std::uint8_t const Value) { return Value != 0; }))
 		return;
 	holes = 0;
 	hole_mask.clear();
@@ -851,16 +851,16 @@ bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Err
 					patch.paint = paint.as<bool>();
 					patch.follow = patch.follow || patch.paint;
 				}
-				if (auto const node{entry["feather"]})
-					patch.feather = std::max(0.f, node.as<float>());
-				if (auto const node{entry["noise"]})
-					patch.noise = std::max(0.f, node.as<float>());
-				if (auto const node{entry["noise_scale"]})
-					patch.noise_scale = std::max(0.5f, node.as<float>());
-				if (auto const node{entry["shape"]})
-					patch.shape = node.as<std::string>();
-				if (auto const node{entry["grass"]})
-					patch.grass = std::max(-2, node.as<int>());
+				if (auto const field{entry["feather"]})
+					patch.feather = std::max(0.f, field.as<float>());
+				if (auto const field{entry["noise"]})
+					patch.noise = std::max(0.f, field.as<float>());
+				if (auto const field{entry["noise_scale"]})
+					patch.noise_scale = std::max(0.5f, field.as<float>());
+				if (auto const field{entry["shape"]})
+					patch.shape = field.as<std::string>();
+				if (auto const field{entry["grass"]})
+					patch.grass = std::max(-2, field.as<int>());
 				if (patch.follow && !entry["grid"] && !entry["spacing"])
 					patch.spacing = 2.0;
 				if (auto const spacing{entry["spacing"]})
@@ -1351,10 +1351,10 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 		reader input{data.data(), data.size()};
 		std::uint16_t samples{0};
 		input.get(samples);
-		auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1)};
+		auto const holeCount{static_cast<std::size_t>(samples + 1) * (samples + 1)};
 		chunk->holes = samples;
-		chunk->hole_mask.resize(count);
-		if (samples == 0 || input.left() != count || false == input.get(chunk->hole_mask.data(), count))
+		chunk->hole_mask.resize(holeCount);
+		if (samples == 0 || input.left() != holeCount || false == input.get(chunk->hole_mask.data(), holeCount))
 			return fail("damaged holes");
 	}
 	if (grass != nullptr)
@@ -1367,9 +1367,9 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 		for (auto &kind : chunk->grass_kinds)
 			input.get(kind);
 		chunk->grass = samples;
-		auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1) * chunk->grass_count()};
-		chunk->grass_density.resize(count);
-		if (samples == 0 || input.left() != count || false == input.get(chunk->grass_density.data(), count))
+		auto const grassCount{static_cast<std::size_t>(samples + 1) * (samples + 1) * chunk->grass_count()};
+		chunk->grass_density.resize(grassCount);
+		if (samples == 0 || input.left() != grassCount || false == input.get(chunk->grass_density.data(), grassCount))
 			return fail("damaged grass");
 	}
 	return chunk;
@@ -1619,7 +1619,6 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 	if (false == file.is_open())
 		return false;
 	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ... (tabs between the fields)\n";
-	char number[64];
 	for (auto const &patch : Patches)
 	{
 		if (false == patch.follow)
@@ -1628,8 +1627,7 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 		     << patch.feather << '\t' << patch.noise << '\t' << patch.noise_scale << '\t';
 		for (std::size_t i = 0; i < patch.outline.size(); ++i)
 		{
-			std::snprintf(number, sizeof(number), "%s%.2f %.2f", i > 0 ? " " : "", patch.outline[i].x, patch.outline[i].y);
-			file << number;
+			file << std::format("{}{:.2f} {:.2f}", i > 0 ? " " : "", patch.outline[i].x, patch.outline[i].y);
 		}
 		if (false == patch.shape.empty() || patch.grass != -2)
 			file << '\t' << patch.shape;
@@ -1804,10 +1802,10 @@ void cut_indices(chunk_data const &Chunk, int const Stride, gfx::index_array &In
 				std::fill_n(Indices.begin() + first, 6, Indices[first]);
 			}
 	};
-	skirt(0, [&](int const K) { return cut[K]; });
-	skirt(1, [&](int const K) { return cut[static_cast<std::size_t>(n - 1) * n + K]; });
-	skirt(2, [&](int const K) { return cut[static_cast<std::size_t>(K) * n]; });
-	skirt(3, [&](int const K) { return cut[static_cast<std::size_t>(K) * n + n - 1]; });
+	skirt(0, [&cut](int const K) { return cut[K]; });
+	skirt(1, [&cut, &n](int const K) { return cut[static_cast<std::size_t>(n - 1) * n + K]; });
+	skirt(2, [&cut, &n](int const K) { return cut[static_cast<std::size_t>(K) * n]; });
+	skirt(3, [&cut, &n](int const K) { return cut[static_cast<std::size_t>(K) * n + n - 1]; });
 }
 
 void build_mesh(chunk_data const &Chunk, int const Stride, glm::dvec3 const &Origin, height_source const &Outside, mesh &Out)

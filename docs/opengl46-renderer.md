@@ -550,6 +550,7 @@ are no longer loaded.
 | `gfx.particles.soft` | `1.0` | 0..4: how far in front of the scenery the particles fade out, as a share of the half size of a particle of smoke, and times 0.25 m for rain and snow; 0: cut, as before |
 | `gfx.precipitation.gpu yes/no` | `yes` | rain and snow as particles, see above; `no`: the textured cylinder, as before |
 | `gfx.precipitation.particles` | `65536` | 0..1048576: the particles of the heaviest rain or snow; lighter rain has fewer, down to 15% of it |
+| `gfx.precipitation.flakes yes/no` | `no` | `yes`: a flake of the falling snow is short (at most three times as long as it is wide) and, large enough on the screen, drawn as a clump of six-armed crystals; `no`: as a streak like a drop of rain, as before. OpenGL 4.6 and Vulkan |
 
 ### Models drawn from the GPU
 
