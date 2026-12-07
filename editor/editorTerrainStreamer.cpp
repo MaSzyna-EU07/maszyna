@@ -900,7 +900,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	publish_grass(Camera);
 }
 
-void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
+void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 {
 	if (GfxRenderer == nullptr)
 		return;

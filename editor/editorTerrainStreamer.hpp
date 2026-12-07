@@ -331,7 +331,7 @@ class terrain_streamer
 	// Amount (0..1) of the way at each
 	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, std::function<double(double X, double Z)> const &Amount);
 	// hands the renderer the grass of the chunks near the camera
-	void publish_grass(glm::dvec3 const &Camera);
+	void publish_grass(glm::dvec3 const &Camera) const;
 	// the place in the world of the piece of the terrain around Centre (in the scenery)
 	piece_place piece_at(glm::dvec3 const &Centre) const;
 	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan

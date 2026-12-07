@@ -81,7 +81,7 @@ void gl::frame_stream::create(slot &Slot, GLsizeiptr Size)
 	}
 }
 
-void gl::frame_stream::release(slot &Slot)
+void gl::frame_stream::release(slot &Slot) const
 {
 	if (Slot.fence != nullptr)
 	{
