@@ -506,6 +506,45 @@ TEST_CASE("a package stands for its includes only with the rotation it was made 
 	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, {0.0f, 90.5f, 0.0f}, settings).has_value());
 }
 
+TEST_CASE("a package whose first run is of the surroundings keeps the rotation ahead of its includes") {
+	test::scratch_folder const folder{"world_source_rotation_surroundings"};
+	folder.write("main.scn", "rotate 0 90 0\ninclude map/r.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n");
+	folder.write("map/r.scm", "node 900 0 none model 10 0 10 tree.t3d 3 endmodel\nnode 900 0 R1 model 1 2 3 none 3 endmodel\n");
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	world_source::split_result result;
+	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result, recorded.surroundings).empty());
+	REQUIRE(result.packages.size() == 1);
+	auto &package{result.packages[0]};
+	REQUIRE(package.runs.size() >= 2);
+	CHECK(package.runs[0].surroundings);
+	CHECK(package.runs[0].text.starts_with("rotate 0 90 0\nnode 900 0 none model 10 0 10"));
+	CHECK(package.rotation == std::array{0.0f, 90.0f, 0.0f});
+	world_logic_cache::load_settings const settings;
+	package.stamps = world_logic_cache::stamp_files(package.files);
+	package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
+	REQUIRE(world_source::write(world_source::folder_name(folder.path(), package.file), package).empty());
+
+	// read in place of the include with the rotation ahead of it, the tile first: the same scenery
+	cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+	auto substituted{0};
+	input.substituteIncludes([&substituted, &folder, &settings](std::string const &File, std::string_view const Text) {
+		auto found{world_source::substitute(folder.path(), File, Text, {0.0f, 90.0f, 0.0f}, settings)};
+		substituted += found.has_value() ? 1 : 0;
+		return found;
+	});
+	auto const frompackage{read_scenery(input, nullptr)};
+	CHECK(substituted == 1);
+	CHECK(frompackage.transcript == recorded.transcript);
+}
+
 namespace {
 
 // a package of one file, written next to it and current: what world_source::substitute() is checked against
