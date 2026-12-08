@@ -156,6 +156,13 @@ struct PlacedBlock {
     std::vector<world_cache::chunk> chunks;
 };
 
+// a section's block packed for the file of blocks which hold the shapes of their sections whole (Pack()), with the radius of its area:
+// what the writer keeps of each section until the file is written
+struct PackedBlock {
+    world_cache::packed_tile tile;
+    float radius { 0.f };
+};
+
 // the tile a section's block is kept under: on a curved body the section is that tile of level 14 (EU07_SECTIONTILELEVEL), on the
 // plane its row and column are taken for the coordinates of a tile of that level of the plane, a key only (the sections of the plane
 // are 1000 m, not the tiles of its quadtree). none for a section outside the 16384 rows and columns of the level
@@ -174,6 +181,10 @@ std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::t
 // the materials, and the table of the sections with the radii of their areas, which the sections take before their blocks are read.
 // the blocks are moved into the file as they are given. returns: the empty string on success, the reason of the failure otherwise
 std::string Write( std::ostream &Output, std::vector<PlacedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t Engine, std::uint64_t Source );
+// packs the block of a section for that file. returns: the empty string on success, the reason of the failure otherwise
+std::string Pack( PlacedBlock Block, PackedBlock &Packed );
+// writes that file as Write() above, of the blocks packed ahead (Pack())
+std::string Write( std::ostream &Output, std::vector<PackedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t Engine, std::uint64_t Source );
 
 // the blocks of a file, read one by one as the sections ask for them; any thread
 class Reader {

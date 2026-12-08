@@ -459,6 +459,25 @@ std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::t
 
 std::string Write( std::ostream &Output, std::vector<PlacedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source ) {
 
+    std::vector<PackedBlock> packed;
+    packed.reserve( Blocks.size() );
+    for( auto &block : Blocks ) {
+        if( auto const failure { Pack( std::move( block ), packed.emplace_back() ) }; false == failure.empty() ) { return failure; }
+    }
+    return Write( Output, std::move( packed ), Names, Engine, Source );
+}
+
+std::string Pack( PlacedBlock Block, PackedBlock &Packed ) {
+
+    world_cache::tile_block tile;
+    tile.tile = Block.tile;
+    tile.chunks = std::move( Block.chunks );
+    Packed.radius = Block.radius;
+    return world_cache::pack_tile( tile, world_cache::file_header {}.lod_count, Packed.tile );
+}
+
+std::string Write( std::ostream &Output, std::vector<PackedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source ) {
+
     world_cache::file_contents contents;
     contents.header.body = world_geometry::body::plane();
     contents.header.layer = world_cache::layer_kind::terrain_surface;
@@ -467,16 +486,15 @@ std::string Write( std::ostream &Output, std::vector<PlacedBlock> Blocks, std::v
     contents.header.source_hash = Source;
     contents.names = Names;
     world_cache::package_block sections { sectionsTag, {} };
-    contents.tiles.reserve( Blocks.size() );
+    std::vector<world_cache::packed_tile> tiles;
+    tiles.reserve( Blocks.size() );
     for( auto &block : Blocks ) {
-        appendValue( sections.data, block.tile.raw() );
+        appendValue( sections.data, block.tile.entry.tile.raw() );
         appendValue( sections.data, block.radius );
-        auto &stored { contents.tiles.emplace_back() };
-        stored.tile = block.tile;
-        stored.chunks = std::move( block.chunks );
+        tiles.push_back( std::move( block.tile ) );
     }
     contents.package.push_back( std::move( sections ) );
-    return world_cache::write( Output, contents );
+    return world_cache::write( Output, contents, std::move( tiles ) );
 }
 
 namespace {

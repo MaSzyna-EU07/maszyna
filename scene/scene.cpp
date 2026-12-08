@@ -2164,14 +2164,18 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
             return false;
         }
     }
-    std::vector<shape_blocks::PlacedBlock> blocks;
+    // each block is packed as soon as it's made: the blocks of a large scenery wait for the file only packed
+    std::vector<shape_blocks::PackedBlock> blocks;
     MaterialNames names;
     stored_counts counts;
     for( auto const &[ key, section ] : m_sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( false == holds_shapes( *section ) ) ) { continue; }
-        auto const block { whole_shape_block( *section, names, counts ) };
-        blocks.emplace_back( *tile, section->area().radius, shape_blocks::Encode( block ) );
+        shape_blocks::PlacedBlock placed { *tile, section->area().radius, shape_blocks::Encode( whole_shape_block( *section, names, counts ) ) };
+        if( auto const failure { shape_blocks::Pack( std::move( placed ), blocks.emplace_back() ) }; false == failure.empty() ) {
+            ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, failure ) );
+            return false;
+        }
     }
     auto const sectioncount { blocks.size() };
     auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
