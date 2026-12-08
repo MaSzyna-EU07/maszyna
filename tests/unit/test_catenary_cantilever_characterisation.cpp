@@ -79,7 +79,7 @@ void dumpGantries(catenary::cantilever_catalog const &Catalog, std::string &Text
 }
 
 // the registrations, the mounts and the assemblies are only reached by name: every word of the file is tried as one
-void dumpNamed(catenary::cantilever_catalog const &Catalog, std::set<std::string> const &Names, std::string &Text) {
+void dumpNamed(catenary::cantilever_catalog const &Catalog, std::set<std::string, std::less<>> const &Names, std::string &Text) {
 	for (auto const &name : Names) {
 		auto const *registration{Catalog.registration(name)};
 		if (registration == nullptr) {
@@ -115,7 +115,7 @@ void dumpNamed(catenary::cantilever_catalog const &Catalog, std::set<std::string
 	}
 }
 
-std::string dump(catenary::cantilever_catalog const &Catalog, std::set<std::string> const &Names, std::vector<std::string> const &Errors) {
+std::string dump(catenary::cantilever_catalog const &Catalog, std::set<std::string, std::less<>> const &Names, std::vector<std::string> const &Errors) {
 	auto const &rules{Catalog.rules};
 	auto text{std::format("models {}\nrules stay_gap=[{} {} {}] clamp_margin={} cord_clamp_inset={} umbrella_spread={}\ncounts parts={} schemes={} registrations={}\n", Catalog.models(),
 	                      rules.stay_gap_min, rules.stay_gap, rules.stay_gap_max, rules.clamp_margin, rules.cord_clamp_inset, rules.umbrella_spread, Catalog.part_count(), Catalog.scheme_count(),
@@ -134,7 +134,7 @@ std::string dump(catenary::cantilever_catalog const &Catalog, std::set<std::stri
 // a catalogue fed with pieces of text, as the game feeds it with its two files one after another
 struct Parsed {
 	catenary::cantilever_catalog catalog;
-	std::set<std::string> names;
+	std::set<std::string, std::less<>> names;
 	std::vector<std::string> errors;
 
 	void parse(std::string const &Text, std::string const &Source) {

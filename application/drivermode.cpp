@@ -571,6 +571,8 @@ void driver_mode::update_simulation(double const deltatime)
 {
 	// jak pauza, to nie ma po co tego przeliczać
 	simulation::Time.update(deltatime);
+	// with world.regions: the regions of the logic the vehicles came near load ahead of the step which may take them there
+	simulation::State.update_regions(deltatime);
 
 	// fixed step, simulation time based updates
 	//  m_primaryupdateaccumulator += dt; // unused for the time being
@@ -1231,7 +1233,12 @@ void driver_mode::OnKeyDown(int cKey)
 	case GLFW_KEY_F6:
 	{
 		// przyspieszenie symulacji do testowania scenerii... uwaga na FPS!
-		if (DebugModeFlag)
+		if (DebugModeFlag && Global.ClockLocked)
+		{
+			// the live weather keeps the clock of the system (weather.live.locktime)
+			ui::Transcripts.AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
+		}
+		else if (DebugModeFlag)
 		{
 
 			if (Global.ctrlState)

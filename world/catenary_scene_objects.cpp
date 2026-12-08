@@ -44,7 +44,7 @@ catenary_part_delete( TAnimModel *Model ) {
 // przęsło łańcucha jako zwykły TTraction, wczytany z treści wpisu node traction. Bez warstwy scenerii: zapis scenerii
 // w edytorze go nie przepisuje, przęsła łańcucha zapisują się w pliku sieci jako jeden wpis
 TTraction *
-catenary_span_create( std::string const &Name, double const RangeMax, double const RangeMin, std::string const &Body, bool const Link ) {
+catenary_span_create( std::string_view const Name, double const RangeMax, double const RangeMin, std::string const &Body, bool const Link ) {
 
     scene::node_data nodedata;
     nodedata.name = Name;
@@ -52,10 +52,11 @@ catenary_span_create( std::string const &Name, double const RangeMax, double con
     nodedata.range_max = RangeMax;
     nodedata.range_min = RangeMin;
     cParser parser( Body );
-    auto *span { new TTraction( nodedata ) };
+    auto owned { std::make_unique<TTraction>( nodedata ) };
+    auto *span { owned.get() };
     span->Load( &parser, glm::dvec3() );
     span->m_catenary = true;
-    if( false == simulation::Traction.insert( span ) ) {
+    if( false == simulation::Traction.insert( owned.release() ) ) {
         ErrorLog( "Bad scenario: duplicate traction piece name \"" + span->name() + "\" made by a catenary chain" );
     }
     simulation::Region->insert_and_register( span );
@@ -73,7 +74,7 @@ catenary_span_create( std::string const &Name, double const RangeMax, double con
             neighbours.push_back( matching );
         }
     }
-    if( auto &section { simulation::Region->section( span->location() ) }; section.m_geometrycreated ) {
+    if( auto const &section { simulation::Region->section( span->location() ) }; section.m_geometrycreated ) {
         span->create_geometry( section.m_geometrybank );
     }
     // sąsiedzi mają teraz z tej strony przęsło (np. wspólną linkę Y): ich linie i bryły od nowa
@@ -87,12 +88,11 @@ catenary_span_delete( TTraction *Span ) {
     if( Span == nullptr ) { return; }
     // sąsiednie przęsła tracą połączenie z tym, a z nim np. wspólną linkę Y: ich linie i bryły od nowa
     std::vector<TTraction *> neighbours;
-    for( int end = 0; end < 2; ++end ) {
-        auto *neighbour { Span->hvNext[ end ] };
+    for( auto *neighbour : Span->hvNext ) {
         if( neighbour == nullptr ) { continue; }
-        for( int other = 0; other < 2; ++other ) {
-            if( neighbour->hvNext[ other ] == Span ) {
-                neighbour->hvNext[ other ] = nullptr;
+        for( auto *&next : neighbour->hvNext ) {
+            if( next == Span ) {
+                next = nullptr;
                 neighbour->iLast = 1;
             }
         }

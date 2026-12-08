@@ -284,11 +284,57 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 	// the shunt mode of the SM42 switches its vigilance device (CA) off, on the vehicles with AwareOffInShuntMode=Yes (eu07/maszyna#457)
 	SecuritySystem.set_shunt_mode(ShuntMode);
 	SecuritySystem.update(dt, Vel, isPower, CabActive);
+	AtpInputs inputs;
+	inputs.velocity = Vel;
+	inputs.powered = isPower;
+	inputs.cab = CabActive;
+	inputs.moved = travelSpeed * dt * CabActive;
+	inputs.brakePipe = brakePipe.Pressure();
+	inputs.personDriving = atpPersonDriving;
+	atp.Update(inputs, dt);
+	followAtpOrders();
 
 	if (!lowVoltage.IsBatteryOn() || !radio || !radioFuse)
 	{ // wyłączenie baterii deaktywuje sprzęt
 		RadiostopSwitch(false);
 	}
+}
+
+// the orders of the track conditions the train interface carries out: the pantographs lowered over a powerless section and raised
+// again. a neutral section is the driver's: the DMI tells it, the driver opens the main circuit breaker
+void physics::Vehicle::followAtpOrders()
+{
+	auto const &demand{atp.Demand()};
+	if (demand.lowerPantographs != atpOrders.pantographsDown)
+	{
+		atpOrders.pantographsDown = demand.lowerPantographs;
+		DropAllPantographs(demand.lowerPantographs);
+	}
+}
+
+bool physics::Vehicle::AtpRadio(EtcsMessage const &Message)
+{
+	return atp.EtcsRadio(Message);
+}
+
+void physics::Vehicle::AtpDmi(EtcsRequest const Request, int const Value)
+{
+	atp.EtcsRequest(Request, Value);
+}
+
+void physics::Vehicle::AtpPersonDriving(bool const Person)
+{
+	atpPersonDriving = Person;
+}
+
+// a point of the train protection run over: the unit of its system takes it, an SHP resonator sets off the cab signal
+bool physics::Vehicle::AtpRead(AtpTelegram const &Telegram)
+{
+	if (false == atp.Read(Telegram))
+		return false;
+	if (atp.TakeCabSignal())
+		SecuritySystem.set_cabsignal();
+	return true;
 }
 
 // *************************************************************************************************

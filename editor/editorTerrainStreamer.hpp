@@ -302,6 +302,8 @@ class terrain_streamer
 	void start_workers();
 	void stop_workers();
 	void worker();
+	// the pack file of a job opened by a worker, when it is there
+	void readPack(job const &Task, result &Done);
 	void submit(job Job);
 	void process(result &Result);
 	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
@@ -327,11 +329,13 @@ class terrain_streamer
 	bool cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Cut, bool Load, std::function<bool(double X, double Z)> const &Inside,
 	              std::uint8_t Mark = 255);
 	static std::uint8_t constexpr kFieldHole{254};
+	// the hole samples of a chunk cut or closed as cut_area() does it; true when it changed
+	bool cutChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, bool Cut, std::function<bool(double X, double Z)> const &Inside, std::uint8_t Mark);
 	// grows the kind Kind of the grass palette (or takes all grass away, Erase) over the grass samples within the rectangle,
 	// Amount (0..1) of the way at each
 	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, std::function<double(double X, double Z)> const &Amount);
 	// hands the renderer the grass of the chunks near the camera
-	void publish_grass(glm::dvec3 const &Camera);
+	void publish_grass(glm::dvec3 const &Camera) const;
 	// the place in the world of the piece of the terrain around Centre (in the scenery)
 	piece_place piece_at(glm::dvec3 const &Centre) const;
 	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan

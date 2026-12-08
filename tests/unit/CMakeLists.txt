@@ -33,9 +33,14 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	# the answer of the live weather read into a report
+	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
+	# and the layout of the islands of the light and the dark palettes
+	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
@@ -43,10 +48,17 @@ add_executable(${UNIT_TESTS_NAME}
 	"${DEPS_DIR}/zstd/zstd.c"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the map the haze of the snow the vehicles throw up is drawn from
+	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
+	# the snow lying, as the weather lays it, drifts and melts it
+	"${CMAKE_SOURCE_DIR}/environment/snowcover.cpp"
+	# and the weather made of the climate of a place
+	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"

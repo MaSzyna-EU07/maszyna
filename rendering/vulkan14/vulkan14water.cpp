@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -58,7 +59,7 @@ bool windscreen_water::init(VkDevice const Device, pipeline_library &Pipelines, 
 	m_raincellsfull = m_raincells->create(Memory, static_cast<VkDeviceSize>(gl::RAIN_CELLS_COUNT * 16), storage_usage, memory_kind::device, "rain cells");
 	if (false == m_raincellsfull)
 	{
-		ErrorLog("rain cells: no storage of " + std::to_string(gl::RAIN_CELLS_COUNT * 16 / (1024 * 1024)) + " MiB, the glasses with rain stay dry");
+		ErrorLog(std::format("rain cells: no storage of {} MiB, the glasses with rain stay dry", gl::RAIN_CELLS_COUNT * 16 / (1024 * 1024)));
 		m_raincells = std::make_shared<buffer>();
 		if (false == m_raincells->create(Memory, 65536, storage_usage, memory_kind::device, "rain cells"))
 		{
@@ -71,7 +72,7 @@ bool windscreen_water::init(VkDevice const Device, pipeline_library &Pipelines, 
 	if (false == m_full)
 	{
 		// the pass sets need a buffer to hold: a small one, which no glass reads (none gets a slot)
-		ErrorLog("windscreen water: no storage of " + std::to_string(gl::WATER_STORAGE_SIZE / (1024 * 1024)) + " MiB, the windscreens make their water up");
+		ErrorLog(std::format("windscreen water: no storage of {} MiB, the windscreens make their water up", gl::WATER_STORAGE_SIZE / (1024 * 1024)));
 		m_storage = std::make_shared<buffer>();
 		if (false == m_storage->create(Memory, 65536, storage_usage, memory_kind::device, "windscreen water"))
 		{
@@ -207,7 +208,7 @@ void windscreen_water::gpu_setup(std::size_t const Slot, std::vector<glm::vec4> 
 	copy.pRegions = &region;
 	commands->copy_buffer2(&copy);
 	compute_barrier(commands);
-	m_deletions->push(m_uploads->current_value(), [staging]() {});
+	m_deletions->push(m_uploads->current_value(), [staging]() { /* destroyed with the capture once the frames in flight are done */ });
 }
 
 void windscreen_water::update_rain_cells(float const Time, float const Rain)

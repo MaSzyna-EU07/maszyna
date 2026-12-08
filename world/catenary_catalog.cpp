@@ -13,9 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 namespace catenary {
 
@@ -41,11 +42,11 @@ bool structure_catalog::load( std::string const &Filename, std::vector<std::stri
 
 namespace {
 
-std::string trimmed( std::string const &Text ) {
+std::string trimmed( std::string_view Text ) {
     auto const first { Text.find_first_not_of( " \t" ) };
     if( first == std::string::npos ) { return {}; }
     auto const last { Text.find_last_not_of( " \t" ) };
-    return Text.substr( first, last - first + 1 );
+    return std::string( Text.substr( first, last - first + 1 ) );
 }
 
 // karty: "1110-1119" (zakres) albo "0111"
@@ -63,7 +64,7 @@ bool cards_of( std::string const &Word, std::vector<int> &Cards ) {
 }
 
 // odsuw rodziny: do słupa, od słupa albo według numeru karty
-int towardOf( std::string const &value ) {
+int towardOf( std::string_view value ) {
     if( value == "yes" ) { return 1; }
     if( value == "no" ) { return 0; }
     return 2;
@@ -117,10 +118,10 @@ public:
 
 private:
     void report( std::string const &Reason ) const {
-        errors.push_back( "Catenary: file \"" + source + "\" line " + std::to_string( number + 1 ) + ": " + Reason );
+        errors.push_back( std::format( "Catenary: file \"{}\" line {}: {}", source, number + 1, Reason ) );
     }
 
-    void readText( std::string const &line ) {
+    void readText( std::string_view line ) {
         auto const body { trimmed( line.substr( 4 ) ) };
         if( text == nullptr ) { report( "\"text\" before any entry" ); return; }
         *text += ( text->empty() ? "" : " " ) + body;
@@ -138,7 +139,7 @@ private:
         lastgroup = nullptr;
     }
 
-    void readGroup( std::vector<std::string> const &words, std::string const &title ) {
+    void readGroup( std::vector<std::string> const &words, std::string_view title ) {
         auto const &id { words[ 1 ] };
         if( words.size() < 3 ) { report( "group \"" + id + "\" needs its category" ); return; }
         catalog_group group;
@@ -149,7 +150,7 @@ private:
             if( words[ k ] == "execution" ) { group.execution_user = ( words[ k + 1 ] != "reach" ); }
             else { report( "group \"" + id + "\": unknown keyword \"" + words[ k ] + "\"" ); }
         }
-        if( std::none_of( entries.categories.begin(), entries.categories.end(), [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
+        if( std::ranges::none_of( entries.categories, [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
             report( "group \"" + id + "\" is in category \"" + group.category + "\" which isn't defined before it" );
         }
         entries.groups.push_back( group );
@@ -157,7 +158,7 @@ private:
         text = &lastgroup->text;
     }
 
-    void readFamily( std::vector<std::string> const &words, std::string const &title ) {
+    void readFamily( std::vector<std::string> const &words, std::string_view title ) {
         auto const &id { words[ 1 ] };
         if( words.size() < 3 ) { report( "family \"" + id + "\" needs its group" ); return; }
         catalog_family family;
@@ -198,7 +199,7 @@ private:
         return good;
     }
 
-    void readPolegroup( std::vector<std::string> const &words, std::string const &title ) {
+    void readPolegroup( std::vector<std::string> const &words, std::string_view title ) {
         auto const &id { words[ 1 ] };
         catalog_polegroup polegroup;
         polegroup.id = id;
@@ -232,26 +233,26 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
     for( std::size_t number = 0; number < Lines.size(); ++number ) { reader.read( Lines[ number ], number ); }
 }
 
-catalog_group const *structure_catalog::group( std::string const &Id ) const {
+catalog_group const *structure_catalog::group( std::string_view Id ) const {
     for( auto const &group : m_groups ) { if( group.id == Id ) { return &group; } }
     return nullptr;
 }
 
-catalog_family const *structure_catalog::family( std::string const &Id ) const {
+catalog_family const *structure_catalog::family( std::string_view Id ) const {
     for( auto const &family : m_families ) { if( family.id == Id ) { return &family; } }
     return nullptr;
 }
 
 catalog_family const *structure_catalog::family_of( int const Card ) const {
     for( auto const &family : m_families ) {
-        if( std::find( family.cards.begin(), family.cards.end(), Card ) != family.cards.end() ) { return &family; }
+        if( std::ranges::find( family.cards, Card ) != family.cards.end() ) { return &family; }
     }
     return nullptr;
 }
 
 catalog_polegroup const *structure_catalog::polegroup_of( std::string const &Pole ) const {
     for( auto const &polegroup : m_polegroups ) {
-        if( std::find( polegroup.poles.begin(), polegroup.poles.end(), Pole ) != polegroup.poles.end() ) { return &polegroup; }
+        if( std::ranges::find( polegroup.poles, Pole ) != polegroup.poles.end() ) { return &polegroup; }
     }
     return nullptr;
 }
@@ -280,14 +281,14 @@ struct PickRequest {
 // schemat karty Card z pasmem A obejmującym odległość: w wybranym wykonaniu, a gdy takiego nie ma - w innym
 bool pickScheme( int const card, catalog_family const &Candidate, PickRequest const &Request, catalog_pick &Pick ) {
     cantilever_scheme const *other { nullptr };
-    for( auto const &entry : Request.cantilevers.schemes() ) {
-        if( entry.first.first != card || false == inBand( entry.second, Request.reach ) ) { continue; }
-        if( false == Request.executionUser || entry.second.execution == Request.execution ) {
+    for( auto const &[ cardExecution, scheme ] : Request.cantilevers.schemes() ) {
+        if( cardExecution.first != card || false == inBand( scheme, Request.reach ) ) { continue; }
+        if( false == Request.executionUser || scheme.execution == Request.execution ) {
             Pick.family = &Candidate;
-            Pick.scheme = &entry.second;
+            Pick.scheme = &scheme;
             return true;
         }
-        if( other == nullptr ) { other = &entry.second; }
+        if( other == nullptr ) { other = &scheme; }
     }
     if( other != nullptr ) {
         Pick.family = &Candidate;
@@ -310,9 +311,12 @@ bool pickWithin( catalog_family const &Candidate, PickRequest const &Request, ca
 
 // dlaczego żadna karta grupy nie pasuje
 std::string noCardProblem( PickRequest const &Request ) {
-    char text[ 32 ];
-    std::snprintf( text, sizeof( text ), "%.2f", Request.reach );
-    return std::string( "no card of the group covers A = " ) + text + " m" + ( Request.family.empty() ? std::string( Request.curve ? " on a curve" : " on a straight" ) + ( Request.toward ? ", wires towards the pole" : ", wires away from the pole" ) : std::string() );
+    auto problem { std::format( "no card of the group covers A = {:.2f} m", Request.reach ) };
+    if( Request.family.empty() ) {
+        problem += Request.curve ? " on a curve" : " on a straight";
+        problem += Request.toward ? ", wires towards the pole" : ", wires away from the pole";
+    }
+    return problem;
 }
 
 } // namespace

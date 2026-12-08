@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iomanip>
 #include <locale>
 #include <sstream>
+#include <string_view>
 
 namespace scene::scenery_text
 {
@@ -97,7 +98,7 @@ struct TokenScanner
 	std::string word(std::size_t const begin, std::size_t const end) const
 	{
 		auto result{text.substr(begin, end - begin)};
-		std::transform(result.begin(), result.end(), result.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+		std::ranges::transform(result, result.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		return result;
 	}
 };
@@ -132,7 +133,7 @@ std::vector<text_token> tokenize(std::string const &Text)
 		}
 		auto const begin{idx};
 		idx = tokenEnd(Text, idx);
-		tokens.push_back({begin, idx, ToLower(Text.substr(begin, idx - begin))});
+		tokens.emplace_back(begin, idx, ToLower(Text.substr(begin, idx - begin)));
 	}
 	return tokens;
 }
@@ -176,7 +177,7 @@ bool patch_model(std::string &Text, model_placement const &Placement, std::strin
 		return false;
 	}
 	std::vector<text_change> changes;
-	auto const replace = [&](std::size_t const Index, std::string const &Value) { changes.push_back({tokens[Index].begin, tokens[Index].end, Value}); };
+	auto const replace = [&](std::size_t const Index, std::string const &Value) { changes.emplace_back(tokens[Index].begin, tokens[Index].end, Value); };
 	// optional blocks of three values, located past the texture
 	auto const last{tokens.size() - 1};
 	auto const find_block = [&](char const *Keyword) {
@@ -232,7 +233,7 @@ bool patch_model(std::string &Text, model_placement const &Placement, std::strin
 			if (unit)
 			{
 				// drop the block along with the whitespace separating it from the next token
-				changes.push_back({tokens[block].begin, tokens[block + 4].begin, ""});
+				changes.emplace_back(tokens[block].begin, tokens[block + 4].begin, "");
 			}
 			else
 			{
@@ -248,7 +249,7 @@ bool patch_model(std::string &Text, model_placement const &Placement, std::strin
 	}
 	if (false == additions.empty())
 	{
-		changes.push_back({tokens[last].begin, tokens[last].begin, additions});
+		changes.emplace_back(tokens[last].begin, tokens[last].begin, additions);
 	}
 	apply(Text, changes);
 	return true;
@@ -267,7 +268,7 @@ bool patch_memcell(std::string &Text, std::optional<glm::dvec3> const &Location,
 	if (Location)
 		changes.insert(changes.end(), {{tokens[5].begin, tokens[5].end, number(Location->x)}, {tokens[6].begin, tokens[6].end, number(Location->y)}, {tokens[7].begin, tokens[7].end, number(Location->z)}});
 	if (auto const &track{tokens[tokens.size() - 2]}; false == Track.empty() && track.text != Track)
-		changes.push_back({track.begin, track.end, Track});
+		changes.emplace_back(track.begin, track.end, Track);
 	apply(Text, changes);
 	return true;
 }
@@ -295,7 +296,7 @@ std::string detect_eol(std::string const &Text, std::string const &Fallback)
 	return (linebreak > 0 && Text[linebreak - 1] == '\r') ? "\r\n" : "\n";
 }
 
-void ensure_newline(std::string &Text, std::string const &Eol)
+void ensure_newline(std::string &Text, std::string_view const Eol)
 {
 	if (false == Text.empty() && Text.back() != '\n')
 	{
@@ -316,8 +317,12 @@ std::vector<source_span> node_definitions(std::string const &Text, std::set<std:
 		auto const start{begin};
 		// range max, range min, name, type
 		auto complete{true};
-		for (int k = 0; k < 4 && complete; ++k)
+		int k{0};
+		while (k < 4 && complete)
+		{
 			complete = scanner.next(begin, end);
+			++k;
+		}
 		if (false == complete)
 			break;
 		auto const kind{scanner.word(begin, end)};

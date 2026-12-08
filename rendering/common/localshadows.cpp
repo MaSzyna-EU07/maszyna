@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/localshadows.h"
 
+#include <format>
+
 #include "rendering/openglcamera.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -321,8 +323,7 @@ void local_shadows::allocate(int const Count, int const Size)
 	}
 	m_size = Size;
 	m_cabslots.assign(static_cast<std::size_t>(Count), cab_slot{});
-	WriteLog("cab light shadow maps: " + std::to_string(Count) + " x " + std::to_string(Size) + " x " + std::to_string(Size) + " cube (" +
-	         std::to_string(Count * 6 * Size / 1024 * Size * 4 / 1024) + " MB)");
+	WriteLog(std::format("cab light shadow maps: {} x {} x {} cube ({} MB)", Count, Size, Size, Count * 6 * Size / 1024 * Size * 4 / 1024));
 }
 
 void local_shadows::release()
@@ -349,8 +350,7 @@ void local_shadows::allocate_lamps(int const Count, int const Size)
 	}
 	m_lampssize = Size;
 	m_slots.assign(static_cast<std::size_t>(Count), lamp_slot{});
-	WriteLog("scenery lamp shadow maps: " + std::to_string(Count) + " x " + std::to_string(Size) + " x " + std::to_string(Size) + " cube (" +
-	         std::to_string(2 * Count * 6 * Size / 1024 * Size * 4 / 1024) + " MB)");
+	WriteLog(std::format("scenery lamp shadow maps: {} x {} x {} cube ({} MB)", Count, Size, Size, 2 * Count * 6 * Size / 1024 * Size * 4 / 1024));
 }
 
 void local_shadows::release_lamps()
@@ -375,8 +375,7 @@ void local_shadows::allocate_headlights(int const Count, int const Size)
 	}
 	m_headlightssize = Size;
 	m_headlightslots.assign(static_cast<std::size_t>(Count), headlight_slot{});
-	WriteLog("headlight shadow maps: " + std::to_string(Count) + " x " + std::to_string(Size) + " x " + std::to_string(Size) + " (" +
-	         std::to_string(Count * Size / 1024 * Size * 4 / 1024) + " MB)");
+	WriteLog(std::format("headlight shadow maps: {} x {} x {} ({} MB)", Count, Size, Size, Count * Size / 1024 * Size * 4 / 1024));
 }
 
 void local_shadows::release_headlights()
@@ -689,7 +688,7 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 	{
 		m_headlightcandidates.clear();
 		auto const &camera{Camera.position()};
-		auto const range{static_cast<double>(Global.gfx_lights_shadows_headlights_range)};
+		auto const reach{static_cast<double>(Global.gfx_lights_shadows_headlights_range)};
 		for (auto const &light : Lights.data)
 		{
 			if (light.intensity == 0.f)
@@ -700,9 +699,9 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 				continue;
 			// the part of the beam the shadows are cast in: from the end of the vehicle to the reach ahead of it
 			auto const &dimensions{light.owner->Dimensions()};
-			auto const radius{range * 0.5 + std::max(dimensions.W, dimensions.H) + 2.0};
-			auto const centre{light.position + glm::dvec3{light.direction} * (range * 0.5 + 2.0)};
-			if (glm::length(centre - camera) - radius > range)
+			auto const radius{reach * 0.5 + std::max(dimensions.W, dimensions.H) + 2.0};
+			auto const centre{light.position + glm::dvec3{light.direction} * (reach * 0.5 + 2.0)};
+			if (glm::length(centre - camera) - radius > reach)
 				continue;
 			if (false == Camera.visible(scene::bounding_area{centre, static_cast<float>(radius)}))
 				continue;
@@ -868,8 +867,7 @@ std::string local_shadows::info() const
 	std::string text;
 	if (m_size != 0)
 	{
-		text += "\ncab light shadows: " + std::to_string(m_cabwanted.size()) + " of " + std::to_string(m_cabslots.size()) + " " + std::to_string(m_size) + " cubes, " +
-		        std::to_string(m_drawcalls) + " drawcalls, cpu " + to_string(m_cputime, 2) + " ms";
+		text += std::format("\ncab light shadows: {} of {} {} cubes, {} drawcalls, cpu {} ms", m_cabwanted.size(), m_cabslots.size(), m_size, m_drawcalls, to_string(m_cputime, 2));
 	}
 	if (false == m_slots.empty())
 	{
@@ -880,9 +878,8 @@ std::string local_shadows::info() const
 			ready += (m_slots[idx].scenery ? 1 : 0);
 			withvehicles += (m_slots[idx].vehicles ? 1 : 0);
 		}
-		text += "\nscenery lamp shadows: " + std::to_string(m_wanted.size()) + " of " + std::to_string(m_slots.size()) + " slots (" + std::to_string(ready) + " ready, " +
-		        std::to_string(withvehicles) + " with vehicles), drawn " + std::to_string(m_lampsscenery) + " scenery + " + std::to_string(m_lampsvehicles) + " vehicles, " +
-		        std::to_string(m_lampsdrawcalls) + " drawcalls, cpu " + to_string(m_lampscputime, 2) + " ms";
+		text += std::format("\nscenery lamp shadows: {} of {} slots ({} ready, {} with vehicles), drawn {} scenery + {} vehicles, {} drawcalls, cpu {} ms", m_wanted.size(), m_slots.size(), ready,
+		                    withvehicles, m_lampsscenery, m_lampsvehicles, m_lampsdrawcalls, to_string(m_lampscputime, 2));
 	}
 	if (false == m_headlightslots.empty())
 	{
@@ -891,17 +888,16 @@ std::string local_shadows::info() const
 		{
 			ready += (m_headlightslots[idx].drawn ? 1 : 0);
 		}
-		text += "\nheadlight shadows: " + std::to_string(m_headlightswanted.size()) + " of " + std::to_string(m_headlightslots.size()) + " slots (" + std::to_string(ready) + " ready), " +
-		        std::to_string(m_headlightssize) + " map, drawn " + std::to_string(m_headlightsdrawn) + " times, " + std::to_string(m_headlightsdrawcalls) + " drawcalls, cpu " +
-		        to_string(m_headlightscputime, 2) + " ms";
+		text += std::format("\nheadlight shadows: {} of {} slots ({} ready), {} map, drawn {} times, {} drawcalls, cpu {} ms", m_headlightswanted.size(), m_headlightslots.size(), ready,
+		                    m_headlightssize, m_headlightsdrawn, m_headlightsdrawcalls, to_string(m_headlightscputime, 2));
 	}
 	return text;
 }
 
 void local_shadows::draw_debug_ui() const
 {
-	char const *levels[]{"no", "low (512, every 4th frame)", "medium (1024, every 2nd frame)", "high (1024, every frame, softer)"};
-	ImGui::Combo("lamp shadows (gfx.lights.shadows)", &Global.gfx_lights_shadows, levels, IM_ARRAYSIZE(levels));
+	std::array const levels{"no", "low (512, every 4th frame)", "medium (1024, every 2nd frame)", "high (1024, every frame, softer)"};
+	ImGui::Combo("lamp shadows (gfx.lights.shadows)", &Global.gfx_lights_shadows, levels.data(), static_cast<int>(levels.size()));
 	ImGui::SliderInt("cab lights with shadows (gfx.lights.shadows.cab)", &Global.gfx_lights_shadows_cab, 0, cab_slots_max);
 	if (m_size != 0)
 	{

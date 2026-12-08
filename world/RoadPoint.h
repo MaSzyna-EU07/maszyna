@@ -179,10 +179,15 @@ class roadpoint_node : public scene::basic_node
 	float radius_() const override;
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;
+	// a property of the point read in import_from(), false where the Token is none it has
+	bool importProperty(std::string const &Token, cParser &Input, int &Copies, bool &Counted);
+	// a vehicle of the point read in import_from(), from its node on; true where the point ends within it
+	bool importVehicle(cParser &Input, std::string const &Type, std::string const &Label);
 	void export_as_text_(std::ostream &Output) const override;
 	void bind_crossing();
 	void bind_memcell();
 	void update_crossing(double const Deltatime);
+	void scanRails();
 	void update_spawn(double const Deltatime);
 	void update_despawn();
 	void close(bool const Closed);
