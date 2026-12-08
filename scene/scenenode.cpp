@@ -558,6 +558,14 @@ shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
     std::vector<world_vertex>().swap( m_data.vertices ); // hipster shrink_to_fit
 }
 
+shape_node &
+shape_node::Restore( std::string Name, shapenode_data Data ) {
+
+    m_name = std::move( Name );
+    m_data = std::move( Data );
+    return *this;
+}
+
 bool
 shape_node::MakeCompactMesh( gfx::CompactMesh &Mesh ) const {
 

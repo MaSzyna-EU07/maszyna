@@ -91,6 +91,9 @@ struct scratch_data {
         bool terrain{ false }; // static geometry comes from binary terrain, its text definitions are skipped
 		bool terrain_included{false}; // binary terrain comes from the files named by terrain directives instead of the default one
         bool terrain_default{ false }; // the scenario has usable binary terrain file of its own
+        // world.terrain: the shapes go to the cache of the shapes as they're read while the tape is recorded, and come from it while
+        // the tape is replayed; never from binary terrain
+        bool terrain_blocks{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
@@ -524,8 +527,17 @@ public:
     struct ShapeBlockSource {
         std::shared_ptr<shape_blocks::Reader> reader;
         world_geometry::tile_id tile;
+        // the block holds the shapes of the section whole, which the scenery didn't load (world.terrain)
+        bool whole { false };
     };
     std::optional<ShapeBlockSource> shapeBlock;
+    // world.terrain: makes the shapes of the section, with their geometry, of the block which holds them whole, ahead of the shapes
+    // the section has. a block that can't be read leaves the section without them, and its file goes with the region
+    void
+        RestoreShapes( ShapeBlockSource const &Source );
+    // lets go of the shapes of the section, kept in the cache of the shapes (world.terrain); the areas they stretched stay
+    void
+        ReleaseShapes();
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
@@ -723,6 +735,14 @@ public:
     // scenery was loaded with
     void
         AttachShapeBlocks( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+    // world.terrain: writes the shapes of all the sections, with what places them, into the cache of the shapes of the scenario, and
+    // lets go of them. returns: whether it was written; when not, the sections keep their shapes and make them as always
+    bool
+        StoreShapes( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+    // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
+    // and get their shapes from their blocks when their geometry is made
+    void
+        AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &Reader );
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
         defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );

@@ -3,7 +3,10 @@
 #include "scratch.h"
 
 #include "scene/shapeblocks.h"
+#include "world/worldlogiccache.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -196,4 +199,188 @@ TEST_CASE("shape blocks: a section is kept under the tile of its row and column,
 	CHECK(scene::shape_blocks::SectionTile(2, 100, 200).has_value());
 	CHECK_FALSE(scene::shape_blocks::SectionTile(6, -1, 0).has_value());
 	CHECK_FALSE(scene::shape_blocks::SectionTile(6, 0, 16384).has_value());
+}
+
+// world.terrain: the blocks hold the shapes of their sections whole, the terrain files among them, so that a section is made of its
+// block without the scenery: the triangles, what places each shape in the section, the cells and the radii of the areas
+namespace {
+
+// the triangles of a patch of terrain as the text gives them, each corner apart, with a tangent
+gfx::vertex_array terrainPatch(int const Size) {
+	gfx::vertex_array vertices;
+	auto const corner = [&vertices](int const X, int const Z) {
+		auto const height{0.25f * static_cast<float>((X * 7 + Z * 3) % 5)};
+		auto &vertex{vertices.emplace_back(glm::vec3{4.f * static_cast<float>(X), height, 4.f * static_cast<float>(Z)}, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{0.3f * static_cast<float>(X), 0.3f * static_cast<float>(Z)})};
+		vertex.tangent = glm::vec4{1.f, 0.f, 0.f, 1.f};
+	};
+	for (int z = 0; z < Size; ++z) {
+		for (int x = 0; x < Size; ++x) {
+			corner(x, z);
+			corner(x + 1, z);
+			corner(x + 1, z + 1);
+			corner(x, z);
+			corner(x + 1, z + 1);
+			corner(x, z + 1);
+		}
+	}
+	return vertices;
+}
+
+scene::shape_blocks::ShapeNode node(std::uint32_t const Cell, float const Shift) {
+	auto const own{Cell == scene::shape_blocks::ShapeNode::sectionLevel};
+	scene::shape_blocks::ShapeNode result;
+	result.cell = Cell;
+	result.name = own ? "" : "pole";
+	result.center = glm::dvec3{250'123.25 + Shift, 301.5, -1'000'250.125};
+	result.radius = 412.5f + Shift;
+	result.rangeMinSquared = 0.0;
+	result.rangeMaxSquared = own ? std::numeric_limits<double>::max() : 1.0e6;
+	result.visible = own;
+	result.diffuse = glm::vec4{0.8f, 0.7f, 0.6f, 1.f};
+	result.ambient = glm::vec4{0.2f, 0.25f, 0.3f, 1.f};
+	result.specular = glm::vec4{0.f, 0.f, 0.f, 1.f};
+	result.origin = glm::dvec3{250'000.0, 0.0, -1'000'000.0};
+	return result;
+}
+
+// a section held whole: a patch of ground of its own, a translucent patch in cell 5, and a shape in cell 2 which wasn't made compact
+scene::shape_blocks::SectionBlock wholeSection() {
+	scene::shape_blocks::SectionBlock block;
+	auto const ground{terrainPatch(6)};
+	block.Add({0, static_cast<std::uint32_t>(ground.size()), false}, welded(ground, {}));
+	block.nodes.push_back(node(scene::shape_blocks::ShapeNode::sectionLevel, 0.f));
+	auto const water{terrainPatch(2)};
+	gfx::CompactMesh watermesh;
+	REQUIRE(gfx::MakeCompactMesh(water, {}, true, watermesh));
+	block.Add({1, static_cast<std::uint32_t>(water.size()), true}, watermesh);
+	block.nodes.push_back(node(5, 1.f));
+	block.Add({0, 5, false}, gfx::CompactMesh{});
+	block.nodes.push_back(node(2, 2.f));
+	block.cells = {{2, 180.5f}, {5, 251.f}};
+	return block;
+}
+
+} // namespace
+
+TEST_CASE("shape blocks: the terrain triangles of a section held whole read back as the same triangles, with what places them") {
+	auto const block{wholeSection()};
+	test::scratch_folder folder{"shape_blocks_whole"};
+	auto const path{folder.path() + "l107.shapes.eu07"};
+	auto const tile{*scene::shape_blocks::SectionTile(6, 1250, 250)};
+	auto const other{*scene::shape_blocks::SectionTile(6, 1251, 250)};
+	{
+		std::vector<scene::shape_blocks::PlacedBlock> blocks;
+		blocks.emplace_back(tile, 790.25f, scene::shape_blocks::Encode(block));
+		blocks.emplace_back(other, 707.f, scene::shape_blocks::Encode(wholeSection()));
+		std::ofstream output{path, std::ios::binary};
+		REQUIRE(scene::shape_blocks::Write(output, std::move(blocks), {"grass", "water@"}, engine, source).empty());
+	}
+	scene::shape_blocks::Reader reader;
+	REQUIRE(reader.Open(path, engine, source).empty());
+	CHECK(reader.FileName() == path);
+	// the sections and their radii, known before any block is read
+	REQUIRE(reader.Sections().size() == 2);
+	CHECK(std::ranges::count(reader.Sections(), std::pair{tile, 790.25f}) == 1);
+	CHECK(std::ranges::count(reader.Sections(), std::pair{other, 707.f}) == 1);
+	scene::shape_blocks::SectionBlock read;
+	std::string reason;
+	REQUIRE(reader.Read(tile, read, reason));
+	CHECK(read.shapes == block.shapes);
+	CHECK(read.nodes == block.nodes);
+	CHECK(read.cells == block.cells);
+	CHECK(reader.Name(read.shapes[1].material) == "water@");
+	// every triangle of the text comes back from the welded mesh with its corners bit for bit, the opaque ones in the order the
+	// vertex cache of the gpu takes best
+	auto const ground{terrainPatch(6)};
+	auto const mesh{read.Mesh(0)};
+	REQUIRE(mesh.indices.size() == ground.size());
+	CHECK(mesh.positions.size() < ground.size() / 3);
+	using corners = std::array<float, 15>;
+	auto const triangle = [](auto const &Corner) {
+		corners result{};
+		for (std::size_t index = 0; index < 3; ++index) {
+			auto const [position, texture]{Corner(index)};
+			result[index * 5 + 0] = position.x;
+			result[index * 5 + 1] = position.y;
+			result[index * 5 + 2] = position.z;
+			result[index * 5 + 3] = texture.x;
+			result[index * 5 + 4] = texture.y;
+		}
+		return result;
+	};
+	std::vector<corners> written;
+	std::vector<corners> back;
+	for (std::size_t first = 0; first < ground.size(); first += 3) {
+		written.push_back(triangle([&ground, first](std::size_t const Index) { return std::pair{ground[first + Index].position, ground[first + Index].texture}; }));
+		back.push_back(triangle([&mesh, first](std::size_t const Index) {
+			auto const vertex{mesh.indices[first + Index]};
+			return std::pair{mesh.positions[vertex], mesh.attributes[vertex].texture};
+		}));
+	}
+	std::ranges::sort(written);
+	std::ranges::sort(back);
+	CHECK(back == written);
+	// the translucent patch keeps the order of its triangles
+	auto const water{terrainPatch(2)};
+	auto const watermesh{read.Mesh(1)};
+	REQUIRE(watermesh.indices.size() == water.size());
+	for (std::size_t corner = 0; corner < water.size(); ++corner)
+		CHECK(watermesh.positions[watermesh.indices[corner]] == water[corner].position);
+	CHECK(read.shapes[2].vertexCount == 0);
+}
+
+TEST_CASE("shape blocks: nodes that don't go with the shapes of a block, or aren't whole, are refused") {
+	scene::shape_blocks::SectionBlock read;
+	REQUIRE(scene::shape_blocks::Decode(scene::shape_blocks::Encode(wholeSection()), read));
+	// a node fewer than the shapes
+	auto fewer{wholeSection()};
+	fewer.nodes.pop_back();
+	CHECK_FALSE(scene::shape_blocks::Decode(scene::shape_blocks::Encode(fewer), read));
+	CHECK(read.nodes.empty());
+	// a place that isn't finite
+	auto nan{wholeSection()};
+	nan.nodes[1].center.x = std::numeric_limits<double>::quiet_NaN();
+	CHECK_FALSE(scene::shape_blocks::Decode(scene::shape_blocks::Encode(nan), read));
+	// the chunk of the nodes cut short, or with a byte too many
+	auto const chunks{scene::shape_blocks::Encode(wholeSection())};
+	auto const nodes{static_cast<std::size_t>(std::ranges::find(chunks, scene::shape_blocks::nodesTag, &world_cache::chunk::tag) - chunks.begin())};
+	REQUIRE(nodes < chunks.size());
+	auto cut{chunks};
+	cut[nodes].data.resize(cut[nodes].data.size() - 3);
+	CHECK_FALSE(scene::shape_blocks::Decode(cut, read));
+	auto longer{chunks};
+	longer[nodes].data.push_back(std::byte{0});
+	CHECK_FALSE(scene::shape_blocks::Decode(longer, read));
+	// a block of a section which loads its shapes from the scenery has no nodes, and needs none
+	REQUIRE(scene::shape_blocks::Decode(scene::shape_blocks::Encode(section()), read));
+	CHECK(read.nodes.empty());
+}
+
+TEST_CASE("shape blocks: the blocks held whole are refused when a terrain file of the scenery changes, and without world.terrain") {
+	test::scratch_folder folder{"shape_blocks_terrain_changed"};
+	auto const terrainfile{folder.write("l107/teren/lup_ter.scm", "node -1 0 none triangles grass 0 0 0 0 1 0 0 0 endtri\n")};
+	auto const scenario{folder.write("l107.scn", "include l107/teren/lup_ter.scm end\n")};
+	world_logic_cache::load_settings settings;
+	settings.terrain = true;
+	std::vector<std::string> const files{scenario, terrainfile};
+	auto const sourcehash{world_logic_cache::source_hash(files, settings)};
+	auto const path{folder.path() + "l107.shapes.eu07"};
+	{
+		std::vector<scene::shape_blocks::PlacedBlock> blocks;
+		blocks.emplace_back(*scene::shape_blocks::SectionTile(6, 250, 250), 707.f, scene::shape_blocks::Encode(wholeSection()));
+		std::ofstream output{path, std::ios::binary};
+		REQUIRE(scene::shape_blocks::Write(output, std::move(blocks), {"grass"}, engine, sourcehash).empty());
+	}
+	// the files as they were: the cache is current
+	CHECK(scene::shape_blocks::Reader{}.Open(path, engine, world_logic_cache::source_hash(files, settings)).empty());
+	// a load without world.terrain has another source hash, so it neither uses the cache nor stands for it
+	auto without{settings};
+	without.terrain = false;
+	CHECK(world_logic_cache::source_hash(files, without) != sourcehash);
+	// a triangle more in the terrain file: the cache isn't used, the scenery is read and the cache made anew
+	{
+		std::ofstream terrain{terrainfile, std::ios::binary | std::ios::app};
+		terrain << "node -1 0 none triangles grass 0 0 1 0 1 0 0 0 endtri\n";
+	}
+	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, world_logic_cache::source_hash(files, settings)).empty());
 }

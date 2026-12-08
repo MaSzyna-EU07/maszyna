@@ -189,6 +189,13 @@ public:
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
+    // the shape as the cache of the shapes keeps it when that holds the shapes of a section whole (world.terrain): its name and its
+    // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
+    shape_node &
+        Restore( std::string Name, shapenode_data Data );
+    std::string const &
+        Name() const {
+            return m_name; }
     // data access
     shapenode_data const &
         data() const;
