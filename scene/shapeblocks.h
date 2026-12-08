@@ -29,6 +29,8 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+struct world_vertex;
+
 namespace scene::shape_blocks {
 
 // the chunks of a block: the table of its shapes, then the streams of all of them, one after another
@@ -45,6 +47,7 @@ struct ShapeRecord {
     std::uint32_t sourceVertices { 0 }; // the vertices of the triangles of the shape
     bool translucent { false };
     bool userdata { false }; // its vertices have user data, at firstVertex in the user data of the block
+    std::uint64_t source { 0 }; // SourceHash() of the shape
     // the mesh; no vertices when the shape couldn't be made compact (it's made as it always was then)
     std::uint32_t firstVertex { 0 };
     std::uint32_t vertexCount { 0 };
@@ -68,6 +71,11 @@ struct SectionBlock {
     // the mesh of the shape, as MakeCompactMesh() made it
     gfx::CompactMesh Mesh( std::size_t Shape ) const;
 };
+
+// the hash of what the mesh of a shape is made of: its vertices, their user data and its origin (FNV-1a of their values). the file is
+// current by the size and the time of the sources of the logic cache, which a copy keeping the times doesn't change; the hash ties
+// each block to the very vertices of its shapes
+std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userdata_array const &Userdata, glm::dvec3 const &Origin );
 
 // the block as the chunks of a tile block
 std::vector<world_cache::chunk> Encode( SectionBlock const &Block );

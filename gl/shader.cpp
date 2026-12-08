@@ -5,6 +5,7 @@
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 
 // the values of the components are those of opengl (material textures take them as the hint of their format)
 static_assert(static_cast<GLint>(gfx::shader_components::R) == GL_RED);
@@ -300,7 +301,9 @@ gl::program *gl::program::compact_layout(std::string &Reason)
         auto variant{std::make_unique<program>(stages)};
         if (false == variant->reads_compact_layout())
         {
-            Reason = "reads the normal or the tangent of basic_vertex, which the compact layout doesn't give (shaders/ogl46 older than the layout)";
+            auto const vertex{std::ranges::find_if(m_sources, [](source_entry const &Source) { return Source.vertex; })};
+            Reason = std::format("can't be had: its vertex shader {} has no COMPACT_VERTEX path, it reads the normal or the tangent of basic_vertex, which the compact layout doesn't give",
+                                 (vertex != m_sources.end() ? vertex->name : std::string{}));
             return nullptr;
         }
         variant->m_fulllayout = this;

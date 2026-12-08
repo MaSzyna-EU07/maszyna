@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <format>
 
 namespace
 {
@@ -327,7 +328,7 @@ std::shared_ptr<vk14::scene_program> make_variant(vk14::shader_library &Shaders,
 		variant->vertex = Shaders.get(Vertex, variant->defines);
 		if (Kind.compact && (false == reads_compact_layout(*variant->vertex)))
 		{
-			vk14::compact_layout_failed(Name, "reads the normal or the tangent of basic_vertex, which the compact layout doesn't give (shaders/vk14 older than the layout)");
+			vk14::compact_layout_failed(Name, std::format("can't be had: its vertex shader {} has no COMPACT_VERTEX path, it reads the normal or the tangent of basic_vertex, which the compact layout doesn't give", Vertex));
 			return nullptr;
 		}
 		variant->fragment = Shaders.get(Fragment, variant->defines);
