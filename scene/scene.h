@@ -271,11 +271,7 @@ public:
 	// generates renderable version of held non-instanced geometry in specified geometry bank
     void
         create_geometry( gfx::geometrybank_handle const &Bank );
-	void
-	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
-	void
-	    get_map_active_paths(map_colored_paths &handles);
-	glm::vec3 find_nearest_track_point(const glm::dvec3 &pos);
+    glm::vec3 find_nearest_track_point(const glm::dvec3 &pos);
     // provides access to bounding area data
     bounding_area const &
         area() const {
@@ -519,10 +515,6 @@ public:
     // adds a section of the region file to be loaded when the section comes into use, its bounding area taken over at once
     void
         defer( region_block Block, bounding_area const &Area );
-	void
-	    create_map_geometry(const gfx::geometrybank_handle handle);
-	void
-	    get_map_active_paths(map_colored_paths &handles);
     // provides access to bounding area data
     bounding_area const &
         area() const {
@@ -537,9 +529,7 @@ public:
     void
         note_radius( float Radius );
 
-    const gfx::geometrybank_handle get_map_geometry()
-	    { return m_map_geometryhandle;}
-	glm::vec3 find_nearest_track_point(const glm::dvec3 &point);
+    glm::vec3 find_nearest_track_point(const glm::dvec3 &point);
 
 //private:
 // types
@@ -560,10 +550,8 @@ public:
     std::vector<region_block> m_regionblocks; // geometry in the region file, loaded when the section comes into use (world.binary)
     // TODO: implement dedicated, higher fidelity, fixed resolution terrain mesh item
 	// gfx renderer data
-    gfx::geometrybank_handle m_geometrybank;
-    bool m_geometrycreated { false };
-
-    gfx::geometrybank_handle m_map_geometryhandle;
+	gfx::geometrybank_handle m_geometrybank;
+	bool m_geometrycreated { false };
 };
 
 // top-level of scene spatial structure, holds collection of sections
@@ -682,10 +670,6 @@ public:
     // of its own, so it's safe while other threads look for sections too
     void
         sections( glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) const;
-	void
-	    create_map_geometry();
-	void
-	    update_poi_geometry();
     // loads all geometry kept in binary terrain files which wasn't needed so far
     void
         load_terrain();
@@ -705,8 +689,6 @@ public:
     std::map<section_key, basic_section *> const &
         all_sections() const {
             return m_sections; }
-	gfx::geometrybank_handle
-	    get_map_poi_geometry() { return m_map_poipoints; }
 	glm::vec3 find_nearest_track_point(const glm::dvec3 &pos)
 	    { return section(pos).find_nearest_track_point(pos); }
 
@@ -718,10 +700,6 @@ public:
 
         std::vector<basic_section *> sections;
     };
-
-    gfx::geometrybank_handle m_map_geometrybank;
-	gfx::geometrybank_handle m_map_poipoints;
-
 // methods
     // checks whether specified point is within boundaries of the region
     bool

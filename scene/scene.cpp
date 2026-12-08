@@ -23,7 +23,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
 #include "rendering/renderer.h"
-#include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
@@ -827,21 +826,6 @@ basic_cell::create_geometry( gfx::geometrybank_handle const &Bank ) {
     m_geometrycreated = true; // helper for legacy animation code, get rid of it after refactoring
 }
 
-void basic_cell::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra)
-{
-    if (!m_active)
-        return;
-
-    for (auto *path : m_paths)
-		path->create_map_geometry(Bank, Extra);
-}
-
-void basic_cell::get_map_active_paths(map_colored_paths &handles)
-{
-	for (auto *path : m_paths)
-		path->get_map_active_paths(handles);
-}
-
 glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos)
 {
 	float min = std::numeric_limits<float>::max();
@@ -1331,22 +1315,6 @@ basic_section::load_terrain() {
     for( auto const &block : blocks ) {
         terrain_file::load( *this, block );
     }
-}
-
-void basic_section::create_map_geometry(const gfx::geometrybank_handle handle)
-{
-    std::vector<gfx::basic_vertex> lines;
-	gfx::userdata_array userdata{};
-    for (auto &cell : m_cells)
-		cell.create_map_geometry(lines, handle);
-
-    m_map_geometryhandle = GfxRenderer->Insert(lines, userdata, handle, GL_LINES);
-}
-
-void basic_section::get_map_active_paths(map_colored_paths &handles)
-{
-	for (auto &cell : m_cells)
-		cell.get_map_active_paths(handles);
 }
 
 glm::vec3 basic_section::find_nearest_track_point(const glm::dvec3 &point)
@@ -2345,17 +2313,6 @@ basic_region::gather_tile_sections( std::uint64_t const Cube, glm::dvec3 const &
     }
 }
 
-void basic_region::create_map_geometry()
-{
-    // made once, when the map is first drawn: until then it would only take memory, and a renderer without the map never draws it
-    if( m_map_geometrybank != null_handle ) { return; }
-    m_map_geometrybank = GfxRenderer->Create_Bank();
-
-    for( auto const &[ key, section ] : m_sections ) {
-        section->create_map_geometry( m_map_geometrybank );
-    }
-}
-
 // loads all geometry kept in binary terrain files which wasn't needed so far
 void basic_region::load_terrain()
 {
@@ -2365,22 +2322,6 @@ void basic_region::load_terrain()
     for( auto const &[ key, section ] : m_sections ) {
         section->load_terrain();
     }
-}
-
-void basic_region::update_poi_geometry()
-{
-	std::vector<gfx::basic_vertex> vertices;
-	gfx::userdata_array userdata;
-	for (const auto &sem : map::Objects.entries)
-		vertices.push_back(std::move(sem->vertex()));
-
-	if (!m_map_poipoints) {
-        gfx::geometrybank_handle poibank = GfxRenderer->Create_Bank();
-        m_map_poipoints = GfxRenderer->Insert(vertices, userdata, poibank, GL_POINTS);
-	}
-	else {
-		GfxRenderer->Replace(vertices, userdata, m_map_poipoints, GL_POINTS);
-	}
 }
 
 } // scene

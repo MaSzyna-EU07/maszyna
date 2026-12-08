@@ -4,6 +4,7 @@
 #include "world/Event.h"
 #include "scene/scene.h"
 #include "world/MemCell.h"
+#include <cstdint>
 
 namespace map
 {
@@ -14,30 +15,23 @@ struct map_object
 	glm::vec3 location; // in the plan the map is drawn in (world_geometry::plan_point)
 
 	virtual ~map_object() = default;
-	virtual gfx::basic_vertex vertex() {
-		return gfx::basic_vertex(location, glm::vec3(), glm::vec2(0.0f, 0.20f));
-	}
 };
 
-using object_list = std::vector<std::shared_ptr<map::map_object>>;
-using sorted_object_list = std::map<float, std::shared_ptr<map::map_object>>;
+using object_list = std::vector<std::shared_ptr<map_object>>;
+using sorted_object_list = std::map<float, std::shared_ptr<map_object>>;
 
 // semaphore description (only for minimap purposes)
-struct semaphore : public map_object
+struct semaphore : map_object
 {
 	std::vector<TAnimModel *> models;
 	std::vector<basic_event *> events;
 	TMemCell *memcell = nullptr;
-
-	gfx::basic_vertex vertex() override {
-		bool stop_signal = memcell->IsVelocity() && (memcell->Value1() == 0.0);
-		return gfx::basic_vertex(location, glm::vec3(),
-		    (!stop_signal) ? glm::vec2(0.0f, 0.2f) : glm::vec2(0.2f, 0.4f));
-	}
+	bool shunting { false };
+	bool shaped { false };
 };
 
 // event launcher description (only for minimap purposes)
-struct launcher : public map_object
+struct launcher : map_object
 {
 	basic_event *first_event = nullptr;
 	basic_event *second_event = nullptr;
@@ -47,49 +41,62 @@ struct launcher : public map_object
 		level_crossing
 	};
 	type_e type;
-
-	gfx::basic_vertex vertex() override {
-		return gfx::basic_vertex(location, glm::vec3(),
-		    type == track_switch ? glm::vec2(0.4f, 0.6f) : glm::vec2(0.6f, 0.8f));
-	}
 };
 
 // switch description (only for minimap purposes)
-struct track_switch : public map_object
+struct track_switch : map_object
 {
     std::array<basic_event*, 4> action = { nullptr };
     std::array<char[4], 4> preview;
     std::array<TTrack*, 4> track = { nullptr };
+};
 
-    gfx::basic_vertex vertex() override {
-        return gfx::basic_vertex(location, glm::vec3(), glm::vec2(0.4f, 0.6f));
-    }
+struct track_indicator : map_object
+{
+	enum class type
+	{
+		w4,
+		w5,
+		z1
+	};
+
+	type indicator_type { type::w4 };
+	glm::vec2 direction_to_track {};
 };
 
 // training obstacle description
-struct obstacle : public map_object
+struct obstacle : map_object
 {
 	std::string model_name;
-
-	gfx::basic_vertex vertex() override {
-		return gfx::basic_vertex(location, glm::vec3(), glm::vec2(0.8f, 1.0f));
-	}
 };
 
-// vehicle wrapper for map display
-struct vehicle : public map_object
+struct vehicle : map_object
 {
 	TDynamicObject *dynobj = nullptr;
 };
 
 struct objects
 {
-	std::vector<std::shared_ptr<map_object>> entries;
-	bool poi_dirty = true;
+	struct prepared_section_geometry
+	{
+		glm::dvec2 minimum;
+		glm::dvec2 maximum;
+		gfx::geometrybank_handle geometry;
+	};
 
-	// returns objects in range from vec3, NaN in Y ignores it
+	object_list entries;
+	gfx::geometrybank_handle geometry_bank;
+	std::vector<prepared_section_geometry> section_geometry;
+	std::vector<prepared_section_geometry> road_geometry;
+	std::size_t revision { 0 }; // counted up each time the objects are gathered anew
 	sorted_object_list find_in_range(glm::vec3 from, float distance) const;
 };
 
+// the objects of the scenery shown on the map, gathered once it's loaded
+void prepare();
+// the lines of the tracks and the roads, made the first time the map is drawn
+void prepare_geometry();
+
 extern objects Objects;
+
 } // namespace map

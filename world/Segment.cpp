@@ -1557,6 +1557,31 @@ void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) 
 	out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 }
 
+void TSegment::plan_bounds(glm::dvec2 &minimum, glm::dvec2 &maximum) const
+{
+	// in the plan the map is drawn in (world_geometry::plan_point), as render_lines() gives the lines
+	auto const plan = [](glm::dvec3 const &Point) {
+		glm::dvec3 const point { world_geometry::plan_point(Point) };
+		return glm::dvec2(point.x, point.z);
+	};
+	if (!bCurve && iSegCount == 1)
+	{
+		minimum = glm::min(plan(Point1), plan(Point2));
+		maximum = glm::max(plan(Point1), plan(Point2));
+		return;
+	}
+
+	std::array<glm::dvec3, 4> const control_points { Point1, CPointOut, CPointIn, Point2 };
+	minimum = glm::dvec2(std::numeric_limits<double>::max());
+	maximum = glm::dvec2(std::numeric_limits<double>::lowest());
+	for (glm::dvec3 const &control_point : control_points)
+	{
+		glm::dvec2 const point = plan(control_point);
+		minimum = glm::min(minimum, point);
+		maximum = glm::max(maximum, point);
+	}
+}
+
 glm::vec3 TSegment::get_nearest_point(const glm::dvec3 &point, float quality) const
 {
 	float step = 1.0f / iSegCount / quality;
