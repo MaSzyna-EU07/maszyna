@@ -112,6 +112,9 @@ public:
         // drawn pulled towards the camera in the depth buffer, over the surface it lies on: the photos of the editor laid on the
         // terrain. not kept by serialize()
         bool decal { false };
+        // the shape comes from a terrain file (_ter.scm, .txtf), whose shapes the height layer is made of (world.terrain, while the
+        // tape is recorded). not kept by serialize()
+        bool terrain { false };
     // methods:
         // sends content of the struct to provided stream
         void
@@ -189,6 +192,9 @@ public:
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
+    // notes whether the shape comes from a terrain file the height layer is made of
+    void
+        terrain( bool const Terrain ) { m_data.terrain = Terrain; }
     // the shape as the cache of the shapes keeps it when that holds the shapes of a section whole (world.terrain): its name and its
     // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
     shape_node &

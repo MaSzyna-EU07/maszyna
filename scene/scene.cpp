@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
 #include "scene/shapeblocks.h"
+#include "scene/heightlayer.h"
 #include "rendering/renderer.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
@@ -2161,6 +2162,49 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
         Filename, sectioncount, counts.shapes, counts.welded, counts.refused,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    return true;
+}
+
+bool
+basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source, height_layer::Heightmap const &Terrain ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    std::vector<height_layer::Surface> surfaces;
+    material_names names;
+    auto const gather = [ &surfaces, &names ]( std::vector<shape_node> const &Shapes ) {
+        for( auto const &shape : Shapes ) {
+            if( shape.data().terrain && ( false == shape.data().vertices.empty() ) ) {
+                surfaces.emplace_back( std::span<world_vertex const> { shape.data().vertices }, names.of( shape_material( shape ) ) );
+            }
+        }
+    };
+    for( auto const &[ key, section ] : m_sections ) {
+        gather( section->m_shapes );
+        for( auto const &cell : section->m_cells ) {
+            gather( cell.m_shapesopaque );
+            gather( cell.m_shapestranslucent );
+        }
+    }
+    if( surfaces.empty() && Terrain.chunks.empty() ) {
+        WriteLog( "Height layer not written: the scenery has neither terrain files nor heightmap terrain" );
+        return false;
+    }
+    height_layer::Summary summary;
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &surfaces, &Terrain, &names, Engine, Source, &summary ]( std::ostream &Output ) {
+        if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, Source, summary ) }; false == failure.empty() ) {
+            throw std::runtime_error( failure );
+        } } ) };
+    if( false == error.empty() ) {
+        ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );
+        return false;
+    }
+    std::string levels;
+    for( std::size_t lod = 0; lod < summary.tiles.size(); ++lod ) {
+        levels += std::format( "{}{}", lod == 0 ? "" : "/", summary.tiles[ lod ] );
+    }
+    WriteLog( std::format( "Height layer written: \"{}\", {} shapes of terrain files, {} heightmap chunks; tiles of the levels {} to {}: {}, {} of the finest with holes; {:.1f} km² covered, {:.1f} MB, in {} ms",
+        Filename, surfaces.size(), Terrain.chunks.size(), height_layer::finestLevel, height_layer::coarsestLevel, levels, summary.holes, summary.area,
+        summary.bytes / ( 1024.0 * 1024.0 ), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
     return true;
 }
 

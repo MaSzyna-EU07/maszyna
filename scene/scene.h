@@ -35,6 +35,10 @@ class opengl46_renderer;
 
 namespace scene {
 
+namespace height_layer {
+struct Heightmap;
+}
+
 int constexpr EU07_CELLSIZE = 250;
 int constexpr EU07_SECTIONSIZE = 1000;
 // the side of the cubes of space the sections on the tiles of a curved body are looked up by, metres
@@ -747,6 +751,11 @@ public:
     // lets go of them. returns: whether it was written; when not, the sections keep their shapes and make them as always
     bool
         StoreShapes( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+    // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
+    // (scene/heightlayer.h), while the sections hold their shapes. nothing is written when there's neither. returns: whether it was
+    // written
+    bool
+        StoreHeights( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source, height_layer::Heightmap const &Terrain );
     // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
     // and get their shapes from their blocks when their geometry is made
     void

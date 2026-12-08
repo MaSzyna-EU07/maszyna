@@ -107,11 +107,6 @@ bool pack(std::vector<std::byte> const &Raw, std::vector<std::byte> &Packed) {
 	return true;
 }
 
-struct stored_block {
-	directory_entry entry;
-	std::vector<std::byte> bytes;
-};
-
 struct stored_package_block {
 	package_entry entry;
 	std::vector<std::byte> bytes;
@@ -146,41 +141,6 @@ std::string unpack(std::vector<std::byte> const &Stored, std::uint32_t const Crc
 	return {};
 }
 
-// the tiles checked, packed and sorted by tile and level of detail
-std::string store_blocks(file_contents const &Contents, std::vector<stored_block> &Blocks) {
-	for (auto const &tile : Contents.tiles) {
-		if (!tile.tile.valid())
-			return "a tile of the cache isn't a valid tile";
-		if (tile.lod >= Contents.header.lod_count)
-			return std::format("a level of detail {} beyond the count of {}", tile.lod, Contents.header.lod_count);
-		stored_block block;
-		block.entry.tile = tile.tile;
-		block.entry.lod = tile.lod;
-		block.entry.flags = tile.flags;
-		block.entry.y_min = tile.y_min;
-		block.entry.y_max = tile.y_max;
-		auto const empty{(tile.flags & entry_flags::empty) != 0};
-		if (empty && !tile.chunks.empty())
-			return "a tile marked empty has chunks";
-		if (!empty) {
-			auto const raw{raw_block(tile.chunks)};
-			if (raw.size() > block_size_limit)
-				return "a tile block over the size limit";
-			if (!pack(raw, block.bytes))
-				return "a tile block couldn't be packed";
-			block.entry.raw_size = static_cast<std::uint32_t>(raw.size());
-			block.entry.stored_size = static_cast<std::uint32_t>(block.bytes.size());
-			block.entry.crc = crc32(block.bytes.data(), block.bytes.size());
-		}
-		Blocks.push_back(std::move(block));
-	}
-	auto const key{[](stored_block const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
-	std::ranges::sort(Blocks, {}, key);
-	auto const repeated{std::ranges::adjacent_find(Blocks, {}, key)};
-	if (repeated != Blocks.end())
-		return "a tile repeated in the same level of detail";
-	return {};
-}
 
 void write_header(std::ostream &Output, file_header const &Header) {
 	sn_utils::ls_uint32(Output, file_magic);
@@ -259,10 +219,49 @@ std::uint32_t crc32(std::byte const *Data, std::size_t const Size) {
 	return crc ^ 0xFFFF'FFFFu;
 }
 
+std::string pack_tile(tile_block const &Tile, std::uint8_t const LodCount, packed_tile &Packed) {
+	if (!Tile.tile.valid())
+		return "a tile of the cache isn't a valid tile";
+	if (Tile.lod >= LodCount)
+		return std::format("a level of detail {} beyond the count of {}", Tile.lod, LodCount);
+	Packed = {};
+	Packed.entry.tile = Tile.tile;
+	Packed.entry.lod = Tile.lod;
+	Packed.entry.flags = Tile.flags;
+	Packed.entry.y_min = Tile.y_min;
+	Packed.entry.y_max = Tile.y_max;
+	auto const empty{(Tile.flags & entry_flags::empty) != 0};
+	if (empty && !Tile.chunks.empty())
+		return "a tile marked empty has chunks";
+	if (!empty) {
+		auto const raw{raw_block(Tile.chunks)};
+		if (raw.size() > block_size_limit)
+			return "a tile block over the size limit";
+		if (!pack(raw, Packed.bytes))
+			return "a tile block couldn't be packed";
+		Packed.entry.raw_size = static_cast<std::uint32_t>(raw.size());
+		Packed.entry.stored_size = static_cast<std::uint32_t>(Packed.bytes.size());
+		Packed.entry.crc = crc32(Packed.bytes.data(), Packed.bytes.size());
+	}
+	return {};
+}
+
 std::string write(std::ostream &Output, file_contents const &Contents) {
-	std::vector<stored_block> blocks;
-	if (auto const error{store_blocks(Contents, blocks)}; !error.empty())
-		return error;
+	std::vector<packed_tile> blocks;
+	blocks.reserve(Contents.tiles.size());
+	for (auto const &tile : Contents.tiles) {
+		if (auto const error{pack_tile(tile, Contents.header.lod_count, blocks.emplace_back())}; !error.empty())
+			return error;
+	}
+	return write(Output, Contents, std::move(blocks));
+}
+
+std::string write(std::ostream &Output, file_contents const &Contents, std::vector<packed_tile> Tiles) {
+	auto &blocks{Tiles};
+	auto const key{[](packed_tile const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
+	std::ranges::sort(blocks, {}, key);
+	if (std::ranges::adjacent_find(blocks, {}, key) != blocks.end())
+		return "a tile repeated in the same level of detail";
 	std::vector<stored_package_block> package;
 	if (auto const error{store_package(Contents, package)}; !error.empty())
 		return error;

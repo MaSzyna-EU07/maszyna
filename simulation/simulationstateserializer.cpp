@@ -48,11 +48,14 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/scenerychunks.h"
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
+#include "scene/heightlayer.h"
 #include "physics/vehicle.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <iterator>
+#include <map>
 #include <numeric>
 #include <string_view>
 #include <type_traits>
@@ -414,12 +417,60 @@ open_shape_cache( std::string const &Scenariofile, std::uint64_t const Engine, s
     return {};
 }
 
+// the pack files of the heightmap terrain of the scenery, those named after the packs they hold
+std::vector<std::string>
+heightmap_packs() {
+
+    std::vector<std::string> packs;
+    if( false == EditorTerrain.active() ) { return packs; }
+    std::error_code error;
+    for( std::filesystem::directory_iterator item { EditorTerrain.directory(), error }; ( false == static_cast<bool>( error ) ) && ( item != std::filesystem::directory_iterator {} ); item.increment( error ) ) {
+        if( item->path().extension() == ".tch" ) {
+            packs.push_back( EditorTerrain.directory() + item->path().filename().string() );
+        }
+    }
+    std::ranges::sort( packs );
+    return packs;
+}
+
+// the heightmap terrain of the scenery, its chunks read from their packs, for the height layer
+scene::height_layer::Heightmap
+height_layer_terrain() {
+
+    scene::height_layer::Heightmap terrain;
+    auto files { std::make_shared<std::map<heightmap::pack_key, heightmap::pack_file>>() };
+    for( auto const &path : heightmap_packs() ) {
+        heightmap::pack_file file;
+        std::string error;
+        if( false == file.open( path, &error ) ) {
+            ErrorLog( "Bad file: " + error, logtype::file );
+            continue;
+        }
+        // the terrain reads a pack only from the file named after it
+        auto const key { file.key() };
+        if( std::filesystem::path( path ).filename().string() != heightmap::pack_file_name( key ) ) { continue; }
+        auto const chunks { file.chunks() };
+        terrain.chunks.insert( terrain.chunks.end(), chunks.begin(), chunks.end() );
+        files->emplace( key, std::move( file ) );
+    }
+    terrain.read = [ files ]( heightmap::chunk_key const &Key ) -> std::shared_ptr<heightmap::chunk_data const> {
+        auto const file { files->find( heightmap::pack_of( Key ) ) };
+        return ( file != files->end() ? file->second.read( Key ) : nullptr );
+    };
+    for( auto const &layer : EditorTerrain.manifest().layers ) {
+        terrain.layers.push_back( layer.material );
+    }
+    return terrain;
+}
+
 // world.terrain: the shapes read while the tape was recorded go to the cache of the shapes, and the sections of the cache get their
-// shapes from it. without a tape recorded (one that couldn't be written) the shapes stay with their sections, made as always
+// shapes from it. without a tape recorded (one that couldn't be written) the shapes stay with their sections, made as always. the
+// height layer is made of them first
 void
-attach_shape_cache( deserializer_state &State, std::uint64_t const Engine ) {
+attach_shape_cache( deserializer_state &State, std::uint64_t const Engine, std::uint64_t const Heightsengine ) {
 
     if( ( nullptr == State.shapes ) && ( State.logicsource != 0 ) ) {
+        Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, height_layer_terrain() );
         auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
         if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
         if( auto const reason { open_shape_cache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
@@ -825,7 +876,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	}
 	if( true == state->scratchpad.binary.terrain_blocks ) {
 		// world.terrain: where the binary file of the scenery would be, before the roads and the sweeps make their shapes each load
-		attach_shape_cache( *state, shape_cache_engine( logic_cache_engine() ) );
+		attach_shape_cache( *state, shape_cache_engine( logic_cache_engine() ), scene::height_layer::EngineHash( logic_cache_engine() ) );
 	}
 
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
@@ -1235,6 +1286,10 @@ read_shape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data co
         Material = shape.data().material;
         if( true == Global.editor_session ) {
             shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
+        }
+        if( true == Scratchpad.binary.terrain_blocks ) {
+            // the height layer is made of the shapes of the terrain files (world.terrain)
+            shape.terrain( scene::height_layer::TerrainFile( Input.Name() ) );
         }
         simulation::Region->insert(
             std::move( shape ),
@@ -2231,6 +2286,13 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 	}
 	else if( false == name.empty() ) {
 		EditorTerrain.open( name );
+		if( true == Scratchpad.binary.terrain_blocks ) {
+			// the height layer is made of the packs too (world.terrain), so a recorded tape follows their changes
+			Input.recordFile( EditorTerrain.directory() + "terrain.yaml" );
+			for( auto const &pack : heightmap_packs() ) {
+				Input.recordFile( pack );
+			}
+		}
 	}
 }
 

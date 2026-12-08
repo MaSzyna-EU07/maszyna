@@ -510,8 +510,10 @@ shape_node::merge( shape_node &Shape ) {
 
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
-     || m_data.terrainfile != Shape.m_data.terrainfile ) {
-        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from)
+     || m_data.terrainfile != Shape.m_data.terrainfile
+     || m_data.terrain != Shape.m_data.terrain ) {
+        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from, and those of
+        // the terrain files from the others, so that the height layer is made of those alone)
         // can't merge nodes with different appearance
         return false;
     }
