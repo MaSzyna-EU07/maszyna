@@ -15,6 +15,7 @@
 
 #include "physics/brakes.h"
 #include "physics/components/dieselgenerator.h"
+#include "physics/components/dieselgovernor.h"
 #include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
 
@@ -767,4 +768,192 @@ TEST_CASE("sm31 excitation: the vigilance braking takes the force with SecurityE
 	REQUIRE(driven.cab.SecuritySystem.is_braking());
 	CHECK(pulling > 10000.0);
 	CHECK(std::abs(loco->Ft()) < 100.0);
+}
+
+// ------------------------------------------------------------------------------------------- K5, the engine's governor
+
+namespace {
+
+// the governor of the book with the top of sm31_book.json's WWList
+physics::DieselGovernor sm31_governor() {
+	physics::DieselGovernor governor;
+	governor.SetRating(1000.0, 811.0);
+	return governor;
+}
+
+// the governed engine at the revolutions set, its load changed to Load at the time of Step; the revolutions after each
+// step of 0.01 s [rpm]
+std::vector<double> governed_rpm(double const Rpm, double const Load, double const Step, double const Seconds) {
+	auto governor{sm31_governor()};
+	auto revolutions{Rpm / 60.0};
+	governor.Engage(revolutions, 0.0);
+	std::vector<double> rpm;
+	for (int i = 0; i < static_cast<int>(std::lround(Seconds / step_time)); ++i) {
+		auto const load{i * step_time >= Step ? Load : 0.0};
+		revolutions = governor.Update({.setRevolutions = Rpm / 60.0, .revolutions = revolutions, .load = load, .dt = step_time});
+		rpm.push_back(60.0 * revolutions);
+	}
+	return rpm;
+}
+
+} // namespace
+
+TEST_CASE("sm31 governor: the moment at full load is that of the top of WWList taken back through the generator, and the engine's own needs, with a reserve") {
+	auto const governor{sm31_governor()};
+	auto const top{1.1 * (811e3 / 0.94 + 0.15 * 811e3)};
+	CHECK(governor.FullLoadPower(1000.0) == doctest::Approx(top));
+	CHECK(governor.FullLoadPower(496.0) == doctest::Approx(top * 0.496));
+	CHECK(governor.AuxiliaryPower(496.0) == doctest::Approx(0.15 * 811e3 * 0.496));
+	CHECK(governor.SteadyRack(1000.0 / 60.0, 811.0) == doctest::Approx(1.0 / 1.1));
+	CHECK(governor.SteadyRack(1000.0 / 60.0, 0.0) == doctest::Approx(0.15 * 811e3 / top));
+}
+
+TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the recovery") {
+	auto const rpm{governed_rpm(1000.0, 600.0, 1.0, 10.0)};
+	auto const lowest{*std::ranges::min_element(rpm)};
+	double last_away{0.0}; // the last time the revolutions are more than 5 rpm off [s]
+	for (std::size_t i = 0; i < rpm.size(); ++i) {
+		if (std::abs(rpm[i] - 1000.0) > 5.0) {
+			last_away = (i + 1) * step_time;
+		}
+	}
+	MESSAGE("the dip ", 1000.0 - lowest, " rpm, back within 5 rpm ", last_away - 1.0, " s after the step");
+	CHECK(1000.0 - lowest > 10.0);
+	CHECK(1000.0 - lowest < 80.0);
+	CHECK(last_away - 1.0 < 3.0);
+	// settled, within the book's 20 rpm (p. 141)
+	CHECK(std::abs(rpm.back() - 1000.0) < 1.0);
+	for (std::size_t i = static_cast<std::size_t>(5.0 / step_time); i < rpm.size(); ++i) {
+		REQUIRE(std::abs(rpm[i] - 1000.0) < 20.0);
+	}
+}
+
+TEST_CASE("sm31 governor: the steps of the integration don't change the answer") {
+	auto coarse{sm31_governor()};
+	auto fine{sm31_governor()};
+	coarse.Engage(1000.0 / 60.0, 0.0);
+	fine.Engage(1000.0 / 60.0, 0.0);
+	auto coarse_revolutions{1000.0 / 60.0};
+	auto fine_revolutions{1000.0 / 60.0};
+	for (int i = 0; i < 100; ++i) {
+		coarse_revolutions = coarse.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = coarse_revolutions, .load = 600.0, .dt = 0.04});
+		for (int j = 0; j < 8; ++j) {
+			fine_revolutions = fine.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = fine_revolutions, .load = 600.0, .dt = 0.005});
+		}
+		REQUIRE(60.0 * coarse_revolutions == doctest::Approx(60.0 * fine_revolutions).epsilon(0.001));
+	}
+}
+
+TEST_CASE("sm31 governor: a definition without DieselTorqueModel keeps the ramp") {
+	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
+	CHECK_FALSE(loco->Governor().config.enabled);
+	vehicle governed{definition::load("sm31_book").set("Engine", "DieselTorqueModel", "Yes").set("Engine", "EngineInertia", 250).set("Engine", "GovernorGain", 2.5).set("Engine", "GovernorTi", 1.5).set("Engine", "RackTime", 0.2).set("Engine", "GeneratorEff", 0.95), 0.0, "sm31", 1};
+	CHECK(governed->Governor().config.enabled);
+	CHECK(governed->Governor().config.inertia == 250.0);
+	CHECK(governed->Governor().config.gain == 2.5);
+	CHECK(governed->Governor().config.integralTime == 1.5);
+	CHECK(governed->Governor().config.rackTime == 0.2);
+	CHECK(governed->Governor().config.generatorEfficiency == 0.95);
+}
+
+namespace {
+
+definition sm31_governed() {
+	return sm31_regulated().set("Engine", "DieselTorqueModel", "Yes");
+}
+
+} // namespace
+
+TEST_CASE("sm31 governor: started up, the engine idles at the revolutions of position 0, governed") {
+	vehicle loco{sm31_governed(), 0.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::drive(driven, level, 30.0);
+	CHECK(loco->Governor().IsEngaged());
+	CHECK(60.0 * loco->enrot == doctest::Approx(496.0).epsilon(0.005));
+	CHECK(loco->Governor().Rack() > 0.0);
+	CHECK(loco->Governor().Rack() < 0.5);
+}
+
+TEST_CASE("sm31 governor: notched up to full power at 40 km/h, the engine runs up and holds its revolutions") {
+	vehicle loco{sm31_governed(), 40.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 40.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	hold_speed(driven, 40.0, 30.0);
+	double lowest{1e9};
+	double highest{0.0};
+	hold_speed(driven, 40.0, 30.0, [&loco, &lowest, &highest](double) {
+		lowest = std::min(lowest, 60.0 * loco->enrot);
+		highest = std::max(highest, 60.0 * loco->enrot);
+	});
+	MESSAGE("full power at 40 km/h: ", lowest, " to ", highest, " rpm, rack ", loco->Governor().Rack(), ", ", loco->EnginePower, " kW");
+	CHECK(lowest > 980.0);
+	CHECK(highest < 1020.0);
+	CHECK(loco->EnginePower > 700.0);
+}
+
+TEST_CASE("sm31 governor: from full power to 0 the revolutions go down to idling") {
+	vehicle loco{sm31_governed(), 40.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 40.0);
+	hold_speed(driven, 40.0, 20.0);
+	while (loco->MainCtrlPos() > 0) {
+		loco->DecMainCtrl(1);
+	}
+	hold_speed(driven, 40.0, 30.0);
+	CHECK(60.0 * loco->enrot == doctest::Approx(496.0).epsilon(0.005));
+}
+
+TEST_CASE("sm31 governor: with a train of 1000 t from rest, notched up a notch a second, the engine never stalls") {
+	auto const speed_after{[](definition const &Definition, double &Lowest) {
+		test::consist train;
+		train.add(Definition, 1);
+		for (int i = 0; i < 20; ++i) {
+			train.add(definition::load("wagon").set("Param", "M", 50000));
+		}
+		auto &loco{train[0]};
+		auto const driven{test::driving(train)};
+		get_going(driven);
+		notch_up(driven);
+		Lowest = 1e9;
+		for (int second = 0; second < 120; ++second) {
+			test::drive(driven, level, 1.0);
+			Lowest = std::min(Lowest, 60.0 * loco->enrot);
+		}
+		return loco.speed();
+	}};
+	double lowest_ramped{0.0};
+	double lowest_governed{0.0};
+	auto const ramped{speed_after(sm31_driven(), lowest_ramped)};
+	auto const governed{speed_after(sm31_driven().set("Engine", "DieselTorqueModel", "Yes"), lowest_governed)};
+	MESSAGE("after 120 s: ", ramped, " km/h by the ramp, ", governed, " km/h governed; the lowest revolutions at full power ", lowest_ramped, " and ", lowest_governed, " rpm");
+	CHECK(governed == doctest::Approx(ramped).epsilon(0.05));
+	CHECK(lowest_governed > 950.0);
+}
+
+TEST_CASE("sm31 governor: without DEGenUI, at full power at 40 km/h the engine holds its revolutions") {
+	vehicle loco{definition::load("sm31_book").set("Engine", "DieselTorqueModel", "Yes"), 40.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 40.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	hold_speed(driven, 40.0, 30.0);
+	MESSAGE("without DEGenUI: ", 60.0 * loco->enrot, " rpm, rack ", loco->Governor().Rack(), ", ", loco->EnginePower, " kW");
+	CHECK(60.0 * loco->enrot == doctest::Approx(1000.0).epsilon(0.02));
+	CHECK(loco->Governor().Rack() > 0.5);
 }

@@ -362,6 +362,56 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 	return tmp;
 }
 
+// the revolutions of a diesel-electric's engine [1/s] a step of dt nearer the target, at the speed AIM gives; they drop
+// RPMDecRate times faster than they rise
+double physics::Vehicle::RampEngineRevolutions(double const Current, double const Target, double const dt) const
+{
+	if (Current == Target)
+	{
+		return Current;
+	}
+	auto const ramped{safe_clamp(Current + dt / diesel.shaftInertia * (Current < Target ? 1.0 : -1.0 * diesel.revolutionsDecreaseRate), 0.0, std::max(Target, Current))};
+	return std::abs(Target - ramped) < 0.001 ? Target : ramped;
+}
+
+// DieselTorqueModel=Yes: the revolutions of a diesel-electric's engine from the balance of its moments and its governor,
+// the revolutions set ramped as without it. starting and stopping the engine, under the idling revolutions, the
+// revolutions follow the ramp, as without it
+void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, double const dt)
+{
+	if (false == dieselGovernor.HasRating())
+	{
+		dieselGovernor.SetRating(DElist[MainCtrlPosNo].RPM, DElist[MainCtrlPosNo].GenPower);
+	}
+	auto const setRevolutions{RampEngineRevolutions(dieselGovernor.IsEngaged() ? dieselGovernor.SetRevolutions() : enrot, Target, dt)};
+	auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0};
+	if (Target <= 0.0 || (false == dieselGovernor.IsEngaged() && setRevolutions < idleRevolutions))
+	{
+		dieselGovernor.Disengage();
+		enrot = setRevolutions;
+		return;
+	}
+	// the electric power taken from the generator, that of the step before: without DEGenUI less the engine's own needs it
+	// carries (AfterTractionForce), which the governor counts itself; and the train heating
+	auto load{EnginePower};
+	if (false == dieselGenerator.HasTables())
+	{
+		load -= EngineRPMRatio() * DieselGovernor::auxiliaryShare * DElist[MainCtrlPosNo].GenPower;
+	}
+	load = std::max(load, 0.0);
+	if (true == trainHeating.IsOn())
+	{
+		load += trainHeating.config.power;
+	}
+	if (false == dieselGovernor.IsEngaged())
+	{
+		dieselGovernor.Engage(enrot, load);
+	}
+	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt});
+	// the smoke goes by the rack
+	diesel.fill = std::clamp(dieselGovernor.Rack(), 0.05, 1.0);
+}
+
 void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment, double const dtrans)
 {
 	Mw = dmoment * dtrans * Transmision.Efficiency; // dmoment i dtrans policzone przy okazji enginerotation
@@ -489,6 +539,7 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	    // security system braking takes it away
 	    .excited = circuitClosed && false == shuntRelay.IsExcitationMin() && false == excitationProtection.IsCut(),
 	    .atSetSpeed = engineRpm >= positionRpm - DieselGenerator::raiseSpeedBand,
+	    .speedShortfall = dieselGovernor.IsEngaged() ? 60.0 * dieselGovernor.SetRevolutions() - engineRpm : 0.0,
 	    .setPower = DElist[mainCtrlPos].GenPower,
 	    .motor = {motor.mfi, motor.mIsat, motor.fi, motor.Isat},
 	    .motors = nPoweredAxles,

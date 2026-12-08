@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
+#include "physics/components/dieselgovernor.h"
 #include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
 #include "physics/components/dieselgenerator.h"
@@ -795,6 +796,9 @@ class Vehicle
 	// what takes the excitation of a diesel-electric away: OverspeedExcitationOff, SecurityExcitationOff
 	// (physics/components/excitationprotection.h)
 	ExcitationProtection const &ExcitationGuard() const { return excitationProtection; }
+	// the revolutions of a diesel-electric's engine from the balance of its moments, DieselTorqueModel=Yes
+	// (physics/components/dieselgovernor.h)
+	DieselGovernor const &Governor() const { return dieselGovernor; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -1506,6 +1510,8 @@ class Vehicle
 	// the parts of TractionForce(), in the order it makes them
 	double UpdateEngineRevolutions(double dt, double &dtrans, double &dmoment);
 	double DieselElectricTargetRevolutions();
+	double RampEngineRevolutions(double Current, double Target, double dt) const;
+	void DieselElectricGovernedRevolutions(double Target, double dt);
 	void UpdateVentilators(double dt);
 	void UpdateResistorBlowers(double dt);
 	double UpdateEnginePower();
@@ -2022,6 +2028,7 @@ class Vehicle
 	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
 	DieselGenerator dieselGenerator; // the generator of DEGenUI:
 	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
+	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;

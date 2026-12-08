@@ -854,6 +854,7 @@ set(CORE_SOURCES
 "physics/components/couplers.cpp"
 "physics/components/diesel.cpp"
 "physics/components/dieselgenerator.cpp"
+"physics/components/dieselgovernor.cpp"
 "physics/components/doors.cpp"
 "physics/components/electrics.cpp"
 "physics/components/fizparser.cpp"

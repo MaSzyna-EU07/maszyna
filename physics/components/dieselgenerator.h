@@ -100,6 +100,10 @@ class DieselGenerator
 	static constexpr double loadFullShortfall{1.0};
 	// how far under its set speed the engine may be for the regulator to raise the excitation [rpm]
 	static constexpr double raiseSpeedBand{20.0};
+	// the overload of the engine: the engine this far under its set speed, its rack at the stop, makes the pilot take the
+	// excitation down [rpm], at the full speed of the regulator once it is overloadFullShortfall more under it
+	static constexpr double overloadSpeedBand{15.0};
+	static constexpr double overloadFullShortfall{40.0};
 	// the most the speed of the engine raises the voltage over that of the table: the whole range of the revolutions of
 	// the SM31, 1000 to 496 rpm, as the engine slows down after the controller is notched down
 	static constexpr double maxSpeedRatio{2.0};
@@ -119,6 +123,8 @@ class DieselGenerator
 		double engineSpeedRatio{0.0}; // the revolutions of the engine to those of the position
 		bool excited{false}; // the excitation switched on: the line contactors closed, no stage of shunting coming
 		bool atSetSpeed{false}; // the engine near the revolutions of the position
+		// how far the engine is under its set revolutions [rpm], by the governor of DieselTorqueModel; 0 without it
+		double speedShortfall{0.0};
 		double setPower{0.0}; // the load of the engine the regulator holds at the position [kW], at least the most of its table
 		dieselelectric::MotorCurve motor{};
 		int motors{1};

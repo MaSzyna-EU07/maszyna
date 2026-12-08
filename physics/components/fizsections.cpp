@@ -1392,6 +1392,13 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
 	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
 	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
+	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM
+	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
+	extract_value(dieselGovernor.config.inertia, "EngineInertia", Input, "");
+	extract_value(dieselGovernor.config.gain, "GovernorGain", Input, "");
+	extract_value(dieselGovernor.config.integralTime, "GovernorTi", Input, "");
+	extract_value(dieselGovernor.config.rackTime, "RackTime", Input, "");
+	extract_value(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input, "");
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 

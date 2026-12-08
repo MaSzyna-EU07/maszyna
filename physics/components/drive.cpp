@@ -470,14 +470,14 @@ public:
 			vehicle.diesel.fill = 0.0;
 		}
 
-		if (vehicle.enrot != target)
+		if (vehicle.Governor().config.enabled)
 		{
-			vehicle.enrot = safe_clamp(vehicle.enrot + dt / vehicle.diesel.shaftInertia * (vehicle.enrot < target ? 1.0 : -1.0 * vehicle.diesel.revolutionsDecreaseRate), // NOTE: revolutions typically drop faster than they rise
-			                           0.0, std::max(target, vehicle.enrot));
-			if (std::abs(target - vehicle.enrot) < 0.001)
-			{
-				vehicle.enrot = target;
-			}
+			// DieselTorqueModel=Yes: the revolutions from the balance of the moments (physics/components/dieselgovernor.h)
+			vehicle.DieselElectricGovernedRevolutions(target, dt);
+		}
+		else
+		{
+			vehicle.enrot = vehicle.RampEngineRevolutions(vehicle.enrot, target, dt);
 		}
 		return target;
 	}

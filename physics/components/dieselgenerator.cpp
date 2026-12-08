@@ -183,7 +183,12 @@ void DieselGenerator::updateLoadRegulator(Inputs const &In, Table const &Points,
 		return;
 	}
 	filteredPower += (Power - filteredPower) * std::min(In.dt / loadFilterTime, 1.0);
-	auto const error{(filteredPower - setPower) / setPower};
+	auto error{(filteredPower - setPower) / setPower};
+	if (In.speedShortfall > overloadSpeedBand)
+	{
+		// the engine overloaded, falling under its set speed: the pilot takes the excitation down the faster the more
+		error = std::max(error, loadDeadBand + loadFullError * (In.speedShortfall - overloadSpeedBand) / overloadFullShortfall);
+	}
 	if (std::abs(error) < loadDeadBand)
 	{
 		return;
