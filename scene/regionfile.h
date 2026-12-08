@@ -46,6 +46,13 @@ std::string
 bool
     reaches_edge( std::istream &Input, std::uint32_t const Side );
 
+// the region file to read of the region's own (Own) and the one of the classic square (Classic): the own one while it's there;
+// otherwise the classic one, if it's laid out whole (check_layout(), of Header and Version) with nothing in the sections along the
+// edge of the square of Side sections a side (reaches_edge()), as anything reaching past the square passes through them; otherwise
+// the own one
+std::string
+    FileToRead( std::string const &Own, std::string const &Classic, std::uint32_t Header, std::uint32_t Version, std::uint32_t Side );
+
 // opens the temporary file write_through_temporary() writes into. returns: the empty string on success, the reason of
 // the failure otherwise
 std::string

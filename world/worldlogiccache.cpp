@@ -778,8 +778,8 @@ std::string map_tape(std::string const &Filename, std::uint64_t const Engine, se
 			error = std::format("can't write file \"{}\"", temporary);
 	}
 	if (error.empty()) {
-		Part.mapped = std::make_shared<mapped_file const>(std::filesystem::path{temporary}, true);
-		if (Part.mapped->ok())
+		Part.mapped = std::make_shared<MappedFile const>(std::filesystem::path{temporary}, true);
+		if (Part.mapped->IsMapped())
 			return {};
 		Part.mapped.reset();
 		error = std::format("can't read file \"{}\"", temporary);
@@ -853,22 +853,26 @@ std::string finish_segment(parser_tape::writer &Writer, bool const Shared, spill
 		return {};
 	}
 	Spilled.output.close();
-	if (!Spilled.output)
-		return std::format("can't write file \"{}\"", Spilled.name);
-	{
-		mapped_file const bytes{std::filesystem::path{Spilled.name}};
-		if (!bytes.ok())
-			return std::format("can't read file \"{}\"", Spilled.name);
-		if (bytes.bytes().size() >= shared_segment_minimum) {
-			Part.shared = segment_hash(bytes.bytes());
+	std::string error;
+	if (!Spilled.output) {
+		error = std::format("can't write file \"{}\"", Spilled.name);
+	}
+	else {
+		MappedFile const bytes{std::filesystem::path{Spilled.name}};
+		if (!bytes.IsMapped())
+			error = std::format("can't read file \"{}\"", Spilled.name);
+		else if (bytes.Bytes().size() >= shared_segment_minimum) {
+			Part.shared = segment_hash(bytes.Bytes());
 			Part.file = Spilled.name;
 			return {};
 		}
-		Part.tape = bytes.bytes();
+		else
+			Part.tape = bytes.Bytes();
 	}
+	// the file goes: its tape is held in memory, or it failed and isn't in the segments the caller removes the files of
 	std::error_code ignored;
 	std::filesystem::remove(std::filesystem::path{Spilled.name}, ignored);
-	return {};
+	return error;
 }
 
 } // namespace
@@ -887,8 +891,9 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		origins[index] = origin_of(reader);
 	}
 	// the include the statement begins, if any: the last place an include of the outermost file opened at within its entries
-	auto const opened{[&Table, &Includes, &Tape](std::size_t const Index) {
-		return include_opened(Includes, static_cast<std::size_t>(Table.statements[Index].offset), statement_end(Table, Index, Tape.size()));
+	auto const tapesize{Tape.size()};
+	auto const opened{[&statements, &Table, &Includes, tapesize](std::size_t const Index) {
+		return include_opened(Includes, static_cast<std::size_t>(statements[Index].offset), statement_end(Table, Index, tapesize));
 	}};
 	// the runs of statements of the same origin, each into a tape of its own; a run of the included files ends where another
 	// include of the outermost file opens. the entries at the boundary (the end of the group of a template, as an include closes,
@@ -951,7 +956,44 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 }
 
 std::string_view segment::bytes() const {
-	return mapped != nullptr ? mapped->bytes() : std::string_view{tape};
+	return mapped != nullptr ? mapped->Bytes() : std::string_view{tape};
+}
+
+std::string TapeFileName(std::string const &Cachefile) {
+	return std::format("{}.{:x}.tape.tmp", Cachefile, unique_number());
+}
+
+namespace {
+
+// whether the file is one TapeFileName() names for the cache, or the file of a segment split_tape() made of it:
+// <cache>.<hex>.tape.tmp, <cache>.<hex>.tape.tmp.segment<index>
+bool is_tape_file(std::u8string_view Name, std::u8string_view const Cache) {
+	if (!Name.starts_with(Cache) || !Name.substr(Cache.size()).starts_with(u8"."))
+		return false;
+	Name.remove_prefix(Cache.size() + 1);
+	auto const number{Name.find_first_not_of(u8"0123456789abcdef")};
+	if (number == 0 || number == std::u8string_view::npos || !Name.substr(number).starts_with(u8".tape.tmp"))
+		return false;
+	Name.remove_prefix(number + std::u8string_view{u8".tape.tmp"}.size());
+	if (Name.empty())
+		return true;
+	constexpr std::u8string_view segmentmark{u8".segment"};
+	return Name.size() > segmentmark.size() && Name.starts_with(segmentmark) && Name.substr(segmentmark.size()).find_first_not_of(u8"0123456789") == std::u8string_view::npos;
+}
+
+} // namespace
+
+void RemoveStaleTapeFiles(std::string const &Cachefile) {
+	std::filesystem::path const cache{Cachefile};
+	auto const name{cache.filename().u8string()};
+	auto const folder{cache.has_parent_path() ? cache.parent_path() : std::filesystem::path{"."}};
+	std::error_code error;
+	for (std::filesystem::directory_iterator entry{folder, error}; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error)) {
+		if (is_tape_file(entry->path().filename().u8string(), name)) {
+			std::error_code ignored;
+			std::filesystem::remove(entry->path(), ignored);
+		}
+	}
 }
 
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t const Hash) {
@@ -1051,13 +1093,13 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 	put_varint(list, Segments.size());
 	for (auto const &part : Segments) {
 		// the tape of a segment split_tape() wrote out to a file is read from there, a part at a time as the file is written
-		std::optional<mapped_file> spilled;
+		std::optional<MappedFile> spilled;
 		std::string_view tape{part.tape};
 		if (!part.file.empty()) {
 			spilled.emplace(std::filesystem::path{part.file});
-			if (!spilled->ok())
+			if (!spilled->IsMapped())
 				return std::format("can't read file \"{}\"", part.file);
-			tape = spilled->bytes();
+			tape = spilled->Bytes();
 		}
 		put_varint(list, part.shared);
 		put_varint(list, tape.size());

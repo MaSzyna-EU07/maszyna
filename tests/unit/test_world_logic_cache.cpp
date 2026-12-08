@@ -377,16 +377,24 @@ TEST_CASE("the tape splits into the segments of the map, shared by the scenarios
 	CHECK(segmentsc[0].shared == 0);
 }
 
-TEST_CASE("a tape split from its file into files of the shared segments writes the cache a tape held in memory writes") {
-	test::scratch_folder const folder{"logic_spill"};
-	// the map, large enough for a file of its own, and a small include which stays with the scenario
+namespace {
+
+// a scenario with a map large enough for a file of its own, and a small include which stays with the scenario, recorded
+recorded_scenario record_map_scenario(test::scratch_folder const &Folder) {
 	std::string map;
 	for (int index = 0; index < 2000; ++index)
 		map += std::format("node {} 0 m{} model {} 0 0 none {} endmodel\n", index, index, index * 10, index);
-	folder.write("part.inc", map);
-	folder.write("small.inc", "node 9 0 s model 0 0 0 none 9 endmodel\n");
-	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
-	auto const recorded{record_scenario(folder, "a.scn")};
+	Folder.write("part.inc", map);
+	Folder.write("small.inc", "node 9 0 s model 0 0 0 none 9 endmodel\n");
+	Folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+	return record_scenario(Folder, "a.scn");
+}
+
+} // namespace
+
+TEST_CASE("a tape split from its file into files of the shared segments writes the cache a tape held in memory writes") {
+	test::scratch_folder const folder{"logic_spill"};
+	auto const recorded{record_map_scenario(folder)};
 	folder.write("a.tape", recorded.tape);
 	auto kepttable{recorded.table};
 	auto spilledtable{recorded.table};
@@ -394,10 +402,10 @@ TEST_CASE("a tape split from its file into files of the shared segments writes t
 	std::vector<world_logic_cache::segment> spilled;
 	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, kepttable, kept).empty());
 	{
-		mapped_file const tape{std::filesystem::path{folder.path("a.tape")}};
-		REQUIRE(tape.ok());
-		REQUIRE(tape.bytes() == recorded.tape);
-		REQUIRE(world_logic_cache::split_tape(tape.bytes(), recorded.files, recorded.includes, spilledtable, spilled, folder.path("a.segment")).empty());
+		MappedFile const tape{std::filesystem::path{folder.path("a.tape")}};
+		REQUIRE(tape.IsMapped());
+		REQUIRE(tape.Bytes() == recorded.tape);
+		REQUIRE(world_logic_cache::split_tape(tape.Bytes(), recorded.files, recorded.includes, spilledtable, spilled, folder.path("a.segment")).empty());
 	}
 	CHECK(spilledtable == kepttable);
 	REQUIRE(kept.size() == 4);
@@ -412,8 +420,8 @@ TEST_CASE("a tape split from its file into files of the shared segments writes t
 	CHECK(spilled[1].tape.empty());
 	REQUIRE(spilled[1].file == folder.path("a.segment1"));
 	{
-		mapped_file const part{std::filesystem::path{spilled[1].file}};
-		CHECK(part.bytes() == kept[1].tape);
+		MappedFile const part{std::filesystem::path{spilled[1].file}};
+		CHECK(part.Bytes() == kept[1].tape);
 	}
 	CHECK(kept[2].shared == 0);
 	CHECK(spilled[2].file.empty());
@@ -443,21 +451,80 @@ TEST_CASE("a tape split from its file into files of the shared segments writes t
 		CHECK(back[index].tape == kept[index].tape);
 }
 
+TEST_CASE("a split whose files can't be written, or are gone before the cache is written, fails and leaves no file of a segment") {
+	test::scratch_folder const folder{"logic_spill_failed"};
+	auto const recorded{record_map_scenario(folder)};
+	auto table{recorded.table};
+	std::vector<world_logic_cache::segment> segments;
+	// the file of the shared segment can't be made in a folder which isn't there
+	CHECK_FALSE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, table, segments, folder.path("absent/a.segment")).empty());
+	CHECK_FALSE(std::filesystem::exists(folder.path("absent")));
+	// the file of the shared segment gone: the cache isn't written
+	table = recorded.table;
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, table, segments, folder.path("a.segment")).empty());
+	REQUIRE(segments.size() == 4);
+	REQUIRE_FALSE(segments[1].file.empty());
+	std::filesystem::remove(std::filesystem::path{segments[1].file});
+	world_logic_cache::load_settings settings;
+	auto const error{world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, recorded.files, 0x5678, settings, table)};
+	CHECK(error == std::format("can't read file \"{}\"", segments[1].file));
+	CHECK_FALSE(std::filesystem::exists(folder.path("a.logic.eu07")));
+}
+
+TEST_CASE("the files of the tapes a load the game ended during left go as the next one records, and no others") {
+	// a tape of gigabytes recorded into a file of a name of its own each time: nothing else would ever remove it
+	test::scratch_folder const folder{"logic_stale_tapes"};
+	auto const cache{folder.write("a.logic.eu07", "cache")};
+	auto const tape{std::filesystem::path{world_logic_cache::TapeFileName(cache)}.filename().string()};
+	REQUIRE(tape.starts_with("a.logic.eu07."));
+	REQUIRE(tape.ends_with(".tape.tmp"));
+	std::vector<std::string> const stale{tape, tape + ".segment1", "a.logic.eu07.1f.tape.tmp.segment12", "a.logic.eu07.0.tape.tmp"};
+	std::vector<std::string> const kept{"a.logic.eu07", "b.logic.eu07.1f.tape.tmp", "xa.logic.eu07.1f.tape.tmp", "a.logic.eu07.tape.tmp", "a.logic.eu07.1g.tape.tmp",
+	                                    "a.logic.eu07.1f.tape.tmp.segment", "a.logic.eu07.1f.tape.tmp.segmentx", "a.logic.eu07.1f.tape.tmp.old", "a.logic.eu07.1f.tmp"};
+	for (auto const &name : stale)
+		folder.write(name, "tape");
+	for (auto const &name : kept)
+		folder.write(name, "kept");
+	world_logic_cache::RemoveStaleTapeFiles(cache);
+	for (auto const &name : stale) {
+		INFO(name);
+		CHECK_FALSE(std::filesystem::exists(folder.path(name)));
+	}
+	for (auto const &name : kept) {
+		INFO(name);
+		CHECK(std::filesystem::exists(folder.path(name)));
+	}
+}
+
 TEST_CASE("a mapped temporary file goes with the mapping") {
 	test::scratch_folder const folder{"mapped_temporary"};
 	auto const name{folder.write("bytes.tmp", "the bytes of a tape")};
 	{
-		mapped_file const kept{std::filesystem::path{name}};
-		REQUIRE(kept.ok());
-		CHECK(kept.bytes() == "the bytes of a tape");
+		MappedFile const kept{std::filesystem::path{name}};
+		REQUIRE(kept.IsMapped());
+		CHECK(kept.Bytes() == "the bytes of a tape");
 	}
 	CHECK(std::filesystem::exists(name));
 	{
-		mapped_file const temporary{std::filesystem::path{name}, true};
-		REQUIRE(temporary.ok());
-		CHECK(temporary.bytes() == "the bytes of a tape");
+		MappedFile const temporary{std::filesystem::path{name}, true};
+		REQUIRE(temporary.IsMapped());
+		CHECK(temporary.Bytes() == "the bytes of a tape");
 	}
 	CHECK_FALSE(std::filesystem::exists(name));
+}
+
+TEST_CASE("an empty file is mapped with no bytes, a missing one isn't mapped") {
+	test::scratch_folder const folder{"mapped_empty"};
+	auto const name{folder.write("empty.tmp", "")};
+	{
+		MappedFile const empty{std::filesystem::path{name}, true};
+		CHECK(empty.IsMapped());
+		CHECK(empty.Bytes().empty());
+	}
+	CHECK_FALSE(std::filesystem::exists(name));
+	MappedFile const missing{std::filesystem::path{name}};
+	CHECK_FALSE(missing.IsMapped());
+	CHECK(missing.Bytes().empty());
 }
 
 TEST_CASE("a large shared segment is replayed mapped from a temporary file, with the bytes it had in memory") {
@@ -499,6 +566,20 @@ TEST_CASE("a large shared segment is replayed mapped from a temporary file, with
 	}};
 	CHECK(temporaries() <= 1);
 	back.clear();
+	CHECK(temporaries() == 0);
+	// a byte of the file of the segment changed: it's turned down, and its temporary file goes too
+	{
+		std::filesystem::path const name{world_logic_cache::segment_file_name(folder.path(), part.shared)};
+		std::fstream file{name, std::ios::binary | std::ios::in | std::ios::out};
+		auto const middle{static_cast<std::streamoff>(std::filesystem::file_size(name) / 2)};
+		file.seekg(middle);
+		auto const byte{static_cast<char>(file.get())};
+		file.seekp(middle);
+		file.put(static_cast<char>(~byte));
+		REQUIRE(file.good());
+	}
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, backtable).empty());
+	CHECK(back.empty());
 	CHECK(temporaries() == 0);
 }
 

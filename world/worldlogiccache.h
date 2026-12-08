@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parsertape.h"
 #include "world/worldcache.h"
 
-class mapped_file;
+class MappedFile;
 
 // the cache of the logic of a scenery on the plane body (docs/world-format-eu07.md, sections 7 and 13, step 2): the tape of what the
 // scenery parser gave the loader (utilities/parsertape.h), kept in a cache file of the logic layer next to the scenery. the loader
@@ -182,7 +182,7 @@ struct segment {
 	std::string file;
 	// the tape mapped from a temporary file instead, when read_split() unpacked it there (a shared segment larger than
 	// mapped_segment_minimum); the file goes with the mapping
-	std::shared_ptr<mapped_file const> mapped;
+	std::shared_ptr<MappedFile const> mapped;
 	// the names of the files of the tape, in the order of their indices (parser_tape::check gives them)
 	std::vector<std::string> files;
 	// the hash of the bytes of a shared segment, 0 for one of the scenario
@@ -202,6 +202,12 @@ inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
 // index of the segment after it (segment::file), rather than held in memory; for a tape of gigabytes. the caller removes the files
 std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
+// the file the tape of the cache is recorded into as it's recorded (parser_tape::writer::spill), next to the cache: a name of its own,
+// as two games may record the same scenery at once. the Spillfiles of split_tape() are this name with ".segment" after it
+std::string TapeFileName(std::string const &Cachefile);
+// removes the files of the tapes of the cache (TapeFileName()) and of their segments (split_tape()) left next to it by a load the game
+// ended during. on Windows a file another game is still writing is open, and stays
+void RemoveStaleTapeFiles(std::string const &Cachefile);
 // the file of a shared segment, in the folder of the sceneries
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
 

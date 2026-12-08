@@ -75,7 +75,6 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include <span>
 #include <string_view>
-#include <thread>
 #include <type_traits>
 #include <unordered_set>
 
@@ -807,15 +806,17 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( true == state->input.ok() ) {
         state->input.startRecording( state->recorder );
         state->recording = true;
-        // the tape goes out to a file as it's recorded, without the file it stays in memory. a name of its own, as two games may record
-        // the same scenery at once
-        auto const unique { std::hash<std::thread::id> {}( std::this_thread::get_id() ) ^ static_cast<std::size_t>( std::chrono::steady_clock::now().time_since_epoch().count() ) };
-        state->tapefile = std::format( "{}.{:x}.tape.tmp", FileOnDiskToWrite( cachefile ), unique );
-        state->tapestream.open( std::filesystem::path { state->tapefile }, std::ios::binary | std::ios::trunc );
-        if( true == state->tapestream.is_open() ) {
-            state->recorder.spill( state->tapestream );
+        // the tape goes out to a file as it's recorded, without the file it stays in memory. the files a load the game ended during
+        // left behind go first
+        auto const writtenfile { FileOnDiskToWrite( cachefile ) };
+        world_logic_cache::RemoveStaleTapeFiles( writtenfile );
+        state->tapefile = std::filesystem::path { world_logic_cache::TapeFileName( writtenfile ) };
+        state->tapestream.emplace( state->tapefile, std::ios::binary | std::ios::trunc );
+        if( true == state->tapestream->is_open() ) {
+            state->recorder.spill( *state->tapestream );
         }
         else {
+            state->tapestream.reset();
             state->tapefile.clear();
         }
     }
@@ -825,9 +826,10 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
 deserializer_state::~deserializer_state() {
 
     if( false == tapefile.empty() ) {
-        tapestream.close();
+        // the stream goes first, closing its file, and nothing here throws
+        tapestream.reset();
         std::error_code ignored;
-        std::filesystem::remove( std::filesystem::path { tapefile }, ignored );
+        std::filesystem::remove( tapefile, ignored );
     }
 }
 
@@ -1621,20 +1623,20 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         // that no copy of a tape of gigabytes is held in memory
         auto const writtenfile { FileOnDiskToWrite( cachefile ) };
         std::string error;
-        std::optional<mapped_file> spilled;
+        std::optional<MappedFile> spilled;
         std::string_view tape { bytes };
         if( false == state->tapefile.empty() ) {
-            state->tapestream.close();
-            spilled.emplace( std::filesystem::path { state->tapefile } );
-            tape = spilled->bytes();
-            if( state->tapestream.fail() || false == spilled->ok() ) {
-                error = "its tape couldn't be recorded into file \"" + state->tapefile + "\"";
+            state->tapestream->close();
+            spilled.emplace( state->tapefile );
+            tape = spilled->Bytes();
+            if( state->tapestream->fail() || false == spilled->IsMapped() ) {
+                error = std::format( "its tape couldn't be recorded into file \"{}\"", state->tapefile.string() );
             }
         }
         // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
         std::vector<world_logic_cache::segment> segments;
         if( true == error.empty() ) {
-            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? state->tapefile + ".segment" : std::string {} );
+            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} );
         }
         if( true == error.empty() ) {
             error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, files, logic_cache_engine(), state->cachesettings, state->statements );
@@ -1645,8 +1647,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         // the file of the tape goes once it isn't mapped any more
         spilled.reset();
         if( false == state->tapefile.empty() ) {
+            state->tapestream.reset();
             std::error_code ignored;
-            std::filesystem::remove( std::filesystem::path { state->tapefile }, ignored );
+            std::filesystem::remove( state->tapefile, ignored );
             state->tapefile.clear();
         }
         if( false == error.empty() ) {

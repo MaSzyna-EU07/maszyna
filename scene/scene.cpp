@@ -1607,16 +1607,6 @@ basic_region::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, doubl
 
 namespace {
 
-// whether the region file of the classic square is laid out whole and has nothing in the sections along the edge of the square. a
-// scenery reaching past the square reaches through them, and what lay beyond was left out of the file
-bool
-clear_of_edge( std::string const &Filename ) {
-
-    std::ifstream input( Filename, std::ios::binary );
-    return region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, classic_section_count ).empty()
-        && false == region_file::reaches_edge( input, EU07_REGIONSIDESECTIONCOUNT );
-}
-
 // the region file to read the geometry of the scenario from, as it's named on the disk: the region's own, or with world.binary on
 // the plane, while the file of the unbounded region isn't there, the file of the classic square, made by a load without world.binary
 // or brought with the scenery. the two hold the same sections for a scenery within the square; a file with anything in the
@@ -1626,14 +1616,11 @@ region_file_to_read( std::string const &Scenariofile ) {
 
     // the names the scenery includes come in lowercase
     auto const own { FileOnDisk( region_file_name( Scenariofile ) ) };
-    if( true == region_bounded() || true == sections_on_tiles() || true == FileExists( own ) ) {
+    if( true == region_bounded() || true == sections_on_tiles() ) {
         return own;
     }
-    auto const classic { FileOnDisk( region_file_name( Scenariofile, EU07_FILEEXTENSION_REGION ) ) };
-    if( true == FileExists( classic ) && true == clear_of_edge( classic ) ) {
-        return classic;
-    }
-    return own;
+    return region_file::FileToRead(
+        own, FileOnDisk( region_file_name( Scenariofile, EU07_FILEEXTENSION_REGION ) ), EU07_FILEHEADER, EU07_FILEVERSION_REGION, EU07_REGIONSIDESECTIONCOUNT );
 }
 
 } // namespace

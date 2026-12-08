@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -31,8 +32,8 @@ struct deserializer_state {
 	std::string scenariofile;
 	// the file the tape being recorded goes out to as it's recorded, next to the cache, rather than held in memory: the tape of a
 	// scenery whose geometry is read from its text holds every token of it. none when the file couldn't be made
-	std::string tapefile;
-	std::ofstream tapestream;
+	std::filesystem::path tapefile;
+	std::optional<std::ofstream> tapestream;
 	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of
 	// the tape it replays and their reader
 	parser_tape::writer recorder;
