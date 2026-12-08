@@ -20,7 +20,7 @@ namespace scene {
 
 node_groups Groups;
 
-void node_groups::update_map() {
+void node_groups::update_map() const {
 	map::prepare();
 }
 

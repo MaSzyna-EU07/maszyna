@@ -17,7 +17,7 @@ namespace map_icons
 namespace
 {
 
-unsigned char constexpr png[] = {
+std::vector<unsigned char> const png{
 #include "map_icons_png.inc"
 };
 
@@ -47,7 +47,7 @@ std::vector<unsigned char> decode_png()
 		int width = 0;
 		int height = 0;
 		int components = 0;
-		auto *rgba = stbi_load_from_memory(png, static_cast<int>(sizeof(png)), &width, &height, &components, 4);
+		auto *rgba = stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &width, &height, &components, 4);
 		if (rgba == nullptr)
 			return;
 		if (width == columns * cell && height == rows * cell)
@@ -93,14 +93,14 @@ bool draw(ImDrawList *List, icon const Icon, ImVec2 const &Center, ImU32 const C
 	float constexpr padding = 1.0f;
 	float constexpr atlas_width = static_cast<float>(columns * cell);
 	float constexpr atlas_height = static_cast<float>(rows * cell);
-	ImVec2 const uv0(
-		(index * cell + padding) / atlas_width,
+	auto const uv0 = ImVec2(
+		(static_cast<float>(index * cell) + padding) / atlas_width,
 		padding / atlas_height);
-	ImVec2 const uv1(
-		((index + 1) * cell - padding) / atlas_width,
-		(cell - padding) / atlas_height);
+	auto const uv1 = ImVec2(
+		(static_cast<float>((index + 1) * cell) - padding) / atlas_width,
+		(static_cast<float>(cell) - padding) / atlas_height);
 	float const size = std::round(20.0f * std::max(1.0f, Global.ui_scale));
-	ImVec2 const minimum(std::round(Center.x - size * 0.5f), std::round(Center.y - size * 0.5f));
+	auto const minimum = ImVec2(std::round(Center.x - size * 0.5f), std::round(Center.y - size * 0.5f));
 	List->AddImage(
 		static_cast<ImTextureID>(icon_atlas().texture),
 		minimum,

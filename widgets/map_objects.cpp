@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <ranges>
@@ -42,6 +43,29 @@ bool event_belongs_to_signal(std::string const &event_name, std::string const &s
 	return separator == '_' || separator == '-' || separator == '+' || separator == ':';
 }
 
+void collect_signal_models_from_event(
+	basic_event *current_event, std::vector<basic_event *> &pending_events, std::vector<TAnimModel *> &models,
+	std::unordered_set<TAnimModel *> &visited_models)
+{
+	if (auto const *lights = dynamic_cast<lights_event const *>(current_event))
+	{
+		for (scene::basic_node *target : lights->target_nodes())
+		{
+			auto *model = dynamic_cast<TAnimModel *>(target);
+			if (model && model->iNumLights > 0 && !model->name().ends_with("w24") &&
+			    visited_models.insert(model).second)
+				models.push_back(model);
+		}
+		return;
+	}
+
+	if (auto const *multi = dynamic_cast<multi_event const *>(current_event))
+	{
+		auto children = multi->children();
+		pending_events.insert(pending_events.end(), children.begin(), children.end());
+	}
+}
+
 void collect_signal_models(
 	std::vector<basic_event *> const &root_events,
 	std::vector<TAnimModel *> &models)
@@ -52,37 +76,21 @@ void collect_signal_models(
 
 	while (!pending_events.empty())
 	{
-		basic_event *event = pending_events.back();
+		basic_event *current_event = pending_events.back();
 		pending_events.pop_back();
-		if (!event || !visited_events.insert(event).second)
+		if (!current_event || !visited_events.insert(current_event).second)
 			continue;
 
-		if (auto *lights = dynamic_cast<lights_event *>(event))
-		{
-			for (scene::basic_node *target : lights->target_nodes())
-			{
-				auto *model = dynamic_cast<TAnimModel *>(target);
-				if (model && model->iNumLights > 0 && !model->name().ends_with("w24") &&
-				    visited_models.insert(model).second)
-					models.push_back(model);
-			}
-			continue;
-		}
-
-		if (auto *multi = dynamic_cast<multi_event *>(event))
-		{
-			auto children = multi->children();
-			pending_events.insert(pending_events.end(), children.begin(), children.end());
-		}
+		collect_signal_models_from_event(current_event, pending_events, models, visited_models);
 	}
 }
 
-bool is_shp_event(basic_event const *event)
+bool is_shp_event(basic_event const *source_event)
 {
-	if (!event)
+	if (!source_event)
 		return false;
 
-	std::string const &event_name = event->name();
+	std::string const &event_name = source_event->name();
 	if (event_name.size() < 4)
 		return false;
 
@@ -129,7 +137,7 @@ bool assign_cross_switch(map::track_switch &sw, std::string const &switch_name, 
 	if (!sw.action[index])
 		return false;
 
-	auto *multi = dynamic_cast<multi_event *>(sw.action[index]);
+	auto const *multi = dynamic_cast<multi_event const *>(sw.action[index]);
 	if (!multi)
 		return false;
 
@@ -234,7 +242,7 @@ void prepare_track_geometry()
 		append_geometry(map::Objects.section_geometry, vertices, geometry);
 	}
 
-	for (TTrack *track : simulation::Paths.sequence())
+	for (TTrack const *track : simulation::Paths.sequence())
 	{
 		if (!track || track->iCategoryFlag != 2 || track->road_map_geometry == null_handle)
 			continue;
@@ -301,10 +309,10 @@ std::vector<basic_event *> signal_events(scene_map_group const &group, group_nam
 	std::vector<basic_event *> events;
 	for (auto const index : scene::places_starting_with(names.events_by_name, signal_name))
 	{
-		basic_event *event = group.events[index];
-		if (event_belongs_to_signal(event->name(), signal_name) &&
-		    event->name().substr(signal_name.size()).find("sem") == std::string::npos)
-			events.push_back(event);
+		basic_event *signal_event = group.events[index];
+		if (event_belongs_to_signal(signal_event->name(), signal_name) &&
+		    signal_event->name().substr(signal_name.size()).find("sem") == std::string::npos)
+			events.push_back(signal_event);
 	}
 	return events;
 }
@@ -324,13 +332,25 @@ bool has_shunting_board_model(group_names const &names, std::string const &signa
 		});
 }
 
-using signal_map = std::unordered_map<std::string, std::shared_ptr<map::semaphore>>;
+struct TransparentStringHash
+{
+	using is_transparent = void;
+
+	std::size_t operator()(std::string_view value) const noexcept
+	{
+		return std::hash<std::string_view>{}(value);
+	}
+};
+
+using SignalMap = std::unordered_map<
+	std::string, std::shared_ptr<map::semaphore>, TransparentStringHash, std::equal_to<>>;
+using SignalCellMap = std::unordered_map<std::string, TMemCell *, TransparentStringHash, std::equal_to<>>;
 
 // the models of the signal, those named after it first, then those its events light; a model named as a signal of its own (a
 // repeater) makes one
 void add_signal_models(
 	map::semaphore const &signal, scene_map_group const &group, group_names const &names,
-	std::unordered_map<std::string, TMemCell *> const &signal_cells, signal_map &signals_by_name, map::object_list &entries)
+	SignalCellMap const &signal_cells, SignalMap &signals_by_name, map::object_list &entries)
 {
 	std::vector<TAnimModel *> signal_models;
 	collect_signal_models(signal_events(group, names, signal.name), signal_models);
@@ -356,14 +376,14 @@ void add_signal_models(
 			repeated_signal->name = model->name();
 			repeated_signal->shunting =
 				repeated_signal->name.starts_with("Tm") || repeated_signal->name.starts_with("tm_");
-			if (auto const cell = signal_cells.find(repeated_signal->name); cell != signal_cells.end())
+			if (auto const cell = signal_cells.find(std::string_view{repeated_signal->name});
+			    cell != signal_cells.end())
 				repeated_signal->memcell = cell->second;
 			entries.push_back(repeated_signal);
 			signal_it->second = std::move(repeated_signal);
 		}
 
-		auto &models = signal_it->second->models;
-		if (std::ranges::find(models, model) == models.end())
+		if (auto &models = signal_it->second->models; std::ranges::find(models, model) == models.end())
 			models.push_back(model);
 		if (!signal_it->second->memcell)
 			signal_it->second->location = world_geometry::plan_point(model->location());
@@ -373,18 +393,18 @@ void add_signal_models(
 void prepare_group_signals(scene_map_group const &group, map::object_list &entries)
 {
 	group_names const names = sorted_group_names(group);
-	std::unordered_map<std::string, TMemCell *> signal_cells;
+	SignalCellMap signal_cells;
 	std::vector<TMemCell *> signal_memcells;
 	for (scene::basic_node *node : group.nodes)
 	{
 		if (typeid(*node) != typeid(TMemCell) || !node->name().ends_with("_sem_mem"))
 			continue;
 		auto *memcell = static_cast<TMemCell *>(node);
-		signal_cells.emplace(node->name().substr(0, node->name().size() - 8), memcell);
+		signal_cells.try_emplace(node->name().substr(0, node->name().size() - 8), memcell);
 		signal_memcells.push_back(memcell);
 	}
 
-	signal_map signals_by_name;
+	SignalMap signals_by_name;
 	std::vector<std::shared_ptr<map::semaphore>> semaphore_signals;
 	for (TMemCell *memcell : signal_memcells)
 	{
@@ -396,7 +416,7 @@ void prepare_group_signals(scene_map_group const &group, map::object_list &entri
 		signal->shunting =
 			signal_name.starts_with("Tm") || signal_name.starts_with("tm_") ||
 			has_shunting_board_model(names, signal_name);
-		signals_by_name.emplace(signal_name, signal);
+		signals_by_name.try_emplace(signal_name, signal);
 		semaphore_signals.push_back(signal);
 		entries.push_back(std::move(signal));
 	}
@@ -410,22 +430,23 @@ void prepare_group_signals(scene_map_group const &group, map::object_list &entri
 			std::ranges::all_of(signal->models, [](TAnimModel const *model) {
 				return model && model->iNumLights == 0;
 			});
-		for (basic_event *event : signal_events(group, names, signal_name))
+		for (basic_event *signal_event : signal_events(group, names, signal_name))
 		{
-			if (std::ranges::find(signal->events, event) == signal->events.end())
-				signal->events.push_back(event);
+			if (std::ranges::find(signal->events, signal_event) == signal->events.end())
+				signal->events.push_back(signal_event);
 		}
 	}
 }
 
-using switch_map = std::unordered_map<std::string, std::shared_ptr<map::track_switch>>;
+using SwitchMap = std::unordered_map<
+	std::string, std::shared_ptr<map::track_switch>, TransparentStringHash, std::equal_to<>>;
 
 // a switch thrown by hand from the map: by its + and - events, or a cross switch once its four tracks are known
-void add_manual_switch(TTrack *track, switch_map &last_switch_map, map::object_list &entries)
+void add_manual_switch(TTrack *track, SwitchMap &last_switch_map, map::object_list &entries)
 {
 	basic_event *switch_plus = simulation::Events.FindEvent(track->name() + "+");
-	basic_event *switch_minus = simulation::Events.FindEvent(track->name() + "-");
-	if (switch_plus && switch_minus)
+	if (basic_event *switch_minus = simulation::Events.FindEvent(track->name() + "-");
+	    switch_plus && switch_minus)
 	{
 		auto map_switch = std::make_shared<map::track_switch>();
 		entries.push_back(map_switch);
@@ -495,7 +516,7 @@ void add_launcher(scene::basic_node *node, map::object_list &entries)
 	                         : map::launcher::level_crossing;
 }
 
-void prepare_group_switches(scene_map_group const &group, switch_map &last_switch_map, map::object_list &entries)
+void prepare_group_switches(scene_map_group const &group, SwitchMap &last_switch_map, map::object_list &entries)
 {
 	for (scene::basic_node *node : group.nodes)
 	{
@@ -533,13 +554,13 @@ void map::prepare()
 		if (launcher && launcher->group() != null_handle)
 			groups[launcher->group()].nodes.push_back(launcher);
 	}
-	for (basic_event *event : simulation::Events.sequence())
+	for (basic_event *source_event : simulation::Events.sequence())
 	{
-		if (event && event->group() != null_handle)
-			groups[event->group()].events.push_back(event);
+		if (source_event && source_event->group() != null_handle)
+			groups[source_event->group()].events.push_back(source_event);
 	}
 
-	switch_map last_switch_map;
+	SwitchMap last_switch_map;
 	for (auto const &[handle, group] : groups)
 	{
 		prepare_group_signals(group, Objects.entries);

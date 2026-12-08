@@ -31,7 +31,7 @@ class semaphore_popup : public popup
 	command_relay m_relay;
 
   public:
-	semaphore_popup(ui_panel &panel, std::shared_ptr<map::semaphore> &&sem);
+	semaphore_popup(ui_panel &panel, std::shared_ptr<map::semaphore> const &sem);
 
 	virtual void render_content() override;
 };
@@ -42,7 +42,7 @@ class event_launcher_popup : public popup
 	command_relay m_relay;
 
   public:
-	event_launcher_popup(ui_panel &panel, std::shared_ptr<map::launcher> &&sw);
+	event_launcher_popup(ui_panel &panel, std::shared_ptr<map::launcher> const &sw);
 
 	virtual void render_content() override;
 };
@@ -53,7 +53,7 @@ class track_switch_popup : public popup
     command_relay m_relay;
 
   public:
-    track_switch_popup(ui_panel &panel, std::shared_ptr<map::track_switch> &&sw);
+    track_switch_popup(ui_panel &panel, std::shared_ptr<map::track_switch> const &sw);
 
 	virtual bool render() override;
     virtual void render_content() override;
@@ -77,7 +77,7 @@ class obstacle_remove_popup : public popup
 	command_relay m_relay;
 
   public:
-	obstacle_remove_popup(ui_panel &panel, std::shared_ptr<map::obstacle> &&obstacle);
+	obstacle_remove_popup(ui_panel &panel, std::shared_ptr<map::obstacle> const &obstacle);
 
 	virtual void render_content() override;
 };
@@ -92,7 +92,7 @@ class vehicle_popup : public popup
 	int command_param2 = 0;
 
   public:
-	vehicle_popup(ui_panel &panel, std::shared_ptr<map::vehicle> &&obstacle);
+	vehicle_popup(ui_panel &panel, std::shared_ptr<map::vehicle> const &obstacle);
 
 	virtual void render_content() override;
 };
@@ -210,7 +210,7 @@ class map_panel : public ui_panel
 	enum { MODE_MANUAL = 0, MODE_CAMERA, MODE_VEHICLE } mode = MODE_MANUAL;
 	std::shared_ptr<map::map_object> m_hovered_map_object;
 
-	float get_vehicle_rotation();
+	float get_vehicle_rotation() const;
 	void prepare_static_scene_cache();
 	int build_signal_track_tree(std::size_t first, std::size_t last);
 	void find_nearest_signal_track(
@@ -226,13 +226,42 @@ class map_panel : public ui_panel
 		cached_world_lines &lines, glm::vec3 const &first, glm::vec3 const &second,
 		ImU32 color, float thickness);
 	void prepare_static_view_cache(glm::mat4 const &transform);
-	void collect_map_geometry(glm::mat4 transform);
-	void render_grid(ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 transform);
-	void render_map_lines(ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 transform, double scale_length);
-	void render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size);
-	void render_camera_frustum(ImDrawList *draw_list, ImVec2 screen_origin, glm::vec2 surface_size, glm::mat4 transform);
-	void render_background_lines(object_view const &view);
+	void collect_map_geometry(glm::mat4 const &transform);
+	void render_grid(
+		ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 const &transform) const;
+	void render_map_lines(
+		ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 const &transform,
+		double scale_length);
+	void render_labels(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size) const;
+	void render_station_labels(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size) const;
+	void render_platform_lines(
+		glm::mat4 const &transform, ImVec2 map_screen_origin, glm::vec2 surface_size,
+		ImDrawList *draw_list) const;
+	void render_vehicle_bodies(glm::mat4 const &transform, ImVec2 map_screen_origin, glm::vec2 surface_size,
+		ImDrawList *draw_list) const;
+	void render_vehicle_labels(glm::mat4 const &transform, ImVec2 origin, ImVec2 map_screen_origin,
+		glm::vec2 surface_size, ImDrawList *draw_list) const;
+	void render_camera_frustum(
+		ImDrawList *draw_list, ImVec2 screen_origin, glm::vec2 surface_size, glm::mat4 const &transform) const;
+	void render_background_lines(object_view const &view) const;
+	void render_water_outline(object_view const &view, cached_water_outline const &body) const;
+	void render_river_lines(object_view const &view, double river_step) const;
+	void render_environment_lines(object_view const &view) const;
+	void render_road_lines(object_view const &view) const;
 	void render_objects(object_view const &view);
+	int signal_layer(object_view const &view, std::shared_ptr<map::map_object> const &object) const;
+	void render_object(object_view const &view, std::shared_ptr<map::map_object> const &object);
+	void draw_unlit_main_head(
+		object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 center, ImVec2 post_end,
+		glm::vec2 post_direction, bool post_hovered);
+	void draw_lit_main_head(
+		object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 center, ImVec2 post_end,
+		glm::vec2 post_direction, bool post_hovered, cached_signal_light const &cache);
+	void handle_map_interaction(
+		object_view const &view, bool toolbar_hovered, float map_rotation, float base_pixels_per_meter);
+	void handle_map_object_interaction(object_view const &view, glm::vec3 const &world_position, ImGuiIO const &io);
+	void handle_map_left_click(map::sorted_object_list const &objects);
+	void handle_map_right_click(glm::vec3 const &world_position, map::sorted_object_list &objects);
 	void draw_signal(object_view const &view, std::shared_ptr<map::semaphore> const &sem);
 	void draw_signal_head(
 		object_view const &view, std::shared_ptr<map::semaphore> const &sem, TAnimModel *model, glm::dvec3 const &location,
@@ -240,6 +269,8 @@ class map_panel : public ui_panel
 	void draw_shunting_head(
 		object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 center, glm::vec2 post_direction,
 		cached_signal_light const &cache);
+	void draw_striped_post(
+		ImDrawList *draw_list, ImVec2 center, glm::vec2 post_direction, float post_segment_length, ImU32 stripe) const;
 	void draw_main_head(
 		object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 center, glm::vec2 post_direction,
 		cached_signal_light const &cache);

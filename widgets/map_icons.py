@@ -50,6 +50,14 @@ def main():
     parser.add_argument("--include", required=True, type=Path)
     args = parser.parse_args()
 
+    project_root = Path(__file__).resolve().parents[1]
+    output_paths = (args.png.resolve(), args.include.resolve())
+    for option, path in zip(("--png", "--include"), output_paths):
+        try:
+            path.relative_to(project_root)
+        except ValueError:
+            parser.error(f"{option} must point inside the project directory")
+
     atlas = Image.new("RGBA", (8 * CELL, CELL), (255, 255, 255, 0))
     for index, draw_icon in enumerate(ICONS):
         mask = Image.new("L", (CELL * SUPER, CELL * SUPER), 0)
@@ -62,11 +70,12 @@ def main():
         icon_image.putalpha(mask)
         atlas.paste(icon_image, (index * CELL, 0))
 
-    args.png.parent.mkdir(parents=True, exist_ok=True)
-    args.include.parent.mkdir(parents=True, exist_ok=True)
-    atlas.save(args.png, optimize=True)
-    args.include.write_text(
-        "".join(f"0x{byte:02x}," for byte in args.png.read_bytes()) + "\n",
+    png_path, include_path = output_paths
+    png_path.parent.mkdir(parents=True, exist_ok=True)
+    include_path.parent.mkdir(parents=True, exist_ok=True)
+    atlas.save(png_path, optimize=True)
+    include_path.write_text(
+        "".join(f"0x{byte:02x}," for byte in png_path.read_bytes()) + "\n",
         encoding="ascii",
     )
 

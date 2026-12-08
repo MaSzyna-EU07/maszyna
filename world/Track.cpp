@@ -1422,6 +1422,23 @@ void TTrack::RaAssign( TAnimModel *am, basic_event *done, basic_event *joined )
     }
 };
 
+namespace {
+
+template <typename Segments>
+void appendMapSwitchSegments(
+	std::vector<gfx::basic_vertex> &vertices, Segments const &segments, int const segmentCount)
+{
+	for (int index = 0; index < segmentCount; ++index)
+	{
+		auto const &segment = segments[index];
+		if (!segment)
+			continue;
+		segment->render_lines(vertices, 0.5f);
+	}
+}
+
+} // namespace
+
 void TTrack::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra)
 {
 	if (iCategoryFlag == 2)
@@ -1433,11 +1450,8 @@ void TTrack::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx
 		}
 		else if (eType == tt_Cross)
 		{
-			for (auto const &segment : SwitchExtension->Segments)
-			{
-				if (segment)
-					segment->render_lines(vertices, 0.5f);
-			}
+			int const segmentCount = SwitchExtension->iRoads == 3 ? 3 : 6;
+			appendMapSwitchSegments(vertices, SwitchExtension->Segments, segmentCount);
 		}
 		gfx::userdata_array empty_userdata{};
 		road_map_geometry = GfxRenderer->Insert(vertices, empty_userdata, Extra, GL_LINES);

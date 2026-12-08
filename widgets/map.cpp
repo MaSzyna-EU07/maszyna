@@ -11,6 +11,7 @@
 #include "widgets/map_icons.h"
 #include "world/Sweep.h"
 #include <format>
+#include <numeric>
 #include <numbers>
 #include <ranges>
 #include <tuple>
@@ -38,6 +39,12 @@ bool map_has_vertex_budget(
 	ImDrawList const *draw_list, int const required = 12, int const limit = map_vertex_limit)
 {
 	return draw_list->VtxBuffer.Size + required < limit;
+}
+
+bool map_object_is_interactive(std::shared_ptr<map::map_object> const &object)
+{
+	return std::dynamic_pointer_cast<map::semaphore>(object) ||
+	       std::dynamic_pointer_cast<map::track_switch>(object);
 }
 
 // [s] how long a lamp blinking in the mode stays lit and dark, as TAnimModel::RaAnimate() times it with the default times of the
@@ -546,14 +553,14 @@ int ui::map_panel::build_signal_track_tree(std::size_t const first, std::size_t 
 		node.maximum = glm::max(node.maximum, m_scene.signal_tracks[idx].maximum);
 	}
 
-	int const node_index = static_cast<int>(m_scene.signal_track_tree.size());
+	auto const node_index = static_cast<int>(m_scene.signal_track_tree.size());
 	m_scene.signal_track_tree.push_back(node);
 	if (last - first <= 8)
 		return node_index;
 
 	glm::dvec2 const extent = node.maximum - node.minimum;
 	int const axis = extent.x >= extent.y ? 0 : 1;
-	std::size_t const middle = first + (last - first) / 2;
+	std::size_t const middle = std::midpoint(first, last);
 	std::nth_element(
 		m_scene.signal_tracks.begin() + static_cast<std::ptrdiff_t>(first),
 		m_scene.signal_tracks.begin() + static_cast<std::ptrdiff_t>(middle),
@@ -581,8 +588,8 @@ void ui::map_panel::find_nearest_signal_track(
 	// the bounds of the tracks are in the plan, the position is in the world
 	glm::dvec3 const plan_position = world_geometry::plan_point(position);
 	glm::dvec2 const point(plan_position.x, plan_position.z);
-	glm::dvec2 const offset = glm::max(glm::max(node.minimum - point, point - node.maximum), glm::dvec2(0.0));
-	if (glm::dot(offset, offset) > nearest_distance2)
+	if (glm::dvec2 const offset = glm::max(glm::max(node.minimum - point, point - node.maximum), glm::dvec2(0.0));
+	    glm::dot(offset, offset) > nearest_distance2)
 		return;
 
 	if (node.left < 0 || node.right < 0)
@@ -642,8 +649,8 @@ glm::dvec2 ui::map_panel::map_signal_direction(glm::dvec3 const &position, float
 
 	direction = glm::normalize(direction);
 	float const yaw = glm::radians(facing_angle);
-	glm::dvec2 const signal_facing(-std::sin(yaw), -std::cos(yaw));
-	if (glm::dot(direction, signal_facing) < 0.0)
+	if (glm::dvec2 const signal_facing(-std::sin(yaw), -std::cos(yaw));
+	    glm::dot(direction, signal_facing) < 0.0)
 		direction = -direction;
 	return direction;
 }
@@ -679,23 +686,24 @@ void ui::map_panel::cache_signal_directions()
 
 void ui::map_panel::cache_static_station_labels()
 {
-	for (basic_event *event : simulation::Events.sequence())
+	for (basic_event const *source_event : simulation::Events.sequence())
 	{
-		if (!event || event->input_command() != TCommandType::cm_PassengerStopPoint)
+		if (!source_event || source_event->input_command() != TCommandType::cm_PassengerStopPoint)
 			continue;
-		std::string name = event->input_text();
+		std::string name = source_event->input_text();
 		constexpr std::string_view stop_point_prefix = "PassengerStopPoint:";
 		if (!name.starts_with(stop_point_prefix))
 			continue;
 		name = Bezogonkow(name.substr(stop_point_prefix.size()), true);
 		if (!name.empty())
-			m_scene.station_labels.push_back({std::move(name), world_geometry::plan_point(event->input_location())});
+			m_scene.station_labels.emplace_back(
+				std::move(name), world_geometry::plan_point(source_event->input_location()));
 	}
 }
 
 void ui::map_panel::cache_static_platforms()
 {
-	for (sweep_node *sweep : simulation::Sweeps.sequence())
+	for (sweep_node const *sweep : simulation::Sweeps.sequence())
 	{
 		if (!sweep || !sweep->definition().platform)
 			continue;
@@ -746,9 +754,15 @@ void ui::map_panel::cache_static_platforms()
 	}
 }
 
-float ui::map_panel::get_vehicle_rotation()
+float ui::map_panel::get_vehicle_rotation() const
 {
-	const TDynamicObject *vehicle = simulation::Train->Dynamic();
+	if (!simulation::Train)
+		return 0.0f;
+
+	TDynamicObject const *vehicle = simulation::Train->Dynamic();
+	if (!vehicle)
+		return 0.0f;
+
 	glm::vec3 front = world_geometry::plan_vector(glm::dvec3(vehicle->VectorFront())) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
 	glm::vec2 north_ptr(0.0f, 1.0f);
 	return glm::atan(front.z, front.x) - glm::atan(north_ptr.y, north_ptr.x);
@@ -824,7 +838,7 @@ void ui::map_panel::prepare_static_view_cache(glm::mat4 const &transform)
 	m_static_view_cache_valid = true;
 }
 
-void ui::map_panel::collect_map_geometry(glm::mat4 transform)
+void ui::map_panel::collect_map_geometry(glm::mat4 const &transform)
 {
 	prepare_static_view_cache(transform);
 
@@ -848,7 +862,8 @@ void ui::map_panel::collect_map_geometry(glm::mat4 transform)
     }
 }
 
-void ui::map_panel::render_grid(ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 transform)
+void ui::map_panel::render_grid(
+	ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 const &transform) const
 {
 	const auto to_screen = [&transform, origin, surface_size](glm::dvec3 const &position) {
 		glm::vec4 const ndc = transform * glm::vec4(glm::vec3(position), 1.0f);
@@ -862,9 +877,9 @@ void ui::map_panel::render_grid(ImDrawList *draw_list, ImVec2 origin, glm::vec2 
 
 	glm::dvec2 const world_x = world_at(1.0f, 0.0f) - world_at(0.0f, 0.0f);
 	glm::dvec2 const world_z = world_at(0.0f, 1.0f) - world_at(0.0f, 0.0f);
-	ImVec2 const screen_origin = to_screen(glm::dvec3(0.0));
-	ImVec2 const screen_x = to_screen(glm::dvec3(world_x.x, 0.0, world_x.y));
-	ImVec2 const screen_z = to_screen(glm::dvec3(world_z.x, 0.0, world_z.y));
+	auto const screen_origin = to_screen(glm::dvec3(0.0));
+	auto const screen_x = to_screen(glm::dvec3(world_x.x, 0.0, world_x.y));
+	auto const screen_z = to_screen(glm::dvec3(world_z.x, 0.0, world_z.y));
 	float const x_pixels_per_meter = glm::length(glm::vec2(screen_x.x - screen_origin.x, screen_x.y - screen_origin.y));
 	float const z_pixels_per_meter = glm::length(glm::vec2(screen_z.x - screen_origin.x, screen_z.y - screen_origin.y));
 	float const pixels_per_meter = std::min(x_pixels_per_meter, z_pixels_per_meter);
@@ -884,23 +899,23 @@ void ui::map_panel::render_grid(ImDrawList *draw_list, ImVec2 origin, glm::vec2 
 	}
 
 	ImU32 const color = IM_COL32(110, 125, 135, 55);
-	std::int64_t const first_x = static_cast<std::int64_t>(std::floor(minimum.x / spacing));
-	std::int64_t const last_x = static_cast<std::int64_t>(std::floor(maximum.x / spacing));
+	auto const first_x = static_cast<std::int64_t>(std::floor(minimum.x / spacing));
+	auto const last_x = static_cast<std::int64_t>(std::floor(maximum.x / spacing));
 	for (std::int64_t x_index = first_x; x_index <= last_x; ++x_index)
 	{
 		double const x = static_cast<double>(x_index) * spacing;
-		ImVec2 a = to_screen(glm::dvec3(x, 0.0, minimum.y));
-		ImVec2 b = to_screen(glm::dvec3(x, 0.0, maximum.y));
+		auto a = to_screen(glm::dvec3(x, 0.0, minimum.y));
+		auto b = to_screen(glm::dvec3(x, 0.0, maximum.y));
 		if (map_has_vertex_budget(draw_list) && clip_map_line(a, b, origin, surface_size))
 			draw_list->AddLine(a, b, color);
 	}
-	std::int64_t const first_z = static_cast<std::int64_t>(std::floor(minimum.y / spacing));
-	std::int64_t const last_z = static_cast<std::int64_t>(std::floor(maximum.y / spacing));
+	auto const first_z = static_cast<std::int64_t>(std::floor(minimum.y / spacing));
+	auto const last_z = static_cast<std::int64_t>(std::floor(maximum.y / spacing));
 	for (std::int64_t z_index = first_z; z_index <= last_z; ++z_index)
 	{
 		double const z = static_cast<double>(z_index) * spacing;
-		ImVec2 a = to_screen(glm::dvec3(minimum.x, 0.0, z));
-		ImVec2 b = to_screen(glm::dvec3(maximum.x, 0.0, z));
+		auto a = to_screen(glm::dvec3(minimum.x, 0.0, z));
+		auto b = to_screen(glm::dvec3(maximum.x, 0.0, z));
 		if (map_has_vertex_budget(draw_list) && clip_map_line(a, b, origin, surface_size))
 			draw_list->AddLine(a, b, color);
 	}
@@ -924,7 +939,7 @@ glm::vec2 ui::map_panel::object_view::screen_direction(glm::dvec2 const &Directi
 }
 
 void ui::map_panel::render_map_lines(
-	ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 transform, double const scale_length)
+	ImDrawList *draw_list, ImVec2 origin, glm::vec2 surface_size, glm::mat4 const &transform, double const scale_length)
 {
 	m_hovered_map_object.reset();
 	object_view view;
@@ -960,60 +975,73 @@ void ui::map_panel::render_map_lines(
 	render_objects(view);
 }
 
-void ui::map_panel::render_background_lines(object_view const &view)
+void ui::map_panel::render_background_lines(object_view const &view) const
 {
-	ImDrawList *const draw_list = view.draw_list;
-	ImVec2 const origin = view.origin;
-	glm::vec2 const surface_size = view.surface_size;
-	glm::mat4 const &transform = view.transform;
-
 	for (auto const &body : m_scene.water_outlines)
-	{
-		if (!map_has_vertex_budget(draw_list, 2048, map_background_vertex_limit))
-			continue;
-		if (!map_world_bounds_visible(
-			    body.minimum, body.maximum, transform, origin, surface_size, static_cast<float>(body.level)))
-			continue;
-
-		std::vector<ImVec2> outline;
-		outline.reserve(std::min<std::size_t>(body.points.size(), 256));
-		for (auto const &point : body.points)
-		{
-			ImVec2 const screen = view.to_screen(glm::vec3(point.x, body.level, point.y));
-			if (outline.empty() || glm::length(glm::vec2(screen.x - outline.back().x, screen.y - outline.back().y)) >= 3.0f)
-				outline.push_back(screen);
-		}
-		if (outline.size() > 256)
-		{
-			std::vector<ImVec2> reduced;
-			reduced.reserve(256);
-			for (std::size_t i = 0; i < 256; ++i)
-				reduced.push_back(outline[i * outline.size() / 256]);
-			outline = std::move(reduced);
-		}
-
-		if (outline.size() < 3)
-			continue;
-
-		int const estimated_fill_vertices = static_cast<int>(outline.size()) * 6;
-		if (map_has_vertex_budget(draw_list, estimated_fill_vertices, map_background_vertex_limit))
-			draw_list->AddConcavePolyFilled(outline.data(), static_cast<int>(outline.size()), IM_COL32(35, 115, 165, 80));
-
-		for (std::size_t idx = 0;
-		     idx < outline.size() && map_has_vertex_budget(draw_list, 12, map_background_vertex_limit); ++idx)
-		{
-			ImVec2 a = outline[idx];
-			ImVec2 b = outline[(idx + 1) % outline.size()];
-			if (clip_map_line(a, b, origin, surface_size))
-				draw_list->AddLine(a, b, IM_COL32(80, 190, 230, 230), 2.0f);
-		}
-	}
+		render_water_outline(view, body);
 
 	float const pixels_per_meter = glm::length(glm::vec2(
 		view.to_screen(glm::vec3(1.0f, 0.0f, 0.0f)).x - view.to_screen(glm::vec3(0.0f)).x,
 		view.to_screen(glm::vec3(1.0f, 0.0f, 0.0f)).y - view.to_screen(glm::vec3(0.0f)).y));
 	double const river_step = std::clamp(4.0 / std::max(static_cast<double>(pixels_per_meter), 1e-6), 5.0, 50.0);
-	std::size_t const river_stride = static_cast<std::size_t>(std::ceil(river_step / 5.0));
+	render_river_lines(view, river_step);
+	render_environment_lines(view);
+	render_road_lines(view);
+}
+
+void ui::map_panel::render_water_outline(object_view const &view, cached_water_outline const &body) const
+{
+	ImDrawList *const draw_list = view.draw_list;
+	ImVec2 const origin = view.origin;
+	glm::vec2 const surface_size = view.surface_size;
+	glm::mat4 const &transform = view.transform;
+	if (!map_has_vertex_budget(draw_list, 2048, map_background_vertex_limit))
+		return;
+	if (!map_world_bounds_visible(
+		    body.minimum, body.maximum, transform, origin, surface_size, static_cast<float>(body.level)))
+		return;
+
+	std::vector<ImVec2> outline;
+	outline.reserve(std::min<std::size_t>(body.points.size(), 256));
+	for (auto const &point : body.points)
+	{
+		auto const screen = view.to_screen(glm::vec3(point.x, body.level, point.y));
+		if (outline.empty() || glm::length(glm::vec2(screen.x - outline.back().x, screen.y - outline.back().y)) >= 3.0f)
+			outline.push_back(screen);
+	}
+	if (outline.size() > 256)
+	{
+		std::vector<ImVec2> reduced;
+		reduced.reserve(256);
+		for (std::size_t index = 0; index < 256; ++index)
+			reduced.push_back(outline[index * outline.size() / 256]);
+		outline = std::move(reduced);
+	}
+
+	if (outline.size() < 3)
+		return;
+
+	if (int const estimated_fill_vertices = static_cast<int>(outline.size()) * 6;
+	    map_has_vertex_budget(draw_list, estimated_fill_vertices, map_background_vertex_limit))
+		draw_list->AddConcavePolyFilled(outline.data(), static_cast<int>(outline.size()), IM_COL32(35, 115, 165, 80));
+
+	for (std::size_t index = 0;
+	     index < outline.size() && map_has_vertex_budget(draw_list, 12, map_background_vertex_limit); ++index)
+	{
+		auto start = outline[index];
+		auto end = outline[(index + 1) % outline.size()];
+		if (clip_map_line(start, end, origin, surface_size))
+			draw_list->AddLine(start, end, IM_COL32(80, 190, 230, 230), 2.0f);
+	}
+}
+
+void ui::map_panel::render_river_lines(object_view const &view, double const river_step) const
+{
+	ImDrawList *const draw_list = view.draw_list;
+	ImVec2 const origin = view.origin;
+	glm::vec2 const surface_size = view.surface_size;
+	glm::mat4 const &transform = view.transform;
+	auto const river_stride = static_cast<std::size_t>(std::ceil(river_step / 5.0));
 	for (auto const &river : m_scene.river_lines)
 	{
 		if (!map_world_bounds_visible(
@@ -1028,18 +1056,25 @@ void ui::map_panel::render_background_lines(object_view const &view)
 			std::size_t const last_segment = std::min(first_segment + river_stride, segment_count) - 1;
 			std::size_t const first_vertex = first_segment * 4;
 			std::size_t const last_vertex = last_segment * 4;
-			ImVec2 left_start = view.to_screen(river.vertices[first_vertex]);
-			ImVec2 left_end = view.to_screen(river.vertices[last_vertex + 1]);
-			if (clip_map_line(left_start, left_end, origin, surface_size))
+			auto left_start = view.to_screen(river.vertices[first_vertex]);
+			if (ImVec2 left_end = view.to_screen(river.vertices[last_vertex + 1]);
+			    clip_map_line(left_start, left_end, origin, surface_size))
 				draw_list->AddLine(left_start, left_end, IM_COL32(80, 190, 230, 230), 1.5f);
-			ImVec2 right_start = view.to_screen(river.vertices[first_vertex + 2]);
-			ImVec2 right_end = view.to_screen(river.vertices[last_vertex + 3]);
-			if (map_has_vertex_budget(draw_list, 12, map_background_vertex_limit) &&
+			auto right_start = view.to_screen(river.vertices[first_vertex + 2]);
+			if (ImVec2 right_end = view.to_screen(river.vertices[last_vertex + 3]);
+			    map_has_vertex_budget(draw_list, 12, map_background_vertex_limit) &&
 			    clip_map_line(right_start, right_end, origin, surface_size))
 				draw_list->AddLine(right_start, right_end, IM_COL32(80, 190, 230, 230), 1.5f);
 		}
 	}
+}
 
+void ui::map_panel::render_environment_lines(object_view const &view) const
+{
+	ImDrawList *const draw_list = view.draw_list;
+	ImVec2 const origin = view.origin;
+	glm::vec2 const surface_size = view.surface_size;
+	glm::mat4 const &transform = view.transform;
 	for (auto const &lines : m_scene.environment_lines)
 	{
 		if (lines.vertices.empty() || !map_has_vertex_budget(draw_list, 12, map_background_vertex_limit))
@@ -1051,13 +1086,19 @@ void ui::map_panel::render_background_lines(object_view const &view)
 		{
 			if (!map_has_vertex_budget(draw_list, 12, map_background_vertex_limit))
 				break;
-			ImVec2 a = view.to_screen(lines.vertices[idx]);
-			ImVec2 b = view.to_screen(lines.vertices[idx + 1]);
+			auto a = view.to_screen(lines.vertices[idx]);
+			auto b = view.to_screen(lines.vertices[idx + 1]);
 			if (clip_map_line(a, b, origin, surface_size))
 				draw_list->AddLine(a, b, lines.color, 3.0f);
 		}
 	}
+}
 
+void ui::map_panel::render_road_lines(object_view const &view) const
+{
+	ImDrawList *const draw_list = view.draw_list;
+	ImVec2 const origin = view.origin;
+	glm::vec2 const surface_size = view.surface_size;
 	for (glm::vec4 const &line : m_cached_road_lines)
 	{
 		if (!map_has_vertex_budget(draw_list, 12, map_background_vertex_limit))
@@ -1066,15 +1107,33 @@ void ui::map_panel::render_background_lines(object_view const &view)
 	}
 }
 
+int ui::map_panel::signal_layer(object_view const &view, std::shared_ptr<map::map_object> const &object) const
+{
+	auto const semaphore = std::dynamic_pointer_cast<map::semaphore>(object);
+	if (!semaphore)
+		return 0;
+	if (auto const cache_it = m_scene.signal_caches.find(semaphore.get()); cache_it != m_scene.signal_caches.end())
+	{
+		glm::dvec2 const direction = cache_it->second.lights.empty()
+			? cache_it->second.fallback.direction
+			: cache_it->second.lights.front().direction;
+		glm::vec4 const transformed_direction =
+			view.transform * glm::vec4(static_cast<float>(direction.x), 0.0f,
+			                           static_cast<float>(direction.y), 0.0f);
+		return -transformed_direction.z > 0.0f ? 1 : 2;
+	}
+	return 0;
+}
+
 void ui::map_panel::render_objects(object_view const &view)
 {
-	struct ordered_map_object
+	struct OrderedMapObject
 	{
 		int signal_layer;
 		float screen_y;
 		std::shared_ptr<map::map_object> object;
 	};
-	std::vector<ordered_map_object> visible_map_objects;
+	std::vector<OrderedMapObject> visible_map_objects;
 	visible_map_objects.reserve(map::Objects.entries.size());
 	for (auto const &object : map::Objects.entries)
 	{
@@ -1082,21 +1141,7 @@ void ui::map_panel::render_objects(object_view const &view)
 		if (std::abs(ndc.x) > 1.2f || std::abs(ndc.z) > 1.2f)
 			continue;
 		float const screen_y = view.origin.y + (1.0f - ndc.z) * 0.5f * view.surface_size.y;
-		int signal_layer = 0;
-		if (auto const semaphore = std::dynamic_pointer_cast<map::semaphore>(object))
-		{
-			if (auto const cache_it = m_scene.signal_caches.find(semaphore.get()); cache_it != m_scene.signal_caches.end())
-			{
-				glm::dvec2 const direction = cache_it->second.lights.empty()
-					? cache_it->second.fallback.direction
-					: cache_it->second.lights.front().direction;
-				glm::vec4 const transformed_direction =
-					view.transform * glm::vec4(static_cast<float>(direction.x), 0.0f,
-					                           static_cast<float>(direction.y), 0.0f);
-				signal_layer = -transformed_direction.z > 0.0f ? 1 : 2;
-			}
-		}
-		visible_map_objects.push_back({signal_layer, screen_y, object});
+		visible_map_objects.emplace_back(signal_layer(view, object), screen_y, object);
 	}
 	std::ranges::stable_sort(
 		visible_map_objects, [](auto const &lhs, auto const &rhs) {
@@ -1107,50 +1152,54 @@ void ui::map_panel::render_objects(object_view const &view)
 	ImDrawList *const draw_list = view.draw_list;
 	for (auto const &entry : visible_map_objects)
 	{
-		auto const &object = entry.object;
 		if (!map_has_vertex_budget(draw_list, 16, map_symbol_vertex_limit))
 			break;
-
-		if (auto const sem = std::dynamic_pointer_cast<map::semaphore>(object))
-		{
-			draw_signal(view, sem);
-			continue;
-		}
-
-		ImVec2 const object_position = view.to_screen(object->location);
-		if (object_position.x < view.origin.x - 10.0f || object_position.x > view.origin.x + view.surface_size.x + 10.0f ||
-		    object_position.y < view.origin.y - 10.0f || object_position.y > view.origin.y + view.surface_size.y + 10.0f)
-			continue;
-
-		if (auto const indicator = std::dynamic_pointer_cast<map::track_indicator>(object))
-		{
-			draw_track_indicator(view, *indicator, object_position);
-			continue;
-		}
-
-		bool const object_hovered = view.mouse_over_map &&
-			glm::length2(glm::vec2(view.mouse_position.x - object_position.x, view.mouse_position.y - object_position.y)) <= 100.0f;
-		if (object_hovered)
-			m_hovered_map_object = object;
-
-		if (auto const launcher = std::dynamic_pointer_cast<map::launcher>(object);
-		    launcher && launcher->type == map::launcher::level_crossing)
-		{
-			map_draw_level_crossing(draw_list, object_position, object_hovered);
-			continue;
-		}
-
-		ImU32 color = IM_COL32(255, 220, 70, 255);
-		if (std::dynamic_pointer_cast<map::launcher>(object))
-			color = IM_COL32(255, 150, 50, 255);
-		else if (std::dynamic_pointer_cast<map::track_switch>(object))
-			color = IM_COL32(80, 190, 255, 255);
-		else if (std::dynamic_pointer_cast<map::obstacle>(object))
-			color = IM_COL32(255, 80, 80, 255);
-		draw_list->AddCircleFilled(object_position, object_hovered ? 5.0f : 3.0f, color);
-		if (object_hovered)
-			draw_list->AddCircle(object_position, 9.0f, IM_COL32(120, 200, 255, 255), 0, 2.0f);
+		render_object(view, entry.object);
 	}
+}
+
+void ui::map_panel::render_object(object_view const &view, std::shared_ptr<map::map_object> const &object)
+{
+	ImDrawList *const draw_list = view.draw_list;
+	if (auto const semaphore = std::dynamic_pointer_cast<map::semaphore>(object))
+	{
+		draw_signal(view, semaphore);
+		return;
+	}
+
+	auto const object_position = view.to_screen(object->location);
+	if (object_position.x < view.origin.x - 10.0f || object_position.x > view.origin.x + view.surface_size.x + 10.0f ||
+	    object_position.y < view.origin.y - 10.0f || object_position.y > view.origin.y + view.surface_size.y + 10.0f)
+		return;
+
+	if (auto const indicator = std::dynamic_pointer_cast<map::track_indicator>(object))
+	{
+		draw_track_indicator(view, *indicator, object_position);
+		return;
+	}
+
+	bool const object_hovered = view.mouse_over_map &&
+		glm::length2(glm::vec2(view.mouse_position.x - object_position.x, view.mouse_position.y - object_position.y)) <= 100.0f;
+	if (object_hovered)
+		m_hovered_map_object = object;
+
+	if (auto const launcher = std::dynamic_pointer_cast<map::launcher>(object);
+	    launcher && launcher->type == map::launcher::level_crossing)
+	{
+		map_draw_level_crossing(draw_list, object_position, object_hovered);
+		return;
+	}
+
+	ImU32 color = IM_COL32(255, 220, 70, 255);
+	if (std::dynamic_pointer_cast<map::launcher>(object))
+		color = IM_COL32(255, 150, 50, 255);
+	else if (std::dynamic_pointer_cast<map::track_switch>(object))
+		color = IM_COL32(80, 190, 255, 255);
+	else if (std::dynamic_pointer_cast<map::obstacle>(object))
+		color = IM_COL32(255, 80, 80, 255);
+	draw_list->AddCircleFilled(object_position, object_hovered ? 5.0f : 3.0f, color);
+	if (object_hovered)
+		draw_list->AddCircle(object_position, 9.0f, IM_COL32(120, 200, 255, 255), 0, 2.0f);
 }
 
 void ui::map_panel::draw_signal(object_view const &view, std::shared_ptr<map::semaphore> const &sem)
@@ -1172,8 +1221,8 @@ void ui::map_panel::draw_signal_head(
 	cached_signal_light &cache)
 {
 	ImVec2 const center = view.to_screen(glm::vec3(world_geometry::plan_point(location)));
-	float constexpr signal_cull_margin = 80.0f;
-	if (center.x < view.origin.x - signal_cull_margin ||
+	if (float constexpr signal_cull_margin = 80.0f;
+	    center.x < view.origin.x - signal_cull_margin ||
 	    center.x > view.origin.x + view.surface_size.x + signal_cull_margin ||
 	    center.y < view.origin.y - signal_cull_margin ||
 	    center.y > view.origin.y + view.surface_size.y + signal_cull_margin)
@@ -1232,7 +1281,7 @@ void ui::map_panel::draw_shunting_head(
 	glm::vec2 const head_axis(post_direction.x, post_direction.y);
 	glm::vec2 const head_normal(-head_axis.y, head_axis.x);
 	float const lamp_spacing = std::lerp(10.0f, 0.0f, scale);
-	float const head_length = 10.0f + (cache.colors.size() - 1.0f) * lamp_spacing;
+	float const head_length = 10.0f + (static_cast<float>(cache.colors.size()) - 1.0f) * lamp_spacing;
 	float constexpr head_half_width = 5.0f;
 	std::array<ImVec2, 4> const head_corners {
 		ImVec2(head_start.x - head_normal.x * head_half_width, head_start.y - head_normal.y * head_half_width),
@@ -1282,11 +1331,8 @@ void ui::map_panel::draw_main_head(
 	object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 const center, glm::vec2 const post_direction,
 	cached_signal_light const &cache)
 {
-	ImDrawList *const draw_list = view.draw_list;
 	ImVec2 const mouse_position = view.mouse_position;
 	float const post_length = map_signal_post_length(view.scale_length);
-	float const post_segment_length = post_length / 6.0f;
-	ImVec2 const post_start(center.x, center.y);
 	ImVec2 const post_end(center.x + post_direction.x * post_length, center.y + post_direction.y * post_length);
 	glm::vec2 const mouse_from_post(mouse_position.x - center.x, mouse_position.y - center.y);
 	float const post_projection_clamped = std::clamp(glm::dot(mouse_from_post, post_direction), 0.0f, post_length);
@@ -1295,54 +1341,77 @@ void ui::map_panel::draw_main_head(
 		center.y + post_direction.y * post_projection_clamped);
 	glm::vec2 const post_distance(mouse_position.x - post_nearest.x, mouse_position.y - post_nearest.y);
 	bool const post_hovered = view.mouse_over_map && glm::length2(post_distance) <= 49.0f;
-	float const lamp_spacing =
-		std::lerp(10.0f, 0.0f, std::clamp(static_cast<float>(view.scale_length) / 100.0f, 0.0f, 1.0f));
-	// the post striped red: Stripe is its colour
-	auto const draw_striped_post = [draw_list, center, post_direction, post_segment_length](ImU32 const stripe) {
-		for (int segment = 0; segment < 6; segment += 2)
-		{
-			ImVec2 const segment_start(
-				center.x + post_direction.x * post_segment_length * static_cast<float>(segment),
-				center.y + post_direction.y * post_segment_length * static_cast<float>(segment));
-			ImVec2 const segment_end(
-				center.x + post_direction.x * post_segment_length * static_cast<float>(segment + 1),
-				center.y + post_direction.y * post_segment_length * static_cast<float>(segment + 1));
-			draw_list->AddLine(segment_start, segment_end, stripe, 3.0f);
-		}
-	};
 
 	if (cache.colors.empty())
 	{
-		bool const icon_hovered = view.mouse_over_map &&
-			(glm::length2(glm::vec2(mouse_position.x - post_end.x, mouse_position.y - post_end.y)) <= 100.0f ||
-			 post_hovered);
-		if (icon_hovered)
-			m_hovered_map_object = sem;
-		if (sem->shaped)
-		{
-			draw_list->AddLine(post_start, post_end, IM_COL32(150, 150, 150, 255), 3.0f);
-			if (icon_hovered)
-				draw_list->AddLine(post_start, post_end, IM_COL32(120, 200, 255, 255), 5.0f);
-			bool const clear = std::ranges::any_of(sem->models, [](TAnimModel *signal_model) {
-				return map_shaped_signal_clear(signal_model);
-			});
-			map_draw_shaped_semaphore_arm(draw_list, post_end, post_direction, clear, icon_hovered);
-			return;
-		}
-		draw_list->AddLine(post_start, post_end, IM_COL32(255, 255, 255, 255), 3.0f);
-		draw_striped_post(IM_COL32(255, 0, 0, 255));
-		if (icon_hovered)
-		{
-			draw_list->AddLine(post_start, post_end, IM_COL32(120, 200, 255, 255), 5.0f);
-			draw_list->AddCircleFilled(post_end, 5.0f, IM_COL32(255, 210, 70, 255));
-			draw_list->AddCircle(post_end, 8.0f, IM_COL32(120, 200, 255, 255), 0, 3.0f);
-		}
-		else
-			draw_list->AddCircleFilled(post_end, 5.0f, IM_COL32(255, 210, 70, 255));
+		draw_unlit_main_head(view, sem, center, post_end, post_direction, post_hovered);
 		return;
 	}
 
+	draw_lit_main_head(view, sem, center, post_end, post_direction, post_hovered, cache);
+}
+
+void ui::map_panel::draw_striped_post(
+	ImDrawList *draw_list, ImVec2 const center, glm::vec2 const post_direction, float const post_segment_length,
+	ImU32 const stripe) const
+{
+	for (int segment = 0; segment < 6; segment += 2)
+	{
+		ImVec2 const segment_start(
+			center.x + post_direction.x * post_segment_length * static_cast<float>(segment),
+			center.y + post_direction.y * post_segment_length * static_cast<float>(segment));
+		ImVec2 const segment_end(
+			center.x + post_direction.x * post_segment_length * static_cast<float>(segment + 1),
+			center.y + post_direction.y * post_segment_length * static_cast<float>(segment + 1));
+		draw_list->AddLine(segment_start, segment_end, stripe, 3.0f);
+	}
+}
+
+void ui::map_panel::draw_unlit_main_head(
+	object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 const center, ImVec2 const post_end,
+	glm::vec2 const post_direction, bool const post_hovered)
+{
+	ImDrawList *const draw_list = view.draw_list;
+	bool const icon_hovered = view.mouse_over_map &&
+		(glm::length2(glm::vec2(view.mouse_position.x - post_end.x, view.mouse_position.y - post_end.y)) <= 100.0f ||
+		 post_hovered);
+	if (icon_hovered)
+		m_hovered_map_object = sem;
+	if (sem->shaped)
+	{
+		draw_list->AddLine(center, post_end, IM_COL32(150, 150, 150, 255), 3.0f);
+		if (icon_hovered)
+			draw_list->AddLine(center, post_end, IM_COL32(120, 200, 255, 255), 5.0f);
+		bool const clear = std::ranges::any_of(sem->models, [](TAnimModel *signal_model) {
+			return map_shaped_signal_clear(signal_model);
+		});
+		map_draw_shaped_semaphore_arm(draw_list, post_end, post_direction, clear, icon_hovered);
+		return;
+	}
+
+	draw_list->AddLine(center, post_end, IM_COL32(255, 255, 255, 255), 3.0f);
+	draw_striped_post(
+		draw_list, center, post_direction, map_signal_post_length(view.scale_length) / 6.0f,
+		IM_COL32(255, 0, 0, 255));
+	if (icon_hovered)
+	{
+		draw_list->AddLine(center, post_end, IM_COL32(120, 200, 255, 255), 5.0f);
+		draw_list->AddCircleFilled(post_end, 5.0f, IM_COL32(255, 210, 70, 255));
+		draw_list->AddCircle(post_end, 8.0f, IM_COL32(120, 200, 255, 255), 0, 3.0f);
+		return;
+	}
+	draw_list->AddCircleFilled(post_end, 5.0f, IM_COL32(255, 210, 70, 255));
+}
+
+void ui::map_panel::draw_lit_main_head(
+	object_view const &view, std::shared_ptr<map::semaphore> const &sem, ImVec2 const center, ImVec2 const post_end,
+	glm::vec2 const post_direction, bool const post_hovered, cached_signal_light const &cache)
+{
+	ImDrawList *const draw_list = view.draw_list;
+	ImVec2 const mouse_position = view.mouse_position;
 	glm::vec2 const head_axis(post_direction.x, post_direction.y);
+	float const lamp_spacing =
+		std::lerp(10.0f, 0.0f, std::clamp(static_cast<float>(view.scale_length) / 100.0f, 0.0f, 1.0f));
 	float const head_half_length =
 		std::max(5.0f, (static_cast<float>(cache.colors.size()) - 1.0f) * lamp_spacing * 0.5f + 4.5f);
 	ImVec2 const head_center(post_end.x + head_axis.x * head_half_length, post_end.y + head_axis.y * head_half_length);
@@ -1357,10 +1426,12 @@ void ui::map_panel::draw_main_head(
 	if (signal_hovered)
 		m_hovered_map_object = sem;
 
-	draw_list->AddLine(post_start, post_end, IM_COL32(245, 245, 245, 255), 3.0f);
-	draw_striped_post(IM_COL32(220, 55, 55, 255));
+	draw_list->AddLine(center, post_end, IM_COL32(245, 245, 245, 255), 3.0f);
+	draw_striped_post(
+		draw_list, center, post_direction, map_signal_post_length(view.scale_length) / 6.0f,
+		IM_COL32(220, 55, 55, 255));
 	if (signal_hovered)
-		draw_list->AddLine(post_start, post_end, IM_COL32(120, 200, 255, 255), 5.0f);
+		draw_list->AddLine(center, post_end, IM_COL32(120, 200, 255, 255), 5.0f);
 	ImVec2 const front_cap_center(
 		head_center.x + head_axis.x * head_body_half_length,
 		head_center.y + head_axis.y * head_body_half_length);
@@ -1534,7 +1605,20 @@ void ui::map_panel::go_to(station &Station)
 		translate = glm::vec2(stop.x, stop.z) * -zoom;
 }
 
-void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size)
+void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size) const
+{
+	ImDrawList *draw_list = ImGui::GetWindowDrawList();
+	render_station_labels(transform, origin, surface_size);
+
+	ImVec2 const window_position = ImGui::GetWindowPos();
+	ImVec2 const map_screen_origin(window_position.x + origin.x, window_position.y + origin.y);
+	render_platform_lines(transform, map_screen_origin, surface_size, draw_list);
+	render_vehicle_bodies(transform, map_screen_origin, surface_size, draw_list);
+	render_vehicle_labels(transform, origin, map_screen_origin, surface_size, draw_list);
+}
+
+void ui::map_panel::render_station_labels(
+	glm::mat4 const &transform, ImVec2 const origin, glm::vec2 const surface_size) const
 {
 	ImDrawList *draw_list = ImGui::GetWindowDrawList();
 	std::vector<std::string> station_names;
@@ -1561,9 +1645,12 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		ImGui::TextUnformatted(station.name.c_str());
 	}
 	ImGui::PopStyleColor();
+}
 
-	ImVec2 const window_position = ImGui::GetWindowPos();
-	ImVec2 const map_screen_origin(window_position.x + origin.x, window_position.y + origin.y);
+void ui::map_panel::render_platform_lines(
+	glm::mat4 const &transform, ImVec2 const map_screen_origin, glm::vec2 const surface_size,
+	ImDrawList *draw_list) const
+{
 	draw_list->PushClipRect(
 		map_screen_origin,
 		ImVec2(map_screen_origin.x + surface_size.x, map_screen_origin.y + surface_size.y),
@@ -1592,10 +1679,26 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		}
 	}
 	draw_list->PopClipRect();
+}
 
-	std::vector<std::pair<float, TDynamicObject *>> visible_vehicles;
+void ui::map_panel::render_vehicle_bodies(
+	glm::mat4 const &transform, ImVec2 const map_screen_origin, glm::vec2 const surface_size,
+	ImDrawList *draw_list) const
+{
+	auto const to_screen = [&transform, map_screen_origin, surface_size](glm::dvec3 const &position) {
+		glm::vec4 const ndc = transform * glm::vec4(glm::vec3(position), 1.0f);
+		return ImVec2(
+			map_screen_origin.x + (ndc.x + 1.0f) * 0.5f * surface_size.x,
+			map_screen_origin.y + (1.0f - ndc.z) * 0.5f * surface_size.y);
+	};
+	struct VisibleVehicle
+	{
+		float screen_y;
+		TDynamicObject const *vehicle;
+	};
+	std::vector<VisibleVehicle> visible_vehicles;
 	visible_vehicles.reserve(simulation::Vehicles.sequence().size());
-	for (TDynamicObject *vehicle : simulation::Vehicles.sequence())
+	for (TDynamicObject const *vehicle : simulation::Vehicles.sequence())
 	{
 		if (!vehicle->MyTrack || (vehicle->MyTrack->iCategoryFlag & 15) != 1)
 			continue;
@@ -1607,13 +1710,13 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		visible_vehicles.emplace_back(screen_y, vehicle);
 	}
 	std::ranges::stable_sort(
-		visible_vehicles, [](auto const &lhs, auto const &rhs) { return lhs.first < rhs.first; });
+		visible_vehicles, [](auto const &lhs, auto const &rhs) { return lhs.screen_y < rhs.screen_y; });
 
-	TDynamicObject *const controlled_vehicle =
+	TDynamicObject const *const controlled_vehicle =
 		simulation::Train ? simulation::Train->Dynamic() : nullptr;
 	for (auto const &entry : visible_vehicles)
 	{
-		TDynamicObject *const vehicle = entry.second;
+		TDynamicObject const *const vehicle = entry.vehicle;
 		if (!map_has_vertex_budget(draw_list, 16, map_vehicle_vertex_limit) &&
 		    vehicle != controlled_vehicle)
 			continue;
@@ -1640,9 +1743,14 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		draw_list->AddQuadFilled(front_left, rear_left, rear_right, front_right, fill);
 		draw_list->AddQuad(front_left, rear_left, rear_right, front_right, IM_COL32(20, 35, 25, 255), 1.0f);
 	}
+}
 
+void ui::map_panel::render_vehicle_labels(
+	glm::mat4 const &transform, ImVec2 const origin, ImVec2 const map_screen_origin, glm::vec2 const surface_size,
+	ImDrawList *draw_list) const
+{
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 1.0f, 0.7f, 1.0f));
-	for (TDynamicObject *vehicle : simulation::Vehicles.sequence())
+	for (TDynamicObject const *vehicle : simulation::Vehicles.sequence())
 	{
 		if (!vehicle->MyTrack || (vehicle->MyTrack->iCategoryFlag & 15) != 1 || vehicle->Prev() || !vehicle->Mechanik)
 			continue;
@@ -1655,13 +1763,14 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		if (!map_has_vertex_budget(
 			    draw_list, static_cast<int>(label.size() * 8 + 16), map_vehicle_vertex_limit))
 			break;
-		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(world_geometry::plan_point(vehicle->GetPosition())), 1.0f);
+		auto const ndc_pos = transform * glm::vec4(glm::vec3(world_geometry::plan_point(vehicle->GetPosition())), 1.0f);
 		if (glm::abs(ndc_pos.x) > 1.0f || glm::abs(ndc_pos.z) > 1.0f)
 			continue;
 
-		glm::vec2 gui_pos = (glm::vec2(ndc_pos.x, -ndc_pos.z) / 2.0f + 0.5f) * glm::vec2(surface_size.x, surface_size.y);
+		auto const gui_pos =
+			(glm::vec2(ndc_pos.x, -ndc_pos.z) / 2.0f + 0.5f) * glm::vec2(surface_size.x, surface_size.y);
 
-		ImVec2 textsize = ImGui::CalcTextSize(label.c_str());
+		auto const textsize = ImGui::CalcTextSize(label.c_str());
 		ImGui::SetCursorPos(ImVec2(origin.x + gui_pos.x - textsize.x / 2.0f, origin.y + gui_pos.y - textsize.y / 2.0f));
 		ImGui::TextUnformatted(label.c_str());
 	}
@@ -1669,7 +1778,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 }
 
 void ui::map_panel::render_camera_frustum(
-	ImDrawList *draw_list, ImVec2 screen_origin, glm::vec2 surface_size, glm::mat4 transform)
+	ImDrawList *draw_list, ImVec2 screen_origin, glm::vec2 surface_size, glm::mat4 const &transform) const
 {
 	if (!map_has_vertex_budget(draw_list, 64))
 		return;
@@ -1698,7 +1807,7 @@ void ui::map_panel::render_camera_frustum(
 		camera_position + (forward * std::cos(half_fov) - side * std::sin(half_fov)) * view_length;
 	glm::dvec3 const right =
 		camera_position + (forward * std::cos(half_fov) + side * std::sin(half_fov)) * view_length;
-	auto const to_screen = [transform, screen_origin, surface_size](glm::dvec3 const &position) {
+	auto const to_screen = [&transform, screen_origin, surface_size](glm::dvec3 const &position) {
 		glm::vec4 const ndc = transform * glm::vec4(glm::vec3(position), 1.0f);
 		return ImVec2(
 			screen_origin.x + (ndc.x + 1.0f) * 0.5f * surface_size.x,
@@ -1730,7 +1839,7 @@ void ui::map_panel::render_scale_and_compass(
 	float const pixels_per_meter = glm::length(glm::vec2(scale_unit.x - scale_origin.x, scale_unit.y - scale_origin.y));
 	if (pixels_per_meter > 0.0f && std::isfinite(pixels_per_meter))
 	{
-		float const scale_width = static_cast<float>(scale_distance * pixels_per_meter);
+		auto const scale_width = static_cast<float>(scale_distance * pixels_per_meter);
 		std::string label;
 		if (scale_distance >= 1000.0)
 			label = std::format("{:.1f} km", scale_distance / 1000.0);
@@ -1767,8 +1876,8 @@ void ui::map_panel::render_scale_and_compass(
 		ImVec2 const north_origin = to_screen(glm::dvec3(0.0));
 		ImVec2 const north_unit = to_screen(glm::dvec3(0.0, 0.0, 1.0));
 		glm::vec2 north_direction(north_unit.x - north_origin.x, north_unit.y - north_origin.y);
-		float const north_length = glm::length(north_direction);
-		if (north_length > 0.0f && std::isfinite(north_length))
+		if (float const north_length = glm::length(north_direction);
+		    north_length > 0.0f && std::isfinite(north_length))
 		{
 			north_direction /= north_length;
 			glm::vec2 const perpendicular(-north_direction.y, north_direction.x);
@@ -1911,8 +2020,7 @@ void ui::map_panel::render_contents()
 
 		follow_position = world_geometry::plan_point(followed_vehicle->GetPosition());
 		follow_direction = world_geometry::plan_vector(followed_vehicle->VectorFront()) * (followed_vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
-		double const zdirection_length = glm::length(follow_direction);
-		if (zdirection_length > 0.0)
+		if (double const zdirection_length = glm::length(follow_direction); zdirection_length > 0.0)
 			follow_direction /= zdirection_length;
 		follow_direction = glm::rotateY(follow_direction, -m_manual_rotation);
 	}
@@ -1952,8 +2060,7 @@ void ui::map_panel::render_contents()
 	if (followed_vehicle)
 	{
 		double lookahead = 0.0;
-		double const direction_length = glm::length(follow_direction);
-		if (direction_length > 0.0)
+		if (double const direction_length = glm::length(follow_direction); direction_length > 0.0)
 		{
 			glm::vec4 const screen_direction = transform * glm::vec4(glm::vec3(follow_direction), 0.0f);
 			double max_lookahead = std::numeric_limits<double>::infinity();
@@ -1995,125 +2102,13 @@ void ui::map_panel::render_contents()
 	render_map_lines(draw_list, screen_origin, surface_size, transform, scale_length);
 	draw_list->PopClipRect();
 
-	if (map_hovered && !toolbar_hovered)
-	{
-		const ImVec2 screen_pos = ImGui::GetMousePos();
-		const glm::vec2 surface_pos(screen_pos.x - screen_origin.x, screen_pos.y - screen_origin.y);
-		const glm::vec2 ndc_pos = surface_pos / surface_size * 2.0f - 1.0f;
-		glm::vec3 const world_pos = glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f);
-		const ImGuiIO &io = ImGui::GetIO();
-
-		if (FreeFlyModeFlag && ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
-		{
-			// picked in the plan, put on the body at the height the camera has above it
-			Global.FreeCameraInit[0] = world_geometry::plan_on_body(
-				glm::dvec3{world_pos.x, world_geometry::height_above_body(Global.pCamera.Pos), world_pos.z});
-		}
-		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-			Global.CameraTeleport = teleport_target(world_pos);
-
-		if (io.MouseWheel != 0.0f &&
-		    base_pixels_per_meter > 0.0f &&
-		    std::isfinite(base_pixels_per_meter))
-		{
-			float const previous_zoom = zoom;
-			float const min_zoom = (110.0f / 4000.0f) / base_pixels_per_meter;
-			float const max_zoom = (110.0f / 12.5f) / base_pixels_per_meter;
-			zoom = std::clamp(
-				zoom * std::pow(1.05f, io.MouseWheel),
-				min_zoom,
-				max_zoom);
-			translate += (previous_zoom - zoom) * glm::vec2(world_pos.x, world_pos.z);
-		}
-
-		if (mode != MODE_MANUAL && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-		{
-			glm::vec4 const world_center = glm::inverse(transform) * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-			translate = -glm::vec2(world_center.x, world_center.z) * zoom;
-			m_manual_rotation = map_rotation;
-			mode = MODE_MANUAL;
-		}
-		if (ImGui::IsMouseDragging(ImGuiMouseButton_Right))
-		{
-			ImVec2 const delta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
-			ImGui::ResetMouseDragDelta(ImGuiMouseButton_Right);
-			m_manual_rotation += delta.x * 0.01f;
-		}
-		if (mode == MODE_MANUAL && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-		{
-			ImVec2 const delta_im = ImGui::GetMouseDragDelta();
-			ImGui::ResetMouseDragDelta();
-
-			glm::vec4 const screen_delta(
-				delta_im.x * 2.0f / surface_size.x,
-				0.0f,
-				-delta_im.y * 2.0f / surface_size.y,
-				0.0f);
-			glm::vec4 const map_delta = glm::inverse(transform) * screen_delta;
-			translate += glm::vec2(map_delta.x, map_delta.z) * zoom;
-		}
-		else
-		{
-			float const map_pick_radius = std::max(
-				0.03f / zoom,
-				24.0f / (std::min(surface_size.x, surface_size.y) * zoom));
-			map::sorted_object_list objects =
-				map::Objects.find_in_range(glm::vec3(world_pos.x, NAN, world_pos.z), map_pick_radius);
-
-			if (ImGui::IsMouseReleased(0) &&
-			    io.MouseDragMaxDistanceSqr[0] < io.MouseDragThreshold * io.MouseDragThreshold)
-			{
-				std::shared_ptr<map::map_object> clicked_object;
-				if (m_hovered_map_object &&
-				    (std::dynamic_pointer_cast<map::semaphore>(m_hovered_map_object) ||
-				     std::dynamic_pointer_cast<map::track_switch>(m_hovered_map_object)))
-					clicked_object = m_hovered_map_object;
-				else if (auto clickable_object = std::ranges::find_if(
-					         objects, [](auto const &entry) {
-						         return std::dynamic_pointer_cast<map::semaphore>(entry.second) ||
-						                std::dynamic_pointer_cast<map::track_switch>(entry.second);
-					         });
-				         clickable_object != objects.end())
-					clicked_object = clickable_object->second;
-
-				if (clicked_object)
-				{
-					handle_map_object_click(*this, clicked_object);
-				}
-			}
-
-			if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) &&
-			    io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <
-			        io.MouseDragThreshold * io.MouseDragThreshold)
-			{
-				if (m_hovered_map_object &&
-				    (std::dynamic_pointer_cast<map::semaphore>(m_hovered_map_object) ||
-				     std::dynamic_pointer_cast<map::track_switch>(m_hovered_map_object)))
-					handle_map_object_click(*this, m_hovered_map_object);
-				else if (objects.size() > 1)
-					register_popup(std::make_unique<ui::disambiguation_popup>(*this, std::move(objects)));
-				else if (objects.size() == 1)
-					handle_map_object_click(*this, objects.begin()->second);
-				else
-				{
-					glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{world_pos.x, 0.0, world_pos.z}));
-					auto const nearestplan{glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}))};
-					if (!glm::isnan(nearest.x)
-					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearestplan.x, nearestplan.z)) < 60.0f)
-						register_popup(std::make_unique<obstacle_insert_popup>(*this, std::move(nearest)));
-				}
-			}
-			else if (m_hovered_map_object)
-			{
-				handle_map_object_hover(m_hovered_map_object);
-			}
-			else if (!objects.empty())
-			{
-				handle_map_object_hover(objects.begin()->second);
-			}
-		}
-
-	}
+	object_view interaction_view;
+	interaction_view.origin = screen_origin;
+	interaction_view.surface_size = surface_size;
+	interaction_view.transform = transform;
+	interaction_view.mouse_over_map = map_hovered;
+	interaction_view.mouse_position = ImGui::GetMousePos();
+	handle_map_interaction(interaction_view, toolbar_hovered, map_rotation, base_pixels_per_meter);
 
 	render_labels(transform, window_origin, surface_size);
 
@@ -2132,27 +2127,159 @@ void ui::map_panel::render_contents()
 	draw_list->ChannelsMerge();
 }
 
+void ui::map_panel::handle_map_interaction(
+	object_view const &view, bool const toolbar_hovered, float const map_rotation, float const base_pixels_per_meter)
+{
+	if (!view.mouse_over_map || toolbar_hovered)
+		return;
+
+	auto const &io = ImGui::GetIO();
+	glm::vec2 const surface_position(
+		view.mouse_position.x - view.origin.x, view.mouse_position.y - view.origin.y);
+	glm::vec2 const ndc_position = surface_position / view.surface_size * 2.0f - 1.0f;
+	glm::vec3 const world_position =
+		glm::inverse(view.transform) * glm::vec4(ndc_position.x, 0.0f, -ndc_position.y, 1.0f);
+
+	if (FreeFlyModeFlag && ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
+	{
+		Global.FreeCameraInit[0] = world_geometry::plan_on_body(
+			glm::dvec3{world_position.x, world_geometry::height_above_body(Global.pCamera.Pos), world_position.z});
+	}
+	if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+		Global.CameraTeleport = teleport_target(world_position);
+
+	if (io.MouseWheel != 0.0f &&
+	    base_pixels_per_meter > 0.0f &&
+	    std::isfinite(base_pixels_per_meter))
+	{
+		float const previous_zoom = zoom;
+		float const min_zoom = (110.0f / 4000.0f) / base_pixels_per_meter;
+		float const max_zoom = (110.0f / 12.5f) / base_pixels_per_meter;
+		zoom = std::clamp(zoom * std::pow(1.05f, io.MouseWheel), min_zoom, max_zoom);
+		translate += (previous_zoom - zoom) * glm::vec2(world_position.x, world_position.z);
+	}
+
+	if (mode != MODE_MANUAL && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+	{
+		glm::vec4 const world_center = glm::inverse(view.transform) * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+		translate = -glm::vec2(world_center.x, world_center.z) * zoom;
+		m_manual_rotation = map_rotation;
+		mode = MODE_MANUAL;
+	}
+	if (ImGui::IsMouseDragging(ImGuiMouseButton_Right))
+	{
+		ImVec2 const delta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
+		ImGui::ResetMouseDragDelta(ImGuiMouseButton_Right);
+		m_manual_rotation += delta.x * 0.01f;
+	}
+	if (mode == MODE_MANUAL && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+	{
+		ImVec2 const delta = ImGui::GetMouseDragDelta();
+		ImGui::ResetMouseDragDelta();
+		glm::vec4 const screen_delta(
+			delta.x * 2.0f / view.surface_size.x,
+			0.0f,
+			-delta.y * 2.0f / view.surface_size.y,
+			0.0f);
+		glm::vec4 const map_delta = glm::inverse(view.transform) * screen_delta;
+		translate += glm::vec2(map_delta.x, map_delta.z) * zoom;
+		return;
+	}
+
+	handle_map_object_interaction(view, world_position, io);
+}
+
+void ui::map_panel::handle_map_object_interaction(
+	object_view const &view, glm::vec3 const &world_position, ImGuiIO const &io)
+{
+	float const map_pick_radius = std::max(
+		0.03f / zoom, 24.0f / (std::min(view.surface_size.x, view.surface_size.y) * zoom));
+	map::sorted_object_list objects =
+		map::Objects.find_in_range(glm::vec3(world_position.x, NAN, world_position.z), map_pick_radius);
+	if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+	    io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] <
+		    io.MouseDragThreshold * io.MouseDragThreshold)
+		handle_map_left_click(objects);
+
+	if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) &&
+	    io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] <
+		    io.MouseDragThreshold * io.MouseDragThreshold)
+	{
+		handle_map_right_click(world_position, objects);
+		return;
+	}
+	if (m_hovered_map_object)
+	{
+		handle_map_object_hover(m_hovered_map_object);
+		return;
+	}
+	if (!objects.empty())
+		handle_map_object_hover(objects.begin()->second);
+}
+
+void ui::map_panel::handle_map_left_click(map::sorted_object_list const &objects)
+{
+	std::shared_ptr<map::map_object> clicked_object;
+	if (map_object_is_interactive(m_hovered_map_object))
+		clicked_object = m_hovered_map_object;
+	else if (auto const clicked = std::ranges::find_if(objects, [](auto const &entry) {
+		         return map_object_is_interactive(entry.second);
+	         });
+	         clicked != objects.end())
+		clicked_object = clicked->second;
+
+	if (clicked_object)
+		handle_map_object_click(*this, clicked_object);
+}
+
+void ui::map_panel::handle_map_right_click(
+	glm::vec3 const &world_position, map::sorted_object_list &objects)
+{
+	if (map_object_is_interactive(m_hovered_map_object))
+	{
+		handle_map_object_click(*this, m_hovered_map_object);
+		return;
+	}
+	if (objects.size() > 1)
+	{
+		register_popup(std::make_unique<ui::disambiguation_popup>(*this, std::move(objects)));
+		return;
+	}
+	if (objects.size() == 1)
+	{
+		handle_map_object_click(*this, objects.begin()->second);
+		return;
+	}
+
+	glm::vec3 nearest = simulation::Region->find_nearest_track_point(
+		world_geometry::plan_on_body(glm::dvec3{world_position.x, 0.0, world_position.z}));
+	auto const nearest_plan = glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}));
+	if (!glm::isnan(nearest.x) &&
+	    glm::distance(glm::vec2(world_position.x, world_position.z), glm::vec2(nearest_plan.x, nearest_plan.z)) < 60.0f)
+		register_popup(std::make_unique<obstacle_insert_popup>(*this, nearest));
+}
+
 void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_object> &obj)
 {
 	if (auto sem = std::dynamic_pointer_cast<map::semaphore>(obj))
 	{
-		parent.register_popup(std::make_unique<semaphore_popup>(parent, std::move(sem)));
+		parent.register_popup(std::make_unique<semaphore_popup>(parent, sem));
 	}
 	else if (auto track = std::dynamic_pointer_cast<map::launcher>(obj))
 	{
-		parent.register_popup(std::make_unique<event_launcher_popup>(parent, std::move(track)));
+		parent.register_popup(std::make_unique<event_launcher_popup>(parent, track));
 	}
     else if (auto track_switch = std::dynamic_pointer_cast<map::track_switch>(obj))
     {
-        parent.register_popup(std::make_unique<track_switch_popup>(parent, std::move(track_switch)));
+        parent.register_popup(std::make_unique<track_switch_popup>(parent, track_switch));
     }
 	else if (auto obstacle = std::dynamic_pointer_cast<map::obstacle>(obj))
 	{
-		parent.register_popup(std::make_unique<obstacle_remove_popup>(parent, std::move(obstacle)));
+		parent.register_popup(std::make_unique<obstacle_remove_popup>(parent, obstacle));
 	}
 	else if (auto obstacle = std::dynamic_pointer_cast<map::vehicle>(obj))
 	{
-		parent.register_popup(std::make_unique<vehicle_popup>(parent, std::move(obstacle)));
+		parent.register_popup(std::make_unique<vehicle_popup>(parent, obstacle));
 	}
 }
 
@@ -2212,7 +2339,7 @@ void ui::disambiguation_popup::render_content()
 	}
 }
 
-ui::semaphore_popup::semaphore_popup(ui_panel &panel, std::shared_ptr<map::semaphore> &&sem) : popup(panel), m_sem(sem) {}
+ui::semaphore_popup::semaphore_popup(ui_panel &panel, std::shared_ptr<map::semaphore> const &sem) : popup(panel), m_sem(sem) {}
 
 void ui::semaphore_popup::render_content()
 {
@@ -2271,7 +2398,7 @@ void ui::semaphore_popup::render_content()
 	}
 }
 
-ui::event_launcher_popup::event_launcher_popup(ui_panel &panel, std::shared_ptr<map::launcher> &&sw) : popup(panel), m_switch(sw) {}
+ui::event_launcher_popup::event_launcher_popup(ui_panel &panel, std::shared_ptr<map::launcher> const &sw) : popup(panel), m_switch(sw) {}
 
 void ui::event_launcher_popup::render_content()
 {
@@ -2298,7 +2425,7 @@ void ui::event_launcher_popup::render_content()
 	}
 }
 
-ui::track_switch_popup::track_switch_popup(ui_panel &panel, std::shared_ptr<map::track_switch> &&sw) : popup(panel), m_switch(sw) {}
+ui::track_switch_popup::track_switch_popup(ui_panel &panel, std::shared_ptr<map::track_switch> const &sw) : popup(panel), m_switch(sw) {}
 
 bool ui::track_switch_popup::render()
 {
@@ -2385,7 +2512,7 @@ void ui::obstacle_insert_popup::render_content()
 	}
 }
 
-ui::obstacle_remove_popup::obstacle_remove_popup(ui_panel &panel, std::shared_ptr<map::obstacle> &&obstacle)
+ui::obstacle_remove_popup::obstacle_remove_popup(ui_panel &panel, std::shared_ptr<map::obstacle> const &obstacle)
     : popup(panel), m_obstacle(obstacle) { }
 
 void ui::obstacle_remove_popup::render_content()
@@ -2405,7 +2532,7 @@ void ui::obstacle_remove_popup::render_content()
 	}
 }
 
-ui::vehicle_popup::vehicle_popup(ui_panel &panel, std::shared_ptr<map::vehicle> &&obstacle)
+ui::vehicle_popup::vehicle_popup(ui_panel &panel, std::shared_ptr<map::vehicle> const &obstacle)
     : popup(panel), m_vehicle(obstacle) { }
 
 void ui::vehicle_popup::render_content()

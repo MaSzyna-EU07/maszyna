@@ -712,7 +712,7 @@ void ui_layer::render_panels()
 		panel->render();
 	// by the index: a panel may open another one as it's drawn (the + of the map), which add_owned_panel() appends, and the
 	// vector may move its elements then
-	for (std::size_t index = 0; index < m_ownedpanels.size(); ++index)
+	for (std::size_t index = 0; index < m_ownedpanels.size(); ++index) // NOSONAR: render() may append panels during traversal.
 		m_ownedpanels[index]->render();
 
 	if (m_imgui_demo)

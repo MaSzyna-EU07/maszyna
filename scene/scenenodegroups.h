@@ -36,7 +36,7 @@ public:
     group_handle
         close();
     void
-        update_map();
+        update_map() const;
     // returns current active group, or null_handle if group stack is empty
     group_handle
         handle() const;
