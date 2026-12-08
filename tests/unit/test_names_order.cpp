@@ -166,3 +166,23 @@ TEST_CASE("an item which first comes in among items made anew gets the birth it 
 	for (auto *item : out)
 		delete item;
 }
+
+TEST_CASE("a track made on the run takes no birth, so what comes in after it is born as it would be without it") {
+	// a train runs off the end of a track (TTrack::NullCreate()) before a region with c loads
+	basic_table<named> late;
+	late.insert(new named{"a"});
+	late.insert(new named{"b"});
+	late.insert_unborn(new named{"auto_null"});
+	late.insert(new named{"c"});
+	// the session putting the snapshot over its scenery loads everything first and makes the track after it
+	basic_table<named> whole;
+	for (auto const *label : {"a", "b", "c"})
+		whole.insert(new named{label});
+	whole.insert_unborn(new named{"auto_null"});
+	CHECK(late.birth(3) == 3);
+	CHECK(late.birth(3) == whole.birth(2));
+	CHECK(late.last_birth() == whole.last_birth());
+	// the made track comes after the things of the scenery in both, as the places of a snapshot's references have it
+	CHECK(late.birth(2) == 4);
+	CHECK(late.birth(2) == whole.birth(3));
+}

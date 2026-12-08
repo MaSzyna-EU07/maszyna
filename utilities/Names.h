@@ -147,6 +147,14 @@ public:
 	{
 		return insert(Item, Item->name());
 	}
+    // world.regions: as insert(), for an item the simulation makes on the run rather than loads with the scenery (TTrack::NullCreate()):
+    // it takes no birth, so the items coming in after it are born as they'd be without it, as in a session which makes it later
+    bool
+        insert_unborn( Type_ *Item ) {
+            auto const unique { insert( Item ) };
+            m_births.back() = 0;
+            --m_lastbirth;
+            return unique; }
     // changes the name specified item is found by; empty text or "none" leaves the item without one.
     // NOTE: the name held by the item itself is for the caller to change afterwards.
     // returns: false if the name is in use by another item or the item isn't in the collection, true otherwise
@@ -252,10 +260,15 @@ public:
                 if( false == added && m_orders[ index ] >= m_orders[ entry->second ] ) {
                     entry->second = index; } }
             return out; }
-    // world.regions: the birth of the item of the place (table_births); with nothing let go of, the place plus one
+    // world.regions: the birth of the item of the place (table_births); with nothing let go of, the place plus one. an item without a
+    // birth of its own (insert_unborn()) comes after all the items with one, in the order those without one came in
     std::uint64_t
         birth( std::size_t const Index ) const {
-            return Index < m_births.size() ? m_births[ Index ] : 0; }
+            if( Index >= m_births.size() ) {
+                return 0; }
+            if( m_births[ Index ] != 0 ) {
+                return m_births[ Index ]; }
+            return m_lastbirth + 1 + static_cast<std::uint64_t>( std::ranges::count( std::span { m_births }.first( Index ), std::uint64_t { 0 } ) ); }
     // the latest birth: how many items came into the table, those let go of counted once
     std::uint64_t
         last_birth() const {

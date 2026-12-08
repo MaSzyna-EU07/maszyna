@@ -396,11 +396,12 @@ TTrack * TTrack::NullCreate(int dir)
     }
     // trzeba jeszcze dodać do odpowiedniego segmentu, aby się renderowały z niego pojazdy
     trk->location( glm::dvec3{ 0.5 * ( p1 + p2 ) } ); //środek, aby się mogło wyświetlić
-    simulation::Paths.insert( trk );
+    // made on the run, not loaded with the scenery: no birth, so the tracks of a region loading later don't shift
+    simulation::Paths.insert_unborn( trk );
     simulation::Region->insert( trk );
     if( trk2 ) {
         trk2->location( trk->location() ); // ten sam środek jest
-        simulation::Paths.insert( trk2 );
+        simulation::Paths.insert_unborn( trk2 );
         simulation::Region->insert( trk2 );
     }
     return trk;
