@@ -745,7 +745,7 @@ TController::adjustDesiredSpeedDownhill( double const vel ) {
     auto const quickbrake { ( BrakeSystem == TBrakeSystem::ElectroPneumatic ) && ( false == ForcePNBrake ) };
     auto const lastingAcceleration { downhill_hold::LastingAcceleration( AbsAccS, fAccGravity ) };
     auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, lastingAcceleration, fBrake_a0[ 0 ] ) };
-    // and only for as long as it lasts: an electro-pneumatic or electric brake acts again within a second or two
+    // and only for as long as it lasts: an electro-pneumatic train brake acts again within a second or two
     auto const speedestimate { downhill_hold::ForecastSpeed(
         vel, AbsAccS, lastingAcceleration, downhill_hold::LastingTime( horizon, quickbrake ), horizon,
         powerHandOffTime( *occupied ) ) };

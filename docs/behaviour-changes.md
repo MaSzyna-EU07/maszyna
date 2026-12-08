@@ -78,7 +78,7 @@ existing data.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
 - **Downhill, the AI holds its speed from a forecast without the power** (#578). Going down a gradient (more than 0.025
   m/s² of pull) the AI forecasts the speed from the acceleration that lasts while the brake responds: without the power,
-  and with an electro-pneumatic or electric brake only for the 2 s such a brake takes to act again (before, the power
+  and with an electro-pneumatic train brake only for the 2 s such a brake takes to act again (before, the power
   counted in, and the whole time a pneumatic brake takes). The power counts only for as long as the controller takes to
   run it down: the Elf (`EIMCtrlType` 2) and the TRAXX (`EIMCtrlType` 1). Notices: EMUs no longer take power and brake
   in turn near a limit on a gentle gradient, and get closer to the limit; trains hold their speed downhill a little

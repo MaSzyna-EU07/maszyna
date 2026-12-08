@@ -18,9 +18,10 @@ namespace downhill_hold {
 // most the pull of the gradient; the braking lasts, as no brake changes what it does at once
 double LastingAcceleration(double acceleration, double gravity);
 
-// time [s] an electro-pneumatic or electric brake takes to act again: the electro-pneumatic brake of an EN57 builds
+// time [s] an electro-pneumatic train brake takes to act again: the electro-pneumatic brake of an EN57 builds
 // 90 per cent of a step of its cylinder pressure in 1.0 to 1.9 s, and the electric brake of an Elf acts 1.6 to 2.1 s
-// after its controller is put in the braking position
+// after its controller is put in the braking position. a pneumatic train brake keeps the whole horizon, also with an
+// electric brake of the vehicle's own (the TRAXX)
 inline constexpr double quickBrakeResponseTime{2.0};
 
 // time [s] over which the lasting acceleration counts, of the horizon [s] the brake takes to respond: all of it, as
