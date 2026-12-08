@@ -198,33 +198,45 @@ std::string made_folder(season const Season, float const Share)
 	return std::format("{}{}_{}_g{}/", pool_folder, season_name(Season), static_cast<int>(std::clamp(Share, 0.05f, 1.f) * 100.f + 0.5f), generator_version);
 }
 
+namespace
+{
+
+// the profile of the species Id in its file in the folder Profiles, with the warnings it was read with told in Warnings: none where
+// there's no such file or it isn't a profile
+std::optional<species> profileInFolder(std::string_view const Id, std::string_view const Profiles, std::vector<std::string> *const Warnings)
+{
+	auto const path{std::filesystem::path{Profiles} / (std::string{Id} + ".txt")};
+	std::ifstream file{path, std::ios::binary};
+	if (false == file.good())
+		return std::nullopt;
+	std::stringstream text;
+	text << file.rdbuf();
+	std::string error;
+	std::vector<std::string> warnings;
+	auto read{parse_species(text.str(), error, &warnings)};
+	if (Warnings != nullptr)
+	{
+		for (auto const &warning : warnings)
+			Warnings->push_back(std::format("{}: {}", path.generic_string(), warning));
+		if (false == read.has_value())
+			Warnings->push_back(std::format("{}: {}, the species is taken as the game knows it", path.generic_string(), error));
+	}
+	if (read.has_value())
+	{
+		// the file is the profile of the species it's named after, whatever id it gives itself
+		read->id = std::string{Id};
+	}
+	return read;
+}
+
+} // namespace
+
 std::optional<species> species_named(std::string_view const Id, std::string_view const Profiles, std::vector<std::string> *const Warnings)
 {
 	if (false == Profiles.empty())
 	{
-		auto const path{std::filesystem::path{Profiles} / (std::string{Id} + ".txt")};
-		std::ifstream file{path, std::ios::binary};
-		if (file.good())
-		{
-			std::stringstream text;
-			text << file.rdbuf();
-			std::string error;
-			std::vector<std::string> warnings;
-			auto read{parse_species(text.str(), error, &warnings)};
-			if (Warnings != nullptr)
-			{
-				for (auto const &warning : warnings)
-					Warnings->push_back(std::format("{}: {}", path.generic_string(), warning));
-				if (false == read.has_value())
-					Warnings->push_back(std::format("{}: {}, the species is taken as the game knows it", path.generic_string(), error));
-			}
-			if (read.has_value())
-			{
-				// the file is the profile of the species it's named after, whatever id it gives itself
-				read->id = std::string{Id};
-				return read;
-			}
-		}
+		if (auto read{profileInFolder(Id, Profiles, Warnings)}; read.has_value())
+			return read;
 	}
 	return builtin_species(Id);
 }

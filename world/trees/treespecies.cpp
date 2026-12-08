@@ -178,88 +178,129 @@ template <typename Number> Number within(std::string_view const Key, Number cons
 	return kept;
 }
 
-// one line read into the profile. a line which can't be read (a word which isn't a number, nan and inf among them, too few or too
-// many words, a key unknown) leaves the profile as it was, with what it had for the key before
-line_result read_line(std::vector<std::string_view> const &Words, species &Species)
+// a line which can't be read: why
+line_result faultOf(std::string Text)
+{
+	line_result result;
+	result.fault = std::move(Text);
+	return result;
+}
+
+// id or name: one word
+line_result readName(std::vector<std::string_view> const &Words, species &Species)
+{
+	auto const key{Words.front()};
+	if (auto const count{Words.size() - 1}; count != 1)
+		return faultOf(std::format("{} takes one word", key));
+	(key == "id" ? Species.id : Species.name) = std::string{Words[1]};
+	return {};
+}
+
+// one word of the Choices, Fault where it's none of them
+template <typename Enum, std::size_t Count>
+line_result readChoice(std::vector<std::string_view> const &Words, std::array<std::pair<std::string_view, Enum>, Count> const &Choices, Enum &Value, std::string_view const Fault)
+{
+	auto const count{Words.size() - 1};
+	return count == 1 && choice_of(Words[1], Choices, Value) ? line_result{} : faultOf(std::string{Fault});
+}
+
+line_result readHeight(std::vector<std::string_view> const &Words, species &Species)
+{
+	line_result result;
+	auto const count{Words.size() - 1};
+	auto least{0.f};
+	auto most{0.f};
+	if (count != 2 || false == number_of(Words[1], least) || false == number_of(Words[2], most))
+		return faultOf("height takes the least and the most, metres");
+	if (least > most)
+	{
+		result.brought.push_back(std::format("height {} {} has the most first, taken as {} {}", least, most, most, least));
+		std::swap(least, most);
+	}
+	Species.height_min = within("height", least, height_least, height_most, result.brought);
+	Species.height_max = within("height", most, height_least, height_most, result.brought);
+	return result;
+}
+
+line_result readStems(std::vector<std::string_view> const &Words, species &Species)
+{
+	line_result result;
+	auto const count{Words.size() - 1};
+	auto least{0};
+	auto most{0};
+	if (count != 2 || false == number_of(Words[1], least) || false == number_of(Words[2], most))
+		return faultOf("stems takes the least and the most, 1..12");
+	Species.stems_min = within("stems", least, 1, stems_most, result.brought);
+	Species.stems_max = within("stems", most, 1, stems_most, result.brought);
+	if (Species.stems_min > Species.stems_max)
+	{
+		result.brought.push_back(std::format("stems {} {} has the most first, taken as {} {}", Species.stems_min, Species.stems_max, Species.stems_max, Species.stems_max));
+		Species.stems_min = Species.stems_max;
+	}
+	return result;
+}
+
+line_result readNumber(number_key const &Number, std::vector<std::string_view> const &Words, species &Species)
 {
 	line_result result;
 	auto const key{Words.front()};
 	auto const count{Words.size() - 1};
-	auto const fault{[&result](std::string Text)
-	                 {
-		                 result.fault = std::move(Text);
-		                 return result;
-	                 }};
+	auto value{0.f};
+	if (count != 1 || false == number_of(Words[1], value))
+		return faultOf(std::format("{} takes one number", key));
+	Species.*(Number.second) = within(key, value, Number.least, Number.most, result.brought);
+	return result;
+}
+
+line_result readColour(colour_key const &Colour, std::vector<std::string_view> const &Words, species &Species)
+{
+	line_result result;
+	auto const key{Words.front()};
+	auto const count{Words.size() - 1};
+	glm::ivec3 value{0};
+	if (count != 3 || false == number_of(Words[1], value.r) || false == number_of(Words[2], value.g) || false == number_of(Words[3], value.b))
+		return faultOf(std::format("{} takes red, green and blue", key));
+	for (auto channel = 0; channel < 3; ++channel)
+		value[channel] = within(key, value[channel], 0, 255, result.brought);
+	Species.*(Colour.second) = value;
+	return result;
+}
+
+line_result readFlag(flag_key const &Flag, std::vector<std::string_view> const &Words, species &Species)
+{
+	auto const key{Words.front()};
+	auto const count{Words.size() - 1};
+	int value{0};
+	if (count != 1 || false == number_of(Words[1], value))
+		return faultOf(std::format("{} takes 0 or 1", key));
+	Species.*(Flag.second) = value != 0;
+	return {};
+}
+
+// one line read into the profile. a line which can't be read (a word which isn't a number, nan and inf among them, too few or too
+// many words, a key unknown) leaves the profile as it was, with what it had for the key before
+line_result read_line(std::vector<std::string_view> const &Words, species &Species)
+{
+	auto const key{Words.front()};
 	if (key == "id" || key == "name")
-	{
-		if (count != 1)
-			return fault(std::format("{} takes one word", key));
-		(key == "id" ? Species.id : Species.name) = std::string{Words[1]};
-		return result;
-	}
+		return readName(Words, Species);
 	if (key == "growth")
-		return count == 1 && choice_of(Words[1], growths, Species.kind) ? result : fault("growth is colonisation or whorls");
+		return readChoice(Words, growths, Species.kind, "growth is colonisation or whorls");
 	if (key == "crown")
-		return count == 1 && choice_of(Words[1], crowns, Species.shape) ? result : fault("unknown crown");
+		return readChoice(Words, crowns, Species.shape, "unknown crown");
 	if (key == "leaves")
-		return count == 1 && choice_of(Words[1], foliages, Species.leaves) ? result : fault("unknown leaves");
+		return readChoice(Words, foliages, Species.leaves, "unknown leaves");
 	if (key == "height")
-	{
-		auto least{0.f};
-		auto most{0.f};
-		if (count != 2 || false == number_of(Words[1], least) || false == number_of(Words[2], most))
-			return fault("height takes the least and the most, metres");
-		if (least > most)
-		{
-			result.brought.push_back(std::format("height {} {} has the most first, taken as {} {}", least, most, most, least));
-			std::swap(least, most);
-		}
-		Species.height_min = within("height", least, height_least, height_most, result.brought);
-		Species.height_max = within("height", most, height_least, height_most, result.brought);
-		return result;
-	}
+		return readHeight(Words, Species);
 	if (key == "stems")
-	{
-		auto least{0};
-		auto most{0};
-		if (count != 2 || false == number_of(Words[1], least) || false == number_of(Words[2], most))
-			return fault("stems takes the least and the most, 1..12");
-		Species.stems_min = within("stems", least, 1, stems_most, result.brought);
-		Species.stems_max = within("stems", most, 1, stems_most, result.brought);
-		if (Species.stems_min > Species.stems_max)
-		{
-			result.brought.push_back(std::format("stems {} {} has the most first, taken as {} {}", Species.stems_min, Species.stems_max, Species.stems_max, Species.stems_max));
-			Species.stems_min = Species.stems_max;
-		}
-		return result;
-	}
+		return readStems(Words, Species);
 	if (auto const number{std::ranges::find(numbers, key, &number_key::first)}; number != numbers.end())
-	{
-		auto value{0.f};
-		if (count != 1 || false == number_of(Words[1], value))
-			return fault(std::format("{} takes one number", key));
-		Species.*(number->second) = within(key, value, number->least, number->most, result.brought);
-		return result;
-	}
+		return readNumber(*number, Words, Species);
 	if (auto const colour{std::ranges::find(colours, key, &colour_key::first)}; colour != colours.end())
-	{
-		glm::ivec3 value{0};
-		if (count != 3 || false == number_of(Words[1], value.r) || false == number_of(Words[2], value.g) || false == number_of(Words[3], value.b))
-			return fault(std::format("{} takes red, green and blue", key));
-		for (auto channel = 0; channel < 3; ++channel)
-			value[channel] = within(key, value[channel], 0, 255, result.brought);
-		Species.*(colour->second) = value;
-		return result;
-	}
+		return readColour(*colour, Words, Species);
 	if (auto const flag{std::ranges::find(flags, key, &flag_key::first)}; flag != flags.end())
-	{
-		int value{0};
-		if (count != 1 || false == number_of(Words[1], value))
-			return fault(std::format("{} takes 0 or 1", key));
-		Species.*(flag->second) = value != 0;
-		return result;
-	}
-	return fault(std::format("unknown key {}", key));
+		return readFlag(*flag, Words, Species);
+	return faultOf(std::format("unknown key {}", key));
 }
 
 // the days of the year in their order: the buds, the full leaf, the colours, the fall. a day before the one it follows is moved to it

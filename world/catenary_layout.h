@@ -24,7 +24,7 @@ public:
     std::vector<std::string> symbols() const;
 
 private:
-    std::map<std::string, std::pair<double, double>> m_spans;
+    std::map<std::string, std::pair<double, double>, std::less<>> m_spans;
     double m_curvestagger { 0.40 };
 };
 

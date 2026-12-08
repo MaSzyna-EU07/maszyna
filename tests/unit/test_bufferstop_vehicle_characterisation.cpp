@@ -27,7 +27,7 @@ constexpr double kmh{1.0 / 3.6};
 // the settings of the buffer stops and of the collisions for the test, restored after it
 class settings {
 public:
-	settings(global_settings::bufferstop_mode const Stops, global_settings::collision_model const Collisions) : m_stops{Global.buffer_stops}, m_collisions{Global.collisions} {
+	settings(global_settings::bufferstop_mode const Stops, global_settings::collision_model const Collisions) {
 		Global.buffer_stops = Stops;
 		Global.collisions = Collisions;
 	}
@@ -39,8 +39,8 @@ public:
 	settings &operator=(settings const &) = delete;
 
 private:
-	global_settings::bufferstop_mode m_stops;
-	global_settings::collision_model m_collisions;
+	global_settings::bufferstop_mode m_stops{Global.buffer_stops};
+	global_settings::collision_model m_collisions{Global.collisions};
 };
 
 std::shared_ptr<bs::installation> stop_of(bs::kind const Kind) {

@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <string_view>
+#include <vector>
 
 namespace vk14
 {
@@ -65,6 +67,101 @@ bool wanted_vsync()
 bool wanted_srgb()
 {
 	return (false == Global.gfx_shadergamma);
+}
+
+// the size of the images: the window's, unless the surface says its own
+VkExtent2D fit_extent(VkSurfaceCapabilitiesKHR const &Capabilities, int const Width, int const Height)
+{
+	VkExtent2D extent{static_cast<std::uint32_t>(Width), static_cast<std::uint32_t>(Height)};
+	if (Capabilities.currentExtent.width != 0xFFFFFFFFu)
+	{
+		extent = Capabilities.currentExtent;
+	}
+	extent.width = std::clamp(extent.width, Capabilities.minImageExtent.width, Capabilities.maxImageExtent.width);
+	extent.height = std::clamp(extent.height, Capabilities.minImageExtent.height, Capabilities.maxImageExtent.height);
+	return extent;
+}
+
+// with the generated frames one image more for each of them: all the images of a frame are acquired at once
+std::uint32_t image_count(VkSurfaceCapabilitiesKHR const &Capabilities, std::uint32_t const Generated)
+{
+	auto imagecount{Capabilities.minImageCount + 1 + Generated};
+	if (Capabilities.maxImageCount > 0)
+	{
+		imagecount = std::min(imagecount, Capabilities.maxImageCount);
+	}
+	return imagecount;
+}
+
+// the format: srgb when the shaders write linear colours (gfx.shadergamma no), as GLFW_SRGB_CAPABLE in opengl
+VkSurfaceFormatKHR choose_format(std::vector<VkSurfaceFormatKHR> const &Formats, bool const Srgb, std::string_view const Name)
+{
+	std::vector<VkFormat> const wanted{Srgb ? std::vector<VkFormat>{VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_A8B8G8R8_SRGB_PACK32} : std::vector<VkFormat>{VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A8B8G8R8_UNORM_PACK32}};
+	if ((Formats.size() == 1) && (Formats.front().format == VK_FORMAT_UNDEFINED))
+	{
+		// any format will do
+		return {wanted.front(), VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+	}
+	for (auto const format : wanted)
+	{
+		if (auto const lookup{std::ranges::find_if(Formats, [format](VkSurfaceFormatKHR const &Entry) { return (Entry.format == format) && (Entry.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR); })}; lookup != Formats.end())
+		{
+			return *lookup;
+		}
+	}
+	auto const chosen{Formats.front()};
+	log_warning(std::format("{}: no {} 8 bit format of the surface, using format {}", Name, (Srgb ? "srgb" : "unorm"), static_cast<int>(chosen.format)));
+	return chosen;
+}
+
+// the presentation: vsync waits for the screen (fifo, always there), without vsync mailbox, or else immediate
+VkPresentModeKHR choose_present_mode(std::vector<VkPresentModeKHR> const &Modes, bool const Vsync)
+{
+	if (Vsync)
+	{
+		return VK_PRESENT_MODE_FIFO_KHR;
+	}
+	for (auto const mode : {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR})
+	{
+		if (std::ranges::find(Modes, mode) != Modes.end())
+		{
+			return mode;
+		}
+	}
+	return VK_PRESENT_MODE_FIFO_KHR;
+}
+
+VkCompositeAlphaFlagBitsKHR choose_composite_alpha(VkCompositeAlphaFlagsKHR const Supported)
+{
+	if ((Supported & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) != 0)
+	{
+		return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	}
+	for (auto const alpha : {VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
+	{
+		if ((Supported & alpha) != 0)
+		{
+			return alpha;
+		}
+	}
+	return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+}
+
+// reflex (VK_NV_low_latency2) for the swapchain just made; true when it's on
+bool turn_on_low_latency(VkDevice const Device, VkSwapchainKHR const Swapchain, int const Level, std::string_view const Name)
+{
+	VkLatencySleepModeInfoNV mode{};
+	mode.sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV;
+	mode.lowLatencyMode = VK_TRUE;
+	mode.lowLatencyBoost = (Level > 1 ? VK_TRUE : VK_FALSE);
+	mode.minimumIntervalUs = 0;
+	auto const latencyresult{vkSetLatencySleepModeNV(Device, Swapchain, &mode)};
+	if (latencyresult != VK_SUCCESS)
+	{
+		log_warning(std::format("{}: reflex can't be turned on ({})", Name, result_string(latencyresult)));
+		return false;
+	}
+	return true;
 }
 
 } // namespace
@@ -144,28 +241,20 @@ bool swapchain::build(std::string &Reason)
 	}
 
 	VkSurfaceCapabilitiesKHR capabilities{};
-	auto const result{vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, m_surface, &capabilities)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, m_surface, &capabilities)}; result != VK_SUCCESS)
 	{
 		Reason = std::string("the surface of ") + m_name + " can't be queried (" + result_string(result) + ")";
 		note_failure(result);
 		return false;
 	}
 
-	VkExtent2D extent{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
-	if (capabilities.currentExtent.width != 0xFFFFFFFFu)
-	{
-		extent = capabilities.currentExtent;
-	}
-	extent.width = std::clamp(extent.width, capabilities.minImageExtent.width, capabilities.maxImageExtent.width);
-	extent.height = std::clamp(extent.height, capabilities.minImageExtent.height, capabilities.maxImageExtent.height);
+	auto const extent{fit_extent(capabilities, width, height)};
 	if ((extent.width == 0) || (extent.height == 0))
 	{
 		m_rebuild = true;
 		return true;
 	}
 
-	// the format: srgb when the shaders write linear colours (gfx.shadergamma no), as GLFW_SRGB_CAPABLE in opengl
 	auto const srgb{wanted_srgb()};
 	std::uint32_t formatcount{0};
 	vkGetPhysicalDeviceSurfaceFormatsKHR(physical, m_surface, &formatcount, nullptr);
@@ -176,70 +265,18 @@ bool swapchain::build(std::string &Reason)
 		Reason = "the surface of " + m_name + " has no formats";
 		return false;
 	}
-	std::vector<VkFormat> const wanted{srgb ? std::vector<VkFormat>{VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_A8B8G8R8_SRGB_PACK32} : std::vector<VkFormat>{VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A8B8G8R8_UNORM_PACK32}};
-	VkSurfaceFormatKHR chosen{formats.front()};
-	if ((formats.size() == 1) && (formats.front().format == VK_FORMAT_UNDEFINED))
-	{
-		// any format will do
-		chosen = {wanted.front(), VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-	}
-	else
-	{
-		auto found{false};
-		for (auto const format : wanted)
-		{
-			auto const lookup{std::find_if(formats.begin(), formats.end(), [format](VkSurfaceFormatKHR const &Entry) { return (Entry.format == format) && (Entry.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR); })};
-			if (lookup != formats.end())
-			{
-				chosen = *lookup;
-				found = true;
-				break;
-			}
-		}
-		if (false == found)
-		{
-			log_warning(m_name + ": no " + (srgb ? "srgb" : "unorm") + " 8 bit format of the surface, using format " + std::to_string(chosen.format));
-		}
-	}
+	auto const chosen{choose_format(formats, srgb, m_name)};
 
-	// the presentation: vsync waits for the screen (fifo, always there), without vsync mailbox, or else immediate
 	auto const vsync{wanted_vsync()};
 	std::uint32_t modecount{0};
 	vkGetPhysicalDeviceSurfacePresentModesKHR(physical, m_surface, &modecount, nullptr);
 	std::vector<VkPresentModeKHR> modes(modecount);
 	vkGetPhysicalDeviceSurfacePresentModesKHR(physical, m_surface, &modecount, modes.data());
-	auto presentmode{VK_PRESENT_MODE_FIFO_KHR};
-	if (false == vsync)
-	{
-		for (auto const mode : {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR})
-		{
-			if (std::find(modes.begin(), modes.end(), mode) != modes.end())
-			{
-				presentmode = mode;
-				break;
-			}
-		}
-	}
+	auto const presentmode{choose_present_mode(modes, vsync)};
 
-	// with the generated frames one image more for each of them: all the images of a frame are acquired at once
-	auto imagecount{capabilities.minImageCount + 1 + m_generatedcapacity};
-	if (capabilities.maxImageCount > 0)
-	{
-		imagecount = std::min(imagecount, capabilities.maxImageCount);
-	}
+	auto const imagecount{image_count(capabilities, m_generatedcapacity)};
 
-	auto compositealpha{VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR};
-	if ((capabilities.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) == 0)
-	{
-		for (auto const alpha : {VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
-		{
-			if ((capabilities.supportedCompositeAlpha & alpha) != 0)
-			{
-				compositealpha = alpha;
-				break;
-			}
-		}
-	}
+	auto const compositealpha{choose_composite_alpha(capabilities.supportedCompositeAlpha)};
 
 	// the images still in use by the frames in flight and the presentation have to be done with before they go
 	auto const oldswapchain{m_swapchain};
@@ -292,17 +329,7 @@ bool swapchain::build(std::string &Reason)
 	m_lowlatencyon = false;
 	if (lowlatency && (vkSetLatencySleepModeNV != nullptr))
 	{
-		VkLatencySleepModeInfoNV mode{};
-		mode.sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV;
-		mode.lowLatencyMode = VK_TRUE;
-		mode.lowLatencyBoost = (m_lowlatency > 1 ? VK_TRUE : VK_FALSE);
-		mode.minimumIntervalUs = 0;
-		auto const latencyresult{vkSetLatencySleepModeNV(device, m_swapchain, &mode)};
-		m_lowlatencyon = (latencyresult == VK_SUCCESS);
-		if (false == m_lowlatencyon)
-		{
-			log_warning(m_name + ": reflex can't be turned on (" + result_string(latencyresult) + ")");
-		}
+		m_lowlatencyon = turn_on_low_latency(device, m_swapchain, m_lowlatency, m_name);
 	}
 	m_format = chosen.format;
 	m_colorspace = chosen.colorSpace;
@@ -343,8 +370,7 @@ bool swapchain::build(std::string &Reason)
 		m_instance->set_object_name(device, VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_presentsemaphores[i]), std::format("{} present {}", m_name, i));
 	}
 
-	log_info("swapchain of " + m_name + ": " + std::to_string(m_extent.width) + "x" + std::to_string(m_extent.height) + ", " + std::to_string(count) + " images, " + (is_srgb(m_format) ? "srgb" : "unorm") + " format " + std::to_string(m_format) + ", present mode " +
-	         present_mode_string(m_presentmode) + (m_vsync ? " (vsync)" : ""));
+	log_info(std::format("swapchain of {}: {}x{}, {} images, {} format {}, present mode {}{}", m_name, m_extent.width, m_extent.height, count, (is_srgb(m_format) ? "srgb" : "unorm"), static_cast<int>(m_format), present_mode_string(m_presentmode), (m_vsync ? " (vsync)" : "")));
 	return true;
 }
 

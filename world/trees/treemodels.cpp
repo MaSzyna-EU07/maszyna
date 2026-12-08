@@ -77,7 +77,7 @@ std::string session_models::resolve(std::string const &Name, maker const &Make, 
 	if (Make && Make(*variant, made, error))
 	{
 		++m_made;
-		return m_known.try_emplace(std::move(named), known_model{true, std::move(made)}).first->second.name;
+		return m_known.try_emplace(std::move(named), true, std::move(made)).first->second.name;
 	}
 	if (Failed)
 		Failed(*variant, error);

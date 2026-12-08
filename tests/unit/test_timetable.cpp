@@ -12,6 +12,7 @@
 #include <format>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 // the timetables of the trains (<train>.txt next to the scenery, world/timetablereader.cpp) and the service flags they
 // give the AI driver (eu07/maszyna#95): the reader as it was, the flags of the header and of the stations, and what
@@ -46,7 +47,7 @@ std::string const timetable_text{
     "[       |     | %WARE3%                          2    |    |        ]\n"
     "[_______|_____|__________________________________2_________|________]\n"};
 
-std::string replaced(std::string Text, std::string const &Key, std::string const &Value) {
+std::string replaced(std::string Text, std::string_view const Key, std::string_view const Value) {
 	auto at{Text.find(Key)};
 	while (at != std::string::npos) {
 		Text.replace(at, Key.size(), Value);

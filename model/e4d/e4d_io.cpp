@@ -28,7 +28,7 @@ std::uint32_t model::intern(std::string_view const Text) {
 		for (std::uint32_t idx = 0; idx < strings.size(); ++idx)
 			m_stringids.try_emplace(strings[idx], idx);
 	}
-	if (auto const lookup{m_stringids.find(std::string{Text})}; lookup != m_stringids.end())
+	if (auto const lookup{m_stringids.find(Text)}; lookup != m_stringids.end())
 		return lookup->second;
 	auto const id{static_cast<std::uint32_t>(strings.size())};
 	strings.emplace_back(Text);

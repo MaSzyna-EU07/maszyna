@@ -661,6 +661,12 @@ basic_cell::erase( TEventLauncher *Launcher ) {
         std::end( m_eventlaunchers ) );
 }
 
+void
+basic_cell::erase( sound_source *Sound ) {
+
+    std::erase( m_sounds, Sound );
+}
+
 // registers provided path in the lookup directory of the cell
 void
 basic_cell::register_end( TTrack *Path ) {

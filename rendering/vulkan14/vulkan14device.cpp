@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstring>
 #include <format>
+#include <string_view>
 
 namespace vk14
 {
@@ -178,7 +179,7 @@ void noteMissingQueues(capabilities &caps, queue_families const &families, std::
 }
 
 // whether the device i is the one asked for (gfx.vulkan.device): by its index, or by a part of its name
-bool isWantedDevice(std::string const &wanted, int const wantedindex, std::string const &wantedname, std::uint32_t const i, capabilities const &caps)
+bool isWantedDevice(std::string_view const wanted, int const wantedindex, std::string_view const wantedname, std::uint32_t const i, capabilities const &caps)
 {
 	return (false == wanted.empty()) && ((wantedindex >= 0) ? (wantedindex == static_cast<int>(i)) : (lowercase(caps.device_name).find(wantedname) != std::string::npos));
 }

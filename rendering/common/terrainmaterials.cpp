@@ -119,7 +119,7 @@ bool terrain_materials::init()
 
 	m_white = make_texture("internal_src:terrain/white", texture_kind::white);
 	gpu_white(m_textures.texture(m_white));
-	char const *names[]{"internal_src:terrain/layers_diffuse", "internal_src:terrain/layers_normal", "internal_src:terrain/layers_specgloss"};
+	std::array const names{"internal_src:terrain/layers_diffuse", "internal_src:terrain/layers_normal", "internal_src:terrain/layers_specgloss"};
 	for (std::size_t i = 0; i < m_arrays.size(); ++i)
 	{
 		auto &array{m_arrays[i]};

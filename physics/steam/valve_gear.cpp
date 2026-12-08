@@ -32,22 +32,22 @@ struct vec2
 {
 	double x;
 	double y;
+
+	friend vec2 operator+(vec2 const &Left, vec2 const &Right)
+	{
+		return {Left.x + Right.x, Left.y + Right.y};
+	}
+
+	friend vec2 operator-(vec2 const &Left, vec2 const &Right)
+	{
+		return {Left.x - Right.x, Left.y - Right.y};
+	}
+
+	friend vec2 operator*(vec2 const &Vector, double const Scale)
+	{
+		return {Vector.x * Scale, Vector.y * Scale};
+	}
 };
-
-vec2 operator+(vec2 const &Left, vec2 const &Right)
-{
-	return {Left.x + Right.x, Left.y + Right.y};
-}
-
-vec2 operator-(vec2 const &Left, vec2 const &Right)
-{
-	return {Left.x - Right.x, Left.y - Right.y};
-}
-
-vec2 operator*(vec2 const &Vector, double const Scale)
-{
-	return {Vector.x * Scale, Vector.y * Scale};
-}
 
 double dot(vec2 const &Left, vec2 const &Right)
 {

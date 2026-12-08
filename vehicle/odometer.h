@@ -96,7 +96,7 @@ private:
 	// the first state is newer than the second one
 	static bool newer(state const &Left, state const &Right);
 
-	std::map<std::string, state> m_states;
+	std::map<std::string, state, std::less<>> m_states;
 	// the latest day of the states read() took
 	std::optional<day> m_read_latest;
 	bool m_modified{false};

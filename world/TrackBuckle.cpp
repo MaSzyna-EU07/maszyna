@@ -23,12 +23,21 @@ namespace {
 
 // how often the temperature is checked, s of the simulation
 double constexpr check_interval { 60.0 };
-// the tracks the temperature can buckle, found at the first check
-std::vector<TTrack *> heat_sites;
-bool heat_sites_found { false };
-double heat_clock { 0.0 };
-// the tracks to buckle under a train, done with the next update rather than amid the moves of the vehicles
-std::vector<TTrack *> heat_due;
+// what the buckling by the heat keeps between the updates
+struct HeatState {
+    // the tracks the temperature can buckle, found at the first check
+    std::vector<TTrack *> sites;
+    bool sitesFound { false };
+    double clock { 0.0 };
+    // the tracks to buckle under a train, done with the next update rather than amid the moves of the vehicles
+    std::vector<TTrack *> due;
+};
+
+HeatState &heating() {
+
+    static HeatState kept;
+    return kept;
+}
 
 double rail_temperature_now() {
 
@@ -169,28 +178,29 @@ void TTrack::update_buckling( double const Deltatime ) {
     if( Global.track_buckling != global_settings::track_buckling_mode::automatic ) {
         return;
     }
-    if( false == heat_sites_found ) {
-        heat_sites_found = true;
+    auto &heat { heating() };
+    if( false == heat.sitesFound ) {
+        heat.sitesFound = true;
         for( auto *track : simulation::Paths.sequence() ) {
             if( track != nullptr && track->buckles_by_heat() ) {
-                heat_sites.push_back( track );
+                heat.sites.push_back( track );
             }
         }
-        WriteLog( std::format( "Track buckling: {} places the heat can buckle", heat_sites.size() ) );
+        WriteLog( std::format( "Track buckling: {} places the heat can buckle", heat.sites.size() ) );
         // the first check right away, a scenario can start in the heat
-        heat_clock = check_interval;
+        heat.clock = check_interval;
     }
-    for( auto *track : heat_due ) {
+    for( auto *track : heat.due ) {
         track->buckle_under_train();
     }
-    heat_due.clear();
-    heat_clock += Deltatime;
-    if( heat_clock < check_interval ) {
+    heat.due.clear();
+    heat.clock += Deltatime;
+    if( heat.clock < check_interval ) {
         return;
     }
-    heat_clock = 0.0;
+    heat.clock = 0.0;
     auto const rail { rail_temperature_now() };
-    for( auto *track : heat_sites ) {
+    for( auto *track : heat.sites ) {
         if( track->is_buckled() ) {
             continue;
         }
@@ -207,12 +217,17 @@ void TTrack::update_buckling( double const Deltatime ) {
     }
 }
 
+void TTrack::reset_buckling() {
+
+    heating() = HeatState {};
+}
+
 void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
 
-    if( Global.track_buckling != global_settings::track_buckling_mode::automatic || is_buckled() || false == heat_sites_found ) {
+    if( Global.track_buckling != global_settings::track_buckling_mode::automatic || is_buckled() || false == heating().sitesFound ) {
         return;
     }
-    if( std::ranges::find( heat_sites, this ) == heat_sites.end() ) {
+    if( auto const &sites { heating().sites }; std::ranges::find( sites, this ) == sites.end() ) {
         return;
     }
     ++m_buckle_passes;
@@ -229,7 +244,7 @@ void TTrack::buckle_pass_leave() {
         return;
     }
     m_buckle_armed = false;
-    heat_due.push_back( this );
+    heating().due.push_back( this );
 }
 
 void TTrack::buckle_under_train() {

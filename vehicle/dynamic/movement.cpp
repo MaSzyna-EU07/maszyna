@@ -26,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/odometer.h"
 #include "world/worldgeometry.h"
 #include "vehicle/pulleemode.h"
+#include "world/MemCell.h"
+#include "utilities/utilities.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
 #include <chrono>
@@ -57,6 +59,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/TrackPoint.h"
+#include "vehicle/etcstrackside.h"
+#include "utilities/Timer.h"
 
 
 void TDynamicObject::FastMove(double fDistance)
@@ -116,6 +121,167 @@ void TDynamicObject::move_axles(double fDistance)
         bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
         bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
     }
+    moveAtpAntennas(fDistance);
+}
+
+void TDynamicObject::moveAtpAntennas(double const Distance)
+{
+    if (false == simulation::TrackPoints.Active() || false == physics->atp.Equipped())
+    {
+        // nothing to read, or nothing to read it with
+        atpPlaced = false;
+        return;
+    }
+    if (false == atpPlaced)
+    {
+        // placed where the axles are now, after their move
+        placeAtpAntennas();
+        return;
+    }
+    for (auto &antenna : atpAntennas)
+        antenna.Move(Distance, false);
+    readAtpPoints();
+    updateEtcsRadio();
+}
+
+void TDynamicObject::placeAtpAntennas()
+{
+    auto *track{Axle0.GetTrack()};
+    if (track == nullptr)
+        return;
+    // the front axle is half the distance of the axles ahead of the middle of the vehicle, the antennas are the place of the
+    // magnet in from its ends
+    auto const reach{std::max(0.0, 0.5 * physics->Dim.L - physics->atp.config.antennaLocation)};
+    auto const axle{0.5 * fAxleDist};
+    for (std::size_t end = 0; end < atpAntennas.size(); ++end)
+    {
+        auto &antenna{atpAntennas[end]};
+        antenna.MakeProbe(this, &atpPassages[end]);
+        if (false == antenna.Place(track, Axle0.Path(), Axle0.GetTranslation(), Axle0.GetDirection(), 0, 0))
+            return;
+        antenna.Move((end == 0 ? reach : -reach) - axle, false);
+        // the way to the place isn't run over
+        atpPassages[end].clear();
+    }
+    atpPlaced = true;
+}
+
+namespace {
+
+// the point lies on the stretch of its track the antenna ran along: the place reached in the move counts, the one it started from
+// was counted with the move before
+bool passed(TTrackFollower::Passage const &Passage, double const Offset)
+{
+    return Passage.to > Passage.from ?
+        ( Offset > Passage.from && Offset <= Passage.to ) :
+        ( Offset < Passage.from && Offset >= Passage.to );
+}
+
+} // namespace
+
+bool TDynamicObject::readAtpPoint(TrackPoint const &Point, bool const Along)
+{
+    auto telegram{Point.Telegram(Along)};
+    // a balise group of the ETCS tells what the route set ahead of it allows, and the variant of its data its cell selects
+    if (telegram.system == physics::AtpSystem::etcs)
+        telegram.etcs = etcstrackside::BaliseMessage(Point.Definition(), etcsRouteRequest(), Point.Variant());
+    auto const read{physics->AtpRead(telegram)};
+    if (Global.iWriteLogEnabled & 8)
+        WriteLog(std::format("ATP: {} ran over the track point {} ({}){}", name(), Point.name(), physics::AtpSystemName(Point.Definition().system), read ? "" : ", not read"));
+    return read;
+}
+
+void TDynamicObject::readAtpPoints()
+{
+    // the antenna of the cab driven from reads, the other one only goes along
+    auto const cab{physics->CabOccupied()};
+    auto const &passages{atpPassages[cab < 0 ? 1 : 0]};
+    for (auto const &passage : passages)
+    {
+        auto const *points{simulation::TrackPoints.On(passage.track)};
+        if (cab == 0 || points == nullptr || passage.from == passage.to)
+            continue;
+        auto const along{passage.to > passage.from};
+        for (auto const *point : *points)
+        {
+            if (false == passed(passage, point->Offset()))
+                continue;
+            auto const read{point->ReadBy(along) && readAtpPoint(*point, along)};
+            // the events of the point run for the train whatever its facing, unless they're only for a train which read it
+            point->RunEvents(along, read, this);
+        }
+    }
+    for (auto &entries : atpPassages)
+        entries.clear();
+}
+
+etcstrackside::RouteRequest TDynamicObject::etcsRouteRequest() const
+{
+    etcstrackside::RouteRequest request;
+    auto const cab{physics->CabOccupied()};
+    if (cab == 0 || false == atpPlaced)
+        return request;
+    // the antenna runs the way the vehicle faces with its follower, the cab at the rear the other way
+    auto const &antenna{atpAntennas[cab < 0 ? 1 : 0]};
+    auto *track{antenna.GetTrack()};
+    if (track == nullptr)
+        return request;
+    request.place.track = track;
+    request.place.path = track->eType == tt_Switch ? antenna.GetPath() : -1;
+    request.place.offset = antenna.GetTranslation();
+    request.place.way = (antenna.GetDirection() > 0.0 ? 1 : -1) * (cab < 0 ? -1 : 1);
+    request.ahead = physics->atp.config.antennaLocation;
+    return request;
+}
+
+void TDynamicObject::updateEtcsRadio()
+{
+    double constexpr period{2.0}; // [s] between the messages of the radio block centre
+    if (physics->atp.EtcsEquipped() && (Global.iWriteLogEnabled & 8))
+    {
+        auto const &etcs{physics->atp.Etcs()};
+        auto const now{std::format("{} level {}", physics::EtcsModeName(etcs.Mode()), physics::EtcsLevelName(etcs.Level()))};
+        if (now != etcsLogged)
+        {
+            WriteLog(std::format("ETCS: {} {}", name(), now));
+            etcsLogged = now;
+        }
+    }
+    if (false == physics->atp.Etcs().RadioSession())
+    {
+        etcsRadioNext = 0.0;
+        return;
+    }
+    // by the clock of the simulation: the axles move several times a frame, in the steps of the physics. a time far ahead is one
+    // from before the clock was set back (a loaded snapshot)
+    auto const now{Timer::GetTime()};
+    if (now < etcsRadioNext && etcsRadioNext - now <= period)
+        return;
+    etcsRadioNext = now + period;
+    auto request{etcsRouteRequest()};
+    if (request.place.track == nullptr)
+        return;
+    // the radio block centre as the scenery has it: the cell etcs_rbc_<number>, if there is one, off for a centre out of order
+    // (no messages: the train loses the contact), stop for the emergency stop of all its trains (Ir-1b 18, 20)
+    if (auto const *cell{simulation::Memory.find(std::format("etcs_rbc_{}", physics->atp.Etcs().RadioBlockCentre()))}; cell != nullptr)
+    {
+        auto const state{ToLower(cell->Text())};
+        if (state == "off")
+            return;
+        if (state == "stop")
+        {
+            physics::EtcsMessage stop;
+            stop.emergencyStop = true;
+            physics->AtpRadio(stop);
+            return;
+        }
+    }
+    // the interlocking ahead as the radio block centre knows it: many blocks, many kilometres, past a signal at stop which
+    // lets the train on after it stopped in on sight
+    request.reach = 8000.0;
+    request.signals = 8;
+    request.radio = true;
+    physics->AtpRadio(etcstrackside::RouteAhead(request));
 }
 
 void TDynamicObject::place_by_axles()
