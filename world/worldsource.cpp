@@ -438,7 +438,7 @@ std::vector<run> make_runs(std::vector<item> &Items, world_logic_cache::statemen
 		if (runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == current)) {
 			if (false == runs.empty())
 				runs.back().text += run_closing(current);
-			runs.push_back({region, run_opening(context), surroundings});
+			runs.emplace_back(region, run_opening(context), surroundings);
 			current = context;
 		}
 		auto &text{runs.back().text};
@@ -695,8 +695,10 @@ std::string write(std::string const &Folder, package const &Package) {
 	// new files. then its regions, so none of them is left to be read with the new ones
 	if (std::filesystem::remove(folder / package_file, error); error)
 		return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
-	std::filesystem::remove_all(folder / "logic", error);
-	std::filesystem::remove_all(folder / "surroundings", error);
+	for (std::string_view const part : {"logic", "surroundings"}) {
+		if (std::filesystem::remove_all(folder / part, error); error)
+			return std::format("the folder \"{}\" can't be removed: {}", (folder / part).string(), error.message());
+	}
 	std::filesystem::create_directories(folder / "logic", error);
 	if (false == static_cast<bool>(error) && std::ranges::any_of(Package.runs, [](run const &Run) { return Run.surroundings; }))
 		std::filesystem::create_directories(folder / "surroundings", error);
