@@ -139,6 +139,23 @@ bool read_file(std::string const &Name, std::string &Bytes) {
 	return true;
 }
 
+// main.scn of the folder recorded, its tape split into packages (with the surroundings of the statements, Surroundings): what the
+// tests of the packages start from. returns: the scenery as it was recorded
+load record_and_split(test::scratch_folder const &Folder, world_source::split_result &Result, bool const Surroundings = false) {
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, Folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	std::vector<world_source::statement_surroundings> const none;
+	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, Result, Surroundings ? recorded.surroundings : none).empty());
+	return recorded;
+}
+
 void write_scenery(test::scratch_folder const &Folder) {
 	Folder.write("main.scn",
 		"// the scenario\n"
@@ -309,17 +326,8 @@ TEST_CASE("a map with a comment like the mark of the runs gets no package") {
 	test::scratch_folder const folder{"world_source_mark"};
 	folder.write("main.scn", "include map/e.scm end\n");
 	folder.write("map/e.scm", "//$x 3 a comment which looks like the mark of a run\nnode 900 0 E1 model 1 2 3 none 3 endmodel\n");
-	parser_tape::writer tape;
-	load recorded;
-	{
-		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
-		input.startRecording(tape);
-		recorded = read_scenery(input, &tape);
-	}
-	auto const files{tape.files()};
-	auto const bytes{tape.finish()};
 	world_source::split_result result;
-	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result).empty());
+	record_and_split(folder, result);
 	CHECK(result.packages.empty());
 	REQUIRE(result.skipped.size() == 1);
 	CHECK(result.skipped[0].second.find("//$x") != std::string::npos);
@@ -473,17 +481,8 @@ TEST_CASE("a package stands for its includes only with the rotation it was made 
 	test::scratch_folder const folder{"world_source_rotation"};
 	folder.write("main.scn", "rotate 0 90 0\ninclude map/r.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n");
 	folder.write("map/r.scm", "node 900 0 R1 model 1 2 3 none 3 endmodel\n");
-	parser_tape::writer tape;
-	load recorded;
-	{
-		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
-		input.startRecording(tape);
-		recorded = read_scenery(input, &tape);
-	}
-	auto const files{tape.files()};
-	auto const bytes{tape.finish()};
 	world_source::split_result result;
-	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result).empty());
+	record_and_split(folder, result);
 	REQUIRE(result.packages.size() == 1);
 	auto &package{result.packages[0]};
 	CHECK(package.rotation == std::array{0.0f, 90.0f, 0.0f});
@@ -510,17 +509,8 @@ TEST_CASE("a package whose first run is of the surroundings keeps the rotation a
 	test::scratch_folder const folder{"world_source_rotation_surroundings"};
 	folder.write("main.scn", "rotate 0 90 0\ninclude map/r.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n");
 	folder.write("map/r.scm", "node 900 0 none model 10 0 10 tree.t3d 3 endmodel\nnode 900 0 R1 model 1 2 3 none 3 endmodel\n");
-	parser_tape::writer tape;
-	load recorded;
-	{
-		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
-		input.startRecording(tape);
-		recorded = read_scenery(input, &tape);
-	}
-	auto const files{tape.files()};
-	auto const bytes{tape.finish()};
 	world_source::split_result result;
-	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result, recorded.surroundings).empty());
+	auto const recorded{record_and_split(folder, result, true)};
 	REQUIRE(result.packages.size() == 1);
 	auto &package{result.packages[0]};
 	REQUIRE(package.runs.size() >= 2);
