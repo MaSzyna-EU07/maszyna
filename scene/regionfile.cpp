@@ -91,6 +91,29 @@ read_section_header( std::istream &Input, std::uint32_t const Sectionlimit, std:
     return {};
 }
 
+bool
+reaches_edge( std::istream &Input, std::uint32_t const Side ) {
+
+    // the sections, after the type, the version and their count
+    Input.clear();
+    Input.seekg( 2 * sizeof( std::uint32_t ), std::ios::beg );
+    auto sectioncount { sn_utils::ld_uint32( Input ) };
+    while( sectioncount-- > 0 ) {
+        std::uint32_t index { 0 };
+        std::uint32_t size { 0 };
+        if( false == read_section_header( Input, Side * Side, index, size ).empty() ) {
+            return true;
+        }
+        auto const row { index / Side };
+        auto const column { index % Side };
+        if( row == 0 || column == 0 || row == Side - 1 || column == Side - 1 ) {
+            return true;
+        }
+        Input.seekg( static_cast<std::streamoff>( size - section_header_size ), std::ios::cur );
+    }
+    return false;
+}
+
 std::string
 open_temporary( std::string const &Filename, std::ofstream &Output ) {
 

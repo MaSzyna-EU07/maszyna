@@ -2189,11 +2189,16 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 		else if (Global.file_binary_terrain && file.ends_with(".sbt"))
 		{
 			// whether the file can be used decides which terrain includes the scenery skips, so a recorded tape follows it. the
-			// file the loader reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched
+			// file the loader reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched,
+			// and the classic one too, which stands in while the unbounded one isn't there
 			auto stem{file};
 			replace_slashes(stem);
 			erase_extension(stem);
 			Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::region_file_extension()));
+			if (false == scene::region_bounded())
+			{
+				Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::classic_region_file_extension()));
+			}
 			include_binary_terrain(file, Scratchpad);
 		}
 	}

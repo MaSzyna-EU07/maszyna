@@ -40,6 +40,12 @@ std::string
 std::string
     read_section_header( std::istream &Input, std::uint32_t const Sectionlimit, std::uint32_t &Index, std::uint32_t &Size );
 
+// whether the file held by the stream, laid out whole (check_layout()), has any of its sections along the edge of the square of
+// Side sections a side, the first or the last row or column: what a scenery reaching past the square put there. a section header
+// that can't be read counts as one there
+bool
+    reaches_edge( std::istream &Input, std::uint32_t const Side );
+
 // opens the temporary file write_through_temporary() writes into. returns: the empty string on success, the reason of
 // the failure otherwise
 std::string
