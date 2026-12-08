@@ -1389,6 +1389,9 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	extract_value(dieselGenerator.config.windingRes, "WindingRes", Input, "");
 	extract_value(dieselGenerator.config.excitationTime, "GenExcitationTime", Input, "");
 	extract_value(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input, "");
+	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
+	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
+	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 

@@ -15,6 +15,7 @@
 
 #include "physics/brakes.h"
 #include "physics/components/dieselgenerator.h"
+#include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
 
 // the SM31 (Fablok 411D) as its book gives it (S. Węclewski, "Lokomotywy spalinowe serii SM31"): data/sm31_book.json,
@@ -659,3 +660,111 @@ TEST_CASE("sm31 fuel: at full power the fuel follows the power of the generator"
 	CHECK(loco->EnginePower == doctest::Approx(loco->EngineVoltage * loco->Im / 1000.0));
 }
 
+
+// ------------------------------------------------------------------------------------------- K9, the excitation cut
+
+TEST_CASE("sm31 excitation: the overspeed relay cuts above its speed and gives it back 2 km/h under it") {
+	physics::ExcitationProtection guard;
+	guard.config.overspeed = 80.0;
+	guard.Update(80.0, false);
+	CHECK_FALSE(guard.IsCut());
+	guard.Update(80.5, false);
+	CHECK(guard.IsCut());
+	CHECK(guard.IsOverspeedTripped());
+	guard.Update(78.5, false);
+	CHECK(guard.IsCut());
+	guard.Update(77.9, false);
+	CHECK_FALSE(guard.IsCut());
+}
+
+TEST_CASE("sm31 excitation: the security system braking cuts it only with SecurityExcitationOff") {
+	physics::ExcitationProtection guard;
+	guard.Update(120.0, true);
+	CHECK_FALSE(guard.IsCut());
+	guard.config.securityBraking = true;
+	guard.Update(10.0, true);
+	CHECK(guard.IsCut());
+	CHECK_FALSE(guard.IsOverspeedTripped());
+	guard.Update(10.0, false);
+	CHECK_FALSE(guard.IsCut());
+}
+
+TEST_CASE("sm31 excitation: a definition without the new keys reads none of them") {
+	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
+	CHECK(loco->ExcitationGuard().config.overspeed == 0.0);
+	CHECK_FALSE(loco->ExcitationGuard().config.securityBraking);
+	vehicle guarded{definition::load("sm31_book").set("Engine", "OverspeedExcitationOff", 80).set("Engine", "SecurityExcitationOff", "Yes"), 0.0, "sm31", 1};
+	CHECK(guarded->ExcitationGuard().config.overspeed == 80.0);
+	CHECK(guarded->ExcitationGuard().config.securityBraking);
+}
+
+namespace {
+
+// at full power with the speed held, then the force at each speed of Speeds after Seconds at it
+std::vector<double> force_at_speeds(definition const &Definition, std::vector<double> const &Speeds, double const Seconds) {
+	vehicle loco{Definition, Speeds.front(), "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, Speeds.front());
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	std::vector<double> forces;
+	for (auto const speed : Speeds) {
+		hold_speed(driven, speed, Seconds);
+		REQUIRE(loco->lineContactors.IsClosed());
+		forces.push_back(loco->Ft());
+	}
+	return forces;
+}
+
+} // namespace
+
+TEST_CASE("sm31 excitation: at full power over 80 km/h the force goes, under 78 km/h it comes back") {
+	std::vector const speeds{70.0, 81.0, 79.0, 77.0};
+	auto const plain{force_at_speeds(sm31_regulated(), speeds, 20.0)};
+	auto const guarded{force_at_speeds(sm31_regulated().set("Engine", "OverspeedExcitationOff", 80), speeds, 20.0)};
+	MESSAGE("without the relay: ", plain[0], " ", plain[1], " ", plain[2], " ", plain[3], " N");
+	MESSAGE("with it: ", guarded[0], " ", guarded[1], " ", guarded[2], " ", guarded[3], " N");
+	CHECK(plain[1] > 10000.0);
+	CHECK(guarded[0] == doctest::Approx(plain[0]));
+	CHECK(std::abs(guarded[1]) < 100.0);
+	CHECK(std::abs(guarded[2]) < 100.0);
+	CHECK(guarded[3] == doctest::Approx(plain[3]).epsilon(0.02));
+}
+
+TEST_CASE("sm31 excitation: the relay works without DEGenUI too") {
+	std::vector const speeds{70.0, 81.0};
+	auto const guarded{force_at_speeds(definition::load("sm31_book").set("Engine", "OverspeedExcitationOff", 80), speeds, 5.0)};
+	CHECK(guarded[0] > 10000.0);
+	CHECK(guarded[1] == 0.0);
+}
+
+TEST_CASE("sm31 excitation: the vigilance braking takes the force with SecurityExcitationOff") {
+	vehicle loco{sm31_regulated().set("Engine", "SecurityExcitationOff", "Yes"), 40.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 40.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	hold_speed(driven, 40.0, 5.0);
+	auto const pulling{loco->Ft()};
+	// the vigilance left unacknowledged until it brakes, then a few seconds more for the exciter to die out
+	int braking_steps{0};
+	for (int i = 0; i < static_cast<int>(120.0 / step_time) && braking_steps < static_cast<int>(3.0 / step_time); ++i) {
+		loco->SetSpeedForTest(40.0);
+		driven.run(step_time, level);
+		if (driven.cab.SecuritySystem.is_braking()) {
+			++braking_steps;
+		}
+	}
+	MESSAGE("pulling ", pulling, " N, braking ", loco->Ft(), " N");
+	REQUIRE(driven.cab.SecuritySystem.is_braking());
+	CHECK(pulling > 10000.0);
+	CHECK(std::abs(loco->Ft()) < 100.0);
+}

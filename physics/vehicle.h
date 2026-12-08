@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
+#include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
 #include "physics/components/dieselgenerator.h"
 
@@ -791,6 +792,9 @@ class Vehicle
 	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
 	// the main generator by its characteristic U(I), DEGenUI: (physics/components/dieselgenerator.h)
 	DieselGenerator const &Generator() const { return dieselGenerator; }
+	// what takes the excitation of a diesel-electric away: OverspeedExcitationOff, SecurityExcitationOff
+	// (physics/components/excitationprotection.h)
+	ExcitationProtection const &ExcitationGuard() const { return excitationProtection; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -2017,6 +2021,7 @@ class Vehicle
 	int autoRelayType = 0;
 	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
 	DieselGenerator dieselGenerator; // the generator of DEGenUI:
+	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;

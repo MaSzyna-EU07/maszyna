@@ -377,6 +377,8 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 {
 	double PosRatio;
 	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute};
+	// the overspeed relay goes by the speedometer, driven from a wheelset
+	excitationProtection.Update(std::abs(tmpV) * 3.6, SecuritySystem.is_braking());
 	// the current by the characteristic of the generator, DEGenUI:
 	auto const balanced{EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
 	auto tempUmax = 0.0;
@@ -425,8 +427,9 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	}
 	else
 	{
-		// a stage of the relays of RelayType=3 waiting to go up: the excitation of the generator at its minimum, taken as none
-		if (FuseFlag || shuntRelay.IsExcitationMin())
+		// a stage of the relays of RelayType=3 waiting to go up: the excitation of the generator at its minimum, taken as none;
+		// the overspeed relay or the security system braking: no excitation
+		if (FuseFlag || shuntRelay.IsExcitationMin() || excitationProtection.IsCut())
 			ft = 0;
 		else
 			ft = ft * DirAbsolute; // DirActive * CabActive; //zwrot sily i jej wartosc
@@ -482,8 +485,9 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	    .position = mainCtrlPos,
 	    .circuitClosed = circuitClosed,
 	    .engineSpeedRatio = positionRpm > 0.0 ? engineRpm / positionRpm : 0.0,
-	    // a stage of the relays of RelayType=3 waiting to go up takes the excitation to its minimum
-	    .excited = circuitClosed && false == shuntRelay.IsExcitationMin(),
+	    // a stage of the relays of RelayType=3 waiting to go up takes the excitation to its minimum; the overspeed relay or the
+	    // security system braking takes it away
+	    .excited = circuitClosed && false == shuntRelay.IsExcitationMin() && false == excitationProtection.IsCut(),
 	    .atSetSpeed = engineRpm >= positionRpm - DieselGenerator::raiseSpeedBand,
 	    .setPower = DElist[mainCtrlPos].GenPower,
 	    .motor = {motor.mfi, motor.mIsat, motor.fi, motor.Isat},
