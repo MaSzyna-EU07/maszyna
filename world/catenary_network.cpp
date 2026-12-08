@@ -1,6 +1,7 @@
 #include "world/catenary_network.h"
 
 #include <format>
+#include <numbers>
 #include <algorithm>
 #include <array>
 #include <map>
