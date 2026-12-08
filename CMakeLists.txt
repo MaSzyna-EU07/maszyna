@@ -884,6 +884,8 @@ set(CORE_SOURCES
 "utilities/parser.cpp"
 # the tape a scenery parser records and replays, for the cache of the world format
 "utilities/parsertape.cpp"
+# a file mapped into memory, for a tape too large to be held whole while it is split
+"utilities/mappedfile.cpp"
 "utilities/utilities.cpp"
 "utilities/workerpool.cpp"
 "utilities/hardwareinfo.cpp"

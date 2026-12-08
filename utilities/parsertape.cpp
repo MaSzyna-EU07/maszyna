@@ -164,6 +164,8 @@ void writer::begin(std::string_view const File, state const &Start) {
 	m_fileindices.clear();
 	m_entries = 0;
 	m_includes.clear();
+	m_spill = nullptr;
+	m_spilled = 0;
 	m_bytes.push_back(static_cast<char>(tape_version));
 	// the state first, then the name of its file as the first file entry, index 0
 	put_full_state(m_bytes, Start);
@@ -189,22 +191,46 @@ void writer::token(std::string_view const Token, std::string_view const File, st
 	put_state(m_bytes, State, m_previous, Token.size());
 	m_previous = State;
 	++m_entries;
+	spill_full();
 }
 
 void writer::side_effect(entry_kind const Kind) {
 	m_bytes.push_back(static_cast<char>(Kind));
 	++m_entries;
+	spill_full();
 }
 
 void writer::text(std::string_view const Text) {
 	m_bytes.push_back(static_cast<char>(entry_kind::text));
 	put_string(m_bytes, Text);
 	++m_entries;
+	spill_full();
+}
+
+void writer::spill(std::ostream &Output) {
+	m_spill = &Output;
+	spill_full();
+}
+
+void writer::spill_full() {
+	if (m_spill == nullptr || m_bytes.size() < spill_size)
+		return;
+	m_spill->write(m_bytes.data(), static_cast<std::streamsize>(m_bytes.size()));
+	m_spilled += m_bytes.size();
+	// the buffer stays, for the next part
+	m_bytes.clear();
 }
 
 std::string writer::finish() {
 	m_bytes.push_back(static_cast<char>(entry_kind::end));
-	return std::move(m_bytes);
+	if (m_spill == nullptr)
+		return std::move(m_bytes);
+	m_spill->write(m_bytes.data(), static_cast<std::streamsize>(m_bytes.size()));
+	m_spilled += m_bytes.size();
+	m_spill = nullptr;
+	// the bytes are out, their memory goes too
+	std::string{}.swap(m_bytes);
+	return {};
 }
 
 reader::reader(std::string_view const Bytes) : m_bytes{Bytes} {

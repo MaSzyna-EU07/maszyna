@@ -120,6 +120,8 @@ inline constexpr std::size_t tape_part_size{64u * 1024u * 1024u};
 // bytes, so every scenario whose tape has the same run uses the same file; the others are kept in the cache of the scenario
 struct segment {
 	std::string tape;
+	// the file the tape is in instead, when split_tape() wrote it out there (a shared segment of a tape too large to be held whole)
+	std::string file;
 	// the names of the files of the tape, in the order of their indices (parser_tape::check gives them)
 	std::vector<std::string> files;
 	// the hash of the bytes of a shared segment, 0 for one of the scenario
@@ -131,7 +133,9 @@ inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // and their start state on its tape. returns the empty string on success, the reason of the failure otherwise
 // Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
 // files ends and another begins, though no statement of the scenario file stands between them
-std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments);
+// Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
+// index of the segment after it (segment::file), rather than held in memory; for a tape of gigabytes. the caller removes the files
+std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
 // the file of a shared segment, in the folder of the sceneries
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
 
@@ -170,8 +174,8 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape);
 // as above, with the statement table of the cache and the names of the files of the tape, both empty when the cache has no table
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape, statement_table &Statements, std::vector<std::string> &Files);
-// writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already), the names
-// of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
+// writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already; the tape
+// of each from memory or from its file, segment::file), the names of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
 // reads the split cache of a scenario with the files of its shared segments, if all are there and current. returns the empty string
 // when the statements can be replayed, the reason why not otherwise

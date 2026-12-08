@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <ios>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -23,7 +24,8 @@ http://mozilla.org/MPL/2.0/.
 // files the binary terrain stood in for). a parser replaying the tape gives the very same reader the very same answers, so the
 // scenery it builds is the same bit for bit, with no file opened and no include expanded (docs/world-format-eu07.md, section 7).
 // the tape is bytes from the start: written as it's recorded and read as it's replayed, an entry at a time, so a scenery of
-// millions of tokens takes about ten bytes a token in memory, not a structure per token
+// millions of tokens takes about ten bytes a token in memory, not a structure per token. the tape of a whole scenery goes out to a
+// file as it's recorded (writer::spill): one whose geometry is read from its text holds gigabytes
 namespace parser_tape {
 
 enum class entry_kind : std::uint8_t {
@@ -68,25 +70,36 @@ public:
 	// a file the scenery depends on whether or not it gives a token: an include of includes, an empty one, one that failed to open,
 	// a terrain file. it goes into the list of files, so that the cache follows its changes
 	void file(std::string_view Name) { file_index(Name); }
-	// ends the tape and gives its bytes away
+	// from here on the bytes go out to the stream as they pile up, spill_size of them at a time, rather than staying in memory: for a
+	// tape too large to be held whole. after begin(); the stream has to outlive the writer
+	void spill(std::ostream &Output);
+	// ends the tape and gives its bytes away; after spill() it sends the rest out to the stream and gives back nothing
 	std::string finish();
 
 	std::size_t entries() const { return m_entries; }
 	// how many bytes the tape has so far: the place of the entry written next
-	std::size_t position() const { return m_bytes.size(); }
+	std::size_t position() const { return m_spilled + m_bytes.size(); }
 	// the state after the token written last: what a reader has there
 	state const &last_state() const { return m_previous; }
 	// the names of the files the tape refers to, in the order of their indices
 	std::vector<std::string> const &files() const { return m_files; }
 	// notes that the outermost parser opens an include here; kept beside the tape, not on it
-	void mark_include() { m_includes.push_back(m_bytes.size()); }
+	void mark_include() { m_includes.push_back(position()); }
 	// the places the outermost parser opened its includes at, in order
 	std::vector<std::size_t> const &includes() const { return m_includes; }
 
+	// the bytes a writer given a stream keeps in memory at most, before they go out
+	static constexpr std::size_t spill_size{1u << 20};
+
 private:
 	std::uint32_t file_index(std::string_view Name);
+	// sends the bytes out to the stream given, once there are spill_size of them
+	void spill_full();
 
 	std::string m_bytes;
+	std::ostream *m_spill{nullptr};
+	// the bytes sent out already
+	std::size_t m_spilled{0};
 	std::vector<std::string> m_files;
 	std::unordered_map<std::string, std::uint32_t> m_fileindices;
 	state m_previous;

@@ -1,12 +1,15 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "scratch.h"
+#include "utilities/mappedfile.h"
 #include "utilities/parser.h"
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <sstream>
 #include <string>
@@ -44,6 +47,27 @@ TEST_CASE("a cache file holds package blocks next to the tiles") {
 		REQUIRE(cache.read_package_block(input, cache.package()[k], data).empty());
 		CHECK(data == contents.package[k].data);
 	}
+}
+
+TEST_CASE("a package block referring to its bytes is written as one holding them") {
+	std::vector<std::byte> bytes(200'000);
+	for (std::size_t index = 0; index < bytes.size(); ++index)
+		bytes[index] = static_cast<std::byte>((index * 7) % 251);
+	world_cache::file_contents held;
+	held.header.layer = world_cache::layer_kind::logic;
+	auto referring{held};
+	held.package.push_back({world_logic_cache::tape_tag, bytes});
+	held.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9})});
+	world_cache::package_block block;
+	block.tag = world_logic_cache::tape_tag;
+	block.view = bytes;
+	referring.package.push_back(block);
+	referring.package.push_back(held.package[1]);
+	std::ostringstream heldoutput;
+	std::ostringstream referringoutput;
+	REQUIRE(world_cache::write(heldoutput, held).empty());
+	REQUIRE(world_cache::write(referringoutput, referring).empty());
+	CHECK(referringoutput.str() == heldoutput.str());
 }
 
 TEST_CASE("the logic cache is read back while it's current, and refused when the build, a file or a setting changed") {
@@ -338,6 +362,72 @@ TEST_CASE("the tape splits into the segments of the map, shared by the scenarios
 	REQUIRE(world_logic_cache::split_tape(c.tape, c.files, c.includes, c.table, segmentsc).empty());
 	REQUIRE(segmentsc.size() == 2);
 	CHECK(segmentsc[0].shared == 0);
+}
+
+TEST_CASE("a tape split from its file into files of the shared segments writes the cache a tape held in memory writes") {
+	test::scratch_folder const folder{"logic_spill"};
+	// the map, large enough for a file of its own, and a small include which stays with the scenario
+	std::string map;
+	for (int index = 0; index < 2000; ++index)
+		map += std::format("node {} 0 m{} model {} 0 0 none {} endmodel\n", index, index, index * 10, index);
+	folder.write("part.inc", map);
+	folder.write("small.inc", "node 9 0 s model 0 0 0 none 9 endmodel\n");
+	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+	auto const recorded{record_scenario(folder, "a.scn")};
+	folder.write("a.tape", recorded.tape);
+	auto kepttable{recorded.table};
+	auto spilledtable{recorded.table};
+	std::vector<world_logic_cache::segment> kept;
+	std::vector<world_logic_cache::segment> spilled;
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, kepttable, kept).empty());
+	{
+		mapped_file const tape{std::filesystem::path{folder.path("a.tape")}};
+		REQUIRE(tape.ok());
+		REQUIRE(tape.bytes() == recorded.tape);
+		REQUIRE(world_logic_cache::split_tape(tape.bytes(), recorded.files, recorded.includes, spilledtable, spilled, folder.path("a.segment")).empty());
+	}
+	CHECK(spilledtable == kepttable);
+	REQUIRE(kept.size() == 4);
+	REQUIRE(spilled.size() == kept.size());
+	for (std::size_t index = 0; index < kept.size(); ++index) {
+		CHECK(spilled[index].shared == kept[index].shared);
+		CHECK(spilled[index].files == kept[index].files);
+		CHECK(kept[index].file.empty());
+	}
+	// the map is in its file, not in memory; the small include was read back, as it isn't shared
+	REQUIRE(kept[1].shared != 0);
+	CHECK(spilled[1].tape.empty());
+	REQUIRE(spilled[1].file == folder.path("a.segment1"));
+	{
+		mapped_file const part{std::filesystem::path{spilled[1].file}};
+		CHECK(part.bytes() == kept[1].tape);
+	}
+	CHECK(kept[2].shared == 0);
+	CHECK(spilled[2].file.empty());
+	CHECK(spilled[2].tape == kept[2].tape);
+	CHECK_FALSE(std::filesystem::exists(folder.path("a.segment2")));
+
+	// written from the files, the cache and the file of the shared segment are byte for byte those written from memory
+	world_logic_cache::load_settings settings;
+	constexpr std::uint64_t engine{0x5678};
+	std::filesystem::create_directories(folder.path("kept"));
+	REQUIRE(world_logic_cache::write_split(folder.path("kept/a.logic.eu07"), folder.path("kept/"), kept, recorded.files, engine, settings, kepttable).empty());
+	std::filesystem::create_directories(folder.path("spilled"));
+	REQUIRE(world_logic_cache::write_split(folder.path("spilled/a.logic.eu07"), folder.path("spilled/"), spilled, recorded.files, engine, settings, spilledtable).empty());
+	auto const bytes_of{[](std::string const &Name) {
+		std::ifstream file{std::filesystem::path{Name}, std::ios::binary};
+		return std::string{std::istreambuf_iterator<char>{file}, {}};
+	}};
+	auto const sharedname{std::filesystem::path{world_logic_cache::segment_file_name("", kept[1].shared)}.filename().string()};
+	CHECK(bytes_of(folder.path("spilled/a.logic.eu07")) == bytes_of(folder.path("kept/a.logic.eu07")));
+	CHECK(bytes_of(folder.path("spilled/logic/" + sharedname)) == bytes_of(folder.path("kept/logic/" + sharedname)));
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table table;
+	REQUIRE(world_logic_cache::read_split(folder.path("spilled/a.logic.eu07"), folder.path("spilled/"), engine, settings, back, table).empty());
+	CHECK(table == kepttable);
+	REQUIRE(back.size() == kept.size());
+	for (std::size_t index = 0; index < back.size(); ++index)
+		CHECK(back[index].tape == kept[index].tape);
 }
 
 TEST_CASE("the files which give no token count for the cache too: an include of includes, an empty one, a missing one") {

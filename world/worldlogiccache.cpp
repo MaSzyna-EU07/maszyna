@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <fstream>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 
@@ -29,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <thread>
 
 #include "scene/regionfile.h"
+#include "utilities/mappedfile.h"
 #include "utilities/utilities.h"
 
 namespace world_logic_cache {
@@ -446,10 +448,11 @@ void skip_leading(parser_tape::reader &Reader) {
 		Reader.pop();
 }
 
-// whether the statement came from an included file, and the file of its first token
+// whether the statement came from an included file, and the index of the file of its first token: one of the millions of
+// statements of a large scenery, so no name of its own
 struct statement_origin {
 	bool included{false};
-	std::string file;
+	std::uint32_t file{0};
 };
 
 statement_origin origin_of(parser_tape::reader &Reader) {
@@ -459,9 +462,16 @@ statement_origin origin_of(parser_tape::reader &Reader) {
 		return {};
 	Reader.pop();
 	auto const &state{Reader.current()};
-	auto const &file{Reader.file_name(state.file)};
 	// index 0 is the scenario file; a file with no name is a text the program made
-	return {state.file != 0 && !file.empty(), file};
+	return {state.file != 0 && !Reader.file_name(state.file).empty(), state.file};
+}
+
+// the place an include of the outermost file opened at within the entries from Begin to End, the last one of them, if any
+std::optional<std::size_t> include_opened(std::vector<std::size_t> const &Includes, std::size_t const Begin, std::size_t const End) {
+	auto const after{std::ranges::lower_bound(Includes, End)};
+	if (after != Includes.begin() && *std::prev(after) >= Begin)
+		return *std::prev(after);
+	return std::nullopt;
 }
 
 // copies the entries the reader is moved over to the writer, or only those ahead of the first token
@@ -492,6 +502,18 @@ void put_blocks(world_cache::file_contents &Contents, std::uint32_t const Tag, s
 		block.tag = Tag;
 		block.data.resize(length);
 		std::memcpy(block.data.data(), Bytes.data() + start, length);
+		Contents.package.push_back(std::move(block));
+	}
+}
+
+// as put_blocks(), with the blocks referring to the bytes rather than holding a copy of them: for the tapes, which can be gigabytes.
+// the bytes have to outlive the writing of the file
+void refer_blocks(world_cache::file_contents &Contents, std::uint32_t const Tag, std::string_view const Bytes) {
+	auto const bytes{std::as_bytes(std::span{Bytes.data(), Bytes.size()})};
+	for (std::size_t start = 0; start < bytes.size(); start += tape_part_size) {
+		world_cache::package_block block;
+		block.tag = Tag;
+		block.view = bytes.subspan(start, std::min(tape_part_size, bytes.size() - start));
 		Contents.package.push_back(std::move(block));
 	}
 }
@@ -574,30 +596,77 @@ std::string read_segment(std::string const &Sceneryfolder, std::uint64_t const E
 
 } // namespace
 
-std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments) {
+namespace {
+
+// the file a tape of a segment is written out to, as split_tape() makes it
+struct spilled_segment {
+	std::string name;
+	std::ofstream output;
+};
+
+// sends the tape of the segment out to the file as it's made. returns the empty string on success, the reason of the failure otherwise
+std::string start_spill(std::string const &Name, parser_tape::writer &Writer, spilled_segment &Spilled) {
+	Spilled.name = Name;
+	Spilled.output.open(std::filesystem::path{Name}, std::ios::binary | std::ios::trunc);
+	if (!Spilled.output)
+		return std::format("can't write file \"{}\"", Name);
+	Writer.spill(Spilled.output);
+	return {};
+}
+
+// ends the tape of the segment. one written out to a file stays there, with the hash of its bytes, unless it is too small to be
+// shared after all: then it's read back. returns the empty string on success, the reason of the failure otherwise
+std::string finish_segment(parser_tape::writer &Writer, bool const Shared, spilled_segment &Spilled, segment &Part) {
+	Part.files = Writer.files();
+	Part.tape = Writer.finish();
+	if (Spilled.name.empty()) {
+		Part.shared = (Shared && Part.tape.size() >= shared_segment_minimum) ? segment_hash(Part.tape) : 0;
+		return {};
+	}
+	Spilled.output.close();
+	if (!Spilled.output)
+		return std::format("can't write file \"{}\"", Spilled.name);
+	{
+		mapped_file const bytes{std::filesystem::path{Spilled.name}};
+		if (!bytes.ok())
+			return std::format("can't read file \"{}\"", Spilled.name);
+		if (bytes.bytes().size() >= shared_segment_minimum) {
+			Part.shared = segment_hash(bytes.bytes());
+			Part.file = Spilled.name;
+			return {};
+		}
+		Part.tape = bytes.bytes();
+	}
+	std::error_code ignored;
+	std::filesystem::remove(std::filesystem::path{Spilled.name}, ignored);
+	return {};
+}
+
+} // namespace
+
+std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles) {
 	Segments.clear();
 	auto &statements{Table.statements};
 	if (statements.empty() || Tape.empty())
 		return "no statements";
 	parser_tape::reader reader{Tape};
 	std::vector<statement_origin> origins(statements.size());
-	// the include the statement begins, if any: the last place an include of the outermost file opened at within its entries
-	std::vector<std::optional<std::size_t>> opened(statements.size());
 	for (std::size_t index = 0; index < statements.size(); ++index) {
 		auto const begin{static_cast<std::size_t>(statements[index].offset)};
 		auto const end{statement_end(Table, index, Tape.size())};
 		reader.seek(begin, end, statements[index].start, Files);
 		origins[index] = origin_of(reader);
-		auto const after{std::ranges::lower_bound(Includes, end)};
-		if (after != Includes.begin() && *std::prev(after) >= begin)
-			opened[index] = *std::prev(after);
 	}
+	// the include the statement begins, if any: the last place an include of the outermost file opened at within its entries
+	auto const opened{[&Table, &Includes, &Tape](std::size_t const Index) {
+		return include_opened(Includes, static_cast<std::size_t>(Table.statements[Index].offset), statement_end(Table, Index, Tape.size()));
+	}};
 	// the runs of statements of the same origin, each into a tape of its own; a run of the included files ends where another
 	// include of the outermost file opens. the entries at the boundary (the end of the group of a template, as an include closes,
 	// comes on the tape ahead of the first token after it) go with the run they end: those ahead of the opening of the next include,
 	// or ahead of the first token of a statement of the scenario file after a run of the included files. so the bytes of a run are
-	// the same whatever the scenario has around it
-	std::vector<statement> moved(statements.size());
+	// the same whatever the scenario has around it. each statement moves to its segment in place once it was copied: what the
+	// copying and opened() read of the statements after it is still their place on the whole tape
 	std::size_t first{0};
 	// where the first statement of the run is copied from, if not from its beginning, and whether its leading entries went before
 	std::optional<std::size_t> from;
@@ -605,23 +674,25 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 	while (first < statements.size()) {
 		auto const shared{origins[first].included};
 		auto last{first + 1};
-		while (last < statements.size() && origins[last].included == shared && !(shared && opened[last].has_value()))
+		while (last < statements.size() && origins[last].included == shared && !(shared && opened(last).has_value()))
 			++last;
 		parser_tape::writer writer;
 		// a shared segment starts in the file of its first token, with nothing of the scenario file which led to it. the tokens
 		// read from an include know no line of the scenario file (cParser::LineMain() is -1 for them)
 		if (shared)
-			writer.begin(origins[first].file, parser_tape::state{});
+			writer.begin(Files[origins[first].file], parser_tape::state{});
 		else
 			writer.begin(statements[first].start.file < Files.size() ? Files[statements[first].start.file] : std::string{}, statements[first].start);
+		spilled_segment spilled;
+		if (auto const error{(shared && !Spillfiles.empty()) ? start_spill(std::format("{}{}", Spillfiles, Segments.size()), writer, spilled) : std::string{}}; !error.empty())
+			return error;
 		for (auto index{first}; index < last; ++index) {
-			auto &item{moved[index]};
-			item = statements[index];
+			auto &item{statements[index]};
+			auto const begin{(index == first && from.has_value()) ? *from : static_cast<std::size_t>(item.offset)};
+			reader.seek(begin, statement_end(Table, index, Tape.size()), item.start, Files);
 			item.offset = writer.position();
 			item.start = writer.last_state();
 			item.segment = static_cast<std::uint32_t>(Segments.size());
-			auto const begin{(index == first && from.has_value()) ? *from : static_cast<std::size_t>(statements[index].offset)};
-			reader.seek(begin, statement_end(Table, index, Tape.size()), statements[index].start, Files);
 			if (index == first && skipleading)
 				skip_leading(reader);
 			copy_entries(reader, writer);
@@ -630,11 +701,11 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		skipleading = false;
 		if (last < statements.size()) {
 			reader.seek(static_cast<std::size_t>(statements[last].offset), statement_end(Table, last, Tape.size()), statements[last].start, Files);
-			if (origins[last].included && opened[last].has_value()) {
+			if (auto const opening{opened(last)}; origins[last].included && opening.has_value()) {
 				// up to the opening of the include the next run begins with
-				reader.seek(static_cast<std::size_t>(statements[last].offset), *opened[last], statements[last].start, Files);
+				reader.seek(static_cast<std::size_t>(statements[last].offset), *opening, statements[last].start, Files);
 				copy_entries(reader, writer);
-				from = opened[last];
+				from = opening;
 			}
 			else if (shared) {
 				copy_entries(reader, writer, true);
@@ -642,13 +713,11 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 			}
 		}
 		segment part;
-		part.files = writer.files();
-		part.tape = writer.finish();
-		part.shared = (shared && part.tape.size() >= shared_segment_minimum) ? segment_hash(part.tape) : 0;
+		if (auto const error{finish_segment(writer, shared, spilled, part)}; !error.empty())
+			return error;
 		Segments.push_back(std::move(part));
 		first = last;
 	}
-	statements = std::move(moved);
 	return {};
 }
 
@@ -749,10 +818,19 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 	std::string inline_tapes;
 	put_varint(list, Segments.size());
 	for (auto const &part : Segments) {
+		// the tape of a segment split_tape() wrote out to a file is read from there, a part at a time as the file is written
+		std::optional<mapped_file> spilled;
+		std::string_view tape{part.tape};
+		if (!part.file.empty()) {
+			spilled.emplace(std::filesystem::path{part.file});
+			if (!spilled->ok())
+				return std::format("can't read file \"{}\"", part.file);
+			tape = spilled->bytes();
+		}
 		put_varint(list, part.shared);
-		put_varint(list, part.tape.size());
+		put_varint(list, tape.size());
 		if (part.shared == 0) {
-			inline_tapes += part.tape;
+			inline_tapes += tape;
 			continue;
 		}
 		// the same bytes have the same name: a file already there is the one this would write, if this build made it
@@ -762,7 +840,7 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 		std::error_code error;
 		std::filesystem::create_directories(std::filesystem::path{name}.parent_path(), error);
 		auto contents{logic_contents(Engine, part.shared)};
-		put_blocks(contents, tape_tag, part.tape);
+		refer_blocks(contents, tape_tag, tape);
 		if (auto const failure{write_segment(name, contents, Engine, part.shared)}; !failure.empty())
 			return failure;
 	}
@@ -774,7 +852,7 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 	auto contents{logic_contents(Engine, source_hash(Files, Settings))};
 	put_blocks(contents, files_tag, names);
 	put_blocks(contents, segments_tag, list);
-	put_blocks(contents, tape_tag, inline_tapes);
+	refer_blocks(contents, tape_tag, inline_tapes);
 	put_blocks(contents, statements_tag, encode_statements(Statements));
 	if (auto const failure{write_contents(Filename, contents)}; !failure.empty())
 		return failure;

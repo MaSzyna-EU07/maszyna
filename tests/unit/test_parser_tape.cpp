@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <format>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -298,4 +299,46 @@ TEST_CASE("a cut or foreign tape doesn't read") {
 	auto wrong{whole};
 	wrong[0] = 9; // another version
 	CHECK_FALSE(parser_tape::check(wrong, files, entries));
+}
+
+TEST_CASE("a writer given a stream holds no more than a part of the tape, and the stream gets the bytes the tape would have") {
+	// the tape of a scenery whose geometry comes from its text runs into gigabytes: recorded into memory it was held whole, and
+	// grown by copying
+	parser_tape::writer kept;
+	parser_tape::writer spilled;
+	std::ostringstream output;
+	kept.begin("a.scn", {});
+	spilled.begin("a.scn", {});
+	spilled.spill(output);
+	std::size_t mostheld{0};
+	for (int index = 0; index < 300'000; ++index) {
+		parser_tape::state state;
+		state.line = static_cast<std::size_t>(index / 4);
+		state.begin = index * 9;
+		state.end = state.begin + 8;
+		auto const token{std::format("{:.3f}", index * 7.25)};
+		auto const file{index % 1000 < 500 ? "a.scn" : "b.inc"};
+		kept.token(token, file, state);
+		spilled.token(token, file, state);
+		if (index % 5000 == 0) {
+			kept.mark_include();
+			spilled.mark_include();
+			kept.side_effect(parser_tape::entry_kind::group_create);
+			spilled.side_effect(parser_tape::entry_kind::group_create);
+			kept.text("node 1 0 x");
+			spilled.text("node 1 0 x");
+		}
+		REQUIRE(spilled.position() == kept.position());
+		mostheld = std::max(mostheld, spilled.position() - static_cast<std::size_t>(output.tellp()));
+	}
+	CHECK(mostheld <= parser_tape::writer::spill_size + 64);
+	CHECK(spilled.includes() == kept.includes());
+	CHECK(spilled.files() == kept.files());
+	CHECK(spilled.last_state() == kept.last_state());
+	CHECK(spilled.entries() == kept.entries());
+	auto const bytes{kept.finish()};
+	REQUIRE(bytes.size() > 4 * parser_tape::writer::spill_size);
+	CHECK(spilled.finish().empty());
+	CHECK(spilled.position() == bytes.size());
+	CHECK(output.str() == bytes);
 }
