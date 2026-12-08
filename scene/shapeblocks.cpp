@@ -14,7 +14,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <cctype>
 #include <cmath>
@@ -54,12 +53,25 @@ std::uint32_t readWord( std::vector<std::byte> const &Data, std::size_t const Of
     return value;
 }
 
-// the bytes of the value into the hash
-template <typename Value_>
-std::uint64_t hashValue( std::uint64_t const Hash, Value_ const &Value ) {
-    std::array<char, sizeof( Value_ )> bytes {};
-    std::memcpy( bytes.data(), &Value, bytes.size() );
-    return world_logic_cache::fnv1a( std::string_view { bytes.data(), bytes.size() }, Hash );
+// a word into the hash of the source of a shape, the round of MurmurHash3 x64: the hash runs over every vertex of a section when
+// it's first drawn, so it takes them a word at a time rather than byte by byte
+std::uint64_t hashWord( std::uint64_t const Hash, std::uint64_t Word ) {
+    Word *= 0x87C3'7B91'1142'53D5ull;
+    Word = std::rotl( Word, 31 );
+    Word *= 0x4CF5'AD43'2745'937Full;
+    return std::rotl( Hash ^ Word, 27 ) * 5 + 0x52DC'E729ull;
+}
+
+std::uint64_t hashWord( std::uint64_t const Hash, double const Value ) {
+    return hashWord( Hash, std::bit_cast<std::uint64_t>( Value ) );
+}
+
+std::uint64_t hashWord( std::uint64_t const Hash, float const Low, float const High ) {
+    return hashWord( Hash, std::bit_cast<std::uint32_t>( Low ) | ( std::uint64_t { std::bit_cast<std::uint32_t>( High ) } << 32 ) );
+}
+
+std::uint64_t hashPoint( std::uint64_t const Hash, glm::dvec3 const &Point ) {
+    return hashWord( hashWord( hashWord( Hash, Point.x ), Point.y ), Point.z );
 }
 
 template <typename Element_>
@@ -294,16 +306,23 @@ gfx::CompactMesh SectionBlock::Mesh( std::size_t const Shape ) const {
 
 std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userdata_array const &Userdata, glm::dvec3 const &Origin ) {
 
-    auto hash { hashValue( world_logic_cache::fnv1a( {} ), Origin ) };
+    auto hash { hashPoint( world_logic_cache::fnv1a( {} ), Origin ) };
     for( auto const &vertex : Vertices ) {
-        hash = hashValue( hash, vertex.position );
-        hash = hashValue( hash, vertex.normal );
-        hash = hashValue( hash, vertex.texture );
+        hash = hashPoint( hash, vertex.position );
+        hash = hashWord( hash, vertex.normal.x, vertex.normal.y );
+        hash = hashWord( hash, vertex.normal.z, vertex.texture.x );
+        hash = hashWord( hash, vertex.texture.y, 0.f );
     }
     for( auto const &data : Userdata ) {
-        hash = hashValue( hash, data.data );
+        hash = hashWord( hash, data.data.x, data.data.y );
+        hash = hashWord( hash, data.data.z, data.data.w );
     }
-    return hash;
+    // the final mix of MurmurHash3, so that every bit of the last words reaches the whole hash
+    hash ^= hash >> 33;
+    hash *= 0xFF51'AFD7'ED55'8CCDull;
+    hash ^= hash >> 33;
+    hash *= 0xC4CE'B9FE'1A85'EC53ull;
+    return hash ^ ( hash >> 33 );
 }
 
 std::vector<world_cache::chunk> Encode( SectionBlock const &Block ) {
@@ -405,7 +424,7 @@ std::optional<world_geometry::tile_id> SectionTile( int const Face, int const Ro
 std::uint64_t EngineHash( std::uint64_t const Build ) {
 
     // the layout of the blocks: the chunks above, the hash of the sources of the shapes and the welding of rendering/compactmesh.cpp
-    return world_logic_cache::fnv1a( "shape blocks 2", Build );
+    return world_logic_cache::fnv1a( "shape blocks 3", Build );
 }
 
 std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile ) {
