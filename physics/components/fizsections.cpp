@@ -1492,16 +1492,19 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(diesel.heat.water.config.temp_max, "WaterMaxTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_flow, "WaterFlowTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_cooling, "WaterCoolingTemperature", Input, "");
+	extract_value(diesel.heat.water.config.temp_cooling_off, "WaterCoolingOffTemperature", Input, "");
 	extract_value(diesel.heat.water.config.shutters, "WaterShutters", Input, "");
 	extract_value(diesel.heat.auxiliary_water_circuit, "WaterAuxCircuit", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_min, "WaterAuxMinTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_max, "WaterAuxMaxTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_cooling, "WaterAuxCoolingTemperature", Input, "");
+	extract_value(diesel.heat.water_aux.config.temp_cooling_off, "WaterAuxCoolingOffTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.shutters, "WaterAuxShutters", Input, "");
 	extract_value(diesel.heat.oil.config.temp_min, "OilMinTemperature", Input, "");
 	extract_value(diesel.heat.oil.config.temp_max, "OilMaxTemperature", Input, "");
 	extract_value(diesel.heat.engine_max_temp, "EngineMaxTemperature", Input, "");
 	extract_value(diesel.heat.fan_speed, "WaterCoolingFanSpeed", Input, "");
+	extract_value(diesel.heat.fan_stages, "CoolingFanStages", Input, "");
 	// water heater
 	extract_value(WaterHeater.config.temp_min, "HeaterMinTemperature", Input, "");
 	extract_value(WaterHeater.config.temp_max, "HeaterMaxTemperature", Input, "");

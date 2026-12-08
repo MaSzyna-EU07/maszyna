@@ -23,6 +23,9 @@ struct EngineHeat
 	// system configuration
 	bool auxiliary_water_circuit{false}; // cooling system has an extra water circuit
 	double fan_speed{0.075}; // cooling fan rpm; either fraction of engine rpm, or absolute value if negative
+	// CoolingFanStages=4: one fan for both circuits, its blades at four angles, as on the SM31: the thermostat of the
+	// primary circuit gives it 2/3 of its effect, that of the auxiliary one 1/3; otherwise a fan for each circuit
+	int fan_stages{0};
 	// heat exchange factors
 	double kw{0.35};
 	double kv{0.6};
@@ -39,10 +42,13 @@ struct EngineHeat
 			float temp_min{-1}; // lowest accepted temperature
 			float temp_max{-1}; // highest accepted temperature
 			float temp_cooling{-1}; // active cooling activation point
+			float temp_cooling_off{-1}; // the active cooling switched off under it; -1, 8 degrees under temp_cooling
 			float temp_flow{-1}; // fluid flow activation point
 			bool shutters{false}; // the radiator has shutters to assist the cooling
 		};
 		circuit_config_t config;
+		// how far under its activation point the active cooling is switched off again
+		float cooling_hysteresis() const { return config.temp_cooling_off > 0 ? config.temp_cooling - config.temp_cooling_off : 8.f; }
 		bool is_cold{false}; // fluid is too cold
 		bool is_warm{false}; // fluid is too hot
 		bool is_hot{false}; // fluid temperature crossed cooling threshold

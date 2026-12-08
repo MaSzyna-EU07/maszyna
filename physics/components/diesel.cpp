@@ -1289,7 +1289,7 @@ void auxiliaryWaterCircuit(EngineHeat &heat, CoolingStep const &step, double con
 {
 	// auxiliary water circuit setup
 	heat.water_aux.is_warm = true == heat.cooling ||
-	                         (step.fansPowered && heat.water_aux.config.temp_cooling > 0 && heat.temperatura2 > heat.water_aux.config.temp_cooling - (heat.water_aux.is_warm ? 8 : 0));
+	                         (step.fansPowered && heat.water_aux.config.temp_cooling > 0 && heat.temperatura2 > heat.water_aux.config.temp_cooling - (heat.water_aux.is_warm ? heat.water_aux.cooling_hysteresis() : 0.f));
 	auto const PTC2{(heat.water_aux.is_warm /*or PTC2p*/ ? 1 : 0)};
 	heat.rpmwz2 = static_cast<float>(PTC2 * (heat.fan_speed >= 0 ? step.rpm * heat.fan_speed : heat.fan_speed * -1));
 	heat.zaluzje2 = heat.water_aux.config.shutters ? PTC2 == 1 : true; // no shutters is an equivalent to having them open
@@ -1315,7 +1315,7 @@ void primaryWaterCircuit(EngineHeat &heat, CoolingStep const &step, double const
 	heat.water.is_flowing = heat.water.config.temp_flow < 0 || heat.temperatura1 > heat.water.config.temp_flow - (heat.water.is_flowing ? 5 : 0);
 	auto const obieg{(heat.water.is_flowing ? 1 : 0)};
 	heat.water.is_warm =
-	    true == heat.cooling || (step.fansPowered && heat.water.config.temp_cooling > 0 && heat.temperatura1 > heat.water.config.temp_cooling - (heat.water.is_warm ? 8 : 0));
+	    true == heat.cooling || (step.fansPowered && heat.water.config.temp_cooling > 0 && heat.temperatura1 > heat.water.config.temp_cooling - (heat.water.is_warm ? heat.water.cooling_hysteresis() : 0.f));
 	auto const PTC1{(heat.water.is_warm /*or PTC1p*/ ? 1 : 0)};
 	heat.rpmwz = static_cast<float>(PTC1 * (heat.fan_speed >= 0 ? step.rpm * heat.fan_speed : heat.fan_speed * -1));
 	heat.zaluzje1 = heat.water.config.shutters ? PTC1 == 1 : true; // no shutters is an equivalent to having them open
@@ -1331,6 +1331,18 @@ void primaryWaterCircuit(EngineHeat &heat, CoolingStep const &step, double const
 	heat.Twy = static_cast<float>(Twe + dTs * step.dt);
 	heat.Tsr = static_cast<float>(0.5 * (heat.Twy + Twe));
 	heat.temperatura1 = heat.Twy;
+}
+
+// CoolingFanStages=4: one fan blowing through the radiators of both circuits, its blades set by the two thermostats to
+// 0, 1/3, 2/3 or all of its effect, the fan of the primary circuit giving 2/3 and that of the auxiliary one 1/3
+void singleCoolingFan(EngineHeat &heat, CoolingStep const &step)
+{
+	auto const primary{heat.water.is_warm ? 2.0 : 0.0};
+	auto const auxiliary{heat.auxiliary_water_circuit && heat.water_aux.is_warm ? 1.0 : 0.0};
+	auto const share{heat.auxiliary_water_circuit ? (primary + auxiliary) / 3.0 : primary / 2.0};
+	auto const full{heat.fan_speed >= 0 ? step.rpm * heat.fan_speed : heat.fan_speed * -1};
+	heat.rpmwz = static_cast<float>(share * full);
+	heat.rpmwz2 = heat.rpmwz;
 }
 
 } // namespace
@@ -1624,6 +1636,10 @@ void physics::Vehicle::dizel_Heat(double const dt)
 		auxiliaryWaterCircuit(diesel.heat, step, gw2, waterCircuitsLink);
 	}
 	primaryWaterCircuit(diesel.heat, step, gw, Qp);
+	if (diesel.heat.fan_stages == 4)
+	{
+		singleCoolingFan(diesel.heat, step);
+	}
 	/*
 	    fuelConsumed = fuelConsumed + ( Ge * 0.5 );
 

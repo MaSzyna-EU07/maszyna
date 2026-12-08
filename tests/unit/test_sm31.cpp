@@ -7,6 +7,7 @@
 #include <functional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "consist.h"
@@ -1039,4 +1040,58 @@ TEST_CASE("sm31 three motors: at full power from rest, the engine at 856 rpm and
 	CHECK(60.0 * loco->enrot == doctest::Approx(856.0).epsilon(0.005));
 	CHECK(loco.speed() > 20.0);
 	CHECK(loco->EnginePower < 600.0);
+}
+
+// ------------------------------------------------------------------------------------------- K10, the cooling fan
+
+namespace {
+
+// the temperatures of the primary and the auxiliary circuits set, then a step: the share of its full revolutions the fan
+// of each circuit aims at
+std::pair<double, double> fan_shares(test::driven const &Driven, double const Primary, double const Auxiliary) {
+	auto &heat{Driven.controlling.diesel.heat};
+	heat.Twy = static_cast<float>(Primary);
+	heat.Tsr = static_cast<float>(Primary);
+	heat.temperatura1 = static_cast<float>(Primary);
+	heat.Twy2 = static_cast<float>(Auxiliary);
+	heat.Tsr2 = static_cast<float>(Auxiliary);
+	heat.temperatura2 = static_cast<float>(Auxiliary);
+	Driven.run(step_time, level);
+	auto const full{60.0 * Driven.controlling.enrot * heat.fan_speed};
+	return {heat.rpmwz / full, heat.rpmwz2 / full};
+}
+
+} // namespace
+
+TEST_CASE("sm31 cooling: a definition without the new keys keeps a fan for each circuit and the 8 degrees") {
+	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
+	CHECK(loco->diesel.heat.fan_stages == 0);
+	CHECK(loco->diesel.heat.water.cooling_hysteresis() == 8.f);
+	CHECK(loco->diesel.heat.water_aux.cooling_hysteresis() == 8.f);
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	auto const [primary, auxiliary]{fan_shares(driven, 90.0, 50.0)};
+	CHECK(primary == doctest::Approx(1.0));
+	CHECK(auxiliary == doctest::Approx(0.0));
+}
+
+TEST_CASE("sm31 cooling: one fan of four blade angles by the two thermostats, with the book's hysteresis") {
+	vehicle loco{definition::load("sm31_book").set("Engine", "CoolingFanStages", 4).set("Engine", "WaterCoolingOffTemperature", 75).set("Engine", "WaterAuxCoolingOffTemperature", 54), 0.0, "sm31", 1};
+	CHECK(loco->diesel.heat.water.cooling_hysteresis() == 10.f);
+	CHECK(loco->diesel.heat.water_aux.cooling_hysteresis() == 11.f);
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	auto const check{[&driven](double const Primary, double const Auxiliary, double const Share) {
+		auto const [primary, auxiliary]{fan_shares(driven, Primary, Auxiliary)};
+		INFO(Primary, " and ", Auxiliary, " deg C");
+		CHECK(primary == doctest::Approx(Share));
+		CHECK(auxiliary == doctest::Approx(Share));
+	}};
+	check(70.0, 50.0, 0.0);
+	check(70.0, 66.0, 1.0 / 3.0);
+	check(86.0, 66.0, 1.0);
+	// both thermostats hold on above their points of switching off
+	check(76.0, 55.0, 1.0);
+	check(76.0, 53.0, 2.0 / 3.0);
+	check(74.0, 53.0, 0.0);
 }
