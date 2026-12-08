@@ -968,6 +968,8 @@ set(CORE_SOURCES
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
 "world/worldlogiccache.cpp"
+# and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
+"world/worldsource.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"

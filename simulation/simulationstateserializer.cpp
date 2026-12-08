@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include "version_info.h"
 #include <set>
 #include "world/worldlogiccache.h"
+#include "world/worldsource.h"
 #include "world/worldtiles.h"
 #include "scene/scenerychunks.h"
 #include "simulation/scenerychunks.h"
@@ -67,6 +68,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <fstream>
 #include <iterator>
 #include <array>
 #include <map>
@@ -647,6 +649,95 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
 }
 
+// the settings of the load which decide the tokens the scenery gives besides its files, for the hash of its sources
+world_logic_cache::load_settings
+current_load_settings( bool const Binaryterrain ) {
+
+    world_logic_cache::load_settings settings;
+    settings.load_traction = Global.bLoadTraction;
+    settings.binary_terrain = Binaryterrain;
+    settings.file_binary_terrain = Global.file_binary_terrain;
+    settings.planet = Global.world_planet;
+    settings.prepend = Global.prepend_scn;
+    std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
+    std::ranges::sort( overrides );
+    for( auto const &[ line, text ] : overrides ) {
+        settings.trainset_overrides += std::to_string( line ) + "=" + text + ";";
+    }
+    return settings;
+}
+
+// the package of the source of the world format (world/worldsource.h) written as a scenery is recorded into the logic cache
+// (world.binary), asked for by --build-caches, the entry of the compiler for the release packages (docs/world-format-eu07.md,
+// section 13), or by EU07_WORLD_SOURCE=write, a debugging aid, not a setting for players. the package is read with world.source in
+// eu07.ini
+bool
+world_source_write_asked() {
+
+    if( true == Global.test.build_caches ) { return true; }
+    auto const *asked { std::getenv( "EU07_WORLD_SOURCE" ) };
+    return asked != nullptr && std::string_view { asked } == "write";
+}
+
+bool
+read_scenery_file( std::string const &Name, std::string &Bytes ) {
+
+    std::ifstream file { FileOnDisk( Name ), std::ios_base::binary };
+    if( false == file.is_open() ) { return false; }
+    Bytes.assign( std::istreambuf_iterator<char> { file }, std::istreambuf_iterator<char> {} );
+    return false == file.bad();
+}
+
+// the settings of a load which decide what a map gives: those of the scenery but the text put ahead of the scenario and the
+// trainsets put in place of its own, which concern the scenario file, not its maps
+world_logic_cache::load_settings
+map_settings( world_logic_cache::load_settings Settings ) {
+
+    Settings.prepend.clear();
+    Settings.trainset_overrides.clear();
+    return Settings;
+}
+
+// writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state
+void
+write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files ) {
+
+    world_source::split_result result;
+    if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result, State.surroundings ) }; false == failure.empty() ) {
+        ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", State.scenariofile, failure ) );
+        State.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
+        return;
+    }
+    std::map<std::string, std::size_t> reasons;
+    for( auto const &[ file, reason ] : result.skipped ) {
+        ++reasons[ reason ];
+    }
+    for( auto const &[ reason, count ] : reasons ) {
+        WriteLog( std::format( "World source: {} runs of includes of the scenario got no package: {}", count, reason ) );
+    }
+    auto const settings { map_settings( State.cachesettings ) };
+    for( auto &package : result.packages ) {
+        package.stamps = world_logic_cache::stamp_files( package.files );
+        package.source = world_logic_cache::source_hash( package.files, package.stamps, settings );
+        auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
+        if( true == folder.empty() ) {
+            WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
+            continue;
+        }
+        if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package ) }; false == failure.empty() ) {
+            ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
+            State.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", folder, failure ) );
+            continue;
+        }
+        std::set<std::uint64_t> tiles;
+        for( auto const &run : package.runs ) {
+            if( true == run.surroundings ) { tiles.insert( run.region ); }
+        }
+        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles)", folder, package.runs.size(), package.files.size(), tiles.size() ) );
+        State.cachefiles.emplace_back( folder );
+    }
+}
+
 // puts the statements of each trainset whose consist stands with no driver into the first region of its vehicles, binding the others
 // to it: a load by regions makes the consist with its tracks, and only the vehicles which drive or move keep regions loaded. a trainset
 // whose statements hold anything else than its own stays with the whole package. returns: the number of consists placed
@@ -743,26 +834,31 @@ state_serializer::logic_cache_engine() {
 std::shared_ptr<deserializer_state>
 state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain ) {
 
+    if( true == Global.world_source && false == Global.editor_session && Scenariofile != "$.scn" ) {
+        // the scenario from its file and its maps from their packages, where they're current; no logic cache then
+        auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
+        // with the rotation the loader has at the include, which the package has to have been made with (the state holds the parser)
+        state->input.substituteIncludes( [ settings = map_settings( current_load_settings( Binaryterrain ) ), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
+            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings ); } );
+        return state;
+    }
     auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" };
     if( false == cached ) {
         return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
     }
-    world_logic_cache::load_settings settings;
-    settings.load_traction = Global.bLoadTraction;
-    settings.binary_terrain = Binaryterrain;
-    settings.file_binary_terrain = Global.file_binary_terrain;
-    settings.planet = Global.world_planet;
-    settings.prepend = Global.prepend_scn;
-    std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
-    std::ranges::sort( overrides );
-    for( auto const &[ line, text ] : overrides ) {
-        settings.trainset_overrides += std::to_string( line ) + "=" + text + ";";
-    }
+    auto settings { current_load_settings( Binaryterrain ) };
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
-    if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
-        WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({})", cachefile, segments_text( segments ) ) );
+    // the check of the files may read them: the cache shipped in a package carries the times of another machine
+    auto const checkstart { std::chrono::steady_clock::now() };
+    if( true == Global.test.build_caches ) {
+        // the caches are written anew, whatever is there
+        WriteLog( "Logic cache built: the scenery is read from its files and recorded (--build-caches)" );
+    }
+    else if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
+        WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({}); read and checked in {:.2f} s", cachefile, segments_text( segments ),
+            std::chrono::duration<double>( std::chrono::steady_clock::now() - checkstart ).count() ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );
@@ -1007,6 +1103,30 @@ state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::s
         }
     }
     return false;
+}
+
+// what the statement just read made of the surroundings, for the source of the world format (world/worldsource.h): a node of one
+// model instance of the surroundings, or a node of geometry, in the tile it went into, or with the binary terrain, which leaves the
+// geometry out, in the tile of the origin it was read in
+world_source::statement_surroundings
+state_serializer::made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const {
+
+    world_source::statement_surroundings result;
+    if( Token != "node" ) { return result; }
+    if( m_statementmade.models == 1 && m_statementmade.tile != 0 ) {
+        result.part = world_source::surroundings_part::instance;
+        result.tile = m_statementmade.tile;
+    }
+    else if( m_statementmade.models == 0 && true == m_statementmade.geometry ) {
+        result.part = world_source::surroundings_part::geometry;
+        if( Location.has_value() ) {
+            result.tile = world_source::surroundings_tile( Location->x, Location->z );
+        }
+        else if( true == Context.has_offset ) {
+            result.tile = world_source::surroundings_tile( Context.offset_x, Context.offset_z );
+        }
+    }
+    return result;
 }
 
 namespace {
@@ -1565,6 +1685,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         if( true == state->recording ) {
             simulation::Region->take_insert();
             context = transformations_of( Scratchpad.location );
+            m_statementmade = {};
         }
         deserialize_statement( *state, token );
 
@@ -1572,11 +1693,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             world_logic_cache::statement item;
             item.offset = statementstart;
             item.start = statementstate;
-            if( auto const location { simulation::Region->take_insert() }; location.has_value() ) {
+            auto const location { simulation::Region->take_insert() };
+            if( location.has_value() ) {
                 item.region = world_logic_cache::statement_region( location->x, location->z );
             }
             item.context = state->statements.context_index( context );
             state->statements.statements.push_back( item );
+            state->surroundings.push_back( made_surroundings( token, location, context ) );
             statementstart = state->recorder.position();
             statementstate = state->recorder.last_state();
         }
@@ -1605,6 +1728,31 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     }
     // what is made from here on is made from what was placed already
     world_geometry::clear_scenery_placement();
+
+	if( true == Global.file_binary_terrain
+     && false == state->partial
+     && false == state->scratchpad.binary.terrain
+     && true == state->scratchpad.binary.terrain_textfiles.empty()
+	 && false == world_geometry::current_body().curved()
+	 && state->scenariofile != "$.scn"
+     // a test run without the assets left the geometry out, the cache made of what it has would be missing it
+     && false == Global.test.skip_assets() ) {
+		// if we didn't find usable binary version of the scenario files, create them now for future use
+		// as long as the scenario file wasn't rainsted-created base file override.
+		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
+		// versions of their terrain files instead, and a file holding all geometry of the scenery would only get in their way
+        // ahead of the logic cache: a load which wrote the file leaves the cache to a load which reads it
+		state->binaryTerrainWritten = Region->serialize( state->scenariofile );
+	}
+    if( true == Global.test.build_caches && ( true == state->binaryTerrainWritten || true == state->cachesettings.binary_terrain ) ) {
+        state->binaryTerrain = FileOnDisk( scene::region_file_name( state->scenariofile ) );
+    }
+    if( true == state->binaryTerrainWritten && true == state->recording ) {
+        // the caches stand for a load with the file the next load has: those recorded without it would be out of date at once, and the
+        // ones already there (of a release package, made for a load with the file) are current for the next load
+        WriteLog( "Logic cache not written: the binary terrain file of the scenery was written by this load, the cache is recorded by a load which reads it" );
+        state->recording = false;
+    }
 
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
@@ -1635,6 +1783,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
         // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
         std::vector<world_logic_cache::segment> segments;
+        if( true == error.empty() && true == world_source_write_asked() ) {
+            // ahead of the split, which moves the statements of the table onto the tapes of the segments
+            write_world_source( *state, tape, files );
+        }
         if( true == error.empty() ) {
             error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} );
         }
@@ -1654,8 +1806,15 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
         if( false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
+            state->cachefailures.emplace_back( std::format( "{} couldn't be written: {}", cachefile, error ) );
         }
         else {
+            state->cachefiles.emplace_back( cachefile );
+            for( auto const &part : segments ) {
+                if( part.shared != 0 ) {
+                    state->cachefiles.emplace_back( world_logic_cache::segment_file_name( cache_folder( writtenfile ), part.shared ) );
+                }
+            }
             std::set<std::uint64_t> regions;
             std::size_t packagewide { 0 };
             for( auto const &item : state->statements.statements ) {
@@ -1674,21 +1833,6 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
 	scene::Groups.update_map();
 	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
-
-	if( true == Global.file_binary_terrain
-     && false == state->partial
-     && false == state->scratchpad.binary.terrain
-     && true == state->scratchpad.binary.terrain_textfiles.empty()
-	 && false == world_geometry::current_body().curved()
-	 && state->scenariofile != "$.scn"
-     // a test run without the assets left the geometry out, the cache made of what it has would be missing it
-     && false == Global.test.skip_assets() ) {
-		// if we didn't find usable binary version of the scenario files, create them now for future use
-		// as long as the scenario file wasn't rainsted-created base file override.
-		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
-		// versions of their terrain files instead, and a file holding all geometry of the scenery would only get in their way
-		Region->serialize( state->scenariofile );
-	}
 
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
@@ -2147,6 +2291,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         >> nodedata.range_min
         >> nodedata.name
         >> nodedata.type;
+    if( m_recording != nullptr ) {
+        // shapes and lines, for the source of the world format, see made_surroundings()
+        m_statementmade.geometry = ( nodedata.type.starts_with( "triangle" ) || nodedata.type.starts_with( "line" ) );
+    }
     if( nodedata.name == "none" ) { nodedata.name.clear(); }
     // type-based deserialization. not elegant but it'll do
     if( nodedata.type == "dynamic" ) {
@@ -2617,6 +2765,13 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 bool
 state_serializer::insert_model( TAnimModel *Instance, cParser const &Input, std::size_t const Line, scene::source_span const &Span ) {
 
+    if( m_recording != nullptr ) {
+        // where the source of the world format puts the statement, see made_surroundings()
+        ++m_statementmade.models;
+        if( m_statementmade.models == 1 && true == surroundings_instance( *Instance ) ) {
+            m_statementmade.tile = world_source::surroundings_tile( Instance->location().x, Instance->location().z );
+        }
+    }
     if( true == chunk_instance( *Instance ) || ( m_reloadchunked && chunk_candidate( *Instance ) ) ) {
         // a region loaded with the scenery and let go of keeps its plain instances in the tiles when it loads anew
         delete Instance;

@@ -84,6 +84,9 @@ std::string region_file_extension();
 std::string binary_terrain_extension();
 // the extension of the binary files of the scenery of the classic square (.sbt)
 std::string classic_region_file_extension();
+// the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries, with the extension of the
+// region's own files or the one given
+std::string region_file_name(std::string const &Scenariofile, std::string const &Extension = region_file_extension());
 
 struct scratch_data {
 
@@ -600,8 +603,8 @@ public:
     // checks whether specified file is a valid region data file
     bool
         is_scene( std::string const &Scenariofile ) const;
-    // stores content of the class in file with specified name
-    void
+    // stores content of the class in file with specified name. returns: true if the file was written, false otherwise
+    bool
         serialize( std::string const &Scenariofile ) const;
     // restores content of the class from file with specified name. returns: true on success, false otherwise
     bool
