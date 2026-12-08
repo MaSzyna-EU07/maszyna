@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "model/AnimModel.h"
+#include <cmath>
+#include <limits>
 
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
@@ -791,8 +793,9 @@ void TAnimModel::RaPrepare()
 glm::mat4 const &TAnimModel::rotation_scale() {
 
     if( ( false == m_rotationscalevalid ) || ( vAngle != m_rotationscaleangles ) || ( m_scale != m_rotationscalescale ) ) {
-        // same order as the per-instance render path
+        // same order as the per-instance render path, after the axes of the scenery where it was put on a curved body
         glm::mat4 transform( 1.0f );
+        if( m_hasbasis ) { transform = glm::mat4( glm::mat3( m_basis ) ); }
         if( vAngle.y != 0.0f ) { transform = glm::rotate( transform, glm::radians( vAngle.y ), glm::vec3( 0.f, 1.f, 0.f ) ); }
         if( vAngle.x != 0.0f ) { transform = glm::rotate( transform, glm::radians( vAngle.x ), glm::vec3( 1.f, 0.f, 0.f ) ); }
         if( vAngle.z != 0.0f ) { transform = glm::rotate( transform, glm::radians( vAngle.z ), glm::vec3( 0.f, 0.f, 1.f ) ); }
@@ -906,6 +909,25 @@ TAnimModel::deserialize_( std::istream &Input ) {
 //     `angles` block entirely
 //   - if any axis of rotation needs all three components, emit `angles X Y Z`
 //   - emit `scale X Y Z` only when m_scale isn't (1,1,1)
+std::optional<TAnimModel::surroundings_appearance>
+TAnimModel::surroundings() const {
+
+    // lights and their states, or a skin given some other way than by the definition, are more than a record keeps
+    if( pModel == nullptr || iNumLights != 0 ) { return std::nullopt; }
+    if( m_skintoken.empty() && m_materialdata.replacable_skins[ 1 ] != null_handle ) { return std::nullopt; }
+    if( m_rangesquaredmax >= std::numeric_limits<double>::max() ) { return std::nullopt; }
+    surroundings_appearance result;
+    // the model file as the export writes it, which Load() takes back
+    result.model = pModel->NameGet() + ".t3d";
+    if( result.model.find( paths::models ) == 0 ) {
+        result.model.erase( 0, std::string{ paths::models }.size() );
+    }
+    result.skin = ( m_skintoken.empty() ? std::string { "none" } : m_skintoken );
+    result.range_max = static_cast<float>( std::sqrt( m_rangesquaredmax ) );
+    result.range_min = static_cast<float>( std::sqrt( m_rangesquaredmin ) );
+    return result;
+}
+
 void
 TAnimModel::export_as_text_( std::ostream &Output ) const {
 

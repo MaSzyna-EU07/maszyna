@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/scenewalk.h"
+#include "simulation/simulationenvironment.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/swayscope.h"
 #include "utilities/color.h"
@@ -31,6 +32,10 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
+#include "rendering/common/arcflicker.h"
+#include "rendering/common/wireice.h"
+#include "utilities/Timer.h"
+#include "physics/vehicle.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -84,6 +89,48 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 		start = end + 1;
 	}
 	return false;
+}
+
+// adds to the queue the sections of the region on the grid of rows and columns around the camera, the ones the camera sees
+void queue_grid_sections(scene::basic_region &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
+{
+	glm::vec3 const cameraposition{Camera.position()};
+	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
+	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
+	int const segmentcount = 2 * static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE));
+	int const originx = camerax - segmentcount / 2;
+	int const originz = cameraz - segmentcount / 2;
+
+	for (int row = originz; row <= originz + segmentcount; ++row)
+	{
+		for (int column = originx; column <= originx + segmentcount; ++column)
+		{
+			if (false == scene::section_in_region(row, column))
+			{
+				continue;
+			}
+			auto *section{Region.find_section(row, column)};
+			if ((section != nullptr) && (Camera.visible(section->area())))
+			{
+				Queue.emplace_back(section);
+			}
+		}
+	}
+}
+
+// adds to the queue the sections of a region on a curved body within the range of the camera, the ones the camera sees. these are
+// keyed by the tiles of the cube, which have no rows and columns across the edges of its faces
+void queue_tile_sections(scene::basic_region const &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
+{
+	std::vector<scene::basic_section *> sections;
+	Region.sections(Camera.position(), Range, sections);
+	for (auto *section : sections)
+	{
+		if (Camera.visible(section->area()))
+		{
+			Queue.emplace_back(section);
+		}
+	}
 }
 
 } // namespace
@@ -322,41 +369,15 @@ void scene_walk::Render(scene::basic_region *Region)
 	walk_region_begin();
 	m_modelcpudistances.clear();
 	// build a list of region sections to render
-	glm::vec3 const cameraposition{m_renderpass.pass_camera.position()};
-	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
 	float section_range = m_renderpass.draw_range * Global.fDistanceFactor;
 	section_range = editor_track_view_range(section_range, EditorModeFlag && (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::pickscenery));
-	int const segmentcount = 2 * static_cast<int>(std::ceil(section_range / scene::EU07_SECTIONSIZE));
-	int const originx = camerax - segmentcount / 2;
-	int const originz = cameraz - segmentcount / 2;
-
-	for (int row = originz; row <= originz + segmentcount; ++row)
+	if (scene::sections_on_tiles())
 	{
-		if (row < 0)
-		{
-			continue;
-		}
-		if (row >= scene::EU07_REGIONSIDESECTIONCOUNT)
-		{
-			break;
-		}
-		for (int column = originx; column <= originx + segmentcount; ++column)
-		{
-			if (column < 0)
-			{
-				continue;
-			}
-			if (column >= scene::EU07_REGIONSIDESECTIONCOUNT)
-			{
-				break;
-			}
-			auto *section{Region->m_sections[row * scene::EU07_REGIONSIDESECTIONCOUNT + column]};
-			if ((section != nullptr) && (m_renderpass.pass_camera.visible(section->m_area)))
-			{
-				m_sectionqueue.emplace_back(section);
-			}
-		}
+		queue_tile_sections(*Region, m_renderpass.pass_camera, section_range, m_sectionqueue);
+	}
+	else
+	{
+		queue_grid_sections(*Region, m_renderpass.pass_camera, section_range, m_sectionqueue);
 	}
 
 	switch (m_renderpass.draw_mode)
@@ -964,7 +985,8 @@ void scene_walk::Render(TAnimModel *Instance)
 		// signature and the same scale flows naturally into Render_Alpha and
 		// any other recursive callers.
 		auto const &scale = Instance->Scale();
-		if( bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ); scaled ) {
+		// an instance with the axes of a scenery put on a curved body takes the same path, the axes put before the angles
+		if( bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ) || Instance->has_basis(); scaled ) {
 			// Per-axis scale applied between rotation and the submodel-local
 			// chain: build the per-instance transform here so we can inject
 			// glScalef before the submodel walk.
@@ -972,6 +994,7 @@ void scene_walk::Render(TAnimModel *Instance)
 			auto const Position = Instance->location() - m_renderpass.pass_camera.position();
 			auto const Angle = Instance->vAngle;
 			::glTranslated( Position.x, Position.y, Position.z );
+			if( Instance->has_basis() ) ::glMultMatrixd( glm::value_ptr( glm::dmat4( Instance->basis() ) ) );
 			if( Angle.y != 0.0 ) ::glRotated( Angle.y, 0.f, 1.f, 0.f );
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
@@ -2886,7 +2909,8 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 	if (Instance->pModel)
 	{
 		auto const &scale = Instance->Scale();
-		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f );
+		// an instance with the axes of a scenery put on a curved body takes the same path, the axes put before the angles
+		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ) || Instance->has_basis();
 		if( scaled ) {
 			// scaled instance: build the per-instance transform locally and call
 			// the distance-only Render_Alpha so we can inject glScalef before
@@ -2895,6 +2919,7 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 			auto const Position = Instance->location() - m_renderpass.pass_camera.position();
 			auto const Angle = Instance->vAngle;
 			::glTranslated( Position.x, Position.y, Position.z );
+			if( Instance->has_basis() ) ::glMultMatrixd( glm::value_ptr( glm::dmat4( Instance->basis() ) ) );
 			if( Angle.y != 0.0 ) ::glRotated( Angle.y, 0.f, 1.f, 0.f );
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
@@ -2935,13 +2960,47 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 
 	// McZapkie-261102: kolor zalezy od materialu i zasniedzenia
 	model_ubs.param[0] = glm::vec4(Traction->wire_color(), glm::min(1.0f, linealpha));
+	// the wind blowing the span aside (traction.vert), as the pantographs meet the wire
+	auto const swayaxis{Traction->sway_axis()};
+	// and the ice on the wires (environment/snowcover.h, the ice the pantographs meet): w its radial thickness, m, which the solids up
+	// close grow by; param[2] each kind, mm (the glaze, the hard rime, the soft rime, the wet snow), which colour the wires
+	// the ice is shown with the weather in the physics (physics.weather), as the pantographs meet it and the wind sways the wires;
+	// without it the wires look as they did before
+	// every value of the ice the draw takes comes from gfx::wire_ice_plan() (rendering/common/wireice.h), which has the switch
+	auto icestate{gfx::wire_ice_now()};
+	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
+	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
+	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
+	icestate.target_height = Global.gfx_buffer_size().y;
+	auto const wireice{gfx::wire_ice_plan(icestate)};
+	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
+	model_ubs.param[2] = wireice.kinds_mm;
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
-		walk_shadow_material(null_handle);
+	{
+		// the shadows go with the wires blown aside (physics.weather.wireshadows, with the weather in the physics), or stay as the
+		// wires stand still, drawn by the program they always were
+		if (Global.physics_weather.enabled && Global.physics_weather.wire_shadows)
+			walk_program(walk_shader::line_shadow);
+		else
+			walk_shadow_material(null_handle);
+	}
 	else
 		walk_program( walk_shader::line );
 
 	walk_draw(Traction->m_geometry);
+	// iced wires: their lines drawn again a pixel aside (wire_pixel() of traction.vert), so they show wider than a pixel; the
+	// second pixel comes in by its opacity as the ice grows
+	if (wireice.wider)
+	{
+		auto const opacity{model_ubs.param[0].a};
+		model_ubs.param[0].a = opacity * wireice.opacity;
+		model_ubs.param[1].w = wireice.pixel;
+		walk_draw(Traction->m_geometry);
+		++m_renderpass.draw_stats.drawcalls;
+		model_ubs.param[0].a = opacity;
+		model_ubs.param[1].w = wireice.thickness;
+	}
 
 	// up close also the solids of a span drawn by the type of the catenary: the wires and ropes in their real thickness and the fittings.
 	// they're opaque, so they're drawn without blending and write the depth; otherwise they'd cover one another by the order they're drawn in
@@ -2970,6 +3029,10 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 			walk_blending(blending);
 	}
 
+	// the lines drawn next by the same program (lines_node) neither sway nor carry ice
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+
 	// debug data
 	++m_renderpass.draw_stats.traction;
 	++m_renderpass.draw_stats.drawcalls;
@@ -2992,6 +3055,10 @@ void scene_walk::Render_Alpha(scene::lines_node const &Lines)
 	    (data.line_width > 0.f ? 10.f * data.line_width / std::max(0.5f * data.area.radius + 1.f, distance - (0.5f * data.area.radius)) : 1.f); // negative width means the lines are always opague
 
 	model_ubs.param[0] = glm::vec4(glm::vec3(data.lighting.diffuse * walk_sun_ambient()), glm::min(1.0f, linealpha));
+	// the program of the lines is the one of the wires, which reads the sway and the ice from param[1] and param[2]: whatever the last
+	// material left there would blow these lines aside or tint them as iced
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
 		walk_shadow_material(null_handle);
@@ -3138,10 +3205,52 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 
 	model_ubs.future = future_stack;
 
+	// the arcs at its pantographs
+	Render_arcs(Dynamic);
+
 	if (Dynamic->btnOn)
 		Dynamic->TurnOff(); // przywrócenie domyślnych pozycji submodeli
 
 	return true;
+}
+
+void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
+{
+	if ((m_renderpass.draw_mode != rendermode::color) || (false == Global.physics_weather.arcs) || (Dynamic->pants == nullptr))
+		return;
+	auto const camera{m_renderpass.pass_camera.position()};
+	for (int index = 0; index < Dynamic->iAnimType[ANIM_PANTS]; ++index)
+	{
+		auto const *pantograph{Dynamic->pants[index].fParamPants};
+		if ((pantograph == nullptr) || (pantograph->arc <= 0.f))
+			continue;
+		// the place of the arc in the view, pulled a little towards the camera out of the strip and the wire; drawn with the depth
+		// test, so the roof of the cab and a bridge hide it
+		auto const &view = OpenGLMatrices.data(GL_MODELVIEW);
+		auto center{view * glm::vec4(glm::vec3(pantograph->arc_position - camera), 1.f)};
+		auto const distance{glm::length(glm::vec3(center))};
+		if (distance > 0.5f)
+			center -= glm::vec4(glm::vec3(center) * (0.3f / distance), 0.f);
+		// the flicker of its light as well (gfx::local_lights)
+		auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(Dynamic), index, Timer::GetTime())};
+		auto const strength{std::clamp(pantograph->arc * flicker * Global.physics_weather.arc_brightness, 0.f, 1.f)};
+		::glPushMatrix();
+		::glLoadIdentity();
+		::glTranslatef(center.x, center.y, center.z);
+		::glRotated(std::atan2(center.x, center.z) * 180.0 / M_PI, 0.0, 1.0, 0.0);
+		// the billboard is 2.5 m across: the flash some 0.6..1 m
+		auto const scale{0.25f + 0.15f * strength};
+		::glScalef(scale, scale, scale);
+		walk_program(walk_shader::billboard);
+		walk_texture(0, m_glaretexture);
+		// blue-white and brighter than white, the bloom of the post processing takes it further
+		model_ubs.param[0] = glm::vec4(glm::vec3{2.4f, 2.8f, 3.4f} * strength, strength);
+		// added to what is behind it like the glare of a lamp, a flash rather than a sprite
+		walk_additive(true);
+		walk_draw(m_billboardgeometry);
+		walk_additive(false);
+		::glPopMatrix();
+	}
 }
 
 bool scene_walk::Render_Alpha(TModel3d *Model, material_data const *Material, float const Squaredistance)

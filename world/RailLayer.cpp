@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackSleepers.h"
 #include "world/TrackBlend.h"
 #include "rendering/renderer.h"
+#include "world/worldview.h"
 
 namespace track_rails {
 
@@ -276,7 +277,7 @@ gfx::geometry_handle insert_weighed( gfx::vertex_array &Vertices, gfx::userdata_
 
     auto *const reused { reused_pool() };
     if( reused == nullptr ) {
-        return GfxRenderer->Insert( Vertices, Userdata, Bank, Type );
+        return world_geometry::insert_in_world( Vertices, Userdata, Bank, Type );
     }
     for( auto &chunk : *reused ) {
         if( chunk.used || chunk.type != Type || chunk.handle.bank != Bank.bank ) {
@@ -285,12 +286,12 @@ gfx::geometry_handle insert_weighed( gfx::vertex_array &Vertices, gfx::userdata_
         // the data are swapped into the chunk when of the same size, the caller keeps its own
         auto vertices { Vertices };
         auto userdata { Userdata };
-        if( GfxRenderer->Replace( vertices, userdata, chunk.handle, Type ) ) {
+        if( world_geometry::replace_in_world( vertices, userdata, chunk.handle, Type ) ) {
             chunk.used = true;
             return chunk.handle;
         }
     }
-    auto const handle { GfxRenderer->Insert( Vertices, Userdata, Bank, Type ) };
+    auto const handle { world_geometry::insert_in_world( Vertices, Userdata, Bank, Type ) };
     if( handle != null_handle ) {
         reused->push_back( { Type, handle, true } );
     }

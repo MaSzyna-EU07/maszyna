@@ -264,7 +264,7 @@ namespace
 // which of the switches of the other vehicles in multiple a command works: 0 the second vehicle's, 1 the third one's
 std::size_t remote_linebreaker_index(user_command const Command)
 {
-	using enum user_command;
+	using user_command::linebreakertogglec, user_command::linebreakeropenc, user_command::linebreakerclosec;
 	return (Command == linebreakertogglec || Command == linebreakeropenc || Command == linebreakerclosec) ? 1 : 0;
 }
 
@@ -538,12 +538,9 @@ void TTrain::OnCommand_motoroverloadrelaythresholdsethigh(TTrain *Train, command
 void TTrain::OnCommand_motoroverloadrelayreset(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->ggFuseButton.SubModel == nullptr)
+	if (Train->ggFuseButton.SubModel == nullptr && Command.action == GLFW_PRESS)
 	{
-		if (Command.action == GLFW_PRESS)
-		{
-			WriteLog("Motor Overload Relay Reset button is missing, or wasn't defined");
-		}
+		WriteLog("Motor Overload Relay Reset button is missing, or wasn't defined");
 	}
 
 	if (Command.action == GLFW_PRESS)

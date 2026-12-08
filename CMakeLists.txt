@@ -237,6 +237,7 @@ set(SOURCES
 "vehicle/dynamic/update.cpp"
 "vehicle/dynamic/vehicletable.cpp"
 "vehicle/dynamic/visual.cpp"
+"vehicle/dynamic/weather.cpp"
 "EU07.cpp"
 "export_e3d_standalone.cpp"
 "model/e4d/e4d_convert.cpp"
@@ -264,6 +265,13 @@ set(SOURCES
 "environment/stars.cpp"
 "environment/starcatalog.cpp"
 "environment/weather.cpp"
+"environment/snowcover.cpp"
+"environment/railsurface.cpp"
+"environment/georeference.cpp"
+"environment/liveweather.cpp"
+"environment/liveweatherreport.cpp"
+"environment/climate.cpp"
+"environment/climatestations.cpp"
 "rendering/lightarray.cpp"
 "environment/skydome.cpp"
 "audio/sound.cpp"
@@ -297,6 +305,9 @@ set(SOURCES
 "world/station.cpp"
 "application/application.cpp"
 "simulation/simulationtime.cpp"
+"simulation/memoryreport.cpp"
+"simulation/scenerychunks.cpp"
+"simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
@@ -314,6 +325,7 @@ set(SOURCES
 "editor/editorModelSets.cpp"
 "editor/editorTrackPresets.cpp"
 "editor/editorIncludeInfo.cpp"
+"editor/editorIslands.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
@@ -413,6 +425,7 @@ set(SOURCES
 "scene/sceneterrain.cpp"
 "scene/heightmapterrain.cpp"
 "scene/scenemodelentries.cpp"
+"scene/scenerychunks.cpp"
 "simulation/simulationenvironment.cpp"
 "simulation/simulationstateserializer.cpp"
 "rendering/precipitation.cpp"
@@ -435,6 +448,7 @@ set(SOURCES
 "widgets/map_objects.cpp"
 "widgets/popup.cpp"
 "widgets/time.cpp"
+"widgets/weatherphysics.cpp"
 "widgets/weatherpanel.cpp"
 "widgets/vehicleparams.cpp"
 "widgets/trainingcard.cpp"
@@ -453,6 +467,7 @@ set(SOURCES
 "gl/glsl_common.cpp"
 "rendering/common/shadersource.cpp"
 "rendering/common/scenewalk.cpp"
+"rendering/common/wireice.cpp"
 "rendering/common/scenewalkindirect.cpp"
 "rendering/common/walksync.cpp"
 "rendering/common/instancecull.cpp"
@@ -460,6 +475,8 @@ set(SOURCES
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
+"rendering/common/snowwakefield.cpp"
+"rendering/common/snowwakeview.cpp"
 "rendering/common/texturealpha.cpp"
 "rendering/common/terrainmaterials.cpp"
 "rendering/common/grassfield.cpp"
@@ -574,6 +591,7 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46localshadows.cpp"
             "rendering/opengl46/opengl46cabprobe.cpp"
             "rendering/opengl46/opengl46skyocclusion.cpp"
+            "rendering/opengl46/opengl46snowwake.cpp"
             "rendering/opengl46/opengl46instancecull.cpp"
             "rendering/opengl46/opengl46hiz.cpp"
             "rendering/opengl46/opengl46timbers.cpp"
@@ -584,6 +602,7 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46water.cpp"
             "rendering/opengl46/opengl46terrain.cpp"
             "rendering/opengl46/opengl46grass.cpp"
+            "rendering/opengl46/opengl46snow.cpp"
             "rendering/opengl46/opengl46backend.cpp"
             "rendering/opengl46/opengl46renderer.cpp")
 		set(DEFINITIONS ${DEFINITIONS} "WITH_OPENGL_MODERN")
@@ -626,6 +645,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14lamps.cpp"
 		"rendering/vulkan14/vulkan14cabprobe.cpp"
 		"rendering/vulkan14/vulkan14skyocclusion.cpp"
+		"rendering/vulkan14/vulkan14snowwake.cpp"
 		"rendering/vulkan14/vulkan14terrain.cpp"
 		"rendering/vulkan14/vulkan14grass.cpp"
 		"rendering/vulkan14/vulkan14particles.cpp"
@@ -822,6 +842,7 @@ set(CORE_SOURCES
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
+"physics/weatherphysics.cpp"
 "physics/brakes.cpp"
 "physics/vehiclecommand.cpp"
 "simulation/fixedstep.cpp"
@@ -862,6 +883,8 @@ set(CORE_SOURCES
 "physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
+# the tape a scenery parser records and replays, for the cache of the world format
+"utilities/parsertape.cpp"
 "utilities/utilities.cpp"
 "utilities/workerpool.cpp"
 "utilities/hardwareinfo.cpp"
@@ -900,6 +923,7 @@ set(CORE_SOURCES
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
 "vehicle/smoke.cpp"
+"vehicle/snowwake.cpp"
 "vehicle/genset.cpp"
 "vehicle/odometer.cpp"
 "vehicle/cabdefinitions.cpp"
@@ -917,6 +941,15 @@ set(CORE_SOURCES
 "world/powerline_model.cpp"
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
+# the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
+"world/worldgeometry.cpp"
+"world/worldtiles.cpp"
+# and the import of a flat scenery onto a curved body
+"world/worldimport.cpp"
+# and its cache files: the header, the name table, the directory of tiles and the tile blocks
+"world/worldcache.cpp"
+# and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
+"world/worldlogiccache.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"
@@ -927,6 +960,12 @@ set(CORE_SOURCES
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
+	# allows by default (docs/world-format-eu07.md, section 6). eu07_core passes eu07_settings on to what links it, so
+	# this reaches the whole game and the tests, not only eu07_core
+	target_compile_options(eu07_settings INTERFACE -ffp-contract=off)
+endif()
 set_target_properties(eu07_core PROPERTIES
 	ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	FOLDER "libraries")

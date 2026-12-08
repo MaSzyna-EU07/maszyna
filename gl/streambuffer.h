@@ -81,7 +81,7 @@ namespace gl
 		};
 
 		void create(slot &Slot, GLsizeiptr Size);
-		void release(slot &Slot);
+		void release(slot &Slot) const;
 		void wait(slot &Slot);
 
 		std::array<slot, FRAMES> m_slots;

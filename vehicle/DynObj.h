@@ -35,6 +35,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <memory>
 
+// the snow the vehicles throw up hanging in the air over the tracks (vehicle/snowwake.h)
+namespace snow_wake { class Haze; }
+
 class script_screen; // scripting/scriptscreens.h
 namespace simulation::snapshot {
 class record; // simulation/simulationsnapshot.h
@@ -123,6 +126,14 @@ class TAnimPant
     TTraction *hvPowerWire; // aktualnie podczepione druty, na razie tu
     float fWidthExtra; // dodatkowy rozmiar poziomy poza część roboczą (fWidth)
     float fHeightExtra[5]; //łamana symulująca kształt nabieżnika
+    // the ice on the wire (physics.weather.pantographs): seconds left of a break of the contact, and a break having been there
+    // since the contact last held (the contact coming back after it isn't the pantograph coming up to the wire)
+    double contact_break{0.0};
+    bool contact_broken{false};
+    // the arc a break under a current strikes (physics.weather.arcs): how strong it is now, 0..1, and where, world space (the head of
+    // the pantograph at the wire)
+    float arc{0.f};
+    glm::dvec3 arc_position{0.0};
     // double fHorizontal; //Ra 2015-01: położenie drutu względem osi pantografu
 
     // factory ktore mozna nadpisac z fiza
@@ -412,6 +423,8 @@ private:
         // TODO: split pantograph sound into one for contact of arm with the wire, and electric arc sound
         sound_source sPantUp { sound_placement::external };
         sound_source sPantDown { sound_placement::external };
+        // the crackle of an arc at a break of the contact ("pantographarc:" of the .mmd, else made by the simulator)
+        sound_source arc { sound_placement::external, 250.f };
     };
 
     struct door_sounds {
@@ -628,6 +641,10 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
+    bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
+    double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
+    float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
     std::vector<pantograph_sounds> m_pantographsounds; // typically 2 but can be less (or more?)
     std::vector<door_sounds> m_doorsounds; // can expect symmetrical arrangement, but don't count on it
@@ -672,6 +689,7 @@ private:
   public:
     int iHornWarning; // numer syreny do użycia po otrzymaniu sygnału do jazdy
     bool bEnabled; // Ra: wyjechał na portal i ma być usunięty
+    int contact_breaks{0}; // breaks of the contact of its pantographs by the ice on the wires (physics.weather.pantographs)
   protected:
     int iNumAxles; // ilość osi
     std::string asModel;
@@ -683,6 +701,28 @@ private:
     // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
     int path_on( TTrack const *Switch ) const;
     void ABuCheckMyTrack();
+    // the snow on the track under the axles into Track (the more of the two: the leading one meets it), the places the moving
+    // vehicle goes over pushed clear of it (TTrack::snow_at(), physics.snow)
+    void snow_on_track( TTrackParam &Track );
+    // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
+    // them left them; the wheels of a moving vehicle go over them now
+    void rails_on_track( TTrackParam &Track );
+    // the weather the vehicle runs in (physics::Vehicle::RunningWeather()): what falls, the snow around, the wind, the air; worked
+    // out from the scenery around the vehicle and handed to its physics
+    void weather_on_vehicle( TTrackParam const &Track );
+    TWeatherParam weather_around( TTrackParam const &Track ) const;
+    // whether the ice on the wire breaks the contact of a pantograph in this step (physics.weather.pantographs)
+    bool wire_ice_break( TAnimPant &Pantograph, int const Index, int const Activepantographs, double const Current, double const Deltatime );
+  public:
+    // where the strip of a pantograph meets the wire, world space
+    glm::dvec3 pantograph_head( TAnimPant const &Pantograph ) const;
+    // how much snow it throws up now, 0..1 (snow_wake::Strength()): none without the snow on the tracks in the physics
+    float snow_thrown() const {
+        return m_snowthrown; }
+    // the vehicle stirs the air over its track in an update of Timedelta seconds: the slices of the haze of the snow under it,
+    // from buffer to buffer, take what it throws up (snow_wake::Haze, gfx.snow.wake)
+    void stir_snow_haze( snow_wake::Haze &Into, double const Timedelta ) const;
+  private:
     // forked running (world/switchfork.h): a switch thrown under the train put two axles following each other on its
     // two ways. the vehicle whose axle came to the points after the throw keeps watch: of its two bogies, or of its end
     // and the vehicle coupled there. none while they run on one way
@@ -814,8 +854,8 @@ private:
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );
-    void updatePantograph( int i, double fPantCurrent, double &fCurrent, double dt1 );
-    void updatePantographVoltage( int i, TAnimPant const *p, double PantDiff, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantograph( int i, int activepantographs, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantographVoltage( int i, TAnimPant *p, double PantDiff, bool icebreak, double fPantCurrent, double &fCurrent, double dt1 );
     void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
     void playPantographDropSounds();
     void updateWipers( double dt1 );
@@ -1112,6 +1152,9 @@ public:
     std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material );
     void OverheadTrack(float o);
     glm::dvec3 get_future_movement() const;
+    // the vehicle drawn Movement metres from where it was drawn in the frame before (physics.fixedstep, simulation/renderposes.h): the
+    // movement the velocities of the frame take, for the motion blur and the temporal anti-aliasing
+    void SetDrawnMovement(glm::dvec3 const &Movement);
 	void move_set(double distance);
     // playes specified announcement, potentially preceding it with a chime
     void announce( announcement_t const Announcement, bool const Chime = true );

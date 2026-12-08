@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace vk14
@@ -101,7 +102,7 @@ class instance_cull : public gfx::instance_cull
 	std::uint64_t sets_generation{0};
 	VkBuffer sets_output{VK_NULL_HANDLE};
 	// the gpu time of the passes, for the panel (the parts of the pass list)
-	std::string info_times(std::string const &Label = "instance cull") const
+	std::string info_times(std::string_view const Label = "instance cull") const
 	{
 		return {};
 	}
@@ -177,7 +178,7 @@ class hiz_pyramid
 	{
 		return m_projectionview;
 	}
-	static constexpr std::uint64_t no_frame{~0ull};
+	static constexpr std::uint64_t no_frame{~0ULL};
 
   private:
 	std::uint64_t m_frame{no_frame};

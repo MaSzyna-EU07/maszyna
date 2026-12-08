@@ -128,6 +128,9 @@ class Builder
 	void Bar(glm::dvec3 const &From, glm::dvec3 const &To, double Width, double Height) const;
 	// the side of the cone with normals square to its slope, its ends flat
 	void Frustum(FrustumShape const &Shape) const;
+	// a round tube of Radius along the Axis (points one after another), bent at its inner points without a gap: the
+	// pieces meet in a ring cut halfway through the bend. Its two ends closed when Caps
+	void Tube(std::vector<glm::dvec3> const &Axis, double Radius, int Segments, double URepeat, bool Caps) const;
 
   private:
 	void vertex(glm::dvec3 const &Point, glm::dvec3 const &Normal, glm::vec2 const &Uv) const;

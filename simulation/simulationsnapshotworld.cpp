@@ -1383,6 +1383,8 @@ apply_summary apply(document const &Document, bool const Force)
 	auto const moved{apply_isolated(Document, left_axles(Document, left), summary)};
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
+	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
+	simulation::Particles.snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
 	apply_each(Document, "memcell", summary, apply_memcell);
 	apply_isolated_cells(moved);

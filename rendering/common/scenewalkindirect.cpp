@@ -1067,6 +1067,14 @@ void scene_walk::Expire_Indirect_Records()
 	}
 }
 
+void scene_walk::Forget_Indirect_Records(scene::basic_node const *Node)
+{
+	if (auto const *instance{dynamic_cast<TAnimModel const *>(Node)}; instance != nullptr)
+	{
+		m_modelrecords.erase(instance);
+	}
+}
+
 void scene_walk::Clear_Indirect_Records()
 {
 	m_sleeperrecords.clear();

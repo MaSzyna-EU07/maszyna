@@ -86,7 +86,12 @@ class session_models
 	season m_time{season::summer};
 	float m_share{1.f};
 	std::size_t m_made{0};
-	std::unordered_map<std::string, known_model> m_known; // by the name of the variant (treegenx/dab_szypulkowy_h14_o_v2)
+	// transparent hasher, so the strings can be looked up with any string type without a temporary std::string
+	struct StringHash {
+		using is_transparent = void;
+		std::size_t operator()(std::string_view const Text) const noexcept { return std::hash<std::string_view>{}(Text); }
+	};
+	std::unordered_map<std::string, known_model, StringHash, std::equal_to<>> m_known; // by the name of the variant (treegenx/dab_szypulkowy_h14_o_v2)
 };
 
 } // namespace trees

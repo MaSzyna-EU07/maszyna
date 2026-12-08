@@ -45,6 +45,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46localshadows.h"
 #include "rendering/opengl46/opengl46cabprobe.h"
 #include "rendering/opengl46/opengl46skyocclusion.h"
+#include "rendering/opengl46/opengl46snowwake.h"
+#include "rendering/opengl46/opengl46snow.h"
 #include "rendering/opengl46/opengl46instancecull.h"
 #include "rendering/opengl46/opengl46hiz.h"
 #include "rendering/opengl46/opengl46timbers.h"
@@ -237,6 +239,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	void walk_cull_face(bool const Enabled) override;
 	void walk_decal(bool const Enabled) override;
 	void walk_glare(bool const Enabled) override;
+	void walk_additive(bool const Enabled) override;
 	void walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry) override;
 	void walk_light_query(TSubModel *Submodel, bool const Begin) override;
 	// the gpu culling of the instances, models and sleepers, the depth pass of the whole scene
@@ -479,6 +482,12 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::vector<texture_handle> const &Model_Textures( TModel3d *Model );
 	// has the data of the textures read ahead of the camera, with gfx.textures.streaming
 	void Update_Texture_Prefetch();
+	// the parts of the read ahead of textures
+	void Prefetch_Material( material_handle const Material, glm::dvec3 const &Camera );
+	void Prefetch_Model( TModel3d *Model, glm::dvec3 const &Camera );
+	void Prefetch_Cell( scene::basic_section &Section, std::size_t const Cellindex, glm::dvec3 const &Camera, double const Range, double const Margin );
+	void Prefetch_Instances( scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Margin );
+	void Prefetch_Vehicles( glm::dvec3 const &Camera, double const Range );
 	void Render_particles();
 	void Render_precipitation();
 	// the view of the colour pass being drawn, for the particles of the gpu
@@ -489,6 +498,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	void renderMoths(glm::mat4 const &future);
 	texture_handle butterflyAtlas();
 	void modelviewOfDraws(glm::mat4 const &modelview);
+	// the surface of the drifts of the snow, over the ground drawn (opengl46_snow)
+	void Render_snow(glm::mat4 const &Future);
   void Render_vr_models();
 	void Render_editor_overlay();
 	// writes the lighting of the pass about to be drawn to the light buffer: the sun, the ambient light and the fog, and the headlights of Lights
@@ -591,6 +602,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// what the process and its parts keep in memory, for the debug panel, gathered every 2 s; whether the card tells its memory
 	// (GL_NVX_gpu_memory_info), -1 not asked yet
 	void Update_Memory_Info();
+	memory_report Memory_Report() const override;
 	std::string m_memorytext;
 	std::chrono::steady_clock::time_point m_memorytime {};
 	int m_nvxmemory { -1 };
@@ -853,6 +865,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	bool m_cabprobepass = false;
 	// the occlusion of the sky and of the sun by the scenery around the camera (tunnels, bridges, roofs: the track T)
 	opengl46_sky_occlusion m_skyocclusion;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, for the fog volume
+	OpenGL46SnowWake m_snowwake;
+	// the snow lying around the camera, from the maps above
+	opengl46_snow m_snow;
 
     double m_precipitationrotation;
 
@@ -961,6 +977,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	glm::vec3                        m_ssao_kernel[32];
 
 	std::unique_ptr<gl::program> m_shadow_shader;
+	std::unique_ptr<gl::program> m_wire_shadow_shader; // the shadows of the wires blown aside by the wind (wireshadow.vert)
 	std::unique_ptr<gl::program> m_alpha_shadow_shader;
 
 	std::unique_ptr<gl::framebuffer> m_pick_fb;

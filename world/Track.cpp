@@ -15,9 +15,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 #include "world/TrackRails.h"
 #include "world/TrackCheck.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationenvironment.h"
 #include "scene/scene.h"
 #include "utilities/Globals.h"
 #include "world/Event.h"
@@ -31,6 +33,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
+#include "world/worldview.h"
+#include <array>
 #include "physics/vehicle.h"
 
 #include <format>
@@ -53,6 +57,8 @@ TIsolated *TIsolated::pRoot = nullptr;
 
 namespace {
 
+using world_geometry::raise;
+
 // a part of a switch path, shaped like the path itself: heights on the rail heads, straights made of their own points
 void init_switch_piece( TSegment &Segment, segment_data const &Piece, bool const Rail ) {
 
@@ -61,8 +67,8 @@ void init_switch_piece( TSegment &Segment, segment_data const &Piece, bool const
     auto cp2 { Piece.points[ segment_data::point::control2 ] };
     auto p2 { Piece.points[ segment_data::point::end ] };
     if( Rail ) {
-        p1.y += 0.18;
-        p2.y += 0.18;
+        raise( p1, 0.18 );
+        raise( p2, 0.18 );
     }
     // one with its radius given is a curve however gently it bends, as a short path bent with the curve it's laid into
     if( Piece.radius == 0.f
@@ -946,8 +952,8 @@ void TTrack::init_segments( bool const Initial ) {
         { // zero na główce szyny
           // TODO: delay these calculations unti rail profile and thus height is known
             auto const railheight { 0.18 };
-            p1.y += railheight;
-            p2.y += railheight;
+            raise( p1, railheight );
+            raise( p2, railheight );
             // na przechyłce doliczyć jeszcze pół przechyłki
         }
 
@@ -1039,8 +1045,8 @@ void TTrack::init_segments( bool const Initial ) {
         { // zero na główce szyny
           // TODO: delay these calculations unti rail profile and thus height is known
             auto const railheight { 0.18 };
-            p1.y += railheight;
-            p2.y += railheight;
+            raise( p1, railheight );
+            raise( p2, railheight );
             // na przechyłce doliczyć jeszcze pół przechyłki?
         }
 
@@ -1103,8 +1109,8 @@ void TTrack::init_segments( bool const Initial ) {
         { // zero na główce szyny
           // TODO: delay these calculations unti rail profile and thus height is known
             auto const railheight{ 0.18 };
-            p3.y += railheight;
-            p4.y += railheight;
+            raise( p3, railheight );
+            raise( p4, railheight );
             // na przechyłce doliczyć jeszcze pół przechyłki?
         }
 
@@ -1640,6 +1646,9 @@ void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
 }
 
 void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
+    // on a curved body the meshes are made in the local axes at the origin of the track, as on the plane, and turned back into the
+    // world as they go to the renderer (world_geometry::view_scope)
+    world_geometry::view_scope const view { m_origin };
 	gfx::userdata_array empty_userdata;
     // the rails of a frog with a movable nose are laid again as it moves over, in the same chunks
     auto const movable { eType == tt_Switch && SwitchExtension && SwitchExtension->m_movablenose };
@@ -1727,7 +1736,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 }
                 if( Bank == 0 && false == Geometry2.empty() ) {
                     // special variant, replace existing data for a turntable track
-					GfxRenderer->Replace(vertices, empty_userdata, Geometry2[0], GL_TRIANGLE_STRIP);
+					world_geometry::replace_in_world(vertices, empty_userdata, Geometry2[0], GL_TRIANGLE_STRIP);
                 }
             }
             if (m_material1)
@@ -1760,10 +1769,10 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 if( Bank == 0 && false == Geometry1.empty() ) {
                     // special variant, replace existing data for a turntable track
                     Segment->RenderLoft( vertices, m_origin, rpts1, iTrapezoid > 0, texturelength );
-					GfxRenderer->Replace(vertices, empty_userdata, Geometry1[0], GL_TRIANGLE_STRIP);
+					world_geometry::replace_in_world(vertices, empty_userdata, Geometry1[0], GL_TRIANGLE_STRIP);
                     vertices.clear(); // reuse the scratchpad
                     Segment->RenderLoft( vertices, m_origin, rpts2, iTrapezoid > 0, texturelength );
-					GfxRenderer->Replace(vertices, empty_userdata, Geometry1[1], GL_TRIANGLE_STRIP);
+					world_geometry::replace_in_world(vertices, empty_userdata, Geometry1[1], GL_TRIANGLE_STRIP);
                 }
             }
             break;
@@ -1862,7 +1871,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 auto const texturelength { texture_length( m_material1 ) };
                 gfx::vertex_array vertices;
                 Segment->RenderLoft(vertices, m_origin, bpts1, iTrapezoid > 0, texturelength);
-                Geometry1.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                Geometry1.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
             }
             if (m_material2)
             { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
@@ -1875,13 +1884,13 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 if( fTexHeight1 >= 0.0 || slop != 0.0 ) {
                     // tylko jeśli jest z prawej
                     Segment->RenderLoft( vertices, m_origin, rpts1, iTrapezoid > 0, texturelength );
-                    Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                    Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                     vertices.clear();
                 }
                 if( fTexHeight1 >= 0.0 || side != 0.0 ) {
                     // tylko jeśli jest z lewej
                     Segment->RenderLoft( vertices, m_origin, rpts2, iTrapezoid > 0, texturelength );
-                    Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                    Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                     vertices.clear();
                 }
             }
@@ -1958,22 +1967,22 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                     if( fTexHeight1 >= 0.0 || side != 0.0 ) {
                         SwitchExtension->Segments[ 2 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render );
                         if( true == render ) {
-                            Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                             vertices.clear();
                         }
                         SwitchExtension->Segments[ 3 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render );
                         if( true == render ) {
-                            Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                             vertices.clear();
                         }
                         SwitchExtension->Segments[ 4 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render );
                         if( true == render ) {
-                            Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                             vertices.clear();
                         }
                         SwitchExtension->Segments[ 5 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render );
                         if( true == render ) {
-                            Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                             vertices.clear();
                         }
                     }
@@ -1983,17 +1992,17 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                     if( fTexHeight1 >= 0.0 || side != 0.0 ) {
                         SwitchExtension->Segments[ 2 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render ); // z P2 do P4
                         if( true == render ) {
-                            Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                             vertices.clear();
                         }
                         SwitchExtension->Segments[ 1 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render ); // z P4 do P3=P1 (odwrócony)
                         if( true == render ) {
-                            Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                             vertices.clear();
                         }
                         SwitchExtension->Segments[ 0 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render ); // z P1 do P2
                         if( true == render ) {
-                            Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                             vertices.clear();
                         }
                     }
@@ -2048,7 +2057,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                              cosa0 * u + sina0 * v + 0.5,
                             -sina0 * u + cosa0 * v + 0.5 } );
                 }
-                Geometry1.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_FAN));
+                Geometry1.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_FAN));
             }
             break;
         } // tt_cross
@@ -2067,7 +2076,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
             { // tworzenie trójkątów nawierzchni szosy
                 gfx::vertex_array vertices;
                 Segment->RenderLoft(vertices, m_origin, bpts1, iTrapezoid > 0, fTexLength);
-                Geometry1.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                Geometry1.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
             }
             if (m_material2)
             { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
@@ -2075,10 +2084,10 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 create_road_side_profile( rpts1, rpts2, bpts1 );
                 gfx::vertex_array vertices;
                 Segment->RenderLoft( vertices, m_origin, rpts1, iTrapezoid > 0, fTexLength );
-                Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                 vertices.clear();
                 Segment->RenderLoft( vertices, m_origin, rpts2, iTrapezoid > 0, fTexLength );
-                Geometry2.emplace_back(GfxRenderer->Insert(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
+                Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                 vertices.clear();
             }
         }
@@ -2577,6 +2586,8 @@ TTrack * TTrack::RaAnimate()
                 m = false; // koniec animacji
             }
         }
+        // the blades are made in the local axes at the origin of the track, as in create_geometry()
+        world_geometry::view_scope const view { m_origin };
         if( auto const nosethrow { SwitchExtension->m_movablenose ? nose_throw() : 0.0 };
             SwitchExtension->m_movablenose
          && SwitchExtension->m_nosethrow >= 0.0
@@ -2610,9 +2621,9 @@ TTrack * TTrack::RaAnimate()
                     gfx::vertex_array triangles;
                     track_rails::cap_loft( vertices, nnumPts, true, false, triangles );
                     auto userdata { track_rails::worn_userdata( triangles.size(), false ) };
-                    GfxRenderer->Replace( triangles, userdata, Cuts[ 0 ], GL_TRIANGLES );
+                    world_geometry::replace_in_world( triangles, userdata, Cuts[ 0 ], GL_TRIANGLES );
                 }
-                GfxRenderer->Replace( vertices, empty_userdata, Geometry[ 0 ], GL_TRIANGLE_STRIP );
+                world_geometry::replace_in_world( vertices, empty_userdata, Geometry[ 0 ], GL_TRIANGLE_STRIP );
                 vertices.clear(); };
             for_each_railed_path( *this, [ this, &rpts1, &rpts2, &rpts3, &rpts4, &vertices, &replace_blade ]( int const Path, material_handle const Material ) {
                 auto const side { blade_side( Path ) };
@@ -2640,9 +2651,16 @@ TTrack * TTrack::RaAnimate()
                         sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) ),
                         cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
                     SwitchExtension->vTrans = ac->TransGet();
-                    auto middle = location() + SwitchExtension->vTrans; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
-                    Segment->Init(middle + glm::dvec3(sina, 0.0, cosa), middle - glm::dvec3(sina, 0.0, cosa),
-                        10.0 ); // nowy odcinek
+                    // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
+                    // out in the view there and taken back into the world, the new segment is made outside it
+                    std::array<glm::dvec3, 2> ends;
+                    {
+                        world_geometry::view_scope const view{location()};
+                        auto const middle{location() + SwitchExtension->vTrans}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
+                        ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
+                        ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
+                    }
+                    Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
                     for( auto dynamic : Dynamics ) {
                         // minimalny ruch, aby przeliczyć pozycję
                         dynamic->Move( 0.000001 );
@@ -3234,6 +3252,85 @@ double TTrack::VelocityGet()
 { // pobranie dozwolonej prędkości podczas skanowania
     return iDamageFlag & 128 ? 0.0 : fVelocity; // tor uszkodzony = prędkość zerowa
 };
+
+namespace {
+
+// a passage over a track goes on while its vehicles keep coming over it within this many seconds
+double constexpr SNOW_PASSAGE_GAP { 30.0 };
+// how much higher than on the open ground the snow gets on a track the wind fills up (sunk in the snow around, in a cutting)
+double constexpr SNOW_TRACK_DRIFT { 1.5 };
+
+} // namespace
+
+double TTrack::snow_at( double const Distance, double const Slack ) const {
+
+    if( false == Global.physics_snow ) { return 0.0; }
+    auto const &snow { simulation::Environment.weather().snow() };
+    auto const cleared {
+        ( m_snow.from <= m_snow.to )
+     && ( Distance >= m_snow.from - Slack )
+     && ( Distance <= m_snow.to + Slack ) };
+    auto const since { snow.brought() - ( cleared ? m_snow.now : m_snow.before ) };
+    auto const around { static_cast<double>( snow.depth() ) * ( 1.0 + SNOW_TRACK_DRIFT * static_cast<double>( snow.drift() ) ) };
+    return std::clamp( since, 0.0, around );
+}
+
+void TTrack::snow_cleared( double const Distance ) {
+
+    if( false == Global.physics_snow ) { return; }
+    auto const brought { simulation::Environment.weather().snow().brought() };
+    auto const time { Timer::GetTime() };
+    if( ( m_snow.from > m_snow.to ) || ( time - m_snow.touched > SNOW_PASSAGE_GAP ) ) {
+        // a passage begins: what an earlier one cleared of the track and didn't go all along it, the snow has taken back
+        m_snow.from = Distance;
+        m_snow.to = Distance;
+    }
+    else {
+        m_snow.from = std::min( m_snow.from, Distance );
+        m_snow.to = std::max( m_snow.to, Distance );
+    }
+    m_snow.now = brought;
+    m_snow.touched = time;
+    if( ( Segment != nullptr ) && ( m_snow.from <= 1.0 ) && ( m_snow.to >= Segment->GetLength() - 1.0 ) ) {
+        // gone along all of it: the whole track is cleared
+        m_snow.before = brought;
+        m_snow.from = 1.0;
+        m_snow.to = 0.0;
+    }
+}
+
+void TTrack::wheels_passed( double const Distance ) {
+
+    auto const time { Timer::GetTime() };
+    if( ( m_wheels.from > m_wheels.to ) || ( time - m_wheels.touched > SNOW_PASSAGE_GAP ) ) {
+        // a passage begins
+        m_wheels.from = Distance;
+        m_wheels.to = Distance;
+    }
+    else {
+        m_wheels.from = std::min( m_wheels.from, Distance );
+        m_wheels.to = std::max( m_wheels.to, Distance );
+    }
+    m_wheels.touched = time;
+    if( ( Segment != nullptr ) && ( m_wheels.from <= 1.0 ) && ( m_wheels.to >= Segment->GetLength() - 1.0 ) ) {
+        // gone along all of it
+        m_wheels.whole = time;
+        m_wheels.from = 1.0;
+        m_wheels.to = 0.0;
+    }
+}
+
+double TTrack::since_wheels( double const Distance ) const {
+
+    auto const inside {
+        ( m_wheels.from <= m_wheels.to )
+     && ( Distance >= m_wheels.from - 1.0 )
+     && ( Distance <= m_wheels.to + 1.0 ) };
+    // the stretch of the passage going on, else the last one which went all along the track
+    auto const when { inside ? std::max( m_wheels.touched, m_wheels.whole ) : m_wheels.whole };
+    if( when < 0.0 ) { return -1.0; }
+    return std::max( 0.0, Timer::GetTime() - when );
+}
 
 float TTrack::Friction() const {
 
@@ -4543,6 +4640,8 @@ void TTrack::build_sleeper_transforms()
     m_sleeper_local_transforms.clear();
     m_sleeper_model = nullptr;
     m_sleeper_skin = 0;
+    // made in the local axes at the origin of the track and turned back into the world, as the meshes of create_geometry()
+    world_geometry::view_scope const view { m_origin };
 
     if( false == m_sleeper_enabled )   { return; }
     if( m_sleeper_model_name.empty() ) { return; }
@@ -4589,7 +4688,7 @@ void TTrack::build_sleeper_transforms()
             auto const s = start + static_cast<double>( sleeperidx ) * spacing;
             if( s >= length ) { break; }
             if( auto const transform = sleeper_transform( *segment, s, eps, m_origin, local_offset ) ) {
-                m_sleeper_local_transforms.emplace_back( *transform );
+                m_sleeper_local_transforms.emplace_back( world_geometry::transform_to_world( *transform ) );
             }
         }
     }

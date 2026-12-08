@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "world/worldgeometry.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
@@ -35,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <string_view>
 #include "utilities/color.h"
+#include "rendering/common/snowwakeview.h"
 
 #include <chrono>
 
@@ -548,6 +550,26 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	return true;
 }
 
+// the sky and the weather take the sun in the local axes of the body at the camera; its light shades the world, whose axes those are
+// only on the plane: on a curved body the direction is turned to the world
+glm::vec3 sunlight_in_world(glm::vec3 const &Direction, glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if (false == body.curved())
+		return Direction;
+	return glm::vec3{glm::transpose(world_geometry::local_frame(body, Camera)) * glm::dvec3{Direction}};
+}
+
+// the sun, the moon and the stars are in the local axes of the body at the camera: on a curved body the view of the world is turned
+// to them
+glm::mat4 view_in_local_axes(glm::mat4 const &Modelview, glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if (false == body.curved())
+		return Modelview;
+	return Modelview * glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, Camera))}};
+}
+
 } // namespace
 
 // the frame
@@ -658,6 +680,7 @@ bool vulkan14_renderer::Render()
 	scene.lamps.begin_frame(m_commands, value);
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
+	scene.snowwake.BeginFrame(value, slot);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -754,7 +777,7 @@ bool vulkan14_renderer::Render()
 		scene.images_ready = true;
 		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get()};
+		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get()};
 		std::vector<vk14::image_use> clears;
 		for (auto *image : standins)
 		{
@@ -840,6 +863,16 @@ bool vulkan14_renderer::Render()
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
 		{
+			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
+			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
+			// map lies: the fog volume reads this frame's map from this frame's place. the copy to the map is recorded below
+			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), false)};
+			simulation::Particles.snow_sight(wakeview.sight.range);
+			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
 			update_weather();
 		}
 		if (m_asyncframe)
@@ -847,6 +880,8 @@ bool vulkan14_renderer::Render()
 			ctx.passes.end_async();
 			m_commands = ctx.commands;
 		}
+		// the sky and the weather above take the sun in the local axes of the body at the camera
+		m_sunlight.direction = sunlight_in_world(m_sunlight.direction, Global.pCamera.Pos);
 		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
 		if ((false == Global.gfx_skiprendering) && (simulation::Region != nullptr))
 		{
@@ -866,6 +901,8 @@ bool vulkan14_renderer::Render()
 		insectPlaces.Reset();
 		butterflyAtlasTried = false;
 		scene.skyocclusion.clear();
+		scene.snowwake.Clear();
+		m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
 		scene.lamps.reset_lamps();
 		scene.lamps.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
@@ -886,6 +923,8 @@ bool vulkan14_renderer::Render()
 	}
 	// what the maps of the occlusion of the sky were given, copied to them
 	scene.skyocclusion.flush(m_commands);
+	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
+	scene.snowwake.Flush(m_commands);
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -1212,6 +1251,7 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.block = ~0u;
 	draw.cullface = true;
 	draw.glare = false;
+	draw.additive = false;
 	draw.depthmask_off = false;
 	vk14::set_draw_state(draw.commands, draw.extent);
 	// the faces counter-clockwise in the window of opengl are clockwise in the framebuffer of vulkan, which counts its rows the
@@ -1435,7 +1475,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		auto const lightvector{gfx::shadow_fit::light_vector(m_sunlight.direction)};
 		// ...place the light source at the calculated centre and setup world space light view matrix...
 		camera.position() = pass_camera + glm::dvec3{frustumchunkcentre};
-		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{0.f, 1.f, 0.f});
+		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{gfx::shadow_fit::light_up()});
 		// ...projection matrix: calculate boundaries of the frustum chunk in light space...
 		auto const lightviewmatrix = glm::translate(glm::mat4{glm::mat3{viewmatrix}}, -frustumchunkcentre);
 		for (auto &point : frustumchunkshapepoints)
@@ -1642,43 +1682,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		}
 		if (owner != nullptr)
 		{
-			auto const cabactive{owner->ActiveCab() != 0 ? owner->ActiveCab() : 1};
-			for (int i = 0; i < 4; ++i)
-			{
-				if (i < owner->dWiperPos.size())
-				{
-					int index = cabactive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
-					// the places of its sweep the blade went over since the last frame get the rain fallen now
-					auto const position{owner->dWiperPos[index]};
-					gl::wiper_pass_mark(scene_ubs, i, (m_wiperlastpos[i] < 0.0) ? position : m_wiperlastpos[i], position, static_cast<float>(m_wiperrain));
-					m_wiperlastpos[i] = position;
-					scene_ubs.wiper_pos[i] = owner->dWiperPos[index];
-					if (owner->dWiperPos[index] > 0. && owner->wiperDirection[index])
-					{
-						scene_ubs.wiper_pos[i] += 1.;
-					}
-					if (owner->dWiperPos[index] < .025)
-					{
-						scene_ubs.wiper_timer_out[i] = scene_ubs.time;
-						scene_ubs.wiper_bugs_out[i] = static_cast<float>(m_wiperbugs);
-					}
-					if (owner->dWiperPos[index] > .975)
-					{
-						scene_ubs.wiper_timer_return[i] = scene_ubs.time;
-						scene_ubs.wiper_bugs_return[i] = static_cast<float>(m_wiperbugs);
-					}
-				}
-				else
-				{
-					scene_ubs.wiper_pos[i] = 0.;
-					scene_ubs.wiper_timer_out[i] = -1000.;
-					scene_ubs.wiper_timer_return[i] = -1000.;
-					scene_ubs.wiper_bugs_out[i] = -1.;
-					scene_ubs.wiper_bugs_return[i] = -1.;
-					gl::wiper_pass_mark(scene_ubs, i, 0.0, 1.0, -1.f);
-					m_wiperlastpos[i] = -1.0;
-				}
-			}
+			// the blades for the glasses: the rain where they went, their places, the moments they left their ends
+			gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
 		}
 		else
 		{
@@ -2234,7 +2239,7 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 {
 	auto &draw{*m_draw};
-	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare)
+	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare || draw.additive)
 	{
 		return;
 	}
@@ -2538,6 +2543,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	auto const colorinvview{scene_ubs.inv_view};
 	auto const colorcamerahi{scene_ubs.camera_hi};
 	auto const colorcameralo{scene_ubs.camera_lo};
+	auto const colorworldframe{scene_ubs.world_frame};
 	for (std::size_t idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
 		ctx.passes.begin_pass(parts[idx], {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
@@ -2564,6 +2570,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	scene_ubs.inv_view = colorinvview;
 	scene_ubs.camera_hi = colorcamerahi;
 	scene_ubs.camera_lo = colorcameralo;
+	scene_ubs.world_frame = colorworldframe;
 	vk14::barriers(commands, {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 }
 
@@ -2836,7 +2843,8 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 		::glPopMatrix();
 	}
 
-	auto const &modelview = OpenGLMatrices.data(GL_MODELVIEW);
+	// the sun, the moon and the stars are in the local axes of the body at the camera
+	glm::mat4 const modelview{view_in_local_axes(OpenGLMatrices.data(GL_MODELVIEW), m_renderpass.pass_camera.position())};
 	// stars of the catalogue, turned by the sidereal time; the fog and the clouds go over them
 	render_stars(modelview);
 	// the bodies give their colour premultiplied, and as alpha how much of the sky behind them they hide (celestial.frag)
@@ -3058,7 +3066,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 			continue;
 		}
 		// the chunk is drawn relative to its corner, the heights as they are
-		model_ubs.set_modelview(glm::translate(view, glm::vec3{chunk.offset}));
+		model_ubs.set_modelview(chunk.modelview(view));
 		auto const block{push_draw_block()};
 		if (block == ~0u)
 		{
@@ -3735,6 +3743,9 @@ void vulkan14_renderer::render_editor_overlay()
 	draw.cullface = false;
 	draw.depthmask_off = true;
 	walk_program(walk_shader::line);
+	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 	auto const &batches{EditorOverlay.batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{
@@ -4860,6 +4871,7 @@ scene::basic_node const *vulkan14_renderer::Pick_Node() const
 void vulkan14_renderer::Forget_Node(scene::basic_node const *Node)
 {
 	m_locallights.forget(Node);
+	Forget_Indirect_Records(Node);
 	if (m_picksceneryitem == Node)
 	{
 		m_picksceneryitem = nullptr;

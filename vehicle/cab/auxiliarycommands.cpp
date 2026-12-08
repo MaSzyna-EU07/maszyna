@@ -738,15 +738,12 @@ void TTrain::OnCommand_convertertoggle(TTrain *Train, command_data const &Comman
 			OnCommand_converterdisable(Train, Command);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->occupied->converter.config.switchType == "impulse")
 	{
 		// on button release...
-		if (Train->occupied->converter.config.switchType == "impulse")
-		{
-			// ...return switches to start position if applicable
-			Train->ggConverterButton.UpdateValue(0.0, Train->dsbSwitch);
-			Train->ggConverterOffButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
+		// ...return switches to start position if applicable
+		Train->ggConverterButton.UpdateValue(0.0, Train->dsbSwitch);
+		Train->ggConverterOffButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
 }
 
@@ -832,12 +829,9 @@ void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &C
 void TTrain::OnCommand_converteroverloadrelayreset(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->ggConverterFuseButton.SubModel == nullptr)
+	if (Train->ggConverterFuseButton.SubModel == nullptr && Command.action == GLFW_PRESS)
 	{
-		if (Command.action == GLFW_PRESS)
-		{
-			WriteLog("Converter Overload Relay Reset button is missing, or wasn't defined");
-		}
+		WriteLog("Converter Overload Relay Reset button is missing, or wasn't defined");
 	}
 
 	if (Command.action == GLFW_PRESS)
@@ -887,11 +881,8 @@ void TTrain::OnCommand_compressorenable(TTrain *Train, command_data const &Comma
 
 		// impulse type switch has no effect if there's no power
 		// NOTE: this is most likely setup wrong, but the whole thing is smoke and mirrors anyway
-		//        if( ( Train->occupied->CompSwitchType != "impulse" )
-		//         || ( Train->controlled->Mains ) ) {
 
 		Train->occupied->CompressorSwitch(true);
-		//        }
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
@@ -1249,6 +1240,7 @@ void TTrain::OnCommand_motorblowersdisablerear(TTrain *Train, command_data const
 
 void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const &Command)
 {
+	using enum VehicleEnd;
 
 	if (Command.action == GLFW_REPEAT)
 	{
@@ -1262,15 +1254,15 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 		{
 			// visual feedback
 			Train->ggMotorBlowersAllOffButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
-			Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitchOff(true, front);
+			Train->controlled->MotorBlowersSwitchOff(true, rear);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggMotorBlowersAllOffButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
-			Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitchOff(false, front);
+			Train->controlled->MotorBlowersSwitchOff(false, rear);
 		}
 	}
 	else
@@ -1282,16 +1274,16 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 			if (Train->ggMotorBlowersAllOffButton.GetDesiredValue() < 0.5f)
 			{
 				// switch is off, activate
-				Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
-				Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
+				Train->controlled->MotorBlowersSwitchOff(true, front);
+				Train->controlled->MotorBlowersSwitchOff(true, rear);
 				// visual feedback
 				Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
 			}
 			else
 			{
 				// deactivate
-				Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
-				Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
+				Train->controlled->MotorBlowersSwitchOff(false, front);
+				Train->controlled->MotorBlowersSwitchOff(false, rear);
 				// visual feedback
 				Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
 			}

@@ -36,9 +36,14 @@ void makeProgram(void *const context) {
 	call->attemptSeen = readFile(call->attemptPath);
 }
 
-void throwFromMake(void *const context) {
+// what the guard sees when making the program fails
+struct NoProgram : std::runtime_error {
+	using std::runtime_error::runtime_error;
+};
+
+[[noreturn]] void throwFromMake(void *const context) {
 	makeProgram(context);
-	throw std::runtime_error("no program");
+	throw NoProgram("no program");
 }
 
 #if defined(_MSC_VER)

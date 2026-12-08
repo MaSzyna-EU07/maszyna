@@ -408,7 +408,7 @@ void TTrain::OnCommand_pantographlowerselected(TTrain *Train, command_data const
 void TTrain::update_pantograph_valves()
 {
 	using enum VehicleEnd;
-	using enum operation_t;
+	using operation_t::enable, operation_t::disable;
 
 	auto const &presets{occupied->pantographCircuit.presets.first};
 	auto const &selection{occupied->pantographCircuit.presets.second[cab_to_end()]};
