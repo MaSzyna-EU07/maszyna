@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Logs.h"
 #include "utilities/parsertape.h"
+#include "world/worldtiles.h"
 
 namespace world_source {
 
@@ -70,6 +71,11 @@ struct open_include {
 	bool inner{false};
 	// the directive of a kept include is written already
 	bool written{false};
+	// the index of its item in the run, once written
+	std::size_t item{none};
+	// of a kept include: a statement of it is of the logic, and the tile of the first of its statements of the surroundings
+	bool logic{false};
+	std::uint64_t tile{0};
 };
 
 // a statement, or the directive of a kept include, as it goes into its region
@@ -79,6 +85,8 @@ struct item {
 	// an include which gave no statement: it goes with the transformations of the item before it
 	bool anycontext{false};
 	std::string text;
+	// the tile of the surroundings it goes into, 0 for an item of the logic
+	std::uint64_t tile{0};
 };
 
 // a run of includes of the scenario file, the map of a package
@@ -114,8 +122,8 @@ struct statement_read {
 
 class splitter {
 public:
-	splitter(std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read)
-	    : m_files{Files}, m_table{Table}, m_read{Read}, m_sources(Files.size()) {}
+	splitter(std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, std::vector<statement_surroundings> const &Surroundings, file_reader const &Read)
+	    : m_files{Files}, m_table{Table}, m_surroundings{Surroundings}, m_read{Read}, m_sources(Files.size()) {}
 
 	// the statement of the index, the reader moved to its entries
 	std::string statement(parser_tape::reader &Tape, std::size_t Index);
@@ -125,6 +133,7 @@ public:
 private:
 	std::string entry(parser_tape::reader &Tape, std::size_t Index, statement_read &Read);
 	void first_token(parser_tape::state const &State, std::size_t Index, statement_read &Read);
+	void note_member(open_include &Instance, std::size_t Index, std::string_view Keyword);
 	void open(parser_tape::include_entry const &Entry, bool Inner);
 	std::string close();
 	void copy(statement_read const &Read, std::size_t Index);
@@ -145,9 +154,14 @@ private:
 		static std::string const nothing;
 		return Index < m_files.size() ? m_files[Index] : nothing;
 	}
+	statement_surroundings const &made(std::size_t const Index) const {
+		static statement_surroundings const nothing;
+		return Index < m_surroundings.size() ? m_surroundings[Index] : nothing;
+	}
 
 	std::vector<std::string> const &m_files;
 	world_logic_cache::statement_table const &m_table;
+	std::vector<statement_surroundings> const &m_surroundings;
 	file_reader const &m_read;
 	std::vector<source_file> m_sources;
 	std::vector<open_include> m_open;
@@ -291,8 +305,10 @@ void splitter::first_token(parser_tape::state const &State, std::size_t const In
 		auto &outermost{*std::ranges::find_if(m_open, [](open_include const &Include) { return Include.kept; })};
 		if (false == outermost.written) {
 			outermost.written = true;
+			outermost.item = run.items.size();
 			add_item({statement.region, statement.context, false, std::move(m_instance)});
 		}
+		note_member(outermost, Index, Read.keyword);
 		return;
 	}
 	if (State.file != m_open.back().entry.file) {
@@ -304,6 +320,18 @@ void splitter::first_token(parser_tape::state const &State, std::size_t const In
 	Read.begin = State.begin;
 	Read.end = State.end;
 	Read.depth = m_open.size();
+}
+
+void splitter::note_member(open_include &Instance, std::size_t const Index, std::string_view const Keyword) {
+	if (is_transformation(Keyword))
+		return;
+	// a statement of the instance which isn't of the surroundings keeps the whole instance with the logic
+	if (auto const &noted{made(Index)}; noted.part == surroundings_part::none || noted.tile == 0)
+		Instance.logic = true;
+	else if (Instance.tile == 0)
+		Instance.tile = noted.tile;
+	if (m_run != none && Instance.item < m_runs[m_run].items.size())
+		m_runs[m_run].items[Instance.item].tile = Instance.logic ? 0 : Instance.tile;
 }
 
 std::string splitter::entry(parser_tape::reader &Tape, std::size_t const Index, statement_read &Read) {
@@ -363,7 +391,9 @@ void splitter::copy(statement_read const &Read, std::size_t const Index) {
 	text.append(file->bytes, static_cast<std::size_t>(Read.begin), static_cast<std::size_t>(Read.end - Read.begin));
 	file->pending.clear();
 	file->copied = static_cast<std::size_t>(Read.end);
-	add_item({statement.region, statement.context, false, std::move(text)});
+	// a model instance goes into the surroundings on its own, geometry only as a part of a template instance
+	auto const &surroundings{made(Index)};
+	add_item({statement.region, statement.context, false, std::move(text), surroundings.part == surroundings_part::instance ? surroundings.tile : 0});
 }
 
 std::string splitter::statement(parser_tape::reader &Tape, std::size_t const Index) {
@@ -397,16 +427,18 @@ std::string run_closing(world_logic_cache::context const &Context) {
 	return text;
 }
 
-// the items in runs: of one region, read with the same transformations, one after another
+// the items in runs: of one region of one layer, read with the same transformations, one after another
 std::vector<run> make_runs(std::vector<item> &Items, world_logic_cache::statement_table const &Table) {
 	std::vector<run> runs;
 	world_logic_cache::context current;
 	for (auto &next : Items) {
 		auto const context{next.anycontext ? current : context_of(Table, next.context)};
-		if (runs.empty() || runs.back().region != next.region || false == (context == current)) {
+		auto const surroundings{next.tile != 0};
+		auto const region{surroundings ? next.tile : next.region};
+		if (runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == current)) {
 			if (false == runs.empty())
 				runs.back().text += run_closing(current);
-			runs.push_back({next.region, run_opening(context)});
+			runs.emplace_back(region, run_opening(context), surroundings);
 			current = context;
 		}
 		auto &text{runs.back().text};
@@ -566,13 +598,13 @@ bool read_package_file(std::string const &Folder, package_lines &Lines) {
 
 } // namespace
 
-std::string split(std::string_view const Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result) {
+std::string split(std::string_view const Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result, std::vector<statement_surroundings> const &Surroundings) {
 	if (Table.statements.empty())
 		return "the scenery has no statements";
 	parser_tape::reader tape{Tape, true};
 	if (tape.broken() || Tape.empty())
 		return "the tape is broken";
-	splitter splitting{Files, Table, Read};
+	splitter splitting{Files, Table, Surroundings, Read};
 	for (std::size_t index = 0; index < Table.statements.size(); ++index) {
 		auto const &statement{Table.statements[index]};
 		auto const end{index + 1 < Table.statements.size() ? static_cast<std::size_t>(Table.statements[index + 1].offset) : Tape.size() - 1};
@@ -595,14 +627,23 @@ std::string folder_name(std::string const &Sceneryfolder, std::string const &Fil
 	return std::format("{}source/{}.eu07", Sceneryfolder, stem);
 }
 
+std::uint64_t surroundings_tile(double const X, double const Z) {
+	auto const tile{world_geometry::plane_tile_at({world_geometry::micrometres(X), 0, world_geometry::micrometres(Z)}, world_geometry::surroundings_tile_level)};
+	return tile.valid() ? tile.raw() : 0;
+}
+
 std::string region_file_name(std::uint64_t const Region) {
 	return Region == 0 ? std::string{"logic/package.scm"} : std::format("logic/{:016x}.scm", Region);
 }
 
-std::string region_text(package const &Package, std::uint64_t const Region) {
+std::string surroundings_file_name(std::uint64_t const Tile) {
+	return std::format("surroundings/{:016x}.scm", Tile);
+}
+
+std::string region_text(package const &Package, std::uint64_t const Region, bool const Surroundings) {
 	std::string text;
 	for (std::size_t index = 0; index < Package.runs.size(); ++index) {
-		if (Package.runs[index].region != Region)
+		if (Package.runs[index].region != Region || Package.runs[index].surroundings != Surroundings)
 			continue;
 		text += std::format("{}{}\n", run_mark, index);
 		text += Package.runs[index].text;
@@ -654,24 +695,31 @@ std::string write(std::string const &Folder, package const &Package) {
 	// new files. then its regions, so none of them is left to be read with the new ones
 	if (std::filesystem::remove(folder / package_file, error); error)
 		return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
-	std::filesystem::remove_all(folder / "logic", error);
+	for (std::string_view const part : {"logic", "surroundings"}) {
+		if (std::filesystem::remove_all(folder / part, error); error)
+			return std::format("the folder \"{}\" can't be removed: {}", (folder / part).string(), error.message());
+	}
 	std::filesystem::create_directories(folder / "logic", error);
+	if (false == static_cast<bool>(error) && std::ranges::any_of(Package.runs, [](run const &Run) { return Run.surroundings; }))
+		std::filesystem::create_directories(folder / "surroundings", error);
 	if (error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
 	if (false == write_file(folder / stands_for_file, Package.stands_for))
 		return std::format("the file \"{}\" can't be written", (folder / stands_for_file).string());
-	std::set<std::uint64_t> regions;
+	// the files of the logic first, then those of the surroundings, each by its region
+	std::set<std::pair<bool, std::uint64_t>> regions;
 	for (auto const &part : Package.runs)
-		regions.insert(part.region);
-	auto text{std::format("// the source of a map of MaSzyna in the world format (docs/world-format-eu07.md): its regions in logic/, in the syntax of .scn,\n"
+		regions.emplace(part.surroundings, part.region);
+	auto text{std::format("// the source of a map of MaSzyna in the world format (docs/world-format-eu07.md): its regions in logic/ and the tiles of its\n"
+	                      "// surroundings in surroundings/, in the syntax of .scn,\n"
 	                      "// read in place of the includes of {}\n"
 	                      "version {}\nbody plane\nsource {:016x}\nruns {}\nrotation {} {} {}\n",
 	                      stands_for_file, package_version, Package.source, Package.runs.size(), Package.rotation[0], Package.rotation[1], Package.rotation[2])};
 	for (auto const &file : Package.files)
 		text += std::format("file {}\n", file);
-	for (auto const region : regions) {
-		auto const name{region_file_name(region)};
-		if (false == write_file(folder / name, region_text(Package, region)))
+	for (auto const &[surroundings, region] : regions) {
+		auto const name{surroundings ? surroundings_file_name(region) : region_file_name(region)};
+		if (false == write_file(folder / name, region_text(Package, region, surroundings)))
 			return std::format("the file \"{}\" can't be written", (folder / name).string());
 		text += std::format("region {}\n", name);
 	}

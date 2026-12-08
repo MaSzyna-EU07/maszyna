@@ -36,6 +36,9 @@ struct run {
 	std::uint64_t region{0};
 	// the text of the run: the directives of its transformations, its statements, the ends of the transformations
 	std::string text;
+	// a run of the layer of the surroundings, the model instances nothing can refer to: its region is then the tile of level 13 of
+	// the plane body (1024 m) its first instance stands in, and it goes into the folder surroundings/ rather than logic/
+	bool surroundings{false};
 };
 
 // the package of a map
@@ -66,9 +69,33 @@ struct split_result {
 	std::vector<std::pair<std::string, std::string>> skipped;
 };
 
+// what a statement of the scenery made, as the loader notes it for the layer of the surroundings (sections 9 and 11: instances and
+// prefabs in tiles of level 13)
+enum class surroundings_part : std::uint8_t {
+	// nothing of the surroundings: a statement of the logic, or a transformation
+	none,
+	// a model instance nothing can refer to: it goes into the layer of the surroundings on its own
+	instance,
+	// geometry with no logic (a shape, lines): it goes there only as a part of a template instance, a prefab, as geometry outside a
+	// template may be the terrain, which has layers of its own (section 9)
+	geometry
+};
+struct statement_surroundings {
+	surroundings_part part{surroundings_part::none};
+	// the tile it stands in (surroundings_tile), 0 if it has none
+	std::uint64_t tile{0};
+};
+
 // splits the maps of the scenario recorded on the tape (whole, with its include entries; see parser_tape::writer::include) into their
 // packages. returns the empty string on success, the reason why the scenario can't be split otherwise
-std::string split(std::string_view Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result);
+// Surroundings: what each statement of the table made; the statements past its end are of the logic. a model instance of the
+// surroundings goes into the layer of the surroundings, in the tile it stands in, and so does a template instance (the include of a
+// template, or of a file given parameters) made of model instances and geometry of the surroundings and of transformations alone, in
+// the tile of the first of them. the rest stays in the logic
+std::string split(std::string_view Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result, std::vector<statement_surroundings> const &Surroundings = {});
+// the tile of the layer of the surroundings at the point, in metres of the scenery: of level 13 of the plane body (1024 m), 0 outside
+// the square of the plane
+std::uint64_t surroundings_tile(double X, double Z);
 
 // the folder of the package of a map: in the folder source/ of the folder of the sceneries, the file the first include of the map
 // opens, relative to the folder of the sceneries, without the extension, with .eu07 after it. the packages are kept apart from the
@@ -76,6 +103,8 @@ std::string split(std::string_view Tape, std::vector<std::string> const &Files, 
 std::string folder_name(std::string const &Sceneryfolder, std::string const &File);
 // the file of a region in the folder of the package; region 0 is the file of the statements of the whole package
 std::string region_file_name(std::uint64_t Region);
+// the file of a tile of the surroundings in the folder of the package
+std::string surroundings_file_name(std::uint64_t Tile);
 
 // writes the package into its folder: the package file, the text it stands for and the file of each region. returns the empty
 // string on success, the reason of the failure otherwise
@@ -93,8 +122,9 @@ std::string read(std::string const &Folder, std::string &Text);
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, std::array<float, 3> const &Rotation,
                                              world_logic_cache::load_settings const &Settings);
 
-// the text of the runs of one region, as its file holds them, and the runs back from such texts, in their order
-std::string region_text(package const &Package, std::uint64_t Region);
+// the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
+// texts, in their order
+std::string region_text(package const &Package, std::uint64_t Region, bool Surroundings = false);
 std::string join_regions(std::vector<std::string> const &Regiontexts, std::string &Text);
 
 } // namespace world_source

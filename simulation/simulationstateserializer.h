@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "world/worldlogiccache.h"
+#include "world/worldsource.h"
 #include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
@@ -34,6 +35,8 @@ struct deserializer_state {
 	parser_tape::writer recorder;
 	// the statements of the scenery on the tape being recorded, with their regions
 	world_logic_cache::statement_table statements;
+	// what each of those statements made of the surroundings, for the source of the world format (world/worldsource.h)
+	std::vector<world_source::statement_surroundings> surroundings;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
 	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles and of the
@@ -228,6 +231,8 @@ private:
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
 	// makes model instance defined by a scenery file a part of the simulation
 	bool insert_model( TAnimModel *Instance, cParser const &Input, std::size_t Line, scene::source_span const &Span );
+	// what the statement just read made of the surroundings, while the tape is recorded
+	world_source::statement_surroundings made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     sound_source * deserialize_sound( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     void init_time();
@@ -248,6 +253,13 @@ private:
 // members
     // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
     deserializer_state *m_recording { nullptr };
+    // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
+    // surroundings, and whether it is a node of geometry
+    struct statement_made {
+        std::size_t models { 0 };
+        std::uint64_t tile { 0 };
+        bool geometry { false };
+    } m_statementmade;
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
     struct region_source {
