@@ -964,6 +964,27 @@ TEST_CASE("snapshot: the fingerprint of a changed scenery says what changed")
 	CHECK(snapshot::fingerprint_changes(older, now).empty());
 }
 
+TEST_CASE("snapshot: the regions loaded after the start go into the header and come back in their groups and order")
+{
+	std::vector<std::vector<std::uint64_t>> const groups{{0x2a00000000000001ULL, 0x2a00000000000002ULL}, {0x1f}, {0x2a00000000000003ULL}};
+	auto const text{snapshot::region_groups_text(groups)};
+	CHECK(text == "start|2a00000000000001,2a00000000000002|1f|2a00000000000003");
+	CHECK(snapshot::region_groups(text) == groups);
+	// a session loaded by regions which loaded none later
+	CHECK(snapshot::region_groups_text({}) == "start");
+	REQUIRE(snapshot::region_groups("start").has_value());
+	CHECK(snapshot::region_groups("start")->empty());
+	// the text goes through the file as a plain token
+	snapshot::document document;
+	document.add("snapshot", "1").set("regions", text);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.header() != nullptr);
+	CHECK(read.header()->text("regions") == text);
+	// what isn't such a list
+	for (std::string_view const damaged : {"", "1f", "start|", "start||1f", "start|1f,", "start|,1f", "start|xyz", "start|1f;2a", "begin|1f"})
+		CHECK_FALSE(snapshot::region_groups(damaged).has_value());
+}
+
 TEST_CASE("snapshot: the flank contacts going on come back, a vehicle of an older snapshot is in none")
 {
 	snapshot::flank_contact const into{"ET41-001", 1.25, 0.0, 0.375, 1.5e6, 1.3125, 0.5};
@@ -1056,4 +1077,71 @@ TEST_CASE("snapshot: a snapshot saved where one of the same name is takes a name
 	std::ofstream{bare} << "snapshot 1 endsnapshot";
 	CHECK(snapshot::free_file(bare) == bare + "_2");
 	std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("snapshot: what a region let go of keeps reads back the same through the text of the file")
+{
+	namespace region_release = simulation::region_release;
+	region_release::region_state state;
+	state.tracks.push_back({1, 40.0, 0, true, false, true, true});
+	state.tracks.push_back({-1, 0.1, 2, false, false, false, false});
+	state.traction = {true, false, true};
+	state.cells.push_back({"SetVelocity 40", 40.0, -1.0, true, true});
+	state.cells.push_back({"", 1e-300, 0.1, false, false});
+	region_release::region_state::model model;
+	model.lights = {std::optional<float>{0.25f}, std::nullopt, std::optional<float>{1.0f}};
+	model.poses.push_back({"ramie gorne", 1, glm::vec3{0.0f, 45.5f, -0.1f}, glm::dvec3{0.0, 0.0, 0.0}});
+	model.poses.push_back({"szlaban", 3, glm::vec3{0.0f, 0.0f, 90.0f}, glm::dvec3{0.125, 1.0 / 3.0, -2.0}});
+	model.skins = {0, 7, 0, 9};
+	model.visible = false;
+	state.models.push_back(model);
+	state.models.emplace_back();
+	state.launchers = {0.0, 12.5};
+	auto const names = [](int const Handle) { return Handle == 0 ? std::string{} : std::format("skins/s{}", Handle); };
+	auto const handles = [](std::string const &Name) { return std::stoi(Name.substr(7)); };
+	snapshot::document document;
+	document.add("snapshot", "1").set("scenery", "country.scn");
+	snapshot::write_region_state(document.add("released", "1f4a"), state, names);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	auto const entries{read.of("released")};
+	REQUIRE(entries.size() == 1);
+	auto const back{snapshot::read_region_state(*entries.front(), handles)};
+	REQUIRE(back.has_value());
+	REQUIRE(back->tracks.size() == 2);
+	CHECK(back->tracks[0].switchstate == 1);
+	CHECK(back->tracks[0].runthrough);
+	CHECK(back->tracks[0].splittold);
+	CHECK(back->tracks[1].switchstate == -1);
+	CHECK(back->tracks[1].velocity == 0.1);
+	CHECK(back->tracks[1].damage == 2);
+	CHECK_FALSE(back->tracks[1].visible);
+	CHECK(back->traction == state.traction);
+	REQUIRE(back->cells.size() == 2);
+	CHECK(back->cells[0].text == "SetVelocity 40");
+	CHECK(back->cells[1].text.empty());
+	CHECK(back->cells[1].value1 == 1e-300);
+	CHECK(back->cells[0].sent);
+	CHECK_FALSE(back->cells[1].visible);
+	REQUIRE(back->models.size() == 2);
+	CHECK(back->models[0].lights == model.lights);
+	REQUIRE(back->models[0].poses.size() == 2);
+	CHECK(back->models[0].poses[0].part == "ramie gorne");
+	CHECK(back->models[0].poses[0].angles == model.poses[0].angles);
+	CHECK(back->models[0].poses[1].kinds == 3);
+	CHECK(back->models[0].poses[1].shift == model.poses[1].shift);
+	CHECK(back->models[0].skins == model.skins);
+	CHECK_FALSE(back->models[0].visible);
+	CHECK(back->models[1].poses.empty());
+	CHECK(back->models[1].visible);
+	CHECK(back->launchers == state.launchers);
+}
+
+TEST_CASE("snapshot: a region let go of whose entry lists less than it counts is refused")
+{
+	snapshot::document document;
+	document.add("released", "2").set("tracks", 1).set("cells", 0).set("models", 0).set("traction", "f").set("launchers", "");
+	(void)snapshot::take_refusals();
+	CHECK_FALSE(snapshot::read_region_state(*document.of("released").front(), [](std::string const &) { return 0; }).has_value());
+	CHECK_FALSE(snapshot::take_refusals().empty());
 }

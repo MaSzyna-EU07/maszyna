@@ -160,14 +160,15 @@ float bark_shade(bark_look const Look, glm::vec2 const &At, std::uint32_t const 
 
 bark_look look_of_bark(species const &Species)
 {
+	using enum bark_look;
 	auto const &id{Species.id};
 	if (id.starts_with("brzoza"))
-		return bark_look::birch;
+		return birch;
 	if (id.starts_with("sosna") || id.starts_with("swierk") || id.starts_with("modrzew") || id.starts_with("jodla"))
-		return bark_look::plated;
+		return plated;
 	if (id.starts_with("buk") || id.starts_with("grab") || id.starts_with("mirabelka") || id.starts_with("tarnina") || id.starts_with("jarzab"))
-		return bark_look::smooth;
-	return bark_look::furrowed;
+		return smooth;
+	return furrowed;
 }
 
 image bark_image(species const &Species, glm::ivec3 const &Colour, bool const Twig, int const Size)

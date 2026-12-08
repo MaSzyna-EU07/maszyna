@@ -66,13 +66,19 @@ glm::dvec3 face_uv_to_xyz(int const Face, double const U, double const V) {
 	}
 }
 
+// the largest component, the later axis on equal ones (z over y over x), as S2's LargestAbsComponent
+int largestAxis(double const x, double const y, double const z) {
+	if (x > y)
+		return x > z ? 0 : 2;
+	return y > z ? 1 : 2;
+}
+
 // the face whose axis is the largest component of the direction
 int xyz_to_face(glm::dvec3 const &Point) {
 	auto const ax{std::abs(Point.x)};
 	auto const ay{std::abs(Point.y)};
 	auto const az{std::abs(Point.z)};
-	// the largest component, the later axis on equal ones (z over y over x), as S2's LargestAbsComponent
-	int const axis{ax > ay ? (ax > az ? 0 : 2) : (ay > az ? 1 : 2)};
+	int const axis{largestAxis(ax, ay, az)};
 	auto const negative{(axis == 0 && Point.x < 0.0) || (axis == 1 && Point.y < 0.0) || (axis == 2 && Point.z < 0.0)};
 	return negative ? axis + 3 : axis;
 }

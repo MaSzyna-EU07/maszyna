@@ -736,9 +736,9 @@ void TTrain::OnCommand_epbrakecontroltoggle(TTrain *Train, command_data const &C
 			Train->dsbPneumaticSwitch->play();
 		}
 		// visual feedback
-		Train->ggEPFuseButton.UpdateValue(ispush ? 1.0f : // push or pushtoggle
-		                                      Train->occupied->EpFuse() ? 1.0f :
-		                                                                  0.0f, // toggle
+		Train->ggEPFuseButton.UpdateValue((ispush // push or pushtoggle
+		                                   || Train->occupied->EpFuse()) ? 1.0f : // toggle
+		                                                                   0.0f,
 		                                  Train->dsbSwitch);
 	}
 	else if (Command.action == GLFW_RELEASE && ispush)

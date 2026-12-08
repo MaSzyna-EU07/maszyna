@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -57,7 +58,7 @@ bool catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vert
 
 // wygląd metalu brył: kolor własny (sRGB), metaliczność, połysk i siła odbicia otoczenia, każde w zakresie 0–1
 struct catenary_metal {
-    float color[ 3 ];
+    std::array<float, 3> color;
     float metalness;
     float gloss;
     float reflection;

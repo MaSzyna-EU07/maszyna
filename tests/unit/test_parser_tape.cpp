@@ -5,6 +5,7 @@
 #include "utilities/parsertape.h"
 #include "utilities/Globals.h"
 
+#include <algorithm>
 #include <format>
 #include <string>
 #include <vector>
@@ -159,6 +160,76 @@ TEST_CASE("a parser replaying its tape gives the reader the same tokens and the 
 		CHECK(Global.file_binary_terrain_skipped == before + 2);
 		Global.file_binary_terrain_state = previous_state;
 	}
+}
+
+namespace {
+
+// a reader that passes over the shapes as the loader does with the binary terrain (cParser::SkipUntil), and over the models token by
+// token; it writes down what it read and the state of the parser after each node
+std::vector<std::string> readSkipping(cParser &Input) {
+	std::vector<std::string> transcript;
+	while (true) {
+		auto const keyword{Input.getToken<std::string>()};
+		if (keyword.empty())
+			break;
+		Input.getTokens(4);
+		std::string name;
+		std::string type;
+		double rangeMax{0.0};
+		double rangeMin{0.0};
+		Input >> rangeMax >> rangeMin >> name >> type;
+		if (type == "triangles")
+			Input.SkipUntil("endtri");
+		else
+			for (auto token{Input.getToken<std::string>()}; !token.empty() && token != "endmodel"; token = Input.getToken<std::string>())
+				transcript.push_back("read " + token);
+		transcript.push_back(std::format("{} {} {} | {} {} {} {} {} {}", keyword, name, type, Input.Name(), Input.Line(), Input.LineMain(), Input.TokenBegin(), Input.TokenEnd(), Input.InLayerFile()));
+	}
+	return transcript;
+}
+
+} // namespace
+
+TEST_CASE("a span passed over with SkipUntil() leaves only its end mark on the tape, and replays to the same state") {
+	test::scratch_folder const folder{"parser_tape_skip"};
+	folder.write("main.scn",
+		"node 1 0 First triangles Mat 1 2 3\n4 5 6 7 8 9 EndTri\n"
+		"node 1 0 Second triangles include tpl/part.inc end 4 5 6 endtri\n"
+		"node 2 0 After model 0 0 0 none 1 endmodel\n");
+	folder.write("tpl/part.inc", "1 2 3\n");
+	std::vector<std::string> plain;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		plain = readSkipping(input);
+	}
+	parser_tape::writer tape;
+	std::vector<std::string> recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(tape);
+		recorded = readSkipping(input);
+	}
+	CHECK(recorded == plain);
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	// the file included in the span is still one the tape depends on, and the template still made its node group
+	CHECK(std::ranges::find(files, folder.path() + "tpl/part.inc") != files.end());
+	std::vector<std::string> tokens;
+	int groups{0};
+	for (parser_tape::reader reader{bytes}; reader.next_kind() != parser_tape::entry_kind::end; reader.pop()) {
+		if (reader.next_kind() == parser_tape::entry_kind::token)
+			tokens.emplace_back(reader.next_text());
+		groups += reader.next_kind() == parser_tape::entry_kind::group_create ? 1 : 0;
+	}
+	CHECK(groups == 1);
+	CHECK(tokens == std::vector<std::string>{"node", "1", "0", "first", "triangles", "endtri", "node", "1", "0", "second", "triangles", "endtri", "node", "2", "0", "after", "model", "0", "0", "0", "none", "1", "endmodel"});
+	std::vector<std::string> replayed;
+	{
+		parser_tape::reader reader{bytes};
+		cParser input{reader};
+		replayed = readSkipping(input);
+	}
+	CHECK(replayed == plain);
 }
 
 TEST_CASE("the statements of a tape replayed one by one through seek() give what the tape gives played through") {
