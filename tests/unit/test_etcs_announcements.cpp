@@ -5,6 +5,7 @@
 #include "physics/etcs/etcsonboard.h"
 #include "world/EtcsBalise.h"
 #include "world/TrackPointDefinition.h"
+#include "steps.h"
 
 #include <algorithm>
 #include <string>
@@ -40,7 +41,8 @@ struct Run {
 	physics::AtpDemand last;
 
 	void operator()(double const Seconds, double const Speed, double const Step = 0.1) {
-		for (double t = 0.0; t < Seconds; t += Step) {
+		auto const steps{test::StepsOf(Seconds, Step)};
+		for (int step = 0; step < steps; ++step) {
 			physics::AtpInputs inputs;
 			inputs.velocity = Speed;
 			inputs.powered = true;

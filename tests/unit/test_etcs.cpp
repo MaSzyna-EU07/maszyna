@@ -6,6 +6,7 @@
 #include "physics/etcs/etcscurves.h"
 #include "physics/etcs/etcsonboard.h"
 #include "physics/vehicle.h"
+#include "steps.h"
 
 #include <cmath>
 
@@ -37,7 +38,8 @@ struct Run {
 	physics::AtpDemand last;
 
 	void operator()(double const Seconds, double const Speed, double const Step = 0.1) {
-		for (double t = 0.0; t < Seconds; t += Step) {
+		auto const steps{test::StepsOf(Seconds, Step)};
+		for (int step = 0; step < steps; ++step) {
 			physics::AtpInputs inputs;
 			inputs.velocity = std::abs(Speed);
 			inputs.powered = true;

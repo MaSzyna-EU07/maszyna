@@ -38,11 +38,19 @@ namespace
 {
 
 
-TSegment const *segmentOf(TTrack const &Track, int const Path)
+// the path of a track a walk is on: the walks start only on a track with a segment (walkable()) and step on only onto one with it
+// (stepOn())
+TSegment const &segmentOf(TTrack const &Track, int const Path)
 {
 	if (Path >= 0 && Path < 2 && Track.eType == tt_Switch && Track.SwitchExtension != nullptr && Track.SwitchExtension->Segments[Path] != nullptr)
-		return Track.SwitchExtension->Segments[Path].get();
-	return Track.CurrentSegment().get();
+		return *Track.SwitchExtension->Segments[Path];
+	return *Track.CurrentSegment();
+}
+
+// a place a walk along the route can start from: on a track with a segment. no segment, no route
+bool walkable(RoutePlace const &Place)
+{
+	return Place.track != nullptr && Place.track->CurrentSegment() != nullptr;
 }
 
 glm::dvec3 pointOn(TSegment const &Segment, double const Offset)
@@ -80,10 +88,10 @@ bool stepOn(RoutePlace &At)
 	if (next == nullptr || next->eType == tt_Cross || next->CurrentSegment() == nullptr)
 		return false;
 	auto path{-1};
-	if (next->eType == tt_Switch && direction < 0.0 && next->SwitchExtension != nullptr)
+	if (auto const *extension{next->SwitchExtension.get()}; next->eType == tt_Switch && direction < 0.0 && extension != nullptr)
 	{
 		// run onto from the frog: the path it came off
-		auto const &nexts{next->SwitchExtension->pNexts};
+		auto const &nexts{extension->pNexts};
 		if (auto const *found{std::ranges::find(nexts, At.track)}; found != std::end(nexts))
 			path = static_cast<int>(found - std::begin(nexts));
 	}
@@ -91,7 +99,7 @@ bool stepOn(RoutePlace &At)
 	At.track = next;
 	At.path = path;
 	At.way = direction > 0.0 ? 1 : -1;
-	At.offset = At.way > 0 ? 0.0 : segmentOf(*next, path)->GetLength();
+	At.offset = At.way > 0 ? 0.0 : segmentOf(*next, path).GetLength();
 	static_cast<void>(previous);
 	return true;
 }
@@ -114,7 +122,7 @@ struct SampleWalk
 		// a ring of tracks of no length can't hold the walk up
 		for (int tracks = 0; tracks < 64; ++tracks)
 		{
-			auto const length{segmentOf(*at.track, at.path)->GetLength()};
+			auto const length{segmentOf(*at.track, at.path).GetLength()};
 			auto const room{std::max(at.way > 0 ? length - from : from, 0.0)};
 			if (Distance - entered <= room)
 				return true;
@@ -142,7 +150,7 @@ void sampleRoute(RoutePlace const &At, bool const Ahead, double const Reach, std
 		if (false == walk.reach(distance))
 			return;
 		auto place{walk.placeAt(distance)};
-		Samples.emplace_back(Ahead ? distance : -distance, pointOn(*segmentOf(*place.track, place.path), place.offset));
+		Samples.emplace_back(Ahead ? distance : -distance, pointOn(segmentOf(*place.track, place.path), place.offset));
 		if (false == Ahead)
 			place.way = -place.way;
 		Places.push_back(place);
@@ -202,7 +210,7 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 {
 	std::vector<RouteEvent> events;
 	auto const &list{At.way > 0 ? At.track->m_events2 : At.track->m_events1};
-	auto const &segment{*segmentOf(*At.track, At.path)};
+	auto const &segment{segmentOf(*At.track, At.path)};
 	auto const low{std::min(At.offset, To)};
 	auto const high{std::max(At.offset, To)};
 	for (auto const &entry : list)
@@ -258,7 +266,7 @@ void alongTrack(RouteFacts &Facts, RoutePlace const &At, double const To, double
 	auto *track{At.track};
 	auto const velocity{track->VelocityGet()};
 	Facts.trackSpeeds.emplace_back(Walked, velocity > 0.0 ? velocity : 0.0);
-	auto const &segment{*segmentOf(*track, At.path)};
+	auto const &segment{segmentOf(*track, At.path)};
 	if (auto const run{std::abs(To - At.offset)}; run > 1.0)
 	{
 		// in whole per mille, as the track tells it: a new gradient only where it changes
@@ -283,10 +291,10 @@ void eventsBehind(RouteFacts &Facts, RoutePlace const &Start)
 	auto back{Start};
 	back.way = -Start.way;
 	// [m] from the place back to the end of the track it is on
-	auto behind{Start.way > 0 ? Start.offset : segmentOf(*Start.track, Start.path)->GetLength() - Start.offset};
+	auto behind{Start.way > 0 ? Start.offset : segmentOf(*Start.track, Start.path).GetLength() - Start.offset};
 	for (int tracks = 0; tracks < kMostTracks && behind < kSignalSearch && stepOn(back); ++tracks)
 	{
-		auto const length{segmentOf(*back.track, back.path)->GetLength()};
+		auto const length{segmentOf(*back.track, back.path).GetLength()};
 		// the track behind, walked the way the train runs: from its end farther from the place to the one nearer
 		RoutePlace const along{back.track, back.path, back.way > 0 ? length : 0.0, -back.way};
 		auto const events{eventsOf(along, back.offset, -(behind + length))};
@@ -307,13 +315,14 @@ bool endedBeyondGroup(RouteFacts const &Facts, bool const Radio)
 RouteFacts walkRoute(RouteRequest const &Request)
 {
 	RouteFacts facts;
+	if (false == walkable(Request.place))
+		return facts;
 	auto at{Request.place};
 	auto walked{0.0};
-	if (at.track != nullptr)
-		eventsBehind(facts, at);
+	eventsBehind(facts, at);
 	for (int tracks = 0; tracks < kMostTracks && at.track != nullptr; ++tracks)
 	{
-		auto const length{segmentOf(*at.track, at.path)->GetLength()};
+		auto const length{segmentOf(*at.track, at.path).GetLength()};
 		auto const room{at.way > 0 ? length - at.offset : at.offset};
 		auto const run{std::clamp(Request.reach - walked, 0.0, std::max(room, 0.0))};
 		auto const to{at.offset + at.way * run};
@@ -379,7 +388,7 @@ struct ViaSearch
 		while (At.track != nullptr && budget > 0)
 		{
 			--budget;
-			auto const length{segmentOf(*At.track, At.path)->GetLength()};
+			auto const length{segmentOf(*At.track, At.path).GetLength()};
 			auto const room{At.way > 0 ? length - At.offset : At.offset};
 			auto const run{std::clamp(reach - Walked, 0.0, std::max(room, 0.0))};
 			auto const to{At.offset + At.way * run};
@@ -445,7 +454,7 @@ std::vector<std::string> routeVariants(TrackPointDefinition const &Balise, Route
 
 std::optional<std::vector<RouteStretch>> RouteVia(RoutePlace const &Place, std::string_view const Via, double const Reach)
 {
-	if (Place.track == nullptr || Via.empty())
+	if (false == walkable(Place) || Via.empty())
 		return std::nullopt;
 	ViaSearch search;
 	search.via = ToLower(std::string{Via});
@@ -464,13 +473,15 @@ bool RouteRunsOver(std::vector<RouteStretch> const &Stretches, std::string_view 
 std::vector<RouteStretch> RouteStretches(RoutePlace const &Place, double const Reach)
 {
 	std::vector<RouteStretch> stretches;
+	if (false == walkable(Place))
+		return stretches;
 	auto at{Place};
 	auto walked{0.0};
 	// a ring of tracks runs on only as far as the reach, a track of no length can't hold it up for long
 	std::size_t constexpr mostStretches{10000};
 	while (at.track != nullptr && stretches.size() < mostStretches)
 	{
-		auto const length{segmentOf(*at.track, at.path)->GetLength()};
+		auto const length{segmentOf(*at.track, at.path).GetLength()};
 		auto const room{at.way > 0 ? length - at.offset : at.offset};
 		auto const run{std::clamp(Reach - walked, 0.0, std::max(room, 0.0))};
 		auto const to{at.offset + at.way * run};
@@ -499,7 +510,7 @@ std::optional<glm::dvec3> RoutePoint(std::vector<RouteStretch> const &Stretches,
 		if (Distance < stretch.start - 1e-6 || Distance > stretch.start + run + 1e-6)
 			continue;
 		auto const way{stretch.to >= stretch.from ? 1.0 : -1.0};
-		return pointOn(*segmentOf(*stretch.track, stretch.path), stretch.from + way * std::clamp(Distance - stretch.start, 0.0, run));
+		return pointOn(segmentOf(*stretch.track, stretch.path), stretch.from + way * std::clamp(Distance - stretch.start, 0.0, run));
 	}
 	return std::nullopt;
 }
@@ -510,7 +521,7 @@ std::optional<double> RouteDistance(std::vector<RouteStretch> const &Stretches, 
 	{
 		if (stretch.track != Track)
 			continue;
-		auto const offset{offsetOn(*segmentOf(*stretch.track, stretch.path), Point)};
+		auto const offset{offsetOn(segmentOf(*stretch.track, stretch.path), Point)};
 		if (offset < std::min(stretch.from, stretch.to) - 0.5 || offset > std::max(stretch.from, stretch.to) + 0.5)
 			continue;
 		return stretch.start + std::abs(offset - stretch.from);
@@ -531,7 +542,9 @@ std::optional<double> GroupSignalAtStop(RoutePlace const &Place)
 
 RouteNearest NearestOnRoute(RoutePlace const &At, glm::dvec3 const &Point, double const Reach)
 {
-	auto const length{segmentOf(*At.track, At.path)->GetLength()};
+	if (false == walkable(At))
+		return {At, 0.0};
+	auto const length{segmentOf(*At.track, At.path).GetLength()};
 	auto const atStart{At.offset < kEndTolerance};
 	auto const atEnd{At.offset > length - kEndTolerance};
 	auto const endAhead{At.way > 0 ? atEnd : atStart};
@@ -547,7 +560,7 @@ RouteNearest NearestOnRoute(RoutePlace const &At, glm::dvec3 const &Point, doubl
 		std::ranges::reverse(places);
 	}
 	auto const origin{samples.size()};
-	samples.emplace_back(0.0, pointOn(*segmentOf(*At.track, At.path), At.offset));
+	samples.emplace_back(0.0, pointOn(segmentOf(*At.track, At.path), At.offset));
 	places.push_back(At);
 	if (endAhead)
 		sampleRoute(At, true, Reach, samples, places);
