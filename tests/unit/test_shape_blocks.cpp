@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "scratch.h"
 
+#include "model/vertex.h"
 #include "scene/shapeblocks.h"
 #include "vehicle/derailmotion.h"
 #include "world/worldlogiccache.h"
@@ -48,9 +49,9 @@ gfx::CompactMesh welded(gfx::vertex_array const &Vertices, gfx::userdata_array c
 // a section of three shapes: an opaque quad, a translucent one with user data, and one that couldn't be made compact
 scene::shape_blocks::SectionBlock section() {
 	scene::shape_blocks::SectionBlock block;
-	block.Add({0, 6, false}, welded(quad(0.f), {}));
+	block.Add({0, 6, false, false, 0x0123'4567'89AB'CDEFull}, welded(quad(0.f), {}));
 	gfx::userdata_array userdata(6, gfx::vertex_userdata{glm::vec4{0.25f, 0.5f, 0.75f, 1.f}});
-	block.Add({1, 6, true}, welded(quad(2.f), userdata));
+	block.Add({1, 6, true, false, 0xFEDC'BA98'7654'3210ull}, welded(quad(2.f), userdata));
 	block.Add({0, 4, false}, gfx::CompactMesh{});
 	return block;
 }
@@ -86,6 +87,7 @@ TEST_CASE("shape blocks: a block reads back as it was written, the shapes in the
 	CHECK(read.shapes[1].translucent);
 	CHECK(read.shapes[1].userdata);
 	CHECK(read.shapes[2].vertexCount == 0);
+	CHECK(read.shapes[1].source == 0xFEDC'BA98'7654'3210ull);
 	CHECK(same(read.Mesh(0), welded(quad(0.f), {})));
 	CHECK(same(read.Mesh(1), block.Mesh(1)));
 	CHECK(read.Mesh(1).userdata.size() == read.shapes[1].vertexCount);
@@ -189,6 +191,35 @@ TEST_CASE("shape blocks: chunks that aren't a whole block are refused, so the gp
 	auto later{good};
 	later.push_back(world_cache::chunk{world_cache::four_cc('N', 'E', 'X', 'T'), 0, {std::byte{1}}});
 	CHECK(scene::shape_blocks::Decode(later, block));
+}
+
+TEST_CASE("shape blocks: the hash of the source of a shape changes with any of its vertices, their user data and its origin") {
+	std::vector<world_vertex> vertices(3);
+	for (std::size_t index = 0; index < vertices.size(); ++index) {
+		auto const step{static_cast<float>(index)};
+		vertices[index].position = glm::dvec3{100.0 + step, 2.0, 300.0 - step};
+		vertices[index].normal = glm::vec3{0.f, 1.f, 0.f};
+		vertices[index].texture = glm::vec2{0.5f * step, 0.25f};
+	}
+	gfx::userdata_array const userdata(3, gfx::vertex_userdata{glm::vec4{1.f, 2.f, 3.f, 4.f}});
+	glm::dvec3 const origin{100.0, 0.0, 300.0};
+	auto const hash{scene::shape_blocks::SourceHash(vertices, userdata, origin)};
+	CHECK(hash == scene::shape_blocks::SourceHash(vertices, userdata, origin));
+
+	auto moved{vertices};
+	moved[1].position.y += 0.001;
+	CHECK(scene::shape_blocks::SourceHash(moved, userdata, origin) != hash);
+	auto turned{vertices};
+	turned[2].normal = glm::vec3{1.f, 0.f, 0.f};
+	CHECK(scene::shape_blocks::SourceHash(turned, userdata, origin) != hash);
+	auto mapped{vertices};
+	mapped[0].texture.t = 0.75f;
+	CHECK(scene::shape_blocks::SourceHash(mapped, userdata, origin) != hash);
+	auto data{userdata};
+	data[2].data.w = 5.f;
+	CHECK(scene::shape_blocks::SourceHash(vertices, data, origin) != hash);
+	CHECK(scene::shape_blocks::SourceHash(vertices, {}, origin) != hash);
+	CHECK(scene::shape_blocks::SourceHash(vertices, userdata, origin + glm::dvec3{0.0, 0.0, 1.0}) != hash);
 }
 
 TEST_CASE("shape blocks: a section is kept under the tile of its row and column, none outside the level") {

@@ -1247,7 +1247,8 @@ shape_material( shape_node const &Shape ) {
     return ( material != null_handle ? GfxRenderer->Material( material )->GetName() : std::string {} );
 }
 
-// whether the block was made of the shapes loaded: the same count, and each of the same size, material and kind
+// whether the block was made of the shapes loaded: the same count, and each of the same size, material, kind and source (its vertices,
+// their user data and its origin)
 bool
 block_matches( shape_blocks::SectionBlock const &Block, std::vector<shape_node *> const &Shapes, shape_blocks::Reader const &Reader ) {
 
@@ -1257,7 +1258,8 @@ block_matches( shape_blocks::SectionBlock const &Block, std::vector<shape_node *
         auto const &data { Shapes[ index ]->data() };
         if( ( record.sourceVertices != data.vertices.size() ) || ( record.translucent != data.translucent )
          || ( ( record.vertexCount > 0 ) && ( record.userdata == data.userdata.empty() ) )
-         || ( Reader.Name( record.material ) != shape_material( *Shapes[ index ] ) ) ) {
+         || ( Reader.Name( record.material ) != shape_material( *Shapes[ index ] ) )
+         || ( record.source != shape_blocks::SourceHash( data.vertices, data.userdata, data.origin ) ) ) {
             return false;
         }
     }
@@ -1512,9 +1514,22 @@ basic_section::ReadDeferredGeometry( basic_section &Apart ) const {
     auto const holdsshapes {
         ( false == m_shapes.empty() )
      || std::ranges::any_of( m_cells, []( basic_cell const &Cell ) { return ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ); } ) };
-    if( m_regionblocks.empty() || ( false == m_terrain.empty() ) || holdsshapes ) { return false; }
+    if( ( m_regionblocks.empty() && m_terrain.empty() ) || holdsshapes ) { return false; }
+    // the binary terrain places its shapes by the middle of the section and of its cells, as they are when it's loaded: after the
+    // blocks of the region file, which bring their own
+    Apart.m_area = m_area;
+    for( std::size_t index = 0; index < m_cells.size(); ++index ) {
+        Apart.m_cells[ index ].center( m_cells[ index ].m_area.center );
+    }
     // a damaged block is left to the load of the section, which tells of it
-    return std::ranges::all_of( m_regionblocks, [ &Apart ]( region_block const &Block ) { return read_region_block( Block, Apart ).empty(); } );
+    if( false == std::ranges::all_of( m_regionblocks, [ &Apart ]( region_block const &Block ) { return read_region_block( Block, Apart ).empty(); } ) ) {
+        return false;
+    }
+    // a damaged terrain block is told here and again at the load; the shapes it leaves out make the block of the section not match
+    for( auto const &block : m_terrain ) {
+        terrain_file::load( Apart, block );
+    }
+    return true;
 }
 
 void
@@ -1974,6 +1989,7 @@ make_shape_block( std::vector<shape_node *> const &Shapes, material_names &Names
         record.material = Names.of( shape_material( *shape ) );
         record.sourceVertices = static_cast<std::uint32_t>( shape->data().vertices.size() );
         record.translucent = shape->data().translucent;
+        record.source = shape_blocks::SourceHash( shape->data().vertices, shape->data().userdata, shape->data().origin );
         gfx::CompactMesh mesh;
         if( false == shape->MakeCompactMesh( mesh ) ) {
             // made as it always was, when its section's geometry is made
@@ -1985,9 +2001,9 @@ make_shape_block( std::vector<shape_node *> const &Shapes, material_names &Names
     return block;
 }
 
-// the cache of the shapes made of the shapes of all the sections. those whose geometry waits in the region file alone are read apart
-// and go on waiting, so their vertices aren't kept for the rest of the session; the others have their geometry waiting in the region
-// and terrain files loaded for it. returns: whether it was written
+// the cache of the shapes made of the shapes of all the sections. those whose geometry waits in the region and the terrain files are
+// read apart and go on waiting, so their vertices aren't kept for the rest of the session; the others (which hold shapes of their
+// own already) have their waiting geometry loaded for it. returns: whether it was written
 bool
 write_shape_blocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
 

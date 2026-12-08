@@ -108,7 +108,7 @@ namespace gl
         // the program drawing the compact vertex layout of the EU07M models (gfx::opengl46_vaogeometrybank) in place of this one:
         // this one when its vertex shader reads only what that layout gives, otherwise its variant with COMPACT_VERTEX defined for
         // the vertex shader, made the first time it's asked for. nullptr with the Reason when the variant can't be made or reads
-        // what the layout doesn't give (shaders older than the layout). the variant belongs to this program
+        // what the layout doesn't give (a vertex shader without a COMPACT_VERTEX path). the variant belongs to this program
         program *compact_layout(std::string &Reason);
         // the program this one is the compact variant of (compact_layout()), nullptr for one which isn't
         program *full_layout() const

@@ -560,10 +560,10 @@ public:
     // it reads the ground of the section, so what it does doesn't depend on what was drawn
     void
         load_region_blocks();
-    // reads the geometry of the section waiting in the region file into Apart, an empty section, and leaves the section waiting for
-    // it: for a section which holds no shapes yet and has no binary terrain waiting, so that the shapes of Apart (ShapesInOrder())
-    // are the ones load_region_blocks() would give it, in the same order. returns: false, Apart not to be used, when the section
-    // isn't such or a block can't be read whole
+    // reads the geometry of the section waiting in the region file and in binary terrain files into Apart, an empty section, and
+    // leaves the section waiting for it: for a section which holds no shapes yet, so that the shapes of Apart (ShapesInOrder()) are
+    // the ones load_region_blocks() and load_terrain() would give it, in the same order. returns: false, Apart not to be used, when
+    // the section isn't such or a block of the region file can't be read whole
     bool
         ReadDeferredGeometry( basic_section &Apart ) const;
     // adds a section of the region file to be loaded when the section comes into use, its bounding area taken over at once

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/shader.h"
 
 #include <algorithm>
+#include <atomic>
 #include <format>
 #include <map>
 
@@ -88,9 +89,10 @@ void give_part( std::map<std::size_t, std::size_t> &Free, std::size_t const Offs
     }
 }
 
-// set when a program couldn't be had in its variant for the compact layout (opengl46_vaogeometrybank::CompactUsable())
-bool &compactFailed() {
-    static bool failed { false };
+// set when a program couldn't be had in its variant for the compact layout (opengl46_vaogeometrybank::CompactUsable()): on the render
+// thread, read by the workers of the geometry streamer too
+std::atomic<bool> &compactFailed() {
+    static std::atomic<bool> failed { false };
     return failed;
 }
 
@@ -394,7 +396,7 @@ void opengl46_vaogeometrybank::setup_userdata(size_t offset) {
 bool
 opengl46_vaogeometrybank::CompactUsable() {
 
-    return false == compactFailed();
+    return false == compactFailed().load();
 }
 
 void
@@ -414,8 +416,7 @@ opengl46_vaogeometrybank::bind_layout_program() {
         return;
     }
     // without the variant the bank would be left out for good: the banks of the compact layout go back to basic_vertex, this one now
-    if( false == compactFailed() ) {
-        compactFailed() = true;
+    if( false == compactFailed().exchange( true ) ) {
         ErrorLog( std::format( "the compact vertex variant of a program {}; EU07M models and the shapes of the scenery are drawn from basic_vertex from now on", reason ) );
     }
     delete_buffer();

@@ -10,9 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "scene/shapeblocks.h"
 
+#include "model/vertex.h"
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cctype>
 #include <cmath>
@@ -35,8 +37,8 @@ static_assert( sizeof( gfx::basic_index ) == 4 );
 constexpr int sectionTileLevel { 14 };
 constexpr std::uint32_t translucentFlag { 1 };
 constexpr std::uint32_t userdataFlag { 2 };
-// the fields of a shape in the table, uint32 each
-constexpr std::size_t recordWords { 7 };
+// the fields of a shape in the table, uint32 each (the hash of its source two)
+constexpr std::size_t recordWords { 9 };
 
 void appendWord( std::vector<std::byte> &Data, std::uint32_t const Value ) {
     for( int shift = 0; shift < 32; shift += 8 ) {
@@ -50,6 +52,14 @@ std::uint32_t readWord( std::vector<std::byte> const &Data, std::size_t const Of
         value |= static_cast<std::uint32_t>( Data[ Offset + index ] ) << ( 8 * index );
     }
     return value;
+}
+
+// the bytes of the value into the hash
+template <typename Value_>
+std::uint64_t hashValue( std::uint64_t const Hash, Value_ const &Value ) {
+    std::array<char, sizeof( Value_ )> bytes {};
+    std::memcpy( bytes.data(), &Value, bytes.size() );
+    return world_logic_cache::fnv1a( std::string_view { bytes.data(), bytes.size() }, Hash );
 }
 
 template <typename Element_>
@@ -85,10 +95,11 @@ bool readShapes( world_cache::chunk const &Chunk, std::vector<ShapeRecord> &Shap
         auto const flags { readWord( data, offset + 8 ) };
         shape.translucent = ( flags & translucentFlag ) != 0;
         shape.userdata = ( flags & userdataFlag ) != 0;
-        shape.firstVertex = readWord( data, offset + 12 );
-        shape.vertexCount = readWord( data, offset + 16 );
-        shape.firstIndex = readWord( data, offset + 20 );
-        shape.indexCount = readWord( data, offset + 24 );
+        shape.source = readWord( data, offset + 12 ) | ( std::uint64_t { readWord( data, offset + 16 ) } << 32 );
+        shape.firstVertex = readWord( data, offset + 20 );
+        shape.vertexCount = readWord( data, offset + 24 );
+        shape.firstIndex = readWord( data, offset + 28 );
+        shape.indexCount = readWord( data, offset + 32 );
         offset += recordWords * 4;
     }
     return true;
@@ -281,6 +292,20 @@ gfx::CompactMesh SectionBlock::Mesh( std::size_t const Shape ) const {
     return mesh;
 }
 
+std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userdata_array const &Userdata, glm::dvec3 const &Origin ) {
+
+    auto hash { hashValue( world_logic_cache::fnv1a( {} ), Origin ) };
+    for( auto const &vertex : Vertices ) {
+        hash = hashValue( hash, vertex.position );
+        hash = hashValue( hash, vertex.normal );
+        hash = hashValue( hash, vertex.texture );
+    }
+    for( auto const &data : Userdata ) {
+        hash = hashValue( hash, data.data );
+    }
+    return hash;
+}
+
 std::vector<world_cache::chunk> Encode( SectionBlock const &Block ) {
 
     world_cache::chunk table { shapesTag, 0, {} };
@@ -290,6 +315,8 @@ std::vector<world_cache::chunk> Encode( SectionBlock const &Block ) {
         appendWord( table.data, shape.material );
         appendWord( table.data, shape.sourceVertices );
         appendWord( table.data, ( shape.translucent ? translucentFlag : 0 ) | ( shape.userdata ? userdataFlag : 0 ) );
+        appendWord( table.data, static_cast<std::uint32_t>( shape.source & 0xFFFF'FFFFu ) );
+        appendWord( table.data, static_cast<std::uint32_t>( shape.source >> 32 ) );
         appendWord( table.data, shape.firstVertex );
         appendWord( table.data, shape.vertexCount );
         appendWord( table.data, shape.firstIndex );
@@ -377,8 +404,8 @@ std::optional<world_geometry::tile_id> SectionTile( int const Face, int const Ro
 
 std::uint64_t EngineHash( std::uint64_t const Build ) {
 
-    // the layout of the blocks: the chunks above and the welding of rendering/compactmesh.cpp
-    return world_logic_cache::fnv1a( "shape blocks 1", Build );
+    // the layout of the blocks: the chunks above, the hash of the sources of the shapes and the welding of rendering/compactmesh.cpp
+    return world_logic_cache::fnv1a( "shape blocks 2", Build );
 }
 
 std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile ) {
