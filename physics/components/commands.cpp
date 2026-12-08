@@ -337,7 +337,9 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 	}
 	else if (Command == VehicleCommand::cabSignal) /*SHP,Indusi*/
 	{ // Ra: to powinno działać tylko w członie obsadzonym
-		SecuritySystem.set_cabsignal();
+		// an SHP event of the scenery acts while SHP does: not under the ETCS of the vehicle, but as its national system
+		if (atp.ShpActive())
+			SecuritySystem.set_cabsignal();
 		OK = true; // true, gdy można usunąć komendę
 	}
 	/*naladunek/rozladunek*/
