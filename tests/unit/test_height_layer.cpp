@@ -56,6 +56,21 @@ float node(Tile const &Tile, int const Ix, int const Iz) {
 	return Tile.heights[static_cast<std::size_t>(Iz) * Tile.samples + Ix];
 }
 
+// a tile of level 13 of 4 m at the corner (multiples of 1024 m from the origin), flat at the height, every node of the entry 0 of a
+// palette of the materials 7, 8 and 9
+Tile flat(double const X, double const Z, float const Height) {
+	Tile made;
+	made.tile = finest(X, Z);
+	made.samples = 257;
+	made.spacing = 4.f;
+	made.heights.assign(257 * 257, Height);
+	made.palette = {7, 8, 9};
+	made.colour.assign(made.heights.size(), 0);
+	made.yMin = Height;
+	made.yMax = Height;
+	return made;
+}
+
 Tile roundTrip(Tile const &Original) {
 	Tile read;
 	read.tile = Original.tile;
@@ -275,6 +290,151 @@ TEST_CASE("the file holds the pyramid, a level of detail for each level, and is 
 	CHECK(read.spacing == 32.f);
 	CHECK(entry->y_min == read.yMin);
 	CHECK(entry->y_max == read.yMax);
+}
+
+TEST_CASE("a tile drawn far off is split into pieces at the lines of the sections that fall on its nodes") {
+	using scene::height_layer::Pieces;
+	// the corner lies at 512 km, on the line of a section of 1000 m; the next line, 1000 m on, is the node 250 of 256
+	auto const tile{flat(0.0, 0.0, 100.f)};
+	auto const pieces{Pieces(tile, 1000.0)};
+	REQUIRE(pieces.size() == 4);
+	CHECK(pieces[0].low == glm::ivec2{0, 0});
+	CHECK(pieces[0].high == glm::ivec2{250, 250});
+	CHECK(pieces[1].low == glm::ivec2{250, 0});
+	CHECK(pieces[1].high == glm::ivec2{256, 250});
+	CHECK(pieces[3].low == glm::ivec2{250, 250});
+	CHECK(pieces[3].high == glm::ivec2{256, 256});
+	auto const [low, high]{scene::height_layer::Bounds(tile, pieces[1])};
+	CHECK(low == glm::dvec2{origin + 1000.0, origin});
+	CHECK(high == glm::dvec2{origin + 1024.0, origin + 1000.0});
+	// a line falling between the nodes doesn't split the tile: 512 022 m is 5.5 nodes from the corner
+	CHECK(Pieces(tile, 1002.0).size() == 1);
+	// without the sections, the whole tile
+	auto const whole{Pieces(tile, 0.0)};
+	REQUIRE(whole.size() == 1);
+	CHECK(whole[0].high == glm::ivec2{256, 256});
+}
+
+TEST_CASE("the mesh of a piece: its grid, a skirt along each edge, the cells at a hole left out with the skirts along them") {
+	using scene::height_layer::BuildMesh;
+	auto tile{flat(0.0, 0.0, 100.f)};
+	scene::height_layer::Piece const piece{{0, 0}, {16, 8}};
+	glm::dvec3 const centre{origin + 512.0, 50.0, origin + 512.0};
+	scene::height_layer::Mesh mesh;
+	BuildMesh(tile, 2, piece, 1.5f, centre, {origin - 1000.0, origin - 1000.0}, mesh);
+	// 8 x 4 cells of 8 m: 9 x 5 nodes, the skirts of 9, 9, 5 and 5 nodes
+	REQUIRE(mesh.vertices.size() == 45 + 28);
+	CHECK(mesh.indices.size() == (8 * 4 + 2 * 8 + 2 * 4) * 6);
+	auto const &corner{mesh.vertices[0]};
+	CHECK(corner.position == glm::vec3{-512.f, 50.f, -512.f});
+	CHECK(corner.normal == glm::vec3{0.f, 1.f, 0.f});
+	// metres from the base along x and -z
+	CHECK(corner.texture == glm::vec2{1000.f, -1000.f});
+	auto const &last{mesh.vertices[44]};
+	CHECK(last.position == glm::vec3{-512.f + 64.f, 50.f, -512.f + 32.f});
+	CHECK(last.texture == glm::vec2{1064.f, -1032.f});
+	// the first vertex of the skirt of the lowest z hangs under the corner
+	CHECK(mesh.vertices[45].position == glm::vec3{-512.f, 48.5f, -512.f});
+	CHECK(mesh.low == glm::dvec3{origin, 98.5, origin});
+	CHECK(mesh.high == glm::dvec3{origin + 64.0, 100.0, origin + 32.0});
+	for (auto const index : mesh.indices)
+		CHECK(index < mesh.vertices.size());
+
+	// a hole at the node (4, 0) of the tile, the third node drawn along the lowest z: the two cells at it go, and the two pieces of the
+	// skirt along them
+	tile.holes.assign(tile.heights.size(), 0);
+	tile.holes[4] = scene::height_layer::hole;
+	BuildMesh(tile, 2, piece, 1.5f, centre, {origin, origin}, mesh);
+	CHECK(mesh.vertices.size() == 45 + 28);
+	CHECK(mesh.indices.size() == (8 * 4 - 2 + 2 * 8 - 2 + 2 * 4) * 6);
+	// a piece starting between the nodes of the stride: drawn from its corner, the last nodes at its edge
+	tile.holes.clear();
+	BuildMesh(tile, 4, {{250, 0}, {256, 8}}, 1.5f, centre, {origin, origin}, mesh);
+	REQUIRE(mesh.vertices.size() == 9 + 12);
+	CHECK(mesh.vertices[0].position.x == -512.f + 1000.f);
+	CHECK(mesh.vertices[1].position.x == -512.f + 1016.f);
+	CHECK(mesh.vertices[2].position.x == -512.f + 1024.f);
+	CHECK(mesh.vertices[8].position.z == -512.f + 32.f);
+	CHECK(mesh.indices.size() == (2 * 2 + 4 * 2) * 6);
+	// a piece wholly of holes has no triangles
+	tile.holes.assign(tile.heights.size(), scene::height_layer::hole);
+	BuildMesh(tile, 2, piece, 1.5f, centre, {origin, origin}, mesh);
+	CHECK(mesh.indices.empty());
+}
+
+TEST_CASE("the normals of the mesh follow the slope, over the stride drawn and one-sided at the edges of the tile") {
+	auto tile{flat(0.0, 0.0, 0.f)};
+	// a slope rising 1 m in 8 m along x
+	for (int iz = 0; iz < 257; ++iz)
+		for (int ix = 0; ix < 257; ++ix)
+			tile.heights[static_cast<std::size_t>(iz) * 257 + ix] = static_cast<float>(ix * 0.5);
+	scene::height_layer::Mesh mesh;
+	scene::height_layer::BuildMesh(tile, 2, {{0, 0}, {256, 256}}, 1.f, {origin, 0.0, origin}, {origin, origin}, mesh);
+	auto const expected{glm::normalize(glm::vec3{-0.125f, 1.f, 0.f})};
+	for (auto const vertex : {std::size_t{0}, std::size_t{64}, std::size_t{128}}) {
+		CHECK(mesh.vertices[vertex].normal.x == doctest::Approx(expected.x));
+		CHECK(mesh.vertices[vertex].normal.y == doctest::Approx(expected.y));
+		CHECK(mesh.vertices[vertex].normal.z == doctest::Approx(0.0));
+	}
+}
+
+TEST_CASE("the skirts hang half a metre and twice as far as an edge leaves the line of a coarser grid") {
+	using scene::height_layer::SkirtDepth;
+	auto tile{flat(0.0, 0.0, 100.f)};
+	scene::height_layer::Piece const whole{{0, 0}, {256, 256}};
+	// 0.5 m and a twentieth of the spacing drawn
+	CHECK(SkirtDepth(tile, 1, whole) == doctest::Approx(0.5 + 0.05 * 4.0));
+	CHECK(SkirtDepth(tile, 2, whole) == doctest::Approx(0.5 + 0.05 * 8.0));
+	// a node of the edge of the highest x 0.3 m up, between the nodes of the grid four times as coarse
+	tile.heights[static_cast<std::size_t>(2) * 257 + 256] = 100.3f;
+	CHECK(SkirtDepth(tile, 1, whole) == doctest::Approx(0.5 + 2.0 * 0.3 + 0.2).epsilon(1e-5));
+	// not on the edges of a piece within the tile
+	CHECK(SkirtDepth(tile, 1, {{0, 0}, {128, 128}}) == doctest::Approx(0.5 + 0.2));
+	// a hole there leaves it out
+	tile.holes.assign(tile.heights.size(), 0);
+	tile.holes[static_cast<std::size_t>(2) * 257 + 256] = scene::height_layer::hole;
+	CHECK(SkirtDepth(tile, 1, whole) == doctest::Approx(0.5 + 0.2));
+}
+
+TEST_CASE("the stride drawn grows with the distance, up to two cells along a side") {
+	using scene::height_layer::DrawStride;
+	CHECK(DrawStride(256, 4.0, 100.0, 120.0) == 1);
+	// 120 m of distance a metre of the spacing: 8 m from 960 m, 16 m from 1920 m
+	CHECK(DrawStride(256, 4.0, 959.0, 120.0) == 1);
+	CHECK(DrawStride(256, 4.0, 960.0, 120.0) == 2);
+	CHECK(DrawStride(256, 4.0, 1920.0, 120.0) == 4);
+	CHECK(DrawStride(256, 4.0, 1e7, 120.0) == 128);
+}
+
+TEST_CASE("the paint of a tile: the entries of the most nodes first, those that can't be drawn left out, a weight of 255 at each node") {
+	using scene::height_layer::PaintOf;
+	auto tile{flat(0.0, 0.0, 100.f)};
+	// drawn with every 128th node: 3 x 3 nodes; the entry 2 at two of them, 1 at one
+	auto const at = [](int const Ix, int const Iz) { return static_cast<std::size_t>(Iz) * 257 + Ix; };
+	tile.colour[at(128, 0)] = 2;
+	tile.colour[at(256, 0)] = 2;
+	tile.colour[at(0, 128)] = 1;
+	tile.colour[at(1, 1)] = 1; // not drawn
+	auto paint{PaintOf(tile, 128, {true, true, true}, 8)};
+	CHECK(paint.samples == 2);
+	REQUIRE(paint.entries == std::vector<std::uint8_t>{0, 2, 1});
+	REQUIRE(paint.weights.size() == 3 * 9);
+	// the plane of the entry 2, the second, at the nodes (1, 0) and (2, 0)
+	CHECK(paint.weights[9 + 1] == 255);
+	CHECK(paint.weights[9 + 2] == 255);
+	CHECK(paint.weights[1] == 0);
+	CHECK(paint.weights[2 * 9 + 3] == 255);
+	CHECK(paint.weights[0] == 255);
+	// one entry at most, the entry 0 can't be drawn: 2, of the most nodes left, and no weights
+	paint = PaintOf(tile, 128, {false, true, true}, 1);
+	REQUIRE(paint.entries == std::vector<std::uint8_t>{2});
+	CHECK(paint.weights.empty());
+	// two at most: the node (0, 1) of the entry 1 takes the first
+	paint = PaintOf(tile, 128, {true, true, true}, 2);
+	REQUIRE(paint.entries == std::vector<std::uint8_t>{0, 2});
+	CHECK(paint.weights[3] == 255);
+	// none can be drawn
+	CHECK(PaintOf(tile, 128, {false, false, false}, 8).entries.empty());
 }
 
 } // TEST_SUITE

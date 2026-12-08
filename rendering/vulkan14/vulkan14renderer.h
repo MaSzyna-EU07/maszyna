@@ -236,6 +236,10 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// for long are dropped, now and then
 	void settle_glares();
 	void walk_editor_cursor() override;
+	bool walk_main_view() const override
+	{
+		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main;
+	}
 	gfx::geometrybank_manager &walk_geometry() override;
 	bool walk_indirect_source(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source) override;
 	// the walks of the groups of a culling split among the helpers (vulkan14walkers.cpp, the stage M3, gfx.vulkan.parallelmodels)

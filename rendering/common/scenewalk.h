@@ -141,6 +141,9 @@ class scene_walk
 	void Render(section_sequence::iterator First, section_sequence::iterator Last);
 	void Render(cell_sequence::iterator First, cell_sequence::iterator Last);
 	void Render(scene::shape_node const &Shape, bool const Ignorerange);
+	// the far terrain (gfx.terrain.far, scene/farterrain.h) beyond the grid of the sections drawn within Range, seen by the side planes of
+	// the view, not cut off by its far plane
+	void Render_Far_Terrain(float const Range);
 	void Render(TAnimModel *Instance);
 	// batched render path for many TAnimModel instances that share the same TModel3d.
 	// Caller guarantees every instance was instanceable when bucketed (no per-instance lights,
@@ -291,6 +294,11 @@ class scene_walk
 	virtual void walk_region_begin() {}
 	// the opaque ground of the colour pass is drawn, the editor takes the position of the cursor from the depth
 	virtual void walk_editor_cursor() {}
+	// the pass is the colour pass of the main view, the only one the far terrain is drawn in (Render_Far_Terrain())
+	virtual bool walk_main_view() const
+	{
+		return false;
+	}
 	// a bucket of instances of a cell: false when the gpu culling took the instances (the walk leaves them out); Area is the cell's
 	bool walk_bucket(scene::basic_cell::instance_bucket_key const &Key, scene::basic_cell::instance_bucket const &Bucket, bool const Bucketrange, scene::bounding_area const &Area);
 	// a bucket left out of the pass as wholly out of sight
@@ -377,6 +385,7 @@ class scene_walk
 	renderpass_config m_renderpass; // parameters for current render pass
 	section_sequence m_sectionqueue; // list of sections in current render pass
 	cell_sequence m_cellqueue;
+	std::vector<scene::shape_node const *> m_farterrain; // the pieces of the far terrain drawn in the pass
 	// frame-level accumulation of per-cell opaque instance buckets. Each visited
 	// cell's buckets are merged here keyed by (TModel3d*, skins), so that
 	// Render_Instanced() runs once per unique model across the whole pass instead

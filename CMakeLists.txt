@@ -294,6 +294,7 @@ set(SOURCES
 "input/messaging.cpp"
 "scene/scene.cpp"
 "scene/scenenode.cpp"
+"scene/farterrain.cpp"
 "simulation/simulation.cpp"
 "simulation/scenerystations.cpp"
 "simulation/blackboxrecorder.cpp"

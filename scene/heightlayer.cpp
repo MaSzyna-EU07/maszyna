@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <optional>
 #include <ostream>
@@ -629,6 +630,276 @@ std::string FileName( std::string const &Sceneryfolder, std::string const &Scena
     auto name { shape_blocks::FileName( Sceneryfolder, Scenariofile ) };
     name.resize( name.size() - std::string_view { ".shapes.eu07" }.size() );
     return name + ".heights.eu07";
+}
+
+double Side( int const Level ) {
+    return side( Level );
+}
+
+glm::dvec2 Corner( world_geometry::tile_id const Tile ) {
+    return corner( Tile );
+}
+
+namespace {
+
+// the nodes of a side of the tile drawn with every Stride-th node: 0, Stride, 2 Stride ... and the last one
+int drawnSegments( int const Cells, int const Stride ) {
+    return ( Cells + Stride - 1 ) / Stride;
+}
+
+// the indices of the nodes along a side where the lines at multiples of Section metres fall on nodes, the ends included
+std::vector<int> splits( double const Corner, double const Spacing, int const Cells, double const Section ) {
+    std::vector<int> nodes { 0 };
+    if( Section > 0.0 ) {
+        for( auto node = 1; node < Cells; ++node ) {
+            auto const lines { ( Corner + node * Spacing ) / Section };
+            if( std::abs( lines - std::round( lines ) ) * Section < 1e-3 ) {
+                nodes.push_back( node );
+            }
+        }
+    }
+    nodes.push_back( Cells );
+    return nodes;
+}
+
+// the grid of a piece being made: its nodes drawn, the heights, normals and texture coordinates of its vertices
+class PieceGrid {
+public:
+    PieceGrid( Tile const &Tile, int const Stride, Piece const &Piece ) :
+        tile { Tile }, stride { Stride }, piece { Piece }, low { Tile.Corner() },
+        columns { drawnSegments( Piece.high.x - Piece.low.x, Stride ) }, rows { drawnSegments( Piece.high.y - Piece.low.y, Stride ) } {}
+
+    int Columns() const { return columns; }
+    int Rows() const { return rows; }
+    // the node of the tile of a node of the piece drawn
+    int NodeX( int const I ) const { return std::min( piece.low.x + I * stride, piece.high.x ); }
+    int NodeZ( int const J ) const { return std::min( piece.low.y + J * stride, piece.high.y ); }
+    bool Hole( int const I, int const J ) const { return tile.Hole( index( NodeX( I ), NodeZ( J ) ) ); }
+
+    void Vertex( int const I, int const J, float const Drop, glm::dvec3 const &Origin, glm::dvec2 const &TextureBase, Mesh &Out ) const {
+        auto const ix { NodeX( I ) };
+        auto const iz { NodeZ( J ) };
+        glm::dvec3 const world { low.x + ix * tile.spacing, tile.heights[ index( ix, iz ) ], low.y + iz * tile.spacing };
+        Out.low = glm::min( Out.low, world - glm::dvec3 { 0.0, Drop, 0.0 } );
+        Out.high = glm::max( Out.high, world );
+        gfx::basic_vertex vertex;
+        vertex.position = glm::vec3( world - Origin );
+        vertex.position.y -= Drop;
+        vertex.normal = normal( ix, iz );
+        // as heightmap::build_mesh() has them: v along -z, the way the tangent space expects it
+        vertex.texture = glm::vec2( static_cast<float>( world.x - TextureBase.x ), static_cast<float>( TextureBase.y - world.z ) );
+        auto const tangent { glm::vec3( 1.f, 0.f, 0.f ) - vertex.normal * vertex.normal.x };
+        vertex.tangent = glm::vec4( glm::length( tangent ) > 1e-6f ? glm::normalize( tangent ) : glm::vec3( 1.f, 0.f, 0.f ), 1.f );
+        Out.vertices.push_back( vertex );
+    }
+
+private:
+    std::size_t index( int const Ix, int const Iz ) const {
+        return static_cast<std::size_t>( Iz ) * tile.samples + Ix; }
+    // the height of a node, or of the node at the centre where the node is a hole or past the edge of the tile
+    double height( int const Ix, int const Iz, int const Centre ) const {
+        auto const cells { tile.samples - 1 };
+        if( ( Ix < 0 ) || ( Iz < 0 ) || ( Ix > cells ) || ( Iz > cells ) || tile.Hole( index( Ix, Iz ) ) ) {
+            return tile.heights[ static_cast<std::size_t>( Centre ) ];
+        }
+        return tile.heights[ index( Ix, Iz ) ];
+    }
+    // from the differences over the stride, so the coarse grid is lit as it's drawn; one-sided at the edges of the tile
+    glm::vec3 normal( int const Ix, int const Iz ) const {
+        auto const cells { tile.samples - 1 };
+        auto const centre { static_cast<int>( index( Ix, Iz ) ) };
+        auto const slope = [ this, cells ]( int const Low, int const High, auto const &Node ) {
+            auto const first { std::max( Low, 0 ) };
+            auto const last { std::min( High, cells ) };
+            return ( last > first ? ( Node( last ) - Node( first ) ) / ( ( last - first ) * static_cast<double>( tile.spacing ) ) : 0.0 );
+        };
+        auto const dx { slope( Ix - stride, Ix + stride, [ this, Iz, centre ]( int const X ) { return height( X, Iz, centre ); } ) };
+        auto const dz { slope( Iz - stride, Iz + stride, [ this, Ix, centre ]( int const Z ) { return height( Ix, Z, centre ); } ) };
+        return glm::normalize( glm::vec3( static_cast<float>( -dx ), 1.f, static_cast<float>( -dz ) ) );
+    }
+
+    Tile const &tile;
+    int stride;
+    Piece piece;
+    glm::dvec2 low;
+    int columns;
+    int rows;
+};
+
+// the indices of the cells of the grid kept and of the skirts along them, as heightmap::build_indices() orders them: the grid, rows of
+// growing z, then the skirts of the edges of the lowest z, of the highest z, of the lowest x and of the highest x
+void pieceIndices( PieceGrid const &Grid, gfx::index_array &Out ) {
+    auto const columns { Grid.Columns() };
+    auto const rows { Grid.Rows() };
+    auto const row { static_cast<gfx::basic_index>( columns + 1 ) };
+    auto const at = [ row ]( int const I, int const J ) { return static_cast<gfx::basic_index>( J ) * row + static_cast<gfx::basic_index>( I ); };
+    auto const kept = [ &Grid ]( int const I, int const J ) {
+        return ( false == Grid.Hole( I, J ) ) && ( false == Grid.Hole( I + 1, J ) ) && ( false == Grid.Hole( I, J + 1 ) ) && ( false == Grid.Hole( I + 1, J + 1 ) ); };
+    Out.clear();
+    for( auto j = 0; j < rows; ++j ) {
+        for( auto i = 0; i < columns; ++i ) {
+            if( false == kept( i, j ) ) { continue; }
+            auto const v00 { at( i, j ) };
+            auto const v10 { at( i + 1, j ) };
+            auto const v01 { at( i, j + 1 ) };
+            auto const v11 { at( i + 1, j + 1 ) };
+            Out.insert( Out.end(), { v00, v01, v10, v11, v10, v01 } );
+        }
+    }
+    // a skirt along the cells kept: those of the south edge (the lowest z) and the east one face the way the edge is walked turns them,
+    // the north and west ones are turned around
+    auto const grid { at( 0, rows + 1 ) };
+    auto const skirt = [ &Out ]( gfx::basic_index const First, int const Count, auto const &Edge, auto const &Kept, bool const Flip ) {
+        for( auto k = 0; k < Count; ++k ) {
+            if( false == Kept( k ) ) { continue; }
+            auto const a { Edge( k ) };
+            auto const b { Edge( k + 1 ) };
+            auto const la { First + static_cast<gfx::basic_index>( k ) };
+            auto const lb { la + 1 };
+            if( Flip ) { Out.insert( Out.end(), { la, b, a, la, lb, b } ); }
+            else       { Out.insert( Out.end(), { a, b, la, b, lb, la } ); }
+        }
+    };
+    auto const southFirst { grid };
+    auto const northFirst { southFirst + row };
+    auto const westFirst { northFirst + row };
+    auto const eastFirst { westFirst + static_cast<gfx::basic_index>( rows + 1 ) };
+    skirt( southFirst, columns, [ &at ]( int const K ) { return at( K, 0 ); }, [ &kept ]( int const K ) { return kept( K, 0 ); }, false );
+    skirt( northFirst, columns, [ &at, rows ]( int const K ) { return at( K, rows ); }, [ &kept, rows ]( int const K ) { return kept( K, rows - 1 ); }, true );
+    skirt( westFirst, rows, [ &at ]( int const K ) { return at( 0, K ); }, [ &kept ]( int const K ) { return kept( 0, K ); }, true );
+    skirt( eastFirst, rows, [ &at, columns ]( int const K ) { return at( columns, K ); }, [ &kept, columns ]( int const K ) { return kept( columns - 1, K ); }, false );
+}
+
+} // namespace
+
+std::vector<Piece> Pieces( Tile const &Tile, double const Section ) {
+
+    std::vector<Piece> pieces;
+    if( Tile.samples < 2 ) { return pieces; }
+    auto const cells { Tile.samples - 1 };
+    auto const low { Tile.Corner() };
+    auto const xs { splits( low.x, Tile.spacing, cells, Section ) };
+    auto const zs { splits( low.y, Tile.spacing, cells, Section ) };
+    for( std::size_t j = 0; j + 1 < zs.size(); ++j ) {
+        for( std::size_t i = 0; i + 1 < xs.size(); ++i ) {
+            pieces.push_back( { { xs[ i ], zs[ j ] }, { xs[ i + 1 ], zs[ j + 1 ] } } );
+        }
+    }
+    return pieces;
+}
+
+std::pair<glm::dvec2, glm::dvec2> Bounds( Tile const &Tile, Piece const &Piece ) {
+
+    auto const low { Tile.Corner() };
+    return { low + glm::dvec2 { Piece.low } * static_cast<double>( Tile.spacing ), low + glm::dvec2 { Piece.high } * static_cast<double>( Tile.spacing ) };
+}
+
+int DrawStride( int const Cells, double const Spacing, double const Distance, double const Detail ) {
+
+    auto const edge { Distance / Detail };
+    auto const limit { heightmap::max_stride( Cells ) };
+    auto stride { 1 };
+    while( ( stride * 2 <= limit ) && ( stride * 2 * Spacing <= edge ) ) {
+        stride *= 2;
+    }
+    return stride;
+}
+
+float SkirtDepth( Tile const &Tile, int const Stride, Piece const &Piece ) {
+
+    auto const node = [ &Tile ]( int const Ix, int const Iz ) { return static_cast<std::size_t>( Iz ) * Tile.samples + Ix; };
+    auto deviation { 0.0 };
+    // the deviation of the nodes of an edge, from its first to its last, from the line between the nodes of the coarse grid around
+    // them, holes left out
+    auto const edge = [ &Tile, coarse = Stride * 4, &deviation ]( int const First, int const Last, auto const &Node ) {
+        for( auto start = First; start < Last; start += coarse ) {
+            auto const end { std::min( start + coarse, Last ) };
+            if( Tile.Hole( Node( start ) ) || Tile.Hole( Node( end ) ) ) { continue; }
+            double const a { Tile.heights[ Node( start ) ] };
+            double const b { Tile.heights[ Node( end ) ] };
+            for( auto k = start + 1; k < end; ++k ) {
+                if( Tile.Hole( Node( k ) ) ) { continue; }
+                deviation = std::max( deviation, std::abs( Tile.heights[ Node( k ) ] - ( a + ( b - a ) * ( k - start ) / double( end - start ) ) ) );
+            }
+        }
+    };
+    auto const [ low, high ] { Piece };
+    edge( low.x, high.x, [ &node, z = low.y ]( int const K ) { return node( K, z ); } );
+    edge( low.x, high.x, [ &node, z = high.y ]( int const K ) { return node( K, z ); } );
+    edge( low.y, high.y, [ &node, x = low.x ]( int const K ) { return node( x, K ); } );
+    edge( low.y, high.y, [ &node, x = high.x ]( int const K ) { return node( x, K ); } );
+    return static_cast<float>( 0.5 + 2.0 * deviation + 0.05 * Stride * Tile.spacing );
+}
+
+void BuildMesh( Tile const &Tile, int const Stride, Piece const &Piece, float const Depth, glm::dvec3 const &Origin, glm::dvec2 const &TextureBase, Mesh &Out ) {
+
+    PieceGrid const grid { Tile, Stride, Piece };
+    auto const columns { grid.Columns() };
+    auto const rows { grid.Rows() };
+    Out.vertices.clear();
+    Out.vertices.reserve( static_cast<std::size_t>( columns + 1 ) * ( rows + 1 ) + 2 * static_cast<std::size_t>( columns + rows + 2 ) );
+    Out.low = glm::dvec3 { std::numeric_limits<double>::max() };
+    Out.high = glm::dvec3 { -std::numeric_limits<double>::max() };
+    for( auto j = 0; j <= rows; ++j ) {
+        for( auto i = 0; i <= columns; ++i ) {
+            grid.Vertex( i, j, 0.f, Origin, TextureBase, Out );
+        }
+    }
+    for( auto const j : { 0, rows } ) {
+        for( auto i = 0; i <= columns; ++i ) {
+            grid.Vertex( i, j, Depth, Origin, TextureBase, Out );
+        }
+    }
+    for( auto const i : { 0, columns } ) {
+        for( auto j = 0; j <= rows; ++j ) {
+            grid.Vertex( i, j, Depth, Origin, TextureBase, Out );
+        }
+    }
+    pieceIndices( grid, Out.indices );
+}
+
+Paint PaintOf( Tile const &Tile, int const Stride, std::vector<bool> const &Usable, std::size_t const Limit ) {
+
+    Paint paint;
+    auto const cells { Tile.samples - 1 };
+    paint.samples = drawnSegments( cells, Stride );
+    auto const side { static_cast<std::size_t>( paint.samples ) + 1 };
+    auto const node = [ &Tile, Stride, cells ]( std::size_t const I, std::size_t const J ) {
+        return static_cast<std::size_t>( std::min( static_cast<int>( J ) * Stride, cells ) ) * Tile.samples + static_cast<std::size_t>( std::min( static_cast<int>( I ) * Stride, cells ) ); };
+    // the nodes drawn of each entry
+    std::vector<std::size_t> counts( Tile.palette.size(), 0 );
+    for( std::size_t j = 0; j < side; ++j ) {
+        for( std::size_t i = 0; i < side; ++i ) {
+            if( auto const index { node( i, j ) }; false == Tile.Hole( index ) ) {
+                ++counts[ Tile.colour[ index ] ];
+            }
+        }
+    }
+    std::vector<std::uint8_t> order;
+    for( std::size_t entry = 0; entry < counts.size(); ++entry ) {
+        if( ( counts[ entry ] > 0 ) && ( entry < Usable.size() ) && Usable[ entry ] ) {
+            order.push_back( static_cast<std::uint8_t>( entry ) );
+        }
+    }
+    std::ranges::stable_sort( order, [ &counts ]( std::uint8_t const Left, std::uint8_t const Right ) { return counts[ Left ] > counts[ Right ]; } );
+    if( order.size() > Limit ) { order.resize( Limit ); }
+    paint.entries = order;
+    if( paint.entries.size() < 2 ) { return paint; }
+    // the slot of each entry of the palette: its place among those taken, the first for the others
+    std::vector<std::size_t> slots( Tile.palette.size(), 0 );
+    for( std::size_t slot = 0; slot < paint.entries.size(); ++slot ) {
+        slots[ paint.entries[ slot ] ] = slot;
+    }
+    auto const plane { side * side };
+    paint.weights.assign( plane * paint.entries.size(), 0 );
+    for( std::size_t j = 0; j < side; ++j ) {
+        for( std::size_t i = 0; i < side; ++i ) {
+            auto const index { node( i, j ) };
+            auto const slot { Tile.Hole( index ) ? std::size_t { 0 } : slots[ Tile.colour[ index ] ] };
+            paint.weights[ slot * plane + j * side + i ] = 255;
+        }
+    }
+    return paint;
 }
 
 } // namespace scene::height_layer

@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace scene::height_layer {
@@ -111,5 +112,52 @@ std::uint64_t EngineHash( std::uint64_t Build );
 
 // the file of the scenario: scenery/<name>.heights.eu07, next to its cache of the shapes
 std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile );
+
+// the side of the tiles of a level, in metres
+double Side( int Level );
+// the corner of the tile of the lowest x and z, in the coordinates of the scenery
+glm::dvec2 Corner( world_geometry::tile_id Tile );
+
+// the layer drawn far off (gfx.terrain.far). a part of a tile drawn on its own: the nodes from low to high along x and z, both ends
+// included, as their indices in the tile
+struct Piece {
+    glm::ivec2 low { 0 };
+    glm::ivec2 high { 0 };
+};
+// the pieces of the tile: the tile split along the lines of x and of z at whole multiples of Section metres that fall on its nodes, so
+// that each piece lies in one section of the scenery. Section 0: the whole tile. a piece is drawn from its corner of the lowest x and z
+// with every Stride-th node and its last ones, whatever the stride
+std::vector<Piece> Pieces( Tile const &Tile, double Section );
+// the rectangle (x, z) the piece covers, in the coordinates of the scenery
+std::pair<glm::dvec2, glm::dvec2> Bounds( Tile const &Tile, Piece const &Piece );
+// the stride of the nodes of a tile of the cells along a side and the spacing, drawn at the distance: the spacing doubled while it stays
+// within Distance / Detail metres (as terrain_streamer draws the heightmap), down to two cells along a side (heightmap::max_stride())
+int DrawStride( int Cells, double Spacing, double Distance, double Detail );
+// the depth of the skirts of the piece of the tile drawn with every Stride-th node, as heightmap::build_mesh() makes it: 0.5 m, twice
+// the deviation of the edges of the piece from those of a grid four times as coarse (a neighbour drawn coarser, the triangles of a
+// section drawn), and a twentieth of the spacing drawn
+float SkirtDepth( Tile const &Tile, int Stride, Piece const &Piece );
+
+// the geometry of a piece
+struct Mesh {
+    gfx::vertex_array vertices;
+    gfx::index_array indices;
+    glm::dvec3 low { 0.0 }; // the bounds in the scenery, the skirts included
+    glm::dvec3 high { 0.0 };
+};
+// the grid of the piece of the tile with every Stride-th node: the positions relative to Origin, the texture coordinates in metres from
+// TextureBase (x, z) along x and -z, as the heightmap terrain has them, and a skirt of Depth hanging from each edge of the piece. a cell
+// with a hole at a corner is left out, with the skirts along it. no indices where the whole piece is holes
+void BuildMesh( Tile const &Tile, int Stride, Piece const &Piece, float Depth, glm::dvec3 const &Origin, glm::dvec2 const &TextureBase, Mesh &Out );
+
+// the materials of the tile drawn with every Stride-th node, as gfx_renderer::Terrain_Material() takes them
+struct Paint {
+    std::vector<std::uint8_t> entries; // of the palette, the one of the most nodes first
+    int samples { 0 }; // along a side, less one: the nodes drawn
+    std::vector<std::uint8_t> weights; // (samples + 1)² of each entry in turn, 255 where it's the node's; none with a single entry
+};
+// up to Limit entries of the palette, those Usable leaves out (by the index of the entry) not taken; the nodes of the others, and the
+// holes, take the first one. no entries when none is usable
+Paint PaintOf( Tile const &Tile, int Stride, std::vector<bool> const &Usable, std::size_t Limit );
 
 } // namespace scene::height_layer

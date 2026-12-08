@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
+#include "scene/farterrain.h"
 #include "scene/scenemodelentries.h"
 #include "rendering/particles.h"
 #include "world/Event.h"
@@ -434,6 +435,12 @@ heightmap_packs() {
     return packs;
 }
 
+// the height layer is made with the cache of the shapes: asked for (world.terrain.heights), or to be drawn (gfx.terrain.far)
+bool
+height_layer_wanted() {
+    return Global.world_terrain_heights || Global.gfx_terrain_far;
+}
+
 // the heightmap terrain of the scenery, its chunks read from their packs, for the height layer
 scene::height_layer::Heightmap
 height_layer_terrain() {
@@ -511,7 +518,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     settings.planet = Global.world_planet;
     settings.terrain = Terrainblocks;
     settings.switch_trackbeds = Global.CreateSwitchTrackbeds;
-    settings.terrain_heights = Global.world_terrain_heights;
+    settings.terrain_heights = height_layer_wanted();
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
     std::ranges::sort( overrides );
@@ -565,6 +572,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // drop any streamed editor terrain from a previously loaded scenery before the old region (and
     // its sections, which those chunks referenced) is destroyed below
     EditorTerrain.reset();
+    scene::FarTerrain.Close();
     scene::terrain_file::references().clear();
 
     // podwieszenia sieci trakcyjnej poprzedniej scenerii
@@ -599,7 +607,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
 	state->scratchpad.name = Scenariofile;
 	state->scratchpad.binary.terrain_blocks = terrainblocks;
-	state->scratchpad.binary.terrain_heights = terrainblocks && Global.world_terrain_heights;
+	state->scratchpad.binary.terrain_heights = terrainblocks && height_layer_wanted();
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {
 		state->scratchpad.binary.terrain = binaryterrain;
@@ -884,6 +892,11 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	if( true == state->scratchpad.binary.terrain_blocks ) {
 		// world.terrain: where the binary file of the scenery would be, before the roads and the sweeps make their shapes each load
 		attach_shape_cache( *state, shape_cache_engine( logic_cache_engine() ), scene::height_layer::EngineHash( logic_cache_engine() ) );
+		if( true == Global.gfx_terrain_far ) {
+			// the height layer made with the cache of the shapes, now or before, drawn beyond the sections
+			scene::FarTerrain.Open(
+				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
+		}
 	}
 
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the

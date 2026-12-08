@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
+#include "scene/farterrain.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "world/catenary_span.h"
@@ -402,6 +403,10 @@ void scene_walk::Render(scene::basic_region *Region)
 		std::sort( std::begin( m_cellqueue ), std::end( m_cellqueue ),
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
+		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walk_main_view())
+		{
+			Render_Far_Terrain(section_range);
+		}
 		break;
 	}
 	case rendermode::shadows:
@@ -907,6 +912,36 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 	// debug data
 	++m_renderpass.draw_stats.shapes;
 	++m_renderpass.draw_stats.drawcalls;
+}
+
+void scene_walk::Render_Far_Terrain(float const Range)
+{
+	// the rectangle of the sections queue_grid_sections() goes through, worked out as it does: the far terrain leaves out its pieces there
+	glm::dvec3 const camera{m_renderpass.pass_camera.position()};
+	glm::vec3 const position{camera};
+	auto const reach{static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE))};
+	auto const column{static_cast<int>(std::floor(position.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	auto const row{static_cast<int>(std::floor(position.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	glm::dvec2 const low{static_cast<double>(column - reach) * scene::EU07_SECTIONSIZE, static_cast<double>(row - reach) * scene::EU07_SECTIONSIZE};
+	glm::dvec2 const high{static_cast<double>(column + reach + 1) * scene::EU07_SECTIONSIZE, static_cast<double>(row + reach + 1) * scene::EU07_SECTIONSIZE};
+	// the side planes alone: the far plane of the view ends with the sections
+	auto const &planes{m_renderpass.pass_camera.frustum().planes()};
+	auto const visible = [&planes](glm::dvec3 const &Centre, double const Radius) {
+		return std::ranges::all_of(std::array{0, 1, 2, 3}, [&planes, &Centre, Radius](int const Side) {
+			auto const &plane{planes[Side]};
+			return plane[0] * Centre.x + plane[1] * Centre.y + plane[2] * Centre.z + plane[3] > -Radius;
+		});
+	};
+	m_farterrain.clear();
+	scene::FarTerrain.Collect(camera, low, high, visible, m_farterrain);
+	for (auto const *shape : m_farterrain)
+	{
+		::glPushMatrix();
+		auto const originoffset{shape->data().origin - camera};
+		::glTranslated(originoffset.x, originoffset.y, originoffset.z);
+		Render(*shape, true);
+		::glPopMatrix();
+	}
 }
 
 void scene_walk::Render(TAnimModel *Instance)

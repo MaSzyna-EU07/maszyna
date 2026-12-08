@@ -147,9 +147,12 @@ struct global_settings {
     // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
     bool world_terrain{ false };
     // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
-    // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain. nothing reads it yet. off by
-    // default: then it isn't made, and the caches stay as they are
+    // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
+    // by default: then it isn't made, and the caches stay as they are
     bool world_terrain_heights{ false };
+    // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
+    // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
+    bool gfx_terrain_far{ false };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
