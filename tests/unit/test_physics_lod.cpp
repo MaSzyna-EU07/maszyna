@@ -2,6 +2,10 @@
 #include "doctest.h"
 #include "vehicle.h"
 #include "consist.h"
+#include "vehicle/DynObj.h"
+
+#include <cmath>
+#include <numbers>
 
 using test::definition;
 using test::vehicle;
@@ -56,5 +60,49 @@ TEST_CASE("physics.lod: a consist going kinematically, its speed given to each v
 		CHECK(train.middle->V() == 0.0);
 		CHECK(train.last->Vel == 0.0);
 		CHECK(train.last->KinematicMovement(1.0) == 0.0);
+	}
+}
+
+TEST_CASE("physics.lod: back to its forces, a pantograph touches the wire over it from the first step") {
+	TAnimPant pantograph;
+	// the arms of an AKP-4E (TAnimPant::AKP_4E()), folded down
+	pantograph.fLenL1 = 1.22;
+	pantograph.fLenU1 = 1.755;
+	pantograph.fHoriz = 0.535;
+	pantograph.fHeight = 0.07;
+	pantograph.fAngleU = 0.0;
+	pantograph.SetLowerArm(0.05);
+	// touching a wire 1.31 m over it when its consist went kinematically (the AI's EP07 on baltyk_skm1)
+	pantograph.PantTraction = 1.31;
+	pantograph.ReachWire();
+	CHECK(std::abs(pantograph.PantWys - 1.31) <= 0.001);
+
+	SUBCASE("a wire higher where it goes by its forces again: in contact, within what updateCurrentCollectors() takes for it") {
+		pantograph.PantTraction = 1.375;
+		CHECK(pantograph.PantTraction - pantograph.PantWys >= 0.01);
+		pantograph.ReachWire();
+		CHECK(std::abs(pantograph.PantWys - 1.375) <= 0.001);
+		CHECK(pantograph.PantTraction - pantograph.PantWys < 0.01);
+	}
+
+	SUBCASE("a wire lower") {
+		pantograph.PantTraction = 1.2;
+		pantograph.ReachWire();
+		CHECK(std::abs(pantograph.PantWys - 1.2) <= 0.001);
+	}
+
+	SUBCASE("a wire out of reach: the arms open no further than they can") {
+		pantograph.PantTraction = 10.0;
+		pantograph.ReachWire();
+		CHECK(pantograph.PantWys < 10.0);
+		CHECK(pantograph.fAngleL + pantograph.fAngleU < std::numbers::pi);
+	}
+
+	SUBCASE("the arms set as the steps of their motion set them") {
+		auto const angle{pantograph.fAngleL + 0.01};
+		pantograph.SetLowerArm(angle);
+		CHECK(pantograph.fAngleL == angle);
+		CHECK(pantograph.fAngleU == doctest::Approx(std::acos((pantograph.fLenL1 * std::cos(angle) + pantograph.fHoriz) / pantograph.fLenU1)));
+		CHECK(pantograph.PantWys == doctest::Approx(pantograph.fLenL1 * std::sin(angle) + pantograph.fLenU1 * std::sin(pantograph.fAngleU) + pantograph.fHeight));
 	}
 }

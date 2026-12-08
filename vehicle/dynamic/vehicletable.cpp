@@ -541,7 +541,7 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
         }
         if( m_kinematicstep - m_kinematicticked[ index ] > kinematic_period ) {
             m_kinematicactive[ index ] = 0;
-            m_items[ index ]->kinematic.active = false;
+            m_items[ index ]->EndKinematic();
             continue;
         }
         Coarse[ index ] = kinematic_idle;
@@ -632,6 +632,9 @@ vehicle_table::update_kinematic_consist( kinematic_decision const &Decision ) {
         physics->SetConsistMotionKinematic( Decision.speed, Decision.acceleration );
     }
     for( auto *vehicle : Decision.train ) {
+        if( vehicle->kinematic.active && ( false == Decision.eligible ) ) {
+            vehicle->EndKinematic();
+        }
         vehicle->kinematic.active = Decision.eligible;
         vehicle->kinematic.ticked = m_kinematicstep;
         vehicle->kinematic.time = Decision.time;

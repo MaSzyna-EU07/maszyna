@@ -163,6 +163,10 @@ bool TDynamicObject::Update(double dt, double dt1)
     if( false == Global.test.enabled ) {
         updateWheelAngles( dt1 );
     }
+    if( kinematic.resumed ) {
+        kinematic.resumed = false;
+        resumePantographs();
+    }
     updateCurrentCollectors( dt1 );
     // the wipers and the mirrors only move in the cab and make their sounds: the test mode shows and plays neither
     if( false == Global.test.enabled ) {
@@ -232,6 +236,37 @@ void TDynamicObject::UpdateKinematic(double const Deltatime)
         LoadUpdate();
     }
     update_exchange( Deltatime );
+}
+
+void TDynamicObject::EndKinematic()
+{
+    kinematic.active = false;
+    kinematic.resumed = true;
+    // the wires the pantographs touched when the consist went kinematically are far behind: they're looked for anew where the
+    // vehicle is (vehicle_table::update_traction())
+    for( int i = 0; ( pants != nullptr ) && ( i < iAnimType[ ANIM_PANTS ] ); ++i ) {
+        pants[ i ].fParamPants->hvPowerWire = nullptr;
+    }
+}
+
+// physics.lod: the kinematic steps don't move the arms of the pantographs, but the arms kept touching the wire the whole time, its
+// height changing along the line. so the raised pantographs whose arms the air moves touch the wire found over them, and the
+// vehicle has the voltage of that wire from the first step: none only where the wire has none
+void TDynamicObject::resumePantographs()
+{
+    if( ( pants == nullptr ) || ( false == pantographArmsDriven() ) ) {
+        return;
+    }
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; ++i ) {
+        auto *pantograph { pants[ i ].fParamPants };
+        if( ( false == physics->pantographs[ PantographEnd( i ) ].is_active )
+         || ( pantograph->PantWys < 0.0 )
+         || ( ( pantograph->hvPowerWire == nullptr ) && Global.bLiveTraction ) ) {
+            // down, broken, or without a wire over it
+            continue;
+        }
+        pantograph->ReachWire();
+    }
 }
 
 bool TDynamicObject::PlaceKinematic()
@@ -900,20 +935,9 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
 void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double const PantDiff, double const dt1 )
 {
     double k; // tymczasowy kąt
-    if( physics->pantographAir.Pressure() > (
-            physics->TrainType() == train_type::emu ?
-                2.45 : // Ra 2013-12: Niebugocław mówi, że w EZT podnoszą się przy 2.5
-                3.45 ) ) {
-        // z EXE Kursa
-        // Ra: wysokość zależy od ciśnienia !!!
-        pantspeedfactor = 0.015 * physics->pantographAir.Pressure() * dt1;
-    }
-    else {
-        pantspeedfactor = 0.0;
-    }
-    if( false == ( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() ) ) {
-        pantspeedfactor = 0.0;
-    }
+    // z EXE Kursa
+    // Ra: wysokość zależy od ciśnienia !!!
+    pantspeedfactor = ( pantographArmsDriven() ? 0.015 * physics->pantographAir.Pressure() * dt1 : 0.0 );
     pantspeedfactor = std::max( 0.0, pantspeedfactor );
     k = p->fAngleL;
     if( pantspeedfactor > 0.0
@@ -947,19 +971,18 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
     }
     if (k != p->fAngleL)
     { //żeby nie liczyć w kilku miejscach ani gdy nie potrzeba
-        if (k + p->fAngleU < M_PI)
-        { // o ile nie został osiągnięty kąt maksymalny
-            p->fAngleL = k; // zmieniony kąt
-            // wyliczyć kąt górnego ramienia z wzoru (a)cosinusowego
-            //=acos((b*cos()+c)/a)
-            // p->dPantAngleT=acos((1.22*cos(k)+0.535)/1.755); //górne ramię
-            p->fAngleU = acos((p->fLenL1 * cos(k) + p->fHoriz) / p->fLenU1); // górne ramię
-            // wyliczyć aktualną wysokość z wzoru sinusowego
-            // h=a*sin()+b*sin()
-            // wysokość całości
-            p->PantWys = p->fLenL1 * sin(k) + p->fLenU1 * sin(p->fAngleU) + p->fHeight;
-        }
+        p->SetLowerArm(k);
     }
+}
+
+// whether the air raises the arms of the pantographs and the low voltage lets it
+bool TDynamicObject::pantographArmsDriven() const
+{
+    return ( physics->pantographAir.Pressure() > (
+                physics->TrainType() == train_type::emu ?
+                    2.45 : // Ra 2013-12: Niebugocław mówi, że w EZT podnoszą się przy 2.5
+                    3.45 ) )
+        && ( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() );
 }
 
 // the sound of the pantographs dropping, at the end whose pantograph went down

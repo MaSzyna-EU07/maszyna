@@ -921,6 +921,7 @@ set(CORE_SOURCES
 "vehicle/horn.cpp"
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
+"vehicle/pantographarms.cpp"
 "vehicle/smoke.cpp"
 "vehicle/snowwake.cpp"
 "vehicle/genset.cpp"

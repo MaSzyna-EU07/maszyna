@@ -144,6 +144,12 @@ class TAnimPant
 	float rg2rf{1.f}; // mnoznik obrotu ramienia gornego 2
 	float slizgrf{1.f}; // mnoznik obrotu slizgacza
 	void common_pantograph_settings();
+	// the lower arm at the Angle, the upper one and the height of the strip (PantWys) following it, unless the arms would go past
+	// the most they open
+	void SetLowerArm(double Angle);
+	// the arms moved till the strip touches the wire at PantTraction, as the air brings them to over the steps of their motion
+	// (TDynamicObject::updatePantographMotion()), or as far as they open
+	void ReachWire();
 	void AKP_4E();
 	void WBL85();
 	void DSAx();
@@ -853,6 +859,8 @@ private:
     void UpdateKinematicForks() { update_forks(); }
     // physics.lod: the vehicle goes kinematically, and the time of its last tick [s]
     bool IsKinematic() const { return kinematic.active; }
+    // physics.lod: its consist goes by its forces again (vehicle_table::update_kinematic_consists())
+    void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
     // physics.lod (vehicle_table::update_kinematic_consists()): a vehicle of a consist going kinematically, stepped only in the
@@ -869,8 +877,13 @@ private:
         double braking { 0.0 }; // what its brakes slow its consist down with [m/s2], 0 or negative, as they release (head)
         double handle { 0.0 }; // the position of the driver's brake valve its consist went kinematically standing with (head)
         double independent { 0.0 }; // and of the independent brake (head)
+        bool resumed { false }; // its consist went by its forces again, and Update() has yet to bring its pantographs to the wire
     };
     KinematicState kinematic;
+    // physics.lod: the raised pantographs brought to the wire over them, when the consist goes by its forces again
+    void resumePantographs();
+    // whether the air raises the arms of the pantographs and the low voltage lets it
+    bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
     void updateTrackParameters();
     void updateCouplingState();
