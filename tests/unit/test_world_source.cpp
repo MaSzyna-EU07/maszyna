@@ -5,6 +5,7 @@
 #include "utilities/parsertape.h"
 #include "world/worldsource.h"
 
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -312,4 +313,22 @@ TEST_CASE("the runs of a package read back only whole") {
 	CHECK(world_source::folder_name("scenery/", "scenery/../drogi.scm").empty());
 	CHECK(world_source::region_file_name(0) == "logic/package.scm");
 	CHECK(world_source::region_file_name(0x1A) == "logic/000000000000001a.scm");
+}
+
+TEST_CASE("a package written anew and cut short leaves no package file over its new files") {
+	test::scratch_folder const folder{"world_source_rewrite"};
+	auto const packagefolder{folder.path() + "source/map/a.eu07"};
+	world_source::package package;
+	package.file = folder.path() + "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	world_source::package header;
+	REQUIRE(world_source::read_header(packagefolder, header));
+	// the text the package stands for can't be written now: a folder in its place
+	std::filesystem::remove(folder.path("source/map/a.eu07/stands_for.scm"));
+	std::filesystem::create_directories(folder.path("source/map/a.eu07/stands_for.scm"));
+	CHECK_FALSE(world_source::write(packagefolder, package).empty());
+	CHECK_FALSE(std::filesystem::exists(folder.path("source/map/a.eu07/package.eu07")));
+	CHECK_FALSE(world_source::read_header(packagefolder, header));
 }

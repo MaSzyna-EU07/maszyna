@@ -473,7 +473,9 @@ bool read_file(std::filesystem::path const &Path, std::string &Bytes) {
 bool write_file(std::filesystem::path const &Path, std::string_view const Bytes) {
 	std::ofstream file{Path, std::ios_base::binary | std::ios_base::trunc};
 	file.write(Bytes.data(), static_cast<std::streamsize>(Bytes.size()));
-	return file.good();
+	// the last of the bytes go out as the file closes, a disk gone full then included
+	file.close();
+	return false == file.fail();
 }
 
 // the lines of the package file
@@ -622,7 +624,10 @@ std::string join_regions(std::vector<std::string> const &Regiontexts, std::strin
 std::string write(std::string const &Folder, package const &Package) {
 	std::error_code error;
 	std::filesystem::path const folder{Folder};
-	// the regions of an earlier package of the map go, so none of them is left to be read with the new ones
+	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over the
+	// new files. then its regions, so none of them is left to be read with the new ones
+	if (std::filesystem::remove(folder / package_file, error); error)
+		return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
 	std::filesystem::remove_all(folder / "logic", error);
 	std::filesystem::create_directories(folder / "logic", error);
 	if (error)
