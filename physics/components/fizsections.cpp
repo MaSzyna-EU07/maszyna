@@ -1383,6 +1383,12 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	extract_value(shuntRelay.config.currentRelease, "ShuntCurrentRelease", Input, "");
 	extract_value(shuntRelay.config.delay, "ShuntDelay", Input, "");
 	extract_value(shuntRelay.config.speedHysteresis, "ShuntSpeedHysteresis", Input, "");
+	// the generator of DEGenUI: (physics/components/dieselgenerator.h); without them, the motors' winding resistance,
+	// the excitation at once and no load regulator
+	extract_value(dieselGenerator.config.motorCircuitRes, "MotorCircuitRes", Input, "");
+	extract_value(dieselGenerator.config.windingRes, "WindingRes", Input, "");
+	extract_value(dieselGenerator.config.excitationTime, "GenExcitationTime", Input, "");
+	extract_value(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input, "");
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 

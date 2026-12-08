@@ -46,6 +46,7 @@ bool startPMAXLIST;
 bool startDLIST;
 bool startFFLIST;
 bool startWWLIST;
+bool startDEGENUI;
 bool startWiperList;
 bool startDimmerList;
 bool startFFEDLIST;
@@ -469,6 +470,28 @@ bool physics::Vehicle::readDimmerList(std::string const &line)
 	return true;
 }
 
+// a row of DEGenUI: the position of the controller, the current of the generator [A] and its voltage [V]
+bool physics::Vehicle::readDEGenUI(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(3, false))
+	{
+		WriteLog("Read DEGenUI: arguments missing in line " + std::to_string(LISTLINE + 1));
+		return false;
+	}
+	++LISTLINE;
+	int position{0};
+	dieselelectric::GeneratorPoint point;
+	parser >> position >> point.current >> point.voltage;
+	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
+	{
+		WriteLog("Read DEGenUI: position " + std::to_string(position) + " out of range in line " + std::to_string(LISTLINE));
+		return false;
+	}
+	dieselGenerator.AddPoint(position, point);
+	return true;
+}
+
 // parsowanie WWList
 bool physics::Vehicle::readWWList(std::string const &line)
 {
@@ -685,6 +708,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startFFLIST = false;
 	startFFEDLIST = false;
 	startWWLIST = false;
+	startDEGENUI = false;
 	startWiperList = false;
 	startDimmerList = false;
 	startLIGHTSLIST = false;
@@ -829,6 +853,12 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 	{
 		startBPT = false;
 		startWWLIST = false;
+		return true;
+	}
+	if (issection("END-DGU", inputline))
+	{
+		startBPT = false;
+		startDEGENUI = false;
 		return true;
 	}
 	if (issection("endL", inputline))
@@ -1175,6 +1205,14 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (issection("DEGenUI:", inputline))
+	{
+		startBPT = false;
+		startDEGENUI = true;
+		LISTLINE = 0;
+		return true;
+	}
+
 	if (issection("WiperList:", inputline))
 	{
 		startBPT = false;
@@ -1286,6 +1324,11 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == startWWLIST)
 	{
 		readWWList(inputline);
+		return;
+	}
+	if (true == startDEGENUI)
+	{
+		readDEGenUI(inputline);
 		return;
 	}
 	if (true == startWiperList)

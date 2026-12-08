@@ -1,13 +1,20 @@
 #include "stdafx.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <fstream>
+#include <functional>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #include "consist.h"
 #include "doctest.h"
 #include "drive.h"
 
 #include "physics/brakes.h"
+#include "physics/components/dieselgenerator.h"
 #include "physics/components/shuntcurrentrelay.h"
 
 // the SM31 (Fablok 411D) as its book gives it (S. Węclewski, "Lokomotywy spalinowe serii SM31"): data/sm31_book.json,
@@ -265,5 +272,333 @@ TEST_CASE("sm31 relays: on a 10 per mille grade with a train of 1000 t the field
 	// off: under its 28 km/h less the hysteresis of 2
 	CHECK(grade_run.down_speed == doctest::Approx(26.0).epsilon(0.03));
 	CHECK(grade_run.longest_blocked_shunting <= physics::ShuntCurrentRelay::downDelay + 2 * step_time);
+}
+
+
+// ------------------------------------------------------------------------------- K2, the generator by its U(I), DEGenUI:
+
+namespace {
+
+std::string const sm31_data{std::string{EU07_UNIT_TESTS_DATA} + "/sm31/"};
+
+// the characteristic of the generator of the model, made non-increasing (data/sm31/degenui_table.txt), as its rows
+std::vector<std::array<double, 3>> generator_points() {
+	std::vector<std::array<double, 3>> points;
+	std::ifstream file{sm31_data + "degenui_table.txt"};
+	REQUIRE(file.is_open());
+	std::string line;
+	while (std::getline(file, line)) {
+		std::istringstream row{line};
+		std::array<double, 3> point{};
+		if (row >> point[0] >> point[1] >> point[2]) {
+			points.push_back(point);
+		}
+	}
+	return points;
+}
+
+nlohmann::ordered_json generator_rows() {
+	auto rows{nlohmann::ordered_json::array()};
+	for (auto const &point : generator_points()) {
+		rows.push_back(nlohmann::ordered_json::array({static_cast<int>(point[0]), point[1], point[2]}));
+	}
+	return rows;
+}
+
+std::vector<physics::dieselelectric::GeneratorPoint> generator_table(int const Position) {
+	std::vector<physics::dieselelectric::GeneratorPoint> table;
+	for (auto const &point : generator_points()) {
+		if (static_cast<int>(point[0]) == Position) {
+			table.push_back({point[1], point[2]});
+		}
+	}
+	return table;
+}
+
+// the book's definition with the characteristic of the generator: the excitation at once, no load regulator
+definition sm31_generator() {
+	return definition::load("sm31_book").set("DEGenUI", "rows", generator_rows());
+}
+
+// and with the exciter and the load regulator of the book
+definition sm31_regulated() {
+	return sm31_generator().set("Engine", "GenExcitationTime", 0.35).set("Engine", "LoadRegulatorTime", 9);
+}
+
+// the rows of MotorParamTable of sm31_book.json, by the stage of shunting
+constexpr std::array sm31_motor{
+    physics::dieselelectric::MotorCurve{16.568, 56.7, 939, 13.678},
+    physics::dieselelectric::MotorCurve{15.887, 108.6, 1726, 27.348},
+    physics::dieselelectric::MotorCurve{14.592, 147.2, 2149, 40.360},
+};
+constexpr double sm31_wheel{1.1};
+constexpr double sm31_ratio{75.0 / 16.0};
+
+// the vehicle's speed held, as on a roller rig, stepped by step_time with the vigilance acknowledged once a second;
+// Each sees the vehicle after every step, with the time since the start of the run
+void hold_speed(test::driven const &Driven, double const Speed, double const Seconds, std::function<void(double)> const &Each = {}, test::track const &Track = level) {
+	auto const steps{static_cast<int>(std::lround(Seconds / step_time))};
+	auto const steps_a_second{static_cast<int>(std::lround(1.0 / step_time))};
+	for (int i = 0; i < steps; ++i) {
+		if (i % steps_a_second == 0 && Driven.cab.SecuritySystem.is_blinking()) {
+			Driven.cab.SecuritySystemReset();
+		}
+		Driven.controlling.SetSpeedForTest(Speed);
+		Driven.run(step_time, Track);
+		if (Each) {
+			Each((i + 1) * step_time);
+		}
+	}
+}
+
+// standing on a rig: the wheels kept from slipping, as the book measures the current of the short circuit with the
+// locomotive braked
+constexpr test::track rig{0.6, 0.0};
+
+// the controller up to full power with the speed held
+void notch_up_held(test::driven const &Driven, double const Speed, test::track const &Track = level) {
+	auto &loco{Driven.controlling};
+	loco.IncMainCtrl(1);
+	for (int i = 0; i < 90 && false == loco.lineContactors.IsClosed(); ++i) {
+		hold_speed(Driven, Speed, 1.0, {}, Track);
+	}
+	for (int i = 0; i < 60 && false == loco.IsMainCtrlMaxPowerPos(); ++i) {
+		loco.IncMainCtrl(1);
+		hold_speed(Driven, Speed, 1.0, {}, Track);
+	}
+}
+
+} // namespace
+
+TEST_CASE("sm31 generator: the moment of a motor is the inverse of its current") {
+	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
+	for (auto const moment : {50.0, 500.0, 900.0, 3000.0, 6000.0}) {
+		// dieselelectric_motor_current() gives all the motors at the stage of shunting 0
+		auto const current{loco->dieselelectric_motor_current(moment) / loco->NPoweredAxles()};
+		CHECK(physics::dieselelectric::MotorMoment(sm31_motor[0], current) == doctest::Approx(moment).epsilon(1e-9));
+	}
+}
+
+TEST_CASE("sm31 generator: the voltage of the table is linear between its points and held past its ends") {
+	std::vector<physics::dieselelectric::GeneratorPoint> const table{{0.0, 100.0}, {100.0, 80.0}, {200.0, 40.0}};
+	CHECK(physics::dieselelectric::TableVoltage(table, 0.0) == doctest::Approx(100.0));
+	CHECK(physics::dieselelectric::TableVoltage(table, 50.0) == doctest::Approx(90.0));
+	CHECK(physics::dieselelectric::TableVoltage(table, 150.0) == doctest::Approx(60.0));
+	CHECK(physics::dieselelectric::TableVoltage(table, 300.0) == doctest::Approx(40.0));
+	CHECK(physics::dieselelectric::TableVoltage({}, 50.0) == 0.0);
+}
+
+TEST_CASE("sm31 generator: the balance of the circuit gives the force of the model's own solver") {
+	std::ifstream file{sm31_data + "k2_solver_check.csv"};
+	REQUIRE(file.is_open());
+	std::string line;
+	std::getline(file, line); // the header
+	int rows{0};
+	while (std::getline(file, line)) {
+		std::replace(line.begin(), line.end(), ',', ' ');
+		std::istringstream row{line};
+		int position{0};
+		double speed{0.0};
+		int stage{0};
+		double model_current{0.0};
+		double solver_current{0.0};
+		double model_force{0.0};
+		double solver_force{0.0};
+		auto const read{static_cast<bool>(row >> position >> speed >> stage >> model_current >> solver_current >> model_force >> solver_force)};
+		REQUIRE(read);
+		auto const table{generator_table(position)};
+		physics::dieselelectric::BalanceInput const input{
+		    .table = table,
+		    .motor = sm31_motor[static_cast<std::size_t>(stage)],
+		    .motors = 6,
+		    .motorResistance = 0.0275 * 6,
+		    .efficiency = 0.975,
+		    .motorOmega = speed / 3.6 / (sm31_wheel / 2.0) * sm31_ratio,
+		};
+		auto const result{physics::dieselelectric::BalanceCurrent(input)};
+		auto const force{6.0 * result.motorMoment * sm31_ratio / (sm31_wheel / 2.0)};
+		INFO("position ", position, " at ", speed, " km/h");
+		CHECK(force == doctest::Approx(solver_force).epsilon(0.01));
+		CHECK(result.current == doctest::Approx(solver_current).epsilon(0.01));
+		++rows;
+	}
+	CHECK(rows == 220);
+}
+
+TEST_CASE("sm31 generator: the table reads as written, each position's voltage at no current that of WWList") {
+	vehicle loco{sm31_generator(), 0.0, "sm31", 1};
+	auto const &tables{loco->Generator().config.tables};
+	CHECK(tables[0].empty());
+	CHECK(tables[1].empty());
+	for (int position = 2; position <= 11; ++position) {
+		auto const &table{tables[static_cast<std::size_t>(position)]};
+		REQUIRE_FALSE(table.empty());
+		INFO("position ", position);
+		CHECK(table.front().current == 0.0);
+		CHECK(table.front().voltage == doctest::Approx(loco->DElist[position].Umax).epsilon(0.01));
+		CHECK(std::ranges::is_sorted(table, {}, &physics::dieselelectric::GeneratorPoint::current));
+	}
+	// none of the keys: the motors' winding resistance, no lag, no regulator
+	CHECK(loco->Generator().config.motorCircuitRes == 0.0);
+	CHECK(loco->Generator().config.excitationTime == 0.0);
+	CHECK(loco->Generator().config.loadRegulatorTime == 0.0);
+	CHECK_FALSE(vehicle(definition::load("sm31_book"), 0.0, "sm31", 1)->Generator().HasTables());
+}
+
+TEST_CASE("sm31 generator: at full power the force at speed is the model's") {
+	// the model's force at full power (k2_solver_check.csv, F_model_N), at the stage of shunting of the model
+	struct point {
+		double speed;
+		double force;
+	};
+	for (auto const &[speed, force] : {point{10.0, 238314}, point{20.0, 127414}, point{40.0, 63783}, point{60.0, 41932}}) {
+		vehicle loco{sm31_generator(), speed, "sm31", 1};
+		auto const driven{test::driving(loco)};
+		REQUIRE(test::start_up(driven, level));
+		test::release_brakes(driven.cab);
+		for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+			loco->DirectionForward();
+		}
+		notch_up_held(driven, speed);
+		REQUIRE(loco->IsMainCtrlMaxPowerPos());
+		hold_speed(driven, speed, 20.0);
+		INFO(speed, " km/h: ", loco->Ft(), " N, ", loco->Im, " A, ", loco->EngineVoltage, " V, stage ", loco->ScndCtrlPos());
+		CHECK(loco->Ft() == doctest::Approx(force).epsilon(0.08));
+	}
+}
+
+TEST_CASE("sm31 generator: standing at full power the motors take the current of the book's short circuit") {
+	vehicle loco{sm31_generator(), 0.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 0.0, rig);
+	hold_speed(driven, 0.0, 20.0, {}, rig);
+	MESSAGE("standing: ", loco->Im, " A, ", loco->EngineVoltage, " V");
+	CHECK(loco->Im == doctest::Approx(3133.0).epsilon(60.0 / 3133.0));
+	CHECK(loco->EngineVoltage < 130.0);
+	CHECK_FALSE(loco->FuseFlag);
+}
+
+// --------------------------------------------------------------------- K3, the exciter and the load regulator
+
+TEST_CASE("sm31 generator: standing, notched up a notch a second, the current follows to the short circuit") {
+	vehicle loco{sm31_regulated(), 0.5, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	hold_speed(driven, 0.5, 5.0, {}, rig);
+	double highest{0.0};
+	std::array<double, 16> current_at{}; // at the whole seconds
+	auto const watch{[&loco, &highest, &current_at](double const Time) {
+		highest = std::max(highest, loco->Im);
+		if (auto const second{static_cast<std::size_t>(std::lround(Time * 100.0))}; second % 100 == 0 && second / 100 < current_at.size()) {
+			current_at[second / 100] = loco->Im;
+		}
+	}};
+	// the model: position 11 at 11 s, 3124 A at 12 s, 3150 A at 14 s (k3_transients.csv)
+	for (int second = 0; second < 16; ++second) {
+		if (second < 11) {
+			loco->IncMainCtrl(1);
+		}
+		hold_speed(driven, 0.5, 1.0, [&watch, second](double const Time) { watch(second + Time); }, rig);
+	}
+	MESSAGE("standing: ", current_at[11], " A at 11 s, ", current_at[12], " A at 12 s, ", current_at[14], " A at 14 s, highest ", highest, " A");
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	CHECK(current_at[14] >= 0.95 * loco->Im);
+	CHECK(highest <= loco->ImaxLo());
+}
+
+TEST_CASE("sm31 generator: at 40 km/h from full power to position 6 the load regulator lags, then settles") {
+	vehicle loco{sm31_regulated(), 40.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 40.0);
+	hold_speed(driven, 40.0, 30.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	while (loco->MainCtrlPos() > 6) {
+		loco->DecMainCtrl(1);
+	}
+	// the model: 799 kW at once, 136 kW at 5.75 s, then up to 261 kW, within 2 % of it from about 16 s (k3_transients.csv)
+	constexpr double settled{261.0};
+	std::vector<std::pair<double, double>> power; // [s], [kW]
+	hold_speed(driven, 40.0, 30.0, [&loco, &power](double const Time) { power.emplace_back(Time, loco->EngineVoltage * loco->Im / 1000.0); });
+	auto const final_power{power.back().second};
+	double lowest_early{final_power};
+	double settling{0.0}; // the last time the power was more than 2 % off its final
+	for (auto const &[time, value] : power) {
+		if (time <= 6.0) {
+			lowest_early = std::min(lowest_early, value);
+		}
+		if (std::abs(value - final_power) > 0.02 * final_power) {
+			settling = time;
+		}
+	}
+	MESSAGE("to position 6: lowest ", lowest_early, " kW in 6 s, ", power[999].second, " kW at 10 s, ", final_power, " kW at 30 s, within 2 % of it from ", settling, " s");
+	CHECK(lowest_early < 0.6 * settled);
+	CHECK(final_power == doctest::Approx(settled).epsilon(0.1));
+	CHECK(settling == doctest::Approx(16.0).epsilon(3.0 / 16.0));
+}
+
+// ------------------------------------------------------------------------------------------- K1 to K3 together
+
+namespace {
+
+// the relays of RelayType 3 with the generator, its exciter and its load regulator
+definition sm31_driven() {
+	return sm31_regulated()
+	    .set("Engine", "RelayType", 3)
+	    .set("Engine", "ShuntCurrentBlock", 272.5)
+	    .set("Engine", "ShuntCurrentRelease", 180)
+	    .set("Engine", "ShuntDelay", 3)
+	    .set("Engine", "ShuntSpeedHysteresis", 2);
+}
+
+} // namespace
+
+TEST_CASE("sm31 driven: alone at full power from rest") {
+	vehicle loco{sm31_driven(), 0.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	notch_up(driven);
+	auto const run{run_at_full_power(driven, level, 60.0)};
+	MESSAGE("alone: stage 1 at ", run.up1, " km/h, stage 2 at ", run.up2, " km/h, ", loco.speed(), " km/h after 60 s");
+	// the model: 69.8 km/h after 60 s (w6_rozped_0t.csv); the running resistance of the simulator is its own
+	CHECK(loco.speed() == doctest::Approx(69.8).epsilon(0.1));
+	CHECK(run.up1 == doctest::Approx(30.0).epsilon(0.1));
+	CHECK(run.up2 == doctest::Approx(43.0).epsilon(0.07));
+	CHECK(run.last == 2);
+}
+
+TEST_CASE("sm31 driven: with a train of 1000 t at full power from rest") {
+	test::consist train;
+	train.add(sm31_driven(), 1);
+	for (int i = 0; i < 20; ++i) {
+		train.add(definition::load("wagon").set("Param", "M", 50000));
+	}
+	auto &loco{train[0]};
+	auto const driven{test::driving(train)};
+	get_going(driven);
+	notch_up(driven);
+	auto const first{run_at_full_power(driven, level, 120.0)};
+	auto const at120{loco.speed()};
+	auto const rest{run_at_full_power(driven, level, 480.0)};
+	MESSAGE("with 1000 t: stage 1 at ", first.up1, " km/h, stage 2 at ", rest.up2 > 0.0 ? rest.up2 : first.up2, " km/h, ", at120, " km/h after 120 s, ", loco.speed(), " km/h after 600 s, longest over the block ", std::max(first.longest_blocked_shunting, rest.longest_blocked_shunting), " s");
+	// the model: 32.2 km/h after 120 s, 49.6 km/h after 600 s (w6_rozped_1000t.csv); the wagons of the simulator roll
+	// more easily than those of the model, more so the faster they go, so only the start is compared
+	CHECK(at120 == doctest::Approx(32.2).epsilon(0.15));
+	CHECK(first.up1 == doctest::Approx(30.0).epsilon(0.1));
+	CHECK(rest.last == 2);
+	CHECK(std::max(first.longest_blocked_shunting, rest.longest_blocked_shunting) <= physics::ShuntCurrentRelay::downDelay + 2 * step_time);
 }
 

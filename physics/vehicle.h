@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
 #include "physics/components/shuntcurrentrelay.h"
+#include "physics/components/dieselgenerator.h"
 
 class TractionDrive;
 
@@ -788,6 +789,8 @@ class Vehicle
 	int BackwardsBranchesAllowed = 1;
 	// the shunt field relays by the speed and the current of a motor, RelayType=3 (physics/components/shuntcurrentrelay.h)
 	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
+	// the main generator by its characteristic U(I), DEGenUI: (physics/components/dieselgenerator.h)
+	DieselGenerator const &Generator() const { return dieselGenerator; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -1127,6 +1130,13 @@ class Vehicle
 	// the coefficient of V^2 of the drag in calm air, which the definition of the vehicle gives: set outright for a test of the
 	// drag in the weather
 	void SetDragConstForTest(double const Value) { dragConst = Value; }
+	// the speed set outright [km/h], for a test that holds it, as on a roller rig: the next step starts from it
+	void SetSpeedForTest(double const Value)
+	{
+		travelSpeed = Value / 3.6;
+		Vel = std::abs(Value);
+		nrotValue = v2n();
+	}
 	double TotalMassxg = 0.0; /*totalMass*g*/
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
@@ -1507,6 +1517,7 @@ class Vehicle
 	double DieselElectricForce(double tmpV, double LinePower, double Ratio, double HyperbolaPower) const;
 	void DieselElectricShuntPower(double tmp);
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
+	void DieselElectricBalance(double dt);
 	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
 	void ShuntFieldRelaysType3(double dt);
 	void ShuntFieldRelaysType2(double tmp);
@@ -2003,6 +2014,7 @@ class Vehicle
 	int imaxLo = 0;
 	int autoRelayType = 0;
 	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
+	DieselGenerator dieselGenerator; // the generator of DEGenUI:
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
@@ -2130,6 +2142,7 @@ class Vehicle
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
+	bool readDEGenUI(std::string const &line);
 	bool readWiperList(std::string const &line);
 	bool readDimmerList(std::string const &line);
 	bool readLightsList(std::string const &Input);

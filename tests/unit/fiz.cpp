@@ -25,10 +25,11 @@ constexpr unsigned diesel_pmax{1 << 9}; // startPMAXLIST
 constexpr unsigned field{1 << 10}; // startFFLIST
 constexpr unsigned field_brake{1 << 11}; // startFFEDLIST
 constexpr unsigned generator{1 << 12}; // startWWLIST
-constexpr unsigned wipers{1 << 13}; // startWiperList
-constexpr unsigned dimmer{1 << 14}; // startDimmerList
-constexpr unsigned lights{1 << 15}; // startLIGHTSLIST
-constexpr unsigned compressors{1 << 16}; // startCOMPRESSORLIST
+constexpr unsigned generator_ui{1 << 13}; // startDEGENUI
+constexpr unsigned wipers{1 << 14}; // startWiperList
+constexpr unsigned dimmer{1 << 15}; // startDimmerList
+constexpr unsigned lights{1 << 16}; // startLIGHTSLIST
+constexpr unsigned compressors{1 << 17}; // startCOMPRESSORLIST
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{
@@ -68,6 +69,7 @@ std::array const sections{
     section{"ffList", ':', field, "endff"},
     section{"ffBrakeList", ':', field_brake, "endff"},
     section{"WWList", ':', generator, "END-WWL"},
+    section{"DEGenUI", ':', generator_ui, "END-DGU"},
     section{"WiperList", ':', wipers, "endwl"},
     section{"DimmerList", ':', dimmer, "endDimmerList"},
     section{"LightsList", ':', lights, "endL"},
@@ -92,6 +94,7 @@ std::array const closings{
     closing{"endwl", wipers},
     closing{"endDimmerList", dimmer},
     closing{"END-WWL", generator},
+    closing{"END-DGU", generator_ui},
     closing{"endL", lights},
     closing{"endCL", compressors},
 };

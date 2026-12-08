@@ -377,6 +377,8 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 {
 	double PosRatio;
 	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute};
+	// the current by the characteristic of the generator, DEGenUI:
+	auto const balanced{EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
 	auto tempUmax = 0.0;
 	auto tempImax = 0.0;
 	// jazda manewrowa
@@ -409,7 +411,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = currentgenpower / DElist[MainCtrlPosNo].GenPower;
 		// stosunek mocy teraz do mocy max
 		// NOTE: Mains in this context is working diesel engine
-		if (true == lineContactors.IsClosed())
+		if (true == lineContactors.IsClosed() && false == balanced)
 			ft = DieselElectricForce(tmpV, power, PosRatio, tmp);
 		else
 			ft = 0; // jak nastawnik na zero, to sila tez zero
@@ -417,24 +419,31 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = tmp / DElist[MainCtrlPosNo].GenPower;
 	}
 
-	// a stage of the relays of RelayType=3 waiting to go up: the excitation of the generator at its minimum, taken as none
-	if (FuseFlag || shuntRelay.IsExcitationMin())
-		ft = 0;
-	else
-		ft = ft * DirAbsolute; // DirActive * CabActive; //zwrot sily i jej wartosc
-	Fw = ft / nPoweredAxles; // sila na obwodzie kola
-	Mw = Fw * wheelDiameter / 2.0; // moment na osi kola
-	motorMoment = Mw / Transmision.Ratio; // moment silnika trakcyjnego
-
-	Im = dieselelectric_motor_current(motorMoment);
-
-	if (ShuntMode)
+	if (balanced)
 	{
-		DieselElectricShuntPower(tmp);
+		DieselElectricBalance(dt);
 	}
 	else
 	{
-		DieselElectricGenerator(tmp, tempUmax, tempImax);
+		// a stage of the relays of RelayType=3 waiting to go up: the excitation of the generator at its minimum, taken as none
+		if (FuseFlag || shuntRelay.IsExcitationMin())
+			ft = 0;
+		else
+			ft = ft * DirAbsolute; // DirActive * CabActive; //zwrot sily i jej wartosc
+		Fw = ft / nPoweredAxles; // sila na obwodzie kola
+		Mw = Fw * wheelDiameter / 2.0; // moment na osi kola
+		motorMoment = Mw / Transmision.Ratio; // moment silnika trakcyjnego
+
+		Im = dieselelectric_motor_current(motorMoment);
+
+		if (ShuntMode)
+		{
+			DieselElectricShuntPower(tmp);
+		}
+		else
+		{
+			DieselElectricGenerator(tmp, tempUmax, tempImax);
+		}
 	}
 
 	if (Imax > 1 && Im > Imax)
@@ -459,6 +468,40 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		// the driver sets it: nothing left waiting from the relays
 		shuntRelay.Reset();
 	}
+}
+
+// the current, the voltage and the force of a diesel-electric by the characteristic of its generator (DEGenUI:): the
+// current from the balance of the circuit, the force from the current
+void physics::Vehicle::DieselElectricBalance(double const dt)
+{
+	auto const &motor{motor_param(scndCtrlPos)};
+	auto const positionRpm{DElist[mainCtrlPos].RPM};
+	auto const engineRpm{60.0 * enrot};
+	auto const circuitClosed{lineContactors.IsClosed() && false == FuseFlag};
+	DieselGenerator::Inputs const inputs{
+	    .position = mainCtrlPos,
+	    .circuitClosed = circuitClosed,
+	    .engineSpeedRatio = positionRpm > 0.0 ? engineRpm / positionRpm : 0.0,
+	    // a stage of the relays of RelayType=3 waiting to go up takes the excitation to its minimum
+	    .excited = circuitClosed && false == shuntRelay.IsExcitationMin(),
+	    .atSetSpeed = engineRpm >= positionRpm - DieselGenerator::raiseSpeedBand,
+	    .setPower = DElist[mainCtrlPos].GenPower,
+	    .motor = {motor.mfi, motor.mIsat, motor.fi, motor.Isat},
+	    .motors = nPoweredAxles,
+	    .motorResistance = dieselGenerator.MotorResistance(nPoweredAxles),
+	    .efficiency = Transmision.Efficiency,
+	    .motorOmega = std::abs(nrotValue) * Pirazy2 * Transmision.Ratio,
+	    .dt = dt,
+	};
+	auto const result{dieselGenerator.Update(inputs)};
+	Im = result.current;
+	EngineVoltage = result.voltage;
+	// the moments of MotorParamTable include the efficiency of the transmission
+	ft = nPoweredAxles * result.motorMoment * Transmision.Ratio * 2.0 / wheelDiameter * DirAbsolute;
+	Fw = ft / nPoweredAxles;
+	Mw = Fw * wheelDiameter / 2.0;
+	motorMoment = Mw / Transmision.Ratio;
+	EnginePower = EngineVoltage * Im / 1000.0;
 }
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;
