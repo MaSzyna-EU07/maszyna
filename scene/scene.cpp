@@ -1482,6 +1482,25 @@ basic_section::ReleaseShapes() {
     }
 }
 
+std::vector<shape_blocks::GroundShape> const *
+basic_section::StoredGround() {
+
+    if( false == groundBlock.has_value() ) { return nullptr; }
+    if( false == m_storedground.has_value() ) {
+        std::vector<shape_blocks::GroundShape> ground;
+        if( std::string reason; false == groundBlock->reader->ReadGround( groundBlock->tile, ground, reason ) ) {
+            // the file is damaged: the section is without its ground this session, and the file goes with the region
+            static std::atomic<bool> told { false };
+            if( false == told.exchange( true ) ) {
+                ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the ground of its section is missing", groundBlock->reader->FileName(), reason ) );
+            }
+            damaged_region_files().insert( groundBlock->reader->FileName() );
+        }
+        m_storedground = std::move( ground );
+    }
+    return &*m_storedground;
+}
+
 bool
 basic_section::ReadDeferredGeometry( basic_section &Apart ) const {
 
@@ -2158,12 +2177,15 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
             target->center( section_center( key ) );
             index_section( key, target );
         }
+        // the ground of the logic is read of the block whatever is drawn
+        target->groundBlock = basic_section::ShapeBlockSource { Reader, tile, true };
         if( true == target->m_geometrycreated ) { continue; }
         target->m_area.radius = std::max( target->m_area.radius, radius );
         basic_section::note_radius( target->m_area.radius );
         target->shapeBlock = basic_section::ShapeBlockSource { Reader, tile, true };
         ++attached;
     }
+    m_storesground = true;
     WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it alone (world.terrain)", Reader->FileName(), attached ) );
 }
 

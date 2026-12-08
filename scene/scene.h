@@ -538,6 +538,13 @@ public:
     // lets go of the shapes of the section, kept in the cache of the shapes (world.terrain); the areas they stretched stay
     void
         ReleaseShapes();
+    // world.terrain: the block of the cache of the shapes whose meshes are the ground of the logic of the shapes of the section
+    std::optional<ShapeBlockSource> groundBlock;
+    // world.terrain: the ground of the logic of the shapes of the section, read from its block the first time it's asked for, whatever
+    // was drawn; it stands for the shapes made of the block (shape_node::Restored()). nullptr when the section has no such block: its
+    // shapes are its ground then, as without world.terrain. a block that can't be read gives no ground, and its file goes with the region
+    std::vector<shape_blocks::GroundShape> const *
+        StoredGround();
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
@@ -602,6 +609,7 @@ public:
     gfx::geometrybank_handle m_geometrybank;
     gfx::geometrybank_handle shapeBank; // see ShapeBank()
     bool m_geometrycreated { false };
+    std::optional<std::vector<shape_blocks::GroundShape>> m_storedground; // see StoredGround()
 
     gfx::geometrybank_handle m_map_geometryhandle;
 };
@@ -743,6 +751,11 @@ public:
     // and get their shapes from their blocks when their geometry is made
     void
         AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &Reader );
+    // world.terrain: whether the ground of the logic of the sections comes from the cache of the shapes (AttachStoredShapes()), so it
+    // is read whatever was drawn
+    bool
+        StoresGround() const {
+            return m_storesground; }
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
         defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );
@@ -801,6 +814,7 @@ public:
     std::unordered_map<std::uint64_t, std::vector<std::pair<section_key, basic_section *>>> m_tilecubes;
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
+    bool m_storesground { false }; // see StoresGround()
 
 };
 

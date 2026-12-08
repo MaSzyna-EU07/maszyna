@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -87,6 +88,28 @@ struct CellArea {
     friend bool operator==( CellArea const &, CellArea const & ) = default;
 };
 
+// a shape of the ground of the logic (docs/world-format-eu07.md, section 8, GRND): what the derailed vehicles and the deer stand on,
+// read whatever was drawn. made of the block which holds the shapes of its section whole (BlockGround()): the positions and the
+// triangles of the mesh of the shape, the very numbers the renderer gets of it, with the origin of its node
+struct GroundShape {
+    glm::dvec3 origin { 0.0 };
+    // a translucent shape of a cell: ground to the deer, not to the vehicles. the ground holds those of water only
+    bool translucent { false };
+    bool water { false }; // its material is of water (WaterMaterial())
+    gfx::position_array positions; // the offsets from the origin
+    gfx::index_array indices; // triangles
+    // the box of the positions, from the origin
+    glm::vec3 lowest { 0.f };
+    glm::vec3 highest { 0.f };
+
+    // the vertex of the shape in the world
+    glm::dvec3 Point( gfx::basic_index const Index ) const {
+        return origin + glm::dvec3 { positions[ Index ] }; }
+};
+
+// whether a material is of water, by its name (water, woda, wody, in any case), as the deer tell water
+bool WaterMaterial( std::string_view Name );
+
 // the block of a section: its shapes and their streams. the user data stream has an element for each vertex of the block when any
 // shape has user data, and none otherwise
 struct SectionBlock {
@@ -112,6 +135,10 @@ std::vector<world_cache::chunk> Encode( SectionBlock const &Block );
 // ranges of a shape outside the streams, an index outside the vertices of its shape, a number that isn't finite (the gpu is never
 // given what could hang it), nodes that don't go with the shapes
 bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block );
+
+// the ground of the logic of a block which holds the shapes of its section whole (GroundShape): of each shape with a mesh, the opaque
+// ones and those of water, the material told by the names of the file. none of a block without nodes
+std::vector<GroundShape> BlockGround( SectionBlock const &Block, std::vector<std::string> const &Names );
 
 // a section with its block encoded (Encode()) and the radius of its area, for a file of blocks which hold the shapes of their sections
 // whole (world.terrain)
@@ -149,6 +176,9 @@ public:
     bool HasBlock( world_geometry::tile_id Tile ) const;
     // the block of the tile. returns: false with the reason when there's none or it can't be read whole
     bool Read( world_geometry::tile_id Tile, SectionBlock &Block, std::string &Reason );
+    // the ground of the logic of the block of the tile (BlockGround()). returns: false with the reason when there's no block or it
+    // can't be read whole
+    bool ReadGround( world_geometry::tile_id Tile, std::vector<GroundShape> &Ground, std::string &Reason );
     std::string const &Name( std::uint32_t Index ) const;
     // the sections of a file of blocks which hold the shapes of their sections whole (world.terrain), with the radii of their areas;
     // none in another file. read with the file

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <ostream>
@@ -233,6 +234,13 @@ bool shapeFits( ShapeRecord const &Shape, SectionBlock const &Block ) {
 
 } // namespace
 
+bool WaterMaterial( std::string_view const Name ) {
+
+    std::string name { Name };
+    std::ranges::transform( name, name.begin(), []( unsigned char const Character ) { return static_cast<char>( std::tolower( Character ) ); } );
+    return ( name.find( "water" ) != std::string::npos ) || ( name.find( "woda" ) != std::string::npos ) || ( name.find( "wody" ) != std::string::npos );
+}
+
 void SectionBlock::Add( ShapeRecord Record, gfx::CompactMesh const &Mesh ) {
 
     Record.firstVertex = static_cast<std::uint32_t>( positions.size() );
@@ -328,6 +336,35 @@ bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block 
         && std::ranges::all_of( block.userdata, finiteUserdata ) };
     Block = ( whole ? std::move( block ) : SectionBlock {} );
     return whole;
+}
+
+std::vector<GroundShape> BlockGround( SectionBlock const &Block, std::vector<std::string> const &Names ) {
+
+    std::vector<GroundShape> ground;
+    if( Block.nodes.size() != Block.shapes.size() ) { return ground; }
+    for( std::size_t index = 0; index < Block.shapes.size(); ++index ) {
+        auto const &record { Block.shapes[ index ] };
+        auto const water { ( record.material < Names.size() ) && WaterMaterial( Names[ record.material ] ) };
+        if( ( record.vertexCount == 0 ) || ( record.translucent && ( false == water ) ) ) {
+            // nothing the renderer is given, or not ground
+            continue;
+        }
+        auto &shape { ground.emplace_back() };
+        shape.origin = Block.nodes[ index ].origin;
+        shape.translucent = record.translucent;
+        shape.water = water;
+        auto const vertices { Block.positions.begin() + record.firstVertex };
+        shape.positions.assign( vertices, vertices + record.vertexCount );
+        auto const first { Block.indices.begin() + record.firstIndex };
+        shape.indices.assign( first, first + record.indexCount );
+        shape.lowest = shape.positions.front();
+        shape.highest = shape.positions.front();
+        for( auto const &position : shape.positions ) {
+            shape.lowest = glm::min( shape.lowest, position );
+            shape.highest = glm::max( shape.highest, position );
+        }
+    }
+    return ground;
 }
 
 std::optional<world_geometry::tile_id> SectionTile( int const Face, int const Row, int const Column ) {
@@ -469,6 +506,15 @@ bool Reader::Read( world_geometry::tile_id const Tile, SectionBlock &Block, std:
         Reason = "a block isn't whole";
         return false;
     }
+    return true;
+}
+
+bool Reader::ReadGround( world_geometry::tile_id const Tile, std::vector<GroundShape> &Ground, std::string &Reason ) {
+
+    SectionBlock block;
+    if( false == Read( Tile, block, Reason ) ) { return false; }
+    std::scoped_lock lock { m_mutex };
+    Ground = BlockGround( block, m_reader.names() );
     return true;
 }
 

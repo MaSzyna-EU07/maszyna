@@ -193,6 +193,10 @@ public:
     // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
     shape_node &
         Restore( std::string Name, shapenode_data Data );
+    // whether the shape was made by Restore(): its ground is the section's ground of the logic then (basic_section::StoredGround())
+    bool
+        Restored() const {
+            return m_restored; }
     std::string const &
         Name() const {
             return m_name; }
@@ -207,6 +211,7 @@ private:
 // members
     std::string m_name;
     shapenode_data m_data;
+    bool m_restored { false }; // see Restored()
 };
 
 // set visibility

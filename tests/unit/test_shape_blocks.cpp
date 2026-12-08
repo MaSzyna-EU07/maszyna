@@ -3,6 +3,7 @@
 #include "scratch.h"
 
 #include "scene/shapeblocks.h"
+#include "vehicle/derailmotion.h"
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
@@ -383,4 +384,140 @@ TEST_CASE("shape blocks: the blocks held whole are refused when a terrain file o
 		terrain << "node -1 0 none triangles grass 0 0 1 0 1 0 0 0 endtri\n";
 	}
 	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, world_logic_cache::source_hash(files, settings)).empty());
+}
+
+// world.terrain: the ground of the logic of a section held whole, which the derailed vehicles and the deer read whatever was drawn: made
+// of its block, the opaque shapes and those of water, in the numbers the renderer gets of their meshes, the origin and the offsets as floats
+namespace {
+
+using corners = std::array<glm::dvec3, 3>;
+
+// the triangles in an order of their own, to compare them as sets
+void sortTriangles(std::vector<corners> &Triangles) {
+	auto const key = [](corners const &Triangle) {
+		return std::array{Triangle[0].x, Triangle[0].y, Triangle[0].z, Triangle[1].x, Triangle[1].y, Triangle[1].z, Triangle[2].x, Triangle[2].y, Triangle[2].z};
+	};
+	std::ranges::sort(Triangles, [&key](corners const &Left, corners const &Right) { return key(Left) < key(Right); });
+}
+
+// the vertices the renderer is given of the corners of the triangles, kept in doubles by the scenery: the offsets from the origin as
+// floats (basic_vertex::convert()), and the mesh welded of them (as shape_node::MakeCompactMesh() welds them)
+struct uploaded {
+	gfx::vertex_array vertices;
+	gfx::CompactMesh mesh;
+};
+
+uploaded upload(std::vector<glm::dvec3> const &Corners, glm::dvec3 const &Origin, bool const Translucent) {
+	uploaded result;
+	for (auto const &corner : Corners) {
+		// the offset as basic_vertex::convert() makes it
+		auto &vertex{result.vertices.emplace_back(static_cast<glm::vec3>(corner - Origin), glm::vec3{0.f, 1.f, 0.f}, glm::vec2{0.f})};
+		vertex.tangent = glm::vec4{1.f, 0.f, 0.f, 1.f};
+	}
+	REQUIRE(gfx::MakeCompactMesh(result.vertices, {}, Translucent, result.mesh));
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("shape blocks: the ground of the logic of a section held whole is made of its block, in the numbers of its meshes") {
+	auto const block{wholeSection()};
+	test::scratch_folder folder{"shape_blocks_ground"};
+	auto const path{folder.path() + "l107.shapes.eu07"};
+	auto const tile{*scene::shape_blocks::SectionTile(6, 1250, 250)};
+	{
+		std::vector<scene::shape_blocks::PlacedBlock> blocks;
+		blocks.emplace_back(tile, 790.25f, scene::shape_blocks::Encode(block));
+		std::ofstream output{path, std::ios::binary};
+		REQUIRE(scene::shape_blocks::Write(output, std::move(blocks), {"grass", "water@"}, engine, source).empty());
+	}
+	scene::shape_blocks::Reader reader;
+	REQUIRE(reader.Open(path, engine, source).empty());
+	std::vector<scene::shape_blocks::GroundShape> ground;
+	std::string reason;
+	REQUIRE(reader.ReadGround(tile, ground, reason));
+	// the patch of its own, opaque, and the translucent patch of water; the shape which wasn't made compact gives none
+	REQUIRE(ground.size() == 2);
+	for (std::size_t index = 0; index < ground.size(); ++index) {
+		auto const mesh{block.Mesh(index)};
+		CHECK(ground[index].positions == mesh.positions);
+		CHECK(ground[index].indices == mesh.indices);
+		CHECK(ground[index].origin == block.nodes[index].origin);
+	}
+	CHECK_FALSE(ground[0].translucent);
+	CHECK_FALSE(ground[0].water);
+	CHECK(ground[1].translucent);
+	CHECK(ground[1].water);
+	// the box of the positions
+	CHECK(ground[0].lowest == glm::vec3{0.f, 0.f, 0.f});
+	CHECK(ground[0].highest == glm::vec3{24.f, 1.f, 24.f});
+	// a translucent shape which isn't water isn't ground
+	CHECK(scene::shape_blocks::BlockGround(block, {"grass", "glass"}).size() == 1);
+	// a block whose section loads its shapes from the scenery has no nodes, and gives no ground; a tile without a block can't give any
+	CHECK(scene::shape_blocks::BlockGround(section(), {"grass", "water"}).empty());
+	CHECK_FALSE(reader.ReadGround(*scene::shape_blocks::SectionTile(6, 1251, 250), ground, reason));
+}
+
+TEST_CASE("shape blocks: the ground of the logic gives the heights of its mesh, the highest at or below a ceiling as mesh_ground::height") {
+	// the shapes as the scenery holds them, far from the zero, each corner apart, in doubles: a slope rising 1 m in 10 m along x, a roof
+	// over a corner of it 6.25 m up and a sheet of water over the slope
+	glm::dvec3 const origin{250'000.0, 300.0, -1'000'000.0};
+	auto const at = [&origin](double const X, double const Z, double const Y) { return origin + glm::dvec3{X, Y, Z}; };
+	auto const slope = [](double const X) { return 0.1 * X + 0.123456789; };
+	auto const ground{upload({at(0.3, 0.7, slope(0.3)), at(20.1, 0.7, slope(20.1)), at(20.1, 20.9, slope(20.1)), at(0.3, 0.7, slope(0.3)),
+	                          at(20.1, 20.9, slope(20.1)), at(0.3, 20.9, slope(0.3))},
+	                         origin, false)};
+	auto const roof{upload({at(0.0, 0.0, 6.25), at(5.0, 0.0, 6.25), at(0.0, 5.0, 6.25)}, origin, false)};
+	auto const water{upload({at(10.0, 10.0, 3.0), at(15.0, 10.0, 3.0), at(10.0, 15.0, 3.0)}, origin, true)};
+	scene::shape_blocks::SectionBlock block;
+	block.Add({0, 6, false}, ground.mesh);
+	block.Add({0, 3, false}, roof.mesh);
+	block.Add({1, 3, true}, water.mesh);
+	for (int shape = 0; shape < 3; ++shape) {
+		auto &node{block.nodes.emplace_back()};
+		node.origin = origin;
+	}
+	scene::shape_blocks::SectionBlock read;
+	REQUIRE(scene::shape_blocks::Decode(scene::shape_blocks::Encode(block), read));
+	auto const shapes{scene::shape_blocks::BlockGround(read, {"grass", "water"})};
+	REQUIRE(shapes.size() == 3);
+	// the triangles as the derailed vehicles take them: of the opaque shapes, their corners the origin and the floats of the offsets
+	std::vector<corners> triangles;
+	for (auto const &shape : shapes) {
+		if (shape.translucent)
+			continue;
+		for (std::size_t index = 0; index + 2 < shape.indices.size(); index += 3) {
+			corners const triangle{shape.Point(shape.indices[index]), shape.Point(shape.indices[index + 1]), shape.Point(shape.indices[index + 2])};
+			triangles.push_back(triangle);
+		}
+	}
+	REQUIRE(triangles.size() == 3);
+	// bit for bit the triangles a drawn section gives: the origin and the floats the renderer holds, each corner in its place
+	std::vector<corners> drawn;
+	for (auto const *shape : {&ground, &roof})
+		for (std::size_t index = 0; index + 2 < shape->vertices.size(); index += 3) {
+			corners const triangle{origin + glm::dvec3{shape->vertices[index].position}, origin + glm::dvec3{shape->vertices[index + 1].position},
+			                       origin + glm::dvec3{shape->vertices[index + 2].position}};
+			drawn.push_back(triangle);
+		}
+	auto sorted{triangles};
+	sortTriangles(sorted);
+	sortTriangles(drawn);
+	CHECK(sorted == drawn);
+	derail_motion::mesh_ground const terrain{triangles, glm::dvec2{origin.x - 5.0, origin.z - 5.0}, glm::dvec2{origin.x + 25.0, origin.z + 25.0}, 2.0};
+	auto const height = [&terrain, &origin](double const X, double const Z, double const Ceiling) {
+		return terrain.height(origin.x + X, origin.z + Z, origin.y + Ceiling);
+	};
+	// on the slope, within the float of an offset; the water isn't ground to the vehicles
+	for (auto const &[x, z] : {std::pair{10.0, 10.0}, std::pair{12.5, 12.5}, std::pair{19.0, 2.0}, std::pair{1.0, 19.0}}) {
+		auto const found{height(x, z, 100.0)};
+		REQUIRE(found.has_value());
+		CHECK(*found - origin.y == doctest::Approx(slope(x)).epsilon(1e-5));
+	}
+	// under the roof: the roof, or the slope below a ceiling under the roof
+	CHECK(*height(1.0, 1.0, 100.0) - origin.y == doctest::Approx(6.25));
+	CHECK(*height(1.0, 1.0, 6.0) - origin.y == doctest::Approx(slope(1.0)).epsilon(1e-5));
+	// a ceiling under the slope: nothing; and nothing beyond the mesh
+	CHECK_FALSE(height(10.0, 10.0, 0.5).has_value());
+	CHECK_FALSE(height(22.0, 10.0, 100.0).has_value());
 }
