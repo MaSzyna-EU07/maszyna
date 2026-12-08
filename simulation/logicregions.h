@@ -9,7 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
+
+class TDynamicObject;
 
 namespace simulation {
 
@@ -18,5 +22,12 @@ namespace simulation {
 // their edges, the regions the events reach, and the share of the tracks in the regions around the vehicles. with world.binary, for
 // the memory report; empty otherwise
 std::string logic_regions_report();
+// the regions around the vehicles which keep regions loaded (keeps_regions()): the region of each and the eight around it, sorted.
+// what a load by regions starts with, and what it loads as they go
+std::vector<std::uint64_t> regions_around_vehicles();
+// whether the vehicle keeps the regions around it loaded: it has a driver (AI or the player's), or it moves. a vehicle of a consist
+// standing with no driver doesn't: it comes with the region of its track (the first step of the levels of detail of the physics,
+// docs/physics-country-scale.md, the level "asleep")
+bool keeps_regions( TDynamicObject const &Vehicle );
 
 } // simulation

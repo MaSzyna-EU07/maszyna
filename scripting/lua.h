@@ -17,6 +17,7 @@ class lua
 	// what eu07.read_file reads (the scenery folder) and eu07.write_file writes (the scenery's data folder), known
 	// when the scenery loads its scripts (interpret())
 	lua_sandbox::file_folders files;
+	bool m_scripted = false; // see scripted()
 
     static int atpanic(lua_State *s);
 
@@ -54,6 +55,9 @@ public:
 	// runs the script file, a relative path inside folder (the scenery folder), sandboxed (scripting/luasandbox.h).
 	// a script that can't be read or fails is logged
 	void interpret(const std::string &folder, const std::string &file);
+	// whether the scenery ran a script: its scripts may keep the addresses of tracks, events and memory cells (world.regions keeps
+	// every region of the logic then)
+	bool scripted() const { return m_scripted; }
 	static void unref(lua_State *L, int ref);
 	static void dispatch_event(lua_State *L, int handler, basic_event *event, const TDynamicObject *activator);
 	static void push_memcell_values(lua_State *L, const TMemCell *mc);
