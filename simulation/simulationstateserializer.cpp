@@ -391,7 +391,7 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
 
 // the source hash of the logic cache in the file, current as it was just read; 0 when it can't be had
 std::uint64_t
-logic_source( std::string const &Cachefile ) {
+logicSource( std::string const &Cachefile ) {
 
     std::ifstream input( Cachefile, std::ios::binary );
     world_cache::reader cache;
@@ -532,14 +532,14 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     std::shared_ptr<scene::shape_blocks::Reader> shapes;
     if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
         // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
-        if( auto const shapesreason { open_shape_cache( Scenariofile, shape_cache_engine( logic_cache_engine() ), logic_source( cachefile ), shapes ) }; false == shapesreason.empty() ) {
+        if( auto const shapesreason { open_shape_cache( Scenariofile, shape_cache_engine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
             reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
         }
     }
     if( true == reason.empty() ) {
         WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({})", cachefile, segments_text( segments ) ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
-        state->logicsource = logic_source( cachefile );
+        state->logicsource = logicSource( cachefile );
         state->shapes = std::move( shapes );
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );

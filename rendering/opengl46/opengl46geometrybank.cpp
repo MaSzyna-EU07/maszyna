@@ -400,18 +400,18 @@ opengl46_vaogeometrybank::CompactUsable() {
 }
 
 void
-opengl46_vaogeometrybank::bind_layout_program() {
+opengl46_vaogeometrybank::bindLayoutProgram() {
 
     auto *const bound { gl::program::bound() };
     if( bound == nullptr ) { return; }
     if( false == m_compact ) {
-        if( auto *const full { bound->full_layout() }; full != nullptr ) {
+        if( auto *const full { bound->FullLayout() }; full != nullptr ) {
             full->bind();
         }
         return;
     }
     std::string reason;
-    if( auto *const compact { bound->compact_layout( reason ) }; compact != nullptr ) {
+    if( auto *const compact { bound->CompactLayout( reason ) }; compact != nullptr ) {
         compact->bind();
         return;
     }
@@ -431,7 +431,7 @@ std::size_t
 opengl46_vaogeometrybank::draw_( gfx::geometry_handle const &Geometry, gfx::stream_units const &Units, unsigned int const Streams )
 {
     setup_buffer();
-    bind_layout_program();
+    bindLayoutProgram();
 
     auto &chunkrecord = m_chunkrecords.at(Geometry.chunk - 1);
 	// sanity check; shouldn't be needed but, eh
@@ -467,7 +467,7 @@ std::size_t
 opengl46_vaogeometrybank::draw_instanced_( gfx::geometry_handle const &Geometry, gfx::stream_units const &Units, std::size_t const InstanceCount, std::uint32_t const BaseInstance, unsigned int const Streams )
 {
     setup_buffer();
-    bind_layout_program();
+    bindLayoutProgram();
 
     auto &chunkrecord = m_chunkrecords.at(Geometry.chunk - 1);
     if( chunkrecord.vertex_count == 0 ) { return 0; }
@@ -528,7 +528,7 @@ void
 opengl46_vaogeometrybank::draw_indirect_( gfx::geometry_handle const &Geometry, std::intptr_t const Offset, unsigned int const /*Streams*/ )
 {
     setup_buffer();
-    bind_layout_program();
+    bindLayoutProgram();
 
     auto const &chunkrecord = m_chunkrecords.at(Geometry.chunk - 1);
     if( chunkrecord.vertex_count == 0 ) { return; }
@@ -549,7 +549,7 @@ bool
 opengl46_vaogeometrybank::draw_indirect_multi_( gfx::geometry_handle const &Geometry, std::intptr_t const Offset, std::uint32_t const Count, std::uint32_t const Stride )
 {
     setup_buffer();
-    bind_layout_program();
+    bindLayoutProgram();
 
     // the counts of the chunks are in the commands, which may be for chunks other than this one
     if( ( false == has_buffer() ) || ( Count == 0 ) ) { return true; }
@@ -574,7 +574,7 @@ opengl46_vaogeometrybank::draw_batch_( gfx::geometry_handle const *First, gfx::g
     std::size_t count { 0 };
 
     setup_buffer();
-    bind_layout_program();
+    bindLayoutProgram();
 
     std::array<GLint, 64> offsets;
     std::array<GLsizei, 64> sizes;

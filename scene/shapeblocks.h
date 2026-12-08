@@ -204,4 +204,19 @@ private:
     std::string m_filename;
 };
 
+// what a shape of the scenery is made of, as a block is matched against it and its record made: the name of its material, the
+// number of its vertices, its kind, whether they have user data, and SourceHash() of it
+struct ShapeSource {
+    std::string material;
+    std::uint32_t vertices { 0 };
+    bool translucent { false };
+    bool userdata { false };
+    std::uint64_t source { 0 };
+};
+
+// whether the block was made of the shapes loaded (basic_section::ShapesInOrder()): the same count, and each shape in its place of
+// the same size, material (by its name in the file of Names), kind and source; whether it has user data counts for a shape with a
+// mesh in the block
+bool BlockMatches( SectionBlock const &Block, std::vector<ShapeSource> const &Shapes, Reader const &Names );
+
 } // namespace scene::shape_blocks

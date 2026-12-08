@@ -22,7 +22,7 @@ struct opengl46_geometry_page;
 // vao for all of them (opengl46_geometry_page), so the chunks of many banks can be drawn in one multi draw; the offsets of its
 // chunks are places in the shared buffers. a bank with user data (an extra vertex stream) has buffers and a vao of its own.
 // a bank whose chunks are all of the compact layout of the EU07M models (geometry_bank::create_compact()) keeps them so, in buffers
-// of its own: 28 bytes a vertex instead of 48, drawn by the variants of the programs which read it (gl::program::compact_layout())
+// of its own: 28 bytes a vertex instead of 48, drawn by the variants of the programs which read it (gl::program::CompactLayout())
 
 class opengl46_vaogeometrybank : public geometry_bank {
 
@@ -99,7 +99,7 @@ private:
     // the program bound is made the one for the layout of the bank: its compact variant for a bank of the compact layout, the
     // program it's the variant of otherwise. a bank of the compact layout whose variant can't be had is made of basic_vertex
     void
-        bind_layout_program();
+        bindLayoutProgram();
     // the buffers of the bank were set up
     bool
         has_buffer() const {

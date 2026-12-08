@@ -109,9 +109,9 @@ namespace gl
         // this one when its vertex shader reads only what that layout gives, otherwise its variant with COMPACT_VERTEX defined for
         // the vertex shader, made the first time it's asked for. nullptr with the Reason when the variant can't be made or reads
         // what the layout doesn't give (a vertex shader without a COMPACT_VERTEX path). the variant belongs to this program
-        program *compact_layout(std::string &Reason);
-        // the program this one is the compact variant of (compact_layout()), nullptr for one which isn't
-        program *full_layout() const
+        program *CompactLayout(std::string &Reason);
+        // the program this one is the compact variant of (CompactLayout()), nullptr for one which isn't
+        program *FullLayout() const
         {
             return m_fulllayout;
         }
@@ -127,12 +127,12 @@ namespace gl
 
         void init();
         // whether the active inputs of the program are all at locations the compact layout gives
-        bool reads_compact_layout() const;
+        bool ReadsCompactLayout() const;
 
         std::vector<shader const *> m_attached;
         bool m_binary{false};
         std::vector<source_entry> m_sources;
-        // compact_layout(): asked for already, the program it gave, the variant made for it; of a variant, the program it is of
+        // CompactLayout(): asked for already, the program it gave, the variant made for it; of a variant, the program it is of
         bool m_compacttried{false};
         program *m_compactlayout{nullptr};
         std::unique_ptr<program> m_compactvariant;
