@@ -96,8 +96,10 @@ struct settings {
 settings const &parameters();
 
 // oblodzenie przewodów 0-1 z pogody: temperatura (szadź od ok. +1 °C w dół, najwięcej ok. -3 °C, mniej przy silnym mrozie),
-// mgła i opady (wilgoć, marznąca mżawka)
+// mgła i opady (wilgoć, marznąca mżawka); przy podanym lodzie na drutach (wire_ice) - z niego
 float icing();
+// lód na drutach z pogody symulatora (physics.weather), m szklanki zrywającej styk; poniżej zera - nieznany, icing() zgaduje z pogody
+void wire_ice( double Thickness );
 
 // pantograf w styku z przewodem (wołane co krok pojazdu). Key - pantograf (wskaźnik jego danych); Point - punkt styku
 // we współrzędnych scenerii; Velocity - prędkość pojazdu (m/s, świat); Current - prąd przez pantograf (A); Span - przęsło

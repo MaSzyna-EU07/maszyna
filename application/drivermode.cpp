@@ -24,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "rendering/lightarray.h"
 #include "rendering/particles.h"
+#include "environment/snowcover.h"
+#include "physics/weatherphysics.h"
 #include "world/catenary_arcing.h"
 #include "world/catenary_scene.h"
 #include <format>
@@ -177,6 +179,17 @@ bool driver_mode::init()
 
 // mode-specific update of simulation data. returns: false on error, true otherwise
 namespace {
+
+// lód na drutach dla iskrzenia pantografów (catenary_arcing::wire_ice): ile go zrywa styk; -1 bez pogody w fizyce (physics.weather)
+double arcing_wire_ice()
+{
+	auto const &settings{Global.physics_weather};
+	if (false == settings.enabled)
+		return -1.0;
+	auto const &snow{simulation::Environment.weather().snow()};
+	using enum snow_cover::ice_kind;
+	return weather_physics::contact_ice(settings, snow.wire_ice(glaze), snow.wire_ice(rime_hard), snow.wire_ice(rime_soft), snow.wire_ice(wet_snow));
+}
 
 // the state name of a disconnector of the catenary (0 closed, 1 open, 2 earthed), translated
 std::string disconnector_state_text(int const State)
@@ -411,7 +424,8 @@ bool driver_mode::update()
 	// with physics.fixedstep the smoke comes from where the vehicles are drawn, around Render()
 	if (false == fixed_step_on())
 		update_particles();
-	// iskrzenie pantografów: łuki gasną, iskry lecą (czas symulacji, 0 przy pauzie)
+	// iskrzenie pantografów: łuki gasną, iskry lecą (czas symulacji, 0 przy pauzie); lód na drutach z pogody w fizyce, gdy jest włączona
+	catenary_arcing::wire_ice(arcing_wire_ice());
 	catenary_arcing::update(Timer::GetDeltaTime());
 
 	Timer::subsystem.loop_renderer_update.start();

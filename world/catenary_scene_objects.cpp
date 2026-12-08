@@ -161,8 +161,7 @@ catenary_span_create( std::string_view const Name, double const RangeMax, double
         // sama ze sobą (bieżnia wspólna włączona ręcznie, bez drugiego przęsła obok): pantograf i tak szuka przewodu co klatkę
         else if( other == span ) { span->hvParallel = span; }
     }
-    auto &section { simulation::Region->section( span->location() ) };
-    if( section.m_geometrycreated ) {
+    if( auto const &section { simulation::Region->section( span->location() ) }; section.m_geometrycreated ) {
         span->create_geometry( section.m_geometrybank );
     }
     // sąsiedzi mają teraz z tej strony przęsło (np. wspólną linkę Y): ich linie i bryły od nowa
@@ -201,7 +200,6 @@ catenary_span_reload( TTraction *Span, std::string const &Name, std::string cons
     }
     gfx::vertex_array vertices;
     if( false == catenary_span_lines( *Span, vertices ) ) { return false; }
-    Span->sway_vertices( vertices, true );
     gfx::userdata_array userdata;
     GfxRenderer->Replace( vertices, userdata, Span->m_geometry, GL_LINES );
     // sąsiedzi: wspólna linka Y i końce zależą od tego przęsła
@@ -238,7 +236,7 @@ catenary_span_delete( TTraction *Span ) {
     }
     catenary_span_release( *Span );
     simulation::Region->erase_and_unregister( Span );
-    auto const name { Span->name() };
+    auto const name { Span->name() }; // NOSONAR: a copy on purpose, purge() deletes the span and its name
     simulation::Traction.purge( Span );
     // nazwa prowadziła do usuniętego przęsła: zwolniona, żeby nowe przęsło o tej nazwie dało się znaleźć
     if( false == name.empty() && simulation::Traction.find( name ) == nullptr ) { simulation::Traction.detach( name ); }

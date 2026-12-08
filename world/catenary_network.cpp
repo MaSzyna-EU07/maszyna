@@ -113,9 +113,8 @@ void type_registry::load_tables() {
             std::vector<double> gaps;
             double gap;
             while( stream >> gap ) { gaps.push_back( gap ); }
-            auto const sum { std::accumulate( gaps.begin(), gaps.end(), 0.0 ) };
-            if( span <= 0 || gaps.size() < 2 || std::abs( sum - span ) > 0.01 ) {
-                report( "Catenary: bad spacing entry in \"" + filename + "\" (line " + std::to_string( linenumber ) + "), gaps don't add up to the span length" );
+            if( auto const sum { std::accumulate( gaps.begin(), gaps.end(), 0.0 ) }; span <= 0 || gaps.size() < 2 || std::abs( sum - span ) > 0.01 ) {
+                report( std::format( "Catenary: bad spacing entry in \"{}\" (line {}), gaps don't add up to the span length", filename, linenumber ) );
                 continue;
             }
             m_spacing[ key ][ span ] = gaps;
@@ -131,7 +130,7 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
         report( "Catenary: unknown network type \"" + Symbol + "\", can't open file \"" + filename + "\"" );
         return nullptr;
     }
-    std::map<std::string, std::string> values;
+    std::map<std::string, std::string, std::less<>> values;
     std::string line;
     while( std::getline( file, line ) ) {
         line = strip_comment( line );
@@ -203,14 +202,14 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
         if( pairs.empty() || pairs.size() % 2 != 0 ) { fail( "entry \"y_length\" needs pairs of numbers: minimum span and Y length" ); }
         for( std::size_t index = 0; index + 1 < pairs.size(); index += 2 ) { type.y_length_by_span.emplace_back( pairs[ index ], pairs[ index + 1 ] ); }
         std::sort( type.y_length_by_span.begin(), type.y_length_by_span.end(), []( auto const &Left, auto const &Right ) { return Left.first > Right.first; } );
-        if( type.y_tension >= type.messenger_tension ) { fail( "\"y_tension\" has to be lower than \"catenary_tension\"" ); }
+        if( type.y_tension >= type.messenger_tension ) { fail( R"("y_tension" has to be lower than "catenary_tension")" ); }
     }
     {
         auto const lookup { values.find( "hanger_table" ) };
         if( lookup == values.end() || lookup->second.empty() ) { fail( "missing entry \"hanger_table\"" ); }
         else {
             definition->hanger_table = lookup->second;
-            if( m_spacing.find( definition->hanger_table ) == m_spacing.end() ) { fail( "hanger table \"" + definition->hanger_table + "\" isn't listed in traction_tables.txt" ); }
+            if( !m_spacing.contains( definition->hanger_table ) ) { fail( "hanger table \"" + definition->hanger_table + "\" isn't listed in traction_tables.txt" ); }
         }
     }
     if( good ) {
@@ -223,9 +222,8 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
 }
 
 network_definition const *type_registry::find( std::string const &Symbol ) {
-    std::lock_guard<std::mutex> lock { m_mutex };
-    auto const lookup { m_types.find( Symbol ) };
-    if( lookup != m_types.end() ) { return lookup->second.get(); }
+    std::scoped_lock lock { m_mutex };
+    if( auto const lookup { m_types.find( Symbol ) }; lookup != m_types.end() ) { return lookup->second.get(); }
     load_tables();
     auto &slot { m_types[ Symbol ] };
     slot = load_type( Symbol );
@@ -233,7 +231,7 @@ network_definition const *type_registry::find( std::string const &Symbol ) {
 }
 
 std::vector<double> type_registry::hanger_gaps( std::string const &Table, double const Length ) {
-    std::lock_guard<std::mutex> lock { m_mutex };
+    std::scoped_lock lock { m_mutex };
     load_tables();
     auto const table { m_spacing.find( Table ) };
     if( table == m_spacing.end() || table->second.empty() ) { return rule_gaps( Length, 2.0, 4.0 ); }
@@ -266,7 +264,10 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
                         bool const Ystart, bool const Yend, span_solution &Solution, std::string &Error ) {
 
     auto const &type { Definition.type };
-    auto const &c0 { Points.contact_start }, &c1 { Points.contact_end }, &m0 { Points.messenger_start }, &m1 { Points.messenger_end };
+    auto const &c0 { Points.contact_start };
+    auto const &c1 { Points.contact_end };
+    auto const &m0 { Points.messenger_start };
+    auto const &m1 { Points.messenger_end };
     auto const length { std::hypot( c1.x - c0.x, c1.z - c0.z ) };
     if( length < 1.0 ) { Error = "span shorter than 1 m"; return false; }
 
@@ -333,7 +334,8 @@ y_side make_y_side( span_solution const &Solution, span_points const &Points, bo
     y_side side;
     auto const &half { Atend ? Solution.result.y_half_end : Solution.result.y_half_start };
     if( half.reach <= 0.0 ) { return side; }
-    auto const &m0 { Points.messenger_start }, &m1 { Points.messenger_end };
+    auto const &m0 { Points.messenger_start };
+    auto const &m1 { Points.messenger_end };
     auto const t { ( Atend ? Solution.length - half.reach : half.reach ) / Solution.length };
     side.valid = true;
     side.reach = half.reach;
@@ -345,7 +347,9 @@ y_side make_y_side( span_solution const &Solution, span_points const &Points, bo
 vec3 y_plan::point( double const Distance ) const {
     // łuk drugiego stopnia; parametr wg odległości wzdłuż liny nośnej
     auto const t { std::clamp( ( reach - Distance ) / total, 0.0, 1.0 ) };
-    auto const a { ( 1.0 - t ) * ( 1.0 - t ) }, b { 2.0 * t * ( 1.0 - t ) }, c { t * t };
+    auto const a { ( 1.0 - t ) * ( 1.0 - t ) };
+    auto const b { 2.0 * t * ( 1.0 - t ) };
+    auto const c { t * t };
     return { a * start.x + b * control.x + c * end.x, 0.0, a * start.z + b * control.z + c * end.z };
 }
 
@@ -372,7 +376,7 @@ double wire_diameter( wire_data const &Wire ) {
     if( Wire.diameter > 0.0 ) { return Wire.diameter; }
     if( Wire.mass <= 0.0 ) { return 0.004; }
     // linka skręcana z miedzi: przekrój z masy, wypełnienie obrysu ok. 0,76
-    constexpr double pi { 3.14159265358979323846 };
+    constexpr double pi { std::numbers::pi };
     return std::sqrt( 4.0 * ( Wire.mass / 8900.0 ) / ( pi * 0.76 ) );
 }
 
@@ -380,7 +384,10 @@ void build_geometry( network_definition const &Definition, span_solution const &
                      double const Fallbackoffset, span_geometry &Output, y_plan const &Ystart, y_plan const &Yend ) {
 
     auto const &type { Definition.type };
-    auto const &c0 { Points.contact_start }, &c1 { Points.contact_end }, &m0 { Points.messenger_start }, &m1 { Points.messenger_end };
+    auto const &c0 { Points.contact_start };
+    auto const &c1 { Points.contact_end };
+    auto const &m0 { Points.messenger_start };
+    auto const &m1 { Points.messenger_end };
     auto const length { Solution.length };
     auto const &result { Solution.result };
 
@@ -431,7 +438,8 @@ void build_geometry( network_definition const &Definition, span_solution const &
         std::vector<vec3> points;
         for( std::size_t index = 0; index < Line.size(); ++index ) {
             if( index > 0 && Plan.valid ) {
-                auto const &from { Line[ index - 1 ] }, &to { Line[ index ] };
+                auto const &from { Line[ index - 1 ] };
+                auto const &to { Line[ index ] };
                 auto const pieces { static_cast<int>( std::ceil( ( to.x - from.x ) / 1.0 - 1e-9 ) ) };
                 for( int piece = 1; piece < pieces; ++piece ) {
                     auto const t { static_cast<double>( piece ) / pieces };
@@ -447,7 +455,8 @@ void build_geometry( network_definition const &Definition, span_solution const &
             Output.elements.push_back( { Line[ index ], Line[ index + 1 ], Kind } );
         }
     };
-    auto const reachstart { result.y_half_start.reach }, reachend { result.y_half_end.reach };
+    auto const reachstart { result.y_half_start.reach };
+    auto const reachend { result.y_half_end.reach };
 
     // przewody jezdne; w przęśle bez wieszaków ze zwisem, o ile typ podaje ich naciąg
     for( int wire = 0; wire < type.contact_count; ++wire ) {
@@ -480,7 +489,8 @@ void build_geometry( network_definition const &Definition, span_solution const &
             std::vector<vec3> middle;
             if( false == start.empty() ) { middle.push_back( start.back() ); }
             // końce dolnej liny podane osobno (kotwienie): przesunięcie rozłożone liniowo wzdłuż przęsła
-            vec3 shiftstart { 0.0, 0.0, 0.0 }, shiftend { 0.0, 0.0, 0.0 };
+            vec3 shiftstart { 0.0, 0.0, 0.0 };
+            vec3 shiftend { 0.0, 0.0, 0.0 };
             if( Points.messenger2_start_set && false == result.messenger.empty() ) {
                 auto const from { rope( result.messenger.front().x, result.messenger.front().y - type.messenger_stack ) };
                 shiftstart = vec3 { Points.messenger2_start.x - from.x, Points.messenger2_start.y - from.y, Points.messenger2_start.z - from.z };
@@ -578,9 +588,14 @@ void add_prism( std::vector<solid_vertex> &Output, vec3 const &From, vec3 const 
     u = u * ( 1.0 / norm( u ) );
     auto const v { cross( axis, u ) };
     for( int side = 0; side < Sides; ++side ) {
-        auto const a0 { 2.0 * pi * side / Sides }, a1 { 2.0 * pi * ( side + 1 ) / Sides };
-        auto const n0 { u * std::cos( a0 ) + v * std::sin( a0 ) }, n1 { u * std::cos( a1 ) + v * std::sin( a1 ) };
-        solid_vertex const f0 { From + n0 * Radius, n0 }, f1 { From + n1 * Radius, n1 }, t0 { To + n0 * Radius, n0 }, t1 { To + n1 * Radius, n1 };
+        auto const a0 { 2.0 * pi * side / Sides };
+        auto const a1 { 2.0 * pi * ( side + 1 ) / Sides };
+        auto const n0 { u * std::cos( a0 ) + v * std::sin( a0 ) };
+        auto const n1 { u * std::cos( a1 ) + v * std::sin( a1 ) };
+        solid_vertex const f0 { From + n0 * Radius, n0 };
+        solid_vertex const f1 { From + n1 * Radius, n1 };
+        solid_vertex const t0 { To + n0 * Radius, n0 };
+        solid_vertex const t1 { To + n1 * Radius, n1 };
         Output.insert( Output.end(), { f0, f1, t0,  f1, t1, t0 } );
         // obieg u -> v jest przeciwny do ruchu wskazówek patrząc od strony osi
         if( CapTo ) { Output.insert( Output.end(), { { To, axis }, { t0.position, axis }, { t1.position, axis } } ); }
@@ -623,8 +638,11 @@ void add_profile( std::vector<solid_vertex> &Output, vec3 const &From, vec3 cons
 
 // prostopadłościan o środku Center; Length wzdłuż Along, Width w bok, Height w pionie
 void add_box( std::vector<solid_vertex> &Output, vec3 const &Center, vec3 const &Along, double const Length, double const Width, double const Height ) {
-    vec3 const side { Along.z, 0.0, -Along.x }, up { 0.0, 1.0, 0.0 };
-    vec3 const a { Along * ( 0.5 * Length ) }, s { side * ( 0.5 * Width ) }, h { up * ( 0.5 * Height ) };
+    vec3 const side { Along.z, 0.0, -Along.x };
+    vec3 const up { 0.0, 1.0, 0.0 };
+    vec3 const a { Along * ( 0.5 * Length ) };
+    vec3 const s { side * ( 0.5 * Width ) };
+    vec3 const h { up * ( 0.5 * Height ) };
     // narożniki: bit 0 wzdłuż, bit 1 w bok, bit 2 w górę
     std::array<vec3, 8> corner;
     for( int index = 0; index < 8; ++index ) {
@@ -724,11 +742,12 @@ void build_solid( network_definition const &Definition, span_geometry const &Geo
     auto const stack { Definition.type.messenger_stack };
     for( auto const &fitting : Geometry.fittings ) {
         auto center { fitting.position };
+        using enum fitting_kind;
         switch( fitting.kind ) {
-            case fitting_kind::rope_clamp: { center.y -= 0.015; add_box( Fittings, center, fitting.along, 0.05, 0.03, 0.06 ); break; }  // uchwyt wieszaka na linie (5440)
-            case fitting_kind::wire_clamp: { center.y += 0.015; add_box( Fittings, center, fitting.along, 0.04, 0.025, 0.05 ); break; } // uchwyt wieszaka na przewodzie (5420)
-            case fitting_kind::y_clamp:    { add_box( Fittings, center, fitting.along, 0.08, 0.035, 0.05 ); break; }                    // zacisk linki Y na linie nośnej
-            case fitting_kind::link_clamp: { add_box( Fittings, center, fitting.along, 0.05, 0.03, stack + 0.04 ); break; }             // zacisk łączący dwie liny (5430)
+            case rope_clamp: { center.y -= 0.015; add_box( Fittings, center, fitting.along, 0.05, 0.03, 0.06 ); break; }  // uchwyt wieszaka na linie (5440)
+            case wire_clamp: { center.y += 0.015; add_box( Fittings, center, fitting.along, 0.04, 0.025, 0.05 ); break; } // uchwyt wieszaka na przewodzie (5420)
+            case y_clamp:    { add_box( Fittings, center, fitting.along, 0.08, 0.035, 0.05 ); break; }                    // zacisk linki Y na linie nośnej
+            case link_clamp: { add_box( Fittings, center, fitting.along, 0.05, 0.03, stack + 0.04 ); break; }             // zacisk łączący dwie liny (5430)
             case fitting_kind::limiter_clamp: { center.y += 0.02; add_box( Fittings, center, fitting.along, 0.08, 0.04, 0.05 ); break; }  // zacisk ogranicznika 5380
             case fitting_kind::spacer: {
                 // uchwyt odległościowy: płaskownik w poprzek nad przewodami i zaciski na obu

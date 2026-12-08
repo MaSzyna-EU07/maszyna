@@ -1,8 +1,10 @@
 #version 460 core
 #define STAGE_FRAGMENT 1
 // the sky dome drawn with the light of the physical atmosphere (atmosphere_common.glsl): the sky-view table looked up in
-// the direction of each fragment, from the day through the twilight, and the night sky (atmo_night_sky) added to it. the
-// colour of the old dome (vertex colours, see color.frag) is there only until the atmosphere has its first result.
+// the direction of each fragment. with gfx.atmosphere.spectral that is the sky from the day through the twilight, and the
+// night sky (atmo_night_sky) is added to it; the colour of the old dome (vertex colours, see color.frag) is there only until
+// the atmosphere has its first result. without it the colour of the old dome is kept for the night, which the atmosphere does
+// not cover (no moon, no stars), and the two are blended by the height of the sun.
 // param[0].x: share of the atmosphere, param[0].y: brightness of the atmosphere, param[0].z: how much the overcast flattens
 // the sky, param[0].w: luminance the flattened sky tends to. param[1].rgb: white balance of the atmosphere
 

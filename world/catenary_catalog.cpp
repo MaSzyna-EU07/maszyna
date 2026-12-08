@@ -54,7 +54,8 @@ bool cards_of( std::string const &Word, std::vector<int> &Cards ) {
     auto const dash { Word.find( '-' ) };
     try {
         if( dash == std::string::npos ) { Cards.push_back( std::stoi( Word ) ); return true; }
-        auto const from { std::stoi( Word.substr( 0, dash ) ) }, to { std::stoi( Word.substr( dash + 1 ) ) };
+        auto const from { std::stoi( Word.substr( 0, dash ) ) };
+        auto const to { std::stoi( Word.substr( dash + 1 ) ) };
         if( to < from || to - from > 100 ) { return false; }
         for( int card = from; card <= to; ++card ) { Cards.push_back( card ); }
         return true;
@@ -77,7 +78,8 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
             Errors.push_back( "Catenary: file \"" + Source + "\" line " + std::to_string( number + 1 ) + ": " + Reason );
         };
         // słowa przed " : " i tytuł za nim
-        std::string head { line }, title;
+        std::string head { line };
+        std::string title;
         if( auto const colon { line.find( " : " ) }; colon != std::string::npos ) {
             head = line.substr( 0, colon );
             title = trimmed( line.substr( colon + 3 ) );

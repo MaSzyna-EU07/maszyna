@@ -790,13 +790,6 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
-    // the wind at the ground from the weather (yes) or the random one alone (no, default)
-    if (token == "weatherwind")
-    {
-        ParseOne(Parser, weatherwind);
-        return true;
-    }
-
     if (token == "physics.snow")
     {
         ParseOne(Parser, physics_snow);
@@ -2923,7 +2916,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "fullphysics", FullPhysics );
     export_as_text( Output, "physics.sleepheld", physics_sleepheld );
-    export_as_text( Output, "weatherwind", weatherwind );
     export_as_text( Output, "physics.snow", physics_snow );
     for( auto const &parameter : weather_physics::bool_parameters ) {
         export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );

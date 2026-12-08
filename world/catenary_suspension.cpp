@@ -39,7 +39,7 @@ std::string_view constexpr guy_error { "\"guy\" needs six values: direction in d
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
     static std::set<std::string> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "pole_lift", "guy", "foundation", "endsuspension" };
-    return keywords.find( Token ) != keywords.end();
+    return keywords.contains( Token );
 }
 
 } // namespace
@@ -48,7 +48,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
 
     auto const count { Tokens.size() };
     std::size_t index { 0 };
-    std::set<std::string> names;
+    std::set<std::string, std::less<>> names;
     auto const report = [ & ]( std::string const &Entry, std::string const &Reason ) {
         Errors.push_back( "Bad catenary file \"" + Source + "\"" + ( Entry.empty() ? "" : ", suspension \"" + Entry + "\"" ) + ": " + Reason );
     };
@@ -181,7 +181,8 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                     }
                 }
                 else if( key == "messenger_from" ) {
-                    std::string listed, holder;
+                    std::string listed;
+                    std::string holder;
                     if( one( listed ) && one( holder ) ) { line.messenger_from.emplace_back( listed, holder ); }
                 }
                 else if( key == "insulator" ) {
@@ -422,7 +423,8 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
             line.range_max = entry.range_max;
             line.range_min = entry.range_min;
             auto closed { false };
-            auto haspole { false }, hastoward { false };
+            auto haspole { false };
+            auto hastoward { false };
             while( index < count ) {
                 auto const key { Tokens[ index++ ] };
                 if( key == "endanchor" ) { closed = true; break; }
@@ -499,7 +501,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                 else { report( line.name, "unexpected token \"" + key + "\" in an anchor" ); good = false; }
             }
             if( false == closed ) { report( line.name, "missing \"endanchor\"" ); good = false; }
-            if( false == haspole || false == hastoward ) { report( line.name, "an anchor needs \"pole\" and \"toward\"" ); good = false; }
+            if( false == haspole || false == hastoward ) { report( line.name, R"(an anchor needs "pole" and "toward")" ); good = false; }
             if( good ) { Output.anchors.push_back( line ); }
             continue;
         }
@@ -530,7 +532,8 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                 else { report( entry.name, "\"support\" needs exactly one node name" ); good = false; }
             }
             else if( key == "scheme" ) {
-                double card { 0.0 }, execution { 0.0 };
+                double card { 0.0 };
+                double execution { 0.0 };
                 if( list.size() == 2 && to_number( list[ 0 ], card ) && to_number( list[ 1 ], execution ) ) {
                     entry.card = static_cast<int>( card );
                     entry.execution = static_cast<int>( execution );
@@ -707,16 +710,16 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
         if( good ) {
             if( entry.has_at || entry.has_attach || entry.has_rope || entry.has_pole ) {
                 // wpis z punktami podanymi wprost: konstrukcja i przęsła nie są potrzebne, ale punkty muszą być w komplecie
-                if( false == entry.has_at || false == ( entry.has_attach || entry.has_pole ) ) { report( entry.name, "explicit points need \"at\" and either \"attach\" or \"pole\"" ); good = false; }
-                if( entry.has_attach && entry.has_pole ) { report( entry.name, "\"attach\" and \"pole\" can't be used together" ); good = false; }
+                if( false == entry.has_at || false == ( entry.has_attach || entry.has_pole ) ) { report( entry.name, R"(explicit points need "at" and either "attach" or "pole")" ); good = false; }
+                if( entry.has_attach && entry.has_pole ) { report( entry.name, R"("attach" and "pole" can't be used together)" ); good = false; }
                 if( entry.card == 0 ) { report( entry.name, "explicit points need a \"scheme\"" ); good = false; }
-                if( false == entry.umbrella.empty() && false == entry.has_pole ) { report( entry.name, "\"umbrella\" needs a \"pole\"" ); good = false; }
-                if( entry.shared_pole && false == entry.has_pole ) { report( entry.name, "\"shared_pole\" needs a \"pole\"" ); good = false; }
-                if( entry.has_spread && false == entry.has_pole ) { report( entry.name, "\"spread\" needs a \"pole\"" ); good = false; }
+                if( false == entry.umbrella.empty() && false == entry.has_pole ) { report( entry.name, R"("umbrella" needs a "pole")" ); good = false; }
+                if( entry.shared_pole && false == entry.has_pole ) { report( entry.name, R"("shared_pole" needs a "pole")" ); good = false; }
+                if( entry.has_spread && false == entry.has_pole ) { report( entry.name, R"("spread" needs a "pole")" ); good = false; }
             }
             else {
                 if( entry.support.empty() ) { report( entry.name, "missing \"support\"" ); good = false; }
-                if( entry.messenger.empty() && entry.contact.empty() ) { report( entry.name, "no spans listed under \"messenger\" or \"contact\"" ); good = false; }
+                if( entry.messenger.empty() && entry.contact.empty() ) { report( entry.name, R"(no spans listed under "messenger" or "contact")" ); good = false; }
             }
             if( entry.messenger.size() > 2 ) { report( entry.name, "more than two spans listed under \"messenger\"" ); good = false; }
             if( entry.name.empty() || entry.name == "none" ) { entry.name.clear(); }
@@ -839,7 +842,7 @@ std::string write_chain( chain const &Entry ) {
             }
         }
     }
-    for( auto const &pair : Entry.messenger_from ) { text += " messenger_from " + pair.first + " " + pair.second; }
+    for( auto const &[ wireName, holderName ] : Entry.messenger_from ) { text += " messenger_from " + wireName + " " + holderName; }
     for( auto const &listed : Entry.second_net ) { text += " second_net " + listed; }
     for( auto const end : { 0, 1 } ) {
         if( false == Entry.isolated[ end ] ) { continue; }
@@ -1059,7 +1062,8 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
 
     std::ifstream file { Filename };
     if( !file ) { return false; }
-    std::string line, model;
+    std::string line;
+    std::string model;
     support_data data;
     bool inside { false };
     int linenumber { 0 };
@@ -1068,14 +1072,14 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
     };
     while( std::getline( file, line ) ) {
         ++linenumber;
-        auto const comment { line.find( "//" ) };
-        if( comment != std::string::npos ) { line.erase( comment ); }
+        if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         line = trim( line );
         if( line.empty() ) { continue; }
         if( false == inside ) {
             // support <ścieżka modelu> {
             std::istringstream stream { line };
-            std::string keyword, brace;
+            std::string keyword;
+            std::string brace;
             stream >> keyword >> model >> brace;
             if( keyword != "support" || model.empty() || brace != "{" ) { report( "expected: support <model path> {" ); continue; }
             data = support_data();
@@ -1083,7 +1087,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
             continue;
         }
         if( line == "}" ) {
-            if( data.type.empty() ) { report( "support \"" + model + "\" has no \"type\"" ); }
+            if( data.type.empty() ) { report( "support \"" + model + R"(" has no "type")" ); }
             else if( data.height <= 0.0 || data.width_base <= 0.0 || data.width_top <= 0.0 ) { report( "support \"" + model + "\" needs positive height, width_base and width_top" ); }
             else { m_supports[ normalize_path( model ) ] = data; }
             inside = false;
@@ -1091,7 +1095,8 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
         }
         auto const colon { line.find( ':' ) };
         if( colon == std::string::npos ) { report( "expected: <key>: <value>" ); continue; }
-        auto const key { trim( line.substr( 0, colon ) ) }, value { trim( line.substr( colon + 1 ) ) };
+        auto const key { trim( line.substr( 0, colon ) ) };
+        auto const value { trim( line.substr( colon + 1 ) ) };
         if( key == "type" ) { data.type = value; }
         else if( key == "height" || key == "width_base" || key == "width_top" ) {
             double number { 0.0 };
@@ -1102,7 +1107,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
         }
         else { report( "unknown key \"" + key + "\"" ); }
     }
-    if( inside ) { report( "support \"" + model + "\" isn't closed with \"}\"" ); }
+    if( inside ) { report( "support \"" + model + R"(" isn't closed with "}")" ); }
     return true;
 }
 

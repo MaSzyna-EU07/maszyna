@@ -2990,6 +2990,8 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	// without it the wires look as they did before
 	// every value of the ice the draw takes comes from gfx::wire_ice_plan() (rendering/common/wireice.h), which has the switch
 	auto icestate{gfx::wire_ice_now()};
+	// the spans of a catenary type show no ice: the line shader would thicken their solids and leave them without their material
+	icestate.weather = icestate.weather && false == static_cast<bool>(Traction->m_catenaryspan);
 	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
 	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
 	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
@@ -3042,10 +3044,9 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 			walk_blending(false);
 		// lit by a material of their own (Jan 2026-11-28: "po ludzku, z materiałem uczciwym"): the colour of the metal goes as the
 		// diffuse of the lighting, the sun and the lights of the scene shade it like any model. The debug colours of the powered
-		// sections, the shadows and the picking keep the flat colour of the line shader, and so do the wires the wind sways or the ice
-		// lies on (physics.weather): only the line shader moves and thickens them
+		// sections, the shadows and the picking keep the flat colour of the line shader
 		auto const material{catenary_solid_material()};
-		auto const lit{material != null_handle && false == DebugTractionFlag && false == TTraction::sway_cut() && wireice.thickness <= 0.f &&
+		auto const lit{material != null_handle && false == DebugTractionFlag &&
 		               (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::reflections)};
 		auto const draw = [this, lit, material](gfx::geometry_handle const Geometry, catenary_metal const &Metal, glm::vec3 const &Flat) {
 			if (Geometry == null_handle)

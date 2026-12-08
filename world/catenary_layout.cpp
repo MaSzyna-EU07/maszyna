@@ -28,8 +28,7 @@ bool layout_tables::load( std::string const &Filename, std::vector<std::string> 
     std::vector<std::string> tokens;
     std::string line;
     while( std::getline( file, line ) ) {
-        auto const comment { line.find( "//" ) };
-        if( comment != std::string::npos ) { line.erase( comment ); }
+        if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         std::istringstream words { line };
         std::string word;
         while( words >> word ) { tokens.push_back( word ); }
@@ -46,13 +45,14 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
         auto const &key { Tokens[ index++ ] };
         if( key == "span" ) {
             // span <symbol> <strefa I> <strefa II>
-            double first { 0.0 }, second { 0.0 };
+            double first { 0.0 };
+            double second { 0.0 };
             if( index + 3 <= count && to_number( Tokens[ index + 1 ], first ) && to_number( Tokens[ index + 2 ], second ) ) {
                 m_spans[ Tokens[ index ] ] = { first, second };
                 index += 3;
             }
             else {
-                Errors.push_back( "Bad layout file \"" + Source + "\": \"span\" needs a network symbol and two lengths" );
+                Errors.push_back( "Bad layout file \"" + Source + R"(": "span" needs a network symbol and two lengths)" );
                 index = std::min( index + 3, count );
             }
         }
@@ -71,9 +71,8 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
             }
         }
         else if( key == "curve_stagger" ) {
-            double value { 0.0 };
-            if( index < count && to_number( Tokens[ index ], value ) && value > 0.0 ) { m_curvestagger = value; }
-            else { Errors.push_back( "Bad layout file \"" + Source + "\": \"curve_stagger\" needs a positive number" ); }
+            if( double value { 0.0 }; index < count && to_number( Tokens[ index ], value ) && value > 0.0 ) { m_curvestagger = value; }
+            else { Errors.push_back( "Bad layout file \"" + Source + R"(": "curve_stagger" needs a positive number)" ); }
             ++index;
         }
         else {

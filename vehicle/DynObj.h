@@ -1197,7 +1197,7 @@ public:
 public:
 // methods
     // iskrzenie pantografu Index (łuk i iskry przy styku z przewodem), wołane z pętli pantografów
-    void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, double const Current, double const Timedelta );
+    void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta );
     void update_shake( double const Timedelta );
     std::pair<double, double> shake_angles() const;
 // members

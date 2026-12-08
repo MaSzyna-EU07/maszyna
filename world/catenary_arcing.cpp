@@ -46,6 +46,8 @@ std::unordered_map<void const *, pantograph_state> Pantographs;
 std::vector<arc> Arcs;
 std::vector<spark> Sparks;
 std::size_t Revision { 0 };
+double WireIce { -1.0 };            // lód na drutach z pogody symulatora (wire_ice), m; poniżej zera - nieznany
+double constexpr kFullIce { 0.004 }; // m, przy tylu oblodzenie pełne (na oko)
 std::mt19937 Random { 0x1907u }; // NOSONAR(cpp:S2245) the sparks of a pantograph, not security
 
 float uniform( float const Low, float const High ) {
@@ -181,6 +183,7 @@ settings const &parameters() {
 
 float icing() {
     if( false == Global.CatenaryArcing ) { return 0.f; }
+    if( WireIce >= 0.0 ) { return static_cast<float>( std::min( 1.0, WireIce / kFullIce ) ); }
     auto const &set { parameters() };
     auto const temperature { Global.AirTemperature };
     // szadź i gołoledź: od icing_start w dół, najwięcej przy icing_peak, przy silnym mrozie powietrze suche i mniej osadu
@@ -197,6 +200,8 @@ float icing() {
     auto const moisture { std::clamp( set.icing_dry + ( 1.f - set.icing_dry ) * std::max( fog, precipitation ), 0.f, 1.f ) };
     return std::clamp( frost * moisture, 0.f, 1.f );
 }
+
+void wire_ice( double const Thickness ) { WireIce = Thickness; }
 
 double touch_strength( bool const Filter, double const Current ) {
     auto const &set { parameters() };

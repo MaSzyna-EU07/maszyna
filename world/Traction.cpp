@@ -457,7 +457,9 @@ glm::dvec3 TTraction::sway_axis() const {
 double TTraction::sway() const {
 
     auto const &settings { Global.physics_weather };
-    if( ( false == settings.enabled ) || ( false == settings.wire_wind ) || EditorModeFlag ) { return 0.0; }
+    // the spans of a catenary type stand still: their solids are drawn by a material which doesn't move them, and a straight contact
+    // wire has no points between the supports to bend at
+    if( ( false == settings.enabled ) || ( false == settings.wire_wind ) || EditorModeFlag || m_catenaryspan ) { return 0.0; }
     auto const axis { sway_axis() };
     auto const wind { simulation::Environment.wind() };
     auto const across { wind.x * axis.x + wind.z * axis.z };
@@ -478,7 +480,7 @@ glm::dvec3 TTraction::sway_at( double const Parameter ) const {
 void TTraction::sway_vertices( gfx::vertex_array &Vertices, bool const Lines ) const {
 
     // without the wind on the wires nothing is blown aside: the vertices stay as they were made
-    traction_sway_vertices( Vertices, Lines, sway_cut(), m_origin, pPoint1, pPoint2 );
+    traction_sway_vertices( Vertices, Lines, sway_cut() && false == static_cast<bool>( m_catenaryspan ), m_origin, pPoint1, pPoint2 );
 }
 
 int TTraction::TestPoint(glm::dvec3 const &Point) const

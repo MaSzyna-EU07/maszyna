@@ -398,7 +398,8 @@ struct catenary_editor
 	{
 		std::size_t signature{0};
 		double length{0.0};
-		double shortest{0.0}, longest{0.0};
+		double shortest{0.0};
+		double longest{0.0};
 		std::vector<chain_issue> issues;
 		std::vector<std::pair<std::size_t, double>> staggers; // the stagger at each pole, + towards its pole
 	};
@@ -506,7 +507,9 @@ struct catenary_editor
 	{
 		int chain{-1};
 		std::size_t after{0}; // the new pole goes after this position of the chain
-		std::size_t from{0}, to{0}; // the suspensions at both ends of the span
+		// the suspensions at both ends of the span
+		std::size_t from{0};
+		std::size_t to{0};
 	};
 	bool catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const;
 	// the next pole placed starts a new chain

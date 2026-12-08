@@ -56,11 +56,16 @@ struct tensioner_table {
     double rod { 2.00 };                    // długość pręta ciężarów, dla której liczono tablicę
     std::vector<double> temperatures;       // °C, rosnąco
     std::vector<double> distances;          // m, rosnąco
-    std::vector<std::vector<double>> b, s;  // [odległość][temperatura]
+    // [odległość][temperatura]
+    std::vector<std::vector<double>> b;
+    std::vector<std::vector<double>> s;
     // wzór z karty 13-0011 (stary katalog): b = bn - as·α·(t - tn), s = sn - 4·as·α·(t - tn); gdy podany, liczy się z niego
     // (wiersze tablicy zostają do porównania), bez przycinania do zakresu
     bool formula { false };
-    double bn { 1.75 }, sn { 2.25 }, tn { 10.0 }, alpha { 17e-6 };
+    double bn { 1.75 };
+    double sn { 2.25 };
+    double tn { 10.0 };
+    double alpha { 17e-6 };
     // ze wzoru, niezależnie od tego, czy tablica go używa
     void formula_values( double Temperature, double Distance, double &B, double &S ) const;
     // wartości dla temperatury i odległości (interpolacja dwuliniowa, poza zakresem przycięte do brzegu);
@@ -107,17 +112,25 @@ struct tensioner_link {
 struct tensioner_type {
     int code { -1 };
     std::vector<std::pair<std::string, int>> stack;   // od dołu: ciężar, liczba
-    std::string messenger_hole, contact_hole, axis_hole;
+    std::string messenger_hole;
+    std::string contact_hole;
+    std::string axis_hole;
     // dźwignie szeregowo (2 liny + 2 przewody na jednym stosie): otwór przewodów pierwszej dźwigni ciągnie łańcuchem "cascade"
     // drugą dźwignię za jej otwór osi; druga dzieli dalej na drugą linę nośną i przewody. Puste = jedna dźwignia
-    std::string second_messenger_hole, second_contact_hole, second_axis_hole;
+    std::string second_messenger_hole;
+    std::string second_contact_hole;
+    std::string second_axis_hole;
     std::string rod;                    // pręt, gdy inny niż urządzenia
     std::string messenger_clamp;        // uchwyt krańcowy liny nośnej, gdy inny niż urządzenia
 };
 
 struct tensioner_device {
     std::string name;                   // karta, np. 0461
-    std::string table, pulley, lever, rod, rope;
+    std::string table;
+    std::string pulley;
+    std::string lever;
+    std::string rod;
+    std::string rope;
     std::string lever2;                 // druga dźwignia (szeregowo), gdy inna niż pierwsza
     double rope_diameter { 0.010 };
     std::string rope_eye;               // ucho (kausza) na obu końcach liny, nieskalowane; pusty = lina bez uch
@@ -131,7 +144,8 @@ struct tensioner_device {
     std::vector<tensioner_link> contact;   // od otworu dźwigni do wyrównywacza albo uchwytu krańcowego przewodu
     // dźwignie szeregowo: od otworu przewodów pierwszej do osi drugiej (z izolatorem) i od otworu liny drugiej do uchwytu drugiej
     // liny nośnej; przewody ("contact") wtedy z drugiej dźwigni
-    std::vector<tensioner_link> cascade, messenger2;
+    std::vector<tensioner_link> cascade;
+    std::vector<tensioner_link> messenger2;
     // kotwienie stałe (kind fixed): bez rolek i ciężarów; na konstrukcji dwa przegubowe uchwyty kotwienia (pierwsza część "mount",
     // 4430) - liny na wysokości liny nośnej, przewodów na wysokości przewodów, każdy w parze uchwytów poz. 1 (karta 43-0453).
     // Za wyrównywaczem łańcuch każdego drutu osobno (…_each), dwie liny nośne przez messenger_equalizer (sieć 32, 35)
@@ -146,44 +160,56 @@ struct tensioner_device {
     // dalej na uchwycie fixed_holder (4440-6), na wózku mała i duża (uchwyt 4440-5 = holder); lina od zaczepu na uchwycie stałym
     // (dead_end od osi dużej) przez małą ruchomą, małą stałą, dużą ruchomą i dużą stałą w dół. b z tablicy = oś dużej ruchomej.
     // Puste small_pulley = rolki równoległe (podwójne)
-    std::string small_pulley, fixed_holder;
+    std::string small_pulley;
+    std::string fixed_holder;
     // kotwienie rozdzielone: urządzenie tylko liny albo tylko przewodów (only), bez dźwigni - łańcuch wprost z uchwytu rolki
     // ruchomej; dwa takie składa urządzenie "kind split" (split <liny> <przewodów>). Prowadnica na ramach 5090 (frame <rama>
     // <od czoła do osi prowadnic> <prowadnica w Y> <strona stosu: -1 przy konstrukcji, +1 dalej> [owner]): stos pod liną (Y 0),
     // pierścień obrócony tak, żeby szekla trafiała w prowadnicę; owner stawia ramy i ich uchwyty
     std::string only;
     bool split { false };
-    std::string split_messenger, split_contact;
+    std::string split_messenger;
+    std::string split_contact;
     std::string frame;
-    double frame_length { 0.0 }, frame_y { 0.0 };
+    double frame_length { 0.0 };
+    double frame_y { 0.0 };
     int frame_side { -1 };
     bool frame_owner { false };
     double messenger_spread { 0.08 };   // rozstaw dwóch lin za messenger_equalizer
     bool messenger_equalizer_z { false }; // otwory messenger_equalizer w Z modelu (dźwignia 6403), a nie w Y (wyrównywacz 4410)
-    double small_spacing { 0.336 }, dead_end { 0.703 };
-    std::vector<tensioner_link> messenger_each, contact_each;
+    double small_spacing { 0.336 };
+    double dead_end { 0.703 };
+    std::vector<tensioner_link> messenger_each;
+    std::vector<tensioner_link> contact_each;
     tensioner_link messenger_equalizer;
     // stare złożenia: izolator rolkowy ESN-2025 zamiast 7150 (Jan 2026-10-24: ESN-2025 - 4420 - [wyrównywacz] - uchwyt);
     // puste = jak nowe
-    std::vector<tensioner_link> messenger_old, contact_old;
-    tensioner_link messenger_clamp, contact_clamp;
+    std::vector<tensioner_link> messenger_old;
+    std::vector<tensioner_link> contact_old;
+    tensioner_link messenger_clamp;
+    tensioner_link contact_clamp;
     tensioner_link contact_clamp_old;   // uchwyt krańcowy przewodów w starych złożeniach (5110, stara karta 33-0401); pusty = jak nowe
     tensioner_link equalizer;           // wyrównywacz przewodów jezdnych (tylko przy dwóch przewodach)
     double equalizer_spread { 0.08 };   // rozstaw przewodów za wyrównywaczem
     // zabezpieczenie 4600 wyk. 1: dwa ramiona z osi rolek (stałej i ruchomej) zbiegające się na dolnej śrubie, para po obu stronach rolek
-    std::string safety_fixed, safety_moving;
+    std::string safety_fixed;
+    std::string safety_moving;
     double safety_arm { 1.0 };          // rozstaw otworów ramienia
     double safety_offset { 0.06 };      // odsunięcie każdej pary od środka rolki w bok
     // zabezpieczenie 4600 wyk. 2 (rolki szeregowe, karta 13-0421 poz. 10): ramiona z osi małych rolek (stałej i ruchomej) w dół,
     // na końcach drążek; puste = bez niego. safety_series <ramię przy stałej> <ramię przy ruchomej> <drążek> <ramię> <drążek> <w bok>
-    std::string series_arm_fixed, series_arm_moving, series_bar;
-    double series_arm { 0.46268 }, series_bar_length { 1.30 };
+    std::string series_arm_fixed;
+    std::string series_arm_moving;
+    std::string series_bar;
+    double series_arm { 0.46268 };
+    double series_bar_length { 1.30 };
     // tytuł do wyboru w edytorze (karta z odmianą widoczna na liście mimo "-" w nazwie); puste = bez
     std::string title;
     // prowadnica ciężarów (5070, karta 33-0455) i pierścień prowadzący na wierzchu stosu (5080). Model prowadnicy: zero w osi
     // przesuwu pierścienia na dole, w +Z (długość), punkty "mount"/"end" mocowań do wsporników o guide_mount w -X (w stronę
     // konstrukcji). Pierścień: zero w osi stosu, poziomo, "mount" o ring_arm w -X (w osi przesuwu po prowadnicy); pusty = bez nich
-    std::string guide, ring;
+    std::string guide;
+    std::string ring;
     double guide_length { 4.50 };
     double guide_mount { 0.07 };
     double guide_bottom { 0.80 };       // spód prowadnicy nad główką szyny (karta 23-0018-2: 0,80, prowadnica 4,50 do 5,30)
@@ -267,13 +293,16 @@ struct tensioner_input {
     // nośnych i wszystkich przewodów jezdnych (daN), ciężar sieci na metr wiszący na linie (daN/m) i średnia rozpiętość
     // przęseł (m). Lina i przewody skracają się sprężyście, a lina dodatkowo zwisa bardziej, więc urządzenie ściąga je ku
     // przęsłom: rolka dalej od konstrukcji, ciężary wyżej. Sztywność 0 = bez tego (tablica jak przy pełnym stosie)
-    double messenger_stiffness { 0.0 }, contact_stiffness { 0.0 };
+    double messenger_stiffness { 0.0 };
+    double contact_stiffness { 0.0 };
     double load { 0.0 };
     double span { 0.0 };
     std::string color;                  // kolor ciężarów (tensioner_color); pusty = szary
     std::string top_color;              // kolor najwyższego ciężaru; pusty = jak reszta
     bool old_fittings { false };            // uchwyty krańcowe przewodów 5110 (druty zaśniedziałe)
-    bool old_messenger { false }, old_contact { false }; // izolatory rolkowe (łańcuchy messenger_old / contact_old) na linie / przewodach
+    // izolatory rolkowe (łańcuchy messenger_old / contact_old) na linie / przewodach
+    bool old_messenger { false };
+    bool old_contact { false };
     // kotwienie stałe pod dźwigarem bramki (0463): zero urządzenia w spodzie dźwigara, oba łańcuchy z ucha uchwytu; beam_reach > 0 -
     // ucho z modelu (inaczej z urządzenia)
     bool beam { false };

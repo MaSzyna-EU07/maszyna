@@ -728,7 +728,7 @@ void TDynamicObject::updatePantograph( int const i, int const activepantographs,
     // the ice on the wire breaks the contact of a pantograph touching it now and then
     auto const icebreak { ( PantDiff < 0.01 ) && wire_ice_break( *p, i, activepantographs, fPantCurrent, dt1 ) };
     updatePantographVoltage( i, p, PantDiff, icebreak, fPantCurrent, fCurrent, dt1 );
-    pantograph_arcing( *p, i, PantDiff, fPantCurrent, dt1 );
+    pantograph_arcing( *p, i, PantDiff, icebreak, fPantCurrent, dt1 );
     updatePantographMotion( i, p, PantDiff, dt1 );
 }
 
@@ -865,7 +865,7 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
 
 // iskrzenie pantografu (catenary_arcing): punkt styku ślizgu z przewodem, łuk przy oblodzeniu, przejściu sekcji i oderwaniu pod prądem
 void
-TDynamicObject::pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, double const Current, double const Timedelta ) {
+TDynamicObject::pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta ) {
     if( false == Global.CatenaryArcing || Timedelta <= 0.0 ) { return; }
     auto const front { VectorFront() }, up { VectorUp() }, left { VectorLeft() };
     auto const base { GetPosition() + left * Pantograph.vPos.z + up * Pantograph.vPos.y + front * Pantograph.vPos.x };
@@ -884,9 +884,14 @@ TDynamicObject::pantograph_arcing( TAnimPant &Pantograph, int const Index, doubl
      && Pantograph.hvPowerWire != nullptr
      && physics->pantographs[ side ].is_active
      && Difference < 0.01
+     && false == Icebreak
      && ( Index == 0 ? physics->pantographCircuit.FrontVoltage() : physics->pantographCircuit.RearVoltage() ) > 0.0 };
+    // the pantographs are joined on the roof: with the other one on the wire there is nothing to charge at a touch, and it takes the
+    // current over as this one leaves the wire
+    auto const *other { Index < 2 && iAnimType[ ANIM_PANTS ] > 1 ? pants[ 1 - Index ].fParamPants : nullptr };
+    auto const joined { other != nullptr && other->ArcContact };
     float started { 0.f };
-    if( touching && false == Pantograph.ArcContact && Pantograph.ArcKnown ) {
+    if( touching && false == joined && false == Pantograph.ArcContact && Pantograph.ArcKnown ) {
         // pierwsze dotknięcie: przewód naładowuje to, co za pantografem (przy otwartym wyłączniku tylko odgromnik i woltomierz -
         // ledwo widoczny błysk; pojazd z falownikami ładuje filtr wejściowy - wyraźny); lód na przewodzie albo szron na ślizgu
         // (zimny start) - mocniej
@@ -899,11 +904,14 @@ TDynamicObject::pantograph_arcing( TAnimPant &Pantograph, int const Index, doubl
     }
     else if( Pantograph.ArcContact ) {
         // ślizg zszedł z przewodu: łuk, gdy coś pobierało prąd
-        started = catenary_arcing::release( &Pantograph, point, glm::dvec3 { 0.0 }, Pantograph.ArcCurrent );
+        if( false == joined ) {
+            started = catenary_arcing::release( &Pantograph, point, glm::dvec3 { 0.0 }, Pantograph.ArcCurrent );
+        }
         Pantograph.ArcCurrent = 0.0;
     }
     Pantograph.ArcContact = touching;
-    Pantograph.ArcKnown = true;
+    // the strip back on the wire after a break of the ice isn't the pantograph coming up to it: no flash of the touch
+    Pantograph.ArcKnown = ( false == Icebreak );
     // trzask łuku, gdy pojazd ma dźwięk "pantographarc:"
     if( started > 0.f && static_cast<std::size_t>( Index ) < m_pantographsounds.size() ) {
         auto &sound { m_pantographsounds[ Index ].arc };

@@ -230,12 +230,12 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     simulation::Powergrid.update( totaltime );
     // nowa sieć (łańcuchy): obwód prądu stałego z poborem pojazdów z poprzedniego kroku
     catenary_power_update( totaltime );
-    // rozebrana sieć: luźne wysięgniki przy kamerze kołyszą się na wietrze. Wiatr przyziemny z pogody (panel pogody, METAR): wiatr chmur
-    // / 1,5 - odwrotnie niż METAR go ustawia (environment/weather.cpp); wiatr otoczenia (losowy, 0-4 m/s) dochodzi jako podmuchy. Przy
-    // weatherwind (eu07.ini) wiatr otoczenia już ma w sobie pogodę
+    // rozebrana sieć: luźne wysięgniki przy kamerze kołyszą się na wietrze. Pogoda z podanym wiatrem przy ziemi (METAR, panel
+    // pogody): sam wiatr otoczenia, bo to już on. Bez niego wiatr otoczenia jest losowy (0-4 m/s) i dochodzi jako podmuchy do wiatru
+    // chmur / 1,5
     {
         glm::dvec3 surface { 0.0 };
-        if( false == Global.weatherwind ) {
+        if( false == simulation::Environment.weather().conditions().wind_described ) {
             auto const clouds { simulation::Environment.weather().cloud_velocity() };
             surface = glm::dvec3 { clouds.x / 1.5, 0.0, clouds.y / 1.5 };
         }

@@ -20,7 +20,7 @@ namespace catenary {
 
 namespace {
 
-double const kPi { 3.14159265358979323846 };
+double const kPi { std::numbers::pi };
 
 std::vector<std::string> words_of( std::string Line ) {
     if( auto const comment { Line.find( "//" ) }; comment != std::string::npos ) { Line.erase( comment ); }
@@ -54,10 +54,14 @@ bool bracket( std::vector<double> const &Values, double const Value, std::size_t
     return inside;
 }
 
-struct vec { double x { 0.0 }, y { 0.0 }, z { 0.0 }; };
-vec operator+( vec const &A, vec const &B ) { return { A.x + B.x, A.y + B.y, A.z + B.z }; }
-vec operator-( vec const &A, vec const &B ) { return { A.x - B.x, A.y - B.y, A.z - B.z }; }
-vec operator*( vec const &A, double const B ) { return { A.x * B, A.y * B, A.z * B }; }
+struct vec {
+    double x { 0.0 };
+    double y { 0.0 };
+    double z { 0.0 };
+    friend vec operator+( vec const &A, vec const &B ) { return { A.x + B.x, A.y + B.y, A.z + B.z }; }
+    friend vec operator-( vec const &A, vec const &B ) { return { A.x - B.x, A.y - B.y, A.z - B.z }; }
+    friend vec operator*( vec const &A, double const B ) { return { A.x * B, A.y * B, A.z * B }; }
+};
 double dot( vec const &A, vec const &B ) { return A.x * B.x + A.y * B.y + A.z * B.z; }
 vec cross( vec const &A, vec const &B ) { return { A.y * B.z - A.z * B.y, A.z * B.x - A.x * B.z, A.x * B.y - A.y * B.x }; }
 double length( vec const &A ) { return std::sqrt( dot( A, A ) ); }
@@ -119,9 +123,11 @@ vec place_chain( std::vector<tensioner_link> const &Links, std::string const &Ro
         if( link.roll != 0.0 ) {
             // obrót wokół osi części (kolumna X): Y i Z obracają się w swojej płaszczyźnie
             auto const angle { link.roll * kPi / 180.0 };
-            auto const c { std::cos( angle ) }, s { std::sin( angle ) };
+            auto const c { std::cos( angle ) };
+            auto const s { std::sin( angle ) };
             for( int r = 0; r < 3; ++r ) {
-                auto const y { placement.rotation[ r * 3 + 1 ] }, z { placement.rotation[ r * 3 + 2 ] };
+                auto const y { placement.rotation[ r * 3 + 1 ] };
+                auto const z { placement.rotation[ r * 3 + 2 ] };
                 placement.rotation[ r * 3 + 1 ] = c * y + s * z;
                 placement.rotation[ r * 3 + 2 ] = -s * y + c * z;
             }
@@ -156,8 +162,10 @@ bool tensioner_table::lookup( double const Temperature, double const Distance, d
     B = 0.0;
     S = 0.0;
     if( temperatures.empty() || distances.empty() ) { return false; }
-    std::size_t row { 0 }, column { 0 };
-    double down { 0.0 }, across { 0.0 };
+    std::size_t row { 0 };
+    std::size_t column { 0 };
+    double down { 0.0 };
+    double across { 0.0 };
     auto const inside_d { bracket( distances, Distance, row, down ) };
     auto const inside_t { bracket( temperatures, Temperature, column, across ) };
     auto const value = [ & ]( std::vector<std::vector<double>> const &Table ) {
@@ -479,7 +487,8 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
             // o stałą (tablice 0011-6/-7/-8 różnią się od 0011-1 tylko położeniem nominalnym)
             tensioner_table entry;
             entry.name = words[ 1 ];
-            double shiftb { 0.0 }, shifts { 0.0 };
+            double shiftb { 0.0 };
+            double shifts { 0.0 };
             auto derived { false };
             for( std::size_t k = 2; k + 1 < words.size(); k += 2 ) {
                 if( words[ k ] == "height" ) { number_of( words[ k + 1 ], entry.height ); }
@@ -553,7 +562,8 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
             lever.name = words[ 1 ];
             for( std::size_t k = 2; k < words.size(); ) {
                 if( words[ k ] == "hole" && k + 3 < words.size() ) {
-                    double along, aside;
+                    double along;
+                    double aside;
                     if( number_of( words[ k + 2 ], along ) && number_of( words[ k + 3 ], aside ) ) { lever.holes[ words[ k + 1 ] ] = { along, aside }; }
                     else { report( "lever " + lever.name + ": bad hole \"" + words[ k + 1 ] + "\"" ); }
                     k += 4;
@@ -564,8 +574,7 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
             continue;
         }
         if( keyword == "part" && words.size() >= 4 && words[ 2 ] == "length" ) {
-            double value;
-            if( number_of( words[ 3 ], value ) ) { m_lengths[ words[ 1 ] ] = value; }
+            if( double value; number_of( words[ 3 ], value ) ) { m_lengths[ words[ 1 ] ] = value; }
             else { report( "part " + words[ 1 ] + ": bad length" ); }
             continue;
         }
@@ -655,7 +664,8 @@ namespace {
 bool solve_fixed( tensioner_device const &Device, tensioner_type const &Type, tensioner_input const &Input, tensioner_result &Result ) {
     Result.fixed = true;
     vec const out { 1.0, 0.0, 0.0 };
-    auto const ca { std::cos( Input.structure_angle ) }, sa { std::sin( Input.structure_angle ) };
+    auto const ca { std::cos( Input.structure_angle ) };
+    auto const sa { std::sin( Input.structure_angle ) };
     auto const onstructure = [ & ]( vec const &P ) { return vec { ca * P.x - sa * P.y, sa * P.x + ca * P.y, P.z }; };
     auto const fix = [ & ]( std::size_t const From ) {
         if( Input.structure_angle == 0.0 ) { return; }
@@ -759,7 +769,8 @@ bool solve_fixed( tensioner_device const &Device, tensioner_type const &Type, te
             Ends.push_back( at );
         }
     };
-    std::vector<vec> ropes, contacts;
+    std::vector<vec> ropes;
+    std::vector<vec> contacts;
     auto messengerclamp { Device.messenger_clamp };
     if( false == Type.messenger_clamp.empty() ) { messengerclamp.name = Type.messenger_clamp; }
     // kotwienie samych przewodów (only contact, 0404): bez łańcucha liny
@@ -800,14 +811,17 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
             }
             return nullptr;
         };
-        auto const *messengerdevice { pick( Device.split_messenger ) }, *contactdevice { pick( Device.split_contact ) };
+        auto const *messengerdevice { pick( Device.split_messenger ) };
+        auto const *contactdevice { pick( Device.split_contact ) };
         if( messengerdevice == nullptr || contactdevice == nullptr ) { return fail( "device " + Device.name + " has no messenger / contact device for network type " + std::to_string( Input.type ) ); }
-        tensioner_result rope, wires;
+        tensioner_result rope;
+        tensioner_result wires;
         auto contactinput { Input };
         contactinput.missing = 0;    // brakujące ciężary - ze stosu liny
         if( Input.height > 0.0 ) {
             // wysokość podana dla rolek liny; przewody o tyle niżej, co w tablicach
-            auto const *upper { Catalog.table( messengerdevice->table ) }, *lower { Catalog.table( contactdevice->table ) };
+            auto const *upper { Catalog.table( messengerdevice->table ) };
+            auto const *lower { Catalog.table( contactdevice->table ) };
             if( upper != nullptr && lower != nullptr ) { contactinput.height = Input.height - ( upper->height - lower->height ); }
         }
         if( false == solve_tensioner( Catalog, *messengerdevice, Input, rope ) ) { Result = rope; return false; }
@@ -869,7 +883,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     auto const rodlength { [ & ] { auto const found { Catalog.part_lengths().find( rodname ) }; return found != Catalog.part_lengths().end() ? found->second : table->rod; }() };
 
     // położenie z tablicy, trwałe wydłużenie sieci przesuwa rolkę do konstrukcji (ciężary 4 razy więcej)
-    double b, s;
+    double b;
+    double s;
     if( false == table->lookup( Input.temperature, Input.distance, b, s ) ) {
         Result.warnings.push_back( "temperature or distance outside table " + table->name + ", taken from its edge" );
     }
@@ -891,7 +906,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     double fullmass { 0.0 };
     for( auto const *weight : stack ) { fullmass += weight->mass; }
     for( int k = 0; k < Input.missing && false == stack.empty(); ++k ) { stack.pop_back(); }
-    double mass { 0.0 }, stackheight { 0.0 };
+    double mass { 0.0 };
+    double stackheight { 0.0 };
     for( auto const *weight : stack ) { mass += weight->mass; stackheight += weight->height; }
     Result.weights = static_cast<int>( stack.size() );
     Result.stack_height = stackheight;
@@ -900,7 +916,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
 
     // podział naciągu dźwignią: momenty względem osi; część naciągu na otworze liny
     auto const share = [ & ]( std::pair<double, double> const &Messenger, std::pair<double, double> const &Contact, std::pair<double, double> const &Axis ) {
-        auto const arm_m { std::abs( Messenger.first - Axis.first ) }, arm_c { std::abs( Contact.first - Axis.first ) };
+        auto const arm_m { std::abs( Messenger.first - Axis.first ) };
+        auto const arm_c { std::abs( Contact.first - Axis.first ) };
         return arm_m + arm_c > 1e-9 ? arm_c / ( arm_m + arm_c ) : 0.5;
     };
     auto const messengershare { only ? ( onlymessenger ? 1.0 : 0.0 ) : share( *messengerhole, *contacthole, *axishole ) };
@@ -920,9 +937,12 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     if( mass > 0.0 && Result.tension < Result.nominal_tension && ( Input.messenger_stiffness > 0.0 || Input.contact_stiffness > 0.0 ) ) {
         auto const length { std::max( 0.0, Input.distance ) };
         auto const drop { Result.nominal_tension - Result.tension };
-        auto const messenger0 { Result.nominal_tension * ropeshare }, messenger { Result.tension * ropeshare };
-        auto const contact0 { Result.nominal_tension * wires }, contact { Result.tension * wires };
-        double sagmessengershift { 0.0 }, sagcontactshift { 0.0 };
+        auto const messenger0 { Result.nominal_tension * ropeshare };
+        auto const messenger { Result.tension * ropeshare };
+        auto const contact0 { Result.nominal_tension * wires };
+        auto const contact { Result.tension * wires };
+        double sagmessengershift { 0.0 };
+        double sagcontactshift { 0.0 };
         if( Input.load > 0.0 && Input.span > 0.0 && messenger0 > 0.0 && messenger + contact > 0.0 ) {
             auto const sag0 { Input.load * Input.span * Input.span / ( 8.0 * messenger0 ) };
             auto const sagmessenger { sag0 * ( messenger0 + contact ) / ( messenger + contact ) };
@@ -965,14 +985,16 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     Result.s = s;
 
     Result.height = height;
-    vec const out { 1.0, 0.0, 0.0 }, down { 0.0, 0.0, -1.0 };
+    vec const out { 1.0, 0.0, 0.0 };
+    vec const down { 0.0, 0.0, -1.0 };
 
     // rolka stała na uchwytach od czoła konstrukcji, rolka ruchoma w b
     // uchwyty do konstrukcji: 4450 zaczyna się w otworach uchwytów, hole_out przed czołem
     auto const *brackets { Input.pole.empty() ? nullptr : Device.brackets_for( Input.pole ) };
     auto const pivotx { brackets != nullptr ? brackets->hole_out : 0.0 };
     // układ konstrukcji: obrócony o structure_angle wokół pionu przez zero (czoło); części konstrukcji liczone w nim, potem tu
-    auto const ca { std::cos( Input.structure_angle ) }, sa { std::sin( Input.structure_angle ) };
+    auto const ca { std::cos( Input.structure_angle ) };
+    auto const sa { std::sin( Input.structure_angle ) };
     auto const onstructure = [ & ]( vec const &P ) { return vec { ca * P.x - sa * P.y, sa * P.x + ca * P.y, P.z }; };
     auto const fix = [ & ]( std::size_t const From ) {
         if( Input.structure_angle == 0.0 ) { return; }
@@ -1046,7 +1068,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         Result.warnings.push_back( "the pulleys overlap: the network pulled the moving one to the structure" );
     }
     if( series ) {
-        double b0 { b }, s0 { 0.0 };
+        double b0 { b };
+        double s0 { 0.0 };
         table->lookup( 10.0, Input.distance, b0, s0 );
         auto const travel { b - b0 };
         // lina przechodzi: mała ruchoma d, mała stała 2d, duża ruchoma 3d, duża stała 4d
@@ -1071,7 +1094,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         // o d lina przechodzi kolejno: ruchoma A d, stała A 2d, ruchoma B 3d, stała B 4d (tyle jadą ciężary); wszystkie
         // krążki obracają się w tę samą stronę: przy rolce oddalającej się od konstrukcji lina cofa się w stronę zaczepu,
         // co w płaszczyźnie X-Z jest obrotem wokół +Y (Z w stronę X)
-        double b0 { b }, s0 { 0.0 };
+        double b0 { b };
+        double s0 { 0.0 };
         table->lookup( 10.0, Input.distance, b0, s0 );
         auto const travel { b - b0 };
         auto const turn = [ & ]( double const Times ) { return Times * travel / radius; };
@@ -1114,7 +1138,10 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         return unit( to );
     };
     vec pull { out };                       // kierunek uchwytu i wypadkowej, w płaszczyźnie X-Z
-    vec axispoint, across, upward;          // oś dźwigni i jej osie: across = wzdłuż pull, upward = wzdłuż dźwigni
+    // oś dźwigni i jej osie: across = wzdłuż pull, upward = wzdłuż dźwigni
+    vec axispoint;
+    vec across;
+    vec upward;
     auto const lever_frame = [ & ]() {
         axispoint = movingaxle + pull * holderlength;
         across = pull;
@@ -1130,7 +1157,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     auto const secondsign { cascade && secondmessenger->first < secondcontact->first ? -1.0 : 1.0 };
     double cascadelength { 0.0 };
     for( auto const &link : Device.cascade ) { cascadelength += link.length; }
-    vec secondpull { out }, secondaxispoint;
+    vec secondpull { out };
+    vec secondaxispoint;
     auto const secondhole = [ & ]( std::pair<double, double> const &Hole ) {
         vec const up { -secondpull.z, 0.0, secondpull.x };
         return secondaxispoint + secondpull * ( Hole.second - secondaxis->second ) + up * ( secondsign * ( Hole.first - secondaxis->first ) );
@@ -1146,7 +1174,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     };
     if( Input.aimed ) {
         for( int pass = 0; pass < 6; ++pass ) {
-            bool shortm, shortc;
+            bool shortm;
+            bool shortc;
             auto const previous { pull };
             auto const wm { aim( holepoint( *messengerhole ), Input.messenger_target.data(), shortm ) };
             vec wc;
@@ -1197,8 +1226,10 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
             auto const drop { std::sqrt( Device.series_arm * Device.series_arm - offset * offset ) };
             for( auto const side : { -1.0, 1.0 } ) {
                 vec const aside { 0.0, side * Device.safety_offset, 0.0 };
-                auto const a { fixedsmall + aside }, b { movingaxle + aside };
-                vec const lowa { a.x + offset, a.y, height - drop }, lowb { b.x - offset, b.y, height - drop };
+                auto const a { fixedsmall + aside };
+                auto const b { movingaxle + aside };
+                vec const lowa { a.x + offset, a.y, height - drop };
+                vec const lowb { b.x - offset, b.y, height - drop };
                 auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
                 Result.parts.push_back( placed_along( role + ".fixed", Device.series_arm_fixed, a, lowa - a ) );
                 Result.parts.push_back( placed_along( role + ".moving", Device.series_arm_moving, b, lowb - b ) );
@@ -1256,8 +1287,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     auto const rope_chain = [ & ]( vec const &Start, std::vector<tensioner_link> const &Links, std::string const &Role, double *End, double const *Target ) {
         auto const way { aimed( Start, Target ) };
         auto end { place_chain( Links, Role, Start, way, Result ) };
-        auto const clamp { type->messenger_clamp.empty() ? Device.messenger_clamp.name : type->messenger_clamp };
-        if( false == clamp.empty() ) {
+        if( auto const clamp { type->messenger_clamp.empty() ? Device.messenger_clamp.name : type->messenger_clamp }; false == clamp.empty() ) {
             Result.parts.push_back( placed_along( Role + "_clamp", clamp, end, way ) );
             end = end + way * Device.messenger_clamp.length;
         }
@@ -1318,8 +1348,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         }
         for( std::size_t k = 0; k < ends.size(); ++k ) {
             auto at { ends[ k ] };
-            auto const &clamp { Input.old_fittings && false == Device.contact_clamp_old.name.empty() ? Device.contact_clamp_old : Device.contact_clamp };
-            if( false == clamp.name.empty() ) {
+            if( auto const &clamp { Input.old_fittings && false == Device.contact_clamp_old.name.empty() ? Device.contact_clamp_old : Device.contact_clamp }; false == clamp.name.empty() ) {
                 Result.parts.push_back( placed_along( "contact_clamp." + std::to_string( k + 1 ), clamp.name, at, way ) );
                 at = at + way * clamp.length;
             }
@@ -1331,7 +1360,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
 
     // lina: koniec przy rolce stałej (dołem), żyły między rowkami A i B, wolny koniec z rolki stałej w dół
     auto const groove { pulley->grooves >= 2 ? 0.25 * pulley->width : 0.0 };
-    double const ya { -groove }, yb { groove };
+    double const ya { -groove };
+    double const yb { groove };
     auto &rope { Result.rope };
     auto const point = [ & ]( vec const &P ) { rope.push_back( { P.x, P.y, P.z } ); };
     auto const arc = [ & ]( vec const &Center, double const Y, double const From, double const To ) {
@@ -1568,7 +1598,8 @@ void tensioner_rope_solid( tensioner_result &Result, double const Radius, int co
     // przekroju przenoszona z punktu do punktu bez skręcania (rura się nie skręca na łukach)
     auto const count { points.size() };
     auto const sides { std::max( 3, Sides ) };
-    std::vector<vec> along( count ), across( count );
+    std::vector<vec> along( count );
+    std::vector<vec> across( count );
     for( std::size_t k = 0; k < count; ++k ) {
         auto const before { k > 0 ? unit( points[ k ] - points[ k - 1 ] ) : vec {} };
         auto const after { k + 1 < count ? unit( points[ k + 1 ] - points[ k ] ) : vec {} };
@@ -1591,7 +1622,14 @@ void tensioner_rope_solid( tensioner_result &Result, double const Radius, int co
     Triangles.reserve( Triangles.size() + ( count - 1 ) * sides * 6 );
     for( std::size_t k = 0; k + 1 < count; ++k ) {
         for( int side = 0; side < sides; ++side ) {
-            vec p00, n00, p01, n01, p10, n10, p11, n11;
+            vec p00;
+            vec n00;
+            vec p01;
+            vec n01;
+            vec p10;
+            vec n10;
+            vec p11;
+            vec n11;
             ring( k, side, p00, n00 );
             ring( k, side + 1, p01, n01 );
             ring( k + 1, side, p10, n10 );

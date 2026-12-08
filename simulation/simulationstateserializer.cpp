@@ -158,6 +158,13 @@ double vehicle_length( std::string const &Folder, std::string const &Type ) {
     return probe.LoadFIZ( paths::dynamic + Folder + "/" ) ? probe.Dim.L : 0.0;
 }
 
+// with world.regions the statement of a catenary stays with the whole package, loaded at the start and never let go of, rather than
+// going into the region of the first thing it made: its spans reach over many regions, and the catenary keeps their addresses.
+// splitting it by the regions is left to whoever needs it: the chains, the anchors and the power circuit cross their edges
+void package_wide_catenary() {
+    simulation::Region->take_insert();
+}
+
 // the catenary straight in the scenery file belongs to the file (layer) it's in, the scenery save writes it there
 std::string catenary_file( cParser const &Input ) {
 
@@ -1041,6 +1048,7 @@ state_serializer::deserialize_statement( deserializer_state &State, std::string 
         auto const offset { location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { location.offset.top() } };
         double const shift[ 3 ] { offset.x, offset.y, offset.z };
         catenary_scene_load( Input, shift );
+        package_wide_catenary();
     }
     else if( Token == "skin" ) {
         // domyślna tekstura podwieszeń sieci z tego pliku: plik sieci z dyrektywy "catenary" dołączony jako warstwa
@@ -2065,6 +2073,7 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     catenary_scene_loaded();
     simulation::Traction.InitTraction();
     catenary_scene_resolve();
+    package_wide_catenary();
     simulation::Events.InitEvents();
     simulation::Events.InitLaunchers();
     simulation::Memory.InitCells();
@@ -2323,6 +2332,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         auto const offset { Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { Scratchpad.location.offset.top() } };
         double const shift[ 3 ] { offset.x, offset.y, offset.z };
         catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ), shift );
+        package_wide_catenary();
     }
     else if( nodedata.type == "sweep" ) {
 

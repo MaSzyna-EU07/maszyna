@@ -117,7 +117,10 @@ struct y_plan {
     bool   valid { false };     // false = linka w planie pod cięciwą liny nośnej
     double reach { 0.0 };       // m, odległość zacisku w tym przęśle od osi podwieszenia
     double total { 0.0 };       // m, odległość między zaciskami mierzona wzdłuż liny nośnej
-    vec3   start, control, end; // łuk: zacisk w tym przęśle, punkt kierujący, zacisk w sąsiednim (liczą się x i z)
+    // łuk: zacisk w tym przęśle, punkt kierujący, zacisk w sąsiednim (liczą się x i z)
+    vec3 start;
+    vec3 control;
+    vec3 end;
     // punkt linki w odległości Distance od osi podwieszenia, w głąb tego przęsła
     vec3 point( double Distance ) const;
 };
@@ -137,7 +140,8 @@ enum class fitting_kind { rope_clamp, wire_clamp, y_clamp, link_clamp, spacer, l
 
 // odcinek przewodu, liny albo linki
 struct span_element {
-    vec3 from, to;
+    vec3 from;
+    vec3 to;
     element_kind kind;
 };
 
