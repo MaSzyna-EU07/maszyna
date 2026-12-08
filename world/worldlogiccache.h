@@ -45,6 +45,9 @@ struct statement {
 	parser_tape::state start;
 	// the index of its segment
 	std::uint32_t segment{0};
+	// a statement of a trainset (trainset, its vehicles, endtrainset) put into the region of its track, as the consist stands with no
+	// driver: a load by regions makes it with the package, in the order of the tape, when its region is one it starts with
+	bool vehicles{false};
 
 	friend bool operator==(statement const &, statement const &) = default;
 };
@@ -83,6 +86,15 @@ struct statement_table {
 	std::vector<statement> statements;
 	std::vector<context> contexts;
 	std::vector<region_binding> bindings;
+	// the regions a load by regions starts with: those around the vehicles of the scenery, with the regions bound to them; sorted
+	std::vector<std::uint64_t> start_regions;
+	// the events placed in regions which events of the whole package set off, each with its region, sorted by the name: a load by
+	// regions keeps a launch of one whose region isn't loaded until it is
+	std::vector<std::pair<std::string, std::uint64_t>> deferred_events;
+	// the vehicles of the consists standing with no driver which went into regions, each with the region of its consist, sorted by
+	// the name: a load by regions loads the region of the vehicle the player starts in, and starts with those of the vehicles the
+	// crew commands of the events name
+	std::vector<std::pair<std::string, std::uint64_t>> parked_vehicles;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one
@@ -92,22 +104,65 @@ struct statement_table {
 std::uint64_t statement_region(double X, double Z);
 // notes that the two regions hold objects of the same name. nothing for one region, or for a statement of the whole package (0)
 void bind_regions(statement_table &Table, std::uint64_t First, std::uint64_t Second);
-// adds the item to its table. when its name is taken and Recording is given, the regions of the earlier item of the name and of
-// this one are noted as bound. returns: false if the name was taken. the table has find(name) and insert(item), the items name()
-// and location()
-template <typename Table_, typename Item_>
-bool insert_binding(Table_ &Table, Item_ *Item, statement_table *Recording) {
-	Item_ const *earlier{Recording != nullptr ? Table.find(Item->name()) : nullptr};
+// adds the item to its table. when its name is taken and Noting is set, Repeated(earlier, item) is called with the earlier item of
+// the name, which keeps it. returns: false if the name was taken. the table has find(name) and insert(item), the items name()
+template <typename Table_, typename Item_, typename Repeated_>
+bool insert_noting(Table_ &Table, Item_ *Item, bool const Noting, Repeated_ const &Repeated) {
+	Item_ const *earlier{Noting ? Table.find(Item->name()) : nullptr};
 	if (true == Table.insert(Item))
 		return true;
 	if (earlier != nullptr && earlier != Item)
-		bind_regions(*Recording, statement_region(earlier->location().x, earlier->location().z), statement_region(Item->location().x, Item->location().z));
+		Repeated(*earlier, *Item);
 	return false;
 }
 // the regions the bindings join, in groups which have to load together: each group sorted, the groups by their first region
 std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Table);
+// the regions with all those bound to any of them by repeated names, sorted, each once. none (0) is left out
+std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions);
+// the region of the consist of the vehicle of the name among the parked vehicles of the table; none (0) for a vehicle which isn't
+// one of them
+std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
+// the region of the statement of the index; none (0) for an index past the table, as std::string::npos
+std::uint64_t region_of_statement(statement_table const &Table, std::size_t Index);
+
+// an event recorded, as its placement in the regions sees it: the statement that gave it (npos for a name more than one statement
+// gives), the regions of the statements that made what it refers to (none, 0, for what no statement of a region made: a node of the
+// whole package, a cell built into the simulation, a power source, which are there whatever regions load), and the events it sets
+// off, by their indices among the events
+struct event_references {
+	std::string name;
+	std::size_t statement{std::string::npos};
+	std::vector<std::uint64_t> regions;
+	std::vector<std::size_t> children;
+};
+// what placing the events did: how many it put into regions, and each pair of regions it bound anew, with the index of the event
+// which bound it and whether by the events that event sets off rather than by what it refers to
+struct event_placement {
+	struct binding {
+		std::size_t event{0};
+		bool children{false};
+		std::uint64_t first{0};
+		std::uint64_t second{0};
+
+		friend bool operator==(binding const &, binding const &) = default;
+	};
+	std::size_t placed{0};
+	std::vector<binding> bindings;
+};
+// the regions an event goes into by the regions of the statements that made what it refers to: those regions, sorted, each once,
+// none (0) left out, as what no statement of a region made is always there; empty for an event which stays with the whole package
+std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions);
+// puts the statement of each event of the whole package which refers to something in regions into the first of its event_regions(),
+// binding the others to it; then binds the region of each event put into a region to the regions of the events it sets off. the
+// events in regions which an event of the whole package sets off, or a launcher of the whole package (Launched, by their indices among
+// the events), go into the deferred events of the table: a load by regions keeps their launches until their regions load
+event_placement place_events(statement_table &Table, std::vector<event_references> const &Events, std::vector<std::size_t> const &Launched);
+// the statements a load by regions starts with, in the order to replay them: those of the start regions in the order of the tape,
+// then those of the whole package in that order, with the consists of the start regions (statement::vehicles) among them, as the
+// vehicles were made in that order with every region loaded. empty for a table with no start regions
+std::vector<std::size_t> start_statements(statement_table const &Table);
 // the table as bytes: the contexts with the bits of their numbers, then the statements, the offsets as differences, then the
-// bindings, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
+// bindings and the start regions, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
 std::string encode_statements(statement_table const &Table);
 // returns false, leaving the table as it was, if the bytes aren't a whole table
 bool decode_statements(std::string_view Bytes, statement_table &Table);
@@ -158,9 +213,30 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
 // the hash of the engine's layout of the cache: the version of the build, as the way the loader reads its tokens may change with it
 std::uint64_t engine_hash(std::string_view Version);
-// the hash of the sources: each file the parser read (its name, size and time of the last change; a file that isn't there counts as
-// such) and the settings. names left empty, those of the texts the program made, are skipped
-std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings const &Settings);
+
+// the stamp of a file the parser read: its size, the time of its last change and the hash of its bytes (FNV-1a); all ones in each
+// for a file that isn't there, all zeros for a name left empty, that of a text the program made. a file is as stamped when its size
+// is the same and its time too, or, the time being another, its bytes hash the same: an install by Steam or GOG, or a copy, doesn't
+// keep the times of the files, so a cache shipped in a release package is checked by the bytes of its files
+struct file_stamp {
+	std::uint64_t size{0};
+	std::uint64_t time{0};
+	std::uint64_t content{0};
+
+	friend bool operator==(file_stamp const &, file_stamp const &) = default;
+};
+inline constexpr std::uint32_t stamps_tag{world_cache::four_cc('S', 'T', 'M', 'P')};
+// the stamps of the files, in their order; each file is read whole
+std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files);
+// whether the file is as stamped: a size of its own makes it changed without reading it, as the time of the stamp makes it the same;
+// with another time it's read and hashed
+bool stamp_current(std::string const &Name, file_stamp const &Stamp);
+// the hash of the sources: each file the parser read (its name, and the size and the hash of the bytes of its stamp; the time not,
+// which a copy doesn't keep) and the settings. names left empty are skipped
+std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings);
+// whether the files and the settings are those of the source hash: the stamps make the hash with the settings, and each file is as
+// its stamp says. returns the empty string if so, the reason why not otherwise
+std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t Source);
 
 // writes the cache of the tape (its bytes, and the names of the files it was recorded from), through a temporary file. returns the
 // empty string on success, the reason of the failure otherwise

@@ -107,6 +107,13 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     inline
     basic_event * Event() {
         return evDone; };
+    // where the rotation and the shift are, and which of them the part has (+1 the rotation, +2 the shift), for world.regions: a model
+    // let go of with its region of the logic gets them back when it loads anew
+    glm::vec3 const &RotateAngles() const { return vRotateAngles; }
+    glm::dvec3 const &Translation() const { return vTranslation; }
+    int PoseKinds() const { return iAnim & 3; }
+    // puts the rotation and the shift of the kinds given there at once, with no animation, as Finish() does
+    void SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translation, int Kinds);
 };
 
 // opakowanie modelu, określające stan egzemplarza
@@ -153,6 +160,10 @@ public:
     material_data const *
         Material() const {
             return &m_materialdata; }
+    // the parts of the model its events animate
+    std::list<std::shared_ptr<TAnimContainer>> const &
+        Animations() const {
+            return m_animlist; }
     inline
     TModel3d *
         Model() const {

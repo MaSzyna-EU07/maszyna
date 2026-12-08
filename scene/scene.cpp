@@ -80,8 +80,6 @@ std::uint32_t const EU07_FILEHEADER { MAKE_ID4( 'E','U','0','7' ) };
 std::uint32_t const EU07_FILEVERSION_REGION { MAKE_ID4( 'S', 'B', 'T', '2' ) };
 std::map<std::string, basic_node *> Hierarchy;
 
-namespace {
-
 // name of the region file kept for specified scenario file
 std::string
 region_file_name( std::string const &Scenariofile ) {
@@ -97,6 +95,8 @@ region_file_name( std::string const &Scenariofile ) {
 
     return filename;
 }
+
+namespace {
 
 // reads the next section of a region file into the provided list. returns: the empty string on success, the reason
 // of the failure otherwise
@@ -659,6 +659,12 @@ basic_cell::erase( TEventLauncher *Launcher ) {
     m_eventlaunchers.erase(
         std::remove( std::begin( m_eventlaunchers ), std::end( m_eventlaunchers ), Launcher ),
         std::end( m_eventlaunchers ) );
+}
+
+void
+basic_cell::erase( sound_source *Sound ) {
+
+    std::erase( m_sounds, Sound );
 }
 
 // registers provided path in the lookup directory of the cell
@@ -1615,14 +1621,14 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
     return true;
 }
 
-// stores content of the class in file with specified name
-void
+// stores content of the class in file with specified name. returns: true if the file was written, false otherwise
+bool
 basic_region::serialize( std::string const &Scenariofile ) const {
 
     if( std::ranges::any_of( m_sections, []( auto const &Entry ) { return false == classic_section( Entry.first ); } ) ) {
         // the indices of the file reach only as far as the classic square
         WriteLog( "Binary version of the scenery not made: the scenery reaches beyond the square of +-250 km the file can hold" );
-        return;
+        return false;
     }
     // a file there in another case is written over, not joined by a second one next to it
     auto const filename { FileOnDiskToWrite( region_file_name( Scenariofile ) ) };
@@ -1646,7 +1652,9 @@ basic_region::serialize( std::string const &Scenariofile ) const {
         } } ) };
     if( false == error.empty() ) {
         ErrorLog( "Bad file: binary version of the scenery wasn't written, " + error );
+        return false;
     }
+    return true;
 }
 
 // restores content of the class from file with specified name. returns: true on success, false otherwise

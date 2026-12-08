@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/debugwindows.h"
+#include "world/TrackPoint.h"
 #include "world/TrackSleepers.h"
 #include <filesystem>
 #include <format>
@@ -1058,6 +1059,9 @@ void editor_mode::undo_one()
     } const restoring{m_nmt_state.restoring};
     EditorSnapshot snap = m_history.back();
     m_history.pop_back();
+    // the points of the train protection a step of another kind took along (bound to a signal moved)
+    if (snap.action != EditorSnapshot::Action::TrackPoints && false == snap.trackpoints.empty())
+        restore_trackpoints(snap, true);
 
     if (snap.action == EditorSnapshot::Action::Terrain)
     {
@@ -1069,6 +1073,13 @@ void editor_mode::undo_one()
     if (snap.action == EditorSnapshot::Action::Kilometrage)
     {
         restore_kilometrage(snap);
+        g_redo.push_back(std::move(snap));
+        return;
+    }
+
+    if (snap.action == EditorSnapshot::Action::TrackPoints)
+    {
+        restore_trackpoints(snap, true);
         g_redo.push_back(std::move(snap));
         return;
     }
@@ -1237,6 +1248,8 @@ void editor_mode::redo_one()
     } const restoring{m_nmt_state.restoring};
     EditorSnapshot snap = g_redo.back();
     g_redo.pop_back();
+    if (snap.action != EditorSnapshot::Action::TrackPoints && false == snap.trackpoints.empty())
+        restore_trackpoints(snap, false);
 
     if (snap.action == EditorSnapshot::Action::Terrain)
     {
@@ -1248,6 +1261,13 @@ void editor_mode::redo_one()
     if (snap.action == EditorSnapshot::Action::Kilometrage)
     {
         restore_kilometrage(snap);
+        m_history.push_back(std::move(snap));
+        return;
+    }
+
+    if (snap.action == EditorSnapshot::Action::TrackPoints)
+    {
+        restore_trackpoints(snap, false);
         m_history.push_back(std::move(snap));
         return;
     }
@@ -1686,6 +1706,12 @@ bool editor_mode::update()
         m_srk.update();
         kilometrage::follow(m_track_edits);
         m_km.update();
+        m_atp.update();
+        if (m_atp.Grabbing())
+        {
+            auto const under{track_under_cursor()};
+            m_atp.Drag(under.track, under.point);
+        }
         steps.step("srk km");
         draw_track_hints();
         draw_empty_scenery_hint();
@@ -1696,6 +1722,7 @@ bool editor_mode::update()
         m_joints.draw_overlay();
         m_srk.draw_overlay();
         m_km.draw_overlay();
+        m_atp.draw_overlay();
         steps.step("overlays");
     }
     else
@@ -8617,6 +8644,14 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
                     // selects the include of the template as a whole
                     // a part of the catenary: the catenary tool takes what it belongs to (moved or deleted as a node it would part
                     // from the catenary which keeps it)
+                    // the model of a point of the train protection: the point is edited in its tool, not the model the game made for it
+                    if (auto *point{node != nullptr && mode == nodebank_panel::MODIFY ? simulation::TrackPoints.OfModel(node) : nullptr}; point != nullptr)
+                    {
+                        choose_work_area(work_area::tracks);
+                        show_track_tab(track_tab::atp);
+                        m_atp.SelectPoint(point);
+                        return;
+                    }
                     if (node && node->m_catenary && mode == nodebank_panel::MODIFY)
                     {
                         if (false == catenary_pick_part(node))
@@ -8736,6 +8771,8 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
                     turntable_finish_placement();
                 if (m_signal.placing || m_signal.moving)
                     signal_release();
+                if (m_atp.Grabbing())
+                    m_atp.Release();
                 if (m_switch.slide.active)
                     switch_slide_finish();
                 if (catenary_dragging())

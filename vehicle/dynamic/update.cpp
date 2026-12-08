@@ -124,6 +124,8 @@ bool TDynamicObject::Update(double dt, double dt1)
     // McZapkie: Vel ma wymiar [km/h] (absolutny), V ma wymiar [m/s], taka przyjalem notacje
     tp.Velmax = MyTrack->VelocityGet();
 
+    // set each step on every vehicle: the cab a person left, or a vehicle with no driver, doesn't keep it
+    physics->AtpPersonDriving( Mechanik != nullptr && false == Mechanik->AIControllFlag() );
     if (Mechanik)
     { // Ra 2F3F: do Driver.cpp to przenieść?
         updateDriver( dt1 );

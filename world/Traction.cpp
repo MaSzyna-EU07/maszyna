@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TractionPower.h"
 #include "world/catenary_power_scene.h"
 #include "utilities/Logs.h"
+
+#include <ranges>
 #include "rendering/renderer.h"
 #include "world/worldview.h"
 
@@ -829,14 +831,22 @@ TTraction::export_as_text_( std::ostream &Output ) const {
 void
 traction_table::InitTraction() {
 
+    InitTraction( 0 );
+}
+
+void
+traction_table::InitTraction( std::size_t const First ) {
+
  //łączenie drutów ze sobą oraz z torami i eventami
 //    TGroundNode *nCurrent, *nTemp;
 //    TTraction *tmp; // znalezione przęsło
 
     int connection { -1 };
     TTraction *matchingtraction { nullptr };
+    // the pieces added from the index on; all of them for the whole scenery
+    auto const added { m_items | std::views::drop( static_cast<std::ptrdiff_t>( First ) ) };
 
-    for( auto *traction : m_items ) {
+    for( auto *traction : added ) {
         // podłączenie do zasilacza, żeby można było sumować prąd kilku pojazdów
         // a jednocześnie z jednego miejsca zmieniać napięcie eventem
         // wykonywane najpierw, żeby można było logować podłączenie 2 zasilaczy do jednego drutu
@@ -945,7 +955,7 @@ traction_table::InitTraction() {
     }
 
     auto endcount { 0 };
-    for( auto *traction : m_items ) {
+    for( auto *traction : added ) {
         // operacje mające na celu wykrywanie bieżni wspólnych i łączenie przęseł naprążania
         if( traction->WhereIs() ) {
             // true for outer pieces of the traction section
@@ -960,7 +970,7 @@ traction_table::InitTraction() {
     }
 
     std::vector<TTraction *> ends; ends.reserve( endcount );
-    for( auto *traction : m_items ) {
+    for( auto *traction : added ) {
         //łączenie bieżni wspólnych, w tym oznaczanie niepodanych jawnie
         if( false == traction->asParallel.empty() ) {
             // będzie wskaźnik na inne przęsło
@@ -1032,4 +1042,20 @@ traction_table::InitTraction() {
             }
         }
     } while( true == connected );
+}
+
+std::vector<TTraction *>
+traction_table::release( std::unordered_set<TTraction const *> const &Released ) {
+
+    for( auto *traction : m_items ) {
+        if( traction == nullptr || Released.contains( traction ) ) {
+            continue;
+        }
+        for( auto &link : traction->hvNext ) {
+            if( link != nullptr && Released.contains( link ) ) {
+                link = nullptr;
+            }
+        }
+    }
+    return take_out( [ &Released ]( TTraction const *Traction ) { return Released.contains( Traction ); } );
 }

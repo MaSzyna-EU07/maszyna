@@ -19,8 +19,11 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/comparison.h"
 #include "world/whoismode.h"
 
+#include <functional>
 #include <map>
+#include <span>
 #include <unordered_map>
+#include <unordered_set>
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -51,8 +54,20 @@ public:
     basic_event() = default;
 // destructor
     virtual ~basic_event();
+// types
+    // what an event refers to by name, for a load by regions: the nodes and sounds it acts on, reads or tests (the tracks of its
+    // condition too), by their addresses (of the scene::basic_node of a node), with their names, and the events it sets off
+    struct references {
+        std::vector<void const *> nodes;
+        std::vector<std::string> names;
+        std::vector<basic_event const *> events;
+    };
 // methods
     std::vector<scene::basic_node *> target_nodes() const;
+    // adds what the event refers to, as resolved by init(): its target nodes, and what each kind adds to them
+    virtual
+    void
+        collect_references( references &References ) const;
     // restores event data from provided stream
     virtual
     void
@@ -131,6 +146,8 @@ protected:
         void deserialize( cParser &Input, std::string_view Eventname );
         void bind( basic_event::node_sequence *Nodes );
         void init( std::string_view Eventname );
+        // adds the tracks the condition tests (trackfree, trackoccupied) which init() found
+        void collect_tracks( references &References ) const;
         // verifies whether event meets execution condition(s)
         bool test() const;
         // sends basic content of the class in legacy (text) format to provided stream
@@ -186,6 +203,9 @@ protected:
 
 // members
     input_data m_input;
+
+public:
+    void collect_references( references &References ) const override;
 };
 
 
@@ -198,6 +218,7 @@ public:
     void init() override;
     // returns: true if the event should be executed immediately
     bool is_instant() const override;
+    void collect_references( references &References ) const override;
 
 private:
 // methods
@@ -348,6 +369,9 @@ public:
 	std::vector<basic_event *> children() const;
 	// the events it sets off, each with whether it's one of those set off when its condition isn't met
 	std::vector<std::pair<basic_event *, bool>> branches() const;
+	void collect_references( references &References ) const override;
+	// binds the events it sets off which weren't there when it was initialized (in a region of the logic loaded later)
+	void rebind_children();
 
 private:
 // types
@@ -375,6 +399,7 @@ public:
 // methods
     // prepares event for use
     void init() override;
+    void collect_references( references &References ) const override;
 
 private:
 // types
@@ -407,6 +432,7 @@ public:
 // methods
     // prepares event for use
     void init() override;
+    void collect_references( references &References ) const override;
 
 private:
 // types
@@ -759,9 +785,87 @@ public:
     // legacy method, initializes events after deserialization from scenario file
     void
         InitEvents();
+    // initializes the events added from the index on, for a region of the logic loaded during the simulation. those of regions let go
+    // of which load anew (Reloaded) ran their negative delay when they loaded first, and don't go to the queue again
+    void
+        InitEvents( std::size_t First, std::unordered_set<basic_event const *> const &Reloaded = {} );
     // legacy method, initializes event launchers after deserialization from scenario file
     void
         InitLaunchers();
+    // initializes the event launchers added from the indices on (of those driven by input, and of those driven by radio), for a region
+    // of the logic loaded during the simulation
+    void
+        InitLaunchers( std::pair<std::size_t, std::size_t> First );
+    // the events in regions of the logic not loaded yet which events of the whole package set off, each with its region; set for a load
+    // by regions
+    void
+        defer( std::unordered_map<std::string, std::uint64_t> Events ) {
+            m_deferred = std::move( Events ); }
+    // returns: true for an event in a region of the logic not loaded yet
+    bool
+        is_deferred( std::string const &Name ) const {
+            return m_deferred.contains( Name ); }
+    // keeps the launch of an event in a region of the logic not loaded yet until the region loads. returns: false for an event no region
+    // holds
+    bool
+        launch_deferred( std::string const &Name, TDynamicObject const *Owner );
+    // for the regions of the logic loaded: binds the events which set off their events and the launchers of the whole package which
+    // launch them, then puts the launches kept for each region into the queue, region by region, in the order they came
+    void
+        release_deferred( std::span<std::uint64_t const> Regions );
+    // world.regions: the events of a region of the logic let go of are deferred again, as before the region loaded
+    void
+        defer_region( std::vector<std::string> const &Names, std::uint64_t Region );
+    // world.regions: takes the events Taken picks out of the collection, with the pointers of the launchers of the whole package
+    // to them; the names lead to the rest as before. the events are the caller's to delete, and none of them may be in the queue.
+    // returns: them, in their order
+    std::vector<basic_event *>
+        take_out( std::function<bool( basic_event const * )> const &Taken );
+    // world.regions: takes the launchers Taken picks out of the collections, and out of the queue of the global ones. the
+    // launchers are the caller's to delete. returns: them
+    std::vector<TEventLauncher *>
+        take_out_launchers( std::function<bool( TEventLauncher const * )> const &Taken );
+    // world.regions: the birth of the event of the place (table_births)
+    std::uint64_t
+        birth( std::size_t const Index ) const {
+            return Index < m_eventbirths.size() ? m_eventbirths[ Index ] : 0; }
+    // the place of each launcher of launchers() among all the launchers made in the order they came in (table_births): the place in
+    // launchers() with nothing let go of
+    std::vector<std::size_t>
+        launcher_places() const;
+    // world.regions: the launches kept for the regions of the logic not loaded (launch_deferred()), each with the name of the event and
+    // of the vehicle which launched it, for a snapshot
+    std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> const &
+        deferred_launches() const {
+            return m_deferredlaunches; }
+    // a launch kept for a region, as a snapshot has it
+    void
+        keep_launch( std::uint64_t const Region, std::string Event, std::string Owner ) {
+            m_deferredlaunches[ Region ].emplace_back( std::move( Event ), std::move( Owner ) ); }
+    // the launches kept give way to those of a snapshot
+    void
+        clear_deferred_launches() {
+            m_deferredlaunches.clear(); }
+    // world.regions: the births of the events and of the launchers (table_births), in their order; 0 for one not in the collection
+    std::vector<std::uint64_t>
+        births_of( std::span<basic_event * const> Events ) const;
+    std::vector<std::uint64_t>
+        births_of( std::span<TEventLauncher * const> Launchers ) const;
+    // world.regions: the events and the launchers made anew in place of those let go of take their births, and the collections go back
+    // into the order of the births (basic_table::settle())
+    void
+        settle( std::span<basic_event * const> Events, std::span<std::uint64_t const> Births );
+    void
+        settle( std::span<TEventLauncher * const> Launchers, std::span<std::uint64_t const> Births );
+    // world.regions: while a region of the logic let go of loads again, its events named onstart don't go to the queue: they ran
+    // when it loaded first
+    void
+        quiet_start( bool const Quiet ) {
+            m_quietstart = Quiet; }
+    // the numbers of event launchers driven by input and by radio
+    std::pair<std::size_t, std::size_t>
+        launcher_counts() const {
+            return { m_inputdrivenlaunchers.sequence().size(), m_radiodrivenlaunchers.sequence().size() }; }
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
@@ -797,8 +901,24 @@ private:
     using event_sequence = std::deque<basic_event *>;
     using event_map = std::unordered_map<std::string, std::size_t>;
     using eventlauncher_sequence = std::vector<TEventLauncher *>;
+// methods
+    // a launcher of the whole package (global, or driven by radio) whose first event is in a region of the logic not loaded yet: the
+    // launch of the event is kept until the region loads, as the launcher sets it off. nothing for any other launcher
+    void
+        update_deferred_launcher( TEventLauncher &Launcher );
+    // binds the events missing from the events of the whole package and from its launchers, which the regions loaded may hold
+    void
+        rebind_deferred();
 // members
     event_sequence m_events;
+    // the birth of each event, and the latest one (table_births)
+    std::vector<std::uint64_t> m_eventbirths;
+    std::uint64_t m_lastbirth { 0 };
+    bool m_quietstart { false }; // see quiet_start()
+    // the events of the regions of the logic not loaded yet, by name, with their regions; and the launches kept for each region, the
+    // name of the event and of the vehicle which launched it
+    std::unordered_map<std::string, std::uint64_t> m_deferred;
+    std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> m_deferredlaunches;
 /*
     // NOTE: disabled until event class refactoring
     event_sequence m_eventqueue;

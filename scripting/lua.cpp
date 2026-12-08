@@ -76,6 +76,7 @@ std::string lua::get_error() const
 
 void lua::interpret(const std::string &folder, const std::string &file)
 {
+	m_scripted = true;
 	if (Global.lua_fulllibraries && !full_libraries) {
 		// all of LuaJIT's libraries, as before the sandbox: the scripts may then reach files, programs and ffi
 		luaL_openlibs(state);
