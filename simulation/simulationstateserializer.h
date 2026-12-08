@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -75,6 +76,14 @@ struct deserializer_state {
 	bool partial { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
+	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
+	// of them failed, for --build-caches
+	std::vector<std::string> cachefiles;
+	std::vector<std::string> cachefailures;
+	// for --build-caches: the binary terrain file (.sbt) of the scenery the caches stand for, which the package doesn't carry. and
+	// whether the load wrote it, which leaves the caches to a load which reads it
+	std::string binaryTerrain;
+	bool binaryTerrainWritten { false };
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;

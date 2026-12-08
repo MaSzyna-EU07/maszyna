@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 
+#include <algorithm>
 #include <unordered_map>
 
 /*
@@ -76,6 +77,17 @@ void record_file(std::string const &Name)
 	{
 		active_recorder->tape->file(Name);
 	}
+}
+
+// an include opened, in the recording being made, if any; true if it went in
+bool record_include(std::string_view const Parent, std::string_view const File, parser_tape::include_entry const &Entry)
+{
+	if (active_recorder == nullptr)
+	{
+		return false;
+	}
+	active_recorder->tape->include(Parent, File, Entry);
+	return true;
 }
 
 // lends the recorder to the parsers of the included files for the time of one read, and takes it back
@@ -213,6 +225,10 @@ cParser::~cParser()
 		// wrap up the node group holding content of processed file
 		scene::Groups.close();
 		record_side_effect(parser_tape::entry_kind::group_close);
+	}
+	if (true == mRecordedInclude)
+	{
+		record_side_effect(parser_tape::entry_kind::include_end);
 	}
 	if (true == mLayerFile)
 	{
@@ -613,6 +629,7 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 		// an include of the outermost file: where the runs of the map and of the scenario part on the tape (world_logic_cache::split_tape)
 		m_recorder->tape->mark_include();
 	}
+	auto const parentname{Name()};
 	mIncludeParser = std::make_shared<cParser>(
 		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, readParameters(srcParser)
 	);
@@ -620,6 +637,21 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	mIncludeParser->autoclear(m_autoclear);
 	// the file is a part of the scenery whether it gives tokens or not (an include of includes, an empty one, a missing one)
 	record_file(mIncludeParser->Name());
+	{
+		// the directive and the file it opened, for the source of the world format, which copies the files (world/worldsource.h)
+		auto const site{include_site()};
+		parser_tape::include_entry entry;
+		entry.placed = false == site.fixed;
+		if (entry.placed)
+		{
+			entry.begin = site.span.begin;
+			entry.end = site.span.end;
+		}
+		entry.templated = mIncludeParser->mIncFile;
+		entry.parameters = false == mIncludeParser->parameters.empty();
+		entry.empty = mIncludeParser->mSize <= 0;
+		mIncludeParser->mRecordedInclude = record_include(parentname, mIncludeParser->Name(), entry);
+	}
 
 	if (mIncludeParser->mSize <= 0) {
 		ErrorLog("Bad include: can't open file \"" + includefile + "\"");
@@ -652,6 +684,31 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	}
 }
 
+bool cParser::substituteInclude(std::string includefile)
+{
+	if (!mSubstitution || allowRandomIncludes || mIncludeBegin < 0 || mFile.empty() || static_cast<std::size_t>(mIncludeBegin) >= mBuffer.size())
+	{
+		return false;
+	}
+	replace_slashes(includefile);
+	auto const begin{static_cast<std::size_t>(mIncludeBegin)};
+	auto substitute{mSubstitution(mPath + includefile, std::string_view{mBuffer}.substr(begin))};
+	if (false == substitute.has_value())
+	{
+		return false;
+	}
+	// the directives it stands for are passed over, their lines counted as the reading of them would count them
+	auto const end{std::min(begin + substitute->length, mBuffer.size())};
+	auto const from{std::min(static_cast<std::size_t>(mPosition), end)};
+	mLine += static_cast<std::size_t>(std::count(mBuffer.data() + from, mBuffer.data() + end, '\n'));
+	mPosition = static_cast<std::streamoff>(end);
+	mTokenEnd = mPosition;
+	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
+	mIncludeParser->mFile = std::move(substitute->name);
+	mIncludeParser->autoclear(m_autoclear);
+	return true;
+}
+
 // describes the include directive being processed, for the scenery layer bookkeeping
 scene::include_site cParser::include_site() const
 {
@@ -675,7 +732,8 @@ bool cParser::handleIncludeIfPresent(std::string& token, bool ToLower, const cha
 		else
 			readToken(includefile, ToLower);
 
-		startIncludeFromParser(*this, ToLower, std::move(includefile));
+		if (false == substituteInclude(includefile))
+			startIncludeFromParser(*this, ToLower, std::move(includefile));
 
 		// after processing include, return next token from current parser
 		readToken(token, ToLower, Break);

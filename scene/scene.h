@@ -81,6 +81,8 @@ bool sections_on_tiles();
 // and must not stand in for them, nor the other way round
 std::string region_file_extension();
 std::string binary_terrain_extension();
+// the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries
+std::string region_file_name(std::string const &Scenariofile);
 
 struct scratch_data {
 
@@ -597,8 +599,8 @@ public:
     // checks whether specified file is a valid region data file
     bool
         is_scene( std::string const &Scenariofile ) const;
-    // stores content of the class in file with specified name
-    void
+    // stores content of the class in file with specified name. returns: true if the file was written, false otherwise
+    bool
         serialize( std::string const &Scenariofile ) const;
     // restores content of the class from file with specified name. returns: true on success, false otherwise
     bool

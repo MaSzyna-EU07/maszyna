@@ -48,22 +48,45 @@ std::uint64_t mix(std::uint64_t const Hash, std::uint64_t const Value) {
 	return fnv1a(std::string_view{bytes.data(), bytes.size()}, Hash);
 }
 
-// the size and the time of the last change of the file; all ones when it isn't there. the parser names the files in lowercase and
-// opens them in the case they have on a case-sensitive file system, and so is the file looked at here
-std::pair<std::uint64_t, std::uint64_t> file_state(std::string const &Name) {
+// the value of each field of the stamp of a file that isn't there
+constexpr std::uint64_t missing{~std::uint64_t{0}};
+
+// the file the parser read under the name: the parser names the files in lowercase and opens them in the case they have on a
+// case-sensitive file system, and so is the file looked at here
+std::filesystem::path source_path(std::string const &Name) {
 	std::error_code error;
 	std::filesystem::path path{Name};
 	if (!std::filesystem::exists(path, error)) {
 		if (auto const cased{FileCased(path)}; !cased.empty())
 			path = cased;
 	}
-	auto const size{std::filesystem::file_size(path, error)};
+	return path;
+}
+
+// the size and the time of the last change of the file; all ones when it isn't there
+std::pair<std::uint64_t, std::uint64_t> file_state(std::filesystem::path const &Path) {
+	std::error_code error;
+	auto const size{std::filesystem::file_size(Path, error)};
 	if (error)
-		return {~std::uint64_t{0}, ~std::uint64_t{0}};
-	auto const time{std::filesystem::last_write_time(path, error)};
+		return {missing, missing};
+	auto const time{std::filesystem::last_write_time(Path, error)};
 	if (error)
-		return {size, ~std::uint64_t{0}};
+		return {size, missing};
 	return {size, static_cast<std::uint64_t>(time.time_since_epoch().count())};
+}
+
+// the hash of the bytes of the file, read in parts; all ones when it can't be read
+std::uint64_t content_hash(std::filesystem::path const &Path) {
+	std::ifstream input{Path, std::ios::binary};
+	if (!input)
+		return missing;
+	std::vector<char> buffer(std::size_t{1} << 20);
+	auto hash{fnv1a(std::string_view{})};
+	while (input) {
+		input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+		hash = fnv1a(std::string_view{buffer.data(), static_cast<std::size_t>(input.gcount())}, hash);
+	}
+	return input.bad() ? missing : hash;
 }
 
 } // namespace
@@ -503,14 +526,43 @@ std::uint64_t engine_hash(std::string_view const Version) {
 	return fnv1a(Version);
 }
 
-std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings const &Settings) {
-	auto hash{fnv1a("eu07 logic cache")};
+std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files) {
+	std::vector<file_stamp> stamps;
+	stamps.reserve(Files.size());
 	for (auto const &name : Files) {
+		if (name.empty()) {
+			stamps.emplace_back();
+			continue;
+		}
+		auto const path{source_path(name)};
+		auto const [size, time]{file_state(path)};
+		stamps.emplace_back(size, time, size == missing ? missing : content_hash(path));
+	}
+	return stamps;
+}
+
+bool stamp_current(std::string const &Name, file_stamp const &Stamp) {
+	if (Name.empty())
+		return true;
+	auto const path{source_path(Name)};
+	auto const [size, time]{file_state(path)};
+	if (size != Stamp.size)
+		return false;
+	if (time == Stamp.time)
+		return true;
+	return content_hash(path) == Stamp.content;
+}
+
+std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings) {
+	// the files stamped by their bytes since version 2
+	auto hash{fnv1a("eu07 logic cache 2")};
+	for (std::size_t index = 0; index < Files.size(); ++index) {
+		auto const &name{Files[index]};
 		if (name.empty())
 			continue;
+		auto const stamp{index < Stamps.size() ? Stamps[index] : file_stamp{missing, missing, missing}};
 		hash = mix(fnv1a(name, hash), name.size());
-		auto const [size, time]{file_state(name)};
-		hash = mix(mix(hash, size), time);
+		hash = mix(mix(hash, stamp.size), stamp.content);
 	}
 	hash = mix(hash, Settings.load_traction ? 1 : 0);
 	hash = mix(hash, Settings.binary_terrain ? 1 : 0);
@@ -521,6 +573,47 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	return hash;
 }
 
+std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t const Source) {
+	if (Stamps.size() != Files.size())
+		return "the files have no stamps";
+	if (Source != source_hash(Files, Stamps, Settings))
+		return "the sources or the settings changed";
+	for (std::size_t index = 0; index < Files.size(); ++index)
+		if (!stamp_current(Files[index], Stamps[index]))
+			return std::format("the file \"{}\" changed", Files[index]);
+	return {};
+}
+
+namespace {
+
+std::string encode_stamps(std::vector<file_stamp> const &Stamps) {
+	std::string bytes;
+	put_varint(bytes, Stamps.size());
+	for (auto const &stamp : Stamps) {
+		put_varint(bytes, stamp.size);
+		put_varint(bytes, stamp.time);
+		put_varint(bytes, stamp.content);
+	}
+	return bytes;
+}
+
+// the stamps of the bytes; none if they aren't a whole list
+std::vector<file_stamp> decode_stamps(std::string_view const Bytes) {
+	std::size_t position{0};
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, position, count) || count > Bytes.size())
+		return {};
+	std::vector<file_stamp> stamps(static_cast<std::size_t>(count));
+	for (auto &stamp : stamps)
+		if (!get_varint(Bytes, position, stamp.size) || !get_varint(Bytes, position, stamp.time) || !get_varint(Bytes, position, stamp.content))
+			return {};
+	if (position != Bytes.size())
+		return {};
+	return stamps;
+}
+
+} // namespace
+
 std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	auto const &text{Tape};
 	world_cache::file_contents contents;
@@ -528,7 +621,8 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 	contents.header.layer = world_cache::layer_kind::logic;
 	contents.header.tile_level = world_geometry::logic_region_level;
 	contents.header.engine_hash = Engine;
-	contents.header.source_hash = source_hash(Files, Settings);
+	auto const stamps{stamp_files(Files)};
+	contents.header.source_hash = source_hash(Files, stamps, Settings);
 	for (std::size_t start = 0; start < text.size(); start += tape_part_size) {
 		auto const length{std::min(tape_part_size, text.size() - start)};
 		world_cache::package_block block;
@@ -541,6 +635,14 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 		auto const table{encode_statements(Statements)};
 		world_cache::package_block block;
 		block.tag = statements_tag;
+		block.data.resize(table.size());
+		std::memcpy(block.data.data(), table.data(), table.size());
+		contents.package.push_back(std::move(block));
+	}
+	{
+		auto const table{encode_stamps(stamps)};
+		world_cache::package_block block;
+		block.tag = stamps_tag;
 		block.data.resize(table.size());
 		std::memcpy(block.data.data(), table.data(), table.size());
 		contents.package.push_back(std::move(block));
@@ -576,13 +678,17 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 	text.reserve(total);
 	std::vector<std::byte> part;
 	statement_table statements;
+	std::vector<file_stamp> stamps;
 	for (auto const &entry : cache.package()) {
-		if (entry.tag != tape_tag && entry.tag != statements_tag)
+		if (entry.tag != tape_tag && entry.tag != statements_tag && entry.tag != stamps_tag)
 			continue;
 		if (auto const error{cache.read_package_block(input, entry, part)}; !error.empty())
 			return error;
 		if (entry.tag == tape_tag) {
 			text.append(reinterpret_cast<char const *>(part.data()), part.size());
+		}
+		else if (entry.tag == stamps_tag) {
+			stamps = decode_stamps(std::string_view{reinterpret_cast<char const *>(part.data()), part.size()});
 		}
 		else if (!decode_statements(std::string_view{reinterpret_cast<char const *>(part.data()), part.size()}, statements)) {
 			return "the statement table doesn't read";
@@ -592,8 +698,8 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 	std::size_t entries{0};
 	if (!parser_tape::check(text, files, entries))
 		return "the tape doesn't read";
-	if (cache.header().source_hash != source_hash(files, Settings))
-		return "the sources or the settings changed";
+	if (auto const reason{sources_current(files, stamps, Settings, cache.header().source_hash)}; !reason.empty())
+		return reason;
 	Tape = std::move(text);
 	Statements = std::move(statements);
 	Files = std::move(files);
@@ -938,8 +1044,10 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 		names += name;
 		names.push_back('\n');
 	}
-	auto contents{logic_contents(Engine, source_hash(Files, Settings))};
+	auto const stamps{stamp_files(Files)};
+	auto contents{logic_contents(Engine, source_hash(Files, stamps, Settings))};
 	put_blocks(contents, files_tag, names);
+	put_blocks(contents, stamps_tag, encode_stamps(stamps));
 	put_blocks(contents, segments_tag, list);
 	put_blocks(contents, tape_tag, inline_tapes);
 	put_blocks(contents, statements_tag, encode_statements(Statements));
@@ -950,7 +1058,7 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 }
 
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements) {
-	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {segments_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
+	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
 	std::uint64_t source{0};
 	if (auto const error{read_blocks(Filename, Engine, blocks, source)}; !error.empty())
 		return error;
@@ -960,8 +1068,8 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 	std::istringstream names{blocks[files_tag]};
 	for (std::string name; std::getline(names, name);)
 		files.push_back(name);
-	if (source != source_hash(files, Settings))
-		return "the sources or the settings changed";
+	if (auto const reason{sources_current(files, decode_stamps(blocks[stamps_tag]), Settings, source)}; !reason.empty())
+		return reason;
 	statement_table table;
 	if (!decode_statements(blocks[statements_tag], table))
 		return "the statement table doesn't read";

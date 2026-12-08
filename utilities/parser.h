@@ -19,12 +19,27 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <array>
 #include <charconv>
+#include <functional>
+#include <optional>
 #include <type_traits>
 
 namespace scene
 {
 struct include_site;
 }
+
+// a text read in place of a run of includes of a scenery file: how much of the file it stands for, from the include directive on,
+// the text itself (the package of a map of the world format, world/worldsource.h), and the name the parser gives the text, relative to
+// the folder of the file, for the messages about what it holds
+struct include_substitute
+{
+	std::size_t length{0};
+	std::string text;
+	std::string name;
+};
+// asked at each include directive of the file: given the name of the file it includes and the text of the file from the directive
+// on, the text to read instead, or none
+using include_substitution = std::function<std::optional<include_substitute>(std::string const &File, std::string_view Text)>;
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 // cParser -- generic class for parsing text data, either from file or provided string
@@ -45,6 +60,9 @@ class cParser //: public std::stringstream
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
     explicit cParser( parser_tape::reader &Tape );
+    // asks the substitution at each include directive of this file (not of the files it includes) whether to read another text in
+    // place of the run of includes from there on
+    void substituteIncludes( include_substitution Substitution ) { mSubstitution = std::move( Substitution ); }
     // destructor:
     virtual ~cParser();
     // methods:
@@ -183,6 +201,8 @@ class cParser //: public std::stringstream
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	scene::include_site include_site() const;
 	bool handleIncludeIfPresent(std::string &token, bool ToLower, const char *Break);
+	// reads the text the substitution gives in place of the run of includes from the directive on, if it gives one
+	bool substituteInclude(std::string includefile);
 	// methods:
     void readToken(std::string& out, bool ToLower = true, const char *Break = "\n\r\t ;");
 	// what readToken() does without a tape
@@ -224,6 +244,8 @@ class cParser //: public std::stringstream
     bool mIncFile { false }; // the parser is processing an *.inc file
     bool mLayerFile { false }; // the parser is processing a file registered as scenery layer
     bool mInstanceFile { false }; // the parser is processing a template whose include is registered with the scenery layers
+    bool mRecordedInclude { false }; // the include which opened the file is on the tape being recorded, its end goes there too
+    include_substitution mSubstitution; // asked at each include directive of the file, see substituteIncludes()
     std::streamoff mPosition { 0 }; // amount of bytes read from the stream so far
     std::streamoff mTokenBegin { 0 }; // location of the most recently read token
     std::streamoff mTokenEnd { 0 };

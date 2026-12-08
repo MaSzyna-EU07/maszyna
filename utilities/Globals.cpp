@@ -1139,6 +1139,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         ParseOne(Parser, world_binary, 1, false);
         return true;
     }
+    if (token == "world.source")
+    {
+        ParseOne(Parser, world_source, 1, false);
+        return true;
+    }
     if (token == "world.regions")
     {
         ParseOne(Parser, world_regions, 1, false);
@@ -3016,6 +3021,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "convertmodels", iConvertModels );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
+    export_as_text( Output, "world.source", world_source );
     export_as_text( Output, "world.chunks", world_chunks );
     export_as_text( Output, "world.regions", world_regions );
     export_as_text( Output, "world.regions.release", world_regions_release );

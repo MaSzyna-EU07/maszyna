@@ -5,6 +5,8 @@
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -86,6 +88,63 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 	folder.write("part.inc", "node 2 0 b model 0 0 0 none 22 endmodel\n");
 	CHECK_FALSE(world_logic_cache::read(cachefile, engine, settings, back).empty());
 	CHECK_FALSE(world_logic_cache::read(folder.path("missing.logic.eu07"), engine, settings, back).empty());
+}
+
+TEST_CASE("the logic cache checks its files by their bytes when their times are others, as in a release package installed") {
+	test::scratch_folder const folder{"logic_cache_stamps"};
+	folder.write("main.scn", "include part.inc end\n");
+	auto const part{folder.write("part.inc", "node 2 0 b model 0 0 0 none 2 endmodel\n")};
+	parser_tape::writer recorder;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(recorder);
+		while (!input.getToken<std::string>().empty()) {
+		}
+	}
+	auto const files{recorder.files()};
+	auto const tape{recorder.finish()};
+	world_logic_cache::load_settings const settings;
+	auto const cachefile{folder.path("main.logic.eu07")};
+	REQUIRE(world_logic_cache::write(cachefile, tape, files, 1, settings).empty());
+	std::string back;
+	REQUIRE(world_logic_cache::read(cachefile, 1, settings, back).empty());
+	auto const stamped{std::filesystem::last_write_time(part)};
+
+	SUBCASE("another time, the same bytes: current") {
+		std::filesystem::last_write_time(part, stamped - std::chrono::hours{24 * 400});
+		CHECK(world_logic_cache::read(cachefile, 1, settings, back).empty());
+		CHECK(back == tape);
+	}
+	SUBCASE("other bytes of the same size: out of date") {
+		folder.write("part.inc", "node 2 0 b model 0 0 0 none 3 endmodel\n");
+		std::filesystem::last_write_time(part, stamped + std::chrono::seconds{10});
+		auto const reason{world_logic_cache::read(cachefile, 1, settings, back)};
+		CHECK(reason.starts_with("the file \""));
+		CHECK(reason.ends_with("part.inc\" changed"));
+	}
+	SUBCASE("the file gone: out of date") {
+		std::filesystem::remove(part);
+		CHECK_FALSE(world_logic_cache::read(cachefile, 1, settings, back).empty());
+	}
+	SUBCASE("a stamp: another size decides without the bytes, the same time too, another time reads them") {
+		auto const stamp{world_logic_cache::stamp_files({part}).front()};
+		CHECK(world_logic_cache::stamp_current(part, stamp));
+		auto other{stamp};
+		other.content ^= 1;
+		CHECK(world_logic_cache::stamp_current(part, other));
+		other.time ^= 1;
+		CHECK_FALSE(world_logic_cache::stamp_current(part, other));
+		other = stamp;
+		other.time ^= 1;
+		CHECK(world_logic_cache::stamp_current(part, other));
+		other.size += 1;
+		CHECK_FALSE(world_logic_cache::stamp_current(part, other));
+		// a file that isn't there, stamped so
+		auto const absent{world_logic_cache::stamp_files({folder.path("absent.inc")}).front()};
+		CHECK(absent.size == ~std::uint64_t{0});
+		CHECK(world_logic_cache::stamp_current(folder.path("absent.inc"), absent));
+		CHECK_FALSE(world_logic_cache::stamp_current(part, absent));
+	}
 }
 
 TEST_CASE("the statements of the logic cache: their regions of 8192 m, their transformations and their table as bytes") {

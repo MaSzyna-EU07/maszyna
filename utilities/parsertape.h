@@ -41,6 +41,30 @@ enum class entry_kind : std::uint8_t {
 	file = 5,
 	// the end of the tape (internal to the tape)
 	end = 6,
+	// an include opened: the file which has it, the file it opens and the place of the directive (internal to the tape: only a
+	// reader made with Includes set gets these, see the constructor of reader)
+	include = 7,
+	// the file the last include still open opened has ended (internal to the tape, as above)
+	include_end = 8,
+};
+
+// an include, as the tape has it: the indices of the file which has the directive and of the file it opens, where the directive is
+// in the first, and what kind of file the second is
+struct include_entry {
+	std::uint32_t parent{0};
+	std::uint32_t file{0};
+	std::int64_t begin{-1};
+	std::int64_t end{-1};
+	// the place of the directive is known: it stands in a scenery file which isn't a template, found as a token of its own
+	bool placed{false};
+	// the file is a node template (*.inc)
+	bool templated{false};
+	// the include gives the file parameters
+	bool parameters{false};
+	// the file couldn't be opened, or is empty
+	bool empty{false};
+
+	friend bool operator==(include_entry const &, include_entry const &) = default;
 };
 
 // what the reader may ask the parser about the token it read last: the index of its file name, the line in that file and in the
@@ -65,6 +89,8 @@ public:
 	void token(std::string_view Token, std::string_view File, state State);
 	void side_effect(entry_kind Kind);
 	void text(std::string_view Text);
+	// an include opened, the names of the two files given in the entry's place of their indices
+	void include(std::string_view Parent, std::string_view File, include_entry Entry);
 	// a file the scenery depends on whether or not it gives a token: an include of includes, an empty one, one that failed to open,
 	// a terrain file. it goes into the list of files, so that the cache follows its changes
 	void file(std::string_view Name) { file_index(Name); }
@@ -98,12 +124,15 @@ private:
 class reader {
 public:
 	reader() = default;
-	explicit reader(std::string_view Bytes);
+	// Includes: the include entries come out too, rather than being passed over
+	explicit reader(std::string_view Bytes, bool Includes = false);
 
 	// the next entry that isn't internal to the tape, decoded, or entry_kind::end at the end of the tape or past a broken entry
 	entry_kind next_kind() const { return m_next; }
 	// the text of the next entry, a token or a text
 	std::string_view next_text() const { return m_nexttext; }
+	// the include of the next entry, an include
+	include_entry const &next_include() const { return m_nextinclude; }
 	// moves past the next entry; past a token its state becomes the current one
 	void pop();
 	// moves to the entry at the offset, with the state a reader has there and the names of all the files of the tape (check() gives
@@ -133,6 +162,8 @@ private:
 	std::vector<std::string> m_files;
 	entry_kind m_next{entry_kind::end};
 	std::string_view m_nexttext;
+	include_entry m_nextinclude;
+	bool m_includes{false};
 	state m_nextstate;
 	state m_current;
 	bool m_broken{false};
