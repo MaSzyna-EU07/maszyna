@@ -276,6 +276,9 @@ and works with memcells, tracks and vehicles through the table `eu07.events` (`e
 tell which way a vehicle standing within one circuit faces. It gives `nil` at the end of the tracks, on a loop, or past 1000
 pieces of track without another circuit.
 
+`eu07.events.isolated_getlength(name)` gives the length of the isolated circuit of that name in metres: the sum of the lengths of
+the pieces of track in it, e.g. to tell whether a train fits on a station track. It gives `nil` when no track is in that circuit.
+
 Instead of `io`, a scenery script reads and writes files through `eu07`, as the Lua screens read theirs:
 
 | function                         | meaning                                                                                  |
