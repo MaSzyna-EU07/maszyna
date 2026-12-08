@@ -507,6 +507,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     settings.file_binary_terrain = Global.file_binary_terrain;
     settings.planet = Global.world_planet;
     settings.terrain = Terrainblocks;
+    settings.switch_trackbeds = Global.CreateSwitchTrackbeds;
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
     std::ranges::sort( overrides );
@@ -1273,6 +1274,39 @@ bool skip_text_until( cParser &Input, std::string_view const Token ) {
     return false;
 }
 
+// the files a model is loaded from (TModel3d::LoadFromFile()) into the list of the files of the tape being recorded: the triangles of a
+// 3d terrain model go into the cache of the shapes (world.terrain), so the cache follows the changes of its files as it follows the
+// terrain files
+void
+record_model_files( cParser &Input, std::string const &Model ) {
+
+    for( auto const *extension : { ".t3d", ".e3d", ".ng3d" } ) {
+        auto const file { Model + extension };
+        auto const cased { FileCased( file ) };
+        Input.recordFile( cased.empty() ? file : cased );
+    }
+}
+
+// reads the shape of the node and puts it in the region
+void
+import_shape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
+
+    ++Scratchpad.binary.geometry_imported;
+    auto shape { scene::shape_node().import_from( Input, Nodedata ) };
+    Material = shape.data().material;
+    if( true == Global.editor_session ) {
+        shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
+    }
+    if( true == Scratchpad.binary.terrain_blocks ) {
+        // the height layer is made of the shapes of the terrain files (world.terrain)
+        shape.terrain( scene::height_layer::TerrainFile( Input.Name() ) );
+    }
+    simulation::Region->insert(
+        std::move( shape ),
+        Scratchpad,
+        true );
+}
+
 // reads the shape of the node and puts it in the region. with world.terrain it goes from there into the cache of the shapes, and the
 // tape being recorded gets only the end of the node; the replay of that tape passes over it, as the shape comes from the cache
 void
@@ -1282,26 +1316,11 @@ read_shape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data co
         Input.SkipUntil( "endtri" );
         return;
     }
-    auto const read { [ &Input, &Scratchpad, &Nodedata, &Material ]() {
-        ++Scratchpad.binary.geometry_imported;
-        auto shape { scene::shape_node().import_from( Input, Nodedata ) };
-        Material = shape.data().material;
-        if( true == Global.editor_session ) {
-            shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
-        }
-        if( true == Scratchpad.binary.terrain_blocks ) {
-            // the height layer is made of the shapes of the terrain files (world.terrain)
-            shape.terrain( scene::height_layer::TerrainFile( Input.Name() ) );
-        }
-        simulation::Region->insert(
-            std::move( shape ),
-            Scratchpad,
-            true ); } };
     if( true == Scratchpad.binary.terrain_blocks ) {
-        Input.ReadUnrecorded( "endtri", read );
+        Input.ReadUnrecorded( "endtri", [ &Input, &Scratchpad, &Nodedata, &Material ]() { import_shape( Input, Scratchpad, Nodedata, Material ); } );
     }
     else {
-        read();
+        import_shape( Input, Scratchpad, Nodedata, Material );
     }
 }
 
@@ -2516,6 +2535,9 @@ state_serializer::import_terrain_model( cParser &Input, scene::scratch_data &Scr
     auto *instance = deserialize_model( Input, Scratchpad, Nodedata );
     // model import can potentially fail
     if( instance == nullptr ) { return false; }
+    if( ( true == Scratchpad.binary.terrain_blocks ) && ( instance->Model() != nullptr ) ) {
+        record_model_files( Input, instance->Model()->NameGet() );
+    }
     // go through submodels, and import them as shapes
     auto const cellcount = instance->TerrainCount() + 1; // zliczenie submodeli
     for( auto i = 1; i < cellcount; ++i ) {

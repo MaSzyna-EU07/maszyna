@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -384,6 +385,48 @@ TEST_CASE("shape blocks: the blocks held whole are refused when a terrain file o
 		terrain << "node -1 0 none triangles grass 0 0 1 0 1 0 0 0 endtri\n";
 	}
 	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, world_logic_cache::source_hash(files, settings)).empty());
+}
+
+TEST_CASE("shape blocks: the setting of the switch trackbeds decides the blocks held whole, so it goes into their source hash with world.terrain") {
+	std::vector<std::string> const files{"l107.scn"};
+	world_logic_cache::load_settings settings;
+	auto trackbeds{settings};
+	trackbeds.switch_trackbeds = true;
+	// without world.terrain the tape keeps the shapes of the trackbeds whole and the setting reads them anew: every cache stays current
+	CHECK(world_logic_cache::source_hash(files, trackbeds) == world_logic_cache::source_hash(files, settings));
+	settings.terrain = true;
+	trackbeds.terrain = true;
+	CHECK(world_logic_cache::source_hash(files, trackbeds) != world_logic_cache::source_hash(files, settings));
+}
+
+TEST_CASE("shape blocks: a file whose table of the sections has a tile that isn't one, or a radius that isn't finite or is negative, is refused") {
+	test::scratch_folder folder{"shape_blocks_damaged_sections"};
+	auto const path{folder.path() + "damaged.shapes.eu07"};
+	auto const written = [&path](std::uint64_t const Raw, float const Radius) {
+		world_cache::file_contents contents;
+		contents.header.body = world_geometry::body::plane();
+		contents.header.layer = world_cache::layer_kind::terrain_surface;
+		contents.header.tile_level = 14;
+		contents.header.engine_hash = engine;
+		contents.header.source_hash = 1;
+		world_cache::package_block sections{scene::shape_blocks::sectionsTag, std::vector<std::byte>(12)};
+		std::memcpy(sections.data.data(), &Raw, 8);
+		std::memcpy(sections.data.data() + 8, &Radius, 4);
+		contents.package.push_back(std::move(sections));
+		std::ofstream output{path, std::ios::binary};
+		REQUIRE(world_cache::write(output, contents).empty());
+	};
+	auto const tile{scene::shape_blocks::SectionTile(6, 250, 250)->raw()};
+	written(tile, 707.f);
+	scene::shape_blocks::Reader reader;
+	REQUIRE(reader.Open(path, engine, 1).empty());
+	CHECK(reader.Sections().size() == 1);
+	written(tile + 2, 707.f); // not a tile: its marker bit isn't the lowest set one
+	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, 1).empty());
+	written(tile, std::numeric_limits<float>::quiet_NaN());
+	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, 1).empty());
+	written(tile, -1.f);
+	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, 1).empty());
 }
 
 // world.terrain: the ground of the logic of a section held whole, which the derailed vehicles and the deer read whatever was drawn: made

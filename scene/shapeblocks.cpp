@@ -443,7 +443,7 @@ bool readSections( std::vector<std::byte> const &Data, std::vector<std::pair<wor
         float radius { 0.f };
         if( ( false == input.Read( raw ) ) || ( false == input.Read( radius ) ) ) { return false; }
         auto const tile { world_geometry::tile_id::from_raw( raw ) };
-        if( ( false == tile.valid() ) || ( false == std::isfinite( radius ) ) ) { return false; }
+        if( ( false == tile.valid() ) || ( false == std::isfinite( radius ) ) || ( radius < 0.f ) ) { return false; }
         Sections.emplace_back( tile, radius );
     }
     return input.Whole();

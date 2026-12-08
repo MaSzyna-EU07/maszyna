@@ -148,6 +148,9 @@ struct load_settings {
 	bool planet{false};
 	// world.terrain: the shapes are left off the tape, as the cache of the shapes of the scenario holds them
 	bool terrain{false};
+	// the setting which leaves out the fixed trackbeds of the switches (CreateSwitchTrackbeds): with world.terrain the shapes it leaves
+	// in are in the cache of the shapes, so it decides what that cache holds
+	bool switch_trackbeds{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };
