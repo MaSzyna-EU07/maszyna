@@ -220,7 +220,7 @@ that is only drawn or played belongs to the tile.
 | Traction `TTraction` | the wire as a line for the pantograph, power supply (`Powergrid`) | mesh of wires and cables | `simulation::Traction`, `Powergrid` |
 | Events, memcells, launchers | all of it | — | `simulation::Events`, `Memory` |
 | Model `TAnimModel` (signal, sign) | state: lights, animations driven by events | model instance to draw | `simulation::Instances` |
-| Shapes, lines, terrain of triangles | — | all of it | region cells |
+| Shapes, lines, terrain of triangles | the triangles of the terrain as the ground of a derailed vehicle (section 8, "The terrain import") | all of it | region cells |
 | Static models (trees, buildings) | — | instances | `simulation::Instances` |
 | Roads (`Roads`, `Sweeps`) | — | ready mesh, today generated on every load | `create_geometry` after loading |
 | Sounds | global and event-driven | positional ambient sounds | `simulation::Sounds` |
@@ -387,7 +387,7 @@ knows nothing of the renderer. The cache is generated, depends on the version of
 | Where | the SVN (pctga) | locally with the player; ready in the Steam and GOG packages for the official sceneries |
 | Split | package → layer → region of tiles, separate files | blocks to be copied straight to the GPU, by tile and LOD |
 | Tracks | a network of nodes, curves, cant, speeds | meshes of rails, sleepers, ballast and wires |
-| Terrain | a height grid, lossless | LOD packets with skirts, compressed textures |
+| Terrain | the terrain files as they are (`_ter.scm`, `.txtf`, shapes), the heightmap packs (`.tch`) | the triangles as meshes per tile, the ground of the logic, a pyramid of height grids with skirts (section 8) |
 | Surroundings | instances (model, position int32 µm, quaternion, scale in three axes), rules for scattering vegetation | instance records, HLOD, impostors |
 | Version | changes only add fields; an old reader skips them | a hash of the engine version and a hash of the sources; a mismatch means a rebuild |
 
@@ -473,7 +473,8 @@ tag.
 | `DRAW` | draw records |
 | `INST` | model instances |
 | `LGHT`, `SNDS` | lights and ambient sounds |
-| `TERR` | a terrain LOD packet |
+| `TERR` | a packet of the height layer (section 8, "The terrain import") |
+| `GRND` | the triangles of the terrain as the ground of the logic, without UV (the same) |
 
 zstd compression, in frames of about 64 KB, so that a large block can be unpacked in parallel. The library is already in the project
 (the heightmap).
@@ -538,9 +539,10 @@ for each axis as float16 × 3 and 2 B of padding. In pctga 326 thousand models h
 the node). On loading they expand to `instance_record` (80 B) of `staging`, with the tile's origin as `recordorigin`. The existing GPU
 culling of instances works unchanged.
 
-**Terrain** is two layers of its own (section 9): the heights and the surface. In the cache they are LOD packets with skirts (the
-`TERR` chunk) and compressed textures. The `.tch` packs and the `.btf` / `_ter.scm` terrain are imported into the height layer once
-(section 10). A heightfield drawn straight from a height texture on the GPU is a separate, later step.
+**Terrain** is two layers of its own (section 9): the surface, which keeps the triangles of the terrain files as meshes of the tile
+(the `GRND` chunk for the ground of the logic beside them), and the heights, a pyramid of grids with skirts for the far view (the
+`TERR` chunk). Why the triangles stay, and how the files go in, is in "The terrain import" below. A heightfield drawn straight from a
+height texture on the GPU is a separate, later step.
 
 **LOD and HLOD:**
 
@@ -558,6 +560,150 @@ culling of instances works unchanged.
 | VRAM | 48 B | 28 B, and fewer vertices after indexing |
 | 1 million vertices in VRAM | 48 MB | 28 MB |
 
+### The terrain import
+
+Step 3 brings the terrain files into the two terrain layers. Before any code the data of pctga were surveyed (08.12.2026, read
+only): every scenery followed through its includes, and the triangles of eight sceneries rasterised to a grid of 1–2 m (4 m for the
+grid of a digital terrain model), to see how much of them a height grid can hold. The outcome: **the surface stays the triangles
+the authors made, as meshes of the tile with their materials and UV; the height layer is made from them and from the heightmap packs,
+and is drawn only where no triangles are, beyond today's draw range and on the base terrain of a body.** A height grid in place of the
+triangles would change what every terrain scenery looks like, which `AGENTS.md` doesn't allow.
+
+**What pctga has.** 124 sceneries:
+
+| Kind | In the SVN | Sceneries | What it holds | Loaded today |
+| --- | --- | --- | --- | --- |
+| plain shapes only | — | 60, 3 of them with no triangles | ground patches, platforms, roads and the triangles of vegetation templates (`grass.inc`, `tree.inc`); Wrzosy has its ground as 27 thousand triangles (98 % of their area in `6-teren.scm` and `l053_tri.scm`), 3841 of them up to hundreds of metres long over 324 km² of grass, and its fields as 1953 `.t3d` models (`wiejskie/pole1.t3d`, `pole3.t3d`) | as nodes, into the sections and cells by range |
+| `_ter.scm` | 14 files, 1.3 GB; 12 in line 107, 2 in `l204` and `l254` | 2 (`linia_107_*`) | 8 files of ground (1.20 GB, 4.65 million triangles); 2 lists of vegetation includes, 2 files of wires as lines; the 2 others list CityGML buildings and no scenery includes them. `l254_teren.scm` names 3 more that aren't there. The suffix marks what the `.sbt` replaces, not ground | as includes, passed over when the `.sbt` is read |
+| `.sbt` | 1, `l107/l107_teren.sbt`, 956 MB | the same 2, by `terrain … endterrain` | the `_ter.scm` baked: 5141 sections, 9.89 million triangles (19.3 million vertices of section shapes of unlimited range, ground and trees; 9.0 million of cell shapes of 300 m, grass), 1.35 million vertices of lines; nothing says which file a shape came from | whole, at the start (`file.binary.terrain`, on by default), where the rules of `include_binary_terrain` let it in |
+| `.txtf` | 20 files, 581 MB, in 5 folders | 63: `calkowo_v2` 36, `slimson` 18, `skp` 6, `nmt` 2 (line 107), `l204` 1 (`braniewo_szeroki`, beside its heightmap). `braniewo_szeroki.scn` also names `nmt/nmt100_warmaz_ter.scm`, which `deserialize_terrain` passes over (it reads `.txtf`, `.btf` and `.sbt` only), so the 252 MB of `nmt100_warmaz_ter.txtf` are never loaded | triangle shapes, with `sweep` nodes and `//$` lines kept as text (`terrain_file::write` takes nothing else); `nmt100_*` are the 100 m grid of a terrain model as triangles | through a `.btf` made beside the `.txtf` at the first load; the `.btf` in the working copy are such local files, not versioned |
+| heightmap | 2 folders `terrain/<name>/`, 74 packs `.tch`, 74 MB | 2 (`Glinojeck`, `braniewo_szeroki`) | a grid of 2 m in chunks of 250 m: Glinojeck 84 km² (1344 chunks, 9.1 MB of heights), braniewo 488 km² (7807 chunks, 57 MB); paint in 478 and 430 chunks, the others one material | `terrain_streamer`, by the camera |
+
+The ground of Glinojeck is its heightmap. Its 392 thousand triangles are fields of templates over it (`wiejskie/pole1.inc`,
+`pole3.inc`): the ground patch `ziemia`, 1.7 km², and the crops as walls, 97 % of the triangles vertical. They are surroundings,
+not terrain, which settles the question of section 13 about the field templates.
+
+**How much of it is a height field.** A cell of the grid has "one height" when all the triangles over it lie within 2 cm of each
+other; "several" counts the cells with triangles more than 0.5 m apart. The UV is "a map of x, z" when one affine function of the
+world position gives the UV of all the triangles of a material, up to whole repeats of the texture.
+
+| | line 107 (`_ter.scm`) | `calkowo_v2` (`.txtf`) | `calkowo_osobowy` (`slimson`, `.txtf` + shapes) | `stary_jawor_noc` (`skp`, `.txtf` + shapes) | Wrzosy (shapes) | `linia61_pospieszny1` (shapes) | `nmt100_podkarpackie` (`.txtf`) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| triangles | 4 653 017 | 220 603 | 22 480 | 36 648 | 26 982 | 193 780 | 812 644 |
+| area covered | 331 km² | 301 km² | 72 km² | 53 km² | 342 km² | 102 km² | 4062 km² |
+| triangles per km², median edge | 14 040, 5.0 m | 732, 33 m | 312, 24 m | 686, 11 m | 79, 9.4 m | 1899, 5.6 m | 200, 101 m |
+| one height | 98.3 % | 59.0 % | 81.4 % | 97.1 % | 96.5 % | 97.9 % | 100.0 % |
+| several, > 0.5 m | 1.2 % | 37.7 % | 16.3 % | 2.5 % | 1.0 % | 1.9 % | 0.0 % |
+| what lies over what | water over the bed of the river (`@water06`, 1.45 km²) | forest blocks 13–21 m high (`forest02-top`, 46 km²), water and fields over grass | forest blocks, water over the ground | grass and pavements over grass at the edges of objects | water and fields (`farm06`, `farm02`) over grass | buildings drawn as shapes (`lk61_domki_gml.scm`, roofs `roof/papa`), slag heaps (`katora`) | — |
+| walls, steeper than 84° | 52 triangles | 27 460, 0.60 km² | 6838, 1.24 km² | 11 045, 2.74 km² | 10 359, 1.59 km² | 103 120, 5.58 km² | 16 |
+| UV a map of x, z / the same scale and direction | 10 % / 51 % of the area | 0 % / 89 % | 93 % / 96 % | 16 % / 76 % | 11 % / 97 % | 91 % / 99 % | 0 % / 100 % |
+| range of the shapes | unlimited | 1000 m | mostly 800–1000 m | unlimited | unlimited and 800 m | mostly unlimited, 17 % 1000 m | unlimited |
+
+The triangles of the templates of vegetation (`grass.inc`, `tree.inc`, `plants/`) are left out of all of these; the other templates
+are in. In the sceneries of plain shapes the triangles are not all ground: platforms, roads and houses are among them.
+
+What it means:
+
+- **Most of the area is one surface, but not all.** Where it isn't, it is what the eye picks out: water over the bed of a river,
+  forests built as blocks with walls, fields laid over grass. A grid keeps one of the heights and loses the rest.
+- **The UV isn't a function of the position.** On line 107 a texture repeats every 7.0–7.6 m (10th to 90th percentile) along a
+  direction that differs from object to object, and the offset of the map changes with each: within squares of 250 m only 53 %
+  (`ground02`) to 82 % (`grass_new`) of the triangles fit one map. On `calkowo_v2` the scale and direction agree for 89 % of the area
+  and the offset for none; the terrain model, mapped at one scale, changes its offset from part to part. Only `slimson` and
+  `linia61` are mapped by the world position, for 91–93 % of their area. A grid painted with world-planar layers, as the heightmap
+  terrain and `editor_mode::convert_ground` paint it, moves the textures of most terrain sceneries on the screen.
+- **The heights beside the tracks.** The track and its ballast stand on the triangles. A grid takes the height of the triangles at
+  its nodes and interpolates between them (as `chunk_data::height_at`); against the triangles of line 107, at 150 thousand points
+  beside its 3 track files and as many anywhere:
+
+  | Grid | 0–5 m from a track: p90 / p99 / over 10 cm | 15–40 m | anywhere |
+  | --- | --- | --- | --- |
+  | 1 m | 1.8 cm / 6.8 cm / 0.4 % | 1.0 cm / 4.8 cm / 0.2 % | 0.1 cm / 1.9 cm / 0.0 % |
+  | 2 m | 5.5 cm / 17 cm / 3.5 % | 3.2 cm / 13 cm / 1.8 % | 0.6 cm / 6.3 cm / 0.4 % |
+  | 4 m | 16 cm / 41 cm / 18 % | 9.5 cm / 33 cm / 9.5 % | 2.8 cm / 17 cm / 2.5 % |
+  | 8 m | 44 cm / 1.11 m / 42 % | 26 cm / 83 cm / 25 % | 9.7 cm / 46 cm / 9.7 % |
+
+  Even at 2 m, one point in thirty beside a track is more than 10 cm off: the shoulders sink into the ground or stand out of it. The
+  detail of the terrain is where the tracks are.
+- **The ranges.** The terrain of `calkowo_v2` and `slimson` ends at 1 km from the camera today, that of line 107 at the draw range. A
+  layer that draws farther changes the look, so it has a switch of its own (T4 below).
+
+**The design.**
+
+| Input | Surface layer: meshes of the tile | Ground of the logic (`GRND`) | Height layer (`TERR`) |
+| --- | --- | --- | --- |
+| `_ter.scm`, `.txtf`, plain shapes | the triangles as the loader gives them, welded and indexed (above), material and UV per vertex, ranges as today | the opaque shapes, as below | made from the terrain among them (D5): the highest surface at each node, as `convert_ground` takes it |
+| `.sbt` | not read: it is the `_ter.scm` baked, and those are in the SVN | — | — |
+| `.btf` | not read: a local cache of the `.txtf` | — | — |
+| `.tch` | — | the chunks from the packs, as below | from the packs: heights, paint and holes; `terrain_streamer` keeps drawing the near chunks as today |
+| none (the base of a body) | photos and materials (section 4) | — | the terrain model of the body (section 14), with the masks of the packages |
+
+- **Surface.** The terrain triangles are shapes in the tiles of the surroundings, in the GPU blocks above, with the same materials,
+  UV and visibility ranges, and a terrain flag in the `DRAW` record. The compiler reads the text of `_ter.scm` and `.txtf` through
+  today's loader, so the triangles are the same, cut at the sections and merged as today. The `.sbt` keeps no mark of which shape was
+  terrain, so it isn't a source: the compiler loads line 107 with `file.binary.terrain` off, from its `_ter.scm`, once (the hash of a
+  package of #696 already tells a load with the `.sbt` from one without).
+- **Ground of the logic.** The derailed vehicle (`scenery_ground` in `vehicle/dynamic/offtrack.cpp`) reads the triangles of the
+  section shapes and of the opaque cell shapes, all of them, terrain or not (the field patches of Glinojeck too), and the heightmap
+  chunks. That is physics, so it can't wait for the camera. The `GRND` chunk of a tile holds those opaque triangles without UV and
+  normals, read when a vehicle leaves the track there, by the logic, whatever the camera does. The positions are what the loader
+  holds today: per shape its origin, float64 × 3, and float32 offsets from it, so the derailment reads the same numbers. Today it
+  doesn't quite: a section whose `.btf` block wasn't drawn yet gives no ground (`scenery_ground` calls `load_region_blocks()`, not
+  `load_terrain()`), a section not yet drawn gives doubles instead of the floats after the upload, and of the heightmap only the
+  chunks the camera loaded count (`gather_plan_triangles`). With `GRND`, and the heightmap chunks read from their packs
+  (`terrain_streamer::chunk( key, true )`), the ground no longer depends on what was drawn; the PR says so. On line 107 a tile holds
+  about 15 thousand triangles, about 180 KB of `GRND` before zstd. The deer (`world/deer.cpp`) and the editor's ground
+  (`editor_mode::ground_at`) read the same chunk; the grass reads the heightmap chunks as today.
+- **Height layer.** A pyramid of grids on the quadtree of the body: a tile of level 13 (1024 m on the plane body) holds 257 × 257
+  heights at 4 m, sharing its edges with its neighbours; each level up halves the resolution, up to level 7 (65 km of 256 m). The
+  heights are the `HGHT` encoding of `.tch` (an int32 base and uint16 steps of 5 mm, float32 where a tile spans more than 327 m),
+  under zstd; from the packs of the heightmap terrain they take 108–116 KB per km² at 2 m, so about 30 KB per km² at 4 m, 10 MB for
+  line 107 and a third more for the levels above. A node no triangle covers is a hole (a mask as `HOLE`), not filled. The colour is
+  the material on top at each node, as an 8-bit index into a palette of the tile's materials; the renderer colours it with the
+  smallest mip of the material, one texel, which needs no textures in the compiler. Skirts are built at load, as `build_mesh` builds
+  them (depth 0.5 m + twice the deviation of the edge).
+- **Which draws where.** Within the range of the surface, the triangles, as today. The height layer only in the tiles beyond it, and
+  in tiles where a package has no surface. At the boundary the grid lies on the highest surface, at most its resampling error off
+  the triangles (on line 107, p99 17 cm at 4 m and 46 cm at 8 m), and the skirt covers the gap.
+- **Invalidation.** The terrain files are sources of the package and go into its hash as the other files do (size, time, then the
+  bytes). The directory lists for each terrain file the tiles it reaches, so a change rebuilds those tiles and their levels above.
+  An edit of the heightmap in the editor rebuilds the tiles of the chunks it changed.
+- **Converting to an editable heightmap** stays what it is today: `editor_mode::convert_ground`, chosen by the author for chosen files
+  and materials. It changes the look (the UV above), so the compiler never does it on its own.
+
+`GRND` in the tile block:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| shape count | uint32 | |
+| per shape: origin | float64 × 3 | the origin of the shape as the loader holds it |
+| per shape: vertex count, index count | 2 × uint32 | |
+| per shape: positions | float32 × 3 per vertex | relative to the origin, the floats the renderer gets today |
+| per shape: indices | uint16 or uint32 | triangles; uint16 below 65 536 vertices |
+
+`TERR` in the tile block of the height layer:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| samples per side, spacing | uint16 + float32 | 257, and the metres between nodes at this level |
+| encoding | uint8 | 0: int32 base + uint16 steps of 5 mm; 1: float32 |
+| heights | as the encoding | row by row, in the tile's frame |
+| palette | uint16 + uint32 per entry | the materials on top, ids from the name table |
+| colour | uint8 per node | index into the palette |
+| holes | uint8 per node, only with the flag | 255 where no triangle covers the node |
+| y min, y max | 2 × float32 | for the skirts and the culling |
+
+**The order of the PRs**, each after the GPU blocks of the cache. All behind `world.binary`; the far view also behind a switch of
+its own for the look.
+
+| | PR | Check |
+| --- | --- | --- |
+| T1 | terrain triangles from `_ter.scm` and `.txtf` into the tile blocks, the `.sbt` and `.btf` left unread with `world.binary` | editor self-test screenshots on copies of line 107, `calkowo_v2`, `stary_jawor_noc` and `td`, from `.scn` and from the cache: the same, within a tolerance for the welded vertices that the PR states; load time and memory of line 107 against its `.sbt` |
+| T2 | `GRND` and the readers of the ground: derailment, deer, editor | unit tests: the height at points of a small mesh, the highest at or below a ceiling as `mesh_ground::height`; physics logs of a derailment on line 107 and `calkowo_v2` the same bit for bit as from `.scn` with the sections drawn; a self-test placing models on the ground gives the same positions |
+| T3 | the height layer built by the compiler, not drawn | unit tests of the resampling on a known mesh; the table of errors above reproduced from the compiled tiles of line 107; the size per km² |
+| T4 | the far terrain drawn from the height layer beyond the surface, `gfx.terrain.far` in `eu07.ini`, off by default | off: the screenshots of T1 unchanged; on: the same within the draw range, terrain beyond it, no cracks at the boundary in a series of shots along line 107 from 10 m, 100 m and 1 km up |
+| T5 | the base terrain of a body and the masks of the packages (with step 6) | the acceptance test of step 7 with terrain; a scenery on the Earth meets the base terrain at its mask without a step over 0.5 m |
+
 ## 9. Runtime in OpenGL 4.6 and Vulkan
 
 IO threads read and unpack tiles, the copy goes through a staging buffer, and the GPU does the culling and the drawing. Most of the
@@ -570,8 +716,8 @@ block of a tile, so terrain, surroundings and the rest came together and with th
 
 | Layer | Loaded by | Content |
 | --- | --- | --- |
-| Terrain: heights | the camera, on each machine apart | a quadtree from a whole face down to the resolution of the data; the base terrain of the body plus the masks of the scenery packages |
-| Terrain: surface | the camera | aerial photos and materials, a LOD pyramid of its own |
+| Terrain: heights | the camera, on each machine apart | a quadtree from a whole face down to the resolution of the data; the base terrain of the body plus the masks of the scenery packages; drawn beyond the surface (section 8, "The terrain import") |
+| Terrain: surface | the camera | the triangles of the terrain files as meshes, with their materials and UV; aerial photos and materials on the base terrain of a body, a LOD pyramid of its own |
 | Surroundings | the camera | instances and prefabs in tiles of about 1.2 km; HLOD at about 10 and 80 km; vegetation from scattering rules |
 | Infrastructure (image) | the camera | rails, sleepers, ballast and wires, generated from the logic |
 | Ambient sounds and lights | the camera | with the tiles of the surroundings, with no effect on the simulation |
@@ -692,7 +838,8 @@ files of an older major version of the format, so `.scn` still ships in the pack
   identical with the old file.
 - `.inc` templates with parameters stay in the source as template instances (name and parameters), expanded when the tiles are built.
   The editor keeps that link.
-- The files `_ter.scm`, `.btf`, `.sbt` and `.tch` are imported once, into the terrain layers.
+- The terrain files stay sources: `_ter.scm`, `.txtf` and `.tch` are compiled into the terrain layers, and `.btf` and `.sbt`, caches
+  of them, aren't read (section 8, "The terrain import").
 - When `.scn` changes outside the editor (Rainsted, a hand edit), the hash doesn't match. The editor then asks whether to load `.scn`
   or `.eu07`. Nothing is overwritten silently.
 - At E3 the source format is the source, so it goes into the SVN from then on, as text split into regions (section 7).
@@ -835,7 +982,7 @@ oddities below go through it the same as today. The numbers show what matters fo
 | random sets of includes | 0 | variant groups stay in the format, but nothing uses them today |
 | `rotate` in templates | 1058 templates also rotate in X or Z; positions are rotated only about Y anyway | the compiler has to reproduce that exactly |
 | `rotate` not reset | e.g. `tr/sts160-kotwa-napr160.inc` (34 instances), `wiejskie/animal.inc` | the rotation carries over to the following nodes; the result depends on the order in the file, and so it has to stay |
-| terrain | 1 `.sbt` file (956 MB, linia 107), 14 `_ter.scm` files (1.3 GB), 20 `.txtf` files (581 MB), 2 heightmaps | importing terrain is the largest work of the compiler |
+| terrain | 1 `.sbt` file (956 MB, linia 107), 14 `_ter.scm` files (1.3 GB), 20 `.txtf` files (581 MB), 2 heightmaps | importing terrain is the largest work of the compiler; surveyed in section 8, "The terrain import" |
 | events | 162 thousand, of which 108 thousand `multiple` | the converter to Lua (L3) has a real scale |
 | randomness in events | 2645 `randomdelay`, 4402 `probability` conditions | drawn in the order of the queue, in phase B |
 | Lua scripts | 0 | a sandbox at no cost to compatibility |
@@ -897,7 +1044,8 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
 2. **The GPU data of the cache and the streaming of the image layers** (section 8), after EU07M (#596) with its compact vertex,
    after the measurements of section 14 on Wrzosy (done). The first slice is in #705: the shapes of the sections welded into the
    compact vertex, behind `gfx.geometry.compact` (Vulkan), 48 % less of their geometry on the card on Wrzosy. Next the GPU blocks of
-   the cache holding those streams, then the import of the terrain files into the height layer.
+   the cache holding those streams, then the import of the terrain files into the terrain layers: surveyed on pctga and designed in
+   section 8, "The terrain import", as five PRs T1–T5, each with its check.
 3. **E2, the double save** of the editor (section 10).
 4. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
    follows the reader of the source format.
@@ -949,7 +1097,8 @@ made:
   150 831), which costs text, not load time.
 - **Left for later.** A stand-alone `group` whose nodes lie in several regions stays with the package. Loading the surroundings by
   tile and the terrain (step 3), the instance records of section 7 (E3), and writing the source from the editor (E2) aren't part of
-  it. Whether the ground patches of field templates (`wiejskie/pole1.inc`) go to the terrain is settled with its layers.
+  it. The ground patches of field templates (`wiejskie/pole1.inc`) stay in the surroundings, not the terrain (section 8, "The
+  terrain import").
 - **Check.** Unit tests on a small scenery with `origin`, `rotate`, `scale`, a plain include and a template: written, read back, the
   same tokens and states. In the game: `td.scn`, `Glinojeck.scn` and `tomaszewo_eie1411.scn` loaded from the package give physics
   logs the same bit for bit as from their files.
@@ -1034,6 +1183,9 @@ Open decisions for the maintainers (each with its options and consequences in th
 | D2 | Per-vehicle random streams | no longer open: the engines keyed by name serve the test runs and `world.regions` (#676); a network session gets them behind a switch with the multiplayer | `docs/physics-country-scale.md` |
 | D3 | Caches and the SVN, for `.eu07` and EU07M alike | **settled 07.12.2026: (a)**, the SVN keeps the sources and the release tool builds the caches into the packages only; (b), caches in the SVN too, is dropped | section 10 |
 | D4 | The order-dependent rules of loading under region streaming | (a) the compiler settles them in the order of the file and the cache keeps the outcome (proposed); (b) regions load in the order of the file only, which ties streaming to it | section 13 |
+| D5 | Which triangles make the height layer | (a) those of the terrain files (`_ter.scm`, `.txtf`) and the heightmap, proposed: the 60 sceneries of plain shapes get no far terrain until their authors mark it; (b) also plain shapes of unlimited range outside templates, which brings in buildings drawn as shapes (`linia61/lk61_domki_gml.scm`, 108 thousand triangles) as hills; (c) a mark in the source for the shapes that are ground, optional, new | section 8, "The terrain import" |
+| D6 | The finest grid of the height layer | (a) 4 m, proposed: drawn only beyond the surface, from 1 km (`calkowo_v2`) or the draw range of 2.5 km, where a pixel spans 1–2.4 m; 2.5 % of the points more than 10 cm off, 0.1 % more than 0.5 m; (b) 2 m as in `.tch`, four times the size | the same |
+| D7 | The colour of the far terrain | (a) the material on top per node, coloured with its smallest mip, proposed; (b) colour baked by the compiler, which then needs the textures | the same |
 
 Still to settle:
 
