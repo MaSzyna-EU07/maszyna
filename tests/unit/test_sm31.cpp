@@ -269,7 +269,7 @@ TEST_CASE("sm31 relays: on a 10 per mille grade with a train of 1000 t the field
 	// up to speed on the level, shunted
 	auto const level_run{run_at_full_power(driven, level, 600.0)};
 	REQUIRE(level_run.last == 2);
-	constexpr test::track grade{0.15, -0.01}; // up: the gradient of the tests is the fall of the track
+	test::track const grade{0.15, -0.01}; // up: the gradient of the tests is the fall of the track
 	auto const grade_run{run_at_full_power(driven, grade, 300.0)};
 	MESSAGE("full field at ", grade_run.down_speed, " km/h, the current relay ", grade_run.blocked ? "picked up" : "released", "; ", loco.speed(), " km/h after 300 s on the grade, ", std::abs(loco->Im) / loco->NPoweredAxles(), " A a motor");
 	CHECK(grade_run.last == 0);
@@ -1193,7 +1193,7 @@ TEST_CASE("sm31 polach: on a dry rail at full power from rest the wheels hold, a
 }
 
 TEST_CASE("sm31 polach: on a slippery rail notched up from rest the wheelsets slip and the force is held") {
-	constexpr test::track slippery{0.02, 0.0}; // leaves: mu0 0.073
+	test::track const slippery{0.02, 0.0}; // leaves: mu0 0.073
 	vehicle loco{sm31_polach(), 0.0, "sm31", 1};
 	auto const driven{test::driving(loco)};
 	get_going(driven);
@@ -1227,7 +1227,7 @@ TEST_CASE("sm31 polach: on a slippery rail notched up from rest the wheelsets sl
 }
 
 TEST_CASE("sm31 polach: braked standing on a grade, the locomotive holds") {
-	constexpr test::track grade{0.15, 0.01}; // 10 per mille down
+	test::track const grade{0.15, 0.01}; // 10 per mille down
 	for (auto const polach : {false, true}) {
 		vehicle loco{polach ? sm31_polach() : sm31_driven(), 0.0, "sm31", 1};
 		auto const driven{test::driving(loco)};
