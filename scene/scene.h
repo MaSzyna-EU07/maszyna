@@ -98,6 +98,8 @@ struct scratch_data {
         // world.terrain: the shapes go to the cache of the shapes as they're read while the tape is recorded, and come from it while
         // the tape is replayed; never from binary terrain
         bool terrain_blocks{ false };
+        // world.terrain.heights: with terrain_blocks, the height layer is made of the terrain while the tape is recorded
+        bool terrain_heights{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
@@ -747,10 +749,15 @@ public:
     // scenery was loaded with
     void
         AttachShapeBlocks( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
-    // world.terrain: writes the shapes of all the sections, with what places them, into the cache of the shapes of the scenario, and
-    // lets go of them. returns: whether it was written; when not, the sections keep their shapes and make them as always
+    // world.terrain: writes the shapes of all the sections, with what places them, into the cache of the shapes of the scenario; the
+    // sections keep them until ReleaseStoredShapes(). returns: whether it was written; when not, the sections keep their shapes and
+    // make them as always
     bool
         StoreShapes( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+    // world.terrain: lets go of the shapes StoreShapes() wrote, which the sections make of the cache then. a section whose geometry is
+    // made already keeps them, as it won't make it again
+    void
+        ReleaseStoredShapes();
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
     // (scene/heightlayer.h), while the sections hold their shapes. nothing is written when there's neither. returns: whether it was
     // written

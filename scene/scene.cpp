@@ -2173,16 +2173,21 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
         ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, error ) );
         return false;
     }
-    // the cache holds them now, and the sections make them of it as they're drawn
-    for( auto const &[ key, section ] : m_sections ) {
-        if( shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() ) {
-            section->ReleaseShapes();
-        }
-    }
     WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
         Filename, sectioncount, counts.shapes, counts.welded, counts.refused,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
     return true;
+}
+
+void
+basic_region::ReleaseStoredShapes() {
+
+    // the cache holds them now, and the sections make them of it as they're drawn; one drawn already wouldn't, so it keeps its own
+    for( auto const &[ key, section ] : m_sections ) {
+        if( shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() && ( false == section->m_geometrycreated ) ) {
+            section->ReleaseShapes();
+        }
+    }
 }
 
 bool
@@ -2241,6 +2246,8 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
             target->center( section_center( key ) );
             index_section( key, target );
         }
+        // a section drawn before kept its shapes (ReleaseStoredShapes()), which are its ground then, as without world.terrain
+        if( ( true == target->m_geometrycreated ) && holds_shapes( *target ) ) { continue; }
         // the ground of the logic is read of the block whatever is drawn
         target->groundBlock = basic_section::ShapeBlockSource { Reader, tile, true };
         if( true == target->m_geometrycreated ) { continue; }

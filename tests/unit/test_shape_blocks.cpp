@@ -430,6 +430,21 @@ TEST_CASE("shape blocks: the setting of the switch trackbeds decides the blocks 
 	CHECK(world_logic_cache::source_hash(files, trackbeds) != world_logic_cache::source_hash(files, settings));
 }
 
+TEST_CASE("shape blocks: world.terrain.heights goes into the source hash only with world.terrain, so the caches made without it stay current") {
+	std::vector<std::string> const files{"l107.scn"};
+	world_logic_cache::load_settings settings;
+	auto heights{settings};
+	heights.terrain_heights = true;
+	CHECK(world_logic_cache::source_hash(files, heights) == world_logic_cache::source_hash(files, settings));
+	settings.terrain = true;
+	heights.terrain = true;
+	// turned on, the tape is recorded anew, and the height layer made with it
+	CHECK(world_logic_cache::source_hash(files, heights) != world_logic_cache::source_hash(files, settings));
+	settings.switch_trackbeds = true;
+	heights.switch_trackbeds = true;
+	CHECK(world_logic_cache::source_hash(files, heights) != world_logic_cache::source_hash(files, settings));
+}
+
 TEST_CASE("shape blocks: a file whose table of the sections has a tile that isn't one, or a radius that isn't finite or is negative, is refused") {
 	test::scratch_folder folder{"shape_blocks_damaged_sections"};
 	auto const path{folder.path() + "damaged.shapes.eu07"};

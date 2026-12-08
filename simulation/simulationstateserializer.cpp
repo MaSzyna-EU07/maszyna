@@ -465,19 +465,22 @@ height_layer_terrain() {
 }
 
 // world.terrain: the shapes read while the tape was recorded go to the cache of the shapes, and the sections of the cache get their
-// shapes from it. without a tape recorded (one that couldn't be written) the shapes stay with their sections, made as always. the
-// height layer is made of them first
+// shapes from it. without a tape recorded, or a cache of the shapes written and read back, the shapes stay with their sections, made
+// as always. with world.terrain.heights the height layer is made of them once that cache is there, before they're let go of
 void
 attach_shape_cache( deserializer_state &State, std::uint64_t const Engine, std::uint64_t const Heightsengine ) {
 
     if( ( nullptr == State.shapes ) && ( State.logicsource != 0 ) ) {
-        Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, height_layer_terrain() );
         auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
         if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
         if( auto const reason { open_shape_cache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
             ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
             return;
         }
+        if( true == State.scratchpad.binary.terrain_heights ) {
+            Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, height_layer_terrain() );
+        }
+        Region->ReleaseStoredShapes();
     }
     if( nullptr != State.shapes ) {
         Region->AttachStoredShapes( State.shapes );
@@ -508,6 +511,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     settings.planet = Global.world_planet;
     settings.terrain = Terrainblocks;
     settings.switch_trackbeds = Global.CreateSwitchTrackbeds;
+    settings.terrain_heights = Global.world_terrain_heights;
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
     std::ranges::sort( overrides );
@@ -595,6 +599,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
 	state->scratchpad.name = Scenariofile;
 	state->scratchpad.binary.terrain_blocks = terrainblocks;
+	state->scratchpad.binary.terrain_heights = terrainblocks && Global.world_terrain_heights;
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {
 		state->scratchpad.binary.terrain = binaryterrain;
@@ -1297,8 +1302,8 @@ import_shape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data 
     if( true == Global.editor_session ) {
         shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
     }
-    if( true == Scratchpad.binary.terrain_blocks ) {
-        // the height layer is made of the shapes of the terrain files (world.terrain)
+    if( true == Scratchpad.binary.terrain_heights ) {
+        // the height layer is made of the shapes of the terrain files (world.terrain.heights)
         shape.terrain( scene::height_layer::TerrainFile( Input.Name() ) );
     }
     simulation::Region->insert(
@@ -2307,8 +2312,8 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 	}
 	else if( false == name.empty() ) {
 		EditorTerrain.open( name );
-		if( true == Scratchpad.binary.terrain_blocks ) {
-			// the height layer is made of the packs too (world.terrain), so a recorded tape follows their changes
+		if( true == Scratchpad.binary.terrain_heights ) {
+			// the height layer is made of the packs too (world.terrain.heights), so a recorded tape follows their changes
 			Input.recordFile( EditorTerrain.directory() + "terrain.yaml" );
 			for( auto const &pack : heightmap_packs() ) {
 				Input.recordFile( pack );

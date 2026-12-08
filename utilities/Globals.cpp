@@ -1144,6 +1144,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         ParseOne(Parser, world_terrain, 1, false);
         return true;
     }
+    if (token == "world.terrain.heights")
+    {
+        ParseOne(Parser, world_terrain_heights, 1, false);
+        return true;
+    }
     if (token == "world.chunks")
     {
         ParseOne(Parser, world_chunks, 1, false);
@@ -3067,6 +3072,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.terrain", world_terrain );
+    export_as_text( Output, "world.terrain.heights", world_terrain_heights );
     export_as_text( Output, "world.chunks", world_chunks );
     export_as_text( Output, "sky.cameraplace", sky_camera_place );
     export_as_text( Output, "world.planet", world_planet );
