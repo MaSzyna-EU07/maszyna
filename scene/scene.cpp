@@ -163,10 +163,13 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex 
             traction->pPoint1, traction->vParametric, pantographposition, vFront, vUp, vLeft, pantograph->fWidth );
         // jeśli tylko jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
         if( false == contact.within ) { continue; }
-        auto fVertical = contact.vertical;
+        // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert): the crossing moved with it,
+        // against the pantograph; with no wind it is the crossing as found
+        auto const swayed = ai_wire::moved( contact, traction->sway_at( contact.parameter ), vUp, vLeft, pantograph->fWidth );
+        auto fVertical = swayed.vertical;
         if( fVertical >= 0.0 ) {
             // jeśli ponad pantografem (bo może łapać druty spod wiaduktu)
-            auto const fHorizontal = contact.horizontal;
+            auto const fHorizontal = swayed.horizontal;
 
             if (Global.bEnableTraction
              && fVertical < pantograph->PantWys - 0.15 ) {
@@ -220,9 +223,10 @@ basic_cell::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dv
             // a broken wire powers nothing
             continue;
         }
-        if( ai_wire::reaches(
-                ai_wire::span_contact( traction->pPoint1, traction->vParametric, Point, Front, Up, Left, Halfwidth ),
-                Minheight, Maxheight ) ) {
+        // the wire where the wind blows it to, as the pantographs meet it (update_traction()); where it hangs still without the wind
+        auto const contact { ai_wire::span_contact( traction->pPoint1, traction->vParametric, Point, Front, Up, Left, Halfwidth ) };
+        if( false == contact.within ) { continue; }
+        if( ai_wire::reaches( ai_wire::moved( contact, traction->sway_at( contact.parameter ), Up, Left, Halfwidth ), Minheight, Maxheight ) ) {
             return true;
         }
     }

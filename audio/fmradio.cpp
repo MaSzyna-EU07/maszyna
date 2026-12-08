@@ -13,7 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+#include <format>
 #include <numbers>
+#include <string_view>
 
 namespace audio
 {
@@ -50,15 +53,15 @@ auto const EU07_FMRADIO_LIMITERKNEE{0.9f}; // output level above which the peaks
 auto const EU07_FMRADIO_LOUDNESS{3.f};
 auto const EU07_FMRADIO_PI{std::numbers::pi_v<float>};
 
-std::string trim(std::string const &Text)
+std::string trim(std::string_view const Text)
 {
 	auto const first{Text.find_first_not_of(" \t\r\n")};
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 	{
 		return {};
 	}
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
 // moves the two most recent samples of station audio on, by the whole samples the phase has passed
@@ -201,23 +204,23 @@ void fm_radio::load_stations()
 		auto const frequencystart{line.rfind(';')};
 		if (nameend == std::string::npos || frequencystart == nameend)
 		{
-			ErrorLog("fm radio: malformed entry in line " + std::to_string(linenumber) + " of the station list, expected \"name; address; frequency\"", logtype::sound);
+			ErrorLog(std::format("fm radio: malformed entry in line {} of the station list, expected \"name; address; frequency\"", linenumber), logtype::sound);
 			continue;
 		}
 		station entry;
 		entry.name = trim(line.substr(0, nameend));
 		entry.url = trim(line.substr(nameend + 1, frequencystart - nameend - 1));
 		auto frequency{trim(line.substr(frequencystart + 1))};
-		std::replace(std::begin(frequency), std::end(frequency), ',', '.');
+		std::ranges::replace(frequency, ',', '.');
 		entry.frequency = static_cast<float>(std::atof(frequency.c_str()));
 		if (entry.url.empty() || entry.frequency < EU07_FMRADIO_BANDSTART || entry.frequency > EU07_FMRADIO_BANDEND)
 		{
-			ErrorLog("fm radio: station \"" + entry.name + "\" in line " + std::to_string(linenumber) + " of the station list has no address or its frequency is outside of 87.5-108 MHz range", logtype::sound);
+			ErrorLog(std::format("fm radio: station \"{}\" in line {} of the station list has no address or its frequency is outside of 87.5-108 MHz range", entry.name, linenumber), logtype::sound);
 			continue;
 		}
 		m_stations.emplace_back(entry);
 	}
-	WriteLog(m_stations.empty() ? "fm radio: the station list is empty, the receiver will pick up only noise" : "fm radio: " + std::to_string(m_stations.size()) + " station(s) on the list", logtype::sound);
+	WriteLog(m_stations.empty() ? "fm radio: the station list is empty, the receiver will pick up only noise" : std::format("fm radio: {} station(s) on the list", m_stations.size()), logtype::sound);
 }
 
 // returns index of the station which can be received at specified frequency, or -1
@@ -254,7 +257,7 @@ void fm_radio::update_tuning(control_block const &Control, double const Deltatim
 	if (candidate != -1 && candidate != m_station && m_candidatetime >= EU07_FMRADIO_SETTLETIME)
 	{
 		m_station = candidate;
-		WriteLog("fm radio: tuned to \"" + m_stations[m_station].name + "\", " + std::to_string(m_stations[m_station].frequency) + " MHz", logtype::sound);
+		WriteLog(std::format("fm radio: tuned to \"{}\", {:f} MHz", m_stations[m_station].name, m_stations[m_station].frequency), logtype::sound);
 		m_stream.open(m_stations[m_station].url);
 		m_buffering = true;
 		m_inputphase = 0.0;
@@ -326,8 +329,7 @@ float fm_radio::tuneCarrier(float const frequency)
 	// the moment the receiver locks on a station or loses it is marked with a crackle.
 	// together with the drop of the noise it tells there's a station, even if it's passed too quickly to make out anything else
 	// NOTE: the thresholds are set apart, so the receiver doesn't keep thumping when the knob is left right at the edge
-	auto const locked{m_locked ? carrier > 0.4f : carrier >= 0.6f};
-	if (locked != m_locked)
+	if (auto const locked{m_locked ? carrier > 0.4f : carrier >= 0.6f}; locked != m_locked)
 	{
 		m_locked = locked;
 		m_thumpposition = 0;
@@ -352,7 +354,7 @@ float fm_radio::receiveStation(float const carrier, std::size_t const samplecoun
 		{
 			// station audio is converted to our sample rate with linear interpolation, which is plenty for a radio speaker
 			auto const step{static_cast<double>(streamrate) / EU07_FMRADIO_SAMPLERATE};
-			m_input.assign(static_cast<std::size_t>(m_inputphase + step * samplecount), 0);
+			m_input.assign(static_cast<std::size_t>(m_inputphase + step * static_cast<double>(samplecount)), 0);
 			if (m_stream.read(m_input.data(), m_input.size()) < m_input.size())
 			{
 				// we ran out of data. the missing part of the chunk is already silent, and the station is put on hold until the reserve is rebuilt
@@ -441,7 +443,7 @@ void fm_radio::applySpeaker(fmradio_type const type)
 		{
 			filter.z1 = 0.f;
 			filter.z2 = 0.f;
-			std::fill(std::begin(m_mix), std::end(m_mix), 0.f);
+			std::ranges::fill(m_mix, 0.f);
 		}
 	}
 }
@@ -453,8 +455,7 @@ void fm_radio::limitChunk(std::size_t const samplecount)
 	{
 		// peaks which still go over the top are rounded off, as hard clipping sounds much worse
 		auto sample{m_mix[index]};
-		auto const level{std::abs(sample)};
-		if (level > EU07_FMRADIO_LIMITERKNEE)
+		if (auto const level{std::abs(sample)}; level > EU07_FMRADIO_LIMITERKNEE)
 		{
 			auto const limited{EU07_FMRADIO_LIMITERKNEE + (1.f - EU07_FMRADIO_LIMITERKNEE) * std::tanh((level - EU07_FMRADIO_LIMITERKNEE) / (1.f - EU07_FMRADIO_LIMITERKNEE))};
 			sample = (sample < 0.f ? -limited : limited);

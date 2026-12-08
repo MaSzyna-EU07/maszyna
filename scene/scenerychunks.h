@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -99,7 +100,12 @@ private:
     std::vector<chunk> m_chunks;
     std::unordered_map<std::uint64_t, std::size_t> m_index;
     std::vector<std::string> m_names;
-    std::unordered_map<std::string, std::uint32_t> m_nameindex;
+    // transparent hasher, so the strings can be looked up with any string type without a temporary std::string
+    struct StringHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view const Text) const noexcept { return std::hash<std::string_view>{}(Text); }
+    };
+    std::unordered_map<std::string, std::uint32_t, StringHash, std::equal_to<>> m_nameindex;
     mutable std::ifstream m_input;
     world_cache::reader m_reader;
     std::size_t m_instances { 0 };
