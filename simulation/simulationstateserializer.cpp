@@ -387,7 +387,7 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
 
 // the source hash of the logic cache in the file, current as it was just read; 0 when it can't be had
 std::uint64_t
-logic_source( std::string const &Cachefile ) {
+logicSource( std::string const &Cachefile ) {
 
     std::ifstream input( Cachefile, std::ios::binary );
     world_cache::reader cache;
@@ -429,7 +429,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
         WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({})", cachefile, segments_text( segments ) ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
-        state->logicsource = logic_source( cachefile );
+        state->logicsource = logicSource( cachefile );
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );
         if( false == state->order.empty() ) {

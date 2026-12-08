@@ -228,3 +228,54 @@ TEST_CASE("shape blocks: a section is kept under the tile of its row and column,
 	CHECK_FALSE(scene::shape_blocks::SectionTile(6, -1, 0).has_value());
 	CHECK_FALSE(scene::shape_blocks::SectionTile(6, 0, 16384).has_value());
 }
+
+TEST_CASE("shape blocks: a block goes with the shapes it was made of, in their order, and with no others") {
+	test::scratch_folder folder{"shape_blocks_match"};
+	scene::shape_blocks::Reader reader;
+	REQUIRE(reader.Open(writeFile(folder), engine, source).empty());
+	scene::shape_blocks::SectionBlock block;
+	std::string reason;
+	REQUIRE(reader.Read(*scene::shape_blocks::SectionTile(6, 250, 250), block, reason));
+	// the three shapes of section(), as the section loads them
+	std::vector<scene::shape_blocks::ShapeSource> const shapes{
+	    {"grass", 6, false, false, 0x0123'4567'89AB'CDEFull},
+	    {"water", 6, true, true, 0xFEDC'BA98'7654'3210ull},
+	    {"grass", 4, false, false, 0}};
+	CHECK(scene::shape_blocks::BlockMatches(block, shapes, reader));
+
+	// a shape without a mesh in the block is made as always, so whether it has user data doesn't count
+	auto changed{shapes};
+	changed[2].userdata = true;
+	CHECK(scene::shape_blocks::BlockMatches(block, changed, reader));
+
+	auto const differs = [&block, &reader](std::vector<scene::shape_blocks::ShapeSource> const &Shapes) {
+		return false == scene::shape_blocks::BlockMatches(block, Shapes, reader);
+	};
+	// a shape more, or less
+	changed = shapes;
+	changed.push_back(shapes[0]);
+	CHECK(differs(changed));
+	changed = shapes;
+	changed.pop_back();
+	CHECK(differs(changed));
+	// the shapes in another order: the meshes would go to the wrong shapes
+	changed = shapes;
+	std::swap(changed[0], changed[1]);
+	CHECK(differs(changed));
+	// each of what a shape is made of
+	changed = shapes;
+	changed[0].material = "water";
+	CHECK(differs(changed));
+	changed = shapes;
+	changed[0].vertices = 9;
+	CHECK(differs(changed));
+	changed = shapes;
+	changed[1].translucent = false;
+	CHECK(differs(changed));
+	changed = shapes;
+	changed[1].userdata = false;
+	CHECK(differs(changed));
+	changed = shapes;
+	changed[0].source ^= 1;
+	CHECK(differs(changed));
+}

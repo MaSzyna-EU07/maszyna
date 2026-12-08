@@ -255,7 +255,7 @@ void gl::program::attach(const gl::shader &s)
     m_sources.emplace_back(s.name, s.defines(), s.is_vertex());
 }
 
-bool gl::program::reads_compact_layout() const
+bool gl::program::ReadsCompactLayout() const
 {
     // the locations opengl46_vaogeometrybank gives the compact layout: the position, the texture coordinates, the user data and
     // the tangent frame as a quaternion. the built-in inputs have no location (-1)
@@ -273,7 +273,7 @@ bool gl::program::reads_compact_layout() const
     return true;
 }
 
-gl::program *gl::program::compact_layout(std::string &Reason)
+gl::program *gl::program::CompactLayout(std::string &Reason)
 {
     if (m_fulllayout != nullptr)
         return this;
@@ -284,7 +284,7 @@ gl::program *gl::program::compact_layout(std::string &Reason)
         return m_compactlayout;
     }
     m_compacttried = true;
-    if (reads_compact_layout())
+    if (ReadsCompactLayout())
     {
         m_compactlayout = this;
         return m_compactlayout;
@@ -299,7 +299,7 @@ gl::program *gl::program::compact_layout(std::string &Reason)
             stages.emplace_back(*shaders.emplace_back(std::make_unique<shader>(source.name, source.defines + (source.vertex ? "#define COMPACT_VERTEX 1\n" : ""))));
         }
         auto variant{std::make_unique<program>(stages)};
-        if (false == variant->reads_compact_layout())
+        if (false == variant->ReadsCompactLayout())
         {
             auto const vertex{std::ranges::find_if(m_sources, [](source_entry const &Source) { return Source.vertex; })};
             Reason = std::format("can't be had: its vertex shader {} has no COMPACT_VERTEX path, it reads the normal or the tangent of basic_vertex, which the compact layout doesn't give",

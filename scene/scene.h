@@ -510,7 +510,7 @@ public:
     // makes the geometry of the shapes from the block of the cache of the shapes of the section, if it has one that goes with the
     // shapes loaded; the shapes it doesn't make are made as always
     void
-        create_shapes_from_block();
+        CreateShapesFromBlock();
     // the bank the geometry of the shapes goes to: one of their own when they go in the compact layout (shape_node::CompactGeometry()),
     // the bank of the section otherwise. made with the geometry of the section
     gfx::geometrybank_handle const &

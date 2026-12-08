@@ -184,7 +184,7 @@ bool check_text(gfx::shader_source const &Source, std::string const &Mode, std::
 	return ret == 0;
 }
 
-// the locations the compact vertex layout gives (gl::program::reads_compact_layout(), compact_locations of vulkan14indirect.cpp): the
+// the locations the compact vertex layout gives (gl::program::ReadsCompactLayout(), compact_locations of vulkan14indirect.cpp): the
 // position, the texture coordinates, the user data and the tangent frame as a quaternion
 constexpr std::array<std::uint32_t, 4> compact_locations{0, 2, 4, 5};
 
@@ -253,7 +253,7 @@ bool check_ogl46(std::string const &Name)
 			suc = false;
 	}
 	// the compact vertex layout of EU07M models and of the shapes of the scenery, alone and with the multi draws, as
-	// gl::program::compact_layout() puts the definition before the vertex shaders; in SPIR-V too, for the locations it reads
+	// gl::program::CompactLayout() puts the definition before the vertex shaders; in SPIR-V too, for the locations it reads
 	auto const text{source({}, {}).text};
 	if (bool const frame{reads_basic_frame(stage, text)}; frame || ((stage == gfx::shader_stage::vertex) && (text.find("COMPACT_VERTEX") != std::string::npos)))
 	{

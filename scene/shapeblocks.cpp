@@ -346,6 +346,16 @@ bool Reader::Read( world_geometry::tile_id const Tile, SectionBlock &Block, std:
     return true;
 }
 
+bool BlockMatches( SectionBlock const &Block, std::vector<ShapeSource> const &Shapes, Reader const &Names ) {
+
+    return std::ranges::equal( Block.shapes, Shapes, [ &Names ]( ShapeRecord const &Record, ShapeSource const &Shape ) {
+        return ( Record.sourceVertices == Shape.vertices )
+            && ( Record.translucent == Shape.translucent )
+            && ( ( Record.vertexCount == 0 ) || ( Record.userdata == Shape.userdata ) )
+            && ( Names.Name( Record.material ) == Shape.material )
+            && ( Record.source == Shape.source ); } );
+}
+
 std::string const &Reader::Name( std::uint32_t const Index ) const {
 
     static std::string const none;
