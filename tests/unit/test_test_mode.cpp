@@ -46,7 +46,7 @@ std::optional<simulation::test_verdict> run(simulation::test_progress &Progress,
 TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or aborted process")
 {
 	std::array const results{test_result::pass, test_result::fail, test_result::signal_passed_at_danger, test_result::timeout, test_result::standstill, test_result::error,
-	                         test_result::derailment};
+	                         test_result::derailment, test_result::run_again};
 	for (auto const result : results)
 	{
 		auto const code{static_cast<int>(result)};
@@ -64,6 +64,7 @@ TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or abort
 	CHECK(static_cast<int>(test_result::standstill) == 13);
 	CHECK(static_cast<int>(test_result::error) == 14);
 	CHECK(static_cast<int>(test_result::derailment) == 15);
+	CHECK(static_cast<int>(test_result::run_again) == 16);
 	CHECK(simulation::to_string(test_result::derailment) == "derailment");
 }
 
@@ -221,6 +222,22 @@ TEST_CASE("test mode: the verdict of --build-caches")
 		auto const verdict{simulation::cache_build_verdict(none, none)};
 		CHECK(verdict.result == test_result::error);
 		CHECK(verdict.reason == "no cache was written");
+	}
+	SUBCASE("the binary terrain file the caches stand for, which the package doesn't carry")
+	{
+		auto const verdict{simulation::cache_build_verdict(written, none, "scenery/td.unbounded.sbt")};
+		CHECK(verdict.result == test_result::pass);
+		CHECK(verdict.reason == "caches built: scenery/td.logic.eu07, scenery/source/td/drogi.eu07; for a load with the binary terrain file scenery/td.unbounded.sbt, removed: the game writes its own");
+	}
+	SUBCASE("the binary terrain file written by the run: another run builds the caches")
+	{
+		auto const verdict{simulation::cache_build_verdict(none, none, "scenery/td.unbounded.sbt", true)};
+		CHECK(verdict.result == test_result::run_again);
+		CHECK(static_cast<int>(verdict.result) == 16);
+		CHECK(simulation::to_string(verdict.result) == "run again");
+		CHECK(verdict.reason == "binary terrain file written: scenery/td.unbounded.sbt; the caches stand for a load with it, run --build-caches again to build them");
+		std::vector<std::string> const failures{"a couldn't be written: disk full"};
+		CHECK(simulation::cache_build_verdict(none, failures, "scenery/td.unbounded.sbt", true).result == test_result::error);
 	}
 }
 

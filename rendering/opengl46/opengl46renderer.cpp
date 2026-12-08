@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
 #include "vehicle/DynObj.h"
+#include "rendering/common/snowwakeview.h"
 #include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
@@ -203,6 +204,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 		m_line_shader = make_shader("traction.vert", "traction.frag");
 		m_freespot_shader = make_shader("freespot.vert", "freespot.frag");
 		m_shadow_shader = make_shader("simpleuv.vert", "shadowmap.frag");
+		m_wire_shadow_shader = make_shader("wireshadow.vert", "shadowmap.frag");
 		m_alpha_shadow_shader = make_shader("simpleuv.vert", "alphashadowmap.frag");
         m_pick_shader = make_shader("vertexonly.vert", "pick.frag");
         m_pick_surface_shader = make_shader("simpleuv.vert", "pick_surface.frag");
@@ -298,6 +300,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	m_localshadows.init();
 	m_cabprobe.init();
 	m_skyocclusion.init();
+	m_snowwake.Init();
+	m_snow.init(); // switches itself off when its shaders fail, the snow then lies evenly
 
 	// better initialize with 0 to not crash driver/whole system
 	// when we forget
@@ -755,7 +759,19 @@ bool opengl46_renderer::Render()
 		m_sky.update(m_sunlight, m_fogcolor, simulation::Environment.skydome(), simulation::Environment.sun().getDirection(), simulation::Environment.sun().getAngle());
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
+		{
+			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
+			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
+			// map lies: the fog volume reads this frame's map from this frame's place
+			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weather.fog_range(), vr != nullptr)};
+			simulation::Particles.snow_sight(wakeview.sight.range);
+			m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params(), wakeview.clearBox);
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
+		}
 		// the sky and the weather above take the sun in the local axes of the body at the camera; its light shades the world, whose
 		// axes those are only on the plane
 		if (auto const &body{world_geometry::current_body()}; body.curved())
@@ -765,13 +781,19 @@ bool opengl46_renderer::Render()
 			m_locallights.gather(Global.pCamera.Pos, *simulation::Region, m_geometry, m_framestamp);
 		// the occlusion of the sky by the scenery around the camera: the tiles which came in, what the background worked out
 		if (false == Global.gfx_skiprendering)
+		{
 			m_skyocclusion.update(simulation::Region, Global.pCamera.Pos, -m_sunlight.direction);
+			// the drifts of the snow, from the maps as they are now and the weather block of the frame
+			m_snow.update(m_skyocclusion, Global.pCamera.Pos);
+		}
 	}
 	else
 	{
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
 		m_skyocclusion.clear();
+		m_snowwake.Clear();
+		m_weather.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
 		m_localshadows.reset_lamps();
 		m_localshadows.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
@@ -1130,7 +1152,9 @@ void opengl46_renderer::SwapBuffers()
                     ", off in this view\n" ) :
             std::string{} )
         + ( Global.gfx_cabprobe > 0 ? " " + m_cabprobe.info() + "\n" : std::string{} )
+        + ( SnowWakeLevel() > 0 ? " " + m_snowwake.Info() + "\n" : std::string{} )
         + ( Global.gfx_skyvisibility > 0 ? " " + m_skyocclusion.info() + "\n" : std::string{} )
+        + ( Global.gfx_snow > 0 ? " " + m_snow.info() + "\n" : std::string{} )
         + shadowcascadestext
         + " instance buffer: " + std::to_string( m_instancestream->used() / static_cast<GLsizeiptr>( sizeof( glm::mat4 ) ) ) + " matrices, "
         + std::to_string( m_instancestream->size() / 1024 ) + " KiB\n"
@@ -1668,43 +1692,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			}
 			if (owner != nullptr)
 			{
-				auto const cabactive{owner->ActiveCab() != 0 ? owner->ActiveCab() : 1};
-				for (int i = 0; i < 4; ++i)
-				{
-					if (i < owner->dWiperPos.size())
-					{
-						int index = cabactive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
-						// the places of its sweep the blade went over since the last frame get the rain fallen now
-						auto const position{owner->dWiperPos[index]};
-						gl::wiper_pass_mark(scene_ubs, i, (m_wiperlastpos[i] < 0.0) ? position : m_wiperlastpos[i], position, static_cast<float>(m_wiperrain));
-						m_wiperlastpos[i] = position;
-						scene_ubs.wiper_pos[i] = owner->dWiperPos[index];
-						if (owner->dWiperPos[index] > 0. && owner->wiperDirection[index])
-						{
-							scene_ubs.wiper_pos[i] += 1.;
-						}
-						if (owner->dWiperPos[index] < .025)
-						{
-							scene_ubs.wiper_timer_out[i] = scene_ubs.time;
-							scene_ubs.wiper_bugs_out[i] = static_cast<float>(m_wiperbugs);
-						}
-						if (owner->dWiperPos[index] > .975)
-						{
-							scene_ubs.wiper_timer_return[i] = scene_ubs.time;
-							scene_ubs.wiper_bugs_return[i] = static_cast<float>(m_wiperbugs);
-						}
-					}
-					else
-					{
-						scene_ubs.wiper_pos[i] = 0.;
-						scene_ubs.wiper_timer_out[i] = -1000.;
-						scene_ubs.wiper_timer_return[i] = -1000.;
-						scene_ubs.wiper_bugs_out[i] = -1.;
-						scene_ubs.wiper_bugs_return[i] = -1.;
-						gl::wiper_pass_mark(scene_ubs, i, 0.0, 1.0, -1.f);
-						m_wiperlastpos[i] = -1.0;
-					}
-				}
+				// the blades for the glasses: the rain where they went, their places, the moments they left their ends
+				gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
 			}
 			else
 			{
@@ -1753,6 +1742,9 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		m_cabprobe.bind();
 		// the maps of the occlusion of the sky, or the stand-ins
 		m_skyocclusion.bind();
+		m_snowwake.Bind();
+		// the cells of the snow, or the stand-in
+		m_snow.bind();
 
 		if (Global.gfx_shadowmap_enabled && vp.main)
 		{
@@ -2010,6 +2002,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		{
 			gpupart("grass");
 			Render_grass(future);
+			gpupart("snow");
+			Render_snow(future);
 		}
 
         Render_vr_models();
@@ -5160,6 +5154,12 @@ void opengl46_renderer::walk_program(walk_shader const Program)
 	case line:
 		m_line_shader->bind();
 		break;
+	case line_shadow:
+		if (m_cubeshadows)
+			m_localshadows.wire_program().bind();
+		else
+			m_wire_shadow_shader->bind();
+		break;
 	case billboard:
 		m_billboard_shader->bind();
 		break;
@@ -5293,6 +5293,15 @@ void opengl46_renderer::walk_glare(bool const Enabled)
 		glEnable(GL_DEPTH_TEST);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	}
+}
+
+void opengl46_renderer::walk_additive(bool const Enabled)
+{
+	// the blending of the glare, the depth test left as it is
+	if (Enabled)
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	else
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
 // the frames a result of the glare queries is good for: a point not drawn for longer may have something else in front of it now
@@ -5514,6 +5523,29 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 	m_renderpass.draw_stats.triangles += static_cast<int>(triangles);
 }
 
+void opengl46_renderer::Render_snow(glm::mat4 const &Future)
+{
+	if (false == m_snow.drawn())
+		return;
+	glDebug("render snow");
+	// the snow brings its colour, the lights do the rest
+	model_ubs.future = Future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	model_ubs.cab_interior = 0.f;
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	// the projection of the scene block, the one the surface is drawn with: the blocks out of the view are left out
+	auto const triangles{m_snow.render(view, scene_ubs.projection, [this](glm::mat4 const &Modelview) {
+		model_ubs.set_modelview(Modelview);
+		model_ubo->update(model_ubs);
+	})};
+	m_renderpass.draw_stats.triangles += static_cast<int>(triangles);
+}
+
 void opengl46_renderer::Render_particles()
 {
 	model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
@@ -5690,6 +5722,9 @@ void opengl46_renderer::Render_editor_overlay()
 	::glDisable(GL_CULL_FACE);
 	::glDepthMask(GL_FALSE);
 	m_line_shader->bind();
+	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 	auto const &batches{EditorOverlay.batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{

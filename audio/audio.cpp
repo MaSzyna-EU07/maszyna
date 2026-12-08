@@ -287,6 +287,34 @@ buffer_manager::create( std::string const &Filename ) {
     return null_handle;
 }
 
+audio::buffer_handle
+buffer_manager::create_generated( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate ) {
+
+    auto const key { paths::sounds + ToLower( Name ) };
+    if( auto const lookup { find_buffer( key ) }; lookup != null_handle ) {
+        return lookup;
+    }
+    if( auto const file { find_file( key ) }; false == file.empty() ) {
+        return emplace( file );
+    }
+    openal_buffer buffer;
+    buffer.name = key;
+    buffer.rate = Rate;
+    if( nullptr != ::alcGetCurrentContext() ) {
+        decoded_sound sound;
+        sound.samples = Samples;
+        sound.rate = Rate;
+        buffer.id = upload_sound( sound );
+    }
+    // without an audio device (the sound off, as in a test run) the sound is known by its name, as emplace() keeps a file, but
+    // no AL buffer is asked for: there is no context to make it in
+    buffer_handle const handle { m_buffers.size() };
+    m_buffers.emplace_back( std::move( buffer ) );
+    m_buffermappings.emplace( key, handle );
+    WriteLog( "sound: made \"" + key + "\"" );
+    return handle;
+}
+
 // creates buffer object holding provided 16 bit mono samples made by the code, under specified name. returns: handle to the buffer
 audio::buffer_handle
 buffer_manager::create( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate ) {

@@ -158,9 +158,30 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
 // the hash of the engine's layout of the cache: the version of the build, as the way the loader reads its tokens may change with it
 std::uint64_t engine_hash(std::string_view Version);
-// the hash of the sources: each file the parser read (its name, size and time of the last change; a file that isn't there counts as
-// such) and the settings. names left empty, those of the texts the program made, are skipped
-std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings const &Settings);
+
+// the stamp of a file the parser read: its size, the time of its last change and the hash of its bytes (FNV-1a); all ones in each
+// for a file that isn't there, all zeros for a name left empty, that of a text the program made. a file is as stamped when its size
+// is the same and its time too, or, the time being another, its bytes hash the same: an install by Steam or GOG, or a copy, doesn't
+// keep the times of the files, so a cache shipped in a release package is checked by the bytes of its files
+struct file_stamp {
+	std::uint64_t size{0};
+	std::uint64_t time{0};
+	std::uint64_t content{0};
+
+	friend bool operator==(file_stamp const &, file_stamp const &) = default;
+};
+inline constexpr std::uint32_t stamps_tag{world_cache::four_cc('S', 'T', 'M', 'P')};
+// the stamps of the files, in their order; each file is read whole
+std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files);
+// whether the file is as stamped: a size of its own makes it changed without reading it, as the time of the stamp makes it the same;
+// with another time it's read and hashed
+bool stamp_current(std::string const &Name, file_stamp const &Stamp);
+// the hash of the sources: each file the parser read (its name, and the size and the hash of the bytes of its stamp; the time not,
+// which a copy doesn't keep) and the settings. names left empty are skipped
+std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings);
+// whether the files and the settings are those of the source hash: the stamps make the hash with the settings, and each file is as
+// its stamp says. returns the empty string if so, the reason why not otherwise
+std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t Source);
 
 // writes the cache of the tape (its bytes, and the names of the files it was recorded from), through a temporary file. returns the
 // empty string on success, the reason of the failure otherwise

@@ -42,7 +42,7 @@ void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
 
 void screenshot_manager::save(char *Image, int Width, int Height)
 {
-    std::thread t(screenshot_save_thread, Image, Width, Height);
+    std::jthread t(screenshot_save_thread, Image, Width, Height);
 	t.detach();
 }
 

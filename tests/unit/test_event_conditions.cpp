@@ -6,6 +6,7 @@
 #include "world/Event.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <sstream>
 #include <string>
@@ -70,9 +71,9 @@ void check_same(conditions const &Read, conditions const &Expected) {
 	CHECK(Read.memcompare_value2_operator == Expected.memcompare_value2_operator);
 }
 
-comparison_operator const operators[]{comparison_operator::equal, comparison_operator::not_equal, comparison_operator::lt,
-                                      comparison_operator::gt, comparison_operator::lt_eq, comparison_operator::gt_eq};
-comparison_pass const passes[]{comparison_pass::all, comparison_pass::any, comparison_pass::none};
+std::array const operators{comparison_operator::equal, comparison_operator::not_equal, comparison_operator::lt,
+                           comparison_operator::gt, comparison_operator::lt_eq, comparison_operator::gt_eq};
+std::array const passes{comparison_pass::all, comparison_pass::any, comparison_pass::none};
 
 // memcompareex with the pass and the operator, and the compared values the bits of Used say, reads back the same
 void checkMemcompareex(comparison_pass const Pass, comparison_operator const Op, unsigned int const Used) {

@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/shadowfit.h"
 
-#include <cstring>
+#include <bit>
 
 #include "rendering/openglcamera.h"
 #include "utilities/Globals.h"
@@ -31,6 +31,36 @@ float const SPLIT_FAR_MIN{16.f};
 // has to be within its map
 float const MARGIN_METRES{1.f};
 float const MARGIN_SHARE{0.05f};
+
+// the areas of the cascades with something of the view in them, from the bounds measured (fit()): each covers where the scenery
+// stayed and where the cab and the train moved along with the camera (lightshift), and what came into the view as it turned
+// (chord), out to the reach of the cascade
+void fitAreas(gl::shadow_fit_data const &data, std::array<float, gl::MAX_CASCADES + 1> const &Splits, glm::mat3 const &inverselight, glm::vec3 const &lightshift, float const chord, shadow_fit::areas &Areas)
+{
+	// metres an area grows by on each side: the vehicles move in the frames since the measurement too
+	constexpr float MARGIN{0.25f};
+	for (std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade)
+	{
+		// with nothing of the view in a cascade, its map covers the whole slice
+		if (data.counts[cascade] == 0)
+			continue;
+		auto const *bounds{&data.bounds[cascade * 8]};
+		glm::vec3 low{shadow_fit::unorder(bounds[0]), shadow_fit::unorder(bounds[1]), shadow_fit::unorder(bounds[2])};
+		glm::vec3 high{shadow_fit::unorder(bounds[4]), shadow_fit::unorder(bounds[5]), shadow_fit::unorder(bounds[6])};
+		if ((false == std::isfinite(low.x + low.y + high.x + high.y)) || (low.x > high.x) || (low.y > high.y))
+			continue;
+		low = glm::min(low, low + lightshift);
+		high = glm::max(high, high + lightshift);
+		// and what came into the view as it turned, out to the reach of the cascade
+		auto const reach{Splits[cascade + 1] + static_cast<float>(gl::MAX_CASCADES - cascade)};
+		auto const margin{reach * chord + MARGIN + 0.01f * std::max(high.x - low.x, high.y - low.y)};
+		low -= glm::vec3{margin};
+		high += glm::vec3{margin};
+		auto &area{Areas[cascade].emplace()};
+		for (int corner = 0; corner < 8; ++corner)
+			area[corner] = inverselight * glm::vec3{(corner & 1) ? high.x : low.x, (corner & 2) ? high.y : low.y, (corner & 4) ? high.z : low.z};
+	}
+}
 
 } // namespace
 
@@ -75,9 +105,7 @@ void shadow_fit::arrived(gl::shadow_fit_data const &Data)
 float shadow_fit::unorder(std::uint32_t const Value)
 {
 	auto const bits{((Value & 0x80000000u) != 0u) ? (Value & 0x7FFFFFFFu) : ~Value};
-	float result;
-	std::memcpy(&result, &bits, sizeof(result));
-	return result;
+	return std::bit_cast<float>(bits);
 }
 
 glm::vec3 shadow_fit::light_vector(glm::vec3 const &Sun)
@@ -144,8 +172,6 @@ bool shadow_fit::fit(unsigned int const Frame, opengl_camera const &Camera, char
 	constexpr unsigned int AGE_MAX{6};
 	constexpr float SHIFT_MAX{25.f};
 	constexpr float TURN_MAX{20.f};
-	// metres an area grows by on each side: the vehicles move in the frames since the measurement too
-	constexpr float MARGIN{0.25f};
 
 	auto &state{State};
 	state = fit_state{};
@@ -217,27 +243,7 @@ bool shadow_fit::fit(unsigned int const Frame, opengl_camera const &Camera, char
 	// covers both
 	auto const lightshift{source.light * shift};
 	auto const chord{2.f * std::sin(turn * 0.5f)};
-	for (std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade)
-	{
-		// with nothing of the view in a cascade, its map covers the whole slice
-		if (data.counts[cascade] == 0)
-			continue;
-		auto const *bounds{&data.bounds[cascade * 8]};
-		glm::vec3 low{unorder(bounds[0]), unorder(bounds[1]), unorder(bounds[2])};
-		glm::vec3 high{unorder(bounds[4]), unorder(bounds[5]), unorder(bounds[6])};
-		if ((false == std::isfinite(low.x + low.y + high.x + high.y)) || (low.x > high.x) || (low.y > high.y))
-			continue;
-		low = glm::min(low, low + lightshift);
-		high = glm::max(high, high + lightshift);
-		// and what came into the view as it turned, out to the reach of the cascade
-		auto const reach{Splits[cascade + 1] + static_cast<float>(gl::MAX_CASCADES - cascade)};
-		auto const margin{reach * chord + MARGIN + 0.01f * std::max(high.x - low.x, high.y - low.y)};
-		low -= glm::vec3{margin};
-		high += glm::vec3{margin};
-		auto &area{Areas[cascade].emplace()};
-		for (int corner = 0; corner < 8; ++corner)
-			area[corner] = inverselight * glm::vec3{(corner & 1) ? high.x : low.x, (corner & 2) ? high.y : low.y, (corner & 4) ? high.z : low.z};
-	}
+	fitAreas(data, Splits, inverselight, lightshift, chord, Areas);
 	state.fitted = true;
 	return true;
 }

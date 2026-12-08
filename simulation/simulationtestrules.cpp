@@ -69,6 +69,7 @@ std::string_view to_string(test_result const Result)
 	case standstill: return "standstill";
 	case error: return "error";
 	case derailment: return "derailment";
+	case run_again: return "run again";
 	}
 	return "unknown";
 }
@@ -216,13 +217,17 @@ std::string verdict_reason(test_verdict const &Verdict, test_progress const &Pro
 	                   Progress.derailments > 1 ? std::format(", and {} more", Progress.derailments - 1) : std::string());
 }
 
-test_verdict cache_build_verdict(std::span<std::string const> const Written, std::span<std::string const> const Failures)
+test_verdict cache_build_verdict(std::span<std::string const> const Written, std::span<std::string const> const Failures, std::string_view const Binaryterrain, bool const Terrainwritten)
 {
 	if (false == Failures.empty())
 		return test_verdict{test_result::error, std::format("the caches weren't built: {}", joined(Failures, "; "))};
+	if (Terrainwritten)
+		return test_verdict{test_result::run_again, std::format("binary terrain file written: {}; the caches stand for a load with it, run --build-caches again to build them", Binaryterrain)};
 	if (Written.empty())
 		return test_verdict{test_result::error, "no cache was written"};
-	return test_verdict{test_result::pass, std::format("caches built: {}", joined(Written, ", "))};
+	if (Binaryterrain.empty())
+		return test_verdict{test_result::pass, std::format("caches built: {}", joined(Written, ", "))};
+	return test_verdict{test_result::pass, std::format("caches built: {}; for a load with the binary terrain file {}, removed: the game writes its own", joined(Written, ", "), Binaryterrain)};
 }
 
 } // namespace simulation

@@ -42,7 +42,7 @@ enum class entry_kind : std::uint8_t {
 	// the end of the tape (internal to the tape)
 	end = 6,
 	// an include opened: the file which has it, the file it opens and the place of the directive (internal to the tape: only a
-	// reader that asks for them gets these, see reader::show_includes)
+	// reader made with Includes set gets these, see the constructor of reader)
 	include = 7,
 	// the file the last include still open opened has ended (internal to the tape, as above)
 	include_end = 8,

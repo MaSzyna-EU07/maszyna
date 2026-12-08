@@ -5,6 +5,9 @@
 #include "utilities/parsertape.h"
 #include "world/worldsource.h"
 
+#include <array>
+#include <chrono>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -275,7 +278,13 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 	// the packages written next to their files, and the scenario read with them in place of their includes
 	for (auto &package : result.packages) {
 		package.source = 0x1234;
+		package.stamps = world_logic_cache::stamp_files(package.files);
 		REQUIRE(world_source::write(world_source::folder_name(folder.path(), package.file), package).empty());
+		world_source::package header;
+		REQUIRE(world_source::read_header(world_source::folder_name(folder.path(), package.file), header));
+		CHECK(header.files == package.files);
+		CHECK(header.stamps == package.stamps);
+		CHECK(header.source == 0x1234);
 	}
 	std::map<std::string, int> substituted;
 	cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
@@ -438,4 +447,170 @@ TEST_CASE("the model instances of the surroundings go into the tiles of their la
 	auto const frompackage{read_scenery(input, nullptr)};
 	CHECK(substituted == 1);
 	CHECK(frompackage.transcript == recorded.transcript);
+}
+
+TEST_CASE("a package written anew and cut short leaves no package file over its new files") {
+	test::scratch_folder const folder{"world_source_rewrite"};
+	auto const packagefolder{folder.path() + "source/map/a.eu07"};
+	world_source::package package;
+	package.file = folder.path() + "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	world_source::package header;
+	REQUIRE(world_source::read_header(packagefolder, header));
+	// the text the package stands for can't be written now: a folder in its place
+	std::filesystem::remove(folder.path("source/map/a.eu07/stands_for.scm"));
+	std::filesystem::create_directories(folder.path("source/map/a.eu07/stands_for.scm"));
+	CHECK_FALSE(world_source::write(packagefolder, package).empty());
+	CHECK_FALSE(std::filesystem::exists(folder.path("source/map/a.eu07/package.eu07")));
+	CHECK_FALSE(world_source::read_header(packagefolder, header));
+}
+
+TEST_CASE("a package stands for its includes only with the rotation it was made with ahead of them") {
+	// the rotation of the scenario ahead of the include goes into the package: its runs open with the rotations whole, and another
+	// rotation ahead of the same include (which the statements of the map would take from it) doesn't add to them
+	test::scratch_folder const folder{"world_source_rotation"};
+	folder.write("main.scn", "rotate 0 90 0\ninclude map/r.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n");
+	folder.write("map/r.scm", "node 900 0 R1 model 1 2 3 none 3 endmodel\n");
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	world_source::split_result result;
+	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result).empty());
+	REQUIRE(result.packages.size() == 1);
+	auto &package{result.packages[0]};
+	CHECK(package.rotation == std::array{0.0f, 90.0f, 0.0f});
+	world_logic_cache::load_settings const settings;
+	package.stamps = world_logic_cache::stamp_files(package.files);
+	package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
+	auto const packagefolder{world_source::folder_name(folder.path(), package.file)};
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	world_source::package header;
+	REQUIRE(world_source::read_header(packagefolder, header));
+	CHECK(header.rotation == package.rotation);
+
+	std::string_view const text{"include map/r.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n"};
+	auto const same{world_source::substitute(folder.path(), package.file, text, {0.0f, 90.0f, 0.0f}, settings)};
+	REQUIRE(same.has_value());
+	CHECK(same->length == package.stands_for.size());
+	CHECK(same->name == "source/map/r.eu07");
+	CHECK(same->text.find("rotate 0 90 0\nnode 900 0 R1 model") != std::string::npos);
+	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, {0.0f, 0.0f, 0.0f}, settings).has_value());
+	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, {0.0f, 90.5f, 0.0f}, settings).has_value());
+}
+
+namespace {
+
+// a package of one file, written next to it and current: what world_source::substitute() is checked against
+struct written_package {
+	test::scratch_folder folder;
+	std::string file;
+	std::string packagefolder;
+	world_logic_cache::load_settings settings;
+
+	explicit written_package(std::string const &Name) : folder{Name} {
+		file = folder.write("map/a.scm", "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+		world_source::package package;
+		package.file = file;
+		package.stands_for = "include map/a.scm end";
+		package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+		package.files.push_back(file);
+		package.stamps = world_logic_cache::stamp_files(package.files);
+		package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
+		packagefolder = world_source::folder_name(folder.path(), file);
+		REQUIRE(world_source::write(packagefolder, package).empty());
+	}
+	bool substituted(std::string_view const Text, world_logic_cache::load_settings const &Settings) const {
+		return world_source::substitute(folder.path(), file, Text, {}, Settings).has_value();
+	}
+	// the package file with a line of it put in place of another
+	void replace_line(std::string_view const Line, std::string_view const With) const {
+		std::string bytes;
+		REQUIRE(read_file(packagefolder + "/package.eu07", bytes));
+		auto const at{bytes.find(Line)};
+		REQUIRE(at != std::string::npos);
+		bytes.replace(at, Line.size(), With);
+		folder.write("source/map/a.eu07/package.eu07", bytes);
+	}
+};
+
+} // namespace
+
+TEST_CASE("a package isn't read in place of other includes, out of date, or of another version") {
+	written_package const written{"world_source_refusals"};
+	std::string_view const text{"include map/a.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n"};
+	REQUIRE(written.substituted(text, written.settings));
+	SUBCASE("the scenario has other includes there") {
+		CHECK_FALSE(written.substituted("include map/b.scm end\n", written.settings));
+		CHECK_FALSE(written.substituted("include map/a.scm 1 end\n", written.settings));
+		CHECK_FALSE(written.substituted("include map/a.scm", written.settings));
+	}
+	SUBCASE("the settings of the load changed") {
+		auto other{written.settings};
+		other.load_traction = false == other.load_traction;
+		CHECK_FALSE(written.substituted(text, other));
+	}
+	SUBCASE("a file changed, of the same size, with another time: its bytes decide") {
+		auto const time{std::filesystem::last_write_time(written.file)};
+		written.folder.write("map/a.scm", "node 900 0 A2 model 1 2 3 none 3 endmodel\n");
+		std::filesystem::last_write_time(written.file, time + std::chrono::hours{1});
+		CHECK_FALSE(written.substituted(text, written.settings));
+	}
+	SUBCASE("a file changed in its size") {
+		written.folder.write("map/a.scm", "node 900 0 A1 model 1 2 3 none 3 endmodel\nnode 900 0 A2 model 1 2 3 none 3 endmodel\n");
+		CHECK_FALSE(written.substituted(text, written.settings));
+	}
+	SUBCASE("a file only given another time, as an install does, is still current") {
+		auto const time{std::filesystem::last_write_time(written.file)};
+		std::filesystem::last_write_time(written.file, time + std::chrono::hours{1});
+		CHECK(written.substituted(text, written.settings));
+	}
+	SUBCASE("a package of the version before, which has no rotation") {
+		written.replace_line("version 3\n", "version 2\n");
+		CHECK_FALSE(written.substituted(text, written.settings));
+	}
+	SUBCASE("a package file without its rotation") {
+		written.replace_line("rotation 0 0 0\n", "");
+		CHECK_FALSE(written.substituted(text, written.settings));
+	}
+	SUBCASE("a stamp of the package file broken") {
+		std::string bytes;
+		REQUIRE(read_file(written.packagefolder + "/package.eu07", bytes));
+		auto const at{bytes.find("stamp ")};
+		REQUIRE(at != std::string::npos);
+		written.replace_line(bytes.substr(at, bytes.find('\n', at) - at), "stamp 1a 2b");
+		CHECK_FALSE(written.substituted(text, written.settings));
+	}
+}
+
+TEST_CASE("a stamp line which isn't three hexadecimal numbers apart by one space is left out") {
+	test::scratch_folder const folder{"world_source_stamps"};
+	folder.write("p.eu07/stands_for.scm", "include a.scm end");
+	folder.write("p.eu07/package.eu07",
+		"version 3\n"
+		"source 0000000000000001\n"
+		"rotation 0 0 0\n"
+		"file a.scm\n"
+		"stamp 1a 2b 3c\n"
+		"stamp 1a 2b\n"
+		"stamp 1a\n"
+		"stamp \n"
+		"stamp 1a 2b 3c 4d\n"
+		"stamp 1a  2b 3c\n"
+		"stamp 1a 2b 3c \n"
+		"stamp zz 2b 3c\n"
+		"stamp -1 2b 3c\n"
+		"stamp 1a 2b 3x\n"
+		"stamp 10000000000000000 2b 3c\n"
+		"stamp 4 5 ffffffffffffffff\r\n");
+	world_source::package header;
+	REQUIRE(world_source::read_header(folder.path("p.eu07"), header));
+	CHECK(header.stamps == std::vector<world_logic_cache::file_stamp>{{0x1a, 0x2b, 0x3c}, {4, 5, 0xffffffffffffffffu}});
 }

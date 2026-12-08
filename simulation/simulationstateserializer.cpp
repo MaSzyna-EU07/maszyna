@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationsounds.h"
 #include "simulation/simulationenvironment.h"
+#include "environment/liveweather.h"
 #include "simulation/simulationtest.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
@@ -456,7 +457,8 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
     }
     auto const settings { map_settings( State.cachesettings ) };
     for( auto &package : result.packages ) {
-        package.source = world_logic_cache::source_hash( package.files, settings );
+        package.stamps = world_logic_cache::stamp_files( package.files );
+        package.source = world_logic_cache::source_hash( package.files, package.stamps, settings );
         auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
         if( true == folder.empty() ) {
             WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
@@ -476,35 +478,6 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
     }
 }
 
-// the text of the package of the map read in place of the run of includes from the include of the file on: when there's a package
-// of the file, it stands for that very run and it's current
-std::optional<include_substitute>
-world_source_substitute( std::string const &File, std::string_view const Text, world_logic_cache::load_settings const &Settings ) {
-
-    auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, File ) };
-    world_source::package header;
-    if( true == folder.empty() || false == world_source::read_header( folder, header ) || true == header.stands_for.empty() ) {
-        return std::nullopt;
-    }
-    if( false == Text.starts_with( header.stands_for ) ) {
-        WriteLog( std::format( R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder ) );
-        return std::nullopt;
-    }
-    if( header.source != world_logic_cache::source_hash( header.files, Settings ) ) {
-        WriteLog( std::format( R"(World source: the package "{}" is out of date, its includes are read from their files)", folder ) );
-        return std::nullopt;
-    }
-    include_substitute substitute;
-    if( auto const failure { world_source::read( folder, substitute.text ) }; false == failure.empty() ) {
-        ErrorLog( std::format( R"(Bad world source: "{}" couldn't be read: {})", folder, failure ) );
-        return std::nullopt;
-    }
-    substitute.length = header.stands_for.size();
-    substitute.name = folder.substr( Global.asCurrentSceneryPath.size() );
-    WriteLog( std::format( R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, substitute.text.size() ) );
-    return substitute;
-}
-
 } // namespace
 
 // the hash of this build for the logic cache: the tokens the loader asks for may change with any version
@@ -521,8 +494,9 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( true == Global.world_source && false == Global.editor_session && Scenariofile != "$.scn" ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
-        state->input.substituteIncludes( [ settings = map_settings( current_load_settings( Binaryterrain ) ) ]( std::string const &File, std::string_view const Text ) {
-            return world_source_substitute( File, Text, settings ); } );
+        // with the rotation the loader has at the include, which the package has to have been made with (the state holds the parser)
+        state->input.substituteIncludes( [ settings = map_settings( current_load_settings( Binaryterrain ) ), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
+            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings ); } );
         return state;
     }
     auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" };
@@ -533,12 +507,15 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
+    // the check of the files may read them: the cache shipped in a package carries the times of another machine
+    auto const checkstart { std::chrono::steady_clock::now() };
     if( true == Global.test.build_caches ) {
         // the caches are written anew, whatever is there
         WriteLog( "Logic cache built: the scenery is read from its files and recorded (--build-caches)" );
     }
     else if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
-        WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({})", cachefile, segments_text( segments ) ) );
+        WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({}); read and checked in {:.2f} s", cachefile, segments_text( segments ),
+            std::chrono::duration<double>( std::chrono::steady_clock::now() - checkstart ).count() ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );
@@ -858,6 +835,30 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     // what is made from here on is made from what was placed already
     world_geometry::clear_scenery_placement();
 
+	if( true == Global.file_binary_terrain
+     && false == state->scratchpad.binary.terrain
+     && true == state->scratchpad.binary.terrain_textfiles.empty()
+	 && false == world_geometry::current_body().curved()
+	 && state->scenariofile != "$.scn"
+     // a test run without the assets left the geometry out, the cache made of what it has would be missing it
+     && false == Global.test.skip_assets() ) {
+		// if we didn't find usable binary version of the scenario files, create them now for future use
+		// as long as the scenario file wasn't rainsted-created base file override.
+		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
+		// versions of their terrain files instead, and a file holding all geometry of the scenery would only get in their way
+        // ahead of the logic cache: a load which wrote the file leaves the cache to a load which reads it
+		state->binaryTerrainWritten = Region->serialize( state->scenariofile );
+	}
+    if( true == Global.test.build_caches && ( true == state->binaryTerrainWritten || true == state->cachesettings.binary_terrain ) ) {
+        state->binaryTerrain = FileOnDisk( scene::region_file_name( state->scenariofile ) );
+    }
+    if( true == state->binaryTerrainWritten && true == state->recording ) {
+        // the caches stand for a load with the file the next load has: those recorded without it would be out of date at once, and the
+        // ones already there (of a release package, made for a load with the file) are current for the next load
+        WriteLog( "Logic cache not written: the binary terrain file of the scenery was written by this load, the cache is recorded by a load which reads it" );
+        state->recording = false;
+    }
+
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
@@ -904,22 +905,6 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
 	scene::Groups.update_map();
 	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
-
-	if( true == Global.file_binary_terrain
-     && false == state->scratchpad.binary.terrain
-     && true == state->scratchpad.binary.terrain_textfiles.empty()
-	 && false == world_geometry::current_body().curved()
-	 && state->scenariofile != "$.scn"
-     // a test run without the assets left the geometry out, the cache made of what it has would be missing it
-     && false == Global.test.skip_assets()
-     // the caches built for the packages stand for a load without the file, which would make them out of date once it's there
-     && false == Global.test.build_caches ) {
-		// if we didn't find usable binary version of the scenario files, create them now for future use
-		// as long as the scenario file wasn't rainsted-created base file override.
-		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
-		// versions of their terrain files instead, and a file holding all geometry of the scenery would only get in their way
-		Region->serialize( state->scenariofile );
-	}
 
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
@@ -1210,7 +1195,8 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
 
 void state_serializer::init_time() {
 	auto &time = simulation::Time.data();
-	if( true == Global.ScenarioTimeCurrent ) {
+	// the live weather is the weather of now: the clock of the scenario goes by the one of the system too
+	if( ( true == Global.ScenarioTimeCurrent ) || live_weather::active() ) {
 		// calculate time shift required to match scenario time with local clock
 		auto const localtime = utc_tm( Global.starting_timestamp );
 		Global.ScenarioTimeOffset = ( localtime.tm_hour * 60 + localtime.tm_min - ( time.wHour * 60 + time.wMinute ) ) / 60.f;
@@ -1600,7 +1586,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             else {
                 // if binary terrain file was present, we already have this data
                 ++Scratchpad.binary.geometry_skipped;
-                skip_until( Input, "endmodel" );
+                Input.SkipUntil( "endmodel" );
             }
         }
         else if( true == nodedata.name.empty() && true == Global.test.skip_assets() ) {
@@ -1676,7 +1662,13 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 replace_slashes( token );
                 material = GfxRenderer->Fetch_Material( token );
             }
-            skip_until( Input, "endtri" );
+            if( true == Scratchpad.binary.terrain ) {
+                Input.SkipUntil( "endtri" );
+            }
+            else {
+                // the geometry of the switches is left out by a setting the logic cache doesn't follow, so its tape keeps it whole
+                skip_until( Input, "endtri" );
+            }
         }
         if( nodedata.layer != null_handle && Input.InLayerFile() ) {
             scene::Layers.shape( material, { sourcebegin, Input.TokenEnd() } );
@@ -1697,7 +1689,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         else {
             // all lines were already loaded from the binary version of the file
             ++Scratchpad.binary.geometry_skipped;
-            skip_until( Input, "endline" );
+            Input.SkipUntil( "endline" );
         }
     }
     else if( nodedata.type == "memcell" ) {
