@@ -31,8 +31,7 @@ std::string describe_gl_driver()
 
 	glfwMakeContextCurrent(probe);
 	std::string description;
-	auto const getstring = reinterpret_cast<PFNGLGETSTRINGPROC>(glfwGetProcAddress("glGetString"));
-	if (getstring != nullptr)
+	if (auto const getstring = reinterpret_cast<PFNGLGETSTRINGPROC>(glfwGetProcAddress("glGetString")); getstring != nullptr)
 	{
 		auto const text = [&](GLenum const Name) {
 			auto const *value = reinterpret_cast<char const *>(getstring(Name));
@@ -85,11 +84,11 @@ bool after_window(GLFWwindow *Window)
 
 void window_failed(std::string const &Reason)
 {
-	auto const driver = describe_gl_driver();
-	ErrorLog("Bad init: failed to create OpenGL 4.6 core profile context (" + Reason + "); the graphics card/driver provides: " + driver);
+	auto const provided = describe_gl_driver();
+	ErrorLog("Bad init: failed to create OpenGL 4.6 core profile context (" + Reason + "); the graphics card/driver provides: " + provided);
 #ifdef _WIN32
 	auto const message = "MaSzyna requires OpenGL 4.6 (core profile), but the OpenGL 4.6 context could not be created.\n\n"
-	                     "Your graphics card/driver provides:\n" + driver + "\n\n"
+	                     "Your graphics card/driver provides:\n" + provided + "\n\n"
 	                     "Details: " + Reason + "\n\n"
 	                     "Update the graphics driver or use a graphics card with OpenGL 4.6 support.";
 	MessageBoxA(nullptr, message.c_str(), "MaSzyna", MB_ICONERROR | MB_OK);

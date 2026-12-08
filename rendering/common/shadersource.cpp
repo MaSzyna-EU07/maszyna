@@ -14,9 +14,12 @@ http://mozilla.org/MPL/2.0/.
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 
 #include "utilities/Logs.h"
@@ -79,7 +82,7 @@ void log_error(std::string const &Name, std::string const &Message)
 }
 
 // the position of the next directive Magic ("texture", "param") of the materials: #pragma <magic>(...), or the older #<magic> (...)
-std::size_t find_directive(std::string const &Text, std::string const &Magic, std::size_t const From, std::size_t &Arguments)
+std::size_t find_directive(std::string_view const Text, std::string_view const Magic, std::size_t const From, std::size_t &Arguments)
 {
 	auto start{From};
 	while ((start = Text.find('#', start)) != std::string::npos)
@@ -152,7 +155,7 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 		{
 			conf.id = static_cast<std::size_t>(std::stoul(args[1]));
 		}
-		catch (std::exception const &)
+		catch (std::logic_error const &)
 		{
 			log_error(Source.name, "invalid texture binding: " + args[1]);
 			continue;
@@ -181,7 +184,7 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 		}
 		else if (conf.id >= MAX_SHADER_TEXTURES)
 		{
-			log_error(Source.name, "invalid texture binding: " + std::to_string(conf.id));
+			log_error(Source.name, std::format("invalid texture binding: {}", conf.id));
 		}
 		else
 		{
@@ -209,7 +212,7 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 			conf.offset = static_cast<std::size_t>(std::stoul(args[2]));
 			conf.size = static_cast<std::size_t>(std::stoul(args[3]));
 		}
-		catch (std::exception const &)
+		catch (std::logic_error const &)
 		{
 			log_error(Source.name, "invalid param: " + args[0]);
 			continue;
@@ -227,15 +230,15 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 		}
 		else if (conf.location >= MAX_SHADER_PARAMS)
 		{
-			log_error(Source.name, "invalid param binding: " + std::to_string(conf.location));
+			log_error(Source.name, std::format("invalid param binding: {}", conf.location));
 		}
 		else if (conf.offset > 3)
 		{
-			log_error(Source.name, "invalid offset: " + std::to_string(conf.offset));
+			log_error(Source.name, std::format("invalid offset: {}", conf.offset));
 		}
 		else if (conf.offset + conf.size > 4)
 		{
-			log_error(Source.name, "invalid size: " + std::to_string(conf.size));
+			log_error(Source.name, std::format("invalid size: {}", conf.size));
 		}
 		else
 		{
@@ -244,7 +247,7 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 	}
 }
 
-std::size_t count_lines(std::string const &Text, std::size_t const End)
+std::size_t count_lines(std::string_view const Text, std::size_t const End)
 {
 	return static_cast<std::size_t>(std::count(Text.begin(), Text.begin() + std::min(End, Text.size()), '\n'));
 }
@@ -252,12 +255,68 @@ std::size_t count_lines(std::string const &Text, std::size_t const End)
 // the number of the file in the list of the files of the source, added when it isn't there
 std::size_t file_number(shader_source &Source, std::string const &File)
 {
-	if (auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)}; lookup != Source.files.end())
+	if (auto const lookup{std::ranges::find(Source.files, File)}; lookup != Source.files.end())
 	{
 		return static_cast<std::size_t>(lookup - Source.files.begin());
 	}
 	Source.files.emplace_back(File);
 	return Source.files.size() - 1;
+}
+
+// the character which ends the name of a file in an include, by the one it starts with: > for <, " for ". '\0' for any other
+char includeClose(char const open)
+{
+	if (open == '<')
+	{
+		return '>';
+	}
+	return (open == '"') ? '"' : '\0';
+}
+
+// the file a line includes: the line starts with #include (blanks before it allowed), and the name comes in "" or in <>.
+// nothing for any other line
+std::optional<std::string> includedFile(std::string_view const line)
+{
+	auto position{line.find_first_not_of(" \t")};
+	if ((position == std::string_view::npos) || (line.compare(position, 8, "#include") != 0))
+	{
+		return std::nullopt;
+	}
+	position = line.find_first_not_of(" \t", position + 8);
+	if (position == std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+	auto const close{includeClose(line[position])};
+	auto const end{(close != '\0') ? line.find(close, position + 1) : std::string_view::npos};
+	if (end == std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+	std::string filename{line.substr(position + 1, end - position - 1)};
+	if (filename == "common")
+	{
+		// the name the shaders used for the block of the game before it became a file
+		filename = "common.glsl";
+	}
+	return filename;
+}
+
+void expand_includes(std::string &Text, std::size_t Number, std::string const &Basedir, shader_source &Source, int Depth);
+
+// adds the content of an included file to the text, its own includes expanded (at the depth given), after the #line directive
+// which starts the numbers of its lines
+void appendIncluded(std::string &result, std::string const &filename, std::string const &basedir, shader_source &source, int const depth)
+{
+	auto const number{file_number(source, filename)};
+	auto content{read_file(basedir + filename)};
+	expand_includes(content, number, basedir, source, depth);
+	result += std::format("#line 1 {}\n", number);
+	result += content;
+	if ((false == content.empty()) && (content.back() != '\n'))
+	{
+		result += '\n';
+	}
 }
 
 // replaces the includes of Text (the content of the file number Number) with the content of the files they name, with #line
@@ -281,39 +340,12 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 			lineend = Text.size();
 		}
 		std::string_view const line{Text.data() + linestart, lineend - linestart};
-		auto position{line.find_first_not_of(" \t")};
-		bool included{false};
-		if ((position != std::string_view::npos) && (line.compare(position, 8, "#include") == 0))
+		if (auto const filename{includedFile(line)}; filename.has_value())
 		{
-			position = line.find_first_not_of(" \t", position + 8);
-			if (position != std::string_view::npos)
-			{
-				auto const open{line[position]};
-				auto const close{(open == '<') ? '>' : (open == '"') ? '"' : '\0'};
-				auto const end{(close != '\0') ? line.find(close, position + 1) : std::string_view::npos};
-				if (end != std::string_view::npos)
-				{
-					std::string filename{line.substr(position + 1, end - position - 1)};
-					if (filename == "common")
-					{
-						// the name the shaders used for the block of the game before it became a file
-						filename = "common.glsl";
-					}
-					auto const number{file_number(Source, filename)};
-					auto content{read_file(Basedir + filename)};
-					expand_includes(content, number, Basedir, Source, Depth + 1);
-					result += "#line 1 " + std::to_string(number) + "\n";
-					result += content;
-					if ((false == content.empty()) && (content.back() != '\n'))
-					{
-						result += '\n';
-					}
-					result += "#line " + std::to_string(linenumber + 1) + " " + std::to_string(Number);
-					included = true;
-				}
-			}
+			appendIncluded(result, *filename, Basedir, Source, Depth + 1);
+			result += std::format("#line {} {}", linenumber + 1, Number);
 		}
-		if (false == included)
+		else
 		{
 			result.append(line);
 		}
@@ -327,7 +359,12 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 	Text = std::move(result);
 }
 
-std::mutex manifest_mutex;
+// guards the manifests read
+std::mutex &manifestMutex()
+{
+	static std::mutex guard;
+	return guard;
+}
 
 // the manifest of the binaries of a directory: binary -> (source file, hash)
 struct manifest_data
@@ -377,6 +414,7 @@ manifest_data const &manifest_of(std::string const &Directory)
 			}
 			catch (std::exception const &)
 			{
+				// an entry without a valid hash is left out of the manifest
 			}
 		}
 	}
@@ -482,7 +520,7 @@ std::string shader_variant_of(std::string const &Defines, bool &Plain)
 
 std::uint64_t shader_file_hash(std::string_view const Text)
 {
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (std::size_t i = 0; i < Text.size(); ++i)
 	{
 		auto const c{Text[i]};
@@ -491,12 +529,12 @@ std::uint64_t shader_file_hash(std::string_view const Text)
 			continue;
 		}
 		hash ^= static_cast<std::uint8_t>(c);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return hash;
 }
 
-shader_source preprocess_shader(shader_api const Api, std::string const &Name, std::string const &Defines, std::string const &Preamble, bool const Allowmissing, std::string const &Basedir)
+shader_source preprocess_shader(shader_api const Api, std::string const &Name, std::string const &Defines, std::string_view const Preamble, bool const Allowmissing, std::string const &Basedir)
 {
 	shader_source source;
 	source.api = Api;
@@ -555,7 +593,7 @@ shader_source preprocess_shader(shader_api const Api, std::string const &Name, s
 		// the includes come after the #version line, which is where it was
 		versionend = text.find('\n', text.find("#version"));
 		auto const line{count_lines(text, versionend) + 2};
-		text.insert(versionend + 1, preamble + "#line " + std::to_string(line) + " 0\n");
+		text.insert(versionend + 1, std::format("{}#line {} 0\n", preamble, line));
 	}
 	else
 	{
@@ -594,7 +632,7 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 		return {};
 	}
 	// the sources the binary was compiled from, as the manifest has them: a binary older than its sources isn't taken
-	std::scoped_lock lock(manifest_mutex);
+	std::scoped_lock lock(manifestMutex());
 	auto const &manifest{manifest_of(directory)};
 	auto const entry{manifest.entries.find(name)};
 	if ((entry == manifest.entries.end()) && Source.has_source)
@@ -698,6 +736,7 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 		}
 		catch (std::exception const &)
 		{
+			// not a number: the value stays as it was written
 		}
 		return Value;
 	};

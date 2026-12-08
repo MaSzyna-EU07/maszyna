@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "widgets/vehicleparams.h"
 #include "utilities/U8.h"
 #include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 #define DRIVER_HINT_CONTENT
 #include "application/driverhints.h"
@@ -99,7 +100,8 @@ drivingaid_panel::update() {
             // grade
             std::string gradetext;
             auto const reverser { ( physics->DirActive > 0 ? 1 : -1 ) };
-            if( auto const grade { controlled->VectorFront().y * 100 * ( controlled->DirectionGet() == reverser ? 1 : -1 ) * reverser }; std::abs( grade ) >= 0.25 ) {
+            // against the vertical at the vehicle: the y of its front on the plane, as always
+            if( auto const grade { -world_geometry::track_gradient( world_geometry::current_body(), controlled->VectorFront(), controlled->GetPosition() ) * 100 * ( controlled->DirectionGet() == reverser ? 1 : -1 ) * reverser }; std::abs( grade ) >= 0.25 ) {
                 std::snprintf(
                     m_buffer.data(), m_buffer.size(),
 				    STR_C(" Grade: %.1f%%%%"),
@@ -710,8 +712,11 @@ debug_panel::render_section_scenario() {
                 GLFW_PRESS, 0 );
         }
     }
-    // day of year slider
-    {
+    // day of year slider, but for the live weather keeping the date of the system
+    if( Global.ClockLocked ) {
+        ImGui::TextDisabled( "%s", STR_C( "Date and time: the ones of the system, for the live weather (weather.live.locktime)" ) );
+    }
+    else {
         if( ImGui::SliderFloat(
             ( to_string( Global.fMoveLight, 0, 5 ) + " (" + Global.Season + ")###movelight" ).c_str(), &Global.fMoveLight, 0.0f, 364.0f, "Day of year" ) ) {
             command_relay commandrelay;
@@ -729,8 +734,8 @@ debug_panel::render_section_scenario() {
     }
     // advanced options, only visible in debug mode
     if( DebugModeFlag ) {
-        // time of day slider
-        {
+        // time of day slider, not with the clock kept with the one of the system
+        if( false == Global.ClockLocked ) {
             ImGui::PushStyleColor( ImGuiCol_Text, { Global.UITextColor.r, Global.UITextColor.g, Global.UITextColor.b, Global.UITextColor.a } );
             ImGui::TextUnformatted( "CAUTION: time change will affect simulation state" );
             ImGui::PopStyleColor();
@@ -748,8 +753,11 @@ debug_panel::render_section_scenario() {
                     GLFW_PRESS, 0 );
             }
         }
-        // time acceleration
-        {
+        // time acceleration, but for the live weather keeping the clock of the system
+        if( Global.ClockLocked ) {
+            ImGui::TextDisabled( "%s", STR_C( "Time acceleration: locked by the live weather (weather.live.locktime)" ) );
+        }
+        else {
             auto timerate { ( Global.fTimeSpeed == 60 ? 4 : Global.fTimeSpeed == 20 ? 3 : Global.fTimeSpeed == 5 ? 2 : 1 ) };
             if( ImGui::SliderInt( ( "x " + to_string( Global.fTimeSpeed, 0 ) + "###timeacceleration" ).c_str(), &timerate, 1, 4, "Time acceleration" ) ) {
                 Global.fTimeSpeed = timerate == 4 ? 60 : timerate == 3 ? 20 : timerate == 2 ? 5 : 1;

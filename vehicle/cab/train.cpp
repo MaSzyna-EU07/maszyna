@@ -242,6 +242,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	// other controls
 	dict->insert("ca", occupied->SecuritySystem.is_vigilance_blinking());
 	dict->insert("shp", occupied->SecuritySystem.is_cabsignal_blinking());
+	vehicle_cab::InsertEtcsState(*dict, occupied->atp);
 	dict->insert("distance_counter", m_distancecounter);
 	dict->insert("pantpress", std::abs(pantographUnit->pantographAir.Pressure()));
 	dict->insert("universal3", InstrumentLightActive);
@@ -397,6 +398,16 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("light_level", Global.fLuminance - std::max(0.f, Global.Overcast - 1.f));
 
 	return dict;
+}
+
+int TTrain::RadioChannel() const
+{
+	return Dynamic()->Mechanik ? Dynamic()->Mechanik->RadioChannel() : 1;
+}
+
+void TTrain::SetRadioChannel(int const Channel)
+{
+	Dynamic()->Mechanik->SetRadioChannel(Channel);
 }
 
 TTrain::state_t TTrain::get_state() const

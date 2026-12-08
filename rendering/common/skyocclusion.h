@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/ubo.h"
 
 class TDynamicObject;
+class TTrack;
 class TModel3d;
 class TSubModel;
 
@@ -62,7 +63,11 @@ namespace gfx
 // - the light around a vehicle (the headlights fade by day, the light of its interior, the cab lamp) is taken from the same maps
 //   on the cpu (vehicle_light_level()), with no delay.
 // the maps are toroidal: the texel of a world position is its world texel index modulo the size of the map, so a tile which comes
-// into the square takes the place of the one which left it on the other side and nothing is moved
+// into the square takes the place of the one which left it on the other side and nothing is moved.
+// on a curved body (docs/world-format-eu07.md, step 4) "seen from above" means along the vertical of the body: the maps are laid out
+// in the map space, the local axes of the body (west, up, north) at an anchor near the camera, and a position of the world is turned
+// into it before anything else. when the camera goes far from the anchor, the anchor moves to it and the square is worked out anew,
+// as after a jump of the camera. on the plane the map space is the world space
 class sky_occlusion
 {
   public:
@@ -95,7 +100,8 @@ class sky_occlusion
 
 	// the frame: the square follows the camera (world space), tiles come in and go out, what the thread worked out goes to the
 	// textures. Keylight: the direction towards the key light (the sun, the moon at night), world space; it is followed when it
-	// moved enough. called by the renderer once a frame, before the passes which read the maps, with the region of the scenery
+	// moved enough. called by the renderer once a frame, before the passes which read the maps, with the region of the scenery.
+	// below, the tiles, the triangles and the heights are in the map space
 	void update(scene::basic_region *Region, glm::dvec3 const &Camera, glm::vec3 const &Keylight);
 	// the fields of the block of the scene the shading reads the maps with, for a pass seen from Camera (world space); zero when
 	// there are no maps
@@ -108,6 +114,26 @@ class sky_occlusion
 	bool active() const
 	{
 		return m_side > 0;
+	}
+	// m of a texel of the maps, and how far the square reaches from the camera it follows on every side at least
+	float map_texel() const
+	{
+		return m_layout.texel();
+	}
+	float map_reach() const
+	{
+		return m_layout.tile * static_cast<float>(m_layout.tiles / 2 - 1);
+	}
+	// m across the maps
+	float map_size() const
+	{
+		return m_layout.tile * static_cast<float>(m_layout.tiles);
+	}
+	// grows with every upload to the maps (a tile worked out or emptied, the snow on the tracks): what is worked out of them is
+	// worked out again only when it changed
+	std::uint32_t revision() const
+	{
+		return m_uploaded;
 	}
 	// the maps of the renderer in use, nullptr when there are none
 	static sky_occlusion const *current();
@@ -128,6 +154,27 @@ class sky_occlusion
 	// copies a square of Size x Size texels at X, Y of the textures: Heights four floats per texel, Occlusion four halves per texel,
 	// rows along x, one after another along z
 	virtual void gpu_upload(int const X, int const Y, int const Size, float const *Heights, std::uint16_t const *Occlusion) = 0;
+	// the surface of the scenery for the snow (Global.gfx_snow), as gpu_upload() lays it out, four floats per texel: the top and the
+	// ceiling everywhere, not only around the tunnels, the height the snow is kept below over the tracks and the roads (the trains
+	// and the ploughs clear it; NONE_CAP elsewhere) and zero. a backend which draws no snow leaves it
+	virtual void gpu_upload_surface(int const X, int const Y, int const Size, float const *Surface)
+	{
+		static_cast<void>(X);
+		static_cast<void>(Y);
+		static_cast<void>(Size);
+		static_cast<void>(Surface);
+	}
+	// whether the backend draws the lying snow (gfx.snow): only then is the surface for it worked out, a backend without it doesn't
+	// have the cpu gather the tracks and build the surfaces for nothing
+	virtual bool draws_snow() const
+	{
+		return false;
+	}
+	// whether the surface for the snow is worked out
+	bool snow_surface() const
+	{
+		return m_snowsurface;
+	}
 
 	int m_side{0};
 
@@ -140,6 +187,12 @@ class sky_occlusion
 		glm::vec3 c;
 		bool down;
 	};
+	// a place on a track (TTrack::snow_at())
+	struct track_ref
+	{
+		TTrack const *track{nullptr};
+		float distance{0.f};
+	};
 	// what the thread is asked to do
 	struct raster_job
 	{
@@ -148,6 +201,11 @@ class sky_occlusion
 		std::vector<triangle> triangles;
 		// points along the tracks with the tunnel flag over the tile and around it, x and z relative to the corner of the tile
 		std::vector<glm::vec2> tunnels;
+		// points along the tracks and the roads over the tile and around it, for the snow: x and z relative to the corner of the tile,
+		// the height of the top of the rails or of the road, and half the width cleared of the snow (negative for a road)
+		std::vector<glm::vec4> tracks;
+		// for each of the points the track it lies on and its distance from the start of the track (nullptr for a road)
+		std::vector<track_ref> trackrefs;
 	};
 	// what it gives back: the heights (four per texel) and the occlusion of the texels of a tile
 	struct tile_result
@@ -156,6 +214,8 @@ class sky_occlusion
 		std::uint32_t generation{0};
 		std::vector<float> heights;
 		std::vector<std::uint16_t> occlusion;
+		std::vector<float> surface; // four per texel, gpu_upload_surface()
+		std::vector<track_ref> trackrefs; // a texel between the rails: its track and the place on it, for the snow on it
 		double milliseconds{0.0};
 	};
 	enum class slot_state
@@ -175,14 +235,28 @@ class sky_occlusion
 
 	void start(int const Level);
 	void stop();
+	// the map space: whether the maps are to be laid out about a new anchor (the body changed, or the camera went far from the
+	// anchor on a curved body), the anchor set at the camera, a point and a direction of the world in the map space
+	bool anchor_moved(glm::dvec3 const &Camera) const;
+	void set_anchor(glm::dvec3 const &Camera);
+	glm::dvec3 to_map(glm::dvec3 const &World) const;
+	glm::dvec3 to_map_direction(glm::dvec3 const &World) const;
+	glm::dvec3 from_map(glm::dvec3 const &Map) const;
+	// the world space to the map space, for the places of the models
+	glm::dmat4 map_transform() const;
 	// the slot of a world tile
 	int slot_of(glm::ivec2 const &Tile) const;
 	// the triangles of the scenery over a tile
 	void gather(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<triangle> &Triangles);
 	void gather_model(TModel3d *Model, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
-	void gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
+	// SquareDistance: the level of detail taken is the one drawn this far away (squared metres), 0 the nearest
+	void gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles, float SquareDistance = 0.f);
 	// the points along the tracks with the tunnel flag within the reach of the mask of the tunnels of a tile (gfx_skyvisibility_tunnels)
 	void gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const;
+	// the points along the tracks and the roads over a tile and around it, which keep the snow down (raster_job::tracks)
+	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs);
+	// the heights the snow is kept below by the tracks and the roads of a job, into m_cap
+	void stamp_tracks(raster_job const &Job);
 	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again
 	std::uint64_t signature(scene::basic_region *Region, glm::ivec2 const &Tile);
 	// the part of the signature made of the opaque instances of a cell: their places and whether they're shown
@@ -203,9 +277,15 @@ class sky_occlusion
 	bool m_sun{true};
 	// the occlusion only around the tracks with the tunnel flag, as at the start (Global.gfx_skyvisibility_tunnels)
 	bool m_tunnels{true};
+	// the surface for the snow is worked out (Global.gfx_snow)
+	bool m_snowsurface{false};
 	std::vector<slot> m_slots;
 	glm::ivec2 m_cameratile{0};
-	glm::dvec3 m_camera{0.0};
+	glm::dvec3 m_camera{0.0}; // map space
+	// the map space: on a curved body the local axes of the body at the anchor (rows west, up, north) about the anchor
+	bool m_curved{false};
+	glm::dvec3 m_anchor{0.0};
+	glm::dmat3 m_frame{1.0};
 	glm::vec3 m_keylight{0.f, 1.f, 0.f}; // the direction the thread was given last
 	// the copy of the maps the cpu samples (sample()): the heights, and the occlusion as floats
 	std::vector<glm::vec4> m_heights;
@@ -213,6 +293,14 @@ class sky_occlusion
 	// neutral tiles, uploaded when a tile comes into the square
 	std::vector<glm::vec4> m_neutralheights;
 	std::vector<std::uint16_t> m_neutralocclusion;
+	std::vector<float> m_neutralsurface;
+	// the surface for the snow of every slot as uploaded, and the places on the tracks under its texels: the snow lying on the
+	// tracks is written into the fourth float of the texels between the rails (-1: none, the snow kept down as before) as it
+	// comes and as the trains clear it, every second (update_track_snow())
+	std::vector<float> m_surfaces;
+	std::vector<track_ref> m_trackrefs;
+	double m_tracksnowtime{0.0};
+	void update_track_snow();
 	std::size_t m_checkslot{0}; // the slot whose signature is checked next
 	// the part of the signatures made of the instances of a cell, worked out for a scene::node_state_version and a count of its
 	// instances. outside the editor an instance is shown or hidden only with the version changing, and isn't moved; reading every
@@ -245,6 +333,11 @@ class sky_occlusion
 	std::vector<float> m_rawceiling;
 	std::vector<float> m_top;
 	std::vector<float> m_ceiling;
+	// the height the snow is kept below by the tracks and the roads (NONE_CAP: nothing)
+	std::vector<float> m_cap;
+	// the track under a texel between the rails, the nearest point of it, and how far that point is (for the nearest)
+	std::vector<track_ref> m_workerrefs;
+	std::vector<float> m_workerrefdistance;
 	// how much of the occlusion a texel keeps, 0..1, by its distance from the tracks with the tunnel flag (1 everywhere without
 	// m_tunnels)
 	std::vector<float> m_mask;

@@ -52,7 +52,7 @@ void main()
 		float coverage = clamp((1.0 - r) / max(fwidth(r), 1e-4) + 0.5, 0.0, 1.0);
 		// the horizon hides what is under it
 		vec3 direction = normalize(param[1].xyz + vec3(f_local * param[1].w, 0.0));
-		float height = (mat3(inv_view) * direction).y;
+		float height = (mat3(world_frame) * (mat3(inv_view) * direction)).y;
 		coverage *= clamp(height / max(fwidth(height), 1e-7) + 0.5, 0.0, 1.0);
 		// cosine of the angle between the line of sight and the surface of the sphere
 		float mu = sqrt(max(1.0 - r * r, 0.0));

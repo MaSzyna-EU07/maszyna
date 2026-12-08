@@ -24,9 +24,12 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 
 #include <algorithm>
+#include <array>
+#include <format>
 #include <limits>
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "world/worldimport.h"
 
 #include <cmath>
 #include <numbers>
@@ -42,13 +45,17 @@ void catenary_part_detach( TAnimModel *Model );
 void catenary_part_delete( TAnimModel *Model );
 // przęsła łańcuchów (tamże): Body to treść wpisu node traction od nazwy zasilacza do endtraction włącznie.
 // Link: od razu połączyć z sąsiednimi przęsłami i zasilaczem (po inicjalizacji scenerii; wcześniej robi to InitTraction)
-TTraction *catenary_span_create( std::string const &Name, double RangeMax, double RangeMin, std::string const &Body, bool Link );
+TTraction *catenary_span_create( std::string_view Name, double RangeMax, double RangeMin, std::string const &Body, bool Link );
 void catenary_span_delete( TTraction *Span );
 
 namespace {
 
 // katalog z plikami danych sieci, z ukośnikiem na końcu
-std::string Datadirectory { "data/" };
+std::string &
+dataDirectory() {
+    static std::string directory { "data/" };
+    return directory;
+}
 
 // podwieszenie powiązane z obiektami scenerii
 struct scene_suspension {
@@ -78,11 +85,23 @@ struct scene_file {
     bool created { false };             // założony w edytorze, sceneria go jeszcze nie dołącza
     bool changed { false };             // są zmiany do zapisania
 };
-std::vector<scene_file> Files;
+std::vector<scene_file> &
+sceneFiles() {
+    static std::vector<scene_file> files;
+    return files;
+}
 // warstwa scenerii (plik), która dołącza plik sieci dyrektywą "catenary"; dla plików z edytora ta, do której trafi dyrektywa
-std::map<std::string, std::size_t> FileLayers;
+std::map<std::string, std::size_t, std::less<>> &
+fileLayers() {
+    static std::map<std::string, std::size_t, std::less<>> layers;
+    return layers;
+}
 // "pliki" sieci, których wpisy są zwykłymi wpisami node w pliku scenerii (warstwie): zapisuje je zapis scenerii, nie catenary_scene_save()
-std::set<std::string> InlineFiles;
+std::set<std::string, std::less<>> &
+inlineFiles() {
+    static std::set<std::string, std::less<>> files;
+    return files;
+}
 
 // łańcuch sieci z pliku: przęsła od podwieszenia do podwieszenia
 struct scene_chain {
@@ -92,7 +111,7 @@ struct scene_chain {
     bool removed { false };
     // kotwienie środkowe: części na słupach sąsiednich podwieszeń, bryły (lina, V, zaciski) dla przęsła przed i za środkowym
     std::vector<TAnimModel *> middle_parts;
-    std::vector<catenary::solid_vertex> middle_solid[ 2 ];
+    std::array<std::vector<catenary::solid_vertex>, 2> middle_solid;
     std::size_t middle_span { static_cast<std::size_t>( -1 ) };   // przęsło przed podwieszeniem środkowym (za nim: +1)
 };
 std::vector<scene_chain> Chains;
@@ -113,15 +132,15 @@ struct scene_anchor {
     std::vector<TAnimModel *> parts;
     bool removed { false };
     bool solved { false };
-    double messenger[ 3 ] { 0.0, 0.0, 0.0 };   // koniec liny nośnej (uchwyt krańcowy), współrzędne scenerii
-    double contact[ 3 ] { 0.0, 0.0, 0.0 };     // koniec przewodów jezdnych (środek między przewodami)
+    std::array<double, 3> messenger { 0.0, 0.0, 0.0 };   // koniec liny nośnej (uchwyt krańcowy), współrzędne scenerii
+    std::array<double, 3> contact { 0.0, 0.0, 0.0 };     // koniec przewodów jezdnych (środek między przewodami)
     bool has_messenger2 { false };              // druga lina nośna kończy się na swoim uchwycie (przęsło dociąga do niego dolną linę)
-    double messenger2[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> messenger2 { 0.0, 0.0, 0.0 };
     double temperature { 0.0 };                // temperatura, przy której złożono
     catenary::tensioner_result result;
     std::vector<catenary::solid_vertex> rope;  // lina jako bryła proceduralna (trójkąty, współrzędne scenerii); rysuje ją przęsło do kotwienia
     // obrys urządzenia dla edytora (współrzędne scenerii): czoło słupa i rolka ruchoma na wysokości rolek, góra i spód kolumny ciężarów
-    double shape[ 4 ][ 3 ] { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
+    std::array<std::array<double, 3>, 4> shape {};
 };
 std::vector<scene_anchor> Anchors;
 
@@ -161,7 +180,7 @@ gantries_at( double const *Point, std::size_t const Except ) {
 
 // bramka, której słup Mast stoi w punkcie Point (oś słupa na wysokości główki szyny, w planie do 0,10 m); nullptr gdy żadna
 catenary::gantry const *
-gantry_at_mast( std::string const &Mast, double const *Point ) {
+gantry_at_mast( std::string_view const Mast, double const *Point ) {
     for( auto const &gantry : Gantries ) {
         if( gantry.removed ) { continue; }
         for( int k = 0; k < 2; ++k ) {
@@ -175,19 +194,25 @@ gantry_at_mast( std::string const &Mast, double const *Point ) {
 }
 
 scene_file *
-file_named( std::string const &Name ) {
-    for( auto &file : Files ) { if( file.name == Name ) { return &file; } }
+file_named( std::string_view const Name ) {
+    for( auto &file : sceneFiles() ) { if( file.name == Name ) { return &file; } }
     return nullptr;
 }
 // ile podwieszeń z początku listy jest już powiązanych i złożonych
 std::size_t Resolved { 0 };
 // czy sceneria przeszła już inicjalizację (FirstInit); plik podwieszeń dołączony później jest wiązany od razu
 bool Initialized { false };
+// whether the skip of the catenary files on a scenery put onto a body (world.planet) is in the log already, once per scenery
+bool &
+planetSkipLogged() {
+    static bool logged { false };
+    return logged;
+}
 // wpisy node sieci z plików scenerii przed FirstInit, po plikach w kolejności wczytania: dodawane razem tuż przed InitTraction,
 // jak plik z dyrektywy - wtedy kolejność wpisów w pliku nie ma znaczenia (łańcuch przed swoimi bramkami i kotwieniami)
 std::vector<std::pair<std::string, catenary::suspension_file>> Pending;
 // uwagi solvera już wypisane do logu; ta sama uwaga dla tej samej karty idzie tylko raz, żeby nie zalać logu
-std::set<std::string> Notes;
+std::set<std::string, std::less<>> Notes;
 
 // katalog wysięgników: części, zestawy ramion i schematy kart (traction_cantilevers.txt) oraz słupy i mocowania
 // (traction_supports.txt); czytany przy pierwszym użyciu
@@ -200,14 +225,14 @@ cantilevers() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        auto const filename { Datadirectory + "traction_cantilevers.txt" };
+        auto const filename { dataDirectory() + "traction_cantilevers.txt" };
         good = catalog.load( filename, errors );
         if( false == good ) {
             ErrorLog( "Catenary: file \"" + filename + "\" is missing, cantilevers won't be assembled" );
         }
         // słupy i mocowania do słupów: osobny plik pisany ręcznie (generator go nie rusza), dopisywany do tego samego katalogu
         if( good ) {
-            auto const supports { Datadirectory + "traction_supports.txt" };
+            auto const supports { dataDirectory() + "traction_supports.txt" };
             if( false == catalog.load( supports, errors ) ) {
                 ErrorLog( "Catenary: file \"" + supports + "\" is missing, cantilevers on poles won't be assembled" );
             }
@@ -228,7 +253,7 @@ layout() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        if( auto const filename { Datadirectory + "traction_layout.txt" }; false == tables.load( filename, errors ) ) {
+        if( auto const filename { dataDirectory() + "traction_layout.txt" }; false == tables.load( filename, errors ) ) {
             WriteLog( ( "Catenary: file \"" + filename + "\" is missing, spans won't be checked against the catalogue" ).c_str() );
         }
         for( auto const &error : errors ) { ErrorLog( error ); }
@@ -247,182 +272,161 @@ text_number( double const Value, int const Precision = 4 ) {
     return stream.str();
 }
 
-// składa wysięgnik podwieszenia z części katalogowych i wstawia części do scenerii jako egzemplarze modeli.
-// zwraca liczbę wstawionych części; 0 gdy wysięgnika nie dało się złożyć
-// Wire: oś przewodów jezdnych przy podwieszeniu, Rope: oś liny nośnej, Attach: pion przez zaczepy izolatorów,
-// a przy wpisie ze słupem oś słupa na wysokości główki szyny. Umbrella: ustawienia strony parasola (tylko przy słupie);
-// Probe: tylko złożenie bez wstawiania części, wynik solvera trafia tam (zwraca 1, gdy się złożył)
-std::size_t
-assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Catalog, glm::dvec3 const &Wire, glm::dvec3 const *Rope, glm::dvec3 const &Attach,
-    catenary::cantilever_umbrella const *Umbrella = nullptr, catenary::cantilever_result *Probe = nullptr ) {
+using InsulatorFits = std::vector<std::pair<std::string, std::vector<std::string>>>;
 
-    auto const &data { Suspension.data };
-    auto const label { "Bad scenario: suspension \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
-    // przy próbnym złożeniu (edytor) przyczyna trafia do wyniku zamiast do logu
-    auto const report = [ & ]( std::string const &Reason ) {
-        if( Probe != nullptr ) { Probe->warnings.push_back( Reason ); }
-        else { ErrorLog( label + Reason ); }
-    };
-    auto const *scheme { Catalog.scheme( data.card, data.execution ) };
-    if( scheme == nullptr ) {
-        report( "uses scheme " + std::to_string( data.card ) + " " + std::to_string( data.execution ) + " which isn't in the cantilever catalogue" );
-        return 0;
-    }
-    // kierunek poziomy od przewodów do konstrukcji wyznacza płaszczyznę wysięgnika
-    auto const towardx { Attach.x - Wire.x };
-    auto const towardz { Attach.z - Wire.z };
-    auto const reach { std::sqrt( towardx * towardx + towardz * towardz ) };
-    if( reach < 0.5 ) {
-        report( "has its attachment point less than 0.5 m from the contact wires" );
-        return 0;
-    }
-    auto const heading { std::atan2( towardx, towardz ) };
-    // lina nośna w układzie wysięgnika; bez podanego punktu jest nad przewodami na wysokości konstrukcyjnej schematu
-    catenary::cantilever_input input;
-    if( Rope != nullptr ) {
-        input.messenger.y = ( ( Rope->x - Wire.x ) * towardx + ( Rope->z - Wire.z ) * towardz ) / reach;
-        input.messenger.z = Rope->y - Wire.y;
-    }
-    else {
-        input.messenger.z = scheme->height;
-    }
-    // zaczepy izolatorów na wysokościach ze schematu; zaczep odciągu idzie za liną nośną, gdy ta wisi inaczej niż w schemacie,
-    // a zaczep ukośnika razem z nim tam, gdzie schemat trzyma je w stałym odstępie (karty z trzema zaczepami)
-    auto const raise { input.messenger.z - scheme->height };
-    input.stay_mount = { reach, scheme->mount_stay + raise };
-    input.strut_mount = { reach, scheme->mount_strut + ( scheme->steady_mounted ? raise : 0.0 ) };
-    input.steady_mount = { reach, scheme->mount_steady };
-    // zestaw izolatorów (np. "25" - 25 kV): każdy izolator schematu NNNN-xx podmieniony na NNNN-<zestaw>, jeśli taka część jest
+// zestaw izolatorów (np. "25" - 25 kV): każdy izolator schematu NNNN-xx podmieniony na NNNN-<zestaw>, jeśli taka część jest;
+// potem nadpisania pojedynczych ról ze scenerii. Quiet: bez komunikatów o brakujących częściach (próbne złożenie)
+void
+applyOverrides( catenary::cantilever_scheme const &scheme, catenary::cantilever_catalog const &Catalog, catenary::suspension const &data,
+    std::string const &label, bool const Quiet, catenary::cantilever_input &input ) {
     if( false == data.insulators.empty() ) {
-        for( auto const &role : scheme->roles ) {
-            if( auto const *part { Catalog.part( role.second ) }; part == nullptr || part->kind != "insulator" ) { continue; }
-            auto const dash { role.second.find( '-' ) };
-            auto const variant { role.second.substr( 0, dash == std::string::npos ? role.second.size() : dash ) + "-" + data.insulators };
-            if( Catalog.part( variant ) != nullptr ) { input.overrides[ role.first ] = variant; }
-            else if( Probe == nullptr ) { ErrorLog( label + "asks for insulator set \"" + data.insulators + "\", but part \"" + variant + "\" isn't in the cantilever catalogue; \"" + role.second + "\" kept" ); }
+        for( auto const &[ role, partname ] : scheme.roles ) {
+            if( auto const *part { Catalog.part( partname ) }; part == nullptr || part->kind != "insulator" ) { continue; }
+            auto const dash { partname.find( '-' ) };
+            auto const variant { partname.substr( 0, dash == std::string::npos ? partname.size() : dash ) + "-" + data.insulators };
+            if( Catalog.part( variant ) != nullptr ) { input.overrides[ role ] = variant; }
+            else if( false == Quiet ) { ErrorLog( label + "asks for insulator set \"" + data.insulators + "\", but part \"" + variant + "\" isn't in the cantilever catalogue; \"" + partname + "\" kept" ); }
         }
     }
-    for( auto const &replacement : data.overrides ) {
-        input.overrides[ replacement.first ] = replacement.second;
+    for( auto const &[ role, partname ] : data.overrides ) {
+        input.overrides[ role ] = partname;
     }
+}
 
-    catenary::cantilever_pole const *pole { nullptr };
-    catenary::cantilever_pole onmast;
-    if( data.has_pole ) {
-        pole = Catalog.pole( data.pole_type );
-        if( pole == nullptr ) {
-            report( "uses pole \"" + data.pole_type + "\" which isn't in the cantilever catalogue" );
-            return 0;
-        }
-        if( pole->gantry ) {
-            // wysięgnik na słupie bramki: mocowania najwyżej pod dźwigarem, na poziomie tej bramki, której słup tu stoi
-            onmast = *pole;
-            if( auto const *gantry { gantry_at_mast( data.pole_type, data.pole ) }; gantry != nullptr ) {
-                onmast.mount_max = ( gantry->high ? pole->mast_high : pole->mast_low ) - pole->below_beam;
-            }
-            else {
-                report( "stands on mast \"" + data.pole_type + "\", but no gantry has that mast there; the mounts go under the lower beam level" );
-            }
-            pole = &onmast;
-        }
+// słup wpisu z katalogu; false, gdy go tam nie ma. Wysięgnik na słupie bramki: mocowania najwyżej pod dźwigarem, na poziomie
+// tej bramki, której słup tu stoi; słup z tak ograniczonymi mocowaniami trafia do Onmast, a Pole wskazuje na niego
+bool
+pickPole( catenary::cantilever_catalog const &Catalog, catenary::suspension const &data, catenary::cantilever_pole &onmast,
+    catenary::cantilever_pole const *&pole, auto const &report ) {
+    if( false == data.has_pole ) { return true; }
+    pole = Catalog.pole( data.pole_type );
+    if( pole == nullptr ) {
+        report( "uses pole \"" + data.pole_type + "\" which isn't in the cantilever catalogue" );
+        return false;
     }
-    // Drop: obniżenie dolnego zaczepu ukośnika (dobór przy innym zestawie izolatorów, niżej)
-    auto const solve = [ & ]( std::map<std::string, std::string> const &Overrides, double const Drop, catenary::cantilever_result &Result ) {
-        if( pole != nullptr ) {
-            // słup z katalogu: zaczepy, mocowania i słup liczy solver; Attach to oś słupa na wysokości główki szyny
-            auto lowered { *scheme };
-            lowered.mount_strut -= Drop;
-            return catenary::solve_cantilever_on_pole( Catalog, lowered, *pole, reach, Attach.y - Wire.y, input.messenger, Overrides,
-                ( Umbrella != nullptr ? *Umbrella : catenary::cantilever_umbrella() ), Result );
+    if( pole->gantry ) {
+        onmast = *pole;
+        if( auto const *gantry { gantry_at_mast( data.pole_type, data.pole ) }; gantry != nullptr ) {
+            onmast.mount_max = ( gantry->high ? pole->mast_high : pole->mast_low ) - pole->below_beam;
         }
-        auto attempt { input };
-        attempt.overrides = Overrides;
-        attempt.strut_mount.z -= Drop;
-        return catenary::solve_cantilever( Catalog, *scheme, attempt, Result );
-    };
-    // inny zestaw izolatorów (25 kV) bez kart katalogowych (Jan 2026-10-17: „lepić na oko”): rury ukośnika, odciągu i wysięgu
-    // z izolatorem dobierane z tej samej rodziny części - długość bliska pierwotnej minus przyrost izolatora i po jednym
-    // kroku w obie strony; wygrywa złożenie z najmniejszą liczbą uwag solvera, przy równej - najbliższe tej długości.
-    // Rury podane w scenerii przez override nie są ruszane. Gdy mimo to zostają uwagi (zwykle uchwyt wysięgu 4050 wchodzi na
-    // dłuższy izolator ukośnika - Jan 2026-10-17, 1232), dolny zaczep ukośnika schodzi co 0,1 m (najwyżej 0,5 m), aż uwag
-    // nie będzie; zostaje najmniejsze obniżenie z najmniejszą liczbą uwag.
-    std::vector<std::pair<std::string, std::vector<std::string>>> fits;
-    if( false == data.insulators.empty() ) {
-        for( auto const *tube : { "strut", "stay", "steady" } ) {
-            auto const role { scheme->roles.find( tube ) };
-            auto const insulator { scheme->roles.find( std::string( tube ) + "_insulator" ) };
-            auto const replaced { input.overrides.find( std::string( tube ) + "_insulator" ) };
-            if( role == scheme->roles.end() || insulator == scheme->roles.end() || replaced == input.overrides.end() ) { continue; }
-            if( std::any_of( data.overrides.begin(), data.overrides.end(), [ & ]( std::pair<std::string, std::string> const &O ) { return O.first == tube; } ) ) { continue; }
-            auto const *original { Catalog.part( role->second ) };
-            auto const *oldins { Catalog.part( insulator->second ) };
-            auto const *newins { Catalog.part( replaced->second ) };
-            auto const dash { role->second.find( '-' ) };
-            if( original == nullptr || oldins == nullptr || newins == nullptr || dash == std::string::npos ) { continue; }
-            auto const family { role->second.substr( 0, dash + 1 ) };
-            auto const target { original->length - ( newins->length - oldins->length ) };
-            std::vector<std::pair<double, std::string>> sorted;
-            for( auto const &part : Catalog.parts() ) {
-                if( part.first.compare( 0, family.size(), family ) == 0 && part.second.kind == original->kind ) { sorted.emplace_back( part.second.length, part.first ); }
-            }
-            std::sort( sorted.begin(), sorted.end() );
-            if( sorted.empty() ) { continue; }
-            std::size_t nearest { 0 };
-            for( std::size_t index = 1; index < sorted.size(); ++index ) {
-                if( std::abs( sorted[ index ].first - target ) < std::abs( sorted[ nearest ].first - target ) ) { nearest = index; }
-            }
-            std::vector<std::string> candidates { sorted[ nearest ].second };   // pierwszy = najbliższy
-            if( nearest > 0 ) { candidates.push_back( sorted[ nearest - 1 ].second ); }
-            if( nearest + 1 < sorted.size() ) { candidates.push_back( sorted[ nearest + 1 ].second ); }
-            fits.emplace_back( tube, candidates );
+        else {
+            report( "stands on mast \"" + data.pole_type + "\", but no gantry has that mast there; the mounts go under the lower beam level" );
         }
+        pole = &onmast;
     }
-    catenary::cantilever_result result;
+    return true;
+}
+
+// rury do wypróbowania w miejsce rury Tube przy innym zestawie izolatorów: najbliższa długości pierwotnej minus przyrost
+// izolatora (pierwsza) i po jednej z każdej strony; pusta lista, gdy tej rury się nie dobiera
+std::vector<std::string>
+tubeCandidates( char const *tube, catenary::cantilever_scheme const &scheme, catenary::cantilever_catalog const &Catalog,
+    catenary::suspension const &data, catenary::cantilever_input const &input ) {
+    auto const role { scheme.roles.find( tube ) };
+    auto const insulator { scheme.roles.find( std::string( tube ) + "_insulator" ) };
+    auto const replaced { input.overrides.find( std::string( tube ) + "_insulator" ) };
+    if( role == scheme.roles.end() || insulator == scheme.roles.end() || replaced == input.overrides.end() ) { return {}; }
+    if( std::ranges::any_of( data.overrides, [ tube ]( std::pair<std::string, std::string> const &O ) { return O.first == tube; } ) ) { return {}; }
+    auto const *original { Catalog.part( role->second ) };
+    auto const *oldins { Catalog.part( insulator->second ) };
+    auto const *newins { Catalog.part( replaced->second ) };
+    auto const dash { role->second.find( '-' ) };
+    if( original == nullptr || oldins == nullptr || newins == nullptr || dash == std::string::npos ) { return {}; }
+    auto const family { role->second.substr( 0, dash + 1 ) };
+    auto const target { original->length - ( newins->length - oldins->length ) };
+    std::vector<std::pair<double, std::string>> sorted;
+    for( auto const &[ name, part ] : Catalog.parts() ) {
+        if( name.compare( 0, family.size(), family ) == 0 && part.kind == original->kind ) { sorted.emplace_back( part.length, name ); }
+    }
+    std::ranges::sort( sorted );
+    if( sorted.empty() ) { return {}; }
+    std::size_t nearest { 0 };
+    for( std::size_t index = 1; index < sorted.size(); ++index ) {
+        if( std::abs( sorted[ index ].first - target ) < std::abs( sorted[ nearest ].first - target ) ) { nearest = index; }
+    }
+    std::vector<std::string> candidates { sorted[ nearest ].second };   // pierwszy = najbliższy
+    if( nearest > 0 ) { candidates.push_back( sorted[ nearest - 1 ].second ); }
+    if( nearest + 1 < sorted.size() ) { candidates.push_back( sorted[ nearest + 1 ].second ); }
+    return candidates;
+}
+
+// inny zestaw izolatorów (25 kV) bez kart katalogowych (Jan 2026-10-17: „lepić na oko”): rury ukośnika, odciągu i wysięgu
+// z izolatorem dobierane z tej samej rodziny części - długość bliska pierwotnej minus przyrost izolatora i po jednym
+// kroku w obie strony; wygrywa złożenie z najmniejszą liczbą uwag solvera, przy równej - najbliższe tej długości.
+// Rury podane w scenerii przez override nie są ruszane. Gdy mimo to zostają uwagi (zwykle uchwyt wysięgu 4050 wchodzi na
+// dłuższy izolator ukośnika - Jan 2026-10-17, 1232), dolny zaczep ukośnika schodzi co 0,1 m (najwyżej 0,5 m), aż uwag
+// nie będzie; zostaje najmniejsze obniżenie z najmniejszą liczbą uwag.
+InsulatorFits
+insulatorFits( catenary::cantilever_scheme const &scheme, catenary::cantilever_catalog const &Catalog, catenary::suspension const &data,
+    catenary::cantilever_input const &input ) {
+    InsulatorFits fits;
+    if( data.insulators.empty() ) { return fits; }
+    for( auto const *tube : { "strut", "stay", "steady" } ) {
+        auto candidates { tubeCandidates( tube, scheme, Catalog, data, input ) };
+        if( candidates.empty() ) { continue; }
+        fits.emplace_back( tube, candidates );
+    }
+    return fits;
+}
+
+// następna kombinacja (kolejność: najbliższe długości najpierw, więc przy równej liczbie uwag zostaje pierwsza);
+// false, gdy były już wszystkie
+bool
+nextChoice( std::vector<std::size_t> &choice, InsulatorFits const &fits ) {
+    std::size_t index { 0 };
+    while( index < fits.size() ) {
+        ++choice[ index ];
+        if( choice[ index ] != fits[ index ].second.size() ) { break; }
+        choice[ index ] = 0;
+        ++index;
+    }
+    return index != fits.size();
+}
+
+// składa wysięgnik z doborem rur do innego zestawu izolatorów (patrz insulatorFits()); zwraca, czy się złożył
+bool
+solveWithFits( auto const &solve, catenary::cantilever_input const &input, InsulatorFits const &fits, catenary::cantilever_result &result ) {
     auto solved { false };
-    if( data.insulators.empty() ) {
-        solved = solve( input.overrides, 0.0, result );
-    }
-    else {
-        auto best { std::numeric_limits<std::size_t>::max() };
-        std::size_t baseline { 0 };     // uwagi niezależne od doboru (np. mocowanie odciągu ścięte do mount_max)
-        { catenary::cantilever_result plain; solve( input.overrides, 0.0, plain );
-          for( auto const &warning : plain.warnings ) { if( warning.find( "highest mount position" ) != std::string::npos ) { ++baseline; } } }
-        for( int step = 0; step <= 5 && best > baseline; ++step ) {
-            auto const drop { 0.1 * step };
-            std::vector<std::size_t> choice( fits.size(), 0 );
-            while( true ) {
-                auto overrides { input.overrides };
-                for( std::size_t index = 0; index < fits.size(); ++index ) { overrides[ fits[ index ].first ] = fits[ index ].second[ choice[ index ] ]; }
-                if( catenary::cantilever_result attempt; solve( overrides, drop, attempt ) && attempt.warnings.size() < best ) {
-                    best = attempt.warnings.size();
-                    result = attempt;
-                    result.values[ "strut_mount.drop" ] = drop;
-                    solved = true;
-                }
-                // następna kombinacja (kolejność: najbliższe długości najpierw, więc przy równej liczbie uwag zostaje pierwsza)
-                std::size_t index { 0 };
-                while( index < fits.size() ) {
-                    ++choice[ index ];
-                    if( choice[ index ] != fits[ index ].second.size() ) { break; }
-                    choice[ index ] = 0;
-                    ++index;
-                }
-                if( index == fits.size() ) { break; }
+    auto best { std::numeric_limits<std::size_t>::max() };
+    std::size_t baseline { 0 };     // uwagi niezależne od doboru (np. mocowanie odciągu ścięte do mount_max)
+    { catenary::cantilever_result plain; solve( input.overrides, 0.0, plain );
+      for( auto const &warning : plain.warnings ) { if( warning.find( "highest mount position" ) != std::string::npos ) { ++baseline; } } }
+    for( int step = 0; step <= 5; ++step ) {
+        if( best <= baseline ) { break; }
+        auto const drop { 0.1 * step };
+        std::vector<std::size_t> choice( fits.size(), 0 );
+        while( true ) {
+            auto overrides { input.overrides };
+            for( std::size_t index = 0; index < fits.size(); ++index ) { overrides[ fits[ index ].first ] = fits[ index ].second[ choice[ index ] ]; }
+            if( catenary::cantilever_result attempt; solve( overrides, drop, attempt ) && attempt.warnings.size() < best ) {
+                best = attempt.warnings.size();
+                result = attempt;
+                result.values[ "strut_mount.drop" ] = drop;
+                solved = true;
             }
+            if( false == nextChoice( choice, fits ) ) { break; }
         }
-        if( false == solved ) { solved = solve( input.overrides, 0.0, result ); }
     }
-    if( Probe != nullptr ) { *Probe = result; return ( solved ? 1 : 0 ); }
-    // uwagi solvera to informacja o dopasowaniu części, nie błąd scenerii; błędem jest dopiero wysięgnik, którego nie da się złożyć
-    for( auto const &warning : result.warnings ) {
-        if( solved ) {
-            if( Notes.insert( warning ).second ) { WriteLog( ( "Catenary: " + warning + " (first seen in suspension \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\")" ).c_str() ); }
-        }
-        else { ErrorLog( label + "can't be assembled: " + warning ); }
-    }
-    if( false == solved ) { return 0; }
+    if( false == solved ) { solved = solve( input.overrides, 0.0, result ); }
+    return solved;
+}
 
-    // każda część to zwykły egzemplarz modelu, taki sam jak z wpisu node model
+// uwagi solvera to informacja o dopasowaniu części, nie błąd scenerii; błędem jest dopiero wysięgnik, którego nie da się złożyć
+void
+reportSolverWarnings( std::vector<std::string> const &Warnings, bool const Solved, std::string const &Name, std::string const &label ) {
+    for( auto const &warning : Warnings ) {
+        if( false == Solved ) {
+            ErrorLog( label + "can't be assembled: " + warning );
+            continue;
+        }
+        if( Notes.insert( warning ).second ) { WriteLog( ( "Catenary: " + warning + " (first seen in suspension \"" + ( Name.empty() ? std::string( "none" ) : Name ) + "\")" ).c_str() ); }
+    }
+}
+
+// każda część złożonego wysięgnika to zwykły egzemplarz modelu, taki sam jak z wpisu node model; zwraca liczbę wstawionych
+std::size_t
+placeParts( scene_suspension &Suspension, catenary::cantilever_catalog const &Catalog, catenary::cantilever_result const &result, double const heading, glm::dvec3 const &Wire ) {
+    auto const &data { Suspension.data };
     std::size_t count { 0 };
     auto const skin { Suspension.skin.empty() ? std::string( "none" ) : Suspension.skin };
     Suspension.has_saddle = false;
@@ -452,6 +456,86 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         }
     }
     return count;
+}
+
+// składa wysięgnik podwieszenia z części katalogowych i wstawia części do scenerii jako egzemplarze modeli.
+// zwraca liczbę wstawionych części; 0 gdy wysięgnika nie dało się złożyć
+// Wire: oś przewodów jezdnych przy podwieszeniu, Rope: oś liny nośnej, Attach: pion przez zaczepy izolatorów,
+// a przy wpisie ze słupem oś słupa na wysokości główki szyny. Umbrella: ustawienia strony parasola (tylko przy słupie);
+// Probe: tylko złożenie bez wstawiania części, wynik solvera trafia tam (zwraca 1, gdy się złożył)
+std::size_t
+assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Catalog, glm::dvec3 const &Wire, glm::dvec3 const *Rope, glm::dvec3 const &Attach,
+    catenary::cantilever_umbrella const *Umbrella = nullptr, catenary::cantilever_result *Probe = nullptr ) {
+
+    auto const &data { Suspension.data };
+    auto const label { "Bad scenario: suspension \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
+    // przy próbnym złożeniu (edytor) przyczyna trafia do wyniku zamiast do logu
+    auto const report = [ & ]( std::string const &Reason ) {
+        if( Probe != nullptr ) { Probe->warnings.push_back( Reason ); }
+        else { ErrorLog( label + Reason ); }
+    };
+    auto const *scheme { Catalog.scheme( data.card, data.execution ) };
+    if( scheme == nullptr ) {
+        report( std::format( "uses scheme {} {} which isn't in the cantilever catalogue", data.card, data.execution ) );
+        return 0;
+    }
+    // kierunek poziomy od przewodów do konstrukcji wyznacza płaszczyznę wysięgnika
+    auto const towardx { Attach.x - Wire.x };
+    auto const towardz { Attach.z - Wire.z };
+    auto const reach { std::sqrt( towardx * towardx + towardz * towardz ) };
+    if( reach < 0.5 ) {
+        report( "has its attachment point less than 0.5 m from the contact wires" );
+        return 0;
+    }
+    auto const heading { std::atan2( towardx, towardz ) };
+    // lina nośna w układzie wysięgnika; bez podanego punktu jest nad przewodami na wysokości konstrukcyjnej schematu
+    catenary::cantilever_input input;
+    if( Rope != nullptr ) {
+        input.messenger.y = ( ( Rope->x - Wire.x ) * towardx + ( Rope->z - Wire.z ) * towardz ) / reach;
+        input.messenger.z = Rope->y - Wire.y;
+    }
+    else {
+        input.messenger.z = scheme->height;
+    }
+    // zaczepy izolatorów na wysokościach ze schematu; zaczep odciągu idzie za liną nośną, gdy ta wisi inaczej niż w schemacie,
+    // a zaczep ukośnika razem z nim tam, gdzie schemat trzyma je w stałym odstępie (karty z trzema zaczepami)
+    auto const raise { input.messenger.z - scheme->height };
+    input.stay_mount = { reach, scheme->mount_stay + raise };
+    input.strut_mount = { reach, scheme->mount_strut + ( scheme->steady_mounted ? raise : 0.0 ) };
+    input.steady_mount = { reach, scheme->mount_steady };
+    applyOverrides( *scheme, Catalog, data, label, Probe != nullptr, input );
+
+    catenary::cantilever_pole const *pole { nullptr };
+    catenary::cantilever_pole onmast;
+    if( false == pickPole( Catalog, data, onmast, pole, report ) ) { return 0; }
+    // Drop: obniżenie dolnego zaczepu ukośnika (dobór przy innym zestawie izolatorów, niżej)
+    auto const solve = [ & ]( std::map<std::string, std::string, std::less<>> const &Overrides, double const Drop, catenary::cantilever_result &Result ) {
+        if( pole != nullptr ) {
+            // słup z katalogu: zaczepy, mocowania i słup liczy solver; Attach to oś słupa na wysokości główki szyny
+            auto lowered { *scheme };
+            lowered.mount_strut -= Drop;
+            return catenary::solve_cantilever_on_pole( Catalog, lowered, *pole, reach, Attach.y - Wire.y, input.messenger, Overrides,
+                ( Umbrella != nullptr ? *Umbrella : catenary::cantilever_umbrella() ), Result );
+        }
+        auto attempt { input };
+        attempt.overrides = Overrides;
+        attempt.strut_mount.z -= Drop;
+        return catenary::solve_cantilever( Catalog, *scheme, attempt, Result );
+    };
+    auto const fits { insulatorFits( *scheme, Catalog, data, input ) };
+    catenary::cantilever_result result;
+    auto solved { false };
+    if( data.insulators.empty() ) {
+        solved = solve( input.overrides, 0.0, result );
+    }
+    else {
+        solved = solveWithFits( solve, input, fits, result );
+    }
+    if( Probe != nullptr ) { *Probe = result; return ( solved ? 1 : 0 ); }
+    reportSolverWarnings( result.warnings, solved, data.name, label );
+    if( false == solved ) { return 0; }
+
+    return placeParts( Suspension, Catalog, result, heading, Wire );
 }
 
 
@@ -491,15 +575,21 @@ assemble_alone( std::size_t const Index, catenary::cantilever_catalog const &Cat
     return assemble( suspension, Catalog, wire, ropepoint, attach, ( suspension.data.shared_pole ? &own : nullptr ) );
 }
 
-// parasol: oba wysięgniki składane najpierw osobno, żeby poznać wysokości mocowań, potem razem na wspólnym słupie
-void
-assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, std::size_t &Assembled, std::size_t &Parts, bool const Report = true ) {
-    auto const alone = [ & ]( std::size_t const Index ) {
-        auto const count { assemble_alone( Index, Catalog ) };
-        if( count > 0 ) { ++Assembled; Parts += count; }
-    };
+// dwa wysięgniki parasola: punkty, próbne złożenia i ustawienia stron
+struct UmbrellaSides {
+    std::array<glm::dvec3, 2> wires;
+    std::array<glm::dvec3, 2> ropes;
+    std::array<glm::dvec3, 2> poles;
+    std::array<glm::dvec3, 2> attach;
+    std::array<bool, 2> held { false, false };    // punkt liny podany (wprost albo z wysięgnika, który ją tu trzyma)
+    std::array<catenary::cantilever_result, 2> probes;
+    std::array<catenary::cantilever_umbrella, 2> sides;
+};
+
+// czy parasol ma dokładnie dwa podwieszenia na tym samym słupie z katalogu; inaczej (z komunikatem przy wczytaniu) false
+bool
+umbrellaPaired( std::string const &Name, std::vector<std::size_t> const &List, catenary::cantilever_pole const *pole, bool const Report ) {
     auto const &first { Suspensions[ List.front() ].data };
-    auto const *pole { Catalog.pole( first.pole_type ) };
     auto paired { List.size() == 2 && pole != nullptr };
     if( List.size() != 2 ) {
         // w edytorze (kolejne zmiany obu wpisów pary) to stan chwilowy: komunikat tylko przy wczytaniu
@@ -516,19 +606,19 @@ assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List
             paired = false;
         }
     }
-    if( false == paired ) { for( auto const index : List ) { alone( index ); } return; }
-    // wysięgniki rozstawione: oba wpisy z punktem na konsoli; jeden bez niego - błąd, składane osobno
-    auto const spread { first.has_spread && Suspensions[ List.back() ].data.has_spread };
-    if( spread != ( first.has_spread || Suspensions[ List.back() ].data.has_spread ) ) {
-        // w edytorze (kolejne zmiany obu wpisów pary) to stan chwilowy: komunikat tylko przy wczytaniu
-        if( Report ) { ErrorLog( "Bad scenario: umbrella \"" + Name + R"(" has "spread" in one suspension only; they're assembled separately)" ); }
-        for( auto const index : List ) { alone( index ); }
-        return;
-    }
-    glm::dvec3 wires[ 2 ], ropes[ 2 ], poles[ 2 ], attach[ 2 ];
-    bool held[ 2 ] { false, false };    // punkt liny podany (wprost albo z wysięgnika, który ją tu trzyma)
-    catenary::cantilever_result probes[ 2 ];
-    catenary::cantilever_umbrella sides[ 2 ];
+    return paired;
+}
+
+// próbne złożenie obu wysięgników parasola osobno (wysokości mocowań); false, gdy któryś się nie złożył
+bool
+probeUmbrella( std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, bool const spread, UmbrellaSides &Sides ) {
+    auto &wires { Sides.wires };
+    auto &ropes { Sides.ropes };
+    auto &poles { Sides.poles };
+    auto &attach { Sides.attach };
+    auto &held { Sides.held };
+    auto &probes { Sides.probes };
+    auto &sides { Sides.sides };
     auto probed { true };
     for( int side = 0; side < 2; ++side ) {
         auto &suspension { Suspensions[ List[ side ] ] };
@@ -549,17 +639,54 @@ assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List
         probe.pole = false;
         probed = probed && assemble( suspension, Catalog, wires[ side ], ( held[ side ] ? &ropes[ side ] : nullptr ), attach[ side ], ( spread ? &probe : nullptr ), &probes[ side ] ) > 0;
     }
+    return probed;
+}
+
+// oba wysięgniki parasola złożone razem na wspólnym słupie, z ustawieniami stron
+void
+assembleUmbrellaSides( std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, UmbrellaSides &Sides, std::size_t &Assembled, std::size_t &Parts ) {
+    auto const &wires { Sides.wires };
+    auto const &ropes { Sides.ropes };
+    auto const &attach { Sides.attach };
+    auto const &held { Sides.held };
+    auto &sides { Sides.sides };
+    for( int side = 0; side < 2; ++side ) {
+        auto &suspension { Suspensions[ List[ side ] ] };
+        auto const count { assemble( suspension, Catalog, wires[ side ], ( held[ side ] ? &ropes[ side ] : nullptr ), attach[ side ], &sides[ side ] ) };
+        if( count > 0 ) { ++Assembled; Parts += count; }
+    }
+}
+
+// parasol: oba wysięgniki składane najpierw osobno, żeby poznać wysokości mocowań, potem razem na wspólnym słupie
+void
+assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, std::size_t &Assembled, std::size_t &Parts, bool const Report = true ) {
+    auto const alone = [ & ]( std::size_t const Index ) {
+        auto const count { assemble_alone( Index, Catalog ) };
+        if( count > 0 ) { ++Assembled; Parts += count; }
+    };
+    auto const &first { Suspensions[ List.front() ].data };
+    auto const *pole { Catalog.pole( first.pole_type ) };
+    auto const paired { umbrellaPaired( Name, List, pole, Report ) };
+    if( false == paired ) { for( auto const index : List ) { alone( index ); } return; }
+    // wysięgniki rozstawione: oba wpisy z punktem na konsoli; jeden bez niego - błąd, składane osobno
+    auto const spread { first.has_spread && Suspensions[ List.back() ].data.has_spread };
+    if( spread != ( first.has_spread || Suspensions[ List.back() ].data.has_spread ) ) {
+        // w edytorze (kolejne zmiany obu wpisów pary) to stan chwilowy: komunikat tylko przy wczytaniu
+        if( Report ) { ErrorLog( "Bad scenario: umbrella \"" + Name + R"(" has "spread" in one suspension only; they're assembled separately)" ); }
+        for( auto const index : List ) { alone( index ); }
+        return;
+    }
+    UmbrellaSides state;
+    auto const &probes { state.probes };
+    auto &sides { state.sides };
+    auto const probed { probeUmbrella( List, Catalog, spread, state ) };
     if( false == probed ) { for( auto const index : List ) { alone( index ); } return; }
     if( spread ) { catenary::spread_mounts( *pole, probes[ 0 ], probes[ 1 ], sides[ 0 ], sides[ 1 ] ); }
     else { catenary::umbrella_mounts( Catalog, *pole, probes[ 0 ], probes[ 1 ], sides[ 0 ], sides[ 1 ] ); }
     sides[ 0 ].pole = false == first.shared_pole && false == Suspensions[ List.back() ].data.shared_pole;
     sides[ 1 ].pole = false;
     sides[ 1 ].console_parts = false;
-    for( int side = 0; side < 2; ++side ) {
-        auto &suspension { Suspensions[ List[ side ] ] };
-        auto const count { assemble( suspension, Catalog, wires[ side ], ( held[ side ] ? &ropes[ side ] : nullptr ), attach[ side ], &sides[ side ] ) };
-        if( count > 0 ) { ++Assembled; Parts += count; }
-    }
+    assembleUmbrellaSides( List, Catalog, state, Assembled, Parts );
 }
 
 // usuwa ze scenerii części wysięgnika podwieszenia
@@ -582,66 +709,47 @@ gantry_beam_ends( catenary::gantry const &Data, catenary::gantry_mast const &Fir
     auto const inward { plan * ( 1.0 / length ) };
     auto const from { a + inward * First.offset + glm::dvec3 { 0.0, Data.high ? First.mount_high : First.mount_low, 0.0 } };
     // pojedynczy element (bez drugiego słupa): poziomo od ściany słupa na swoją długość
-    auto const to { Second != nullptr ? b - inward * Second->offset + glm::dvec3 { 0.0, Data.high ? Second->mount_high : Second->mount_low, 0.0 } : from + inward * Span };
+    glm::dvec3 to;
+    if( Second != nullptr ) { to = b - inward * Second->offset + glm::dvec3 { 0.0, Data.high ? Second->mount_high : Second->mount_low, 0.0 }; }
+    else { to = from + inward * Span; }
     From[ 0 ] = from.x; From[ 1 ] = from.y; From[ 2 ] = from.z;
     To[ 0 ] = to.x; To[ 1 ] = to.y; To[ 2 ] = to.z;
 }
 
 namespace {
 
-// wstawia słupy i dźwigar bramki (albo usuwa, gdy bramka usunięta). zwraca liczbę wstawionych modeli
-std::size_t
-assemble_gantry( scene_gantry &Gantry ) {
-    for( auto *part : Gantry.parts ) { catenary_part_delete( part ); }
-    Gantry.parts.clear();
-    if( Gantry.removed ) { return 0; }
-    auto const *catalog { cantilevers() };
-    if( catalog == nullptr ) { return 0; }
-    auto const &data { Gantry.data };
-    auto const label { "Bad scenario: gantry \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
-    auto const *first { catalog->mast( data.masts[ 0 ] ) };
-    auto const single { data.masts[ 1 ].empty() };
-    auto const *second { single ? nullptr : catalog->mast( data.masts[ 1 ] ) };
-    auto const *beam { catalog->beam( data.beam ) };
+// słupy i dźwigar bramki są w katalogu i pasują do siebie; false (z komunikatem), gdy bramki nie da się postawić
+bool
+gantrySupportsMatch( std::string const &label, catenary::gantry_mast const *first, catenary::gantry_mast const *second, catenary::gantry_beam const *beam, bool const single ) {
     if( first == nullptr || ( second == nullptr && false == single ) || beam == nullptr ) {
         ErrorLog( label + "uses a mast or a beam which isn't in the supports catalogue (traction_supports.txt)" );
-        return 0;
+        return false;
     }
     if( single != beam->single ) {
         ErrorLog( label + ( single ? "has one mast, but beam \"" + beam->name + "\" isn't a single element" : "has two masts, but beam \"" + beam->name + "\" is a single element" ) );
-        return 0;
+        return false;
     }
     if( single && false == first->through ) {
         ErrorLog( label + "has a single beam element on mast \"" + first->name + "\", which is an end mast; it goes on a through mast" );
     }
-    glm::dvec3 const a { data.points[ 0 ][ 0 ], data.points[ 0 ][ 1 ], data.points[ 0 ][ 2 ] };
-    glm::dvec3 const b { data.points[ 1 ][ 0 ], data.points[ 1 ][ 1 ], data.points[ 1 ][ 2 ] };
-    auto const dx { b.x - a.x };
-    auto const dz { b.z - a.z };
-    auto const distance { std::sqrt( dx * dx + dz * dz ) };
-    if( distance < ( single ? 0.1 : 1.0 ) ) { ErrorLog( label + ( single ? "has no direction of its single beam element" : "has its masts less than 1 m apart" ) ); return 0; }
+    return true;
+}
+
+// odległość słupów bramki: false (z komunikatem), gdy stoją za blisko; inna niż dla tego dźwigara idzie tylko do logu
+bool
+gantrySpacingOk( std::string const &label, catenary::gantry const &data, catenary::gantry_mast const *first, catenary::gantry_mast const *second, catenary::gantry_beam const *beam, bool const single, double const distance ) {
+    if( distance < ( single ? 0.1 : 1.0 ) ) { ErrorLog( label + ( single ? "has no direction of its single beam element" : "has its masts less than 1 m apart" ) ); return false; }
     // między ścianami słupów jest o 0,20 m mniej niż numer dźwigara (E101: 9,9 m - użytkownik), osie słupów o offset każdego dalej
     if( false == single && std::abs( distance - catenary::gantry_spacing( *beam, *first, *second ) ) > 0.05 ) {
         WriteLog( ( "Catenary: gantry \"" + data.name + "\" has its masts " + text_number( distance, 3 ) + " m apart, beam \"" + beam->name + "\" with these masts needs "
             + text_number( catenary::gantry_spacing( *beam, *first, *second ), 3 ) + " m" ).c_str() );
     }
-    // układ jak wysięgnika: Y wzdłuż dźwigara (od pierwszego słupa do drugiego), X wzdłuż toru, Z w górę
-    auto const heading { std::atan2( dx, dz ) };
-    std::vector<catenary::cantilever_placement> placements;
-    auto const add = [ & ]( std::string const &Model, double const X, double const Y, double const Z ) {
-        catenary::cantilever_placement placement;
-        placement.model = Model;
-        placement.position[ 0 ] = X;
-        placement.position[ 1 ] = Y;
-        placement.position[ 2 ] = Z;
-        // słup: X modelu (szerokość) wzdłuż dźwigara, jak dźwigar
-        double const turned[ 9 ] { 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 };
-        std::copy( std::begin( turned ), std::end( turned ), placement.rotation );
-        placements.push_back( placement );
-    };
-    // bramka wieloprzęsłowa: wspólny słup stawia tylko jedno przęsło; dźwigary z obu stron może mieć tylko słup przelotowy
-    auto const index { static_cast<std::size_t>( &Gantry - Gantries.data() ) };
-    auto const shared = [ & ]( int const K ) { return index < Gantries.size() && mast_shared_earlier( index, K ); };
+    return true;
+}
+
+// bramka wieloprzęsłowa: dźwigary z obu stron może mieć tylko słup przelotowy
+void
+reportEndMasts( std::string const &label, catenary::gantry const &data, std::size_t const index, catenary::gantry_mast const *first, catenary::gantry_mast const *second ) {
     for( int k = 0; k < 2; ++k ) {
         auto const *type { k == 0 ? first : second };
         if( type == nullptr ) { continue; }
@@ -649,30 +757,13 @@ assemble_gantry( scene_gantry &Gantry ) {
             ErrorLog( label + "has beams on both sides of mast \"" + type->name + "\", which is an end mast; a through mast is needed there" );
         }
     }
-    if( false == shared( 0 ) ) { add( first->model, 0.0, 0.0, 0.0 ); }
-    if( second != nullptr && false == shared( 1 ) ) { add( second->model, 0.0, distance, b.y - a.y ); }
-    // dźwigar: każdy koniec na mocowaniu swojego słupa (przesunięcie wzdłuż toru i prześwit), więc przy słupach różnej
-    // szerokości albo prześwitu leży lekko skośnie
-    double from[ 3 ], to[ 3 ];
-    gantry_beam_ends( data, *first, second, beam->span, from, to );
-    glm::dvec3 const ends[ 2 ] { { from[ 0 ], from[ 1 ], from[ 2 ] }, { to[ 0 ], to[ 1 ], to[ 2 ] } };
-    auto const beamx { ends[ 1 ].x - ends[ 0 ].x };
-    auto const beamz { ends[ 1 ].z - ends[ 0 ].z };
-    auto const beamheading { std::atan2( beamx, beamz ) };
-    auto const pitch { std::atan2( ends[ 1 ].y - ends[ 0 ].y, std::sqrt( beamx * beamx + beamz * beamz ) ) };
-    catenary::cantilever_placement beamplacement;
-    beamplacement.model = beam->model;
-    {
-        auto const c { std::cos( pitch ) };
-        auto const s { std::sin( pitch ) };
-        double const turned[ 9 ] { 0.0, -1.0, 0.0, c, 0.0, -s, s, 0.0, c };
-        std::copy( std::begin( turned ), std::end( turned ), beamplacement.rotation );
-    }
-    auto const skin { data.skin.empty() ? std::string( "none" ) : data.skin };
+}
+
+// modele słupów i dźwigara (ostatni na liście) do scenerii; zwraca liczbę wstawionych
+std::size_t
+placeGantryParts( scene_gantry &Gantry, std::vector<std::pair<catenary::cantilever_placement, double>> const &all, std::string const &skin, std::array<glm::dvec3, 2> const &ends, glm::dvec3 const &a ) {
+    auto const &data { Gantry.data };
     std::size_t count { 0 };
-    std::vector<std::pair<catenary::cantilever_placement, double>> all;
-    for( auto const &placement : placements ) { all.emplace_back( placement, heading ); }
-    all.emplace_back( beamplacement, beamheading );
     for( auto const &item : all ) {
         auto const &placement { item.first };
         auto const part { catenary::cantilever_to_scene( placement, item.second ) };
@@ -690,10 +781,76 @@ assemble_gantry( scene_gantry &Gantry ) {
     return count;
 }
 
-std::size_t suspension_named( std::string const &File, std::string const &Name );
+// wstawia słupy i dźwigar bramki (albo usuwa, gdy bramka usunięta). zwraca liczbę wstawionych modeli
+std::size_t
+assemble_gantry( scene_gantry &Gantry ) {
+    for( auto *part : Gantry.parts ) { catenary_part_delete( part ); }
+    Gantry.parts.clear();
+    if( Gantry.removed ) { return 0; }
+    auto const *catalog { cantilevers() };
+    if( catalog == nullptr ) { return 0; }
+    auto const &data { Gantry.data };
+    auto const label { "Bad scenario: gantry \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
+    auto const *first { catalog->mast( data.masts[ 0 ] ) };
+    auto const single { data.masts[ 1 ].empty() };
+    auto const *second { single ? nullptr : catalog->mast( data.masts[ 1 ] ) };
+    auto const *beam { catalog->beam( data.beam ) };
+    if( false == gantrySupportsMatch( label, first, second, beam, single ) ) { return 0; }
+    glm::dvec3 const a { data.points[ 0 ][ 0 ], data.points[ 0 ][ 1 ], data.points[ 0 ][ 2 ] };
+    glm::dvec3 const b { data.points[ 1 ][ 0 ], data.points[ 1 ][ 1 ], data.points[ 1 ][ 2 ] };
+    auto const dx { b.x - a.x };
+    auto const dz { b.z - a.z };
+    auto const distance { std::sqrt( dx * dx + dz * dz ) };
+    if( false == gantrySpacingOk( label, data, first, second, beam, single, distance ) ) { return 0; }
+    // układ jak wysięgnika: Y wzdłuż dźwigara (od pierwszego słupa do drugiego), X wzdłuż toru, Z w górę
+    auto const heading { std::atan2( dx, dz ) };
+    std::vector<catenary::cantilever_placement> placements;
+    auto const add = [ & ]( std::string_view const Model, double const X, double const Y, double const Z ) {
+        catenary::cantilever_placement placement;
+        placement.model = Model;
+        placement.position[ 0 ] = X;
+        placement.position[ 1 ] = Y;
+        placement.position[ 2 ] = Z;
+        // słup: X modelu (szerokość) wzdłuż dźwigara, jak dźwigar
+        std::array<double, 9> const turned { 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 };
+        std::ranges::copy( turned, placement.rotation.begin() );
+        placements.push_back( placement );
+    };
+    // bramka wieloprzęsłowa: wspólny słup stawia tylko jedno przęsło; dźwigary z obu stron może mieć tylko słup przelotowy
+    auto const index { static_cast<std::size_t>( &Gantry - Gantries.data() ) };
+    auto const shared = [ & ]( int const K ) { return index < Gantries.size() && mast_shared_earlier( index, K ); };
+    reportEndMasts( label, data, index, first, second );
+    if( false == shared( 0 ) ) { add( first->model, 0.0, 0.0, 0.0 ); }
+    if( second != nullptr && false == shared( 1 ) ) { add( second->model, 0.0, distance, b.y - a.y ); }
+    // dźwigar: każdy koniec na mocowaniu swojego słupa (przesunięcie wzdłuż toru i prześwit), więc przy słupach różnej
+    // szerokości albo prześwitu leży lekko skośnie
+    std::array<double, 3> from;
+    std::array<double, 3> to;
+    gantry_beam_ends( data, *first, second, beam->span, from.data(), to.data() );
+    std::array<glm::dvec3, 2> const ends { glm::dvec3 { from[ 0 ], from[ 1 ], from[ 2 ] }, glm::dvec3 { to[ 0 ], to[ 1 ], to[ 2 ] } };
+    auto const beamx { ends[ 1 ].x - ends[ 0 ].x };
+    auto const beamz { ends[ 1 ].z - ends[ 0 ].z };
+    auto const beamheading { std::atan2( beamx, beamz ) };
+    auto const pitch { std::atan2( ends[ 1 ].y - ends[ 0 ].y, std::sqrt( beamx * beamx + beamz * beamz ) ) };
+    catenary::cantilever_placement beamplacement;
+    beamplacement.model = beam->model;
+    {
+        auto const c { std::cos( pitch ) };
+        auto const s { std::sin( pitch ) };
+        std::array<double, 9> const turned { 0.0, -1.0, 0.0, c, 0.0, -s, s, 0.0, c };
+        std::ranges::copy( turned, beamplacement.rotation.begin() );
+    }
+    auto const skin { data.skin.empty() ? std::string( "none" ) : data.skin };
+    std::vector<std::pair<catenary::cantilever_placement, double>> all;
+    for( auto const &placement : placements ) { all.emplace_back( placement, heading ); }
+    all.emplace_back( beamplacement, beamheading );
+    return placeGantryParts( Gantry, all, skin, ends, a );
+}
+
+std::size_t suspension_named( std::string_view const File, std::string_view const Name );
 // czy łańcuch kończy się na tym kotwieniu (lina z całością albo same przewody: anchor_*_contact); Start - na początku łańcucha
 inline bool
-anchors_chain( catenary::chain const &Chain, std::string const &Name, bool *Start = nullptr ) {
+anchors_chain( catenary::chain const &Chain, std::string_view const Name, bool *Start = nullptr ) {
     if( Name.empty() ) { return false; }
     auto const start { Chain.anchor_start == Name || Chain.anchor_start_contact == Name };
     if( Start != nullptr ) { *Start = start; }
@@ -713,7 +870,7 @@ tensioners() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        auto const filename { Datadirectory + "traction_tensioners.txt" };
+        auto const filename { dataDirectory() + "traction_tensioners.txt" };
         good = catalog.load( filename, errors );
         if( false == good ) { ErrorLog( "Catenary: file \"" + filename + "\" is missing, anchors won't be assembled" ); }
         for( auto const &error : errors ) { ErrorLog( error ); }
@@ -739,8 +896,8 @@ assemble_anchor( scene_anchor &Anchor ) {
     if( device == nullptr ) { ErrorLog( label + "uses device \"" + data.device + "\" which isn't in traction_tensioners.txt" ); return 0; }
     // na istniejącym słupie: typ i punkt z podwieszenia, które go stawia
     auto poletype { data.pole_type };
-    double polepoint[ 3 ] { data.pole[ 0 ], data.pole[ 1 ], data.pole[ 2 ] };
-    double cantilever[ 2 ] { 0.0, 0.0 };   // na istniejącym słupie: kierunek jego wysięgnika w planie
+    std::array<double, 3> polepoint { data.pole[ 0 ], data.pole[ 1 ], data.pole[ 2 ] };
+    std::array<double, 2> cantilever { 0.0, 0.0 };   // na istniejącym słupie: kierunek jego wysięgnika w planie
     if( false == data.on.empty() ) {
         auto const index { suspension_named( Anchor.file, data.on ) };
         if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_pole ) {
@@ -748,7 +905,7 @@ assemble_anchor( scene_anchor &Anchor ) {
             return 0;
         }
         poletype = Suspensions[ index ].data.pole_type;
-        std::copy( std::begin( Suspensions[ index ].data.pole ), std::end( Suspensions[ index ].data.pole ), polepoint );
+        std::ranges::copy( Suspensions[ index ].data.pole, polepoint.begin() );
         // płaszczyzna wysięgnika tego słupa (od słupa do drutu): oś słupa wzdłuż toru jest do niej prostopadła
         if( Suspensions[ index ].data.has_at ) {
             cantilever[ 0 ] = Suspensions[ index ].data.at[ 0 ] - polepoint[ 0 ];
@@ -790,7 +947,7 @@ assemble_anchor( scene_anchor &Anchor ) {
                 else if( kind != nullptr ) { device = kind; }
                 // nikt nie ma danych dla tej sieci (brak wpisu "network ... as"): pierwsze dane urządzenia, żeby kotwienie stało
                 if( device->type( input.type ) == nullptr && false == device->types.empty() ) {
-                    WriteLog( ( label + "network type \"" + network + "\" has no data in the anchor devices; device " + device->name + " uses the data of network type " + std::to_string( device->types.front().code ) ).c_str() );
+                    WriteLog( std::format( "{}network type \"{}\" has no data in the anchor devices; device {} uses the data of network type {}", label, network, device->name, device->types.front().code ).c_str() );
                     input.type = device->types.front().code;
                 }
             }
@@ -822,14 +979,14 @@ assemble_anchor( scene_anchor &Anchor ) {
             // łańcuch z kotwieniem środkowym: odległość od niego liczona wzdłuż łańcucha (podwieszenia aż do słupa kotwienia)
             if( false == chain.data.middle.empty() ) {
                 auto const &names { chain.data.suspensions };
-                auto const middle { std::find( names.begin(), names.end(), chain.data.middle ) };
+                auto const middle { std::ranges::find( names, chain.data.middle ) };
                 if( middle != names.end() ) {
                     bool start { false };
                     anchors_chain( chain.data, data.name, &start );
                     auto const from { static_cast<std::ptrdiff_t>( middle - names.begin() ) };
                     auto const to { start ? std::ptrdiff_t { 0 } : static_cast<std::ptrdiff_t>( names.size() ) - 1 };
                     double along { 0.0 };
-                    double previous[ 2 ];
+                    std::array<double, 2> previous;
                     bool has { false };
                     bool good { true };
                     for( auto k { from }; good; k += ( start ? -1 : 1 ) ) {
@@ -849,14 +1006,14 @@ assemble_anchor( scene_anchor &Anchor ) {
             }
             double total { 0.0 };
             int spans { 0 };
-            double previous[ 3 ];
+            std::array<double, 3> previous;
             bool has { false };
             for( auto const &name : chain.data.suspensions ) {
                 auto const index { suspension_named( Anchor.file, name ) };
                 if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { has = false; continue; }
                 auto const *at { Suspensions[ index ].data.at };
                 if( has ) { total += std::hypot( at[ 0 ] - previous[ 0 ], at[ 2 ] - previous[ 2 ] ); ++spans; }
-                std::copy( at, at + 3, previous );
+                std::copy( at, at + 3, previous.begin() );
                 has = true;
             }
             if( spans > 0 ) { input.span = total / spans; }
@@ -899,20 +1056,20 @@ assemble_anchor( scene_anchor &Anchor ) {
     auto const heading { std::atan2( dz, -dx ) };
     auto const toscene = [ & ]( double const *Point ) {
         catenary::cantilever_placement placement;
-        std::copy( Point, Point + 3, placement.position );
+        std::copy( Point, Point + 3, placement.position.begin() );
         auto const part { catenary::cantilever_to_scene( placement, heading ) };
         return glm::dvec3 { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
     };
     // łańcuchy do drutów wycelowane w ostatnie podwieszenie przed kotwieniem (przewody podchodzą pod kątem)
     {
         // punkt sceny -> układ urządzenia: osie urządzenia w scenie z toscene, układ prostokątny
-        double const zero[ 3 ] { 0.0, 0.0, 0.0 };
-        auto const base { toscene( zero ) };
-        glm::dvec3 axes[ 3 ];
+        std::array<double, 3> const zero { 0.0, 0.0, 0.0 };
+        auto const base { toscene( zero.data() ) };
+        std::array<glm::dvec3, 3> axes;
         for( int a = 0; a < 3; ++a ) {
-            double unit[ 3 ] { 0.0, 0.0, 0.0 };
+            std::array<double, 3> unit { 0.0, 0.0, 0.0 };
             unit[ a ] = 1.0;
-            axes[ a ] = toscene( unit ) - base;
+            axes[ a ] = toscene( unit.data() ) - base;
         }
         auto const todevice = [ & ]( double const *Point, double *Out ) {
             glm::dvec3 const d { Point[ 0 ] - base.x, Point[ 1 ] - base.y, Point[ 2 ] - base.z };
@@ -929,10 +1086,10 @@ assemble_anchor( scene_anchor &Anchor ) {
             neighbour = ( start ? chain.data.suspensions.front() : chain.data.suspensions.back() );
             auto const index { suspension_named( Anchor.file, neighbour ) };
             if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { break; }
-            double rope[ 3 ];
-            rope_of( Suspensions[ index ].data, rope );
-            todevice( Suspensions[ index ].data.at, input.contact_target );
-            todevice( rope, input.messenger_target );
+            std::array<double, 3> rope;
+            rope_of( Suspensions[ index ].data, rope.data() );
+            todevice( Suspensions[ index ].data.at, input.contact_target.data() );
+            todevice( rope.data(), input.messenger_target.data() );
             input.aimed = true;
             break;
         }
@@ -957,41 +1114,41 @@ assemble_anchor( scene_anchor &Anchor ) {
             catenary::tensioner_rope_solid( second, 0.5 * device->rope_diameter, 8, device->rope_eye, device->rope_eye_length, tube, device->rope_spacer, device->rope_spacer_length );
             for( auto part : second.parts ) { part.role = "contact_device." + part.role; result.parts.push_back( part ); }
         }
-        double const zero[ 3 ] { 0.0, 0.0, 0.0 };
-        auto const base { toscene( zero ) };
-        glm::dvec3 axes[ 3 ];
+        std::array<double, 3> const zero { 0.0, 0.0, 0.0 };
+        auto const base { toscene( zero.data() ) };
+        std::array<glm::dvec3, 3> axes;
         for( int a = 0; a < 3; ++a ) {
-            double unit[ 3 ] { 0.0, 0.0, 0.0 };
+            std::array<double, 3> unit { 0.0, 0.0, 0.0 };
             unit[ a ] = 1.0;
-            axes[ a ] = toscene( unit ) - base;
+            axes[ a ] = toscene( unit.data() ) - base;
         }
         // przeliczenie na scenerię może odbijać (zamiana osi): wtedy odwrócić kolejność wierzchołków trójkątów
-        auto const &ax { axes[ 0 ] };
-        auto const &ay { axes[ 1 ] };
-        auto const &az { axes[ 2 ] };
-        auto const mirrored { ax.x * ( ay.y * az.z - ay.z * az.y ) + ax.y * ( ay.z * az.x - ay.x * az.z ) + ax.z * ( ay.x * az.y - ay.y * az.x ) < 0.0 };
+        auto const &axisX { axes[ 0 ] };
+        auto const &axisY { axes[ 1 ] };
+        auto const &axisZ { axes[ 2 ] };
+        auto const mirrored { axisX.x * ( axisY.y * axisZ.z - axisY.z * axisZ.y ) + axisX.y * ( axisY.z * axisZ.x - axisY.x * axisZ.z ) + axisX.z * ( axisY.x * axisZ.y - axisY.y * axisZ.x ) < 0.0 };
         Anchor.rope.clear();
         Anchor.rope.reserve( tube.size() );
         for( std::size_t k = 0; k < tube.size(); ++k ) {
             auto const &item { tube[ mirrored ? ( k - k % 3 ) + ( 2 - k % 3 ) : k ] };
-            auto const at { toscene( item.position ) };
+            auto const at { toscene( item.position.data() ) };
             catenary::solid_vertex vertex;
             vertex.position = catenary::vec3 { at.x, at.y, at.z };
             vertex.normal = catenary::vec3 {
-                ax.x * item.normal[ 0 ] + ay.x * item.normal[ 1 ] + az.x * item.normal[ 2 ],
-                ax.y * item.normal[ 0 ] + ay.y * item.normal[ 1 ] + az.y * item.normal[ 2 ],
-                ax.z * item.normal[ 0 ] + ay.z * item.normal[ 1 ] + az.z * item.normal[ 2 ] };
+                axisX.x * item.normal[ 0 ] + axisY.x * item.normal[ 1 ] + axisZ.x * item.normal[ 2 ],
+                axisX.y * item.normal[ 0 ] + axisY.y * item.normal[ 1 ] + axisZ.y * item.normal[ 2 ],
+                axisX.z * item.normal[ 0 ] + axisY.z * item.normal[ 1 ] + axisZ.z * item.normal[ 2 ] };
             Anchor.rope.push_back( vertex );
         }
     }
     Anchor.temperature = Global.AirTemperature;
 
     {
-        auto const messenger { toscene( result.messenger_end ) };
-        double contact[ 3 ] { 0.0, 0.0, 0.0 };
+        auto const messenger { toscene( result.messenger_end.data() ) };
+        std::array<double, 3> contact { 0.0, 0.0, 0.0 };
         for( auto const &end : result.contact_ends ) {
-            double point[ 3 ] { end[ 0 ], end[ 1 ], end[ 2 ] };
-            auto const at { toscene( point ) };
+            std::array<double, 3> point { end[ 0 ], end[ 1 ], end[ 2 ] };
+            auto const at { toscene( point.data() ) };
             contact[ 0 ] += at.x;
             contact[ 1 ] += at.y;
             contact[ 2 ] += at.z;
@@ -1004,7 +1161,7 @@ assemble_anchor( scene_anchor &Anchor ) {
         auto const second { result.messenger2_end[ 0 ] != 0.0 || result.messenger2_end[ 1 ] != 0.0 || result.messenger2_end[ 2 ] != 0.0 };
         Anchor.has_messenger2 = second && input.messengers >= 2;
         if( Anchor.has_messenger2 ) {
-            auto const at { toscene( result.messenger2_end ) };
+            auto const at { toscene( result.messenger2_end.data() ) };
             Anchor.messenger2[ 0 ] = at.x;
             Anchor.messenger2[ 1 ] = at.y;
             Anchor.messenger2[ 2 ] = at.z;
@@ -1014,13 +1171,13 @@ assemble_anchor( scene_anchor &Anchor ) {
     {
         // obrys dla edytora: czoło słupa i rolka ruchoma na wysokości rolek, kolumna ciężarów od wolnego końca liny do spodu
         auto const column { result.rope.empty() ? std::vector<double> { 0.0, 0.0, result.height } : result.rope.back() };
-        double const points[ 4 ][ 3 ] {
+        std::array<std::array<double, 3>, 4> const points { {
             { 0.0, 0.0, result.height },
             { result.b, 0.0, result.height },
             { column[ 0 ], column[ 1 ], column[ 2 ] },
-            { column[ 0 ], column[ 1 ], result.s } };
+            { column[ 0 ], column[ 1 ], result.s } } };
         for( int k = 0; k < 4; ++k ) {
-            auto const at { toscene( points[ k ] ) };
+            auto const at { toscene( points[ k ].data() ) };
             Anchor.shape[ k ][ 0 ] = at.x;
             Anchor.shape[ k ][ 1 ] = at.y;
             Anchor.shape[ k ][ 2 ] = at.z;
@@ -1058,17 +1215,17 @@ assemble_anchor( scene_anchor &Anchor ) {
             auto const angle { pole->turn * std::numbers::pi / 180.0 };
             auto const c { std::cos( angle ) };
             auto const s { std::sin( angle ) };
-            double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-            std::copy( std::begin( turned ), std::end( turned ), placement.rotation );
+            std::array<double, 9> const turned { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
+            std::ranges::copy( turned, placement.rotation.begin() );
         }
         place( pole->model, placement, poleheading, axis );
         if( false == pole->foundation.empty() ) { place( pole->foundation, placement, poleheading, axis ); }
     }
     for( auto const &item : result.parts ) {
         catenary::cantilever_placement placement;
-        std::copy( std::begin( item.position ), std::end( item.position ), placement.position );
-        std::copy( std::begin( item.rotation ), std::end( item.rotation ), placement.rotation );
-        std::copy( std::begin( item.scale ), std::end( item.scale ), placement.scale );
+        std::ranges::copy( item.position, placement.position.begin() );
+        std::ranges::copy( item.rotation, placement.rotation.begin() );
+        std::ranges::copy( item.scale, placement.scale.begin() );
         auto const *part { catalog->part( item.part ) };
         auto const model { catalog->models() + ( part != nullptr && false == part->model.empty() ? part->model : item.part ) };
         place( model, placement, heading, origin );
@@ -1078,7 +1235,7 @@ assemble_anchor( scene_anchor &Anchor ) {
 
 // kotwienie o podanej nazwie z podanego pliku; nullptr gdy nie ma
 scene_anchor *
-anchor_named( std::string const &File, std::string const &Name ) {
+anchor_named( std::string_view const File, std::string_view const Name ) {
     if( Name.empty() ) { return nullptr; }
     for( auto &anchor : Anchors ) {
         if( false == anchor.removed && anchor.file == File && anchor.data.name == Name ) { return &anchor; }
@@ -1088,7 +1245,7 @@ anchor_named( std::string const &File, std::string const &Name ) {
 
 // numer podwieszenia o podanej nazwie z podanego pliku; Suspensions.size() gdy nie ma
 std::size_t
-suspension_named( std::string const &File, std::string const &Name ) {
+suspension_named( std::string_view const File, std::string_view const Name ) {
     for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
         auto const &suspension { Suspensions[ index ] };
         if( false == suspension.removed && suspension.file == File && suspension.data.name == Name ) { return index; }
@@ -1140,13 +1297,13 @@ chain_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *
         auto const &contactname { Point == 0 && false == data.anchor_start.empty() ? data.anchor_start_contact : data.anchor_end_contact };
         auto const *contact { contactname.empty() ? anchor : anchor_named( Chain.file, contactname ) };
         if( contact == nullptr || false == contact->solved ) { return false; }
-        std::copy( std::begin( contact->contact ), std::end( contact->contact ), Wire );
-        std::copy( std::begin( anchor->messenger ), std::end( anchor->messenger ), Rope );
+        std::ranges::copy( contact->contact, Wire );
+        std::ranges::copy( anchor->messenger, Rope );
         return true;
     }
     auto const index { suspension_named( Chain.file, data.suspensions[ Point ] ) };
     if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { return false; }
-    std::copy( std::begin( Suspensions[ index ].data.at ), std::end( Suspensions[ index ].data.at ), Wire );
+    std::ranges::copy( Suspensions[ index ].data.at, Wire );
     // lina nośna z innego wysięgnika (rozstawione, sama lina): gdy go nie ma, z tego samego
     if( false == held_rope( Chain, Point, Rope ) ) { rope_of( Suspensions[ index ].data, Rope ); }
     return true;
@@ -1194,10 +1351,10 @@ held_rope_at( std::size_t const Index, glm::dvec3 &Rope ) {
     for( auto const &chain : Chains ) {
         if( chain.removed || chain.file != Suspensions[ Index ].file ) { continue; }
         auto const &names { chain.data.suspensions };
-        auto const found { std::find( names.begin(), names.end(), name ) };
+        auto const found { std::ranges::find( names, name ) };
         if( found == names.end() ) { continue; }
-        double point[ 3 ];
-        if( held_rope( chain, static_cast<std::size_t>( found - names.begin() ), point ) ) {
+        std::array<double, 3> point;
+        if( held_rope( chain, static_cast<std::size_t>( found - names.begin() ), point.data() ) ) {
             Rope = glm::dvec3 { point[ 0 ], point[ 1 ], point[ 2 ] };
             return true;
         }
@@ -1216,12 +1373,14 @@ span_tension( scene_chain const &Chain, std::size_t const Span, double &Messenge
     if( Span + 1 >= points ) { return false; }
     // odległości wzdłuż łańcucha od początku do środka przęsła i od środka przęsła do końca
     std::vector along( points, 0.0 );
-    double previous[ 3 ], wire[ 3 ], rope[ 3 ];
+    std::array<double, 3> previous;
+    std::array<double, 3> wire;
+    std::array<double, 3> rope;
     bool anchored;
     for( std::size_t point = 0; point < points; ++point ) {
-        if( false == chain_point( Chain, point, wire, rope, anchored ) ) { return false; }
+        if( false == chain_point( Chain, point, wire.data(), rope.data(), anchored ) ) { return false; }
         if( point > 0 ) { along[ point ] = along[ point - 1 ] + std::hypot( wire[ 0 ] - previous[ 0 ], wire[ 2 ] - previous[ 2 ] ); }
-        std::copy( wire, wire + 3, previous );
+        std::ranges::copy( wire, previous.begin() );
     }
     auto const middle { 0.5 * ( along[ Span ] + along[ Span + 1 ] ) };
     double best { 1e30 };
@@ -1247,15 +1406,18 @@ std::string
 span_body( scene_chain const &Chain, std::size_t const Span ) {
     auto const &data { Chain.data };
     if( Span + 1 >= chain_points( Chain ) ) { return {}; }
-    double wirea[ 3 ], wireb[ 3 ], ropea[ 3 ], ropeb[ 3 ];
+    std::array<double, 3> wirea;
+    std::array<double, 3> wireb;
+    std::array<double, 3> ropea;
+    std::array<double, 3> ropeb;
     bool anchoreda;
     bool anchoredb;
-    if( false == chain_point( Chain, Span, wirea, ropea, anchoreda ) || false == chain_point( Chain, Span + 1, wireb, ropeb, anchoredb ) ) { return {}; }
-    std::string body { data.power + " " + text_number( data.voltage, 1 ) + " " + text_number( data.current, 1 ) + " " + text_number( data.resistivity, 4 ) + " "
-        + data.material + " " + text_number( data.thickness, 2 ) + " " + std::to_string( data.state ) + "\n" };
-    body += point_text( wirea ) + "\n" + point_text( wireb ) + "\n" + point_text( ropea ) + "\n" + point_text( ropeb ) + "\n";
+    if( false == chain_point( Chain, Span, wirea.data(), ropea.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wireb.data(), ropeb.data(), anchoredb ) ) { return {}; }
+    std::string body { std::format( "{} {} {} {} {} {} {}\n", data.power, text_number( data.voltage, 1 ), text_number( data.current, 1 ), text_number( data.resistivity, 4 ),
+        data.material, text_number( data.thickness, 2 ), data.state ) };
+    body += point_text( wirea.data() ) + "\n" + point_text( wireb.data() ) + "\n" + point_text( ropea.data() ) + "\n" + point_text( ropeb.data() ) + "\n";
     auto const spacing { anchoreda || anchoredb ? 0.0 : data.hangers[ 1 ] };
-    body += text_number( data.hangers[ 0 ], 3 ) + " " + text_number( spacing, 3 ) + " " + std::to_string( static_cast<int>( data.hangers[ 2 ] ) ) + " " + text_number( data.hangers[ 3 ], 3 ) + " vis";
+    body += std::format( "{} {} {} {} vis", text_number( data.hangers[ 0 ], 3 ), text_number( spacing, 3 ), static_cast<int>( data.hangers[ 2 ] ), text_number( data.hangers[ 3 ], 3 ) );
     if( false == data.type.empty() ) {
         body += " type " + data.type;
         // brakujące ciężary w kotwieniu: mniejszy naciąg, większy zwis (starsze wersje symulatora pomijają ten dopisek)
@@ -1267,16 +1429,18 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
     // kotwienie z dwiema liniami: dolna lina przęsła kończy się na swoim uchwycie krańcowym
     for( auto const end : { 0, 1 } ) {
         if( ( end == 0 ? anchoreda : anchoredb ) == false ) { continue; }
-        auto const *anchor { anchor_named( Chain.file, end == 0 ? ( Span == 0 ? data.anchor_start : std::string() ) : data.anchor_end ) };
+        std::string_view anchorName { data.anchor_end };
+        if( end == 0 ) { anchorName = ( Span == 0 ? std::string_view { data.anchor_start } : std::string_view {} ); }
+        auto const *anchor { anchor_named( Chain.file, anchorName ) };
         if( anchor == nullptr || false == anchor->has_messenger2 ) { continue; }
-        body += std::string( " rope2 " ) + ( end == 0 ? "start " : "end " ) + point_text( anchor->messenger2 );
+        body += std::string( " rope2 " ) + ( end == 0 ? "start " : "end " ) + point_text( anchor->messenger2.data() );
     }
     return body + " endtraction";
 }
 
 std::string
 span_name( scene_chain const &Chain, std::size_t const Span ) {
-    return ( Chain.data.name.empty() ? std::string( "none" ) : Chain.data.name + "_" + std::to_string( Span + 1 ) );
+    return ( Chain.data.name.empty() ? std::string( "none" ) : std::format( "{}_{}", Chain.data.name, Span + 1 ) );
 }
 
 // prostopadłościan (bryła zastępcza osprzętu bez modelu): środek, oś wzdłuż Along, długość i przekrój
@@ -1287,7 +1451,7 @@ add_box( std::vector<catenary::solid_vertex> &Triangles, glm::dvec3 const &Cente
     if( glm::length( side ) < 1e-6 ) { side = glm::dvec3 { 1.0, 0.0, 0.0 }; }
     side = glm::normalize( side );
     auto const up { glm::normalize( glm::cross( side, Along ) ) };
-    glm::dvec3 const axes[ 3 ] { Along * ( 0.5 * Length ), side * ( 0.5 * Size ), up * ( 0.5 * Size ) };
+    std::array<glm::dvec3, 3> const axes { Along * ( 0.5 * Length ), side * ( 0.5 * Size ), up * ( 0.5 * Size ) };
     // sześć ścian: dla każdej osi strona + i -; wierzchołki przeciwnie do ruchu wskazówek patrząc z zewnątrz
     for( int a = 0; a < 3; ++a ) {
         for( auto const sign : { 1.0, -1.0 } ) {
@@ -1295,8 +1459,8 @@ add_box( std::vector<catenary::solid_vertex> &Triangles, glm::dvec3 const &Cente
             auto const &u { axes[ ( a + 1 ) % 3 ] };
             auto const &v { axes[ ( a + 2 ) % 3 ] };
             auto const c { Center + normal };
-            glm::dvec3 const corner[ 4 ] { c - u - v, c + u - v, c + u + v, c - u + v };
-            int const order[ 2 ][ 6 ] { { 0, 1, 2, 0, 2, 3 }, { 0, 2, 1, 0, 3, 2 } };
+            std::array<glm::dvec3, 4> const corner { c - u - v, c + u - v, c + u + v, c - u + v };
+            std::array<std::array<int, 6>, 2> const order { { { 0, 1, 2, 0, 2, 3 }, { 0, 2, 1, 0, 3, 2 } } };
             auto const n { glm::normalize( normal ) };
             for( auto const k : order[ sign > 0.0 ? 0 : 1 ] ) {
                 catenary::solid_vertex vertex;
@@ -1330,10 +1494,13 @@ span_y_at( scene_chain const &Chain, catenary::network_definition const &Type, s
     if( Type.type.y_tension <= 0.0 ) { return false; }
     auto const ylength = [ & ]( std::size_t const K, double &Out ) {
         if( K + 1 >= chain_points( Chain ) ) { return false; }
-        double wirea[ 3 ], ropea[ 3 ], wireb[ 3 ], ropeb[ 3 ];
+        std::array<double, 3> wirea;
+        std::array<double, 3> ropea;
+        std::array<double, 3> wireb;
+        std::array<double, 3> ropeb;
         bool anchoreda;
         bool anchoredb;
-        if( false == chain_point( Chain, K, wirea, ropea, anchoreda ) || false == chain_point( Chain, K + 1, wireb, ropeb, anchoredb ) ) { return false; }
+        if( false == chain_point( Chain, K, wirea.data(), ropea.data(), anchoreda ) || false == chain_point( Chain, K + 1, wireb.data(), ropeb.data(), anchoredb ) ) { return false; }
         if( anchoreda || anchoredb || Chain.data.hangers[ 1 ] <= 0.0 ) { return false; }  // przęsło bez wieszaków
         auto const length { std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) };
         auto const y { Type.type.y_length( length ) };
@@ -1361,12 +1528,13 @@ assemble_middle( scene_chain &Chain ) {
     auto const &data { Chain.data };
     if( Chain.removed || data.middle.empty() ) { return; }
     auto const label { "Bad scenario: chain \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
-    auto const found { std::find( data.suspensions.begin(), data.suspensions.end(), data.middle ) };
+    auto const found { std::ranges::find( data.suspensions, data.middle ) };
     if( found == data.suspensions.end() ) { ErrorLog( label + "has its middle anchor at \"" + data.middle + "\", which isn't in the chain" ); return; }
     auto const position { static_cast<std::size_t>( found - data.suspensions.begin() ) };
     if( position == 0 || position + 1 >= data.suspensions.size() ) { ErrorLog( label + "has its middle anchor at an end of the chain; it needs a pole on each side" ); return; }
     auto const offset { data.anchor_start.empty() ? std::size_t { 0 } : std::size_t { 1 } };
-    double wires[ 3 ][ 3 ], ropes[ 3 ][ 3 ];
+    double wires[ 3 ][ 3 ];
+    double ropes[ 3 ][ 3 ];
     bool anchored;
     for( int k = 0; k < 3; ++k ) {
         if( false == chain_point( Chain, position + offset + k - 1, wires[ k ], ropes[ k ], anchored ) ) { return; }
@@ -1419,9 +1587,9 @@ assemble_middle( scene_chain &Chain ) {
                     Chain.middle_parts.push_back( model3d );
                 }
                 // przesunięcie o tyle samo w stronę konstrukcji (oś Y wysięgnika w scenerii)
-                double const unit[ 3 ] { 0.0, 1.0, 0.0 };
+                std::array<double, 3> const unit { 0.0, 1.0, 0.0 };
                 catenary::cantilever_placement axis;
-                std::copy( unit, unit + 3, axis.position );
+                std::ranges::copy( unit, axis.position.begin() );
                 auto const toward { catenary::cantilever_to_scene( axis, own.saddle_heading ) };
                 collar = middlerope + glm::dvec3 { toward.offset[ 0 ], toward.offset[ 1 ], toward.offset[ 2 ] } * beside;
             }
@@ -1508,17 +1676,17 @@ assemble_middle( scene_chain &Chain ) {
                 auto const heading { std::atan2( way.y, -way.x ) };
                 auto const toscene = [ & ]( double const *Point ) {
                     catenary::cantilever_placement placement;
-                    std::copy( Point, Point + 3, placement.position );
+                    std::copy( Point, Point + 3, placement.position.begin() );
                     auto const part { catenary::cantilever_to_scene( placement, heading ) };
                     return glm::dvec3 { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
                 };
-                double const zero[ 3 ] { 0.0, 0.0, 0.0 };
-                auto const base { toscene( zero ) };
-                glm::dvec3 axes[ 3 ];
+                std::array<double, 3> const zero { 0.0, 0.0, 0.0 };
+                auto const base { toscene( zero.data() ) };
+                std::array<glm::dvec3, 3> axes;
                 for( int a = 0; a < 3; ++a ) {
-                    double unit[ 3 ] { 0.0, 0.0, 0.0 };
+                    std::array<double, 3> unit { 0.0, 0.0, 0.0 };
                     unit[ a ] = 1.0;
-                    axes[ a ] = toscene( unit ) - base;
+                    axes[ a ] = toscene( unit.data() ) - base;
                 }
                 auto const todevice = [ & ]( glm::dvec3 const &Point, double *Out ) {
                     auto const d { Point - base };
@@ -1535,19 +1703,19 @@ assemble_middle( scene_chain &Chain ) {
                 input.depth = [ pole ]( double const Height ) { return pole->width > 0.0 ? pole->width : pole->depth( Height ); };
                 input.structure_angle = std::atan2( glm::dot( glm::dvec3 { structure.x, 0.0, structure.y }, axes[ 1 ] ), glm::dot( glm::dvec3 { structure.x, 0.0, structure.y }, axes[ 0 ] ) );
                 input.aimed = true;
-                todevice( clamp, input.messenger_target );
-                todevice( vec( wires[ neighbour ] ), input.contact_target );
+                todevice( clamp, input.messenger_target.data() );
+                todevice( vec( wires[ neighbour ] ), input.contact_target.data() );
                 input.rope_height = data.middle_heights[ side ] > 0.0 ? data.middle_heights[ side ] : ropes[ neighbour ][ 1 ] - axis.y;
                 input.height = wires[ neighbour ][ 1 ] - axis.y;
                 catenary::tensioner_result result;
                 if( catenary::solve_tensioner( *devices, *device, input, result ) ) {
-                    ropeend = toscene( result.messenger_end );
+                    ropeend = toscene( result.messenger_end.data() );
                     auto const skin { std::string( "none" ) };
                     for( auto const &item : result.parts ) {
                         catenary::cantilever_placement placement;
-                        std::copy( std::begin( item.position ), std::end( item.position ), placement.position );
-                        std::copy( std::begin( item.rotation ), std::end( item.rotation ), placement.rotation );
-                        std::copy( std::begin( item.scale ), std::end( item.scale ), placement.scale );
+                        std::ranges::copy( item.position, placement.position.begin() );
+                        std::ranges::copy( item.rotation, placement.rotation.begin() );
+                        std::ranges::copy( item.scale, placement.scale.begin() );
                         auto const *part { catalog->part( item.part ) };
                         auto const model { catalog->models() + ( part != nullptr && false == part->model.empty() ? part->model : item.part ) };
                         auto const scened { catenary::cantilever_to_scene( placement, heading ) };
@@ -1636,6 +1804,26 @@ assemble_middle( scene_chain &Chain ) {
     }
 }
 
+// bryły przęsła k łańcucha rysowane z bliska: liny kotwień na jego końcach i kotwienie środkowe przy nim
+void
+attachSpanSolids( scene_chain const &Chain, std::size_t const Span, TTraction *span ) {
+    std::vector<catenary::solid_vertex> rope;
+    auto const ends { chain_points( Chain ) };
+    for( auto const *name : { Span == 0 ? &Chain.data.anchor_start : nullptr, Span + 2 == ends ? &Chain.data.anchor_end : nullptr,
+                              Span == 0 ? &Chain.data.anchor_start_contact : nullptr, Span + 2 == ends ? &Chain.data.anchor_end_contact : nullptr } ) {
+        if( name == nullptr || name->empty() ) { continue; }
+        if( auto const *anchor { anchor_named( Chain.file, *name ) }; anchor != nullptr && anchor->solved ) {
+            rope.insert( rope.end(), anchor->rope.begin(), anchor->rope.end() );
+        }
+    }
+    // kotwienie środkowe: lina, V i zaciski na przęsłach przed i za podwieszeniem środkowym
+    if( Span == Chain.middle_span || Span == Chain.middle_span + 1 ) {
+        auto const &solid { Chain.middle_solid[ Span == Chain.middle_span ? 0 : 1 ] };
+        rope.insert( rope.end(), solid.begin(), solid.end() );
+    }
+    if( false == rope.empty() ) { catenary_span_attach( *span, rope ); }
+}
+
 // robi od nowa przęsło k łańcucha (przy podwieszeniu przesuniętym w edytorze tylko dwa przęsła przy nim)
 void
 rebuild_span( scene_chain &Chain, std::size_t const Span ) {
@@ -1649,21 +1837,7 @@ rebuild_span( scene_chain &Chain, std::size_t const Span ) {
     Chain.spans[ Span ] = catenary_span_create( span_name( Chain, Span ), Chain.data.range_max, Chain.data.range_min, body, Initialized );
     // przęsło do kotwienia rysuje z bliska jego linę (bryła proceduralna urządzenia naprężającego)
     if( auto *span { Chain.spans[ Span ] }; span != nullptr ) {
-        std::vector<catenary::solid_vertex> rope;
-        auto const ends { chain_points( Chain ) };
-        for( auto const *name : { Span == 0 ? &Chain.data.anchor_start : nullptr, Span + 2 == ends ? &Chain.data.anchor_end : nullptr,
-                                  Span == 0 ? &Chain.data.anchor_start_contact : nullptr, Span + 2 == ends ? &Chain.data.anchor_end_contact : nullptr } ) {
-            if( name == nullptr || name->empty() ) { continue; }
-            if( auto const *anchor { anchor_named( Chain.file, *name ) }; anchor != nullptr && anchor->solved ) {
-                rope.insert( rope.end(), anchor->rope.begin(), anchor->rope.end() );
-            }
-        }
-        // kotwienie środkowe: lina, V i zaciski na przęsłach przed i za podwieszeniem środkowym
-        if( Span == Chain.middle_span || Span == Chain.middle_span + 1 ) {
-            auto const &solid { Chain.middle_solid[ Span == Chain.middle_span ? 0 : 1 ] };
-            rope.insert( rope.end(), solid.begin(), solid.end() );
-        }
-        if( false == rope.empty() ) { catenary_span_attach( *span, rope ); }
+        attachSpanSolids( Chain, Span, span );
     }
 }
 
@@ -1682,7 +1856,7 @@ rebuild_chain( scene_chain &Chain ) {
 
 // numery podwieszeń parasola o podanej nazwie (bez usuniętych)
 std::vector<std::size_t>
-umbrella_members( std::string const &Name ) {
+umbrella_members( std::string_view const Name ) {
     std::vector<std::size_t> list;
     for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
         if( false == Suspensions[ index ].removed && Suspensions[ index ].data.has_at && Suspensions[ index ].data.umbrella == Name ) { list.push_back( index ); }
@@ -1714,7 +1888,7 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
         Suspensions.emplace_back( suspension );
     }
     for( auto const &line : File.gantries ) {
-        if( twice( "gantry", line.name, std::any_of( Gantries.begin(), Gantries.end(), [ & ]( scene_gantry const &Gantry ) { return false == Gantry.removed && Gantry.file == Filename && Gantry.data.name == line.name; } ) ) ) { continue; }
+        if( twice( "gantry", line.name, std::ranges::any_of( Gantries, [ & ]( scene_gantry const &Gantry ) { return false == Gantry.removed && Gantry.file == Filename && Gantry.data.name == line.name; } ) ) ) { continue; }
         scene_gantry gantry;
         gantry.data = line;
         gantry.file = Filename;
@@ -1733,13 +1907,25 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
     }
     // przęsła łańcuchów powstają od razu: przed inicjalizacją scenerii łączy je InitTraction razem z resztą sieci
     for( auto const &line : File.chains ) {
-        if( twice( "chain", line.name, std::any_of( Chains.begin(), Chains.end(), [ & ]( scene_chain const &Chain ) { return false == Chain.removed && Chain.file == Filename && Chain.data.name == line.name; } ) ) ) { continue; }
+        if( twice( "chain", line.name, std::ranges::any_of( Chains, [ & ]( scene_chain const &Chain ) { return false == Chain.removed && Chain.file == Filename && Chain.data.name == line.name; } ) ) ) { continue; }
         scene_chain chain;
         chain.data = line;
         chain.file = Filename;
         Chains.emplace_back( chain );
         rebuild_chain( Chains.back() );
     }
+}
+
+// the catenary files hold the points of the plane scenery (poles, spreads, anchors) and lay their wires in its axes, so they are
+// left out on a scenery put onto a body (world.planet); the traction nodes of the scenery itself are placed as usual
+bool
+skipped_on_planet() {
+    if( world_geometry::current_scenery_placement() == nullptr ) { return false; }
+    if( false == planetSkipLogged() ) {
+        WriteLog( "Catenary files are left out on a scenery put onto a planet" );
+        planetSkipLogged() = true;
+    }
+    return true;
 }
 
 } // namespace
@@ -1754,35 +1940,36 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
     while( true ) {
         auto token { Input.getToken<std::string>( false ) };
         if( token.empty() ) {
-            ErrorLog( "Bad scenario: " + Type + " \"" + Name + "\" without \"" + closing + "\" in file \"" + Input.Name() + "\" (line " + std::to_string( line ) + ")" );
+            ErrorLog( std::format( R"fmt(Bad scenario: {} "{}" without "{}" in file "{}" (line {}))fmt", Type, Name, closing, Input.Name(), line ) );
             return;
         }
         auto lower { token };
-        std::transform( lower.begin(), lower.end(), lower.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+        std::ranges::transform( lower, lower.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
         tokens.emplace_back( token );
         if( lower == closing ) { tokens.back() = closing; break; }
     }
     if( false == Global.bLoadTraction ) { return; }
+    if( skipped_on_planet() ) { return; }
     catenary::suspension_file file;
     std::vector<std::string> errors;
     catenary::parse_suspensions( tokens, File, file, errors );
     for( auto const &error : errors ) {
         ErrorLog( error );
     }
-    InlineFiles.emplace( File );
+    inlineFiles().emplace( File );
     if( file_named( File ) == nullptr ) {
         scene_file known;
         known.name = File;
-        Files.emplace_back( known );
+        sceneFiles().emplace_back( known );
     }
-    FileLayers.emplace( File, static_cast<std::size_t>( scene::Layers.handle() ) );
+    fileLayers().try_emplace( File, static_cast<std::size_t>( scene::Layers.handle() ) );
     if( Initialized ) {
         // wpis po FirstInit: tory, przęsła i modele już są
         add_content( file, File );
         catenary_scene_resolve();
         return;
     }
-    auto pending { std::find_if( Pending.begin(), Pending.end(), [ & ]( auto const &Entry ) { return Entry.first == File; } ) };
+    auto pending { std::ranges::find_if( Pending, [ & ]( auto const &Entry ) { return Entry.first == File; } ) };
     if( pending == Pending.end() ) {
         Pending.emplace_back( File, catenary::suspension_file() );
         pending = std::prev( Pending.end() );
@@ -1799,19 +1986,20 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
 
     auto const skin { Input.getToken<std::string>( false ) };
     if( skin.empty() ) {
-        ErrorLog( R"(Bad scenario: "skin" without a texture name in file ")" + Input.Name() + "\" (line " + std::to_string( Input.Line() ) + ")" );
+        ErrorLog( std::format( R"(Bad scenario: "skin" without a texture name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
         return;
     }
     if( false == Global.bLoadTraction ) { return; }
-    InlineFiles.emplace( File );
+    if( skipped_on_planet() ) { return; }
+    inlineFiles().emplace( File );
     if( file_named( File ) == nullptr ) {
         scene_file known;
         known.name = File;
-        Files.emplace_back( known );
+        sceneFiles().emplace_back( known );
     }
     file_named( File )->skin = skin;
     if( Initialized ) { return; }
-    auto pending { std::find_if( Pending.begin(), Pending.end(), [ & ]( auto const &Entry ) { return Entry.first == File; } ) };
+    auto pending { std::ranges::find_if( Pending, [ & ]( auto const &Entry ) { return Entry.first == File; } ) };
     if( pending == Pending.end() ) {
         Pending.emplace_back( File, catenary::suspension_file() );
         pending = std::prev( Pending.end() );
@@ -1824,8 +2012,8 @@ catenary_scene_loaded() {
 
     auto pending { std::move( Pending ) };
     Pending.clear();
-    for( auto const &file : pending ) {
-        add_content( file.second, file.first );
+    for( auto const &[ name, content ] : pending ) {
+        add_content( content, name );
     }
 }
 
@@ -1836,7 +2024,7 @@ catenary_scene_load( cParser &Input ) {
     // nazwa pliku z zachowaniem wielkości liter, potem reszta dyrektywy do endcatenary
     auto const filename { Input.getToken<std::string>( false ) };
     if( filename.empty() || filename == "endcatenary" ) {
-        ErrorLog( R"(Bad scenario: "catenary" without a file name in file ")" + Input.Name() + "\" (line " + std::to_string( Input.Line() ) + ")" );
+        ErrorLog( std::format( R"(Bad scenario: "catenary" without a file name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
         return;
     }
     {
@@ -1846,6 +2034,7 @@ catenary_scene_load( cParser &Input ) {
         } while( false == token.empty() && token != "endcatenary" );
     }
     if( false == Global.bLoadTraction ) { return; }
+    if( skipped_on_planet() ) { return; }
 
     std::vector<std::string> tokens;
     {
@@ -1868,7 +2057,7 @@ catenary_scene_load( cParser &Input ) {
     }
     add_content( file, filename );
     // wczytywany z pliku tej warstwy (tylko przy otwarciu scenerii do edycji, inaczej warstw nie ma)
-    FileLayers.emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
+    fileLayers().try_emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
     if( file_named( filename ) == nullptr ) {
         // komentarze z początku pliku, żeby zapis z edytora ich nie zgubił
         scene_file known;
@@ -1883,14 +2072,82 @@ catenary_scene_load( cParser &Input ) {
             if( line.compare( first, 2, "//" ) != 0 ) { break; }
             known.header += line + "\n";
         }
-        Files.emplace_back( known );
+        sceneFiles().emplace_back( known );
     }
-    WriteLog( ( "Catenary: " + std::to_string( file.entries.size() ) + " suspension(s) loaded from file \"" + filename + "\"" ).c_str() );
+    WriteLog( std::format( "Catenary: {} suspension(s) loaded from file \"{}\"", file.entries.size(), filename ).c_str() );
     if( Initialized ) {
         // dyrektywa po FirstInit: tory, przęsła i modele już są, więc nie ma na co czekać
         catenary_scene_resolve();
     }
 }
+
+namespace {
+
+// przęsła o podanych nazwach; zwraca false, gdy któregoś nie ma albo nie ma ono typu sieci
+bool
+findSpans( std::string const &label, std::vector<std::string> const &Names, std::vector<TTraction *> &Spans ) {
+    bool good { true };
+    Spans.clear();
+    for( auto const &name : Names ) {
+        auto *span { simulation::Traction.find( name ) };
+        if( span == nullptr ) {
+            ErrorLog( label + "refers to nonexistent traction piece \"" + name + "\"" );
+            good = false;
+            continue;
+        }
+        if( catenary_span_symbol( *span ).empty() ) {
+            ErrorLog( label + "refers to traction piece \"" + name + "\" which has no network type" );
+            good = false;
+        }
+        Spans.emplace_back( span );
+    }
+    return good;
+}
+
+// wiąże wpis z modelem konstrukcji wsporczej i z przęsłami; zwraca true, gdy wszystko się znalazło
+bool
+linkSuspension( scene_suspension &suspension ) {
+    auto const &data { suspension.data };
+    auto const label { "Bad scenario: suspension \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
+    bool good { true };
+    suspension.support = simulation::Instances.find( data.support );
+    if( suspension.support == nullptr ) {
+        ErrorLog( label + "refers to nonexistent support model \"" + data.support + "\"" );
+        good = false;
+    }
+    if( false == findSpans( label, data.messenger, suspension.messenger ) ) { good = false; }
+    if( false == findSpans( label, data.contact, suspension.contact ) ) { good = false; }
+    return good;
+}
+
+// wpis z punktami podanymi wprost: nie ma czego wiązać, od razu składanie wysięgnika; parasole po pętli, parami
+void
+assembleExplicit( std::size_t const Index, std::map<std::string, std::vector<std::size_t>, std::less<>> &umbrellas, std::size_t &assembled, std::size_t &parts ) {
+    auto const *catalog { cantilevers() };
+    if( catalog == nullptr ) { return; }
+    if( auto const &data { Suspensions[ Index ].data }; false == data.umbrella.empty() ) { umbrellas[ data.umbrella ].push_back( Index ); return; }
+    if( auto const count { assemble_alone( Index, *catalog ) }; count > 0 ) { ++assembled; parts += count; }
+}
+
+// kotwienia środkowe przy teownikach od nowa: obejma liny kotwienia staje obok siodła liny nośnej, a wysięgniki złożyły
+// się dopiero teraz (łańcuchy powstały przy wczytaniu)
+void
+reassembleTeeMiddles() {
+    auto const anymiddle { std::ranges::any_of( Chains, []( scene_chain const &Chain ) { return false == Chain.removed && false == Chain.data.middle.empty(); } ) };
+    auto const *cantilevercatalog { anymiddle ? cantilevers() : nullptr };
+    if( cantilevercatalog == nullptr ) { return; }
+    for( auto &chain : Chains ) {
+        if( chain.removed || chain.data.middle.empty() ) { continue; }
+        auto const index { suspension_named( chain.file, chain.data.middle ) };
+        if( index >= Suspensions.size() || false == Suspensions[ index ].has_saddle ) { continue; }
+        if( auto const *scheme { cantilevercatalog->scheme( Suspensions[ index ].data.card, Suspensions[ index ].data.execution ) }; scheme == nullptr || scheme->assembly.rfind( "tee_", 0 ) != 0 ) { continue; }
+        assemble_middle( chain );
+        if( chain.middle_span == static_cast<std::size_t>( -1 ) ) { continue; }
+        for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) { rebuild_span( chain, span ); }
+    }
+}
+
+} // namespace
 
 // po wczytaniu scenerii: wiąże podwieszenia z konstrukcjami wsporczymi i przęsłami po nazwach, zgłasza braki
 void
@@ -1905,76 +2162,34 @@ catenary_scene_resolve() {
     std::size_t complete { 0 };
     std::size_t assembled { 0 };
     std::size_t parts { 0 };
-    std::map<std::string, std::vector<std::size_t>> umbrellas;     // parasole: nazwa -> wpisy
+    std::map<std::string, std::vector<std::size_t>, std::less<>> umbrellas;     // parasole: nazwa -> wpisy
     for( ; Resolved < Suspensions.size(); ++Resolved ) {
         auto &suspension { Suspensions[ Resolved ] };
         if( suspension.removed ) { continue; }
-        auto const &data { suspension.data };
-        auto const label { "Bad scenario: suspension \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
-        if( data.has_at ) {
-            // wpis z punktami podanymi wprost: nie ma czego wiązać, od razu składanie wysięgnika
+        if( suspension.data.has_at ) {
             ++complete;
-            auto const *catalog { cantilevers() };
-            if( catalog == nullptr ) { continue; }
-            if( false == data.umbrella.empty() ) { umbrellas[ data.umbrella ].push_back( Resolved ); continue; }   // parasole po pętli, parami
-            if( auto const count { assemble_alone( Resolved, *catalog ) }; count > 0 ) { ++assembled; parts += count; }
+            assembleExplicit( Resolved, umbrellas, assembled, parts );
             continue;
         }
-        bool good { true };
-        suspension.support = simulation::Instances.find( data.support );
-        if( suspension.support == nullptr ) {
-            ErrorLog( label + "refers to nonexistent support model \"" + data.support + "\"" );
-            good = false;
-        }
-        auto const find_spans = [ & ]( std::vector<std::string> const &Names, std::vector<TTraction *> &Spans ) {
-            Spans.clear();
-            for( auto const &name : Names ) {
-                auto *span { simulation::Traction.find( name ) };
-                if( span == nullptr ) {
-                    ErrorLog( label + "refers to nonexistent traction piece \"" + name + "\"" );
-                    good = false;
-                    continue;
-                }
-                if( catenary_span_symbol( *span ).empty() ) {
-                    ErrorLog( label + "refers to traction piece \"" + name + "\" which has no network type" );
-                    good = false;
-                }
-                Spans.emplace_back( span );
-            }
-        };
-        find_spans( data.messenger, suspension.messenger );
-        find_spans( data.contact, suspension.contact );
-        if( good ) { ++complete; }
+        if( linkSuspension( suspension ) ) { ++complete; }
     }
     if( auto const *catalog { umbrellas.empty() ? nullptr : cantilevers() }; catalog != nullptr ) {
         for( auto const &umbrella : umbrellas ) { assemble_umbrella( umbrella.first, umbrella.second, *catalog, assembled, parts ); }
     }
-    // kotwienia środkowe przy teownikach od nowa: obejma liny kotwienia staje obok siodła liny nośnej, a wysięgniki złożyły
-    // się dopiero teraz (łańcuchy powstały przy wczytaniu)
-    auto const anymiddle { std::any_of( Chains.begin(), Chains.end(), []( scene_chain const &Chain ) { return false == Chain.removed && false == Chain.data.middle.empty(); } ) };
-    if( auto const *cantilevercatalog { anymiddle ? cantilevers() : nullptr }; cantilevercatalog != nullptr ) {
-        for( auto &chain : Chains ) {
-            if( chain.removed || chain.data.middle.empty() ) { continue; }
-            auto const index { suspension_named( chain.file, chain.data.middle ) };
-            if( index >= Suspensions.size() || false == Suspensions[ index ].has_saddle ) { continue; }
-            if( auto const *scheme { cantilevercatalog->scheme( Suspensions[ index ].data.card, Suspensions[ index ].data.execution ) }; scheme == nullptr || scheme->assembly.rfind( "tee_", 0 ) != 0 ) { continue; }
-            assemble_middle( chain );
-            if( chain.middle_span == static_cast<std::size_t>( -1 ) ) { continue; }
-            for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) { rebuild_span( chain, span ); }
-        }
-    }
-    WriteLog( ( "Catenary: " + std::to_string( complete ) + " of " + std::to_string( Suspensions.size() - first ) + " suspension(s) linked to supports and traction pieces" ).c_str() );
+    reassembleTeeMiddles();
+    WriteLog( std::format( "Catenary: {} of {} suspension(s) linked to supports and traction pieces", complete, Suspensions.size() - first ).c_str() );
     if( assembled > 0 ) {
-        WriteLog( ( "Catenary: " + std::to_string( assembled ) + " cantilever(s) assembled from " + std::to_string( parts ) + " part(s)" ).c_str() );
+        WriteLog( std::format( "Catenary: {} cantilever(s) assembled from {} part(s)", assembled, parts ).c_str() );
     }
 }
 
 // zmienia katalog, z którego czytany jest katalog wysięgników; domyślnie "data/". do testów poza symulatorem
 void
-catenary_scene_data( std::string const &Directory ) {
+catenary_scene_data( std::string_view const Directory ) {
 
-    Datadirectory = Directory;
-    if( false == Datadirectory.empty() && Datadirectory.back() != '/' && Datadirectory.back() != '\\' ) { Datadirectory += '/'; }
+    auto &directory { dataDirectory() };
+    directory = Directory;
+    if( false == directory.empty() && directory.back() != '/' && directory.back() != '\\' ) { directory += '/'; }
 }
 
 // przed wczytaniem nowej scenerii: usuwa podwieszenia poprzedniej
@@ -1985,13 +2200,14 @@ catenary_scene_clear() {
     Chains.clear();
     Gantries.clear();
     Anchors.clear();
-    Files.clear();
-    FileLayers.clear();
-    InlineFiles.clear();
+    sceneFiles().clear();
+    fileLayers().clear();
+    inlineFiles().clear();
     Pending.clear();
     Notes.clear();
     Resolved = 0;
     Initialized = false;
+    planetSkipLogged() = false;
 }
 
 // ---- edytor scenerii -------------------------------------------------------------------------------------------------
@@ -2013,7 +2229,7 @@ catenary_scene_structures() {
     if( false == loaded ) {
         loaded = true;
         std::vector<std::string> errors;
-        if( auto const filename { Datadirectory + "traction_catalog.txt" }; false == catalog.load( filename, errors ) ) {
+        if( auto const filename { dataDirectory() + "traction_catalog.txt" }; false == catalog.load( filename, errors ) ) {
             WriteLog( ( "Catenary: file \"" + filename + "\" is missing, the editor picks the cards without the described catalogue" ).c_str() );
         }
         for( auto const &error : errors ) { ErrorLog( error ); }
@@ -2045,7 +2261,7 @@ catenary_scene_parts( std::size_t const Index ) {
 std::vector<std::string>
 catenary_scene_files() {
     std::vector<std::string> names;
-    for( auto const &file : Files ) { names.push_back( file.name ); }
+    for( auto const &file : sceneFiles() ) { names.push_back( file.name ); }
     return names;
 }
 
@@ -2075,6 +2291,64 @@ reassemble( std::size_t const Index ) {
     assemble_alone( Index, *catalog );
 }
 
+// trzyma linę w miejscu innych podwieszeń: ich linki celują w nią
+void
+reassembleHeld( std::size_t const Index ) {
+    auto const &suspension { Suspensions[ Index ] };
+    for( auto const &chain : Chains ) {
+        if( chain.removed || chain.file != suspension.file ) { continue; }
+        for( auto const &[ held, holder ] : chain.data.messenger_from ) {
+            if( holder != suspension.data.name || held == holder ) { continue; }
+            if( auto const index { suspension_named( chain.file, held ) }; index < Suspensions.size() && index != Index ) { reassemble( index ); }
+        }
+    }
+}
+
+// kotwienie przy skrajnym podwieszeniu łańcucha: Start przy pierwszym, End przy ostatnim, przy pozostałych żadne
+std::string const *
+chainEndAnchor( std::string const &Start, std::string const &End, std::size_t const Position, std::size_t const Count ) {
+    if( Position == 0 ) { return &Start; }
+    if( Position + 1 == Count ) { return &End; }
+    return nullptr;
+}
+
+// składa od nowa kotwienie o podanej nazwie, o ile nazwa jest podana i kotwienie istnieje
+void
+assembleNamedAnchor( std::string_view const File, std::string const *Name ) {
+    if( Name == nullptr || Name->empty() ) { return; }
+    if( auto *anchor { anchor_named( File, *Name ) }; anchor != nullptr ) { assemble_anchor( *anchor ); }
+}
+
+// kotwienie środkowe przy podwieszeniu z miejsca Position listy albo przy sąsiednim: od nowa, z oboma przęsłami przy nim
+// (poza przęsłami przy punkcie Point, które składa wołający)
+void
+rebuildMiddleNear( scene_chain &chain, std::size_t const position, std::size_t const point ) {
+    if( chain.data.middle.empty() ) { return; }
+    auto const &names { chain.data.suspensions };
+    auto const middle { std::ranges::find( names, chain.data.middle ) };
+    auto const at { static_cast<std::size_t>( middle - names.begin() ) };
+    if( middle != names.end() && position + 1 >= at && position <= at + 1 ) {
+        assemble_middle( chain );
+        for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) {
+            if( span != point && span + 1 != point ) { rebuild_span( chain, span ); }
+        }
+    }
+}
+
+// przęsła łańcucha przy podwieszeniu z miejsca Position listy od nowa, razem z kotwieniami, które w nie celują
+void
+followChainAt( scene_chain &chain, std::size_t const position ) {
+    auto const &names { chain.data.suspensions };
+    // skrajne podwieszenie: kotwienie celuje w nie łańcuchami do drutów
+    assembleNamedAnchor( chain.file, chainEndAnchor( chain.data.anchor_start, chain.data.anchor_end, position, names.size() ) );
+    // przewody zakotwione osobno
+    assembleNamedAnchor( chain.file, chainEndAnchor( chain.data.anchor_start_contact, chain.data.anchor_end_contact, position, names.size() ) );
+    auto const point { position + ( chain.data.anchor_start.empty() ? 0 : 1 ) };
+    rebuildMiddleNear( chain, position, point );
+    if( point > 0 ) { rebuild_span( chain, point - 1 ); }
+    rebuild_span( chain, point );
+}
+
 // przęsła łańcuchów przy podwieszeniu idą za nim, kotwienia na jego słupie też
 void
 follow_chains( std::size_t const Index ) {
@@ -2085,41 +2359,13 @@ follow_chains( std::size_t const Index ) {
         assemble_anchor( anchor );
         follow_anchor( anchor );
     }
-    // trzyma linę w miejscu innych podwieszeń: ich linki celują w nią
-    for( auto const &chain : Chains ) {
-        if( chain.removed || chain.file != suspension.file ) { continue; }
-        for( auto const &pair : chain.data.messenger_from ) {
-            if( pair.second != suspension.data.name || pair.first == pair.second ) { continue; }
-            if( auto const index { suspension_named( chain.file, pair.first ) }; index < Suspensions.size() && index != Index ) { reassemble( index ); }
-        }
-    }
+    reassembleHeld( Index );
     for( auto &chain : Chains ) {
         if( chain.removed || chain.file != suspension.file ) { continue; }
         auto const &names { chain.data.suspensions };
         for( std::size_t position = 0; position < names.size(); ++position ) {
             if( names[ position ] != suspension.data.name && catenary::messenger_holder( chain.data, names[ position ] ) != suspension.data.name ) { continue; }
-            // skrajne podwieszenie: kotwienie celuje w nie łańcuchami do drutów
-            if( std::string const *end { position == 0 ? &chain.data.anchor_start : position + 1 == names.size() ? &chain.data.anchor_end : nullptr }; end != nullptr && false == end->empty() ) {
-                if( auto *anchor { anchor_named( chain.file, *end ) }; anchor != nullptr ) { assemble_anchor( *anchor ); }
-            }
-            // przewody zakotwione osobno
-            if( std::string const *endcontact { position == 0 ? &chain.data.anchor_start_contact : position + 1 == names.size() ? &chain.data.anchor_end_contact : nullptr }; endcontact != nullptr && false == endcontact->empty() ) {
-                if( auto *anchor { anchor_named( chain.file, *endcontact ) }; anchor != nullptr ) { assemble_anchor( *anchor ); }
-            }
-            auto const point { position + ( chain.data.anchor_start.empty() ? 0 : 1 ) };
-            // kotwienie środkowe przy tym podwieszeniu albo przy sąsiednim: od nowa, z oboma przęsłami przy nim
-            if( false == chain.data.middle.empty() ) {
-                auto const middle { std::find( names.begin(), names.end(), chain.data.middle ) };
-                auto const at { static_cast<std::size_t>( middle - names.begin() ) };
-                if( middle != names.end() && position + 1 >= at && position <= at + 1 ) {
-                    assemble_middle( chain );
-                    for( auto const span : { chain.middle_span, chain.middle_span + 1 } ) {
-                        if( span != point && span + 1 != point ) { rebuild_span( chain, span ); }
-                    }
-                }
-            }
-            if( point > 0 ) { rebuild_span( chain, point - 1 ); }
-            rebuild_span( chain, point );
+            followChainAt( chain, position );
         }
     }
 }
@@ -2139,7 +2385,7 @@ catenary_scene_add( std::string const &File, catenary::suspension const &Data ) 
         created.name = File;
         created.created = true;
         created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
-        Files.emplace_back( created );
+        sceneFiles().emplace_back( created );
     }
     scene_suspension suspension;
     suspension.data = Data;
@@ -2164,7 +2410,8 @@ catenary_scene_update( std::size_t const Index, catenary::suspension const &Data
     auto const before { suspension.data.umbrella };
     suspension.data = Data;
     auto const *file { file_named( suspension.file ) };
-    suspension.skin = ( Data.skin.empty() ? ( file != nullptr ? file->skin : std::string() ) : Data.skin );
+    if( false == Data.skin.empty() ) { suspension.skin = Data.skin; }
+    else { suspension.skin = ( file != nullptr ? file->skin : std::string() ); }
     mark_changed( suspension.file );
     if( false == before.empty() && before != Data.umbrella ) {
         drop_parts( suspension );
@@ -2199,7 +2446,7 @@ catenary_scene_remove( std::size_t const Index ) {
             // lina nośna trzymana przez nie albo w jego punkcie: wraca do wysięgnika z listy
             auto &pairs { chain.data.messenger_from };
             auto const pairsbefore { pairs.size() };
-            std::erase_if( pairs, [ & ]( auto const &Pair ) { return Pair.first == suspension.data.name || Pair.second == suspension.data.name; } );
+            std::erase_if( pairs, [ &suspension ]( auto const &Pair ) { return Pair.first == suspension.data.name || Pair.second == suspension.data.name; } );
             if( names.size() == before && pairs.size() == pairsbefore ) { continue; }
             if( names.size() < 2 ) { chain.removed = true; }
             rebuild_chain( chain );
@@ -2225,8 +2472,8 @@ catenary_scene_probe( catenary::suspension const &Data, catenary::cantilever_res
 
     Result = catenary::cantilever_result();
     auto const *catalog { cantilevers() };
-    if( catalog == nullptr ) { Result.warnings.push_back( "the cantilever catalogue isn't loaded" ); return false; }
-    if( false == Data.has_at || false == ( Data.has_pole || Data.has_attach ) ) { Result.warnings.push_back( "the suspension has no explicit points" ); return false; }
+    if( catalog == nullptr ) { Result.warnings.emplace_back( "the cantilever catalogue isn't loaded" ); return false; }
+    if( false == Data.has_at || false == ( Data.has_pole || Data.has_attach ) ) { Result.warnings.emplace_back( "the suspension has no explicit points" ); return false; }
     scene_suspension probe;
     probe.data = Data;
     glm::dvec3 wire;
@@ -2238,25 +2485,25 @@ catenary_scene_probe( catenary::suspension const &Data, catenary::cantilever_res
 
 bool
 catenary_scene_changed() {
-    return std::any_of( Files.begin(), Files.end(), []( scene_file const &File ) { return File.changed; } );
+    return std::ranges::any_of( sceneFiles(), []( scene_file const &File ) { return File.changed; } );
 }
 
 std::vector<std::string>
 catenary_scene_new_files() {
     std::vector<std::string> names;
-    for( auto const &file : Files ) { if( file.created && !InlineFiles.contains( file.name ) ) { names.push_back( file.name ); } }
+    for( auto const &file : sceneFiles() ) { if( file.created && !inlineFiles().contains( file.name ) ) { names.push_back( file.name ); } }
     return names;
 }
 
 bool
 catenary_scene_file_inline( std::string const &File ) {
-    return InlineFiles.contains( File );
+    return inlineFiles().contains( File );
 }
 
 void
 catenary_scene_file_inline( std::string const &File, bool const Inline ) {
-    if( Inline ) { InlineFiles.emplace( File ); }
-    else { InlineFiles.erase( File ); }
+    if( Inline ) { inlineFiles().emplace( File ); }
+    else { inlineFiles().erase( File ); }
 }
 
 bool
@@ -2306,7 +2553,7 @@ int
 catenary_scene_part_owner( void const *Part, std::size_t &Index ) {
     if( Part == nullptr ) { return 0; }
     auto const has = [ Part ]( std::vector<TAnimModel *> const &Parts ) {
-        return std::any_of( Parts.begin(), Parts.end(), [ Part ]( TAnimModel const *Model ) { return static_cast<void const *>( Model ) == Part; } );
+        return std::ranges::any_of( Parts, [ Part ]( TAnimModel const *Model ) { return static_cast<void const *>( Model ) == Part; } );
     };
     for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
         if( false == Suspensions[ index ].removed && has( Suspensions[ index ].parts ) ) { Index = index; return 1; }
@@ -2325,15 +2572,15 @@ catenary_scene_part_owner( void const *Part, std::size_t &Index ) {
 
 std::size_t
 catenary_scene_file_layer( std::string const &File ) {
-    auto const found { FileLayers.find( File ) };
-    return ( found != FileLayers.end() ? found->second : 0 );
+    auto const found { fileLayers().find( File ) };
+    return ( found != fileLayers().end() ? found->second : 0 );
 }
 
 void
 catenary_scene_file_layer( std::string const &File, std::size_t const Layer ) {
     // plik już dołączony przez scenerię zostaje przy swojej warstwie
     if( auto const *file { file_named( File ) }; file != nullptr && false == file->created ) { return; }
-    FileLayers[ File ] = Layer;
+    fileLayers()[ File ] = Layer;
 }
 
 namespace {
@@ -2395,37 +2642,39 @@ catenary_scene_save( std::string &Message ) {
         std::size_t count;
     };
     std::vector<pending> aside;
-    auto const drop_aside = [ &aside ]() {
+    // usuwa pliki tymczasowe od From dalej; te przed From są już na swoim miejscu
+    auto const drop_aside = [ &aside ]( std::size_t const From ) {
         std::error_code error;
-        for( auto const &item : aside ) { std::filesystem::remove( item.path + ".tmp", error ); }
+        for( auto position { From }; position < aside.size(); ++position ) { std::filesystem::remove( aside[ position ].path + ".tmp", error ); }
     };
-    for( auto &file : Files ) {
+    for( auto &file : sceneFiles() ) {
         // wpisy w pliku scenerii zapisuje zapis scenerii
-        if( false == file.changed || InlineFiles.contains( file.name ) ) { continue; }
+        if( false == file.changed || inlineFiles().contains( file.name ) ) { continue; }
         std::size_t count { 0 };
         auto const text { file_text( file, count ) };
         auto const path { Global.asCurrentSceneryPath + file.name };
         if( false == write_aside( path + ".tmp", text ) ) {
-            drop_aside();
+            drop_aside( 0 );
             Message = "catenary file \"" + file.name + "\" can't be written";
             return false;
         }
         aside.emplace_back( &file, path, count );
     }
     std::vector<std::string> written;
-    for( std::size_t index = 0; index < aside.size(); ++index ) {
+    std::size_t index { 0 };
+    while( index < aside.size() ) {
         auto const &item { aside[ index ] };
         std::error_code error;
         std::filesystem::rename( item.path + ".tmp", item.path, error );
         if( error ) {
             // te przed nim są już na miejscu (i zapisane), ten i dalsze zostają zmienione do następnego zapisu
             Message = "catenary file \"" + item.file->name + "\" can't be written";
-            aside.erase( aside.begin(), aside.begin() + static_cast<std::ptrdiff_t>( index ) );
-            drop_aside();
+            drop_aside( index );
             return false;
         }
         item.file->changed = false;
-        written.push_back( item.file->name + " (" + std::to_string( item.count ) + ")" );
+        written.push_back( std::format( "{} ({})", item.file->name, item.count ) );
+        ++index;
     }
     Message.clear();
     for( auto const &name : written ) { Message += ( Message.empty() ? "" : ", " ) + name; }
@@ -2440,7 +2689,7 @@ catenary_scene_new_name( std::string const &File ) {
     for( int number = 1; ; ++number ) {
         auto name { std::to_string( number ) };
         name = "s" + std::string( name.size() < 4 ? 4 - name.size() : 0, '0' ) + name;
-        auto const taken { std::any_of( Suspensions.begin(), Suspensions.end(), [ & ]( scene_suspension const &Suspension ) { return false == Suspension.removed && Suspension.file == File && Suspension.data.name == name; } ) };
+        auto const taken { std::ranges::any_of( Suspensions, [ & ]( scene_suspension const &Suspension ) { return false == Suspension.removed && Suspension.file == File && Suspension.data.name == name; } ) };
         if( false == taken ) { return name; }
     }
 }
@@ -2451,10 +2700,10 @@ catenary_scene_new_chain_name( std::string const &File ) {
     if( auto const slash { stem.find_last_of( "/\\" ) }; slash != std::string::npos ) { stem.erase( 0, slash + 1 ); }
     if( auto const dot { stem.rfind( '.' ) }; dot != std::string::npos ) { stem.erase( dot ); }
     // małymi literami: nazwy wpisów node w scenerii parser czyta małymi literami
-    std::transform( stem.begin(), stem.end(), stem.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+    std::ranges::transform( stem, stem.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
     for( int number = 1; ; ++number ) {
-        auto const name { stem + "_l" + std::to_string( number ) };
-        auto const taken { std::any_of( Chains.begin(), Chains.end(), [ & ]( scene_chain const &Chain ) { return Chain.data.name == name; } ) };
+        auto const name { std::format( "{}_l{}", stem, number ) };
+        auto const taken { std::ranges::any_of( Chains, [ & ]( scene_chain const &Chain ) { return Chain.data.name == name; } ) };
         if( false == taken ) { return name; }
     }
 }
@@ -2499,9 +2748,9 @@ catenary_chain_update( std::size_t const Index, catenary::chain const &Data ) {
     if( Index >= Chains.size() ) { return false; }
     auto &chain { Chains[ Index ] };
     // podwieszenia, których linę trzyma (trzymał) inny wysięgnik: ich linki celują w linę, więc składane od nowa
-    std::set<std::string> held;
+    std::set<std::string, std::less<>> held;
     for( auto const *pairs : { &static_cast<catenary::chain const &>( chain.data ).messenger_from, &Data.messenger_from } ) {
-        for( auto const &pair : *pairs ) { if( pair.first != pair.second ) { held.insert( pair.first ); } }
+        for( auto const &[ listed, holder ] : *pairs ) { if( listed != holder ) { held.insert( listed ); } }
     }
     chain.data = Data;
     chain.removed = Data.suspensions.size() < 2;
@@ -2523,7 +2772,8 @@ catenary_chain_remove( std::size_t const Index ) {
 
 bool
 catenary_chain_middle( std::size_t const Index, std::size_t &Parts, std::size_t &Triangles ) {
-    Parts = Triangles = 0;
+    Parts = 0;
+    Triangles = 0;
     if( Index >= Chains.size() || Chains[ Index ].removed || Chains[ Index ].data.middle.empty() ) { return false; }
     auto const &chain { Chains[ Index ] };
     Parts = chain.middle_parts.size();
@@ -2538,7 +2788,7 @@ catenary_chain_of( std::size_t const Suspension, std::size_t &Position ) {
     for( std::size_t index = 0; index < Chains.size(); ++index ) {
         auto const &chain { Chains[ index ] };
         if( chain.removed || chain.file != suspension.file ) { continue; }
-        auto const found { std::find( chain.data.suspensions.begin(), chain.data.suspensions.end(), suspension.data.name ) };
+        auto const found { std::ranges::find( chain.data.suspensions, suspension.data.name ) };
         if( found != chain.data.suspensions.end() ) {
             Position = static_cast<std::size_t>( found - chain.data.suspensions.begin() );
             return static_cast<int>( index );
@@ -2593,7 +2843,7 @@ catenary_gantry_add( std::string const &File, catenary::gantry const &Data ) {
         created.name = File;
         created.created = true;
         created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
-        Files.emplace_back( created );
+        sceneFiles().emplace_back( created );
     }
     scene_gantry gantry;
     gantry.data = Data;
@@ -2642,10 +2892,10 @@ catenary_scene_new_gantry_name( std::string const &File ) {
     if( auto const slash { stem.find_last_of( "/\\" ) }; slash != std::string::npos ) { stem.erase( 0, slash + 1 ); }
     if( auto const dot { stem.rfind( '.' ) }; dot != std::string::npos ) { stem.erase( dot ); }
     // małymi literami: nazwy wpisów node w scenerii parser czyta małymi literami
-    std::transform( stem.begin(), stem.end(), stem.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+    std::ranges::transform( stem, stem.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
     for( int number = 1; ; ++number ) {
-        auto const name { stem + "_b" + std::to_string( number ) };
-        if( std::none_of( Gantries.begin(), Gantries.end(), [ & ]( scene_gantry const &Gantry ) { return Gantry.data.name == name; } ) ) { return name; }
+        auto const name { std::format( "{}_b{}", stem, number ) };
+        if( std::ranges::none_of( Gantries, [ & ]( scene_gantry const &Gantry ) { return Gantry.data.name == name; } ) ) { return name; }
     }
 }
 
@@ -2694,10 +2944,10 @@ catenary_anchor_result( std::size_t const Index ) {
 }
 
 std::vector<catenary_anchor_card>
-catenary_anchor_devices( std::string const &Only ) {
+catenary_anchor_devices( std::string_view const Only ) {
     std::vector<catenary_anchor_card> result;
     // urządzenia kotwienia środkowego (lina kotwienia środkowego) nie są kotwieniem końca łańcucha
-    static std::set<std::string> const middle { "0406", "0406-2", "0408", "0408-2", "0418", "0418-2" };
+    static std::set<std::string, std::less<>> const middle { "0406", "0406-2", "0408", "0408-2", "0418", "0418-2" };
     if( auto const *devices { tensioners() }; devices != nullptr ) {
         for( auto const &device : devices->devices() ) {
             if( device.only != Only || middle.contains( device.name ) ) { continue; }
@@ -2705,7 +2955,7 @@ catenary_anchor_devices( std::string const &Only ) {
             auto const dash { device.name.find( '-' ) };
             auto const half { dash != std::string::npos && ( device.name.substr( dash ) == "-m" || device.name.substr( dash ) == "-c" ) };
             if( dash == std::string::npos || false == device.title.empty() || ( false == Only.empty() && half ) ) {
-                result.push_back( { device.name, device.fixed, false == device.small_pulley.empty() || device.split, device.split, device.title } );
+                result.emplace_back( device.name, device.fixed, false == device.small_pulley.empty() || device.split, device.split, device.title );
             }
         }
     }
@@ -2720,7 +2970,7 @@ catenary_scene_tensioners() {
 bool
 catenary_anchor_shape( std::size_t const Index, double ( &Shape )[ 4 ][ 3 ] ) {
     if( Index >= Anchors.size() || Anchors[ Index ].removed || false == Anchors[ Index ].solved ) { return false; }
-    for( int k = 0; k < 4; ++k ) { std::copy( std::begin( Anchors[ Index ].shape[ k ] ), std::end( Anchors[ Index ].shape[ k ] ), Shape[ k ] ); }
+    for( int k = 0; k < 4; ++k ) { std::ranges::copy( Anchors[ Index ].shape[ k ], Shape[ k ] ); }
     return true;
 }
 
@@ -2742,7 +2992,7 @@ catenary_anchor_add( std::string const &File, catenary::anchor const &Data ) {
         scene_file created;
         created.name = File;
         created.created = true;
-        Files.emplace_back( created );
+        sceneFiles().emplace_back( created );
     }
     scene_anchor anchor;
     anchor.data = Data;
@@ -2778,9 +3028,9 @@ catenary_anchor_remove( std::size_t const Index ) {
 }
 
 std::string
-catenary_scene_new_anchor_name( std::string const &File ) {
+catenary_scene_new_anchor_name( std::string_view const File ) {
     for( int number = 1; ; ++number ) {
-        auto const name { "k" + std::to_string( number ) };
+        auto const name { std::format( "k{}", number ) };
         auto used { false };
         for( auto const &anchor : Anchors ) { if( false == anchor.removed && anchor.file == File && anchor.data.name == name ) { used = true; break; } }
         if( false == used ) { return name; }

@@ -130,6 +130,32 @@ template <typename Install_> void install_models(std::vector<free_end> const &En
 	}
 }
 
+// the stop the scenery marks at an end of a track with its attribute, which install makes a stop of. with automatic
+// a free end without the attribute goes to the ends, for the models
+template <typename Install_> void installMarked(TTrack &track, int const end, bool const automatic, std::vector<free_end> &ends, Install_ const &install) {
+	auto const &attribute{track.m_bufferstopattributes[end]};
+	if (attribute.empty()) {
+		if (automatic && takes_stop(track) && is_free(track, end)) {
+			ends.emplace_back(&track, end, bufferstops::end_point(track, end), bufferstops::outward(track, end));
+		}
+		return;
+	}
+	auto const stop{bufferstop::read_attribute(attribute)};
+	if (false == stop.has_value()) {
+		ErrorLog(std::format(R"(Bad track: bufferstop{} "{}" of track "{}" isn't a buffer stop, ignored)", end + 1, attribute, track.name()));
+		return;
+	}
+	if (stop->type == bufferstop::kind::none) {
+		// opted out of the models
+		return;
+	}
+	if (false == takes_stop(track) || false == is_free(track, end)) {
+		ErrorLog(std::format("Bad track: bufferstop{} of track \"{}\" at a joined end or not on a plain rail track, ignored", end + 1, track.name()));
+		return;
+	}
+	install(track, end, *stop, "the attribute");
+}
+
 } // namespace
 
 void path_table::InitBufferStops() {
@@ -160,27 +186,7 @@ void path_table::InitBufferStops() {
 			continue;
 		}
 		for (int end = 0; end < 2; ++end) {
-			auto const &attribute{track->m_bufferstopattributes[end]};
-			if (attribute.empty()) {
-				if (automatic && takes_stop(*track) && is_free(*track, end)) {
-					ends.push_back({track, end, bufferstops::end_point(*track, end), bufferstops::outward(*track, end)});
-				}
-				continue;
-			}
-			auto const stop{bufferstop::read_attribute(attribute)};
-			if (false == stop.has_value()) {
-				ErrorLog(std::format("Bad track: bufferstop{} \"{}\" of track \"{}\" isn't a buffer stop, ignored", end + 1, attribute, track->name()));
-				continue;
-			}
-			if (stop->type == bufferstop::kind::none) {
-				// opted out of the models
-				continue;
-			}
-			if (false == takes_stop(*track) || false == is_free(*track, end)) {
-				ErrorLog(std::format("Bad track: bufferstop{} of track \"{}\" at a joined end or not on a plain rail track, ignored", end + 1, track->name()));
-				continue;
-			}
-			install(*track, end, *stop, "the attribute");
+			installMarked(*track, end, automatic, ends, install);
 		}
 	}
 	auto const marked{m_bufferstopcount};

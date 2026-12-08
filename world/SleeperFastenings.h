@@ -64,7 +64,7 @@ public:
         double rise { 0.0 };
     };
 
-    explicit fastened_rails( TTrack &Track );
+    explicit fastened_rails( TTrack const &Track );
     // the fastenings of the rails on the timber, of the parts the model has
     std::vector<fastening> on( beam const &Beam, beam_model const &Model ) const;
     // the rails lying on the timber, in the order along it
@@ -131,7 +131,7 @@ struct fastening_row {
     glm::dvec3 worstat { 0.0 };
     std::string worstparts;
     struct overlap {
-        int parts[ 2 ];
+        std::array<int, 2> parts;
         double apart; // of the rails the two lie under
         double over;
         glm::dvec3 at;

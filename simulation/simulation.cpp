@@ -23,7 +23,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/TrackPoint.h"
 #include "world/powerline_node.h"
+#include "world/powerline_pole.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "audio/sound.h"
@@ -55,7 +57,9 @@ road_table Roads;
 sweep_table Sweeps;
 junction_table Junctions;
 roadpoint_table Roadpoints;
+TrackPointTable TrackPoints;
 powerline_table PowerLines;
+powerpole_table PowerPoles;
 traction_table Traction;
 powergridsource_table Powergrid;
 instance_table Instances;
@@ -77,6 +81,8 @@ bool is_ready { false };
 std::shared_ptr<deserializer_state>
 state_manager::deserialize_begin(std::string const &Scenariofile) {
 
+	// the tracks the heat buckles are those of this scenery, not of one loaded before in the same run
+	TTrack::reset_buckling();
 	return m_serializer.deserialize_begin( Scenariofile );
 }
 
@@ -487,6 +493,9 @@ void state_manager::process_commands() {
 
 			if (ev)
 				Events.AddToQuery(ev, vehicle);
+			else
+				// an event in a region of the logic not loaded yet (world.regions) runs when the region loads
+				Events.launch_deferred(event_name, vehicle);
 		}
 
 		if (commanddata.command == user_command::setlight) {
@@ -497,7 +506,11 @@ void state_manager::process_commands() {
 				model->LightSet(light, state);
 		}
 
-		if (commanddata.command == user_command::setdatetime) {
+		if ((commanddata.command == user_command::setdatetime) && Global.ClockLocked) {
+			// the live weather keeps the clock and the date of the system (weather.live.locktime)
+			WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
+		}
+		else if (commanddata.command == user_command::setdatetime) {
 			int yearday = std::round(commanddata.param1);
 			int minute = std::round(commanddata.param2);
 			simulation::Time.set_time(yearday, minute);

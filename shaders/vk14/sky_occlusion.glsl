@@ -1,5 +1,6 @@
 // the occlusion of the sky and of the sun by the scenery around the camera (gfx.skyvisibility, gfx::sky_occlusion, the track T):
-// toroidal maps of the square around the camera, read texel by texel. SKY_OCCLUSION_HEIGHT_TEX holds for a texel, world space: x the
+// toroidal maps of the square around the camera, read texel by texel. the maps are laid out in the world axes on the plane, and on a
+// curved body in the local axes of the body at an anchor near the camera (sky_occlusion_frame). SKY_OCCLUSION_HEIGHT_TEX holds for a texel, world space: x the
 // height of the top of the scenery (the highest surface), y of the ceiling (the lowest surface facing down: the vault of a tunnel, the
 // deck of a bridge; 1e4 for none), z the height under the ceiling below which the key light (the sun, the moon) comes in, w the height
 // the deep share of the sky under the ceiling was worked out at (a metre above the ground around). SKY_OCCLUSION_TEX: x the share of
@@ -35,11 +36,13 @@ bool sky_occlusion_texels(vec2 world, out vec2 uv, out vec4 weights, out float f
 
 // the share of the sky (x) and of the key light (y) a point gets, 0..1. World: its offset from the camera along the world axes,
 // Worldnormal: the normal of its surface in the world space (zero for a point in the air), the texels are read a little in front of
-// the surface (a wall reads the ground in front of it, not the roof above it)
+// the surface (a wall reads the ground in front of it, not the roof above it). both are turned into the axes of the maps first
 vec2 sky_occlusion_world(vec3 world, vec3 worldnormal)
 {
 	if (sky_occlusion_origin.w <= 0.0)
 		return vec2(1.0);
+	world = mat3(sky_occlusion_frame) * world;
+	worldnormal = mat3(sky_occlusion_frame) * worldnormal;
 	vec3 point = world + worldnormal * (0.75 * sky_occlusion_params.x / sky_occlusion_params.y);
 	vec2 uv;
 	vec4 weights;
@@ -74,11 +77,12 @@ vec2 sky_occlusion_world(vec3 world, vec3 worldnormal)
 }
 
 // how much of a point in the air is under the scenery (0 in the open, 1 under a roof, a bridge, in a tunnel), for what falls from
-// the sky. World: its offset from the camera along the world axes
+// the sky. World: its offset from the camera along the world axes, turned into the axes of the maps first
 float sky_occlusion_cover(vec3 world)
 {
 	if (sky_occlusion_origin.w <= 0.0)
 		return 0.0;
+	world = mat3(sky_occlusion_frame) * world;
 	vec2 uv;
 	vec4 weights;
 	float fade;

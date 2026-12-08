@@ -141,6 +141,10 @@ std::optional<PoleFamily> familyOf(std::string_view Name)
 	{
 		return PoleFamily::lighting;
 	}
+	if (Name == "steel")
+	{
+		return PoleFamily::steel;
+	}
 	return std::nullopt;
 }
 
@@ -166,6 +170,24 @@ template <typename Read, typename Entry> bool repeated(Read &Item, std::vector<E
 	}
 	Item.error(std::format("{} {} is there twice", Item.kind, Item.code));
 	return true;
+}
+
+// the door of a pole, "<height>x<width>" in mm, into Height and Width (m); none: both left at 0 (a line of the catalogue:
+// Read, its type private to the catalogue)
+template <typename Read> void readDoor(Read &Entry, double &Height, double &Width)
+{
+	auto const door{Entry.text("door", false)};
+	if (door.empty())
+	{
+		return;
+	}
+	if (auto const size{toPair(door, 'x')}; size.has_value())
+	{
+		Height = size->first * millimetre;
+		Width = size->second * millimetre;
+		return;
+	}
+	Entry.error(std::format("{} {}: door isn't <height>x<width>: {}", Entry.kind, Entry.code, door));
 }
 
 // the tilt the sheet gives a luminaire into it (a line of the catalogue: Read, its type private to the catalogue)
@@ -354,8 +376,9 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	}
 	using adder = void (Catalog::*)(Line &);
 	static std::map<std::string, adder, std::less<>> const adders{
-	    {"source", &Catalog::addSource},       {"pole_spun", &Catalog::addSpun},      {"pole_zn", &Catalog::addZn},          {"pole_lighting", &Catalog::addLighting}, {"arm", &Catalog::addArm},
-	    {"conductor", &Catalog::addConductor}, {"luminaire", &Catalog::addLuminaire}, {"embedment", &Catalog::addEmbedment}, {"clearance", &Catalog::addClearance}};
+	    {"source", &Catalog::addSource},       {"pole_spun", &Catalog::addSpun},      {"pole_zn", &Catalog::addZn},          {"pole_lighting", &Catalog::addLighting}, {"pole_steel", &Catalog::addSteel}, {"arm", &Catalog::addArm},
+	    {"conductor", &Catalog::addConductor}, {"luminaire", &Catalog::addLuminaire}, {"embedment", &Catalog::addEmbedment}, {"clearance", &Catalog::addClearance},
+	                                                                    {"clamp", &Catalog::addClamp},     {"crossarm", &Catalog::addCrossarm},     {"photometry", &Catalog::addPhotometry}};
 	auto const found{adders.find(entry.kind)};
 	if (found == adders.end())
 	{
@@ -470,18 +493,7 @@ void Catalog::addLighting(Line &Entry)
 	pole.breakForce = Entry.positive("break", kilonewton);
 	pole.mass = Entry.positive("mass", 1.0);
 	pole.doorBottom = Entry.value("door_bottom", millimetre, 0.0, false);
-	if (auto const door{Entry.text("door", false)}; false == door.empty())
-	{
-		if (auto const size{toPair(door, 'x')}; size.has_value())
-		{
-			pole.doorHeight = size->first * millimetre;
-			pole.doorWidth = size->second * millimetre;
-		}
-		else
-		{
-			Entry.error(std::format("pole_lighting {}: door isn't <height>x<width>: {}", pole.info.code, door));
-		}
-	}
+	readDoor(Entry, pole.doorHeight, pole.doorWidth);
 	if (Entry.failed)
 	{
 		return;
@@ -497,6 +509,57 @@ void Catalog::addLighting(Line &Entry)
 	}
 	namedSources.emplace_back(Entry.number, pole.info.source);
 	lightingList.push_back(std::move(pole));
+}
+
+void Catalog::addSteel(Line &Entry)
+{
+	SteelPole pole;
+	pole.info = Entry.info();
+	auto const mount{Entry.text("mount")};
+	if (mount == "flange")
+	{
+		pole.mount = SteelMount::flange;
+		pole.foundation = Entry.text("foundation");
+		pole.plinth = Entry.positive("plinth", millimetre);
+		pole.bolts = Entry.positive("bolts", millimetre);
+	}
+	else if (mount == "buried")
+	{
+		pole.mount = SteelMount::buried;
+		pole.depth = Entry.positive("depth", 1.0);
+	}
+	else if (false == Entry.failed)
+	{
+		Entry.error(std::format("pole_steel {}: the mount is flange or buried, not {}", pole.info.code, mount));
+	}
+	pole.height = Entry.positive("height", 1.0);
+	pole.topDiameter = Entry.positive("top", millimetre);
+	pole.baseDiameter = Entry.positive("base", millimetre);
+	pole.wall = Entry.positive("wall", millimetre);
+	pole.mass = Entry.positive("mass", 1.0);
+	pole.moment = Entry.value("moment", kilonewton, 0.0, false);
+	pole.doorBottom = Entry.value("door_bottom", millimetre, 0.0, false);
+	readDoor(Entry, pole.doorHeight, pole.doorWidth);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (pole.baseDiameter < pole.topDiameter || 2.0 * pole.wall >= pole.topDiameter)
+	{
+		Entry.error(std::format("pole_steel {}: the tube is narrower at its foot than at its top, or its wall fills it", pole.info.code));
+		return;
+	}
+	if (pole.mount == SteelMount::flange && pole.bolts >= pole.plinth)
+	{
+		Entry.error(std::format("pole_steel {}: the bolts don't fit in the top of the foundation", pole.info.code));
+		return;
+	}
+	if (repeated(Entry, steelList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, pole.info.source);
+	steelList.push_back(std::move(pole));
 }
 
 void Catalog::addArm(Line &Entry)
@@ -633,7 +696,8 @@ void Catalog::addEmbedment(Line &Entry)
 {
 	Embedment embedment;
 	embedment.info = Entry.info();
-	if (auto const family{familyOf(embedment.info.code)}; family.has_value())
+	// a steel pole is set as deep as its maker says (pole_steel depth=), so an embedment of its family would be read past
+	if (auto const family{familyOf(embedment.info.code)}; family.has_value() && *family != PoleFamily::steel)
 	{
 		embedment.family = *family;
 	}
@@ -671,6 +735,87 @@ void Catalog::addClearance(Line &Entry)
 	clearanceList.push_back(std::move(clearance));
 }
 
+void Catalog::addClamp(Line &Entry)
+{
+	Clamp clamp;
+	clamp.info = Entry.info();
+	clamp.drop = Entry.positive("drop", 1.0);
+	clamp.offset = Entry.positive("offset", 1.0);
+	clamp.width = Entry.positive("width", millimetre);
+	clamp.height = Entry.positive("height", millimetre);
+	clamp.depth = Entry.positive("depth", millimetre);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, clampList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, clamp.info.source);
+	clampList.push_back(std::move(clamp));
+}
+
+void Catalog::addCrossarm(Line &Entry)
+{
+	Crossarm arm;
+	arm.info = Entry.info();
+	arm.drop = Entry.positive("drop", 1.0);
+	arm.length = Entry.positive("length", 1.0);
+	arm.section = Entry.positive("section", millimetre);
+	arm.insulatorHeight = Entry.positive("insulator", millimetre);
+	arm.insulatorDiameter = Entry.positive("insulator_diameter", millimetre);
+	// "a/b/c": the places of the insulators along the arm, metres from the axis of the pole, negative to the other side
+	auto const positions{Entry.text("positions")};
+	std::size_t start{0};
+	while (false == positions.empty() && start <= positions.size())
+	{
+		auto end{positions.find('/', start)};
+		if (end == std::string::npos)
+		{
+			end = positions.size();
+		}
+		if (auto const value{toNumber(std::string_view{positions}.substr(start, end - start))}; value.has_value() && std::abs(*value) <= 0.5 * arm.length)
+		{
+			arm.positions.push_back(*value);
+		}
+		else
+		{
+			Entry.error(std::format("crossarm {}: positions isn't a list of places on the arm, a/b/c: {}", arm.info.code, positions));
+			break;
+		}
+		start = end + 1;
+	}
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, crossarmList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, arm.info.source);
+	crossarmList.push_back(std::move(arm));
+}
+
+void Catalog::addPhotometry(Line &Entry)
+{
+	Photometry light;
+	light.info = Entry.info();
+	light.referenceIntensity = Entry.positive("reference", 1.0);
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (photometry.has_value())
+	{
+		Entry.error("photometry is there twice");
+		return;
+	}
+	namedSources.emplace_back(Entry.number, light.info.source);
+	photometry = std::move(light);
+}
+
 void Catalog::checkSources()
 {
 	for (auto const &[line, source] : namedSources)
@@ -693,6 +838,11 @@ ZnPole const *Catalog::FindZn(std::string_view Code) const
 	return findCode(znList, Code);
 }
 
+SteelPole const *Catalog::FindSteel(std::string_view Code) const
+{
+	return findCode(steelList, Code);
+}
+
 LightingPole const *Catalog::FindLighting(std::string_view Code) const
 {
 	return findCode(lightingList, Code);
@@ -711,6 +861,16 @@ Conductor const *Catalog::FindConductor(std::string_view Code) const
 Luminaire const *Catalog::FindLuminaire(std::string_view Code) const
 {
 	return findCode(luminaireList, Code);
+}
+
+Clamp const *Catalog::FindClamp(std::string_view Code) const
+{
+	return findCode(clampList, Code);
+}
+
+Crossarm const *Catalog::FindCrossarm(std::string_view Code) const
+{
+	return findCode(crossarmList, Code);
 }
 
 Source const *Catalog::FindSource(std::string_view Id) const

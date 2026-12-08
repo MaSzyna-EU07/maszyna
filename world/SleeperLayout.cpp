@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperRules.h"
 #include "world/Track.h"
 
+#include <algorithm>
 #include <optional>
 
 namespace track_sleepers {
@@ -370,7 +371,7 @@ private:
     // they're laid as a grid, the other path laying none there, or under the guard rails of the crossing, as far as they reach
     bool crossing_timber( sampled_path const &Path, double const Distance ) const {
 
-        return std::any_of( features.begin(), features.end(), [&]( feature const &Feature ) {
+        return std::ranges::any_of( features, [&]( feature const &Feature ) {
             if( Feature.frog ) {
                 return false;
             }

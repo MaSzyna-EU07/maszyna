@@ -69,7 +69,8 @@
 #define SKY_OCCLUSION_TEX 32
 #define CAB_PROBE_MASK_TEX 33
 #define RAIN_CELLS_SSBO 34
-#define PASS_BINDING_COUNT 35
+#define SNOW_WAKE_TEX 35
+#define PASS_BINDING_COUNT 36
 #define MATERIAL_TEXTURE_FIRST 0
 #define CL_CLUSTER_UBO 0
 #define CL_AABB_SSBO 1
@@ -350,6 +351,10 @@ layout(std140, set = PASS_SET, binding = SCENE_UBO) uniform scene_ubo
 	vec4 rain_state;
 	// the rain fallen when a blade last went over a place of its sweep (the wiper mask / 64), see gl::scene_ubs
 	vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+	// the world space to the local axes of the body at the camera, x west, y up, z north (the identity on the plane), see gl::scene_ubs
+	mat4 world_frame;
+	// the world space to the axes of the maps of the occlusion of the sky (the identity on the plane), see gl::scene_ubs
+	mat4 sky_occlusion_frame;
 };
 
 #ifndef LAYOUT_COMPUTE

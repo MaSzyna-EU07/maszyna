@@ -58,6 +58,104 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/flankcontact.h"
 
+namespace {
+
+// the track a scan goes on to past the end of the given one, none past a free end; the direction of the scan turns over
+// where the next track is joined the other way round
+TTrack *
+nextTrackScanned( TTrack *track, double &scanDir ) {
+
+    if (scanDir > 0) // do przodu
+    {
+        if (track->iNextDirection) // NOSONAR
+        {
+            track = track->CurrentNext();
+            scanDir = -scanDir;
+        }
+        else
+            track = track->CurrentNext();
+    }
+    else // do tyłu
+    {
+        if (track->iPrevDirection) // NOSONAR
+            track = track->CurrentPrev();
+        else
+        {
+            track = track->CurrentPrev();
+            scanDir = -scanDir;
+        }
+    }
+    return track;
+}
+
+// pozycja szukającego na torze
+double
+searchOrigin( TDynamicObject const &vehicle, TTrack const *track, int const direction, double const trackLength ) {
+
+    if( vehicle.MyTrack == track ) {
+        // gdy szukanie na tym samym torze
+        return vehicle.RaTranslationGet(); // położenie wózka względem Point1 toru
+    }
+    // gdy szukanie na innym torze
+    if( direction > 0 ) {
+        // szukanie w kierunku Point2 (od zera) - jesteśmy w Point1
+        return 0;
+    }
+    // szukanie w kierunku Point1 (do zera) - jesteśmy w Point2
+    return trackLength;
+}
+
+// physics.derailment new: one of the two off the track beside the other one, they don't meet
+bool
+offTrackBeside( TDynamicObject const &vehicle, TDynamicObject const &other ) {
+
+    return ( vehicle.physics->OffTrack.active() || other.physics->OffTrack.active() ) && false == vehicle.in_line_with( other );
+}
+
+// odległogłość tamtego od szukającego along the track, in the direction of the search
+double
+distanceAhead( TDynamicObject const &other, int const direction, double const myposition ) {
+
+    if( direction > 0 ) {
+        // jeśli szukanie w kierunku Point2
+        return other.RaTranslationGet() - myposition; // odległogłość tamtego od szukającego
+    }
+    return myposition - other.RaTranslationGet(); //???-przesunięcie wózka względem Point1 toru
+}
+
+// the number of the coupler of the found vehicle on the side of the searching one
+int
+couplerFacing( TDynamicObject const &other, int const direction ) {
+
+    if( direction > 0 ) {
+        return other.RaDirectionGet() > 0 ? 1 : 0; // to, bo (ScanDir>=0)
+    }
+    return other.RaDirectionGet() > 0 ? 0 : 1; // odwrotnie, bo (ScanDir<0)
+}
+
+// trajektoria innego typu niż tor kolejowy
+// dla torów nie ma sensu tego sprawdzać, rzadko co jedzie po jednej szynie i się mija
+// Ra: mijanie samochodów wcale nie jest proste
+// Przesuniecie wzgledne pojazdow. Wyznaczane, zeby sprawdzic,
+// czy pojazdy faktycznie sie zderzaja (moga byc przesuniete
+// w/m siebie tak, ze nie zachodza na siebie i wtedy sie mijaja).
+bool
+passOnRoad( physics::Vehicle const &vehicle, physics::Vehicle const &other, bool const sameDirection ) {
+
+    double relativeoffset; // wzajemna odległość poprzeczna
+    if( sameDirection ) {
+        // facing the same direction
+        relativeoffset = std::abs( vehicle.OffsetTrackH() - other.OffsetTrackH() );
+    }
+    else {
+        relativeoffset = std::abs( vehicle.OffsetTrackH() + other.OffsetTrackH() );
+    }
+    // odległość większa od połowy sumy szerokości - kolizji nie będzie
+    return relativeoffset + relativeoffset > vehicle.Dim.W + other.Dim.W;
+}
+
+} // namespace
+
 // ABu 29.01.05 koniec przeklejenia *************************************
 
 TDynamicObject * TDynamicObject::ABuFindNearestObject(glm::vec3 pos, TTrack *Track, TDynamicObject *MyPointer, int &CouplNr)
@@ -119,35 +217,14 @@ TDynamicObject * TDynamicObject::ABuScanNearestObject(glm::vec3 pos, TTrack *Tra
         while (ActDist < ScanDist)
         {
             ActDist += CurrDist;
-            if (ScanDir > 0) // do przodu
-            {
-                if (Track->iNextDirection) // NOSONAR
-                {
-                    Track = Track->CurrentNext();
-                    ScanDir = -ScanDir;
-                }
-                else
-                    Track = Track->CurrentNext();
-            }
-            else // do tyłu
-            {
-                if (Track->iPrevDirection) // NOSONAR
-                    Track = Track->CurrentPrev();
-                else
-                {
-                    Track = Track->CurrentPrev();
-                    ScanDir = -ScanDir;
-                }
-            }
-            if (Track != nullptr)
-            { // jesli jest kolejny odcinek toru
-                CurrDist = Track->Length();
-				FoundedObj = ABuFindNearestObject(pos, Track, this, CouplNr);
-                if (FoundedObj != nullptr)
-                    ActDist = ScanDist;
-            }
-            else // Jesli nie ma, to wychodzimy.
+            Track = nextTrackScanned( Track, ScanDir );
+            if (Track == nullptr) // Jesli nie ma, to wychodzimy.
                 break;
+            // jesli jest kolejny odcinek toru
+            CurrDist = Track->Length();
+            FoundedObj = ABuFindNearestObject(pos, Track, this, CouplNr);
+            if (FoundedObj != nullptr)
+                ActDist = ScanDist;
         }
     } // Koniec szukania najblizszego toru z jakims obiektem.
     return FoundedObj;
@@ -176,13 +253,9 @@ void TDynamicObject::ABuBogies()
     }
     if (smBogie[0] != nullptr && smBogie[1] != nullptr)
     {
-        // modelRot.z=ABuAcos(Axle0.pPosition-Axle1.pPosition); //kąt obrotu pojazdu
-        // [rad]
-        // bogieRot[0].z=ABuAcos(Axle0.pPosition-Axle3.pPosition);
         bogieRot[0].z = Axle0.vAngles.z;
 		bogieRot[0] = glm::degrees(modelRot - bogieRot[0]); // mnożenie wektora przez stałą
         smBogie[0]->SetRotateXYZ(bogieRot[0]);
-        // bogieRot[1].z=ABuAcos(Axle2.pPosition-Axle1.pPosition);
         bogieRot[1].z = Axle1.vAngles.z;
 		bogieRot[1] = glm::degrees(modelRot - bogieRot[1]);
         smBogie[1]->SetRotateXYZ(bogieRot[1]);
@@ -198,8 +271,7 @@ void TDynamicObject::ABuCheckMyTrack()
     // pociagu na poczatku stawiane sa na jednym torze i wpisywane
     // do jednej tablicy. Wykonuje sie tylko raz - po to 'ABuChecked'
     TTrack *OldTrack = MyTrack;
-    TTrack *NewTrack = Axle0.GetTrack();
-    if( NewTrack != OldTrack ) {
+    if( TTrack *NewTrack = Axle0.GetTrack(); NewTrack != OldTrack ) {
         if( OldTrack ) {
             OldTrack->RemoveDynamicObject( this );
         }
@@ -230,23 +302,8 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
     }
 
     double distance = Track->Length(); // najmniejsza znaleziona odleglość (zaczynamy od długości toru)
-    double myposition; // pozycja szukającego na torze
     TDynamicObject *foundobject = nullptr;
-    if( MyTrack == Track ) {
-        // gdy szukanie na tym samym torze
-        myposition = RaTranslationGet(); // położenie wózka względem Point1 toru
-    }
-    else {
-        // gdy szukanie na innym torze
-        if( Direction > 0 ) {
-            // szukanie w kierunku Point2 (od zera) - jesteśmy w Point1
-            myposition = 0;
-        }
-        else {
-            // szukanie w kierunku Point1 (do zera) - jesteśmy w Point2
-            myposition = distance;
-        }
-    }
+    double const myposition { searchOrigin( *this, Track, Direction, distance ) }; // pozycja szukającego na torze
 
     double objectposition; // robocza odległość od kolejnych pojazdów na danym odcinku
     // physics.collisions new: on a switch the vehicles on its other way beside this one are left to the flank contacts
@@ -255,61 +312,25 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
 
         if( dynamic == this ) { continue; } // szukający się nie liczy
         // physics.derailment new: one of the two off the track beside the other one, they don't meet
-        if( InLine && ( physics->OffTrack.active() || dynamic->physics->OffTrack.active() ) && false == in_line_with( *dynamic ) ) {
+        if( InLine && offTrackBeside( *this, *dynamic ) ) {
             continue;
         }
         if( byway && passes_by( *dynamic, Path, dynamic->path_on( Track ) ) ) {
             continue;
         }
-/*
-        if( ( ( dynamic == PrevConnected ) && ( physics->Couplers[ physics::Vehicle::side::front ].CouplingFlag != Coupling::none ) )
-         || ( ( dynamic == NextConnected ) && ( physics->Couplers[ physics::Vehicle::side::rear  ].CouplingFlag != Coupling::none ) )  ){
-            // stop-gap check to prevent 'detection' of attached vehicles
-            // which seems to be a side-effect of inaccurate location calculation in 'simple' mode?
-            // TODO: investigate actual cause
+        objectposition = distanceAhead( *dynamic, Direction, myposition );
+        if( objectposition > 0
+         && objectposition < distance ) {
+            // gdy jest po właściwej stronie i bliżej niż jakiś wcześniejszy
+            Foundcoupler = couplerFacing( *dynamic, Direction );
+        }
+        else { continue; }
+
+        if( ( Track->iCategoryFlag & 254 )
+         && passOnRoad( *physics, *dynamic->physics, Foundcoupler != Mycoupler ) ) {
             continue;
         }
-*/
-        if( Direction > 0 ) {
-            // jeśli szukanie w kierunku Point2
-            objectposition = dynamic->RaTranslationGet() - myposition; // odległogłość tamtego od szukającego
-            if( objectposition > 0
-             && objectposition < distance ) {
-                // gdy jest po właściwej stronie i bliżej niż jakiś wcześniejszy
-                Foundcoupler = dynamic->RaDirectionGet() > 0 ? 1 : 0; // to, bo (ScanDir>=0)
-            }
-            else { continue; }
-        }
-        else {
-            objectposition = myposition - dynamic->RaTranslationGet(); //???-przesunięcie wózka względem Point1 toru
-            if( objectposition > 0
-             && objectposition < distance ) {
-                Foundcoupler = dynamic->RaDirectionGet() > 0 ? 0 : 1; // odwrotnie, bo (ScanDir<0)
-            }
-            else { continue; }
-        }
-
-        if( Track->iCategoryFlag & 254 ) {
-            // trajektoria innego typu niż tor kolejowy
-            // dla torów nie ma sensu tego sprawdzać, rzadko co jedzie po jednej szynie i się mija
-            // Ra: mijanie samochodów wcale nie jest proste
-            // Przesuniecie wzgledne pojazdow. Wyznaczane, zeby sprawdzic,
-            // czy pojazdy faktycznie sie zderzaja (moga byc przesuniete
-            // w/m siebie tak, ze nie zachodza na siebie i wtedy sie mijaja).
-            double relativeoffset; // wzajemna odległość poprzeczna
-            if( Foundcoupler != Mycoupler ) {
-                // facing the same direction
-                relativeoffset = std::abs( physics->OffsetTrackH() - dynamic->physics->OffsetTrackH() );
-            }
-            else {
-                relativeoffset = std::abs( physics->OffsetTrackH() + dynamic->physics->OffsetTrackH() );
-            }
-            if( relativeoffset + relativeoffset > physics->Dim.W + dynamic->physics->Dim.W ) {
-                // odległość większa od połowy sumy szerokości - kolizji nie będzie
-                continue;
-            }
-            // jeśli zahaczenie jest niewielkie, a jest miejsce na poboczu, to zjechać na pobocze
-        }
+        // jeśli zahaczenie jest niewielkie, a jest miejsce na poboczu, to zjechać na pobocze
         foundobject = dynamic; // potencjalna kolizja
         distance = objectposition; // odleglość pomiędzy aktywnymi osiami pojazdów
     }

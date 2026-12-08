@@ -13,7 +13,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/scenewalk.h"
+#include "simulation/simulationenvironment.h"
 #include "rendering/common/walksync.h"
+#include "rendering/common/swayscope.h"
 #include "utilities/color.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -30,6 +32,10 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
+#include "rendering/common/arcflicker.h"
+#include "rendering/common/wireice.h"
+#include "utilities/Timer.h"
+#include "physics/vehicle.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -83,6 +89,48 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 		start = end + 1;
 	}
 	return false;
+}
+
+// adds to the queue the sections of the region on the grid of rows and columns around the camera, the ones the camera sees
+void queue_grid_sections(scene::basic_region &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
+{
+	glm::vec3 const cameraposition{Camera.position()};
+	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
+	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
+	int const segmentcount = 2 * static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE));
+	int const originx = camerax - segmentcount / 2;
+	int const originz = cameraz - segmentcount / 2;
+
+	for (int row = originz; row <= originz + segmentcount; ++row)
+	{
+		for (int column = originx; column <= originx + segmentcount; ++column)
+		{
+			if (false == scene::section_in_region(row, column))
+			{
+				continue;
+			}
+			auto *section{Region.find_section(row, column)};
+			if ((section != nullptr) && (Camera.visible(section->area())))
+			{
+				Queue.emplace_back(section);
+			}
+		}
+	}
+}
+
+// adds to the queue the sections of a region on a curved body within the range of the camera, the ones the camera sees. these are
+// keyed by the tiles of the cube, which have no rows and columns across the edges of its faces
+void queue_tile_sections(scene::basic_region const &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
+{
+	std::vector<scene::basic_section *> sections;
+	Region.sections(Camera.position(), Range, sections);
+	for (auto *section : sections)
+	{
+		if (Camera.visible(section->area()))
+		{
+			Queue.emplace_back(section);
+		}
+	}
 }
 
 } // namespace
@@ -321,41 +369,15 @@ void scene_walk::Render(scene::basic_region *Region)
 	walk_region_begin();
 	m_modelcpudistances.clear();
 	// build a list of region sections to render
-	glm::vec3 const cameraposition{m_renderpass.pass_camera.position()};
-	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
 	float section_range = m_renderpass.draw_range * Global.fDistanceFactor;
 	section_range = editor_track_view_range(section_range, EditorModeFlag && (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::pickscenery));
-	int const segmentcount = 2 * static_cast<int>(std::ceil(section_range / scene::EU07_SECTIONSIZE));
-	int const originx = camerax - segmentcount / 2;
-	int const originz = cameraz - segmentcount / 2;
-
-	for (int row = originz; row <= originz + segmentcount; ++row)
+	if (scene::sections_on_tiles())
 	{
-		if (row < 0)
-		{
-			continue;
-		}
-		if (row >= scene::EU07_REGIONSIDESECTIONCOUNT)
-		{
-			break;
-		}
-		for (int column = originx; column <= originx + segmentcount; ++column)
-		{
-			if (column < 0)
-			{
-				continue;
-			}
-			if (column >= scene::EU07_REGIONSIDESECTIONCOUNT)
-			{
-				break;
-			}
-			auto *section{Region->m_sections[row * scene::EU07_REGIONSIDESECTIONCOUNT + column]};
-			if ((section != nullptr) && (m_renderpass.pass_camera.visible(section->m_area)))
-			{
-				m_sectionqueue.emplace_back(section);
-			}
-		}
+		queue_tile_sections(*Region, m_renderpass.pass_camera, section_range, m_sectionqueue);
+	}
+	else
+	{
+		queue_grid_sections(*Region, m_renderpass.pass_camera, section_range, m_sectionqueue);
 	}
 
 	switch (m_renderpass.draw_mode)
@@ -963,7 +985,8 @@ void scene_walk::Render(TAnimModel *Instance)
 		// signature and the same scale flows naturally into Render_Alpha and
 		// any other recursive callers.
 		auto const &scale = Instance->Scale();
-		if( bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ); scaled ) {
+		// an instance with the axes of a scenery put on a curved body takes the same path, the axes put before the angles
+		if( bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ) || Instance->has_basis(); scaled ) {
 			// Per-axis scale applied between rotation and the submodel-local
 			// chain: build the per-instance transform here so we can inject
 			// glScalef before the submodel walk.
@@ -971,6 +994,7 @@ void scene_walk::Render(TAnimModel *Instance)
 			auto const Position = Instance->location() - m_renderpass.pass_camera.position();
 			auto const Angle = Instance->vAngle;
 			::glTranslated( Position.x, Position.y, Position.z );
+			if( Instance->has_basis() ) ::glMultMatrixd( glm::value_ptr( glm::dmat4( Instance->basis() ) ) );
 			if( Angle.y != 0.0 ) ::glRotated( Angle.y, 0.f, 1.f, 0.f );
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
@@ -1013,8 +1037,8 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 	for( auto const &bucket : Cell->m_instancebuckets_opaque ) {
 		auto const &instancebucket { bucket.second };
 		if( auto const stale = [ & ]() {
-				return ( instancebucket.recordsversion != m_instancerecordsversion )
-				    || ( instancebucket.records.size() != instancebucket.instances.size() ); };
+				return ( instancebucket.cache->recordsversion != m_instancerecordsversion )
+				    || ( instancebucket.cache->records.size() != instancebucket.instances.size() ); };
 			stale() ) {
 			// the records the passes share are made by one walk at a time (walk_sync)
 			gfx::walk_sync::change change;
@@ -1029,16 +1053,17 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 		// the backend may draw the instances of the bucket itself (the gpu culling of the opengl renderer); the lod bands drawn go
 		// by the distances the locations of the instances can be at: of their own bounds, or of the cell, which holds them too
 		if( false == walk_bucket( bucket.first, instancebucket, buckettests, Cell->m_area ) ) { continue; }
-		auto const &records { instancebucket.records };
+		auto const &cache { *instancebucket.cache };
+		auto const &records { cache.records };
 		std::vector<queued_instance> *dest { nullptr }; // looked up when there's something to put in it
 		for( std::size_t idx = 0; idx < records.size(); ++idx ) {
 			if( userecords ) {
 				auto const &record { records[ idx ] };
-				auto const center { instancebucket.recordorigin + glm::dvec3{ record.position } };
+				auto const center { cache.recordorigin + glm::dvec3{ record.position } };
 				if( auto const distancesquared { glm::length2( center - cameraposition ) }; distancesquared > distancetested ) {
 					auto const scaleddistancesquared { distancesquared * distancescale };
 					if( scaleddistancesquared > distancelimit ) { continue; }
-					if( scaleddistancesquared + distanceoffset >= slack * std::min( instancebucket.lodrangesquared, record.rangesquaredmax ) ) { continue; }
+					if( scaleddistancesquared + distanceoffset >= slack * std::min( cache.lodrangesquared, record.rangesquaredmax ) ) { continue; }
 				}
 				if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ center, record.radius } ) ) { continue; }
 			}
@@ -1053,6 +1078,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 // makes the records of the instances held by a bucket of a scene cell, with locations relative to Origin
 void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin )
 {
+	auto &cache { *Bucket.cache };
 	// a submodel is drawn only closer than its fSquareMaxDist, see Render( TSubModel * ). past the largest of these
 	// there's nothing of the model left to draw, which makes it another limit of the range of its instances
 	auto lodrangesquared { ( Model != nullptr && Model->Root != nullptr ) ? 0.f : std::numeric_limits<float>::max() };
@@ -1066,17 +1092,17 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 		m_instance_lodpending.push_back( submodel->Child );
 		m_instance_lodpending.push_back( submodel->Next );
 	}
-	Bucket.lodrangesquared = lodrangesquared;
-	Bucket.recordorigin = Origin;
+	cache.lodrangesquared = lodrangesquared;
+	cache.recordorigin = Origin;
 
 	auto const tofloat = []( double const Value ) {
 		return static_cast<float>( std::min( Value, static_cast<double>( std::numeric_limits<float>::max() ) ) ); };
 
-	Bucket.records.clear();
-	Bucket.records.reserve( Bucket.instances.size() );
+	cache.records.clear();
+	cache.records.reserve( Bucket.instances.size() );
 	// the light points of the model are seen from afar, however small its instances are in the view (Keeps_Light_Points())
 	auto const lightpoints { ( Model != nullptr ) && Model->HasLightPoints() };
-	Bucket.recordlightpoints = lightpoints;
+	cache.recordlightpoints = lightpoints;
 	// the range of the bucket: past it none of its instances is drawn, by its own range or by the submodels of the model
 	auto rangesquared { 0.f };
 	for( auto *instance : Bucket.instances ) {
@@ -1097,44 +1123,44 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 			}
 		}
 		// an empty slot keeps its record without flags, and isn't drawn
-		Bucket.records.emplace_back( record );
+		cache.records.emplace_back( record );
 	}
-	Bucket.rangesquared = std::min( rangesquared, lodrangesquared );
+	cache.rangesquared = std::min( rangesquared, lodrangesquared );
 
 	// bounds of the visible instances, for Bucket_Culled(): the centre of the box around their locations, and the spheres
 	// around it which hold the locations and the instances whole. the gpu leaves out the ones which aren't visible
 	glm::dvec3 low { std::numeric_limits<double>::max() };
 	glm::dvec3 high { std::numeric_limits<double>::lowest() };
 	auto radiusmax { 0.f };
-	for( auto const &record : Bucket.records ) {
+	for( auto const &record : cache.records ) {
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
 		glm::dvec3 const position { record.position };
 		low = glm::min( low, position );
 		high = glm::max( high, position );
 		radiusmax = std::max( radiusmax, record.radius );
 	}
-	Bucket.recordlocationradius = 0.f;
-	Bucket.recordradius = -1.f;
-	Bucket.recordradiusmax = radiusmax;
+	cache.recordlocationradius = 0.f;
+	cache.recordradius = -1.f;
+	cache.recordradiusmax = radiusmax;
 	if( low.x <= high.x ) {
 		auto const center { 0.5 * ( low + high ) };
 		auto locationradius { 0.0 };
 		auto radius { 0.0 };
-		for( auto const &record : Bucket.records ) {
+		for( auto const &record : cache.records ) {
 			if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
 			auto const distance { glm::length( glm::dvec3{ record.position } - center ) };
 			locationradius = std::max( locationradius, distance );
 			radius = std::max( radius, distance + record.radius );
 		}
-		Bucket.recordcenter = Origin + center;
-		Bucket.recordlocationradius = static_cast<float>( locationradius );
-		Bucket.recordradius = static_cast<float>( radius );
+		cache.recordcenter = Origin + center;
+		cache.recordlocationradius = static_cast<float>( locationradius );
+		cache.recordradius = static_cast<float>( radius );
 	}
 	else {
-		Bucket.recordcenter = Origin;
+		cache.recordcenter = Origin;
 	}
-	Bucket.recordsversion = m_instancerecordsversion;
-	Bucket.gpustale = true;
+	cache.recordsversion = m_instancerecordsversion;
+	cache.gpustale = true;
 }
 
 // the opaque instances of a scene cell drawn each on its own. an instance stops being drawn with the others of its model by an event
@@ -1143,24 +1169,25 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 // through it doesn't see it change
 scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene::basic_cell const &Cell ) const
 {
-	if( auto const stale = [ this, &Cell ]() {
-			return ( Cell.m_instancessingleversion != m_instancerecordsversion )
-			    || ( Cell.m_instancessinglesource != Cell.m_instancesopaque.size() ); };
+	auto &single { *Cell.m_instancessingle };
+	if( auto const stale = [ this, &Cell, &single ]() {
+			return ( single.version != m_instancerecordsversion )
+			    || ( single.source != Cell.m_instancesopaque.size() ); };
 		stale() ) {
 		// the lists the passes share are made by one walk at a time (walk_sync)
 		gfx::walk_sync::change change;
 		if( stale() ) {
-			Cell.m_instancessingle.clear();
+			single.instances.clear();
 			for( auto *instance : Cell.m_instancesopaque ) {
 				if( false == instance->m_instanceable ) {
-					Cell.m_instancessingle.emplace_back( instance );
+					single.instances.emplace_back( instance );
 				}
 			}
-			Cell.m_instancessinglesource = Cell.m_instancesopaque.size();
-			Cell.m_instancessingleversion = m_instancerecordsversion;
+			single.source = Cell.m_instancesopaque.size();
+			single.version = m_instancerecordsversion;
 		}
 	}
-	return Cell.m_instancessingle;
+	return single.instances;
 }
 
 bool scene_walk::Keeps_Light_Points( bool const Lightpoints ) const
@@ -1176,14 +1203,15 @@ bool scene_walk::Keeps_Light_Points( bool const Lightpoints ) const
 // only buckets which the culling would leave out whole
 bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket ) const
 {
-	if( Bucket.recordradius < 0.f ) { return true; }
+	auto const &cache { *Bucket.cache };
+	if( cache.recordradius < 0.f ) { return true; }
 
 	auto const slack { 1.001 };
 	auto const margin { 0.5 }; // metres
 	// the planes of the frustum in world coordinates, the ones the gpu culling moves to the camera of the pass
 	auto const &planes { m_renderpass.pass_camera.frustum().planes() };
-	auto const &center { Bucket.recordcenter };
-	auto const radius { slack * Bucket.recordradius + margin };
+	auto const &center { cache.recordcenter };
+	auto const radius { slack * cache.recordradius + margin };
 	for( auto const *plane : planes ) {
 		if( plane[ 0 ] * center.x + plane[ 1 ] * center.y + plane[ 2 ] * center.z + plane[ 3 ] <= -radius ) { return true; }
 	}
@@ -1192,15 +1220,15 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	// distance factor, test the plain distance against their own range and add the fidelity offset
 	auto const reflections { m_renderpass.draw_mode == rendermode::reflections };
 	auto const &distancecamera { m_renderpass.draw_mode == rendermode::shadows ? m_renderpass.viewport_camera : m_renderpass.pass_camera };
-	auto const nearest { std::max( 0.0, glm::length( center - distancecamera.position() ) - ( slack * Bucket.recordlocationradius + margin ) ) };
+	auto const nearest { std::max( 0.0, glm::length( center - distancecamera.position() ) - ( slack * cache.recordlocationradius + margin ) ) };
 	auto const zoom { static_cast<double>( Global.ZoomFactor ) };
 	auto const scaledsquared { nearest * nearest * ( reflections ? 1.0 : 1.0 / ( zoom * zoom * static_cast<double>( Global.fDistanceFactor ) ) ) };
 	if( reflections && ( scaledsquared > slack * sq( static_cast<double>( Global.reflectiontune.range_instances ) ) ) ) { return true; }
 	auto const distancesquared { scaledsquared + ( reflections ? sq( static_cast<double>( EU07_REFLECTIONFIDELITYOFFSET ) ) : 0.0 ) };
-	if( distancesquared >= slack * Bucket.rangesquared ) { return true; }
+	if( distancesquared >= slack * cache.rangesquared ) { return true; }
 	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
-	if( auto const radiusmax { static_cast<double>( Bucket.recordradiusmax ) }; ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( Bucket.recordlightpoints ) ) ) { return true; }
+	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
 
 	return false;
 }
@@ -1209,7 +1237,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 // from it set the lod bands the gpu culling can put them in
 scene::bounding_area scene_walk::Bucket_Area( scene::basic_cell::instance_bucket const &Bucket )
 {
-	return scene::bounding_area{ Bucket.recordcenter, static_cast<float>( 1.001 * Bucket.recordlocationradius + 0.5 ) };
+	return scene::bounding_area{ Bucket.cache->recordcenter, static_cast<float>( 1.001 * Bucket.cache->recordlocationradius + 0.5 ) };
 }
 
 // True GPU-instanced render path for a group of TAnimModel instances sharing the same
@@ -1227,6 +1255,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	if( Instances.empty() ) { return; }
 	// the first instance drawn prepares the model the instances share, held till the bands are drawn (walk_sync)
 	gfx::walk_sync::model_hold hold { Model };
+	sway_scope const swaying { model_ubs.swaying, Model };
 
 	// LOD: a submodel is drawn only while fSquareDist lies inside its [fSquareMinDist, fSquareMaxDist)
 	// range, so the distinct range bounds split distance into bands with constant LOD. The bucket
@@ -1282,12 +1311,12 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	float farthest_distancesquared { 0.f };
 
 	for( auto const &queued : Instances ) {
-		auto const &record { queued.bucket->records[ queued.index ] };
+		auto const &record { queued.bucket->cache->records[ queued.index ] };
 		// instances which lost their instanceable status after being bucketed (animation or skin
 		// assigned by an event) are drawn by the per-node path
 		if( ( record.flags & scene::basic_cell::instance_instanceable ) == 0 ) { continue; }
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
-		glm::dvec3 const location { queued.bucket->recordorigin + glm::dvec3{ record.position } };
+		glm::dvec3 const location { queued.bucket->cache->recordorigin + glm::dvec3{ record.position } };
 		if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ location, record.radius } ) ) { continue; }
 
 		double distancesquared;
@@ -2107,6 +2136,7 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	Model->Root->pRoot = Model;
 
 	// render
+	sway_scope const swaying{model_ubs.swaying, Model};
 	Render(Model->Root);
 
 	// post-render cleanup
@@ -2879,7 +2909,8 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 	if (Instance->pModel)
 	{
 		auto const &scale = Instance->Scale();
-		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f );
+		// an instance with the axes of a scenery put on a curved body takes the same path, the axes put before the angles
+		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ) || Instance->has_basis();
 		if( scaled ) {
 			// scaled instance: build the per-instance transform locally and call
 			// the distance-only Render_Alpha so we can inject glScalef before
@@ -2888,6 +2919,7 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 			auto const Position = Instance->location() - m_renderpass.pass_camera.position();
 			auto const Angle = Instance->vAngle;
 			::glTranslated( Position.x, Position.y, Position.z );
+			if( Instance->has_basis() ) ::glMultMatrixd( glm::value_ptr( glm::dmat4( Instance->basis() ) ) );
 			if( Angle.y != 0.0 ) ::glRotated( Angle.y, 0.f, 1.f, 0.f );
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
@@ -2928,13 +2960,47 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 
 	// McZapkie-261102: kolor zalezy od materialu i zasniedzenia
 	model_ubs.param[0] = glm::vec4(Traction->wire_color(), glm::min(1.0f, linealpha));
+	// the wind blowing the span aside (traction.vert), as the pantographs meet the wire
+	auto const swayaxis{Traction->sway_axis()};
+	// and the ice on the wires (environment/snowcover.h, the ice the pantographs meet): w its radial thickness, m, which the solids up
+	// close grow by; param[2] each kind, mm (the glaze, the hard rime, the soft rime, the wet snow), which colour the wires
+	// the ice is shown with the weather in the physics (physics.weather), as the pantographs meet it and the wind sways the wires;
+	// without it the wires look as they did before
+	// every value of the ice the draw takes comes from gfx::wire_ice_plan() (rendering/common/wireice.h), which has the switch
+	auto icestate{gfx::wire_ice_now()};
+	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
+	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
+	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
+	icestate.target_height = Global.gfx_buffer_size().y;
+	auto const wireice{gfx::wire_ice_plan(icestate)};
+	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
+	model_ubs.param[2] = wireice.kinds_mm;
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
-		walk_shadow_material(null_handle);
+	{
+		// the shadows go with the wires blown aside (physics.weather.wireshadows, with the weather in the physics), or stay as the
+		// wires stand still, drawn by the program they always were
+		if (Global.physics_weather.enabled && Global.physics_weather.wire_shadows)
+			walk_program(walk_shader::line_shadow);
+		else
+			walk_shadow_material(null_handle);
+	}
 	else
 		walk_program( walk_shader::line );
 
 	walk_draw(Traction->m_geometry);
+	// iced wires: their lines drawn again a pixel aside (wire_pixel() of traction.vert), so they show wider than a pixel; the
+	// second pixel comes in by its opacity as the ice grows
+	if (wireice.wider)
+	{
+		auto const opacity{model_ubs.param[0].a};
+		model_ubs.param[0].a = opacity * wireice.opacity;
+		model_ubs.param[1].w = wireice.pixel;
+		walk_draw(Traction->m_geometry);
+		++m_renderpass.draw_stats.drawcalls;
+		model_ubs.param[0].a = opacity;
+		model_ubs.param[1].w = wireice.thickness;
+	}
 
 	// up close also the solids of a span drawn by the type of the catenary: the wires and ropes in their real thickness and the fittings.
 	// they're opaque, so they're drawn without blending and write the depth; otherwise they'd cover one another by the order they're drawn in
@@ -2963,6 +3029,10 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 			walk_blending(blending);
 	}
 
+	// the lines drawn next by the same program (lines_node) neither sway nor carry ice
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+
 	// debug data
 	++m_renderpass.draw_stats.traction;
 	++m_renderpass.draw_stats.drawcalls;
@@ -2985,6 +3055,10 @@ void scene_walk::Render_Alpha(scene::lines_node const &Lines)
 	    (data.line_width > 0.f ? 10.f * data.line_width / std::max(0.5f * data.area.radius + 1.f, distance - (0.5f * data.area.radius)) : 1.f); // negative width means the lines are always opague
 
 	model_ubs.param[0] = glm::vec4(glm::vec3(data.lighting.diffuse * walk_sun_ambient()), glm::min(1.0f, linealpha));
+	// the program of the lines is the one of the wires, which reads the sway and the ice from param[1] and param[2]: whatever the last
+	// material left there would blow these lines aside or tint them as iced
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
 		walk_shadow_material(null_handle);
@@ -3131,10 +3205,52 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 
 	model_ubs.future = future_stack;
 
+	// the arcs at its pantographs
+	Render_arcs(Dynamic);
+
 	if (Dynamic->btnOn)
 		Dynamic->TurnOff(); // przywrócenie domyślnych pozycji submodeli
 
 	return true;
+}
+
+void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
+{
+	if ((m_renderpass.draw_mode != rendermode::color) || (false == Global.physics_weather.arcs) || (Dynamic->pants == nullptr))
+		return;
+	auto const camera{m_renderpass.pass_camera.position()};
+	for (int index = 0; index < Dynamic->iAnimType[ANIM_PANTS]; ++index)
+	{
+		auto const *pantograph{Dynamic->pants[index].fParamPants};
+		if ((pantograph == nullptr) || (pantograph->arc <= 0.f))
+			continue;
+		// the place of the arc in the view, pulled a little towards the camera out of the strip and the wire; drawn with the depth
+		// test, so the roof of the cab and a bridge hide it
+		auto const &view = OpenGLMatrices.data(GL_MODELVIEW);
+		auto center{view * glm::vec4(glm::vec3(pantograph->arc_position - camera), 1.f)};
+		auto const distance{glm::length(glm::vec3(center))};
+		if (distance > 0.5f)
+			center -= glm::vec4(glm::vec3(center) * (0.3f / distance), 0.f);
+		// the flicker of its light as well (gfx::local_lights)
+		auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(Dynamic), index, Timer::GetTime())};
+		auto const strength{std::clamp(pantograph->arc * flicker * Global.physics_weather.arc_brightness, 0.f, 1.f)};
+		::glPushMatrix();
+		::glLoadIdentity();
+		::glTranslatef(center.x, center.y, center.z);
+		::glRotated(std::atan2(center.x, center.z) * 180.0 / M_PI, 0.0, 1.0, 0.0);
+		// the billboard is 2.5 m across: the flash some 0.6..1 m
+		auto const scale{0.25f + 0.15f * strength};
+		::glScalef(scale, scale, scale);
+		walk_program(walk_shader::billboard);
+		walk_texture(0, m_glaretexture);
+		// blue-white and brighter than white, the bloom of the post processing takes it further
+		model_ubs.param[0] = glm::vec4(glm::vec3{2.4f, 2.8f, 3.4f} * strength, strength);
+		// added to what is behind it like the glare of a lamp, a flash rather than a sprite
+		walk_additive(true);
+		walk_draw(m_billboardgeometry);
+		walk_additive(false);
+		::glPopMatrix();
+	}
 }
 
 bool scene_walk::Render_Alpha(TModel3d *Model, material_data const *Material, float const Squaredistance)

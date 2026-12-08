@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/weatherstate.h"
+#include "rendering/common/wireice.h"
+#include "world/worldgeometry.h"
 
 #include "environment/starcatalog.h"
 #include "environment/weather.h"
@@ -141,6 +143,22 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	auto const speed{glm::length(velocity)};
 	auto const wind{speed > 1e-3f ? glm::dvec2{velocity / speed} : glm::dvec2{1.0, 0.0}};
 	m_weather.cloud_wind = glm::vec4{static_cast<float>(wind.x), static_cast<float>(wind.y), speed, m_cloud_detail_scale};
+	// the snow cover
+	auto const &snow{weather.snow()};
+	auto const drifting{snow.drift_wind()};
+	auto const driftspeed{glm::length(drifting)};
+	auto const driftdirection{driftspeed > 1e-3f ? drifting / driftspeed : glm::vec2{0.f, 1.f}};
+	auto const depth{Global.gfx_snow > 0 ? snow.depth() : 0.f};
+	m_weather.snow_cover = glm::vec4{depth, snow.fresh(), snow.wetness(), snow.falling()};
+	m_weather.snow_drift = glm::vec4{driftdirection.x, driftdirection.y, snow.drift(), driftspeed};
+	m_weather.snow_wind = glm::vec4{snow.wind().x, snow.wind().y, snow.blowing(), Global.gfx_snow > 0 ? snow.plaster() : 0.f};
+	// the rails and the surfaces in the open, as the physics of the vehicles has them; dry and clean to the shading without
+	// gfx.wetsurfaces (apply_wet() of light_common.glsl reads the water and the ice)
+	auto const &rails{weather.rails().state()};
+	auto const wet{Global.gfx_wetsurfaces};
+	// nothing of it goes to the shaders without its switch: the surfaces with gfx.wetsurfaces, the ice of the wires with the weather
+	// in the physics (gfx::wire_ice_now())
+	m_weather.surface_state = glm::vec4{wet ? rails.water : 0.f, wet ? rails.ice : 0.f, wet ? rails.leaves : 0.f, wire_ice_now().ice * 1000.f};
 	for (std::size_t i = 0; i < gl::MAX_CLOUD_LAYERS; ++i)
 	{
 		auto &target{m_weather.cloud_layers[i]};
@@ -342,6 +360,40 @@ void weather_state::draw_debug_ui()
 	ImGui::Text("fog range %.0f m, sun share of the fog light %.2f, clouds let through %.2f on average", m_fog_range, m_sun_share, m_average_transmittance);
 	ImGui::Separator();
 	ui::weather_controls(simulation::Environment.weather());
+}
+
+void weather_state::follow(glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+	{
+		m_following = false;
+		return;
+	}
+	auto const arcs{world_geometry::to_geodetic(body, Camera)};
+	if (m_following && (glm::length(Camera - m_followed) < 10000.0))
+		m_place = place(Camera);
+	else
+		m_place = {-arcs.longitude * body.a * std::cos(arcs.latitude), 0.0, arcs.latitude * body.a};
+	m_place.y = arcs.height;
+	m_followed = Camera;
+	m_following = true;
+}
+
+glm::dvec3 weather_state::place(glm::dvec3 const &Camera) const
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved() || !m_following)
+		return Camera;
+	return m_place + world_geometry::local_frame(body, m_followed) * (Camera - m_followed);
+}
+
+glm::mat4 weather_rotation(glm::mat4 const &View, glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+		return glm::mat4{glm::mat3{View}};
+	return glm::mat4{glm::mat3{View} * glm::mat3{glm::transpose(world_geometry::local_frame(body, Camera))}};
 }
 
 } // namespace gfx
