@@ -1331,6 +1331,28 @@ note_damaged_region_file( region_block const &Block ) {
     damaged_region_files().insert( *Block.file );
 }
 
+// reads the section kept in the block of the region file and adds it to Section. returns: the empty string on success, what is wrong
+// with the file otherwise
+std::string
+read_region_block( region_block const &Block, basic_section &Section ) {
+
+    std::ifstream input( *Block.file, std::ios::binary );
+    std::string data( Block.size, '\0' );
+    input.seekg( static_cast<std::streamoff>( Block.offset ) );
+    input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
+    if( false == input.good() ) {
+        return "can't be read at a section";
+    }
+    std::istringstream sectioninput { std::move( data ) };
+    basic_section section;
+    section.deserialize( sectioninput );
+    if( true == sectioninput.fail() ) {
+        return "has a section shorter than its content";
+    }
+    Section.merge( std::move( section ) );
+    return {};
+}
+
 } // namespace
 
 // loads the geometry of the section kept in the region file, if it waits there. a damaged block of the game's own region file has the
@@ -1344,25 +1366,22 @@ basic_section::load_region_blocks() {
     auto const blocks { std::move( m_regionblocks ) };
     m_regionblocks.clear();
     for( auto const &block : blocks ) {
-        std::ifstream input( *block.file, std::ios::binary );
-        std::string data( block.size, '\0' );
-        input.seekg( static_cast<std::streamoff>( block.offset ) );
-        input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
-        if( false == input.good() ) {
-            ErrorLog( "Bad file: \"" + *block.file + "\" can't be read at a section, the geometry it holds is missing" );
+        if( auto const failure { read_region_block( block, *this ) }; false == failure.empty() ) {
+            ErrorLog( "Bad file: \"" + *block.file + "\" " + failure + ", the geometry it holds is missing" );
             note_damaged_region_file( block );
-            continue;
         }
-        std::istringstream sectioninput { std::move( data ) };
-        basic_section section;
-        section.deserialize( sectioninput );
-        if( true == sectioninput.fail() ) {
-            ErrorLog( "Bad file: \"" + *block.file + "\" has a section shorter than its content, the geometry it holds is missing" );
-            note_damaged_region_file( block );
-            continue;
-        }
-        merge( std::move( section ) );
     }
+}
+
+bool
+basic_section::ReadDeferredGeometry( basic_section &Apart ) const {
+
+    auto const holdsshapes {
+        ( false == m_shapes.empty() )
+     || std::ranges::any_of( m_cells, []( basic_cell const &Cell ) { return ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ); } ) };
+    if( m_regionblocks.empty() || ( false == m_terrain.empty() ) || holdsshapes ) { return false; }
+    // a damaged block is left to the load of the section, which tells of it
+    return std::ranges::all_of( m_regionblocks, [ &Apart ]( region_block const &Block ) { return read_region_block( Block, Apart ).empty(); } );
 }
 
 void
@@ -1833,8 +1852,9 @@ make_shape_block( std::vector<shape_node *> const &Shapes, material_names &Names
     return block;
 }
 
-// the cache of the shapes made of the shapes of all the sections, those waiting in the region and terrain files loaded for it.
-// returns: whether it was written
+// the cache of the shapes made of the shapes of all the sections. those whose geometry waits in the region file alone are read apart
+// and go on waiting, so their vertices aren't kept for the rest of the session; the others have their geometry waiting in the region
+// and terrain files loaded for it. returns: whether it was written
 bool
 write_shape_blocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
 
@@ -1845,13 +1865,19 @@ write_shape_blocks( std::map<section_key, basic_section *> const &Sections, std:
     std::size_t welded { 0 };
     for( auto const &[ key, section ] : Sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
-        if( false == tile.has_value() ) { continue; }
-        section->load_region_blocks();
-        if( false == section->m_terrain.empty() ) {
-            section->load_terrain();
+        if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) ) { continue; }
+        basic_section apart;
+        auto *source { section };
+        if( section->ReadDeferredGeometry( apart ) ) {
+            source = &apart;
         }
-        if( true == section->m_geometrycreated ) { continue; }
-        auto const shapes { section->ShapesInOrder() };
+        else {
+            section->load_region_blocks();
+            if( false == section->m_terrain.empty() ) {
+                section->load_terrain();
+            }
+        }
+        auto const shapes { source->ShapesInOrder() };
         if( true == shapes.empty() ) { continue; }
         shapecount += shapes.size();
         blocks.emplace_back( *tile, make_shape_block( shapes, names, welded ) );
