@@ -145,6 +145,19 @@ struct global_settings {
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
     // stays the same and the rest takes no memory. not in the editor, nor on a curved body. off by default: then nothing changes
     bool world_chunks{ false };
+    // world.regions: with world.binary, the logic loads by its regions of 8192 m (docs/world-format-eu07.md, section 13, step 3): of
+    // a current logic cache only the statements of the whole package and of the regions around the vehicles of the scenery (with the
+    // regions bound to them by repeated names) are replayed first, and the rest comes in region by region as the vehicles come near
+    // it. off by default: then the whole logic loads
+    bool world_regions{ false };
+    // world.regions.release: with world.regions, a region of the logic no vehicle has needed for 300 s of the simulation is let go of,
+    // with what the events changed of it kept, and loads anew when a vehicle comes near (simulation/regionrelease.h). not while a
+    // script of the scenery runs. off: the regions loaded stay, as before
+    bool world_regions_release{ true };
+    // the vehicles and the events draw from engines of their own, seeded from the frame and keyed by their names, rather than from
+    // the one of the run: in a test run without the assets, and with world.regions, where which of them are loaded (and since when)
+    // mustn't change what the others draw
+    bool own_draws() const { return test.skip_assets() || ( world_binary && world_regions ); }
     // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
     // worked out for 52 degrees north, 19 east, as always

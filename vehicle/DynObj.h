@@ -1353,8 +1353,9 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
-    // a test run without the assets (test.noassets): each vehicle, or group of the steps of the physics, draws from an engine seeded by
-    // the frame and its name, not by the run's engine, so the trains draw the same whatever else the scenery has (the road vehicles)
+    // a test run without the assets (test.noassets), and world.regions (global_settings::own_draws()): each vehicle, or group of the
+    // steps of the physics, draws from an engine seeded by the frame and its name, not by the run's engine, so the trains draw the same
+    // whatever else the scenery has (the road vehicles, the vehicles of the regions not loaded)
     bool m_owndraws { false };
     std::uint64_t m_drawframe { 0 }; // the frame of the update, for the seeds of the engines
     // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
