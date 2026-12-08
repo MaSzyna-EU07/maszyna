@@ -843,6 +843,10 @@ class Vehicle
 	bool ShuntModeAllow = false;
 
 	TDESchemeTable DElist;
+	// running on part of the motors (the emergency switch OS of the SM31): PoweredAxlesEmergency, the motors left; the
+	// rows of WWListEmergency the positions take meanwhile. while it runs so, the two tables are swapped, DElist holding
+	// the emergency one
+	TDESchemeTable DElistEmergency{};
 	TWiperSchemeTable WiperList;
 	int WiperListSize;
 
@@ -1316,6 +1320,17 @@ class Vehicle
 	bool DecBrakeLevel();
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
+	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
+	bool EmergencyMotorsSwitch(bool State);
+	// running on part of the motors
+	bool EmergencyMotors() const { return emergencyMotors; }
+	// whether the vehicle can run on part of its motors
+	bool HasEmergencyMotors() const { return poweredAxlesEmergency > 0; }
+	// WWList as the definition gives it, whichever the positions take now
+	TDESchemeTable const &NormalDEList() const { return emergencyMotors && hasEmergencyDEList ? DElistEmergency : DElist; }
+	// the position of the controller whose rows of DEGenUI the generator takes: running on part of the motors, the
+	// position of WWList with the same row as that of WWListEmergency the controller is on
+	int GeneratorPosition() const;
 	bool IsMotorOverloadRelayHighThresholdOn() const;
 	void UpdateBatteryVoltage(double dt);
 	double BatteryDrain(double dt, bool converteractive) const;
@@ -2028,6 +2043,10 @@ class Vehicle
 	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
 	DieselGenerator dieselGenerator; // the generator of DEGenUI:
 	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
+	int poweredAxlesEmergency{0}; // PoweredAxlesEmergency; 0, no running on part of the motors
+	bool hasEmergencyDEList{false}; // WWListEmergency read
+	bool emergencyMotors{false}; // running on part of the motors
+	int poweredAxlesNormal{0}; // the powered axles before
 	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
@@ -2156,6 +2175,7 @@ class Vehicle
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
+	bool readWWListEmergency(std::string const &line);
 	bool readDEGenUI(std::string const &line);
 	bool readWiperList(std::string const &line);
 	bool readDimmerList(std::string const &line);

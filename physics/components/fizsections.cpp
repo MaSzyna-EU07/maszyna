@@ -1392,6 +1392,8 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
 	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
 	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
+	// running on part of the motors (EmergencyMotorsSwitch()); without it, none
+	extract_value(poweredAxlesEmergency, "PoweredAxlesEmergency", Input, "");
 	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM
 	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
 	extract_value(dieselGovernor.config.inertia, "EngineInertia", Input, "");

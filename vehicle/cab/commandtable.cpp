@@ -213,6 +213,7 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::motorconnectorsclose, &TTrain::OnCommand_motorconnectorsclose},
     {user_command::motordisconnect, &TTrain::OnCommand_motordisconnect},
     {user_command::motoroverloadrelaythresholdtoggle, &TTrain::OnCommand_motoroverloadrelaythresholdtoggle},
+    {user_command::emergencymotorstoggle, &TTrain::OnCommand_emergencymotorstoggle},
     {user_command::motoroverloadrelaythresholdsetlow, &TTrain::OnCommand_motoroverloadrelaythresholdsetlow},
     {user_command::motoroverloadrelaythresholdsethigh, &TTrain::OnCommand_motoroverloadrelaythresholdsethigh},
     {user_command::motoroverloadrelayreset, &TTrain::OnCommand_motoroverloadrelayreset},

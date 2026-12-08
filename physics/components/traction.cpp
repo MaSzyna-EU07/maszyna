@@ -1571,6 +1571,50 @@ bool physics::Vehicle::CutOffEngine(void)
 	return COE;
 }
 
+// the switch of running on part of the motors (PoweredAxlesEmergency, WWListEmergency), as the emergency switch OS of the
+// SM31: only with the master controller at 0. the positions take the rows of WWListEmergency meanwhile, the field isn't
+// shunted
+bool physics::Vehicle::EmergencyMotorsSwitch(bool const State)
+{
+	if (poweredAxlesEmergency <= 0 || EngineType != TEngineType::DieselElectric || State == emergencyMotors || false == IsMainCtrlNoPowerPos())
+	{
+		return false;
+	}
+	if (State)
+	{
+		poweredAxlesNormal = nPoweredAxles;
+		nPoweredAxles = std::min(poweredAxlesEmergency, nPoweredAxles);
+	}
+	else
+	{
+		nPoweredAxles = poweredAxlesNormal;
+	}
+	if (hasEmergencyDEList)
+	{
+		std::swap(DElist, DElistEmergency);
+	}
+	emergencyMotors = State;
+	return true;
+}
+
+int physics::Vehicle::GeneratorPosition() const
+{
+	if (false == emergencyMotors || false == hasEmergencyDEList)
+	{
+		return mainCtrlPos;
+	}
+	auto const &row{DElist[mainCtrlPos]};
+	auto const &normal{NormalDEList()};
+	for (int position = 0; position <= MainCtrlPosNo; ++position)
+	{
+		if (normal[position].RPM == row.RPM && normal[position].GenPower == row.GenPower)
+		{
+			return position;
+		}
+	}
+	return mainCtrlPos;
+}
+
 // *************************************************************************************************
 // Q: 20160713
 // Przełączenie wysoki / niski prąd rozruchu

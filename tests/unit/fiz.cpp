@@ -30,6 +30,7 @@ constexpr unsigned wipers{1 << 14}; // startWiperList
 constexpr unsigned dimmer{1 << 15}; // startDimmerList
 constexpr unsigned lights{1 << 16}; // startLIGHTSLIST
 constexpr unsigned compressors{1 << 17}; // startCOMPRESSORLIST
+constexpr unsigned generator_emergency{1 << 18}; // startWWLISTEMERGENCY
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{
@@ -69,6 +70,7 @@ std::array const sections{
     section{"ffList", ':', field, "endff"},
     section{"ffBrakeList", ':', field_brake, "endff"},
     section{"WWList", ':', generator, "END-WWL"},
+    section{"WWListEmergency", ':', generator_emergency, "END-WWLE"},
     section{"DEGenUI", ':', generator_ui, "END-DGU"},
     section{"WiperList", ':', wipers, "endwl"},
     section{"DimmerList", ':', dimmer, "endDimmerList"},
@@ -93,6 +95,7 @@ std::array const closings{
     closing{"endff", field | field_brake},
     closing{"endwl", wipers},
     closing{"endDimmerList", dimmer},
+    closing{"END-WWLE", generator_emergency}, // before END-WWL, which it begins with
     closing{"END-WWL", generator},
     closing{"END-DGU", generator_ui},
     closing{"endL", lights},

@@ -46,6 +46,7 @@ bool startPMAXLIST;
 bool startDLIST;
 bool startFFLIST;
 bool startWWLIST;
+bool startWWLISTEMERGENCY;
 bool startDEGENUI;
 bool startWiperList;
 bool startDimmerList;
@@ -521,6 +522,26 @@ bool physics::Vehicle::readWWList(std::string const &line)
 	return true;
 }
 
+// a row of WWListEmergency, as one of WWList without the columns of the shunt mode
+bool physics::Vehicle::readWWListEmergency(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(4, false))
+	{
+		WriteLog("Read WWListEmergency: arguments missing in line " + std::to_string(LISTLINE + 1));
+		return false;
+	}
+	auto const idx{LISTLINE++};
+	if (idx >= static_cast<int>(std::size(DElistEmergency)))
+	{
+		WriteLog("Read WWListEmergency: number of entries exceeded capacity of the data table");
+		return false;
+	}
+	parser >> DElistEmergency[idx].RPM >> DElistEmergency[idx].GenPower >> DElistEmergency[idx].Umax >> DElistEmergency[idx].Imax;
+	hasEmergencyDEList = true;
+	return true;
+}
+
 bool physics::Vehicle::readLightsList(std::string const &Input)
 {
 
@@ -708,6 +729,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startFFLIST = false;
 	startFFEDLIST = false;
 	startWWLIST = false;
+	startWWLISTEMERGENCY = false;
 	startDEGENUI = false;
 	startWiperList = false;
 	startDimmerList = false;
@@ -847,6 +869,13 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		// skonczylismy czytac liste konfiguracji pstryka od przyciemnienia
 		startBPT = false;
 		startDimmerList = false;
+		return true;
+	}
+	// before END-WWL, which it begins with
+	if (issection("END-WWLE", inputline))
+	{
+		startBPT = false;
+		startWWLISTEMERGENCY = false;
 		return true;
 	}
 	if (issection("END-WWL", inputline))
@@ -1205,6 +1234,15 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (issection("WWListEmergency:", inputline))
+	{
+		startBPT = false;
+		startWWLISTEMERGENCY = true;
+		LISTLINE = 0;
+
+		return true;
+	}
+
 	if (issection("DEGenUI:", inputline))
 	{
 		startBPT = false;
@@ -1324,6 +1362,11 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == startWWLIST)
 	{
 		readWWList(inputline);
+		return;
+	}
+	if (true == startWWLISTEMERGENCY)
+	{
+		readWWListEmergency(inputline);
 		return;
 	}
 	if (true == startDEGENUI)

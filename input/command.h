@@ -463,6 +463,7 @@ enum class user_command
 	// an entity command, taken by the camera of the player (TCamera::OnCommand()): it isn't sent to the other machines of a network game
 	flashlighttoggle,
 	snapshotsave, // writes a snapshot of the simulation to the snapshots folder (simulation/simulationsnapshotworld.h)
+	emergencymotorstoggle, // running on part of the motors (PoweredAxlesEmergency), at the end as the commands above
 	none = -1
 };
 

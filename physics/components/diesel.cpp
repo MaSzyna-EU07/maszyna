@@ -381,7 +381,7 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 {
 	if (false == dieselGovernor.HasRating())
 	{
-		dieselGovernor.SetRating(DElist[MainCtrlPosNo].RPM, DElist[MainCtrlPosNo].GenPower);
+		dieselGovernor.SetRating(NormalDEList()[MainCtrlPosNo].RPM, NormalDEList()[MainCtrlPosNo].GenPower);
 	}
 	auto const setRevolutions{RampEngineRevolutions(dieselGovernor.IsEngaged() ? dieselGovernor.SetRevolutions() : enrot, Target, dt)};
 	auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0};
@@ -506,7 +506,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 
 	// przekazniki bocznikowania, kazdy inny dla kazdej pozycji
 	if (auto const fieldshuntingcontrol{fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag)};
-	    false == lineContactors.IsClosed() || ShuntMode || fieldshuntingcontrol == fieldshunting::control::off)
+	    false == lineContactors.IsClosed() || ShuntMode || emergencyMotors || fieldshuntingcontrol == fieldshunting::control::off)
 	{
 		scndCtrlPos = 0;
 		shuntRelay.Reset();
@@ -532,7 +532,7 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	auto const engineRpm{60.0 * enrot};
 	auto const circuitClosed{lineContactors.IsClosed() && false == FuseFlag};
 	DieselGenerator::Inputs const inputs{
-	    .position = mainCtrlPos,
+	    .position = GeneratorPosition(),
 	    .circuitClosed = circuitClosed,
 	    .engineSpeedRatio = positionRpm > 0.0 ? engineRpm / positionRpm : 0.0,
 	    // a stage of the relays of RelayType=3 waiting to go up takes the excitation to its minimum; the overspeed relay or the

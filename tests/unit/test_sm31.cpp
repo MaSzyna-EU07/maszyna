@@ -957,3 +957,86 @@ TEST_CASE("sm31 governor: without DEGenUI, at full power at 40 km/h the engine h
 	CHECK(60.0 * loco->enrot == doctest::Approx(1000.0).epsilon(0.02));
 	CHECK(loco->Governor().Rack() > 0.5);
 }
+
+// ------------------------------------------------------------------------------------------- K8, three motors
+
+namespace {
+
+// WWList of sm31_book.json with positions 10 and 11 at the rows of 8 and 9: the engine at 784 and 856 rpm, solenoid D on
+nlohmann::ordered_json emergency_rows() {
+	return nlohmann::ordered_json::array({
+	    {"496", "0", "0", "0"},
+	    {"496", "0", "0", "0"},
+	    {"496", "19", "122", "489"},
+	    {"496", "78", "202", "1066"},
+	    {"496", "104", "245", "1455"},
+	    {"568", "188", "348", "1912"},
+	    {"640", "288", "442", "2540"},
+	    {"712", "384", "514", "2932"},
+	    {"784", "473", "589", "3081"},
+	    {"856", "582", "667", "3110"},
+	    {"784", "473", "589", "3081"},
+	    {"856", "582", "667", "3110"},
+	});
+}
+
+definition sm31_three_motors() {
+	return sm31_driven().set("Engine", "PoweredAxlesEmergency", 3).set("WWListEmergency", "rows", emergency_rows());
+}
+
+} // namespace
+
+TEST_CASE("sm31 three motors: a definition without the new keys can't run on part of its motors") {
+	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
+	CHECK_FALSE(loco->HasEmergencyMotors());
+	CHECK_FALSE(loco->EmergencyMotorsSwitch(true));
+	CHECK(loco->NPoweredAxles() == 6);
+	CHECK(loco->DElist[11].RPM == doctest::Approx(1000.0));
+}
+
+TEST_CASE("sm31 three motors: the switch, with the master controller at 0 only") {
+	vehicle loco{sm31_three_motors(), 0.0, "sm31", 1};
+	REQUIRE(loco->HasEmergencyMotors());
+	CHECK(loco->DElistEmergency[11].RPM == doctest::Approx(856.0));
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	loco->IncMainCtrl(1);
+	REQUIRE(loco->MainCtrlPos() > 0);
+	CHECK_FALSE(loco->EmergencyMotorsSwitch(true));
+	CHECK_FALSE(loco->EmergencyMotors());
+	while (loco->MainCtrlPos() > 0) {
+		loco->DecMainCtrl(1);
+	}
+	CHECK(loco->EmergencyMotorsSwitch(true));
+	CHECK(loco->EmergencyMotors());
+	CHECK(loco->NPoweredAxles() == 3);
+	// the positions take the rows of WWListEmergency, the generator of position 11 that of 9
+	CHECK(loco->DElist[11].RPM == doctest::Approx(856.0));
+	CHECK(loco->NormalDEList()[11].RPM == doctest::Approx(1000.0));
+	CHECK_FALSE(loco->EmergencyMotorsSwitch(true));
+	CHECK(loco->EmergencyMotorsSwitch(false));
+	CHECK(loco->NPoweredAxles() == 6);
+	CHECK(loco->DElist[11].RPM == doctest::Approx(1000.0));
+	CHECK(loco->DElist[10].RPM == doctest::Approx(928.0));
+}
+
+TEST_CASE("sm31 three motors: at full power from rest, the engine at 856 rpm and no field shunting") {
+	vehicle loco{sm31_three_motors(), 0.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	REQUIRE(loco->EmergencyMotorsSwitch(true));
+	notch_up(driven);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	REQUIRE(loco->lineContactors.IsClosed());
+	CHECK(loco->GeneratorPosition() == 9);
+	int stage{0};
+	for (int second = 0; second < 60; ++second) {
+		test::drive(driven, level, 1.0);
+		stage = std::max(stage, loco->ScndCtrlPos());
+	}
+	MESSAGE("three motors: ", loco.speed(), " km/h after 60 s, ", 60.0 * loco->enrot, " rpm, ", loco->Im, " A, ", loco->EnginePower, " kW");
+	CHECK(stage == 0);
+	CHECK(60.0 * loco->enrot == doctest::Approx(856.0).epsilon(0.005));
+	CHECK(loco.speed() > 20.0);
+	CHECK(loco->EnginePower < 600.0);
+}
