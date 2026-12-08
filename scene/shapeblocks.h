@@ -72,9 +72,9 @@ struct SectionBlock {
     gfx::CompactMesh Mesh( std::size_t Shape ) const;
 };
 
-// the hash of what the mesh of a shape is made of: its vertices, their user data and its origin (FNV-1a of their values). the file is
-// current by the size and the time of the sources of the logic cache, which a copy keeping the times doesn't change; the hash ties
-// each block to the very vertices of its shapes
+// the hash of what the mesh of a shape is made of: its vertices, their user data and its origin (the rounds of MurmurHash3 over their
+// values). the file is current by the size and the time of the sources of the logic cache, which a copy keeping the times doesn't
+// change; the hash ties each block to the very vertices of its shapes
 std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userdata_array const &Userdata, glm::dvec3 const &Origin );
 
 // the block as the chunks of a tile block

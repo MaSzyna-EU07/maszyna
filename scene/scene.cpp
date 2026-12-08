@@ -1396,7 +1396,8 @@ basic_section::ReadDeferredGeometry( basic_section &Apart ) const {
     if( false == std::ranges::all_of( m_regionblocks, [ &Apart ]( region_block const &Block ) { return read_region_block( Block, Apart ).empty(); } ) ) {
         return false;
     }
-    // a damaged terrain block is told here and again at the load; the shapes it leaves out make the block of the section not match
+    // a damaged terrain block is told here and again at the load. the load leaves out the same shapes, so the block of the section,
+    // made of the shapes read here, matches the section loaded and serves the shapes it has
     for( auto const &block : m_terrain ) {
         terrain_file::load( Apart, block );
     }
