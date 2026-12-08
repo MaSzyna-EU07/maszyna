@@ -5,6 +5,7 @@
 #include "utilities/parsertape.h"
 #include "world/worldsource.h"
 
+#include <array>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -331,4 +332,43 @@ TEST_CASE("a package written anew and cut short leaves no package file over its 
 	CHECK_FALSE(world_source::write(packagefolder, package).empty());
 	CHECK_FALSE(std::filesystem::exists(folder.path("source/map/a.eu07/package.eu07")));
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
+}
+
+TEST_CASE("a package stands for its includes only with the rotation it was made with ahead of them") {
+	// the rotation of the scenario ahead of the include goes into the package: its runs open with the rotations whole, and another
+	// rotation ahead of the same include (which the statements of the map would take from it) doesn't add to them
+	test::scratch_folder const folder{"world_source_rotation"};
+	folder.write("main.scn", "rotate 0 90 0\ninclude map/r.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n");
+	folder.write("map/r.scm", "node 900 0 R1 model 1 2 3 none 3 endmodel\n");
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	world_source::split_result result;
+	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result).empty());
+	REQUIRE(result.packages.size() == 1);
+	auto &package{result.packages[0]};
+	CHECK(package.rotation == std::array{0.0f, 90.0f, 0.0f});
+	world_logic_cache::load_settings const settings;
+	package.stamps = world_logic_cache::stamp_files(package.files);
+	package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
+	auto const packagefolder{world_source::folder_name(folder.path(), package.file)};
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	world_source::package header;
+	REQUIRE(world_source::read_header(packagefolder, header));
+	CHECK(header.rotation == package.rotation);
+
+	std::string_view const text{"include map/r.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n"};
+	auto const same{world_source::substitute(folder.path(), package.file, text, {0.0f, 90.0f, 0.0f}, settings)};
+	REQUIRE(same.has_value());
+	CHECK(same->length == package.stands_for.size());
+	CHECK(same->name == "source/map/r.eu07");
+	CHECK(same->text.find("rotate 0 90 0\nnode 900 0 R1 model") != std::string::npos);
+	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, {0.0f, 0.0f, 0.0f}, settings).has_value());
+	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, {0.0f, 90.5f, 0.0f}, settings).has_value());
 }

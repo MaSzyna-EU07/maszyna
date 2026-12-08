@@ -9,14 +9,17 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "utilities/parser.h"
 #include "world/worldlogiccache.h"
 
 // the source of the world format on the plane body (docs/world-format-eu07.md, sections 7 and 13): the map of a scenario in packages,
@@ -47,6 +50,10 @@ struct package {
 	std::vector<std::string> files;
 	std::vector<world_logic_cache::file_stamp> stamps;
 	std::uint64_t source{0};
+	// the rotation in effect ahead of the run in the scenario it was recorded from. its runs open with the rotations their statements
+	// were read with, whole, and a rotation set ahead of the includes doesn't add to them as an origin would: the package stands for
+	// the includes only where the scenario has the same rotation ahead of them
+	std::array<float, 3> rotation{};
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
@@ -79,6 +86,12 @@ bool read_header(std::string const &Folder, package &Header);
 // the text of the map the package holds: the runs of all its regions in their order. returns the empty string on success, the reason
 // why it can't be read otherwise
 std::string read(std::string const &Folder, std::string &Text);
+
+// the text the parser reads in place of the includes of a scenario from the include of the file on (cParser::substituteIncludes):
+// the package of the file in the folder of the sceneries, when it stands for that very text, was made with the rotation the scenario
+// has ahead of the include, and is current with the settings of the load. none otherwise, with the reason in the log
+std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, std::array<float, 3> const &Rotation,
+                                             world_logic_cache::load_settings const &Settings);
 
 // the text of the runs of one region, as its file holds them, and the runs back from such texts, in their order
 std::string region_text(package const &Package, std::uint64_t Region);

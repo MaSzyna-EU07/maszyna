@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <set>
 
+#include "utilities/Logs.h"
 #include "utilities/parsertape.h"
 
 namespace world_source {
@@ -37,8 +38,8 @@ bool holds_run_mark(std::string_view const Text) {
 constexpr std::string_view package_file{"package.eu07"};
 // the text of the scenario file the package stands for
 constexpr std::string_view stands_for_file{"stands_for.scm"};
-// 2: the stamps of the files, by their bytes
-constexpr int package_version{2};
+// 2: the stamps of the files, by their bytes. 3: the rotation ahead of the run
+constexpr int package_version{3};
 constexpr auto none{static_cast<std::size_t>(-1)};
 
 bool is_transformation(std::string_view const Token) {
@@ -443,6 +444,8 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 		return skip("an earlier run of includes of the scenario opens the same file first");
 	package result;
 	result.file = Run.file;
+	auto const &first{context_of(m_table, *Run.first_context)};
+	result.rotation = {first.rotation_x, first.rotation_y, first.rotation_z};
 	result.stands_for = scenario->bytes.substr(static_cast<std::size_t>(Run.begin), static_cast<std::size_t>(Run.end - Run.begin));
 	result.runs = make_runs(Run.items, m_table);
 	if (Run.next_context.has_value()) {
@@ -485,7 +488,28 @@ struct package_lines {
 	std::vector<std::string> files;
 	std::vector<world_logic_cache::file_stamp> stamps;
 	std::vector<std::string> regions;
+	std::optional<std::array<float, 3>> rotation;
 };
+
+// the rotation line: three numbers, each the shortest decimal which reads back as the same float
+void read_rotation(std::string_view const Value, std::optional<std::array<float, 3>> &Rotation) {
+	std::array<float, 3> rotation{};
+	auto const *position{Value.data()};
+	auto const *const last{Value.data() + Value.size()};
+	for (std::size_t axis = 0; axis < rotation.size(); ++axis) {
+		if (axis > 0) {
+			if (position == last || *position != ' ')
+				return;
+			++position;
+		}
+		auto const [end, error]{std::from_chars(position, last, rotation[axis])};
+		if (error != std::errc{})
+			return;
+		position = end;
+	}
+	if (position == last)
+		Rotation = rotation;
+}
 
 // a stamp line: the size, the time and the hash of the bytes of a file, hexadecimal
 void read_stamp(std::string_view const Value, std::vector<world_logic_cache::file_stamp> &Stamps) {
@@ -518,6 +542,8 @@ void read_package_line(std::string_view const Line, package_lines &Lines) {
 		read_stamp(value, Lines.stamps);
 	else if (key == "region")
 		Lines.regions.emplace_back(value);
+	else if (key == "rotation")
+		read_rotation(value, Lines.rotation);
 }
 
 bool read_package_file(std::string const &Folder, package_lines &Lines) {
@@ -535,7 +561,7 @@ bool read_package_file(std::string const &Folder, package_lines &Lines) {
 			line.remove_suffix(1);
 		read_package_line(line, Lines);
 	}
-	return Lines.version == package_version;
+	return Lines.version == package_version && Lines.rotation.has_value();
 }
 
 } // namespace
@@ -639,8 +665,8 @@ std::string write(std::string const &Folder, package const &Package) {
 		regions.insert(part.region);
 	auto text{std::format("// the source of a map of MaSzyna in the world format (docs/world-format-eu07.md): its regions in logic/, in the syntax of .scn,\n"
 	                      "// read in place of the includes of {}\n"
-	                      "version {}\nbody plane\nsource {:016x}\nruns {}\n",
-	                      stands_for_file, package_version, Package.source, Package.runs.size())};
+	                      "version {}\nbody plane\nsource {:016x}\nruns {}\nrotation {} {} {}\n",
+	                      stands_for_file, package_version, Package.source, Package.runs.size(), Package.rotation[0], Package.rotation[1], Package.rotation[2])};
 	for (auto const &file : Package.files)
 		text += std::format("file {}\n", file);
 	for (auto const region : regions) {
@@ -667,6 +693,7 @@ bool read_header(std::string const &Folder, package &Header) {
 	Header.files = std::move(lines.files);
 	Header.stamps = std::move(lines.stamps);
 	Header.source = lines.source;
+	Header.rotation = *lines.rotation;
 	return true;
 }
 
@@ -680,6 +707,36 @@ std::string read(std::string const &Folder, std::string &Text) {
 			return std::format("the region file \"{}\" can't be read", lines.regions[index]);
 	}
 	return join_regions(texts, Text);
+}
+
+std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view const Text, std::array<float, 3> const &Rotation,
+                                             world_logic_cache::load_settings const &Settings) {
+	auto const folder{folder_name(Sceneryfolder, File)};
+	package header;
+	if (true == folder.empty() || false == read_header(folder, header) || true == header.stands_for.empty())
+		return std::nullopt;
+	if (false == Text.starts_with(header.stands_for)) {
+		WriteLog(std::format(R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder));
+		return std::nullopt;
+	}
+	if (header.rotation != Rotation) {
+		WriteLog(std::format(R"(World source: the package "{}" was made with the rotation {} {} {} ahead of its includes, the scenario has {} {} {} there, they're read from their files)",
+		                     folder, header.rotation[0], header.rotation[1], header.rotation[2], Rotation[0], Rotation[1], Rotation[2]));
+		return std::nullopt;
+	}
+	if (auto const reason{world_logic_cache::sources_current(header.files, header.stamps, Settings, header.source)}; false == reason.empty()) {
+		WriteLog(std::format(R"(World source: the package "{}" is out of date ({}), its includes are read from their files)", folder, reason));
+		return std::nullopt;
+	}
+	include_substitute result;
+	if (auto const failure{read(folder, result.text)}; false == failure.empty()) {
+		ErrorLog(std::format(R"(Bad world source: "{}" couldn't be read: {})", folder, failure));
+		return std::nullopt;
+	}
+	result.length = header.stands_for.size();
+	result.name = folder.substr(Sceneryfolder.size());
+	WriteLog(std::format(R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, result.text.size()));
+	return result;
 }
 
 } // namespace world_source

@@ -474,35 +474,6 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
     }
 }
 
-// the text of the package of the map read in place of the run of includes from the include of the file on: when there's a package
-// of the file, it stands for that very run and it's current
-std::optional<include_substitute>
-world_source_substitute( std::string const &File, std::string_view const Text, world_logic_cache::load_settings const &Settings ) {
-
-    auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, File ) };
-    world_source::package header;
-    if( true == folder.empty() || false == world_source::read_header( folder, header ) || true == header.stands_for.empty() ) {
-        return std::nullopt;
-    }
-    if( false == Text.starts_with( header.stands_for ) ) {
-        WriteLog( std::format( R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder ) );
-        return std::nullopt;
-    }
-    if( auto const reason { world_logic_cache::sources_current( header.files, header.stamps, Settings, header.source ) }; false == reason.empty() ) {
-        WriteLog( std::format( R"(World source: the package "{}" is out of date ({}), its includes are read from their files)", folder, reason ) );
-        return std::nullopt;
-    }
-    include_substitute substitute;
-    if( auto const failure { world_source::read( folder, substitute.text ) }; false == failure.empty() ) {
-        ErrorLog( std::format( R"(Bad world source: "{}" couldn't be read: {})", folder, failure ) );
-        return std::nullopt;
-    }
-    substitute.length = header.stands_for.size();
-    substitute.name = folder.substr( Global.asCurrentSceneryPath.size() );
-    WriteLog( std::format( R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, substitute.text.size() ) );
-    return substitute;
-}
-
 } // namespace
 
 // the hash of this build for the logic cache: the tokens the loader asks for may change with any version
@@ -519,8 +490,9 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( true == Global.world_source && false == Global.editor_session && Scenariofile != "$.scn" ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
-        state->input.substituteIncludes( [ settings = map_settings( current_load_settings( Binaryterrain ) ) ]( std::string const &File, std::string_view const Text ) {
-            return world_source_substitute( File, Text, settings ); } );
+        // with the rotation the loader has at the include, which the package has to have been made with (the state holds the parser)
+        state->input.substituteIncludes( [ settings = map_settings( current_load_settings( Binaryterrain ) ), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
+            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings ); } );
         return state;
     }
     auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" };
