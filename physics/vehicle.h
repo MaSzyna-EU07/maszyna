@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
+#include "physics/components/atp.h"
 
 class TractionDrive;
 
@@ -455,6 +456,8 @@ class TSecuritySystem
 	bool is_braking() const;
 	bool is_engine_blocked() const;
 	bool radiostop_available() const;
+	// the vehicle has the cab signal (AwareSystem=CabSignal), which the SHP points along the track set off
+	bool HasCabSignal() const { return cabsignal_enabled; }
 	bool has_separate_acknowledge() const;
 	void load(std::string const &line, double vmax);
 	// what the device keeps from one step to the next, its timers and latches: read and put back by a snapshot of the simulation
@@ -739,6 +742,7 @@ class Vehicle
 	// diesel-electric drive it took a line of the cache which most vehicles read for nothing else
 	bool ShuntMode = false;
 	TSecuritySystem SecuritySystem;
+	Atp atp; // the automatic train protection, the systems which read the points along the track (physics/components/atp.h)
 	int EmergencyBrakeWarningSignal{0}; // combined with basic warningSignal when manual emergency brake is active
 	horn_supply const &HornSupply() const { return hornSupply; } // of the low and high tone horns (warningSignal 1 and 2)
 	horn_supply Horn3Supply{horn_supply::air}; // of the third horn (warningSignal 4)
@@ -1415,6 +1419,15 @@ class Vehicle
 	/*! zbijanie czuwaka/SHP*/
 	void SecuritySystemReset(void);
 	void SecuritySystemCheck(double dt);
+	// a point of the train protection along the track, run over by the antenna of the cab driven from. returns: true if a system
+	// of the vehicle acts on it
+	bool AtpRead(AtpTelegram const &Telegram);
+	// a message of the radio block centre of the ETCS. returns: true if the ETCS takes it
+	bool AtpRadio(EtcsMessage const &Message);
+	// what the DMI of the ETCS hands over
+	void AtpDmi(EtcsRequest const Request, int const Value);
+	// a person drives from the cab of the vehicle, working the DMI of the ETCS; not the AI, nor nobody
+	void AtpPersonDriving(bool const Person);
 
 	bool BatterySwitch(bool State, range_t const Notify = range_t::consist);
 	bool EpFuseSwitch(bool State);
@@ -1874,6 +1887,14 @@ class Vehicle
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
+	// what the train interface did on the orders of the track conditions of the ETCS, undone once they end
+	struct AtpOrdersFollowed
+	{
+		bool pantographsDown{false};
+	};
+	AtpOrdersFollowed atpOrders;
+	bool atpPersonDriving{false}; // AtpPersonDriving()
+	void followAtpOrders();
 	double eimicReal = 0;
 	std::string chkPath;
 	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/

@@ -198,6 +198,11 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		SecuritySystem.MagnetLocation = Dim.L / 2 - 0.5;
 	}
 	SecuritySystem.MagnetLocation = safe_clamp(SecuritySystem.MagnetLocation, 0.0, Dim.L);
+	// the train protection: the SHP resonators along the track set off the cab signal, read at the place of its magnet
+	atp.config.shp = SecuritySystem.HasCabSignal();
+	atp.config.antennaLocation = SecuritySystem.MagnetLocation;
+	atp.config.maxSpeed = Vmax();
+	atp.Configure();
 
 	return OK;
 }

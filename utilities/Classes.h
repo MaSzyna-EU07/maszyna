@@ -52,6 +52,8 @@ class junction_node;
 class junction_table;
 class roadpoint_node; // przejazd kolejowy albo miejsce, w którym pojazdy drogowe się pojawiają lub znikają
 class roadpoint_table;
+class TrackPoint; // a point of the train protection on a track: an SHP resonator, a balise
+class TrackPointTable;
 class powerline_node; // a conductor of a power line hung from point to point (world/powerline_node.h)
 class powerline_table;
 class powerpole_node; // a pole of a power line, showing the model the editor made of it (world/powerline_pole.h)

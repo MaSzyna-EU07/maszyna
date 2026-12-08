@@ -26,6 +26,9 @@ bool surroundings_instance( TAnimModel const &Instance );
 // takes the instance into a tile of the surroundings, while the scenery loads. returns: true if it went into one, and then the caller
 // deletes the instance; false if it stays as it is (world.chunks off, the editor, a curved body, a name, lights, smoke, a platform)
 bool chunk_instance( TAnimModel const &Instance );
+// whether the instance is of the kind chunk_instance() takes into a tile while the scenery loads, the tiles written or not: for a region of
+// the logic loaded with the scenery and let go of, whose plain instances stay in the tiles when it loads anew (world.regions)
+bool chunk_candidate( TAnimModel const &Instance );
 // once the scenery has loaded and its binary file is written: the tiles go to the cache file of the surroundings, and the ones around
 // the camera are made at once, except in the test mode, which makes none
 void finish_chunks( std::string const &File );
