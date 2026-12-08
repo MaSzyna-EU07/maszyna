@@ -41,13 +41,16 @@ std::vector<double> TSecuritySystem::state() const
 	        cabsignal_lock ? 1.0 : 0.0,
 	        vigilance_suspended ? 1.0 : 0.0,
 	        power ? 1.0 : 0.0,
-	        static_cast<double>(cabactive)};
+	        stand_timer,
+	        neutral ? 1.0 : 0.0,
+	        static_cast<double>(cabactive)}; // the last, as a snapshot checks it
 }
 
 void TSecuritySystem::state(std::vector<double> const &State)
 {
-	// a list of another length comes from a build which keeps other things
-	if (State.size() != 11)
+	// a list of another length comes from a build which keeps other things; the 11 of the builds before StandAwareDelay
+	// have nothing else
+	if (State.size() != 11 && State.size() != 13)
 		return;
 	vigilance_timer = State[0];
 	alert_timer = State[1];
@@ -59,7 +62,10 @@ void TSecuritySystem::state(std::vector<double> const &State)
 	cabsignal_lock = State[7] != 0.0;
 	vigilance_suspended = State[8] != 0.0;
 	power = State[9] != 0.0;
-	cabactive = static_cast<int>(State[10]);
+	auto const longer{State.size() == 13};
+	stand_timer = longer ? State[10] : 0.0;
+	neutral = longer && State[11] != 0.0;
+	cabactive = static_cast<int>(State.back());
 }
 
 void TSecuritySystem::set_enabled(bool e)
@@ -116,6 +122,7 @@ void TSecuritySystem::update(double dt, double vel, bool pwr, int cab)
 		vigilance_timer = 0.0;
 		alert_timer = 0.0;
 		press_timer = 0.0;
+		stand_timer = 0.0;
 		return;
 	}
 
@@ -146,6 +153,7 @@ void TSecuritySystem::update(double dt, double vel, bool pwr, int cab)
 	{
 		if (vigilance_enabled && velocity > AwareMinSpeed)
 			vigilance_timer += dt;
+		reset_standing(dt);
 
 		if (pressed && (!is_sifa || velocity > AwareMinSpeed))
 			press_timer += dt;
@@ -153,6 +161,23 @@ void TSecuritySystem::update(double dt, double vel, bool pwr, int cab)
 
 	if (vigilance_timer > AwareDelay || press_timer > MaxHoldTime || cabsignal_active)
 		alert_timer += dt;
+}
+
+// standing or slow in neutral, the device resets itself every StandAwareDelay, before its alarm: no alarm comes
+void TSecuritySystem::reset_standing(double const dt)
+{
+	if (StandAwareDelay <= 0.0 || false == neutral || velocity >= StandMaxSpeed)
+	{
+		stand_timer = 0.0;
+		return;
+	}
+	stand_timer += dt;
+	if (stand_timer < StandAwareDelay)
+		return;
+	stand_timer = 0.0;
+	// an alarm already on stays until it's acknowledged
+	if (vigilance_timer <= AwareDelay)
+		vigilance_timer = 0.0;
 }
 
 void TSecuritySystem::set_cabsignal()
@@ -229,6 +254,11 @@ void TSecuritySystem::set_shunt_mode(bool const State)
 	vigilance_suspended = State && AwareOffInShuntMode;
 }
 
+void TSecuritySystem::set_neutral(bool const State)
+{
+	neutral = State;
+}
+
 bool TSecuritySystem::is_engine_blocked() const
 {
 	if (!is_sifa)
@@ -259,6 +289,8 @@ void TSecuritySystem::load(std::string const &line, double vmax)
 	extract_value(MagnetLocation, "MagnetLocation", line, "");
 	extract_value(CabDependent, "CabDependent", line, "");
 	extract_value(AwareOffInShuntMode, "AwareOffInShuntMode", line, "");
+	extract_value(StandAwareDelay, "StandAwareDelay", line, "");
+	extract_value(StandMaxSpeed, "StandMaxSpeed", line, "");
 }
 
 // *****************************************************************************
@@ -283,6 +315,7 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 	bool isPower = lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable();
 	// the shunt mode of the SM42 switches its vigilance device (CA) off, on the vehicles with AwareOffInShuntMode=Yes (eu07/maszyna#457)
 	SecuritySystem.set_shunt_mode(ShuntMode);
+	SecuritySystem.set_neutral(DirActive == 0);
 	SecuritySystem.update(dt, Vel, isPower, CabActive);
 
 	if (!lowVoltage.IsBatteryOn() || !radio || !radioFuse)

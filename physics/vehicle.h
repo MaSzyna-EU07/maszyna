@@ -426,10 +426,12 @@ class TSecuritySystem
 	bool separate_acknowledge = false; // cabsignal reset button is separate from vigilance
 	bool cabsignal_lock = false;
 	bool vigilance_suspended = false; // the vigilance device switched off by the shunt mode of the vehicle, see AwareOffInShuntMode
+	bool neutral = false; // the direction controller in neutral, for StandAwareDelay
 
 	double vigilance_timer = 0.0;
 	double alert_timer = 0.0;
 	double press_timer = 0.0;
+	double stand_timer = 0.0; // since the vigilance device last reset itself, standing in neutral
 
 	double velocity = 0.0;
 	bool power = false;
@@ -442,6 +444,12 @@ class TSecuritySystem
 	double MaxHoldTime = 1.5;
 	bool CabDependent = false;
 	bool AwareOffInShuntMode = false; // the shunt mode of the vehicle switches the vigilance device off, as on the SM42
+	// under StandMaxSpeed [km/h] with the direction controller in neutral the device resets itself every StandAwareDelay [s],
+	// as on the SM31 (S. Weclewski, "Lokomotywy spalinowe serii SM31", p. 102-105); 0, it doesn't
+	double StandAwareDelay = 0.0;
+	double StandMaxSpeed = 0.0;
+
+	void reset_standing(double dt);
 
   public:
 	void set_enabled(bool e);
@@ -452,6 +460,8 @@ class TSecuritySystem
 	void set_cabsignal();
 	void set_cabsignal_lock(bool);
 	void set_shunt_mode(bool State);
+	// the direction controller of the vehicle in neutral
+	void set_neutral(bool State);
 	bool is_blinking() const;
 	bool is_vigilance_blinking() const;
 	bool is_cabsignal_blinking() const;
