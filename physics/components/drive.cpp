@@ -491,8 +491,12 @@ public:
 	}
 	void AfterTractionForce(physics::Vehicle &vehicle) const override
 	{
-		// rough approximation of extra effort to overcome friction etc
-		vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
+		// rough approximation of extra effort to overcome friction etc. not with the characteristic of the generator
+		// (DEGenUI:), whose power is that of the generator itself, the engine's own losses in the FuelIdle of its fuel
+		if (false == vehicle.Generator().HasTables())
+		{
+			vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
+		}
 	}
 	void UpdateVentilators(physics::Vehicle &vehicle, double const dt) const override
 	{
@@ -546,7 +550,9 @@ public:
 	}
 	bool UpdateEngine(physics::Vehicle &vehicle, double const dt) const override
 	{
-		return vehicle.dizel_Update(dt);
+		auto const relay{vehicle.dizel_Update(dt)};
+		vehicle.DieselElectricFuel(dt);
+		return relay;
 	}
 };
 

@@ -1464,6 +1464,9 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(OilPump.pressure_maximum, "OilMaxPressure", Input, "");
 	// the time the starter turns the engine before it fires and smokes (eu07/maszyna#523)
 	extract_value(diesel.smokeDelay, "SmokeDelay", Input, "0");
+	// the fuel of the heat model and of a diesel-electric; without them, 210 g/kWh and 12 kg/h
+	extract_value(diesel.specificFuelConsumption, "FuelSFC", Input, "");
+	extract_value(diesel.idleFuelConsumption, "FuelIdle", Input, "");
 	diesel.smokeDelay = std::max(0.0, diesel.smokeDelay);
 	// engine cooling factore
 	extract_value(diesel.heat.kw, "HeatKW", Input, "");

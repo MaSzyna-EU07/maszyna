@@ -602,3 +602,60 @@ TEST_CASE("sm31 driven: with a train of 1000 t at full power from rest") {
 	CHECK(std::max(first.longest_blocked_shunting, rest.longest_blocked_shunting) <= physics::ShuntCurrentRelay::downDelay + 2 * step_time);
 }
 
+// ------------------------------------------------------------------------------------------- K4, the fuel
+
+namespace {
+
+// the fuel of the book: 225 g/kWh, 14.5 kg/h idling
+definition sm31_fuelled() {
+	return sm31_regulated().set("Engine", "FuelSFC", 225).set("Engine", "FuelIdle", 14.5);
+}
+
+} // namespace
+
+TEST_CASE("sm31 fuel: without the keys, the fuel of the heat model as it always was") {
+	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
+	CHECK(loco->diesel.specificFuelConsumption == 210.0);
+	CHECK(loco->diesel.idleFuelConsumption == 12.0);
+	vehicle fuelled{sm31_fuelled(), 0.0, "sm31", 1};
+	CHECK(fuelled->diesel.specificFuelConsumption == 225.0);
+	CHECK(fuelled->diesel.idleFuelConsumption == 14.5);
+}
+
+TEST_CASE("sm31 fuel: an hour idling burns the book's 14.5 kg") {
+	vehicle loco{sm31_fuelled(), 0.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	auto const before{loco->diesel.fuelConsumedTotal};
+	test::drive(driven, level, 3600.0);
+	REQUIRE(loco->lineBreaker.IsClosed());
+	auto const burnt{(loco->diesel.fuelConsumedTotal - before) * DieselEngine::fuelDensity};
+	MESSAGE("idling: ", burnt, " kg in an hour, ", loco->diesel.fuelConsumptionActual, " l/h");
+	CHECK(burnt == doctest::Approx(14.5).epsilon(0.5 / 14.5));
+}
+
+TEST_CASE("sm31 fuel: at full power the fuel follows the power of the generator") {
+	vehicle loco{sm31_fuelled(), 40.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 40.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	hold_speed(driven, 40.0, 30.0);
+	auto const before{loco->diesel.fuelConsumedTotal};
+	double expected{0.0}; // [kg], by FuelSFC of the power of each step and FuelIdle
+	double energy{0.0}; // [kWh]
+	hold_speed(driven, 40.0, 600.0, [&loco, &expected, &energy](double) {
+		expected += (0.225 * loco->EnginePower + 14.5) / 3600.0 * step_time;
+		energy += loco->EnginePower / 3600.0 * step_time;
+	});
+	auto const burnt{(loco->diesel.fuelConsumedTotal - before) * DieselEngine::fuelDensity};
+	MESSAGE("full power at 40 km/h: ", burnt, " kg in 600 s for ", energy, " kWh, ", loco->EnginePower, " kW");
+	CHECK(burnt == doctest::Approx(expected).epsilon(0.02));
+	// the generator at its power of the table, not the 15 % more of the old path
+	CHECK(loco->EnginePower == doctest::Approx(loco->EngineVoltage * loco->Im / 1000.0));
+}
+

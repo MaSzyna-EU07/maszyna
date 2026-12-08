@@ -102,6 +102,12 @@ struct DieselEngine
 	double revolutionsDecreaseRate{2.0};
 	double nominalFuelConsumptionRate = 250.0; /*jednostkowe zużycie paliwa przy mocy nominalnej, wczytywane z fiz, g/kWh*/
 	double fuelConsumption = 0.0; /*współczynnik zużycia paliwa przeliczony do jednostek maszynowych, l/obrót*/
+	// the fuel the heat of the engine comes from, and that a diesel-electric burns: FuelSFC [g/kWh] of the power it gives,
+	// FuelIdle [kg/h] besides; the defaults are those the heat model always had
+	double specificFuelConsumption{210.0};
+	double idleFuelConsumption{12.0};
+	// the density of the fuel [kg/l], as the fuel coefficient of the DList section has it
+	static constexpr double fuelDensity{0.85};
 	double clutchDiameter = 0.5;
 	double clutchMaxForce = 6000.0;
 	double clutchFriction = 0.5; /*parametry sprzegla*/

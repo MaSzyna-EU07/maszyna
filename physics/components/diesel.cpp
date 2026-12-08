@@ -1496,6 +1496,23 @@ void physics::Vehicle::dizel_HeatSet(float const Value)
 // calculates diesel engine temperature and heat transfers
 // adapted from scripts written by adamst
 // NOTE: originally executed twice per second
+// the fuel the running engine burns [kg/s]: FuelSFC of the power it gives, times Powerfactor, and FuelIdle besides. the
+// heat model scales the power by the size of its cooling (powerfactor, NominalCoolingPower), the fuel itself doesn't
+double physics::Vehicle::dizel_FuelRate(double const Powerfactor) const
+{
+	auto const engineon{(lineBreaker.IsClosed() ? 1 : 0)};
+	return engineon * (diesel.specificFuelConsumption / 1000.0 * Powerfactor * EnginePower + diesel.idleFuelConsumption) / 3600;
+}
+
+// the fuel of a diesel-electric, by the power its generator gives (dizel_FuelRate()), into the counters of the diesel
+// engine [l/h], [l]
+void physics::Vehicle::DieselElectricFuel(double const dt)
+{
+	auto const rate{dizel_FuelRate(1.0) / DieselEngine::fuelDensity};
+	diesel.fuelConsumptionActual = rate * 3600.0;
+	diesel.fuelConsumedTotal += rate * dt;
+}
+
 void physics::Vehicle::dizel_Heat(double const dt)
 {
 
@@ -1523,7 +1540,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	updateTemperatureFlags(diesel.heat, lineBreaker.IsClosed());
 
 	// engine heat transfers
-	auto const Ge{engineon * (0.21 * diesel.heat.powerfactor * EnginePower + 12) / 3600};
+	auto const Ge{dizel_FuelRate(diesel.heat.powerfactor)};
 	// TODO: replace fixed heating power cost with more accurate calculation
 	auto const obciazenie{engineon * (diesel.heat.powerfactor * EnginePower / 950 + (trainHeating.IsOn() ? trainHeating.config.power : 0) + 70)};
 	auto const Qd{qs * Ge - obciazenie};
