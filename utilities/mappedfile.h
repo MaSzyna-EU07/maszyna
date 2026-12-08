@@ -17,7 +17,8 @@ http://mozilla.org/MPL/2.0/.
 // drop again, so a file of gigabytes read through takes none of the private memory of the process
 class mapped_file {
 public:
-	explicit mapped_file(std::filesystem::path const &Path);
+	// a temporary file is removed with the object, or with the process if it ends first
+	explicit mapped_file(std::filesystem::path const &Path, bool Temporary = false);
 	~mapped_file();
 	mapped_file(mapped_file const &) = delete;
 	mapped_file &operator=(mapped_file const &) = delete;

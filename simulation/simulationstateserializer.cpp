@@ -381,7 +381,7 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     for( auto const &part : Segments ) {
         // the tape of a segment written out to a file is there
         std::error_code ignored;
-        auto const size { part.file.empty() ? part.tape.size() : static_cast<std::size_t>( std::filesystem::file_size( std::filesystem::path { part.file }, ignored ) ) };
+        auto const size { part.file.empty() ? part.bytes().size() : static_cast<std::size_t>( std::filesystem::file_size( std::filesystem::path { part.file }, ignored ) ) };
         if( part.shared != 0 ) {
             ++shared;
             sharedbytes += size;
@@ -644,14 +644,14 @@ state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::s
         auto const &item { statements[ index ] };
         auto const &segment { State.segments[ item.segment ] };
         if( State.replaysegment != item.segment ) {
-            State.replayer = parser_tape::reader { segment.tape };
+            State.replayer = parser_tape::reader { segment.bytes() };
             State.replaysegment = item.segment;
         }
         // the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
         auto const end {
             ( index + 1 < statements.size() && statements[ index + 1 ].segment == item.segment ) ?
                 static_cast<std::size_t>( statements[ index + 1 ].offset ) :
-                segment.tape.size() - 1 };
+                segment.bytes().size() - 1 };
         State.replayer.seek( static_cast<std::size_t>( item.offset ), end, item.start, segment.files );
         restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
         // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)

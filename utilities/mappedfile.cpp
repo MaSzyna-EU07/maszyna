@@ -19,8 +19,10 @@ http://mozilla.org/MPL/2.0/.
 
 #ifdef _WIN32
 
-mapped_file::mapped_file(std::filesystem::path const &Path) {
-	auto const file{CreateFileW(Path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};
+mapped_file::mapped_file(std::filesystem::path const &Path, bool const Temporary) {
+	// a temporary file goes as its last handle closes, the mapping's included
+	auto const file{Temporary ? CreateFileW(Path.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr)
+	                          : CreateFileW(Path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};
 	if (file == INVALID_HANDLE_VALUE)
 		return;
 	m_file = file;
@@ -53,10 +55,14 @@ mapped_file::~mapped_file() {
 
 #else
 
-mapped_file::mapped_file(std::filesystem::path const &Path) {
+mapped_file::mapped_file(std::filesystem::path const &Path, bool const Temporary) {
 	m_descriptor = open(Path.c_str(), O_RDONLY);
 	if (m_descriptor < 0)
 		return;
+	if (Temporary) {
+		// the open descriptor and the mapping keep the bytes; the name goes at once
+		unlink(Path.c_str());
+	}
 	struct stat status {};
 	if (fstat(m_descriptor, &status) != 0)
 		return;

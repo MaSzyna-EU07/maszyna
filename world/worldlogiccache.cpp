@@ -536,18 +536,25 @@ std::string write_contents(std::string const &Filename, world_cache::file_conten
 	});
 }
 
+// opens the cache file for its blocks, if it's a cache of the logic of this build
+std::string open_cache(std::ifstream &Input, std::uint64_t const Engine, world_cache::reader &Cache) {
+	if (!Input)
+		return "no cache";
+	if (auto const error{Cache.open(Input)}; !error.empty())
+		return error;
+	if (Cache.header().layer != world_cache::layer_kind::logic || Cache.header().body.kind != world_geometry::body_kind::plane)
+		return "not a cache of the logic on the plane";
+	if (Cache.header().engine_hash != Engine)
+		return "made by another build";
+	return {};
+}
+
 // the package blocks of the file with the tags asked for, the blocks of each tag joined in their order, and its source hash
 std::string read_blocks(std::string const &Filename, std::uint64_t const Engine, std::map<std::uint32_t, std::string> &Blocks, std::uint64_t &Source) {
 	std::ifstream input{std::filesystem::path{Filename}, std::ios::binary};
-	if (!input)
-		return "no cache";
 	world_cache::reader cache;
-	if (auto const error{cache.open(input)}; !error.empty())
+	if (auto const error{open_cache(input, Engine, cache)}; !error.empty())
 		return error;
-	if (cache.header().layer != world_cache::layer_kind::logic || cache.header().body.kind != world_geometry::body_kind::plane)
-		return "not a cache of the logic on the plane";
-	if (cache.header().engine_hash != Engine)
-		return "made by another build";
 	std::vector<std::byte> part;
 	for (auto const &entry : cache.package()) {
 		auto const lookup{Blocks.find(entry.tag)};
@@ -564,6 +571,55 @@ std::string read_blocks(std::string const &Filename, std::uint64_t const Engine,
 // the hash of the bytes of a shared segment; never 0, which stands for a segment of the scenario
 std::uint64_t segment_hash(std::string_view const Tape) {
 	return fnv1a(Tape) | 1u;
+}
+
+// a number for a name of a temporary file of its own, as two games may write the same file at once
+std::size_t unique_number() {
+	return std::hash<std::thread::id>{}(std::this_thread::get_id()) ^ static_cast<std::size_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+}
+
+// the tape blocks of the cache file one after another into the stream, a block at a time, and its source hash
+std::string unpack_tape(std::string const &Filename, std::uint64_t const Engine, std::ostream &Output, std::uint64_t &Source) {
+	std::ifstream input{std::filesystem::path{Filename}, std::ios::binary};
+	world_cache::reader cache;
+	if (auto const error{open_cache(input, Engine, cache)}; !error.empty())
+		return error;
+	std::vector<std::byte> part;
+	for (auto const &entry : cache.package()) {
+		if (entry.tag != tape_tag)
+			continue;
+		if (auto const error{cache.read_package_block(input, entry, part)}; !error.empty())
+			return error;
+		Output.write(reinterpret_cast<char const *>(part.data()), static_cast<std::streamsize>(part.size()));
+	}
+	Source = cache.header().source_hash;
+	return {};
+}
+
+// the tape of the shared segment unpacked into a temporary file next to its own and mapped: the replay reads its pages, which the
+// system can drop again, rather than private memory. the file goes with the mapping, also when the game ends without letting it go
+std::string map_tape(std::string const &Filename, std::uint64_t const Engine, segment &Part, std::uint64_t &Source) {
+	auto const temporary{std::format("{}.{:x}.tmp", Filename, unique_number())};
+	std::string error;
+	{
+		std::ofstream output{std::filesystem::path{temporary}, std::ios::binary | std::ios::trunc};
+		if (!output)
+			return std::format("can't write file \"{}\"", temporary);
+		error = unpack_tape(Filename, Engine, output, Source);
+		output.close();
+		if (error.empty() && !output)
+			error = std::format("can't write file \"{}\"", temporary);
+	}
+	if (error.empty()) {
+		Part.mapped = std::make_shared<mapped_file const>(std::filesystem::path{temporary}, true);
+		if (Part.mapped->ok())
+			return {};
+		Part.mapped.reset();
+		error = std::format("can't read file \"{}\"", temporary);
+	}
+	std::error_code ignored;
+	std::filesystem::remove(std::filesystem::path{temporary}, ignored);
+	return error;
 }
 
 // reads the segment named in the list: its tape from the cache of the scenario or from its own file
@@ -583,13 +639,19 @@ std::string read_segment(std::string const &Sceneryfolder, std::uint64_t const E
 		Inlineposition += static_cast<std::size_t>(Size);
 		return {};
 	}
-	std::map<std::uint32_t, std::string> shared{{tape_tag, {}}};
 	std::uint64_t hash{0};
 	auto const name{segment_file_name(Sceneryfolder, Part.shared)};
-	if (auto const error{read_blocks(name, Engine, shared, hash)}; !error.empty())
-		return std::format("a shared segment \"{}\": {}", name, error);
-	Part.tape = std::move(shared[tape_tag]);
-	if (hash != Part.shared || Part.tape.size() != Size || segment_hash(Part.tape) != Part.shared)
+	if (Size > mapped_segment_minimum) {
+		if (auto const error{map_tape(name, Engine, Part, hash)}; !error.empty())
+			return std::format("a shared segment \"{}\": {}", name, error);
+	}
+	else {
+		std::map<std::uint32_t, std::string> shared{{tape_tag, {}}};
+		if (auto const error{read_blocks(name, Engine, shared, hash)}; !error.empty())
+			return std::format("a shared segment \"{}\": {}", name, error);
+		Part.tape = std::move(shared[tape_tag]);
+	}
+	if (hash != Part.shared || Part.bytes().size() != Size || segment_hash(Part.bytes()) != Part.shared)
 		return std::format("a shared segment \"{}\" differs from its name", name);
 	return {};
 }
@@ -721,6 +783,10 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 	return {};
 }
 
+std::string_view segment::bytes() const {
+	return mapped != nullptr ? mapped->bytes() : std::string_view{tape};
+}
+
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t const Hash) {
 	return std::format("{}logic/{:016x}.tape.eu07", Sceneryfolder, Hash);
 }
@@ -745,8 +811,7 @@ bool segment_is_current(std::string const &Name, std::uint64_t const Engine, std
 // write into one temporary file. the same bytes give the same file, so when the other game put its copy in place first, that one
 // is kept
 std::string write_segment(std::string const &Name, world_cache::file_contents const &Contents, std::uint64_t const Engine, std::uint64_t const Hash) {
-	auto const unique{std::hash<std::thread::id>{}(std::this_thread::get_id()) ^ static_cast<std::size_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
-	auto const own{std::format("{}.{:x}", Name, unique)};
+	auto const own{std::format("{}.{:x}", Name, unique_number())};
 	if (auto const failure{write_contents(own, Contents)}; !failure.empty())
 		return failure;
 	std::error_code error;
@@ -892,13 +957,13 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 		if (auto const error{read_segment(Sceneryfolder, Engine, size, inline_tapes, inlineposition, part)}; !error.empty())
 			return error;
 		std::size_t entries{0};
-		if (!parser_tape::check(part.tape, part.files, entries))
+		if (!parser_tape::check(part.bytes(), part.files, entries))
 			return "the tape of a segment doesn't read";
 	}
 	if (position != list.size() || inlineposition != inlinesize)
 		return "the list of segments doesn't match the tapes";
 	for (auto const &item : table.statements)
-		if (item.segment >= parts.size() || item.offset >= parts[item.segment].tape.size())
+		if (item.segment >= parts.size() || item.offset >= parts[item.segment].bytes().size())
 			return "a statement lies outside the segments";
 	Segments = std::move(parts);
 	Statements = std::move(table);

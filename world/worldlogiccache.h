@@ -12,12 +12,15 @@ http://mozilla.org/MPL/2.0/.
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "utilities/parsertape.h"
 #include "world/worldcache.h"
+
+class mapped_file;
 
 // the cache of the logic of a scenery on the plane body (docs/world-format-eu07.md, sections 7 and 13, step 2): the tape of what the
 // scenery parser gave the loader (utilities/parsertape.h), kept in a cache file of the logic layer next to the scenery. the loader
@@ -122,11 +125,19 @@ struct segment {
 	std::string tape;
 	// the file the tape is in instead, when split_tape() wrote it out there (a shared segment of a tape too large to be held whole)
 	std::string file;
+	// the tape mapped from a temporary file instead, when read_split() unpacked it there (a shared segment larger than
+	// mapped_segment_minimum); the file goes with the mapping
+	std::shared_ptr<mapped_file const> mapped;
 	// the names of the files of the tape, in the order of their indices (parser_tape::check gives them)
 	std::vector<std::string> files;
 	// the hash of the bytes of a shared segment, 0 for one of the scenario
 	std::uint64_t shared{0};
+
+	// the bytes of the tape held in memory or mapped
+	std::string_view bytes() const;
 };
+// a shared segment of more bytes than this is read from the cache into a temporary file and mapped, rather than held in memory
+inline constexpr std::size_t mapped_segment_minimum{64u * 1024u * 1024u};
 // a run of statements of the included files smaller than this stays in the cache of the scenario, rather than a file of its own
 inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
@@ -177,8 +188,9 @@ std::string read(std::string const &Filename, std::uint64_t Engine, load_setting
 // writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already; the tape
 // of each from memory or from its file, segment::file), the names of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
-// reads the split cache of a scenario with the files of its shared segments, if all are there and current. returns the empty string
-// when the statements can be replayed, the reason why not otherwise
+// reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
+// than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
+// string when the statements can be replayed, the reason why not otherwise
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements);
 
 } // namespace world_logic_cache

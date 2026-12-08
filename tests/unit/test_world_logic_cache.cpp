@@ -430,6 +430,65 @@ TEST_CASE("a tape split from its file into files of the shared segments writes t
 		CHECK(back[index].tape == kept[index].tape);
 }
 
+TEST_CASE("a mapped temporary file goes with the mapping") {
+	test::scratch_folder const folder{"mapped_temporary"};
+	auto const name{folder.write("bytes.tmp", "the bytes of a tape")};
+	{
+		mapped_file const kept{std::filesystem::path{name}};
+		REQUIRE(kept.ok());
+		CHECK(kept.bytes() == "the bytes of a tape");
+	}
+	CHECK(std::filesystem::exists(name));
+	{
+		mapped_file const temporary{std::filesystem::path{name}, true};
+		REQUIRE(temporary.ok());
+		CHECK(temporary.bytes() == "the bytes of a tape");
+	}
+	CHECK_FALSE(std::filesystem::exists(name));
+}
+
+TEST_CASE("a large shared segment is replayed mapped from a temporary file, with the bytes it had in memory") {
+	// the replay held the whole tape in memory: 3 GB for line 107 with world.binary alone
+	test::scratch_folder const folder{"logic_mapped"};
+	parser_tape::writer writer;
+	writer.begin(folder.path("part.inc"), {});
+	parser_tape::state state;
+	std::size_t index{0};
+	while (writer.position() <= world_logic_cache::mapped_segment_minimum) {
+		state.line = index / 8;
+		writer.token(std::format("{:016x}{:048x}", index * 0x9E37'79B9'7F4A'7C15ull, index), folder.path("part.inc"), state);
+		++index;
+	}
+	world_logic_cache::segment part;
+	part.files = writer.files();
+	part.tape = writer.finish();
+	part.shared = world_logic_cache::fnv1a(part.tape) | 1u;
+	world_logic_cache::statement_table table;
+	table.statements.emplace_back().context = table.context_index({});
+	world_logic_cache::load_settings settings;
+	constexpr std::uint64_t engine{0x5678};
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), {part}, part.files, engine, settings, table).empty());
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table backtable;
+	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, backtable)};
+	INFO(reason);
+	REQUIRE(reason.empty());
+	REQUIRE(back.size() == 1);
+	CHECK(back[0].tape.empty());
+	REQUIRE(back[0].mapped != nullptr);
+	CHECK(back[0].bytes() == part.tape);
+	CHECK(back[0].files == part.files);
+	auto const temporaries{[&folder] {
+		std::size_t count{0};
+		for (auto const &entry : std::filesystem::directory_iterator{std::filesystem::path{folder.path("logic")}})
+			count += entry.path().extension() == ".tmp" ? 1 : 0;
+		return count;
+	}};
+	CHECK(temporaries() <= 1);
+	back.clear();
+	CHECK(temporaries() == 0);
+}
+
 TEST_CASE("the files which give no token count for the cache too: an include of includes, an empty one, a missing one") {
 	test::scratch_folder const folder{"logic_cache_files"};
 	folder.write("main.scn", "include outer.scm end\ninclude empty.scm end\ninclude absent.scm end\n");
