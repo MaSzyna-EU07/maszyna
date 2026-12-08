@@ -56,8 +56,8 @@ class WheelsetAdhesion
 		double referenceCreep{0.004}; // the creep the shape of the law goes by
 		double couplerHeight{1.06}; // CouplerHeight, over the rail [m]
 		double pivotHeight{0.0}; // PivotHeight, of the bogie pivots over the rail [m]; 0, the radius of the wheels
-		double pivotBase{0.0}; // PivotBase, between the bogie pivots [m]; 0, no transfer of the load
-		double bogieBase{0.0}; // BogieBase, between the outer wheelsets of a bogie [m]
+		double pivotBase{0.0}; // PivotBase, between the bogie pivots [m]; 0, Bd of Wheels:
+		double bogieBase{0.0}; // BogieBase, between the outer wheelsets of a bogie [m]; 0, Ad of Wheels:
 	};
 	Config config;
 
@@ -87,6 +87,8 @@ class WheelsetAdhesion
 		double brakeForce{0.0}; // of the brakes together at the rims [N], against the turning
 		polach::Parameters rail{};
 		double dt{0.0}; // [s]
+		double pivotBase{0.0}; // of the vehicle, Bd, taken without PivotBase; 0 as well, no transfer of the load
+		double bogieBase{0.0}; // of the vehicle, Ad, taken without BogieBase
 	};
 	// a step: the force of all the wheelsets on the rails along the axis of the vehicle [N]
 	double Update(Inputs const &In);

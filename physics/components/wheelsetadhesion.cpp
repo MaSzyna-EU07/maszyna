@@ -135,19 +135,21 @@ void physics::WheelsetAdhesion::updateLoads(Inputs const &In)
 	auto const count{static_cast<std::size_t>(In.wheelsets)};
 	auto const share{In.weight / In.wheelsets};
 	loads.assign(count, share);
-	if (config.pivotBase <= 0.0 || In.wheelsets < 2 || In.wheelsets % 2 != 0)
+	auto const pivotBase{config.pivotBase > 0.0 ? config.pivotBase : In.pivotBase};
+	auto const bogieBase{config.bogieBase > 0.0 ? config.bogieBase : In.bogieBase};
+	if (pivotBase <= 0.0 || In.wheelsets < 2 || In.wheelsets % 2 != 0)
 	{
 		return;
 	}
 	auto const pivotHeight{config.pivotHeight > 0.0 ? config.pivotHeight : In.radius};
 	auto const perBogie{count / 2};
 	// between the bogies: the tractive force at the couplers against the pivots unloads the bogie it pulls towards
-	auto const bogieTransfer{In.tractiveForce * (config.couplerHeight - pivotHeight) / config.pivotBase / static_cast<double>(perBogie)};
+	auto const bogieTransfer{In.tractiveForce * (config.couplerHeight - pivotHeight) / pivotBase / static_cast<double>(perBogie)};
 	// within a bogie: its tractive force at the rails against its pivot unloads the wheelset it pulls towards
 	auto spread{0.0};
 	for (std::size_t j = 0; j < perBogie; ++j)
 	{
-		auto const x{perBogie > 1 ? config.bogieBase * (0.5 - static_cast<double>(j) / static_cast<double>(perBogie - 1)) : 0.0};
+		auto const x{perBogie > 1 ? bogieBase * (0.5 - static_cast<double>(j) / static_cast<double>(perBogie - 1)) : 0.0};
 		spread += x * x;
 	}
 	for (std::size_t k = 0; k < count; ++k)
@@ -163,7 +165,7 @@ void physics::WheelsetAdhesion::updateLoads(Inputs const &In)
 				poweredInBogie += q < static_cast<std::size_t>(In.powered) ? 1 : 0;
 			}
 			auto const bogieForce{In.powered > 0 ? In.tractiveForce * static_cast<double>(poweredInBogie) / In.powered : 0.0};
-			auto const x{config.bogieBase * (0.5 - static_cast<double>(j) / static_cast<double>(perBogie - 1))};
+			auto const x{bogieBase * (0.5 - static_cast<double>(j) / static_cast<double>(perBogie - 1))};
 			load -= bogieForce * pivotHeight * x / spread;
 		}
 		loads[k] = std::max(load, 0.05 * share);

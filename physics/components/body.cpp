@@ -1153,6 +1153,8 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	    .brakeForce = brakingForce,
 	    .rail = wheelsetAdhesion.Rail(RunningTrack.friction, sandDose),
 	    .dt = dt,
+	    .pivotBase = bDist,
+	    .bogieBase = aDist,
 	};
 	auto const Fwheels{wheelsetAdhesion.Update(inputs)};
 	slippingWheels = wheelsetAdhesion.IsSlipping();

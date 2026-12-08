@@ -1128,12 +1128,8 @@ TEST_CASE("sm31 polach: the rail by the friction of the track, and the sand") {
 namespace {
 
 definition sm31_polach() {
-	return sm31_driven()
-	    .set("Wheels", "AdhesionModel", "Polach")
-	    .set("Polach", "CouplerHeight", 1.06)
-	    .set("Polach", "PivotHeight", 0.85)
-	    .set("Polach", "PivotBase", 8.75)
-	    .set("Polach", "BogieBase", 3.9);
+	// the bases of the bogies from Ad and Bd of Wheels:
+	return sm31_driven().set("Wheels", "AdhesionModel", "Polach").set("Polach", "CouplerHeight", 1.06).set("Polach", "PivotHeight", 0.85);
 }
 
 } // namespace
@@ -1145,16 +1141,18 @@ TEST_CASE("sm31 polach: a definition without AdhesionModel keeps the adhesion of
 	CHECK(polach->Wheelsets().config.enabled);
 	CHECK(polach->Wheelsets().config.dry.mu0 == 0.5);
 	CHECK(polach->Wheelsets().config.wet.kS == 0.2);
-	CHECK(polach->Wheelsets().config.pivotBase == 8.75);
+	CHECK(polach->Wheelsets().config.pivotBase == 0.0);
+	vehicle based{sm31_polach().set("Polach", "PivotBase", 9.0).set("Polach", "BogieBase", 4.0), 0.0, "sm31", 1};
+	CHECK(based->Wheelsets().config.pivotBase == 9.0);
+	CHECK(based->Wheelsets().config.bogieBase == 4.0);
 }
 
 TEST_CASE("sm31 polach: the tractive force unloads the leading bogie and the leading wheelset of each bogie") {
 	physics::WheelsetAdhesion adhesion;
 	adhesion.config.pivotHeight = 0.85;
-	adhesion.config.pivotBase = 8.75;
-	adhesion.config.bogieBase = 3.9;
+	// the bases of the vehicle, Bd and Ad
 	physics::WheelsetAdhesion::Inputs const inputs{
-	    .speed = 5.0, .radius = 0.55, .inertia = 300.0, .weight = 1.0e6, .wheelsets = 6, .powered = 6, .tractiveForce = 300e3, .rail = adhesion.Rail(0.15, false), .dt = 0.01};
+	    .speed = 5.0, .radius = 0.55, .inertia = 300.0, .weight = 1.0e6, .wheelsets = 6, .powered = 6, .tractiveForce = 300e3, .rail = adhesion.Rail(0.15, false), .dt = 0.01, .pivotBase = 8.75, .bogieBase = 3.9};
 	adhesion.Update(inputs);
 	auto const loads{adhesion.NormalLoads()};
 	REQUIRE(loads.size() == 6);
