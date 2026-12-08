@@ -47,6 +47,39 @@ bool map_object_is_interactive(std::shared_ptr<map::map_object> const &object)
 	       std::dynamic_pointer_cast<map::track_switch>(object);
 }
 
+bool map_simple_switch_action_active(map::track_switch const &sw, std::size_t action)
+{
+	if (action >= sw.action.size() || sw.track[0] == nullptr)
+		return false;
+
+	auto const state = sw.track[0]->GetSwitchState();
+	return state >= 0 && sw.preview[action][0] == static_cast<char>('0' + state);
+}
+
+bool map_cross_switch_action_active(map::track_switch const &sw, std::size_t action)
+{
+	if (action >= sw.action.size())
+		return false;
+
+	static constexpr std::array<std::array<std::size_t, 2>, 4> track_pairs{{
+		{{0, 2}},
+		{{0, 3}},
+		{{1, 2}},
+		{{1, 3}},
+	}};
+	for (auto const track : track_pairs[action])
+	{
+		if (sw.track[track] == nullptr)
+			return false;
+
+		auto const state = sw.track[track]->GetSwitchState();
+		if (state < 0 || sw.preview[action][track] != static_cast<char>('0' + state))
+			return false;
+	}
+
+	return true;
+}
+
 // [s] how long a lamp blinking in the mode stays lit and dark, as TAnimModel::RaAnimate() times it with the default times of the
 // models (fOnTime, fOffTime)
 std::pair<float, float> map_blink_times(TLightState const mode, float const fractional)
@@ -107,13 +140,6 @@ void map_draw_level_crossing(ImDrawList *draw_list, ImVec2 const position, bool 
 	draw_list->AddLine(second_start, second_end, IM_COL32(220, 55, 55, 255), 1.5f);
 	if (hovered)
 		draw_list->AddCircle(position, 11.0f, IM_COL32(120, 200, 255, 255), 0, 2.0f);
-}
-
-// the number of a map opened with the + button, for the name of its window: imgui keeps the layout of a window by its name
-int next_map_number()
-{
-	static int count { 1 };
-	return ++count;
 }
 
 float map_signal_post_length(double scale_length)
@@ -1547,64 +1573,6 @@ void ui::map_panel::draw_track_indicator(
 	draw_list->AddConvexPolyFilled(lower_half.data(), static_cast<int>(lower_half.size()), IM_COL32(255, 255, 255, 255));
 }
 
-void ui::map_panel::gather_stations()
-{
-	auto const seen{simulation::StationSourcesRevision()};
-	if (seen == m_stations_seen)
-		return;
-	m_stations_seen = seen;
-	std::vector<station> stations;
-	for (auto &found : simulation::SceneryStations())
-	{
-		station &added{stations.emplace_back()};
-		added.caption = std::move(found.caption);
-		added.key = std::move(found.key);
-		for (auto const &stop : found.stops)
-			added.stops.push_back(stop.point);
-		// the next stop kept for the stations still there
-		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
-			added.next = old->next;
-	}
-	m_stations = std::move(stations);
-}
-
-void ui::map_panel::render_station_list()
-{
-	gather_stations();
-	if (ImGui::BeginChild("##stations", ImVec2(12.0f * ImGui::GetFontSize(), 0.0f), ImGuiChildFlags_Borders))
-	{
-		ImGui::SetNextItemWidth(-1.0f);
-		ImGui::InputTextWithHint("##filter", STR_C("Search"), m_station_filter.data(), m_station_filter.size());
-		// the text typed is utf-8, the keys are of the names in windows-1250
-		auto const filter{timetable::station_key(utf8_to_win1250(m_station_filter.data()))};
-		for (std::size_t index{0}; index < m_stations.size(); ++index)
-		{
-			station &entry{m_stations[index]};
-			if (false == filter.empty() && entry.key.find(filter) == std::string::npos)
-				continue;
-			ImGui::PushID(static_cast<int>(index));
-			if (ImGui::Selectable(entry.caption.c_str()))
-				go_to(entry);
-			ImGui::PopID();
-		}
-	}
-	ImGui::EndChild();
-}
-
-void ui::map_panel::go_to(station &Station)
-{
-	if (Station.stops.empty())
-		return;
-	// the stops of the station one after another, at each click
-	// in the plan the map is drawn in: the stop itself on the plane
-	auto const stop{world_geometry::plan_point(Station.stops[Station.next % Station.stops.size()])};
-	++Station.next;
-	Global.CameraTeleport = teleport_target(glm::vec3{stop});
-	// the map panned by hand goes over to the station; the other modes follow the camera or the vehicle anyway
-	if (mode == MODE_MANUAL)
-		translate = glm::vec2(stop.x, stop.z) * -zoom;
-}
-
 void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size) const
 {
 	ImDrawList *draw_list = ImGui::GetWindowDrawList();
@@ -1978,20 +1946,6 @@ void ui::map_panel::render_contents()
 		    "reset-heading", STR_C("Reset map rotation"), map_icons::icon::rotate, false, reset_heading_hovered))
 		m_manual_rotation = 0.0f;
 	toolbar_hovered = toolbar_hovered || reset_heading_hovered;
-	ImGui::SameLine();
-	if (ImGui::SmallButton("+##open-another-map"))
-		m_owner.add_owned_panel(new map_panel(m_owner, std::format("{}##{}", STR("Map"), next_map_number())));
-	bool const open_another_hovered = ImGui::IsItemHovered();
-	toolbar_hovered = toolbar_hovered || open_another_hovered;
-	ImGui::SameLine();
-	ImGui::Checkbox(STR_C("Stations"), &m_station_list);
-	toolbar_hovered = toolbar_hovered || ImGui::IsItemHovered();
-	if (m_station_list)
-	{
-		ImGui::SetCursorScreenPos(ImVec2(screen_origin.x + 10.0f, ImGui::GetItemRectMax().y + ImGui::GetStyle().ItemSpacing.y));
-		render_station_list();
-		toolbar_hovered = toolbar_hovered || ImGui::IsItemHovered();
-	}
 
 	glm::mat4 aspect_transform;
 	float aspect = surface_size.y / surface_size.x;
@@ -2444,11 +2398,23 @@ void ui::track_switch_popup::render_content()
     highlight.clear();
 
     std::array<std::string, 4> names = { "ac", "ad", "bc", "bd" };
+    bool const cross_switch = m_switch->track[1] != nullptr;
 
-    for (size_t i = 0; i < 4; i++) {
+    for (std::size_t i = 0; i < 4; ++i) {
         if (m_switch->action[i]) {
+            bool const active = cross_switch
+                ? map_cross_switch_action_active(*m_switch, i)
+                : map_simple_switch_action_active(*m_switch, i);
+            if (active)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.55f, 0.18f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.15f, 0.65f, 0.22f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.20f, 0.75f, 0.28f, 1.0f));
+            }
             if (ImGui::Button(names[i].c_str()))
                 m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->action[i]->name());
+            if (active)
+                ImGui::PopStyleColor(3);
             if (ImGui::IsItemHovered()) {
                 for (size_t j = 0; j < 4; j++) {
                     if ((names[i][0] - 'a') != j && (names[i][1] - 'a') != j)
