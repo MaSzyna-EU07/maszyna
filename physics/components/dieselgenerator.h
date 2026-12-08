@@ -84,9 +84,14 @@ class DieselGenerator
 	struct Config
 	{
 		std::array<Table, positions> tables; // DEGenUI: by the position of the controller
+		// DEGenUIEmergency: by the position of the controller running on part of the motors (EmergencyMotors); empty, the
+		// generator takes the tables of DEGenUI then
+		std::array<Table, positions> emergencyTables;
 		double motorCircuitRes{0.0}; // MotorCircuitRes, one motor's circuit [ohm]; 0, WindingRes times the motors
 		double windingRes{0.0}; // WindingRes, which a diesel-electric reads for nothing else
-		double excitationTime{0.0}; // GenExcitationTime [s]; 0, the excitation follows at once
+		double excitationTime{0.0}; // GenExcitationTime, of the exciter [s]; 0, the excitation follows at once
+		// GenFieldTime, of the field of the generator itself, after the exciter [s]; 0, it follows the exciter at once
+		double fieldTime{0.0};
 		double loadRegulatorTime{0.0}; // LoadRegulatorTime, of the whole range of the rheostat [s]; 0, no regulator
 	};
 	Config config;
@@ -104,14 +109,18 @@ class DieselGenerator
 	// excitation down [rpm], at the full speed of the regulator once it is overloadFullShortfall more under it
 	static constexpr double overloadSpeedBand{15.0};
 	static constexpr double overloadFullShortfall{40.0};
-	// the most the speed of the engine raises the voltage over that of the table: the whole range of the revolutions of
-	// the SM31, 1000 to 496 rpm, as the engine slows down after the controller is notched down
+	// the most the speed of the engine to that of the position counts for: the whole range of the revolutions of the
+	// SM31, 1000 to 496 rpm, as the engine slows down after the controller is notched down. the voltage goes with its
+	// square: the exciter is driven by the engine too
 	static constexpr double maxSpeedRatio{2.0};
 
-	// a point of the definition, kept in the order of the current
+	// a point of the definition, kept in the order of the current: of DEGenUI, or of DEGenUIEmergency
 	void AddPoint(int Position, dieselelectric::GeneratorPoint Point);
+	void AddEmergencyPoint(int Position, dieselelectric::GeneratorPoint Point);
 	// whether the definition has the characteristic: then it sets the current at every position, none where it has no points
 	bool HasTables() const;
+	// whether it has the characteristic for running on part of the motors
+	bool HasEmergencyTables() const;
 	// the resistance of the circuit of one motor [ohm]
 	double MotorResistance(int const Motors) const { return config.motorCircuitRes > 0.0 ? config.motorCircuitRes : config.windingRes * Motors; }
 
@@ -121,7 +130,11 @@ class DieselGenerator
 		int position{0}; // of the controller
 		bool circuitClosed{false}; // the line contactors closed: the motors on the generator
 		double engineSpeedRatio{0.0}; // the revolutions of the engine to those of the position
-		bool excited{false}; // the excitation switched on: the line contactors closed, no stage of shunting coming
+		bool excited{false}; // the excitation switched on: the line contactors closed, nothing taking it away
+		// a stage of shunting waiting to go up (RelayType=3): the coil RW drives the rheostat of the load regulator towards
+		// the least excitation at its full speed meanwhile
+		bool towardsMinimum{false};
+		bool emergency{false}; // running on part of the motors: the tables of DEGenUIEmergency, where it has them
 		bool atSetSpeed{false}; // the engine near the revolutions of the position
 		// how far the engine is under its set revolutions [rpm], by the governor of DieselTorqueModel; 0 without it
 		double speedShortfall{0.0};
@@ -136,18 +149,43 @@ class DieselGenerator
 	// a step: the current, the voltage and the moment of a motor
 	dieselelectric::BalanceResult Update(Inputs const &In);
 
-	// the excitation, 0..1 of that of the table
+	// the excitation of the exciter, 0..1 of that of the table
 	double Excitation() const { return excitation; }
+	// the field of the generator, of that of the table at the revolutions of the position
+	double Field() const { return field; }
 	// the rheostat of the load regulator, 0..1 of the excitation of the table
 	double LoadRegulator() const { return loadRegulator; }
 
+	// the state of the generator, for a snapshot
+	struct State
+	{
+		double excitation{0.0};
+		double field{0.0};
+		double loadRegulator{1.0};
+		double filteredPower{0.0};
+		int position{-1};
+		double current{0.0};
+		bool emergency{false};
+	};
+	State Save() const { return {excitation, field, loadRegulator, filteredPower, lastPosition, lastCurrent, lastEmergency}; }
+	void Restore(State const &Saved);
+
   private:
 	void updateExcitation(bool Excited, double Dt);
+	// the field of the generator after the exciter, with its own time constant; the table of a new position taken at the
+	// voltage the field gave with that of the old one, so that the voltage doesn't jump with the position
+	void updateField(Inputs const &In, Table const &Points, double SpeedRatio);
+	// the table of the position, of DEGenUIEmergency running on part of the motors where it has them
+	Table const &tableOf(int Position, bool Emergency) const;
 	void updateLoadRegulator(Inputs const &In, Table const &Points, double Power);
 
 	double excitation{0.0};
+	double field{0.0};
 	double loadRegulator{1.0};
 	double filteredPower{0.0}; // the load the pilot of the regulator sees [kW]
+	int lastPosition{-1}; // the position of the table of the last step
+	double lastCurrent{0.0}; // [A]
+	bool lastEmergency{false}; // the table of the last step one of DEGenUIEmergency
 };
 
 } // namespace physics

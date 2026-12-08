@@ -17,8 +17,9 @@ Param. Category=train M=116400 Mred=15300 Vmax=80 PWR=880 SandCap=1500
 Dimensions: L=17.0 H=4.285 W=3.156 Cx=0.9
 // L ze zderzakami, H, W - maks. (A); Cx (Z) - opor powietrza liczy MaSzyna, wzor COBiRTK w modelu: 0,45*A*((V+10)/10)^2 kG, A=11,8 m2
 
-Wheels: D=1.100 Tw=1.435 AIM=4340 Axle=Co'Co' BearingType=Roll AdhesionModel=Polach Ad=3.9 Bd=8.75 Rmin=80
-// D - kolo nowe (A; obliczeniowe 1,065 m polzuzyte); AIM - suma 6 x 723 kg m2 (Z);
+Wheels: D=1.065 Tw=1.435 AIM=4340 Axle=Co'Co' BearingType=Roll AdhesionModel=Polach PivotHeight=0.69 Ad=3.9 Bd=8.75 Rmin=80
+// D - kolo polzuzyte 1,065 m (A, str. 11: podstawa wykresow ksiazki i modelu; nowe 1,100 m); AIM - suma 6 x 723 kg m2 (Z);
+// PivotHeight - czop skretu nad szyna: promien kola + 0,16 m (A, str. 20);
 // Ad - baza wozka 3,9 m (A), Bd - rozstaw czopow skretu 8,75 m (A) - wg MOVER.h: pivots = BDist, axle_base = ADist
 
 Brake: BrakeValve=LSt NBpA=4 MaxBP=4.3 MaxLBP=4.3 MaxASBP=1.3 BCN=12 BCR=0.1143 BCD=0.06 BCS=1.5 BRE=0.878 BCM=5.84 HiPP=5.0 LoPP=3.5 Vv=0.8 BVV=130 MinCP=7.5 MaxCP=8.0 CompressorSpeed=0.03 CompressorPower=Converter
@@ -50,14 +51,18 @@ Security: AwareSystem=Active,CabSignal AwareDelay=60 AwareMinSpeed=0 SoundSignal
 // czuwak (A, str. 103-105): 60 s + 2,5 s + 2,5 s; zakleszczenie przycisku -> hamowanie po ok. 6 s (MaxHoldTime);
 // cykl postojowy 15 s przy v<30 km/h i nawrotniku w 0 (StandAwareDelay/StandMaxSpeed); CabSignal i RadioStop jak w dotychczasowym pliku gry
 
-Engine: EngineType=DieselElectric Trans=16:75 TransEff=0.975 Volt=750 WindingRes=0.0275 nmax=36.67 Ftmax=419130 Flat=0 Vhyp=8.0 Vadd=0.9 Cr=1.139 RelayType=3 ShuntCurrentBlock=272.5 ShuntCurrentRelease=180 ShuntDelay=3 ShuntSpeedHysteresis=2 GenExcitationTime=0.35 LoadRegulatorTime=9 FuelSFC=225 FuelIdle=14.5 DieselTorqueModel=Yes EngineInertia=210 GovernorGain=3.0 GovernorTi=1.2 RackTime=0.12 GeneratorEff=0.94 OverspeedExcitationOff=80 SecurityExcitationOff=Yes PoweredAxlesEmergency=3 CoolingFanStages=4 AIM=0.85 RPMDecRate=1.0 WaterAuxCircuit=Yes WaterShutters=Yes WaterAuxShutters=Yes WaterCoolingTemperature=85 WaterAuxCoolingTemperature=65 WaterMaxTemperature=92 WaterAuxMaxTemperature=72 WaterMinTemperature=40 OilMinTemperature=20 OilMaxTemperature=90 WaterCoolingFanSpeed=1.192 NominalCoolingPower=880 WaterCoolingOffTemperature=75 WaterAuxCoolingOffTemperature=54 HeaterMinTemperature=47 HeaterMaxTemperature=57 OilMinPressure=0.15 OilMaxPressure=0.6
+Engine: EngineType=DieselElectric Trans=16:75 TransEff=0.975 Volt=750 WindingRes=0.0275 nmax=36.67 Ftmax=419130 Flat=0 Vhyp=8.0 Vadd=0.9 Cr=1.139 RelayType=1 ShuntCurrentBlock=272.5 ShuntCurrentRelease=180 ShuntDelay=3 ShuntSpeedHysteresis=2 GenExcitationTime=0.35 GenFieldTime=1.2 LoadRegulatorTime=9 FuelSFC=225 FuelIdle=14.5 DieselTorqueModel=Yes EngineInertia=210 GovernorGain=3.0 GovernorTi=1.2 RackTime=0.12 GeneratorEff=0.94 AuxiliaryPower=68 TurboTime=1.5 BoostRatio=1.0 CrankingRpm=300 CrankingTime=1.5 SmokeDelay=5 OverspeedExcitationOff=80 SecurityExcitationOff=Yes PoweredAxlesEmergency=3 CoolingFanStages=4 AIM=0.85 RPMDecRate=1.0 WaterAuxCircuit=Yes WaterShutters=Yes WaterAuxShutters=Yes WaterCoolingTemperature=85 WaterAuxCoolingTemperature=65 WaterMaxTemperature=92 WaterAuxMaxTemperature=72 WaterMinTemperature=40 OilMinTemperature=20 OilMaxTemperature=90 WaterCoolingFanSpeed=1.192 NominalCoolingPower=880 WaterCoolingOffTemperature=75 WaterAuxCoolingOffTemperature=54 HeaterMinTemperature=47 HeaterMaxTemperature=57 OilMinPressure=0.15 OilMaxPressure=0.6
 // Trans 75/16 = 4,687 (A; liczby zebow Z); TransEff (Z); Volt - napiecie max pradnicy (A); WindingRes - opor obwodow 6 silnikow rownolegle:
 // 0,165 Ohm / 6 (uzwojenia ok. 50 st.C, I; opor obwodu silnikow w bilansie pradnicy (DEGenUI)); nmax - obroty max silnika trakcyjnego [obr/s] (A: 2200 obr/min, str. 70);
 // Ftmax [N], Vhyp, Vadd [km/h], Cr - dopasowane do F(v) modelu na poz. 11 wg DieselElectricForce() (06_maszyna/sm31_tabele.txt, rms 3,0 %);
 // AIM - bezwladnosc obrotow silnika w MaSzynie: enrot += dt/AIM [obr/s] -> 0,85 = 71 obr/min/s (DSU SM42: 500->1000 obr/min w 7 s, PGEV);
 // RPMDecRate - mnoznik szybkosci spadku obrotow (1,0 = symetrycznie); AIM i RPMDecRate dzialaja tylko bez DieselTorqueModel
-// RelayType=3 - bocznikowanie wg predkosci (SZ1 30, SZ2 43 km/h) i pradu silnika (PB 272,5/180 A), opoznienie 3 s (A, str. 99-101)
-// DieselTorqueModel... - obroty z bilansu momentow i regulatora PGEV; OverspeedExcitationOff/SecurityExcitationOff - zdjecie wzbudzenia
+// RelayType=1 z ShuntCurrentBlock - bocznikowanie wg predkosciomierza (SZ1 30/28, SZ2 43/41 km/h) i pradu silnika (PB 272,5/180 A),
+// opoznienie 3 s (A, str. 99-101); starsza wersja gry bez tych kluczy bocznikuje wg samej predkosci;
+// GenExcitationTime - wzbudnica 0,35 s, GenFieldTime - pole pradnicy glownej 1,2 s (Z);
+// DieselTorqueModel... - obroty z bilansu momentow i regulatora PGEV (GovernorGain na wzgledny uchyb obrotow, 3,0 = 0,0286 na rad/s),
+// moment silnika wg DieselFullLoad z turbosprezarka TurboTime 1,5 s, potrzeby wlasne AuxiliaryPower 68 kW przy 1000 obr/min (model: ok. 34 kW na biegu jalowym, wentylator, pompy, pradnica pomocnicza, wzbudnica);
+// CrankingRpm/CrankingTime/SmokeDelay - rozruch pradnica glowna do ok. 300 obr/min, zaplon po 5 s (model); OverspeedExcitationOff/SecurityExcitationOff - zdjecie wzbudzenia
 // (przekaznik predkosci 80 km/h, hamowanie z czuwaka); PoweredAxlesEmergency - jazda na 3 silnikach (WWListEmergency);
 // CoolingFanStages - jeden wentylator chlodnicy, 4 katy lopatek; WaterCooling(Aux)OffTemperature - histereza TCH1/TCH2
 
@@ -308,21 +313,255 @@ DEGenUI:
 11 3150 99.8
 END-DGU
 
-// K8: jazda awaryjna na 3 silnikach (OS) - elektromagnes D na poz. 10-11 -> 784/856 obr/min = wiersze poz. 8 i 9 (A, str. 99; O)
+// jazda awaryjna na 3 silnikach (OS): elektromagnes D na poz. 10-11 -> 784/856 obr/min (A, str. 99), rezystor RWA w obwodzie
+// wzbudnicy - wiersze i DEGenUIEmergency ze stanu ustalonego modelu na 3 silnikach (I max 623 A na silnik)
 WWListEmergency:
-496 0 0 0
-496 0 0 0
-496 19 122 489
-496 78 202 1066
-496 104 245 1455
-568 188 348 1912
-640 288 442 2540
-712 384 514 2932
-784 473 589 3081
-856 582 667 3110
-784 473 589 3081
-856 582 667 3110
+496 0 0 0   // poz. 0
+496 0 0 0   // poz. 1
+496 16 113 400   // poz. 2
+496 54 178 775   // poz. 3
+496 90 208 1033   // poz. 4
+568 191 303 1450   // poz. 5
+640 277 388 1725   // poz. 6
+712 378 465 1788   // poz. 7
+784 469 541 1834   // poz. 8
+856 562 616 1868   // poz. 9
+784 469 541 1834   // poz. 10
+856 562 616 1868   // poz. 11
 END-WWLE
+
+// DEGenUIEmergency: as DEGenUI, running on three motors (OS switch, RWA in the exciter circuit, book 3.10.13);
+// rows: position I[A] (the three motors together) U[V]. From the SM31 model, made non-increasing in I.
+DEGenUIEmergency:
+2 0 113.4
+2 20 108.4
+2 31 106.5
+2 43 104.4
+2 58 101.8
+2 71 99.6
+2 86 97.0
+2 102 94.1
+2 125 89.8
+2 147 85.6
+2 178 79.6
+2 199 75.4
+2 226 70.0
+2 259 63.0
+2 303 53.6
+2 360 40.8
+2 400 33.1
+3 0 178.1
+3 32 174.9
+3 42 173.6
+3 56 172.0
+3 71 170.1
+3 82 168.7
+3 97 166.8
+3 119 164.0
+3 145 160.5
+3 174 156.6
+3 218 150.7
+3 262 144.6
+3 327 135.1
+3 373 128.2
+3 432 119.0
+3 508 106.6
+3 604 90.0
+3 714 68.7
+3 775 56.6
+4 0 208.5
+4 38 205.5
+4 50 204.5
+4 60 203.6
+4 74 202.3
+4 84 201.4
+4 98 200.1
+4 116 198.4
+4 143 195.9
+4 176 192.7
+4 214 189.1
+4 273 183.3
+4 334 177.0
+4 428 165.8
+4 496 157.1
+4 583 145.2
+4 693 129.3
+4 823 108.9
+4 964 84.5
+4 1033 70.8
+5 0 303.3
+5 56 299.3
+5 74 298.1
+5 88 297.1
+5 98 296.4
+5 109 295.6
+5 125 294.5
+5 145 293.0
+5 174 291.0
+5 217 287.8
+5 272 283.7
+5 338 278.4
+5 442 266.7
+5 557 253.1
+5 739 229.9
+5 862 212.8
+5 999 191.6
+5 1131 166.2
+5 1262 138.5
+5 1389 108.8
+5 1450 93.0
+6 0 388.2
+6 72 383.4
+6 95 381.9
+6 113 380.6
+6 126 379.8
+6 142 378.6
+6 162 377.0
+6 189 374.8
+6 227 371.7
+6 287 366.7
+6 365 359.9
+6 464 351.1
+6 641 334.1
+6 850 312.1
+6 1025 264.9
+6 1150 240.5
+6 1272 213.5
+6 1466 189.2
+6 1573 157.7
+6 1675 124.9
+6 1725 107.6
+7 0 464.9
+7 86 457.9
+7 97 457.0
+7 114 455.7
+7 124 454.8
+7 136 453.8
+7 151 452.5
+7 170 450.9
+7 195 448.8
+7 229 445.9
+7 277 441.7
+7 354 434.8
+7 461 424.9
+7 600 409.9
+7 846 378.7
+7 1088 342.4
+7 1304 290.1
+7 1410 261.1
+7 1507 230.2
+7 1593 197.6
+7 1674 163.9
+7 1751 129.3
+7 1788 111.0
+8 0 541.0
+8 101 535.6
+8 114 534.9
+8 134 533.7
+8 146 533.0
+8 161 532.1
+8 179 531.0
+8 203 529.5
+8 233 526.4
+8 274 522.2
+8 335 515.8
+8 435 504.8
+8 580 488.0
+8 776 463.1
+8 1076 412.4
+8 1293 363.1
+8 1467 303.6
+8 1550 271.8
+8 1620 238.3
+8 1686 203.8
+8 1748 168.5
+8 1806 132.5
+8 1834 113.6
+9 0 616.1
+9 116 607.8
+9 130 606.8
+9 153 605.3
+9 167 604.3
+9 184 603.1
+9 206 601.6
+9 233 599.6
+9 269 597.0
+9 320 593.2
+9 398 587.3
+9 536 576.2
+9 734 547.6
+9 988 505.5
+9 1287 436.4
+9 1454 378.0
+9 1591 313.6
+9 1652 279.5
+9 1705 244.3
+9 1755 208.5
+9 1802 172.0
+9 1847 134.9
+9 1868 115.5
+10 0 541.0
+10 101 535.6
+10 114 534.9
+10 134 533.7
+10 146 533.0
+10 161 532.1
+10 179 531.0
+10 203 529.5
+10 233 526.4
+10 274 522.2
+10 335 515.8
+10 435 504.8
+10 580 488.0
+10 776 463.1
+10 1076 412.5
+10 1292 363.2
+10 1467 303.7
+10 1550 271.9
+10 1620 238.4
+10 1686 204.0
+10 1748 168.7
+10 1806 132.7
+10 1834 113.7
+11 0 616.1
+11 116 607.8
+11 130 606.8
+11 153 605.3
+11 167 604.3
+11 184 603.1
+11 206 601.6
+11 233 599.6
+11 269 597.0
+11 320 593.2
+11 398 587.3
+11 536 576.2
+11 734 547.7
+11 988 505.6
+11 1287 436.5
+11 1454 378.1
+11 1591 313.7
+11 1652 279.6
+11 1704 244.4
+11 1755 208.6
+11 1802 172.1
+11 1846 135.1
+11 1868 115.6
+END-DGUE
+
+// DieselFullLoad - moment netto silnika [N m] przy pelnej dawce: z doladowaniem ustalonym / bez doladowania, moment tarcia (olej 80 st.C)
+// (model, silnik_spalinowy.py)
+DieselFullLoad:
+300 9025 7102 534
+400 9385 7039 597
+496 9405 6970 666
+568 9358 6914 722
+640 9298 6854 782
+712 9234 6790 847
+784 9165 6721 915
+856 9092 6648 988
+928 9015 6571 1065
+1000 8934 6490 1146
+END-DFL
 
 // K6: przyczepnosc Polacha (Wear 258 (2005), tab. 2 - L; liscie i piasek - Z)
 Polach: DryMu0=0.55 DryKA=1.00 DryKS=0.40 DryA=0.40 DryB=0.60 WetMu0=0.30 WetKA=0.30 WetKS=0.10 WetA=0.40 WetB=0.20 LeavesMu0=0.12 SandMu0Add=0.10

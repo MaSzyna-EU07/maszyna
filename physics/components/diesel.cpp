@@ -375,19 +375,38 @@ double physics::Vehicle::RampEngineRevolutions(double const Current, double cons
 }
 
 // DieselTorqueModel=Yes: the revolutions of a diesel-electric's engine from the balance of its moments and its governor,
-// the revolutions set ramped as without it. starting and stopping the engine, under the idling revolutions, the
-// revolutions follow the ramp, as without it
+// the revolutions set ramped as without it. stopping the engine the revolutions follow the ramp, as without it; starting
+// it, with CrankingRpm the starter turns it until it fires (SmokeDelay), the governor taking it up from there, without
+// CrankingRpm the revolutions follow the ramp up to the idling ones
 void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, double const dt)
 {
 	if (false == dieselGovernor.HasRating())
 	{
-		dieselGovernor.SetRating(NormalDEList()[MainCtrlPosNo].RPM, NormalDEList()[MainCtrlPosNo].GenPower);
+		// by WWList, whatever the positions take now
+		auto const &rated{motorDisconnector.HasRows() ? motorDisconnector.NormalRow(MainCtrlPosNo) : MotorDisconnector::Row{DElist[MainCtrlPosNo].RPM, DElist[MainCtrlPosNo].GenPower}};
+		dieselGovernor.SetRating(rated.rpm, rated.genPower);
 	}
-	auto const setRevolutions{RampEngineRevolutions(dieselGovernor.IsEngaged() ? dieselGovernor.SetRevolutions() : enrot, Target, dt)};
-	auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0};
-	if (Target <= 0.0 || (false == dieselGovernor.IsEngaged() && setRevolutions < idleRevolutions))
+	auto const cranking{dieselGovernor.config.crankingRpm > 0.0};
+	// the revolutions set ramp from where they were: with a starter from 0 as it begins to turn the engine, else from the
+	// engine's own
+	auto const rampFrom{dieselGovernor.IsEngaged() || cranking ? dieselGovernor.SetRevolutions() : enrot};
+	auto const setRevolutions{RampEngineRevolutions(rampFrom, Target, dt)};
+	if (Target <= 0.0)
 	{
 		dieselGovernor.Disengage();
+		enrot = RampEngineRevolutions(enrot, Target, dt);
+		return;
+	}
+	if (cranking && false == dieselGovernor.IsEngaged() && (diesel.firingCountdown > 0.0 || 60.0 * enrot < 0.5 * dieselGovernor.config.crankingRpm))
+	{
+		// the starter turns the engine; it fires once the countdown of SmokeDelay is over, the speed set going up meanwhile
+		dieselGovernor.Prime(setRevolutions, enrot, dt);
+		enrot = dieselGovernor.Crank(enrot, dt);
+		return;
+	}
+	auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0};
+	if (false == cranking && false == dieselGovernor.IsEngaged() && setRevolutions < idleRevolutions)
+	{
 		enrot = setRevolutions;
 		return;
 	}
@@ -405,7 +424,8 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	}
 	if (false == dieselGovernor.IsEngaged())
 	{
-		dieselGovernor.Engage(enrot, load);
+		// it takes over at the revolutions the engine has, the revolutions set going on from where they are
+		dieselGovernor.Engage(enrot, load, cranking ? setRevolutions : -1.0);
 	}
 	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt});
 	// the smoke goes by the rack
@@ -499,14 +519,16 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		}
 	}
 
-	if (Imax > 1 && Im > Imax)
+	// running on part of the motors, the overcurrent relays of those left: their share of the current
+	if (auto const limit{motorDisconnector.IsOn() && motorDisconnector.NormalAxles() > 0 ? Imax * nPoweredAxles / motorDisconnector.NormalAxles() : Imax};
+	    Imax > 1 && Im > limit)
 		FuseOff();
 	if (FuseFlag)
 		EngineVoltage = 0;
 
 	// przekazniki bocznikowania, kazdy inny dla kazdej pozycji
 	if (auto const fieldshuntingcontrol{fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag)};
-	    false == lineContactors.IsClosed() || ShuntMode || emergencyMotors || fieldshuntingcontrol == fieldshunting::control::off)
+	    false == lineContactors.IsClosed() || ShuntMode || motorDisconnector.IsOn() || fieldshuntingcontrol == fieldshunting::control::off)
 	{
 		scndCtrlPos = 0;
 		shuntRelay.Reset();
@@ -535,9 +557,12 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	    .position = GeneratorPosition(),
 	    .circuitClosed = circuitClosed,
 	    .engineSpeedRatio = positionRpm > 0.0 ? engineRpm / positionRpm : 0.0,
-	    // a stage of the relays of RelayType=3 waiting to go up takes the excitation to its minimum; the overspeed relay or the
-	    // security system braking takes it away
-	    .excited = circuitClosed && false == shuntRelay.IsExcitationMin() && false == excitationProtection.IsCut(),
+	    // the overspeed relay or the security system braking takes the excitation away; a stage of the relays of RelayType=3
+	    // waiting to go up takes it towards its minimum through the load regulator, or without one away
+	    .excited = circuitClosed && false == excitationProtection.IsCut() &&
+	               (false == shuntRelay.IsExcitationMin() || dieselGenerator.config.loadRegulatorTime > 0.0),
+	    .towardsMinimum = shuntRelay.IsExcitationMin(),
+	    .emergency = motorDisconnector.IsOn(),
 	    .atSetSpeed = engineRpm >= positionRpm - DieselGenerator::raiseSpeedBand,
 	    .speedShortfall = dieselGovernor.IsEngaged() ? 60.0 * dieselGovernor.SetRevolutions() - engineRpm : 0.0,
 	    .setPower = DElist[mainCtrlPos].GenPower,
@@ -1016,9 +1041,13 @@ bool physics::Vehicle::dizel_Update(double dt)
 		lineBreaker.Close();
 		diesel.spinningUp = true;
 		diesel.firingCountdown = diesel.smokeDelay;
-		enrot = std::max(enrot,
-		                 0.35 * ( // TODO: dac zaleznie od temperatury i baterii
-		                            EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0));
+		if (false == (dieselGovernor.config.enabled && dieselGovernor.config.crankingRpm > 0.0))
+		{
+			// without a starter of its own the engine starts at a third of its idling revolutions
+			enrot = std::max(enrot,
+			                 0.35 * ( // TODO: dac zaleznie od temperatury i baterii
+			                            EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0));
+		}
 	}
 
 	diesel.spinningUp = diesel.spinningUp && lineBreaker.IsClosed() && enrot < 0.95 * (EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0);
@@ -1334,12 +1363,28 @@ void primaryWaterCircuit(EngineHeat &heat, CoolingStep const &step, double const
 }
 
 // CoolingFanStages=4: one fan blowing through the radiators of both circuits, its blades set by the two thermostats to
-// 0, 1/3, 2/3 or all of its effect, the fan of the primary circuit giving 2/3 and that of the auxiliary one 1/3
+// four angles: none warm, the least; the primary circuit warm (TCH1), angle I, 44 700 m3/h; the auxiliary one (TCH2),
+// angle II, 55 000 m3/h; both, angle III, 99 700 m3/h (S. Węclewski, "Lokomotywy spalinowe serii SM31", p. 38)
+constexpr double fanSharePrimary{44700.0 / 99700.0};
+constexpr double fanShareAuxiliary{55000.0 / 99700.0};
+
 void singleCoolingFan(EngineHeat &heat, CoolingStep const &step)
 {
-	auto const primary{heat.water.is_warm ? 2.0 : 0.0};
-	auto const auxiliary{heat.auxiliary_water_circuit && heat.water_aux.is_warm ? 1.0 : 0.0};
-	auto const share{heat.auxiliary_water_circuit ? (primary + auxiliary) / 3.0 : primary / 2.0};
+	auto const primary{heat.water.is_warm};
+	auto const auxiliary{heat.auxiliary_water_circuit && heat.water_aux.is_warm};
+	auto share{0.0};
+	if (primary && auxiliary)
+	{
+		share = 1.0;
+	}
+	else if (primary)
+	{
+		share = heat.auxiliary_water_circuit ? fanSharePrimary : 1.0;
+	}
+	else if (auxiliary)
+	{
+		share = fanShareAuxiliary;
+	}
 	auto const full{heat.fan_speed >= 0 ? step.rpm * heat.fan_speed : heat.fan_speed * -1};
 	heat.rpmwz = static_cast<float>(share * full);
 	heat.rpmwz2 = heat.rpmwz;
@@ -1575,7 +1620,11 @@ double physics::Vehicle::dizel_FuelRate(double const Powerfactor) const
 // engine [l/h], [l]
 void physics::Vehicle::DieselElectricFuel(double const dt)
 {
-	auto const rate{dizel_FuelRate(1.0) / DieselEngine::fuelDensity};
+	// with DieselTorqueModel the engine's own power is known: FuelSFC of it, FuelIdle the least it burns running
+	auto const rate{(dieselGovernor.IsEngaged() && lineBreaker.IsClosed() ?
+	                     std::max(diesel.specificFuelConsumption / 1000.0 * dieselGovernor.ShaftPower(), diesel.idleFuelConsumption) / 3600.0 :
+	                     dizel_FuelRate(1.0)) /
+	                DieselEngine::fuelDensity};
 	diesel.fuelConsumptionActual = rate * 3600.0;
 	diesel.fuelConsumedTotal += rate * dt;
 }

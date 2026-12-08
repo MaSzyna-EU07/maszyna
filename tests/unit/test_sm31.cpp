@@ -21,6 +21,8 @@
 #include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
 #include "physics/components/wheelsetadhesion.h"
+#include "simulation/simulationsnapshot.h"
+#include "simulation/simulationsnapshotmover.h"
 
 // the SM31 (Fablok 411D) as its book gives it (S. Węclewski, "Lokomotywy spalinowe serii SM31"): data/sm31_book.json,
 // a definition made from the documentation of the locomotive, not a file of the game. the game's own SM31 crawls at
@@ -210,14 +212,15 @@ TEST_CASE("sm31 relays: the current relay picks up and drops out with its hyster
 	CHECK_FALSE(relay.IsExcitationMin());
 }
 
-TEST_CASE("sm31 relays: down by the speed under its threshold less the hysteresis") {
+TEST_CASE("sm31 relays: down by the speed at the threshold of going down, its hysteresis in it already") {
 	physics::ShuntCurrentRelay relay;
 	relay.config = {.currentBlock = 272.5, .currentRelease = 180.0, .delay = 3.0, .speedHysteresis = 2.0};
-	physics::ShuntCurrentRelay::Inputs in{.motorCurrent = 100.0, .speed = 27.0, .stage = 1, .stages = 2, .upSpeed = 43.0, .downSpeed = 28.0, .dt = 0.05};
+	// the contact SZ1 closes at 30 km/h and opens at 28 (MotorParamTable: Iup 30, Idown 28)
+	physics::ShuntCurrentRelay::Inputs in{.motorCurrent = 100.0, .speed = 28.5, .stage = 1, .stages = 2, .upSpeed = 43.0, .downSpeed = 28.0, .dt = 0.05};
 	for (int i = 0; i < 10; ++i) {
-		CHECK(relay.Update(in) == 1); // 27 km/h is over 28 - 2
+		CHECK(relay.Update(in) == 1);
 	}
-	in.speed = 26.0;
+	in.speed = 28.0;
 	CHECK(relay.Update(in) == 1);
 	CHECK_FALSE(relay.IsExcitationMin()); // going down leaves the excitation as it is
 	CHECK(relay.Update(in) == 0); // 0.1 s
@@ -274,8 +277,8 @@ TEST_CASE("sm31 relays: on a 10 per mille grade with a train of 1000 t the field
 	MESSAGE("full field at ", grade_run.down_speed, " km/h, the current relay ", grade_run.blocked ? "picked up" : "released", "; ", loco.speed(), " km/h after 300 s on the grade, ", std::abs(loco->Im) / loco->NPoweredAxles(), " A a motor");
 	CHECK(grade_run.last == 0);
 	// at full power the current of a motor stays under the block current here, so the speed contact takes the last stage
-	// off: under its 28 km/h less the hysteresis of 2
-	CHECK(grade_run.down_speed == doctest::Approx(26.0).epsilon(0.03));
+	// off at its 28 km/h
+	CHECK(grade_run.down_speed == doctest::Approx(28.0).epsilon(0.03));
 	CHECK(grade_run.longest_blocked_shunting <= physics::ShuntCurrentRelay::downDelay + 2 * step_time);
 }
 
@@ -811,8 +814,12 @@ TEST_CASE("sm31 governor: the moment at full load is that of the top of WWList t
 	CHECK(governor.SteadyRack(1000.0 / 60.0, 0.0) == doctest::Approx(0.15 * 811e3 / top));
 }
 
+// the gain of the governor of the model is for the error relative to the rated revolutions: 3 a whole 1000 rpm. a load
+// of 600 kW at once, which the generator never puts on so (its field takes 1.2 s), then dips the engine by 157 rpm, as
+// the governor of the model (silnik_spalinowy.py) does with this moment of the engine; it overshoots by about 30 rpm and
+// settles within the book's 20 rpm (p. 141) in some 8 s
 TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the recovery") {
-	auto const rpm{governed_rpm(1000.0, 600.0, 1.0, 10.0)};
+	auto const rpm{governed_rpm(1000.0, 600.0, 1.0, 20.0)};
 	auto const lowest{*std::ranges::min_element(rpm)};
 	double last_away{0.0}; // the last time the revolutions are more than 5 rpm off [s]
 	for (std::size_t i = 0; i < rpm.size(); ++i) {
@@ -821,12 +828,11 @@ TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the 
 		}
 	}
 	MESSAGE("the dip ", 1000.0 - lowest, " rpm, back within 5 rpm ", last_away - 1.0, " s after the step");
-	CHECK(1000.0 - lowest > 10.0);
-	CHECK(1000.0 - lowest < 80.0);
-	CHECK(last_away - 1.0 < 3.0);
+	CHECK(1000.0 - lowest == doctest::Approx(157.0).epsilon(0.05));
+	CHECK(last_away - 1.0 < 12.0);
 	// settled, within the book's 20 rpm (p. 141)
-	CHECK(std::abs(rpm.back() - 1000.0) < 1.0);
-	for (std::size_t i = static_cast<std::size_t>(5.0 / step_time); i < rpm.size(); ++i) {
+	CHECK(std::abs(rpm.back() - 1000.0) < 2.0);
+	for (std::size_t i = static_cast<std::size_t>(10.0 / step_time); i < rpm.size(); ++i) {
 		REQUIRE(std::abs(rpm[i] - 1000.0) < 20.0);
 	}
 }
@@ -1000,7 +1006,7 @@ TEST_CASE("sm31 three motors: a definition without the new keys can't run on par
 TEST_CASE("sm31 three motors: the switch, with the master controller at 0 only") {
 	vehicle loco{sm31_three_motors(), 0.0, "sm31", 1};
 	REQUIRE(loco->HasEmergencyMotors());
-	CHECK(loco->DElistEmergency[11].RPM == doctest::Approx(856.0));
+	CHECK(loco->Disconnector().config.rows[11].rpm == doctest::Approx(856.0));
 	auto const driven{test::driving(loco)};
 	get_going(driven);
 	loco->IncMainCtrl(1);
@@ -1015,7 +1021,7 @@ TEST_CASE("sm31 three motors: the switch, with the master controller at 0 only")
 	CHECK(loco->NPoweredAxles() == 3);
 	// the positions take the rows of WWListEmergency, the generator of position 11 that of 9
 	CHECK(loco->DElist[11].RPM == doctest::Approx(856.0));
-	CHECK(loco->NormalDEList()[11].RPM == doctest::Approx(1000.0));
+	CHECK(loco->Disconnector().NormalRow(11).rpm == doctest::Approx(1000.0));
 	CHECK_FALSE(loco->EmergencyMotorsSwitch(true));
 	CHECK(loco->EmergencyMotorsSwitch(false));
 	CHECK(loco->NPoweredAxles() == 6);
@@ -1089,12 +1095,14 @@ TEST_CASE("sm31 cooling: one fan of four blade angles by the two thermostats, wi
 		CHECK(primary == doctest::Approx(Share));
 		CHECK(auxiliary == doctest::Approx(Share));
 	}};
+	// the angles of the book (p. 38): I, the primary circuit warm, 44 700 m3/h; II, the auxiliary one, 55 000; III, both,
+	// 99 700
 	check(70.0, 50.0, 0.0);
-	check(70.0, 66.0, 1.0 / 3.0);
+	check(70.0, 66.0, 55000.0 / 99700.0);
 	check(86.0, 66.0, 1.0);
 	// both thermostats hold on above their points of switching off
 	check(76.0, 55.0, 1.0);
-	check(76.0, 53.0, 2.0 / 3.0);
+	check(76.0, 53.0, 44700.0 / 99700.0);
 	check(74.0, 53.0, 0.0);
 }
 
@@ -1238,4 +1246,276 @@ TEST_CASE("sm31 polach: braked standing on a grade, the locomotive holds") {
 		CHECK(std::abs(loco.speed()) < 0.5);
 		CHECK_FALSE(loco->SlippingWheels());
 	}
+}
+
+// ---------------------------------------------------- the SM31 as a whole against its physics model, docs/sm31_v1/411d.fiz
+
+namespace {
+
+// the file proposed for the game's data, with every part of the physics
+definition sm31_v1() {
+	return definition::source("docs/sm31_v1/411d.fiz");
+}
+
+// started, the brakes off, forward, standing on the rig
+void ready_on_rig(test::driven const &Driven, double const Speed) {
+	REQUIRE(test::start_up(Driven, level));
+	test::release_brakes(Driven.cab);
+	for (int i = 0; i < 3 && Driven.controlling.DirActive <= 0; ++i) {
+		Driven.controlling.DirectionForward();
+	}
+	hold_speed(Driven, Speed, 40.0, {}, rig);
+}
+
+} // namespace
+
+// the model (data/reference/engine_start.csv of the kit): the main generator as a starter turns the engine to 85, 192 and
+// 292 rpm at 0.5, 1.5 and 4.5 s; it fires at about 5 s, runs up at the ramp of its set speed, overshoots to 520 rpm at
+// 8.5 s and idles at 496 rpm from about 11 s. here the engine fires at once at the end of SmokeDelay, where the model's
+// fuel comes on gradually, so it runs up a little faster and overshoots to about 535 rpm
+TEST_CASE("sm31 model: the starter turns the engine, it fires, overshoots and idles as the model's") {
+	vehicle loco{sm31_v1(), 0.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	auto &cab{driven.cab};
+	cab.BatterySwitch(true);
+	cab.CabActivisation();
+	cab.FuelPumpSwitch(true);
+	cab.OilPumpSwitch(true);
+	driven.controlling.WaterPumpBreakerSwitch(true);
+	driven.controlling.WaterPumpSwitch(true);
+	for (int i = 0; i < 60 && loco->OilPump.pressure < loco->OilPump.pressure_minimum; ++i) {
+		test::drive(driven, level, 1.0);
+	}
+	cab.MainSwitch(true);
+	// from the first step the starter turns it
+	for (int i = 0; i < 1000 && loco->enrot <= 0.0; ++i) {
+		driven.run(step_time, level);
+	}
+	REQUIRE(loco->enrot > 0.0);
+	std::vector<double> rpm; // a step of step_time each
+	for (int i = 0; i < static_cast<int>(20.0 / step_time); ++i) {
+		driven.run(step_time, level);
+		rpm.push_back(60.0 * loco->enrot);
+	}
+	auto const at{[&rpm](double const Time) { return rpm[static_cast<std::size_t>(std::lround(Time / step_time)) - 1]; }};
+	auto const highest{*std::ranges::max_element(rpm)};
+	MESSAGE("starting: ", at(0.5), ", ", at(1.5), ", ", at(4.5), " rpm cranking, ", at(7.5), " rpm at 7.5 s, highest ", highest, " rpm, ", at(15.0), " rpm at 15 s");
+	CHECK(at(0.5) == doctest::Approx(85.0).epsilon(0.25));
+	CHECK(at(1.5) == doctest::Approx(192.0).epsilon(0.15));
+	CHECK(at(4.5) == doctest::Approx(292.0).epsilon(0.05));
+	CHECK(highest == doctest::Approx(520.0).epsilon(0.03));
+	CHECK(at(15.0) == doctest::Approx(496.0).epsilon(0.01));
+	CHECK(loco->Governor().IsEngaged());
+}
+
+// the model (k3_transients.csv): standing, notched up a notch a second, the engine sags to 466 rpm on position 4 (its set
+// 496) as the load comes faster than the turbocharger; the current follows the positions about a second behind, 3124 A at
+// 12 s and 3150 A at 14 s; on position 11 the engine overshoots to 1018 rpm
+TEST_CASE("sm31 model: standing, notched up a notch a second, the engine sags and the current follows as the model's") {
+	vehicle loco{sm31_v1(), 0.5, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	ready_on_rig(driven, 0.5);
+	std::array<double, 17> current_at{};
+	double lowest_idle{1000.0}; // positions 2 to 4, at the idling set speed
+	double highest_full{0.0}; // position 11
+	for (int second = 0; second < 17; ++second) {
+		if (second < 11) {
+			loco->IncMainCtrl(1);
+		}
+		hold_speed(driven, 0.5, 1.0, [&](double) {
+			auto const rpm{60.0 * loco->enrot};
+			if (second >= 1 && second <= 3) {
+				lowest_idle = std::min(lowest_idle, rpm);
+			}
+			if (second >= 10) {
+				highest_full = std::max(highest_full, rpm);
+			}
+		}, rig);
+		current_at[static_cast<std::size_t>(second)] = loco->Im;
+	}
+	MESSAGE("notched up: lowest ", lowest_idle, " rpm on positions 2-4, highest ", highest_full, " rpm on 11; ", current_at[11], " A at 12 s, ", current_at[13], " A at 14 s");
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	CHECK(lowest_idle == doctest::Approx(466.0).epsilon(0.03));
+	// the overshoot is some 20 rpm more than the model's: the load regulator here takes the excitation back up after the
+	// engine reaches its speed somewhat faster
+	CHECK(highest_full == doctest::Approx(1018.0).epsilon(0.025));
+	CHECK(current_at[11] == doctest::Approx(3124.0).epsilon(0.05));
+	CHECK(current_at[13] == doctest::Approx(3150.0).epsilon(0.02));
+	CHECK_FALSE(loco->FuseFlag);
+}
+
+// the model (k3_transients.csv): at 40 km/h from position 11 to 6 the power drops to 135 kW at about 6 s, the engine
+// slowing down and the field lagging, then rises to 261 kW, within 2 % of it from about 16 s
+TEST_CASE("sm31 model: at 40 km/h from full power to position 6, the power drops and settles as the model's") {
+	vehicle loco{sm31_v1(), 40.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	ready_on_rig(driven, 40.0);
+	notch_up_held(driven, 40.0);
+	hold_speed(driven, 40.0, 45.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	while (loco->MainCtrlPos() > 6) {
+		loco->DecMainCtrl(1);
+	}
+	std::vector<std::pair<double, double>> power;
+	hold_speed(driven, 40.0, 30.0, [&loco, &power](double const Time) { power.emplace_back(Time, loco->EngineVoltage * loco->Im / 1000.0); });
+	auto const final_power{power.back().second};
+	double lowest_early{final_power};
+	double settling{0.0};
+	for (auto const &[time, value] : power) {
+		if (time <= 6.0) {
+			lowest_early = std::min(lowest_early, value);
+		}
+		if (std::abs(value - final_power) > 0.02 * final_power) {
+			settling = time;
+		}
+	}
+	MESSAGE("to position 6: lowest ", lowest_early, " kW in 6 s, ", final_power, " kW at 30 s, within 2 % of it from ", settling, " s");
+	CHECK(lowest_early < 0.6 * 261.0);
+	CHECK(final_power == doctest::Approx(261.0).epsilon(0.1));
+	CHECK(settling == doctest::Approx(16.0).epsilon(0.25));
+}
+
+// the model (sm31_steady_state_emergency_3_motors.csv): on three motors, the resistor RWA in the exciter's circuit, the
+// generator gives 1450 A standing on position 5, held by the overcurrent relays of the three motors (3 x 550 A); from
+// position 6 on, 1725 A and more, they trip standing, as they do in the model with its relays of 550 A
+TEST_CASE("sm31 model: on three motors standing, the current of the model and the overcurrent relays of the three") {
+	vehicle loco{sm31_v1(), 0.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	ready_on_rig(driven, 0.0);
+	REQUIRE(loco->EmergencyMotorsSwitch(true));
+	REQUIRE(loco->NPoweredAxles() == 3);
+	loco->IncMainCtrl(1);
+	for (int i = 0; i < 90 && false == loco->lineContactors.IsClosed(); ++i) {
+		hold_speed(driven, 0.0, 1.0, {}, rig);
+	}
+	while (loco->MainCtrlPos() < 5) {
+		loco->IncMainCtrl(1);
+		hold_speed(driven, 0.0, 1.0, {}, rig);
+	}
+	hold_speed(driven, 0.0, 20.0, {}, rig);
+	MESSAGE("three motors standing on position 5: ", loco->Im, " A, ", loco->EngineVoltage, " V, ", 60.0 * loco->enrot, " rpm");
+	CHECK(loco->Im == doctest::Approx(1450.0).epsilon(0.05));
+	CHECK_FALSE(loco->FuseFlag);
+	loco->IncMainCtrl(1);
+	hold_speed(driven, 0.0, 10.0, {}, rig);
+	CHECK(loco->FuseFlag);
+}
+
+// with RelayType 1 the file shunts by the speed in a build without the current relay; with ShuntCurrentBlock this build
+// takes the relays of type 3
+TEST_CASE("sm31 model: RelayType 1 with ShuntCurrentBlock shunts with the current relay and its delay") {
+	vehicle loco{sm31_v1(), 0.0, "sm31", 1};
+	REQUIRE(loco->RelayType == 1);
+	REQUIRE(loco->ShuntRelay().config.currentBlock == doctest::Approx(272.5));
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	notch_up(driven);
+	auto const run{run_at_full_power(driven, level, 60.0)};
+	MESSAGE("RelayType 1 with the current relay: stage 1 at ", run.up1, " km/h, stage 2 at ", run.up2, " km/h");
+	// alone the locomotive gathers speed fast: the contacts' 30 and 43 km/h and up to 3 s of the delay
+	CHECK(run.up1 > 30.0);
+	CHECK(run.up1 < 36.0);
+	CHECK(run.up2 > 43.0);
+	CHECK(run.up2 < 49.0);
+}
+
+// ------------------------------------------------------------------------------------------------- bad definitions
+
+TEST_CASE("sm31 bad input: governor keys the physics divides by are taken only over 0, the engine stays finite") {
+	auto const bad{sm31_driven()
+	                   .set("Engine", "DieselTorqueModel", "Yes")
+	                   .set("Engine", "EngineInertia", 0)
+	                   .set("Engine", "GovernorTi", 0)
+	                   .set("Engine", "GeneratorEff", -1)
+	                   .set("Engine", "CrankingTime", 0)
+	                   .set("Engine", "GovernorGain", -3)};
+	vehicle loco{bad, 0.0, "sm31", 1};
+	auto const &config{loco->Governor().config};
+	CHECK(config.inertia == doctest::Approx(210.0));
+	CHECK(config.integralTime == doctest::Approx(1.2));
+	CHECK(config.generatorEfficiency == doctest::Approx(0.94));
+	CHECK(config.crankingTime == doctest::Approx(1.5));
+	CHECK(config.gain == doctest::Approx(3.0));
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	notch_up(driven);
+	test::drive(driven, level, 30.0);
+	CHECK(std::isfinite(loco->enrot));
+	CHECK(std::isfinite(loco->Ft()));
+	CHECK(60.0 * loco->enrot == doctest::Approx(1000.0).epsilon(0.05));
+}
+
+TEST_CASE("sm31 bad input: a short WWListEmergency takes the rows it lacks from WWList") {
+	// not brace-initialised: json{other} makes an array of other with GCC
+	auto const rows = nlohmann::ordered_json::array({{"496", "0", "0", "0"}, {"496", "0", "0", "0"}, {"496", "16", "113", "400"}});
+	vehicle loco{sm31_driven().set("Engine", "PoweredAxlesEmergency", 3).set("WWListEmergency", "rows", rows), 0.0, "sm31", 1};
+	REQUIRE(loco->HasEmergencyMotors());
+	auto const &disconnector{loco->Disconnector()};
+	CHECK(disconnector.config.rowCount == 12);
+	CHECK(disconnector.config.rows[2].genPower == doctest::Approx(16.0));
+	CHECK(disconnector.config.rows[11].rpm == doctest::Approx(1000.0));
+	CHECK(disconnector.config.rows[11].genPower == doctest::Approx(loco->DElist[11].GenPower));
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	REQUIRE(loco->EmergencyMotorsSwitch(true));
+	notch_up(driven);
+	test::drive(driven, level, 30.0);
+	CHECK(std::isfinite(loco->Ft()));
+	CHECK(loco->Ft() > 0.0);
+}
+
+TEST_CASE("sm31 bad input: rows of DEGenUI, DEGenUIEmergency and DieselFullLoad out of range are left out") {
+	auto generator = generator_rows();
+	generator.push_back(nlohmann::ordered_json::array({40, 100.0, 500.0}));
+	generator.push_back(nlohmann::ordered_json::array({-1, 100.0, 500.0}));
+	auto const emergency = nlohmann::ordered_json::array({{2, 0.0, 113.0}, {2, 400.0, 33.0}, {99, 10.0, 10.0}});
+	auto const full_load = nlohmann::ordered_json::array({{496, 9405, 6970, 666}, {1000, 8934, 6490, 1146}, {0, 9000, 6000, 0}, {700, -1, 6000, 0}});
+	vehicle loco{sm31_driven().set("DEGenUI", "rows", generator).set("DEGenUIEmergency", "rows", emergency).set("DieselFullLoad", "rows", full_load), 0.0, "sm31", 1};
+	CHECK(loco->Generator().config.tables[11].size() == generator_table(11).size());
+	CHECK(loco->Generator().HasEmergencyTables());
+	CHECK(loco->Generator().config.emergencyTables[2].size() == 2);
+	CHECK(loco->Governor().config.fullLoad.size() == 2);
+}
+
+// ------------------------------------------------------------------------------------------------------ snapshots
+
+TEST_CASE("sm31 snapshot: restored running on three motors, governed, the SM31 runs on like the one it was saved from") {
+	namespace snapshot = simulation::snapshot;
+	auto const save{[](physics::Vehicle const &Mover) {
+		snapshot::record entry{"vehicle", Mover.Name};
+		snapshot::capture_mover(entry, Mover);
+		snapshot::document document;
+		document.add("snapshot", "1");
+		document.records.emplace_back(entry);
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		REQUIRE(read.problems.empty());
+		return read.records[1];
+	}};
+	test::reseed_random();
+	vehicle first{sm31_v1(), 0.0, "sm31", 1};
+	auto const firstdriven{test::driving(first)};
+	get_going(firstdriven);
+	REQUIRE(first->EmergencyMotorsSwitch(true));
+	notch_up(firstdriven);
+	test::drive(firstdriven, level, 20.0);
+	auto const saved{save(first.physics())};
+	CHECK(saved.has("governor"));
+	CHECK(saved.has("generator"));
+	CHECK(saved.has("motordisconnector"));
+	CHECK(saved.has("wheelsetslip"));
+
+	test::reseed_random();
+	vehicle second{sm31_v1(), 0.0, "sm31", 1};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->EmergencyMotors());
+	CHECK(second->NPoweredAxles() == 3);
+	CHECK(second->DElist[11].RPM == doctest::Approx(856.0));
+	CHECK(second->Governor().IsEngaged());
+	CHECK(second->Governor().Rack() == doctest::Approx(first->Governor().Rack()));
+	CHECK(second->Generator().LoadRegulator() == doctest::Approx(first->Generator().LoadRegulator()));
+	test::drive(firstdriven, level, 20.0);
+	test::drive(test::driving(second), level, 20.0);
+	CHECK(second.speed() == doctest::Approx(first.speed()).epsilon(0.02));
+	CHECK(60.0 * second->enrot == doctest::Approx(60.0 * first->enrot).epsilon(0.01));
+	CHECK(second->Im == doctest::Approx(first->Im).epsilon(0.03));
 }

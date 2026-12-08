@@ -1114,26 +1114,33 @@ void physics::Vehicle::UpdateVehicleSlip(double const dt)
 	if (true == slippingWheels)
 	{
 		Fwheels = Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
-		if (Fwheels * Sign(travelSpeed) > 0)
-		{
-			FTrain = Fwheels + brakingForce * Sign(travelSpeed);
-		}
-		else if (FTrain * Sign(travelSpeed) > 0)
-		{
-			brakingForce = FTrain * Sign(travelSpeed) - Fwheels * Sign(travelSpeed);
-		}
-		else
-		{
-			double factor = FTrain - brakingForce * Sign(travelSpeed) != 0 ? Fwheels / (FTrain - brakingForce * Sign(travelSpeed)) : 1.0;
-			brakingForce *= factor;
-			FTrain *= factor;
-		}
+		LimitForcesToWheels(Fwheels);
 		if (std::abs(nrotValue) < 0.1)
 		{
 			wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
 		}
 
 		nrotValue = temp_nrot;
+	}
+}
+
+// the wheels slipping: the tractive and the braking force held to Fwheels, what the rails take, the share of each as it
+// was
+void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
+{
+	if (Fwheels * Sign(travelSpeed) > 0)
+	{
+		FTrain = Fwheels + brakingForce * Sign(travelSpeed);
+	}
+	else if (FTrain * Sign(travelSpeed) > 0)
+	{
+		brakingForce = FTrain * Sign(travelSpeed) - Fwheels * Sign(travelSpeed);
+	}
+	else
+	{
+		double const factor = FTrain - brakingForce * Sign(travelSpeed) != 0 ? Fwheels / (FTrain - brakingForce * Sign(travelSpeed)) : 1.0;
+		brakingForce *= factor;
+		FTrain *= factor;
 	}
 }
 
@@ -1162,20 +1169,7 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	{
 		return;
 	}
-	if (Fwheels * Sign(travelSpeed) > 0)
-	{
-		FTrain = Fwheels + brakingForce * Sign(travelSpeed);
-	}
-	else if (FTrain * Sign(travelSpeed) > 0)
-	{
-		brakingForce = FTrain * Sign(travelSpeed) - Fwheels * Sign(travelSpeed);
-	}
-	else
-	{
-		double const factor = FTrain - brakingForce * Sign(travelSpeed) != 0 ? Fwheels / (FTrain - brakingForce * Sign(travelSpeed)) : 1.0;
-		brakingForce *= factor;
-		FTrain *= factor;
-	}
+	LimitForcesToWheels(Fwheels);
 	auto const rimSpeed{wheelsetAdhesion.RimSpeed(travelSpeed)};
 	if (std::abs(rimSpeed) < 0.1 * M_PI * wheelDiameter)
 	{

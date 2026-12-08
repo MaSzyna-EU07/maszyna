@@ -120,9 +120,38 @@ void DieselGenerator::AddPoint(int const Position, dieselelectric::GeneratorPoin
 	table.insert(place, Point);
 }
 
+void DieselGenerator::AddEmergencyPoint(int const Position, dieselelectric::GeneratorPoint const Point)
+{
+	auto &table{config.emergencyTables[static_cast<std::size_t>(Position)]};
+	auto const place{std::ranges::upper_bound(table, Point.current, {}, &dieselelectric::GeneratorPoint::current)};
+	table.insert(place, Point);
+}
+
 bool DieselGenerator::HasTables() const
 {
 	return std::ranges::any_of(config.tables, [](Table const &Points) { return false == Points.empty(); });
+}
+
+bool DieselGenerator::HasEmergencyTables() const
+{
+	return std::ranges::any_of(config.emergencyTables, [](Table const &Points) { return false == Points.empty(); });
+}
+
+DieselGenerator::Table const &DieselGenerator::tableOf(int const Position, bool const Emergency) const
+{
+	auto const index{static_cast<std::size_t>(Position)};
+	return Emergency && HasEmergencyTables() ? config.emergencyTables[index] : config.tables[index];
+}
+
+void DieselGenerator::Restore(State const &Saved)
+{
+	excitation = Saved.excitation;
+	field = Saved.field;
+	loadRegulator = Saved.loadRegulator;
+	filteredPower = Saved.filteredPower;
+	lastPosition = Saved.position;
+	lastCurrent = Saved.current;
+	lastEmergency = Saved.emergency;
 }
 
 dieselelectric::BalanceResult DieselGenerator::Update(Inputs const &In)
@@ -132,10 +161,16 @@ dieselelectric::BalanceResult DieselGenerator::Update(Inputs const &In)
 	{
 		return {};
 	}
-	auto const &table{config.tables[static_cast<std::size_t>(In.position)]};
+	auto const &table{tableOf(In.position, In.emergency)};
+	// the generator's electromotive force goes with its speed and with its field, which the exciter driven by the engine
+	// gives with the speed too
+	auto const speedRatio{std::clamp(In.engineSpeedRatio, 0.0, maxSpeedRatio)};
+	updateField(In, table, speedRatio);
+	lastPosition = In.position;
+	lastEmergency = In.emergency;
 	dieselelectric::BalanceInput const balance{
 	    .table = table,
-	    .voltageScale = excitation * std::clamp(In.engineSpeedRatio, 0.0, maxSpeedRatio) * loadRegulator,
+	    .voltageScale = speedRatio * field * loadRegulator,
 	    .motor = In.motor,
 	    .motors = In.motors,
 	    .motorResistance = In.motorResistance,
@@ -146,11 +181,32 @@ dieselelectric::BalanceResult DieselGenerator::Update(Inputs const &In)
 	{
 		// no load: the voltage of the table at no current
 		updateLoadRegulator(In, table, 0.0);
+		lastCurrent = 0.0;
 		return {0.0, balance.voltageScale * dieselelectric::TableVoltage(table, 0.0), 0.0};
 	}
 	auto const result{dieselelectric::BalanceCurrent(balance)};
 	updateLoadRegulator(In, table, result.current * result.voltage / 1000.0);
+	lastCurrent = result.current;
 	return result;
+}
+
+void DieselGenerator::updateField(Inputs const &In, Table const &Points, double const SpeedRatio)
+{
+	auto const target{excitation * SpeedRatio};
+	if (config.fieldTime <= 0.0)
+	{
+		field = target;
+		return;
+	}
+	if (lastPosition >= 0 && (lastPosition != In.position || lastEmergency != In.emergency))
+	{
+		// the field doesn't jump with the position: the same voltage at the same current, with the table of the new one
+		auto const before{dieselelectric::TableVoltage(tableOf(lastPosition, lastEmergency), lastCurrent)};
+		auto const after{dieselelectric::TableVoltage(Points, lastCurrent)};
+		field = after > 0.0 ? field * before / after : 0.0;
+	}
+	// implicit, steady with any step
+	field += (target - field) * In.dt / (config.fieldTime + In.dt);
 }
 
 void DieselGenerator::updateExcitation(bool const Excited, double const Dt)
@@ -174,6 +230,13 @@ void DieselGenerator::updateLoadRegulator(Inputs const &In, Table const &Points,
 	for (auto const &point : Points)
 	{
 		setPower = std::max(setPower, point.current * point.voltage / 1000.0);
+	}
+	if (In.towardsMinimum && config.loadRegulatorTime > 0.0 && In.excited)
+	{
+		// the coil RW: the rheostat towards the least excitation at its full speed, whatever the pilot says
+		filteredPower += (Power - filteredPower) * std::min(In.dt / loadFilterTime, 1.0);
+		loadRegulator = std::max(loadRegulator - In.dt / config.loadRegulatorTime, 0.0);
+		return;
 	}
 	if (config.loadRegulatorTime <= 0.0 || false == In.excited || setPower <= 0.0)
 	{

@@ -5,8 +5,8 @@
 #include "doctest.h"
 #include "drive.h"
 
-// the SM31 of dynamic/pkp/sm31_v1 as this branch proposes it for the SVN: docs/sm31_v1/411d.fiz, read by the parser of
-// the game (data/sm31_v1.json is that file converted). the driver's actions from a dark cab to the first position that
+// the SM31 of dynamic/pkp/sm31_v1 as this branch proposes it for the SVN: docs/sm31_v1/411d.fiz itself, read by the
+// parser of the game. the driver's actions from a dark cab to the first position that
 // moves the locomotive, as docs/sm31-physics.md describes them
 
 using test::definition;
@@ -14,7 +14,7 @@ using test::vehicle;
 
 namespace {
 
-constexpr test::track level{0.15, 0.0};
+test::track const level{0.15, 0.0};
 
 // the battery, the cab, the fuel and oil pumps and the water pump, as the driver switches them on
 void prepare(test::driven const &Driven) {
@@ -40,7 +40,7 @@ double seconds_until(test::driven const &Driven, std::function<bool()> const &Do
 } // namespace
 
 TEST_CASE("sm31_v1: the file reads, with every part of the new physics") {
-	vehicle loco{definition::load("sm31_v1"), 0.0, "sm31", 1};
+	vehicle loco{definition::source("docs/sm31_v1/411d.fiz"), 0.0, "sm31", 1};
 	CHECK(loco->EngineType == TEngineType::DieselElectric);
 	CHECK(loco->MainCtrlPosNo == 11);
 	CHECK(loco->DElist[11].RPM == doctest::Approx(1000.0));
@@ -52,7 +52,7 @@ TEST_CASE("sm31_v1: the file reads, with every part of the new physics") {
 }
 
 TEST_CASE("sm31_v1: from a dark cab to the first position that moves it") {
-	vehicle loco{definition::load("sm31_v1"), 0.0, "sm31", 1};
+	vehicle loco{definition::source("docs/sm31_v1/411d.fiz"), 0.0, "sm31", 1};
 	auto const driven{test::driving(loco)};
 	auto &cab{driven.cab};
 
@@ -63,10 +63,14 @@ TEST_CASE("sm31_v1: from a dark cab to the first position that moves it") {
 	// the starter: the engine fires and the governor holds it at the idling revolutions of WWList
 	cab.MainSwitch(true);
 	auto const idle{seconds_until(driven, [&loco] { return loco->lineBreaker.IsClosed() && 60.0 * loco->enrot >= 490.0; }, 60.0)};
-	MESSAGE("oil pressure in ", oil, " s, idling ", idle, " s after the starter at ", 60.0 * loco->enrot, " rpm");
+	// the starter turns the engine for SmokeDelay, it fires and overshoots the idling revolutions a little before the
+	// governor holds them
+	auto const overshoot{60.0 * loco->enrot};
+	test::drive(driven, level, 10.0);
+	MESSAGE("oil pressure in ", oil, " s, idling ", idle, " s after the starter at ", overshoot, " rpm, then ", 60.0 * loco->enrot, " rpm");
 	CHECK(idle < 15.0);
 	CHECK(loco->Governor().IsEngaged());
-	CHECK(60.0 * loco->enrot == doctest::Approx(496.0).epsilon(0.02));
+	CHECK(60.0 * loco->enrot == doctest::Approx(496.0).epsilon(0.01));
 
 	// the converter starts by itself, the compressor fills the main reservoir
 	cab.ConverterSwitch(true);
@@ -105,7 +109,7 @@ TEST_CASE("sm31_v1: from a dark cab to the first position that moves it") {
 }
 
 TEST_CASE("sm31_v1: with the brakes applied, position 1 closes no line contactors") {
-	vehicle loco{definition::load("sm31_v1"), 0.0, "sm31", 1};
+	vehicle loco{definition::source("docs/sm31_v1/411d.fiz"), 0.0, "sm31", 1};
 	auto const driven{test::driving(loco)};
 	REQUIRE(test::start_up(driven, level));
 	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
@@ -121,7 +125,7 @@ TEST_CASE("sm31_v1: with the brakes applied, position 1 closes no line contactor
 }
 
 TEST_CASE("sm31_v1: started cold, the engine waits for the heater") {
-	vehicle loco{definition::load("sm31_v1"), 0.0, "sm31", 1};
+	vehicle loco{definition::source("docs/sm31_v1/411d.fiz"), 0.0, "sm31", 1};
 	loco->dizel_HeatSet(5.f);
 	auto const driven{test::driving(loco)};
 	prepare(driven);

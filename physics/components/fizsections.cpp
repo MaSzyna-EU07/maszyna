@@ -453,6 +453,35 @@ namespace
 {
 
 
+// the value of an optional key of the line taken only if it isn't under the least allowed (over it, with Strict); else
+// the value stays, the key told in the log
+void read_limited(double &Value, std::string const &Key, std::string const &Line, bool const Strict)
+{
+	auto read{0.0};
+	if (false == extract_value(read, Key, Line, ""))
+	{
+		return;
+	}
+	if (read > 0.0 || (false == Strict && read == 0.0))
+	{
+		Value = read;
+		return;
+	}
+	WriteLog(std::format("{}={} ignored: it has to be {} 0, {} kept", Key, read, Strict ? "over" : "at least", Value));
+}
+
+// a key whose value the physics divides by: over 0
+void read_positive(double &Value, std::string const &Key, std::string const &Line)
+{
+	read_limited(Value, Key, Line, true);
+}
+
+// a time, a gain or a power: not under 0
+void read_not_negative(double &Value, std::string const &Key, std::string const &Line)
+{
+	read_limited(Value, Key, Line, false);
+}
+
 // the value of an optional key of the line, or the default without it
 double optional_value(std::string const &Line, std::string const &Key, double const Default)
 {
@@ -1410,20 +1439,28 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// the excitation at once and no load regulator
 	extract_value(dieselGenerator.config.motorCircuitRes, "MotorCircuitRes", Input, "");
 	extract_value(dieselGenerator.config.windingRes, "WindingRes", Input, "");
-	extract_value(dieselGenerator.config.excitationTime, "GenExcitationTime", Input, "");
-	extract_value(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input, "");
+	read_not_negative(dieselGenerator.config.excitationTime, "GenExcitationTime", Input);
+	read_not_negative(dieselGenerator.config.fieldTime, "GenFieldTime", Input);
+	read_not_negative(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input);
 	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
 	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
 	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
-	// running on part of the motors (EmergencyMotorsSwitch()); without it, none
-	extract_value(poweredAxlesEmergency, "PoweredAxlesEmergency", Input, "");
-	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM
+	// running on part of the motors (physics/components/motordisconnector.h); without it, none
+	extract_value(motorDisconnector.config.poweredAxles, "PoweredAxlesEmergency", Input, "");
+	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM.
+	// a value the governor divides by is taken only over 0, a time or a gain at least 0: others leave the default, told in
+	// the log
 	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
-	extract_value(dieselGovernor.config.inertia, "EngineInertia", Input, "");
-	extract_value(dieselGovernor.config.gain, "GovernorGain", Input, "");
-	extract_value(dieselGovernor.config.integralTime, "GovernorTi", Input, "");
-	extract_value(dieselGovernor.config.rackTime, "RackTime", Input, "");
-	extract_value(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input, "");
+	read_positive(dieselGovernor.config.inertia, "EngineInertia", Input);
+	read_not_negative(dieselGovernor.config.gain, "GovernorGain", Input);
+	read_positive(dieselGovernor.config.integralTime, "GovernorTi", Input);
+	read_not_negative(dieselGovernor.config.rackTime, "RackTime", Input);
+	read_positive(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input);
+	read_not_negative(dieselGovernor.config.auxiliaryPower, "AuxiliaryPower", Input);
+	read_not_negative(dieselGovernor.config.turboTime, "TurboTime", Input);
+	read_not_negative(dieselGovernor.config.boostRatio, "BoostRatio", Input);
+	read_not_negative(dieselGovernor.config.crankingRpm, "CrankingRpm", Input);
+	read_positive(dieselGovernor.config.crankingTime, "CrankingTime", Input);
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 

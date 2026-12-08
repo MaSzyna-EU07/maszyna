@@ -61,6 +61,8 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		scndCtrlPosNo = MotorParametersArraySize;
 	}
 
+	CompleteDieselElectricDefinition();
+
 	if (contains(AxleArangement, "o") && EngineType == TEngineType::ElectricSeriesMotor)
 	{
 		// test poprawnosci ilosci osi indywidualnie napedzanych

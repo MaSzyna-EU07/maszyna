@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/dieselgovernor.h"
 #include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
+#include "physics/components/motordisconnector.h"
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
 #include "physics/components/atp.h"
@@ -857,11 +858,7 @@ class Vehicle
 	void SetAnPos(double const Value) { anPos = Value; }
 	bool ShuntModeAllow = false;
 
-	TDESchemeTable DElist;
-	// running on part of the motors (the emergency switch OS of the SM31): PoweredAxlesEmergency, the motors left; the
-	// rows of WWListEmergency the positions take meanwhile. while it runs so, the two tables are swapped, DElist holding
-	// the emergency one
-	TDESchemeTable DElistEmergency{};
+	TDESchemeTable DElist; // the rows the positions take now: those of WWListEmergency running on part of the motors
 	TWiperSchemeTable WiperList;
 	int WiperListSize;
 
@@ -1338,13 +1335,13 @@ class Vehicle
 	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
 	bool EmergencyMotorsSwitch(bool State);
 	// running on part of the motors
-	bool EmergencyMotors() const { return emergencyMotors; }
+	bool EmergencyMotors() const { return motorDisconnector.IsOn(); }
 	// whether the vehicle can run on part of its motors
-	bool HasEmergencyMotors() const { return poweredAxlesEmergency > 0; }
-	// WWList as the definition gives it, whichever the positions take now
-	TDESchemeTable const &NormalDEList() const { return emergencyMotors && hasEmergencyDEList ? DElistEmergency : DElist; }
-	// the position of the controller whose rows of DEGenUI the generator takes: running on part of the motors, the
-	// position of WWList with the same row as that of WWListEmergency the controller is on
+	bool HasEmergencyMotors() const { return motorDisconnector.IsAvailable(); }
+	// the motor disconnector: PoweredAxlesEmergency, WWListEmergency (physics/components/motordisconnector.h)
+	MotorDisconnector const &Disconnector() const { return motorDisconnector; }
+	// the position of the controller whose rows of DEGenUI the generator takes: running on part of the motors without
+	// DEGenUIEmergency, the position of WWList with the same row as that of WWListEmergency the controller is on
 	int GeneratorPosition() const;
 	bool IsMotorOverloadRelayHighThresholdOn() const;
 	void UpdateBatteryVoltage(double dt);
@@ -1547,6 +1544,8 @@ class Vehicle
 	double Adhesive(double staticfriction) const;
 	// AdhesionModel=Polach: the wheelsets each by the law of Polach, in place of the slip of the vehicle as a whole
 	void UpdateWheelsetAdhesion(double dt);
+	// the wheels slipping: the tractive and the braking force held to what the rails take
+	void LimitForcesToWheels(double Fwheels);
 	// the wheels of the vehicle as a whole slipping, by Adhesive()
 	void UpdateVehicleSlip(double dt);
 	// the adhesion of each wheelset, AdhesionModel=Polach (physics/components/wheelsetadhesion.h)
@@ -1574,7 +1573,7 @@ class Vehicle
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
 	void DieselElectricBalance(double dt);
 	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
-	void ShuntFieldRelaysType3(double dt);
+	void ShuntFieldRelaysType3(double tmpV, double dt);
 	void ShuntFieldRelaysType2(double tmp);
 	void ShuntFieldRelaysType41(double tmpV);
 	void ShuntFieldRelaysType45();
@@ -2081,11 +2080,8 @@ class Vehicle
 	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
 	DieselGenerator dieselGenerator; // the generator of DEGenUI:
 	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
-	int poweredAxlesEmergency{0}; // PoweredAxlesEmergency; 0, no running on part of the motors
 	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
-	bool hasEmergencyDEList{false}; // WWListEmergency read
-	bool emergencyMotors{false}; // running on part of the motors
-	int poweredAxlesNormal{0}; // the powered axles before
+	MotorDisconnector motorDisconnector; // running on part of the motors, PoweredAxlesEmergency
 	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
@@ -2217,6 +2213,12 @@ class Vehicle
 	bool readWWList(std::string const &line);
 	bool readWWListEmergency(std::string const &line);
 	bool readDEGenUI(std::string const &line);
+	bool readDEGenUIEmergency(std::string const &line);
+	bool readDieselFullLoad(std::string const &line);
+	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
+	void PutDEListRows();
+	// after the definition is read: what a diesel-electric's keys give only together
+	void CompleteDieselElectricDefinition();
 	bool readWiperList(std::string const &line);
 	bool readDimmerList(std::string const &line);
 	bool readLightsList(std::string const &Input);

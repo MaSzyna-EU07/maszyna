@@ -94,6 +94,8 @@ class WheelsetAdhesion
 	double Update(Inputs const &In);
 	// the wheelsets as rolling with the vehicle, no slip
 	void Reset();
+	// the slip velocities of a snapshot [m/s]
+	void RestoreSlips(std::span<double const> Slips) { slip.assign(Slips.begin(), Slips.end()); }
 
 	// a wheelset slips: its slip velocity over slipVelocity
 	bool IsSlipping() const;

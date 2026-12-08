@@ -28,8 +28,9 @@ class ShuntCurrentRelay
 		double currentBlock{0.0}; // the current of one motor the relay picks up at [A]; 0, no current relay
 		double currentRelease{0.0}; // the current of one motor it drops out at [A]
 		double delay{0.0}; // how long going up a stage takes [s]
-		// how far under its threshold the speed falls before a speed contact opens [km/h]: a stage goes down under the
-		// threshold of going down less this, a stage waiting to go up waits on until the speed is this under its threshold
+		// how far under its threshold the speed may fall while a stage waits to go up [km/h], the excitation going down
+		// meanwhile; a stage goes down at the speed of going down of MotorParamTable, which has the hysteresis of the
+		// contact in it
 		double speedHysteresis{0.0};
 	};
 	Config config;
@@ -86,6 +87,21 @@ class ShuntCurrentRelay
 		timer = 0.0;
 		return target;
 	}
+	// the state, for a snapshot
+	struct State
+	{
+		bool blocked{false};
+		int pending{0};
+		double timer{0.0};
+	};
+	State Save() const { return {blocked, pending, timer}; }
+	void Restore(State const &Saved)
+	{
+		blocked = Saved.blocked;
+		pending = Saved.pending;
+		timer = Saved.timer;
+	}
+
 	// the relays as with the line contactors open: released, nothing pending
 	void Reset()
 	{
@@ -116,7 +132,8 @@ class ShuntCurrentRelay
 		{
 			return In.stage + 1;
 		}
-		if (In.stage > 0 && In.speed <= In.downSpeed - config.speedHysteresis)
+		// the speed of going down is that at which the contact opens, its hysteresis in it already
+		if (In.stage > 0 && In.speed <= In.downSpeed)
 		{
 			return In.stage - 1;
 		}

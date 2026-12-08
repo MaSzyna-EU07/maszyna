@@ -291,6 +291,11 @@ void TSecuritySystem::load(std::string const &line, double vmax)
 	extract_value(AwareOffInShuntMode, "AwareOffInShuntMode", line, "");
 	extract_value(StandAwareDelay, "StandAwareDelay", line, "");
 	extract_value(StandMaxSpeed, "StandMaxSpeed", line, "");
+	if (StandAwareDelay > 0.0 && StandMaxSpeed <= 0.0)
+	{
+		// the device resets itself only under StandMaxSpeed
+		WriteLog("StandAwareDelay without StandMaxSpeed: the vigilance device never resets itself standing");
+	}
 }
 
 // *****************************************************************************
