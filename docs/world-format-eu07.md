@@ -701,7 +701,7 @@ its own for the look.
 | | PR | Check |
 | --- | --- | --- |
 | T1 | terrain triangles from `_ter.scm` and `.txtf` into the tile blocks, the `.sbt` and `.btf` left unread with `world.binary` | editor self-test screenshots on copies of line 107, `calkowo_v2`, `stary_jawor_noc` and `td`, from `.scn` and from the cache: the same, within a tolerance for the welded vertices that the PR states; load time and memory of line 107 against its `.sbt` |
-| T2 | `GRND` and the readers of the ground: derailment, deer, editor | unit tests: the height at points of a small mesh, the highest at or below a ceiling as `mesh_ground::height`; physics logs of a derailment on line 107 and `calkowo_v2` the same bit for bit as from `.scn` with the sections drawn; a self-test placing models on the ground gives the same positions |
+| T2 | `GRND` and the readers of the ground: derailment, deer, editor | unit tests: the height at points of a small mesh, the highest at or below a ceiling as `mesh_ground::height`; physics logs of a derailment on line 107 and `calkowo_v2` the same bit for bit as from `.scn` with the sections drawn, and compared with `.scn` with the sections not drawn, the default path today, the PR stating the difference; a self-test placing models on the ground gives the same positions |
 | T3 | the height layer built by the compiler, not drawn | unit tests of the resampling on a known mesh; the table of errors above reproduced from the compiled tiles of line 107; the size per km² |
 | T4 | the far terrain drawn from the height layer beyond the surface, `gfx.terrain.far` in `eu07.ini`, off by default | off: the screenshots of T1 unchanged; on: the same within the draw range, terrain beyond it, no cracks at the boundary in a series of shots along line 107 from 10 m, 100 m and 1 km up |
 | T5 | the base terrain of a body and the masks of the packages (with step 6) | the acceptance test of step 7 with terrain; a scenery on the Earth meets the base terrain at its mask without a step over 0.5 m |
@@ -1039,10 +1039,11 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
    failed. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
    caches for a load with it, then removes it, as an `.sbt` of the null renderer has no textures; a player's first start writes its
-   own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check their files by size, then time, then the bytes when the
-   times differ, as on an install from Steam or GOG they always do (about 0.5 s for the 44 MB of Wrzosy). The railway geometry from `//$h` waits: the game doesn't read the records (only the editor does, by its layers), no
-   scenery of the SVN has one, and the editor lays its tracks from them so that the Bézier is the same to a few millimetres, so the
-   first use is the track meshes of the cache (section 8) or, later, the physics behind a switch.
+   own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
+   their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
+   0.5 s for the 44 MB of Wrzosy). The railway geometry from `//$h` waits: the game doesn't read the records (only the editor does,
+   by its layers), no scenery of the SVN has one, and the editor lays its tracks from them so that the Bézier is the same to a few
+   millimetres, so the first use is the track meshes of the cache (section 8) or, later, the physics behind a switch.
 2. **The GPU data of the cache and the streaming of the image layers** (section 8), after EU07M (#596) with its compact vertex,
    after the measurements of section 14 on Wrzosy (done). The first slice is in #705: the shapes of the sections welded into the
    compact vertex, behind `gfx.geometry.compact` (Vulkan), 48 % less of their geometry on the card on Wrzosy. Next the GPU blocks of
