@@ -93,7 +93,6 @@ bool TEventLauncher::Load(cParser *parser)
     { // gdy są dwa eventy
         parser->getTokens();
         *parser >> token;
-        //str = AnsiString(token.c_str());
     }
     if (token == "condition")
     { // obsługa wyzwalania warunkowego

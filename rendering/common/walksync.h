@@ -24,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstddef>
+#include <mutex>
+#include <shared_mutex>
 
 class TModel3d;
 
@@ -93,7 +95,9 @@ class model_hold
 
   private:
 	std::size_t m_stripe{0};
-	bool m_held{false};
+	// the vehicles shared, then the stripe; let go of in the reverse order
+	std::shared_lock<std::shared_mutex> m_vehicles;
+	std::unique_lock<std::mutex> m_model;
 };
 
 // the shared state of the vehicles held by the thread (all of them, with the scenery models)
@@ -106,7 +110,7 @@ class vehicle_hold
 	vehicle_hold &operator=(vehicle_hold const &) = delete;
 
   private:
-	bool m_held{false};
+	std::unique_lock<std::shared_mutex> m_vehicles;
 };
 
 } // namespace walk_sync

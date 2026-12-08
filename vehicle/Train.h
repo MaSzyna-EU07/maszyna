@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <string>
 #include "vehicle/DynObj.h"
-#include "vehicle/Driver.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
 #include "vehicle/enginestart.h"
@@ -272,6 +271,8 @@ class TTrain {
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
     void update_sounds_fmradio( double const Deltatime );
+    // the sounds of the ETCS on board, for the state of its supervision and its messages
+    void updateEtcsSounds();
     inline
     VehicleEnd cab_to_end( int const End ) const {
         return End == 2 ? VehicleEnd::rear : VehicleEnd::front; }
@@ -368,6 +369,8 @@ class TTrain {
     static void OnCommand_reverserbackward( TTrain *Train, command_data const &Command );
     static void OnCommand_alerteracknowledge( TTrain *Train, command_data const &Command );
 	static void OnCommand_cabsignalacknowledge( TTrain *Train, command_data const &Command );
+	// etcsdmi;<request>;<value>: what the DMI of the ETCS hands over (physics::EtcsRequest)
+	static void OnCommand_etcsdmi( TTrain *Train, command_data const &Command );
     static void OnCommand_batterytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_batteryenable( TTrain *Train, command_data const &Command );
     static void OnCommand_batterydisable( TTrain *Train, command_data const &Command );
@@ -791,6 +794,8 @@ public: // reszta może by?publiczna
     TGauge ggOilFuelPumpButton; // joint oil and fuel pump switch
     TGauge ggTractionModeSwitch; // traction selector of a dual-mode vehicle (catenary/genset)
     TGauge ggGensetButton; // genset start switch of a dual-mode vehicle
+    TGauge ggGensetOnButton; // genset start push button of a dual-mode vehicle
+    TGauge ggGensetOffButton; // genset stop push button of a dual-mode vehicle
     TGauge ggMotorBlowersFrontButton; // front traction motor fan switch
     TGauge ggMotorBlowersRearButton; // rear traction motor fan switch
     TGauge ggMotorBlowersAllOffButton; // motor fans shutdown switch
@@ -855,6 +860,13 @@ public: // reszta może by?publiczna
     TButton btLampkaSprezarkaBOff;
     TButton btLampkaFuelPumpOff;
     TButton btLampkaOilPump;
+    // the genset and the traction selector of a dual-mode vehicle
+    TButton btLampkaGenset; // running
+    TButton btLampkaGensetStart; // the starter turns it
+    TButton btLampkaGensetB; // running, of the second unit
+    TButton btLampkaGensetFuel; // fuel reserve
+    TButton btLampkaTractionGenset; // the selector on the genset
+    TButton btLampkaTractionCatenary; // the selector on the catenary
     TButton btLampkaBocznik1;
     TButton btLampkaBocznik2;
     TButton btLampkaBocznik3;
@@ -923,6 +935,13 @@ public: // reszta może by?publiczna
     std::optional<sound_source> dsbReverserKey;
     std::optional<sound_source> dsbBuzzer;
     std::optional<sound_source> dsbBuzzerShp;
+    // the sounds of the ETCS on board, as its DMI plays them (.mmd: etcsinfo:, etcsoverspeed:, etcswarning:, etcsclick:)
+    std::optional<sound_source> etcsInfoSound; // S_info: a new message, a request of the driver refused
+    std::optional<sound_source> etcsOverspeedSound; // S1: the permitted speed exceeded
+    std::optional<sound_source> etcsWarningSound; // S2: the warning, as long as it lasts
+    std::optional<sound_source> etcsClickSound; // a key of the DMI pressed
+    int etcsInformation{-1}; // the events of the information sound played for, of the ETCS
+    bool etcsOverspeed{false};
     std::optional<sound_source> m_radiostop;
     std::optional<sound_source> dsbSlipAlarm;
     std::optional<sound_source> m_distancecounterclear;
@@ -964,6 +983,11 @@ public: // reszta może by?publiczna
     glm::vec2 pMechViewAngle { 0.0, 0.0 }; // camera pitch and yaw values, preserved while in external view
 
 private:
+    // drops the cab loaded so far: its model, its controls and its screens
+    void clearCab();
+    // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
+    bool initializeCabOrFallback(int CabNo, std::string const &FileName);
+    int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
     float fConverterTimer; // hunter-261211: dla przekaznika
@@ -1043,8 +1067,8 @@ private:
     // plays provided sound from position of the radio
 	bool radio_message_played;
     void radio_message( sound_source *Message, int const Channel );
-    inline auto RadioChannel() const { return Dynamic()->Mechanik ? Dynamic()->Mechanik->RadioChannel() : 1; }
-    inline void SetRadioChannel( int const Channel ) { Dynamic()->Mechanik->SetRadioChannel( Channel ); }
+    int RadioChannel() const;
+    void SetRadioChannel( int const Channel );
     inline TDynamicObject *Dynamic() { return DynamicObject; };
     inline TDynamicObject const *Dynamic() const { return DynamicObject; };
     inline physics::Vehicle *Controlled() { return controlled; };

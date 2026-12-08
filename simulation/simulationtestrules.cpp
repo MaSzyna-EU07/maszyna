@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationtestrules.h"
 
+#include "simulation/simulationsnapshot.h"
+
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -28,11 +30,6 @@ std::string reason_suffix(std::string_view const Reason)
 	return Reason.empty() ? std::string() : std::format(" ({})", Reason);
 }
 
-// options of the simulator which take a value, see eu07_application::init_settings()
-bool takes_value(std::string_view const Option)
-{
-	return Option == "-s" || Option == "-v" || Option == "-seed" || Option == "-ini";
-}
 
 // a number of seconds given to Option, at Index of Arguments; the index is moved past the value
 std::optional<double> option_seconds(std::span<char const *const> const Arguments, std::size_t &Index)
@@ -41,6 +38,19 @@ std::optional<double> option_seconds(std::span<char const *const> const Argument
 		return std::nullopt;
 	++Index;
 	return simulation::parse_seconds(Arguments[Index]);
+}
+
+// the texts one after another, Separator between them
+std::string joined(std::span<std::string const> const Texts, std::string_view const Separator)
+{
+	std::string result;
+	for (auto const &text : Texts)
+	{
+		if (false == result.empty())
+			result += Separator;
+		result += text;
+	}
+	return result;
 }
 
 } // namespace
@@ -59,6 +69,7 @@ std::string_view to_string(test_result const Result)
 	case standstill: return "standstill";
 	case error: return "error";
 	case derailment: return "derailment";
+	case run_again: return "run again";
 	}
 	return "unknown";
 }
@@ -82,6 +93,10 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		{
 			result.enabled = true;
 		}
+		else if (option == "--test-no-assets")
+		{
+			result.no_assets = true;
+		}
 		else if (option == "--test-timeout" || option == "--test-wall-timeout")
 		{
 			auto const seconds{option_seconds(Arguments, i)};
@@ -97,11 +112,27 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 			else
 				result.wall_timeout = seconds;
 		}
-		else if (takes_value(option))
+		else if (option == "--build-caches")
 		{
-			++i;
+			// a run of the test mode: no window, nothing drawn, and the exit code says how it went
+			result.enabled = true;
+			if (i + 1 < Arguments.size())
+				result.build_caches = Arguments[++i];
+			if (result.build_caches.empty() && result.error.empty())
+				result.error = "--build-caches needs a scenario file";
+		}
+		else
+		{
+			// the values of the other options, see eu07_application::init_settings()
+			i += static_cast<std::size_t>(snapshot::option_value_count(option));
 		}
 	}
+	// a game started without the test mode loads the assets, it can't do without them
+	if (result.no_assets && false == result.enabled && result.error.empty())
+		result.error = "--test-no-assets needs --test";
+	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
+	if (result.no_assets && false == result.build_caches.empty() && result.error.empty())
+		result.error = "--build-caches loads the assets, it can't go with --test-no-assets";
 	return result;
 }
 
@@ -121,6 +152,13 @@ std::string describe_exception(std::exception_ptr const &Exception)
 	{
 		return "critical error: an exception of unknown type";
 	}
+}
+
+double test_frame_step(double const Configured)
+{
+	if (false == (Configured > 0.0))
+		return default_test_frame_step;
+	return std::clamp(Configured, 0.01, longest_test_frame_step);
 }
 
 double wall_clock_limit(std::optional<double> const Given, double const Simulationtimeout)
@@ -177,6 +215,19 @@ std::string verdict_reason(test_verdict const &Verdict, test_progress const &Pro
 		return Verdict.reason;
 	return std::format("{} [derailed: {}{}]", Verdict.reason, Progress.firstderailment,
 	                   Progress.derailments > 1 ? std::format(", and {} more", Progress.derailments - 1) : std::string());
+}
+
+test_verdict cache_build_verdict(std::span<std::string const> const Written, std::span<std::string const> const Failures, std::string_view const Binaryterrain, bool const Terrainwritten)
+{
+	if (false == Failures.empty())
+		return test_verdict{test_result::error, std::format("the caches weren't built: {}", joined(Failures, "; "))};
+	if (Terrainwritten)
+		return test_verdict{test_result::run_again, std::format("binary terrain file written: {}; the caches stand for a load with it, run --build-caches again to build them", Binaryterrain)};
+	if (Written.empty())
+		return test_verdict{test_result::error, "no cache was written"};
+	if (Binaryterrain.empty())
+		return test_verdict{test_result::pass, std::format("caches built: {}", joined(Written, ", "))};
+	return test_verdict{test_result::pass, std::format("caches built: {}; for a load with the binary terrain file {}, removed: the game writes its own", joined(Written, ", "), Binaryterrain)};
 }
 
 } // namespace simulation

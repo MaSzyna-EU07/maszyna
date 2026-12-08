@@ -206,7 +206,7 @@ TEST_CASE("cab: the lamps and the buzzer of the security system left unattended"
 	scenario scenario{"cab/security system", motion() + brakes()};
 	scenario.add("4e_v1/4e", 1);
 	REQUIRE(scenario.start_up());
-	auto &eu07{scenario.cab()};
+	auto const &eu07{scenario.cab()};
 	scenario.get_going();
 	scenario.full_power(10.0);
 	auto const &security{eu07.SecuritySystem};
@@ -427,4 +427,55 @@ TEST_CASE("cab: the vigilance button held too long, its alarm not cleared by the
 		security.update(0.1, 20.0, true, 1);
 	}
 	CHECK(security.is_vigilance_blinking());
+}
+
+namespace {
+
+// the mirrors of the vehicle, with the flag and the cab given, at each speed and position of the switch
+void checkMirrorsFold(physics::Vehicle &Mover, int const Flag, int const Cabactive) {
+	auto &mover{Mover};
+	auto const flag{Flag};
+	auto const cabactive{Cabactive};
+	for (auto const fast : {false, true}) {
+		for (auto const forbidden : {false, true}) {
+			CAPTURE(flag);
+			CAPTURE(cabactive);
+			CAPTURE(fast);
+			CAPTURE(forbidden);
+			mover.InactiveCabFlag = flag;
+			mover.CabActive = cabactive;
+			mover.Vel = fast ? 5.1 : 5.0;
+			mover.SetMirrorForbidden(forbidden);
+			auto const inactivefold{cabactive == 0 && (flag & activation::mirrors) != 0};
+			CHECK(mover.MirrorsFold() == (fast || forbidden || inactivefold));
+		}
+	}
+}
+
+} // namespace
+
+// the cab mirrors fold above MirrorVelClose, when switched off (MirrorForbidden), and in an inactive cab only
+// if the vehicle's InactiveCabFlag has the mirrors bit; vehicles without it leave the mirrors alone there
+TEST_CASE("cab: the mirrors folded by speed, by the switch, and in an inactive cab where InactiveCabFlag says so") {
+	vehicle cab{definition::load("cab_vehicle"), 0.0, "test", 1};
+	auto &mover{cab.physics()};
+	REQUIRE(mover.MirrorVelClose == doctest::Approx(5.0));
+	for (auto const flag : {0, int(activation::mirrors), 0xff & ~int(activation::mirrors), 0xff}) {
+		for (auto const cabactive : {0, 1, -1}) {
+			checkMirrorsFold(mover, flag, cabactive);
+		}
+	}
+}
+
+TEST_CASE("cab: the mirrors of a deactivated cab, folded by the Impuls (InactiveCabFlag 239) but not by the Elf 22WEc (9)") {
+	for (auto const &[path, folds] : {std::pair{"impuls_v1/31we-a_pr", true}, std::pair{"elf_v1/22wec-a", false}}) {
+		CAPTURE(path);
+		vehicle unit{definition::fiz(path), 0.0, "test", 1};
+		REQUIRE(unit->CabActivisation());
+		REQUIRE(unit->CabActive == 1);
+		CHECK_FALSE(unit->MirrorsFold());
+		REQUIRE(unit->CabDeactivisation());
+		REQUIRE(unit->CabActive == 0);
+		CHECK(unit->MirrorsFold() == folds);
+	}
 }

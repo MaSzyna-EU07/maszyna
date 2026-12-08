@@ -591,6 +591,13 @@ bool editor_mode::signal_scan(bool const Wait)
 		}
 		tool.chosen[i] = best;
 	}
+	// the first of a file, as the lookups took it going through the lists
+	tool.template_at.clear();
+	for (std::size_t i = 0; i < tool.templates.size(); ++i)
+		tool.template_at.try_emplace(tool.templates[i].file, i);
+	tool.indicator_at.clear();
+	for (std::size_t i = 0; i < tool.indicators.size(); ++i)
+		tool.indicator_at.try_emplace(tool.indicators[i].file, i);
 	return true;
 }
 
@@ -610,20 +617,14 @@ editor_mode::signal_template const *editor_mode::signal_armed() const
 
 editor_mode::signal_template const *editor_mode::signal_template_of(std::string const &File) const
 {
-	auto const file{ToLower(File)};
-	for (auto const &item : m_signal.templates)
-		if (item.file == file)
-			return &item;
-	return nullptr;
+	auto const found{m_signal.template_at.find(ToLower(File))};
+	return found != m_signal.template_at.end() ? &m_signal.templates[found->second] : nullptr;
 }
 
 editor_mode::indicator_template const *editor_mode::indicator_template_of(std::string const &File) const
 {
-	auto const file{ToLower(File)};
-	for (auto const &item : m_signal.indicators)
-		if (item.file == file)
-			return &item;
-	return nullptr;
+	auto const found{m_signal.indicator_at.find(ToLower(File))};
+	return found != m_signal.indicator_at.end() ? &m_signal.indicators[found->second] : nullptr;
 }
 
 editor_mode::signal_template const *editor_mode::signal_template_for(signal_order const &Order) const
@@ -952,6 +953,24 @@ std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() con
 	return standing;
 }
 
+standing_signal editor_mode::atp_signal(signal_standing const &Standing) const
+{
+	standing_signal signal;
+	signal.instance = Standing.include.instance;
+	signal.name = Standing.name;
+	signal.kind = Standing.kind >= 0 ? kKinds[Standing.kind] : "";
+	signal.position = Standing.include.location;
+	signal.yaw = Standing.include.yaw;
+	signal.file = Standing.include.file;
+	signal.track = Standing.track;
+	if (Standing.track != nullptr && Standing.list % 3 == 2)
+		signal.facing = 1;
+	else if (Standing.track != nullptr && Standing.list % 3 == 1)
+		signal.facing = -1;
+	signal.read = Standing.read;
+	return signal;
+}
+
 editor_mode::signal_standing const *editor_mode::signal_standing_of(scene::instance_handle const Instance) const
 {
 	auto const &standing{m_signal.standing};
@@ -1166,6 +1185,7 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	}
 	auto const name{Standing.name};
 	auto const node{Standing.include.file};
+	auto const signalled{atp_signal(Standing)};
 	auto const held{frame_of(include_models(instance, Standing.include.location))};
 	set_include_directive(instance, editor_includes::compose_directive(file, values));
 	gauge_tool::gauge_hit hit;
@@ -1207,6 +1227,9 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	signal_refresh(true);
 	signal_select(instance);
 	auto const *moved{signal_standing_of(instance)};
+	// the points of the train protection bound to it go with it, in the same step
+	if (moved != nullptr)
+		m_history.back().trackpoints = m_atp.FollowSignal(signalled, atp_signal(*moved));
 	tool.status = moved != nullptr && moved->track != nullptr ? format(Read, name.c_str(), editor_track::event_keyword(moved->list), moved->read.c_str(), name_of(*moved->track).c_str()) : format(Unread, name.c_str());
 	signal_gauge_note(tool.status, shift, hit, gantry);
 	return true;

@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <deque>
 #include <array>
+#include <unordered_set>
+#include <memory>
 
 #include <glm/glm.hpp>
 #include <glm/mat4x4.hpp>
@@ -27,9 +29,13 @@ http://mozilla.org/MPL/2.0/.
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
+#include "world/switchfork.h"
 
 namespace scene {
 class basic_cell;
+}
+namespace bufferstop {
+struct installation;
 }
 
 enum TTrackType {
@@ -108,6 +114,9 @@ class TSwitchExtension
     TTrack *pNextAnim = nullptr; // następny tor do animowania
     basic_event *evPlus = nullptr,
            *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia
+    bool m_runthrough { false }; // run through by a vehicle: damaged for the rest of the run (world/switchfork.h)
+    bool m_throwrefusaltold { false }; // the log told a throw of it was (or, monitor, would be) refused
+    bool m_splittold { false }; // monitor: the log told a vehicle running onto it from its points would split on it
     float fVelocity = -1.0; // maksymalne ograniczenie prędkości (ustawianej eventem)
 	glm::dvec3 vTrans; // docelowa translacja przesuwnicy
     material_handle m_material3 = 0; // texture of auto generated switch trackbed
@@ -132,6 +141,11 @@ public:
     static TIsolated * Find(const std::string &n); // znalezienie obiektu albo utworzenie nowego
     void AssignEvents();
     void Modify(int i, TDynamicObject *o); // dodanie lub odjęcie osi
+    // the axles counted in, for a simulation snapshot: read, and set without a word to the events or the cell
+    int axles() const {
+        return iAxles; }
+    void axles( int const Count ) {
+        iAxles = Count; }
     inline
     bool
         Busy() {
@@ -292,6 +306,9 @@ public:
     track_uneven::attribute m_uneven; // plain tracks and switches
     track_buckle::declared m_buckledeclared; // the buckle entered in the scenery; plain rail tracks
     track_buckle::cwr m_cwr; // the welded rail, for the buckling by the temperature
+    // the values of the attributes bufferstop1 and bufferstop2 as the scenery gives them (physics/bufferstop.h), kept to be
+    // written back; empty for none
+    std::array<std::string, 2> m_bufferstopattributes;
 private:
     double fVelocity = -1.0; // ograniczenie prędkości // prędkość dla AI (powyżej rośnie prawdopowobieństwo wykolejenia)
 public:
@@ -334,8 +351,17 @@ public:
     // joins the free ends of the switch to the free ends of other switches in the same points, which the plain tracks joined to switches
     // leave out: a switch right after another one, at the end of either path of it, two facing at their starts or meeting at their ends
     std::vector<TTrack const *> join_switches(); // the switches the free ends were joined to, one for each joint
+    // tracks joined otherwise than by the Connect...() above, as a region of the logic loaded late joins them: what was worked out along
+    // the joined tracks is worked out again
+    static void JointsChanged();
     bool Switch(int i, float const t = -1.f, float const d = -1.f);
     bool SwitchForced(int i, TDynamicObject *o);
+    // a switch run through by a vehicle (world/switchfork.h), damaged
+    bool run_through() const;
+    // a throw of the switch to the State by an event: physics.derailment new with physics.derailment.runthrough yes
+    // refuses it at a switch run through, monitor with it tells it would. true when it's refused, the log told once
+    // for the switch
+    bool throw_refused( int State );
     int CrossSegment(int from, int into);
     inline int GetSwitchState() {
         return SwitchExtension ? SwitchExtension->CurrentIndex : -1; };
@@ -412,7 +438,24 @@ public:
     void MovedUp1(float const dh);
     void VelocitySet(float v);
     double VelocityGet();
+    // the speed limit as the track keeps it, which VelocityGet() doesn't give for a damaged track, and setting it
+    // past what VelocitySet() makes of it on a switch: for a simulation snapshot, which puts back what it read
+    double velocity_limit() const {
+        return fVelocity; }
+    void velocity_limit( double const Velocity ) {
+        fVelocity = Velocity; }
     float Friction() const;
+    // the snow lying on the track at Distance from its start, m over the ground (environment/snowcover.h): what the weather
+    // brought since a vehicle last went over that place, no more than lies around it. 0 with physics.snow off
+    // Slack: m around the stretch a passage cleared which counts as cleared too (the axles of the physics step over it)
+    double snow_at( double const Distance, double const Slack = 1.0 ) const;
+    // a vehicle goes over the place at Distance: it pushes the snow lying there away
+    void snow_cleared( double const Distance );
+    // the wheels of a vehicle go over the place at Distance: they take off a part of what lies on the heads of the rails
+    // (physics/weatherphysics.h)
+    void wheels_passed( double const Distance );
+    // seconds since wheels last went over the place at Distance, negative when none did since the start
+    double since_wheels( double const Distance ) const;
     // a switch has two paths, any other track the one
     int path_count() const;
     TSegment *path_segment( int const Path ) const;
@@ -431,10 +474,19 @@ public:
         return m_buckle; }
     bool is_buckled() const {
         return track_buckle::active( m_buckle ); }
+    // the buffer stop at the end of the track (0 at its point 1, 1 at its point 2), nullptr for none (physics.bufferstops,
+    // see path_table::InitBufferStops())
+    std::shared_ptr<bufferstop::installation> const &bufferstop( int const End ) const {
+        return m_bufferstops[ End & 1 ]; }
+    void bufferstop( int const End, std::shared_ptr<bufferstop::installation> Stop ) {
+        m_bufferstops[ End & 1 ] = std::move( Stop ); }
     // buckles the track during the game as the values say, or with none straightens it, and makes its geometry again. Cause goes to the log
     bool buckle_now( track_buckle::declared const &Values, std::string const &Cause );
     // the buckling of the tracks by the temperature of the rails, physics.trackbuckling auto; once a minute
     static void update_buckling( double const Deltatime );
+    // forgets the tracks found for the buckling by the heat, so that the next update looks for them in the scenery loaded then; at the
+    // start of loading a scenery
+    static void reset_buckling();
     // the radius of the path in the plan at the distance, 0 straight, and the side away from its centre: -1 left, 1 right, 0 straight
     double plan_radius( double const Distance, int &Outward ) const;
     // the curvature the buckle adds at the distance, averaged over Base around it, 1/m: positive bending with the curve, on a straight
@@ -459,6 +511,25 @@ private:
 // types
     using profiles_array = std::vector<gfx::vertex_array>;
     using profiles_map = std::unordered_map<std::string, int>;
+    // the snow on the track (snow_at()): the snow brought (snow_cover::brought()) when the track was last cleared all along, and
+    // when the passage going on cleared the stretch from..to of it; that passage goes on while vehicles keep going over it
+    struct snow_state {
+        double before { 0.0 };
+        double now { 0.0 };
+        double from { 1.0 };
+        double to { 0.0 };
+        double touched { -1.0e9 }; // s of the time of the simulation
+    };
+    snow_state m_snow;
+    // the wheels over the track (since_wheels()): when they last went all along it, and when the passage going on went over the
+    // stretch from..to of it, s of the time of the simulation (negative: never)
+    struct wheels_state {
+        double whole { -1.0 };
+        double from { 1.0 };
+        double to { 0.0 };
+        double touched { -1.0 };
+    };
+    wheels_state m_wheels;
 // methods
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
@@ -502,6 +573,7 @@ private:
     };
     switch_stray m_switchstray;
     track_buckle::shape m_buckle;
+    std::array<std::shared_ptr<bufferstop::installation>, 2> m_bufferstops;
     // the buckling by the temperature: the passes of the trains over the track, and the pass which will buckle it as its head leaves
     std::uint32_t m_buckle_passes { 0 };
     bool m_buckle_armed { false };
@@ -566,9 +638,31 @@ public:
     // legacy method, initializes tracks after deserialization from scenario file
     void
         InitTracks();
+    // initializes the tracks added from the index on, for a region of the logic loaded during the simulation
+    void
+        InitTracks( std::size_t First );
+    // world.regions: takes the tracks of a region of the logic let go of out of the table, the reverse of InitTracks( First ): the
+    // tracks left lose their joins to them, as they were before the region loaded, and InitTracks( First ) joins them again when it
+    // loads anew. the tracks are the caller's to delete. returns: them
+    std::vector<TTrack *>
+        release( std::unordered_set<TTrack const *> const &Released );
+    // world.regions: binds the isolated section with its events and its memory cell again, once the region of the logic which held
+    // them loaded anew
+    static
+    void
+        BindIsolated( TIsolated *Isolated ) {
+            init_isolated( Isolated ); }
     // physics.trackcheck: logs the geometry of the rail tracks the checks of world/TrackCheck.h find suspicious
     void
         CheckTracks() const;
+    // physics.bufferstops: makes the buffer stops at the free ends of the rail tracks, of the attributes bufferstop1 and
+    // bufferstop2 of the tracks, and with auto of the models of the stops placed at the ends (world/bufferstops.cpp)
+    void
+        InitBufferStops();
+    // how many there are: none, the vehicles don't look for them
+    std::size_t
+        buffer_stops() const {
+            return m_bufferstopcount; }
     // legacy method, sends list of occupied paths over network
     void
         TrackBusyList() const;
@@ -578,6 +672,18 @@ public:
     // legacy method, sends state of specified path section over network
     void
         IsolatedBusy( std::string const &Name ) const;
+
+private:
+    // joins the track to the tracks around it and binds it to what it refers to by name
+    // Added: the tracks of a region of the logic loaded late, the others were loaded before and are in use; none at the load of the
+    // whole scenery
+    void
+        init_track( TTrack *track, std::unordered_set<TTrack const *> const *Added = nullptr );
+    // binds the isolated section with its events and its memory cell, made when the scenery has none of its name
+    static
+    void
+        init_isolated( TIsolated *isolated );
+    std::size_t m_bufferstopcount { 0 };
 };
 
 //---------------------------------------------------------------------------

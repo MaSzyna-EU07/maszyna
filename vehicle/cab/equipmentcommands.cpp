@@ -46,6 +46,34 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "vehicle/cab/internal.h"
 
+namespace
+{
+
+// from the vehicle on, the vehicle with traction which has the inverter of the index, the inverters counted along the vehicles with
+// traction; the index left as the one of the inverter among those of that vehicle. nullptr: there's no inverter of the index
+TDynamicObject *inverterVehicle(TDynamicObject *Vehicle, int &Index, bool const Forward, CouplingSet const Couplings)
+{
+	auto *p{Vehicle};
+	while (p)
+	{
+		if (p->physics->inductionMotor.traction.maxPower > 1)
+		{
+			if (Index < p->physics->inductionMotor.inverterCount)
+			{
+				return p;
+			}
+			else
+			{
+				Index -= p->physics->inductionMotor.inverterCount;
+			}
+		}
+		p = Forward ? p->Next(Couplings) : p->Prev(Couplings);
+	}
+	return nullptr;
+}
+
+} // namespace
+
 
 void TTrain::OnCommand_heatingtoggle(TTrain *Train, command_data const &Command)
 {
@@ -115,7 +143,7 @@ void TTrain::OnCommand_heatingdisable(TTrain *Train, command_data const &Command
 		{
 			position = 1.0;
 		}
-		Train->ggTrainHeatingButton.UpdateValue(position, Train->dsbSwitch);
+		Train->ggTrainHeatingButton.UpdateValue(static_cast<float>(position), Train->dsbSwitch);
 	}
 	else if (Command.action == GLFW_RELEASE && Train->occupied->trainHeating.config.switchImpulse)
 	{
@@ -128,14 +156,6 @@ void TTrain::OnCommand_generictoggle(TTrain *Train, command_data const &Command)
 
 	auto const itemindex = static_cast<int>(Command.command) - static_cast<int>(user_command::generictoggle0);
 	auto &item = Train->ggUniversals[itemindex];
-	/*
-	    if( item.SubModel == nullptr ) {
-	        if( Command.action == GLFW_PRESS ) {
-	            WriteLog( "Train generic item " + std::to_string( itemindex ) + " is missing, or wasn't defined" );
-	        }
-	        return;
-	    }
-	*/
 
 	if (Command.action == GLFW_PRESS)
 	{
@@ -415,21 +435,10 @@ void TTrain::OnCommand_inverterenable(TTrain *Train, command_data const &Command
 		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied() > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->physics->inductionMotor.inverterControlCouplings)};
 		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
-		while (p)
+		p = inverterVehicle(p, itemindex, kier, flag);
+		if (p)
 		{
-			if (p->physics->inductionMotor.traction.maxPower > 1)
-			{
-				if (itemindex < p->physics->inductionMotor.inverterCount)
-				{
-					p->physics->SwitchInverter(itemindex, true);
-					break;
-				}
-				else
-				{
-					itemindex -= p->physics->inductionMotor.inverterCount;
-				}
-			}
-			p = kier ? p->Next(flag) : p->Prev(flag);
+			p->physics->SwitchInverter(itemindex, true);
 		}
 		// visual feedback
 		item.UpdateValue(1.0, Train->dsbSwitch);
@@ -454,21 +463,10 @@ void TTrain::OnCommand_inverterdisable(TTrain *Train, command_data const &Comman
 		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied() > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->physics->inductionMotor.inverterControlCouplings)};
 		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
-		while (p)
+		p = inverterVehicle(p, itemindex, kier, flag);
+		if (p)
 		{
-			if (p->physics->inductionMotor.traction.maxPower > 1)
-			{
-				if (itemindex < p->physics->inductionMotor.inverterCount)
-				{
-					p->physics->SwitchInverter(itemindex, false);
-					break;
-				}
-				else
-				{
-					itemindex -= p->physics->inductionMotor.inverterCount;
-				}
-			}
-			p = kier ? p->Next(flag) : p->Prev(flag);
+			p->physics->SwitchInverter(itemindex, false);
 		}
 		// visual feedback
 		item.UpdateValue(1.0, Train->dsbSwitch);
@@ -493,23 +491,12 @@ void TTrain::OnCommand_invertertoggle(TTrain *Train, command_data const &Command
 		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied() > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->physics->inductionMotor.inverterControlCouplings)};
 		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
-		while (p)
+		p = inverterVehicle(p, itemindex, kier, flag);
+		if (p)
 		{
-			if (p->physics->inductionMotor.traction.maxPower > 1)
-			{
-				if (itemindex < p->physics->inductionMotor.inverterCount)
-				{
-					p->physics->SwitchInverter(itemindex, !p->physics->InverterActivated(itemindex));
-					// visual feedback
-					item.UpdateValue(p->physics->inductionMotor.inverters[itemindex].Activate ? 1.0 : 0.0, Train->dsbSwitch);
-					break;
-				}
-				else
-				{
-					itemindex -= p->physics->inductionMotor.inverterCount;
-				}
-			}
-			p = kier ? p->Next(flag) : p->Prev(flag);
+			p->physics->SwitchInverter(itemindex, !p->physics->InverterActivated(itemindex));
+			// visual feedback
+			item.UpdateValue(p->physics->inductionMotor.inverters[itemindex].Activate ? 1.0 : 0.0, Train->dsbSwitch);
 		}
 	}
 };

@@ -54,7 +54,7 @@ class background_tasks
 	std::condition_variable m_wake;
 	std::condition_variable m_idle;
 	std::deque<std::function<void()>> m_queue;
-	std::vector<std::thread> m_threads;
+	std::vector<std::jthread> m_threads;
 	std::size_t m_busy{0};
 	bool m_stop{false};
 };

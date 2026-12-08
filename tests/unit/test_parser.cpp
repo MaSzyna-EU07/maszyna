@@ -511,6 +511,12 @@ TEST_CASE("parser: the text isn't given when the parser would change its tokens"
 		cParser parser("one two three", cParser::buffer_TEXT, "", true, {"x"});
 		CHECK(parser.getToken<std::string>() == "one");
 		CHECK(parser.remainingText().empty());
+		SUBCASE("unless the reader takes them along") {
+			std::vector<std::string const *> parameters;
+			CHECK(std::string{parser.remainingText(&parameters)} == "two three");
+			REQUIRE(parameters.size() == 1);
+			CHECK(*parameters.front() == "x");
+		}
 	}
 	SUBCASE("the comments aren't skipped") {
 		cParser parser("one two three", cParser::buffer_TEXT);
@@ -752,7 +758,7 @@ TEST_CASE("parser: a file which ends right after the end of an include is read t
 		for (auto const *const text : {"include map.inc end", "include map.inc end\n"}) {
 			CAPTURE(text);
 			cParser parser(text, cParser::buffer_TEXT, folder.path());
-			std::map<std::string, std::string> map;
+			std::map<std::string, std::string, std::less<>> map;
 			deserialize_map(map, parser);
 			CHECK(map["alpha"] == "One");
 			CHECK(map["beta"] == "Two");

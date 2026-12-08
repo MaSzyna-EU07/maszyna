@@ -76,8 +76,13 @@ class fm_radio
 	// second order filter section
 	struct biquad
 	{
-		float b0{1.f}, b1{0.f}, b2{0.f}, a1{0.f}, a2{0.f};
-		float z1{0.f}, z2{0.f};
+		float b0{1.f};
+		float b1{0.f};
+		float b2{0.f};
+		float a1{0.f};
+		float a2{0.f};
+		float z1{0.f};
+		float z2{0.f};
 
 		float process(float const Input)
 		{
@@ -100,6 +105,12 @@ class fm_radio
 	void setup_speaker(fmradio_type const Type);
 	// fills the staging area with next piece of the receiver output
 	void generate_chunk(control_block const &Control, std::size_t const Samplecount);
+	// the parts of generate_chunk(), in the order it goes through them
+	float tuneCarrier(float frequency);
+	float receiveStation(float carrier, std::size_t samplecount);
+	void mixChunk(float reception, float carrier, std::size_t samplecount);
+	void applySpeaker(fmradio_type type);
+	void limitChunk(std::size_t samplecount);
 	bool create_emitter();
 	// stops the playback and takes back all sound buffers
 	void reset_emitter();

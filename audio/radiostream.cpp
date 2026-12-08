@@ -17,6 +17,11 @@ http://mozilla.org/MPL/2.0/.
 #define ASIO_DISABLE_VISIBILITY
 #include <asio.hpp>
 
+#include <algorithm>
+#include <format>
+#include <functional>
+#include <string_view>
+
 #define DR_MP3_IMPLEMENTATION
 #define DR_MP3_NO_STDIO
 #include "ref/dr_libs/dr_mp3.h"
@@ -43,24 +48,24 @@ std::size_t const EU07_RADIOSTREAM_MAXJUNKSIZE{512 * 1024};
 
 std::string lowercase(std::string Text)
 {
-	std::transform(std::begin(Text), std::end(Text), std::begin(Text), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
+	std::ranges::transform(Text, std::begin(Text), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
 	return Text;
 }
 
-std::string trim(std::string const &Text)
+std::string trim(std::string_view const Text)
 {
 	auto const first{Text.find_first_not_of(" \t\r\n")};
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 	{
 		return {};
 	}
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
-bool starts_with_nocase(std::string const &Text, std::string const &Prefix)
+bool starts_with_nocase(std::string_view const Text, std::string_view const Prefix)
 {
-	return Text.size() >= Prefix.size() && lowercase(Text.substr(0, Prefix.size())) == Prefix;
+	return Text.size() >= Prefix.size() && lowercase(std::string{Text.substr(0, Prefix.size())}) == Prefix;
 }
 
 struct stream_address
@@ -106,8 +111,7 @@ std::string parse_address(std::string const &Url, stream_address &Address)
 		}
 	}
 	// credentials aren't supported, but shouldn't prevent the connection
-	auto const credentialsend{authority.rfind('@')};
-	if (credentialsend != std::string::npos)
+	if (auto const credentialsend{authority.rfind('@')}; credentialsend != std::string::npos)
 	{
 		authority.erase(0, credentialsend + 1);
 	}
@@ -194,7 +198,7 @@ std::string parse_playlist(std::string const &Playlist)
 struct http_response
 {
 	int status{0};
-	std::map<std::string, std::string> headers; // names are stored in lower case
+	std::map<std::string, std::string, std::less<>> headers; // names are stored in lower case
 	std::string body; // part of the content which arrived together with the header
 
 	std::string header(std::string const &Name) const
@@ -254,26 +258,9 @@ class content_decoder
 			{
 			case stage::size:
 			{
-				auto const character{static_cast<char>(Data[index++])};
-				if (character == '\n')
+				if (auto const character{static_cast<char>(Data[index++])}; false == feedSize(character))
 				{
-					// chunk size is a hex number, optionally followed by extensions we don't care about
-					char *numberend{nullptr};
-					m_remaining = std::strtoul(m_line.c_str(), &numberend, 16);
-					if (numberend == m_line.c_str())
-					{
-						return false;
-					}
-					m_line.clear();
-					m_stage = (m_remaining > 0 ? stage::payload : stage::done);
-				}
-				else if (character != '\r')
-				{
-					m_line += character;
-					if (m_line.size() > 256)
-					{
-						return false;
-					}
+					return false;
 				}
 				break;
 			}
@@ -319,11 +306,53 @@ class content_decoder
 		separator,
 		done
 	};
+	// takes a character of the line with the chunk size. returns: false if the line is malformed
+	bool feedSize(char const Character)
+	{
+		if (Character == '\n')
+		{
+			// chunk size is a hex number, optionally followed by extensions we don't care about
+			char *numberend{nullptr};
+			m_remaining = std::strtoul(m_line.c_str(), &numberend, 16);
+			if (numberend == m_line.c_str())
+			{
+				return false;
+			}
+			m_line.clear();
+			m_stage = (m_remaining > 0 ? stage::payload : stage::done);
+		}
+		else if (Character != '\r')
+		{
+			m_line += Character;
+			if (m_line.size() > 256)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 	bool m_chunked;
 	stage m_stage{stage::size};
 	std::string m_line;
 	unsigned long m_remaining{0};
 };
+
+// mixes the channels of a decoded frame down to one, the sound is going to be emitted from a single point in the cab
+void mixDown(std::vector<std::int16_t> &Frame, int const Samplecount, int const Channels)
+{
+	if (Channels > 1)
+	{
+		for (auto index{0}; index < Samplecount; ++index)
+		{
+			auto sum{0};
+			for (auto channel{0}; channel < Channels; ++channel)
+			{
+				sum += Frame[index * Channels + channel];
+			}
+			Frame[index] = static_cast<std::int16_t>(sum / Channels);
+		}
+	}
+}
 
 } // namespace
 
@@ -360,6 +389,8 @@ class radio_session
 	// reads some data from the socket. returns: number of received bytes, or 0 if the connection is done for
 	std::size_t receive(std::uint8_t *Data, std::size_t const Size);
 	bool receive_response(http_response &Response);
+	// connects with the address of the url and asks for the stream. returns: false if it wasn't possible
+	bool open(std::string const &url, stream_address &address, http_response &response, result &failure);
 	// retrieves the playlist and replaces provided address with the one found in it. returns: false if it wasn't possible
 	bool receive_playlist(http_response const &Response, std::string &Url, result &Failure);
 	result receive_audio(http_response const &Response);
@@ -380,8 +411,7 @@ bool radio_session::wait(bool const &Done, std::chrono::seconds const Timeout)
 	auto const deadline{std::chrono::steady_clock::now() + Timeout};
 	while (false == Done)
 	{
-		auto const timedout{std::chrono::steady_clock::now() >= deadline};
-		if (timedout || m_stoptoken.stop_requested())
+		if (auto const timedout{std::chrono::steady_clock::now() >= deadline}; timedout || m_stoptoken.stop_requested())
 		{
 			m_error = (timedout ? "operation timed out" : "");
 			// abort the operation, then let its completion handler run as it refers to data of our caller
@@ -407,7 +437,7 @@ bool radio_session::connect(stream_address const &Address)
 	asio::ip::tcp::resolver::results_type endpoints;
 	bool done{false};
 
-	m_resolver.async_resolve(Address.host, Address.port, [&](asio::error_code const &Error, asio::ip::tcp::resolver::results_type Results) {
+	m_resolver.async_resolve(Address.host, Address.port, [&error, &endpoints, &done](asio::error_code const &Error, asio::ip::tcp::resolver::results_type Results) {
 		error = Error;
 		endpoints = std::move(Results);
 		done = true;
@@ -423,7 +453,7 @@ bool radio_session::connect(stream_address const &Address)
 	}
 
 	done = false;
-	asio::async_connect(m_socket, endpoints, [&](asio::error_code const &Error, asio::ip::tcp::endpoint const &) {
+	asio::async_connect(m_socket, endpoints, [&error, &done](asio::error_code const &Error, asio::ip::tcp::endpoint const &) {
 		error = Error;
 		done = true;
 	});
@@ -444,7 +474,7 @@ bool radio_session::send(std::string const &Data)
 	asio::error_code error;
 	bool done{false};
 
-	asio::async_write(m_socket, asio::buffer(Data), [&](asio::error_code const &Error, std::size_t) {
+	asio::async_write(m_socket, asio::buffer(Data), [&error, &done](asio::error_code const &Error, std::size_t) {
 		error = Error;
 		done = true;
 	});
@@ -466,7 +496,7 @@ std::size_t radio_session::receive(std::uint8_t *Data, std::size_t const Size)
 	std::size_t received{0};
 	bool done{false};
 
-	m_socket.async_read_some(asio::buffer(Data, Size), [&](asio::error_code const &Error, std::size_t const Count) {
+	m_socket.async_read_some(asio::buffer(Data, Size), [&error, &received, &done](asio::error_code const &Error, std::size_t const Count) {
 		error = Error;
 		received = Count;
 		done = true;
@@ -534,34 +564,71 @@ radio_session::result radio_session::fail(std::string const &Reason, result cons
 	return Result;
 }
 
+namespace
+{
+
+// whether the server replied with a playlist rather than with the audio
+bool isPlaylist(std::string_view const contenttype, std::string_view const path)
+{
+	return contenttype.find("mpegurl") != std::string::npos || contenttype.find("scpls") != std::string::npos || path.ends_with(".m3u") || path.ends_with(".pls");
+}
+
+// whether the content type names an audio format we can't decode
+bool isUnsupportedFormat(std::string_view const contenttype)
+{
+	constexpr std::array<char const *, 4> formats{"aac", "ogg", "opus", "flac"};
+	return std::ranges::any_of(formats, [contenttype](char const *format) { return contenttype.find(format) != std::string::npos; });
+}
+
+// what the log is told once the stream is there
+std::string connectedMessage(http_response const &response)
+{
+	auto const name{response.header("icy-name")};
+	auto const bitrate{response.header("icy-br")};
+	return "radio stream: connected" + (name.empty() ? "" : ", station \"" + name + "\"") + (bitrate.empty() ? "" : ", " + bitrate + " kbps");
+}
+
+} // namespace
+
+// connects with the address of the url and asks for the stream. returns: false if it wasn't possible
+bool radio_session::open(std::string const &url, stream_address &address, http_response &response, result &failure)
+{
+	if (auto const addresserror{parse_address(url, address)}; false == addresserror.empty())
+	{
+		failure = fail(addresserror + " \"" + url + "\"", result::unsupported);
+		return false;
+	}
+
+	m_owner.status(radio_stream::state::connecting, m_generation);
+	m_owner.post("radio stream: connecting with \"" + url + "\"");
+	{
+		// each hop needs a fresh connection
+		asio::error_code ignored;
+		m_socket.close(ignored);
+	}
+	if (false == connect(address))
+	{
+		failure = fail(m_error);
+		return false;
+	}
+	// NOTE: we don't ask for the in-band metadata, so the content is pure audio
+	if (auto const request{"GET " + address.target + " HTTP/1.1\r\nHost: " + address.authority() + "\r\nUser-Agent: MaSzyna\r\nAccept: */*\r\nConnection: close\r\n\r\n"}; false == send(request) || false == receive_response(response))
+	{
+		failure = fail(m_error);
+		return false;
+	}
+	return true;
+}
+
 radio_session::result radio_session::play(std::string Url)
 {
 	for (auto hop{0}; hop <= EU07_RADIOSTREAM_MAXREDIRECTS; ++hop)
 	{
 		stream_address address;
-		auto const addresserror{parse_address(Url, address)};
-		if (false == addresserror.empty())
-		{
-			return fail(addresserror + " \"" + Url + "\"", result::unsupported);
-		}
-
-		m_owner.status(radio_stream::state::connecting, m_generation);
-		m_owner.post("radio stream: connecting with \"" + Url + "\"");
-		{
-			// each hop needs a fresh connection
-			asio::error_code ignored;
-			m_socket.close(ignored);
-		}
-		if (false == connect(address))
-		{
-			return fail(m_error);
-		}
-		// NOTE: we don't ask for the in-band metadata, so the content is pure audio
-		auto const request{"GET " + address.target + " HTTP/1.1\r\nHost: " + address.authority() + "\r\nUser-Agent: MaSzyna\r\nAccept: */*\r\nConnection: close\r\n\r\n"};
 		http_response response;
-		if (false == send(request) || false == receive_response(response))
+		if (auto unopened{result::failed}; false == open(Url, address, response, unopened))
 		{
-			return fail(m_error);
+			return unopened;
 		}
 
 		if (response.status >= 300 && response.status < 400)
@@ -576,32 +643,24 @@ radio_session::result radio_session::play(std::string Url)
 		}
 		if (response.status != 200)
 		{
-			return fail("server replied with status " + std::to_string(response.status));
+			return fail(std::format("server replied with status {}", response.status));
 		}
 
 		auto const contenttype{lowercase(response.header("content-type"))};
-		auto const path{lowercase(address.target.substr(0, address.target.find('?')))};
-		auto const isplaylist{contenttype.find("mpegurl") != std::string::npos || contenttype.find("scpls") != std::string::npos || path.ends_with(".m3u") || path.ends_with(".pls")};
-		if (isplaylist)
+		if (auto const path{lowercase(address.target.substr(0, address.target.find('?')))}; isPlaylist(contenttype, path))
 		{
-			auto failure{result::failed};
-			if (false == receive_playlist(response, Url, failure))
+			if (auto failure{result::failed}; false == receive_playlist(response, Url, failure))
 			{
 				return failure;
 			}
 			continue;
 		}
-		for (auto const *format : {"aac", "ogg", "opus", "flac"})
+		if (isUnsupportedFormat(contenttype))
 		{
-			if (contenttype.find(format) != std::string::npos)
-			{
-				return fail("unsupported audio format \"" + contenttype + "\", only mp3 streams can be played", result::unsupported);
-			}
+			return fail("unsupported audio format \"" + contenttype + "\", only mp3 streams can be played", result::unsupported);
 		}
 
-		auto const name{response.header("icy-name")};
-		auto const bitrate{response.header("icy-br")};
-		m_owner.post("radio stream: connected" + (name.empty() ? "" : ", station \"" + name + "\"") + (bitrate.empty() ? "" : ", " + bitrate + " kbps"));
+		m_owner.post(connectedMessage(response));
 		return receive_audio(response);
 	}
 	return fail("too many redirects");
@@ -672,23 +731,10 @@ radio_session::result radio_session::receive_audio(http_response const &Response
 		while (input.size() - position >= threshold)
 		{
 			drmp3dec_frame_info info{};
-			auto const samplecount{::drmp3dec_decode_frame(decoder.get(), input.data() + position, static_cast<int>(input.size() - position), frame.data(), &info)};
-			if (samplecount > 0)
+			if (auto const samplecount{::drmp3dec_decode_frame(decoder.get(), input.data() + position, static_cast<int>(input.size() - position), frame.data(), &info)}; samplecount > 0)
 			{
-				if (info.channels > 1)
-				{
-					// mix the channels down, the sound is going to be emitted from a single point in the cab
-					for (auto index{0}; index < samplecount; ++index)
-					{
-						auto sum{0};
-						for (auto channel{0}; channel < info.channels; ++channel)
-						{
-							sum += frame[index * info.channels + channel];
-						}
-						frame[index] = static_cast<std::int16_t>(sum / info.channels);
-					}
-				}
-				m_owner.store(frame.data(), static_cast<std::size_t>(samplecount), static_cast<unsigned int>(info.sample_rate), m_generation);
+				mixDown(frame, samplecount, info.channels);
+				m_owner.store(std::span{frame.data(), static_cast<std::size_t>(samplecount)}, static_cast<unsigned int>(info.sample_rate), m_generation);
 				m_delivered = true;
 				junksize = 0;
 				threshold = std::clamp(static_cast<std::size_t>(info.frame_bytes) * 3, EU07_RADIOSTREAM_MINDECODETHRESHOLD, EU07_RADIOSTREAM_DECODETHRESHOLD);
@@ -827,7 +873,7 @@ bool radio_stream::fetch_message(message &Message)
 	return true;
 }
 
-void radio_stream::run(std::stop_token Stoptoken, std::string Url, std::uint32_t const Generation, std::shared_ptr<std::atomic<bool>> Finished)
+void radio_stream::run(std::stop_token Stoptoken, std::string const &Url, std::uint32_t const Generation, std::shared_ptr<std::atomic<bool>> Finished)
 {
 	auto failures{0};
 	while (false == Stoptoken.stop_requested())
@@ -839,20 +885,20 @@ void radio_stream::run(std::stop_token Stoptoken, std::string Url, std::uint32_t
 			result = session.play(Url);
 			delivered = session.delivered();
 		}
-		if (result == radio_session::result::stopped || Stoptoken.stop_requested())
-		{
-			break;
-		}
-		if (result == radio_session::result::unsupported)
+		auto const stopped{result == radio_session::result::stopped || Stoptoken.stop_requested()};
+		if (false == stopped && result == radio_session::result::unsupported)
 		{
 			status(state::failed, Generation);
+		}
+		if (stopped || result == radio_session::result::unsupported)
+		{
 			break;
 		}
 		// try again after a pause, which gets longer if the server keeps refusing to cooperate
 		failures = (delivered ? 0 : failures + 1);
 		auto const pause{std::chrono::seconds{std::min(15, 1 << std::min(failures, 4))}};
 		status(state::waiting, Generation);
-		post("radio stream: next connection attempt in " + std::to_string(pause.count()) + " s");
+		post(std::format("radio stream: next connection attempt in {} s", pause.count()));
 		auto const deadline{std::chrono::steady_clock::now() + pause};
 		while (false == Stoptoken.stop_requested() && std::chrono::steady_clock::now() < deadline)
 		{
@@ -863,7 +909,7 @@ void radio_stream::run(std::stop_token Stoptoken, std::string Url, std::uint32_t
 }
 
 // stores decoded samples, discarding oldest data if there's no room left. data from outdated workers is ignored
-void radio_stream::store(std::int16_t const *Samples, std::size_t const Count, unsigned int const Rate, std::uint32_t const Generation)
+void radio_stream::store(std::span<std::int16_t const> const Samples, unsigned int const Rate, std::uint32_t const Generation)
 {
 	std::scoped_lock lock{m_mutex};
 	if (Generation != m_generation || Rate == 0)
@@ -879,7 +925,7 @@ void radio_stream::store(std::int16_t const *Samples, std::size_t const Count, u
 		m_rate = Rate;
 	}
 	auto const capacity{m_samples.size()};
-	for (std::size_t index{0}; index < Count; ++index)
+	for (std::size_t index{0}; index < Samples.size(); ++index)
 	{
 		m_samples[(m_samplesstart + m_samplescount) % capacity] = Samples[index];
 		if (m_samplescount < capacity)

@@ -59,6 +59,118 @@ http://mozilla.org/MPL/2.0/.
 
 
 
+namespace {
+
+// the way of a switch a search running onto it from the track From goes over, by the end it runs onto it at (0: point 1,
+// the points; 1: point 2, the frog end): the way joined to that track there. from the points both are, and the search
+// takes the one the switch is set to. -1 off a switch
+int entry_path( TTrack const *Track, TTrack const *From, int const Entry ) {
+
+    if( Track == nullptr || Track->eType != tt_Switch || Track->SwitchExtension == nullptr ) { return -1; }
+    auto const first { Track->path_neighbour( 0, Entry ) == From };
+    if( auto const second { Track->path_neighbour( 1, Entry ) == From }; first != second ) {
+        return first ? 0 : 1;
+    }
+    return Track->SwitchExtension->CurrentIndex & 1;
+}
+
+// the vehicle a walk along the couplings goes on to from the vehicle, out of its end of the given number: none past a
+// free end. the number of the end turns over where the next vehicle is coupled the other way round
+TDynamicObject *
+nextAlongCouplings( TDynamicObject *vehicle, int &coupler ) {
+
+    if (EndOf(coupler) == VehicleEnd::front)
+    { // jeżeli szukamy od sprzęgu 0
+        if (vehicle->PrevConnected()) // jeśli mamy coś z przodu
+        {
+            if (EndOf(vehicle->PrevConnectedNo()) == VehicleEnd::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
+                coupler = 1 - coupler; // to zmieniamy kierunek sprzęgu
+            return vehicle->PrevConnected(); // ten jest od strony 0
+        }
+        return nullptr; // jeśli jednak z przodu nic nie ma
+    }
+    if (vehicle->NextConnected())
+    {
+        if (EndOf(vehicle->NextConnectedNo()) == VehicleEnd::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
+            coupler = 1 - coupler; // to zmieniamy kierunek sprzęgu
+        return vehicle->NextConnected(); // ten pojazd jest od strony 1
+    }
+    return nullptr; // jeśli jednak z tyłu nic nie ma
+}
+
+// adds the pressures of the brake pipes, weighted by the lengths of the vehicles, and those lengths: of the vehicles
+// joined by the brake hoses from the given one on, out of its end of the given number
+void
+addBrakePipes( TDynamicObject *vehicle, int coupler, double &pressureSum, double &lengthSum ) {
+
+    // ograniczenie do 300 na wypadek zapętlenia składu
+    // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
+    int i = 0;
+    while (i < 300 && vehicle != nullptr)
+    {
+        pressureSum += vehicle->physics->brakePipe.Pressure() * vehicle->physics->Dim.L;
+        lengthSum += vehicle->physics->Dim.L;
+        if ((vehicle->physics->Couplers[coupler].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
+            return; // nic nie ma już dalej podłączone
+        vehicle = nextAlongCouplings( vehicle, coupler );
+        ++i;
+    }
+}
+
+// the track a search along the tracks goes on to past the end of the given one, none where there is no track; the
+// direction of the search (> 0: towards point 2 of the track) turns over where the next track is joined the other way round
+TTrack const *
+nextTrack( TTrack const *track, int &direction ) {
+
+    if (direction > 0) {
+        // w kierunku Point2 toru
+        if( track ?
+                track->iNextDirection :
+                false ) {
+            // jeśli następny tor jest podpięty od Point2
+            direction = -direction; // to zmieniamy kierunek szukania na tym torze
+        }
+        if( track ) {
+            track = track->CurrentNext(); // potem dopiero zmieniamy wskaźnik
+        }
+    }
+    else {
+        // w kierunku Point1
+        if( track ?
+                !track->iPrevDirection :
+                true ) {
+            // jeśli poprzedni tor nie jest podpięty od Point2
+            direction = -direction; // to zmieniamy kierunek szukania na tym torze
+        }
+        if( track ) {
+            track = track->CurrentPrev(); // potem dopiero zmieniamy wskaźnik
+        }
+    }
+    return track;
+}
+
+// a door opened or closed by a local parameter: no sound for either yet
+void
+doorParamSet( bool const isOpen, int const into ) {
+
+    if( isOpen )
+    { // są otwarte
+        if (!into) // jeśli zamykanie
+        {
+            // dźwięk zamykania
+        }
+    }
+    else
+    { // są zamknięte
+        if (into) // jeśli otwieranie
+        {
+            // dźwięk otwierania
+        }
+    }
+}
+
+} // namespace
+
 //---------------------------------------------------------------------------
 TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf)
 { // szukanie skrajnego połączonego pojazdu w pociagu
@@ -70,28 +182,10 @@ TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf
             return nullptr; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
         if (false == temp->physics->Couplers[coupler_nr].CouplingFlag.HasAll(cf))
             return temp; // nic nie ma już dalej podłączone sprzęgiem cf
-        if (EndOf(coupler_nr) == VehicleEnd::front)
-        { // jeżeli szukamy od sprzęgu 0
-            if (temp->PrevConnected()) // jeśli mamy coś z przodu
-            {
-                if (EndOf(temp->PrevConnectedNo()) == VehicleEnd::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
-                    coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
-                temp = temp->PrevConnected(); // ten jest od strony 0
-            }
-            else
-                return temp; // jeśli jednak z przodu nic nie ma
-        }
-        else
-        {
-            if (temp->NextConnected())
-            {
-                if (EndOf(temp->NextConnectedNo()) == VehicleEnd::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
-                    coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
-                temp = temp->NextConnected(); // ten pojazd jest od strony 1
-            }
-            else
-                return temp; // jeśli jednak z tyłu nic nie ma
-        }
+        auto *next { nextAlongCouplings( temp, coupler_nr ) };
+        if (next == nullptr)
+            return temp; // jeśli jednak z przodu albo z tyłu nic nie ma
+        temp = next;
     }
     return nullptr; // to tylko po wyczerpaniu pętli
 };
@@ -100,79 +194,14 @@ TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf
 float TDynamicObject::GetEPP()
 { // szukanie skrajnego połączonego pojazdu w pociagu
     // od strony sprzegu (coupler_nr) obiektu (start)
-    TDynamicObject *temp = this;
-    int coupler_nr = 0;
     double eq = 0.0;
     double am = 0.0;
 
-    for (int i = 0; i < 300; ++i) // ograniczenie do 300 na wypadek zapętlenia składu
-    {
-        if (!temp)
-            break; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        eq += temp->physics->brakePipe.Pressure() * temp->physics->Dim.L;
-        am += temp->physics->Dim.L;
-        if ((temp->physics->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
-            break; // nic nie ma już dalej podłączone
-        if (coupler_nr == 0)
-        { // jeżeli szukamy od sprzęgu 0
-            if (temp->PrevConnected()) // jeśli mamy coś z przodu
-            {
-                if (EndOf(temp->PrevConnectedNo()) == VehicleEnd::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
-                    coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
-                temp = temp->PrevConnected(); // ten jest od strony 0
-            }
-            else
-                break; // jeśli jednak z przodu nic nie ma
-        }
-        else
-        {
-            if (temp->NextConnected())
-            {
-                if (EndOf(temp->NextConnectedNo()) == VehicleEnd::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
-                    coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
-                temp = temp->NextConnected(); // ten pojazd jest od strony 1
-            }
-            else
-                break; // jeśli jednak z tyłu nic nie ma
-        }
-    }
-
-    temp = this;
-    coupler_nr = 1;
-    for (int i = 0; i < 300; i++) // ograniczenie do 300 na wypadek zapętlenia składu
-    {
-        if (!temp)
-            break; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        eq += temp->physics->brakePipe.Pressure() * temp->physics->Dim.L;
-        am += temp->physics->Dim.L;
-        if ((temp->physics->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
-            break; // nic nie ma już dalej podłączone
-        if (coupler_nr == 0)
-        { // jeżeli szukamy od sprzęgu 0
-            if (temp->PrevConnected()) // jeśli mamy coś z przodu
-            {
-                if (EndOf(temp->PrevConnectedNo()) == VehicleEnd::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
-                    coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
-                temp = temp->PrevConnected(); // ten jest od strony 0
-            }
-            else
-                break; // jeśli jednak z przodu nic nie ma
-        }
-        else
-        {
-            if (temp->NextConnected())
-            {
-                if (EndOf(temp->NextConnectedNo()) == VehicleEnd::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
-                    coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
-                temp = temp->NextConnected(); // ten pojazd jest od strony 1
-            }
-            else
-                break; // jeśli jednak z tyłu nic nie ma
-        }
-    }
+    addBrakePipes( this, 0, eq, am );
+    addBrakePipes( this, 1, eq, am );
     eq -= physics->brakePipe.Pressure() * physics->Dim.L;
     am -= physics->Dim.L;
-    return eq / am;
+    return static_cast<float>( eq / am );
 };
 
 //---------------------------------------------------------------------------
@@ -187,7 +216,7 @@ TDynamicObject * TDynamicObject::GetFirstDynamic(VehicleEnd const cpl_type, Coup
 int TDynamicObject::DirectionSet(int d)
 { // ustawienie kierunku w składzie (wykonuje AI)
     auto const lastdirection { iDirection };
-    iDirection = d > 0 ? 1 : 0; // d:1=zgodny,-1=przeciwny; iDirection:1=zgodny,0=przeciwny;
+    iDirection = d > 0 ? 1 : 0; // d: 1 zgodny, -1 przeciwny / iDirection: 1 zgodny, 0 przeciwny
 
     if( iDirection != lastdirection ) {
         // direction was flipped, switch recorded servicable platform sides for potentially ongoing load exchange
@@ -262,6 +291,53 @@ TDynamicObject::Neighbour(int &dir) {
     return neighbour;
 };
 
+namespace {
+
+// the length of a vehicle found near this one, none when there's no vehicle
+double
+length_of( TDynamicObject const *Vehicle ) {
+
+    return ( Vehicle != nullptr ? Vehicle->physics->Dim.L : 0.0 );
+}
+
+// the potential collision source in the vicinity of an end of the vehicle with no vehicle coupled there
+void
+scanForNeighbour( TDynamicObject &vehicle, VehicleEnd const end ) {
+
+    auto &neighbour { vehicle.physics->Neighbours[ end ] };
+    auto const &coupler { vehicle.physics->Couplers[ end ] };
+    // NOTE: we perform a new scan on each update to ensure we always locate the nearest potential source
+    neighbour = neighbour_data();
+    // 10m ~= 140 km/h at 4 fps + safety margin, potential distance between outer axles of involved vehicles
+    auto const scanrange { std::max( 10.0, std::abs( vehicle.physics->V() ) ) + 40.0 };
+    // physics.derailment new: a vehicle off the track beside the other one doesn't run into it, the scan goes on
+    // past it to the vehicles beyond
+    auto const lookup { vehicle.find_vehicle( NumberOf( end ), scanrange, true ) };
+
+    if( false == std::get<bool>( lookup ) ) { return; }
+
+    neighbour.vehicle = std::get<TDynamicObject *>( lookup );
+    neighbour.vehicle_end = std::get<int>( lookup );
+    neighbour.distance = static_cast<float>( std::get<double>( lookup ) );
+    neighbour.other_length = length_of( neighbour.vehicle );
+
+    if( neighbour.vehicle
+     && neighbour.distance < (neighbour.vehicle->physics->CategoryFlag == 2 ? 50 : 100) ) {
+        // at short distances (re)calculate range between couplers directly
+        neighbour.distance = static_cast<float>( physics::Vehicle::CouplerDist( vehicle.physics, neighbour.vehicle->physics ) );
+        if( vehicle.physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
+            // physics.derailment new: the ends where they are, as for a coupled pair
+            vehicle_dynamic::measure_off_track( neighbour, vehicle, end );
+        }
+        // take into account potential adapters attached to the couplers
+        auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
+        neighbour.distance = static_cast<float>( neighbour.distance - coupler.adapter_length );
+        neighbour.distance = static_cast<float>( neighbour.distance - othercoupler.adapter_length );
+    }
+}
+
+} // namespace
+
 // updates potential collision sources
 void
 TDynamicObject::update_neighbours() {
@@ -276,7 +352,8 @@ TDynamicObject::update_neighbours() {
             // physical connection with another vehicle locks down collision source on this end
 //            neighbour.vehicle = coupler.Connected;
 //            neighbour.vehicle_end = coupler.ConnectedNr;
-            neighbour.distance = physics::Vehicle::CouplerDist( physics, coupler.Connected );
+            neighbour.distance = static_cast<float>( physics::Vehicle::CouplerDist( physics, coupler.Connected ) );
+            neighbour.other_length = neighbour.vehicle->physics->Dim.L;
             neighbour.off_track = false;
             if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                 // physics.derailment new: off the track the bodies turn against each other, the ends meet where they are
@@ -285,38 +362,12 @@ TDynamicObject::update_neighbours() {
             }
             // take into account potential adapters attached to the couplers
             auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
-            neighbour.distance -= coupler.adapter_length;
-            neighbour.distance -= othercoupler.adapter_length;
+            neighbour.distance = static_cast<float>( neighbour.distance - coupler.adapter_length );
+            neighbour.distance = static_cast<float>( neighbour.distance - othercoupler.adapter_length );
         }
         else {
             // if there's no connected vehicle check for potential collision sources in the vicinity
-            // NOTE: we perform a new scan on each update to ensure we always locate the nearest potential source
-            neighbour = neighbour_data();
-            // 10m ~= 140 km/h at 4 fps + safety margin, potential distance between outer axles of involved vehicles
-            auto const scanrange { std::max( 10.0, std::abs( physics->V() ) ) + 40.0 };
-            // physics.derailment new: a vehicle off the track beside the other one doesn't run into it, the scan goes on
-            // past it to the vehicles beyond
-            auto const lookup { find_vehicle( NumberOf( end ), scanrange, true ) };
-
-            if( false == std::get<bool>( lookup ) ) { continue; }
-
-            neighbour.vehicle = std::get<TDynamicObject *>( lookup );
-            neighbour.vehicle_end = std::get<int>( lookup );
-            neighbour.distance = std::get<double>( lookup );
-
-            if( neighbour.vehicle
-             && neighbour.distance < (neighbour.vehicle->physics->CategoryFlag == 2 ? 50 : 100) ) {
-                // at short distances (re)calculate range between couplers directly
-                neighbour.distance = physics::Vehicle::CouplerDist( physics, neighbour.vehicle->physics );
-                if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
-                    // physics.derailment new: the ends where they are, as for a coupled pair
-                    vehicle_dynamic::measure_off_track( neighbour, *this, end );
-                }
-                // take into account potential adapters attached to the couplers
-                auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
-                neighbour.distance -= coupler.adapter_length;
-                neighbour.distance -= othercoupler.adapter_length;
-            }
+            scanForNeighbour( *this, end );
         }
     }
 }
@@ -349,7 +400,8 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     auto const mycoupler { NumberOf( initialdirection < 0 ? VehicleEnd::rear : VehicleEnd::front ) }; // numer sprzęgu do podłączenia w obiekcie szukajacym
     auto foundcoupler { -1 }; // numer sprzęgu w znalezionym obiekcie (znaleziony wypełni)
     auto distance { 0.0 }; // przeskanowana odleglość; odległość do zawalidrogi
-    auto *foundobject { ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine ) }; // zaczynamy szukać na tym samym torze
+    // on a switch the way of it the axle is on
+    auto *foundobject { ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine, track->eType == tt_Switch ? path_on( track ) : -1 ) }; // zaczynamy szukać na tym samym torze
 
     if( foundobject == nullptr ) {
         // jeśli nie ma na tym samym, szukamy po okolicy szukanie najblizszego toru z jakims obiektem
@@ -359,62 +411,20 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
         else
             distance = RaTranslationGet(); // odległość osi od Point1 toru
 
-        while (distance < Distance) {
-            if (direction > 0) {
-                // w kierunku Point2 toru
-                if( track ?
-                        track->iNextDirection :
-                        false ) {
-                    // jeśli następny tor jest podpięty od Point2
-                    direction = -direction; // to zmieniamy kierunek szukania na tym torze
-                }
-                if( track ) {
-                    track = track->CurrentNext(); // potem dopiero zmieniamy wskaźnik
-                }
-            }
-            else {
-                // w kierunku Point1
-                if( track ?
-                        !track->iPrevDirection :
-                        true ) {
-                    // jeśli poprzedni tor nie jest podpięty od Point2
-                    direction = -direction; // to zmieniamy kierunek szukania na tym torze
-                }
-                if( track ) {
-                    track = track->CurrentPrev(); // potem dopiero zmieniamy wskaźnik
-                }
-            }
-            if (track) {
-                // jesli jest kolejny odcinek toru
-                foundobject = ABuFindObject(foundcoupler, distance, track, direction, mycoupler, InLine); // przejrzenie pojazdów tego toru
-                if (foundobject) {
-                    break;
-                }
-            }
-            else {
+        while (foundobject == nullptr && distance < Distance) {
+            auto const *from { track };
+            track = nextTrack( track, direction );
+            if (track == nullptr) {
                 // jeśli toru nie ma, to wychodzimy
                 distance = Distance + 1.0; // koniec przeglądania torów
                 break;
             }
+            // jesli jest kolejny odcinek toru
+            foundobject = ABuFindObject(foundcoupler, distance, track, direction, mycoupler, InLine, entry_path( track, from, direction > 0 ? 0 : 1 ) ); // przejrzenie pojazdów tego toru
         }
     } // Koniec szukania najbliższego toru z jakimś obiektem.
 
     if( foundobject == nullptr ) { return {}; }
-/*
-    auto const *vehicle { physics };
-    auto const *foundvehicle { foundobject->physics };
-    if( ( false == TestFlag( track->iCategoryFlag, 1 ) )
-     && ( distance > 50.0 ) ) {
-        // Ra: jeśli dwa samochody się mijają na odcinku przed zawrotką, to odległość między nimi nie może być liczona w linii prostej!
-        // NOTE: the distance is approximated, and additionally less accurate for cars heading in opposite direction
-        distance -= ( 0.5 * ( vehicle->Dim.L + foundvehicle->Dim.L ) );
-    }
-    else if( distance < 100.0 ) {
-        // at short distances start to calculate range between couplers directly
-        // odległość do najbliższego pojazdu w linii prostej
-        distance = physics::Vehicle::CouplerDist( vehicle, foundvehicle );
-    }
-*/
     return { foundobject, foundcoupler, distance, true };
 }
 
@@ -436,7 +446,7 @@ TDynamicObject * TDynamicObject::FindPowered()
     auto *lookup {
         find_vehicle(
             coupling,
-            []( TDynamicObject * vehicle ) {
+            []( TDynamicObject const * vehicle ) {
                 return vehicle->physics->Power > 1.0; } ) };
 
     return lookup != nullptr ? lookup : this; // always return valid vehicle for backward compatibility
@@ -452,7 +462,7 @@ TDynamicObject::FindPantographCarrier() {
         auto *result =
             find_vehicle(
                 coupling,
-                []( TDynamicObject * vehicle ) {
+                []( TDynamicObject const * vehicle ) {
                     return vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector && vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo > 0; } );
         if( result != nullptr ) {
             return result;
@@ -466,42 +476,14 @@ TDynamicObject::FindPantographCarrier() {
 
 void TDynamicObject::ParamSet(int what, int into)
 { // ustawienie lokalnego parametru (what) na stan (into)
-    switch (what & 0xFF00)
+    if ((what & 0xFF00) == 0x0100) // to np. są drzwi, bity 0..7 określają numer 1..254 albo maskę
     {
-    case 0x0100: // to np. są drzwi, bity 0..7 określają numer 1..254 albo maskę
         // dla 8 różnych
         if (what & 1) // na razie mamy lewe oraz prawe, czyli używamy maskę 1=lewe,
             // 2=prawe, 3=wszystkie
-            if( physics->Doors.instances[VehicleSide::left].is_open )
-            { // są otwarte
-                if (!into) // jeśli zamykanie
-                {
-                    // dźwięk zamykania
-                }
-            }
-            else
-            { // są zamknięte
-                if (into) // jeśli otwieranie
-                {
-                    // dźwięk otwierania
-                }
-            }
+            doorParamSet( physics->Doors.instances[VehicleSide::left].is_open, into );
         if (what & 2) // prawe działają niezależnie od lewych
-            if( physics->Doors.instances[VehicleSide::right].is_open )
-            { // są otwarte
-                if (!into) // jeśli zamykanie
-                {
-                    // dźwięk zamykania
-                }
-            }
-            else
-            { // są zamknięte
-                if (into) // jeśli otwieranie
-                {
-                    // dźwięk otwierania
-                }
-            }
-        break;
+            doorParamSet( physics->Doors.instances[VehicleSide::right].is_open, into );
     }
 };
 

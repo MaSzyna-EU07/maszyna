@@ -20,13 +20,13 @@ namespace {
 // the given model of collisions for the test, restored after it
 class model_setting {
 public:
-	explicit model_setting(global_settings::collision_model Model) : m_previous{Global.collisions} { Global.collisions = Model; }
+	explicit model_setting(global_settings::collision_model Model) { Global.collisions = Model; }
 	~model_setting() { Global.collisions = m_previous; }
 	model_setting(model_setting const &) = delete;
 	model_setting &operator=(model_setting const &) = delete;
 
 private:
-	global_settings::collision_model m_previous;
+	global_settings::collision_model m_previous{Global.collisions};
 };
 
 } // namespace
@@ -71,6 +71,8 @@ TEST_CASE("couplers: coupled by hand, touching or apart, of the same kind or not
 }
 
 TEST_CASE("couplers: a screw coupler uncoupled with the buffers apart, or with the hoses alone, or broken") {
+	using Coupling::coupler, Coupling::brakeHose;
+	constexpr auto noCoupling{Coupling::none};
 	struct state {
 		char const *name;
 		double gap; // between the buffers, the coupler stretched
@@ -79,15 +81,15 @@ TEST_CASE("couplers: a screw coupler uncoupled with the buffers apart, or with t
 		bool apart; // whether it comes apart whole
 	};
 	for (auto const &[name, gap, couplingtype, damaged, apart] : {
-	         state{"stretched a little", 0.1, Coupling::coupler | Coupling::brakeHose, false, false},
-	         state{"stretched far", 0.3, Coupling::coupler | Coupling::brakeHose, false, true},
-	         state{"hoses alone", 0.1, Coupling::brakeHose, false, true},
-	         state{"broken", 0.1, Coupling::coupler | Coupling::brakeHose, true, true},
+	         state{"stretched a little", 0.1, coupler | brakeHose, false, false},
+	         state{"stretched far", 0.3, coupler | brakeHose, false, true},
+	         state{"hoses alone", 0.1, brakeHose, false, true},
+	         state{"broken", 0.1, coupler | brakeHose, true, true},
 	     }) {
 		CAPTURE(name);
 		consist train;
 		auto &locomotive{train.add(definition::fiz("4e_v1/4e")).physics()};
-		auto &wagon{train.add(definition::fiz("3wl_v2/3wl"), 0, Coupling::none, 0.0, gap).physics()};
+		auto &wagon{train.add(definition::fiz("3wl_v2/3wl"), 0, noCoupling, 0.0, gap).physics()};
 		REQUIRE(locomotive.Attach(VehicleEnd::rear, VehicleEnd::front, &wagon, couplingtype, true));
 		if (damaged) {
 			locomotive.DamageFlag.Set(VehicleDamage::coupling);
@@ -96,16 +98,16 @@ TEST_CASE("couplers: a screw coupler uncoupled with the buffers apart, or with t
 		CHECK((locomotive.DettachStatus(VehicleEnd::rear) < 0) == apart);
 		CHECK(locomotive.Dettach(VehicleEnd::rear) == apart);
 		// what's left when it doesn't come apart is the coupler, the hoses taken off
-		CHECK(locomotive.Couplers[VehicleEnd::rear].CouplingFlag == (apart ? Coupling::none : Coupling::coupler));
-		CHECK(wagon.Couplers[VehicleEnd::front].CouplingFlag == (apart ? Coupling::none : Coupling::coupler));
+		CHECK(locomotive.Couplers[VehicleEnd::rear].CouplingFlag == (apart ? noCoupling : coupler));
+		CHECK(wagon.Couplers[VehicleEnd::front].CouplingFlag == (apart ? noCoupling : coupler));
 	}
 	// couplers of different kinds don't couple, unless forced
 	consist train;
 	auto &locomotive{train.add(definition::fiz("4e_v1/4e")).physics()};
-	auto &unit{train.add(definition::fiz("en57_v1/5bgb"), 0, Coupling::none).physics()};
+	auto &unit{train.add(definition::fiz("en57_v1/5bgb"), 0, noCoupling).physics()};
 	train.step();
-	CHECK_FALSE(locomotive.Attach(VehicleEnd::rear, VehicleEnd::front, &unit, Coupling::coupler));
-	CHECK(locomotive.Attach(VehicleEnd::rear, VehicleEnd::front, &unit, Coupling::coupler, true));
+	CHECK_FALSE(locomotive.Attach(VehicleEnd::rear, VehicleEnd::front, &unit, coupler));
+	CHECK(locomotive.Attach(VehicleEnd::rear, VehicleEnd::front, &unit, coupler, true));
 }
 
 TEST_CASE("couplers: automatic couplers coupling on contact") {

@@ -181,8 +181,6 @@ TController::hold_train_coming_to_stand_uphill() {
 void
 TController::pick_optimal_speed( double const Range ) {
 
-//    if( false == OrderCurrentGet().HasAny( Shunt | Loose_shunt | Obey_train | Bank | Connect | Disconnect | Change_direction ) ) { return; }
-
     // set initial velocity and acceleration values
     SetDriverPsyche(); // ustawia AccPreferred (potrzebne tu?)
     VelDesired = fVelMax; // wstępnie prędkość maksymalna dla pojazdu(-ów), będzie następnie ograniczana
@@ -636,9 +634,6 @@ TController::adjust_desired_speed_for_target_speed( double const Range ) {
             else {
                 // jest bliżej niż fMinProximityDist
                 // utrzymuj predkosc bo juz blisko
-/*
-                VelDesired = min_speed( VelDesired, VelNext );
-*/
                 if( VelNext == 0.0 ) {
                     VelDesired = VelNext;
                 }
@@ -665,7 +660,7 @@ TController::adjust_desired_speed_for_target_speed( double const Range ) {
                             fMaxProximityDist ) ) { // trains and others
                     // ale ma kawałek do sygnalizatora
                     if( AccPreferred > 0.0 ) {
-                        // dociagnij do semafora;
+                        // dociagnij do semafora
                         AccDesired = AccPreferred;
                     }
                     else {
@@ -819,22 +814,12 @@ TController::adjust_desired_speed_for_current_speed() {
             adjustDesiredSpeedDownhill( vel );
         }
         // HACK: limit acceleration for cargo trains, to reduce probability of breaking couplers on sudden jolts
-		auto MaxAcc{ 0.5 * occupied->Couplers[(occupied->DirAbsolute >= 0 ? VehicleEnd::rear : VehicleEnd::front)].FmaxC / fMass };
+		auto MaxAcc{ 0.5 * occupied->Couplers[occupied->DirAbsolute >= 0 ? VehicleEnd::rear : VehicleEnd::front].FmaxC / fMass };
         if( iVehicles - ControlledEnginesCount > 0 ) {
             MaxAcc *= std::clamp( vel * 0.025, 0.2, 1.0 );
         }
 		AccDesired = std::min(AccDesired, safe_clamp(MaxAcc, HeavyCargoTrainAcceleration, AccPreferred));
         // TBD: expand this behaviour to all trains with car(s) exceeding certain weight?
-		/*
-        if( ( IsPassengerTrain ) && ( iVehicles - ControlledEnginesCount > 0 ) ) {
-            AccDesired = std::min( AccDesired, ( iVehicles - ControlledEnginesCount > 8 ? HeavyPassengetTrainAcceleration : PassengetTrainAcceleration ) );
-        }
-        if( ( IsCargoTrain ) && ( iVehicles - ControlledEnginesCount > 0 ) ) {
-            AccDesired = std::min( AccDesired, CargoTrainAcceleration );
-        }
-        if( ( IsHeavyCargoTrain ) && ( iVehicles - ControlledEnginesCount > 0 ) ) {
-            AccDesired = std::min( AccDesired, HeavyCargoTrainAcceleration );
-        } */
     }
     else {
         // for cars the older version works better
@@ -853,7 +838,6 @@ TController::adjust_desired_speed_for_current_speed() {
 void
 TController::adjust_desired_speed_for_braking_test() {
 
-//    if( false == Global.DynamicBrakeTest ) { return; }
     if( brakeTest.stage == RunningBrakeTest::Stage::done ) { return; }
     if( ( brakeTest.stage == RunningBrakeTest::Stage::waiting )
      && ( false == timetable::makes_brake_test( TrainParams.run_flags() ) ) ) { return; } // the timetable says there's none (eu07/maszyna#95)

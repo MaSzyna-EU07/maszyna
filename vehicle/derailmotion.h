@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -138,7 +139,9 @@ struct meeting {
 	// the bend: the angle [rad] the second body turns off the axis of the first, to the left of its end positive
 	double bend{0.0};
 	glm::dvec3 push{0.0, 0.0, 1.0}; // outwards from the first, the bisector of the bend: the buffers push the other way
-	glm::dvec3 pull{0.0, 0.0, 1.0}; // the way the coupling draws the first: to the beam of the second
+	// the way the coupling draws the first: hook to hook (hook_depth), along the line between the headstocks of the two
+	// bodies; to the beam of the second once the ends have gone past each other
+	glm::dvec3 pull{0.0, 0.0, 1.0};
 	glm::dvec3 point{0.0}; // the middle of the beam of the first
 	// how well the buffers meet in height: 0 they miss each other (one body lower than the other, or rolled against it), to 1
 	double overlap{1.0};
@@ -153,6 +156,11 @@ end_force force_on(meeting const &Meeting, double Compression);
 // how far the buffers and the coupling stand out of the body at each end [m]: the body box is shorter by them, so two
 // ends meeting through their buffers (meet(), force_on()) don't touch as bodies until the buffers are pressed in by that
 inline constexpr double buffer_length{0.6};
+// how far behind the faces of its buffers the coupling of an end turns sideways [m]: the draw hook swings in the
+// headstock, which the buffers stand out of by their length (UIC, 620 mm). the screw coupling and the two hooks are
+// drawn straight between the headstocks, some 1.2 m apart with the buffers touching: two ends side by side, 0.4 m apart
+// across, pull each other at less than 20 degrees to their axes, not across them (GH#579)
+inline constexpr double hook_depth{buffer_length};
 // the least overlap in height [m] two bodies run into each other with: lower, one goes over the other
 inline constexpr double height_overlap{0.2};
 // the bodies part after a hit with this share of the speed they met at
@@ -175,7 +183,8 @@ struct footprint {
 	double high{4.0};
 };
 struct pose;
-// the footprint of the body of Length (over the buffers), Width and Height (above the rails) in the Pose
+// the footprint of the body of Length (over the buffers), Width and Height (above the rails) in the Pose, shorter by the
+// crush of its ends
 footprint footprint_of(pose const &Pose, double Length, double Width, double Height);
 // two bodies in each other: how deep (the least the rectangles overlap across any of their sides), the way out of the
 // first into the second (level), and the point they touch at
@@ -331,6 +340,10 @@ struct pose {
 	glm::dvec3 front{0.0, 0.0, 1.0};
 	glm::dvec3 left{1.0, 0.0, 0.0};
 	glm::dvec3 up{0.0, 1.0, 0.0};
+	// how much shorter the body is at its front and at its rear, its ends crushed in a collision [m]: the vehicle at
+	// that end crushed into the room, the two bodies don't meet in it (footprint_of())
+	double crushed_front{0.0};
+	double crushed_rear{0.0};
 };
 
 class body {
@@ -342,6 +355,8 @@ public:
 	void step(double Dt, double Distance, double Speed, ground const &Ground, std::array<end_force, 2> const &Ends = {});
 	// back on the rails, or never off them
 	void reset() { *this = body{}; }
+	// the ends of the vehicle crushed by so much [m], for the room its body takes
+	void crushed(double Front, double Rear);
 
 	bool active() const { return m_active; }
 	pose const &current() const { return m_pose; }
@@ -394,9 +409,17 @@ public:
 	// the vehicle the motion was begun with
 	vehicle_shape const &shape() const { return m_shape; }
 
+	// for a simulation snapshot: every number of the motion, in a fixed order, and the motion set from such a list.
+	// returns: false, the motion as it was, for a list of another length or with a choice out of its range
+	std::vector<double> state() const;
+	bool state(std::span<double const> State);
+
 	static constexpr double half_turn{1.5707963267948966};
 
 private:
+	// the members of the motion in the order of state(), for Visit
+	template <typename Body_, typename Visit_> static void members(Body_ &Body, Visit_ &&Visit);
+
 	// the ground under the supports of the vehicle
 	struct footing {
 		double level{0.0}; // under the middle, not under any support

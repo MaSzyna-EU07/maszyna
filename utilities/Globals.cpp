@@ -17,14 +17,21 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Driver.h"
+#include "vehicle/snowwake.h"
 #include "utilities/Logs.h"
 #include "utilities/inionlysettings.h"
 #include "utilities/utilities.h"
 #include "world/catenary_span.h"
+#include "world/worldimport.h"
 #include "Console.h"
 #include "scripting/PyInt.h"
 #include "utilities/Timer.h"
 #include "vao.h"
+
+#include <array>
+#include <format>
+#include <optional>
+#include <string_view>
 
 void global_settings::LoadIniFile(std::string asFileName)
 {
@@ -44,6 +51,37 @@ static void ParseOne(cParser& parser, T& out, int tokenCount = 1, bool convert =
     parser.getTokens(tokenCount, convert);
     parser >> out;
 }
+
+namespace
+{
+// the day of the year of a date DD.MM (a year of 365 days); 0 for today, nullopt for a date which isn't one
+std::optional<int> year_day_of(std::string_view const Date)
+{
+	if (Date == "today" || Date == "0")
+		return 0;
+	auto const dot{Date.find('.')};
+	if (dot == std::string_view::npos)
+		return std::nullopt;
+	int day{0};
+	int month{0};
+	try
+	{
+		day = std::stoi(std::string{Date.substr(0, dot)});
+		month = std::stoi(std::string{Date.substr(dot + 1)});
+	}
+	catch (std::exception const &)
+	{
+		return std::nullopt;
+	}
+	static constexpr std::array<int, 12> lengths{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	if (month < 1 || month > 12 || day < 1 || day > lengths[static_cast<std::size_t>(month - 1)])
+		return std::nullopt;
+	auto yearday{day};
+	for (int i = 0; i < month - 1; ++i)
+		yearday += lengths[static_cast<std::size_t>(i)];
+	return yearday;
+}
+} // namespace
 
 template <typename T>
 static void ParseOneClamped(cParser& parser, T& out, T minValue, T maxValue, int tokenCount = 1, bool convert = false)
@@ -81,6 +119,12 @@ void global_settings::FinalizeConfig()
 #ifndef WITH_LUA
     luascreens_enabled = false;
 #endif
+
+    if (restrain_weather_model())
+    {
+        WriteLog(std::format("Weather: {}, the weather model is off (physics.weather 0, physics.snow 0, weather.mode scenery, weather.scenerymodel 0)",
+                             network_session() ? "a network session" : "a test run"));
+    }
 
 #ifdef _WIN32
     Console::ModeSet(iFeedbackMode, iFeedbackPort);
@@ -152,6 +196,12 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
     if (token == "screenshotsdir")
     {
         ParseOne(Parser, Global.screenshot_dir, 1);
+        return true;
+    }
+
+    if (token == "snapshotsdir")
+    {
+        ParseOne(Parser, snapshot_dir, 1);
         return true;
     }
 
@@ -242,6 +292,42 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
     if (token == "sound.volume.ambient")
     {
         ParseOneClamped(Parser, EnvironmentAmbientVolume, 0.f, 1.f);
+        return true;
+    }
+
+    if (token == "sound.railsinging")
+    {
+        ParseOne(Parser, RailSinging);
+        return true;
+    }
+
+    if (token == "sound.railsinging.volume")
+    {
+        ParseOneClamped(Parser, RailSingingVolume, 0.0, 2.0);
+        return true;
+    }
+
+    if (token == "sound.railsinging.range")
+    {
+        ParseOneClamped(Parser, RailSingingRange, 100.0, 5000.0);
+        return true;
+    }
+
+    if (token == "sound.railsinging.full")
+    {
+        ParseOneClamped(Parser, RailSingingFull, 0.0, 5000.0);
+        return true;
+    }
+
+    if (token == "sound.railsinging.decay")
+    {
+        ParseOneClamped(Parser, RailSingingDecay, 0.0, 0.2);
+        return true;
+    }
+
+    if (token == "sound.railsinging.nearboost")
+    {
+        ParseOneClamped(Parser, RailSingingNearBoost, 0.0, 20.0);
         return true;
     }
 
@@ -522,6 +608,8 @@ bool global_settings::ConfigParseInput(cParser& Parser, const std::string& token
         ParseOne(Parser, FreeFlyModeFlag);
         Parser.getTokens(3, false);
         Parser >> FreeCameraInit[0].x >> FreeCameraInit[0].y >> FreeCameraInit[0].z;
+        // from the config block of a scenery put onto the planet (world.planet), onto the planet as well
+        FreeCameraInit[0] = world_geometry::scenery_point(FreeCameraInit[0]);
         return true;
     }
 
@@ -598,6 +686,13 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
         return true;
     }
 
+    if (Token == "test.step")
+    {
+        // the length of a frame of the test, see simulation::test_frame_step()
+        ParseOne(Parser, test.step);
+        return true;
+    }
+
     if (Token == "test.standstill")
     {
         ParseOne(Parser, test.standstill);
@@ -620,6 +715,20 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
     if (Token == "test.no_movement_before_pass")
     {
         ParseOne(Parser, test.no_movement_before_pass);
+        return true;
+    }
+
+    if (Token == "test.noassets")
+    {
+        // no models, textures nor sounds in the test mode (eu07/maszyna#507); a scenery can't change it, see ini_only_settings
+        ParseOne(Parser, test.no_assets);
+        return true;
+    }
+
+    if (Token == "test.roadtraffic")
+    {
+        // the road vehicles in a test run without the assets; a scenery can't change it, it loads with it (ini_only_settings)
+        ParseOne(Parser, test.road_traffic);
         return true;
     }
 
@@ -678,6 +787,37 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "physics.sleepheld")
     {
         ParseOne(Parser, physics_sleepheld);
+        return true;
+    }
+
+    if (token == "physics.snow")
+    {
+        ParseOne(Parser, physics_snow);
+        return true;
+    }
+
+    for (auto const &parameter : weather_physics::bool_parameters)
+    {
+        if (token == parameter.key)
+        {
+            ParseOne(Parser, physics_weather.*parameter.member);
+            return true;
+        }
+    }
+    for (auto const &parameter : weather_physics::float_parameters)
+    {
+        if (token == parameter.key)
+        {
+            auto &value{physics_weather.*parameter.member};
+            ParseOne(Parser, value);
+            value = std::clamp(value, parameter.minimum, parameter.maximum);
+            return true;
+        }
+    }
+
+    if (token == "physics.fixedstep")
+    {
+        ParseOne(Parser, physics_fixedstep);
         return true;
     }
 
@@ -741,6 +881,86 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         }
 
         simulation::Environment.compute_season(fMoveLight);
+        return true;
+    }
+
+    if (token == "scenario.date")
+    {
+        // the day the simulation goes on, DD.MM, or today: as movelight, given as a date
+        std::string date;
+        ParseOne(Parser, date, 1, false);
+        if (auto const yearday{year_day_of(date)}; yearday.has_value())
+        {
+            ScenarioDate = date;
+            fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(local_tm(std::time(nullptr)).tm_yday + 1));
+            simulation::Environment.compute_season(fMoveLight);
+        }
+        else
+            ErrorLog("Bad config: scenario.date \"" + date + "\" isn't a date DD.MM, nor today");
+        return true;
+    }
+
+    if (token == "seasons.wintertextures")
+    {
+        ParseOne(Parser, WinterTextures, 1, false);
+        simulation::Environment.compute_season(fMoveLight);
+        return true;
+    }
+
+    if (token == "weather.mode")
+    {
+        std::string mode;
+        ParseOne(Parser, mode, 1, false);
+        WeatherMode = weather_mode::scenery;
+        if (mode == "manual")
+            WeatherMode = weather_mode::manual;
+        else if (mode == "auto")
+            WeatherMode = weather_mode::automatic;
+        else if (mode == "preset")
+            WeatherMode = weather_mode::preset;
+        else if (mode == "live")
+            WeatherMode = weather_mode::live;
+        return true;
+    }
+
+    if (token == "weather.preset")
+    {
+        ParseOne(Parser, WeatherPreset, 1, false);
+        return true;
+    }
+
+    if (token == "weather.scenerymodel")
+    {
+        ParseOne(Parser, WeatherSceneryModel);
+        return true;
+    }
+
+    if (token == "weather.live.locktime")
+    {
+        ParseOne(Parser, WeatherLiveLockTime);
+        return true;
+    }
+
+    if (token == "weather.live.interval")
+    {
+        ParseOne(Parser, WeatherLiveInterval);
+        WeatherLiveInterval = std::clamp(WeatherLiveInterval, 60.f, 300.f);
+        return true;
+    }
+
+    if (token == "weather.manual")
+    {
+        // the body of a weather section, as a scenery has it, up to endweather
+        WeatherManual.clear();
+        for (;;)
+        {
+            Parser.getTokens(1, false);
+            std::string entry;
+            Parser >> entry;
+            if (entry.empty() || entry == "endweather")
+                break;
+            WeatherManual.emplace_back(entry);
+        }
         return true;
     }
 
@@ -911,6 +1131,60 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "file.binary.terrain")
     {
         ParseOne(Parser, file_binary_terrain, 1, false);
+        return true;
+    }
+
+    if (token == "world.binary")
+    {
+        ParseOne(Parser, world_binary, 1, false);
+        return true;
+    }
+    if (token == "world.source")
+    {
+        ParseOne(Parser, world_source, 1, false);
+        return true;
+    }
+    if (token == "world.regions")
+    {
+        ParseOne(Parser, world_regions, 1, false);
+        return true;
+    }
+    if (token == "world.regions.release")
+    {
+        ParseOne(Parser, world_regions_release, 1, false);
+        return true;
+    }
+    if (token == "world.chunks")
+    {
+        ParseOne(Parser, world_chunks, 1, false);
+        return true;
+    }
+
+    if (token == "world.planet")
+    {
+        ParseOne(Parser, world_planet, 1, false);
+        return true;
+    }
+
+    if (token == "world.planet.radius")
+    {
+        Parser.getTokens(1, false);
+        Parser >> world_planet_radius;
+        // a sphere smaller than a kilometre has its tracks bend more than the physics expects; 0 is the ellipsoid
+        if (world_planet_radius < 1000.0)
+            world_planet_radius = 0.0;
+        return true;
+    }
+
+    if (token == "world.planet.ecef")
+    {
+        ParseOne(Parser, world_planet_ecef, 1, false);
+        return true;
+    }
+
+    if (token == "sky.cameraplace")
+    {
+        ParseOne(Parser, sky_camera_place, 1, false);
         return true;
     }
 
@@ -1086,9 +1360,21 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.derailment.runthrough")
+    {
+        ParseOne(Parser, derailment_run_through_damage, 1);
+        return true;
+    }
+
     if (token == "physics.trackcheck")
     {
         ParseOne(Parser, track_check, 1);
+        return true;
+    }
+
+    if (token == "physics.collisions.flank")
+    {
+        ParseOne(Parser, collisions_flank, 1);
         return true;
     }
 
@@ -1099,6 +1385,16 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         std::string model;
         ParseOne(Parser, model, 1);
         collisions = collision_model_of(model);
+        return true;
+    }
+
+    if (token == "physics.bufferstops")
+    {
+        // marked: the track ends the scenery marks as buffer stops, auto: those and the ends with a model of a stop,
+        // off: none (physics/bufferstop.h)
+        std::string mode;
+        ParseOne(Parser, mode, 1);
+        buffer_stops = bufferstop_mode_of(mode);
         return true;
     }
 
@@ -1550,6 +1846,12 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
         return true;
     }
 
+    if (token == "logs.filecase")
+    {
+        ParseOne(Parser, FileCaseLog);
+        return true;
+    }
+
     if (token == "rollfix")
     {
         ParseOne(Parser, bRollFix);
@@ -1924,6 +2226,26 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_gpucull_models;
     }
+    else if (Token == "treegenx.share")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_share;
+    }
+    else if (Token == "treegenx.season")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_season;
+    }
+    else if (Token == "treegenx.wind")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_wind;
+    }
+    else if (Token == "treegenx.generate")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_generate;
+    }
     else if (Token == "gfx.gpucull.bucketrange")
     {
         Parser.getTokens(1);
@@ -1992,6 +2314,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_precipitation_gpu;
+    }
+    else if (Token == "gfx.precipitation.flakes")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_precipitation_flakes;
     }
     else if (Token == "gfx.precipitation.particles")
     {
@@ -2290,6 +2617,21 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
             ( level == "high" || level == "3" ) ? 3 :
             0; }
     else if( Token == "gfx.skyvisibility.sun" ) { readswitch( gfx_skyvisibility_sun ); }
+    else if( Token == "gfx.snow" ) {
+        // no/surfaces/drifts, or the number of the level
+        Parser.getTokens( 1 );
+        std::string level;
+        Parser >> level;
+        if( ( level == "no" ) || ( level == "false" ) || ( level == "0" ) ) { gfx_snow = 0; }
+        else if( ( level == "surfaces" ) || ( level == "1" ) ) { gfx_snow = 1; }
+        else { gfx_snow = 2; } }
+    else if( Token == "gfx.wetsurfaces" ) { readswitch( gfx_wetsurfaces ); }
+    else if( Token == "gfx.snow.wake" ) {
+        // no, medium or max; yes, as of a switch, is medium
+        Parser.getTokens( 1 );
+        std::string level;
+        Parser >> level;
+        gfx_snow_wake = snow_wake::ParseLevel( level ); }
     else if( Token == "gfx.skyvisibility.fog" ) { readswitch( gfx_skyvisibility_fog ); }
     else if( Token == "gfx.skyvisibility.tunnels" ) { readswitch( gfx_skyvisibility_tunnels ); }
     else if( Token == "gfx.tunnelflags" ) { readswitch( gfx_tunnelflags ); }
@@ -2480,6 +2822,9 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     else if( Token == "gfx.lights.lamps.gain" ) { readvalue( gfx_lights_lamps_gain, 0.1f, 10.f ); }
     else if( Token == "gfx.lights.lamps.range" ) { readvalue( gfx_lights_lamps_range, 0.f, 10000.f ); }
     else if( Token == "gfx.lights.hideglow" ) { readlist( gfx_lights_hideglow ); }
+    else if( Token == "gfx.lights.glare.fade" ) {
+        Parser.getTokens( 1 );
+        Parser >> gfx_lights_glare_fade; }
     else { return false; }
 
     return true;
@@ -2519,6 +2864,12 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.volume.vehicle", VehicleVolume );
     export_as_text( Output, "sound.volume.positional", EnvironmentPositionalVolume );
     export_as_text( Output, "sound.volume.ambient", EnvironmentAmbientVolume );
+    export_as_text( Output, "sound.railsinging", RailSinging );
+    export_as_text( Output, "sound.railsinging.volume", RailSingingVolume );
+    export_as_text( Output, "sound.railsinging.range", RailSingingRange );
+    export_as_text( Output, "sound.railsinging.full", RailSingingFull );
+    export_as_text( Output, "sound.railsinging.decay", RailSingingDecay );
+    export_as_text( Output, "sound.railsinging.nearboost", RailSingingNearBoost );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
     export_as_text( Output, "fmradio.enabled", fmradio_enabled );
     export_as_text( Output, "fmradio.cleansound", fmradio_cleansound );
@@ -2541,6 +2892,14 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "fullphysics", FullPhysics );
     export_as_text( Output, "physics.sleepheld", physics_sleepheld );
+    export_as_text( Output, "physics.snow", physics_snow );
+    for( auto const &parameter : weather_physics::bool_parameters ) {
+        export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
+    }
+    for( auto const &parameter : weather_physics::float_parameters ) {
+        export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
+    }
+    export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
     export_as_text( Output, "performance.multithreading", performance_multithreading );
@@ -2551,6 +2910,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "crashdump.full", crashdump_full );
     export_as_text( Output, "showsystemconsole", ShowSystemConsole );
     export_as_text( Output, "logs.filter", DisabledLogTypes );
+    export_as_text( Output, "logs.filecase", FileCaseLog );
     Output
         << "mousescale "
         << fMouseXScale << " "
@@ -2572,6 +2932,25 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "maxtexturesize", iMaxTextureSize );
     export_as_text( Output, "maxcabtexturesize", iMaxCabTextureSize );
     export_as_text( Output, "movelight", fMoveLight );
+    if( false == ScenarioDate.empty() ) {
+        export_as_text( Output, "scenario.date", ScenarioDate );
+    }
+    export_as_text( Output, "seasons.wintertextures", WinterTextures );
+    {
+        std::array<char const *, 5> const weathermodes { "scenery", "manual", "auto", "preset", "live" };
+        export_as_text( Output, "weather.mode", std::string{ weathermodes[ static_cast<std::size_t>( WeatherMode ) ] } );
+    }
+    export_as_text( Output, "weather.preset", WeatherPreset );
+    export_as_text( Output, "weather.scenerymodel", WeatherSceneryModel );
+    export_as_text( Output, "weather.live.interval", WeatherLiveInterval );
+    export_as_text( Output, "weather.live.locktime", WeatherLiveLockTime );
+    if( false == WeatherManual.empty() ) {
+        std::string manual;
+        for( auto const &entry : WeatherManual ) {
+            manual += entry + " ";
+        }
+        export_as_text( Output, "weather.manual", manual + "endweather" );
+    }
     export_as_text( Output, "dynamiclights", DynamicLightCount );
     if( std::isnormal( ScenarioTimeOverride ) ) {
         export_as_text( Output, "scenario.time.override", ScenarioTimeOverride );
@@ -2593,8 +2972,11 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "couplerphysics", couplerphysics );
     export_as_text( Output, "physics.derailment", std::string{ name_of( derailment ) } );
     export_as_text( Output, "physics.derailment.trustlimits", derailment_trust_limits );
+    export_as_text( Output, "physics.derailment.runthrough", derailment_run_through_damage );
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
+    export_as_text( Output, "physics.collisions.flank", collisions_flank );
+    export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
     export_as_text( Output, "gfxrenderer", GfxRenderer );
@@ -2638,6 +3020,15 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "latitude", fLatitudeDeg );
     export_as_text( Output, "convertmodels", iConvertModels );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
+    export_as_text( Output, "world.binary", world_binary );
+    export_as_text( Output, "world.source", world_source );
+    export_as_text( Output, "world.chunks", world_chunks );
+    export_as_text( Output, "world.regions", world_regions );
+    export_as_text( Output, "world.regions.release", world_regions_release );
+    export_as_text( Output, "sky.cameraplace", sky_camera_place );
+    export_as_text( Output, "world.planet", world_planet );
+    export_as_text( Output, "world.planet.radius", world_planet_radius );
+    export_as_text( Output, "world.planet.ecef", world_planet_ecef );
     export_as_text( Output, "file.binary.terrain.checksum", std::string( file_binary_terrain_checksum == 0 ? "off" : file_binary_terrain_checksum == 1 ? "simple" : "full" ) );
     export_as_text( Output, "inactivepause", bInactivePause );
     export_as_text( Output, "slowmotion", iSlowMotionMask );
@@ -2764,10 +3155,13 @@ global_settings::export_as_text( std::ostream &Output ) const {
     if( test.wall_timeout.has_value() ) {
         export_as_text( Output, "test.wall_timeout", *test.wall_timeout );
     }
+    export_as_text( Output, "test.step", test.step );
     export_as_text( Output, "test.standstill", test.standstill );
     export_as_text( Output, "test.pass_on_standstill", test.pass_on_standstill );
     export_as_text( Output, "test.fail_if_stop_overran", test.fail_if_stop_overran );
     export_as_text( Output, "test.no_movement_before_pass", test.no_movement_before_pass );
+    export_as_text( Output, "test.noassets", test.no_assets );
+    export_as_text( Output, "test.roadtraffic", test.road_traffic );
     export_as_text( Output, "test.fail_on_derailment", test.fail_on_derailment );
     for( auto const &vehicle : test.vehicles ) {
         export_as_text( Output, "test.vehicle", vehicle );
@@ -2786,6 +3180,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.shadows.lamps", gfx_gpucull_shadows_lamps );
     export_as_text( Output, "gfx.gpucull.sleepers", gfx_gpucull_sleepers );
     export_as_text( Output, "gfx.gpucull.models", gfx_gpucull_models );
+    export_as_text( Output, "treegenx.share", treegenx_share );
+    export_as_text( Output, "treegenx.wind", treegenx_wind );
+    export_as_text( Output, "treegenx.season", treegenx_season );
+    export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
@@ -2800,6 +3198,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
     export_as_text( Output, "gfx.precipitation.particles", gfx_precipitation_particles );
+    export_as_text( Output, "gfx.precipitation.flakes", gfx_precipitation_flakes );
     export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );
     export_as_text( Output, "gfx.postfx.motionblur.enabled", gfx_postfx_motionblur_enabled );
     export_as_text( Output, "gfx.postfx.motionblur.shutter", gfx_postfx_motionblur_shutter );
@@ -2881,9 +3280,19 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.water.realistic", gfx_water_realistic );
     export_as_text( Output, "gfx.skyvisibility", std::string{ gfx_skyvisibility == 3 ? "high" : gfx_skyvisibility == 2 ? "medium" : gfx_skyvisibility == 1 ? "low" : "no" } );
     export_as_text( Output, "gfx.skyvisibility.sun", gfx_skyvisibility_sun );
+    {
+        std::array<char const *, 3> const snowlevels { "no", "surfaces", "drifts" };
+        export_as_text( Output, "gfx.snow", std::string{ snowlevels[ static_cast<std::size_t>( std::clamp( gfx_snow, 0, 2 ) ) ] } );
+    }
+    export_as_text( Output, "gfx.wetsurfaces", gfx_wetsurfaces );
+    {
+        std::array<std::string_view, 3> const wakelevels { "no", "medium", "max" };
+        export_as_text( Output, "gfx.snow.wake", std::string{ wakelevels[ static_cast<std::size_t>( std::clamp( gfx_snow_wake, 0, 2 ) ) ] } );
+    }
     export_as_text( Output, "gfx.skyvisibility.fog", gfx_skyvisibility_fog );
     export_as_text( Output, "gfx.skyvisibility.tunnels", gfx_skyvisibility_tunnels );
     export_as_text( Output, "gfx.tunnelflags", gfx_tunnelflags );
+    export_as_text( Output, "gfx.lights.glare.fade", gfx_lights_glare_fade );
     export_as_text( Output, "gfx.lights.range", gfx_lights_range );
     export_as_text( Output, "moths", moths );
     export_as_text( Output, "moths.share", moths_share );
@@ -2953,6 +3362,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << network_client->first << " " << network_client->second << "\n";
     }
     export_as_text( Output, "execonexit", exec_on_exit );
+    export_as_text( Output, "snapshotsdir", snapshot_dir );
 }
 
 template <>
@@ -2975,8 +3385,11 @@ template <> void global_settings::export_as_text(std::ostream &Output, std::stri
 	Output << Key << " " << (Value ? "yes" : "no") << "\n";
 }
 
-global_settings &GetGlobalSettings()
+std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+
+global_settings &global_settings_detail::make()
 {
 	static global_settings global{};
+	instance.store(&global, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()
 	return global;
 }

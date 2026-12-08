@@ -28,9 +28,23 @@ void set_delta_override(double v);
 // every frame advances the clocks by this many seconds, whatever the real time; 0 = real time (test mode)
 void set_fixed_step(double v);
 
+// with physics.fixedstep the simulation goes in frames of its own between the frames drawn. while one runs, GetDeltaTime() is its
+// length and GetTime() the time at its end; after it, GetDeltaTime() is the delta of the drawn frame again. the time of the
+// simulation then goes only by these frames, not by the frames drawn
+void set_simulation_frames(bool On);
+void begin_simulation_frame(double Length);
+void end_simulation_frame();
+
 void ResetTimers();
 
+// sets the time of the simulation GetTime() goes on from: the one a loaded simulation snapshot was taken at
+void set_time(double v);
+
 void UpdateTimers(bool pause);
+
+// the real time gone by since UpdateTimers() took the time of the frame, seconds: how long the work of the frame has taken so far.
+// 0 with the fixed step of the test mode, whose frames last as long as said
+double GetSinceUpdate();
 
 class stopwatch {
 

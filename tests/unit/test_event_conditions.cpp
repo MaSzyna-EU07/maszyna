@@ -6,6 +6,7 @@
 #include "world/Event.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <sstream>
 #include <string>
@@ -70,9 +71,27 @@ void check_same(conditions const &Read, conditions const &Expected) {
 	CHECK(Read.memcompare_value2_operator == Expected.memcompare_value2_operator);
 }
 
-comparison_operator const operators[]{comparison_operator::equal, comparison_operator::not_equal, comparison_operator::lt,
-                                      comparison_operator::gt, comparison_operator::lt_eq, comparison_operator::gt_eq};
-comparison_pass const passes[]{comparison_pass::all, comparison_pass::any, comparison_pass::none};
+std::array const operators{comparison_operator::equal, comparison_operator::not_equal, comparison_operator::lt,
+                           comparison_operator::gt, comparison_operator::lt_eq, comparison_operator::gt_eq};
+std::array const passes{comparison_pass::all, comparison_pass::any, comparison_pass::none};
+
+// memcompareex with the pass and the operator, and the compared values the bits of Used say, reads back the same
+void checkMemcompareex(comparison_pass const Pass, comparison_operator const Op, unsigned int const Used) {
+	std::string text{"condition memcompareex " + to_string(Pass)};
+	text += (Used & 1) ? " " + to_string(Op) + " Zajety_tor" : std::string{" *"};
+	text += (Used & 2) ? " " + to_string(Op) + " -3.25" : std::string{" *"};
+	text += (Used & 4) ? " " + to_string(Op) + " 1250" : std::string{" *"};
+	text += " endevent";
+	CAPTURE(text);
+	auto const conditions{read(text)};
+	CHECK(conditions.flags == Used);
+	if (Used == 0) {
+		// nothing compared is no condition, and no condition is written
+		CHECK(write(conditions).empty());
+		return;
+	}
+	check_same(write_and_read(conditions), conditions);
+}
 
 } // namespace
 
@@ -103,20 +122,7 @@ TEST_CASE("event conditions: memcompareex reads back the same for every pass, op
 	for (auto const pass : passes) {
 		for (auto const op : operators) {
 			for (unsigned int used{0}; used < 8; ++used) {
-				std::string text{"condition memcompareex " + to_string(pass)};
-				text += (used & 1) ? " " + to_string(op) + " Zajety_tor" : std::string{" *"};
-				text += (used & 2) ? " " + to_string(op) + " -3.25" : std::string{" *"};
-				text += (used & 4) ? " " + to_string(op) + " 1250" : std::string{" *"};
-				text += " endevent";
-				CAPTURE(text);
-				auto const conditions{read(text)};
-				CHECK(conditions.flags == used);
-				if (used == 0) {
-					// nothing compared is no condition, and no condition is written
-					CHECK(write(conditions).empty());
-					continue;
-				}
-				check_same(write_and_read(conditions), conditions);
+				checkMemcompareex(pass, op, used);
 			}
 		}
 	}

@@ -59,8 +59,12 @@ inline bool active( shape const &Shape ) {
 
 // the wave and the window at a distance from the centre, with their derivatives
 struct parts {
-    double wave, wave1, wave2;
-    double window, window1, window2;
+    double wave;
+    double wave1;
+    double wave2;
+    double window;
+    double window1;
+    double window2;
 };
 
 inline parts parts_at( shape const &Shape, double const Distance ) {
@@ -152,8 +156,8 @@ inline constexpr double area_s42 { 54.2e-4 };
 inline double rail_area( std::string_view const Profile ) {
 
     auto const has = [ Profile ]( std::string_view const Part ) {
-        return std::search( Profile.begin(), Profile.end(), Part.begin(), Part.end(), []( char const Left, char const Right ) {
-            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ) != Profile.end(); };
+        return std::ranges::search( Profile, Part, []( char const Left, char const Right ) {
+            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ).begin() != Profile.end(); };
     if( has( "49" ) ) {
         return area_49e1;
     }
@@ -205,8 +209,7 @@ inline limits limits_of( cwr const &Track, double const Radius, double const Sid
     auto const kind { Track.worked ? grade::weak : std::clamp( Track.grade, grade::good, grade::weak ) };
     auto result { grade_limits[ kind ] };
     auto less { 0.0 };
-    auto const radius { std::abs( Radius ) };
-    if( radius > 0.0 && radius < 300.0 ) {
+    if( auto const radius { std::abs( Radius ) }; radius > 0.0 && radius < 300.0 ) {
         less += 6.0;
     }
     else if( radius > 0.0 && radius < 600.0 ) {
@@ -237,14 +240,15 @@ enum class verdict {
 
 // with Train the track has a train going over it hard enough, Draw is the draw of the pass, 0 to 1
 inline verdict decide( double const Rise, limits const &Limits, bool const Train, double const Draw ) {
+    using enum verdict;
 
     if( Rise >= Limits.high ) {
-        return verdict::by_itself;
+        return by_itself;
     }
     if( Train && Rise >= Limits.low && Draw < chance( Rise, Limits ) ) {
-        return verdict::under_train;
+        return under_train;
     }
-    return verdict::none;
+    return none;
 }
 
 // a train stirs the track up when it goes fast or brakes on it
@@ -350,7 +354,12 @@ inline declared read_buckle( std::string_view const Text ) {
         result.centre = fields[ 2 ];
     }
     if( std::isfinite( fields[ 3 ] ) ) {
-        result.side = ( fields[ 3 ] > 0.f ? 1 : fields[ 3 ] < 0.f ? -1 : 0 );
+        if( fields[ 3 ] > 0.f ) {
+            result.side = 1;
+        }
+        else {
+            result.side = ( fields[ 3 ] < 0.f ? -1 : 0 );
+        }
     }
     return result;
 }
@@ -416,14 +425,25 @@ inline shape resolve( declared const &Values, double const Length, int const Out
     }
     auto const curve { Outward != 0 && Radius > 0.0 && Radius < curve_radius };
     shape result;
-    result.length = Values.length > 0.f ? static_cast<double>( Values.length ) : ( curve ? curve_length : straight_length );
+    if( Values.length > 0.f ) {
+        result.length = static_cast<double>( Values.length );
+    }
+    else {
+        result.length = ( curve ? curve_length : straight_length );
+    }
     auto const first { reach_share * result.length + end_margin };
     auto const last { Length - reach_share * result.length - end_margin };
     if( last < first ) {
         return {};
     }
     result.centre = Values.centre >= 0.f ? std::clamp( static_cast<double>( Values.centre ), first, last ) : first + ( last - first ) * Place;
-    auto const side { Values.side != 0 ? Values.side : Outward != 0 ? Outward : ( Way < 0.5 ? -1 : 1 ) };
+    auto side { Values.side };
+    if( side == 0 ) {
+        side = Outward;
+    }
+    if( side == 0 ) {
+        side = ( Way < 0.5 ? -1 : 1 );
+    }
     result.amplitude = side * 0.001 * Values.amplitude;
     return result;
 }
