@@ -523,3 +523,41 @@ TEST_CASE("t3d writer: a value that isn't finite is refused, naming its part, an
 	// a whole model writes as before
 	CHECK(poleWithLamp().Write(path, {0.0, 0.0, 0.0}));
 }
+
+TEST_CASE("t3d writer: a bent tube is closed at its bends, its pieces meeting in one ring")
+{
+	t3d::Model model;
+	auto &part{model.Mesh("arm")};
+	int constexpr segments{12};
+	double constexpr radius{0.025};
+	// up, round a right angle in three pieces, then out along x
+	std::vector<glm::dvec3> const axis{{0.0, 0.0, 0.0}, {0.0, 0.3, 0.0}, {0.05, 0.42, 0.0}, {0.17, 0.47, 0.0}, {0.5, 0.47, 0.0}};
+	t3d::Builder{part, 1.0}.Tube(axis, radius, segments, 1.0, false);
+	CHECK(model.Triangles() == 2 * segments * (axis.size() - 1));
+	// at each inner point the side of the piece before and of the one after end on the same points: no gap
+	for (std::size_t k = 1; k + 1 < axis.size(); ++k)
+	{
+		std::vector<glm::dvec3> joint; // "near" is a macro of windows.h
+		for (auto const &point : part.points)
+		{
+			if (glm::distance(point, axis[k]) < 2.0 * radius
+			    && std::ranges::none_of(joint, [&point](glm::dvec3 const &Other) { return glm::distance(Other, point) < 1e-9; }))
+				joint.push_back(point);
+		}
+		CHECK(joint.size() == static_cast<std::size_t>(segments));
+	}
+	// straight pieces keep the radius; every triangle faces the way its normals do
+	for (auto const &point : part.points)
+	{
+		if (point.y < 0.25)
+			CHECK(std::hypot(point.x, point.z) == doctest::Approx(radius).epsilon(1e-9));
+	}
+	for (std::size_t i = 0; i < part.points.size(); i += 3)
+	{
+		auto const face{glm::cross(part.points[i + 1] - part.points[i], part.points[i + 2] - part.points[i])};
+		CHECK(glm::dot(face, part.normals[i]) > 0.0);
+	}
+	t3d::Model closed;
+	t3d::Builder{closed.Mesh("arm"), 1.0}.Tube(axis, radius, segments, 1.0, true);
+	CHECK(closed.Triangles() == 2 * segments * (axis.size() - 1) + 2 * segments);
+}

@@ -326,7 +326,7 @@ void checkLines(std::string const &actual, std::string_view const expected) {
 }
 
 constexpr std::array weightScenarios{
-	Scenario{"defaults", "0461", true, [](Input &, Device &) {}},
+	Scenario{"defaults", "0461", true, [](Input &, Device &) { /* the defaults as they are */ }},
 	Scenario{"on a pole with the guide, aimed at the last suspension", "0461", true,
 		[](Input &input, Device &) {
 			standOn(input, 0.18);
@@ -759,7 +759,7 @@ rope 132 from (0.6 0 6.584) to (0.484 0.02 4.35) digest 11fc0028be1413d2
 )"};
 
 constexpr std::array seriesScenarios{
-	Scenario{"pulleys in a row: defaults", "0421", true, [](Input &, Device &) {}},
+	Scenario{"pulleys in a row: defaults", "0421", true, [](Input &, Device &) { /* the defaults as they are */ }},
 	Scenario{"pulleys in a row: on a turned pole, aimed", "0421", true,
 		[](Input &input, Device &) {
 			standOn(input, 0.18);
@@ -1021,7 +1021,7 @@ rope 132 from (0.6 0 6.585) to (0.485 0.02 4.35) digest 43fcc405e122a131
 )"};
 
 constexpr std::array splitScenarios{
-	Scenario{"messenger wire alone: one wire", "0405", true, [](Input &, Device &) {}},
+	Scenario{"messenger wire alone: one wire", "0405", true, [](Input &, Device &) { /* the defaults as they are */ }},
 	Scenario{"messenger wire alone: two wires from the lever 6403", "0405", true, [](Input &input, Device &) { input.messengers = 2; }},
 	Scenario{"messenger wire alone: two wires from the equalizer 4410, aimed", "0405", false,
 		[](Input &input, Device &device) {
@@ -1231,7 +1231,7 @@ rope2 132 from (0.6 0 6.385) to (0.485 0.02 4.05) digest a9ff4a62454cd5f2
 )"};
 
 constexpr std::array fixedScenarios{
-	Scenario{"fixed: defaults", "0453", true, [](Input &, Device &) {}},
+	Scenario{"fixed: defaults", "0453", true, [](Input &, Device &) { /* the defaults as they are */ }},
 	Scenario{"fixed: on a pole, two messenger wires, aimed", "0453", true,
 		[](Input &input, Device &) {
 			standOn(input, 0.18);

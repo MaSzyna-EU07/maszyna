@@ -113,7 +113,7 @@ Section PoleProfile::At(double const Height) const
 
 std::vector<double> PoleProfile::Breaks() const
 {
-	std::vector<double> heights{0.0};
+	std::vector heights{0.0};
 	if (step > 0.0)
 	{
 		heights.push_back(step);

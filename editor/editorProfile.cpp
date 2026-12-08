@@ -250,7 +250,7 @@ class Checker
 	std::vector<issue> run();
 
   private:
-	void add(bool const Error, int const Point, double const Chainage, std::string Text) { result.push_back({Error, Point, Chainage, std::move(Text)}); }
+	void add(bool const Error, int const Point, double const Chainage, std::string Text) { result.emplace_back(Error, Point, Chainage, std::move(Text)); }
 	void spacingAndGrades();
 	void changesOfGrade();
 	void breakOnSwitches(std::size_t const K);
@@ -335,7 +335,7 @@ void Checker::curveOnSwitch(curve const &Curve)
 		return;
 	auto const &zone{*found};
 	auto const point{static_cast<int>(c.point)};
-	auto const on_hump{std::any_of(facts.humps.begin(), facts.humps.end(), [&](context::zone const &Hump) { return points[c.point].chainage >= Hump.from && points[c.point].chainage <= Hump.to; })};
+	auto const on_hump{std::ranges::any_of(facts.humps, [&](context::zone const &Hump) { return points[c.point].chainage >= Hump.from && points[c.point].chainage <= Hump.to; })};
 	if (c.change < 0.0 && points[c.point].radius < switch_crest * 0.99 && false == on_hump)
 		add(true, point, points[c.point].chainage, format(STR_C("Point %zu: the convex vertical curve on switch %s is sharper than %.0f m"), c.point + 1, zone.name.c_str(), switch_crest));
 	else
@@ -367,12 +367,12 @@ void Checker::gradesOverSwitches()
 
 void Checker::fixedPoints()
 {
-	for (auto const &fixed : facts.fixed)
+	for (auto const &[at, height] : facts.fixed)
 	{
-		auto const departure{elevation(design, fixed.first) - fixed.second};
+		auto const departure{elevation(design, at) - height};
 		if (std::abs(departure) > design.norms.fixed_tolerance)
 		{
-			add(true, -1, fixed.first, format(STR_C("At %s the grade line departs %.3f m from a fixed point"), format_chainage(fixed.first).c_str(), departure));
+			add(true, -1, at, format(STR_C("At %s the grade line departs %.3f m from a fixed point"), format_chainage(at).c_str(), departure));
 			break;
 		}
 	}
@@ -1110,7 +1110,7 @@ GroundFit::GroundFit(FitGiven const &Given, line const &Unset, std::size_t const
 
 bool GroundFit::onHump(double const Chainage) const
 {
-	return std::any_of(options.humps.begin(), options.humps.end(), [&](hump const &Hump) { return Chainage >= Hump.from && Chainage <= Hump.to; });
+	return std::ranges::any_of(options.humps, [&](hump const &Hump) { return Chainage >= Hump.from && Chainage <= Hump.to; });
 }
 
 double GroundFit::least(double const Chainage) const
@@ -1120,7 +1120,7 @@ double GroundFit::least(double const Chainage) const
 
 bool GroundFit::onSwitch(double const From, double const To) const
 {
-	return std::any_of(facts.switches.begin(), facts.switches.end(), [&](auto const &Zone) { return Zone.to > From && Zone.from < To; });
+	return std::ranges::any_of(facts.switches, [&](auto const &Zone) { return Zone.to > From && Zone.from < To; });
 }
 
 void GroundFit::limitBends()
@@ -1143,11 +1143,11 @@ void GroundFit::holdHeights()
 	{
 		auto const at{std::clamp((bound.chainage - origin) / step, 0.0, static_cast<double>(nodes - 1))};
 		auto const within{std::min(nodes - 2, static_cast<std::size_t>(at))};
-		bounds.push_back({within, at - static_cast<double>(within), std::min(bound.low, bound.high), std::max(bound.low, bound.high), bound.yielding});
+		bounds.emplace_back(within, at - static_cast<double>(within), std::min(bound.low, bound.high), std::max(bound.low, bound.high), bound.yielding);
 	}
 	// the bounds which contradict each other about one place, as of two crossovers into lines fitted apart in height, hold as far
 	// as both can: the line keeps between them. Held both, it would tear itself apart over them
-	std::sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return A.cell + A.part < B.cell + B.part; });
+	std::sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return static_cast<double>(A.cell) + A.part < static_cast<double>(B.cell) + B.part; });
 	for (std::size_t first = 0; first < bounds.size();)
 	{
 		auto last{first + 1};
@@ -1298,8 +1298,8 @@ double GroundFit::cost(std::vector<double> const &Line, bool const Derivatives)
 	{
 		std::fill(gradient.begin(), gradient.end(), 0.0);
 		std::fill(diagonal.begin(), diagonal.end(), 1e-9);
-		std::fill(firstBelow.begin(), firstBelow.end(), 0.0);
-		std::fill(secondBelow.begin(), secondBelow.end(), 0.0);
+		std::ranges::fill(firstBelow, 0.0);
+		std::ranges::fill(secondBelow, 0.0);
 	}
 	total = 0.0;
 	costOfGround(Line);
@@ -1690,8 +1690,7 @@ void GroundFit::widenCrestsOnSwitches(std::ptrdiff_t &Faults)
 	{
 		auto const turn{grade_after(result, i) - grade_after(result, i - 1)};
 		auto const radius{result.points[i].radius};
-		auto const at{result.points[i].chainage};
-		if (radius <= 0.0 || radius >= switch_crest || turn >= 0.0 || false == onSwitch(at + radius * turn * 0.5, at - radius * turn * 0.5))
+		if (auto const at{result.points[i].chainage}; radius <= 0.0 || radius >= switch_crest || turn >= 0.0 || false == onSwitch(at + radius * turn * 0.5, at - radius * turn * 0.5))
 			continue;
 		auto wider{result};
 		wider.points[i].radius = switch_crest;
@@ -1777,7 +1776,7 @@ void GroundFit::simplify(std::ptrdiff_t Faults)
 	{
 		auto candidates{simpler()};
 		std::sort(candidates.begin(), candidates.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
-		auto const chosen{std::find_if(candidates.begin(), candidates.end(), [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= Faults; })};
+		auto const chosen{std::ranges::find_if(candidates, [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= Faults; })};
 		if (chosen == candidates.end())
 			break;
 		result = std::move(chosen->second);

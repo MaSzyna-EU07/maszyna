@@ -3,11 +3,11 @@
 #include "vehicle.h"
 #include "utilities/utilities.h"
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
+#include <format>
 #include <string>
 
 using test::definition;
@@ -36,26 +36,22 @@ double fcfuh_before(double const Fcfu) {
 
 // the bits of the value, which tell -0.0 from 0.0 too
 std::uint64_t bits(double const Value) {
-	std::uint64_t result;
-	std::memcpy(&result, &Value, sizeof(result));
-	return result;
+	return std::bit_cast<std::uint64_t>(Value);
 }
 
 // the value with all its digits, for the message
 std::string exact(double const Value) {
-	char text[64];
-	std::snprintf(text, sizeof(text), "%.17g", Value);
-	return text;
+	return std::format("{:.17g}", Value);
 }
 
 // a generator of its own (splitmix64), for the same numbers on every platform
 struct numbers {
-	std::uint64_t state{0x2545f4914f6cdd1dull};
+	std::uint64_t state{0x2545f4914f6cdd1dULL};
 	std::uint64_t next() {
-		state += 0x9e3779b97f4a7c15ull;
+		state += 0x9e3779b97f4a7c15ULL;
 		auto value{state};
-		value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
-		value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
+		value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+		value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
 		return value ^ (value >> 31);
 	}
 };
@@ -82,8 +78,7 @@ TEST_CASE("fcfuH: the figure of the traction is the same, assigned or written ou
 	auto compared{0};
 	auto const check{[&compared](std::string const &Text) {
 		auto const fcfu{read_fcfu(Text)};
-		auto const before{fcfuh_before(fcfu)};
-		if (bits(before) != bits(fcfu)) {
+		if (auto const before{fcfuh_before(fcfu)}; bits(before) != bits(fcfu)) {
 			FAIL_CHECK("fcfu=" << Text << " was " << exact(before) << " as fcfuH, now " << exact(fcfu));
 		}
 		++compared;

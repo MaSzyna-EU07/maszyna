@@ -8,6 +8,10 @@
 #include "scripting/luasandbox.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
+#include "world/Track.h"
+
+#include <algorithm>
+#include <unordered_set>
 
 #include <string_view>
 
@@ -40,7 +44,9 @@ lua::lua()
 		{"isolated_isoccupied", scriptapi_isolated_isoccupied},
 		{"isolated_isoccupied_n", scriptapi_isolated_isoccupied_n},
 		{"train_getname", scriptapi_train_getname},
+		{"dynobj_getname", scriptapi_dynobj_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
+		{"dynobj_getnextisolated", scriptapi_dynobj_getnextisolated},
 		{"dynobj_getlength", scriptapi_dynobj_getlength},
 		{"dynobj_getenginetype", scriptapi_dynobj_getenginetype},
 		{"dynobj_getcoupler", scriptapi_dynobj_getcoupler},
@@ -75,6 +81,7 @@ std::string lua::get_error() const
 
 void lua::interpret(const std::string &folder, const std::string &file)
 {
+	m_scripted = true;
 	if (Global.lua_fulllibraries && !full_libraries) {
 		// all of LuaJIT's libraries, as before the sandbox: the scripts may then reach files, programs and ffi
 		luaL_openlibs(state);
@@ -347,6 +354,16 @@ int lua::scriptapi_train_getname(lua_State *L)
 	return 0;
 }
 
+// the name of the vehicle as in the scenery, e.g. "754_028-9'17"; train_getname gives the name of the train of its driver
+int lua::scriptapi_dynobj_getname(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	lua_pushlstring(L, dyn->name().data(), dyn->name().size());
+	return 1;
+}
+
 int lua::scriptapi_dynobj_putvalues(lua_State *L)
 {
 	auto *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
@@ -367,6 +384,57 @@ int lua::scriptapi_spawn_trainset(lua_State *L)
 {
 	simulation::State.queue_trainsets(luaL_checkstring(L, 1));
 	return 0;
+}
+
+namespace
+{
+
+// how many pieces of track the search of dynobj_getnextisolated goes over at most: enough for a long single-track line, and it stops
+// soon in a large station without isolated circuits
+constexpr int maxIsolatedSearch{1000};
+
+// the first isolated circuit past the given track, going along it in the given direction (1 towards its Point2, -1 towards its
+// Point1), which that track isn't in. nullptr at the end of the tracks, on a track passed already (a loop), or past maxIsolatedSearch
+// pieces of track
+TIsolated const *nextIsolated(TTrack const *start, double direction)
+{
+	std::unordered_set<TTrack const *> visited{start};
+	auto const *track{start};
+	for (auto step{0}; step < maxIsolatedSearch; ++step)
+	{
+		track = track->Connected(direction > 0 ? 1 : -1, direction);
+		if (track == nullptr || false == visited.insert(track).second)
+			return nullptr;
+		for (auto const *isolated : track->Isolated)
+		{
+			if (std::ranges::find(start->Isolated, isolated) == start->Isolated.end())
+				return isolated;
+		}
+	}
+	return nullptr;
+}
+
+} // namespace
+
+// the isolated circuit past the end of the vehicle (0 front, 1 rear): dynobj_getnextisolated(vehicle, end) gives the name of the first
+// one past that end which the track of the axle at that end isn't in, nil when there's none within the reach of the search
+int lua::scriptapi_dynobj_getnextisolated(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	auto const end{luaL_checkinteger(L, 2)};
+	luaL_argcheck(L, end == 0 || end == 1, 2, "0 (front) or 1 (rear) expected");
+	if (!dyn)
+		return 0;
+	// the axle at that end, and the way along its track that end of the vehicle faces
+	auto const &axle{end == 0 ? dyn->Axle0 : dyn->Axle1};
+	auto const *track{axle.GetTrack()};
+	if (track == nullptr)
+		return 0;
+	auto const *isolated{nextIsolated(track, end == 0 ? axle.GetDirection() : -axle.GetDirection())};
+	if (isolated == nullptr)
+		return 0;
+	lua_pushlstring(L, isolated->asName.data(), isolated->asName.size());
+	return 1;
 }
 
 namespace

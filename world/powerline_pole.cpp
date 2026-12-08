@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <limits>
 #include <map>
+#include <string_view>
 #include <system_error>
 
 namespace
@@ -59,9 +60,9 @@ powerline::Catalog const &gameCatalogue()
 // the model is there: as the T3D made of it, or as the binary one convertmodels made of that. Asked of the disk itself, not
 // through FileCased(): in a test run its cache keeps a "no", and the lookup of the model just made would get it. The name comes
 // from the code in lowercase, so there's no other case to look for
-bool modelThere(std::string const &File)
+bool modelThere(std::string_view const File)
 {
-	auto const stem{std::string{paths::models} + File.substr(0, File.size() - std::string_view{".t3d"}.size())};
+	auto const stem{std::string{paths::models}.append(File.substr(0, File.size() - std::string_view{".t3d"}.size()))};
 	std::error_code error;
 	return std::filesystem::exists(stem + ".t3d", error) || std::filesystem::exists(stem + ".e3d", error);
 }
@@ -89,7 +90,7 @@ PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 		Error = std::format(R"(the model "{}" can't be written)", model.file);
 		return {};
 	}
-	made.emplace(key, model);
+	made.try_emplace(key, model);
 	return model;
 }
 
@@ -97,8 +98,7 @@ powerpole_node::powerpole_node(scene::node_data const &Nodedata) : powerline_ent
 
 bool powerpole_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
-	std::string error;
-	if (false == powerline::ReadPole(Input, Offset, entry, error))
+	if (std::string error; false == powerline::ReadPole(Input, Offset, entry, error))
 	{
 		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in file "{}" (line {}): {})", m_name, Input.Name(), Input.Line(), error));
 		return false;
@@ -156,8 +156,8 @@ void powerpole_node::makeInstance()
 	{
 		return;
 	}
-	auto const range{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
-	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, made.file)};
+	auto const rangeMax{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
+	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", rangeMax, std::sqrt(m_rangesquaredmin), entry.yaw, made.file)};
 	// asked before the instance is made: the table maps a name to the newest of its items, so afterwards the name always
 	// finds the pole's own (a model read after the pole is told by its own loading, as a duplicate)
 	auto const taken{simulation::Instances.find(m_name) != nullptr};

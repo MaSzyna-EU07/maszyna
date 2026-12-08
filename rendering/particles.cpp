@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "vehicle/smoke.h"
 #include "vehicle/DynObj.h"
+#include "vehicle/snowwake.h"
 #include "world/worldgeometry.h"
 
 
@@ -169,10 +170,59 @@ smoke_source::bind( TAnimModel const *Node ) {
 }
 
 // adds the particles to spawn in an update of Timedelta to m_spawncount
+namespace {
+
+// how much snow the vehicle throws up now (vehicle/snowwake.h), as the vehicle worked it out from the snow on its track: nothing
+// of the weather is read here
+float snow_wake_strength( TDynamicObject const &Vehicle ) {
+
+    return Vehicle.snow_thrown();
+}
+
+// the speed of the vehicle the cloud of snow goes by, m/s
+double snow_wake_speed( TDynamicObject const &Vehicle ) {
+
+    return Vehicle.GetVelocity() / 3.6;
+}
+
+// the velocity a snow wake source gives its particles born now: a share of the way its vehicle went in the update (the air it
+// drags along), none over a jump (the vehicle placed elsewhere)
+glm::vec3 snow_wake_carried( TDynamicObject const &Vehicle, glm::dvec3 const &From, glm::dvec3 const &To, double const Timedelta ) {
+
+    if( Timedelta <= 0.0 ) { return glm::vec3{ 0.f }; }
+    auto const velocity { ( To - From ) / Timedelta };
+    if( glm::length( velocity ) > 100.0 ) { return glm::vec3{ 0.f }; }
+    return glm::vec3{ velocity } * snow_wake::CarriedShare( snow_wake_speed( Vehicle ) );
+}
+
+} // namespace
+
+int
+SnowWakeLevel() {
+
+    if( ( Global.gfx_snow <= 0 ) || ( false == Global.physics_snow ) ) { return snow_wake::LEVEL_NONE; }
+    return std::clamp( Global.gfx_snow_wake, snow_wake::LEVEL_NONE, snow_wake::LEVEL_MAX );
+}
+
 void
 smoke_source::accumulate_spawns( double const Timedelta, bool const Onlydespawn ) {
 
-    auto const spawning { ( true == Global.Smoke ) && ( false == Onlydespawn ) };
+    // a source of the snow taken back from its vehicle throws no more (m_resting)
+    auto const spawning { ( true == Global.Smoke ) && ( false == Onlydespawn ) && ( false == m_resting ) };
+
+    if( m_snowwake ) {
+        // the snow thrown up: by the snow before the vehicle and its speed, while it's on the tracks
+        auto const &vehicle { *m_owner.vehicle };
+        // the particles are the detail of the cloud next to the camera: further away the haze of the snow alone shows it
+        auto const detail { snow_wake::DetailShare( { 0.f, 0, m_detailfull, m_detailnone }, glm::length( location() - glm::dvec3{ Global.pCamera.Pos } ) ) };
+        auto const throws { spawning && vehicle.bEnabled ? snow_wake_strength( vehicle ) * detail : 0.f };
+        auto const speed { snow_wake_speed( vehicle ) };
+        m_spawncount = std::min<float>(
+            static_cast<float>( m_spawncount + m_spawnrate * throws * snow_wake::RateScale( speed ) * Timedelta * Global.SmokeFidelity ),
+            static_cast<float>( m_max_particles ) );
+        if( throws <= 0.f ) { m_spawncount = 0.f; }
+        return;
+    }
 
     if( m_ownertype == owner_type::vehicle ) {
 
@@ -200,9 +250,22 @@ smoke_source::accumulate_spawns( double const Timedelta, bool const Onlydespawn 
     }
 }
 
+float
+smoke_source::lifetime() const {
+
+    // the opacity of a particle starts at most at the most of the emitter, as initialize( Particle ) and update_gpu() give it,
+    // and goes down by the opacity change every second; it's dead at 0 (update( Particle ))
+    auto const change { m_opacitymodifier.value_change() };
+    if( change >= 0.f ) { return 0.f; }
+    return m_emitter.opacity[ value_limit::max ] / Global.SmokeFidelity / -change;
+}
+
 // updates state of owned particles
 void
 smoke_source::update( double const Timedelta, bool const Onlydespawn ) {
+
+    // a source of the snow never lent to a vehicle has nothing to throw and no particles
+    if( m_snowwake && ( m_ownertype != owner_type::vehicle ) ) { return; }
 
     // prepare bounding box for new pass
     // TODO: include bounding box in the bounding_area class
@@ -210,6 +273,12 @@ smoke_source::update( double const Timedelta, bool const Onlydespawn ) {
         glm::dvec3{ std::numeric_limits<double>::max() },
         glm::dvec3{ std::numeric_limits<double>::lowest() } };
 
+    if( m_snowwake ) {
+        auto const here { location() };
+        m_carried = ( m_lastlocationset ? snow_wake_carried( *m_owner.vehicle, m_lastlocation, here, Timedelta ) : glm::vec3{ 0.f } );
+        m_lastlocation = here;
+        m_lastlocationset = true;
+    }
     accumulate_spawns( Timedelta, Onlydespawn );
     
     // update spawned particles
@@ -334,13 +403,35 @@ smoke_source::initialize( smoke_particle &Particle ) {
 
     Particle.position = location();
 
+    if( m_snowwake ) {
+        // born anywhere along the vehicle, beside its wheels, and thrown out across it to either side
+        auto const along { span() };
+        auto const length { glm::length( glm::vec2{ along.x, along.z } ) };
+        if( length > 1e-3f ) {
+            auto const side { LocalRandom( 0.0, 1.0 ) < 0.5 ? -1.f : 1.f };
+            auto const across { glm::vec3{ -along.z, 0.f, along.x } * ( side / length ) };
+            auto const speed { glm::length( glm::vec2{ Particle.velocity.x, Particle.velocity.z } ) };
+            Particle.velocity = glm::vec3{ across.x * speed, Particle.velocity.y, across.z * speed };
+            Particle.position += glm::dvec3{ along * static_cast<float>( LocalRandom( -0.5, 0.5 ) ) + across * static_cast<float>( LocalRandom( 0.7, 1.3 ) ) };
+        }
+    }
+
     if( m_ownertype == owner_type::vehicle ) {
         float velocityscale;
         float opacityscale;
         launch_scales( velocityscale, opacityscale );
         Particle.opacity *= opacityscale;
         Particle.velocity *= velocityscale;
+        Particle.velocity += m_carried;
     }
+}
+
+// the vector of m_span along the world axes now
+glm::vec3
+smoke_source::span() const {
+
+    if( ( m_span <= 0.f ) || ( m_ownertype != owner_type::vehicle ) ) { return glm::vec3{ 0.f }; }
+    return glm::vec3{ m_owner.vehicle->VectorFront() * static_cast<double>( m_span ) };
 }
 
 // shares of the launch velocity and of the opacity of a particle born now, which the owner gives
@@ -350,6 +441,12 @@ smoke_source::launch_scales( float &Velocity, float &Opacity ) const {
     Velocity = 1.f;
     Opacity = 1.f;
     if( m_ownertype != owner_type::vehicle ) { return; }
+    if( m_snowwake ) {
+        // the faster the vehicle, the further the snow flies; as thick as the snow it goes through
+        Velocity = snow_wake::VelocityScale( snow_wake_speed( *m_owner.vehicle ) );
+        Opacity = std::max( snow_wake_strength( *m_owner.vehicle ), 0.f );
+        return;
+    }
 
     m_owner.vehicle->ExhaustScales( Velocity, Opacity );
 }
@@ -417,6 +514,11 @@ void
 smoke_source::update_gpu( double const Timedelta, bool const Onlydespawn ) {
 
     m_particles.clear();
+    if( m_snowwake && ( m_ownertype != owner_type::vehicle ) ) {
+        // never lent to a vehicle: no births (see update())
+        m_gpu.spawns = 0;
+        return;
+    }
 
     accumulate_spawns( Timedelta, Onlydespawn );
     // the cpu fills the free places, then replaces the oldest; a full source can't take more than its size in an update and
@@ -430,6 +532,12 @@ smoke_source::update_gpu( double const Timedelta, bool const Onlydespawn ) {
     m_gpu.previous = ( m_gpu.started ? m_gpu.location : here );
     m_gpu.location = here;
     m_gpu.started = true;
+    m_gpu.carried = ( m_snowwake ? snow_wake_carried( *m_owner.vehicle, m_gpu.previous, m_gpu.location, Timedelta ) : glm::vec3{ 0.f } );
+    // the fine ice of the powder scatters more of the light it gets than smoke does. it takes the colour of the light around as
+    // the haze of the snow in the fog does: blue in the shade and at dusk, not white whatever the light
+    m_gpu.brightness = ( m_snowwake ? 1.4f : 1.f );
+    m_gpu.span = span();
+    m_gpu.across = m_snowwake;
 
     float velocityscale;
     float opacityscale;
@@ -513,6 +621,123 @@ particle_manager::insert( std::string const &Sourcetemplate, TAnimModel const *N
     return true;
 }
 
+void
+particle_manager::insert_snow_wake( TDynamicObject const *Vehicle, glm::dvec3 const Location, float const Length, int const Level ) {
+
+    if( false == m_snowwaketemplate.has_value() ) {
+        // the powder the air under and beside the vehicle whirls up, seen from close by: soft puffs coming out from under the
+        // floor all along the vehicle, thrown a metre or two out to either side, swelling and gone in two or three seconds. the
+        // cloud itself, which rises along the train and hangs behind it, is the haze of the snow in the fog (snow_wake::Haze);
+        // these only give it the motion and the ragged edge one sees next to the track
+        cParser parser {
+            "spawn_rate: 90 "
+            "initializer: { min_inclination: 60 max_inclination: 88 min_velocity: 0.5 max_velocity: 1.6 "
+            "min_size: 0.5 max_size: 0.9 min_opacity: 0.035 max_opacity: 0.08 color: [ 255, 255, 255 ] } "
+            "size_change: { step: 0.5 min: 0.05 max: 2.6 } "
+            "opacity_change: { step: -0.03 min: 0.0 max: 1.0 } "
+            "terminal_velocity: -0.05 "
+            "drag: 0.6 "
+            "spread: 0.25 "
+            "fade_in: 0.3 " };
+        smoke_source source;
+        source.deserialize( parser );
+        source.m_opacitymodifier.bind( &Global.SmokeFidelity );
+        source.m_snowwake = true;
+        m_snowwaketemplate = source;
+    }
+    if( snow_wake::DetailOf( Level ).places == 0 ) { return; }
+    // the sources of the particles come with the first vehicle which throws snow up near the camera (update_snow_stirrers())
+    m_snowstirrers.emplace_back( Vehicle, Location, Length, Level );
+}
+
+// the sources of the particles of the clouds of snow, all at once: the storage of the particles on the gpu takes them in one go.
+// none throws until it's lent to a vehicle. made when a vehicle first throws snow up within their reach, not with the first
+// vehicle on snow anywhere: a train out of sight of the camera costs no particles
+void
+particle_manager::make_snow_wake_sources( int const Level ) {
+
+    auto const detail { snow_wake::DetailOf( Level ) };
+    // room for what the vehicle throws up in the life of a particle and no more: the places of every source are simulated and
+    // looked through every frame, used or not, so all of them together are kept within snow_wake::MOST_PLACES
+    auto const places { snow_wake::PlacesOf( detail, Global.SmokeFidelity ) };
+    m_snowpool = snow_wake::SourcePool( detail.sources );
+    m_snowsources.clear();
+    for( std::size_t index = 0; index < detail.sources; ++index ) {
+        m_sources.emplace_back( *m_snowwaketemplate );
+        auto &source { m_sources.back() };
+        source.initialize();
+        source.m_max_particles = places;
+        source.m_spawnrate = detail.rate;
+        source.m_detailfull = detail.fullUpTo;
+        source.m_detailnone = detail.noneFrom;
+        source.m_resting = true;
+        m_snowsources.emplace_back( m_sources.size() - 1 );
+    }
+    m_snowrules.reach = detail.noneFrom;
+    // the particles taken back with a source are gone before it's lent again: a frame more for the last births
+    m_snowrules.drain = m_snowwaketemplate->lifetime() + 0.5;
+}
+
+// a source lent to a vehicle starts throwing up its snow where the vehicle is; one taken back stops, its particles live on
+void
+particle_manager::apply_snow_wake_changes( std::vector<snow_wake::SourcePool::Change> const &Changes ) {
+
+    for( auto const &change : Changes ) {
+        auto &source { m_sources[ m_snowsources[ change.source ] ] };
+        if( change.vehicle == snow_wake::SourcePool::UNLENT ) {
+            source.m_resting = true;
+            continue;
+        }
+        auto const &stirrer { m_snowstirrers[ change.vehicle ] };
+        source.m_span = std::max( stirrer.length, 0.f );
+        source.m_offset = stirrer.location;
+        source.bind( stirrer.vehicle );
+        source.m_resting = false;
+        source.m_spawncount = 0.f;
+        // the way from where it was to the vehicle isn't one the snow went
+        source.m_lastlocationset = false;
+        source.m_gpu.started = false;
+    }
+}
+
+// the vehicles which threw up snow stir the haze over their tracks while they're near enough, and the sources of their particles
+// go to the nearest within their reach. before the loop over the sources, so one lent starts in this update
+void
+particle_manager::update_snow_stirrers( double const Timedelta ) {
+
+    auto const camera { glm::dvec3{ Global.pCamera.Pos } };
+    // the haze is stirred as far as it can be seen, and as far beyond as the camera gets while a cloud hangs: a camera put
+    // elsewhere counts as a fast one, which gives all of the reach
+    auto const cameraspeed { m_snowcameraset && ( Timedelta > 0.0 ) ? glm::length( camera - m_snowcamera ) / Timedelta : 0.0 };
+    m_snowcamera = camera;
+    m_snowcameraset = true;
+    auto const stirreach { snow_wake::StirReach( m_snowsight, cameraspeed ) };
+    auto throwing { false };
+    m_snowcandidates.clear();
+    for( std::size_t index = 0; index < m_snowstirrers.size(); ++index ) {
+        auto const &stirrer { m_snowstirrers[ index ] };
+        auto const viewerdistance { glm::length( stirrer.vehicle->GetPosition() - camera ) - 0.5 * stirrer.length };
+        if( viewerdistance < stirreach ) {
+            stirrer.vehicle->stir_snow_haze( m_snowhaze, Timedelta );
+        }
+        // a vehicle standing, or on a track with nothing to lift, throws nothing: it holds no source a passing train needs
+        auto const throws { stirrer.vehicle->bEnabled && ( snow_wake_strength( *stirrer.vehicle ) > 0.f ) };
+        throwing = throwing || ( throws && ( viewerdistance < snow_wake::DetailOf( stirrer.level ).noneFrom ) );
+        m_snowcandidates.emplace_back( index, viewerdistance, throws );
+    }
+    if( throwing && m_snowsources.empty() ) {
+        make_snow_wake_sources( m_snowstirrers.front().level );
+    }
+    apply_snow_wake_changes( m_snowpool.Lend( m_snowcandidates, m_time, m_snowrules ) );
+}
+
+void
+particle_manager::snow_wake_moved() {
+
+    m_snowhaze.Clear();
+    apply_snow_wake_changes( m_snowpool.TakeBackAll( m_time, m_snowrules.drain ) );
+}
+
 // updates state of all owned emitters
 void
 particle_manager::update() {
@@ -523,8 +748,11 @@ particle_manager::update() {
 
     ++m_updates;
     m_timedelta = timedelta;
+    m_time += timedelta;
 
     auto const distancethreshold { 2 * Global.BaseDrawRange * Global.fDistanceFactor }; // to reduce workload distant enough sources won't spawn new particles
+
+    update_snow_stirrers( timedelta );
 
     for( auto &source : m_sources ) {
 
@@ -537,6 +765,9 @@ particle_manager::update() {
             source.update( timedelta, viewerdistance > distancethreshold );
         }
     }
+    // the haze of the snow the vehicles stirred above: its time goes on, it drifts with the wind at the ground and settles
+    auto const wind { simulation::Environment.wind() };
+    m_snowhaze.Update( timedelta, snow_wake::GroundWind{ wind.x, wind.z } );
 }
 
 void

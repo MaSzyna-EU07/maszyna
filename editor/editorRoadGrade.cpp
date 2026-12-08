@@ -22,8 +22,7 @@ allowed allow(double const Grade, double const Rise, double const Length)
 {
 	if (false == (Length > 0.0) || false == std::isfinite(Rise))
 		return {Grade, false};
-	auto const needed{std::abs(Rise) / Length};
-	if (needed > Grade)
+	if (auto const needed{std::abs(Rise) / Length}; needed > Grade)
 		return {needed, true};
 	return {Grade, false};
 }
