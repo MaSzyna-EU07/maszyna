@@ -654,8 +654,9 @@ What it means:
   (`terrain_streamer::chunk( key, true )`), the ground no longer depends on what was drawn; the PR says so. On line 107 a tile holds
   about 15 thousand triangles, about 180 KB of `GRND` before zstd. The deer (`world/deer.cpp`) and the editor's ground
   (`editor_mode::ground_at`) read the same chunk; the grass reads the heightmap chunks as today.
-- **Height layer.** A pyramid of grids on the quadtree of the body: a tile of level 13 (1024 m on the plane body) holds 257 × 257
-  heights at 4 m, sharing its edges with its neighbours; each level up halves the resolution, up to level 7 (65 km of 256 m). The
+- **Height layer.** A pyramid of grids on the quadtree of the body: a tile of level 13 (1024 m on the plane body) holds the heights
+  at the spacing of its source (D6, settled 08.12.2026): the grid of the heightmap packs where they are the source (2 m, 513 × 513),
+  4 m (257 × 257) where the heights are taken from the triangles of the older sceneries; the edges shared with the neighbours; each level up halves the resolution, up to level 7 (65 km of 256 m). The
   heights are the `HGHT` encoding of `.tch` (an int32 base and uint16 steps of 5 mm, float32 where a tile spans more than 327 m),
   under zstd; from the packs of the heightmap terrain they take 108–116 KB per km² at 2 m, so about 30 KB per km² at 4 m, 10 MB for
   line 107 and a third more for the levels above. A node no triangle covers is a hole (a mask as `HOLE`), not filled. The colour is
@@ -1184,7 +1185,7 @@ Open decisions for the maintainers (each with its options and consequences in th
 | D3 | Caches and the SVN, for `.eu07` and EU07M alike | **settled 07.12.2026: (a)**, the SVN keeps the sources and the release tool builds the caches into the packages only; (b), caches in the SVN too, is dropped | section 10 |
 | D4 | The order-dependent rules of loading under region streaming | (a) the compiler settles them in the order of the file and the cache keeps the outcome (proposed); (b) regions load in the order of the file only, which ties streaming to it | section 13 |
 | D5 | Which triangles make the height layer | (a) those of the terrain files (`_ter.scm`, `.txtf`) and the heightmap, proposed: the 60 sceneries of plain shapes get no far terrain until their authors mark it; (b) also plain shapes of unlimited range outside templates, which brings in buildings drawn as shapes (`linia61/lk61_domki_gml.scm`, 108 thousand triangles) as hills; (c) a mark in the source for the shapes that are ground, optional, new | section 8, "The terrain import" |
-| D6 | The finest grid of the height layer | (a) 4 m, proposed: drawn only beyond the surface, from 1 km (`calkowo_v2`) or the draw range of 2.5 km, where a pixel spans 1–2.4 m; 2.5 % of the points more than 10 cm off, 0.1 % more than 0.5 m; (b) 2 m as in `.tch`, four times the size | the same |
+| D6 | The finest grid of the height layer | **settled 08.12.2026**: the spacing of the heightmap where the heights come from one (2 m of `.tch`), and 4 m by default for the older sceneries, whose heights come from their triangles (drawn only beyond the surface, from 1 km on `calkowo_v2` or the draw range of 2.5 km, where a pixel spans 1–2.4 m; 2.5 % of the points more than 10 cm off, 0.1 % more than 0.5 m) | the same |
 | D7 | The colour of the far terrain | (a) the material on top per node, coloured with its smallest mip, proposed; (b) colour baked by the compiler, which then needs the textures | the same |
 
 Still to settle:
