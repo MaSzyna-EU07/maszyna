@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
+#include "physics/weatherphysics.h"
 #include "physics/derailment.h"
 #include "physics/collision.h"
 #include "physics/bufferstop.h"
@@ -983,6 +984,11 @@ class Vehicle
 
 	TTrackShape RunningShape; /*geometria toru po ktorym jedzie pojazd*/
 	TTrackParam RunningTrack; /*parametry toru po ktorym jedzie pojazd*/
+	// the weather the vehicle runs in (physics/weatherphysics.h), given by the scenery around it every step
+	// (TDynamicObject::weather_on_vehicle()), and the water and the ice it left on the brakes
+	TWeatherParam const &RunningWeather() const { return runningWeather; }
+	void SetRunningWeather(TWeatherParam const &Weather) { runningWeather = Weather; }
+	weather_physics::brake_state const &BrakeWeather() const { return brakeWeather; }
 	double const &OffsetTrackH() const { return offsetTrackH; }
 	void SetOffsetTrackH(double const Value) { offsetTrackH = Value; }
 	double const &OffsetTrackV() const { return offsetTrackV; } /*przesuniecie poz. i pion. w/m osi toru*/
@@ -1115,6 +1121,9 @@ class Vehicle
 	} sleep_brakes;
 
 	/*ABu: stale dla wyznaczania sil (i nie tylko) po optymalizacji*/
+	// the coefficient of V^2 of the drag in calm air, which the definition of the vehicle gives: set outright for a test of the
+	// drag in the weather
+	void SetDragConstForTest(double const Value) { dragConst = Value; }
 	double TotalMassxg = 0.0; /*totalMass*g*/
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
@@ -1520,6 +1529,14 @@ class Vehicle
 	void apply_dieselelectric_dynamic_brake(double dt); // the force in place of the drive's one, over the step dt
 	double dieselelectric_motor_current(double Moment) const; // the current of the motors giving the moment
 	double FrictionForce() const;
+	// the force the snow lying on the track holds the vehicle back with [N]: the snow over the heads of the rails pushed aside, the
+	// snow between them cut by the flanges
+	double SnowForce() const;
+	// the force the wind and the density of the air add to the drag of the calm air at 15 degrees FrictionForce() has [N], towards
+	// the front of the vehicle (RunningWeather(), physics.weather.wind and physics.weather.airdensity); 0 in calm air at 15 degrees
+	double WeatherDragForce() const;
+	// a step of the water and the ice on the brakes, and the friction of the brakes they leave (physics.weather.brakes)
+	void UpdateBrakeWeather(double dt);
 	double BrakeForceR(double ratio, double velocity) const;
 	double BrakeForceP(double press, double velocity) const;
 	double BrakeForce(const TTrackParam &Track);
@@ -1928,6 +1945,9 @@ class Vehicle
 	int PulseForceCount = 0;
 	std::string LoadQuantity; // jednostki miary
 	double FrictConst1 = 0.0;
+	double dragConst = 0.0; // the coefficient of V^2 of the drag in calm air (Cx times the area, a part of FrictConst1)
+	TWeatherParam runningWeather; // the weather the vehicle runs in (physics/weatherphysics.h)
+	weather_physics::brake_state brakeWeather; // the water and the ice on its brakes
 	double FrictConst2s = 0.0;
 	double FrictConst2d = 0.0;
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać

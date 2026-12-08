@@ -126,7 +126,7 @@ float basic_node::radius_() const {
 
 // the checksum of the slices of the packs of the heightmap terrain (scene/heightmapterrain.cpp): the CRC-32 of zlib, as the game's
 std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {
-	return world_cache::crc32(reinterpret_cast<std::byte const *>(Data), Size);
+	return world_cache::crc32({reinterpret_cast<std::byte const *>(Data), Size});
 }
 
 } // namespace scene

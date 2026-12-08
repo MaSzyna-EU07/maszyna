@@ -22,22 +22,22 @@ bool to_number( std::string const &Text, double &Value ) {
     return false == stream.fail() && stream.eof();
 }
 
-std::string trim( std::string const &Text ) {
+std::string trim( std::string_view Text ) {
     auto const first { Text.find_first_not_of( " \t\r\n" ) };
     if( first == std::string::npos ) { return {}; }
     auto const last { Text.find_last_not_of( " \t\r\n" ) };
-    return Text.substr( first, last - first + 1 );
+    return std::string( Text.substr( first, last - first + 1 ) );
 }
 
 // ścieżka modelu w postaci do porównań: małe litery, ukośniki w jedną stronę
 std::string normalize_path( std::string Path ) {
-    std::transform( Path.begin(), Path.end(), Path.begin(), []( unsigned char const Character ) { return static_cast<char>( Character == '\\' ? '/' : std::tolower( Character ) ); } );
+    std::ranges::transform( Path, Path.begin(), []( unsigned char const Character ) { return static_cast<char>( Character == '\\' ? '/' : std::tolower( Character ) ); } );
     return Path;
 }
 
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "endsuspension" };
+    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "endsuspension" };
     return keywords.contains( Token );
 }
 
@@ -195,8 +195,7 @@ void readGantryPoint( EntryReader &entry, std::span<double, 3> const point, std:
 
 // słowo kluczowe bramki; false, gdy dalszej treści wpisu nie da się czytać
 bool readGantryKey( EntryReader &entry, gantry &line, int &masts ) {
-    auto const &key { entry.key };
-    if( key == "beam" ) { line.beam = entry.one(); }
+    if( auto const &key { entry.key }; key == "beam" ) { line.beam = entry.one(); }
     else if( key == "level" ) { line.high = ( entry.one() == "high" ); }
     else if( key == "side" ) { line.side = ( entry.one() == "-1" ? -1 : 1 ); }
     else if( key == "skin" ) { line.skin = entry.one(); }
@@ -377,7 +376,7 @@ void readSuspensionKey( EntryReader &entry, Values const &list, suspension &line
         else { entry.bad( "\"shared_pole\" takes no values" ); }
     }
     else if( key == "spread" ) {
-        if( readPoint( list, line.spread ) ) { line.has_spread = true; }
+        if( readPoint( list, line.spread.data() ) ) { line.has_spread = true; }
         else { entry.bad( "\"spread\" needs three numbers: the point on the console in the plane of the cantilever" ); }
     }
     else if( key == "pole" ) { readPole( entry, list, line ); }
@@ -393,7 +392,7 @@ void checkPoints( EntryReader &entry, suspension const &line ) {
     if( line.has_spread && false == line.has_pole ) { entry.bad( R"("spread" needs a "pole")" ); }
 }
 
-void checkSuspension( EntryReader &entry, suspension &line, std::set<std::string> &names ) {
+void checkSuspension( EntryReader &entry, suspension &line, std::set<std::string, std::less<>> &names ) {
     if( line.has_at || line.has_attach || line.has_rope || line.has_pole ) { checkPoints( entry, line ); }
     else {
         if( line.support.empty() ) { entry.bad( "missing \"support\"" ); }
@@ -405,7 +404,7 @@ void checkSuspension( EntryReader &entry, suspension &line, std::set<std::string
 }
 
 // treść wpisu do endsuspension
-void readSuspension( TokenReader &reader, suspension &line, bool const good, std::set<std::string> &names, suspension_file &output ) {
+void readSuspension( TokenReader &reader, suspension &line, bool const good, std::set<std::string, std::less<>> &names, suspension_file &output ) {
     EntryReader entry { reader, line.name, "endsuspension", good };
     while( entry.nextKey() ) {
         if( false == is_keyword( entry.key ) ) {
@@ -421,13 +420,13 @@ void readSuspension( TokenReader &reader, suspension &line, bool const good, std
 }
 
 // wpis "node <max> <min> <nazwa> <rodzaj> ...", od słowa za "node"
-void readNode( TokenReader &reader, std::set<std::string> &names, suspension_file &output ) {
+void readNode( TokenReader &reader, std::set<std::string, std::less<>> &names, suspension_file &output ) {
     auto const &tokens { reader.tokens };
     auto &index { reader.index };
     suspension entry;
     auto const good { to_number( tokens[ index ], entry.range_max ) && to_number( tokens[ index + 1 ], entry.range_min ) };
     entry.name = tokens[ index + 2 ];
-    auto const type { tokens[ index + 3 ] };
+    auto const &type { tokens[ index + 3 ] };
     index += 4;
     if( false == good ) { reader.report( entry.name, "visibility range isn't a number" ); }
     if( type == "chain" ) { readChain( reader, entry, good, output ); }
@@ -454,7 +453,7 @@ std::string missingSuspension( chain const &line, std::vector<suspension> const 
 void parse_suspensions( std::vector<std::string> const &Tokens, std::string const &Source, suspension_file &Output, std::vector<std::string> &Errors ) {
 
     TokenReader reader { Tokens, Source, Errors };
-    std::set<std::string> names;
+    std::set<std::string, std::less<>> names;
     auto complete { true };
 
     while( complete && reader.more() ) {
@@ -497,25 +496,25 @@ std::string write_suspension( suspension const &Entry ) {
     auto const join = []( std::vector<std::string> const &Names ) { std::string list; for( auto const &name : Names ) { list += " " + name; } return list; };
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " suspension" };
     if( false == Entry.support.empty() ) { text += " support " + Entry.support; }
-    if( Entry.card != 0 ) { text += " scheme " + std::to_string( Entry.card ) + " " + std::to_string( Entry.execution ); }
+    if( Entry.card != 0 ) { text += std::format( " scheme {} {}", Entry.card, Entry.execution ); }
     if( false == Entry.messenger.empty() ) { text += " messenger" + join( Entry.messenger ); }
     if( false == Entry.contact.empty() ) { text += " contact" + join( Entry.contact ); }
     if( false == Entry.insulators.empty() ) { text += " insulators " + Entry.insulators; }
-    for( auto const &replacement : Entry.overrides ) { text += " override " + replacement.first + " " + replacement.second; }
+    for( auto const &[ overrideRole, overridePart ] : Entry.overrides ) { text += " override " + overrideRole + " " + overridePart; }
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     if( Entry.has_at ) { text += " at " + point( Entry.at ); }
     if( Entry.has_rope ) { text += " rope " + point( Entry.rope ); }
     if( Entry.has_attach ) { text += " attach " + point( Entry.attach ); }
     if( Entry.has_pole ) { text += " pole " + Entry.pole_type + " " + point( Entry.pole ); }
     if( false == Entry.umbrella.empty() ) { text += " umbrella " + Entry.umbrella; }
-    if( Entry.has_spread ) { text += " spread " + point( Entry.spread ); }
+    if( Entry.has_spread ) { text += " spread " + point( Entry.spread.data() ); }
     if( Entry.shared_pole ) { text += " shared_pole"; }
     return text + " endsuspension";
 }
 
 std::string const &messenger_holder( chain const &Chain, std::string const &Listed ) {
-    for( auto const &pair : Chain.messenger_from ) {
-        if( pair.first == Listed && false == pair.second.empty() ) { return pair.second; }
+    for( auto const &[ wireName, holderName ] : Chain.messenger_from ) {
+        if( wireName == Listed && false == holderName.empty() ) { return holderName; }
     }
     return Listed;
 }
@@ -530,7 +529,7 @@ std::string write_chain( chain const &Entry ) {
     };
     std::string text { "node " + number( Entry.range_max ) + " " + number( Entry.range_min ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " chain" };
     text += " power " + Entry.power + " voltage " + number( Entry.voltage ) + " current " + number( Entry.current ) + " resistivity " + number( Entry.resistivity );
-    text += " material " + Entry.material + " thickness " + number( Entry.thickness ) + " state " + std::to_string( Entry.state );
+    text += std::format( " material {} thickness {} state {}", Entry.material, number( Entry.thickness ), Entry.state );
     if( false == Entry.type.empty() ) { text += " type " + Entry.type; }
     text += " hangers " + number( Entry.hangers[ 0 ] ) + " " + number( Entry.hangers[ 1 ] ) + " " + number( Entry.hangers[ 2 ] ) + " " + number( Entry.hangers[ 3 ] );
     if( false == Entry.parallel.empty() ) { text += " parallel " + Entry.parallel; }
@@ -542,7 +541,7 @@ std::string write_chain( chain const &Entry ) {
         text += " middle " + Entry.middle + ( Entry.middle_device != "0406" ? " middle_device " + Entry.middle_device : std::string() );
         if( Entry.middle_heights[ 0 ] > 0.0 || Entry.middle_heights[ 1 ] > 0.0 ) { text += " middle_height " + number( Entry.middle_heights[ 0 ] ) + " " + number( Entry.middle_heights[ 1 ] ); }
     }
-    for( auto const &pair : Entry.messenger_from ) { text += " messenger_from " + pair.first + " " + pair.second; }
+    for( auto const &[ wireName, holderName ] : Entry.messenger_from ) { text += " messenger_from " + wireName + " " + holderName; }
     text += " suspensions";
     for( auto const &name : Entry.suspensions ) { text += " " + name; }
     return text + " endchain";
@@ -559,7 +558,7 @@ std::string write_gantry( gantry const &Entry ) {
         return stream.str();
     };
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " gantry" };
-    text += " beam " + Entry.beam + " level " + ( Entry.high ? "high" : "low" ) + " side " + std::to_string( Entry.side );
+    text += std::format( " beam {} level {} side {}", Entry.beam, Entry.high ? "high" : "low", Entry.side );
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     for( int mast = 0; mast < 2; ++mast ) {
         // pojedynczy element dźwigara: zamiast drugiego słupa koniec wspornika
@@ -586,11 +585,11 @@ std::string write_anchor( anchor const &Entry ) {
     if( false == Entry.network.empty() ) { text += " network " + Entry.network; }
     text += " pole " + Entry.pole_type + " " + point( Entry.pole );
     if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
-    text += " toward " + point( Entry.toward ) + " distance " + number( Entry.distance, 1 );
+    text += " toward " + point( Entry.toward.data() ) + " distance " + number( Entry.distance, 1 );
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }
     if( Entry.elongation != 0.0 ) { text += " elongation " + number( Entry.elongation, 3 ); }
-    if( Entry.missing != 0 ) { text += " missing " + std::to_string( Entry.missing ); }
+    if( Entry.missing != 0 ) { text += std::format( " missing {}", Entry.missing ); }
     if( Entry.ground != -0.50 ) { text += " ground " + number( Entry.ground, 2 ); }
     if( Entry.height > 0.0 ) { text += " height " + number( Entry.height, 3 ); }
     if( Entry.rope_height > 0.0 ) { text += " rope_height " + number( Entry.rope_height, 3 ); }
@@ -611,7 +610,7 @@ namespace {
 struct RegistryReader {
     std::string const &filename;
     std::vector<std::string> &errors;
-    std::map<std::string, support_data> &supports;
+    std::map<std::string, support_data, std::less<>> &supports;
     std::string model;
     support_data data;
     bool inside { false };
@@ -637,7 +636,7 @@ struct RegistryReader {
         inside = false;
     }
     // <klucz>: <wartość>
-    void set( std::string const &line ) {
+    void set( std::string_view line ) {
         auto const colon { line.find( ':' ) };
         if( colon == std::string::npos ) { report( "expected: <key>: <value>" ); return; }
         auto const key { trim( line.substr( 0, colon ) ) };

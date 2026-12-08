@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <array>
+
 namespace
 {
 
@@ -57,11 +59,11 @@ void opengl46_terrain_materials::gpu_texture(texture_source &Texture, texture_ki
 void opengl46_terrain_materials::gpu_white(texture_source &Texture)
 {
 	auto const &white{static_cast<opengl_texture &>(Texture)};
-	std::uint8_t const texel[4]{255, 255, 255, 255};
+	std::array<std::uint8_t, 4> const texel{255, 255, 255, 255};
 	bind_for_upload(white);
 	::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, texel);
+	::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, texel.data());
 }
 
 void opengl46_terrain_materials::gpu_storage(texture_array const &Array, int const Layers, bool const Fresh)
@@ -89,7 +91,7 @@ void opengl46_terrain_materials::gpu_storage(texture_array const &Array, int con
 
 void opengl46_terrain_materials::gpu_blank(slot const &Slot)
 {
-	std::uint8_t const blank[4]{0, 0, 0, 0};
+	std::array<std::uint8_t, 4> const blank{0, 0, 0, 0};
 	for (auto const handle : Slot.weights)
 	{
 		bind_for_upload(m_gltextures.texture(handle));
@@ -97,7 +99,7 @@ void opengl46_terrain_materials::gpu_blank(slot const &Slot)
 		::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		::glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-		::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, blank);
+		::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, blank.data());
 		::glGenerateMipmap(GL_TEXTURE_2D);
 	}
 	{

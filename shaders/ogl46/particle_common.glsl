@@ -25,6 +25,7 @@ struct smoke_source_s
 	vec4 settling; // x: velocity the particles settle at, m/s upwards, y: drag, per second, z: 1 when they settle (in place of motion), w: seconds they take to show up (fade_in:)
 	vec4 color; // rgb: colour of the smoke, lit by the lights of the pass
 	vec4 oldcolor; // rgb: colour lit as the cpu does it, without the lights (gfx.smoke.lighting off)
+	vec4 span; // xyz: the births are spread along this vector, half of it to either side of the emitter, w: 1 when they're launched across it, to either side
 	// xyz: the local axes of the body at the emitter (x to the west, y up, z to the north) in the world, which the velocities of the
 	// particles and the wind are in; the axes of the world on the plane
 	vec4 axis_x;
@@ -79,7 +80,7 @@ bool particle_visible(vec4 planes[5], vec3 centre, float radius)
 }
 
 // adds a particle to the draw; Capacity: the places of the storage of the draws
-void particle_emit(vec3 place, float size, vec3 shape, vec3 color, float opacity, uint capacity)
+void particle_emit(vec3 place, float size, vec4 shape, vec3 color, float opacity, uint capacity)
 {
 	uint index = atomicAdd(particle_draw_instances, 1U);
 	if (index >= capacity)
@@ -88,8 +89,13 @@ void particle_emit(vec3 place, float size, vec3 shape, vec3 color, float opacity
 		return;
 	}
 	particle_draws[index].place = vec4(place, size);
-	particle_draws[index].shape = vec4(shape, 0.0);
+	particle_draws[index].shape = shape;
 	particle_draws[index].color = vec4(color, opacity);
+}
+
+void particle_emit(vec3 place, float size, vec3 shape, vec3 color, float opacity, uint capacity)
+{
+	particle_emit(place, size, vec4(shape, 0.0), color, opacity, capacity);
 }
 
 #endif

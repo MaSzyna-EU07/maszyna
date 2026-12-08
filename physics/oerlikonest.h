@@ -170,7 +170,7 @@ class TNESt3 : public TBrake {
 	std::shared_ptr<TPrzekED> PrzekED;
 	std::shared_ptr<TPrzekCiagly> PrzekCiagly;
 	std::shared_ptr<TPrzek_PZZ> PrzekPZZ;
-	double Nozzles[ dMAX ]; // dysze
+	std::array<double, dMAX> Nozzles; // dysze
     double BVM = 0.0; // przelozenie PG-CH
     //        ValveFlag: byte;           //polozenie roznych zaworkow
     bool Zamykajacy = true; // pamiec zaworka zamykajacego

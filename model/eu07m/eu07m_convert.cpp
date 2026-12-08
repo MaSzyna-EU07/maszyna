@@ -559,8 +559,7 @@ int command_read(int const Argc, char *Argv[], bool const Dump) {
 	model loaded;
 	read_options options{true, true};
 	options.blocks = store_source(family_store(Argv[3]));
-	auto const result{read(std::as_bytes(std::span{file.data.get(), file.size}), loaded, options)};
-	if (false == result.ok) {
+	if (auto const result{read(std::as_bytes(std::span{file.data.get(), file.size}), loaded, options)}; false == result.ok) {
 		std::cerr << std::format("{}: {}\n", Argv[3], result.error);
 		return 1;
 	}

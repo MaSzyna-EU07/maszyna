@@ -1801,7 +1801,7 @@ struct PoleSetup {
 	double distance{3.2};
 	double railHead{-5.6};
 	catenary::cantilever_point messenger{0.0, 1.4};
-	std::map<std::string, std::string> overrides{};
+	std::map<std::string, std::string, std::less<>> overrides{};
 	catenary::cantilever_umbrella umbrella{};
 };
 

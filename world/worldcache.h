@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -163,7 +164,7 @@ std::string pack_tile(tile_block const &Tile, std::uint8_t LodCount, packed_tile
 std::string write(std::ostream &Output, file_contents const &Contents, std::vector<packed_tile> Tiles);
 
 // the CRC-32 (IEEE 802.3, as zlib computes it) of the bytes
-std::uint32_t crc32(std::byte const *Data, std::size_t Size);
+std::uint32_t crc32(std::span<std::byte const> Data);
 
 // reads the header, the name table and the directory, and checks how the file is laid out; the blocks are read one by one later
 class reader {

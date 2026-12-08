@@ -16,11 +16,14 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/common/walksync.h"
+#include "rendering/common/shadersource.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 
 namespace
@@ -256,6 +259,7 @@ void vulkan14_renderer::resume_rendering()
 	auto const blending{draw.blending};
 	auto const cullface{draw.cullface};
 	auto const glare{draw.glare};
+	auto const additive{draw.additive};
 	auto const depthmask_off{draw.depthmask_off};
 	auto const decal{draw.decal};
 	auto const biasHeld{draw.biasHeld};
@@ -265,6 +269,7 @@ void vulkan14_renderer::resume_rendering()
 	draw.blending = blending;
 	draw.cullface = cullface;
 	draw.glare = glare;
+	draw.additive = additive;
 	draw.depthmask_off = depthmask_off;
 	draw.decal = decal;
 	draw.biasHeld = biasHeld;
@@ -300,6 +305,18 @@ struct variant_kind
 variant_kind const multidraw_kind{"#define MODEL_DRAWS\n", " (multi draws)", false, &vk14::scene_program::multidraw, &vk14::scene_program::multidraw_tried, &vk14::scene_program::multidraw_pending};
 variant_kind const compact_kind{"#define COMPACT_VERTEX\n", " (compact)", true, &vk14::scene_program::compact, &vk14::scene_program::compact_tried, &vk14::scene_program::compact_pending};
 
+// the locations vk14::vertex_kind::scene_compact gives (layout_of()): the position, the texture coordinates, the user data, the
+// tangent frame as a quaternion
+constexpr std::array<std::uint32_t, 4> compact_locations{0, 2, 4, 5};
+
+// whether the vertex shader reads only what the compact layout gives. the COMPACT_VERTEX variant of a vertex.vert older than the
+// layout (a game folder whose shaders/vk14 predates it) compiles all the same and reads the normal and the tangent of basic_vertex,
+// which aren't there: the geometry would be drawn black
+bool reads_compact_layout(vk14::shader_code const &Vertex)
+{
+	return std::ranges::all_of(gfx::SpirvInputLocations(Vertex.spirv), [](std::uint32_t const Location) { return std::ranges::find(compact_locations, Location) != compact_locations.end(); });
+}
+
 std::shared_ptr<vk14::scene_program> make_variant(vk14::shader_library &Shaders, std::string const &Defines, std::string const &Vertex, std::string const &Fragment, std::string const &Name,
                                                   vk14::vertex_kind const Vertices, variant_kind const &Kind)
 {
@@ -308,6 +325,11 @@ std::shared_ptr<vk14::scene_program> make_variant(vk14::shader_library &Shaders,
 		auto variant{std::make_shared<vk14::scene_program>()};
 		variant->defines = Defines + Kind.define;
 		variant->vertex = Shaders.get(Vertex, variant->defines);
+		if (Kind.compact && (false == reads_compact_layout(*variant->vertex)))
+		{
+			vk14::compact_layout_failed(Name, "reads the normal or the tangent of basic_vertex, which the compact layout doesn't give (shaders/vk14 older than the layout)");
+			return nullptr;
+		}
 		variant->fragment = Shaders.get(Fragment, variant->defines);
 		variant->vertex_name = Vertex;
 		variant->fragment_name = Fragment;
@@ -328,7 +350,7 @@ std::shared_ptr<vk14::scene_program> make_variant(vk14::shader_library &Shaders,
 		if (Kind.compact)
 		{
 			// without the variant the chunks of the compact layout would be left out for good: their banks go back to basic_vertex
-			vk14::compact_layout_failed(Name);
+			vk14::compact_layout_failed(Name, "didn't compile");
 		}
 	}
 	return nullptr;
