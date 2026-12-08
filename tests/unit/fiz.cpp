@@ -38,6 +38,7 @@ std::array const sections{
     section{"Load", ':'},
     section{"Dimensions", ':'},
     section{"Wheels", ':'},
+    section{"Polach", ':'},
     section{"Brake", ':'},
     section{"Doors", ':'},
     section{"BuffCoupl", '.'},

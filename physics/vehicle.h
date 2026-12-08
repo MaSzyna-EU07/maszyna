@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/dieselgovernor.h"
 #include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
+#include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
 
 class TractionDrive;
@@ -1521,6 +1522,12 @@ class Vehicle
 	void ComputeMass(void);
 	void ComputeTotalForce(double dt);
 	double Adhesive(double staticfriction) const;
+	// AdhesionModel=Polach: the wheelsets each by the law of Polach, in place of the slip of the vehicle as a whole
+	void UpdateWheelsetAdhesion(double dt);
+	// the wheels of the vehicle as a whole slipping, by Adhesive()
+	void UpdateVehicleSlip(double dt);
+	// the adhesion of each wheelset, AdhesionModel=Polach (physics/components/wheelsetadhesion.h)
+	WheelsetAdhesion const &Wheelsets() const { return wheelsetAdhesion; }
 	double TractionForce(double dt);
 	// the parts of TractionForce(), in the order it makes them
 	double UpdateEngineRevolutions(double dt, double &dtrans, double &dmoment);
@@ -2044,6 +2051,7 @@ class Vehicle
 	DieselGenerator dieselGenerator; // the generator of DEGenUI:
 	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
 	int poweredAxlesEmergency{0}; // PoweredAxlesEmergency; 0, no running on part of the motors
+	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
 	bool hasEmergencyDEList{false}; // WWListEmergency read
 	bool emergencyMotors{false}; // running on part of the motors
 	int poweredAxlesNormal{0}; // the powered axles before
@@ -2117,6 +2125,7 @@ class Vehicle
 	void LoadFIZ_Load(std::string const &line);
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
+	void LoadFIZ_Polach(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
 	void LoadFIZ_Doors(std::string const &line);
 	void LoadFIZ_BuffCoupl(std::string const &line, int const Index);

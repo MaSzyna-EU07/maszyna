@@ -941,6 +941,14 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		return true;
 	}
 
+	if (issection("Polach:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("Polach", inputline);
+		LoadFIZ_Polach(inputline);
+		return true;
+	}
+
 	if (issection("Brake:", inputline))
 	{
 		startBPT = false;

@@ -190,6 +190,8 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 
 	BearingType = extract_value("BearingType", line) == "Roll" ? 1 : 0;
 
+	// the adhesion of each wheelset by the law of Polach (physics/components/wheelsetadhesion.h); without it, of the whole
+	wheelsetAdhesion.config.enabled = extract_value("AdhesionModel", line) == "Polach";
 	extract_value(aDist, "Ad", line, "");
 	extract_value(bDist, "Bd", line, "");
 	extract_value(rMin, "Rmin", line, "");
@@ -1364,6 +1366,27 @@ void physics::Vehicle::LoadFIZ_EngineDiesel(std::string const &Input)
 			extract_value(retarder.withIndividual, "R_WithIndividual", Input, "");
 		}
 	}
+}
+
+// Polach: the parameters of the law of Polach for AdhesionModel=Polach, and the geometry the load transfer goes by
+void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
+{
+	auto &config{wheelsetAdhesion.config};
+	extract_value(config.dry.mu0, "DryMu0", line, "");
+	extract_value(config.dry.kA, "DryKA", line, "");
+	extract_value(config.dry.kS, "DryKS", line, "");
+	extract_value(config.dry.A, "DryA", line, "");
+	extract_value(config.dry.B, "DryB", line, "");
+	extract_value(config.wet.mu0, "WetMu0", line, "");
+	extract_value(config.wet.kA, "WetKA", line, "");
+	extract_value(config.wet.kS, "WetKS", line, "");
+	extract_value(config.wet.A, "WetA", line, "");
+	extract_value(config.wet.B, "WetB", line, "");
+	extract_value(config.sandMu0Add, "SandMu0Add", line, "");
+	extract_value(config.couplerHeight, "CouplerHeight", line, "");
+	extract_value(config.pivotHeight, "PivotHeight", line, "");
+	extract_value(config.pivotBase, "PivotBase", line, "");
+	extract_value(config.bogieBase, "BogieBase", line, "");
 }
 
 // Engine: of a diesel-electric

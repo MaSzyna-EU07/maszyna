@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -19,6 +20,7 @@
 #include "physics/components/dieselgovernor.h"
 #include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
+#include "physics/components/wheelsetadhesion.h"
 
 // the SM31 (Fablok 411D) as its book gives it (S. Węclewski, "Lokomotywy spalinowe serii SM31"): data/sm31_book.json,
 // a definition made from the documentation of the locomotive, not a file of the game. the game's own SM31 crawls at
@@ -1094,4 +1096,148 @@ TEST_CASE("sm31 cooling: one fan of four blade angles by the two thermostats, wi
 	check(76.0, 55.0, 1.0);
 	check(76.0, 53.0, 2.0 / 3.0);
 	check(74.0, 53.0, 0.0);
+}
+
+// ------------------------------------------------------------------------------------------- K6, the adhesion of Polach
+
+TEST_CASE("sm31 polach: the law, nothing at no creep, odd, rising to its peak and falling with the slip velocity") {
+	physics::polach::Parameters const dry{};
+	CHECK(physics::polach::Coefficient(dry, 0.0, 0.0, 0.004) == 0.0);
+	CHECK(physics::polach::Coefficient(dry, -0.01, -0.1, 0.004) == doctest::Approx(-physics::polach::Coefficient(dry, 0.01, 0.1, 0.004)));
+	// Polach's formula at a creep of 0.04 (epsilon 10) and a slip velocity of 0.4 m/s
+	auto const mu{0.55 * (0.6 * std::exp(-0.6 * 0.4) + 0.4)};
+	auto const f{2.0 / std::numbers::pi * (10.0 / (1.0 + 100.0) + std::atan(4.0))};
+	CHECK(physics::polach::Coefficient(dry, 0.04, 0.4, 0.004) == doctest::Approx(mu * f));
+	CHECK(physics::polach::Coefficient(dry, 0.04, 4.0, 0.004) < physics::polach::Coefficient(dry, 0.04, 0.4, 0.004));
+}
+
+TEST_CASE("sm31 polach: the rail by the friction of the track, and the sand") {
+	physics::WheelsetAdhesion adhesion;
+	auto const dry{adhesion.Rail(0.15, false)};
+	CHECK(dry.mu0 == doctest::Approx(0.55));
+	CHECK(dry.kA == doctest::Approx(1.0));
+	auto const wet{adhesion.Rail(0.15 * 0.30 / 0.55, false)};
+	CHECK(wet.mu0 == doctest::Approx(0.30));
+	CHECK(wet.kA == doctest::Approx(0.30));
+	CHECK(wet.B == doctest::Approx(0.20));
+	CHECK(adhesion.Rail(0.15 * 0.30 / 0.55, true).mu0 == doctest::Approx(0.40));
+	// the sand doesn't take a dry rail further
+	CHECK(adhesion.Rail(0.15, true).mu0 == doctest::Approx(0.55));
+}
+
+namespace {
+
+definition sm31_polach() {
+	return sm31_driven()
+	    .set("Wheels", "AdhesionModel", "Polach")
+	    .set("Polach", "CouplerHeight", 1.06)
+	    .set("Polach", "PivotHeight", 0.85)
+	    .set("Polach", "PivotBase", 8.75)
+	    .set("Polach", "BogieBase", 3.9);
+}
+
+} // namespace
+
+TEST_CASE("sm31 polach: a definition without AdhesionModel keeps the adhesion of the vehicle as a whole") {
+	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
+	CHECK_FALSE(loco->Wheelsets().config.enabled);
+	vehicle polach{sm31_polach().set("Polach", "DryMu0", 0.5).set("Polach", "WetKS", 0.2), 0.0, "sm31", 1};
+	CHECK(polach->Wheelsets().config.enabled);
+	CHECK(polach->Wheelsets().config.dry.mu0 == 0.5);
+	CHECK(polach->Wheelsets().config.wet.kS == 0.2);
+	CHECK(polach->Wheelsets().config.pivotBase == 8.75);
+}
+
+TEST_CASE("sm31 polach: the tractive force unloads the leading bogie and the leading wheelset of each bogie") {
+	physics::WheelsetAdhesion adhesion;
+	adhesion.config.pivotHeight = 0.85;
+	adhesion.config.pivotBase = 8.75;
+	adhesion.config.bogieBase = 3.9;
+	physics::WheelsetAdhesion::Inputs const inputs{
+	    .speed = 5.0, .radius = 0.55, .inertia = 300.0, .weight = 1.0e6, .wheelsets = 6, .powered = 6, .tractiveForce = 300e3, .rail = adhesion.Rail(0.15, false), .dt = 0.01};
+	adhesion.Update(inputs);
+	auto const loads{adhesion.NormalLoads()};
+	REQUIRE(loads.size() == 6);
+	double total{0.0};
+	for (auto const load : loads) {
+		total += load;
+	}
+	CHECK(total == doctest::Approx(1.0e6));
+	CHECK(loads[0] < loads[1]);
+	CHECK(loads[1] < loads[2]);
+	CHECK(loads[0] + loads[1] + loads[2] < loads[3] + loads[4] + loads[5]);
+	// within a bogie: its 150 kN at 0.85 m over the rails against its 3.9 m
+	CHECK(loads[2] - loads[0] == doctest::Approx(2.0 * 150e3 * 0.85 / 3.9));
+	// between the bogies: 300 kN at 0.21 m between the couplers and the pivots against 8.75 m
+	CHECK((loads[3] + loads[4] + loads[5]) - (loads[0] + loads[1] + loads[2]) == doctest::Approx(2.0 * 300e3 * 0.21 / 8.75));
+}
+
+TEST_CASE("sm31 polach: on a dry rail at full power from rest the wheels hold, as fast as without the law") {
+	auto const speed_after{[](definition const &Definition, bool &Slipped) {
+		vehicle loco{Definition, 0.0, "sm31", 1};
+		auto const driven{test::driving(loco)};
+		get_going(driven);
+		notch_up(driven);
+		Slipped = false;
+		for (int second = 0; second < 60; ++second) {
+			test::drive(driven, level, 1.0);
+			Slipped = Slipped || loco->SlippingWheels();
+		}
+		return loco.speed();
+	}};
+	bool slipped_plain{false};
+	bool slipped_polach{false};
+	auto const plain{speed_after(sm31_driven(), slipped_plain)};
+	auto const polach{speed_after(sm31_polach(), slipped_polach)};
+	MESSAGE("after 60 s: ", plain, " km/h as a whole, ", polach, " km/h by the wheelsets");
+	CHECK_FALSE(slipped_polach);
+	CHECK(polach == doctest::Approx(plain).epsilon(0.02));
+}
+
+TEST_CASE("sm31 polach: on a slippery rail notched up from rest the wheelsets slip and the force is held") {
+	constexpr test::track slippery{0.02, 0.0}; // leaves: mu0 0.073
+	vehicle loco{sm31_polach(), 0.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	// from rest: the controller to 1, the line contactors waited for, then up a notch a second
+	loco->IncMainCtrl(1);
+	for (int i = 0; i < 90 && false == loco->lineContactors.IsClosed(); ++i) {
+		test::drive(driven, slippery, 1.0);
+	}
+	REQUIRE(loco->lineContactors.IsClosed());
+	bool slipped{false};
+	double most_slip{0.0};
+	for (int second = 0; second < 30; ++second) {
+		if (false == loco->IsMainCtrlMaxPowerPos()) {
+			loco->IncMainCtrl(1);
+		}
+		test::drive(driven, slippery, 1.0);
+		slipped = slipped || loco->SlippingWheels();
+		for (auto const slip : loco->Wheelsets().SlipVelocities()) {
+			most_slip = std::max(most_slip, std::abs(slip));
+		}
+	}
+	auto const forces{loco->Wheelsets().CreepForces()};
+	auto const loads{loco->Wheelsets().NormalLoads()};
+	MESSAGE("slippery: ", loco.speed(), " km/h after 30 s, the most slip ", most_slip, " m/s, the leading wheelset ", forces[0] / loads[0], ", the trailing ", forces[5] / loads[5]);
+	CHECK(slipped);
+	REQUIRE(forces.size() == 6);
+	for (std::size_t k = 0; k < forces.size(); ++k) {
+		// no wheelset takes more than mu0 of the rail
+		CHECK(std::abs(forces[k]) <= 0.55 * 0.02 / 0.15 * loads[k]);
+	}
+}
+
+TEST_CASE("sm31 polach: braked standing on a grade, the locomotive holds") {
+	constexpr test::track grade{0.15, 0.01}; // 10 per mille down
+	for (auto const polach : {false, true}) {
+		vehicle loco{polach ? sm31_polach() : sm31_driven(), 0.0, "sm31", 1};
+		auto const driven{test::driving(loco)};
+		REQUIRE(test::start_up(driven, grade));
+		for (int second = 0; second < 60; ++second) {
+			test::drive(driven, grade, 1.0);
+		}
+		CHECK(std::abs(loco.speed()) < 0.5);
+		CHECK_FALSE(loco->SlippingWheels());
+	}
 }

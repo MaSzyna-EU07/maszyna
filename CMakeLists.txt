@@ -864,6 +864,7 @@ set(CORE_SOURCES
 "physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
+"physics/components/wheelsetadhesion.cpp"
 "physics/couplerphysics.cpp"
 "physics/consistbraking.cpp"
 "physics/derailment.cpp"
