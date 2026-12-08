@@ -649,7 +649,18 @@ bool TTrain::TakeCab(int const Index)
 	{
 		return true;
 	}
-	return InitializeCab(cab_definitions::CabNumber(Index), occupied->TypeName + ".mmd");
+	// setting up the cab puts the dimmer of the instruments to its default: the player's setting stays
+	auto const dimmer{occupied->DimmerPosition()};
+	if (false == InitializeCab(cab_definitions::CabNumber(Index), occupied->TypeName + ".mmd"))
+	{
+		return false;
+	}
+	occupied->SetDimmerPosition(dimmer);
+	if (ggModernLightDimSw.SubModel != nullptr)
+	{
+		ggModernLightDimSw.PutValue(static_cast<float>(dimmer));
+	}
+	return true;
 }
 
 bool TTrain::CabChange(int iDirection)

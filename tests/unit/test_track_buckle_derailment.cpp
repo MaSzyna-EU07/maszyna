@@ -22,7 +22,7 @@ derailment::vehicle_state coach()
 	vehicle.centre_of_gravity = 1.4;
 	return vehicle;
 }
-double constexpr pivots{17.2};
+double constexpr coachPivots{17.2};
 
 // a two-axle wagon: 25 t, 14 m over the buffers, the axles 9 m apart, which are its pivots
 derailment::vehicle_state wagon()
@@ -41,7 +41,7 @@ struct rolling_stock {
 	double pivots;
 	double base; // of the bogies, 0 without
 };
-rolling_stock const four_axle{coach(), pivots, 2.5};
+rolling_stock const four_axle{coach(), coachPivots, 2.5};
 rolling_stock const two_axle{wagon(), 9.0, 0.0};
 
 // Outward: the side out of the curve of Radius (-1 left, 1 right), 0 on a straight track

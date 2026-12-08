@@ -373,6 +373,8 @@ class eu07m_model_panel
 	// whether the part is a lamp of the cab: a part ..._on, which a button or an indicator of the cab shows lit
 	bool cabLamp(std::uint32_t Node) const;
 	void setLampTest(std::string const &Name, bool Lit);
+	// every lamp lit to be looked at shown again as it was before, in the model it is of
+	void undoLampTests();
 	void renderPreview(std::optional<std::uint32_t> Picked);
 	void renderChanges(std::optional<std::uint32_t> Picked);
 	void renderHolds(TSubModel const &Target);
@@ -528,7 +530,7 @@ class eu07m_model_panel
 		int off{0};
 	};
 	std::map<std::string, lamp_test> lampTests;
-	TModel3d const *lampTestModel{nullptr}; // the model the lamps lit are of
+	TModel3d *lampTestModel{nullptr}; // the model the lamps lit are of
 	std::string m_path; // of the .t3d file, empty when the model has none
 	std::string m_problem; // why the model shown can't be edited
 	eu07m::model m_model;

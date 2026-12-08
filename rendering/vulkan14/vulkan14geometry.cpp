@@ -31,11 +31,11 @@ std::atomic<bool> g_compactfailed{false};
 
 } // namespace
 
-void compact_layout_failed(std::string_view const Program)
+void compact_layout_failed(std::string_view const Program, std::string_view const Reason)
 {
 	if (false == g_compactfailed.exchange(true))
 	{
-		log_error(std::format("the compact vertex variant of \"{}\" didn't compile; EU07M models are drawn from basic_vertex from now on", Program));
+		log_error(std::format("the compact vertex variant of \"{}\" {}; EU07M models are drawn from basic_vertex from now on", Program, Reason));
 	}
 }
 

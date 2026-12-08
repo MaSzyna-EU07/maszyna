@@ -3,6 +3,7 @@
 #include "world/TrackBuckle.h"
 
 #include <cmath>
+#include <format>
 
 // the buckling of welded track in the heat, world/TrackBuckle.h: the shape the track takes, the force and the temperature of the rails,
 // the limits it buckles at and the draws, repeated with the same seed
@@ -141,7 +142,7 @@ TEST_CASE("the heat buckles a track at one place in about 10 km, and wherever th
 	auto sites{0};
 	auto const tracks{20000};
 	for (int track = 0; track < tracks; ++track)
-		if (track_buckle::weak_spot(track_buckle::name_hash("t" + std::to_string(track)), 3, 500.0, false))
+		if (track_buckle::weak_spot(track_buckle::name_hash(std::format("t{}", track)), 3, 500.0, false))
 			++sites;
 	// 500 m each, 10 000 km together: about 1000
 	CHECK(sites == doctest::Approx(1000).epsilon(0.1));

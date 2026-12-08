@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -87,7 +88,12 @@ struct model {
 	}
 
   private:
-	std::unordered_map<std::string, std::uint32_t> m_stringids; // filled by intern() on first use
+	// transparent hasher, so the strings can be looked up with any string type without a temporary std::string
+	struct StringHash {
+		using is_transparent = void;
+		std::size_t operator()(std::string_view const Text) const noexcept { return std::hash<std::string_view>{}(Text); }
+	};
+	std::unordered_map<std::string, std::uint32_t, StringHash, std::equal_to<>> m_stringids; // filled by intern() on first use
 };
 
 // builds the payload of a component: the fixed part, then the variable lists
@@ -141,7 +147,7 @@ class payload_reader {
 };
 
 // FNV-1a 64
-std::uint64_t hash_bytes(std::span<std::byte const> Data, std::uint64_t Seed = 0xcbf29ce484222325ull);
+std::uint64_t hash_bytes(std::span<std::byte const> Data, std::uint64_t Seed = 0xcbf29ce484222325ULL);
 // FNV-1a 64 of the name in ASCII lowercase, the key of the name index
 std::uint64_t hash_name(std::string_view Name);
 
