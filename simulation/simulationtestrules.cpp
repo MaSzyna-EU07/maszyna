@@ -227,7 +227,7 @@ test_verdict cache_build_verdict(std::span<std::string const> const Written, std
 		return test_verdict{test_result::error, "no cache was written"};
 	if (Binaryterrain.empty())
 		return test_verdict{test_result::pass, std::format("caches built: {}", joined(Written, ", "))};
-	return test_verdict{test_result::pass, std::format("caches built: {}; with the binary terrain file {}, which the package carries too", joined(Written, ", "), Binaryterrain)};
+	return test_verdict{test_result::pass, std::format("caches built: {}; for a load with the binary terrain file {}, removed: the game writes its own", joined(Written, ", "), Binaryterrain)};
 }
 
 } // namespace simulation

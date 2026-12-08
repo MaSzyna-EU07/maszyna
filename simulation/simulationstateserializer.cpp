@@ -843,15 +843,16 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		// as long as the scenario file wasn't rainsted-created base file override.
 		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
 		// versions of their terrain files instead, and a file holding all geometry of the scenery would only get in their way
-        // ahead of the logic cache: a load of --build-caches which wrote the file leaves the caches to another run
-		state->binaryTerrainWritten = ( true == Region->serialize( state->scenariofile ) && true == Global.test.build_caches );
+        // ahead of the logic cache: a load which wrote the file leaves the cache to a load which reads it
+		state->binaryTerrainWritten = Region->serialize( state->scenariofile );
 	}
     if( true == Global.test.build_caches && ( true == state->binaryTerrainWritten || true == state->cachesettings.binary_terrain ) ) {
         state->binaryTerrain = FileOnDisk( scene::region_file_name( state->scenariofile ) );
     }
     if( true == state->binaryTerrainWritten && true == state->recording ) {
-        // the caches stand for a load with the file the next load has: those recorded without it would be out of date at once
-        WriteLog( "Logic cache not written: the binary terrain file of the scenery was written by this run, the caches are built by the next run of --build-caches, which loads it" );
+        // the caches stand for a load with the file the next load has: those recorded without it would be out of date at once, and the
+        // ones already there (of a release package, made for a load with the file) are current for the next load
+        WriteLog( "Logic cache not written: the binary terrain file of the scenery was written by this load, the cache is recorded by a load which reads it" );
         state->recording = false;
     }
 

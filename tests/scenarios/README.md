@@ -296,8 +296,14 @@ the binary terrain file of the scenery, `<scenario>.unbounded.sbt`, is there), s
 the package ships. A scenery that gets an `.sbt` in a game run (with `file.binary.terrain yes`) gets it here
 too, as the caches stand for a load with it, the one a player has from the second start on. When there is no
 usable `.sbt` yet, the run writes it and nothing else, and ends with `run again` (16): the next run loads the
-scenery with the `.sbt`, writes the caches and ends with `pass`, its `test: ...` line naming the `.sbt` the
-package carries with them. So the release tool runs it until it ends with anything but 16, twice at most.
+scenery with the `.sbt`, writes the caches, removes the `.sbt` and ends with `pass`, its `test: ...` line
+naming the `.sbt` it removed. So the release tool runs it until it ends with anything but 16, twice at most.
+
+The `.sbt` isn't a part of the package. The run draws nothing (the null renderer loads no textures), so the
+`.sbt` it makes would show the translucent textures (`@` in the name) opaque and repeat the clamped ones
+(`:s`, `:t`). A player's game writes its own on the first start, which reads the scenery from its files
+and leaves the caches of the package as they are; from the second start on they're current. A load that
+writes the `.sbt` writes no logic cache, as one recorded without the `.sbt` would be out of date at once.
 One scenario per run, so that a large scenery leaves nothing behind in memory for the next one.
 
 ## Simulation snapshots

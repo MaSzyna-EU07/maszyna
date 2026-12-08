@@ -223,11 +223,11 @@ TEST_CASE("test mode: the verdict of --build-caches")
 		CHECK(verdict.result == test_result::error);
 		CHECK(verdict.reason == "no cache was written");
 	}
-	SUBCASE("the binary terrain file the caches stand for, which the package carries too")
+	SUBCASE("the binary terrain file the caches stand for, which the package doesn't carry")
 	{
 		auto const verdict{simulation::cache_build_verdict(written, none, "scenery/td.unbounded.sbt")};
 		CHECK(verdict.result == test_result::pass);
-		CHECK(verdict.reason == "caches built: scenery/td.logic.eu07, scenery/source/td/drogi.eu07; with the binary terrain file scenery/td.unbounded.sbt, which the package carries too");
+		CHECK(verdict.reason == "caches built: scenery/td.logic.eu07, scenery/source/td/drogi.eu07; for a load with the binary terrain file scenery/td.unbounded.sbt, removed: the game writes its own");
 	}
 	SUBCASE("the binary terrain file written by the run: another run builds the caches")
 	{
