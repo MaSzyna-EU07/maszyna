@@ -44,18 +44,18 @@ void set_pose(TDynamicObject &Vehicle, fixed_step::pose const &Pose) {
 
 // how far from the camera a vehicle can be drawn [m]: the range of the scenery with the margins of the walk of the cells, for the
 // zoom and the factor of the distances, twice over for the viewports which draw farther
-double near_range() {
+double nearRange() {
 	auto const range { static_cast<double>(Global.BaseDrawRange) * std::max(1.0, static_cast<double>(Global.fDistanceFactor)) * 2.0 + 250.0 };
 	return range * std::max(1.0, static_cast<double>(Global.ZoomFactor)) + 1000.0;
 }
 
 } // namespace
 
-void render_poses::select_near(TCamera const &Camera) {
+void render_poses::selectNear(TCamera const &Camera) {
 	m_near.clear();
 	auto const &vehicles { Vehicles.sequence() };
 	auto const &positions { Vehicles.positions() };
-	auto const range { near_range() };
+	auto const range { nearRange() };
 	auto const rangesquared { range * range };
 	for (std::size_t index = 0; index < vehicles.size(); ++index) {
 		// one the update hasn't seen yet is taken as near
@@ -73,10 +73,10 @@ void render_poses::before_frame() {
 	m_ticks.resize(vehicles.size());
 	m_drawn.resize(vehicles.size());
 	m_drawnframe.resize(vehicles.size(), 0);
-	select_near(Global.pCamera);
+	selectNear(Global.pCamera);
 	for (auto const index : m_near) {
 		auto const now { pose_of(*vehicles[index]) };
-		update_tick(index, *vehicles[index], now);
+		updateTick(index, *vehicles[index], now);
 		m_before[index] = now;
 		m_stepframe[index] = m_frame;
 	}
@@ -84,7 +84,7 @@ void render_poses::before_frame() {
 
 // physics.lod: a vehicle going kinematically moved since the last drawn frame when its pose changed: a tick of its consist. one which
 // wasn't near in the frame before starts without one
-void render_poses::update_tick(std::size_t const Index, TDynamicObject const &Vehicle, fixed_step::pose const &Now) {
+void render_poses::updateTick(std::size_t const Index, TDynamicObject const &Vehicle, fixed_step::pose const &Now) {
 	auto &tick { m_ticks[Index] };
 	if (false == Vehicle.IsKinematic() || m_stepframe[Index] + 1 != m_frame) {
 		tick.has = false;

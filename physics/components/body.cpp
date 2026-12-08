@@ -51,7 +51,7 @@ bool legacy_derailed_slides(physics::Vehicle const &Vehicle)
 }
 
 // the vehicles coupled to this one in a line, this one first, each with the direction of its axis to the axis of this one
-std::vector<std::pair<physics::Vehicle *, int>> coupled_line(physics::Vehicle &Vehicle)
+std::vector<std::pair<physics::Vehicle *, int>> coupledLine(physics::Vehicle &Vehicle)
 {
 	std::vector<std::pair<physics::Vehicle *, int>> train{{&Vehicle, 1}};
 	for (std::size_t i = 0; i < train.size(); ++i)
@@ -190,7 +190,7 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 
 void physics::Vehicle::change_train_velocity(double const Change)
 {
-	auto const train{coupled_line(*this)};
+	auto const train{coupledLine(*this)};
 	// the vehicles coupled to this one, not this one
 	for (auto const &[vehicle, direction] : train | std::views::drop(1))
 	{
@@ -200,7 +200,7 @@ void physics::Vehicle::change_train_velocity(double const Change)
 
 void physics::Vehicle::SetConsistMotionKinematic(double const Speed, double const Acceleration)
 {
-	for (auto const &[vehicle, direction] : coupled_line(*this))
+	for (auto const &[vehicle, direction] : coupledLine(*this))
 	{
 		vehicle->travelSpeed = Speed * direction;
 		vehicle->accS = Acceleration * direction;

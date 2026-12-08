@@ -38,8 +38,8 @@ http://mozilla.org/MPL/2.0/.
 
 namespace {
 
-// [s] of the test between the lines of test_manager::log_train_samples()
-constexpr double train_sample_interval { 30.0 };
+// [s] of the test between the lines of test_manager::logTrainSamples()
+constexpr double trainSampleInterval { 30.0 };
 
 bool is_moving(TDynamicObject const *Vehicle)
 {
@@ -211,8 +211,8 @@ void test_manager::update(double const Deltatime)
 	}
 	if (time >= m_nextsample)
 	{
-		log_train_samples(time);
-		m_nextsample += train_sample_interval;
+		logTrainSamples(time);
+		m_nextsample += trainSampleInterval;
 	}
 	if (verdict.has_value())
 	{
@@ -289,7 +289,7 @@ void test_manager::finish(test_result const Result, std::string_view const Reaso
 {
 	// on the main thread, where the vehicles can be looked at: what each train got to, for comparing runs (physics.lod on and off)
 	if (false == m_finished && Global.test.enabled)
-		log_trains();
+		logTrains();
 	if (false == conclude(Result, Reason))
 		return;
 	// with debug.memorystats: what the run keeps in memory at its end, against what it kept once loaded. here on the main thread, out
@@ -298,7 +298,7 @@ void test_manager::finish(test_result const Result, std::string_view const Reaso
 	Application.queue_quit(true);
 }
 
-void test_manager::log_trains() const
+void test_manager::logTrains() const
 {
 	for (auto const *vehicle : simulation::Vehicles.sequence())
 	{
@@ -311,7 +311,7 @@ void test_manager::log_trains() const
 	}
 }
 
-void test_manager::log_train_samples(double const Time) const
+void test_manager::logTrainSamples(double const Time) const
 {
 	for (auto const *vehicle : simulation::Vehicles.sequence())
 	{

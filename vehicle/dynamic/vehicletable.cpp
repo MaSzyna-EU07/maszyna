@@ -133,94 +133,97 @@ trains_within( std::vector<TDynamicObject *> const &Train, std::vector<TDynamicO
 
 // physics.lod: how far a free end of a consist going kinematically keeps from any other vehicle [m]. nearer, the consist goes
 // by its forces again, which see a collision coming
-constexpr double kinematic_clearance { 1000.0 };
+constexpr double kinematicClearance { 1000.0 };
 // a consist goes kinematically from this much beyond the radius of physics.lod, at most the radius again, and stays so down to
 // the radius [m]
-constexpr double kinematic_hysteresis { 1000.0 };
+constexpr double kinematicHysteresis { 1000.0 };
 // the most the speed of a consist going kinematically changes by [m/s2]: about what a train brakes and starts with, and what it
 // slows down by when the limit fell below its speed
-constexpr double kinematic_braking { 1.2 };
-constexpr double kinematic_starting { 0.8 };
-constexpr double kinematic_overspeed_braking { 0.5 };
+constexpr double kinematicBraking { 1.2 };
+constexpr double kinematicStarting { 0.8 };
+constexpr double kinematicOverspeedBraking { 0.5 };
 // a consist goes kinematically while it runs, from this speed on [km/h], and back by its forces once it stands: its driver brakes it
 // to the stand and gets the vehicles ready to go on (pantographs, the main switch, the air), which the kinematic step doesn't do
-constexpr double kinematic_entry_speed { 10.0 };
+constexpr double kinematicEntrySpeed { 10.0 };
 // a consist which has stood by its forces this long [s] with its driver not wanting to go (a signal at stop, the departure not yet
 // come) goes kinematically too, as long as its driver doesn't want to go: by then its brakes have settled, which the kinematic step
 // keeps as they are. once its driver wants to go it goes by its forces again and starts the train
-constexpr double kinematic_standing_time { 60.0 };
+constexpr double kinematicStandingTime { 60.0 };
 // a consist slower than this [km/h] stands
-constexpr double kinematic_standing_speed { 0.01 };
+constexpr double kinematicStandingSpeed { 0.01 };
 // a consist running kinematically goes by its forces again before it has to stop (a stop, a signal at stop): this far ahead of where
 // it would brake to a stand at this deceleration [m/s2], and this much [m] farther. so its driver brakes it to the stand by its
 // forces, its brakes and its drive are as they would be at the stand, and it starts by them
-constexpr double kinematic_stop_braking { 0.3 };
-constexpr double kinematic_stop_margin { 300.0 };
+constexpr double kinematicStopBraking { 0.3 };
+constexpr double kinematicStopMargin { 300.0 };
 // a stop which comes up nearer than it would brake at this deceleration [m/s2], and this much [m] farther, such as a signal falling to
 // stop in front of it, the consist brakes for kinematically: its air brakes would take seconds to apply, and it would run past
-constexpr double kinematic_late_braking { 0.6 };
-constexpr double kinematic_late_margin { 50.0 };
+constexpr double kinematicLateBraking { 0.6 };
+constexpr double kinematicLateMargin { 50.0 };
 // the time the brakes of a consist going kinematically take to release, as a time constant [s]: once its driver stops braking they
 // keep slowing it down for a while, as the air brakes do
-constexpr double kinematic_brake_release { 10.0 };
+constexpr double kinematicBrakeRelease { 10.0 };
 // the share of the power of the vehicles (PWR of the .fiz) which speeds a consist going kinematically up: of a locomotive, the rest
 // is lost in the drive; the motors of a multiple unit give more than their rated power for a while, which their physics has too
-constexpr double kinematic_power_share { 0.9 };
-constexpr double kinematic_power_share_multiple_unit { 1.2 };
+constexpr double kinematicPowerShare { 0.9 };
+constexpr double kinematicPowerShareMultipleUnit { 1.2 };
 
 // what speeds a train going kinematically up or slows it down, for its mass
-struct kinematic_forces {
+struct KinematicForces {
     double power { 0.0 }; // of its vehicles by their data [W/kg = m2/s3], 0 if none of them gives a power
     double resistance { 0.0 }; // to its motion, as its vehicles' physics has it at their speed [m/s2]
     double gravity { 0.0 }; // along its way, by the grade under each vehicle [m/s2], positive downhill
+    double braking { 0.0 }; // the most its brakes slow it down with, fully applied at its speed (physics::Vehicle::BrakeForceR()) [m/s2]
 };
 
-kinematic_forces
-kinematic_train_forces( std::vector<TDynamicObject *> const &Train ) {
+KinematicForces
+kinematicTrainForces( std::vector<TDynamicObject *> const &Train ) {
 
     auto power { 0.0 };
     auto mass { 0.0 };
     auto resistance { 0.0 };
     auto gravity { 0.0 };
+    auto braking { 0.0 };
     for( auto const *vehicle : Train ) {
         auto const &physics { *vehicle->physics };
-        power += std::max( 0.0, physics.Power ) * ( physics.is_multiple_unit() ? kinematic_power_share_multiple_unit : kinematic_power_share );
+        power += std::max( 0.0, physics.Power ) * ( physics.is_multiple_unit() ? kinematicPowerShareMultipleUnit : kinematicPowerShare );
         mass += physics.TotalMass();
         resistance += physics.FrictionForce();
         // the force of the grade along the axis of the vehicle, as its physics has it (TTrackShape::dHtrack), turned to its way
         auto const way { physics.V() == 0.0 ? 0.0 : std::copysign( 1.0, physics.V() ) };
         gravity -= physics.TotalMass() * ::g * vehicle->VectorFront().y * way;
+        braking += physics.BrakeForceR( 1.0, physics.Vel );
     }
     if( mass <= 0.0 ) {
         return {};
     }
-    return { power * 1000.0 / mass, resistance / mass, gravity / mass };
+    return { power * 1000.0 / mass, resistance / mass, gravity / mass, braking / mass };
 }
 // a consist going kinematically is stepped once in this many steps of the table, and its vehicles left alone in the others: the
 // ticks of the consists are spread over the steps
-constexpr int kinematic_period { 10 };
-// what update_kinematic_consists() marks a vehicle with in the Coarse of vehicle_table::update()
-constexpr std::uint8_t kinematic_tick { 2 };
-constexpr std::uint8_t kinematic_idle { 3 };
+constexpr int kinematicPeriod { 10 };
+// what updateKinematicConsists() marks a vehicle with in the Coarse of vehicle_table::update()
+constexpr std::uint8_t kinematicTick { 2 };
+constexpr std::uint8_t kinematicIdle { 3 };
 
 bool
 kinematic( std::vector<std::uint8_t> const &Coarse, std::size_t const Index ) {
 
-    return ( Index < Coarse.size() ) && ( Coarse[ Index ] >= kinematic_tick );
+    return ( Index < Coarse.size() ) && ( Coarse[ Index ] >= kinematicTick );
 }
 
 // whether the vehicle goes kinematically without its tick in this update: nothing to do for it, and the loops of the update go
 // past it without reading it
 bool
-left_alone( std::vector<std::uint8_t> const &Coarse, std::size_t const Index ) {
+leftAlone( std::vector<std::uint8_t> const &Coarse, std::size_t const Index ) {
 
-    return ( Index < Coarse.size() ) && ( Coarse[ Index ] == kinematic_idle );
+    return ( Index < Coarse.size() ) && ( Coarse[ Index ] == kinematicIdle );
 }
 
 // whether the vehicle can be in a consist going kinematically: a rail vehicle on the track, nobody in it, out of the physical
 // coupler model
 bool
-kinematic_vehicle( TDynamicObject const *Vehicle ) {
+kinematicVehicle( TDynamicObject const *Vehicle ) {
 
     auto const &physics { *Vehicle->physics };
     return Vehicle->bEnabled
@@ -235,7 +238,7 @@ kinematic_vehicle( TDynamicObject const *Vehicle ) {
 // whether the couplings of the vehicles of the train join none but the vehicles next to them in it: the vehicles a tick of the train
 // sets the motion of (physics::Vehicle::SetConsistMotionKinematic(), along all the couplings) are then those of the train
 bool
-kinematic_separate( std::vector<TDynamicObject *> const &Train ) {
+kinematicSeparate( std::vector<TDynamicObject *> const &Train ) {
 
     return std::ranges::all_of( Train, []( TDynamicObject const *Vehicle ) {
         return std::ranges::all_of( VehicleEnds, [ Vehicle ]( VehicleEnd const End ) {
@@ -251,25 +254,25 @@ kinematic_separate( std::vector<TDynamicObject *> const &Train ) {
 // neighbours the vehicles keep (update_neighbours()) reach only some tens of metres, so the track is looked along from each free end
 // as far as the clearance
 bool
-kinematic_clear( std::vector<TDynamicObject *> const &Train, bool const Standing ) {
+kinematicClear( std::vector<TDynamicObject *> const &Train, bool const Standing ) {
 
     return std::ranges::all_of( Train, [ Standing ]( TDynamicObject const *Vehicle ) {
         return std::ranges::all_of( VehicleEnds, [ Vehicle, Standing ]( VehicleEnd const End ) {
             if( Vehicle->physics->Couplers[ End ].CouplingFlag.HasAny( Coupling::coupler ) ) {
                 return true;
             }
-            auto const [ other, otherend, distance, found ] { Vehicle->find_vehicle( NumberOf( End ), kinematic_clearance, true ) };
+            auto const [ other, otherend, distance, found ] { Vehicle->find_vehicle( NumberOf( End ), kinematicClearance, true ) };
             return ( false == found )
                 || ( other == nullptr )
-                || ( distance > kinematic_clearance )
-                || ( Standing && other->physics->Vel < kinematic_standing_speed ); } ); } );
+                || ( distance > kinematicClearance )
+                || ( Standing && other->physics->Vel < kinematicStandingSpeed ); } ); } );
 }
 
 // the driver of the vehicle, if it's the AI leading a consist on a plain train run or shunting: not coupling or uncoupling, changing
 // the direction, banking or starting or stopping the engine, which touch other vehicles or need the circuits. a shunting consist
-// coming up to other vehicles goes by its forces as any other (kinematic_clear())
+// coming up to other vehicles goes by its forces as any other (kinematicClear())
 TController const *
-kinematic_driver( TDynamicObject const *Vehicle ) {
+kinematicDriver( TDynamicObject const *Vehicle ) {
 
     auto const *driver { Vehicle->Mechanik };
     if( driver == nullptr
@@ -289,14 +292,14 @@ kinematic_driver( TDynamicObject const *Vehicle ) {
 
 // whether the consist of the driver stands with its driver not wanting to go
 bool
-kinematic_waiting( TController const &Driver, physics::Vehicle const &Occupied ) {
+kinematicWaiting( TController const &Driver, physics::Vehicle const &Occupied ) {
 
-    return ( Occupied.Vel < kinematic_standing_speed ) && ( Driver.DesiredVelocity() <= 0.0 );
+    return ( Occupied.Vel < kinematicStandingSpeed ) && ( Driver.DesiredVelocity() <= 0.0 );
 }
 
 // the distance the consist brakes to a stand in at the deceleration [m/s2], and the margin [m]
 double
-kinematic_braking_distance( physics::Vehicle const &Occupied, double const Deceleration, double const Margin ) {
+kinematicBrakingDistance( physics::Vehicle const &Occupied, double const Deceleration, double const Margin ) {
 
     auto const speed { Occupied.Vel / 3.6 };
     return speed * speed / ( 2.0 * Deceleration ) + Margin;
@@ -305,21 +308,34 @@ kinematic_braking_distance( physics::Vehicle const &Occupied, double const Decel
 // whether the driver of the consist has to stop it soon: a speed of 0 ahead, nearer than the distance it would brake to a stand in.
 // Active: the consist goes kinematically, and a stop too near to brake for by its forces doesn't count
 bool
-kinematic_stopping( TController const &Driver, physics::Vehicle const &Occupied, bool const Active ) {
+kinematicStopping( TController const &Driver, physics::Vehicle const &Occupied, bool const Active ) {
 
     if( Driver.NextVelocity() != 0.0 ) {
         return false;
     }
     auto const distance { Driver.ProximityDistance() };
-    if( distance >= kinematic_braking_distance( Occupied, kinematic_stop_braking, kinematic_stop_margin ) ) {
+    if( distance >= kinematicBrakingDistance( Occupied, kinematicStopBraking, kinematicStopMargin ) ) {
         return false;
     }
-    return ( false == Active ) || ( distance > kinematic_braking_distance( Occupied, kinematic_late_braking, kinematic_late_margin ) );
+    return ( false == Active ) || ( distance > kinematicBrakingDistance( Occupied, kinematicLateBraking, kinematicLateMargin ) );
+}
+
+// whether the consist going kinematically brakes for a stop which came up too near to brake for by its forces (kinematicStopping()),
+// or braked for one at its last tick and still runs with the stop ahead: it goes on kinematically till it stands, whoever comes
+// near. handed back to its forces on the way, its brakes, released in the kinematic step, would take seconds to apply, and it
+// would run past the stop
+bool
+kinematicStoppingLate( TController const &Driver, physics::Vehicle const &Occupied, bool const Stopping ) {
+
+    if( ( Occupied.Vel <= 0.0 ) || ( Driver.NextVelocity() != 0.0 ) ) {
+        return false;
+    }
+    return Stopping || ( Driver.ProximityDistance() <= kinematicBrakingDistance( Occupied, kinematicLateBraking, kinematicLateMargin ) );
 }
 
 // whether the brakes of the train are settled: the pressure in no brake cylinder changing
 bool
-kinematic_brakes_settled( std::vector<TDynamicObject *> const &Train ) {
+kinematicBrakesSettled( std::vector<TDynamicObject *> const &Train ) {
 
     return std::ranges::all_of( Train, []( TDynamicObject const *Vehicle ) {
         return std::abs( Vehicle->physics->brakes.cylinderPressureRate ) <= 0.05; } );
@@ -329,21 +345,21 @@ kinematic_brakes_settled( std::vector<TDynamicObject *> const &Train ) {
 // long it has waited by its forces [s], negative if it doesn't. Steady: waiting kinematically, its driver hasn't touched the brakes
 // since (the kinematic step keeps them as they are); about to, its brakes are settled
 bool
-kinematic_speed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady ) {
+kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady ) {
 
     if( Active && Waiting ) {
-        return Steady && kinematic_waiting( Driver, Occupied );
+        return Steady && kinematicWaiting( Driver, Occupied );
     }
-    if( Occupied.Vel > ( Active ? 0.0 : kinematic_entry_speed ) ) {
-        return false == kinematic_stopping( Driver, Occupied, Active );
+    if( Occupied.Vel > ( Active ? 0.0 : kinematicEntrySpeed ) ) {
+        return false == kinematicStopping( Driver, Occupied, Active );
     }
-    return ( false == Active ) && Steady && ( Standing >= kinematic_standing_time );
+    return ( false == Active ) && Steady && ( Standing >= kinematicStandingTime );
 }
 
 // the speed of a consist going kinematically after a step of Deltatime, and its acceleration, along the axis of the vehicle its
 // driver sits in: the speed the driver wants, reached with the acceleration it wants, within what a train does
 std::pair<double, double>
-kinematic_motion( TController const &Driver, physics::Vehicle const &Occupied, kinematic_forces const &Forces, double &Braking, double const Deltatime ) {
+kinematicMotion( TController const &Driver, physics::Vehicle const &Occupied, KinematicForces const &Forces, double &Braking, double const Deltatime ) {
 
     auto const velocity { Occupied.V() };
     auto direction { Occupied.DirAbsolute };
@@ -354,22 +370,23 @@ kinematic_motion( TController const &Driver, physics::Vehicle const &Occupied, k
     auto const limit { std::max( 0.0, Driver.DesiredVelocity() ) / 3.6 };
     // no faster than the power of the consist speeds its mass up at this speed against the resistance and the grade, which can slow
     // it down even at full power
-    auto const powered { ( Forces.power > 0.0 && speed > 0.0 ) ? Forces.power / speed : kinematic_starting };
-    auto const starting { std::min( kinematic_starting, powered - Forces.resistance + Forces.gravity ) };
+    auto const powered { ( Forces.power > 0.0 && speed > 0.0 ) ? Forces.power / speed : kinematicStarting };
+    auto const starting { std::min( kinematicStarting, powered - Forces.resistance + Forces.gravity ) };
     auto const desired { Driver.DesiredAcceleration() };
     auto acceleration { 0.0 };
     if( desired < 0.0 ) {
-        // the brakes apply at once
-        Braking = std::max( desired, -kinematic_braking );
+        // the brakes apply at once, as far as those of the consist can slow it down against the grade, and no more than a train
+        // brakes with. on a grade they can't hold it on, they don't speed it up
+        Braking = std::min( 0.0, std::max( { desired, -kinematicBraking, Forces.gravity - Forces.resistance - Forces.braking } ) );
         acceleration = std::min( Braking, starting );
     }
     else {
         // and release in a while
-        Braking *= std::exp( -Deltatime / kinematic_brake_release );
+        Braking *= std::exp( -Deltatime / kinematicBrakeRelease );
         acceleration = std::min( desired, starting ) + Braking;
     }
     if( speed > limit ) {
-        acceleration = std::min( acceleration, -kinematic_overspeed_braking );
+        acceleration = std::min( acceleration, -kinematicOverspeedBraking );
     }
     // a train standing doesn't start kinematically, it goes by its forces again
     if( speed == 0.0 ) {
@@ -454,7 +471,7 @@ vehicle_table::update_coupler_physics() const {
 // circuits of their vehicles. their driver goes on as ever, and so do the commands, the doors and the stops. not in a network
 // session: which consists go so depends on the camera of each machine
 void
-vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<std::uint8_t> &Coarse ) {
+vehicle_table::updateKinematicConsists( double const Deltatime, std::vector<std::uint8_t> &Coarse ) {
 
     auto const network { ( false == Global.network_servers.empty() ) || Global.network_client.has_value() };
     auto const enabled { Global.physics_lod > 0.0 && false == network && Deltatime > 0.0 };
@@ -475,31 +492,35 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
                 m_kinematicdrivers.emplace_back( static_cast<std::uint32_t>( index ) );
             }
         }
-        m_kinematicdriversdue = kinematic_period;
+        m_kinematicdriversdue = kinematicPeriod;
     }
     --m_kinematicdriversdue;
     auto &decisions { m_kinematicdecisions };
     decisions.clear();
     for( auto const place : m_kinematicdrivers ) {
         auto *vehicle { m_items[ place ] };
-        auto const *driver { kinematic_driver( vehicle ) };
-        if( driver == nullptr ) {
+        auto const *driver { kinematicDriver( vehicle ) };
+        // a driver which no longer leads its consist kinematically (an order which touches other vehicles, the player taking
+        // over) has its last tick at once: the consist goes the time it had yet to go, and by its forces from then on
+        auto const ending { ( driver == nullptr ) && vehicle->kinematic.active && ( vehicle->Mechanik != nullptr ) };
+        if( ( driver == nullptr ) && ( false == ending ) ) {
             continue;
         }
         auto &state { vehicle->kinematic };
         if( state.phase < 0 ) {
             state.phase = m_kinematicphases;
-            m_kinematicphases = ( m_kinematicphases + 1 ) % kinematic_period;
+            m_kinematicphases = ( m_kinematicphases + 1 ) % kinematicPeriod;
         }
         if( state.active ) {
             state.pending += Deltatime;
         }
         // turned off, the consists going kinematically stop to at once
-        auto const due { enabled ? ( m_kinematicstep % kinematic_period ) == static_cast<std::uint64_t>( state.phase ) : state.active };
+        auto const due { ( enabled && false == ending ) ? ( m_kinematicstep % kinematicPeriod ) == static_cast<std::uint64_t>( state.phase ) : state.active };
         if( due ) {
             auto &decision { decisions.emplace_back() };
             decision.head = vehicle;
-            decision.driver = driver;
+            decision.driver = ( ending ? vehicle->Mechanik : driver );
+            decision.ending = ending;
         }
     }
     // the ticks decide at once, as none of them changes anything: a tick sees the others as they were before the step, whatever
@@ -507,7 +528,7 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
     std::size_t constexpr CONSISTS_PER_THREAD { 8 };
     auto const decide = [ this, &decisions, enabled, &observers, Deltatime ]( std::size_t const Index ) {
         auto &decision { decisions[ Index ] };
-        decision = decide_kinematic_consist( *decision.head, *decision.driver, enabled, observers, Deltatime ); };
+        decision = decideKinematicConsist( *decision.head, *decision.driver, enabled && false == decision.ending, observers, Deltatime ); };
     if( auto const threads { std::min( worker_pool::capacity(), decisions.size() / CONSISTS_PER_THREAD ) }; threads > 1 ) {
         Workers().run( decisions.size(), threads, decide );
     }
@@ -519,8 +540,8 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
     // then they are applied at once too, when none of them touches the vehicles of another, as each changes only the vehicles of
     // its train; else one after another in the order of the drivers
     auto const apply = [ this, &decisions ]( std::size_t const Index ) {
-        update_kinematic_consist( decisions[ Index ] ); };
-    if( auto const threads { std::min( worker_pool::capacity(), decisions.size() / CONSISTS_PER_THREAD ) }; ( threads > 1 ) && kinematic_ticks_separate() ) {
+        updateKinematicConsist( decisions[ Index ] ); };
+    if( auto const threads { std::min( worker_pool::capacity(), decisions.size() / CONSISTS_PER_THREAD ) }; ( threads > 1 ) && kinematicTicksSeparate() ) {
         Workers().run( decisions.size(), threads, apply );
     }
     else {
@@ -532,19 +553,19 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
     auto count { 0u };
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
         if( m_kinematicticked[ index ] == m_kinematicstep ) {
-            Coarse[ index ] = kinematic_tick;
+            Coarse[ index ] = kinematicTick;
             count += m_kinematicactive[ index ];
             continue;
         }
         if( m_kinematicactive[ index ] == 0 ) {
             continue;
         }
-        if( m_kinematicstep - m_kinematicticked[ index ] > kinematic_period ) {
+        if( m_kinematicstep - m_kinematicticked[ index ] > kinematicPeriod ) {
             m_kinematicactive[ index ] = 0;
             m_items[ index ]->EndKinematic();
             continue;
         }
-        Coarse[ index ] = kinematic_idle;
+        Coarse[ index ] = kinematicIdle;
         ++count;
     }
     m_kinematiccount = count;
@@ -553,10 +574,10 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
 
 // what the tick of the consist of the driver's vehicle decides: it goes kinematically on, starts or stops to. a consist which stops
 // to goes kinematically for the last time, the time it had yet to go. changes nothing, so the ticks decide on many threads at once
-vehicle_table::kinematic_decision
-vehicle_table::decide_kinematic_consist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const {
+vehicle_table::KinematicDecision
+vehicle_table::decideKinematicConsist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const {
 
-    kinematic_decision decision;
+    KinematicDecision decision;
     decision.head = &Head;
     decision.driver = &Driver;
     auto const &state { Head.kinematic };
@@ -566,19 +587,19 @@ vehicle_table::decide_kinematic_consist( TDynamicObject &Head, TController const
     for( auto const *vehicle : train ) {
         decision.places.emplace_back( vehicle->m_tableindex );
     }
-    decision.separate = kinematic_separate( train );
-    auto const radius { Global.physics_lod + ( state.active ? 0.0 : std::min( kinematic_hysteresis, Global.physics_lod ) ) };
+    decision.separate = kinematicSeparate( train );
+    auto const radius { Global.physics_lod + ( state.active ? 0.0 : std::min( kinematicHysteresis, Global.physics_lod ) ) };
     auto const inreach = [ &Head, radius ]( glm::dvec3 const &Observer ) {
         return glm::length2( Head.GetPosition() - Observer ) <= radius * radius; };
     auto const others = [ &Head ]( TDynamicObject const *Vehicle ) {
-        return ( Vehicle != &Head ) && ( kinematic_driver( Vehicle ) != nullptr ); };
+        return ( Vehicle != &Head ) && ( kinematicDriver( Vehicle ) != nullptr ); };
     // the speed is set in the frame of the vehicle the driver sits in
     auto const occupied { std::ranges::find( train, Driver.Occupied(), []( TDynamicObject const *Vehicle ) -> physics::Vehicle const * { return Vehicle->physics; } ) };
     auto *physics { occupied != train.end() ? ( *occupied )->physics : Head.physics };
     decision.occupied = physics;
     auto const now { Timer::GetTime() };
     decision.standingsince = state.standingsince;
-    if( state.active || ( false == kinematic_waiting( Driver, *physics ) ) ) {
+    if( state.active || ( false == kinematicWaiting( Driver, *physics ) ) ) {
         decision.standingsince = -1.0;
     }
     else if( decision.standingsince < 0.0 ) {
@@ -586,14 +607,16 @@ vehicle_table::decide_kinematic_consist( TDynamicObject &Head, TController const
     }
     auto const steady { ( state.active && state.waiting ) ?
         ( physics->brakes.HandlePositionSmooth() == state.handle ) && ( physics->brakes.IndependentPosition() == state.independent ) :
-        kinematic_brakes_settled( train ) };
+        kinematicBrakesSettled( train ) };
+    decision.stopping = Enabled && state.active && kinematicStoppingLate( Driver, *physics, state.stopping );
     auto const eligible {
         Enabled
-        && kinematic_speed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady )
-        && false == std::ranges::any_of( Observers, inreach )
-        && std::ranges::all_of( train, kinematic_vehicle )
+        && ( decision.stopping
+          || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady )
+            && false == std::ranges::any_of( Observers, inreach ) ) )
+        && std::ranges::all_of( train, kinematicVehicle )
         && false == std::ranges::any_of( train, others )
-        && kinematic_clear( train, state.active ? state.waiting : ( physics->Vel < kinematic_standing_speed ) )
+        && kinematicClear( train, state.active ? state.waiting : ( physics->Vel < kinematicStandingSpeed ) )
         // a consist coupled or uncoupled since the last tick goes by its forces again
         && ( ( false == state.active ) || ( train.size() == state.vehicles ) ) };
     decision.eligible = eligible;
@@ -603,7 +626,7 @@ vehicle_table::decide_kinematic_consist( TDynamicObject &Head, TController const
     decision.time = ( state.active ? state.pending : Deltatime );
     decision.braking = ( state.active ? state.braking : 0.0 );
     if( decision.time > 0.0 ) {
-        auto const [ speed, acceleration ] { kinematic_motion( Driver, *physics, kinematic_train_forces( train ), decision.braking, decision.time ) };
+        auto const [ speed, acceleration ] { kinematicMotion( Driver, *physics, kinematicTrainForces( train ), decision.braking, decision.time ) };
         decision.speed = speed;
         decision.acceleration = acceleration;
     }
@@ -612,7 +635,7 @@ vehicle_table::decide_kinematic_consist( TDynamicObject &Head, TController const
 
 // the tick decided: the consist goes kinematically on, starts or stops to
 void
-vehicle_table::update_kinematic_consist( kinematic_decision const &Decision ) {
+vehicle_table::updateKinematicConsist( KinematicDecision const &Decision ) {
 
     auto &state { Decision.head->kinematic };
     state.standingsince = Decision.standingsince;
@@ -621,11 +644,12 @@ vehicle_table::update_kinematic_consist( kinematic_decision const &Decision ) {
     }
     auto *physics { Decision.occupied };
     if( false == state.active ) {
-        state.waiting = ( physics->Vel < kinematic_standing_speed );
+        state.waiting = ( physics->Vel < kinematicStandingSpeed );
         state.handle = physics->brakes.HandlePositionSmooth();
         state.independent = physics->brakes.IndependentPosition();
     }
     state.braking = Decision.braking;
+    state.stopping = Decision.eligible && Decision.stopping;
     state.pending = 0.0;
     state.vehicles = Decision.train.size();
     if( Decision.time > 0.0 ) {
@@ -647,7 +671,7 @@ vehicle_table::update_kinematic_consist( kinematic_decision const &Decision ) {
 // itself. a thread for each VEHICLES_PER_THREAD of them, up to all the cores. those running onto a switch forked are looked at
 // after, one after another in their order
 void
-vehicle_table::place_kinematic_vehicles() {
+vehicle_table::placeKinematicVehicles() {
 
     std::size_t constexpr VEHICLES_PER_THREAD { 128 };
     m_forked.assign( m_placed.size(), 0 );
@@ -671,7 +695,7 @@ vehicle_table::place_kinematic_vehicles() {
 }
 
 bool
-vehicle_table::kinematic_ticks_separate() {
+vehicle_table::kinematicTicksSeparate() {
 
     for( auto const &decision : m_kinematicdecisions ) {
         if( false == decision.separate ) {
@@ -688,7 +712,7 @@ vehicle_table::kinematic_ticks_separate() {
 }
 
 void
-vehicle_table::index_new_vehicles() {
+vehicle_table::indexNewVehicles() {
 
     if( m_indexed == m_items.size() ) {
         return;
@@ -720,12 +744,12 @@ vehicle_table::update_neighbours_and_facts( std::vector<std::uint8_t> const &Coa
     auto const itemcount { m_items.size() };
     auto const parts { ( itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
     m_facts.resize( itemcount );
-    // physics.lod: the vehicles going kinematically without their tick aren't read (their places are given by index_new_vehicles()),
+    // physics.lod: the vehicles going kinematically without their tick aren't read (their places are given by indexNewVehicles()),
     // those with it get only the neighbours, which the tick of the consist looks at
     auto const part = [ this, itemcount, &Coarse ]( std::size_t const Part ) {
         auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
         for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
-            if( left_alone( Coarse, index ) ) { continue; }
+            if( leftAlone( Coarse, index ) ) { continue; }
             auto *vehicle { m_items[ index ] };
             vehicle->m_tableindex = static_cast<std::uint32_t>( index );
             if( false == vehicle->bEnabled ) { continue; }
@@ -738,7 +762,7 @@ vehicle_table::update_neighbours_and_facts( std::vector<std::uint8_t> const &Coa
     auto const factpart = [ this, itemcount, &Coarse ]( std::size_t const Part ) {
         auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
         for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
-            if( left_alone( Coarse, index ) ) { continue; }
+            if( leftAlone( Coarse, index ) ) { continue; }
             take_facts( index );
         }
     };
@@ -818,7 +842,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     // the counts and the times by kind are for the debug panel only, which the test mode doesn't show: there the loop is
     // gone through only for the coarse steps, and the vehicles aren't timed
     auto const counted { false == Global.test.enabled };
-    index_new_vehicles();
+    indexNewVehicles();
     for( std::size_t index = 0; ( counted || roadlod ) && index < m_items.size(); ++index ) {
         if( m_kinematicactive[ index ] != 0 ) {
             // physics.lod: a rail vehicle going kinematically in the last update, with nobody in it, isn't read: counted by the
@@ -877,9 +901,9 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     }
 
     Timer::subsystem.vehicles_prepare.start();
-    update_kinematic_consists( Deltatime * Iterationcount, coarse );
+    updateKinematicConsists( Deltatime * Iterationcount, coarse );
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( left_alone( coarse, index ) ) { continue; }
+        if( leftAlone( coarse, index ) ) { continue; }
         auto *vehicle { m_items[ index ] };
         if( false == vehicle->bEnabled ) { continue; }
         // Ra: zmienić warunek na sprawdzanie pantografów w jednej zmiennej: czy pantografy i czy podniesione
@@ -894,7 +918,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     update_neighbours_and_facts( coarse );
     // the buffer stops ahead of the free ends: on the main thread, it reports to the scenery
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( left_alone( coarse, index ) ) { continue; }
+        if( leftAlone( coarse, index ) ) { continue; }
         if( auto *vehicle { m_items[ index ] }; vehicle->bEnabled ) {
             vehicle->update_track_ends();
         }
@@ -957,7 +981,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
             std::size_t index { 0 };
             for( auto *vehicle : m_items ) {
-                if( left_alone( coarse, index ) ) { ++index; continue; }
+                if( leftAlone( coarse, index ) ) { ++index; continue; }
                 if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
                     draws( index );
                     vehicle->UpdateForce( Deltatime );
@@ -966,7 +990,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
             }
             index = 0;
             for( auto *vehicle : m_items ) {
-                if( left_alone( coarse, index ) ) { ++index; continue; }
+                if( leftAlone( coarse, index ) ) { ++index; continue; }
                 if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
                     draws( index );
                     vehicle->FastUpdate( Deltatime );
@@ -979,7 +1003,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     {
         std::size_t index { 0 };
         for( auto *vehicle : m_items ) {
-            if( left_alone( coarse, index ) ) { ++index; continue; }
+            if( leftAlone( coarse, index ) ) { ++index; continue; }
             // the vehicles going by one step take it with the time of all of them
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
             if( false == kinematic( coarse, index ) ) {
@@ -1008,7 +1032,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         m_brakepipes.clear();
         m_placed.clear();
         for( auto *vehicle : m_items ) {
-            if( left_alone( coarse, index ) ) { ++index; continue; }
+            if( leftAlone( coarse, index ) ) { ++index; continue; }
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
             if( m_owndraws ) {
                 engine.engine.reset();
@@ -1017,7 +1041,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
                 set_thread_lazy_random_engine( &engine );
             }
             if( kinematic( coarse, index ) ) {
-                if( coarse[ index ] == kinematic_tick ) {
+                if( coarse[ index ] == kinematicTick ) {
                     vehicle->UpdateKinematic( vehicle->kinematic.time );
                     m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
                 }
@@ -1032,7 +1056,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
         set_thread_lazy_random_engine( mainengine );
     }
-    place_kinematic_vehicles();
+    placeKinematicVehicles();
     exchange_brake_pipes( Deltatime );
     Timer::subsystem.vehicles_update.stop();
 
@@ -1121,7 +1145,7 @@ void
 vehicle_table::report_derailments( std::vector<std::uint8_t> const &Coarse ) {
 
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( left_alone( Coarse, index ) ) { continue; }
+        if( leftAlone( Coarse, index ) ) { continue; }
         auto *vehicle { m_items[ index ] };
         if( false == vehicle->bEnabled ) { continue; }
         if( auto const *notice { vehicle->new_derailment() } ) {
@@ -1611,7 +1635,7 @@ vehicle_table::update_brake_pipes( double const Deltatime, std::vector<std::uint
     // the vehicles going kinematically step no air: none of them has any to exchange
     m_brakepipes.clear();
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( left_alone( Coarse, index ) ) { continue; }
+        if( leftAlone( Coarse, index ) ) { continue; }
         collect_brake_pipes( m_items[ index ] );
     }
     exchange_brake_pipes( Deltatime );
@@ -1683,7 +1707,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         }
         return Index; };
     for( std::size_t index = 0; index < itemcount; ++index ) {
-        if( left_alone( Coarse, index ) ) { continue; }
+        if( leftAlone( Coarse, index ) ) { continue; }
         for( auto const other : m_facts[ index ].neighbours ) {
             // coupled with one it doesn't see next to it, or (shouldn't happen) one not in the table
             if( other == vehicle_facts::unseen ) {
@@ -1701,7 +1725,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
     m_groupof.assign( itemcount, none );
     std::size_t groupcount { 0 };
     for( std::size_t index = 0; index < itemcount; ++index ) {
-        if( left_alone( Coarse, index ) ) { continue; }
+        if( leftAlone( Coarse, index ) ) { continue; }
         auto &group { m_groupof[ root( static_cast<std::uint32_t>( index ) ) ] };
         if( group == none ) {
             group = static_cast<std::uint32_t>( groupcount++ );

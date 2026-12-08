@@ -862,11 +862,11 @@ private:
     void UpdateKinematicForks() { update_forks(); }
     // physics.lod: the vehicle goes kinematically, and the time of its last tick [s]
     bool IsKinematic() const { return kinematic.active; }
-    // physics.lod: its consist goes by its forces again (vehicle_table::update_kinematic_consists())
+    // physics.lod: its consist goes by its forces again (vehicle_table::updateKinematicConsists())
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
-    // physics.lod (vehicle_table::update_kinematic_consists()): a vehicle of a consist going kinematically, stepped only in the
+    // physics.lod (vehicle_table::updateKinematicConsists()): a vehicle of a consist going kinematically, stepped only in the
     // ticks of its consist; the parts marked "head" are kept by the vehicle of the consist's driver
     struct KinematicState {
         bool active { false };
@@ -878,6 +878,7 @@ private:
         double standingsince { -1.0 }; // the time its consist stands by its forces with its driver not wanting to go since, or -1 (head)
         bool waiting { false }; // its consist went kinematically standing (head)
         double braking { 0.0 }; // what its brakes slow its consist down with [m/s2], 0 or negative, as they release (head)
+        bool stopping { false }; // its consist brakes kinematically for a stop which came up too near, till it stands (head)
         double handle { 0.0 }; // the position of the driver's brake valve its consist went kinematically standing with (head)
         double independent { 0.0 }; // and of the independent brake (head)
         bool resumed { false }; // its consist went by its forces again, and Update() has yet to bring its pantographs to the wire
@@ -1361,15 +1362,17 @@ private:
     // physics.lod: marks in Coarse the vehicles of the consists far from everyone, which go kinematically: 2 those of the consists
     // which have their tick in this update, and get their speed for the time since the last one; 3 the others, left alone
     void
-        update_kinematic_consists( double const Deltatime, std::vector<std::uint8_t> &Coarse );
-    // what the tick of a consist decides, worked out on the threads of worker_pool (decide_kinematic_consist(), which changes
-    // nothing) and done after all of them, in the order of the drivers (update_kinematic_consist())
-    struct kinematic_decision {
+        updateKinematicConsists( double const Deltatime, std::vector<std::uint8_t> &Coarse );
+    // what the tick of a consist decides, worked out on the threads of worker_pool (decideKinematicConsist(), which changes
+    // nothing) and done after all of them, in the order of the drivers (updateKinematicConsist())
+    struct KinematicDecision {
         TDynamicObject *head { nullptr };
         TController const *driver { nullptr };
         std::vector<TDynamicObject *> train;
         physics::Vehicle *occupied { nullptr }; // the vehicle the driver sits in
         double standingsince { -1.0 };
+        bool ending { false }; // the driver no longer leads the consist kinematically: its last tick
+        bool stopping { false }; // braking kinematically for a stop which came up too near, till the consist stands
         bool eligible { false };
         double time { 0.0 }; // the time the consist goes in the tick [s]
         double braking { 0.0 };
@@ -1380,24 +1383,24 @@ private:
         std::vector<std::uint32_t> places;
         bool separate { false };
     };
-    kinematic_decision
-        decide_kinematic_consist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const;
+    KinematicDecision
+        decideKinematicConsist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const;
     void
-        update_kinematic_consist( kinematic_decision const &Decision );
-    std::vector<kinematic_decision> m_kinematicdecisions; // of the ticks of a step, kept for the memory
+        updateKinematicConsist( KinematicDecision const &Decision );
+    std::vector<KinematicDecision> m_kinematicdecisions; // of the ticks of a step, kept for the memory
     // the vehicles of the ticks of the update placed by their axles after the steps of all of them, see
     // TDynamicObject::PlaceKinematic()
     void
-        place_kinematic_vehicles();
+        placeKinematicVehicles();
     std::vector<std::uint32_t> m_placed; // the places of the vehicles of the ticks of the update
     std::vector<std::uint8_t> m_forked; // of each of them, whether it runs onto a switch forked
-    std::uint64_t m_kinematicstep { 0 }; // the steps of update_kinematic_consists()
+    std::uint64_t m_kinematicstep { 0 }; // the steps of updateKinematicConsists()
     int m_kinematicphases { 0 }; // the phases given out to the consists, for the next one
     unsigned int m_kinematiccount { 0 }; // the vehicles going kinematically after the last step
     // gives the vehicles added to the table since the last update their places (TDynamicObject::m_tableindex) and room in the
     // arrays kept by the places. the table only grows, a vehicle keeps its place
     void
-        index_new_vehicles();
+        indexNewVehicles();
     std::size_t m_indexed { 0 }; // the vehicles given their places
     // physics.lod, by the places of the vehicles: the step of the last tick of each and whether it goes kinematically, as in
     // TDynamicObject::kinematic, so that the updates go past the vehicles left alone without reading them
@@ -1406,7 +1409,7 @@ private:
     std::vector<std::uint64_t> m_kinematicapplied; // the step whose tick touched each vehicle, to find the trains which share one
     // whether the ticks of the step touch none of the vehicles of each other, so that they are applied at once
     bool
-        kinematic_ticks_separate();
+        kinematicTicksSeparate();
     // the places of the vehicles with a driver, gathered anew every kinematic period and when vehicles come
     std::vector<std::uint32_t> m_kinematicdrivers;
     int m_kinematicdriversdue { 0 }; // the steps till they are gathered anew
