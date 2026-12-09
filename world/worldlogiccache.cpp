@@ -48,22 +48,45 @@ std::uint64_t mix(std::uint64_t const Hash, std::uint64_t const Value) {
 	return fnv1a(std::string_view{bytes.data(), bytes.size()}, Hash);
 }
 
-// the size and the time of the last change of the file; all ones when it isn't there. the parser names the files in lowercase and
-// opens them in the case they have on a case-sensitive file system, and so is the file looked at here
-std::pair<std::uint64_t, std::uint64_t> file_state(std::string const &Name) {
+// the value of each field of the stamp of a file that isn't there
+constexpr std::uint64_t missing{~std::uint64_t{0}};
+
+// the file the parser read under the name: the parser names the files in lowercase and opens them in the case they have on a
+// case-sensitive file system, and so is the file looked at here
+std::filesystem::path source_path(std::string const &Name) {
 	std::error_code error;
 	std::filesystem::path path{Name};
 	if (!std::filesystem::exists(path, error)) {
 		if (auto const cased{FileCased(path)}; !cased.empty())
 			path = cased;
 	}
-	auto const size{std::filesystem::file_size(path, error)};
+	return path;
+}
+
+// the size and the time of the last change of the file; all ones when it isn't there
+std::pair<std::uint64_t, std::uint64_t> file_state(std::filesystem::path const &Path) {
+	std::error_code error;
+	auto const size{std::filesystem::file_size(Path, error)};
 	if (error)
-		return {~std::uint64_t{0}, ~std::uint64_t{0}};
-	auto const time{std::filesystem::last_write_time(path, error)};
+		return {missing, missing};
+	auto const time{std::filesystem::last_write_time(Path, error)};
 	if (error)
-		return {size, ~std::uint64_t{0}};
+		return {size, missing};
 	return {size, static_cast<std::uint64_t>(time.time_since_epoch().count())};
+}
+
+// the hash of the bytes of the file, read in parts; all ones when it can't be read
+std::uint64_t content_hash(std::filesystem::path const &Path) {
+	std::ifstream input{Path, std::ios::binary};
+	if (!input)
+		return missing;
+	std::vector<char> buffer(std::size_t{1} << 20);
+	auto hash{fnv1a(std::string_view{})};
+	while (input) {
+		input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+		hash = fnv1a(std::string_view{buffer.data(), static_cast<std::size_t>(input.gcount())}, hash);
+	}
+	return input.bad() ? missing : hash;
 }
 
 } // namespace
@@ -191,8 +214,11 @@ bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uin
 		Offset = 0;
 	Segment = static_cast<std::uint32_t>(segment);
 	Item.segment = Segment;
-	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, index) || index >= Contexts)
+	std::uint64_t vehicles{0};
+	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, vehicles) || vehicles > 1
+	    || !get_varint(Bytes, Position, index) || index >= Contexts)
 		return false;
+	Item.vehicles = vehicles != 0;
 	Offset += delta;
 	Item.offset = Offset;
 	Item.context = static_cast<std::uint32_t>(index);
@@ -207,6 +233,34 @@ bool get_bindings(std::string_view const Bytes, std::size_t &Position, std::vect
 	for (auto &item : Bindings)
 		if (!get_varint(Bytes, Position, item.first) || !get_varint(Bytes, Position, item.second))
 			return false;
+	return true;
+}
+
+bool get_regions(std::string_view const Bytes, std::size_t &Position, std::vector<std::uint64_t> &Regions) {
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, Position, count) || count > Bytes.size())
+		return false;
+	Regions.resize(static_cast<std::size_t>(count));
+	for (auto &item : Regions)
+		if (!get_varint(Bytes, Position, item))
+			return false;
+	return true;
+}
+
+bool get_deferred(std::string_view const Bytes, std::size_t &Position, std::vector<std::pair<std::string, std::uint64_t>> &Events) {
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, Position, count) || count > Bytes.size())
+		return false;
+	Events.resize(static_cast<std::size_t>(count));
+	for (auto &[name, region] : Events) {
+		std::uint64_t length{0};
+		if (!get_varint(Bytes, Position, length) || length > Bytes.size() - Position)
+			return false;
+		name.assign(Bytes.substr(Position, static_cast<std::size_t>(length)));
+		Position += static_cast<std::size_t>(length);
+		if (!get_varint(Bytes, Position, region))
+			return false;
+	}
 	return true;
 }
 
@@ -256,6 +310,129 @@ std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Tab
 	return result;
 }
 
+std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions) {
+	std::erase(Regions, std::uint64_t{0});
+	std::ranges::sort(Regions);
+	// the groups are apart, so what one of them adds touches no other
+	auto const asked{Regions};
+	for (auto const &group : bound_regions(Table)) {
+		auto const touches{std::ranges::any_of(group, [&asked](std::uint64_t const Region) { return std::ranges::binary_search(asked, Region); })};
+		if (touches)
+			Regions.insert(Regions.end(), group.begin(), group.end());
+	}
+	std::ranges::sort(Regions);
+	auto const [first, last]{std::ranges::unique(Regions)};
+	Regions.erase(first, last);
+	return Regions;
+}
+
+std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view const Name) {
+	auto const lookup{std::ranges::lower_bound(Table.parked_vehicles, Name, std::less<>{}, [](auto const &Item) { return std::string_view{Item.first}; })};
+	return (lookup != Table.parked_vehicles.end() && lookup->first == Name ? lookup->second : 0);
+}
+
+std::uint64_t region_of_statement(statement_table const &Table, std::size_t const Index) {
+	return (Index < Table.statements.size() ? Table.statements[Index].region : 0);
+}
+
+std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions) {
+	std::erase(Regions, std::uint64_t{0});
+	std::ranges::sort(Regions);
+	auto const [first, last]{std::ranges::unique(Regions)};
+	Regions.erase(first, last);
+	return Regions;
+}
+
+namespace {
+
+// placing the events: the table, the events and what the placement did so far
+struct event_placer {
+	statement_table &table;
+	std::vector<event_references> const &events;
+	event_placement result;
+	std::set<std::pair<std::string, std::uint64_t>> deferred;
+
+	// the region of the statement of the event of the index, none (0) for an event of no statement of its own
+	std::uint64_t region_of(std::size_t const Event) const { return (Event < events.size() ? region_of_statement(table, events[Event].statement) : 0); }
+	// whether the event has a statement of its own, which can go into a region
+	bool placeable(std::size_t const Event) const { return events[Event].statement < table.statements.size(); }
+
+	void bind(std::size_t const Event, bool const Children, std::uint64_t const First, std::uint64_t const Second) {
+		auto const before{table.bindings.size()};
+		bind_regions(table, First, Second);
+		if (table.bindings.size() != before)
+			result.bindings.push_back({Event, Children, First, Second});
+	}
+
+	// an event of the whole package goes into the first region of what it refers to, binding the others
+	void place(std::size_t const Event) {
+		if (false == placeable(Event) || table.statements[events[Event].statement].region != 0)
+			return;
+		auto const regions{event_regions(events[Event].regions)};
+		if (regions.empty())
+			return;
+		for (auto const region : regions)
+			bind(Event, false, regions.front(), region);
+		table.statements[events[Event].statement].region = regions.front();
+		++result.placed;
+	}
+
+	// an event in a region comes with the events it sets off. an event of the whole package stays there and binds nothing: the events
+	// it sets off in regions are deferred, so an event which sets off events all over the map doesn't bind the map into one group
+	void follow_children(std::size_t const Event) {
+		if (false == placeable(Event))
+			return;
+		auto const region{region_of(Event)};
+		for (auto const child : events[Event].children) {
+			auto const childregion{region_of(child)};
+			if (region != 0)
+				bind(Event, true, region, childregion);
+			else if (childregion != 0)
+				deferred.emplace(events[child].name, childregion);
+		}
+	}
+
+	// a launcher of the whole package sets its event off wherever the event is, so the event is deferred as a child is
+	void follow_launched(std::size_t const Event) {
+		if (auto const region{region_of(Event)}; region != 0)
+			deferred.emplace(events[Event].name, region);
+	}
+};
+
+} // namespace
+
+event_placement place_events(statement_table &Table, std::vector<event_references> const &Events, std::vector<std::size_t> const &Launched) {
+	event_placer placer{Table, Events, {}, {}};
+	for (std::size_t index = 0; index < Events.size(); ++index)
+		placer.place(index);
+	for (std::size_t index = 0; index < Events.size(); ++index)
+		placer.follow_children(index);
+	for (auto const event : Launched)
+		placer.follow_launched(event);
+	Table.deferred_events.assign(placer.deferred.begin(), placer.deferred.end());
+	return std::move(placer.result);
+}
+
+std::vector<std::size_t> start_statements(statement_table const &Table) {
+	std::vector<std::size_t> order;
+	if (Table.start_regions.empty())
+		return order;
+	std::vector<std::size_t> package;
+	for (std::size_t index = 0; index < Table.statements.size(); ++index) {
+		auto const &item{Table.statements[index]};
+		if (item.region == 0)
+			package.push_back(index);
+		else if (false == std::ranges::binary_search(Table.start_regions, item.region))
+			continue;
+		else if (item.vehicles)
+			package.push_back(index);
+		else
+			order.push_back(index);
+	}
+	order.insert(order.end(), package.begin(), package.end());
+	return order;
+}
+
 std::uint32_t statement_table::context_index(context const &Context) {
 	if (contexts.empty() || !(contexts.back() == Context))
 		contexts.push_back(Context);
@@ -278,6 +455,7 @@ std::string encode_statements(statement_table const &Table) {
 		segment = item.segment;
 		put_varint(bytes, item.offset - previous);
 		put_varint(bytes, item.region);
+		put_varint(bytes, item.vehicles ? 1 : 0);
 		put_varint(bytes, item.context);
 		put_tape_state(bytes, item.start);
 		previous = item.offset;
@@ -286,6 +464,17 @@ std::string encode_statements(statement_table const &Table) {
 	for (auto const &item : Table.bindings) {
 		put_varint(bytes, item.first);
 		put_varint(bytes, item.second);
+	}
+	put_varint(bytes, Table.start_regions.size());
+	for (auto const region : Table.start_regions)
+		put_varint(bytes, region);
+	for (auto const *named : {&Table.deferred_events, &Table.parked_vehicles}) {
+		put_varint(bytes, named->size());
+		for (auto const &[name, region] : *named) {
+			put_varint(bytes, name.size());
+			bytes += name;
+			put_varint(bytes, region);
+		}
 	}
 	return bytes;
 }
@@ -308,7 +497,8 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 	for (auto &item : result.statements)
 		if (!get_statement(Bytes, position, offset, segment, result.contexts.size(), item))
 			return false;
-	if (!get_bindings(Bytes, position, result.bindings))
+	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions)
+	    || !get_deferred(Bytes, position, result.deferred_events) || !get_deferred(Bytes, position, result.parked_vehicles))
 		return false;
 	if (position != Bytes.size())
 		return false;
@@ -336,14 +526,43 @@ std::uint64_t engine_hash(std::string_view const Version) {
 	return fnv1a(Version);
 }
 
-std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings const &Settings) {
-	auto hash{fnv1a("eu07 logic cache")};
+std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files) {
+	std::vector<file_stamp> stamps;
+	stamps.reserve(Files.size());
 	for (auto const &name : Files) {
+		if (name.empty()) {
+			stamps.emplace_back();
+			continue;
+		}
+		auto const path{source_path(name)};
+		auto const [size, time]{file_state(path)};
+		stamps.emplace_back(size, time, size == missing ? missing : content_hash(path));
+	}
+	return stamps;
+}
+
+bool stamp_current(std::string const &Name, file_stamp const &Stamp) {
+	if (Name.empty())
+		return true;
+	auto const path{source_path(Name)};
+	auto const [size, time]{file_state(path)};
+	if (size != Stamp.size)
+		return false;
+	if (time == Stamp.time)
+		return true;
+	return content_hash(path) == Stamp.content;
+}
+
+std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings) {
+	// the files stamped by their bytes since version 2
+	auto hash{fnv1a("eu07 logic cache 2")};
+	for (std::size_t index = 0; index < Files.size(); ++index) {
+		auto const &name{Files[index]};
 		if (name.empty())
 			continue;
+		auto const stamp{index < Stamps.size() ? Stamps[index] : file_stamp{missing, missing, missing}};
 		hash = mix(fnv1a(name, hash), name.size());
-		auto const [size, time]{file_state(name)};
-		hash = mix(mix(hash, size), time);
+		hash = mix(mix(hash, stamp.size), stamp.content);
 	}
 	hash = mix(hash, Settings.load_traction ? 1 : 0);
 	hash = mix(hash, Settings.binary_terrain ? 1 : 0);
@@ -354,6 +573,47 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	return hash;
 }
 
+std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t const Source) {
+	if (Stamps.size() != Files.size())
+		return "the files have no stamps";
+	if (Source != source_hash(Files, Stamps, Settings))
+		return "the sources or the settings changed";
+	for (std::size_t index = 0; index < Files.size(); ++index)
+		if (!stamp_current(Files[index], Stamps[index]))
+			return std::format("the file \"{}\" changed", Files[index]);
+	return {};
+}
+
+namespace {
+
+std::string encode_stamps(std::vector<file_stamp> const &Stamps) {
+	std::string bytes;
+	put_varint(bytes, Stamps.size());
+	for (auto const &stamp : Stamps) {
+		put_varint(bytes, stamp.size);
+		put_varint(bytes, stamp.time);
+		put_varint(bytes, stamp.content);
+	}
+	return bytes;
+}
+
+// the stamps of the bytes; none if they aren't a whole list
+std::vector<file_stamp> decode_stamps(std::string_view const Bytes) {
+	std::size_t position{0};
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, position, count) || count > Bytes.size())
+		return {};
+	std::vector<file_stamp> stamps(static_cast<std::size_t>(count));
+	for (auto &stamp : stamps)
+		if (!get_varint(Bytes, position, stamp.size) || !get_varint(Bytes, position, stamp.time) || !get_varint(Bytes, position, stamp.content))
+			return {};
+	if (position != Bytes.size())
+		return {};
+	return stamps;
+}
+
+} // namespace
+
 std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	auto const &text{Tape};
 	world_cache::file_contents contents;
@@ -361,7 +621,8 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 	contents.header.layer = world_cache::layer_kind::logic;
 	contents.header.tile_level = world_geometry::logic_region_level;
 	contents.header.engine_hash = Engine;
-	contents.header.source_hash = source_hash(Files, Settings);
+	auto const stamps{stamp_files(Files)};
+	contents.header.source_hash = source_hash(Files, stamps, Settings);
 	for (std::size_t start = 0; start < text.size(); start += tape_part_size) {
 		auto const length{std::min(tape_part_size, text.size() - start)};
 		world_cache::package_block block;
@@ -374,6 +635,14 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 		auto const table{encode_statements(Statements)};
 		world_cache::package_block block;
 		block.tag = statements_tag;
+		block.data.resize(table.size());
+		std::memcpy(block.data.data(), table.data(), table.size());
+		contents.package.push_back(std::move(block));
+	}
+	{
+		auto const table{encode_stamps(stamps)};
+		world_cache::package_block block;
+		block.tag = stamps_tag;
 		block.data.resize(table.size());
 		std::memcpy(block.data.data(), table.data(), table.size());
 		contents.package.push_back(std::move(block));
@@ -409,13 +678,17 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 	text.reserve(total);
 	std::vector<std::byte> part;
 	statement_table statements;
+	std::vector<file_stamp> stamps;
 	for (auto const &entry : cache.package()) {
-		if (entry.tag != tape_tag && entry.tag != statements_tag)
+		if (entry.tag != tape_tag && entry.tag != statements_tag && entry.tag != stamps_tag)
 			continue;
 		if (auto const error{cache.read_package_block(input, entry, part)}; !error.empty())
 			return error;
 		if (entry.tag == tape_tag) {
 			text.append(reinterpret_cast<char const *>(part.data()), part.size());
+		}
+		else if (entry.tag == stamps_tag) {
+			stamps = decode_stamps(std::string_view{reinterpret_cast<char const *>(part.data()), part.size()});
 		}
 		else if (!decode_statements(std::string_view{reinterpret_cast<char const *>(part.data()), part.size()}, statements)) {
 			return "the statement table doesn't read";
@@ -425,8 +698,8 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 	std::size_t entries{0};
 	if (!parser_tape::check(text, files, entries))
 		return "the tape doesn't read";
-	if (cache.header().source_hash != source_hash(files, Settings))
-		return "the sources or the settings changed";
+	if (auto const reason{sources_current(files, stamps, Settings, cache.header().source_hash)}; !reason.empty())
+		return reason;
 	Tape = std::move(text);
 	Statements = std::move(statements);
 	Files = std::move(files);
@@ -771,8 +1044,10 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 		names += name;
 		names.push_back('\n');
 	}
-	auto contents{logic_contents(Engine, source_hash(Files, Settings))};
+	auto const stamps{stamp_files(Files)};
+	auto contents{logic_contents(Engine, source_hash(Files, stamps, Settings))};
 	put_blocks(contents, files_tag, names);
+	put_blocks(contents, stamps_tag, encode_stamps(stamps));
 	put_blocks(contents, segments_tag, list);
 	put_blocks(contents, tape_tag, inline_tapes);
 	put_blocks(contents, statements_tag, encode_statements(Statements));
@@ -783,7 +1058,7 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 }
 
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements) {
-	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {segments_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
+	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
 	std::uint64_t source{0};
 	if (auto const error{read_blocks(Filename, Engine, blocks, source)}; !error.empty())
 		return error;
@@ -793,8 +1068,8 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 	std::istringstream names{blocks[files_tag]};
 	for (std::string name; std::getline(names, name);)
 		files.push_back(name);
-	if (source != source_hash(files, Settings))
-		return "the sources or the settings changed";
+	if (auto const reason{sources_current(files, decode_stamps(blocks[stamps_tag]), Settings, source)}; !reason.empty())
+		return reason;
 	statement_table table;
 	if (!decode_statements(blocks[statements_tag], table))
 		return "the statement table doesn't read";

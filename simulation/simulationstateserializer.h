@@ -11,11 +11,20 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "world/worldlogiccache.h"
+#include "world/worldsource.h"
+#include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 
 #include <chrono>
+#include <cstdint>
+#include <map>
 #include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace simulation {
 
@@ -26,8 +35,38 @@ struct deserializer_state {
 	parser_tape::writer recorder;
 	// the statements of the scenery on the tape being recorded, with their regions
 	world_logic_cache::statement_table statements;
+	// what each of those statements made of the surroundings, for the source of the world format (world/worldsource.h)
+	std::vector<world_source::statement_surroundings> surroundings;
+	// the statement of each event recorded, by its name; npos for a name more than one statement gives
+	std::unordered_map<std::string, std::size_t> eventstatements;
+	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles and of the
+	// tracks under them, the names of the vehicles, and whether any of those keeps regions loaded (simulation::keeps_regions)
+	struct recorded_trainset {
+		std::size_t first { 0 };
+		std::size_t last { 0 };
+		std::vector<std::uint64_t> regions;
+		std::vector<std::string> vehicles;
+		bool keeps { false };
+	};
+	std::vector<recorded_trainset> trainsets;
+	std::size_t trainsetstart { 0 };
+	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
+	struct binding_source {
+		std::string_view reason;
+		std::string name;
+		std::uint64_t first { 0 };
+		std::uint64_t second { 0 };
+	};
+	std::vector<binding_source> bindingsources;
+	// the pairs of regions holding nodes of the same name, bound at the write only when something refers to that name
+	std::vector<binding_source> repeatednames;
+	// the statements isolated ... endisolated recorded, with the regions of their tracks
+	std::vector<std::pair<std::size_t, std::vector<std::uint64_t>>> isolatedstatements;
+	// the statement that made each node (by the address of its scene::basic_node) and each sound recorded: what refers to it goes by
+	// the region of that statement. the nodes made by no statement, as the cells built into the simulation, aren't here
+	std::unordered_map<void const *, std::size_t> nodestatements;
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
-	// the tape, or of EU07_WORLD_REPLAY_ORDER), the place in it, the segment the reader is on, and the reader
+	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
 	std::vector<world_logic_cache::segment> segments;
 	std::vector<std::size_t> order;
@@ -36,8 +75,18 @@ struct deserializer_state {
 	parser_tape::reader replayer;
 	bool recording { false };
 	bool replaying { false };
+	// loaded by regions (world.regions): some regions were left out, so nothing made of the whole scenery may be written
+	bool partial { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
+	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
+	// of them failed, for --build-caches
+	std::vector<std::string> cachefiles;
+	std::vector<std::string> cachefailures;
+	// for --build-caches: the binary terrain file (.sbt) of the scenery the caches stand for, which the package doesn't carry. and
+	// whether the load wrote it, which leaves the caches to a load which reads it
+	std::string binaryTerrain;
+	bool binaryTerrainWritten { false };
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;
@@ -81,6 +130,29 @@ public:
 	// everything else the included template defines is left out, and takes effect when the saved scenery is loaded.
 	// Context: placement in effect at the location of the directive. returns: number of created models and of skipped statements
 	std::pair<int, int> preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance);
+	// with world.regions: loads from the logic cache the regions around the vehicles which aren't loaded yet, looking once a second of
+	// the simulation time, so every run looks at the same moments. nothing once all are loaded, nor for a scenery loaded whole
+	void update_regions( double Deltatime );
+	// with world.regions: the regions loaded after the start of a scenery loaded by regions, in groups each loaded at once, in the order
+	// they were loaded in; nullopt for a scenery loaded whole. a snapshot keeps them, as the tables of the scenery fill in that order
+	std::optional<std::vector<std::vector<std::uint64_t>>> const &late_regions() const { return m_lateregions; }
+	// with world.regions: loads every region of the logic still waiting, at once. nothing for a scenery loaded whole
+	void load_waiting_regions();
+	// with world.regions: what a region let go of keeps: the state of its objects, their births in the tables, what they count in the
+	// fingerprint of a snapshot, its statements and the isolated sections to be bound again when it loads anew
+	struct released_region {
+		region_release::region_state state;
+		region_release::region_births births;
+		region_release::region_tally tally;
+		std::vector<std::size_t> statements;
+		std::vector<TIsolated *> unbound;
+		bool chunked { false };
+	};
+	// with world.regions: the regions let go of, for a snapshot
+	std::map<std::uint64_t, released_region> const &released_regions() const { return m_released; }
+	// with world.regions: lets go of again the regions a snapshot put over the scenery had let go of, with the state they kept then. a
+	// region something points at now stays, with that state put over its objects
+	void release_restored( std::map<std::uint64_t, region_release::region_state> States );
 
 private:
 // methods
@@ -92,6 +164,31 @@ private:
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // replays the statements of the tape in the order of the state
     bool deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
+    // replays the statement of the table of the state, of the given index
+    void replay_statement( deserializer_state &State, std::size_t Index );
+    // with world.regions: keeps the state of a load by regions for the regions left out, if there are any
+    void keep_regions( std::shared_ptr<deserializer_state> const &State );
+    // replays the statements of the regions, in the order of the tape, and initializes what they made
+    void load_regions( std::vector<std::uint64_t> const &Regions );
+    // with world.regions: lets go of the regions of the logic no vehicle has needed for a while (simulation/regionrelease.h)
+    void release_regions();
+    // lets go of the group of bound regions, if nothing outside it points at its objects. returns: whether it went
+    bool release_group( std::vector<std::uint64_t> const &Group, double const Now );
+    // puts back the state of the regions let go of which just loaded anew, and binds their isolated sections again. returns: the
+    // objects they made anew, with the births of those they let go of, for region_release::settle()
+    std::pair<region_release::region_objects, region_release::region_births> restore_released( std::vector<std::uint64_t> const &Regions );
+    // with world.regions: notes what the statement of the index made, from the sizes of the tables before it (table_sizes()), and
+    // the statement itself if it made something or is an isolated statement (Isolated)
+    void note_made( std::uint64_t Region, std::size_t Index, std::vector<std::size_t> const &Before, bool Isolated );
+    // the events made by those of the regions which were let go of and load anew
+    std::unordered_set<basic_event const *> reloaded_events( std::vector<std::uint64_t> const &Regions ) const;
+    // loads the regions of each group which still wait, each group at once, in the order given
+    void load_region_groups( std::vector<std::vector<std::uint64_t>> const &Groups );
+    // loads the region of the vehicle the player starts in (-v, humanctrlvehicle, the snapshot), with the regions bound to it, if
+    // it's a parked vehicle of a region which waits
+    void load_start_vehicle_region();
+    // the regions given which still wait, in their order
+    std::vector<std::uint64_t> waiting_among( std::vector<std::uint64_t> const &Regions ) const;
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );
@@ -134,6 +231,8 @@ private:
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
 	// makes model instance defined by a scenery file a part of the simulation
 	bool insert_model( TAnimModel *Instance, cParser const &Input, std::size_t Line, scene::source_span const &Span );
+	// what the statement just read made of the surroundings, while the tape is recorded
+	world_source::statement_surroundings made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     sound_source * deserialize_sound( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     void init_time();
@@ -143,14 +242,50 @@ private:
     glm::dvec3 transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad );
     void export_nodes_to_stream( std::ostream &, bool Dirty ) const;
     // adds the node to its table. when the name is taken and the logic cache is being recorded, the regions of the two nodes are
-    // noted as bound (world_logic_cache::insert_binding), for the nodes which go into the region as their statement is read: the
+    // noted (world_logic_cache::insert_noting), to be bound if something refers to the name, for the nodes which go into the region as their statement is read: the
     // tracks, the traction, the memory cells, the sounds and the model instances. returns: false if the name was taken
     template <typename Table_, typename Item_>
     bool insert_named( Table_ &Table, Item_ *Item );
+    // while the logic cache is recorded: notes the statement being read as the one which made the node, given by the address of its
+    // scene::basic_node, or of a sound
+    void note_statement( void const *Node );
 
 // members
-    // the statement table of the logic cache being recorded, while deserialize_continue() runs; nullptr otherwise
-    world_logic_cache::statement_table *m_recording { nullptr };
+    // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
+    deserializer_state *m_recording { nullptr };
+    // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
+    // surroundings, and whether it is a node of geometry
+    struct statement_made {
+        std::size_t models { 0 };
+        std::uint64_t tile { 0 };
+        bool geometry { false };
+    } m_statementmade;
+    // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
+    // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
+    struct region_source {
+        std::shared_ptr<deserializer_state> state;
+        std::map<std::uint64_t, std::vector<std::size_t>> waiting;
+        double sincecheck { 0.0 };
+    } m_regions;
+    // with world.regions: the groups of regions loaded after the start (late_regions())
+    std::optional<std::vector<std::vector<std::uint64_t>>> m_lateregions;
+    // with world.regions: what the statements of each region loaded made, the statements which made it, and whether the region loaded
+    // with the scenery, its plain model instances going into the tiles of the surroundings (world.chunks)
+    struct region_made {
+        region_release::region_objects objects;
+        std::vector<std::size_t> statements;
+        bool chunked { false };
+    };
+    std::map<std::uint64_t, region_made> m_made;
+    // with world.regions: the regions let go of
+    std::map<std::uint64_t, released_region> m_released;
+    std::map<std::uint64_t, double> m_regionseen; // the simulation time each region loaded was last needed at
+    std::map<std::uint64_t, double> m_regiontried; // when each region was last kept by something pointing at it
+    std::map<std::uint64_t, std::string> m_regionrefused; // why the group of each region was last kept, as the log told it
+    std::size_t m_isolatedread { 0 }; // the isolated statements read, by which note_made() tells one
+    // the statement being replayed is of a region let go of which loads anew, and its plain model instances are in the tiles
+    bool m_reloading { false };
+    bool m_reloadchunked { false };
 };
 
 } // simulation

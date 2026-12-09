@@ -5,6 +5,8 @@
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -88,6 +90,63 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 	CHECK_FALSE(world_logic_cache::read(folder.path("missing.logic.eu07"), engine, settings, back).empty());
 }
 
+TEST_CASE("the logic cache checks its files by their bytes when their times are others, as in a release package installed") {
+	test::scratch_folder const folder{"logic_cache_stamps"};
+	folder.write("main.scn", "include part.inc end\n");
+	auto const part{folder.write("part.inc", "node 2 0 b model 0 0 0 none 2 endmodel\n")};
+	parser_tape::writer recorder;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(recorder);
+		while (!input.getToken<std::string>().empty()) {
+		}
+	}
+	auto const files{recorder.files()};
+	auto const tape{recorder.finish()};
+	world_logic_cache::load_settings const settings;
+	auto const cachefile{folder.path("main.logic.eu07")};
+	REQUIRE(world_logic_cache::write(cachefile, tape, files, 1, settings).empty());
+	std::string back;
+	REQUIRE(world_logic_cache::read(cachefile, 1, settings, back).empty());
+	auto const stamped{std::filesystem::last_write_time(part)};
+
+	SUBCASE("another time, the same bytes: current") {
+		std::filesystem::last_write_time(part, stamped - std::chrono::hours{24 * 400});
+		CHECK(world_logic_cache::read(cachefile, 1, settings, back).empty());
+		CHECK(back == tape);
+	}
+	SUBCASE("other bytes of the same size: out of date") {
+		folder.write("part.inc", "node 2 0 b model 0 0 0 none 3 endmodel\n");
+		std::filesystem::last_write_time(part, stamped + std::chrono::seconds{10});
+		auto const reason{world_logic_cache::read(cachefile, 1, settings, back)};
+		CHECK(reason.starts_with("the file \""));
+		CHECK(reason.ends_with("part.inc\" changed"));
+	}
+	SUBCASE("the file gone: out of date") {
+		std::filesystem::remove(part);
+		CHECK_FALSE(world_logic_cache::read(cachefile, 1, settings, back).empty());
+	}
+	SUBCASE("a stamp: another size decides without the bytes, the same time too, another time reads them") {
+		auto const stamp{world_logic_cache::stamp_files({part}).front()};
+		CHECK(world_logic_cache::stamp_current(part, stamp));
+		auto other{stamp};
+		other.content ^= 1;
+		CHECK(world_logic_cache::stamp_current(part, other));
+		other.time ^= 1;
+		CHECK_FALSE(world_logic_cache::stamp_current(part, other));
+		other = stamp;
+		other.time ^= 1;
+		CHECK(world_logic_cache::stamp_current(part, other));
+		other.size += 1;
+		CHECK_FALSE(world_logic_cache::stamp_current(part, other));
+		// a file that isn't there, stamped so
+		auto const absent{world_logic_cache::stamp_files({folder.path("absent.inc")}).front()};
+		CHECK(absent.size == ~std::uint64_t{0});
+		CHECK(world_logic_cache::stamp_current(folder.path("absent.inc"), absent));
+		CHECK_FALSE(world_logic_cache::stamp_current(part, absent));
+	}
+}
+
 TEST_CASE("the statements of the logic cache: their regions of 8192 m, their transformations and their table as bytes") {
 	// a region of the logic is a tile of level 10 of the plane, 8192 m from the zero of .scn
 	auto const at_zero{world_logic_cache::statement_region(0.0, 0.0)};
@@ -117,6 +176,18 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	world_logic_cache::bind_regions(table, 0, at_zero);
 	REQUIRE(table.bindings.size() == 1);
 	CHECK(table.bindings.front().first == std::min(at_zero, far_east));
+	table.start_regions = {at_zero, far_east};
+	// a statement of a consist standing with no driver, placed in the region of its track
+	table.statements[1].vehicles = true;
+	// the events of regions which events of the whole package set off
+	table.deferred_events = {{"lt_log", at_zero}, {"lt_log2", far_east}};
+	// the vehicles of the consists standing with no driver, by the name, with the regions of their consists
+	table.parked_vehicles = {{"et22-001", far_east}, {"sm42-002", at_zero}, {"sm42-003", at_zero}};
+	CHECK(world_logic_cache::parked_vehicle_region(table, "sm42-002") == at_zero);
+	CHECK(world_logic_cache::parked_vehicle_region(table, "et22-001") == far_east);
+	CHECK(world_logic_cache::parked_vehicle_region(table, "sm42") == 0);
+	CHECK(world_logic_cache::parked_vehicle_region(table, "ghostview") == 0);
+	CHECK(world_logic_cache::parked_vehicle_region(table, "") == 0);
 	auto const bytes{world_logic_cache::encode_statements(table)};
 	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));
@@ -146,30 +217,27 @@ struct named_table {
 
 } // namespace
 
-TEST_CASE("a name repeated in two regions binds them while recorded, and only then") {
+TEST_CASE("a repeated name is noted with the item that keeps it while noting, and only then") {
 	named_table table;
 	named_item first{"cell", {100.0, 0.0, 100.0}};
-	named_item close{"cell", {200.0, 0.0, 300.0}};
 	named_item distant{"cell", {50'000.0, 0.0, 100.0}};
 	named_item other{"other", {50'000.0, 0.0, 100.0}};
-	world_logic_cache::statement_table recording;
-	CHECK(world_logic_cache::insert_binding(table, &first, &recording));
-	CHECK(world_logic_cache::insert_binding(table, &other, &recording));
-	// the same region: nothing to bind
-	CHECK_FALSE(world_logic_cache::insert_binding(table, &close, &recording));
-	CHECK(recording.bindings.empty());
-	// another region: the two are bound, the first item keeps the name
-	CHECK_FALSE(world_logic_cache::insert_binding(table, &distant, &recording));
-	REQUIRE(recording.bindings.size() == 1);
-	auto const here{world_logic_cache::statement_region(100.0, 100.0)};
-	auto const there{world_logic_cache::statement_region(50'000.0, 100.0)};
-	world_logic_cache::region_binding const bound{std::min(here, there), std::max(here, there)};
-	CHECK(recording.bindings.front() == bound);
+	std::vector<std::pair<named_item const *, named_item const *>> noted;
+	auto const note = [&noted](named_item const &Earlier, named_item const &Later) { noted.emplace_back(&Earlier, &Later); };
+	CHECK(world_logic_cache::insert_noting(table, &first, true, note));
+	CHECK(world_logic_cache::insert_noting(table, &other, true, note));
+	CHECK(noted.empty());
+	// the first item keeps the name, and the two are noted
+	CHECK_FALSE(world_logic_cache::insert_noting(table, &distant, true, note));
+	REQUIRE(noted.size() == 1);
+	CHECK(noted.front().first == &first);
+	CHECK(noted.front().second == &distant);
 	CHECK(table.find("cell") == &first);
-	// not recorded: the plain insert
+	// not noting: the plain insert
 	named_table plain;
-	CHECK(world_logic_cache::insert_binding(plain, &first, nullptr));
-	CHECK_FALSE(world_logic_cache::insert_binding(plain, &distant, nullptr));
+	CHECK(world_logic_cache::insert_noting(plain, &first, false, note));
+	CHECK_FALSE(world_logic_cache::insert_noting(plain, &distant, false, note));
+	CHECK(noted.size() == 1);
 	CHECK(plain.find("cell") == &first);
 }
 
@@ -186,6 +254,10 @@ TEST_CASE("the regions bound by repeated names load in groups") {
 	world_logic_cache::bind_regions(table, 12, 5);
 	CHECK(world_logic_cache::bound_regions(table) == groups{{3, 5, 7, 9, 12}});
 	CHECK(table.bindings.size() == 4);
+	// the regions with those bound to them: 3 brings its whole group, 20 is on its own, none is left out
+	using regions = std::vector<std::uint64_t>;
+	CHECK(world_logic_cache::with_bound_regions(table, {20, 3, 0, 20}) == regions{3, 5, 7, 9, 12, 20});
+	CHECK(world_logic_cache::with_bound_regions(world_logic_cache::statement_table{}, {4, 2}) == regions{2, 4});
 }
 
 namespace {
@@ -376,4 +448,84 @@ TEST_CASE("the files which give no token count for the cache too: an include of 
 	REQUIRE(world_logic_cache::write(cachefile, tape, files, 1, settings).empty());
 	folder.write("absent.scm", "node 3 0 c model 0 0 0 none 3 endmodel\n");
 	CHECK_FALSE(world_logic_cache::read(cachefile, 1, settings, back).empty());
+}
+
+namespace {
+
+// a statement of the table in the region, none (0) for one of the whole package
+world_logic_cache::statement statement_in(std::uint64_t const Region, bool const Vehicles = false) {
+	world_logic_cache::statement item;
+	item.region = Region;
+	item.vehicles = Vehicles;
+	return item;
+}
+
+world_logic_cache::event_references event_of(std::string Name, std::size_t const Statement, std::vector<std::uint64_t> Regions, std::vector<std::size_t> Children = {}) {
+	world_logic_cache::event_references item;
+	item.name = std::move(Name);
+	item.statement = Statement;
+	item.regions = std::move(Regions);
+	item.children = std::move(Children);
+	return item;
+}
+
+} // namespace
+
+TEST_CASE("an event goes with the regions of the statements that made what it refers to, and what no statement of a region made doesn't place it") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	auto const east{world_logic_cache::statement_region(20000.0, 0.0)};
+	auto const low{std::min(west, east)};
+	auto const high{std::max(west, east)};
+	CHECK(world_logic_cache::event_regions({}).empty());
+	CHECK(world_logic_cache::event_regions({0, 0}).empty());
+	CHECK(world_logic_cache::event_regions({high, 0, low, high}) == std::vector<std::uint64_t>{low, high});
+
+	world_logic_cache::statement_table table;
+	// 0, 1: cells of the two regions; 2-7: the events, of the whole package as recorded; 8: an event put into a region already
+	table.statements = {statement_in(west), statement_in(east), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(east)};
+	std::vector<world_logic_cache::event_references> const events{
+		event_of("sem_west", 2, {west}, {1}),
+		event_of("both", 3, {west, east}, {2}),
+		// the cell of a test, built into the simulation, made by no statement
+		event_of("test_pass", 4, {0}),
+		// a cell of a region and the time of the simulation
+		event_of("by_time", 5, {west, 0}),
+		// an event of the whole package which sets off events in the regions and in the package
+		event_of("line_multi", 6, {}, {0, 2, 6}),
+		// a name more than one statement gives
+		event_of("repeated", std::string::npos, {east}),
+		event_of("sem_east", 7, {east}),
+		event_of("placed", 8, {west}),
+	};
+	auto const placement{world_logic_cache::place_events(table, events, {6, 2, 1, 9})};
+	CHECK(placement.placed == 4);
+	CHECK(table.statements[2].region == west);
+	CHECK(table.statements[3].region == low);
+	CHECK(table.statements[4].region == 0);
+	CHECK(table.statements[5].region == west);
+	CHECK(table.statements[6].region == 0);
+	CHECK(table.statements[7].region == east);
+	// an event in a region already stays there
+	CHECK(table.statements[8].region == east);
+	// "both" binds the two regions by what it refers to; "sem_west" sets off "both", bound already, and "both" sets off "test_pass",
+	// of the whole package, which binds nothing
+	REQUIRE(placement.bindings.size() == 1);
+	CHECK(placement.bindings.front() == world_logic_cache::event_placement::binding{1, false, low, high});
+	CHECK(table.bindings == std::vector<world_logic_cache::region_binding>{{low, high}});
+	// what the event of the whole package sets off in regions waits for them, so does what a launcher of the whole package sets off
+	// ("both", launched); "line_multi" and "test_pass" are of the whole package, and index 9 is no event
+	std::vector<std::pair<std::string, std::uint64_t>> const deferred{{"both", low}, {"sem_east", east}, {"sem_west", west}};
+	CHECK(table.deferred_events == deferred);
+}
+
+TEST_CASE("a load by regions starts with the statements of its start regions, then those of the package with the consists among them") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	auto const east{world_logic_cache::statement_region(20000.0, 0.0)};
+	world_logic_cache::statement_table table;
+	table.statements = {statement_in(west), statement_in(0), statement_in(east), statement_in(west, true), statement_in(0), statement_in(east, true), statement_in(west)};
+	CHECK(world_logic_cache::start_statements(table).empty());
+	table.start_regions = {west};
+	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 6, 1, 3, 4});
+	table.start_regions = {std::min(west, east), std::max(west, east)};
+	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 2, 6, 1, 3, 4, 5});
 }

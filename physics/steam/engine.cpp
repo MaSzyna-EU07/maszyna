@@ -97,7 +97,7 @@ void control_volume::update()
 }
 
 engine::engine(parameters const &Parameters)
-    : m_parameters{Parameters}, m_gears{valve_gear{Parameters.valve_gear, Parameters.cylinders}, valve_gear{Parameters.valve_gear, Parameters.cylinders}}, m_mid_gear{0.0},
+    : m_parameters{Parameters}, m_gears{valve_gear{Parameters.valve_gear, Parameters.cylinders}, valve_gear{Parameters.valve_gear, Parameters.cylinders}},
       m_front_area{quarter_pi * (Parameters.cylinders.bore * Parameters.cylinders.bore - Parameters.cylinders.front_rod * Parameters.cylinders.front_rod)},
       m_back_area{quarter_pi * (Parameters.cylinders.bore * Parameters.cylinders.bore - Parameters.cylinders.back_rod * Parameters.cylinders.back_rod)},
       m_clearance{Parameters.cylinders.clearance * quarter_pi * Parameters.cylinders.bore * Parameters.cylinders.bore * Parameters.cylinders.stroke},

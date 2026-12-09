@@ -128,7 +128,7 @@ std::string store_package(file_contents const &Contents, std::vector<stored_pack
 			return "a package block couldn't be packed";
 		stored.entry.raw_size = static_cast<std::uint32_t>(block.data.size());
 		stored.entry.stored_size = static_cast<std::uint32_t>(stored.bytes.size());
-		stored.entry.crc = crc32(stored.bytes.data(), stored.bytes.size());
+		stored.entry.crc = crc32(stored.bytes);
 		Blocks.push_back(std::move(stored));
 	}
 	return {};
@@ -136,7 +136,7 @@ std::string store_package(file_contents const &Contents, std::vector<stored_pack
 
 // unpacks stored bytes checked by their CRC
 std::string unpack(std::vector<std::byte> const &Stored, std::uint32_t const Crc, std::vector<std::byte> &Raw) {
-	if (crc32(Stored.data(), Stored.size()) != Crc)
+	if (crc32(Stored) != Crc)
 		return "the CRC of a block doesn't match";
 	if (!Raw.empty()) {
 		auto const size{ZSTD_decompress(Raw.data(), Raw.size(), Stored.data(), Stored.size())};
@@ -170,14 +170,13 @@ std::string store_blocks(file_contents const &Contents, std::vector<stored_block
 				return "a tile block couldn't be packed";
 			block.entry.raw_size = static_cast<std::uint32_t>(raw.size());
 			block.entry.stored_size = static_cast<std::uint32_t>(block.bytes.size());
-			block.entry.crc = crc32(block.bytes.data(), block.bytes.size());
+			block.entry.crc = crc32(block.bytes);
 		}
 		Blocks.push_back(std::move(block));
 	}
 	auto const key{[](stored_block const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
 	std::ranges::sort(Blocks, {}, key);
-	auto const repeated{std::ranges::adjacent_find(Blocks, {}, key)};
-	if (repeated != Blocks.end())
+	if (auto const repeated{std::ranges::adjacent_find(Blocks, {}, key)}; repeated != Blocks.end())
 		return "a tile repeated in the same level of detail";
 	return {};
 }
@@ -252,9 +251,9 @@ std::string split_chunks(std::vector<std::byte> const &Raw, std::vector<chunk> &
 
 } // namespace
 
-std::uint32_t crc32(std::byte const *Data, std::size_t const Size) {
+std::uint32_t crc32(std::span<std::byte const> const Data) {
 	std::uint32_t crc{0xFFFF'FFFFu};
-	for (std::size_t k = 0; k < Size; ++k)
+	for (std::size_t k = 0; k < Data.size(); ++k)
 		crc = crc_lookup[(crc ^ static_cast<std::uint32_t>(Data[k])) & 0xFFu] ^ (crc >> 8);
 	return crc ^ 0xFFFF'FFFFu;
 }
@@ -343,8 +342,7 @@ struct reader_limits {
 
 std::string read_header(std::istream &Input, file_header &Header) {
 	auto const magic{sn_utils::ld_uint32(Input)};
-	auto const type{sn_utils::ld_uint32(Input)};
-	if (!Input || magic != file_magic || type != file_type)
+	if (auto const type{sn_utils::ld_uint32(Input)}; !Input || magic != file_magic || type != file_type)
 		return "not a cache file of the world format";
 	Header.major = sn_utils::ld_uint16(Input);
 	Header.minor = sn_utils::ld_uint16(Input);
@@ -386,6 +384,7 @@ std::string read_sections(std::istream &Input, std::uint64_t const Filesize, sec
 	if (!Input || count > section_limit)
 		return "the table of sections isn't valid";
 	for (std::uint32_t k = 0; k < count; ++k) {
+		using enum section_id;
 		auto const id{sn_utils::ld_uint32(Input)};
 		section_entry entry;
 		entry.offset = sn_utils::ld_uint64(Input);
@@ -394,11 +393,11 @@ std::string read_sections(std::istream &Input, std::uint64_t const Filesize, sec
 		if (!Input || entry.offset > Filesize || entry.size > Filesize - entry.offset)
 			return "a section lies beyond the end of the cache file";
 		// a section of a newer minor version is skipped
-		if (id == static_cast<std::uint32_t>(section_id::names))
+		if (id == static_cast<std::uint32_t>(names))
 			Sections.names = entry;
-		else if (id == static_cast<std::uint32_t>(section_id::directory))
+		else if (id == static_cast<std::uint32_t>(directory))
 			Sections.directory = entry;
-		else if (id == static_cast<std::uint32_t>(section_id::package))
+		else if (id == static_cast<std::uint32_t>(package))
 			Sections.package = entry;
 	}
 	if (!Sections.names.present || !Sections.directory.present)

@@ -264,11 +264,14 @@ void TDynamicObject::updateTrackParameters()
     // TTrackParam tp;
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202
-    tp.friction = MyTrack->Friction() * Global.fFriction * Global.FrictionWeatherFactor;
+    // the rails are read before the snow is pushed off them, as the axles meet them (rails_on_track())
+    rails_on_track( tp );
     tp.CategoryFlag = MyTrack->iCategoryFlag & 15;
     tp.DamageFlag = MyTrack->iDamageFlag;
     tp.QualityFlag = MyTrack->iQualityFlag;
     tp.Name = &MyTrack->name();
+    snow_on_track( tp );
+    weather_on_vehicle( tp );
 }
 
 // the vehicle inside the consist or at its end, and the consist checked once a coupler was attached
@@ -603,7 +606,7 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
 
         for (int i = 0; i < iAnimType[ANIM_PANTS]; ++i)
         { // pętla po wszystkich pantografach
-            updatePantograph( i, fPantCurrent, fCurrent, dt1 );
+            updatePantograph( i, activepantographs, fPantCurrent, fCurrent, dt1 );
         } // koniec pętli po pantografach
         playPantographDropSounds();
     }
@@ -698,7 +701,7 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
 }
 
 // one pantograph: broken, it only folds down; otherwise the voltage at it, and its arms moved
-void TDynamicObject::updatePantograph( int const i, double const fPantCurrent, double &fCurrent, double const dt1 )
+void TDynamicObject::updatePantograph( int const i, int const activepantographs, double const fPantCurrent, double &fCurrent, double const dt1 )
 {
     double PantDiff;
     TAnimPant *p; // wskaźnik do obiektu danych pantografu
@@ -720,12 +723,14 @@ void TDynamicObject::updatePantograph( int const i, double const fPantCurrent, d
         return; // reszta wtedy nie jest wykonywana
     }
     PantDiff = p->PantTraction - p->PantWys; // docelowy-aktualny
-    updatePantographVoltage( i, p, PantDiff, fPantCurrent, fCurrent, dt1 );
+    // the ice on the wire breaks the contact of a pantograph touching it now and then
+    auto const icebreak { ( PantDiff < 0.01 ) && wire_ice_break( *p, i, activepantographs, fPantCurrent, dt1 ) };
+    updatePantographVoltage( i, p, PantDiff, icebreak, fPantCurrent, fCurrent, dt1 );
     updatePantographMotion( i, p, PantDiff, dt1 );
 }
 
 // the voltage at one pantograph, from the wire it touches, and the energy drawn through it metered
-void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, double const PantDiff, double const fPantCurrent, double &fCurrent, double const dt1 )
+void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double const PantDiff, bool const icebreak, double const fPantCurrent, double &fCurrent, double const dt1 )
 {
     switch (i) // numer pantografu
     { // trzeba usunąć to rozróżnienie
@@ -740,7 +745,11 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
         else if( true == physics->pantographs[VehicleEnd::front].is_active
               && PantDiff < 0.01 ) // tolerancja niedolegania
         {
-            if (p->hvPowerWire) {
+            if( true == icebreak ) {
+                // no contact while the break lasts
+                physics->pantographCircuit.SetFrontVoltage(0.0);
+            }
+            else if (p->hvPowerWire) {
                 auto const lastvoltage { physics->pantographCircuit.FrontVoltage() };
                 // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
@@ -753,8 +762,14 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
                         fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
                     }
                 }
+                // the contact back after a break of the ice isn't the pantograph coming up to the wire
+                auto const broken { p->contact_broken };
+                if( physics->pantographCircuit.FrontVoltage() > 0.0 ) {
+                    p->contact_broken = false;
+                }
                 // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
                 if( lastvoltage == 0.0
+                 && false == broken
                  && physics->pantographCircuit.FrontVoltage() > 0.0 ) {
                     for( auto &pantograph : m_pantographsounds ) {
                         if( pantograph.sPantUp.offset().z > 0 ) {
@@ -782,7 +797,11 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
         else if ( true == physics->pantographs[VehicleEnd::rear].is_active
                && PantDiff < 0.01 )
         {
-            if (p->hvPowerWire) {
+            if( true == icebreak ) {
+                // no contact while the break lasts
+                physics->pantographCircuit.SetRearVoltage(0.0);
+            }
+            else if (p->hvPowerWire) {
                 auto const lastvoltage { physics->pantographCircuit.RearVoltage() };
                 // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
@@ -795,8 +814,14 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
                         fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
                     }
                 }
+                // the contact back after a break of the ice isn't the pantograph coming up to the wire
+                auto const broken { p->contact_broken };
+                if( physics->pantographCircuit.RearVoltage() > 0.0 ) {
+                    p->contact_broken = false;
+                }
                 // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
                 if( lastvoltage == 0.0
+                 && false == broken
                  && physics->pantographCircuit.RearVoltage() > 0.0 ) {
                     for( auto &pantograph : m_pantographsounds ) {
                         if( pantograph.sPantUp.offset().z < 0 ) {

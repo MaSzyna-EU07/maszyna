@@ -72,14 +72,14 @@ namespace gl
 
 	  private:
 		// cluster_aabb per cluster
-		ssbo m_aabbs;
+		ssbo m_aabbs{sizeof(cluster_aabb) * CLUSTER_COUNT, CLUSTER_AABB_SSBO_BINDING};
 		// cluster_range per cluster
-		ssbo m_ranges;
+		ssbo m_ranges{sizeof(cluster_range) * CLUSTER_COUNT, CLUSTER_RANGE_SSBO_BINDING};
 		// light indices of all clusters, allocated from m_counters.index_count
-		ssbo m_indices;
+		ssbo m_indices{sizeof(uint32_t) * CLUSTER_COUNT * MAX_LIGHTS_PER_CLUSTER, CLUSTER_INDEX_SSBO_BINDING};
 		// cluster_counters
-		ssbo m_counters;
-		ubo m_params_buffer;
+		ssbo m_counters{sizeof(cluster_counters), CLUSTER_COUNTER_SSBO_BINDING};
+		ubo m_params_buffer{sizeof(cluster_ubs), CLUSTER_UBO_BINDING};
 
 		cluster_ubs m_params{};
 		bool m_boxes_stale = true;

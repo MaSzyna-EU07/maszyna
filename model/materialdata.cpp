@@ -16,7 +16,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/Globals.h"
 
+#include <format>
+#include <functional>
 #include <mutex>
+#include <string_view>
 #include <unordered_map>
 
 namespace {
@@ -25,7 +28,12 @@ namespace {
 // extension, so the answers are kept while a scenario loads and runs
 struct texture_lookups {
     std::mutex mutex;
-    std::unordered_map<std::string, std::string> found;
+    // transparent hasher, so the strings can be looked up with any string type without a temporary std::string
+    struct StringHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view const Text) const noexcept { return std::hash<std::string_view>{}(Text); }
+    };
+    std::unordered_map<std::string, std::string, StringHash, std::equal_to<>> found;
 };
 
 texture_lookups &
@@ -45,12 +53,12 @@ TextureTest( std::string const &Name ) {
     if( auto const known { lookups.found.find( key ) }; known != lookups.found.end() ) {
         return known->second;
     }
-    auto const lookup {
+    auto const [path, extension] {
         FileExists(
             { Global.asCurrentTexturePath + Name, Name, paths::textures + Name },
             { ".mat", ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
 
-    return lookups.found.try_emplace( std::move( key ), lookup.first + lookup.second ).first->second;
+    return lookups.found.try_emplace( std::move( key ), path + extension ).first->second;
 }
 
 void
@@ -94,7 +102,7 @@ material_data::assign( std::string const &Replacableskin ) {
         do {
             // test quietly for file existence so we don't generate tons of false errors in the log
             // NOTE: this means actual missing files won't get reported which is hardly ideal, but still somewhat better
-            auto const material { TextureTest( ToLower( Replacableskin + "," + std::to_string( skinindex + 1 ) ) ) };
+            auto const material { TextureTest( ToLower( std::format( "{},{}", Replacableskin, skinindex + 1 ) ) ) };
             if( true == material.empty() ) { break; }
 
             replacable_skins[ skinindex + 1 ] = GfxRenderer->Fetch_Material( material );

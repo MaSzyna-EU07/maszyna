@@ -238,7 +238,7 @@ class Writer:
 
     def models(self, piece, length):
         """Decoration beside the piece, on both sides, 8 to 40 m from the axis."""
-        a, va, vb, b = piece
+        a, _, _, b = piece
         expected = self.arguments.models_per_km * length / 1000.0
         count = int(expected) + (1 if self.generator.random() < expected - int(expected) else 0)
         direction = (b[0] - a[0], b[1] - a[1])
