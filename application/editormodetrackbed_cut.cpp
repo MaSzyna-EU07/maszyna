@@ -276,8 +276,10 @@ class slopeFinder
 			return; // the ground at the level of the formation: no slope
 		auto const fill{rise < 0.0};
 		double end{0.0};
-		for (double offset = 0.5; offset <= m_options.reach && halfWidth + offset <= Limit; offset += 0.5)
+		auto const farthest{static_cast<int>(std::floor(std::min(m_options.reach, Limit - halfWidth) / 0.5))};
+		for (int step = 1; step <= farthest; ++step)
 		{
+			auto const offset{0.5 * step};
 			double ground{0.0};
 			auto const expected{fill ? form - offset / m_slope : form + offset / m_slope};
 			if (false == height(m_line.aside(K, Side, halfWidth + offset), ground) || std::abs(ground - expected) >= m_options.tolerance)
