@@ -18258,3 +18258,6 @@ msgstr "Kliknięcie na gruncie pobiera obrys działki z katastru (ULDK GUGiK), S
 
 msgid "The scenery isn't laid on the map (no origin in PUWG 1992): set its origin first"
 msgstr "Sceneria nie jest położona na mapie (brak originu w PUWG 1992): najpierw ustaw jej origin"
+
+msgid "A cadastral parcel (click it)##parcel"
+msgstr "Działka z katastru (kliknij ją)##parcel"
