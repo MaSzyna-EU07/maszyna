@@ -2046,7 +2046,10 @@ void editor_mode::render_terrain_ui()
     }
 
     if (ImGui::CollapsingHeader(STR_C("Grass"), m_terrain_tool == terrain_tool::grass ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+    {
+        render_grass_path_ui();
         render_grass_ui();
+    }
 
     if (ImGui::CollapsingHeader(STR_C("Holes"), m_terrain_tool == terrain_tool::holes ? ImGuiTreeNodeFlags_DefaultOpen : 0))
     {
@@ -2459,6 +2462,19 @@ void editor_mode::draw_terrain_overlay()
             ImVec2 dot;
             if (projection.project(point + glm::dvec3{0.0, 0.15, 0.0}, dot))
                 drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(250, 200, 90, 255));
+        }
+    }
+    if (grass_on_path() && false == m_grass_path_points.empty())
+    {
+        std::vector<glm::dvec3> path;
+        for (auto const &point : m_grass_path_points)
+            path.emplace_back(point.x, ground(point.x, point.z, point.y) + 0.15, point.z);
+        polyline(path, IM_COL32(170, 255, 90, 255), false, 2.0f);
+        for (auto const &point : path)
+        {
+            ImVec2 dot;
+            if (projection.project(point, dot))
+                drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(170, 255, 90, 255));
         }
     }
     if (m_terrain_tool == terrain_tool::water && false == m_water_points.empty())
@@ -3042,6 +3058,18 @@ void editor_mode::handle_terrain_click(bool const Shift)
             return;
         }
         m_paint_outline.push_back(placement_on_ground(world));
+        break;
+    }
+    case terrain_tool::grass:
+    {
+        // the path of the 3D grass: a point of it, Shift takes the last one back
+        if (Shift)
+        {
+            if (false == m_grass_path_points.empty())
+                m_grass_path_points.pop_back();
+            return;
+        }
+        m_grass_path_points.push_back(placement_on_ground(world));
         break;
     }
     case terrain_tool::water:
@@ -8124,6 +8152,12 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             m_brush_line.clear();
             break;
         }
+        // the path of the 3D grass being clicked given up
+        if (is_press(Action) && grass_on_path() && false == m_grass_path_points.empty())
+        {
+            m_grass_path_points.clear();
+            break;
+        }
         // area fill: the outline dropped, an area picked up for a change left as it was
         if (is_press(Action) && ui()->mode() == nodebank_panel::FILL && false == ImGui::GetIO().WantTextInput && (false == m_fill_points.empty() || false == m_fill_editing.empty()))
         {
@@ -8226,6 +8260,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         // the line of the brush: the last point taken back
         if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
             m_brush_line.pop_back();
+        // the path of the 3D grass: the last point taken back
+        if (is_press(Action) && grass_on_path() && false == m_grass_path_points.empty())
+            m_grass_path_points.pop_back();
         if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK && m_lay.active && !m_lay.points.empty())
             lay_back();
         if (is_press(Action) && m_route.trace.active && route_active() && !m_route.trace.points.empty())
@@ -8255,6 +8292,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         // the models of the brush put along the line clicked
         if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
             brush_line_finish();
+        // the 3D grass grown along the path clicked, Shift+Enter: taken away
+        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
+            grow_grass_along(Global.shiftState);
         if (is_press(Action) && m_route.trace.active && route_active())
             route_trace_end(true);
         break;
@@ -8336,6 +8376,16 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
             area_click(Global.shiftState);
         else
             m_area_drawing.dragged = -1;
+        m_input.mouse.button(Button, Action);
+        return;
+    }
+
+    // Alt+LMB with the ground texture or the 3D grass picks what's under the cursor instead of painting
+    if (Global.altState && Button == GLFW_MOUSE_BUTTON_LEFT && (m_terrain_tool == terrain_tool::paint || m_terrain_tool == terrain_tool::grass))
+    {
+        if (is_press(Action))
+            pick_terrain_under_cursor();
+        mouseHold = false;
         m_input.mouse.button(Button, Action);
         return;
     }
