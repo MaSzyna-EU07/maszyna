@@ -802,6 +802,28 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared = {});
 	void render_patches_list();
 	void naturalise_slopes(bool Natural);
+	// the track bed, the embankments and the cuttings cut out along the formation modifiers as painted surfaces of their own
+	// (editormodetrackbed_cut.cpp)
+	struct track_bed_settings
+	{
+		float length{100.0f}; // the longest piece along the axis
+		float step{5.0f}; // between the points of the outlines along the axis
+		float reach{60.0f}; // the farthest a slope goes from the edge of the track bed
+		float tolerance{0.15f}; // how far off the slope of the modifier the ground may be, still the slope
+		float least_slope{0.5f}; // a narrower slope isn't made a piece of its own
+		float radius{1000.0f}; // around the camera
+		bool everywhere{false}; // all the modifiers of the terrain
+		float bed_feather{0.5f}; // the transition of the track bed into the slopes
+		float slope_feather{1.5f}; // the transition of the slopes into the ground
+		int bed_grass{-1}; // the grass on the track bed taken away
+		int slope_grass{-2}; // and on the slopes left
+		float noise{0.3f}; // metres the edges wander by
+		float noise_scale{4.0f}; // about how long their waves are
+	};
+	track_bed_settings m_track_bed;
+	void render_track_bed_options();
+	std::vector<std::size_t> track_bed_modifiers() const;
+	void cut_track_bed();
 	// the brush, the hovered chunk and the outlines of water drawn over the viewport
 	void draw_terrain_overlay();
 	// forgets what's known about the ground, after the terrain changed

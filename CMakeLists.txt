@@ -405,6 +405,7 @@ set(SOURCES
 "application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
+"application/editormodetrackbed_cut.cpp"
 "application/editormodeterrainchunks.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"

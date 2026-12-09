@@ -18069,3 +18069,69 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+msgid "Formation modifiers: %zu"
+msgstr "Modyfikatory torowiska: %zu"
+
+msgid "Longest piece (m)"
+msgstr "Najdłuższy kawałek (m)"
+
+msgid "Farthest slope (m)"
+msgstr "Najdalsza skarpa (m)"
+
+msgid "From the edge of the track bed; the slope ends sooner where it meets the ground"
+msgstr "Od krawędzi torowiska; skarpa kończy się wcześniej, gdzie spotyka teren"
+
+msgid "Track bed into the slope (m)"
+msgstr "Przejście torowisko-skarpa (m)"
+
+msgid "The transition from the material of the track bed into the one of the slope"
+msgstr "Szerokość przejścia z materiału torowiska w materiał skarpy"
+
+msgid "Slope into the ground (m)"
+msgstr "Przejście skarpa-teren (m)"
+
+msgid "The transition from the material of the slope into the ground around"
+msgstr "Szerokość przejścia z materiału skarpy w teren dookoła"
+
+msgid "3D grass on the track bed##bed"
+msgstr "Trawa 3D na torowisku##bed"
+
+msgid "3D grass on the slopes##bed"
+msgstr "Trawa 3D na skarpach##bed"
+
+msgid "Noise of the edge (m)##bed"
+msgstr "Szum krawędzi (m)##bed"
+
+msgid "Waves of the noise (m)##bed"
+msgstr "Fale szumu (m)##bed"
+
+msgid "Slope tolerance (m)"
+msgstr "Tolerancja skarpy (m)"
+
+msgid "How far the ground may lie off the slope of the modifier (1:1.5) and still count as the slope"
+msgstr "O ile teren może odstawać od skarpy modyfikatora (1:1,5), żeby nadal liczył się jako skarpa"
+
+msgid "Cut the track bed and the slopes"
+msgstr "Wytnij torowisko i skarpy"
+
+msgid "The pieces cut before along the same modifiers are made anew. Ctrl+Z takes it back"
+msgstr "Kawałki wycięte wcześniej wzdłuż tych samych torów są robione od nowa. Ctrl+Z cofa"
+
+msgid "Track bed and slopes"
+msgstr "Torowisko i skarpy"
+
+msgid "Along the formation modifiers of the terrain (the ones the tracks shape it with) the track bed, the embankments and the cuttings are cut out as painted surfaces of their own, each up to the length below, to be given textures of their own. The material chosen in the palette goes on all of them"
+msgstr "Wzdłuż modyfikatorów torowiska w terenie (tych, którymi tory go kształtują) torowisko, nasypy i przekopy są wycinane jako osobne malowane powierzchnie, każda nie dłuższa niż długość poniżej, by dać im własne tekstury. Na wszystkie idzie materiał wybrany w palecie"
+
+msgid "Around the camera##bed"
+msgstr "Wokół kamery##bed"
+
+msgid "The whole scenery##bed"
+msgstr "Cała sceneria##bed"
+
+msgid "m##bed"
+msgstr "m##bed"
+
+msgid "Cut along {} formation modifiers: track bed {}, embankments and cuttings {} pieces ({} made before replaced). Ctrl+Z takes it back"
+msgstr "Wycięto wzdłuż {} modyfikatorów torowiska: torowisko {}, nasypy i przekopy {} kawałków ({} wcześniejszych zastąpiono). Ctrl+Z cofa"
