@@ -999,7 +999,7 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 	// the include the statement begins, if any: the last place an include of the outermost file opened at within its entries
 	auto const tapesize{Tape.size()};
 	auto const opened{[&statements, &Table, &Includes, tapesize](std::size_t const Index) {
-		return include_opened(Includes, static_cast<std::size_t>(statements[Index].offset), statement_end(Table, Index, tapesize));
+		return include_opened(Includes, static_cast<std::size_t>(statements[Index].offset), statement_end(Table, Index, tapesize)); // NOSONAR: statements isn't empty here (the early return above), so the element exists
 	}};
 	// the runs of statements of the same origin, each into a tape of its own; a run of the included files ends where another
 	// include of the outermost file opens. the entries at the boundary (the end of the group of a template, as an include closes,
