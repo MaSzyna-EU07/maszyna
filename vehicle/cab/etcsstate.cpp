@@ -118,6 +118,7 @@ void InsertEtcsState(dictionary_source &Dict, physics::Atp const &Atp)
 	Dict.insert("etcs_d_target", supervision.targetDistance);
 	Dict.insert("etcs_v_release", supervision.releaseSpeed);
 	Dict.insert("etcs_d_indication", supervision.indicationDistance);
+	Dict.insert("etcs_tti", supervision.timeToIndication); // [s], below 0 not shown
 	Dict.insert("etcs_planning", display.planning);
 	Dict.insert("etcs_brake", display.brake);
 	Dict.insert("etcs_override", display.overrideActive);

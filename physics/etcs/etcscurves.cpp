@@ -427,6 +427,12 @@ EtcsSupervision EtcsSupervisor::Supervise(EtcsSupervisionInput const &Input) con
 	result.targetMonitoring = result.monitoring != EtcsMonitoring::ceiling;
 	if (result.targetMonitoring)
 		result.releaseSpeed = release;
+	// the time to the indication at the present speed, of a target below it: one slower the train never reaches (3.13.10.3.10)
+	if (result.monitoring == EtcsMonitoring::ceiling && result.indicationDistance > 0.0 && result.targetSpeed < Input.speed)
+	{
+		if (auto const time{result.indicationDistance / metres(Input.speed)}; time < etcsvalues::dispTti)
+			result.timeToIndication = time;
+	}
 	result.emergencyBrake = Input.speed > result.ebi;
 	result.serviceBrake = Input.speed > result.sbi;
 	result.warning = false == inRelease && Input.speed > result.warningSpeed;

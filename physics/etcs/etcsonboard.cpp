@@ -570,6 +570,13 @@ void EtcsOnboard::followStatus(EtcsSupervision const &Previous)
 		supervision.monitoring = EtcsMonitoring::target;
 		supervision.targetMonitoring = true;
 		supervision.releaseSpeed = Previous.releaseSpeed;
+		supervision.timeToIndication = -1.0;
+	}
+	// the time to indication shown in the full supervision: the information sound, once for a target (ERA_ERTMS_015560 8.2.2.5.7)
+	if (mode == EtcsMode::fullSupervision && supervision.timeToIndication >= 0.0 && std::abs(supervision.targetLocation - timeToIndicationTarget) >= 1.0)
+	{
+		timeToIndicationTarget = supervision.targetLocation;
+		++informationSound;
 	}
 	// the information sound as the train comes into the target or the release speed monitoring, and as the most restrictive
 	// target changes in it; not in limited supervision (ERA_ERTMS_015560 7.4.1.1, 7.5.1.1)

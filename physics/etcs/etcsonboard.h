@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -375,6 +376,7 @@ class EtcsOnboard final : public AtpUnit
 	std::vector<StoredMessage> messages;
 	int messageCounter{0};
 	int informationSound{0};
+	double timeToIndicationTarget{std::numeric_limits<double>::max()}; // [m] on the odometer, of the target whose time to indication sounded
 };
 
 } // namespace physics
