@@ -841,3 +841,42 @@ TEST_CASE("etcs: the signal of a balise group at stop, which the editor marks, i
 	CHECK_FALSE(OwnSignalAtStop(route({{3.5, Kind::signal, 0.0, 20.0}})).has_value());
 	CHECK_FALSE(OwnSignalAtStop(route({{150.0, Kind::signal, 0.0, 0.0}})).has_value());
 }
+
+TEST_CASE("etcs track side: the speed of a signal comes in at the switch whose path the tracks give it for, not at the signal") {
+	etcstrackside::RouteRequest request;
+	// a signal showing 40 at 500 m for the diverging path of a switch at 800 m, 30 m long, set to 40 km/h; the next one at 2000 m
+	auto facts{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+	facts.trackSpeeds.push_back({800.0, 40.0});
+	facts.trackSpeeds.push_back({830.0, 120.0});
+	auto const message{etcstrackside::RouteMessage(facts, request)};
+	REQUIRE(message.speedProfile.size() == 3);
+	CHECK(message.speedProfile[0].speed == doctest::Approx(120.0));
+	CHECK(message.speedProfile[1].start == doctest::Approx(800.0));
+	CHECK(message.speedProfile[1].speed == doctest::Approx(40.0));
+	CHECK(message.speedProfile[2].start == doctest::Approx(830.0));
+	CHECK(message.speedProfile[2].speed == doctest::Approx(120.0));
+	SUBCASE("a switch slower than the signal shows: its own speed") {
+		auto faster{facts};
+		faster.events.front().value1 = 60.0;
+		auto const slower{etcstrackside::RouteMessage(faster, request)};
+		REQUIRE(slower.speedProfile.size() == 3);
+		CHECK(slower.speedProfile[1].start == doctest::Approx(800.0));
+		CHECK(slower.speedProfile[1].speed == doctest::Approx(40.0));
+	}
+	SUBCASE("tracks with no speed of the switch: the signal limits from where it stands, as before") {
+		auto const plain{etcstrackside::RouteMessage(route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}}), request)};
+		REQUIRE(plain.speedProfile.size() == 3);
+		CHECK(plain.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(plain.speedProfile[1].speed == doctest::Approx(40.0));
+		// the next signal lifts it
+		CHECK(plain.speedProfile[2].start == doctest::Approx(2000.0));
+	}
+	SUBCASE("a switch past the next signal doesn't take the speed of this one") {
+		auto farther{facts};
+		farther.events.back().at = 700.0;
+		auto const held{etcstrackside::RouteMessage(farther, request)};
+		REQUIRE(held.speedProfile.size() >= 2);
+		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(held.speedProfile[1].speed == doctest::Approx(40.0));
+	}
+}

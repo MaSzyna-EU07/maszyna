@@ -664,6 +664,16 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
                     // zapamiętanie głównego ograniczenia; a np. -40 ogranicza tylko na bok
                     SwitchExtension->fVelocity = static_cast<float>(fVelocity);
         }
+        else if (str == "velocitystraight")
+        { // the limit of the main path of a switch, world/switchspeed.h
+            auto const velocity { parser->getToken<float>() };
+            if( SwitchExtension && eType == tt_Switch ) {
+                SwitchExtension->straightVelocity = velocity >= 1.f ? velocity : -1.f;
+            }
+            else {
+                ErrorLog( "Bad track: \"" + str + "\" defined for track \"" + m_name + "\" which isn't a switch" );
+            }
+        }
         else if (str == "isolated")
         { // obwód izolowany, do którego tor należy
             parser->getTokens();
@@ -2241,13 +2251,8 @@ bool TTrack::Switch(int i, float const t, float const d)
             iNextDirection = SwitchExtension->iNextDirection[i];
             iPrevDirection = SwitchExtension->iPrevDirection[i];
             fRadius = fRadiusTable[i]; // McZapkie: wybor promienia toru
-            if( SwitchExtension->fVelocity <= -2 ) {
-                //-1 oznacza maksymalną prędkość, a dalsze ujemne to ograniczenie na bok
-                fVelocity = i ? -SwitchExtension->fVelocity : -1;
-            }
-            else {
-                fVelocity = SwitchExtension->fVelocity;
-            }
+            //-1 oznacza maksymalną prędkość, a dalsze ujemne to ograniczenie na bok
+            fVelocity = switch_speed::PathLimit( SwitchExtension->Speeds(), i );
             if (SwitchExtension->pOwner ? SwitchExtension->pOwner->RaTrackAnimAdd(this) :
                                           true) // jeśli nie dodane do animacji
             { // nie ma się co bawić
@@ -2978,8 +2983,13 @@ TTrack::export_as_text_( std::ostream &Output ) const {
         }
     }
     if( SwitchExtension
-     && SwitchExtension->fVelocity != -1.0 ) {
-        Output << "velocity " << SwitchExtension->fVelocity << ' ';
+     && ( SwitchExtension->fVelocity != -1.0 || SwitchExtension->straightVelocity != -1.f ) ) {
+        if( SwitchExtension->fVelocity != -1.0 ) {
+            Output << "velocity " << SwitchExtension->fVelocity << ' ';
+        }
+        if( SwitchExtension->straightVelocity != -1.f ) {
+            Output << "velocitystraight " << SwitchExtension->straightVelocity << ' ';
+        }
     }
     else {
         if( fVelocity != -1.0 ) {
@@ -3231,16 +3241,9 @@ void TTrack::MovedUp1(float const dh)
 void TTrack::VelocitySet(float v) {
     // TBD, TODO: add a variable to preserve potential speed limit set by the track configuration on basic track pieces
     if( SwitchExtension
-     && SwitchExtension->fVelocity != -1 ) {
+     && ( SwitchExtension->fVelocity != -1 || SwitchExtension->straightVelocity != -1 ) ) {
         // zwrotnica może mieć odgórne ograniczenie, nieprzeskakiwalne eventem
-        fVelocity =
-            min_speed<float>(
-                v,
-                SwitchExtension->fVelocity > 0 ?
-                    SwitchExtension->fVelocity : // positive limit applies to both switch tracks
-                    SwitchExtension->CurrentIndex == 0 ?
-                        -1 : // negative limit applies only to the diverging track
-                        -SwitchExtension->fVelocity );
+        fVelocity = min_speed<float>( v, switch_speed::EventCap( SwitchExtension->Speeds(), SwitchExtension->CurrentIndex ) );
     }
     else {
         fVelocity = v; // nie ma ograniczenia

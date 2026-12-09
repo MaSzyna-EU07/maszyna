@@ -33,6 +33,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
+	# and the radius of a curve read from its plan
+	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"

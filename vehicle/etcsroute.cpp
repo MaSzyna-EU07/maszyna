@@ -57,6 +57,29 @@ double speedAt(std::vector<RouteSpeed> const &Layer, double const At)
 	return speed;
 }
 
+// the speed of the tracks comes down to Speed or below somewhere From - To
+bool tracksReach(std::vector<RouteSpeed> const &Tracks, double const From, double const To, double const Speed)
+{
+	if (speedAt(Tracks, From) <= Speed)
+		return true;
+	return std::ranges::any_of(Tracks, [From, To, Speed](RouteSpeed const &Step) { return Step.at > From && Step.at < To && Step.speed > 0.0 && Step.speed <= Speed; });
+}
+
+// the speeds of the signals the tracks of the route have themselves: a signal shows a speed for the switches set behind it, which
+// the tracks give where they are, the speed limit of the path of a switch from the switch on, as the static speed profile of the
+// ETCS has it. a signal whose speed the tracks come down to before the next signal limits nothing; the speed of the others holds
+// from the signal on, where the tracks don't tell it
+void yieldToTracks(std::vector<RouteSpeed> &Signals, std::vector<RouteSpeed> const &Tracks, double const End)
+{
+	for (std::size_t i = 0; i < Signals.size(); ++i)
+	{
+		auto &signal{Signals[i]};
+		auto const to{i + 1 < Signals.size() ? Signals[i + 1].at : End};
+		if (signal.speed > 0.0 && tracksReach(Tracks, signal.at, to, signal.speed))
+			signal.speed = 0.0;
+	}
+}
+
 // the authority along the events of the route: where it ends, the speeds of the signals and of the speed events, the areas of on
 // sight past the signals at stop which let the train on
 struct AuthorityWalk
@@ -160,6 +183,7 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	authority.releaseSpeed = Request.releaseSpeed;
 	authority.dangerPoint = walk.stopsAtDanger ? Request.overlap : 0.0;
 	message.authority = authority;
+	yieldToTracks(walk.signalSpeeds, Facts.trackSpeeds, walk.end);
 	// the speed in force: the least of the track, the speed events and the signals passed
 	std::vector<double> places{0.0};
 	std::array<std::vector<RouteSpeed> const *, 3> const layers{&Facts.trackSpeeds, &walk.eventSpeeds, &walk.signalSpeeds};

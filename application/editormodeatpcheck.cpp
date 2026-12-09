@@ -347,7 +347,7 @@ void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &
 		Problems.emplace_back(false, STR("It sends nothing: no authority, no level transition, no announcements"));
 	else if (Definition.facing == TrackPointFacing::both)
 		Problems.emplace_back(false, STR("It's read both ways: a train running against it takes what it sends for its own way ahead. Make it face the trains it is for"));
-	auto const level1{always.levelOrder.has_value() && always.levelOrder->level == physics::EtcsLevel::level1};
+	auto const level1{always.levelOrder.has_value() && always.levelOrder->Orders(physics::EtcsLevel::level1)};
 	if (always.authority && Definition.signal.empty() && false == level1)
 		Problems.emplace_back(false, STR("It gives the authority of the route ahead but belongs to no signal: bind it to the signal it stands at"));
 	plkProblems(Point, Definition, always, Problems);

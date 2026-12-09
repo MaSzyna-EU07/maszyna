@@ -636,8 +636,9 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 		return message;
 	physics::EtcsLevelTransition transition;
 	transition.level = order->level;
+	transition.alternatives = order->alternatives;
 	transition.at = std::max(order->distance - Request.ahead, 0.0);
-	if (order->level == physics::EtcsLevel::level2)
+	if (order->Orders(physics::EtcsLevel::level2))
 		transition.rbc = std::to_string(order->rbc);
 	transition.acknowledgeWindow = order->acknowledge;
 	message.levelTransition = transition;

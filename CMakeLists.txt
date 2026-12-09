@@ -334,6 +334,7 @@ set(SOURCES
 "editor/editorSwitchStore.cpp"
 "editor/editorFillStore.cpp"
 "editor/editorSwitchCurve.cpp"
+"editor/editorArcReading.cpp"
 "editor/editorKilometrage.cpp"
 "editor/editorStation.cpp"
 "editor/editorSwitchDesign.cpp"

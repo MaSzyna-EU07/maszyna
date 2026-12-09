@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
+#include "editor/editorArcReading.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorTrackPresets.hpp"
@@ -43,6 +44,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <sstream>
+#include <unordered_set>
 
 namespace
 {
@@ -269,6 +271,30 @@ void add_float(std::vector<track_property> &List, char const *Key, int const Par
 	};
 }
 
+// the speed limit of one path of a switch (0 main, 1 diverging), the other one kept
+void add_path_speed(std::vector<track_property> &List, int const Path, char const *Key, char const *Label, char const *Tooltip)
+{
+	auto &property{add(List, Key, field::number, section::traffic, group::speed, Label, Tooltip)};
+	property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension; };
+	property.empty = "no limit";
+	property.get = [Path](TTrack const &Track) {
+		auto const velocity{editor_track::path_velocity(Track, Path)};
+		return velocity < 0.0 ? std::string{} : decimal(velocity, 1);
+	};
+	property.set = [Path](TTrack &Track, std::string const &Text) {
+		double velocity{-1.0};
+		if (false == words_of(Text).empty() && false == parse_number(Text, velocity))
+			return false;
+		// as editor_track::path_velocities() keeps it
+		velocity = velocity < 0.0 ? -1.0 : std::max(2.0, velocity);
+		if (std::abs(editor_track::path_velocity(Track, Path) - velocity) < 1e-6)
+			return false;
+		auto const other{editor_track::path_velocity(Track, 1 - Path)};
+		editor_track::path_velocities(Track, Path == 0 ? velocity : other, Path == 0 ? other : velocity);
+		return true;
+	};
+}
+
 std::vector<track_property> make_properties()
 {
 	std::vector<track_property> list;
@@ -296,6 +322,8 @@ std::vector<track_property> make_properties()
 			return true;
 		};
 	}
+	add_path_speed(list, 0, "speedmain", "Speed to P2 (km/h)", "Speed limit of the main path of the switch, from point 1 to point 2.\nEmpty: no limit of its own");
+	add_path_speed(list, 1, "speeddiverging", "Speed to P4 (km/h)", "Speed limit of the diverging path of the switch, from point 3 to point 4.\nEmpty: no limit of its own");
 	{
 		auto &property{add(list, "environment", field::choice, section::traffic, group::surroundings, "Environment", "Surroundings of the track, they affect the sound of the passing vehicles")};
 		property.applies = any;
@@ -2155,6 +2183,124 @@ void editor_mode::render_track_set_header(std::vector<TTrack *> const &Tracks)
 	}
 }
 
+bool editor_mode::track_filter_takes(TTrack const &Track) const
+{
+	auto const &filter{m_track_filter};
+	if (filter.all())
+		return true;
+	if (Track.eType == tt_Switch)
+		return filter.switches;
+	if (Track.m_paths.empty())
+		return false;
+	auto const straight{arc_reading::Read({arc_reading::PlanPoints(Track.m_paths.front())}).Straight()};
+	return straight ? filter.straights : filter.curves;
+}
+
+void editor_mode::render_track_filter_ui()
+{
+	auto &filter{m_track_filter};
+	auto const open{ImGui::CollapsingHeader(format("%s###trackfilter", filter.all() ? STR_C("Selection filter") : STR_C("Selection filter (on)")).c_str())};
+	item_tooltip("Which tracks a box, the spread along the joins and + Joined select");
+	if (false == open)
+		return;
+	if (toggle_chips("trackfilter", {{STR_C("switches"), &filter.switches}, {STR_C("straights"), &filter.straights, "Plain tracks with no curve"}, {STR_C("curves"), &filter.curves, "Plain tracks with a curve"}}) >= 0)
+		m_spread.from = nullptr;
+	auto tracks{selected_tracks()};
+	ImGui::BeginDisabled(filter.all() || tracks.empty());
+	if (ImGui::Button(STR_C("Keep only these in the selection"), ImVec2(-1.0f, 0.0f)))
+	{
+		std::erase_if(tracks, [this](TTrack const *Track) { return false == track_filter_takes(*Track); });
+		select_tracks(tracks);
+		ui()->set_status(format(STR_C("%s left in the selection"), tracks_count(selected_tracks().size()).c_str()), false);
+	}
+	ImGui::EndDisabled();
+	item_tooltip("Takes out of the selection the tracks the filter doesn't take");
+}
+
+bool editor_mode::select_between_switches(std::vector<TTrack *> const &Tracks)
+{
+	// the spread up to the switches, by no other rule
+	auto const rules{m_spread};
+	m_spread = {};
+	std::vector<TTrack *> found;
+	std::unordered_set<TTrack const *> taken;
+	for (auto *track : Tracks)
+	{
+		if (track->eType == tt_Switch)
+			continue;
+		for (auto *other : track_spread_from(*track))
+			if (taken.insert(other).second)
+				found.push_back(other);
+	}
+	m_spread = rules;
+	m_spread.from = nullptr;
+	if (found.empty())
+	{
+		ui()->set_status(STR_C("Select a track which isn't a switch first"), true);
+		return false;
+	}
+	select_tracks(found);
+	ui()->set_status(format(STR_C("From switch to switch: %s selected"), tracks_count(selected_tracks().size()).c_str()), false);
+	return true;
+}
+
+void editor_mode::render_track_geometry(std::vector<TTrack *> const &Tracks)
+{
+	std::vector<std::vector<glm::dvec2>> lines;
+	std::vector<TTrack *> switches;
+	for (auto *track : Tracks)
+	{
+		if (track->eType == tt_Switch)
+			switches.push_back(track);
+		else if (rail(*track) && false == track->m_paths.empty())
+			lines.push_back(arc_reading::PlanPoints(track->m_paths.front()));
+	}
+	if ((lines.empty() && switches.empty()) || false == ImGui::CollapsingHeader(STR_C("Geometry"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+	if (false == lines.empty())
+	{
+		auto const reading{arc_reading::Read(lines)};
+		if (reading.Straight())
+			ImGui::Text(STR_C("A straight, %.0f m"), reading.length);
+		else
+			ImGui::Text(STR_C("Curve R %.0f m at the sharpest, turning %.1f° over %.0f m"), reading.sharpest, glm::degrees(reading.turn), reading.length);
+		item_tooltip("Read roughly from the shape of the plain tracks selected: the smallest radius along them, how far they turn and their length");
+	}
+	if (switches.empty())
+		return;
+	if (switches.size() == 1)
+	{
+		auto const reading{read_switch(*switches.front())};
+		if (false == reading.name.empty())
+			ImGui::TextWrapped(reading.measured ? STR_C("Switch like %s") : STR_C("Switch %s"), reading.name.c_str());
+		else if (reading.radius > 0.0)
+			ImGui::Text(STR_C("Switch R %.0f m, 1:%.1f, of no template known"), reading.radius, reading.ratio);
+		else
+			ImGui::TextDisabled("%s", STR_C("Switch of a shape not read"));
+		item_tooltip("The template the switch was laid by, or the one of the catalogue nearest to its shape: the radius and the angle of its diverging path");
+	}
+	if (ImGui::Button(STR_C("Speed to P4 from the radius"), ImVec2(-1.0f, 0.0f)))
+		switch_speeds_from_radius(switches);
+	item_tooltip("Sets the speed of the diverging path of each selected switch as its radius allows it; the main path keeps its speed");
+}
+
+std::size_t editor_mode::switch_speeds_from_radius(std::vector<TTrack *> const &Switches)
+{
+	return tracks_apply(Switches, [this](TTrack &Track) { return set_speed_from_radius(Track); }, false, "Speed to P4 from the radius");
+}
+
+bool editor_mode::set_speed_from_radius(TTrack &Switch)
+{
+	auto const reading{read_switch(Switch)};
+	if (reading.radius <= 0.0)
+		return false;
+	auto const speed{editor_track::diverging_speed(reading.radius)};
+	if (std::abs(editor_track::path_velocity(Switch, 1) - speed) < 1e-6)
+		return false;
+	editor_track::path_velocities(Switch, editor_track::path_velocity(Switch, 0), speed);
+	return true;
+}
+
 void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 {
 	auto const single{Tracks.size() == 1};
@@ -2186,6 +2332,11 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 		select_route_between(Tracks);
 	ImGui::EndDisabled();
 	item_tooltip("Selects all the tracks of the route between the first and the last track of a stretch, through the switches between them: select the two with Shift+click, then set the speed or another property of the whole stretch below");
+	ImGui::BeginDisabled(std::ranges::none_of(Tracks, [](TTrack const *Track) { return Track->eType != tt_Switch; }));
+	if (ImGui::Button(STR_C("Switch to switch"), ImVec2(-1.0f, 0.0f)))
+		select_between_switches(Tracks);
+	ImGui::EndDisabled();
+	item_tooltip("Selects the plain tracks joined to the selected ones, up to the switches on both sides");
 	if (ImGui::BeginPopup("##similar"))
 	{
 		char const *const keys[] = {"rails", "trackbed", "speed", "environment", "circuits", "overhead"};
@@ -2207,6 +2358,27 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 		}
 		ImGui::EndPopup();
 	}
+}
+
+void editor_mode::selftest_geometry(std::vector<TTrack *> const &Tracks)
+{
+	std::vector<std::vector<glm::dvec2>> lines;
+	std::size_t switches{0};
+	for (auto *track : Tracks)
+	{
+		if (track->eType != tt_Switch)
+		{
+			if (false == track->m_paths.empty())
+				lines.push_back(arc_reading::PlanPoints(track->m_paths.front()));
+			continue;
+		}
+		++switches;
+		auto const reading{read_switch(*track)};
+		WriteLog(format("SELFTEST trackgeometry switch %s: [%s] R %.1f 1:%.2f %s, speeds %.0f / %.0f", track->name().c_str(), reading.name.c_str(), reading.radius, reading.ratio, reading.measured ? "measured" : "known",
+		                editor_track::path_velocity(*track, 0), editor_track::path_velocity(*track, 1)));
+	}
+	auto const reading{arc_reading::Read(lines)};
+	WriteLog(format("SELFTEST trackgeometry: %zu plain, %zu switches, R %.1f, turn %.2f deg, %.1f m", lines.size(), switches, reading.sharpest, glm::degrees(reading.turn), reading.length));
 }
 
 editor_mode::selftest_result editor_mode::selftest_props(std::string const &Command, std::istringstream &Words)
@@ -2302,6 +2474,38 @@ editor_mode::selftest_result editor_mode::selftest_props(std::string const &Comm
 				WriteLog(format("SELFTEST trackstyle line %s [%s] %s -> %s (%zu)", property.key, track_style_takes(property.key) ? "x" : " ", line.now.c_str(), line.taken.c_str(), line.differ));
 			}
 		}
+		return selftest_result::handled;
+	}
+	if (Command == "trackfilter")
+	{
+		// trackfilter <switches> <straights> <curves>: 1 takes them, 0 leaves them out
+		int switches{1};
+		int straights{1};
+		int curves{1};
+		Words >> switches >> straights >> curves;
+		m_track_filter = {switches != 0, straights != 0, curves != 0};
+		m_spread.from = nullptr;
+		auto tracks{selected_tracks()};
+		std::erase_if(tracks, [this](TTrack const *Track) { return false == track_filter_takes(*Track); });
+		WriteLog(format("SELFTEST trackfilter: %zu of the selected tracks taken", tracks.size()));
+		return selftest_result::handled;
+	}
+	if (Command == "trackbetween")
+	{
+		auto const found{select_between_switches(selected_tracks())};
+		WriteLog(format("SELFTEST trackbetween: %s, %zu tracks selected", found ? "found" : "none", selected_tracks().size()));
+		return selftest_result::handled;
+	}
+	if (Command == "trackgeometry")
+	{
+		selftest_geometry(selected_tracks());
+		return selftest_result::handled;
+	}
+	if (Command == "switchspeeds")
+	{
+		std::vector<TTrack *> switches{selected_tracks()};
+		std::erase_if(switches, [](TTrack const *Track) { return Track->eType != tt_Switch; });
+		WriteLog(format("SELFTEST switchspeeds: %zu changed", switch_speeds_from_radius(switches)));
 		return selftest_result::handled;
 	}
 	if (Command == "tracksimilar")

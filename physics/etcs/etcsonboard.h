@@ -276,7 +276,9 @@ class EtcsOnboard final : public AtpUnit
 	void takeText(EtcsTrackText const &Text);
 	void modeProfile();
 	void reachModeArea(EtcsModeArea const &Area);
-	void announce(EtcsLevelTransition const &Transition);
+	void announce(EtcsLevelTransition const &Order);
+	// the train is fitted for the level: level 0 always
+	bool fitted(EtcsLevel const Level) const;
 	// the acknowledgement of the transition announced asked for, once the head is in its window
 	void askTransitionAcknowledgement();
 	// a transition to the level is announced

@@ -543,3 +543,26 @@ TEST_CASE("etcs: over the permitted speed the overspeed, the warning, the servic
 	run(1.0, 108.0);
 	CHECK(run.last.emergencyBrake);
 }
+
+TEST_CASE("etcs: of the levels of a transition order the train takes the first one it is fitted for (packet 41)") {
+	// level 2, else level 1, else SHP
+	physics::EtcsLevelTransition order{physics::EtcsLevel::level2, 300.0, "7"};
+	order.alternatives = {physics::EtcsLevel::level1, physics::EtcsLevel::ntc};
+	auto const announced = [&order](bool const Level1, bool const Level2) {
+		auto unit{onboard()};
+		unit.config.level1 = Level1;
+		unit.config.level2 = Level2;
+		unit.StartForTest(physics::EtcsLevel::ntc, passengerTrain());
+		physics::EtcsMessage message;
+		message.levelTransition = order;
+		physics::AtpTelegram telegram;
+		telegram.system = physics::AtpSystem::etcs;
+		telegram.etcs = message;
+		unit.Read(telegram);
+		return unit.Display().announcedLevel;
+	};
+	CHECK(announced(true, true) == physics::EtcsLevel::level2);
+	CHECK(announced(true, false) == physics::EtcsLevel::level1);
+	// a train of SHP only stays in it: no transition to the level it is in
+	CHECK(announced(false, false) == physics::EtcsLevel::unknown);
+}

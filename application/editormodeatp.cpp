@@ -705,7 +705,7 @@ bool needsSignal(TrackPointDefinition const &Definition)
 	if (Definition.system != physics::AtpSystem::etcs || Definition.kind == kEtcsMarkerKind || false == Definition.signal.empty())
 		return false;
 	auto const content{ReadEtcsBalise(Definition)};
-	auto const level1{content.levelOrder.has_value() && content.levelOrder->level == physics::EtcsLevel::level1};
+	auto const level1{content.levelOrder.has_value() && content.levelOrder->Orders(physics::EtcsLevel::level1)};
 	return content.authority && false == level1;
 }
 
