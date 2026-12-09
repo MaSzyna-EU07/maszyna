@@ -4,7 +4,7 @@
 #include "stdafx.h"
 #include "editor/editorZielsko.hpp"
 
-#include <doctest/doctest.h>
+#include "doctest.h"
 
 #include <algorithm>
 #include <filesystem>
