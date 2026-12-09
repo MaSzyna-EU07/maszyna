@@ -767,7 +767,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground under a field made wavy: rolling hills, furrows of a field, bumps, long waves, a hollow or a mound
 	struct terrain_waves
 	{
-		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, count };
+		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, field, count };
 		// the profile of a wave: rounded as a sine, sharp ridges, sharp valleys, terraces, flat tops; how sharp it goes
 		enum profile { smooth, ridges, valleys, terraces, plateaus, profiles };
 		bool on{false};
@@ -781,8 +781,32 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float sharpness{0.5f}; // 0..1: 0 the profile still rounded, 1 its corners and edges as sharp as it gets
 		int steps{4}; // of the terraces, from the bottom of a wave to its top
 		float roughness{0.0f}; // 0..1, small bumps over the whole surface, as clods of a field
+		// the cultivated field: the rows (height and length above) along the angle, or along the longest side of the outline
+		bool auto_direction{true};
+		float drift{0.8f}; // metres the rows wander sideways over a hundred, as a tractor drives them
+		float lands{30.0f}; // metres, of the lands ploughed with a crown in the middle and a dead furrow between them; 0: none
+		float land_height{0.12f}; // metres, of the crown of a land over its dead furrows
+		float headland{18.0f}; // metres, of the headland along the edge, where the tractor turns and the rows go round; 0: none
+		float tramlines{24.0f}; // metres between the tramlines, the two ruts of the sprayer; 0: none
+		float ruts{0.07f}; // metres, how deep the ruts of the tramlines go
 	};
 	terrain_waves m_waves;
+	// the crop sown in the field cut out: 0 none (the material of the palette, the grass chosen), else a preset of
+	// editormodefields.cpp which gives the material, the 3D grass and the layout of the field
+	int m_crop{0};
+	float m_crop_sown{0.f}; // stalks per square metre of the crop sown in the field cut out, "dens=" of its field
+	void render_crop_options();
+	// the preset Crop put in the settings of the Fields: the waves of the ground, the edge
+	void choose_crop(int Crop);
+	// the kinds of the grass palette named as the crops take the plants of the presets as they are now
+	void update_crop_kinds();
+	void render_field_layout();
+	// the crop chosen put on the field cut out: its texture (where the game has it), its 3D grass, its tramlines and the stalks sown
+	void sow_crop(heightmap::surface_patch &Patch);
+	// the grass of the field Patch grown in it: as dense as its field sows it, or fully
+	void grow_patch_grass(heightmap::surface_patch const &Patch);
+	// the tramlines of a field painted (heightmap::surface_patch::field): the soil in the ruts, the grass thinned
+	void paint_tramlines(heightmap::surface_patch const &Patch);
 	heightmap::modifier::natural_shape m_natural{0.8, 15.0, 0.15, 0.3, 0.08};
 	int m_patch_selected{-1}; // field chosen in the list
 	heightmap::surface_patch m_patch_edit; // its copy the widgets edit, kept while one of them is held

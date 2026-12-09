@@ -868,6 +868,8 @@ void readPatch(YAML::Node const &entry, std::vector<surface_patch> &patches)
 		patch.shape = field.as<std::string>();
 	if (auto const field{entry["grass"]})
 		patch.grass = std::max(-2, field.as<int>());
+	if (auto const field{entry["field"]})
+		patch.field = field.as<std::string>();
 	if (patch.follow && !entry["grid"] && !entry["spacing"])
 		patch.spacing = 2.0;
 	if (auto const spacing{entry["spacing"]})
@@ -1046,6 +1048,8 @@ void writePatch(YAML::Emitter &out, surface_patch const &patch)
 		out << YAML::Key << "shape" << YAML::Value << patch.shape;
 	if (patch.grass != -2)
 		out << YAML::Key << "grass" << YAML::Value << patch.grass;
+	if (false == patch.field.empty())
+		out << YAML::Key << "field" << YAML::Value << patch.field;
 	if (patch.paint)
 	{
 		out << YAML::Key << "paint" << YAML::Value << true;
@@ -1664,6 +1668,8 @@ surface_patch patchOfFields(std::vector<std::string> const &fields)
 		patch.shape = fields[11];
 	if (kinded && fields.size() >= 13)
 		patch.grass = std::max(-2, std::atoi(fields[12].c_str()));
+	if (kinded && fields.size() >= 14)
+		patch.field = fields[13];
 	double x{0.0};
 	double z{0.0};
 	while (points >> x >> z)
@@ -1703,7 +1709,7 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 	std::ofstream file{Path, std::ios::trunc};
 	if (false == file.is_open())
 		return false;
-	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ... (tabs between the fields)\n";
+	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ..., the shape drawn, the grass, the field (tabs between the fields)\n";
 	for (auto const &patch : Patches)
 	{
 		if (false == patch.follow)
@@ -1714,10 +1720,12 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 		{
 			file << std::format("{}{:.2f} {:.2f}", i > 0 ? " " : "", patch.outline[i].x, patch.outline[i].y);
 		}
-		if (false == patch.shape.empty() || patch.grass != -2)
+		if (false == patch.shape.empty() || patch.grass != -2 || false == patch.field.empty())
 			file << '\t' << patch.shape;
-		if (patch.grass != -2)
+		if (patch.grass != -2 || false == patch.field.empty())
 			file << '\t' << patch.grass;
+		if (false == patch.field.empty())
+			file << '\t' << patch.field;
 		file << '\n';
 	}
 	return static_cast<bool>(file);
