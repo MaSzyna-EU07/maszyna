@@ -115,6 +115,17 @@ trees::leaf_kind leaves_of_letter(char const Letter)
 std::vector<std::string> const bdot_words{"ptlz", "las", "leśn", "lesn", "zadrzew", "krzew", "roslin", "roślin"};
 std::vector<std::string> const bdl_words{"wydziel", "drzewost", "siedlis", "gatun"};
 
+// the answer of a service to a question put at the end of Answer; false if it wasn't answered
+bool ask(editor_http::client &Client, std::string const &Url, editor_http::stop_check const &Stop, std::string &Answer)
+{
+	std::vector<std::uint8_t> body;
+	std::string error;
+	if (false == Client.get(Url, body, error, Stop))
+		return false;
+	Answer.append(body.begin(), body.end());
+	return true;
+}
+
 } // namespace
 
 std::string layers_matching(std::vector<std::pair<std::string, std::string>> const &Layers, std::vector<std::string> const &Words)
@@ -315,7 +326,7 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 		return;
 	}
 	editor_http::client client;
-	auto const stopping{[this]() { return m_stop.load(); }};
+	editor_http::stop_check const stopping{[this]() { return m_stop.load(); }};
 	std::size_t asked{0};
 	std::size_t failed{0};
 	for (auto const &cell : wanted)
@@ -324,29 +335,21 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 			break;
 		std::string answer;
 		auto unanswered{false};
-		auto const ask{[&client, &answer, &failed, &unanswered, &stopping](std::string const &Url)
-		               {
-			               std::vector<std::uint8_t> body;
-			               std::string error;
-			               if (client.get(Url, body, error, stopping))
-			               {
-				               if (false == body.empty())
-					               answer.append(reinterpret_cast<char const *>(body.data()), body.size());
-			               }
-			               else
-			               {
-				               ++failed;
-				               unanswered = true;
-			               }
-		               }};
-		if (false == bdot_layers.empty())
-			ask(question(bdot_service, bdot_layers, cell.x, cell.y));
+		if (false == bdot_layers.empty() && false == ask(client, question(bdot_service, bdot_layers, cell.x, cell.y), stopping, answer))
+		{
+			++failed;
+			unanswered = true;
+		}
 		auto record{trees::read_forest_answer(answer)};
 		// the stand only where there's a forest: the Forest Data Bank has nothing elsewhere
 		auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || bdot_layers.empty()};
 		if (forested && false == bdl_layers.empty())
 		{
-			ask(question(bdl_service, bdl_layers, cell.x, cell.y));
+			if (false == ask(client, question(bdl_service, bdl_layers, cell.x, cell.y), stopping, answer))
+			{
+				++failed;
+				unanswered = true;
+			}
 			record = trees::read_forest_answer(answer);
 		}
 		++asked;
