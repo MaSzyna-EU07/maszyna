@@ -211,8 +211,9 @@ void physics::Vehicle::SetConsistMotionKinematic(double const Speed, double cons
 	}
 }
 
-double physics::Vehicle::KinematicMovement(double const Deltatime)
+double physics::Vehicle::KinematicMovement(double const Deltatime, double const TrackVelmax)
 {
+	RunningTrack.Velmax = TrackVelmax;
 	auto const distance{travelSpeed * Deltatime};
 	distCounter += std::abs(distance) / 1000.0;
 	Odometer.run(distance);

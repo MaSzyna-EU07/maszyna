@@ -50,16 +50,23 @@ TEST_CASE("physics.lod: a consist going kinematically, its speed given to each v
 
 	SUBCASE("the step goes the distance of the speed, counted by the odometer") {
 		auto const counter{train.middle->DistCounter()};
-		CHECK(train.middle->KinematicMovement(2.0) == doctest::Approx(-20.0));
+		CHECK(train.middle->KinematicMovement(2.0, 100.0) == doctest::Approx(-20.0));
 		CHECK(train.middle->DistCounter() - counter == doctest::Approx(0.02));
-		CHECK(train.head->KinematicMovement(2.0) == doctest::Approx(20.0));
+		CHECK(train.head->KinematicMovement(2.0, 100.0) == doctest::Approx(20.0));
+	}
+
+	SUBCASE("the step passes the speed limit of the track under it to the driver, as the full step does") {
+		train.head->KinematicMovement(1.0, 50.0);
+		CHECK(train.head->RunningTrack.Velmax == 50.0);
+		train.head->KinematicMovement(1.0, 90.0);
+		CHECK(train.head->RunningTrack.Velmax == 90.0);
 	}
 
 	SUBCASE("stopped") {
 		train.head->SetConsistMotionKinematic(0.0, 0.0);
 		CHECK(train.middle->V() == 0.0);
 		CHECK(train.last->Vel == 0.0);
-		CHECK(train.last->KinematicMovement(1.0) == 0.0);
+		CHECK(train.last->KinematicMovement(1.0, 100.0) == 0.0);
 	}
 }
 

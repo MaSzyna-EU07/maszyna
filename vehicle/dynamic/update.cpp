@@ -209,7 +209,7 @@ void TDynamicObject::UpdateKinematic(double const Deltatime)
         Mechanik->Update( Deltatime );
         Timer::subsystem.vehicles_ai.stop();
     }
-    auto const distance { GetdMoveLen() + physics->KinematicMovement( Deltatime ) };
+    auto const distance { GetdMoveLen() + physics->KinematicMovement( Deltatime, tp.Velmax ) };
     if( Mechanik != nullptr ) {
         Mechanik->MoveDistanceAdd( distance );
     }

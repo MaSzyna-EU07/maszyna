@@ -1312,8 +1312,9 @@ class Vehicle
 	// acceleration along the axis of this vehicle [m/s, m/s2] are given to each coupled vehicle along its own axis
 	void SetConsistMotionKinematic(double Speed, double Acceleration);
 	// the step of a vehicle going kinematically, at the speed SetConsistMotionKinematic() gave it: the distance, the commands
-	// and the doors, without the forces, the brakes and the circuits. returns the distance, as ComputeMovement() does
-	double KinematicMovement(double Deltatime);
+	// and the doors, without the forces, the brakes and the circuits. TrackVelmax is the speed limit of the track under it [km/h],
+	// which its driver reads from RunningTrack. returns the distance, as ComputeMovement() does
+	double KinematicMovement(double Deltatime, double TrackVelmax);
 	void compute_movement_(double const Deltatime);
 	double ShowEngineRotation(int VehN) const;
 
