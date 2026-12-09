@@ -273,7 +273,7 @@ client::~client()
 		::WinHttpCloseHandle(m_platform->session);
 }
 
-bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop)
+bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop, bool const ErrorBody)
 {
 	Length = 0;
 	if (m_platform->session == nullptr)
@@ -308,6 +308,10 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 		return false;
 	if (auto const status{request.status()}; status != 200)
 	{
+		// the body of the error first, where it's wanted: reading it may set an error of its own
+		if (ErrorBody && false == request.read_each(Sink))
+			return false;
+		request.close();
 		Error = "HTTP " + std::to_string(status);
 		return false;
 	}
@@ -433,7 +437,7 @@ client::~client()
 		libcurl().easy_cleanup(m_platform->curl);
 }
 
-bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop)
+bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop, bool const ErrorBody)
 {
 	Length = 0;
 	auto const &curl{libcurl()};
@@ -445,16 +449,17 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 	CURL *const handle{m_platform->curl};
 
 	// the bytes handed to the sink as they come; before the first of them the status and the length are looked at: a response other
-	// than 200 isn't handed over. fewer bytes taken than given stops the transfer
+	// than 200 isn't handed over unless asked for. fewer bytes taken than given stops the transfer
 	struct receiver
 	{
 		sink const *out;
 		CURL *handle;
 		std::uint64_t *length;
+		bool error_body; // the body of a response other than 200 handed over too
 		bool started{false};
-		bool refused{false}; // a status other than 200
+		bool refused{false}; // a status other than 200, its body not wanted
 		bool given_up{false}; // by the sink
-	} received{&Sink, handle, &Length};
+	} received{&Sink, handle, &Length, ErrorBody};
 	auto const write = +[](char *Data, std::size_t Size, std::size_t Count, void *User) -> std::size_t {
 		auto *into = static_cast<receiver *>(User);
 		if (false == into->started)
@@ -462,7 +467,7 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 			into->started = true;
 			long status{0};
 			libcurl().easy_getinfo(into->handle, CURLINFO_RESPONSE_CODE, &status);
-			if (status != 200)
+			if (status != 200 && false == into->error_body)
 			{
 				into->refused = true;
 				return 0;
@@ -535,7 +540,7 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 client::client() = default;
 client::~client() = default;
 
-bool client::get_stream(std::string const &, sink const &, std::uint64_t &Length, std::string &Error, stop_check const &)
+bool client::get_stream(std::string const &, sink const &, std::uint64_t &Length, std::string &Error, stop_check const &, bool)
 {
 	Length = 0;
 	Error = "no http client in this build";
@@ -560,12 +565,14 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 		    Out.insert(Out.end(), Data, Data + Size);
 		    return true;
 	    },
-	    length, Error, Stop)};
+	    length, Error, Stop, true)};
 	if (read)
 		return true;
 	if (over)
 		Error = kTooLarge;
-	Out.clear();
+	// the body of an error of the server is kept with its status; of a transfer broken off nothing is
+	if (false == Error.starts_with("HTTP "))
+		Out.clear();
 	return false;
 }
 

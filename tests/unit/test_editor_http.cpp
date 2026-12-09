@@ -151,3 +151,37 @@ TEST_CASE("editor http: the body of an error is kept with the status in the erro
 	CHECK(error == "HTTP 400");
 	CHECK(std::string(data.begin(), data.end()) == body);
 }
+
+TEST_CASE("editor http: a stream gets the body as it comes, and the body of an error only when asked for") {
+	if (false == editor_http::available() || proxied())
+		return;
+	std::string const body{"<ServiceException>no such package</ServiceException>"};
+	auto const answer{[&body](char const *Status) { return std::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", Status, body.size(), body); }};
+	std::string got;
+	editor_http::client::sink const sink{[&got](std::uint8_t const *Data, std::size_t const Size) {
+		got.append(reinterpret_cast<char const *>(Data), Size);
+		return true;
+	}};
+	std::uint64_t length{0};
+	std::string error;
+	editor_http::client client;
+	{
+		local_server server{answer("200 OK")};
+		CHECK(client.get_stream(server.url(), sink, length, error, []() { return false; }));
+		CHECK(got == body);
+		CHECK(length == body.size());
+	}
+	got.clear();
+	{
+		local_server server{answer("404 Not Found")};
+		CHECK_FALSE(client.get_stream(server.url(), sink, length, error, []() { return false; }));
+		CHECK(error == "HTTP 404");
+		CHECK(got.empty());
+	}
+	{
+		local_server server{answer("404 Not Found")};
+		CHECK_FALSE(client.get_stream(server.url(), sink, length, error, []() { return false; }, true));
+		CHECK(error == "HTTP 404");
+		CHECK(got == body);
+	}
+}
