@@ -3769,6 +3769,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_road_layout(road_node::state &State);
 	bool render_road_material(char const *Label, std::string &Value);
 	static bool render_texture_angle(std::optional<float> &Angle);
+	void road_surface_type_changed(road_node::state &State);
+	bool render_road_unevenness(road_node::state &State);
 	void render_junction_layout(junction_node &Junction);
 	void junction_apply(junction_node &Junction, junction_node::state const &State);
 	// leads the banks of the corners of a junction to the ground beside it

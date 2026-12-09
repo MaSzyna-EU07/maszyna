@@ -2026,6 +2026,54 @@ void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vec
 	tool.aimedkind = -1;
 }
 
+// what goes with a change of the type of a road: a dirt one is made uneven, a paved one even. The pieces the road tool lays next
+// also get a grade three times steeper and the radii of the vertical curves a third, a paved one goes back to the limits it had
+void editor_mode::road_surface_type_changed(road_node::state &State)
+{
+	auto const dirt{State.surfacetype == road_surface_type::dirt};
+	if (dirt && State.rough <= 0.f)
+		State.rough = 0.05f;
+	if (false == dirt)
+		State.rough = 0.f;
+	auto &tool{m_roadtool};
+	if (&State != &tool.settings)
+		return;
+	float const looser{dirt ? 3.0f : 1.0f / 3.0f};
+	tool.maxgrade = std::clamp(tool.maxgrade * looser, 0.5f, 20.0f);
+	tool.crest = std::clamp(tool.crest / looser, 50.0f, 50000.0f);
+	tool.sag = std::clamp(tool.sag / looser, 50.0f, 50000.0f);
+}
+
+// how uneven a road is, shown for a dirt one or one made uneven. returns: true if that was changed
+bool editor_mode::render_road_unevenness(road_node::state &State)
+{
+	if (State.surfacetype != road_surface_type::dirt && State.rough <= 0.f)
+		return false;
+	auto changed{false};
+	auto even{State.rough <= 0.f};
+	if (ImGui::Checkbox(STR_C("Even as a table##roadkind"), &even))
+	{
+		State.rough = even ? 0.f : 0.05f;
+		changed = true;
+	}
+	if (even)
+		return changed;
+	auto centimetres{State.rough * 100.0f};
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::SliderFloat(STR_C("Up and down by (cm)##roadkind"), &centimetres, 1.0f, 25.0f, "%.0f"))
+		State.rough = centimetres / 100.0f;
+	// the road is made anew once the slider is let go, not with each step of it
+	if (ImGui::IsItemDeactivatedAfterEdit())
+		changed = true;
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::SliderFloat(STR_C("Waves about (m)##roadkind"), &State.roughscale, 1.0f, 30.0f, "%.0f");
+	if (ImGui::IsItemDeactivatedAfterEdit())
+		changed = true;
+	item_tooltip(STR_C("What's seen of the road rises and falls, the same way over the same ground, so its pieces meet; the vehicles go by its axis. "
+	                   "Where it meets an even road or a junction there's a step of up to that much"));
+	return changed;
+}
+
 // whether the image of the surface of a road or a junction is laid flat over the world, and turned by how much.
 // returns: true if that was changed
 bool editor_mode::render_texture_angle(std::optional<float> &Angle)
@@ -2182,6 +2230,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 				State.surface = road_surface::default_material(State.surfacetype);
 			if (State.surfacetype == road_surface_type::dirt && State.markings == road_node::marking_colour::white)
 				State.markings = road_node::marking_colour::none;
+			road_surface_type_changed(State);
 			changed = true;
 		}
 	}
@@ -2189,6 +2238,8 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	             "Dirt: a track between fields or through a forest. It bends tighter (3 m radius instead of 6 m), can be shorter (1 m instead of 2 m),\n"
 	             "leaves other roads at sharper angles (15 degrees instead of 30) and can turn back in a hairpin.\n"
 	             "Made dirt, a road with the default asphalt gets the field road texture and loses the white lines");
+	if (render_road_unevenness(State))
+		changed = true;
 	char const *colours[]{STR_C("no markings"), STR_C("white"), STR_C("orange")};
 	int colour{State.markings == road_node::marking_colour::white ? 1 : State.markings == road_node::marking_colour::orange ? 2 : 0};
 	ImGui::SetNextItemWidth(120.0f);

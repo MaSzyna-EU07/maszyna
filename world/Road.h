@@ -64,7 +64,8 @@ class owned_shapes
 // bankmaterial <material>, weight <value>, roundabout,
 // surfacetype <paved|dirt>: what the road is made of, which sets how tight the road editor lets it be laid out; paved unless told otherwise,
 // lanesto <along the axis> <against the axis>: lanes the piece has at the end of its axis, where these aren't the ones it starts with,
-// texangle <degrees>: the image of the surface laid flat over the world and turned by that much, not along the road (left out: along the road)
+// texangle <degrees>: the image of the surface laid flat over the world and turned by that much, not along the road (left out: along the road),
+// rough <metres up and down> <metres a wave>: an uneven road, such as a dirt one (left out: even)
 class road_node : public scene::basic_node
 {
 
@@ -161,6 +162,10 @@ class road_node : public scene::basic_node
 		std::array<bank_data, 2> banks; // left, right
 		std::string bankmaterial{"none"}; // what a bank is covered with, other than one of a shoulder, which goes with the shoulder
 		bool roundabout{false}; // the piece is a part of a roundabout: traffic on it goes ahead of the traffic joining it
+		// rough <m> <m>: what's seen of the piece rises and falls by up to this much (m) in waves about roughscale m long, the same
+		// way at every piece over the same ground, so the pieces meet; the traffic goes by the axis. 0: even, as a road always was
+		float rough{0.f};
+		float roughscale{6.f};
 		// lanes the piece is short of at an end of its axis: [end][0: the ones going along the axis, 1: the ones going against it].
 		// these are the outermost lanes of the direction, which the road gains or loses along the piece;
 		// forward and backward say how many lanes there are where the piece has the most of them

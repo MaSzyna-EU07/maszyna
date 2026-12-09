@@ -18081,3 +18081,15 @@ msgstr "Obrót tekstury (°)"
 
 msgid "Turns the image laid over the world, for a surface with a grain (ruts, slabs) to go along the road"
 msgstr "Obraca obraz rozłożony na świecie, żeby nawierzchnia z kierunkiem (koleiny, płyty) szła wzdłuż drogi"
+
+msgid "Even as a table##roadkind"
+msgstr "Równa jak stół##roadkind"
+
+msgid "Up and down by (cm)##roadkind"
+msgstr "Nierówności do (cm)##roadkind"
+
+msgid "Waves about (m)##roadkind"
+msgstr "Fale co około (m)##roadkind"
+
+msgid "What's seen of the road rises and falls, the same way over the same ground, so its pieces meet; the vehicles go by its axis. Where it meets an even road or a junction there's a step of up to that much"
+msgstr "To, co widać z drogi, faluje, tak samo nad tym samym miejscem, więc kawałki się stykają; pojazdy jadą po osi. Na styku z równą drogą albo skrzyżowaniem jest uskok do tej wysokości"
