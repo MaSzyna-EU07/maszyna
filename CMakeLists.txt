@@ -163,6 +163,7 @@ set(SOURCES
 "world/TrackUneven.cpp"
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
+"world/RoadBarrier.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"
 "world/RoadPoint.cpp"

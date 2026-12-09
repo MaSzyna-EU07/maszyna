@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "world/Segment.h"
 #include "world/RoadSurfaceType.h"
+#include "world/RoadBarrier.h"
 
 namespace scene
 {
@@ -65,7 +66,8 @@ class owned_shapes
 // surfacetype <paved|dirt>: what the road is made of, which sets how tight the road editor lets it be laid out; paved unless told otherwise,
 // lanesto <along the axis> <against the axis>: lanes the piece has at the end of its axis, where these aren't the ones it starts with,
 // texangle <degrees>: the image of the surface laid flat over the world and turned by that much, not along the road (left out: along the road),
-// rough <metres up and down> <metres a wave>: an uneven road, such as a dirt one (left out: even)
+// rough <metres up and down> <metres a wave>: an uneven road, such as a dirt one (left out: even),
+// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>: a safety barrier, see world/RoadBarrier.h; can be repeated
 class road_node : public scene::basic_node
 {
 
@@ -170,6 +172,8 @@ class road_node : public scene::basic_node
 		// these are the outermost lanes of the direction, which the road gains or loses along the piece;
 		// forward and backward say how many lanes there are where the piece has the most of them
 		std::array<std::array<int, 2>, 2> missing{};
+		// safety barriers standing along the piece. each piece has its own; where the barriers of two pieces meet they're one barrier
+		std::vector<road_barrier::entry> barriers;
 
 		// brings the content to a usable form: values within their limits, an entry for each lane and for each pair of neighbours
 		void normalize();
