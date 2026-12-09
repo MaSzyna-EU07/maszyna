@@ -25,21 +25,21 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #endif
 
+#include <array>
 #include <cstdlib>
+#include <cwchar>
 #include <filesystem>
 #include <string>
 
 namespace editor_http
 {
 
-#if defined(_WIN32) || defined(EU07_WITH_CURL)
 namespace
 {
-// the most a response is read into memory: a map or tiles of a service the user typed may be any size
+// the most a response is read into memory by get(): a map or tiles of a service the user typed may be any size
 std::size_t constexpr kLargest{64u * 1024u * 1024u};
 char const *const kTooLarge{"the response is over 64 MB"};
 } // namespace
-#endif
 
 struct client::platform
 {
@@ -161,9 +161,20 @@ class transfer
 		return status;
 	}
 
-	// the whole body of the response
-	bool read_all(std::vector<std::uint8_t> &Out)
+	// the length of the body the server gives, 0 if it gives none
+	std::uint64_t content_length() const
 	{
+		std::array<wchar_t, 32> length{};
+		DWORD size{sizeof(length)};
+		if (false == ::WinHttpQueryHeaders(m_request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, length.data(), &size, WINHTTP_NO_HEADER_INDEX))
+			return 0;
+		return std::wcstoull(length.data(), nullptr, 10);
+	}
+
+	// the body of the response, handed to Sink as it comes; false when it's given up (by the sink, the stop or an error)
+	bool read_each(client::sink const &Sink)
+	{
+		std::vector<std::uint8_t> buffer;
 		while (true)
 		{
 			if (m_stop())
@@ -176,18 +187,14 @@ class transfer
 			auto const available{m_state.size};
 			if (available == 0)
 				return true;
-			if (Out.size() + available > kLargest)
+			buffer.resize(available);
+			if (false == step([this, &buffer, available]() { return ::WinHttpReadData(m_request, buffer.data(), available, nullptr); }))
+				return false;
+			if (false == Sink(buffer.data(), m_state.size))
 			{
-				m_error = kTooLarge;
-				Out.clear();
+				m_error = "given up";
 				return false;
 			}
-			auto const offset{Out.size()};
-			Out.resize(offset + available);
-			auto const read{step([this, &Out, offset, available]() { return ::WinHttpReadData(m_request, Out.data() + offset, available, nullptr); })};
-			Out.resize(offset + (read ? m_state.size : 0));
-			if (false == read)
-				return false;
 		}
 	}
 
@@ -266,9 +273,9 @@ client::~client()
 		::WinHttpCloseHandle(m_platform->session);
 }
 
-bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &Stop)
+bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop)
 {
-	Out.clear();
+	Length = 0;
 	if (m_platform->session == nullptr)
 	{
 		Error = "WinHttpOpen failed (" + std::to_string(::GetLastError()) + ")";
@@ -299,16 +306,15 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 	transfer request{Stop, Error};
 	if (false == request.open(m_platform->session, host, parts.nPort, path, parts.nScheme == INTERNET_SCHEME_HTTPS) || false == request.send() || false == request.receive())
 		return false;
-	auto const status{request.status()};
-	if (false == request.read_all(Out))
-		return false;
-	request.close();
-
-	if (status != 200)
+	if (auto const status{request.status()}; status != 200)
 	{
 		Error = "HTTP " + std::to_string(status);
 		return false;
 	}
+	Length = request.content_length();
+	if (false == request.read_each(Sink))
+		return false;
+	request.close();
 	return true;
 }
 
@@ -427,9 +433,9 @@ client::~client()
 		libcurl().easy_cleanup(m_platform->curl);
 }
 
-bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &Stop)
+bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop)
 {
-	Out.clear();
+	Length = 0;
 	auto const &curl{libcurl()};
 	if (m_platform->curl == nullptr)
 	{
@@ -438,21 +444,37 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 	}
 	CURL *const handle{m_platform->curl};
 
-	struct sink
+	// the bytes handed to the sink as they come; before the first of them the status and the length are looked at: a response other
+	// than 200 isn't handed over. fewer bytes taken than given stops the transfer
+	struct receiver
 	{
-		std::vector<std::uint8_t> *out;
-		bool over{false};
-	} received{&Out};
+		sink const *out;
+		CURL *handle;
+		std::uint64_t *length;
+		bool started{false};
+		bool refused{false}; // a status other than 200
+		bool given_up{false}; // by the sink
+	} received{&Sink, handle, &Length};
 	auto const write = +[](char *Data, std::size_t Size, std::size_t Count, void *User) -> std::size_t {
-		auto *into = static_cast<sink *>(User);
-		if (into->out->size() + Size * Count > kLargest)
+		auto *into = static_cast<receiver *>(User);
+		if (false == into->started)
 		{
-			// fewer bytes taken than given stops the transfer
-			into->over = true;
-			return 0;
+			into->started = true;
+			long status{0};
+			libcurl().easy_getinfo(into->handle, CURLINFO_RESPONSE_CODE, &status);
+			if (status != 200)
+			{
+				into->refused = true;
+				return 0;
+			}
+			curl_off_t length{-1};
+			libcurl().easy_getinfo(into->handle, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length);
+			*into->length = length > 0 ? static_cast<std::uint64_t>(length) : 0;
 		}
-		into->out->insert(into->out->end(), Data, Data + Size * Count);
-		return Size * Count;
+		if ((*into->out)(reinterpret_cast<std::uint8_t const *>(Data), Size * Count))
+			return Size * Count;
+		into->given_up = true;
+		return 0;
 	};
 	auto const progress = +[](void *User, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int { return (*static_cast<stop_check const *>(User))() ? 1 : 0; };
 
@@ -482,7 +504,6 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 		curl.easy_setopt(handle, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS | CURLPROTO_HTTP));
 		curl.easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS | CURLPROTO_HTTP));
 	}
-	curl.easy_setopt(handle, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(kLargest));
 	curl.easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
 	curl.easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 10L);
 	curl.easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
@@ -494,17 +515,16 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 	curl.easy_setopt(handle, CURLOPT_XFERINFODATA, const_cast<stop_check *>(&Stop));
 
 	CURLcode const code = curl.easy_perform(handle);
-	if (code != CURLE_OK)
-	{
-		Error = (received.over || code == CURLE_FILESIZE_EXCEEDED ? kTooLarge : curl.easy_strerror(code));
-		Out.clear();
-		return false;
-	}
 	long status{0};
 	curl.easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
-	if (status != 200)
+	if (received.refused || (code == CURLE_OK && status != 200))
 	{
 		Error = "HTTP " + std::to_string(status);
+		return false;
+	}
+	if (code != CURLE_OK)
+	{
+		Error = received.given_up ? std::string{"given up"} : std::string{curl.easy_strerror(code)};
 		return false;
 	}
 	return true;
@@ -515,14 +535,39 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 client::client() = default;
 client::~client() = default;
 
-bool client::get(std::string const &, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &)
+bool client::get_stream(std::string const &, sink const &, std::uint64_t &Length, std::string &Error, stop_check const &)
 {
-	Out.clear();
+	Length = 0;
 	Error = "no http client in this build";
 	return false;
 }
 
 #endif
+
+bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &Stop)
+{
+	Out.clear();
+	bool over{false};
+	std::uint64_t length{0};
+	auto const read{get_stream(
+	    Url,
+	    [&Out, &over](std::uint8_t const *Data, std::size_t const Size) {
+		    if (Out.size() + Size > kLargest)
+		    {
+			    over = true;
+			    return false;
+		    }
+		    Out.insert(Out.end(), Data, Data + Size);
+		    return true;
+	    },
+	    length, Error, Stop)};
+	if (read)
+		return true;
+	if (over)
+		Error = kTooLarge;
+	Out.clear();
+	return false;
+}
 
 bool available()
 {

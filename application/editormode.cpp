@@ -605,6 +605,7 @@ editor_mode::editor_mode() {
 		render_object_menu();
 		render_view_menu();
 		render_map_menu();
+		render_treegenx_menu();
 		render_help_menu();
 	});
 	m_roadtool.settings.normalize();
@@ -1582,6 +1583,8 @@ bool editor_mode::update()
         m_terrain_stroke = false;
     if (m_terrain_open)
         draw_terrain_overlay();
+    // the trees of TreeGenX shown, its outline and its brush, whatever the field of work
+    draw_treegenx_overlay(ImGui::GetBackgroundDrawList());
 
     // --- geoportal orthophoto: streamed around the camera, drawn beneath the other overlays ---
     // chunks of the terrain come from the files and from the model: the imagery lying at guessed heights goes onto them
@@ -1759,6 +1762,7 @@ bool editor_mode::update()
     render_outside_area_hint();
     render_switch_designer();
     render_environment_window();
+    render_treegenx_window();
     if (m_terrain_open)
         render_terrain_chunks_window();
     else
@@ -8336,6 +8340,15 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
             area_click(Global.shiftState);
         else
             m_area_drawing.dragged = -1;
+        m_input.mouse.button(Button, Action);
+        return;
+    }
+
+    // the brush and the outline of TreeGenX take the left button while they're on
+    if (treegenx_takes_click() && Button == GLFW_MOUSE_BUTTON_LEFT)
+    {
+        if (is_press(Action))
+            treegenx_click(Global.shiftState);
         m_input.mouse.button(Button, Action);
         return;
     }
