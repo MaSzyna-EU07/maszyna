@@ -1593,9 +1593,9 @@ std::vector<shaded_triangle> preview(options const &Options)
 				heights[i] = raised(plan[i]);
 			bool touched{false};
 			for (auto const &hole : made.holes)
-				for (double z = 0.0; z <= cell && false == touched; z += 0.25)
-					for (double x = 0.0; x <= cell && false == touched; x += 0.25)
-						touched = in_outline(hole, low + glm::dvec2{x, z});
+				for (int iz = 0; 0.25 * iz <= cell && false == touched; ++iz)
+					for (int ix = 0; 0.25 * ix <= cell && false == touched; ++ix)
+						touched = in_outline(hole, low + glm::dvec2{0.25 * ix, 0.25 * iz});
 			if (touched)
 			{
 				cut.emplace_back(low, cell, heights);

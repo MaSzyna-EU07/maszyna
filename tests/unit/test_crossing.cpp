@@ -62,9 +62,11 @@ bool floor_under_holes(crossing::result const &Made)
 			low = glm::min(low, p);
 			high = glm::max(high, p);
 		}
-		for (double z = low.y; z <= high.y; z += 0.25)
-			for (double x = low.x; x <= high.x; x += 0.25)
+		for (int iz = 0; low.y + 0.25 * iz <= high.y; ++iz)
+			for (int ix = 0; low.x + 0.25 * ix <= high.x; ++ix)
 			{
+				auto const z{low.y + 0.25 * iz};
+				auto const x{low.x + 0.25 * ix};
 				glm::dvec2 const p{x, z};
 				if (false == in_outline(hole, p))
 					continue;
@@ -219,8 +221,8 @@ TEST_CASE("crossing: the earth heaped along a structure starts on it and ends in
 	// on the structure at the share 0, in the terrain at 1, over it on the way when the structure stands no lower than it
 	CHECK(crossing::skirt_height(0.0, 3.0, 2.5, 2.5, 0.18, 0.08) == doctest::Approx(3.0));
 	CHECK(crossing::skirt_height(1.0, 3.0, 2.5, 1.0, 0.18, 0.08) == doctest::Approx(1.0 - 0.08));
-	for (double share = 0.05; share < 0.75; share += 0.05)
-		CHECK(crossing::skirt_height(share, 2.5, 2.5, 2.4, 0.18, 0.08) > 2.4);
+	for (int step = 1; step < 15; ++step)
+		CHECK(crossing::skirt_height(0.05 * step, 2.5, 2.5, 2.4, 0.18, 0.08) > 2.4);
 	// a wall half a metre lower than the terrain: over the terrain again within a third of the way
 	CHECK(crossing::skirt_height(0.35, 2.0, 2.5, 2.5, 0.18, 0.08) > 2.5);
 
