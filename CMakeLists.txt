@@ -384,6 +384,7 @@ set(SOURCES
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
 "application/editormoderoadprofile.cpp"
+"application/editormodegoto.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
 "application/editormodegauge.cpp"

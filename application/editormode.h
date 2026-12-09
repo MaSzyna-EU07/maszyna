@@ -545,6 +545,27 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_nmt m_nmt;
 	nmt_state m_nmt_state;
 	editor_map m_nmt_map;
+	// Map, Go to (editormodegoto.cpp): the map with the camera, the towns and villages found, the places of the camera kept
+	struct camera_place
+	{
+		glm::dvec3 position{0.0};
+		glm::dvec3 angle{0.0}; // pitch, yaw, roll
+		std::string name;
+	};
+	bool m_goto_open{false};
+	editor_map m_goto_map;
+	std::array<char, 64> m_goto_query{};
+	std::size_t m_goto_found{0}; // of the places found, the one chosen
+	std::vector<camera_place> m_camera_places;
+	std::string m_camera_places_of; // the scenery they were read for
+	std::array<char, 64> m_camera_place_name{};
+	void go_to_plan(glm::dvec2 const &Plan); // the camera taken to x, z of the scenery
+	void read_camera_places();
+	void write_camera_places() const;
+	void render_go_to_map(std::optional<glm::dvec2> const &Origin);
+	void render_go_to_towns(std::optional<glm::dvec2> const &Origin);
+	void render_camera_places();
+	void render_go_to_window();
 	std::vector<nmt_place> nmt_track_places(double const Step) const override;
 	void nmt_locate() override;
 	void nmt_fit();

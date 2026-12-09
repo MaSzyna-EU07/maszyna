@@ -18069,3 +18069,69 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+msgid "The origin of the scenery in PUWG 1992 isn't known: the map can't show the camera. It's set in Terrain, Terrain model, Location"
+msgstr "Nie znam punktu odniesienia scenerii w PUWG 1992: mapa nie pokaże kamery. Ustawia się go w Teren, Prawdziwy teren z map, Położenie"
+
+msgid "Show the camera##goto"
+msgstr "Pokaż kamerę##goto"
+
+msgid "Go to the point clicked"
+msgstr "Idź do klikniętego punktu"
+
+msgid "Camera: %.5f N, %.5f E (X %.0f, Y %.0f in PUWG 1992)"
+msgstr "Kamera: %.5f N, %.5f E (X %.0f, Y %.0f w PUWG 1992)"
+
+msgid "Find a town or village..."
+msgstr "Szukaj miasta lub wsi..."
+
+msgid " - town"
+msgstr " - miasto"
+
+msgid "Nothing found in the area of the network"
+msgstr "Nic nie znaleziono w obszarze sieci"
+
+msgid "Go to the place found"
+msgstr "Idź do wyszukanego"
+
+msgid "The towns and villages of the area of the IRT network (Lower Silesia), PRNG 2021"
+msgstr "Miasta i wsie z obszaru sieci IRT (Dolny Śląsk), PRNG 2021"
+
+msgid "Add the camera"
+msgstr "Dodaj kamerę"
+
+msgid "Name of the place..."
+msgstr "Nazwa miejsca..."
+
+msgid "place"
+msgstr "miejsce"
+
+msgid "Keeps where the camera stands and where it looks; kept next to the scenery, in <scenery>.kamery"
+msgstr "Zapamiętuje, gdzie stoi kamera i gdzie patrzy; zapis obok scenerii, w <sceneria>.kamery"
+
+msgid "None kept yet"
+msgstr "Jeszcze żadnej"
+
+msgid "Jump##place"
+msgstr "Skocz##place"
+
+msgid "Forget this place"
+msgstr "Usuń to miejsce"
+
+msgid "Go to###goto"
+msgstr "Idź do###goto"
+
+msgid "Map##goto"
+msgstr "Mapa##goto"
+
+msgid "Towns and villages##goto"
+msgstr "Miejscowości##goto"
+
+msgid "Places of the camera##goto"
+msgstr "Zapisane kamery##goto"
+
+msgid "Go to..."
+msgstr "Idź do..."
+
+msgid "A window which takes the camera to a point clicked on the map of Poland, to a town or village found by name, or to a place of the camera kept next to the scenery."
+msgstr "Okno, które przenosi kamerę do punktu klikniętego na mapie Polski, do miasta lub wsi znalezionej po nazwie albo do miejsca kamery zapisanego obok scenerii."
