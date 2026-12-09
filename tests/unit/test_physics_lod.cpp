@@ -106,3 +106,14 @@ TEST_CASE("physics.lod: back to its forces, a pantograph touches the wire over i
 		CHECK(pantograph.PantWys == doctest::Approx(pantograph.fLenL1 * std::sin(angle) + pantograph.fLenU1 * std::sin(pantograph.fAngleU) + pantograph.fHeight));
 	}
 }
+
+TEST_CASE("physics.lod: a running consist goes kinematically only with its brakes released and settled") {
+	// released, as the driver counts a brake once the train is moving
+	CHECK(KinematicBrakesReleased(0.0, true));
+	CHECK(KinematicBrakesReleased(0.4, true));
+	// releasing after a running brake test (calkowo_osobowy.scn, su45-054: 2.2 bar): the kinematic step would keep it applied
+	CHECK_FALSE(KinematicBrakesReleased(2.2, true));
+	CHECK_FALSE(KinematicBrakesReleased(0.41, true));
+	// released, but a cylinder still filling or emptying
+	CHECK_FALSE(KinematicBrakesReleased(0.1, false));
+}

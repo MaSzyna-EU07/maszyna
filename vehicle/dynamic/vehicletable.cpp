@@ -341,9 +341,9 @@ kinematicBrakesSettled( std::vector<TDynamicObject *> const &Train ) {
         return std::abs( Vehicle->physics->brakes.cylinderPressureRate ) <= 0.05; } );
 }
 
-// whether the consist of the driver can go kinematically by its speed: running, or waiting long enough. Standing: how
-// long it has waited by its forces [s], negative if it doesn't. Steady: waiting kinematically, its driver hasn't touched the brakes
-// since (the kinematic step keeps them as they are); about to, its brakes are settled
+// whether the consist of the driver can go kinematically by its speed: running with its brakes released (KinematicBrakesReleased()),
+// or waiting long enough. Standing: how long it has waited by its forces [s], negative if it doesn't. Steady: waiting kinematically,
+// its driver hasn't touched the brakes since (the kinematic step keeps them as they are); about to, its brakes are settled
 bool
 kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing, bool const Steady ) {
 
@@ -351,6 +351,9 @@ kinematicSpeed( TController const &Driver, physics::Vehicle const &Occupied, boo
         return Steady && kinematicWaiting( Driver, Occupied );
     }
     if( Occupied.Vel > ( Active ? 0.0 : kinematicEntrySpeed ) ) {
+        if( ( false == Active ) && ( false == KinematicBrakesReleased( Driver.BrakesReleaseLevel(), Steady ) ) ) {
+            return false;
+        }
         return false == kinematicStopping( Driver, Occupied, Active );
     }
     return ( false == Active ) && Steady && ( Standing >= kinematicStandingTime );

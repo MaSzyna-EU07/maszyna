@@ -215,6 +215,14 @@ enum class announcement_t : int {
     end
 };
 
+// physics.lod: whether the brakes of a running consist let it go kinematically: released, the most applied brake cylinder at most
+// MostApplied [bar] as its driver counts it (TController::BrakesReleaseLevel()), and settled. the kinematic step keeps the brakes
+// as they are, so a consist going kinematically with its brakes still applied (releasing after a running brake test, say) would run
+// braked the whole way and hand its driver back a brake it took for released
+inline bool KinematicBrakesReleased( double const MostApplied, bool const Settled ) {
+    return Settled && ( MostApplied <= 0.4 );
+}
+
 // parameters for the material object, as currently used by various simulator models
 class TDynamicObject { // klasa pojazdu
 
