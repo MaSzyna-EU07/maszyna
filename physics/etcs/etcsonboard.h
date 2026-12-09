@@ -334,7 +334,8 @@ class EtcsOnboard final : public AtpUnit
 	// what the track gave, on the odometer
 	double odometer{0.0};
 	double speed{0.0}; // [km/h]
-	double acceleration{0.0};
+	double measuredAcceleration{0.0}; // [m/s2] of the change of the speed, smoothed once
+	double acceleration{0.0}; // [m/s2] smoothed again, for the supervision
 	int cab{0}; // driven from, as the last update had it
 	bool hasAuthority{false};
 	EtcsMovementAuthority authority;

@@ -27,6 +27,7 @@ namespace
 double constexpr kPowerUpTime{8.0}; // [s] of the power up test
 double constexpr kRadioConnectTime{3.0}; // [s] to open a session with the radio block centre
 double constexpr kStandstill{0.1}; // [km/h] below the train stands
+double constexpr kAccelerationLag{1.0}; // [s] of each of the two lags the estimate of the acceleration goes through
 double constexpr kTripTolerance{1.0}; // [m] past the end of the authority before the train trips
 double constexpr kTestPipeDrop{3.0}; // [bar] the brake pipe falls below at an application of the brake test
 double constexpr kTestPipeCharged{4.6}; // [bar] the brake pipe is charged again above
@@ -225,7 +226,13 @@ void EtcsOnboard::moveOn(AtpInputs const &Inputs, double const dt)
 {
 	odometer += Inputs.moved;
 	if (dt > 0.0)
-		acceleration = std::lerp(acceleration, (Inputs.velocity - speed) / 3.6 / dt, 0.2);
+	{
+		// the speed of a step swings with the train on its couplers, and its change over a step all the more: smoothed twice over
+		// the time, not over the steps, so that the compensation of the acceleration doesn't throw the limits about
+		auto const share{dt / (kAccelerationLag + dt)};
+		measuredAcceleration = std::lerp(measuredAcceleration, (Inputs.velocity - speed) / 3.6 / dt, share);
+		acceleration = std::lerp(acceleration, measuredAcceleration, share);
+	}
 	speed = Inputs.velocity;
 	if (Inputs.cab != cab)
 	{

@@ -8,7 +8,9 @@
 #include "physics/vehicle.h"
 #include "steps.h"
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 
 // the ETCS on board: the braking curves of SUBSET-026 3.13 from the data the driver entered, the supervision limits, and the
 // modes, levels and procedures of the onboard unit
@@ -222,6 +224,41 @@ TEST_CASE("etcs: the acceleration the train still gains before the brake acts co
 	auto const steep{supervisor.Supervise(input)};
 	CHECK(steep.ebi == doctest::Approx(capped.ebi));
 	CHECK(steep.permitted == doctest::Approx(capped.permitted));
+}
+
+TEST_CASE("etcs: the speed of a train shaking on its couplers doesn't throw the indication about while it accelerates") {
+	// two trains accelerating at 0.3 m/s2 from 60 km/h, the speed of one of them swinging 0.5 km/h at 2 Hz as on its couplers
+	auto clean{onboard()};
+	auto shaking{onboard()};
+	auto deviation{0.0};
+	for (auto *unit : {&clean, &shaking}) {
+		unit->StartForTest(physics::EtcsLevel::level1, passengerTrain());
+		REQUIRE(unit->Read(balise(5000.0, 160.0)));
+	}
+	auto const step{0.02};
+	for (int i = 0; i < test::StepsOf(30.0, step); ++i) {
+		auto const time{i * step};
+		auto const speed{60.0 + 3.6 * 0.3 * time};
+		auto const swing{0.5 * std::sin(2.0 * std::numbers::pi * 2.0 * time)};
+		for (auto *unit : {&clean, &shaking}) {
+			physics::AtpInputs inputs;
+			inputs.velocity = unit == &clean ? speed : speed + swing;
+			inputs.powered = true;
+			inputs.cab = 1;
+			inputs.moved = speed / 3.6 * step;
+			inputs.brakePipe = 5.0;
+			inputs.personDriving = true;
+			unit->Update(inputs, step);
+		}
+		// past the first seconds, in which the estimate of the acceleration settles
+		if (time < 10.0)
+			continue;
+		auto const reference{clean.Supervision().indicationDistance};
+		REQUIRE(reference > 0.0);
+		deviation = std::max(deviation, std::abs(shaking.Supervision().indicationDistance - reference));
+	}
+	// the swing of the speed itself moves it about 11 m; the one of the acceleration must not add tens of metres to that
+	CHECK(deviation < 15.0);
 }
 
 TEST_CASE("etcs: the desk closed ends the mission: the train stands by, its authority gone, the train data kept") {
