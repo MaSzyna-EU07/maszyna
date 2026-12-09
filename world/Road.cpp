@@ -462,6 +462,22 @@ void cap(std::vector<world_vertex> &Output, axis_frame const &Frame, std::vector
 	}
 }
 
+// the image of a surface laid flat over the world rather than along the road: Tile metres across the image, Length metres along
+// it, turned by Angle degrees, for a surface with a grain (ruts, slabs) to go along the road or across it
+void flatten_texture(std::vector<world_vertex> &Vertices, std::size_t const From, double const Tile, double const Length, double const Angle)
+{
+	auto const turn{glm::radians(Angle)};
+	auto const cosine{std::cos(turn)};
+	auto const sine{std::sin(turn)};
+	for (auto i = From; i < Vertices.size(); ++i)
+	{
+		auto &vertex{Vertices[i]};
+		auto const across{vertex.position.x * cosine + vertex.position.z * sine};
+		auto const along{vertex.position.z * cosine - vertex.position.x * sine};
+		vertex.texture = {static_cast<float>(std::fmod(across / Tile, 4096.0)), static_cast<float>(std::fmod(along / Length, 4096.0))};
+	}
+}
+
 // proportions of the image specified material is painted with
 float texture_ratio(std::string const &Material)
 {
@@ -970,6 +986,14 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		{
 			Input.getTokens();
 			Input >> m_state.texturelength;
+		}
+		else if (token == "texangle")
+		{
+			// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
+			float angle{0.f};
+			Input.getTokens();
+			Input >> angle;
+			m_state.textureangle = angle;
 		}
 		else if (token == "side")
 		{
@@ -1545,6 +1569,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			return profile_point{offset, 0.0, static_cast<float>(0.5 + (offset + Spread * widest) / tile), 0.0, Spread};
 		};
 		auto &surface{vertices(road.surface, lighting_data{})};
+		auto const first{surface.size()};
 		if (false == divided)
 		{
 			loft(surface, axis, {corner(anchor_left, 0.0), corner(anchor_right, 0.0)}, 0.0, length, step, texturelength, road);
@@ -1558,6 +1583,10 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				loft(surface, axis, {corner(anchor_middle, 0.5), corner(anchor_middle, -0.5)}, 0.0, length, step, texturelength, road);
 			}
 			loft(surface, axis, {corner(anchor_middle, -0.5), corner(anchor_right, -0.5)}, 0.0, length, step, texturelength, road);
+		}
+		if (road.textureangle)
+		{
+			flatten_texture(surface, first, tile, texturelength, *road.textureangle);
 		}
 	}
 
@@ -2365,6 +2394,14 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			Input.getTokens();
 			Input >> m_state.texturelength;
 		}
+		else if (token == "texangle")
+		{
+			// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
+			float angle{0.f};
+			Input.getTokens();
+			Input >> angle;
+			m_state.textureangle = angle;
+		}
 		else if (token == "markings")
 		{
 			auto const colour{Input.getToken<std::string>()};
@@ -2605,6 +2642,7 @@ bool junction_node::as_road(road_node::state &Road) const
 	road.median.width = {from.median, to.median};
 	road.surface = m_state.surface;
 	road.texturelength = m_state.texturelength;
+	road.textureangle = m_state.textureangle;
 	road.markings = m_state.markings;
 	road.sides = {m_state.side, m_state.side};
 	road.kerbs = {m_state.kerbs, m_state.kerbs};
@@ -3466,6 +3504,7 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 			return [tile, Edge](section const &Section) { return section_corner{Section.offsets.*Edge, 0.0, static_cast<float>(0.5 + Section.offsets.*Edge / tile)}; };
 		};
 		auto &surface{vertices(m_state.surface, lighting_data{})};
+		auto const first{surface.size()};
 		if (apart && m_state.median == road_node::median_type::gap)
 		{
 			// a roadway for each direction, with the ground showing between them
@@ -3475,6 +3514,10 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 		else
 		{
 			strip(surface, along(&edges::left), along(&edges::right), 0, whole);
+		}
+		if (m_state.textureangle)
+		{
+			flatten_texture(surface, first, tile, m_state.texturelength, *m_state.textureangle);
 		}
 	}
 	// an island where the two directions part
@@ -3674,6 +3717,11 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 			vertices.emplace_back(vertex(centre, facing));
 			vertices.emplace_back(vertex(current, facing));
 			vertices.emplace_back(vertex(next, facing));
+		}
+		if (m_state.textureangle)
+		{
+			// laid over the world the way the roads joined to it are, so the image goes on across the junction without a seam
+			flatten_texture(vertices, 0, tile, m_state.texturelength, *m_state.textureangle);
 		}
 		if (false == vertices.empty())
 		{
@@ -3965,6 +4013,10 @@ void junction_node::export_as_text_(std::ostream &Output) const
 	Output.precision(precision);
 	Output << "surface " << m_state.surface << ' ' << "texlength " << m_state.texturelength << ' ' << "markings "
 	       << (m_state.markings == road_node::marking_colour::white ? "white" : m_state.markings == road_node::marking_colour::orange ? "orange" : "none") << ' ';
+	if (m_state.textureangle)
+	{
+		Output << "texangle " << *m_state.textureangle << ' ';
+	}
 	if (m_state.side.type != road_node::side_type::none)
 	{
 		Output << "side " << (m_state.side.type == road_node::side_type::shoulder ? "shoulder" : "sidewalk") << ' ' << m_state.side.width << ' ' << (m_state.side.material.empty() ? "none" : m_state.side.material) << ' ' << "kerb " << m_state.kerbheight << ' '
@@ -4145,6 +4197,10 @@ void road_node::export_as_text_(std::ostream &Output) const
 	}
 	// appearance
 	Output << "surface " << road.surface << ' ' << "texlength " << road.texturelength << ' ';
+	if (road.textureangle)
+	{
+		Output << "texangle " << *road.textureangle << ' ';
+	}
 	Output << road_surface::entry(road.surfacetype);
 	char const *sidenames[]{"left", "right"};
 	for (int side = 0; side < 2; ++side)

@@ -18069,3 +18069,15 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+msgid "Surface image laid over the world"
+msgstr "Obraz nawierzchni rozłożony na świecie"
+
+msgid "The image of the surface is laid flat over the world, the same way at every road and junction which has this on, so nothing shows where they meet.\nOff: the image goes along the road, as it always did"
+msgstr "Obraz nawierzchni leży płasko na świecie, tak samo na każdej drodze i skrzyżowaniu z tą opcją, więc nie widać, gdzie się stykają.\nWyłączone: obraz biegnie wzdłuż drogi, jak dotąd"
+
+msgid "Texture turned by [deg]"
+msgstr "Obrót tekstury (°)"
+
+msgid "Turns the image laid over the world, for a surface with a grain (ruts, slabs) to go along the road"
+msgstr "Obraca obraz rozłożony na świecie, żeby nawierzchnia z kierunkiem (koleiny, płyty) szła wzdłuż drogi"

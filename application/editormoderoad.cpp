@@ -763,6 +763,8 @@ void editor_mode::render_junction_layout(junction_node &Junction)
 		changed = true;
 	}
 	item_tooltip("How many metres of the surface one copy of the texture covers");
+	if (render_texture_angle(state.textureangle))
+		changed = true;
 	// what the corners between the roads are lined with
 	if (ImGui::Checkbox(STR_C("Kerb around the corners"), &state.kerbs))
 		changed = true;
@@ -2024,6 +2026,31 @@ void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vec
 	tool.aimedkind = -1;
 }
 
+// whether the image of the surface of a road or a junction is laid flat over the world, and turned by how much.
+// returns: true if that was changed
+bool editor_mode::render_texture_angle(std::optional<float> &Angle)
+{
+	auto changed{false};
+	auto flat{Angle.has_value()};
+	if (ImGui::Checkbox(STR_C("Surface image laid over the world"), &flat))
+	{
+		Angle = flat ? std::optional<float>{0.f} : std::nullopt;
+		changed = true;
+	}
+	item_tooltip(STR_C("The image of the surface is laid flat over the world, the same way at every road and junction which has this on, so nothing shows where they meet.\n"
+	                   "Off: the image goes along the road, as it always did"));
+	if (false == Angle.has_value())
+		return changed;
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::InputFloat(STR_C("Texture turned by [deg]"), &*Angle, 5.0f, 15.0f, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue))
+	{
+		*Angle = std::fmod(*Angle, 360.0f);
+		changed = true;
+	}
+	item_tooltip(STR_C("Turns the image laid over the world, for a surface with a grain (ruts, slabs) to go along the road"));
+	return changed;
+}
+
 // a field of the material of a part of a road or of a junction. returns: true if the material was changed
 bool editor_mode::render_road_material(char const *Label, std::string &Value)
 {
@@ -2335,6 +2362,8 @@ bool editor_mode::render_road_layout(road_node::state &State)
 			changed = true;
 		}
 		item_tooltip("How many metres of the surface one copy of the texture covers");
+		if (render_texture_angle(State.textureangle))
+			changed = true;
 		if (State.kerbs[0] || State.kerbs[1] || island)
 		{
 			if (number(STR_C("Kerb width [m]"), State.kerbwidth, 0.05f, "%.2f"))
