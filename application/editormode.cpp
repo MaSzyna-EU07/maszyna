@@ -3035,6 +3035,12 @@ void editor_mode::handle_terrain_click(bool const Shift)
     case terrain_tool::fill:
     case terrain_tool::fields:
     {
+        // the field from the cadastre: the parcel under the click, Shift adds the next one or takes one away
+        if (m_terrain_tool == terrain_tool::fields && m_parcel_click)
+        {
+            parcel_fetch(world, {}, Shift);
+            return;
+        }
         if (Shift)
         {
             if (false == m_paint_outline.empty())

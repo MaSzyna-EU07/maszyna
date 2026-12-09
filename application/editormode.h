@@ -803,6 +803,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_field_layout();
 	// the crop chosen put on the field cut out: its texture (where the game has it), its 3D grass, its tramlines and the stalks sown
 	void sow_crop(heightmap::surface_patch &Patch);
+	// From data: the outline of the field taken from the cadastral parcels of ULDK (GUGiK), a click on the ground or the number
+	bool m_parcel_click{false};
+	std::array<char, 64> m_parcel_number{};
+	std::vector<std::vector<glm::dvec2>> m_parcels; // taken so far, joined into the outline
+	std::vector<std::string> m_parcel_ids;
+	std::string m_parcel_status;
+	void render_parcel_options();
+	// the parcel under World (or of Number when it isn't empty) fetched; Add: joined to those taken, or taken away when it's one of them
+	void parcel_fetch(glm::dvec3 const &World, std::string const &Number, bool Add);
 	// the grass of the field Patch grown in it: as dense as its field sows it, or fully
 	void grow_patch_grass(heightmap::surface_patch const &Patch);
 	// the tramlines of a field painted (heightmap::surface_patch::field): the soil in the ruts, the grass thinned

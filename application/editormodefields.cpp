@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
+#include "editor/editorParcel.hpp"
+#include "environment/georeference.h"
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -383,6 +385,7 @@ void editor_mode::render_fields_ui()
 		ImGui::Text(STR_C("Material: %s (chosen in the palette above)"), chosen.material.c_str());
 	}
 	ImGui::Text(STR_C("Outline: %zu points"), m_paint_outline.size());
+	render_parcel_options();
 	int kind{settings.separate ? 1 : 0};
 	ImGui::RadioButton(STR_C("Painted into the terrain##fields"), &kind, 0);
 	item_tooltip("The material goes into the paint of the chunks: no seam, the edge blends into the ground around; a chunk holds up to 8 materials");
@@ -1648,5 +1651,80 @@ void editor_mode::paint_tramlines(heightmap::surface_patch const &Patch)
 	m_streamer.paint_where(low, high, soil, inRut(0.75, 0.5));
 	// thinned, not bare: from afar a darker stripe through the crop, not holes in it
 	m_streamer.grass_where(low, high, 0, true, inRut(0.5, 0.65));
+}
+
+void editor_mode::render_parcel_options()
+{
+	ImGui::SeparatorText(STR_C("From data##fields"));
+	ImGui::Checkbox(STR_C("A cadastral parcel (click it)##parcel"), &m_parcel_click);
+	item_tooltip("A click on the ground takes the outline of the parcel there from the cadastre (ULDK of GUGiK), Shift+click adds the "
+	             "parcel next to it or takes one away. Needs the scenery laid on the map (its origin in PUWG 1992)");
+	if (false == m_parcel_click)
+		return;
+	ImGui::SetNextItemWidth(180.0f);
+	ImGui::InputTextWithHint("##parcelnumber", "021903_2.0003.176/5", m_parcel_number.data(), m_parcel_number.size());
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Fetch by the number##parcel")) && m_parcel_number[0] != '\0')
+		parcel_fetch({}, std::string{m_parcel_number.data()}, Global.shiftState);
+	item_tooltip("The full number of the parcel: the district (TERYT), the precinct and the parcel; with Shift held it's added");
+	for (auto const &id : m_parcel_ids)
+		ImGui::BulletText("%s", id.c_str());
+	if (false == m_parcel_status.empty())
+		ImGui::TextWrapped("%s", m_parcel_status.c_str());
+}
+
+void editor_mode::parcel_fetch(glm::dvec3 const &World, std::string const &Number, bool const Add)
+{
+	auto const origin{georeference::scenery_origin()};
+	if (false == origin.has_value())
+	{
+		m_parcel_status = STR("The scenery isn't laid on the map (no origin in PUWG 1992): set its origin first");
+		return;
+	}
+	// the world x runs to the west and z to the north of the origin (north, east)
+	auto const north0{origin->x};
+	auto const east0{origin->y};
+	parcel::found found;
+	std::string error;
+	auto const url{Number.empty() ? parcel::url_at(east0 - World.x, north0 + World.z) : parcel::url_of(Number)};
+	if (false == parcel::fetch(url, found, error))
+	{
+		m_parcel_status = format(STR_C("No parcel: %s"), error.c_str());
+		WriteLog("Editor: parcel " + url + ": " + error);
+		return;
+	}
+	auto parcels{Add ? m_parcels : std::vector<std::vector<glm::dvec2>>{}};
+	auto ids{Add ? m_parcel_ids : std::vector<std::string>{}};
+	// the one taken already is taken away again
+	if (auto const known{std::ranges::find(ids, found.id)}; known != ids.end())
+	{
+		parcels.erase(parcels.begin() + (known - ids.begin()));
+		ids.erase(known);
+	}
+	else
+	{
+		parcels.push_back(found.ring);
+		ids.push_back(found.id);
+	}
+	std::vector<glm::dvec2> ring;
+	if (parcels.size() == 1)
+		ring = parcels.front();
+	else if (parcels.size() > 1 && false == parcel::merge(parcels, ring))
+	{
+		m_parcel_status = format(STR_C("%s doesn't touch the parcels taken before along a side: not added"), found.id.c_str());
+		return;
+	}
+	m_parcels = std::move(parcels);
+	m_parcel_ids = std::move(ids);
+	m_paint_outline.clear();
+	for (auto const &point : ring)
+	{
+		glm::dvec3 const at{east0 - point.x, 0.0, point.y - north0};
+		double height{0.0};
+		m_streamer.height_at(at.x, at.z, height);
+		m_paint_outline.emplace_back(at.x, height, at.z);
+	}
+	m_parcel_status = m_parcel_ids.empty() ? std::string{} : format(STR_C("%zu parcels, %zu points"), m_parcel_ids.size(), m_paint_outline.size());
+	WriteLog("Editor: parcel " + found.id + ", " + std::to_string(found.ring.size()) + " points");
 }
 

@@ -18234,3 +18234,27 @@ msgstr "Tekstury %s nie ma w grze: materiał z palety"
 
 msgid "The two ruts of the sprayer, 1.8 m apart, across the field every 18, 24 or 36 m and round it in the middle of the headland: the soil painted in them, the grass thinned. 0: none"
 msgstr "Dwie koleiny opryskiwacza, 1,8 m od siebie, przez pole co 18, 24 albo 36 m i dookoła niego środkiem uwrocia: ziemia namalowana w nich, trawa przerzedzona. 0: brak"
+
+msgid "%s doesn't touch the parcels taken before along a side: not added"
+msgstr "%s nie styka się bokiem z wziętymi wcześniej działkami: nie dodana"
+
+msgid "%zu parcels, %zu points"
+msgstr "Działek: %zu, punktów: %zu"
+
+msgid "Fetch by the number##parcel"
+msgstr "Pobierz po numerze##parcel"
+
+msgid "No parcel: %s"
+msgstr "Brak działki: %s"
+
+msgid "The full number of the parcel: the district (TERYT), the precinct and the parcel; with Shift held it's added"
+msgstr "Pełny numer działki: jednostka (TERYT), obręb i numer; z wciśniętym Shift jest dokładana"
+
+msgid "From data##fields"
+msgstr "Z danych##fields"
+
+msgid "A click on the ground takes the outline of the parcel there from the cadastre (ULDK of GUGiK), Shift+click adds the parcel next to it or takes one away. Needs the scenery laid on the map (its origin in PUWG 1992)"
+msgstr "Kliknięcie na gruncie pobiera obrys działki z katastru (ULDK GUGiK), Shift+kliknięcie dodaje sąsiednią działkę albo ją odejmuje. Sceneria musi być położona na mapie (origin w PUWG 1992)"
+
+msgid "The scenery isn't laid on the map (no origin in PUWG 1992): set its origin first"
+msgstr "Sceneria nie jest położona na mapie (brak originu w PUWG 1992): najpierw ustaw jej origin"
