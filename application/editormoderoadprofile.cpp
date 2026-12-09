@@ -1258,6 +1258,171 @@ void editor_mode::render_road_profile_window()
 	item_tooltip("The heights of the whole road: grades no steeper and curves no sharper than set, as near the heights it had as that lets;\n"
 	             "its two ends stay where they are, so it keeps meeting the junctions. Ctrl+Z takes it back");
 
+
+	// the terrain and the tunnels work on the road shown: it's selected for them while they're done
+	ImGui::SeparatorText(STR_C("Terrain##roadprofile"));
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::InputFloat(STR_C("Bank slope 1:n"), &tool.bankgrade, 0.25f, 0.5f, "%.2f"))
+		tool.bankgrade = std::clamp(tool.bankgrade, 0.25f, 10.0f);
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::InputFloat(STR_C("Flat ground past the road (m)##roadterrain"), &tool.terrain_beside, 0.25f, 1.0f, "%.2f"))
+		tool.terrain_beside = std::clamp(tool.terrain_beside, 0.0f, 20.0f);
+	item_tooltip(STR_C("The ground is levelled wider than the road by this much either side, then the slopes begin: the edges of the road don't hang over them"));
+	ImGui::Checkbox(STR_C("Take the grass from under the road##roadterrain"), &tool.terrain_grass);
+	item_tooltip(STR_C("The grass grown on the terrain is taken away under the surface of the road and what's built beside it, so it doesn't stand out of the asphalt"));
+	ImGui::Checkbox(STR_C("All the roads of the scenery##roadterrain"), &tool.every_road);
+	if (change_button(STR_C("Lead the terrain to the road")))
+	{
+		{
+			auto const road{view.road};
+			auto const before{m_roadtool.selected};
+			m_roadtool.selected = road;
+			road_terrain(false);
+			m_roadtool.selected = before;
+			road_profile_sample();
+		}
+	}
+	item_tooltip("The terrain made flat under the roadway and its sides, with slopes of the grade set for the banks (1:n) down or up to the ground around,\n"
+	             "rough as the natural slopes of the track bed are set. It follows the road when it's led again. Ctrl+Z takes it back");
+	ImGui::SameLine();
+	if (change_button(STR_C("Let go##roadterrain")))
+	{
+		{
+			auto const road{view.road};
+			auto const before{m_roadtool.selected};
+			m_roadtool.selected = road;
+			road_terrain(true);
+			m_roadtool.selected = before;
+			road_profile_sample();
+		}
+	}
+	item_tooltip("The terrain no longer shaped by the road (of the selected one, or of all of them)");
+	ImGui::SeparatorText(STR_C("Structure under the track##roadprofile"));
+	{
+		std::array<char const *, 8> const types{STR_C("Pipe of corrugated steel"),
+		                                        STR_C("Box culvert (reinforced concrete)"),
+		                                        STR_C("Masonry arch (stone, brick)"),
+		                                        STR_C("Frame viaduct (reinforced concrete)"),
+		                                        STR_C("Slab of encased steel beams on abutments"),
+		                                        STR_C("Deck plate girders, the track over them"),
+		                                        STR_C("Through plate girders, the track between them"),
+		                                        STR_C("Through truss, the track between the trusses")};
+		std::array<float, 8> const clearances{3.5f, 3.5f, 4.7f, 4.7f, 4.7f, 4.7f, 4.7f, 4.7f};
+		ImGui::BeginGroup();
+		ImGui::SetNextItemWidth(260.0f);
+		if (ImGui::Combo(STR_C("Kind##structure"), &tool.structure_type, types.data(), static_cast<int>(types.size())))
+			tool.structure_clearance = clearances[static_cast<std::size_t>(std::clamp(tool.structure_type, 0, 7))];
+		{
+			// how much of the height over the road the kind takes under the formation: the bridges with the track between the girders the least
+			auto const span{tool.structure_width > 0.5f ? static_cast<double>(tool.structure_width) : 8.0};
+			ImGui::TextDisabled(STR_C("Takes %.2f m under the formation over the clearance"), crossing::depth_under(static_cast<crossing::kind>(std::clamp(tool.structure_type, 0, 7)), span));
+		}
+		item_tooltip("Where the road crosses the formation of a track (its modifier of the terrain). Under the embankment (a pipe, a box culvert, an arch,\n"
+		             "a frame, a slab): faces where the slopes come down to them, wings along the slopes, the ground over them raised to cover them.\n"
+		             "Bridges (deck or through plate girders, a truss): the embankment cut away between the abutments, the deck on bearings.\n"
+		             "Every edge of the cut ground lies inside a wall or a wing, the opening has a floor of its own");
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::InputFloat(STR_C("Clearance over the road (m)##structure"), &tool.structure_clearance, 0.1f, 0.5f, "%.2f");
+		tool.structure_clearance = std::clamp(tool.structure_clearance, 1.5f, 12.0f);
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::InputFloat(STR_C("Width of the opening (m)##structure"), &tool.structure_width, 0.5f, 1.0f, tool.structure_width > 0.5f ? "%.1f" : STR_C("as the road"));
+		tool.structure_width = std::max(0.0f, tool.structure_width);
+		item_tooltip("Between the walls; 0: the road with its shoulders and kerbs, half a metre more");
+		ImGui::Checkbox(STR_C("As high as fits where the clearance doesn't##structure"), &tool.structure_fit);
+		item_tooltip(STR_C("Where the formation of the track isn't high enough over the road for the clearance set, the structure is built with the clearance there's room for (2.5 m at least) and says so, instead of being refused"));
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::SliderInt(STR_C("Spans##structure"), &tool.structure_spans, 1, 6);
+		item_tooltip(STR_C("More than one: piers stand between the spans, the width set shared by the spans and the piers; set the width for what's crossed, a road and a river beside it. A span narrower than 2 m isn't made"));
+		std::array<char const *, 4> const parapets{STR_C("As the kind has it##parapet"), STR_C("Nothing##parapet"), STR_C("Railing (steel)##parapet"), STR_C("Wall##parapet")};
+		ImGui::SetNextItemWidth(160.0f);
+		ImGui::Combo(STR_C("On top of the faces##structure"), &tool.structure_parapet, parapets.data(), static_cast<int>(parapets.size()));
+		item_tooltip(STR_C("What stands over each face along the track: an arch has a wall of its masonry, a viaduct and a span of girders a railing of steel, a culvert nothing"));
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::InputFloat(STR_C("Texture repeats every (m)##structure"), &tool.structure_tile, 0.25f, 1.0f, "%.2f");
+		tool.structure_tile = std::clamp(tool.structure_tile, 0.25f, 50.0f);
+		item_tooltip(STR_C("Lower lays the texture denser on the walls, higher stretches it"));
+		char material[256];
+		std::snprintf(material, sizeof(material), "%s", tool.structure_material.c_str());
+		ImGui::SetNextItemWidth(220.0f);
+		if (ImGui::InputText(STR_C("Texture##structure"), material, sizeof(material)))
+			tool.structure_material = material;
+		ImGui::SameLine();
+		if (ImGui::BeginCombo("##structuretextures", nullptr, ImGuiComboFlags_NoPreview))
+		{
+			if (tool.structure_textures.empty())
+				ImGui::TextDisabled("%s", STR_C("Look for them first"));
+			for (auto const &entry : tool.structure_textures)
+				if (ImGui::Selectable(entry.c_str(), entry == tool.structure_material))
+					tool.structure_material = entry;
+			ImGui::EndCombo();
+		}
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("Look for textures##structure")))
+			structure_textures_search(false);
+		item_tooltip("Textures under textures/ with concrete, brick, stone or wall in the name; one texture covers the whole structure");
+		std::array<char, 256> steelwork{};
+		std::snprintf(steelwork.data(), steelwork.size(), "%s", tool.structure_steel.c_str());
+		ImGui::SetNextItemWidth(220.0f);
+		if (ImGui::InputText(STR_C("Texture of the steel##structure"), steelwork.data(), steelwork.size()))
+			tool.structure_steel = steelwork.data();
+		item_tooltip(STR_C("Of the girders, the railings and the tube; empty: a plain dark colour with no texture"));
+		std::array<char, 256> heap{};
+		std::snprintf(heap.data(), heap.size(), "%s", tool.structure_earth.c_str());
+		ImGui::SetNextItemWidth(220.0f);
+		if (ImGui::InputText(STR_C("Texture of the earth##structure"), heap.data(), heap.size()))
+			tool.structure_earth = heap.data();
+		ImGui::SameLine();
+		if (ImGui::BeginCombo("##structureearths", nullptr, ImGuiComboFlags_NoPreview))
+		{
+			if (tool.earth_textures.empty())
+				ImGui::TextDisabled("%s", STR_C("Look for them first"));
+			for (auto const &entry : tool.earth_textures)
+				if (ImGui::Selectable(entry.c_str(), entry == tool.structure_earth))
+					tool.structure_earth = entry;
+			ImGui::EndCombo();
+		}
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("Look for textures##earth")))
+			structure_textures_search(true);
+		item_tooltip(STR_C("The earth heaped along the wings and the cornices, over the edges where the terrain is cut, down into the terrain round about; "
+		                   "textures with earth, gravel, stone or soil in the name. Empty: the material of the terrain there"));
+		ImGui::EndGroup();
+		ImGui::SameLine();
+		{
+			crossing::options shown;
+			shown.type = static_cast<crossing::kind>(std::clamp(tool.structure_type, 0, static_cast<int>(crossing::kind::count) - 1));
+			shown.clearance = tool.structure_clearance;
+			shown.width = tool.structure_width;
+			shown.spans = tool.structure_spans;
+			shown.fit = tool.structure_fit;
+			shown.parapet = tool.structure_parapet;
+			render_structure_preview(shown);
+		}
+		if (change_button(STR_C("Build the structures under the tracks")))
+			{
+				auto const road{view.road};
+				auto const before{m_roadtool.selected};
+				m_roadtool.selected = road;
+				road_structures(false);
+				m_roadtool.selected = before;
+				road_profile_sample();
+			}
+		item_tooltip("At every crossing of this road with the formation of a track, where the road runs under it at the height set in the profile.\n"
+		             "The structures of the road built before are taken away first. Ctrl+Z brings the terrain back, the button beside takes the models away");
+		ImGui::SameLine();
+		if (change_button(STR_C("Take them away##structure")))
+			{
+				auto const road{view.road};
+				auto const before{m_roadtool.selected};
+				m_roadtool.selected = road;
+				road_structures(true);
+				m_roadtool.selected = before;
+				road_profile_sample();
+			}
+		item_tooltip("The structures of this road taken away and the holes before their faces closed");
+		if (false == tool.structure_note.empty())
+			ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", tool.structure_note.c_str());
+	}
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
 	ImGui::End();

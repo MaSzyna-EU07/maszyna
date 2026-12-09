@@ -18069,3 +18069,180 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+msgid "The kind as it is built with these settings on an embankment 7 m high; drag to turn it round"
+msgstr "Ten rodzaj tak, jak powstanie z tymi ustawieniami na nasypie wysokim na 7 m; przeciągnij myszą, żeby go obrócić"
+
+msgid "Not built on a 7 m embankment with these settings"
+msgstr "Z tymi ustawieniami nie powstanie na nasypie 7 m"
+
+msgid "Select a road, or tick all the roads"
+msgstr "Zaznacz drogę albo zaznacz wszystkie drogi"
+
+msgid "The terrain let go of the roads: %zu modifiers taken away. Ctrl+Z takes it back"
+msgstr "Teren puścił drogi: usunięto %zu modyfikatorów. Ctrl+Z cofa"
+
+msgid "The terrain shaped to the roads, pieces: %zu, slopes 1:%.2f. Ctrl+Z takes it back"
+msgstr "Teren dociągnięty do dróg, odcinków: %zu, skarpy 1:%.2f. Ctrl+Z cofa"
+
+msgid "Left alone under the embankments of tracks at %zu places: the road gets through there in a structure (below)"
+msgstr "Pod nasypami torów teren zostawiony w %zu miejscach: tam droga przechodzi w obiekcie (niżej)"
+
+msgid "Structures under the tracks taken away: %zu, their holes closed. Ctrl+Z brings the terrain back"
+msgstr "Obiekty pod torami usunięte: %zu, dziury zamknięte. Ctrl+Z przywraca teren"
+
+msgid "%s: the road runs along the track there (under 20 degrees)"
+msgstr "%s: droga biegnie tam wzdłuż toru (pod kątem mniejszym niż 20°)"
+
+msgid "%s: not built. The formation is %.1f m over the road and this kind takes %.2f m of it under the formation, which leaves %.2f m of clearance; lower the road under the track by %.2f m, or choose a bridge with the track between its girders (it takes the least)"
+msgstr "%s: nie postawiony. Torowisko jest %.1f m nad drogą, ten rodzaj zabiera z tego %.2f m pod torowiskiem i zostaje %.2f m skrajni; obniż drogę pod torem o %.2f m albo wybierz most z torem między dźwigarami (zabiera najmniej)"
+
+msgid "%s: built with a clearance of %.2f m, the formation is too low over the road for %.2f m"
+msgstr "%s: zbudowany ze skrajnią %.2f m, torowisko leży za nisko nad drogą na %.2f m"
+
+msgid "%s: the model couldn't be written in %s"
+msgstr "%s: nie udało się zapisać modelu w %s"
+
+msgid "The road crosses no formation of a track (no modifier of the terrain along a track under it)"
+msgstr "Droga nie przecina żadnego nasypu toru (pod nią nie ma modyfikatora terenu wzdłuż toru)"
+
+msgid "Structures under the tracks: %zu built of %zu crossings. Ctrl+Z brings the terrain back, \"Take them away\" the models too"
+msgstr "Obiekty pod torami: postawione %zu z %zu skrzyżowań. Ctrl+Z przywraca teren, „Usuń je” usuwa też modele"
+
+msgid "Textures of earth found: %zu"
+msgstr "Znalezione tekstury ziemi: %zu"
+
+msgid "Textures of walls found: %zu"
+msgstr "Znalezione tekstury ścian: %zu"
+
+msgid "Terrain##roadprofile"
+msgstr "Teren##roadprofile"
+
+msgid "Flat ground past the road (m)##roadterrain"
+msgstr "Płaski teren poza drogą (m)##roadterrain"
+
+msgid "The ground is levelled wider than the road by this much either side, then the slopes begin: the edges of the road don't hang over them"
+msgstr "Teren jest wyrównany szerzej niż droga o tyle z każdej strony i dopiero potem zaczynają się skarpy: krawędzie drogi nie wiszą nad nimi"
+
+msgid "Take the grass from under the road##roadterrain"
+msgstr "Usuń trawę spod drogi##roadterrain"
+
+msgid "The grass grown on the terrain is taken away under the surface of the road and what's built beside it, so it doesn't stand out of the asphalt"
+msgstr "Trawa rosnąca na terenie jest usuwana pod nawierzchnią drogi i tym, co zbudowane obok, żeby nie wystawała z asfaltu"
+
+msgid "All the roads of the scenery##roadterrain"
+msgstr "Wszystkie drogi scenerii##roadterrain"
+
+msgid "Lead the terrain to the road"
+msgstr "Dociągnij teren do drogi"
+
+msgid "Let go##roadterrain"
+msgstr "Puść teren##roadterrain"
+
+msgid "Structure under the track##roadprofile"
+msgstr "Obiekt pod torem##roadprofile"
+
+msgid "Pipe of corrugated steel"
+msgstr "Rura z blachy falistej"
+
+msgid "Box culvert (reinforced concrete)"
+msgstr "Przepust skrzynkowy (żelbet)"
+
+msgid "Masonry arch (stone, brick)"
+msgstr "Sklepienie murowane (kamień, cegła)"
+
+msgid "Frame viaduct (reinforced concrete)"
+msgstr "Wiadukt ramowy (żelbet)"
+
+msgid "Slab of encased steel beams on abutments"
+msgstr "Płyta z belek stalowych obetonowanych na przyczółkach"
+
+msgid "Deck plate girders, the track over them"
+msgstr "Blachownica z jazdą górą (tor na dźwigarach)"
+
+msgid "Through plate girders, the track between them"
+msgstr "Blachownica z jazdą dołem (tor między dźwigarami)"
+
+msgid "Through truss, the track between the trusses"
+msgstr "Kratownica z jazdą dołem (tor między kratownicami)"
+
+msgid "Kind##structure"
+msgstr "Rodzaj##structure"
+
+msgid "Takes %.2f m under the formation over the clearance"
+msgstr "Zajmuje %.2f m pod torowiskiem ponad skrajnią"
+
+msgid "Clearance over the road (m)##structure"
+msgstr "Skrajnia nad drogą (m)##structure"
+
+msgid "Width of the opening (m)##structure"
+msgstr "Szerokość w świetle (m)##structure"
+
+msgid "as the road"
+msgstr "jak droga"
+
+msgid "As high as fits where the clearance doesn't##structure"
+msgstr "Tak wysoki, jak się zmieści, gdy skrajnia się nie mieści##structure"
+
+msgid "Where the formation of the track isn't high enough over the road for the clearance set, the structure is built with the clearance there's room for (2.5 m at least) and says so, instead of being refused"
+msgstr "Tam, gdzie torowisko nie jest dość wysoko nad drogą na ustawioną skrajnię, obiekt dostaje skrajnię, na jaką jest miejsce (co najmniej 2,5 m), i o tym mówi, zamiast odmówić"
+
+msgid "Spans##structure"
+msgstr "Przęsła##structure"
+
+msgid "More than one: piers stand between the spans, the width set shared by the spans and the piers; set the width for what's crossed, a road and a river beside it. A span narrower than 2 m isn't made"
+msgstr "Więcej niż jedno: między przęsłami stoją filary, a ustawiona szerokość dzieli się na przęsła i filary; ustaw szerokość na to, co ma być przekroczone, np. drogę i rzekę obok. Przęsło węższe niż 2 m nie powstaje"
+
+msgid "As the kind has it##parapet"
+msgstr "Jak dla rodzaju obiektu##parapet"
+
+msgid "Nothing##parapet"
+msgstr "Nic##parapet"
+
+msgid "Railing (steel)##parapet"
+msgstr "Balustrada (stal)##parapet"
+
+msgid "Wall##parapet"
+msgstr "Attyka (mur)##parapet"
+
+msgid "On top of the faces##structure"
+msgstr "Na czołach##structure"
+
+msgid "What stands over each face along the track: an arch has a wall of its masonry, a viaduct and a span of girders a railing of steel, a culvert nothing"
+msgstr "Co stoi nad każdym czołem wzdłuż toru: sklepienie ma attykę z muru, wiadukt i przęsło belkowe stalową balustradę, przepust nic"
+
+msgid "Texture repeats every (m)##structure"
+msgstr "Tekstura powtarza się co (m)##structure"
+
+msgid "Lower lays the texture denser on the walls, higher stretches it"
+msgstr "Mniejsza wartość zagęszcza teksturę na ścianach, większa ją rozciąga"
+
+msgid "Texture##structure"
+msgstr "Tekstura##structure"
+
+msgid "Look for them first"
+msgstr "Najpierw je wyszukaj"
+
+msgid "Look for textures##structure"
+msgstr "Szukaj tekstur##structure"
+
+msgid "Texture of the steel##structure"
+msgstr "Tekstura stali##structure"
+
+msgid "Of the girders, the railings and the tube; empty: a plain dark colour with no texture"
+msgstr "Dźwigarów, balustrad i rury; puste: ciemny kolor bez tekstury"
+
+msgid "Texture of the earth##structure"
+msgstr "Tekstura obsypki##structure"
+
+msgid "Look for textures##earth"
+msgstr "Szukaj tekstur##earth"
+
+msgid "The earth heaped along the wings and the cornices, over the edges where the terrain is cut, down into the terrain round about; textures with earth, gravel, stone or soil in the name. Empty: the material of the terrain there"
+msgstr "Obsypka z ziemi wzdłuż skrzydeł i gzymsów: przykrywa krawędzie wycięcia terenu i schodzi łagodnie w teren wokół. Lista szuka tekstur z ziemią, żwirem, kamieniem, gruntem w nazwie. Puste pole: materiał terenu w tym miejscu"
+
+msgid "Build the structures under the tracks"
+msgstr "Postaw obiekty pod torami"
+
+msgid "Take them away##structure"
+msgstr "Usuń je##structure"
