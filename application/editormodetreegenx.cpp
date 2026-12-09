@@ -997,9 +997,12 @@ void editor_mode::treegenx_read_area()
 		}
 	}
 	std::vector<zielsko::probe> probes;
-	for (auto x = low.x; x <= high.x + 400.0; x += 400.0)
-		for (auto z = low.y; z <= high.y + 400.0; z += 400.0)
-			add_probe(probes, origin->y - x, origin->x + z);
+	// a probe every 400 m, one past the far edges
+	auto const across{static_cast<int>(std::floor((high.x - low.x) / 400.0)) + 1};
+	auto const along{static_cast<int>(std::floor((high.y - low.y) / 400.0)) + 1};
+	for (int ix = 0; ix <= across; ++ix)
+		for (int iz = 0; iz <= along; ++iz)
+			add_probe(probes, origin->y - (low.x + 400.0 * ix), origin->x + (low.y + 400.0 * iz));
 	m_zielsko_harvest.start(zielsko_folder(), std::move(probes), m_treegenx.scope == 1);
 }
 

@@ -65,7 +65,7 @@ TEST_CASE("zielsko: the trees of a sheet are read once each, where their foot st
 
 TEST_CASE("zielsko: the file of a county keeps its sheets and trees")
 {
-	auto const folder{std::filesystem::temp_directory_path() / "eu07_test_zielsko"};
+	auto const folder{std::filesystem::current_path() / "eu07_unit_zielsko"};
 	auto const path{(folder / "0219.drz").string()};
 	zielsko::county_cache cache;
 	cache.complete = true;

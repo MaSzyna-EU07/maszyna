@@ -329,7 +329,10 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 			               std::vector<std::uint8_t> body;
 			               std::string error;
 			               if (client.get(Url, body, error, stopping))
-				               answer.append(body.begin(), body.end());
+			               {
+				               if (false == body.empty())
+					               answer.append(reinterpret_cast<char const *>(body.data()), body.size());
+			               }
 			               else
 			               {
 				               ++failed;
