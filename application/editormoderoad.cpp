@@ -2085,9 +2085,9 @@ bool editor_mode::render_texture_angle(std::optional<float> &Angle)
 	if (false == Angle.has_value())
 		return changed;
 	ImGui::SetNextItemWidth(120.0f);
-	if (ImGui::InputFloat(STR_C("Texture turned by [deg]"), &*Angle, 5.0f, 15.0f, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue))
+	if (auto turned{*Angle}; ImGui::InputFloat(STR_C("Texture turned by [deg]"), &turned, 5.0f, 15.0f, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue))
 	{
-		*Angle = std::fmod(*Angle, 360.0f);
+		Angle = std::fmod(turned, 360.0f);
 		changed = true;
 	}
 	item_tooltip(STR_C("Turns the image laid over the world, for a surface with a grain (ruts, slabs) to go along the road"));
