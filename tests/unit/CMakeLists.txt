@@ -130,6 +130,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# the project of the map open in the editor, its commands kept as steps of the editor's history, and the scenario index kept between the sessions (test_project_session.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/project/projectSession.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/project/scenarioIndexCache.cpp"
+	# and what tells a shortcut from the switch of the input language
+	"${CMAKE_SOURCE_DIR}/input/languageguard.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along

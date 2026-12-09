@@ -284,6 +284,7 @@ set(SOURCES
 "environment/moon.cpp"
 "input/command.cpp"
 "input/keyboardinput.cpp"
+"input/languageguard.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
 "utilities/translation.cpp"
