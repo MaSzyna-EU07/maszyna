@@ -342,6 +342,7 @@ public:
         instance_visible = 1 << 0,
         instance_instanceable = 1 << 1, // false once an event gave the instance animations or a skin of its own
         instance_lightpoints = 1 << 2, // the model has light points seen from afar (TModel3d::HasLightPoints())
+        instance_keep_small = 1 << 3, // not left out for its small size on screen: a part of the catenary, which has lod ranges of its own
     };
     // caches of a bucket owned by the renderer; emptied whenever the content of the bucket changes
     struct instance_bucket_cache {
@@ -357,6 +358,7 @@ public:
         float recordradius { -1.f };
         float recordradiusmax { 0.f };
         bool recordlightpoints { false }; // the model of the bucket has light points seen from afar
+        bool recordkeepsmall { false }; // a visible record has instance_keep_small: the bucket isn't left out for its size
         unsigned int recordsversion { 0 };
         // place of the records in the record buffer of the gpu culling: first record, room, and the generation of
         // the buffer it is good for. gpustale: the records changed since they were sent

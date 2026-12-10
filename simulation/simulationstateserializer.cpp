@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
 #include "world/catenary_scene.h"
+#include "world/catenary_arcing.h"
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
@@ -158,6 +159,13 @@ double vehicle_length( std::string const &Folder, std::string const &Type ) {
 
     physics::Vehicle probe( 0.0, Type, Type, 0 );
     return probe.LoadFIZ( paths::dynamic + Folder + "/" ) ? probe.Dim.L : 0.0;
+}
+
+// with world.regions the statement of a catenary stays with the whole package, loaded at the start and never let go of, rather than
+// going into the region of the first thing it made: its spans reach over many regions, and the catenary keeps their addresses.
+// splitting it by the regions is left to whoever needs it: the chains, the anchors and the power circuit cross their edges
+void package_wide_catenary() {
+    simulation::Region->take_insert();
 }
 
 // the catenary straight in the scenery file belongs to the file (layer) it's in, the scenery save writes it there
@@ -957,6 +965,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
     // podwieszenia sieci trakcyjnej poprzedniej scenerii
     catenary_scene_clear();
+    catenary_arcing::clear();
     // the trees of TreeGenX the previous scenery asked for, and the time of the year they were made for
     treegenx::reset();
 
@@ -1079,7 +1088,12 @@ state_serializer::deserialize_statement( deserializer_state &State, std::string 
     }
     else if( Token == "catenary" ) {
         // sieć trakcyjna: plik z podwieszeniami, "catenary <plik> endcatenary"
-        catenary_scene_load( Input );
+        // punkty pliku względem bloku "origin", w którym stoi dyrektywa
+        auto const &location { State.scratchpad.location };
+        auto const offset { location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { location.offset.top() } };
+        double const shift[ 3 ] { offset.x, offset.y, offset.z };
+        catenary_scene_load( Input, shift );
+        package_wide_catenary();
     }
     else if( Token == "skin" ) {
         // domyślna tekstura podwieszeń sieci z tego pliku: plik sieci z dyrektywy "catenary" dołączony jako warstwa
@@ -2130,6 +2144,7 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     catenary_scene_loaded();
     simulation::Traction.InitTraction();
     catenary_scene_resolve();
+    package_wide_catenary();
     simulation::Events.InitEvents();
     simulation::Events.InitLaunchers();
     simulation::Memory.InitCells();
@@ -2364,7 +2379,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         road->create_lanes();
         scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
     }
-    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" ) {
+    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" || nodedata.type == "earthing" || nodedata.type == "disconnector" ) {
         // the names are referred to by the other entries as they're written, the parser gives them in lower case
         auto name { nodedata.name };
         if( false == header.empty() ) {
@@ -2385,7 +2400,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 name = words[ 2 ];
             }
         }
-        catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ) );
+        auto const offset { Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { Scratchpad.location.offset.top() } };
+        double const shift[ 3 ] { offset.x, offset.y, offset.z };
+        catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ), shift );
+        package_wide_catenary();
     }
     else if( nodedata.type == "sweep" ) {
 
