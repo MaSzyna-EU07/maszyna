@@ -9,6 +9,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <locale>
 #include <ranges>
 #include <set>
@@ -47,6 +48,13 @@ std::string to_text( double const Value, int const Precision = 3 ) {
     stream.precision( Precision );
     stream << Value;
     return stream.str();
+}
+
+// przedział Min..Max do komunikatu; granica nieskończona - przedział otwarty z tej strony
+std::string range_text( double const Min, double const Max ) {
+    if( false == std::isfinite( Min ) ) { return "at most " + to_text( Max, 2 ); }
+    if( false == std::isfinite( Max ) ) { return "at least " + to_text( Min, 2 ); }
+    return to_text( Min, 2 ) + "-" + to_text( Max, 2 );
 }
 
 // wektor w płaszczyźnie wysięgnika
@@ -104,8 +112,11 @@ void roll_quarter( cantilever_placement &Placement ) {
     std::ranges::copy( rolled, std::begin( Placement.rotation ) );
 }
 
-std::set<std::string> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit" };
-std::set<std::string> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly" };
+// końce i początki wpisów, na których staje pominięcie zepsutego wpisu. Początków lpn, arrester i earthing_arm tu nie ma, bo są
+// też słowami w innych wpisach (earthing_line, lpn, pole): pominięcie stanęłoby w środku zepsutego wpisu
+std::set<std::string> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit",
+    "endmast", "endbeam", "endearthing_line", "endearthing_arm", "endarrester" };
+std::set<std::string> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit" };
 
 // opis argumentów klocka sposobu składania; nullptr dla nieznanego
 std::string const *step_signature( std::string const &Op );
@@ -1067,7 +1078,7 @@ bool is_name( std::string const &Text ) {
 std::map<std::string, std::string, std::less<>> const step_arguments {
     { "point", "np" }, { "shift", "npee" }, { "side", "nlee" }, { "line", "np" }, { "hang", "rpp" },
     { "tangent", "nppen" }, { "level", "lnpe" }, { "project", "lnpee" }, { "limit", "lnee" }, { "window", "lnEE" },
-    { "chain", "lnpeernEEE" }, { "place", "rpda" }, { "roll", "rR" }, { "stretch", "rppa" }, { "registration", "" },
+    { "chain", "lnpeernEeE" }, { "place", "rpda" }, { "roll", "rR" }, { "stretch", "rppa" }, { "registration", "" },
     { "repeat", "ip" }, { "endrepeat", "" }, { "vee", "rppea" }, { "hangarms", "rrrlp" }, { "anchor", "nper" },
     { "flip", "r" }, { "snap", "lnrn" }, { "platform", "ppp" }, { "armcords", "rrpe" }, { "setarms", "rp" }, { "atleast", "lne" }, { "export", "p" }, { "hangat", "rp" }, { "across", "lnpe" }, { "hangto", "rplne" }, { "armropes", "rp" }, { "tee", "ppp" }, { "tee_bar", "pppn" } };
 
@@ -1287,6 +1298,10 @@ private:
             else { result = result + part; }
         }
         return result;
+    }
+    // granica przedziału: "-" zostawia ją otwartą (Open)
+    double limit( std::string const &Text, double const Open ) {
+        return Text == "-" ? Open : number( Text );
     }
     vec2 point( std::string const &Text ) {
         if( auto const at { Text.find( '@' ) }; at != std::string::npos ) {
@@ -1693,7 +1708,7 @@ private:
         if( op == "chain" ) {
             // łańcuch o długości skokowej (Length + jeden z otworów części Holes) od punktu Anchor do punktu odsuniętego
             // o Side od osi członu, w położeniu Station dobieranym tak, żeby odstęp Reference - Station leżał
-            // w przedziale Min..Max możliwie blisko Nominal
+            // w przedziale Min..Max możliwie blisko Nominal ("-" zamiast Min albo Max - bez tej granicy)
             auto &found { line_named( w[ 0 ] ) };
             auto const &newstation { w[ 1 ] };
             auto const anchor { point( w[ 2 ] ) };
@@ -1701,9 +1716,9 @@ private:
             auto const base { number( w[ 4 ] ) };
             auto const &holes { part( w[ 5 ] ) };
             auto const reference { station( w[ 0 ], w[ 6 ] ) };
-            auto const gapmin { number( w[ 7 ] ) };
+            auto const gapmin { limit( w[ 7 ], -std::numeric_limits<double>::infinity() ) };
             auto const gap { number( w[ 8 ] ) };
-            auto const gapmax { number( w[ 9 ] ) };
+            auto const gapmax { limit( w[ 9 ], std::numeric_limits<double>::infinity() ) };
             if( holes.holes.empty() ) { fail( "part \"" + holes.name + "\" has no adjustment holes" ); }
             auto const pinbase { found.origin + found.normal * side - anchor };
             auto const along { dot( pinbase, found.direction ) };
@@ -1744,7 +1759,7 @@ private:
             else {
                 chosen = bestdistance;
                 if( false == bestfits && forced < 0 ) {
-                    warn( "no hole of \"" + holes.name + "\" puts the " + newstation + " " + to_text( gapmin, 2 ) + "-" + to_text( gapmax, 2 ) + " m from the " + w[ 6 ] + ", the nearest gives " + to_text( reference - chosen ) + " m" );
+                    warn( "no hole of \"" + holes.name + "\" puts the " + newstation + " " + range_text( gapmin, gapmax ) + " m from the " + w[ 6 ] + ", the nearest gives " + to_text( reference - chosen ) + " m" );
                 }
             }
             found.stations[ newstation ] = chosen;
@@ -2997,9 +3012,15 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
     auto const shackle_length { shackle != nullptr ? shackle->length : 0.0 };
     input.stay_mount = { stayeye.y - shackle_length, stayeye.z };
     auto solved { solve_cantilever( Catalog, Scheme, input, Result ) };
-    // zaczep odciągu przesunięty przez sposób składania (krok anchor): mocowanie na słupie idzie za nim
-    if( auto const shifted { Result.values.find( "stay_mount.shift" ) }; solved && shifted != Result.values.end() && std::abs( shifted->second ) > 1e-4 ) {
+    // zaczep odciągu przesunięty przez sposób składania (krok anchor): mocowanie na słupie idzie za nim. Słup zwęża się ku górze,
+    // więc przesunięte mocowanie stoi w innej odległości od toru i kotwa przesuwa się znowu, trochę mniej: kilka przebiegów, aż
+    // przesunięcie zniknie (uwagi zostają z ostatniego)
+    auto const notesbefore { notes.size() };
+    for( auto pass { 0 }; pass < 8; ++pass ) {
+        auto const shifted { Result.values.find( "stay_mount.shift" ) };
+        if( false == solved || shifted == Result.values.end() || std::abs( shifted->second ) <= 1e-4 ) { break; }
         auto const shift { shifted->second };
+        notes.resize( notesbefore );
         std::erase_if( poleparts, []( cantilever_placement const &Placement ) { return Placement.role.compare( 0, 5, "stay_" ) == 0; } );
         staybolts += shift;
         if( Pole.mount_max != 0.0 && staybolts - RailHead > Pole.mount_max + 1e-6 ) {

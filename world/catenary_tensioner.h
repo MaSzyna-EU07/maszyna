@@ -122,6 +122,7 @@ struct tensioner_type {
     std::string second_axis_hole;
     std::string rod;                    // pręt, gdy inny niż urządzenia
     std::string messenger_clamp;        // uchwyt krańcowy liny nośnej, gdy inny niż urządzenia
+    double messenger_clamp_length { 0.0 }; // jego długość z wpisu "part <uchwyt> length"; 0 = jak uchwyt urządzenia
 };
 
 struct tensioner_device {
@@ -271,6 +272,9 @@ public:
     int code_for( std::string const &Symbol, int Code ) const;
 
 private:
+    // długości uchwytów liny podmienionych przez typy sieci (wpis "part" może stać w pliku za urządzeniem)
+    void resolve_type_clamps();
+
     std::vector<tensioner_table> m_tables;
     std::vector<tensioner_weight> m_weights;
     std::vector<tensioner_pulley> m_pulleys;
