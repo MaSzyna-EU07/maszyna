@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <ranges>
 #include <utility>
@@ -228,6 +229,61 @@ double physics::Vehicle::KinematicMovement(double const Deltatime, double const 
 	RunInternalCommand();
 	update_doors(Deltatime);
 	return distance;
+}
+
+void physics::Vehicle::SettleConsistBrakes()
+{
+	double constexpr step{0.01}; // [s], as the physics steps
+	int constexpr stepsPerCheck{100};
+	int constexpr maxChecks{120};
+	double constexpr tolerance{0.01}; // [bar] in a second
+	auto const train{coupledLine(*this)};
+	std::vector<physics::Vehicle *> vehicles;
+	vehicles.reserve(train.size());
+	std::ranges::transform(train, std::back_inserter(vehicles), [](auto const &Entry) { return Entry.first; });
+	// the air of a step, as compute_movement_() and the exchange through the hoses after it step it. the driver's valve gets the
+	// average pressure in the brake pipe of the consist, as TDynamicObject::GetEPP() gives it
+	auto const stepAir = [this, &vehicles]() {
+		auto pipe{0.0};
+		auto length{0.0};
+		for (auto const *vehicle : vehicles)
+		{
+			pipe += vehicle->brakePipe.Pressure() * vehicle->Dim.L;
+			length += vehicle->Dim.L;
+		}
+		brakes.equivalentPipePressure = pipe / length;
+		for (auto *vehicle : vehicles)
+		{
+			vehicle->air.UpdatePressure();
+			vehicle->UpdateBrakePressure(step);
+			vehicle->UpdatePipePressure(step);
+			vehicle->UpdateScndPipePressure(step);
+		}
+		UpdatePipeCouplers(vehicles, step);
+	};
+	auto const pressures = [&vehicles]() {
+		std::vector<double> values;
+		values.reserve(vehicles.size() * 2);
+		for (auto const *vehicle : vehicles)
+		{
+			values.push_back(vehicle->brakePipe.Pressure());
+			values.push_back(vehicle->brakes.cylinderPressure);
+		}
+		return values;
+	};
+	// a second at a time, till no pipe and no cylinder changes in one, two minutes at most
+	auto previous{pressures()};
+	auto settled{false};
+	for (int check = 0; check < maxChecks && false == settled; ++check)
+	{
+		for (int i = 0; i < stepsPerCheck; ++i)
+		{
+			stepAir();
+		}
+		auto current{pressures()};
+		settled = std::ranges::equal(current, previous, [](double const Now, double const Before) { return std::abs(Now - Before) <= tolerance; });
+		previous = std::move(current);
+	}
 }
 
 // *************************************************************************************************

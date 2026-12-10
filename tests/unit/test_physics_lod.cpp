@@ -3,6 +3,7 @@
 #include "vehicle.h"
 #include "consist.h"
 #include "vehicle/DynObj.h"
+#include "physics/brakes.h"
 
 #include <cmath>
 #include <numbers>
@@ -23,6 +24,22 @@ struct reversed_train {
 		middle->Attach(VehicleEnd::front, VehicleEnd::front, &last.physics(), test::consist::full_coupling, true, false);
 	}
 };
+
+// a freight train standing charged, its driver's valve in the running position: a locomotive driven from its front cab and five
+// empty freight wagons with ESt3 set to G, the slowest brakes to apply
+void charged_freight_train(test::consist &Train) {
+	Train.add(definition::fiz("st44_v2/m62-1151"), 1);
+	for (int i = 0; i < 5; ++i) {
+		Train.add(definition::fiz("3wl_v2/3wl"))->BrakeDelaySwitch(bdelay_G);
+	}
+	auto &locomotive{Train[0]};
+	locomotive.hold_main_reservoir(8.0);
+	locomotive.hold_brake_pipe(5.0);
+	Train.run(120.0);
+	locomotive.hold_brake_pipe(-1.0);
+	locomotive->BrakeLevelSet(locomotive->brakes.driverValve->GetPos(bh_RP));
+	Train.run(30.0);
+}
 
 } // namespace
 
@@ -137,4 +154,29 @@ TEST_CASE("physics.lod: a late stop is braked for kinematically while it's near,
 	CHECK(KinematicLateStop(true, 2800.0, late, stop));
 	// the signal ahead cleared, the next stop is a signal 4 km on: the consist goes as any other again
 	CHECK_FALSE(KinematicLateStop(true, 4000.0, late, stop));
+}
+
+TEST_CASE("physics.lod: a consist which stood kinematically with its driver's valve braking goes by its forces with its brakes applied") {
+	// the train as it went kinematically: charged, its brakes released
+	test::consist train;
+	charged_freight_train(train);
+	for (std::size_t i = 0; i < train.size(); ++i) {
+		REQUIRE(train[i]->brakes.cylinderPressure < 0.1);
+	}
+	// the same train standing by its forces a minute and a half with its driver's valve at the full service application
+	test::consist forces;
+	charged_freight_train(forces);
+	forces[0]->BrakeLevelSet(forces[0]->brakes.driverValve->GetPos(bh_FB));
+	forces.run(90.0);
+
+	// the driver braked at a late stop the kinematic steps took the train to, and they stepped no air: the valve at the full service
+	// application, the pipe and the cylinders as they were
+	train[0]->BrakeLevelSet(train[0]->brakes.driverValve->GetPos(bh_FB));
+	train[0]->SettleConsistBrakes();
+	for (std::size_t i = 0; i < train.size(); ++i) {
+		CAPTURE(i);
+		CHECK(forces[i]->brakes.cylinderPressure > 1.0);
+		CHECK(train[i]->brakes.cylinderPressure == doctest::Approx(forces[i]->brakes.cylinderPressure).epsilon(0.05));
+		CHECK(train[i]->brakePipe.Pressure() == doctest::Approx(forces[i]->brakePipe.Pressure()).epsilon(0.03));
+	}
 }

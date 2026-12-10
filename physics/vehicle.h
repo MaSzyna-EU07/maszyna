@@ -1315,6 +1315,10 @@ class Vehicle
 	// and the doors, without the forces, the brakes and the circuits. TrackVelmax is the speed limit of the track under it [km/h],
 	// which its driver reads from RunningTrack. returns the distance, as ComputeMovement() does
 	double KinematicMovement(double Deltatime, double TrackVelmax);
+	// physics.lod: the air of the brakes of the consist of this vehicle, the driver's one, stepped with the consist standing till it
+	// settles. a consist which stood kinematically with its driver's valve braking goes by its forces again with its brakes applied
+	// as the valve asks, not released as the kinematic steps, which step no air, left them
+	void SettleConsistBrakes();
 	void compute_movement_(double const Deltatime);
 	double ShowEngineRotation(int VehN) const;
 

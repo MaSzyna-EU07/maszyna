@@ -685,6 +685,9 @@ vehicle_table::updateKinematicConsist( KinematicDecision const &Decision ) {
         state.handle = physics->brakes.HandlePositionSmooth();
         state.independent = physics->brakes.IndependentPosition();
     }
+    // standing after a late stop with its driver's valve braking, handed back to its forces by a vehicle coming to its ends, the
+    // player taking over or the switch turned off: with its brakes applied as the valve asks, not released by the kinematic steps
+    auto const holding { state.active && state.stood && ( false == Decision.eligible ) && kinematicHolding( *physics ) };
     state.braking = Decision.braking;
     state.stopping = Decision.eligible && Decision.stopping;
     state.stood = Decision.eligible && Decision.stood;
@@ -692,6 +695,9 @@ vehicle_table::updateKinematicConsist( KinematicDecision const &Decision ) {
     state.vehicles = Decision.train.size();
     if( Decision.time > 0.0 ) {
         physics->SetConsistMotionKinematic( Decision.speed, Decision.acceleration );
+    }
+    if( holding ) {
+        physics->SettleConsistBrakes();
     }
     for( auto *vehicle : Decision.train ) {
         if( vehicle->kinematic.active && ( false == Decision.eligible ) ) {
