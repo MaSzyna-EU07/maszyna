@@ -58,19 +58,22 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
+#include "utilities/mappedfile.h"
 #include "simulation/logicregions.h"
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "vehicle/crew.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
+#include <functional>
 #include <fstream>
-#include <optional>
 #include <iterator>
 #include <array>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -632,12 +635,15 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     std::size_t sharedbytes { 0 };
     std::size_t ownbytes { 0 };
     for( auto const &part : Segments ) {
+        // the tape of a segment written out to a file is there
+        std::error_code ignored;
+        auto const size { part.file.empty() ? part.bytes().size() : static_cast<std::size_t>( std::filesystem::file_size( std::filesystem::path { part.file }, ignored ) ) };
         if( part.shared != 0 ) {
             ++shared;
-            sharedbytes += part.tape.size();
+            sharedbytes += size;
         }
         else {
-            ownbytes += part.tape.size();
+            ownbytes += size;
         }
     }
     return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
@@ -896,9 +902,48 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( true == state->input.ok() ) {
         state->input.startRecording( state->recorder );
         state->recording = true;
+        // the tape goes out to a file as it's recorded, without the file it stays in memory. the files a load the game ended during
+        // left behind go first
+        auto const writtenfile { FileOnDiskToWrite( cachefile ) };
+        world_logic_cache::RemoveStaleTapeFiles( writtenfile );
+        state->tapefile = std::filesystem::path { world_logic_cache::TapeFileName( writtenfile ) };
+        state->tapestream.emplace( state->tapefile, std::ios::binary | std::ios::trunc );
+        if( true == state->tapestream->is_open() ) {
+            state->recorder.spill( *state->tapestream );
+        }
+        else {
+            state->tapestream.reset();
+            state->tapefile.clear();
+        }
     }
     return state;
 }
+
+deserializer_state::~deserializer_state() {
+
+    if( false == tapefile.empty() ) {
+        // the stream goes first, closing its file, and nothing here throws
+        tapestream.reset();
+        std::error_code ignored;
+        std::filesystem::remove( tapefile, ignored );
+    }
+}
+
+namespace {
+
+// the files a tape was split into (world_logic_cache::split_tape) go once the cache is written, or failed to be
+void
+remove_segment_files( std::vector<world_logic_cache::segment> const &Segments ) {
+
+    for( auto const &segment : Segments ) {
+        if( false == segment.file.empty() ) {
+            std::error_code ignored;
+            std::filesystem::remove( std::filesystem::path { segment.file }, ignored );
+        }
+    }
+}
+
+} // namespace
 
 std::shared_ptr<deserializer_state>
 state_serializer::deserialize_begin( std::string const &Scenariofile ) {
@@ -1144,14 +1189,14 @@ state_serializer::replay_statement( deserializer_state &State, std::size_t const
     auto const &item { statements[ Index ] };
     auto const &segment { State.segments[ item.segment ] };
     if( State.replaysegment != item.segment ) {
-        State.replayer = parser_tape::reader { segment.tape };
+        State.replayer = parser_tape::reader { segment.bytes() };
         State.replaysegment = item.segment;
     }
     // the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
     auto const end {
         ( Index + 1 < statements.size() && statements[ Index + 1 ].segment == item.segment ) ?
             static_cast<std::size_t>( statements[ Index + 1 ].offset ) :
-            segment.tape.size() - 1 };
+            segment.bytes().size() - 1 };
     State.replayer.seek( static_cast<std::size_t>( item.offset ), end, item.start, segment.files );
     restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
     // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
@@ -1722,16 +1767,42 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         auto const files { state->recorder.files() };
         auto const includes { state->recorder.includes() };
         auto const bytes { state->recorder.finish() };
-        // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
+        // the tape recorded into its file is read from there, and the shared segments it splits into go to files of their own, so
+        // that no copy of a tape of gigabytes is held in memory
         auto const writtenfile { FileOnDiskToWrite( cachefile ) };
-        std::vector<world_logic_cache::segment> segments;
-        if( true == world_source_write_asked() ) {
-            // ahead of the split, which moves the statements of the table onto the tapes of the segments
-            write_world_source( *state, bytes, files );
+        std::string error;
+        std::optional<MappedFile> spilled;
+        std::string_view tape { bytes };
+        if( false == state->tapefile.empty() ) {
+            state->tapestream->close();
+            spilled.emplace( state->tapefile );
+            tape = spilled->Bytes();
+            if( state->tapestream->fail() || false == spilled->IsMapped() ) {
+                error = std::format( "its tape couldn't be recorded into file \"{}\"", state->tapefile.string() );
+            }
         }
-        auto error { world_logic_cache::split_tape( bytes, files, includes, state->statements, segments ) };
+        // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
+        std::vector<world_logic_cache::segment> segments;
+        if( true == error.empty() && true == world_source_write_asked() ) {
+            // ahead of the split, which moves the statements of the table onto the tapes of the segments
+            write_world_source( *state, tape, files );
+        }
+        if( true == error.empty() ) {
+            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} );
+        }
         if( true == error.empty() ) {
             error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, files, logic_cache_engine(), state->cachesettings, state->statements );
+        }
+        auto const tapesize { tape.size() };
+        auto const segmentstext { segments_text( segments ) };
+        remove_segment_files( segments );
+        // the file of the tape goes once it isn't mapped any more
+        spilled.reset();
+        if( false == state->tapefile.empty() ) {
+            state->tapestream.reset();
+            std::error_code ignored;
+            std::filesystem::remove( state->tapefile, ignored );
+            state->tapefile.clear();
         }
         if( false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
@@ -1752,7 +1823,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             }
             WriteLog(
                 "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
-                + std::to_string( bytes.size() ) + " bytes (" + segments_text( segments ) + "); " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
+                + std::to_string( tapesize ) + " bytes (" + segmentstext + "); " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
                 + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names, events and references, in " + groups_text( world_logic_cache::bound_regions( state->statements ) ) + "; " + std::to_string( placedevents ) + " events placed in the regions of their targets; " + std::to_string( placedtrainsets ) + " consists standing with no driver placed in the regions of their tracks; " + std::to_string( placedisolated ) + " isolated sections placed in the regions of their tracks" );
             WriteLog( "Logic cache: " + bindings_text( state->bindingsources ) );
@@ -3204,11 +3275,16 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 		else if (Global.file_binary_terrain && file.ends_with(".sbt"))
 		{
 			// whether the file can be used decides which terrain includes the scenery skips, so a recorded tape follows it. the
-			// file the loader reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched
+			// file the loader reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched,
+			// and the classic one too, which stands in while the unbounded one isn't there
 			auto stem{file};
 			replace_slashes(stem);
 			erase_extension(stem);
 			Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::region_file_extension()));
+			if (false == scene::region_bounded())
+			{
+				Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::classic_region_file_extension()));
+			}
 			include_binary_terrain(file, Scratchpad);
 		}
 	}
