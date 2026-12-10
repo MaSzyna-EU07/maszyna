@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/uilayer.h"
 #include "application/editoruipanels.h"
+#include "application/editoruimodel.h"
 #include "editor/editorIslands.hpp"
 
 #include <string>
@@ -131,6 +132,16 @@ class editor_ui : public ui_layer
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
+	void set_model_focus(std::function<void(glm::dvec3 const &, double)> Focus) { m_modelpanel.focus = std::move(Focus); }
+	// the window of an EU07M model shows its own gizmo, of the node picked in it, in place of the one of the editor
+	bool model_gizmo_shown() const { return m_modelpanel.gizmo_shown(); }
+	// the last press in the 3d view went to that gizmo or to a mark of a light of the model, not to picking a node
+	bool model_took_press() const { return m_modelpanel.took_press(); }
+	bool select_model_node(std::string_view Name) { return m_modelpanel.select_node(Name); }
+	// the field of work of the models: the model shown and edited there
+	eu07m_model_panel &model_panel() { return m_modelpanel; }
+	// the inspector offers to edit the model selected in the field of work of the models
+	void set_edit_model(std::function<void()> Edit) { m_editmodel = std::move(Edit); }
 	// draws the base layers under the scenery at the bottom of the layers window (they live in the editor mode)
 	void set_base_layers(std::function<void()> Renderer) { m_layerspanel.base_layers = std::move(Renderer); }
 	void show_layers()
@@ -230,6 +241,7 @@ class editor_ui : public ui_layer
 		none,
 		roads,
 		terrain,
+		models,
 		count_
 	};
 	void set_workspace(workspace const Workspace)
@@ -387,6 +399,8 @@ class editor_ui : public ui_layer
 	std::function<void()> m_bendoptions;
 	bool m_bendexpand{false};
 	scene::basic_node *m_node{nullptr}; // currently bound scene node, if any
+	eu07m_model_panel m_modelpanel; // the EU07M model of the selected instance or of a vehicle, in the field of work of the models
+	std::function<void()> m_editmodel;
 	bool m_track{false};
 	// windows of an unpinned dock, and the edge they're hidden at
 	struct autohide_group

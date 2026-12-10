@@ -928,6 +928,12 @@ TDynamicObject::pantograph_arcing( TAnimPant &Pantograph, int const Index, doubl
 // the arms of one pantograph raised by the pressure towards the wire, or lowered
 void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double const PantDiff, double const dt1 )
 {
+    // held by the editor, the pantograph goes where it was put, whatever the air and the switches
+    if( ( i < static_cast<int>( m_heldpantographs.size() ) )
+     && ( m_heldpantographs[ i ] != pantograph_hold::none ) ) {
+        move_pantograph( *p, m_heldpantographs[ i ] == pantograph_hold::up, dt1 );
+        return;
+    }
     double k; // tymczasowy kąt
     if( physics->pantographAir.Pressure() > (
             physics->TrainType() == train_type::emu ?

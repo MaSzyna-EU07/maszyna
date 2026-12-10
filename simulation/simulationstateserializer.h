@@ -85,6 +85,9 @@ struct deserializer_state {
 	bool partial { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
+	// the source hash of the logic cache the scenery was replayed from or recorded into, 0 without it; the cache of the shapes goes
+	// with it (scene/shapeblocks.h)
+	std::uint64_t logicsource { 0 };
 	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
 	// of them failed, for --build-caches
 	std::vector<std::string> cachefiles;

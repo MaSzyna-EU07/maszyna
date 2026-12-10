@@ -168,6 +168,8 @@ class scene_walk
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	void Render(TSubModel *Submodel);
+	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
+	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
 	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
 	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
@@ -397,6 +399,21 @@ class scene_walk
 	// when > 0, the walk is inside a Render_Instanced() call: the draws are made for this many instances from
 	// m_current_instance_base onwards. The vertex shader reads per-instance modelview from the instance buffer
 	std::size_t m_current_instance_count{0};
+	// the instanced walk of a model with numbered lights (gfx.instancedlights): the submodels of the parts of its lights and
+	// their values of gl::model_ubs::light_part, and the value of the subtree walked now
+	std::vector<std::pair<TSubModel const *, float>> m_lightparts;
+	float m_lightpart{0.f};
+	// fills m_lightparts for the model, from the instance which prepares it
+	void light_parts_of(TModel3d &Model);
+	// m_lightparts emptied after the walk of a model, and the part of the model block reset
+	void end_light_parts();
+	// the instance which prepares the model of a group of the gpu culling, for the walk of Walk: of the instances of a bucket
+	// (Instanced) of a model with lights, with the parts of its lights walked for all the instances; otherwise as for itself
+	static void prepare_group_instance(scene_walk &Walk, TAnimModel *Instance, bool Instanced, TModel3d &Model);
+	// whether the instances of the bucket are of a model with numbered lights
+	static bool bucket_has_lights(scene::basic_cell::instance_bucket const &Bucket);
+	// the light states of the instances of the bucket put in their records, for the culling of the gpu (once a frame)
+	void Refresh_Light_Records(scene::basic_cell::instance_bucket const &Bucket);
 	std::uint32_t m_current_instance_base{0};
 	// the sleepers and timbers drawn by Render_Timbers, by the model and its part or its level of detail: their camera-space
 	// transforms, or with walk_timbers_gpu() the runs of their instances on the gpu; kept from frame to frame to reuse their allocations
@@ -536,6 +553,8 @@ class scene_walk
 	};
 	std::unordered_map<scene::basic_cell::instance_bucket_key, walk_record, scene::basic_cell::instance_bucket_key_hash> m_walkrecords;
 	int m_walkrankcutoff{0}; // Global.gfx_shadow_rank_cutoff the walks were made with
+	// how many times the streamer had given banks their data when the walks were made (gfx::geometry_streamer::adoptions())
+	std::uint64_t m_streamadoptions{0};
 	// what the walks of the frame did, for the panel: walks made, of them not kept, walks taken from earlier frames, and the cpu time
 	// of the walks and of putting the draws in order with their blocks uploaded
 	struct walk_counts

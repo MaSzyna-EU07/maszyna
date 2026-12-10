@@ -102,6 +102,7 @@ struct global_settings {
     std::string local_start_vehicle{ "EU07-424" };
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
+    bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
     struct test_settings {
         bool enabled{ false };
@@ -187,6 +188,13 @@ struct global_settings {
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load
     // logs
 	bool priorityLoadText3D{false}; // ladowanie T3D priorytetowo
+	bool modelformat_eu07m{false}; // modelformat ng3d: models are loaded from their .ng3d files where there are some
+	// modelstreaming yes: the geometry of the larger scenery models loaded from .ng3d files is read when they're about to be drawn and
+	// let go of when they're unused for a while (rendering/geometrystreamer.h); no: it's read with the models, as before
+	bool modelstreaming{true};
+	int modelstreaming_minsize{256}; // KiB of the .ng3d file, below which a model is loaded whole
+	float modelstreaming_evictafter{30.f}; // seconds a streamed model goes undrawn before its geometry is let go of
+	int modelstreaming_budget{0}; // MB of the geometry of the streamed models above which it's let go of sooner; 0 no limit
     int iWriteLogEnabled{ 3 }; // maska bitowa: 1-zapis do pliku, 2-okienko, 4-nazwy torów
     bool MultipleLogs{ false };
     bool crashdump_full{ false }; // crash dump with the whole memory of the process instead of the small one
@@ -380,6 +388,8 @@ struct global_settings {
     bool ResourceSweep{ true }; // gfx resource garbage collection
     bool ResourceMove{ false }; // gfx resources are moved between cpu and gpu side instead of sending a copy
     bool gfx_texture_streaming{ false }; // data of dds textures is read by worker threads, the rest of the loading doesn't wait for it
+    // whether eu07.ini sets gfx.textures.streaming; when it doesn't, the textures are streamed with the vulkan renderer only
+    bool gfx_texture_streaming_set{ false };
     float gfx_texture_releasedistance{ 0.f }; // gl textures of vehicles farther than this many draw ranges are released. 0 = off
     bool compress_tex{ true }; // all textures are compressed on gpu side
     std::string asSky{ "1" };
@@ -604,6 +614,12 @@ struct global_settings {
     // keep them out of the instanced draws) are culled with the instances as well, each one a group of its own, in every pass
     // culled on the gpu, and with 1 drawn from the result. models with billboards stay on the cpu
     bool gfx_gpucull_models = true;
+    // the scenery models with numbered lights (Light_On## / Light_Off##, the lights event) drawn with the instanced draws: the
+    // state of the lights of each instance goes with its matrix, and the shaders hide the parts it doesn't show. no: each one
+    // drawn on its own, as before
+    bool gfx_instancedlights = false;
+    // the skinned parts of EU07M models moved by a compute shader where the renderer can (the vulkan one), else on the cpu
+    bool gfx_skinning_gpu = true;
     // TreeGenX (model/TreeGenXModels.cpp): the share of the leaves of a full tree the trees of the pool carry; the models made are
     // kept apart for each share
     float treegenx_share = 1.f;
@@ -626,6 +642,13 @@ struct global_settings {
     // (opengl 4.6) the geometry of the banks without user data (models, scenery) is kept in a few large buffers shared by them, so
     // the multi draws can take the chunks of many models at once. read when a bank sets its buffers up (load time)
     bool gfx_geometry_shared = true;
+    // (vulkan, opengl 4.6) the shapes of the scenery (the terrain and the triangles of the .scn) go to the card in the compact layout of the EU07M
+    // models, 28 bytes a vertex instead of 48, with their vertices welded where they are the same in every bit (rendering/compactmesh.h).
+    // read when a section makes its geometry
+    bool gfx_geometry_compact = false;
+    // with gfx.geometry.compact and world.binary the welded shapes of the sections are kept in the cache of the shapes of the scenario
+    // (<scenario>.shapes.eu07 beside the logic cache, scene/shapeblocks.h) and read from it at the next start
+    bool gfx_geometry_compact_cache = false;
     // (opengl 4.6) the depth of the whole opaque scene of the main view is drawn before its colour, the instances included
     bool gfx_depthprepass_scene = false;
     // (opengl 4.6) the depth pass of the scene (gfx_depthprepass_scene, or the one of the contact shadows) walks the scene for

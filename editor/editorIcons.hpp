@@ -70,6 +70,12 @@ enum class icon
 	work_catenary,
 	gantry,
 	wires,
+	// the models, after the catenary for the same reason
+	work_models,
+	light,
+	pantograph,
+	parts_tree,
+	animation,
 	count
 };
 

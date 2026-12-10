@@ -19,6 +19,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "application/scenarioloaderuilayer.h"
 #include "rendering/renderer.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/modelprefetch.h"
+#include "vehicle/DynObj.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "audio/audiorenderer.h"
@@ -50,6 +53,9 @@ bool scenarioloader_mode::update() {
 		auto const [done, total] { GfxRenderer->Prewarm_Shaders( 50.0 ) };
 		if( done < total ) {
 			m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( total ), 0.f );
+			return true;
+		}
+		if( false == geometry_ready() ) {
 			return true;
 		}
 		m_closing = 0;
@@ -151,6 +157,43 @@ bool scenarioloader_mode::update() {
 	m_closing = 1;
 
     return true;
+}
+
+// the geometry of the streamed models around the start (modelstreaming) loaded with the loading screen kept, so the simulation starts with
+// them drawn; two minutes at most, the rest comes as it's drawn
+bool scenarioloader_mode::geometry_ready() {
+	auto const geometry { GfxRenderer->Streams_Geometry() };
+	if( ( false == geometry ) && ( false == GfxRenderer->Prefetches_Textures() ) ) {
+		return true;
+	}
+	auto &streamer { gfx::geometry_streamer::instance() };
+	if( false == m_geometryasked ) {
+		m_geometryasked = true;
+		m_geometrystart = std::chrono::steady_clock::now();
+		// where the simulation starts: the vehicle of the player, or the free camera
+		auto const *vehicle { Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find( Global.local_start_vehicle ) : nullptr };
+		auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
+		GfxRenderer->Collect_Start_Textures( true );
+		gfx::model_prefetch::instance().update( start, true );
+		GfxRenderer->Collect_Start_Textures( false );
+		m_geometrytotal = geometry ? streamer.pending() : 0;
+	}
+	// the geometry handed to the banks, the data of the textures read by their workers, then the textures made on the gpu
+	auto left { ( geometry ? streamer.finish( std::chrono::milliseconds { 50 } ) : 0 ) + GfxRenderer->Textures_Being_Read() };
+	if( left == 0 ) {
+		left = GfxRenderer->Make_Start_Textures();
+	}
+	if( m_geometrytotal < left ) {
+		m_geometrytotal = left;
+	}
+	if( ( left == 0 ) || ( std::chrono::steady_clock::now() - m_geometrystart > std::chrono::minutes { 2 } ) ) {
+		WriteLog( std::format( "Geometry of the streamed models around the start loaded, {} of {} in {} ms", m_geometrytotal - std::min( left, m_geometrytotal ), m_geometrytotal,
+		                       std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - m_geometrystart ).count() ) );
+		return true;
+	}
+	auto const done { m_geometrytotal - std::min( left, m_geometrytotal ) };
+	m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( std::max<std::size_t>( m_geometrytotal, 1 ) ), 0.f );
+	return false;
 }
 
 bool scenarioloader_mode::is_command_processor() const {

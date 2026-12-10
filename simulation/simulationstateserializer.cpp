@@ -657,6 +657,16 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
 }
 
+// the source hash of the logic cache in the file, current as it was just read; 0 when it can't be had
+std::uint64_t
+logicSource( std::string const &Cachefile ) {
+
+    std::ifstream input( Cachefile, std::ios::binary );
+    world_cache::reader cache;
+    if( ( false == input.is_open() ) || ( false == cache.open( input ).empty() ) ) { return 0; }
+    return cache.header().source_hash;
+}
+
 // the settings of the load which decide the tokens the scenery gives besides its files, for the hash of its sources
 world_logic_cache::load_settings
 current_load_settings( bool const Binaryterrain ) {
@@ -870,6 +880,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({}); read and checked in {:.2f} s", cachefile, segments_text( segments ),
             std::chrono::duration<double>( std::chrono::steady_clock::now() - checkstart ).count() ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
+        state->logicsource = logicSource( cachefile );
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );
         if( false == state->order.empty() ) {
@@ -1825,6 +1836,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             state->cachefailures.emplace_back( std::format( "{} couldn't be written: {}", cachefile, error ) );
         }
         else {
+            // the source hash of the cache as it was written, which the cache of the shapes goes with
+            state->logicsource = logicSource( cachefile );
             state->cachefiles.emplace_back( cachefile );
             for( auto const &part : segments ) {
                 if( part.shared != 0 ) {
@@ -1862,6 +1875,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::TrackPoints.CreateModels();
 	simulation::PowerLines.CreateGeometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
+
+	// the shapes of the sections from the blocks of their cache (gfx.geometry.compact.cache), made now when it isn't current: with the
+	// logic cache, once all the shapes are in place
+	if( Global.gfx_geometry_compact_cache && ( state->logicsource != 0 ) && scene::shape_node::CompactGeometry() ) {
+		Region->AttachShapeBlocks(
+			scene::shape_blocks::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::shape_blocks::EngineHash( logic_cache_engine() ), state->logicsource );
+	}
 
 	keep_regions( state );
 	load_cache::enable(false);
