@@ -1173,7 +1173,7 @@ void updateTemperatureFlags(EngineHeat &heat, bool const lineBreakerClosed)
 	heat.engine_is_hot = heat.engine_max_temp > 0 && heat.Ts > heat.engine_max_temp - (heat.engine_is_hot ? 8 : 0);
 
 	auto const PT = false == heat.water.is_cold && false == heat.water.is_hot && false == heat.water_aux.is_cold && false == heat.water_aux.is_hot &&
-	                false == heat.oil.is_cold && false == heat.oil.is_hot && false == heat.engine.is_hot /* && ( false == awaria_termostatow ) */
+	                false == heat.oil.is_cold && false == heat.oil.is_hot && false == heat.engine_is_hot /* && ( false == awaria_termostatow ) */
 	    /* || PTp */;
 	auto const PPT = false == PT /* && ( false == PPTp ) */;
 	heat.PA = /* ( ( !zamkniecie or niedomkniecie ) and !WBD ) || */ PPT /* || nurnik || ( woda < 7 ) */;
