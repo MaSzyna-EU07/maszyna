@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <map>
 #include <optional>
+#include <vector>
 
 #ifdef WITH_UART
 #include "utilities/uart.h"
@@ -131,8 +132,12 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
+        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
+        bool keep_binary_terrain{ false };
     };
     test_settings test;
+    // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
+    std::vector<std::string> ini_files;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan

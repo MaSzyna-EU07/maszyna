@@ -18069,3 +18069,9 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+msgid "The source and the caches of the scenery are made anew"
+msgstr "Źródło i cache scenerii są zrobione na nowo"
+
+msgid "The source of the scenery couldn't be made anew: the compiler ended with %d, its log is in logs/"
+msgstr "Nie udało się zrobić źródła scenerii na nowo: kompilator zakończył się kodem %d, jego log jest w logs/"

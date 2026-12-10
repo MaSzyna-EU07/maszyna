@@ -1445,6 +1445,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.test.wall_timeout_from_command_line = true;
 	}
 	Global.test.build_caches = false == testcommandline.build_caches.empty();
+	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1537,7 +1538,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
-		else if (token == "--test-no-assets")
+		else if (token == "--test-no-assets" || token == "--keep-binary-terrain")
 		{
 			// taken from the command line above, applied once the settings files are read
 		}
@@ -1562,6 +1563,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			if (i + 1 < Argc)
 			{
 				Global.LoadIniFile(Argv[++i]);
+				Global.ini_files.emplace_back(Argv[i]);
 			}
 			// debug.memorystats given there counts from here on, before the scenery is loaded
 			if (Global.debug_memorystats)
@@ -1579,7 +1581,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-ini settingsfile]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
-			          << " [--build-caches scenariofile (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
+			          << " [--build-caches scenariofile [--keep-binary-terrain] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
