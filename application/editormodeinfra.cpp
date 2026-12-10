@@ -1389,6 +1389,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	sweeps_committed(Tracks);
 	switch_drives_committed(Tracks);
 	grade_lines_committed(Tracks);
+	m_atp.TracksChanged(Tracks);
 	if (m_infra_suspended || false == m_infra.follow)
 		return;
 	infra_load();
