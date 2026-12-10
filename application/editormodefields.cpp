@@ -499,7 +499,6 @@ void editor_mode::cut_out_field()
 		patch.outline.emplace_back(point.x, point.z);
 	// the kind of grass a crop adds, the waves of the ground and the field are one step of the undo
 	terrain_history_step();
-	sow_crop(patch);
 	auto patches{m_streamer.patches()};
 	// the outline of a field put back to be drawn again: that field gets it, the rest of it as it was
 	auto const again{std::ranges::find_if(patches, [this](heightmap::surface_patch const &Other) { return Other.name == m_patch_reoutline; })};
@@ -511,8 +510,16 @@ void editor_mode::cut_out_field()
 		auto outline{std::move(patch.outline)};
 		patch = old;
 		patch.outline = std::move(outline);
+		// the field keeps its crop and its ruts, so the rows of the ground run the way its painted ruts do: at the angle of its
+		// ruts where it has some, else the way a new field would get them; the angle of the waves set in the panel is left as it was
+		auto const rows{m_waves.angle};
+		if (false == old.field.empty())
+			m_waves.angle = static_cast<float>(read_field(old.field).angle);
+		else if (m_waves.kind == terrain_waves::field && m_waves.auto_direction)
+			m_waves.angle = longestSide(patch.outline);
 		if (m_waves.on && apply_waves(patch.outline))
 			forget_ground();
+		m_waves.angle = rows;
 		auto const name{patch.name};
 		patches[index] = patch;
 		if (false == patch.paint)
@@ -531,6 +538,7 @@ void editor_mode::cut_out_field()
 		m_terrain_status = format(STR_C("%s outlined again, Ctrl+Z puts it back"), name.c_str());
 		return;
 	}
+	sow_crop(patch);
 	// a name not taken yet
 	for (int number = static_cast<int>(patches.size()) + 1;; ++number)
 	{
@@ -1028,7 +1036,8 @@ bool editor_mode::grass_choice(char const *Label, int &Choice)
 			return STR("left as it grows");
 		if (Value == -1)
 			return STR("taken away");
-		return Value < static_cast<int>(kinds.size()) ? format(STR_C("grown: %s"), kinds[Value].name.c_str()) : std::string{"?"};
+		// a kind of a crop is kept under the name the code gives it, and shown in the language of the editor
+		return Value < static_cast<int>(kinds.size()) ? format(STR_C("grown: %s"), STR(kinds[Value].name).c_str()) : std::string{"?"};
 	};
 	bool changed{false};
 	ImGui::SetNextItemWidth(160.0f);
