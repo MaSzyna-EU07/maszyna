@@ -632,6 +632,10 @@ struct global_settings {
     float gfx_grass_crops = 1.f;
     // (opengl 4.6) the smoke is simulated and drawn on the gpu (opengl46_gpu_particles), lit by the sun, the sky and the lamps
     // when gfx_smoke_lighting; false: simulated on the cpu and drawn as before
+    // sieć trakcyjna: iskrzenie pantografu (łuk, iskry) przy oblodzonym przewodzie, oderwaniu pod prądem i przejściu sekcji;
+    // mnożnik częstości i liczby iskier
+    bool CatenaryArcing { false };
+    float CatenaryArcingScale { 1.f };
     bool gfx_smoke_gpu = true;
     bool gfx_smoke_lighting = true;
     // (opengl 4.6) the particles of the gpu fade where they near what is behind them, over this share of their size (smoke) or of
@@ -640,6 +644,9 @@ struct global_settings {
     // (opengl 4.6) rain and snow as particles around the camera, lit like the smoke (opengl46_gpu_particles), at most this many of
     // them in the heaviest rain or snow; false: the textured cylinder, as before
     bool gfx_precipitation_gpu = true;
+    // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
+    // the world, on the tops and the windward sides); false: none, as before
+    bool gfx_catenary_snow = false;
     // gfx.precipitation.flakes: the falling snow of the gpu drawn as flakes (short, a crystal up close) rather than as the streaks
     // the rain is drawn with. off by default: the snowfall of the existing sceneries looks as it did
     bool gfx_precipitation_flakes = false;
@@ -715,6 +722,13 @@ struct global_settings {
     float gfx_atmosphere_ambient { 1.f }; // brightness of the ambient light
     float gfx_atmosphere_sun { 1.f }; // brightness of the sunlight
     float gfx_atmosphere_haze { 1.f }; // amount of aerosols (mie scattering) on a clear day; grows with the overcast
+    // the spectral atmosphere (gfx.atmosphere.spectral): the sky worked out at four wavelengths from the day through the twilight into
+    // the night, the aerosols and the ozone by the place and the season, the blue of the far land, the light of a thick fog; off, the
+    // sky and the fog are as they were
+    bool gfx_atmosphere_spectral { false };
+    // kind of the aerosols of the place, with the spectral atmosphere: auto (rural, polar beyond the polar circles), continental (clean), rural, urban, maritime,
+    // desert, polar. they set the colour and the amount of the haze; the season changes their amount and the ozone
+    std::string gfx_atmosphere_aerosol { "auto" };
     float gfx_atmosphere_altitude { 200.f }; // height of the scenery above the sea level, in metres
     bool gfx_postfx_autoexposure { true }; // the exposure follows the brightness of the image, within limits
     float gfx_postfx_autoexposure_key { 0.3f }; // average luminance of the image the exposure is set for

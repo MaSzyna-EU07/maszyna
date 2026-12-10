@@ -2300,6 +2300,17 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> gfx_grass_crops;
         gfx_grass_crops = std::clamp(gfx_grass_crops, 0.f, 4.f);
     }
+    else if (Token == "catenary.arcing")
+    {
+        Parser.getTokens(1);
+        Parser >> CatenaryArcing;
+    }
+    else if (Token == "catenary.arcing.scale")
+    {
+        Parser.getTokens(1);
+        Parser >> CatenaryArcingScale;
+        CatenaryArcingScale = std::clamp(CatenaryArcingScale, 0.f, 10.f);
+    }
     else if (Token == "gfx.smoke.gpu")
     {
         Parser.getTokens(1);
@@ -2315,6 +2326,17 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_particles_soft;
         gfx_particles_soft = std::clamp(gfx_particles_soft, 0.f, 4.f);
+    }
+    else if (Token == "gfx.catenary.snow")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_catenary_snow;
+    }
+    else if (Token == "gfx.catenary.profiled_wire")
+    {
+        // przewód jezdny z bliska jako profil Djp (rowki, starty spód) zamiast sześciokąta; domyślnie wyłączone
+        Parser.getTokens(1);
+        Parser >> CatenarySettings.profiled_wire;
     }
     else if (Token == "gfx.precipitation.gpu")
     {
@@ -2552,6 +2574,8 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.atmosphere.ambient" ) { readvalue( gfx_atmosphere_ambient, 0.f, 16.f ); }
     else if( Token == "gfx.atmosphere.sun" ) { readvalue( gfx_atmosphere_sun, 0.f, 16.f ); }
     else if( Token == "gfx.atmosphere.haze" ) { readvalue( gfx_atmosphere_haze, 0.f, 32.f ); }
+    else if( Token == "gfx.atmosphere.spectral" ) { readswitch( gfx_atmosphere_spectral ); }
+    else if( Token == "gfx.atmosphere.aerosol" ) { Parser.getTokens( 1 ); Parser >> gfx_atmosphere_aerosol; }
     else if( Token == "gfx.atmosphere.altitude" ) { readvalue( gfx_atmosphere_altitude, 0.f, 9000.f ); }
     else if( Token == "gfx.postfx.autoexposure" ) { readswitch( gfx_postfx_autoexposure ); }
     else if( Token == "gfx.postfx.autoexposure.key" ) { readvalue( gfx_postfx_autoexposure_key, 0.001f, 100.f ); }
@@ -3200,10 +3224,14 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
     export_as_text( Output, "gfx.grass.crops", gfx_grass_crops );
+    export_as_text( Output, "catenary.arcing", CatenaryArcing );
+    export_as_text( Output, "catenary.arcing.scale", CatenaryArcingScale );
     export_as_text( Output, "gfx.smoke.gpu", gfx_smoke_gpu );
     export_as_text( Output, "gfx.smoke.lighting", gfx_smoke_lighting );
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
+    export_as_text( Output, "gfx.catenary.snow", gfx_catenary_snow );
+    export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
     export_as_text( Output, "gfx.precipitation.particles", gfx_precipitation_particles );
     export_as_text( Output, "gfx.precipitation.flakes", gfx_precipitation_flakes );
     export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );
@@ -3241,6 +3269,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.atmosphere.ambient", gfx_atmosphere_ambient );
     export_as_text( Output, "gfx.atmosphere.sun", gfx_atmosphere_sun );
     export_as_text( Output, "gfx.atmosphere.haze", gfx_atmosphere_haze );
+    export_as_text( Output, "gfx.atmosphere.spectral", gfx_atmosphere_spectral );
+    export_as_text( Output, "gfx.atmosphere.aerosol", gfx_atmosphere_aerosol );
     export_as_text( Output, "gfx.atmosphere.altitude", gfx_atmosphere_altitude );
     export_as_text( Output, "gfx.postfx.autoexposure", gfx_postfx_autoexposure );
     export_as_text( Output, "gfx.postfx.autoexposure.key", gfx_postfx_autoexposure_key );
