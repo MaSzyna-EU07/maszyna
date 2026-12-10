@@ -140,8 +140,8 @@ struct global_settings {
     // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
     // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
-    // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
-    bool world_binary{ false };
+    // events) or put into the sections at the edge. on by default; world.binary no: nothing is written and nothing changes
+    bool world_binary{ true };
     // world.source: the maps of a scenario are read from the packages of the source of the new world format (world/worldsource.h)
     // where there are some and they're current: a run of includes of the scenario file from a package next to the file its first
     // include opens (scenery/source/<file>.eu07/), the files of the regions of the logic of the map, in the syntax of .scn. the scenario file is read

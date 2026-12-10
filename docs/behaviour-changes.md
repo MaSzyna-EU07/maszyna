@@ -220,6 +220,14 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
+- **`world.binary` is on by default** (#NNN; `world.binary no` brings the old loading back): the logic of a scenery
+  is kept in a cache file next to it, `<scenery>.logic.eu07` (and `<scenery>.unbounded.sbt` where nodes reach past
+  +-250 km), and read back from it while its sources are unchanged. Notices: the first start of a scenery after an
+  update or a change of its files records the cache and takes longer on large sceneries (calkowo_v2 160 s instead of
+  63 s, null renderer, Steam data); the next starts are as fast or faster (calkowo_v2 45-60 s, line 107 3 s instead of
+  10-13 s, with less memory: 0.8 GB instead of 2.2 GB). New files appear next to the sceneries. A scenery whose nodes
+  reach past +-250 km from its zero keeps them instead of leaving them out or putting them into the sections at the
+  edge. On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
 
 ## Data keys that need new data
 
