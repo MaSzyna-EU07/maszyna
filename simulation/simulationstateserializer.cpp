@@ -831,7 +831,9 @@ start_order( world_logic_cache::statement_table const &Table ) {
 
 } // namespace
 
-// the hash of this build for the logic cache: the tokens the loader asks for may change with any version
+// the hash of this build for the logic cache: the tokens the loader asks for may change with any version. not a version number of
+// the format bumped by hand: the tape holds the tokens as the loader asked for them (lowercased or not, up to which marks, skipped),
+// and the code which asks is that of every node, event and vehicle the scenery has, so no change of it could be told from the others
 std::uint64_t
 state_serializer::logic_cache_engine() {
     return world_logic_cache::engine_hash( std::string { GIT_HASH } + " " + SRC_DATE );
@@ -857,7 +859,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
     }
     auto settings { current_load_settings( Binaryterrain ) };
-    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
+    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, false == settings.trainset_overrides.empty() ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
     // the check of the files may read them: the cache shipped in a package carries the times of another machine
@@ -909,23 +911,23 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     }
     auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
     state->cachesettings = std::move( settings );
-    if( true == state->input.ok() ) {
-        state->input.startRecording( state->recorder );
-        state->recording = true;
-        // the tape goes out to a file as it's recorded, without the file it stays in memory. the files a load the game ended during
-        // left behind go first
-        auto const writtenfile { FileOnDiskToWrite( cachefile ) };
-        world_logic_cache::RemoveStaleTapeFiles( writtenfile );
-        state->tapefile = std::filesystem::path { world_logic_cache::TapeFileName( writtenfile ) };
-        state->tapestream.emplace( state->tapefile, std::ios::binary | std::ios::trunc );
-        if( true == state->tapestream->is_open() ) {
-            state->recorder.spill( *state->tapestream );
-        }
-        else {
-            state->tapestream.reset();
-            state->tapefile.clear();
-        }
+    if( false == state->input.ok() ) {
+        return state;
     }
+    // the tape goes out to a file next to the cache as it's recorded. a folder where it can't, can't take the cache either: the
+    // scenery is read from its files then, as with world.binary no, rather than recorded for nothing on every start
+    std::ofstream tape;
+    auto tapefile { world_logic_cache::OpenTapeFile( FileOnDiskToWrite( cachefile ), tape ) };
+    if( true == tapefile.empty() ) {
+        WriteLog( std::format( "Logic cache not recorded: \"{}\" can't be written there, the scenery is read from its files", cachefile ) );
+        state->cachefailures.emplace_back( std::format( "{} can't be written", cachefile ) );
+        return state;
+    }
+    state->input.startRecording( state->recorder );
+    state->recording = true;
+    state->tapefile = std::move( tapefile );
+    state->tapestream.emplace( std::move( tape ) );
+    state->recorder.spill( *state->tapestream );
     return state;
 }
 
@@ -1772,7 +1774,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
-        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
+        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
         bind_repeated_names( *state );
         auto const placedevents { place_events( *state ) };

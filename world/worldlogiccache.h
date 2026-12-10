@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -209,6 +210,9 @@ std::string TapeFileName(std::string const &Cachefile);
 // removes the files of the tapes of the cache (TapeFileName()) and of their segments (split_tape()) left next to it by a load the game
 // ended during. on Windows a file another game is still writing is open, and stays
 void RemoveStaleTapeFiles(std::string const &Cachefile);
+// opens a new file for the tape of the cache (TapeFileName()), after removing the stale ones (RemoveStaleTapeFiles()). returns its
+// name, or an empty path when it can't be written: then the folder of the cache can't be written, and the cache neither
+std::filesystem::path OpenTapeFile(std::string const &Cachefile, std::ofstream &Output);
 // the file of a shared segment, in the folder of the sceneries
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
 
@@ -228,8 +232,11 @@ struct load_settings {
 };
 
 // the cache of the scenario file: its name without the extension, in the folder of the sceneries, with .logic.eu07 after it. the $
-// marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without
-std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile);
+// marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without.
+// Chosentrainsets: the trainsets chosen in the launcher stand in for those of the scenario (load_settings::trainset_overrides); the
+// cache is then .trainsets.logic.eu07, one file for any such choice, so that a choice doesn't write over the cache of the scenario
+// as it comes
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false);
 
 // FNV-1a, 64 bits
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
