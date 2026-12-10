@@ -33,8 +33,8 @@ struct Reading
 	double MeanRadius() const { return Straight() || turn <= 0.0 ? 0.0 : length / turn; }
 };
 
-// the points of the plan (x, z) along a path, Steps to each of its pieces
-std::vector<glm::dvec2> PlanPoints(segment_data const &Path, int Steps = 16);
+// the points of the plan (x, z) along a path, Parts to each of its pieces
+std::vector<glm::dvec2> PlanPoints(segment_data const &Path, int Parts = 16);
 
 // what the points of the plan tell of the curve: Lines, the points of each track along it in their order
 Reading Read(std::vector<std::vector<glm::dvec2>> const &Lines);

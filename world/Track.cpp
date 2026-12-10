@@ -676,7 +676,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
                 SwitchExtension->straightVelocity = velocity >= 1.f ? velocity : -1.f;
             }
             else {
-                ErrorLog( "Bad track: \"" + str + "\" defined for track \"" + m_name + "\" which isn't a switch" );
+                ErrorLog( std::format( R"(Bad track: "{}" defined for track "{}" which isn't a switch)", str, m_name ) );
             }
         }
         else if (str == "isolated")

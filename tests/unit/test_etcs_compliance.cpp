@@ -848,6 +848,7 @@ TEST_CASE("etcs track side: the speed of a signal comes in at the switch whose p
 	auto facts{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
 	facts.trackSpeeds.push_back({800.0, 40.0});
 	facts.trackSpeeds.push_back({830.0, 120.0});
+	facts.switches.push_back(800.0);
 	auto const message{etcstrackside::RouteMessage(facts, request)};
 	REQUIRE(message.speedProfile.size() == 3);
 	CHECK(message.speedProfile[0].speed == doctest::Approx(120.0));
@@ -878,5 +879,27 @@ TEST_CASE("etcs track side: the speed of a signal comes in at the switch whose p
 		REQUIRE(held.speedProfile.size() >= 2);
 		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
 		CHECK(held.speedProfile[1].speed == doctest::Approx(40.0));
+	}
+	SUBCASE("a switch with no speed of its own before slower tracks: the signal limits from where it stands, as before") {
+		// the switch at 800 m leaves its path open, a station track at 900 m is set to 40 km/h
+		auto open{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+		open.trackSpeeds.push_back({800.0, 0.0});
+		open.trackSpeeds.push_back({830.0, 120.0});
+		open.trackSpeeds.push_back({900.0, 40.0});
+		open.switches.push_back(800.0);
+		auto const held{etcstrackside::RouteMessage(open, request)};
+		REQUIRE(held.speedProfile.size() >= 2);
+		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(held.speedProfile[1].speed == doctest::Approx(40.0));
+		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
+	}
+	SUBCASE("slower tracks before the signal's switch don't take its speed when the switch leaves its path open") {
+		auto open{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+		open.trackSpeeds.push_back({500.0, 40.0});
+		open.trackSpeeds.push_back({600.0, 120.0});
+		open.trackSpeeds.push_back({800.0, 0.0});
+		open.switches.push_back(800.0);
+		auto const held{etcstrackside::RouteMessage(open, request)};
+		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
 	}
 }

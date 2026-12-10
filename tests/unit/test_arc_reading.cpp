@@ -12,7 +12,8 @@ namespace {
 // the points of an arc of Radius, Length long, a point every Step m, from From heading along +x and turning left
 std::vector<glm::dvec2> arc(double const Radius, double const Length, glm::dvec2 const From = {0.0, 0.0}, double const Step = 1.0) {
 	std::vector<glm::dvec2> points;
-	for (double along = 0.0; along <= Length + 1e-9; along += Step) {
+	for (int step = 0; step * Step <= Length + 1e-9; ++step) {
+		auto const along{step * Step};
 		auto const angle{along / Radius};
 		points.emplace_back(From.x + Radius * std::sin(angle), From.y + Radius * (1.0 - std::cos(angle)));
 	}
@@ -21,7 +22,7 @@ std::vector<glm::dvec2> arc(double const Radius, double const Length, glm::dvec2
 
 std::vector<glm::dvec2> straight(double const Length, glm::dvec2 const From = {0.0, 0.0}, double const Heading = 0.0) {
 	std::vector<glm::dvec2> points;
-	for (double along = 0.0; along <= Length + 1e-9; along += 1.0)
+	for (int along = 0; along <= Length + 1e-9; ++along)
 		points.emplace_back(From.x + along * std::cos(Heading), From.y + along * std::sin(Heading));
 	return points;
 }

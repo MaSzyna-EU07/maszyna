@@ -266,6 +266,8 @@ void alongTrack(RouteFacts &Facts, RoutePlace const &At, double const To, double
 	auto *track{At.track};
 	auto const velocity{track->VelocityGet()};
 	Facts.trackSpeeds.emplace_back(Walked, velocity > 0.0 ? velocity : 0.0);
+	if (track->eType == tt_Switch || track->eType == tt_Cross)
+		Facts.switches.push_back(Walked);
 	auto const &segment{segmentOf(*track, At.path)};
 	if (auto const run{std::abs(To - At.offset)}; run > 1.0)
 	{

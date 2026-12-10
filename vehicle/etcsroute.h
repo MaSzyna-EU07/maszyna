@@ -92,6 +92,7 @@ struct RouteSpeed
 struct RouteFacts
 {
 	std::vector<RouteSpeed> trackSpeeds;
+	std::vector<double> switches; // [m] where the route runs onto a switch or a crossing, by their place
 	std::vector<RouteEvent> events; // by their place
 	std::vector<physics::EtcsGradientStep> gradients;
 	double length{0.0}; // [m] walked: the end of the tracks, or of the reach
@@ -129,8 +130,8 @@ std::optional<physics::EtcsLevelCrossing> OwnCrossingDisc(RouteFacts const &Fact
 std::size_t NearestSample(std::vector<RouteSample> const &Samples, std::size_t const Origin, glm::dvec3 const &Point);
 
 // the message the facts of the route make: the authority up to the first signal at stop, the end of the tracks or of what was
-// looked at, the speeds and the gradients up to there. the speed a signal shows holds from the signal on only where the tracks
-// up to the next signal don't come down to it themselves: they give it where it is, from the switch on
+// looked at, the speeds and the gradients up to there. the speed a signal shows holds from the signal on unless the path of the
+// first switch past it, before the next signal, comes down to it itself: the tracks give it there, from the switch on
 physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &Request);
 // [m] from the place, the signal of a balise group there (the first one within kSignalNear) while it shows stop and doesn't let a
 // train on after it stopped: the group gives no authority then, only "stop if in staff responsible"; none otherwise

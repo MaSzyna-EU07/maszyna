@@ -100,13 +100,13 @@ struct Steps
 
 } // namespace
 
-std::vector<glm::dvec2> PlanPoints(segment_data const &Path, int const Steps)
+std::vector<glm::dvec2> PlanPoints(segment_data const &Path, int const Parts)
 {
 	std::vector<glm::dvec2> points;
-	auto const take = [&points, Steps](segment_data const &Piece) {
+	auto const take = [&points, Parts](segment_data const &Piece) {
 		geometry::bezier const curve{Piece};
-		for (int i = points.empty() ? 0 : 1; i <= Steps; ++i)
-			points.push_back(geometry::plan_of(curve.point(static_cast<double>(i) / Steps)));
+		for (int i = points.empty() ? 0 : 1; i <= Parts; ++i)
+			points.push_back(geometry::plan_of(curve.point(static_cast<double>(i) / Parts)));
 	};
 	if (Path.pieces.empty())
 		take(Path);

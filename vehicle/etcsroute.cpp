@@ -57,25 +57,25 @@ double speedAt(std::vector<RouteSpeed> const &Layer, double const At)
 	return speed;
 }
 
-// the speed of the tracks comes down to Speed or below somewhere From - To
-bool tracksReach(std::vector<RouteSpeed> const &Tracks, double const From, double const To, double const Speed)
+// the first switch From - To the path of which gives the tracks Speed or less from it on. only the first switch past the signal
+// counts: one which leaves the speed of its path open has the signal limit it, as the tracks before it and past it may be faster
+bool switchGives(RouteFacts const &Facts, double const From, double const To, double const Speed)
 {
-	if (speedAt(Tracks, From) <= Speed)
-		return true;
-	return std::ranges::any_of(Tracks, [From, To, Speed](RouteSpeed const &Step) { return Step.at > From && Step.at < To && Step.speed > 0.0 && Step.speed <= Speed; });
+	auto const first{std::ranges::find_if(Facts.switches, [From](double const At) { return At >= From; })};
+	return first != Facts.switches.end() && *first < To && speedAt(Facts.trackSpeeds, *first) <= Speed;
 }
 
 // the speeds of the signals the tracks of the route have themselves: a signal shows a speed for the switches set behind it, which
 // the tracks give where they are, the speed limit of the path of a switch from the switch on, as the static speed profile of the
-// ETCS has it. a signal whose speed the tracks come down to before the next signal limits nothing; the speed of the others holds
-// from the signal on, where the tracks don't tell it
-void yieldToTracks(std::vector<RouteSpeed> &Signals, std::vector<RouteSpeed> const &Tracks, double const End)
+// ETCS has it. a signal whose speed the first switch past it, before the next signal, gives itself limits nothing; the speed of
+// the others holds from the signal on, where the tracks don't tell it
+void yieldToTracks(std::vector<RouteSpeed> &Signals, RouteFacts const &Facts, double const End)
 {
 	for (std::size_t i = 0; i < Signals.size(); ++i)
 	{
 		auto &signal{Signals[i]};
 		auto const to{i + 1 < Signals.size() ? Signals[i + 1].at : End};
-		if (signal.speed > 0.0 && tracksReach(Tracks, signal.at, to, signal.speed))
+		if (signal.speed > 0.0 && switchGives(Facts, signal.at, to, signal.speed))
 			signal.speed = 0.0;
 	}
 }
@@ -183,7 +183,7 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	authority.releaseSpeed = Request.releaseSpeed;
 	authority.dangerPoint = walk.stopsAtDanger ? Request.overlap : 0.0;
 	message.authority = authority;
-	yieldToTracks(walk.signalSpeeds, Facts.trackSpeeds, walk.end);
+	yieldToTracks(walk.signalSpeeds, Facts, walk.end);
 	// the speed in force: the least of the track, the speed events and the signals passed
 	std::vector<double> places{0.0};
 	std::array<std::vector<RouteSpeed> const *, 3> const layers{&Facts.trackSpeeds, &walk.eventSpeeds, &walk.signalSpeeds};

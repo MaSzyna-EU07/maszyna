@@ -2219,9 +2219,11 @@ void editor_mode::render_track_filter_ui()
 
 bool editor_mode::select_between_switches(std::vector<TTrack *> const &Tracks)
 {
-	// the spread up to the switches, by no other rule
+	// the spread up to the switches, by no other rule: the filter of the selection left out too
 	auto const rules{m_spread};
+	auto const filter{m_track_filter};
 	m_spread = {};
+	m_track_filter = {};
 	std::vector<TTrack *> found;
 	std::unordered_set<TTrack const *> taken;
 	for (auto *track : Tracks)
@@ -2234,6 +2236,7 @@ bool editor_mode::select_between_switches(std::vector<TTrack *> const &Tracks)
 	}
 	m_spread = rules;
 	m_spread.from = nullptr;
+	m_track_filter = filter;
 	if (found.empty())
 	{
 		ui()->set_status(STR_C("Select a track which isn't a switch first"), true);
