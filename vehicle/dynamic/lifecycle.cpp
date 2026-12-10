@@ -564,8 +564,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     btPneumatic1r.Init("pneumatic1r", mdModel);
     btPneumatic2r.Init("pneumatic2r", mdModel);
     // control cables
-    btCCtrl1.Init( "cctrl1", mdModel, false);
-    btCCtrl2.Init( "cctrl2", mdModel, false);
+    btCCtrl1.Init( "cctrl1", mdModel );
+    btCCtrl2.Init( "cctrl2", mdModel );
     // gangways
     btCPass1.Init( "cpass1", mdModel, false);
     btCPass2.Init( "cpass2", mdModel, false);
@@ -678,6 +678,16 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             smBuforPrawy[ i ] = mdModel->GetFromName( asAnimName );
             if( smBuforPrawy[ i ] )
                 smBuforPrawy[ i ]->WillBeAnimated();
+            // where the heads stand across and up, in the frame of the model file (x across, z up)
+            std::array<TSubModel const *, 2> const buffers { smBuforLewy[ i ], smBuforPrawy[ i ] };
+            for( std::size_t side = 0; side < buffers.size(); ++side ) {
+                m_bufferheads[ i ][ side ] = std::nullopt;
+                if( buffers[ side ] == nullptr ) { continue; }
+                auto const at { glm::transpose( bones::model_file_frame() ) * glm::dvec3 { buffers[ side ]->offset( 0.1f ) } };
+                if( std::abs( at.x ) > 0.2 && at.z > 0.3 ) {
+                    m_bufferheads[ i ][ side ] = glm::dvec2 { at.x, at.z };
+                }
+            }
         }
     }
     if( Track->fSoundDistance > 0.f ) {
