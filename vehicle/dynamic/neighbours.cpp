@@ -319,19 +319,19 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
             continue;
         }
         objectposition = distanceAhead( *dynamic, Direction, myposition );
-        if( objectposition > 0
-         && objectposition < distance ) {
-            // gdy jest po właściwej stronie i bliżej niż jakiś wcześniejszy
-            Foundcoupler = couplerFacing( *dynamic, Direction );
-        }
-        else { continue; }
-
-        if( ( Track->iCategoryFlag & 254 )
-         && passOnRoad( *physics, *dynamic->physics, Foundcoupler != Mycoupler ) ) {
+        if( false == ( objectposition > 0
+                    && objectposition < distance ) ) {
+            // tylko gdy jest po właściwej stronie i bliżej niż jakiś wcześniejszy
             continue;
         }
-        // jeśli zahaczenie jest niewielkie, a jest miejsce na poboczu, to zjechać na pobocze
+        auto const coupler { couplerFacing( *dynamic, Direction ) };
+        if( ( Track->iCategoryFlag & 254 )
+         && passOnRoad( *physics, *dynamic->physics, coupler != Mycoupler ) ) {
+            // jeśli zahaczenie jest niewielkie, a jest miejsce na poboczu, to zjechać na pobocze
+            continue;
+        }
         foundobject = dynamic; // potencjalna kolizja
+        Foundcoupler = coupler; // the coupler of the vehicle found, not of one passed by on the road
         distance = objectposition; // odleglość pomiędzy aktywnymi osiami pojazdów
     }
 
