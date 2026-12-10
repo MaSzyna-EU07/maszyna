@@ -171,6 +171,79 @@ TEST_CASE("the logic cache checks its files by their bytes when their times are 
 	}
 }
 
+namespace {
+
+// whether the files are as their stamps say, by the check of a cache made from them with the default settings
+bool stamps_current(std::vector<std::string> const &Files, std::vector<world_logic_cache::file_stamp> const &Stamps) {
+	world_logic_cache::load_settings const settings;
+	return world_logic_cache::sources_current(Files, Stamps, settings, world_logic_cache::source_hash(Files, Stamps, settings)).empty();
+}
+
+// writes part.inc of the folder anew with the bytes, and gives it the time back
+void rewrite_keeping_time(test::scratch_folder const &Folder, std::string_view const Content, std::filesystem::file_time_type const Time) {
+	std::filesystem::last_write_time(Folder.write("part.inc", Content), Time);
+}
+
+} // namespace
+
+TEST_CASE("the memo of the stamps: a file found the same by its bytes with another time is taken by that time next, without reading it") {
+	test::scratch_folder const folder{"stamp_memo"};
+	auto const part{folder.write("part.inc", "node 1 0 a model 0 0 0 none 1 endmodel\n")};
+	auto const memofile{folder.root() / "profile" / "file_stamps.txt"};
+	std::vector<std::string> const files{part};
+	auto const stamps{world_logic_cache::stamp_files(files)};
+	REQUIRE(stamps.size() == 1);
+	// as installed by Steam or GOG: the same bytes with another time
+	auto const installed{std::filesystem::last_write_time(part) - std::chrono::hours{24 * 400}};
+	std::filesystem::last_write_time(part, installed);
+	// other bytes of the same size with the same time: only a check that takes the hash from the memo still finds the file current
+	std::string_view const other{"node 2 0 a model 0 0 0 none 1 endmodel\n"};
+	// the line of the file in the memo as a check writes it: the hash of its stamp at its size and time now
+	auto const memo_line{std::format("{:x} {:x} {:x} {}\n", stamps.front().size, static_cast<std::uint64_t>(installed.time_since_epoch().count()), stamps.front().content,
+	                                 std::filesystem::absolute(part).generic_string())};
+	world_logic_cache::use_stamp_memo(memofile);
+
+	SUBCASE("the time changed, the bytes the same: read once, then taken from the memo of the next load") {
+		CHECK(stamps_current(files, stamps));
+		CHECK(std::filesystem::exists(memofile));
+		world_logic_cache::use_stamp_memo(memofile);
+		rewrite_keeping_time(folder, other, installed);
+		CHECK(stamps_current(files, stamps));
+	}
+	SUBCASE("the bytes changed with a new time: out of date, as without the memo") {
+		CHECK(stamps_current(files, stamps));
+		folder.write("part.inc", other);
+		std::filesystem::last_write_time(part, installed + std::chrono::seconds{10});
+		CHECK_FALSE(stamps_current(files, stamps));
+		world_logic_cache::use_stamp_memo(memofile);
+		CHECK_FALSE(stamps_current(files, stamps));
+	}
+	SUBCASE("no memo file: the bytes are read") {
+		rewrite_keeping_time(folder, other, installed);
+		CHECK_FALSE(stamps_current(files, stamps));
+	}
+	SUBCASE("no memo kept: the bytes are read every time, and nothing is written") {
+		world_logic_cache::use_stamp_memo({});
+		CHECK(stamps_current(files, stamps));
+		rewrite_keeping_time(folder, other, installed);
+		CHECK_FALSE(stamps_current(files, stamps));
+		CHECK_FALSE(std::filesystem::exists(memofile));
+	}
+	SUBCASE("a memo file that doesn't read whole is as none: the bytes are read") {
+		rewrite_keeping_time(folder, other, installed);
+		folder.write("profile/file_stamps.txt", "eu07 file stamps 1\n" + memo_line);
+		world_logic_cache::use_stamp_memo(memofile);
+		CHECK(stamps_current(files, stamps));
+		folder.write("profile/file_stamps.txt", "eu07 file stamps 1\n" + memo_line + "1a 2b\n");
+		world_logic_cache::use_stamp_memo(memofile);
+		CHECK_FALSE(stamps_current(files, stamps));
+		folder.write("profile/file_stamps.txt", "eu07 file stamps 0\n" + memo_line);
+		world_logic_cache::use_stamp_memo(memofile);
+		CHECK_FALSE(stamps_current(files, stamps));
+	}
+	world_logic_cache::use_stamp_memo({});
+}
+
 TEST_CASE("the statements of the logic cache: their regions of 8192 m, their transformations and their table as bytes") {
 	// a region of the logic is a tile of level 10 of the plane, 8192 m from the zero of .scn
 	auto const at_zero{world_logic_cache::statement_region(0.0, 0.0)};

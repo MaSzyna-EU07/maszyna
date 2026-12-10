@@ -842,6 +842,8 @@ state_serializer::logic_cache_engine() {
 std::shared_ptr<deserializer_state>
 state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain ) {
 
+    // the caches installed with other times than their stamps are checked by the bytes of their files once, then by the memo
+    world_logic_cache::use_stamp_memo( user_cache_path( "file_stamps.txt" ) );
     if( true == Global.world_source && false == Global.editor_session && Scenariofile != "$.scn" ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };

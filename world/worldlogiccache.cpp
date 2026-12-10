@@ -26,7 +26,9 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <chrono>
 #include <functional>
+#include <mutex>
 #include <set>
+#include <system_error>
 #include <thread>
 
 #include "scene/regionfile.h"
@@ -543,6 +545,110 @@ std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files) {
 	return stamps;
 }
 
+namespace {
+
+// the memo of the stamps (use_stamp_memo): the stamps of the files a check hashed, by their full names, as read from its file and added
+// since
+struct stamp_memo {
+	std::mutex lock;
+	std::filesystem::path file;
+	bool loaded{false};
+	bool changed{false};
+	std::map<std::string, file_stamp, std::less<>> stamps;
+};
+
+stamp_memo &memo() {
+	static stamp_memo state;
+	return state;
+}
+
+constexpr std::string_view memo_header{"eu07 file stamps 1"};
+
+// a number of a line of the memo, in hex from the position on, and the space after it
+bool get_hex(std::string_view const Line, std::size_t &Position, std::uint64_t &Value) {
+	auto const *const end{Line.data() + Line.size()};
+	auto const [next, error]{std::from_chars(Line.data() + Position, end, Value, 16)};
+	if (error != std::errc{} || next == end || *next != ' ')
+		return false;
+	Position = static_cast<std::size_t>(next - Line.data()) + 1;
+	return true;
+}
+
+// the stamps of the memo file, a line for each: the size, the time and the hash in hex, then the name; none when the file isn't there,
+// or anything in it doesn't read
+std::map<std::string, file_stamp, std::less<>> read_memo(std::filesystem::path const &File) {
+	std::ifstream input{File, std::ios::binary};
+	std::string line;
+	if (!std::getline(input, line) || line != memo_header)
+		return {};
+	std::map<std::string, file_stamp, std::less<>> stamps;
+	while (std::getline(input, line)) {
+		std::size_t position{0};
+		file_stamp stamp;
+		if (!get_hex(line, position, stamp.size) || !get_hex(line, position, stamp.time) || !get_hex(line, position, stamp.content) || position == line.size())
+			return {};
+		stamps.insert_or_assign(line.substr(position), stamp);
+	}
+	return stamps;
+}
+
+// writes the memo through a temporary file of a name of its own, as two games may write it at once (the later one is kept). a memo
+// that couldn't be written costs only the hashing again
+void write_memo(std::filesystem::path const &File, std::map<std::string, file_stamp, std::less<>> const &Stamps) {
+	std::error_code error;
+	std::filesystem::create_directories(File.parent_path(), error);
+	auto const unique{std::hash<std::thread::id>{}(std::this_thread::get_id()) ^ static_cast<std::size_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
+	auto own{File};
+	own += std::format(".{:x}", unique);
+	std::ofstream output{own, std::ios::binary | std::ios::trunc};
+	output << memo_header << '\n';
+	for (auto const &[name, stamp] : Stamps)
+		output << std::format("{:x} {:x} {:x} {}\n", stamp.size, stamp.time, stamp.content, name);
+	output.close();
+	if (!output.fail())
+		std::filesystem::rename(own, File, error);
+	if (output.fail() || error) {
+		std::error_code ignored;
+		std::filesystem::remove(own, ignored);
+	}
+}
+
+// the hash of the bytes of the file, which has this size and time: from the memo when it has them for both, otherwise read and added
+// to the memo
+std::uint64_t memo_content(std::filesystem::path const &Path, std::uint64_t const Size, std::uint64_t const Time) {
+	auto &state{memo()};
+	std::scoped_lock const guard{state.lock};
+	std::error_code error;
+	auto const full{std::filesystem::absolute(Path, error).generic_u8string()};
+	if (state.file.empty() || error)
+		return content_hash(Path);
+	if (!state.loaded) {
+		state.stamps = read_memo(state.file);
+		state.loaded = true;
+	}
+	std::string const name(full.begin(), full.end());
+	if (auto const known{state.stamps.find(name)}; known != state.stamps.end() && known->second.size == Size && known->second.time == Time)
+		return known->second.content;
+	auto const content{content_hash(Path)};
+	if (content != missing) {
+		state.stamps.insert_or_assign(name, file_stamp{Size, Time, content});
+		state.changed = true;
+	}
+	return content;
+}
+
+// writes the memo of the stamps when a check added to it
+void save_stamp_memo() {
+	auto &state{memo()};
+	std::scoped_lock const guard{state.lock};
+	if (!state.changed)
+		return;
+	state.changed = false;
+	write_memo(state.file, state.stamps);
+}
+
+} // namespace
+
 bool stamp_current(std::string const &Name, file_stamp const &Stamp) {
 	if (Name.empty())
 		return true;
@@ -552,7 +658,16 @@ bool stamp_current(std::string const &Name, file_stamp const &Stamp) {
 		return false;
 	if (time == Stamp.time)
 		return true;
-	return content_hash(path) == Stamp.content;
+	return memo_content(path, size, time) == Stamp.content;
+}
+
+void use_stamp_memo(std::filesystem::path File) {
+	auto &state{memo()};
+	std::scoped_lock const guard{state.lock};
+	state.file = std::move(File);
+	state.loaded = false;
+	state.changed = false;
+	state.stamps.clear();
 }
 
 std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings) {
@@ -580,10 +695,12 @@ std::string sources_current(std::vector<std::string> const &Files, std::vector<f
 		return "the files have no stamps";
 	if (Source != source_hash(Files, Stamps, Settings))
 		return "the sources or the settings changed";
-	for (std::size_t index = 0; index < Files.size(); ++index)
+	std::string reason;
+	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index)
 		if (!stamp_current(Files[index], Stamps[index]))
-			return std::format("the file \"{}\" changed", Files[index]);
-	return {};
+			reason = std::format("the file \"{}\" changed", Files[index]);
+	save_stamp_memo();
+	return reason;
 }
 
 namespace {

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -250,8 +251,14 @@ inline constexpr std::uint32_t stamps_tag{world_cache::four_cc('S', 'T', 'M', 'P
 // the stamps of the files, in their order; each file is read whole
 std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files);
 // whether the file is as stamped: a size of its own makes it changed without reading it, as the time of the stamp makes it the same;
-// with another time it's read and hashed
+// with another time it's read and hashed, unless the memo of the stamps has the hash of its bytes at this size and time
 bool stamp_current(std::string const &Name, file_stamp const &Stamp);
+// the memo of the stamps, a file of the player's own (user_cache_path): the size, the time and the hash of the bytes of each file
+// stamp_current() had to hash, by its full name, so that the next check of a cache installed with other times than its stamps (by
+// Steam, GOG or an update) takes the hash from it rather than reading the file again. read when a check first needs it, written by
+// sources_current() when a check added to it. one that isn't there or doesn't read whole is as empty; an empty name (the default)
+// keeps no memo
+void use_stamp_memo(std::filesystem::path File);
 // the hash of the sources: each file the parser read (its name, and the size and the hash of the bytes of its stamp; the time not,
 // which a copy doesn't keep) and the settings. names left empty are skipped
 std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings);
