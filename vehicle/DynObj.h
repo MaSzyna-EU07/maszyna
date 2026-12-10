@@ -373,13 +373,10 @@ private:
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
     TAnim *wipers; // wycieraczki
-	std::vector<double> wiperOutTimer = std::vector<double>(8, 0.0);
-	std::vector<double> wiperParkTimer = std::vector<double>(8, 0.0);
-	std::vector<int> workingSwitchPos = std::vector<int>(8, 0); // working switch position (to not break wipers when switching modes)
-	std::vector<double> dWiperPos; // timing na osi czasu animacji wycieraczki
-	std::vector<bool> wiperDirection = std::vector<bool>(8, false); // false - return direction; true - out direction
-	std::vector<bool> wiper_playSoundFromStart = std::vector<bool>(8, false);
-	std::vector<bool> wiper_playSoundToStart = std::vector<bool>(8, false); 
+	// the wipers of the vehicle (physics/components/wipers.h) as their last step left them, for the renderers: where each is
+	// (0 parked .. 1 at the far end) and whether it goes back
+	std::vector<double> dWiperPos;
+	std::vector<bool> wiperDirection;
     double NoVoltTime; // czas od utraty zasilania
     double dMirrorMoveL{ 0.0 };
     double dMirrorMoveR{ 0.0 };
@@ -642,6 +639,7 @@ private:
 	bool sWiperToParkPlayed{false};
     sound_source sWiperFromPark { sound_placement::internal };
 	bool sWiperFromParkPlayed{false};
+	sound_source wiperAirSound { sound_placement::internal }; // wiperair: the air of pneumatic wipers, while it moves them
 
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
@@ -1069,6 +1067,10 @@ private:
     bool loadModelsLinkageKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     bool loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     void loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    void loadWiperPrefix( cParser &parser, std::string &token, std::string &asAnimName );
+    void loadWiperNames( cParser &parser, std::string &token );
+    void fitWipers();
+    void bindWiperArm( int wiper, std::array<std::string, 3> const &names );
     void loadSoundsSection( cParser &parser, std::string &token );
     void loadSoundsKeyword( cParser &parser, std::string &token );
     bool loadSoundsEngineKeyword( cParser &parser, std::string &token );
