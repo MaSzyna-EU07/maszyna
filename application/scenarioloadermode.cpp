@@ -115,7 +115,8 @@ bool scenarioloader_mode::update() {
 	}
 	if (Global.test.build_caches) {
 		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
-		if (false == state->binaryTerrainWritten && false == state->binaryTerrain.empty()) {
+		auto const keepterrain{Global.test.keep_binary_terrain && false == state->binaryTerrainWritten};
+		if (false == Global.test.keep_binary_terrain && false == state->binaryTerrainWritten && false == state->binaryTerrain.empty()) {
 			// the caches stand for a load with the binary terrain file, which the package doesn't carry: made with no textures loaded
 			// (null renderer), it would show the translucent textures opaque and repeat the clamped ones. the game of a player writes
 			// its own on the first load, and the caches are current from the second on
@@ -133,7 +134,7 @@ bool scenarioloader_mode::update() {
 				state->binaryTerrain.clear();
 			}
 		}
-		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
+		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten, keepterrain)};
 		state.reset();
 		simulation::test().finish(verdict.result, verdict.reason);
 		return true;
