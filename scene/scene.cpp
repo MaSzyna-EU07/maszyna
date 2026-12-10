@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sn_utils.h"
 #include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
+#include "scene/shapeblocks.h"
 #include "rendering/renderer.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
@@ -34,8 +35,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <format>
+#include <stdexcept>
 #include <set>
 
 namespace scene {
@@ -804,12 +807,12 @@ basic_cell::center( glm::dvec3 Center ) {
 
 // generates renderable version of held non-instanced geometry
 void
-basic_cell::create_geometry( gfx::geometrybank_handle const &Bank ) {
+basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
 
     if( false == m_active ) { return; } // nothing to do here
 
-    for( auto &shape : m_shapesopaque )      { shape.create_geometry( Bank ); }
-    for( auto &shape : m_shapestranslucent ) { shape.create_geometry( Bank ); }
+    for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
+    for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
     for( auto *path : m_paths )              { path->create_geometry( Bank ); }
     for( auto *traction : m_traction )       { traction->create_geometry( Bank ); }
     for( auto &lines : m_lines )             { lines.create_geometry( Bank ); }
@@ -1198,13 +1201,112 @@ basic_section::create_geometry() {
     if( m_geometrybank == null_handle ) {
         m_geometrybank = GfxRenderer->Create_Bank();
     }
+    if( ( shapeBank == null_handle ) && shape_node::CompactGeometry() ) {
+        shapeBank = GfxRenderer->Create_Bank();
+    }
 
+    CreateShapesFromBlock();
     for( auto &shape : m_shapes ) {
-        shape.create_geometry( m_geometrybank );
+        shape.create_geometry( ShapeBank() );
     }
     for( auto &cell : m_cells ) {
-        cell.create_geometry( m_geometrybank );
+        cell.create_geometry( m_geometrybank, ShapeBank() );
     }
+}
+
+std::vector<shape_node *>
+basic_section::ShapesInOrder() {
+
+    std::vector<shape_node *> shapes;
+    for( auto &shape : m_shapes ) {
+        shapes.push_back( &shape );
+    }
+    for( auto &cell : m_cells ) {
+        if( false == cell.m_active ) { continue; }
+        for( auto &shape : cell.m_shapesopaque ) {
+            shapes.push_back( &shape );
+        }
+        for( auto &shape : cell.m_shapestranslucent ) {
+            shapes.push_back( &shape );
+        }
+    }
+    return shapes;
+}
+
+namespace {
+
+static_assert( EU07_SECTIONTILELEVEL == 14, "the blocks of the cache of the shapes are kept under the tiles of the sections (scene/shapeblocks.cpp)" );
+
+// the name of the material of the shape, as the blocks of the cache of the shapes keep it
+std::string
+shapeMaterial( shape_node const &Shape ) {
+
+    auto const material { Shape.data().material };
+    return ( material != null_handle ? GfxRenderer->Material( material )->GetName() : std::string {} );
+}
+
+// what the shape is made of, as the blocks of the cache of the shapes keep it (its vertices, their user data and its origin hashed)
+shape_blocks::ShapeSource
+shapeSource( shape_node const &Shape ) {
+
+    auto const &data { Shape.data() };
+    return {
+        shapeMaterial( Shape ),
+        static_cast<std::uint32_t>( data.vertices.size() ),
+        data.translucent,
+        false == data.userdata.empty(),
+        shape_blocks::SourceHash( data.vertices, data.userdata, data.origin ) };
+}
+
+// whether the block was made of the shapes loaded, in their order
+bool
+blockMatches( shape_blocks::SectionBlock const &Block, std::vector<shape_node *> const &Shapes, shape_blocks::Reader const &Reader ) {
+
+    if( Block.shapes.size() != Shapes.size() ) { return false; }
+    std::vector<shape_blocks::ShapeSource> sources;
+    sources.reserve( Shapes.size() );
+    for( auto const *shape : Shapes ) {
+        sources.emplace_back( shapeSource( *shape ) );
+    }
+    return shape_blocks::BlockMatches( Block, sources, Reader );
+}
+
+} // namespace
+
+void
+basic_section::CreateShapesFromBlock() {
+
+    if( false == shapeBlock.has_value() ) { return; }
+    auto const source { std::move( *shapeBlock ) };
+    shapeBlock.reset();
+    if( false == shape_node::CompactGeometry() ) { return; }
+
+    auto const start { std::chrono::steady_clock::now() };
+    shape_blocks::SectionBlock block;
+    std::string reason;
+    if( false == source.reader->Read( source.tile, block, reason ) ) {
+        // a block the file says it has, which can't be read: the file is damaged. the shapes are made as always
+        static std::atomic<bool> told { false };
+        if( false == told.exchange( true ) ) {
+            WriteLog( "Shape cache: a block can't be read (" + reason + "), the shapes of its section are made from the scenery" );
+        }
+        return;
+    }
+    auto const shapes { ShapesInOrder() };
+    if( false == blockMatches( block, shapes, *source.reader ) ) { return; }
+    auto &stats { gfx::CompactShapeStats() };
+    for( std::size_t index = 0; index < shapes.size(); ++index ) {
+        auto const &record { block.shapes[ index ] };
+        if( record.vertexCount == 0 ) { continue; }
+        auto mesh { block.Mesh( index ) };
+        ++stats.meshes;
+        ++stats.cached;
+        stats.vertices += record.sourceVertices;
+        stats.welded += mesh.positions.size();
+        stats.indices += mesh.indices.size();
+        shapes[ index ]->CreateGeometry( ShapeBank(), mesh );
+    }
+    stats.cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
 }
 
 namespace {
@@ -1242,6 +1344,28 @@ note_damaged_region_file( region_block const &Block ) {
     damaged_region_files().insert( *Block.file );
 }
 
+// reads the section kept in the block of the region file and adds it to Section. returns: the empty string on success, what is wrong
+// with the file otherwise
+std::string
+readRegionBlock( region_block const &Block, basic_section &Section ) {
+
+    std::ifstream input( *Block.file, std::ios::binary );
+    std::string data( Block.size, '\0' );
+    input.seekg( static_cast<std::streamoff>( Block.offset ) );
+    input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
+    if( false == input.good() ) {
+        return "can't be read at a section";
+    }
+    std::istringstream sectioninput { std::move( data ) };
+    basic_section section;
+    section.deserialize( sectioninput );
+    if( true == sectioninput.fail() ) {
+        return "has a section shorter than its content";
+    }
+    Section.merge( std::move( section ) );
+    return {};
+}
+
 } // namespace
 
 // loads the geometry of the section kept in the region file, if it waits there. a damaged block of the game's own region file has the
@@ -1255,25 +1379,36 @@ basic_section::load_region_blocks() {
     auto const blocks { std::move( m_regionblocks ) };
     m_regionblocks.clear();
     for( auto const &block : blocks ) {
-        std::ifstream input( *block.file, std::ios::binary );
-        std::string data( block.size, '\0' );
-        input.seekg( static_cast<std::streamoff>( block.offset ) );
-        input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
-        if( false == input.good() ) {
-            ErrorLog( "Bad file: \"" + *block.file + "\" can't be read at a section, the geometry it holds is missing" );
+        if( auto const failure { readRegionBlock( block, *this ) }; false == failure.empty() ) {
+            ErrorLog( "Bad file: \"" + *block.file + "\" " + failure + ", the geometry it holds is missing" );
             note_damaged_region_file( block );
-            continue;
         }
-        std::istringstream sectioninput { std::move( data ) };
-        basic_section section;
-        section.deserialize( sectioninput );
-        if( true == sectioninput.fail() ) {
-            ErrorLog( "Bad file: \"" + *block.file + "\" has a section shorter than its content, the geometry it holds is missing" );
-            note_damaged_region_file( block );
-            continue;
-        }
-        merge( std::move( section ) );
     }
+}
+
+bool
+basic_section::ReadDeferredGeometry( basic_section &Apart ) const {
+
+    auto const holdsshapes {
+        ( false == m_shapes.empty() )
+     || std::ranges::any_of( m_cells, []( basic_cell const &Cell ) { return ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ); } ) };
+    if( ( m_regionblocks.empty() && m_terrain.empty() ) || holdsshapes ) { return false; }
+    // the binary terrain places its shapes by the middle of the section and of its cells, as they are when it's loaded: after the
+    // blocks of the region file, which bring their own
+    Apart.m_area = m_area;
+    for( std::size_t index = 0; index < m_cells.size(); ++index ) {
+        Apart.m_cells[ index ].center( m_cells[ index ].m_area.center );
+    }
+    // a damaged block is left to the load of the section, which tells of it
+    if( false == std::ranges::all_of( m_regionblocks, [ &Apart ]( region_block const &Block ) { return readRegionBlock( Block, Apart ).empty(); } ) ) {
+        return false;
+    }
+    // a damaged terrain block is told here and again at the load. the load leaves out the same shapes, so the block of the section,
+    // made of the shapes read here, matches the section loaded and serves the shapes it has
+    for( auto const &block : m_terrain ) {
+        terrain_file::load( Apart, block );
+    }
+    return true;
 }
 
 void
@@ -1707,6 +1842,111 @@ basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile )
     }
 
     return true;
+}
+
+namespace {
+
+// the names of the materials of the blocks of the cache of the shapes, each once
+struct MaterialNames {
+    std::vector<std::string> names;
+    std::unordered_map<std::string, std::uint32_t> index;
+
+    std::uint32_t of( std::string const &Name ) {
+        auto const [ entry, added ] { index.try_emplace( Name, static_cast<std::uint32_t>( names.size() ) ) };
+        if( added ) { names.push_back( Name ); }
+        return entry->second;
+    }
+};
+
+// the block of the shapes of a section, the meshes as create_geometry() makes them
+shape_blocks::SectionBlock
+makeShapeBlock( std::vector<shape_node *> const &Shapes, MaterialNames &Names, std::size_t &Welded ) {
+
+    shape_blocks::SectionBlock block;
+    for( auto const *shape : Shapes ) {
+        auto const source { shapeSource( *shape ) };
+        shape_blocks::ShapeRecord record;
+        record.material = Names.of( source.material );
+        record.sourceVertices = source.vertices;
+        record.translucent = source.translucent;
+        record.source = source.source;
+        gfx::CompactMesh mesh;
+        if( false == shape->MakeCompactMesh( mesh ) ) {
+            // made as it always was, when its section's geometry is made
+            mesh = {};
+        }
+        Welded += mesh.positions.size();
+        block.Add( record, mesh );
+    }
+    return block;
+}
+
+// the cache of the shapes made of the shapes of all the sections. those whose geometry waits in the region and the terrain files are
+// read apart and go on waiting, so their vertices aren't kept for the rest of the session; the others (which hold shapes of their
+// own already) have their waiting geometry loaded for it. returns: whether it was written
+bool
+writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    std::vector<std::pair<world_geometry::tile_id, shape_blocks::SectionBlock>> blocks;
+    MaterialNames names;
+    std::size_t shapecount { 0 };
+    std::size_t welded { 0 };
+    for( auto const &[ key, section ] : Sections ) {
+        auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
+        if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) ) { continue; }
+        basic_section apart;
+        auto *source { section };
+        if( section->ReadDeferredGeometry( apart ) ) {
+            source = &apart;
+        }
+        else {
+            section->load_region_blocks();
+            if( false == section->m_terrain.empty() ) {
+                section->load_terrain();
+            }
+        }
+        auto const shapes { source->ShapesInOrder() };
+        if( true == shapes.empty() ) { continue; }
+        shapecount += shapes.size();
+        blocks.emplace_back( *tile, makeShapeBlock( shapes, names, welded ) );
+    }
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, blocks, names.names, Engine, Source ) }; false == failure.empty() ) {
+            throw std::runtime_error( failure );
+        } } ) };
+    if( false == error.empty() ) {
+        ErrorLog( "Bad shape cache: \"" + Filename + "\" couldn't be written: " + error );
+        return false;
+    }
+    WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, in {} ms", Filename, blocks.size(), shapecount, welded,
+        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    return true;
+}
+
+} // namespace
+
+void
+basic_region::AttachShapeBlocks( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    auto reader { std::make_shared<shape_blocks::Reader>() };
+    if( auto const reason { reader->Open( FileOnDisk( Filename ), Engine, Source ) }; false == reason.empty() ) {
+        WriteLog( "Shape cache not used (" + reason + "), made of the shapes of the scenery" );
+        if( false == writeShapeBlocks( m_sections, Filename, Engine, Source ) ) { return; }
+        reader = std::make_shared<shape_blocks::Reader>();
+        if( auto const reopened { reader->Open( FileOnDisk( Filename ), Engine, Source ) }; false == reopened.empty() ) {
+            ErrorLog( "Bad shape cache: \"" + Filename + "\" written can't be read: " + reopened );
+            return;
+        }
+    }
+    std::size_t attached { 0 };
+    for( auto &[ key, section ] : m_sections ) {
+        auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
+        if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) || ( false == reader->HasBlock( *tile ) ) ) { continue; }
+        section->shapeBlock = basic_section::ShapeBlockSource { reader, *tile };
+        ++attached;
+    }
+    WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it", Filename, attached ) );
 }
 
 // looks through the region file whose layout was checked, and gives each section its place in the file to load its geometry from when

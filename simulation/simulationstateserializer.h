@@ -38,6 +38,9 @@ struct deserializer_state {
 	bool replaying { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
+	// the source hash of the logic cache the scenery was replayed from or recorded into, 0 without it; the cache of the shapes goes
+	// with it (scene/shapeblocks.h)
+	std::uint64_t logicsource { 0 };
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;

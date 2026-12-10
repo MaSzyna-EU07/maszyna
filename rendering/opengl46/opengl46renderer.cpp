@@ -3227,6 +3227,16 @@ gfx::geometry_handle opengl46_renderer::Insert(gfx::vertex_array &Vertices, gfx:
 	return m_geometry.create_chunk(Vertices, Userdata, Geometry, Type);
 }
 
+gfx::geometry_handle opengl46_renderer::Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type)
+{
+	return m_geometry.create_chunk_compact(Indices, Positions, Attributes, Userdata, Geometry, Type);
+}
+
+bool opengl46_renderer::Keeps_Compact() const
+{
+	return gfx::opengl46_vaogeometrybank::CompactUsable();
+}
+
 // the streaming of the geometry (modelstreaming): the banks of the streamed models get their data as basic_vertex, made by the threads
 // of the streamer
 std::vector<std::string> opengl46_renderer::Memory_Lines()

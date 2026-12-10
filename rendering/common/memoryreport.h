@@ -23,5 +23,8 @@ namespace gfx {
 class geometrybank_manager;
 
 std::vector<std::string> memory_report( texture_bank const *Textures, geometrybank_manager const &Geometry );
+// the shapes of the scenery in the compact layout (gfx.geometry.compact) and those of them taken from the cache of the shapes, none
+// when no shape is
+std::vector<std::string> CompactShapeLines();
 
 } // namespace gfx
