@@ -212,7 +212,7 @@ struct ground_probe
 	}
 
 	// a shape of the ground of the logic of a section (world.terrain), in the numbers of an uploaded shape whatever was drawn
-	void stored_shape(scene::shape_blocks::GroundShape const &Shape)
+	void storedShape(scene::shape_blocks::GroundShape const &Shape)
 	{
 		auto const centre{world_geometry::plan_point(Shape.origin + glm::dvec3{0.5f * (Shape.lowest + Shape.highest)})};
 		if (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > 0.5 * glm::length(glm::dvec3{Shape.highest - Shape.lowest}) + 1.0)
@@ -231,7 +231,7 @@ struct ground_probe
 	{
 		if (Shape.Restored())
 		{
-			// made of the cache of the shapes, whose ground of the logic stands for it (stored_shape())
+			// made of the cache of the shapes, whose ground of the logic stands for it (storedShape())
 			return;
 		}
 		auto const &data{Shape.data()};
@@ -330,7 +330,7 @@ ground ground_at(glm::dvec3 const &Point, double const Ceiling)
 		{
 			for (auto const &shape : *stored)
 			{
-				probe.stored_shape(shape);
+				probe.storedShape(shape);
 			}
 		}
 		for (auto const &shape : section->m_shapes)

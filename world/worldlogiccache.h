@@ -150,7 +150,7 @@ struct load_settings {
 	bool terrain{false};
 	// the setting which leaves out the fixed trackbeds of the switches (CreateSwitchTrackbeds): with world.terrain the shapes it leaves
 	// in are in the cache of the shapes, so it decides what that cache holds
-	bool switch_trackbeds{false};
+	bool switchTrackbeds{false};
 	// world.terrain.heights: with world.terrain the height layer is made only while the tape is recorded, and its sources (the
 	// heightmap packs) are among the files of the tape, so turning it on records the tape anew
 	bool terrain_heights{false};

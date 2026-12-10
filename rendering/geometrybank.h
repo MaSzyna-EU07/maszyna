@@ -187,6 +187,9 @@ public:
     // adds supplied vertex data at the end of specified chunk
     auto append( gfx::vertex_array &Vertices, gfx::userdata_array& Userdata, gfx::geometry_handle const &Geometry ) -> bool;
     void erase( gfx::geometry_handle const &Geometry );
+    // lets go of every chunk of the bank, each of them erased (erase()), for the bank to be filled anew: the handles to them are no
+    // longer valid. not for a streamed bank
+    void clear();
     // draws geometry stored in specified chunk
     auto draw( gfx::geometry_handle const &Geometry, gfx::stream_units const &Units, unsigned int const Streams = basic_streams ) -> std::size_t;
     // draws geometry stored in specified chunk N times via glDrawElementsInstanced*, as instances BaseInstance and onwards
@@ -332,6 +335,8 @@ private:
     void take_( bank_data &Data );
     // a streamed bank got its data (adopt(), load_now()): the subclass makes its buffers anew. by default they're let go of
     virtual void adopted_() { release_(); }
+    // clear() subclass details: what the subclass keeps of each chunk goes too. by default the buffers are let go of
+    virtual void clear_() { release_(); }
     // whether the data of a streamed bank is to come in the compact layout, which the subclass keeps on the gpu as it is
     virtual auto compact_layout_() const -> bool { return false; }
     // a load of a streamed bank failed, with the locks held: the bank draws nothing and is tried again later (retry_due_())
@@ -410,6 +415,8 @@ public:
     // adds supplied vertex data at the end of specified chunk
     auto append( gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry ) -> bool;
     void erase( gfx::geometry_handle const &Geometry );
+    // lets go of every chunk of specified bank (geometry_bank::clear())
+    void clear( gfx::geometrybank_handle const &Bank );
     // draws geometry stored in specified chunk
     void draw( gfx::geometry_handle const &Geometry, unsigned int const Streams = basic_streams );
     // draws geometry stored in specified chunk InstanceCount times via GPU instancing.

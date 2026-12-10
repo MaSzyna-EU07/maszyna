@@ -1167,13 +1167,13 @@ void terrain_streamer::gather_plan_triangles(glm::dvec2 const &Min, glm::dvec2 c
 		gather_cells(Min, Max, false, Out);
 		return;
 	}
-	auto const [low, high]{scenery_rectangle(Min, Max)};
+	auto const [low, high]{sceneryRectangle(Min, Max)};
 	gather_cells(low, high, true, Out);
 }
 
-void terrain_streamer::load_plan_chunks(glm::dvec2 const &Min, glm::dvec2 const &Max)
+void terrain_streamer::LoadPlanChunks(glm::dvec2 const &Min, glm::dvec2 const &Max)
 {
-	auto const [low, high]{m_placement.has_value() ? scenery_rectangle(Min, Max) : std::pair{Min, Max}};
+	auto const [low, high]{m_placement.has_value() ? sceneryRectangle(Min, Max) : std::pair{Min, Max}};
 	auto const first{heightmap::chunk_at(low.x, low.y)};
 	auto const last{heightmap::chunk_at(high.x, high.y)};
 	for (int cz = first.second; cz <= last.second; ++cz)
@@ -1181,7 +1181,7 @@ void terrain_streamer::load_plan_chunks(glm::dvec2 const &Min, glm::dvec2 const 
 			chunk({cx, cz}, true);
 }
 
-std::pair<glm::dvec2, glm::dvec2> terrain_streamer::scenery_rectangle(glm::dvec2 const &Min, glm::dvec2 const &Max) const
+std::pair<glm::dvec2, glm::dvec2> terrain_streamer::sceneryRectangle(glm::dvec2 const &Min, glm::dvec2 const &Max) const
 {
 	// the rectangle of the scenery around the corners of the one of the plan, put on the body and located in the scenery, with a
 	// metre for the bend of its sides between them

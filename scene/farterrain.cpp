@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 namespace scene {
 
-far_terrain FarTerrain;
+FarTerrainTiles FarTerrain;
 
 namespace {
 
@@ -44,10 +44,6 @@ bool overlaps( glm::dvec2 const &Low, glm::dvec2 const &High, glm::dvec2 const &
     return ( Low.x < AreaHigh.x ) && ( High.x > AreaLow.x ) && ( Low.y < AreaHigh.y ) && ( High.y > AreaLow.y );
 }
 
-bool within( glm::dvec2 const &Low, glm::dvec2 const &High, glm::dvec2 const &AreaLow, glm::dvec2 const &AreaHigh ) {
-    return ( Low.x >= AreaLow.x ) && ( High.x <= AreaHigh.x ) && ( Low.y >= AreaLow.y ) && ( High.y <= AreaHigh.y );
-}
-
 // from the point to the box
 double distance( glm::dvec3 const &Point, glm::dvec3 const &Low, glm::dvec3 const &High ) {
     return glm::length( glm::max( glm::max( Low - Point, Point - High ), glm::dvec3 { 0.0 } ) );
@@ -59,7 +55,7 @@ double seconds() {
 
 } // namespace
 
-bool far_terrain::Open( std::string const &Path, std::uint64_t const Engine, std::uint64_t const Source ) {
+bool FarTerrainTiles::Open( std::string const &Path, std::uint64_t const Engine, std::uint64_t const Source ) {
 
     Close();
     file.open( Path, std::ios::binary );
@@ -89,7 +85,7 @@ bool far_terrain::Open( std::string const &Path, std::uint64_t const Engine, std
     return true;
 }
 
-void far_terrain::Close() {
+void FarTerrainTiles::Close() {
 
     for( auto &[ tile, drawn ] : tiles ) {
         release( drawn );
@@ -109,11 +105,11 @@ void far_terrain::Close() {
     opened = false;
 }
 
-void far_terrain::Collect( glm::dvec3 const &Camera, glm::dvec2 const &Low, glm::dvec2 const &High, std::function<bool( glm::dvec3 const &, double )> const &Visible,
+void FarTerrainTiles::Collect( glm::dvec3 const &Camera, height_layer::DrawnSections const &Sections, std::function<bool( glm::dvec3 const &, double )> const &Visible,
     std::vector<shape_node const *> &Out ) {
 
     if( false == opened ) { return; }
-    Walk walk { Camera, Low, High, Visible, Out, {} };
+    Walk walk { Camera, Sections, Visible, Out, {} };
     auto const coarsest { static_cast<std::uint8_t>( reader.header().lod_count - 1 ) };
     for( auto const root : roots ) {
         visit( root, coarsest, walk );
@@ -126,71 +122,82 @@ void far_terrain::Collect( glm::dvec3 const &Camera, glm::dvec2 const &Low, glm:
     requests.insert( requests.end(), walk.requests.begin(), walk.requests.end() );
 }
 
-void far_terrain::visit( world_geometry::tile_id const Tile, std::uint8_t const Lod, Walk &Walk ) const {
+void FarTerrainTiles::visit( world_geometry::tile_id const Tile, std::uint8_t const Lod, Walk &Walk ) const {
 
     auto const entry { reader.find( Tile, Lod ) };
     if( ( false == entry.has_value() ) || ( ( entry->flags & world_cache::entry_flags::empty ) != 0 ) ) { return; }
     auto const low { height_layer::Corner( Tile ) };
     auto const side { height_layer::Side( Tile.level() ) };
     auto const high { low + side };
-    if( within( low, high, Walk.low, Walk.high ) ) { return; }
-    auto const crosses { overlaps( low, high, Walk.low, Walk.high ) };
+    if( Walk.sections.Covers( low, high ) ) { return; }
+    auto const crosses { overlaps( low, high, Walk.sections.Low(), Walk.sections.High() ) };
     auto const reach { distance( Walk.camera, { low.x, entry->y_min, low.y }, { high.x, entry->y_max, high.y } ) };
-    auto const found { tiles.find( Tile ) };
-    auto const made { ( found != tiles.end() ) && ( found->second.stride > 0 ) };
-    if( ( Lod > 0 ) && ( crosses || ( reach < splitDistance * side ) ) ) {
-        auto const children { Tile.children() };
-        auto const childrenReady { std::ranges::all_of( children, [ this, Lod, &Walk ]( world_geometry::tile_id const Child ) {
-            return ( false == reader.find( Child, static_cast<std::uint8_t>( Lod - 1 ) ).has_value() ) || ready( Child, Walk ); } ) };
-        if( ( false == crosses ) && ( false == childrenReady ) ) {
-            // the tile stands in for its children until they're made
-            Walk.requests.emplace_back( Tile, Lod, reach );
-            if( made ) {
-                draw( found->second, Walk );
-                for( auto const child : children ) {
-                    if( auto const childentry { reader.find( child, static_cast<std::uint8_t>( Lod - 1 ) ) }; childentry.has_value() ) {
-                        auto const childlow { height_layer::Corner( child ) };
-                        auto const childhigh { childlow + side * 0.5 };
-                        Walk.requests.emplace_back( child, static_cast<std::uint8_t>( Lod - 1 ),
-                            distance( Walk.camera, { childlow.x, childentry->y_min, childlow.y }, { childhigh.x, childentry->y_max, childhigh.y } ) );
-                    }
-                }
-                return;
-            }
-        }
-        if( made ) {
-            // kept while its children are drawn, to stand in for one of them that goes
-            Walk.requests.emplace_back( Tile, Lod, reach );
-        }
-        for( auto const child : children ) {
-            visit( child, static_cast<std::uint8_t>( Lod - 1 ), Walk );
+    auto const *const made { madeTile( Tile ) };
+    if( ( Lod == 0 ) || ( ( false == crosses ) && ( reach >= splitDistance * side ) ) ) {
+        Walk.requests.emplace_back( Tile, Lod, reach );
+        if( made != nullptr ) {
+            draw( *made, Walk );
         }
         return;
     }
-    Walk.requests.emplace_back( Tile, Lod, reach );
-    if( made ) {
-        draw( found->second, Walk );
+    auto const waiting { ( false == crosses ) && ( false == childrenReady( Tile, Lod, Walk ) ) };
+    if( waiting || ( made != nullptr ) ) {
+        // asked for while its children are to come, or kept while they're drawn, to stand in for one of them that goes
+        Walk.requests.emplace_back( Tile, Lod, reach );
+    }
+    if( waiting && ( made != nullptr ) ) {
+        // the tile stands in for its children until they're made
+        standIn( *made, Tile, Lod, side, Walk );
+        return;
+    }
+    for( auto const child : Tile.children() ) {
+        visit( child, static_cast<std::uint8_t>( Lod - 1 ), Walk );
     }
 }
 
-bool far_terrain::ready( world_geometry::tile_id const Tile, Walk const &Walk ) const {
+void FarTerrainTiles::standIn( DrawnTile const &Made, world_geometry::tile_id const Tile, std::uint8_t const Lod, double const Side, Walk &Walk ) const {
 
-    auto const low { height_layer::Corner( Tile ) };
-    if( within( low, low + height_layer::Side( Tile.level() ), Walk.low, Walk.high ) ) { return true; }
-    auto const found { tiles.find( Tile ) };
-    return ( found != tiles.end() ) && ( found->second.stride > 0 );
+    draw( Made, Walk );
+    auto const childlod { static_cast<std::uint8_t>( Lod - 1 ) };
+    for( auto const child : Tile.children() ) {
+        auto const childentry { reader.find( child, childlod ) };
+        if( false == childentry.has_value() ) { continue; }
+        auto const childlow { height_layer::Corner( child ) };
+        auto const childhigh { childlow + Side * 0.5 };
+        Walk.requests.emplace_back( child, childlod, distance( Walk.camera, { childlow.x, childentry->y_min, childlow.y }, { childhigh.x, childentry->y_max, childhigh.y } ) );
+    }
 }
 
-void far_terrain::draw( DrawnTile const &Tile, Walk const &Walk ) const {
+FarTerrainTiles::DrawnTile const *FarTerrainTiles::madeTile( world_geometry::tile_id const Tile ) const {
+
+    auto const found { tiles.find( Tile ) };
+    return ( ( found != tiles.end() ) && ( found->second.stride > 0 ) ) ? &found->second : nullptr;
+}
+
+bool FarTerrainTiles::ready( world_geometry::tile_id const Tile, Walk const &Walk ) const {
+
+    auto const low { height_layer::Corner( Tile ) };
+    return Walk.sections.Covers( low, low + height_layer::Side( Tile.level() ) ) || ( madeTile( Tile ) != nullptr );
+}
+
+bool FarTerrainTiles::childrenReady( world_geometry::tile_id const Tile, std::uint8_t const Lod, Walk const &Walk ) const {
+
+    auto const childlod { static_cast<std::uint8_t>( Lod - 1 ) };
+    return std::ranges::all_of( Tile.children(), [ this, childlod, &Walk ]( world_geometry::tile_id const Child ) {
+        return ( false == reader.find( Child, childlod ).has_value() ) || ready( Child, Walk ); } );
+}
+
+void FarTerrainTiles::draw( DrawnTile const &Tile, Walk const &Walk ) const {
 
     for( auto const &piece : Tile.pieces ) {
-        if( overlaps( piece.low, piece.high, Walk.low, Walk.high ) ) { continue; }
+        // the pieces of the finest tiles lie each in one section
+        if( Walk.sections.Covers( piece.low, piece.high ) ) { continue; }
         if( false == Walk.visible( piece.centre, piece.radius ) ) { continue; }
         Walk.out.push_back( &piece.shape );
     }
 }
 
-void far_terrain::Update() {
+void FarTerrainTiles::Update() {
 
     if( false == opened ) { return; }
     std::vector<Request> asked;
@@ -234,7 +241,7 @@ void far_terrain::Update() {
     }
 }
 
-material_handle far_terrain::material( std::uint32_t const Name ) {
+material_handle FarTerrainTiles::material( std::uint32_t const Name ) {
 
     if( auto const found { materials.find( Name ) }; found != materials.end() ) {
         return found->second;
@@ -245,7 +252,7 @@ material_handle far_terrain::material( std::uint32_t const Name ) {
     return handle;
 }
 
-bool far_terrain::make( Request const &Request, DrawnTile &Drawn ) {
+bool FarTerrainTiles::make( Request const &Request, DrawnTile &Drawn ) {
 
     auto const entry { reader.find( Request.tile, Request.lod ) };
     if( false == entry.has_value() ) { return false; }
@@ -317,13 +324,15 @@ bool far_terrain::make( Request const &Request, DrawnTile &Drawn ) {
     return true;
 }
 
-void far_terrain::release( DrawnTile &Drawn ) {
+void FarTerrainTiles::release( DrawnTile &Drawn ) {
 
     for( auto const &piece : Drawn.pieces ) {
         GfxRenderer->Erase( piece.shape.data().geometry );
     }
     Drawn.pieces.clear();
     if( Drawn.bank.bank != 0 ) {
+        // without its emptied chunks, which would pile up in it as it's used again and again
+        GfxRenderer->ClearBank( Drawn.bank );
         banks.push_back( Drawn.bank );
         Drawn.bank = { 0, 0 };
     }

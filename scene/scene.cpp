@@ -1396,7 +1396,7 @@ namespace {
 
 // a shape of a block which holds the shapes of its section whole, without its geometry
 shape_node
-restored_shape( shape_blocks::ShapeRecord const &Record, shape_blocks::ShapeNode const &Node, std::string const &Material ) {
+restoredShape( shape_blocks::ShapeRecord const &Record, shape_blocks::ShapeNode const &Node, std::string const &Material ) {
 
     shape_node::shapenode_data data;
     data.area = { Node.center, Node.radius };
@@ -1416,7 +1416,7 @@ restored_shape( shape_blocks::ShapeRecord const &Record, shape_blocks::ShapeNode
 
 // the shapes of a block put ahead of those of a list, in their order
 void
-put_ahead( std::vector<shape_node> &Shapes, std::vector<shape_node> &&Restored ) {
+putAhead( std::vector<shape_node> &Shapes, std::vector<shape_node> &&Restored ) {
 
     Shapes.insert( Shapes.begin(), std::make_move_iterator( Restored.begin() ), std::make_move_iterator( Restored.end() ) );
 }
@@ -1460,7 +1460,7 @@ basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
             continue;
         }
         auto const &node { block.nodes[ index ] };
-        auto shape { restored_shape( record, node, Source.reader->Name( record.material ) ) };
+        auto shape { restoredShape( record, node, Source.reader->Name( record.material ) ) };
         auto mesh { block.Mesh( index ) };
         ++stats.meshes;
         ++stats.cached;
@@ -1475,13 +1475,13 @@ basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
             ( record.translucent ? translucent : opaque )[ node.cell ].push_back( std::move( shape ) );
         }
     }
-    put_ahead( m_shapes, std::move( own ) );
+    putAhead( m_shapes, std::move( own ) );
     for( std::size_t index = 0; index < m_cells.size(); ++index ) {
         auto &cell { m_cells[ index ] };
         if( opaque[ index ].empty() && translucent[ index ].empty() ) { continue; }
         cell.m_active = true;
-        put_ahead( cell.m_shapesopaque, std::move( opaque[ index ] ) );
-        put_ahead( cell.m_shapestranslucent, std::move( translucent[ index ] ) );
+        putAhead( cell.m_shapesopaque, std::move( opaque[ index ] ) );
+        putAhead( cell.m_shapestranslucent, std::move( translucent[ index ] ) );
     }
     stats.cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
 }
@@ -1500,7 +1500,7 @@ std::vector<shape_blocks::GroundShape> const *
 basic_section::StoredGround() {
 
     if( false == groundBlock.has_value() ) { return nullptr; }
-    if( false == m_storedground.has_value() ) {
+    if( false == storedGround.has_value() ) {
         std::vector<shape_blocks::GroundShape> ground;
         if( std::string reason; false == groundBlock->reader->ReadGround( groundBlock->tile, ground, reason ) ) {
             // the file is damaged: the section is without its ground this session, and the file goes with the region
@@ -1510,9 +1510,9 @@ basic_section::StoredGround() {
             }
             damaged_region_files().insert( groundBlock->reader->FileName() );
         }
-        m_storedground = std::move( ground );
+        storedGround = std::move( ground );
     }
-    return &*m_storedground;
+    return &*storedGround;
 }
 
 bool
@@ -2082,14 +2082,14 @@ namespace {
 
 // whether the section holds any shape, of its own or in its cells
 bool
-holds_shapes( basic_section const &Section ) {
+holdsShapes( basic_section const &Section ) {
 
     return ( false == Section.m_shapes.empty() )
         || std::ranges::any_of( Section.m_cells, []( basic_cell const &Cell ) { return ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ); } );
 }
 
 // what the blocks of the shapes held whole by their sections came to
-struct stored_counts {
+struct StoredCounts {
     std::size_t shapes { 0 };
     std::size_t welded { 0 };
     std::size_t refused { 0 };
@@ -2097,7 +2097,7 @@ struct stored_counts {
 
 // adds the shape to the block which holds the shapes of its section whole: its record, its mesh and its node
 void
-add_whole_shape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::SectionBlock &Block, MaterialNames &Names, stored_counts &Counts ) {
+addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::SectionBlock &Block, MaterialNames &Names, StoredCounts &Counts ) {
 
     auto const &data { Shape.data() };
     shape_blocks::ShapeRecord record;
@@ -2130,12 +2130,12 @@ add_whole_shape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks
 
 // the block which holds the shapes of the section whole, in the order the section makes their geometry (ShapesInOrder())
 shape_blocks::SectionBlock
-whole_shape_block( basic_section &Section, MaterialNames &Names, stored_counts &Counts ) {
+wholeShapeBlock( basic_section &Section, MaterialNames &Names, StoredCounts &Counts ) {
 
     shape_blocks::SectionBlock block;
     for( auto &shape : Section.m_shapes ) {
         shape.radius(); // the radius is worked out when it's first asked for
-        add_whole_shape( shape, shape_blocks::ShapeNode::sectionLevel, block, Names, Counts );
+        addWholeShape( shape, shape_blocks::ShapeNode::sectionLevel, block, Names, Counts );
     }
     for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
         auto &cell { Section.m_cells[ index ] };
@@ -2144,7 +2144,7 @@ whole_shape_block( basic_section &Section, MaterialNames &Names, stored_counts &
         for( auto *shapes : { &cell.m_shapesopaque, &cell.m_shapestranslucent } ) {
             for( auto &shape : *shapes ) {
                 shape.radius();
-                add_whole_shape( shape, static_cast<std::uint32_t>( index ), block, Names, Counts );
+                addWholeShape( shape, static_cast<std::uint32_t>( index ), block, Names, Counts );
             }
         }
     }
@@ -2158,7 +2158,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
 
     auto const start { std::chrono::steady_clock::now() };
     for( auto const &[ key, section ] : m_sections ) {
-        if( ( false == shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() ) && holds_shapes( *section ) ) {
+        if( ( false == shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() ) && holdsShapes( *section ) ) {
             // the cache can't hold it, so it holds none: the shapes stay with their sections and the next start reads the scenery again
             WriteLog( "Shape cache not written: the shapes of the scenery reach beyond the 16384 km the cache keeps, they are made from the scenery" );
             return false;
@@ -2167,11 +2167,11 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     // each block is packed as soon as it's made: the blocks of a large scenery wait for the file only packed
     std::vector<shape_blocks::PackedBlock> blocks;
     MaterialNames names;
-    stored_counts counts;
+    StoredCounts counts;
     for( auto const &[ key, section ] : m_sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
-        if( ( false == tile.has_value() ) || ( false == holds_shapes( *section ) ) ) { continue; }
-        shape_blocks::PlacedBlock placed { *tile, section->area().radius, shape_blocks::Encode( whole_shape_block( *section, names, counts ) ) };
+        if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
+        shape_blocks::PlacedBlock placed { *tile, section->area().radius, shape_blocks::Encode( wholeShapeBlock( *section, names, counts ) ) };
         if( auto const failure { shape_blocks::Pack( std::move( placed ), blocks.emplace_back() ) }; false == failure.empty() ) {
             ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, failure ) );
             return false;
@@ -2260,7 +2260,7 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
             index_section( key, target );
         }
         // a section drawn before kept its shapes (ReleaseStoredShapes()), which are its ground then, as without world.terrain
-        if( ( true == target->m_geometrycreated ) && holds_shapes( *target ) ) { continue; }
+        if( ( true == target->m_geometrycreated ) && holdsShapes( *target ) ) { continue; }
         // the ground of the logic is read of the block whatever is drawn
         target->groundBlock = basic_section::ShapeBlockSource { Reader, tile, true };
         if( true == target->m_geometrycreated ) { continue; }
@@ -2269,7 +2269,7 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         target->shapeBlock = basic_section::ShapeBlockSource { Reader, tile, true };
         ++attached;
     }
-    m_storesground = true;
+    storesGround = true;
     WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it alone (world.terrain)", Reader->FileName(), attached ) );
 }
 

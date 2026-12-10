@@ -87,6 +87,9 @@ private:
     // release() subclass details
     void
         release_() override;
+    // clear() subclass details
+    void
+        clear_() override;
     // draw_group() subclass details: the shared buffers, if the bank keeps its geometry in them
     auto
         draw_group_() const -> std::uint32_t override;

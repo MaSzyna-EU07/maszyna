@@ -159,7 +159,7 @@ struct PlacedBlock {
 // a section's block packed for the file of blocks which hold the shapes of their sections whole (Pack()), with the radius of its area:
 // what the writer keeps of each section until the file is written
 struct PackedBlock {
-    world_cache::packed_tile tile;
+    world_cache::PackedTile tile;
     float radius { 0.f };
 };
 

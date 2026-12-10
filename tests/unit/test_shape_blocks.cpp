@@ -422,7 +422,7 @@ TEST_CASE("shape blocks: the setting of the switch trackbeds decides the blocks 
 	std::vector<std::string> const files{"l107.scn"};
 	world_logic_cache::load_settings settings;
 	auto trackbeds{settings};
-	trackbeds.switch_trackbeds = true;
+	trackbeds.switchTrackbeds = true;
 	// without world.terrain the tape keeps the shapes of the trackbeds whole and the setting reads them anew: every cache stays current
 	CHECK(world_logic_cache::source_hash(files, trackbeds) == world_logic_cache::source_hash(files, settings));
 	settings.terrain = true;
@@ -440,8 +440,8 @@ TEST_CASE("shape blocks: world.terrain.heights goes into the source hash only wi
 	heights.terrain = true;
 	// turned on, the tape is recorded anew, and the height layer made with it
 	CHECK(world_logic_cache::source_hash(files, heights) != world_logic_cache::source_hash(files, settings));
-	settings.switch_trackbeds = true;
-	heights.switch_trackbeds = true;
+	settings.switchTrackbeds = true;
+	heights.switchTrackbeds = true;
 	CHECK(world_logic_cache::source_hash(files, heights) != world_logic_cache::source_hash(files, settings));
 }
 

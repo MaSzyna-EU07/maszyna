@@ -140,9 +140,9 @@ private:
 	TAnimModel * deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// the 3d terrain model of the node: imported as shapes of the region, or passed over where its shapes come from elsewhere (the binary
 	// terrain, the cache of the shapes). returns: false when the model couldn't be loaded
-	bool read_terrain_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	bool readTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// imports the 3d terrain model of the node as shapes of the region. returns: false when the model couldn't be loaded
-	bool import_terrain_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	bool importTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
 	// makes model instance defined by a scenery file a part of the simulation

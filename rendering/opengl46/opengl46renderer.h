@@ -109,6 +109,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     // adds supplied vertex data at the end of specified chunk
 	bool Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) override;
 	void Erase( gfx::geometry_handle const &Geometry ) override;
+	void ClearBank( gfx::geometrybank_handle const &Bank ) override;
     // provides direct access to index data of specfied chunk
     gfx::index_array const &
         Indices( gfx::geometry_handle const &Geometry ) const override;
@@ -256,7 +257,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the gpu culling of the instances, models and sleepers, the depth pass of the whole scene
 	void walk_region_begin() override;
 	void walk_editor_cursor() override;
-	bool walk_main_view() const override
+	bool walkMainView() const override
 	{
 		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main;
 	}

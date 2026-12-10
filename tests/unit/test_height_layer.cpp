@@ -437,4 +437,48 @@ TEST_CASE("the paint of a tile: the entries of the most nodes first, those that 
 	CHECK(PaintOf(tile, 128, {false, false, false}, 8).entries.empty());
 }
 
+TEST_CASE("the far terrain leaves out only the sections marked, not the whole square the walk goes through")
+{
+	using scene::height_layer::DrawnSections;
+	// a square of 3 x 3 sections of 1000 m from (-1500, -1500): the middle row drawn, and the corner of the lowest x and z
+	DrawnSections sections{{-1500.0, -1500.0}, 3, 1000.0};
+	CHECK(sections.Low() == glm::dvec2{-1500.0, -1500.0});
+	CHECK(sections.High() == glm::dvec2{1500.0, 1500.0});
+	for (double const x : {-1000.0, 0.0, 1000.0})
+		sections.Mark({x, 0.0});
+	sections.Mark({-1000.0, -1000.0});
+	SUBCASE("a piece in one section: left out where that section is marked")
+	{
+		CHECK(sections.Covers({-500.0, -500.0}, {500.0, 500.0}));
+		CHECK(sections.Covers({-1500.0, -1500.0}, {-500.0, -500.0}));
+		// a corner the walk didn't draw, as one past the far plane
+		CHECK_FALSE(sections.Covers({500.0, 500.0}, {1500.0, 1500.0}));
+		CHECK_FALSE(sections.Covers({500.0, -1500.0}, {1500.0, -500.0}));
+	}
+	SUBCASE("a rectangle over several sections: left out when all of them are")
+	{
+		CHECK(sections.Covers({-1500.0, -500.0}, {1500.0, 500.0}));
+		CHECK_FALSE(sections.Covers({-1500.0, -1500.0}, {1500.0, 500.0}));
+		// ending on the edge of a section, it doesn't reach the next one
+		CHECK(sections.Covers({-1500.0, -1500.0}, {-500.0, 500.0}));
+	}
+	SUBCASE("reaching out of the square: drawn")
+	{
+		CHECK_FALSE(sections.Covers({-1500.0, -500.0}, {2500.0, 500.0}));
+		CHECK_FALSE(sections.Covers({-3000.0, -500.0}, {-2000.0, 500.0}));
+	}
+	SUBCASE("points out of the square mark nothing")
+	{
+		sections.Mark({2000.0, 2000.0});
+		sections.Mark({-2000.0, 0.0});
+		CHECK_FALSE(sections.Covers({500.0, 500.0}, {1500.0, 1500.0}));
+	}
+	SUBCASE("nothing marked: nothing left out")
+	{
+		DrawnSections const none{{-1500.0, -1500.0}, 3, 1000.0};
+		CHECK_FALSE(none.Covers({-500.0, -500.0}, {500.0, 500.0}));
+		CHECK_FALSE(DrawnSections{}.Covers({0.0, 0.0}, {1.0, 1.0}));
+	}
+}
+
 } // TEST_SUITE

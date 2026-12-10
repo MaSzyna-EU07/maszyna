@@ -85,7 +85,7 @@ void add_triangle( glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C
 // the zero of the scenery on a curved body; the geometry is taken into it
 void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
     if( Shape.Restored() ) {
-        // made of the cache of the shapes, whose ground of the logic stands for it (add_ground())
+        // made of the cache of the shapes, whose ground of the logic stands for it (addGround())
         return;
     }
     auto const &data { Shape.data() };
@@ -122,7 +122,7 @@ void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec
 
 // the same of a shape of the ground of the logic of a section (world.terrain): the triangles in the numbers of an uploaded shape, its
 // origin and the floats of the offsets, whatever was drawn. the translucent ones, of water, aren't ground to the vehicles
-void add_ground( scene::shape_blocks::GroundShape const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
+void addGround( scene::shape_blocks::GroundShape const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
     auto const centre { Shape.origin + glm::dvec3 { 0.5f * ( Shape.lowest + Shape.highest ) } };
     if( Shape.translucent || outside( world_geometry::plan_point( centre ), 0.5 * glm::length( glm::dvec3 { Shape.highest - Shape.lowest } ) + 1.0, Min, Max ) ) {
         return;
@@ -149,7 +149,7 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
         section->load_region_blocks();
         if( auto const *ground { section->StoredGround() }; ground != nullptr ) {
             for( auto const &shape : *ground ) {
-                add_ground( shape, Min, Max, triangles );
+                addGround( shape, Min, Max, triangles );
             }
         }
         for( auto const &shape : section->m_shapes ) {
@@ -167,7 +167,7 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
     if( EditorTerrain.active() ) {
         if( simulation::Region->StoresGround() ) {
             // world.terrain: the chunks there, whatever the camera loaded
-            EditorTerrain.load_plan_chunks( Min, Max );
+            EditorTerrain.LoadPlanChunks( Min, Max );
         }
         EditorTerrain.gather_plan_triangles( Min, Max, triangles );
     }

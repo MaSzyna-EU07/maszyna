@@ -565,7 +565,7 @@ shape_node::Restore( std::string Name, shapenode_data Data ) {
 
     m_name = std::move( Name );
     m_data = std::move( Data );
-    m_restored = true;
+    restored = true;
     return *this;
 }
 

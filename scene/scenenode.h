@@ -202,7 +202,7 @@ public:
     // whether the shape was made by Restore(): its ground is the section's ground of the logic then (basic_section::StoredGround())
     bool
         Restored() const {
-            return m_restored; }
+            return restored; }
     std::string const &
         Name() const {
             return m_name; }
@@ -217,7 +217,7 @@ private:
 // members
     std::string m_name;
     shapenode_data m_data;
-    bool m_restored { false }; // see Restored()
+    bool restored { false }; // see Restored()
 };
 
 // set visibility

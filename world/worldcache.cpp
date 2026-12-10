@@ -219,7 +219,7 @@ std::uint32_t crc32(std::span<std::byte const> const Data) {
 	return crc ^ 0xFFFF'FFFFu;
 }
 
-std::string pack_tile(tile_block const &Tile, std::uint8_t const LodCount, packed_tile &Packed) {
+std::string PackTile(tile_block const &Tile, std::uint8_t const LodCount, PackedTile &Packed) {
 	if (!Tile.tile.valid())
 		return "a tile of the cache isn't a valid tile";
 	if (Tile.lod >= LodCount)
@@ -247,18 +247,18 @@ std::string pack_tile(tile_block const &Tile, std::uint8_t const LodCount, packe
 }
 
 std::string write(std::ostream &Output, file_contents const &Contents) {
-	std::vector<packed_tile> blocks;
+	std::vector<PackedTile> blocks;
 	blocks.reserve(Contents.tiles.size());
 	for (auto const &tile : Contents.tiles) {
-		if (auto const error{pack_tile(tile, Contents.header.lod_count, blocks.emplace_back())}; !error.empty())
+		if (auto const error{PackTile(tile, Contents.header.lod_count, blocks.emplace_back())}; !error.empty())
 			return error;
 	}
 	return write(Output, Contents, std::move(blocks));
 }
 
-std::string write(std::ostream &Output, file_contents const &Contents, std::vector<packed_tile> Tiles) {
+std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles) {
 	auto &blocks{Tiles};
-	auto const key{[](packed_tile const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
+	auto const key{[](PackedTile const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
 	std::ranges::sort(blocks, {}, key);
 	if (std::ranges::adjacent_find(blocks, {}, key) != blocks.end())
 		return "a tile repeated in the same level of detail";

@@ -97,8 +97,8 @@ struct scratch_data {
         bool terrain_default{ false }; // the scenario has usable binary terrain file of its own
         // world.terrain: the shapes go to the cache of the shapes as they're read while the tape is recorded, and come from it while
         // the tape is replayed; never from binary terrain
-        bool terrain_blocks{ false };
-        // world.terrain.heights: with terrain_blocks, the height layer is made of the terrain while the tape is recorded
+        bool terrainBlocks{ false };
+        // world.terrain.heights: with terrainBlocks, the height layer is made of the terrain while the tape is recorded
         bool terrain_heights{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
@@ -615,7 +615,7 @@ public:
     gfx::geometrybank_handle m_geometrybank;
     gfx::geometrybank_handle shapeBank; // see ShapeBank()
     bool m_geometrycreated { false };
-    std::optional<std::vector<shape_blocks::GroundShape>> m_storedground; // see StoredGround()
+    std::optional<std::vector<shape_blocks::GroundShape>> storedGround; // see StoredGround()
 
     gfx::geometrybank_handle m_map_geometryhandle;
 };
@@ -771,7 +771,7 @@ public:
     // is read whatever was drawn
     bool
         StoresGround() const {
-            return m_storesground; }
+            return storesGround; }
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
         defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );
@@ -830,7 +830,7 @@ public:
     std::unordered_map<std::uint64_t, std::vector<std::pair<section_key, basic_section *>>> m_tilecubes;
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
-    bool m_storesground { false }; // see StoresGround()
+    bool storesGround { false }; // see StoresGround()
 
 };
 

@@ -473,7 +473,7 @@ std::string Pack( PlacedBlock Block, PackedBlock &Packed ) {
     tile.tile = Block.tile;
     tile.chunks = std::move( Block.chunks );
     Packed.radius = Block.radius;
-    return world_cache::pack_tile( tile, world_cache::file_header {}.lod_count, Packed.tile );
+    return world_cache::PackTile( tile, world_cache::file_header {}.lod_count, Packed.tile );
 }
 
 std::string Write( std::ostream &Output, std::vector<PackedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source ) {
@@ -486,7 +486,7 @@ std::string Write( std::ostream &Output, std::vector<PackedBlock> Blocks, std::v
     contents.header.source_hash = Source;
     contents.names = Names;
     world_cache::package_block sections { sectionsTag, {} };
-    std::vector<world_cache::packed_tile> tiles;
+    std::vector<world_cache::PackedTile> tiles;
     tiles.reserve( Blocks.size() );
     for( auto &block : Blocks ) {
         appendValue( sections.data, block.tile.entry.tile.raw() );

@@ -30,7 +30,7 @@ http://mozilla.org/MPL/2.0/.
 
 namespace scene {
 
-class far_terrain {
+class FarTerrainTiles {
 public:
     // opens the height layer made for the sources and this layout. returns: true when it can be drawn
     bool Open( std::string const &Path, std::uint64_t Engine, std::uint64_t Source );
@@ -41,9 +41,9 @@ public:
     // reads and makes the tiles the walks asked for, the nearest first, within a few milliseconds; lets go of those they stopped asking
     // for a while ago
     void Update();
-    // the shapes of the pieces to draw seen from Camera, the sections drawn over the rectangle Low..High (x, z): those made; the tiles
-    // still to come are asked for. Visible: whether a sphere (its centre in the scenery, its radius) can be seen
-    void Collect( glm::dvec3 const &Camera, glm::dvec2 const &Low, glm::dvec2 const &High, std::function<bool( glm::dvec3 const &, double )> const &Visible,
+    // the shapes of the pieces to draw seen from Camera, outside the Sections left out: those made; the tiles still to come are asked
+    // for. Visible: whether a sphere (its centre in the scenery, its radius) can be seen
+    void Collect( glm::dvec3 const &Camera, height_layer::DrawnSections const &Sections, std::function<bool( glm::dvec3 const &, double )> const &Visible,
         std::vector<shape_node const *> &Out );
 
 private:
@@ -73,17 +73,22 @@ private:
     // what a walk goes through
     struct Walk {
         glm::dvec3 camera { 0.0 };
-        glm::dvec2 low { 0.0 };
-        glm::dvec2 high { 0.0 };
+        height_layer::DrawnSections const &sections;
         std::function<bool( glm::dvec3 const &, double )> const &visible;
         std::vector<shape_node const *> &out;
         std::vector<Request> requests;
     };
 
     void visit( world_geometry::tile_id Tile, std::uint8_t Lod, Walk &Walk ) const;
+    // the made tile drawn in place of its children, which are asked for
+    void standIn( DrawnTile const &Made, world_geometry::tile_id Tile, std::uint8_t Lod, double Side, Walk &Walk ) const;
     void draw( DrawnTile const &Tile, Walk const &Walk ) const;
-    // whether the tile is made, or needs nothing made: wholly within the sections drawn
+    // the tile, when it's made; none otherwise
+    DrawnTile const *madeTile( world_geometry::tile_id Tile ) const;
+    // whether the tile is made, or needs nothing made: wholly within the sections left out
     bool ready( world_geometry::tile_id Tile, Walk const &Walk ) const;
+    // whether every child of the tile there is is ready()
+    bool childrenReady( world_geometry::tile_id Tile, std::uint8_t Lod, Walk const &Walk ) const;
     // the tile read and made with the stride of its distance; false when it can't be read
     bool make( Request const &Request, DrawnTile &Drawn );
     void release( DrawnTile &Drawn );
@@ -94,7 +99,7 @@ private:
     world_cache::reader reader;
     std::vector<world_geometry::tile_id> roots; // the tiles of the coarsest level
     std::map<std::uint32_t, material_handle> materials; // of the names of the file
-    // the banks of the tiles let go of, emptied, for the tiles made next; kept from a scenery to the next, as the renderer keeps them
+    // the banks of the tiles let go of, with no chunks, for the tiles made next; kept from a scenery to the next, as the renderer keeps them
     std::vector<gfx::geometrybank_handle> banks;
     std::map<world_geometry::tile_id, DrawnTile> tiles;
     // shared with the walks of the scene
@@ -103,6 +108,6 @@ private:
     std::uint64_t frames { 0 }; // made by Update()
 };
 
-extern far_terrain FarTerrain;
+extern FarTerrainTiles FarTerrain;
 
 } // namespace scene

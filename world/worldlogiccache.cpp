@@ -352,7 +352,7 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	// mixed in only when on, so that the caches made without it stay current
 	if (Settings.terrain)
 		hash = mix(hash, 1);
-	if (Settings.terrain && Settings.switch_trackbeds)
+	if (Settings.terrain && Settings.switchTrackbeds)
 		hash = mix(hash, 2);
 	if (Settings.terrain && Settings.terrain_heights)
 		hash = mix(hash, 3);

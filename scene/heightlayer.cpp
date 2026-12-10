@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <ostream>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 
@@ -53,7 +54,7 @@ glm::dvec2 corner( world_geometry::tile_id const Tile ) {
 }
 
 // the finest tile of an index along x and z, i and j of the plane
-using finest_key = std::pair<int, int>;
+using FinestKey = std::pair<int, int>;
 
 // the finest tiles a span of x reaches, the edges included
 std::pair<int, int> finestSpan( double const Low, double const High ) {
@@ -232,7 +233,7 @@ public:
     }
 
 private:
-    static world_geometry::tile_id finestTile( finest_key const &Key ) {
+    static world_geometry::tile_id finestTile( FinestKey const &Key ) {
         return world_geometry::tile_id::from_face_ij( world_geometry::plane_face, finestLevel, static_cast<std::uint32_t>( Key.first ), static_cast<std::uint32_t>( Key.second ) );
     }
 
@@ -250,7 +251,7 @@ private:
     static void forFinest( std::pair<int, int> const Columns, std::pair<int, int> const Rows, Visit_ const &Visit ) {
         for( auto j = std::max( 0, Rows.first ); j <= std::min( finestCount - 1, Rows.second ); ++j ) {
             for( auto i = std::max( 0, Columns.first ); i <= std::min( finestCount - 1, Columns.second ); ++i ) {
-                Visit( finest_key { i, j } );
+                Visit( FinestKey { i, j } );
             }
         }
     }
@@ -265,7 +266,7 @@ private:
                 forFinest(
                     finestSpan( std::min( { a.x, b.x, c.x } ), std::max( { a.x, b.x, c.x } ) ),
                     finestSpan( std::min( { a.z, b.z, c.z } ), std::max( { a.z, b.z, c.z } ) ),
-                    [ this, surface, first ]( finest_key const &Key ) { m_triangles[ Key ].push_back( { surface, first } ); } );
+                    [ this, surface, first ]( FinestKey const &Key ) { m_triangles[ Key ].push_back( { surface, first } ); } );
             }
         }
     }
@@ -276,7 +277,7 @@ private:
             forFinest(
                 finestSpan( low.x, low.x + heightmap::chunk_size ),
                 finestSpan( low.y, low.y + heightmap::chunk_size ),
-                [ this, &key ]( finest_key const &Key ) { m_chunks[ Key ].push_back( key ); } );
+                [ this, &key ]( FinestKey const &Key ) { m_chunks[ Key ].push_back( key ); } );
         }
     }
 
@@ -302,7 +303,7 @@ private:
     // a finest tile, of the heightmap where it reaches the tile and of the triangles elsewhere
     std::optional<height_layer::Tile> sample( world_geometry::tile_id const Tile ) {
         auto const place { Tile.to_face_ij() };
-        finest_key const key { static_cast<int>( place.i ), static_cast<int>( place.j ) };
+        FinestKey const key { static_cast<int>( place.i ), static_cast<int>( place.j ) };
         auto const chunks { m_chunks.find( key ) };
         auto const triangles { m_triangles.find( key ) };
         if( ( chunks == m_chunks.end() ) && ( triangles == m_triangles.end() ) ) { return std::nullopt; }
@@ -409,8 +410,8 @@ private:
     double m_trianglespacing;
     std::function<void( height_layer::Tile && )> const &m_emit;
     std::vector<std::uint32_t> m_layers; // the names of the materials of the layers of the heightmap
-    std::map<finest_key, std::vector<TriangleRef>> m_triangles;
-    std::map<finest_key, std::vector<heightmap::chunk_key>> m_chunks;
+    std::map<FinestKey, std::vector<TriangleRef>> m_triangles;
+    std::map<FinestKey, std::vector<heightmap::chunk_key>> m_chunks;
 };
 
 template <typename Value_>
@@ -596,7 +597,7 @@ std::string Write( std::ostream &Output, std::vector<Surface> const &Surfaces, H
     contents.header.source_hash = Source;
     Summary = {};
     Summary.tiles.assign( contents.header.lod_count, 0 );
-    std::vector<world_cache::packed_tile> packed;
+    std::vector<world_cache::PackedTile> packed;
     std::string failure;
     Build( Surfaces, Terrain, triangleSpacing, Names, [ &contents, &packed, &failure, &Summary ]( Tile &&Tile ) {
         if( false == failure.empty() ) { return; }
@@ -606,7 +607,7 @@ std::string Write( std::ostream &Output, std::vector<Surface> const &Surfaces, H
         block.y_min = Tile.yMin;
         block.y_max = Tile.yMax;
         block.chunks.push_back( Encode( Tile ) );
-        failure = world_cache::pack_tile( block, contents.header.lod_count, packed.emplace_back() );
+        failure = world_cache::PackTile( block, contents.header.lod_count, packed.emplace_back() );
         ++Summary.tiles[ block.lod ];
         Summary.bytes += packed.back().bytes.size();
         if( block.lod == 0 ) {
@@ -900,6 +901,31 @@ Paint PaintOf( Tile const &Tile, int const Stride, std::vector<bool> const &Usab
         }
     }
     return paint;
+}
+
+DrawnSections::DrawnSections( glm::dvec2 const &Low, int const Side, double const Size ) :
+    low { Low }, side { std::max( Side, 0 ) }, size { Size }, marked( static_cast<std::size_t>( side ) * static_cast<std::size_t>( side ), false ) {}
+
+void DrawnSections::Mark( glm::dvec2 const &Point ) {
+
+    auto const column { static_cast<int>( std::floor( ( Point.x - low.x ) / size ) ) };
+    auto const row { static_cast<int>( std::floor( ( Point.y - low.y ) / size ) ) };
+    if( ( column < 0 ) || ( column >= side ) || ( row < 0 ) || ( row >= side ) ) { return; }
+    marked[ static_cast<std::size_t>( row ) * static_cast<std::size_t>( side ) + static_cast<std::size_t>( column ) ] = true;
+}
+
+bool DrawnSections::Covers( glm::dvec2 const &Low, glm::dvec2 const &High ) const {
+
+    // a rectangle ending on the edge of a section doesn't reach the next one
+    constexpr double edge { 1e-6 };
+    auto const first { glm::ivec2 { glm::floor( ( Low - low ) / size + edge ) } };
+    auto const last { glm::ivec2 { glm::ceil( ( High - low ) / size - edge ) } - 1 };
+    if( ( first.x < 0 ) || ( first.y < 0 ) || ( last.x >= side ) || ( last.y >= side ) || ( last.x < first.x ) || ( last.y < first.y ) ) { return false; }
+    for( auto row { first.y }; row <= last.y; ++row ) {
+        auto const begin { marked.begin() + static_cast<std::ptrdiff_t>( row ) * side };
+        if( false == std::ranges::all_of( std::ranges::subrange( begin + first.x, begin + last.x + 1 ), []( bool const Marked ) { return Marked; } ) ) { return false; }
+    }
+    return true;
 }
 
 } // namespace scene::height_layer

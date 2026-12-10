@@ -137,6 +137,37 @@ void queue_tile_sections(scene::basic_region const &Region, opengl_camera const 
 	}
 }
 
+// the sections of the square around the camera's section Centre (column, row of the scenery) that the far terrain leaves out: those
+// queued to be drawn, and those the side planes of the view leave out (Visible), whose ground isn't seen anyway. it draws in the rest
+template <typename Visible_>
+scene::height_layer::DrawnSections leftOutSections(scene::basic_region const &Region, std::vector<scene::basic_section *> const &Queue, glm::ivec2 const Centre, int const Reach,
+                                                   Visible_ const &Visible)
+{
+	scene::height_layer::DrawnSections sections{glm::dvec2{Centre - Reach} * static_cast<double>(scene::EU07_SECTIONSIZE), 2 * Reach + 1, static_cast<double>(scene::EU07_SECTIONSIZE)};
+	for (auto const *section : Queue)
+	{
+		sections.Mark({section->area().center.x, section->area().center.z});
+	}
+	for (int row = Centre.y - Reach; row <= Centre.y + Reach; ++row)
+	{
+		for (int column = Centre.x - Reach; column <= Centre.x + Reach; ++column)
+		{
+			auto const regionrow{row + scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+			auto const regioncolumn{column + scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+			if (false == scene::section_in_region(regionrow, regioncolumn))
+			{
+				continue;
+			}
+			auto const *section{Region.find_section(regionrow, regioncolumn)};
+			if ((section != nullptr) && (false == Visible(section->area().center, section->area().radius)))
+			{
+				sections.Mark({section->area().center.x, section->area().center.z});
+			}
+		}
+	}
+	return sections;
+}
+
 } // namespace
 
 bool scene_walk::drawn_in_phase(TSubModel const *Submodel, int const Mask)
@@ -403,9 +434,9 @@ void scene_walk::Render(scene::basic_region *Region)
 		std::sort( std::begin( m_cellqueue ), std::end( m_cellqueue ),
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
-		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walk_main_view())
+		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkMainView())
 		{
-			Render_Far_Terrain(section_range);
+			renderFarTerrain(*Region, section_range);
 		}
 		break;
 	}
@@ -914,16 +945,14 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 	++m_renderpass.draw_stats.drawcalls;
 }
 
-void scene_walk::Render_Far_Terrain(float const Range)
+void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const Range)
 {
-	// the rectangle of the sections queue_grid_sections() goes through, worked out as it does: the far terrain leaves out its pieces there
+	// the square of the sections queue_grid_sections() goes through, worked out as it does
 	glm::dvec3 const camera{m_renderpass.pass_camera.position()};
 	glm::vec3 const position{camera};
 	auto const reach{static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE))};
 	auto const column{static_cast<int>(std::floor(position.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
 	auto const row{static_cast<int>(std::floor(position.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
-	glm::dvec2 const low{static_cast<double>(column - reach) * scene::EU07_SECTIONSIZE, static_cast<double>(row - reach) * scene::EU07_SECTIONSIZE};
-	glm::dvec2 const high{static_cast<double>(column + reach + 1) * scene::EU07_SECTIONSIZE, static_cast<double>(row + reach + 1) * scene::EU07_SECTIONSIZE};
 	// the side planes alone: the far plane of the view ends with the sections
 	auto const &planes{m_renderpass.pass_camera.frustum().planes()};
 	auto const visible = [&planes](glm::dvec3 const &Centre, double const Radius) {
@@ -932,9 +961,9 @@ void scene_walk::Render_Far_Terrain(float const Range)
 			return plane[0] * Centre.x + plane[1] * Centre.y + plane[2] * Centre.z + plane[3] > -Radius;
 		});
 	};
-	m_farterrain.clear();
-	scene::FarTerrain.Collect(camera, low, high, visible, m_farterrain);
-	for (auto const *shape : m_farterrain)
+	farTerrain.clear();
+	scene::FarTerrain.Collect(camera, leftOutSections(Region, m_sectionqueue, {column, row}, reach, visible), visible, farTerrain);
+	for (auto const *shape : farTerrain)
 	{
 		::glPushMatrix();
 		auto const originoffset{shape->data().origin - camera};

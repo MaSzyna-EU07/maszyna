@@ -160,4 +160,27 @@ struct Paint {
 // holes, take the first one. no entries when none is usable
 Paint PaintOf( Tile const &Tile, int Stride, std::vector<bool> const &Usable, std::size_t Limit );
 
+// the sections of the square the walk of the scene goes through which the far terrain leaves out: those drawn, and those the view can't
+// see anyway. it draws in the others: past the far plane of the view in the corners of the square, or with no section at all
+class DrawnSections {
+public:
+    DrawnSections() = default;
+    // the square from its corner Low (x, z), Side sections of Size metres along a side
+    DrawnSections( glm::dvec2 const &Low, int Side, double Size );
+    glm::dvec2 Low() const {
+        return low; }
+    glm::dvec2 High() const {
+        return low + static_cast<double>( side ) * size; }
+    // the section of the square with the point (x, z) in it left out
+    void Mark( glm::dvec2 const &Point );
+    // whether every section of the square the rectangle (x, z) reaches is left out; false when it reaches out of the square
+    bool Covers( glm::dvec2 const &Low, glm::dvec2 const &High ) const;
+
+private:
+    glm::dvec2 low { 0.0 };
+    int side { 0 };
+    double size { 1.0 };
+    std::vector<bool> marked; // of each section, by rows (z), then columns (x)
+};
+
 } // namespace scene::height_layer
