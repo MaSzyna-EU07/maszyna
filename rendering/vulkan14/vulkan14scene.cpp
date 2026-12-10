@@ -2245,11 +2245,13 @@ std::uint32_t vulkan14_renderer::walk_instances(glm::mat4 const *Modelviews, std
 		// noted for the ray tracing: the base is the index of the first of them among those noted
 		auto const base{static_cast<std::uint32_t>(m_rtinstances.size())};
 		m_rtinstances.insert(m_rtinstances.end(), Modelviews, Modelviews + Count);
-		// the light state an instance of a model with lights carries in the element [0][3] (gfx.instancedlights) isn't a part of
-		// its transform
+		// the light state an instance of a model with lights carries in the element [0][3] (gfx.instancedlights) and the rails of
+		// the dust in [1][3] and [2][3] aren't a part of its transform
 		for (auto idx = m_rtinstances.size() - Count; idx < m_rtinstances.size(); ++idx)
 		{
 			m_rtinstances[idx][0][3] = 0.f;
+			m_rtinstances[idx][1][3] = 0.f;
+			m_rtinstances[idx][2][3] = 0.f;
 		}
 		return base;
 	}

@@ -1,11 +1,11 @@
 #include "world/catenary_cantilever.h"
+#include <format>
+#include <numbers>
+#include <unordered_map>
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cmath>
-#include <numbers>
-#include <format>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
@@ -17,9 +17,23 @@
 
 namespace catenary {
 
+double cantilever_rules::pulloff_drop_at( double const A ) const {
+    if( pulloff_drop.empty() ) { return 0.17; }    // środek tablicy Głowackiego, gdy danych brak
+    if( A <= pulloff_drop.front().first ) { return pulloff_drop.front().second; }
+    if( A >= pulloff_drop.back().first ) { return pulloff_drop.back().second; }
+    for( std::size_t k = 1; k < pulloff_drop.size(); ++k ) {
+        auto const &low { pulloff_drop[ k - 1 ] }, &high { pulloff_drop[ k ] };
+        if( A <= high.first ) { return low.second + ( high.second - low.second ) * ( A - low.first ) / std::max( high.first - low.first, 1e-9 ); }
+    }
+    return pulloff_drop.back().second;
+}
+
+
 namespace {
 
 bool to_number( std::string const &Text, double &Value ) {
+    // nazwa (litera albo _ na początku) to nie liczba - strumień i tak by jej nie wczytał, a jego założenie kosztuje (Jan 2026-12-05)
+    if( false == Text.empty() && ( std::isalpha( static_cast<unsigned char>( Text[ 0 ] ) ) || Text[ 0 ] == '_' ) ) { return false; }
     std::istringstream stream { Text };
     stream.imbue( std::locale::classic() );
     stream >> Value;
@@ -90,492 +104,731 @@ void roll_quarter( cantilever_placement &Placement ) {
     std::ranges::copy( rolled, std::begin( Placement.rotation ) );
 }
 
-std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly" };
-std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly" };
+std::set<std::string> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit" };
+std::set<std::string> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly" };
 
 // opis argumentów klocka sposobu składania; nullptr dla nieznanego
 std::string const *step_signature( std::string const &Op );
 // sprawdzenie zapisu argumentów klocka
 bool valid_step( std::string const &Op, std::vector<std::string> const &Words, std::string &Reason );
 
-// ---- rozbiór pliku danych
-
-// stan rozbioru pliku: słowa pliku, bieżące położenie i lista błędów
-struct TokenReader {
-    std::vector<std::string> const &tokens;
-    std::string const &source;
-    std::vector<std::string> &errors;
-    std::size_t index { 0 };
-
-    bool more() const { return index < tokens.size(); }
-    // kolejne słowo pliku; tylko gdy more()
-    std::string const &next() { return tokens[ index++ ]; }
-    void report( std::string const &entry, std::string const &reason ) const {
-        errors.push_back( "Bad cantilever file \"" + source + "\"" + ( entry.empty() ? "" : ", " + entry ) + ": " + reason );
-    }
-    // kolejna liczba wpisu; brak albo zły zapis psują wpis
-    void number( double &value, bool &good ) {
-        if( index >= tokens.size() || false == to_number( tokens[ index ], value ) ) { good = false; return; }
-        ++index;
-    }
-    // kolejne słowo wpisu; brak psuje wpis
-    void text( std::string &value, bool &good ) {
-        if( index < tokens.size() ) { value = tokens[ index++ ]; } else { good = false; }
-    }
-    // ścieżka modelu: kolejne słowo wpisu, z ukośnikami w jedną stronę
-    void path( std::string &value, bool &good ) {
-        text( value, good );
-        std::ranges::replace( value, '\\', '/' );
-    }
-    // kolejne liczby wpisu, do słowa, które liczbą nie jest; lista bez żadnej liczby psuje wpis
-    void numberList( std::vector<double> &values, bool &good ) {
-        double value { 0.0 };
-        while( index < tokens.size() && to_number( tokens[ index ], value ) ) { values.push_back( value ); ++index; }
-        if( values.empty() ) { good = false; }
-    }
-    // pominięcie reszty zepsutego wpisu
-    void skip() {
-        while( index < tokens.size() && !block_ends.contains( tokens[ index ] ) && !block_starts.contains( tokens[ index ] ) ) { ++index; }
-        if( index < tokens.size() && block_ends.contains( tokens[ index ] ) ) { ++index; }
-    }
-};
-
-// jak skończył się rozbiór treści wpisu
-struct BlockState {
-    bool good { true };     // żadnej wartości nie zabrakło i żadna nie była zła
-    bool closed { false };  // wpis doszedł do swojego słowa końcowego
-};
-
-// treść wpisu słowo po słowie, do słowa końcowego. parseKey rozbiera jedno słowo kluczowe z jego wartościami i zwraca
-// false, gdy go nie zna
-template <typename KeyParser>
-BlockState readBlock( TokenReader &reader, std::string const &entry, std::string_view ending, KeyParser const &parseKey, bool const good = true ) {
-    BlockState state { good, false };
-    while( reader.more() && state.good && false == state.closed ) {
-        auto const &key { reader.next() };
-        if( key == ending ) { state.closed = true; }
-        else if( false == parseKey( key, state.good ) ) { reader.report( entry, "unknown keyword \"" + key + "\"" ); state.good = false; --reader.index; }
-    }
-    return state;
-}
-
-// zgłoszenie wpisu zepsutego albo niezamkniętego i pominięcie jego reszty; zła wartość nie jest zgłaszana, gdy ostatni
-// błąd na liście dotyczy tego samego wpisu
-void rejectBlock( TokenReader &reader, BlockState const &state, std::string const &entry, std::string const &ending ) {
-    if( state.good ) { reader.report( entry, "missing \"" + ending + "\"" ); } else if( reader.errors.empty() || reader.errors.back().find( entry ) == std::string::npos ) { reader.report( entry, "bad or missing value" ); }
-    reader.skip();
-}
-
-// to samo dla wpisów bramek, w których zła wartość jest zgłaszana zawsze
-void rejectGantryBlock( TokenReader &reader, BlockState const &state, std::string const &entry, std::string const &ending ) {
-    if( state.good ) { reader.report( entry, "missing \"" + ending + "\"" ); } else { reader.report( entry, "bad or missing value" ); }
-    reader.skip();
-}
-
-void partPoint( TokenReader &reader, cantilever_part &part, bool &good ) {
-    if( false == reader.more() ) { good = false; return; }
-    auto const &name { reader.next() };
-    double y { 0.0 };
-    double z { 0.0 };
-    reader.number( y, good ); reader.number( z, good );
-    part.points[ name ] = { y, z };
-}
-
-// składowa X punktu (wzdłuż toru): pointx <nazwa> <x>
-void partPointX( TokenReader &reader, cantilever_part &part, bool &good ) {
-    if( false == reader.more() ) { good = false; return; }
-    auto const &name { reader.next() };
-    double x { 0.0 };
-    reader.number( x, good );
-    part.points_x[ name ] = x;
-}
-
-void partMember( TokenReader &reader, cantilever_part &part, bool &good ) {
-    cantilever_member member;
-    reader.text( member.part, good );
-    for( auto &value : member.position ) { reader.number( value, good ); }
-    reader.number( member.yaw, good );
-    if( good ) { part.members.push_back( member ); }
-}
-
-bool partKey( TokenReader &reader, cantilever_part &part, std::string_view key, bool &good ) {
-    if( key == "kind" ) { reader.text( part.kind, good ); }
-    else if( key == "length" ) { reader.number( part.length, good ); }
-    else if( key == "clearance" ) { reader.number( part.clearance, good ); }
-    else if( key == "pin" ) { reader.number( part.pin, good ); }
-    else if( key == "radius" ) { reader.number( part.radius, good ); }
-    else if( key == "model" ) { reader.text( part.model, good ); }
-    else if( key == "girth" ) { reader.number( part.girth, good ); }
-    else if( key == "eye" ) { reader.number( part.eye, good ); }
-    else if( key == "hook" ) { reader.number( part.hook[ 0 ], good ); reader.number( part.hook[ 1 ], good ); }
-    else if( key == "end" ) { reader.number( part.end[ 0 ], good ); reader.number( part.end[ 1 ], good ); }
-    else if( key == "point" ) { partPoint( reader, part, good ); }
-    else if( key == "pointx" ) { partPointX( reader, part, good ); }
-    else if( key == "member" ) { partMember( reader, part, good ); }
-    else if( key == "holes" ) { reader.numberList( part.holes, good ); }
-    else { return false; }
-    return true;
-}
-
-void parsePart( TokenReader &reader, std::map<std::string, cantilever_part, std::less<>> &parts ) {
-    if( false == reader.more() ) { reader.report( "", "\"part\" without a name" ); return; }
-    cantilever_part part;
-    part.name = reader.next();
-    auto const entry { "part \"" + part.name + "\"" };
-    if( auto const state { readBlock( reader, entry, "endpart", [ &reader, &part ]( std::string const &word, bool &valid ) { return partKey( reader, part, word, valid ); } ) };
-        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpart" ); return; }
-    if( parts.contains( part.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    parts.try_emplace( part.name, part );
-}
-
-void registrationItem( TokenReader &reader, cantilever_registration &registration, bool &good ) {
-    cantilever_item item;
-    reader.text( item.part, good );
-    for( auto &value : item.position ) { reader.number( value, good ); }
-    for( auto &value : item.rotation ) { reader.number( value, good ); }
-    if( good ) { registration.items.push_back( item ); }
-}
-
-bool registrationKey( TokenReader &reader, cantilever_registration &registration, std::string_view key, bool &good ) {
-    if( key == "tube" ) { reader.number( registration.tube, good ); }
-    else if( key == "clamp" ) { reader.number( registration.clamp, good ); }
-    else if( key == "item" ) { registrationItem( reader, registration, good ); }
-    else { return false; }
-    return true;
-}
-
-void parseRegistration( TokenReader &reader, std::map<std::string, cantilever_registration, std::less<>> &registrations ) {
-    if( false == reader.more() ) { reader.report( "", "\"registration\" without a name" ); return; }
-    cantilever_registration registration;
-    registration.name = reader.next();
-    auto const entry { "registration \"" + registration.name + "\"" };
-    if( auto const state { readBlock( reader, entry, "endregistration",
-        [ &reader, &registration ]( std::string const &word, bool &valid ) { return registrationKey( reader, registration, word, valid ); } ) };
-        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endregistration" ); return; }
-    if( registrations.contains( registration.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    registrations.try_emplace( registration.name, registration );
-}
-
-void schemeMount( TokenReader &reader, cantilever_scheme &scheme, std::string const &entry, bool &good ) {
-    auto const which { reader.more() ? reader.next() : std::string() };
-    if( which == "stay" ) { reader.number( scheme.mount_stay, good ); }
-    else if( which == "strut" ) { reader.number( scheme.mount_strut, good ); }
-    else if( which == "steady" ) { reader.number( scheme.mount_steady, good ); scheme.steady_mounted = true; }
-    else { reader.report( entry, "unknown mount \"" + which + "\"" ); good = false; }
-}
-
-void schemeRole( TokenReader &reader, cantilever_scheme &scheme, bool &good ) {
-    if( reader.index + 1 < reader.tokens.size() ) { scheme.roles[ reader.tokens[ reader.index ] ] = reader.tokens[ reader.index + 1 ]; reader.index += 2; } else { good = false; }
-}
-
-bool schemeKey( TokenReader &reader, cantilever_scheme &scheme, std::string const &entry, std::string_view key, bool &good ) {
-    if( key == "reach" ) { reader.number( scheme.reach_min, good ); reader.number( scheme.reach_max, good ); }
-    else if( key == "height" ) { reader.number( scheme.height, good ); }
-    else if( key == "registration" ) { reader.text( scheme.registration, good ); }
-    else if( key == "assembly" ) { reader.text( scheme.assembly, good ); }
-    else if( key == "tube_steps" ) { reader.numberList( scheme.tube_steps, good ); std::ranges::sort( scheme.tube_steps ); }
-    else if( key == "tube_prefer" ) { reader.number( scheme.tube_prefer, good ); }
-    else if( key == "mount" ) { schemeMount( reader, scheme, entry, good ); }
-    else if( key == "role" ) { schemeRole( reader, scheme, good ); }
-    else { return false; }
-    return true;
-}
-
-void parseScheme( TokenReader &reader, std::map<std::pair<int, int>, cantilever_scheme> &schemes ) {
-    cantilever_scheme scheme;
-    auto good { true };
-    double card { 0.0 };
-    double execution { 0.0 };
-    auto const &tokens { reader.tokens };
-    auto const name { ( reader.index < tokens.size() ? tokens[ reader.index ] : std::string() ) + ( reader.index + 1 < tokens.size() ? " " + tokens[ reader.index + 1 ] : std::string() ) };
-    auto const entry { "scheme \"" + name + "\"" };
-    reader.number( card, good );
-    reader.number( execution, good );
-    scheme.card = static_cast<int>( card );
-    scheme.execution = static_cast<int>( execution );
-    if( auto const state { readBlock( reader, entry, "endscheme",
-        [ &reader, &scheme, &entry ]( std::string const &word, bool &valid ) { return schemeKey( reader, scheme, entry, word, valid ); }, good ) };
-        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endscheme" ); return; }
-    auto const key { std::make_pair( scheme.card, scheme.execution ) };
-    if( schemes.contains( key ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    schemes.try_emplace( key, scheme );
-}
-
-bool poleKey( TokenReader &reader, cantilever_pole &pole, std::string_view key, bool &good ) {
-    if( key == "model" ) { reader.path( pole.model, good ); }
-    else if( key == "foundation" ) { reader.path( pole.foundation, good ); }
-    else if( key == "top" ) { reader.number( pole.top, good ); }
-    else if( key == "length" ) { reader.number( pole.length, good ); }
-    else if( key == "depth" ) { reader.number( pole.depth_top, good ); reader.number( pole.depth_base, good ); }
-    else if( key == "width" ) { reader.number( pole.width, good ); }
-    else if( key == "mount_max" ) { reader.number( pole.mount_max, good ); }
-    else if( key == "mount_min" ) { reader.number( pole.mount_min, good ); pole.has_mount_min = true; }
-    else if( key == "turn" ) { reader.number( pole.turn, good ); }
-    else if( key == "drop" ) { reader.text( pole.drop, good ); }
-    else if( key == "strut" ) { reader.text( pole.strut, good ); }
-    else if( key == "stay" ) { reader.text( pole.stay, good ); }
-    else if( key == "steady" ) { reader.text( pole.steady, good ); }
-    else if( key == "console" ) { reader.text( pole.console, good ); }
-    else if( key == "steady_console" ) { reader.text( pole.steady_console, good ); }
-    else { return false; }
-    return true;
-}
-
-void parsePole( TokenReader &reader, std::map<std::string, cantilever_pole, std::less<>> &poles ) {
-    if( false == reader.more() ) { reader.report( "", "\"pole\" without a name" ); return; }
-    cantilever_pole pole;
-    pole.name = reader.next();
-    auto const entry { "pole \"" + pole.name + "\"" };
-    if( auto const state { readBlock( reader, entry, "endpole", [ &reader, &pole ]( std::string const &word, bool &valid ) { return poleKey( reader, pole, word, valid ); } ) };
-        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endpole" ); return; }
-    if( pole.length <= 0.0 || pole.depth_top <= 0.0 || pole.depth_base <= 0.0 ) {
-        reader.report( entry, R"(needs "length" and both "depth" values above zero)" ); return;
-    }
-    if( poles.contains( pole.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    poles.try_emplace( pole.name, pole );
-}
-
-bool mountKey( TokenReader &reader, cantilever_mount &mount, std::string_view key, bool &good ) {
-    if( key == "back" ) { reader.text( mount.back, good ); }
-    else if( key == "console" ) { mount.console = true; reader.number( mount.console_x[ 0 ], good ); reader.number( mount.console_x[ 1 ], good ); reader.number( mount.console_face, good ); }
-    else if( key == "hinge" ) { reader.text( mount.hinge, good ); reader.number( mount.hinge_eye[ 0 ], good ); reader.number( mount.hinge_eye[ 1 ], good ); }
-    else if( key == "rod" ) { reader.text( mount.rod, good ); }
-    else if( key == "twin" ) { reader.text( mount.twin, good ); }
-    else if( key == "axis" || key == "eye" ) { reader.number( mount.point[ 0 ], good ); reader.number( mount.point[ 1 ], good ); }
-    else { return false; }
-    return true;
-}
-
-void parseMount( TokenReader &reader, std::map<std::string, cantilever_mount, std::less<>> &mounts ) {
-    if( false == reader.more() ) { reader.report( "", "\"mount\" without a name" ); return; }
-    cantilever_mount mount;
-    mount.name = reader.next();
-    auto const entry { "mount \"" + mount.name + "\"" };
-    if( auto const state { readBlock( reader, entry, "endmount", [ &reader, &mount ]( std::string const &word, bool &valid ) { return mountKey( reader, mount, word, valid ); } ) };
-        false == state.good || false == state.closed ) { rejectBlock( reader, state, entry, "endmount" ); return; }
-    if( mounts.contains( mount.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    mounts.try_emplace( mount.name, mount );
-}
-
-bool mastKey( TokenReader &reader, gantry_mast &mast, std::string_view key, bool &good ) {
-    if( key == "model" ) { reader.path( mast.model, good ); }
-    else if( key == "width" ) { reader.number( mast.width, good ); }
-    else if( key == "length" ) { reader.number( mast.length, good ); }
-    else if( key == "height" ) { reader.number( mast.height, good ); }
-    else if( key == "mount" ) { reader.number( mast.mount_low, good ); reader.number( mast.mount_high, good ); }
-    else if( key == "offset" ) { reader.number( mast.offset, good ); }
-    else if( key == "through" ) { mast.through = true; }
-    else if( key == "end" ) { mast.through = false; }
-    else if( key == "strut" ) { reader.text( mast.strut, good ); }
-    else if( key == "stay" ) { reader.text( mast.stay, good ); }
-    else if( key == "steady" ) { reader.text( mast.steady, good ); }
-    else if( key == "below_beam" ) { reader.number( mast.below_beam, good ); }
-    else { return false; }
-    return true;
-}
-
-// słup bramki z mocowaniami wysięgnika to też słup dla wysięgników (pod tą samą nazwą): bez modelu - stawia go
-// bramka; głębokość w stronę toru to wymiar wzdłuż dźwigara, mocowania najwyżej pod dźwigarem dolnego poziomu
-cantilever_pole gantryPole( gantry_mast const &mast ) {
-    cantilever_pole pole;
-    pole.name = mast.name;
-    pole.gantry = true;
-    pole.top = mast.height;
-    pole.length = mast.height;
-    // ściana słupa od strony toru tam, gdzie kończy się dźwigar (gantry_beam_ends: oś + offset) - zgłoszenie 2026-10-22:
-    // z length (0,60) mocowania stały ~0,18 m przed ścianą słupa
-    auto const depth { mast.offset > 0.0 ? 2.0 * mast.offset : mast.length };
-    pole.depth_top = depth;
-    pole.depth_base = depth;
-    pole.mast_low = mast.mount_low;
-    pole.mast_high = mast.mount_high > 0.0 ? mast.mount_high : mast.mount_low;
-    pole.below_beam = mast.below_beam;
-    pole.mount_max = mast.mount_low - mast.below_beam;
-    pole.strut = mast.strut;
-    pole.stay = mast.stay;
-    pole.steady = mast.steady;
-    return pole;
-}
-
-// konstrukcje bramek: mast <nazwa> model … endmast, beam <nazwa> model … endbeam
-void parseMast( TokenReader &reader, std::map<std::string, gantry_mast, std::less<>> &masts, std::map<std::string, cantilever_pole, std::less<>> &poles ) {
-    if( false == reader.more() ) { reader.report( "", "\"mast\" without a name" ); return; }
-    gantry_mast mast;
-    mast.name = reader.next();
-    auto const entry { "mast \"" + mast.name + "\"" };
-    if( auto const state { readBlock( reader, entry, "endmast", [ &reader, &mast ]( std::string const &word, bool &valid ) { return mastKey( reader, mast, word, valid ); } ) };
-        false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endmast" ); return; }
-    if( mast.model.empty() || mast.mount_low <= 0.0 ) { reader.report( entry, R"(needs "model" and "mount")" ); return; }
-    if( false == masts.try_emplace( mast.name, mast ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    if( mast.strut.empty() || mast.stay.empty() ) { return; }
-    if( false == poles.try_emplace( mast.name, gantryPole( mast ) ).second ) { reader.report( entry, "has the name of a pole, it can't carry cantilevers" ); }
-}
-
-bool beamKey( TokenReader &reader, gantry_beam &beam, std::string_view key, bool &good ) {
-    if( key == "model" ) { reader.path( beam.model, good ); }
-    else if( key == "span" ) { reader.number( beam.span, good ); }
-    else if( key == "drop" ) { reader.text( beam.drop, good ); }
-    else if( key == "single" ) { beam.single = true; }
-    else { return false; }
-    return true;
-}
-
-void parseBeam( TokenReader &reader, std::map<std::string, gantry_beam, std::less<>> &beams ) {
-    if( false == reader.more() ) { reader.report( "", "\"beam\" without a name" ); return; }
-    gantry_beam beam;
-    beam.name = reader.next();
-    auto const entry { "beam \"" + beam.name + "\"" };
-    if( auto const state { readBlock( reader, entry, "endbeam", [ &reader, &beam ]( std::string const &word, bool &valid ) { return beamKey( reader, beam, word, valid ); } ) };
-        false == state.good || false == state.closed ) { rejectGantryBlock( reader, state, entry, "endbeam" ); return; }
-    if( beam.model.empty() || beam.span <= 0.0 ) { reader.report( entry, R"(needs "model" and "span")" ); return; }
-    if( false == beams.try_emplace( beam.name, beam ).second ) { reader.report( entry, "defined more than once, the first definition stays" ); }
-}
-
-// ile argumentów klocka "line" idzie za słowem sposobu
-std::size_t lineDirectionArguments( std::string_view how ) {
-    if( how == "dir" ) { return 2; }
-    if( how == "toward" || how == "along" ) { return 1; }
-    return 0;
-}
-
-// liczba argumentów z opisu klocka; "line" ma po punkcie początkowym jeden z trzech sposobów. false dla nieznanego klocka
-bool stepArgumentCount( TokenReader const &reader, std::string const &op, std::size_t &wanted ) {
-    if( op == "line" ) {
-        wanted = 3;
-        if( reader.index + 2 < reader.tokens.size() ) { wanted += lineDirectionArguments( reader.tokens[ reader.index + 2 ] ); }
-        return true;
-    }
-    auto const signature { step_signature( op ) };
-    if( signature == nullptr ) { return false; }
-    wanted = signature->size();
-    return true;
-}
-
-// argumenty jednego klocka; false, gdy klocek jest nieznany albo źle zapisany (błąd jest wtedy zgłoszony)
-bool readStep( TokenReader &reader, std::string const &entry, cantilever_step &step ) {
-    std::size_t wanted { 0 };
-    if( false == stepArgumentCount( reader, step.op, wanted ) ) { reader.report( entry, "unknown step \"" + step.op + "\"" ); return false; }
-    std::size_t word { 0 };
-    while( word < wanted && reader.more() ) {
-        step.words.push_back( reader.next() );
-        ++word;
-    }
-    if( std::string reason; step.words.size() != wanted || false == valid_step( step.op, step.words, reason ) ) {
-        reader.report( entry, "step \"" + step.op + "\": " + ( reason.empty() ? std::string( "missing arguments" ) : reason ) );
-        return false;
-    }
-    return true;
-}
-
-// pary "repeat" - "endrepeat": "repeat" dostaje indeks kroku za swoim "endrepeat". false dla "endrepeat" bez pary
-bool pairRepeat( cantilever_assembly &assembly, std::vector<std::size_t> &open, std::string_view op ) {
-    if( op == "repeat" ) { open.push_back( assembly.steps.size() ); }
-    if( op == "endrepeat" ) {
-        if( open.empty() ) { return false; }
-        assembly.steps[ open.back() ].end = assembly.steps.size() + 1;
-        open.pop_back();
-    }
-    return true;
-}
-
-// klocki sposobu składania, do słowa "endassembly"
-BlockState readSteps( TokenReader &reader, std::string const &entry, cantilever_assembly &assembly, std::vector<std::size_t> &open ) {
-    BlockState state;
-    while( reader.more() && state.good && false == state.closed ) {
-        cantilever_step step;
-        step.op = reader.next();
-        if( step.op == "endassembly" ) { state.closed = true; }
-        else if( false == readStep( reader, entry, step ) ) { state.good = false; }
-        else if( false == pairRepeat( assembly, open, step.op ) ) { reader.report( entry, R"("endrepeat" without "repeat")" ); state.good = false; }
-        else { assembly.steps.push_back( step ); }
-    }
-    return state;
-}
-
-void parseAssembly( TokenReader &reader, std::map<std::string, cantilever_assembly, std::less<>> &assemblies ) {
-    if( false == reader.more() ) { reader.report( "", "\"assembly\" without a name" ); return; }
-    cantilever_assembly assembly;
-    assembly.name = reader.next();
-    auto const entry { "assembly \"" + assembly.name + "\"" };
-    std::vector<std::size_t> open;
-    if( auto const state { readSteps( reader, entry, assembly, open ) };
-        false == state.good || false == state.closed ) {
-        if( state.good ) { reader.report( entry, "missing \"endassembly\"" ); }
-        reader.skip();
-        return;
-    }
-    if( false == open.empty() ) { reader.report( entry, R"("repeat" without "endrepeat")" ); return; }
-    if( assemblies.contains( assembly.name ) ) { reader.report( entry, "defined more than once, the first definition stays" ); return; }
-    assemblies.try_emplace( assembly.name, assembly );
-}
-
-void parseModels( TokenReader &reader, std::string &models ) {
-    if( false == reader.more() ) { reader.report( "", "\"models\" without a path" ); return; }
-    models = reader.next();
-    std::ranges::replace( models, '\\', '/' );
-    if( models.back() != '/' ) { models += '/'; }
-}
-
-bool rulesKey( TokenReader &reader, cantilever_rules &rules, std::string_view key, bool &good ) {
-    if( key == "stay_gap" ) { reader.number( rules.stay_gap_min, good ); reader.number( rules.stay_gap, good ); reader.number( rules.stay_gap_max, good ); }
-    else if( key == "clamp_margin" ) { reader.number( rules.clamp_margin, good ); }
-    else if( key == "cord_clamp_inset" ) { reader.number( rules.cord_clamp_inset, good ); }
-    else if( key == "umbrella_spread" ) { reader.number( rules.umbrella_spread, good ); }
-    else { return false; }
-    return true;
-}
-
-// ustawienia zmieniają się tylko wtedy, gdy cały wpis jest dobry
-void parseRules( TokenReader &reader, cantilever_rules &rules ) {
-    auto changed { rules };
-    if( auto const state { readBlock( reader, "rules", "endrules", [ &reader, &changed ]( std::string const &word, bool &valid ) { return rulesKey( reader, changed, word, valid ); } ) };
-        false == state.good || false == state.closed ) { rejectBlock( reader, state, "rules", "endrules" ); return; }
-    rules = changed;
-}
-
-// spójność: schemat ma wskazywać istniejące części i zestaw ramion
-void checkSchemes( TokenReader const &reader, std::map<std::pair<int, int>, cantilever_scheme> const &schemes, std::map<std::string, cantilever_registration, std::less<>> const &registrations,
-    std::map<std::string, cantilever_assembly, std::less<>> const &assemblies, std::map<std::string, cantilever_part, std::less<>> const &parts ) {
-    for( auto const &scheme : std::views::values( schemes ) ) {
-        auto const entry { std::format( "scheme \"{} {}\"", scheme.card, scheme.execution ) };
-        if( false == scheme.registration.empty() && !registrations.contains( scheme.registration ) ) { reader.report( entry, "unknown registration \"" + scheme.registration + "\"" ); }
-        if( !assemblies.contains( scheme.assembly ) ) { reader.report( entry, "unknown assembly \"" + scheme.assembly + "\"" ); }
-        for( auto const &[ role, partName ] : scheme.roles ) {
-            if( !parts.contains( partName ) ) { reader.report( entry, "role \"" + role + "\" uses unknown part \"" + partName + "\"" ); }
-        }
-    }
-}
-
-// spójność: składniki zestawów ramion mają być częściami katalogu
-void checkMembers( TokenReader const &reader, std::map<std::string, cantilever_part, std::less<>> const &parts ) {
-    for( auto const &[ partName, part ] : parts ) {
-        for( auto const &member : part.members ) {
-            if( !parts.contains( member.part ) ) { reader.report( "part \"" + partName + "\"", "member uses unknown part \"" + member.part + "\"" ); }
-        }
-    }
-}
-
 } // namespace
 
 void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::string const &Source, std::vector<std::string> &Errors ) {
 
-    TokenReader reader { Tokens, Source, Errors };
-    while( reader.more() ) {
-        auto const &token { reader.next() };
-        if( token == "part" ) { parsePart( reader, m_parts ); }
-        else if( token == "registration" ) { parseRegistration( reader, m_registrations ); }
-        else if( token == "scheme" ) { parseScheme( reader, m_schemes ); }
-        else if( token == "pole" ) { parsePole( reader, m_poles ); }
-        else if( token == "mount" ) { parseMount( reader, m_mounts ); }
-        else if( token == "mast" ) { parseMast( reader, m_masts, m_poles ); }
-        else if( token == "beam" ) { parseBeam( reader, m_beams ); }
-        else if( token == "assembly" ) { parseAssembly( reader, m_assemblies ); }
-        else if( token == "models" ) { parseModels( reader, m_models ); }
-        else if( token == "rules" ) { parseRules( reader, rules ); }
-        else { reader.report( "", "unexpected token \"" + token + "\"" ); }
+    auto const count { Tokens.size() };
+    std::size_t index { 0 };
+    auto const report = [ & ]( std::string const &Entry, std::string const &Reason ) {
+        Errors.push_back( "Bad cantilever file \"" + Source + "\"" + ( Entry.empty() ? "" : ", " + Entry ) + ": " + Reason );
+    };
+    // kolejna liczba wpisu; brak albo zły zapis psują wpis
+    auto const number = [ & ]( double &Value, bool &Good ) {
+        if( index >= count || false == to_number( Tokens[ index ], Value ) ) { Good = false; return; }
+        ++index;
+    };
+    // pominięcie reszty zepsutego wpisu
+    auto const skip = [ & ]() {
+        while( index < count && !block_ends.contains( Tokens[ index ] ) && !block_starts.contains( Tokens[ index ] ) ) { ++index; }
+        if( index < count && block_ends.contains( Tokens[ index ] ) ) { ++index; }
+    };
+
+    while( index < count ) {
+        auto const token { Tokens[ index++ ] };
+
+        if( token == "part" ) {
+            if( index >= count ) { report( "", "\"part\" without a name" ); break; }
+            cantilever_part part;
+            part.name = Tokens[ index++ ];
+            auto const entry { "part \"" + part.name + "\"" };
+            auto good { true };
+            auto closed { false };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == "endpart" ) { closed = true; break; }
+                if( key == "kind" ) { if( index < count ) { part.kind = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "length" ) { number( part.length, good ); }
+                else if( key == "clearance" ) { number( part.clearance, good ); }
+                else if( key == "pin" ) { number( part.pin, good ); }
+                else if( key == "radius" ) { number( part.radius, good ); }
+                else if( key == "model" ) { if( index < count ) { part.model = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "girth" ) { number( part.girth, good ); }
+                else if( key == "solid" ) { number( part.solid, good ); }
+                else if( key == "steel" ) { part.steel = true; }
+                else if( key == "skin" ) { if( index < count ) { part.skin = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "skin_default" ) { if( index < count ) { part.skin_default = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "eye" ) { number( part.eye, good ); }
+                else if( key == "hook" ) { number( part.hook[ 0 ], good ); number( part.hook[ 1 ], good ); }
+                else if( key == "end" ) { number( part.end[ 0 ], good ); number( part.end[ 1 ], good ); }
+                else if( key == "point" ) {
+                    if( index < count ) {
+                        auto const name { Tokens[ index++ ] };
+                        double y { 0.0 };
+                        double z { 0.0 };
+                        number( y, good ); number( z, good );
+                        part.points[ name ] = { y, z };
+                    }
+                    else { good = false; }
+                }
+                else if( key == "pointx" ) {
+                    // składowa X punktu (wzdłuż toru): pointx <nazwa> <x>
+                    if( index < count ) {
+                        auto const name { Tokens[ index++ ] };
+                        double x { 0.0 };
+                        number( x, good );
+                        part.points_x[ name ] = x;
+                    }
+                    else { good = false; }
+                }
+                else if( key == "member" ) {
+                    cantilever_member member;
+                    if( index < count ) { member.part = Tokens[ index++ ]; } else { good = false; }
+                    for( auto &value : member.position ) { number( value, good ); }
+                    number( member.yaw, good );
+                    if( good ) { part.members.push_back( member ); }
+                }
+                else if( key == "holes" ) {
+                    double value { 0.0 };
+                    while( index < count && to_number( Tokens[ index ], value ) ) { part.holes.push_back( value ); ++index; }
+                    if( part.holes.empty() ) { good = false; }
+                }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"endpart\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
+                skip();
+                continue;
+            }
+            if( m_parts.contains( part.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+            m_parts.emplace( part.name, part );
+            continue;
+        }
+
+        if( token == "registration" ) {
+            if( index >= count ) { report( "", "\"registration\" without a name" ); break; }
+            cantilever_registration registration;
+            registration.name = Tokens[ index++ ];
+            auto const entry { "registration \"" + registration.name + "\"" };
+            auto good { true };
+            auto closed { false };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == "endregistration" ) { closed = true; break; }
+                if( key == "tube" ) { number( registration.tube, good ); }
+                else if( key == "clamp" ) { number( registration.clamp, good ); }
+                else if( key == "item" ) {
+                    cantilever_item item;
+                    if( index < count ) { item.part = Tokens[ index++ ]; } else { good = false; }
+                    for( auto &value : item.position ) { number( value, good ); }
+                    for( auto &value : item.rotation ) { number( value, good ); }
+                    if( good ) { registration.items.push_back( item ); }
+                }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"endregistration\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
+                skip();
+                continue;
+            }
+            if( m_registrations.contains( registration.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+            m_registrations.emplace( registration.name, registration );
+            continue;
+        }
+
+        if( token == "scheme" ) {
+            cantilever_scheme scheme;
+            auto good { true };
+            double card { 0.0 };
+            double execution { 0.0 };
+            auto const name { ( index < count ? Tokens[ index ] : std::string() ) + ( index + 1 < count ? " " + Tokens[ index + 1 ] : std::string() ) };
+            auto const entry { "scheme \"" + name + "\"" };
+            number( card, good );
+            number( execution, good );
+            scheme.card = static_cast<int>( card );
+            scheme.execution = static_cast<int>( execution );
+            auto closed { false };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == "endscheme" ) { closed = true; break; }
+                if( key == "reach" ) { number( scheme.reach_min, good ); number( scheme.reach_max, good ); }
+                else if( key == "height" ) { number( scheme.height, good ); }
+                else if( key == "registration" ) { if( index < count ) { scheme.registration = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "assembly" ) { if( index < count ) { scheme.assembly = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "tube_steps" ) {
+                    double value { 0.0 };
+                    while( index < count && to_number( Tokens[ index ], value ) ) { scheme.tube_steps.push_back( value ); ++index; }
+                    if( scheme.tube_steps.empty() ) { good = false; }
+                    std::sort( scheme.tube_steps.begin(), scheme.tube_steps.end() );
+                }
+                else if( key == "tube_prefer" ) { number( scheme.tube_prefer, good ); }
+                else if( key == "mount" ) {
+                    auto const which { index < count ? Tokens[ index++ ] : std::string() };
+                    if( which == "stay" ) { number( scheme.mount_stay, good ); }
+                    else if( which == "strut" ) { number( scheme.mount_strut, good ); }
+                    else if( which == "steady" ) { number( scheme.mount_steady, good ); scheme.steady_mounted = true; }
+                    else if( which == "upper" ) { number( scheme.mount_upper, good ); scheme.upper_mounted = true; }
+                    else { report( entry, "unknown mount \"" + which + "\"" ); good = false; }
+                }
+                else if( key == "role" ) {
+                    if( index + 1 < count ) { scheme.roles[ Tokens[ index ] ] = Tokens[ index + 1 ]; index += 2; } else { good = false; }
+                }
+                else if( key == "pulloff" ) { scheme.pulloff = true; scheme.steady_mounted = true; }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"endscheme\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
+                skip();
+                continue;
+            }
+            auto const key { std::make_pair( scheme.card, scheme.execution ) };
+            if( m_schemes.contains( key ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+            m_schemes.emplace( key, scheme );
+            continue;
+        }
+
+        if( token == "earthing_line" ) {
+            // earthing_line <nazwa> diameter <m> mass <kg/m> tension <daN> chain <rodzaj> <część> <m> ... endearthing_line
+            if( index >= count ) { report( "", "\"earthing_line\" without a name" ); break; }
+            catenary::earthing_line line;
+            line.name = Tokens[ index++ ];
+            auto const entry { "earthing_line \"" + line.name + "\"" };
+            auto good { true };
+            auto closed { false };
+            std::string kind;
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == "endearthing_line" ) { closed = true; break; }
+                if( key == "diameter" ) { number( line.diameter, good ); }
+                else if( key == "feeder" ) { line.feeder = true; }
+                else if( key == "lpn" ) { line.lpn = true; }
+                else if( key == "lpn_through" ) { if( index < count ) { line.lpn_through = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "lpn_strain" ) { if( index < count ) { line.lpn_strain = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "description" ) {
+                    // description <słowa...> enddescription
+                    std::string text;
+                    while( index < count && Tokens[ index ] != "enddescription" ) { text += ( text.empty() ? "" : " " ) + Tokens[ index++ ]; }
+                    if( index < count ) { ++index; } else { good = false; }
+                    line.description = text;
+                }
+                else if( key == "arms" ) {
+                    // arms <wysięgnik> ... (do następnego słowa kluczowego - nazwy wpisów earthing_arm)
+                    static std::set<std::string> const keywords { "endearthing_line", "diameter", "feeder", "description", "arms", "insulator", "insulator_new",
+                        "mass", "tension", "gantry", "gantry_arm", "brackets", "jumper", "guide", "chain" };
+                    while( index < count && keywords.count( Tokens[ index ] ) == 0 ) { line.arms.push_back( Tokens[ index++ ] ); }
+                    if( line.arms.empty() ) { good = false; }
+                }
+                else if( key == "insulator" || key == "insulator_new" ) {
+                    // insulator <część> wire <z>
+                    auto &part { key == "insulator" ? line.insulator : line.insulator_new };
+                    auto &wire { key == "insulator" ? line.insulator_wire : line.insulator_new_wire };
+                    if( index < count ) { part = Tokens[ index++ ]; } else { good = false; }
+                    if( index < count && Tokens[ index ] == "wire" ) { ++index; number( wire, good ); } else { good = false; }
+                }
+                else if( key == "mass" ) { number( line.mass, good ); }
+                else if( key == "tension" ) { number( line.tension, good ); }
+                else if( key == "gantry" ) {
+                    // gantry <część> top <m> wire <x> <y> <z>
+                    if( index < count ) { line.gantry_part = Tokens[ index++ ]; } else { good = false; }
+                    if( index < count && Tokens[ index ] == "top" ) { ++index; number( line.gantry_top, good ); }
+                    if( index < count && Tokens[ index ] == "wire" ) { ++index; for( auto &value : line.gantry_wire ) { number( value, good ); } }
+                }
+                else if( key == "gantry_arm" ) {
+                    // gantry_arm <model> drop <m> wire <x> <y> <z>
+                    if( index < count ) { line.gantry_arm = Tokens[ index++ ]; } else { good = false; }
+                    if( index < count && Tokens[ index ] == "drop" ) { ++index; number( line.gantry_arm_drop, good ); }
+                    if( index < count && Tokens[ index ] == "wire" ) { ++index; for( auto &value : line.gantry_arm_wire ) { number( value, good ); } }
+                }
+                else if( key == "brackets" ) { if( index < count ) { line.brackets = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "jumper" ) {
+                    // jumper diameter <m> along <m> drop <m>
+                    while( index + 1 < count && ( Tokens[ index ] == "diameter" || Tokens[ index ] == "along" || Tokens[ index ] == "drop" || Tokens[ index ] == "rise" ) ) {
+                        auto const which { Tokens[ index++ ] };
+                        number( which == "diameter" ? line.jumper_diameter : which == "along" ? line.jumper_along : which == "rise" ? line.jumper_rise : line.jumper_drop, good );
+                    }
+                }
+                else if( key == "guide" ) {
+                    // guide <część> x y z [x y z ...]
+                    std::string part;
+                    if( index < count ) { part = Tokens[ index++ ]; } else { good = false; }
+                    std::array<double, 3> point;
+                    while( index + 2 < count && to_number( Tokens[ index ], point[ 0 ] ) && to_number( Tokens[ index + 1 ], point[ 1 ] ) && to_number( Tokens[ index + 2 ], point[ 2 ] ) ) {
+                        line.guides[ part ].push_back( point );
+                        index += 3;
+                    }
+                }
+                else if( key == "chain" ) {
+                    if( index < count ) { kind = Tokens[ index++ ]; line.chains[ kind ]; } else { good = false; }
+                    // części do następnego słowa kluczowego: para nazwa - długość
+                    double value { 0.0 };
+                    while( index + 1 < count && to_number( Tokens[ index + 1 ], value ) && Tokens[ index ] != "chain" && Tokens[ index ] != "endearthing_line" ) {
+                        catenary::earthing_link link;
+                        link.part = Tokens[ index ];
+                        if( false == link.part.empty() && link.part.back() == '~' ) { link.reversed = true; link.part.pop_back(); }
+                        link.length = value;
+                        line.chains[ kind ].push_back( link );
+                        index += 2;
+                    }
+                }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"endearthing_line\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
+                skip();
+                continue;
+            }
+            if( earthing_line( line.name ) != nullptr ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+            m_earthing_lines.push_back( line );
+            continue;
+        }
+
+        if( token == "lpn" ) {
+            // lpn <nazwa> model <ścieżka> through|strain [high] [arrester] wire <x> <y> <z> ... endlpn
+            if( index >= count ) { report( "", "\"lpn\" without a name" ); break; }
+            catenary::lpn_model model;
+            model.name = Tokens[ index++ ];
+            auto const entry { "lpn \"" + model.name + "\"" };
+            auto good { true };
+            auto closed { false };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == "endlpn" ) { closed = true; break; }
+                if( key == "model" ) { if( index < count ) { model.model = Tokens[ index++ ]; std::replace( model.model.begin(), model.model.end(), '\\', '/' ); } else { good = false; } }
+                else if( key == "through" ) { model.strain = false; }
+                else if( key == "strain" ) { model.strain = true; }
+                else if( key == "high" ) { model.high = true; }
+                else if( key == "arrester" ) { model.arrester = true; }
+                else if( key == "swing" ) { model.swing = true; }
+                else if( key == "terminal" ) { model.terminal = true; }
+                else if( key == "wire" ) {
+                    std::array<double, 3> point {};
+                    for( auto &value : point ) { number( value, good ); }
+                    model.wires.push_back( point );
+                }
+                else if( key == "mount" ) {
+                    catenary::lpn_model::pivot pivot;
+                    for( auto &value : pivot.position ) { number( value, good ); }
+                    if( good && index < count && Tokens[ index ] == "axes" ) {
+                        ++index;
+                        for( auto &value : pivot.axes ) { number( value, good ); }
+                    }
+                    model.mounts.push_back( pivot );
+                }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( good && closed && ( model.model.empty() || model.wires.empty() || ( ( model.strain || model.terminal ) && model.wires.size() % 2 != 0 ) ) ) {
+                report( entry, "needs \"model\" and its wires (a strain one an even number of them)" );
+                good = false;
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"endlpn\"" ); }
+                skip();
+                continue;
+            }
+            if( m_lpn_models.count( model.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+            m_lpn_models.emplace( model.name, model );
+            continue;
+        }
+
+        if( token == "disconnector_unit" ) {
+            if( index >= count ) { report( "", "\"disconnector_unit\" without a name" ); break; }
+            catenary::disconnector_unit unit;
+            unit.name = Tokens[ index++ ];
+            auto const entry { "disconnector_unit \"" + unit.name + "\"" };
+            auto good { true };
+            auto closed { false };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == "enddisconnector_unit" ) { closed = true; break; }
+                if( key == "base" || key == "cradle" || key == "insulator" ) {
+                    if( index >= count ) { good = false; break; }
+                    ( key == "base" ? unit.base : key == "cradle" ? unit.cradle : unit.insulator ) = Tokens[ index++ ];
+                }
+                else if( key == "swing" ) { for( auto &value : unit.swing ) { number( value, good ); } }
+                else if( key == "push" ) { for( auto &value : unit.push ) { number( value, good ); } }
+                else if( key == "push_end" ) { for( auto &value : unit.push_end ) { number( value, good ); } }
+                else if( key == "rod" ) { for( auto &value : unit.rod ) { number( value, good ); } }
+                else if( key == "wire_in" ) { unit.wires = true; for( auto &value : unit.wire_in ) { number( value, good ); } }
+                else if( key == "wire_out" ) { unit.wires = true; for( auto &value : unit.wire_out ) { number( value, good ); } }
+                else if( key == "wire_ground" ) { unit.wires = true; for( auto &value : unit.wire_ground ) { number( value, good ); } }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( good && closed && ( unit.base.empty() || unit.cradle.empty() || unit.insulator.empty() ) ) {
+                report( entry, "needs \"base\", \"cradle\" and \"insulator\"" );
+                good = false;
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"enddisconnector_unit\"" ); }
+                skip();
+                continue;
+            }
+            m_disconnector_units.push_back( unit );
+            continue;
+        }
+
+        if( token == "lpn_mount" ) {
+            // lpn_mount <nazwa> model <ścieżka> width <m> [spread] endlpn_mount / lpn_mount <nazwa> model <ścieżka> gantry <x> <y> <z> endlpn_mount
+            if( index >= count ) { report( "", "\"lpn_mount\" without a name" ); break; }
+            catenary::lpn_mount mount;
+            mount.name = Tokens[ index++ ];
+            auto const entry { "lpn_mount \"" + mount.name + "\"" };
+            auto good { true };
+            auto closed { false };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == "endlpn_mount" ) { closed = true; break; }
+                if( key == "model" ) { if( index < count ) { mount.model = Tokens[ index++ ]; std::replace( mount.model.begin(), mount.model.end(), '\\', '/' ); } else { good = false; } }
+                else if( key == "width" ) { number( mount.width, good ); }
+                else if( key == "spread" ) { mount.spread = true; }
+                else if( key == "gantry" ) {
+                    mount.gantry = true;
+                    for( auto &value : mount.beam ) { number( value, good ); }
+                }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( good && closed && ( mount.model.empty() || ( false == mount.gantry && mount.width <= 0.0 ) ) ) {
+                report( entry, "needs \"model\" and \"width\" or \"gantry\"" );
+                good = false;
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"endlpn_mount\"" ); }
+                skip();
+                continue;
+            }
+            if( std::ranges::any_of( m_lpn_mounts, [ & ]( catenary::lpn_mount const &Other ) { return Other.name == mount.name; } ) ) {
+                report( entry, "defined more than once, the first definition stays" );
+                continue;
+            }
+            m_lpn_mounts.push_back( mount );
+            continue;
+        }
+
+        if( token == "earthing_arm" || token == "arrester" ) {
+            // earthing_arm <nazwa> [body <wysięgnik>] back <tył> wire <x> <y> <z> plate <m> mount <mocowanie> <głębokość max> ... endearthing_arm
+            // arrester <nazwa> ... endarrester - odgromnik rożkowy 7310, te same pola (wire = punkt wpięcia linki 9812-6)
+            auto const isarrester { token == "arrester" };
+            auto const ending { "end" + token };
+            if( index >= count ) { report( "", "\"" + token + "\" without a name" ); break; }
+            catenary::earthing_arm arm;
+            arm.name = Tokens[ index++ ];
+            auto const entry { token + " \"" + arm.name + "\"" };
+            auto good { true };
+            auto closed { false };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == ending ) { closed = true; break; }
+                if( key == "back" ) { if( index < count ) { arm.back = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "body" ) { if( index < count ) { arm.body = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "long" ) { if( index < count ) { arm.longer = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "wire" ) { for( auto &value : arm.wire ) { number( value, good ); } }
+                else if( key == "plate" ) { number( arm.plate, good ); }
+                else if( key == "turn" ) { number( arm.turn, good ); }
+                else if( key == "back_turn" ) { number( arm.back_turn, good ); }
+                else if( key == "wire_end" ) { for( auto &value : arm.wire_end ) { number( value, good ); } arm.has_wire_end = true; }
+                else if( key == "earth" ) { for( auto &value : arm.earth ) { number( value, good ); } arm.has_earth = true; std::copy( std::begin( arm.earth ), std::end( arm.earth ), arm.earth_end ); }
+                else if( key == "earth_end" ) { for( auto &value : arm.earth_end ) { number( value, good ); } }
+                else if( key == "skin" ) { if( index < count ) { arm.skin = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "skin_default" ) { if( index < count ) { arm.skin_default = Tokens[ index++ ]; } else { good = false; } }
+                else if( key == "mount" ) {
+                    std::pair<std::string, double> mount;
+                    if( index < count ) { mount.first = Tokens[ index++ ]; } else { good = false; }
+                    number( mount.second, good );
+                    if( good ) { arm.mounts.push_back( mount ); }
+                }
+                else if( key == "profile" ) {
+                    // profile <mocowanie> <szerokość słupa> - wysięgniki starej normy wg ceownika słupa
+                    std::pair<std::string, double> profile;
+                    if( index < count ) { profile.first = Tokens[ index++ ]; } else { good = false; }
+                    number( profile.second, good );
+                    if( good ) { arm.profiles.push_back( profile ); }
+                }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( good && closed && arm.mounts.empty() && arm.profiles.empty() ) { report( entry, "needs at least one \"mount\" or \"profile\"" ); continue; }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"" + ending + "\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
+                skip();
+                continue;
+            }
+            std::sort( arm.mounts.begin(), arm.mounts.end(), []( auto const &A, auto const &B ) { return A.second < B.second; } );
+            auto &target { isarrester ? m_arresters : m_earthing_arms };
+            if( target.find( arm.name ) != target.end() ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+            target.emplace( arm.name, arm );
+            continue;
+        }
+
+        if( token == "pole" || token == "mount" ) {
+            auto const ispole { token == "pole" };
+            if( index >= count ) { report( "", "\"" + token + "\" without a name" ); break; }
+            cantilever_pole pole;
+            cantilever_mount mount;
+            auto const name { Tokens[ index++ ] };
+            pole.name = name;
+            mount.name = name;
+            auto const entry { token + " \"" + name + "\"" };
+            auto const ending { ispole ? std::string( "endpole" ) : std::string( "endmount" ) };
+            auto good { true };
+            auto closed { false };
+            auto const text = [ & ]( std::string &Value ) { if( index < count ) { Value = Tokens[ index++ ]; } else { good = false; } };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == ending ) { closed = true; break; }
+                if( ispole ) {
+                    if( key == "model" ) { text( pole.model ); std::replace( pole.model.begin(), pole.model.end(), '\\', '/' ); }
+                    else if( key == "foundation" ) { text( pole.foundation ); std::replace( pole.foundation.begin(), pole.foundation.end(), '\\', '/' ); }
+                    else if( key == "skin" ) { text( pole.skin ); std::replace( pole.skin.begin(), pole.skin.end(), '\\', '/' ); }
+                    else if( key == "foundation_skin" ) { text( pole.foundation_skin ); std::replace( pole.foundation_skin.begin(), pole.foundation_skin.end(), '\\', '/' ); }
+                    else if( key == "top" ) { number( pole.top, good ); }
+                    else if( key == "length" ) { number( pole.length, good ); }
+                    else if( key == "depth" ) { number( pole.depth_top, good ); number( pole.depth_base, good ); }
+                    else if( key == "width" ) { number( pole.width, good ); }
+                    else if( key == "mount_max" ) { number( pole.mount_max, good ); }
+                    else if( key == "mount_min" ) { number( pole.mount_min, good ); pole.has_mount_min = true; }
+                    else if( key == "turn" ) { number( pole.turn, good ); }
+                    else if( key == "drop" ) { text( pole.drop ); }
+                    else if( key == "strut" ) { text( pole.strut ); }
+                    else if( key == "stay" ) { text( pole.stay ); }
+                    else if( key == "steady" ) { text( pole.steady ); }
+                    else if( key == "console" ) { text( pole.console ); }
+                    else if( key == "steady_console" ) { text( pole.steady_console ); }
+                    else if( key == "earthing" ) { text( pole.earthing ); }
+                    else if( key == "earthing_back" ) { text( pole.earthing_back ); }
+                    else if( key == "earthing_arm" ) { text( pole.earthing_arm ); }
+                    else if( key == "arrester" ) { text( pole.arrester ); }
+                    else if( key == "feeder" ) { pole.feeder = true; }
+                    else if( key == "arrester_earth" ) { pole.arrester_earth = true; }
+                    else if( key == "guy" ) {
+                        std::array<double, 3> point { 0.0, 0.0, 0.0 };
+                        for( auto &value : point ) { number( value, good ); }
+                        if( pole.guys.size() < 4 ) { pole.guys.push_back( point ); }
+                        else { report( entry, "takes up to 4 \"guy\" points, the rest are skipped" ); }
+                    }
+                    else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+                }
+                else {
+                    if( key == "back" ) { text( mount.back ); }
+                    else if( key == "console" ) { mount.console = true; number( mount.console_x[ 0 ], good ); number( mount.console_x[ 1 ], good ); number( mount.console_face, good ); }
+                    else if( key == "hinge" ) { text( mount.hinge ); number( mount.hinge_eye[ 0 ], good ); number( mount.hinge_eye[ 1 ], good ); }
+                    else if( key == "rod" ) { text( mount.rod ); }
+                    else if( key == "twin" ) { text( mount.twin ); }
+                    else if( key == "axis" || key == "eye" ) { number( mount.point[ 0 ], good ); number( mount.point[ 1 ], good ); }
+                    else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+                }
+            }
+            if( good && closed && ispole && ( pole.length <= 0.0 || pole.depth_top <= 0.0 || pole.depth_base <= 0.0 ) ) {
+                report( entry, R"(needs "length" and both "depth" values above zero)" ); continue;
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"" + ending + "\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
+                skip();
+                continue;
+            }
+            if( ispole ) {
+                if( m_poles.contains( name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+                m_poles.emplace( name, pole );
+            }
+            else {
+                if( m_mounts.contains( name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+                m_mounts.emplace( name, mount );
+            }
+            continue;
+        }
+
+        if( token == "mast" || token == "beam" ) {
+            // konstrukcje bramek: mast <nazwa> model … endmast, beam <nazwa> model … endbeam
+            auto const ismast { token == "mast" };
+            if( index >= count ) { report( "", "\"" + token + "\" without a name" ); break; }
+            gantry_mast mast;
+            gantry_beam beam;
+            auto const name { Tokens[ index++ ] };
+            mast.name = beam.name = name;
+            auto const entry { token + " \"" + name + "\"" };
+            auto const ending { ismast ? std::string( "endmast" ) : std::string( "endbeam" ) };
+            auto good { true };
+            auto closed { false };
+            auto const text = [ & ]( std::string &Value ) { if( index < count ) { Value = Tokens[ index++ ]; } else { good = false; } };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == ending ) { closed = true; break; }
+                if( key == "model" ) { text( ismast ? mast.model : beam.model ); auto &model { ismast ? mast.model : beam.model }; std::replace( model.begin(), model.end(), '\\', '/' ); }
+                else if( ismast && key == "width" ) { number( mast.width, good ); }
+                else if( ismast && key == "length" ) { number( mast.length, good ); }
+                else if( ismast && key == "height" ) { number( mast.height, good ); }
+                else if( ismast && key == "mount" ) { number( mast.mount_low, good ); number( mast.mount_high, good ); }
+                else if( ismast && key == "offset" ) { number( mast.offset, good ); }
+                else if( ismast && key == "through" ) { mast.through = true; }
+                else if( ismast && key == "end" ) { mast.through = false; }
+                else if( ismast && key == "strut" ) { text( mast.strut ); }
+                else if( ismast && key == "stay" ) { text( mast.stay ); }
+                else if( ismast && key == "steady" ) { text( mast.steady ); }
+                else if( ismast && key == "console" ) { text( mast.console ); }
+                else if( ismast && key == "steady_console" ) { text( mast.steady_console ); }
+                else if( ismast && key == "below_beam" ) { number( mast.below_beam, good ); }
+                else if( ismast && key == "semi" ) { number( mast.semi, good ); }
+                else if( ismast && key == "sides" ) { double sides { 1.0 }; number( sides, good ); mast.sides = ( sides > 1.5 ? 2 : 1 ); }
+                else if( ismast && key == "turn" ) { number( mast.turn, good ); }
+                else if( ismast && key == "drop" ) { text( mast.drop ); }
+                else if( false == ismast && key == "span" ) { number( beam.span, good ); }
+                else if( false == ismast && key == "drop" ) { text( beam.drop ); }
+                else if( false == ismast && key == "single" ) { beam.single = true; }
+                else if( false == ismast && key == "turn" ) { number( beam.turn, good ); }
+                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"" + ending + "\"" ); } else { report( entry, "bad or missing value" ); }
+                skip();
+                continue;
+            }
+            if( ismast ) {
+                if( mast.model.empty() || mast.mount_low <= 0.0 ) { report( entry, R"(needs "model" and "mount")" ); continue; }
+                if( false == m_masts.emplace( name, mast ).second ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+                if( mast.semi > 0.0 ) {
+                    // półbramka: dźwigar w modelu słupa - w katalogu pojedynczy element bez modelu, pod nazwą słupa
+                    gantry_beam integrated;
+                    integrated.name = name;
+                    integrated.span = mast.semi;
+                    integrated.drop = mast.drop;
+                    integrated.single = true;
+                    integrated.semi = true;
+                    if( false == m_beams.emplace( name, integrated ).second ) { report( entry, "is a semi-gantry with the name of a beam; its beam isn't registered" ); }
+                }
+                // słup bramki z mocowaniami wysięgnika to też słup dla wysięgników (pod tą samą nazwą): bez modelu - stawia go
+                // bramka; głębokość w stronę toru to wymiar wzdłuż dźwigara, mocowania najwyżej pod dźwigarem dolnego poziomu
+                if( false == mast.strut.empty() && false == mast.stay.empty() ) {
+                    cantilever_pole pole;
+                    pole.name = name;
+                    pole.gantry = true;
+                    pole.top = mast.height;
+                    pole.length = mast.height;
+                    // ściana słupa od strony toru tam, gdzie kończy się dźwigar (gantry_beam_ends: oś + offset) - zgłoszenie 2026-10-22:
+                    // z length (0,60) mocowania stały ~0,18 m przed ścianą słupa
+                    pole.depth_top = pole.depth_base = mast.offset > 0.0 ? 2.0 * mast.offset : mast.length;
+                    pole.mast_low = mast.mount_low;
+                    pole.mast_high = mast.mount_high > 0.0 ? mast.mount_high : mast.mount_low;
+                    pole.below_beam = mast.below_beam;
+                    pole.mount_max = mast.mount_low - mast.below_beam;
+                    pole.strut = mast.strut;
+                    pole.stay = mast.stay;
+                    pole.steady = mast.steady;
+                    pole.console = mast.console;
+                    pole.steady_console = mast.steady_console;
+                    if( false == m_poles.emplace( name, pole ).second ) { report( entry, "has the name of a pole, it can't carry cantilevers" ); }
+                }
+            }
+            else {
+                if( beam.model.empty() || beam.span <= 0.0 ) { report( entry, R"(needs "model" and "span")" ); continue; }
+                if( false == m_beams.emplace( name, beam ).second ) { report( entry, "defined more than once, the first definition stays" ); }
+            }
+            continue;
+        }
+
+        if( token == "assembly" ) {
+            if( index >= count ) { report( "", "\"assembly\" without a name" ); break; }
+            cantilever_assembly assembly;
+            assembly.name = Tokens[ index++ ];
+            auto const entry { "assembly \"" + assembly.name + "\"" };
+            auto good { true };
+            auto closed { false };
+            std::vector<std::size_t> open;
+            while( index < count && good ) {
+                cantilever_step step;
+                step.op = Tokens[ index++ ];
+                if( step.op == "endassembly" ) { closed = true; break; }
+                // liczba argumentów z opisu klocka; "line" ma po punkcie początkowym jeden z trzech sposobów
+                std::size_t wanted { 0 };
+                if( step.op == "line" ) {
+                    wanted = 3;
+                    if( index + 2 < count ) {
+                        auto const &how { Tokens[ index + 2 ] };
+                        wanted += ( how == "dir" ? 2 : ( how == "toward" || how == "along" ? 1 : 0 ) );
+                    }
+                }
+                else {
+                    auto const signature { step_signature( step.op ) };
+                    if( signature == nullptr ) { report( entry, "unknown step \"" + step.op + "\"" ); good = false; break; }
+                    wanted = signature->size();
+                }
+                for( std::size_t word = 0; word < wanted && index < count; ++word ) { step.words.push_back( Tokens[ index++ ] ); }
+                if( std::string reason; step.words.size() != wanted || false == valid_step( step.op, step.words, reason ) ) {
+                    report( entry, "step \"" + step.op + "\": " + ( reason.empty() ? std::string( "missing arguments" ) : reason ) );
+                    good = false; break;
+                }
+                if( step.op == "repeat" ) { open.push_back( assembly.steps.size() ); }
+                if( step.op == "endrepeat" ) {
+                    if( open.empty() ) { report( entry, R"("endrepeat" without "repeat")" ); good = false; break; }
+                    assembly.steps[ open.back() ].end = assembly.steps.size() + 1;
+                    open.pop_back();
+                }
+                assembly.steps.push_back( step );
+            }
+            if( good && closed && false == open.empty() ) { report( entry, R"("repeat" without "endrepeat")" ); continue; }
+            if( false == good || false == closed ) {
+                if( good ) { report( entry, "missing \"endassembly\"" ); }
+                skip();
+                continue;
+            }
+            if( m_assemblies.contains( assembly.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
+            m_assemblies.emplace( assembly.name, assembly );
+            continue;
+        }
+
+        if( token == "models" ) {
+            if( index >= count ) { report( "", "\"models\" without a path" ); break; }
+            m_models = Tokens[ index++ ];
+            std::replace( m_models.begin(), m_models.end(), '\\', '/' );
+            if( m_models.back() != '/' ) { m_models += '/'; }
+            continue;
+        }
+
+        if( token == "rules" ) {
+            auto good { true };
+            auto closed { false };
+            auto changed { rules };
+            while( index < count && good ) {
+                auto const key { Tokens[ index++ ] };
+                if( key == "endrules" ) { closed = true; break; }
+                if( key == "stay_gap" ) { number( changed.stay_gap_min, good ); number( changed.stay_gap, good ); number( changed.stay_gap_max, good ); }
+                else if( key == "clamp_margin" ) { number( changed.clamp_margin, good ); }
+                else if( key == "cord_clamp_inset" ) { number( changed.cord_clamp_inset, good ); }
+                else if( key == "umbrella_spread" ) { number( changed.umbrella_spread, good ); }
+                else if( key == "pulloff_drop" ) {
+                    // pulloff_drop <liczba par> a b a b ...
+                    double pairs { 0.0 };
+                    number( pairs, good );
+                    changed.pulloff_drop.clear();
+                    for( int k = 0; good && k < static_cast<int>( pairs ); ++k ) {
+                        double a { 0.0 }, b { 0.0 };
+                        number( a, good ); number( b, good );
+                        changed.pulloff_drop.emplace_back( a, b );
+                    }
+                    std::sort( changed.pulloff_drop.begin(), changed.pulloff_drop.end() );
+                }
+                else { report( "rules", "unknown keyword \"" + key + "\"" ); good = false; --index; }
+            }
+            if( false == good || false == closed ) {
+                if( good ) { report( "rules", "missing \"endrules\"" ); } else if( Errors.empty() || Errors.back().find( "rules" ) == std::string::npos ) { report( "rules", "bad or missing value" ); }
+                skip();
+                continue;
+            }
+            rules = changed;
+            continue;
+        }
+
+        report( "", "unexpected token \"" + token + "\"" );
     }
-    checkSchemes( reader, m_schemes, m_registrations, m_assemblies, m_parts );
-    checkMembers( reader, m_parts );
+
+    // spójność: schemat ma wskazywać istniejące części i zestaw ramion
+    for( auto const &scheme : m_schemes ) {
+        auto const entry { "scheme \"" + std::to_string( scheme.second.card ) + " " + std::to_string( scheme.second.execution ) + "\"" };
+        if( false == scheme.second.registration.empty() && !m_registrations.contains( scheme.second.registration ) ) { report( entry, "unknown registration \"" + scheme.second.registration + "\"" ); }
+        if( !m_assemblies.contains( scheme.second.assembly ) ) { report( entry, "unknown assembly \"" + scheme.second.assembly + "\"" ); }
+        for( auto const &role : scheme.second.roles ) {
+            if( !m_parts.contains( role.second ) ) { report( entry, "role \"" + role.first + "\" uses unknown part \"" + role.second + "\"" ); }
+        }
+    }
+    for( auto const &part : m_parts ) {
+        for( auto const &member : part.second.members ) {
+            if( !m_parts.contains( member.part ) ) { report( "part \"" + part.first + "\"", "member uses unknown part \"" + member.part + "\"" ); }
+        }
+    }
 }
 
 bool cantilever_catalog::load( std::string const &Filename, std::vector<std::string> &Errors ) {
@@ -619,9 +872,65 @@ cantilever_pole const *cantilever_catalog::pole( std::string const &Name ) const
     return ( lookup != m_poles.end() ? &lookup->second : nullptr );
 }
 
+catenary::earthing_line const *cantilever_catalog::earthing_line( std::string const &Name ) const {
+    for( auto const &line : m_earthing_lines ) { if( Name.empty() || line.name == Name ) { return &line; } }
+    return nullptr;
+}
+
+catenary::earthing_arm const *cantilever_catalog::arrester( std::string const &Name ) const {
+    auto const lookup { m_arresters.find( Name ) };
+    return ( lookup != m_arresters.end() ? &lookup->second : nullptr );
+}
+
+catenary::lpn_model const *cantilever_catalog::lpn_model( std::string const &Name ) const {
+    auto const lookup { m_lpn_models.find( Name ) };
+    return ( lookup != m_lpn_models.end() ? &lookup->second : nullptr );
+}
+
+catenary::lpn_mount const *cantilever_catalog::lpn_mount_for( double const Width, bool const Spread ) const {
+    for( auto const &mount : m_lpn_mounts ) {
+        if( false == mount.gantry && mount.spread == Spread && std::abs( mount.width - Width ) <= 0.005 ) { return &mount; }
+    }
+    return nullptr;
+}
+
+catenary::lpn_mount const *cantilever_catalog::lpn_mount_nearest( double const Width, bool const Spread ) const {
+    catenary::lpn_mount const *best { nullptr };
+    for( auto const &mount : m_lpn_mounts ) {
+        if( mount.gantry || mount.spread != Spread ) { continue; }
+        if( best == nullptr || std::abs( mount.width - Width ) < std::abs( best->width - Width ) ) { best = &mount; }
+    }
+    return best;
+}
+
+catenary::disconnector_unit const *cantilever_catalog::disconnector_unit( std::string_view const Name ) const {
+    auto const found { std::ranges::find_if( m_disconnector_units, [ Name ]( catenary::disconnector_unit const &Unit ) { return Unit.name == Name; } ) };
+    return ( found != m_disconnector_units.end() ? &*found : nullptr );
+}
+
+catenary::lpn_mount const *cantilever_catalog::lpn_gantry_mount() const {
+    auto const found { std::ranges::find_if( m_lpn_mounts, []( catenary::lpn_mount const &Mount ) { return Mount.gantry; } ) };
+    return ( found != m_lpn_mounts.end() ? &*found : nullptr );
+}
+
+catenary::earthing_arm const *cantilever_catalog::earthing_arm( std::string const &Name ) const {
+    auto const lookup { m_earthing_arms.find( Name ) };
+    return ( lookup != m_earthing_arms.end() ? &lookup->second : nullptr );
+}
+
 cantilever_mount const *cantilever_catalog::mount( std::string const &Name ) const {
     auto const lookup { m_mounts.find( Name ) };
     return ( lookup != m_mounts.end() ? &lookup->second : nullptr );
+}
+
+cantilever_pole lifted_pole( cantilever_pole const &Pole, double const Lift ) {
+    auto lifted { Pole };
+    if( Lift == 0.0 || Pole.gantry || false == Pole.drop.empty() ) { return lifted; }
+    lifted.lift = Lift;
+    lifted.top += Lift;
+    if( lifted.mount_max != 0.0 ) { lifted.mount_max += Lift; }
+    if( lifted.has_mount_min ) { lifted.mount_min += Lift; }
+    return lifted;
 }
 
 double cantilever_pole::depth( double const Height ) const {
@@ -642,6 +951,25 @@ cantilever_scheme const *cantilever_catalog::scheme_for_reach( int const Card, i
 gantry_mast const *cantilever_catalog::mast( std::string const &Name ) const {
     auto const lookup { m_masts.find( Name ) };
     return ( lookup != m_masts.end() ? &lookup->second : nullptr );
+}
+
+bool cantilever_catalog::drop_fits( gantry_beam const &Beam, std::string const &Drop ) {
+    if( Drop.empty() ) { return false; }
+    std::size_t start { 0 };
+    while( start <= Beam.drop.size() ) {
+        auto const end { std::min( Beam.drop.find( ',', start ), Beam.drop.size() ) };
+        if( Beam.drop.compare( start, end - start, Drop ) == 0 && end - start == Drop.size() ) { return true; }
+        start = end + 1;
+    }
+    return false;
+}
+
+bool cantilever_catalog::drops_interchangeable( std::string const &First, std::string const &Second ) const {
+    if( First == Second ) { return false == First.empty(); }
+    for( auto const &beam : m_beams ) {
+        if( drop_fits( beam.second, First ) && drop_fits( beam.second, Second ) ) { return true; }
+    }
+    return false;
 }
 
 gantry_beam const *cantilever_catalog::beam( std::string const &Name ) const {
@@ -690,26 +1018,6 @@ bool is_part_field( std::string const &Field ) {
 // wyrażenie: składniki rozdzielone znakami + i -, bez spacji, np. "strut_insulator.length+rules.clamp_margin", "-steady.hook.y"
 struct term { double sign { 1.0 }; std::string text; double number { 0.0 }; bool constant { false }; };
 
-// koniec składnika: następny znak + albo -, który nie jest częścią zapisu wykładnika liczby
-std::size_t termEnd( std::string const &Text, std::size_t const start ) {
-    auto end { start };
-    while( end < Text.size() ) {
-        if( auto const c { Text[ end ] }; ( c == '+' || c == '-' ) && end > start && false == ( ( Text[ end - 1 ] == 'e' || Text[ end - 1 ] == 'E' ) && std::isdigit( static_cast<unsigned char>( Text[ start ] ) ) ) ) { break; }
-        ++end;
-    }
-    return end;
-}
-
-// składnik ze swoim znakiem; false, gdy jest pusty albo zaczyna się jak liczba, a liczbą nie jest
-bool makeTerm( std::string_view text, double const sign, term &item ) {
-    item.sign = sign;
-    item.text = text;
-    if( item.text.empty() ) { return false; }
-    item.constant = to_number( item.text, item.number );
-    if( false == item.constant && ( std::isdigit( static_cast<unsigned char>( item.text[ 0 ] ) ) || item.text[ 0 ] == '.' ) ) { return false; }
-    return true;
-}
-
 bool split_expression( std::string const &Text, std::vector<term> &Terms ) {
     Terms.clear();
     if( Text.empty() ) { return false; }
@@ -717,9 +1025,18 @@ bool split_expression( std::string const &Text, std::vector<term> &Terms ) {
     double sign { 1.0 };
     if( Text[ 0 ] == '+' || Text[ 0 ] == '-' ) { sign = ( Text[ 0 ] == '-' ? -1.0 : 1.0 ); start = 1; }
     while( start <= Text.size() ) {
-        auto const end { termEnd( Text, start ) };
+        // koniec składnika: następny znak + albo -, który nie jest częścią zapisu wykładnika liczby
+        auto end { start };
+        while( end < Text.size() ) {
+            if( auto const c { Text[ end ] }; ( c == '+' || c == '-' ) && end > start && false == ( ( Text[ end - 1 ] == 'e' || Text[ end - 1 ] == 'E' ) && std::isdigit( static_cast<unsigned char>( Text[ start ] ) ) ) ) { break; }
+            ++end;
+        }
         term item;
-        if( false == makeTerm( Text.substr( start, end - start ), sign, item ) ) { return false; }
+        item.sign = sign;
+        item.text = Text.substr( start, end - start );
+        if( item.text.empty() ) { return false; }
+        item.constant = to_number( item.text, item.number );
+        if( false == item.constant && ( std::isdigit( static_cast<unsigned char>( item.text[ 0 ] ) ) || item.text[ 0 ] == '.' ) ) { return false; }
         Terms.push_back( item );
         if( end >= Text.size() ) { break; }
         sign = ( Text[ end ] == '-' ? -1.0 : 1.0 );
@@ -727,6 +1044,17 @@ bool split_expression( std::string const &Text, std::vector<term> &Terms ) {
         if( start >= Text.size() ) { return false; }
     }
     return false == Terms.empty();
+}
+
+// wyrażenie rozłożone raz na składniki (Jan 2026-12-05: składanie wysięgników rozkładało te same napisy setki tysięcy razy - zmiana
+// temperatury i wczytanie stały na tym); pusta lista - błędne wyrażenie
+std::vector<term> const &
+expression_terms( std::string const &Text ) {
+    static std::unordered_map<std::string, std::vector<term>> cache;
+    if( auto const found { cache.find( Text ) }; found != cache.end() ) { return found->second; }
+    std::vector<term> terms;
+    if( false == split_expression( Text, terms ) ) { terms.clear(); }
+    return cache.emplace( Text, std::move( terms ) ).first->second;
 }
 
 bool is_name( std::string const &Text ) {
@@ -804,232 +1132,6 @@ struct line {
     vec2 at( double const Distance ) const { return origin + direction * Distance; }
 };
 
-// ---- części klocków sposobu składania, które nie potrzebują stanu składania
-
-// nazwany punkt części albo nic
-std::pair<double, double> const *findPoint( cantilever_part const &Part, char const *Name ) {
-    auto const found { Part.points.find( Name ) };
-    return ( found != Part.points.end() ? &found->second : nullptr );
-}
-
-// część obrócona o 180 stopni wokół pionu, gdy stoi po stronie toru przeciwnej słupowi
-void turnAround( cantilever_placement &Placement, bool const flip ) {
-    if( flip ) { for( int column : { 0, 1 } ) { for( int row = 0; row < 3; ++row ) { Placement.rotation[ row * 3 + column ] = -Placement.rotation[ row * 3 + column ]; } } }
-}
-
-// punkt X Y Z układu części w układzie wysięgnika
-void placedPoint( cantilever_placement const &Placement, double const X, double const Y, double const Z, std::array<double, 3> &Out ) {
-    for( int row = 0; row < 3; ++row ) {
-        Out[ row ] = Placement.position[ row ] + Placement.rotation[ row * 3 + 0 ] * X + Placement.rotation[ row * 3 + 1 ] * Y + Placement.rotation[ row * 3 + 2 ] * Z;
-    }
-}
-
-// klocek chain: czego szuka wybór otworu i co wybrał
-struct ChainSearch {
-    vec2 pinbase;
-    double along { 0.0 };
-    double base { 0.0 };
-    double reference { 0.0 };
-    double gapmin { 0.0 };
-    double gap { 0.0 };
-    double gapmax { 0.0 };
-};
-struct ChainChoice {
-    int hole { -1 };
-    double distance { 0.0 };
-    double penalty { 0.0 };
-    bool fits { false };
-};
-
-ChainChoice chainChoice( std::vector<double> const &Holes, ChainSearch const &Search ) {
-    ChainChoice best;
-    for( std::size_t hole = 0; hole < Holes.size(); ++hole ) {
-        auto const reach { Search.base + Holes[ hole ] };
-        auto const discriminant { Search.along * Search.along - dot( Search.pinbase, Search.pinbase ) + reach * reach };
-        if( discriminant < 0.0 ) { continue; }
-        for( auto const sign : { -1.0, 1.0 } ) {
-            auto const distance { -Search.along + sign * std::sqrt( discriminant ) };
-            auto const offset { Search.reference - distance };
-            auto const fits { offset >= Search.gapmin - 1e-9 && offset <= Search.gapmax + 1e-9 };
-            auto const penalty { std::abs( offset - Search.gap ) };
-            if( best.hole < 0 || ( fits && false == best.fits ) || ( fits == best.fits && penalty < best.penalty ) ) {
-                best.hole = static_cast<int>( hole );
-                best.distance = distance;
-                best.penalty = penalty;
-                best.fits = fits;
-            }
-        }
-    }
-    return best;
-}
-
-// klocek platform: punkty i wymiary, między którymi szukane jest położenie ukośnika peronowego
-struct PlatformStrut {
-    vec2 mount;
-    vec2 staymount;
-    vec2 messenger;
-    double lugradius { 0.0 };
-    double lugangle { 0.0 };
-    double pivotside { 0.0 };
-    double column { 0.0 };
-};
-struct PlatformPose {
-    bool ok { false };
-    vec2 origin;
-    vec2 direction;
-    vec2 pivot;
-};
-// para otworów pod U-śrubę (jej środek na rurze), długość odciągu z otworem jego końcówki i ten otwór
-struct PlatformTrial {
-    double station { 0.0 };
-    double stay { 0.0 };
-    int hole { -1 };
-};
-struct PlatformChoice {
-    double score { 1e9 };
-    PlatformPose pose;
-    double drop { 0.0 };
-    double station { 0.0 };
-    int hole { -1 };
-};
-
-// środki par sąsiednich otworów hole_N części, licząc od jej zera wzdłuż -Y
-std::vector<double> holePairs( cantilever_part const &Part ) {
-    std::vector<double> pairs;
-    std::vector<double> marks;
-    for( int index = 1; ; ++index ) {
-        auto const found { Part.points.find( std::format( "hole_{}", index ) ) };
-        if( found == Part.points.end() ) { break; }
-        marks.push_back( -found->second.first );
-    }
-    std::ranges::sort( marks );
-    for( std::size_t index = 0; index + 1 < marks.size(); ++index ) { pairs.push_back( 0.5 * ( marks[ index ] + marks[ index + 1 ] ) ); }
-    return pairs;
-}
-
-// ukośnik peronowy przy obniżeniu zaczepu Drop, z uchwytem w położeniu Station i odciągiem długości Stay
-PlatformPose platformPose( PlatformStrut const &Strut, double const Drop, double const Station, double const Stay ) {
-    PlatformPose result;
-    vec2 const origin { Strut.mount.y, Strut.mount.z - Drop };
-    auto const between { Strut.staymount - origin };
-    auto const distance { length( between ) };
-    if( distance > Strut.lugradius + Stay || distance < std::abs( Strut.lugradius - Stay ) ) { return result; }
-    auto const along { ( Strut.lugradius * Strut.lugradius - Stay * Stay + distance * distance ) / ( 2.0 * distance ) };
-    auto const across { std::sqrt( std::max( 0.0, Strut.lugradius * Strut.lugradius - along * along ) ) };
-    auto const axis { unit( between ) };
-    vec2 const normal { -axis.z, axis.y };
-    // dwa punkty przecięcia; ucho jest po stronie toru (mniejsze Y)
-    auto const first { origin + axis * along + normal * across };
-    auto const second { origin + axis * along - normal * across };
-    auto const lugpoint { ( first.y < second.y ? first : second ) };
-    auto const toward { unit( lugpoint - origin ) };
-    auto const angle { std::atan2( toward.z, toward.y ) + Strut.lugangle };
-    // rura idzie w stronę toru (Y maleje); ucho leży nad nią
-    vec2 const direction { std::cos( angle ), std::sin( angle ) };
-    if( direction.y > -0.05 || direction.z < 0.0 ) { return result; }
-    auto const up { upward_normal( direction ) };
-    result.ok = true;
-    result.origin = origin;
-    result.direction = direction;
-    result.pivot = origin + direction * Station - up * Strut.pivotside;
-    return result;
-}
-
-// f(drop) = odległość osi blachy od liny - długość kolumny
-double platformGap( PlatformStrut const &Strut, double const Drop, PlatformTrial const &Trial ) {
-    auto const p { platformPose( Strut, Drop, Trial.station, Trial.stay ) };
-    return p.ok ? length( p.pivot - Strut.messenger ) - Strut.column : 1e9;
-}
-
-// miejsce zerowe f między obniżeniami low i high, ocena znalezionego położenia i zapamiętanie lepszego
-void platformRefine( PlatformStrut const &Strut, PlatformTrial const &Trial, double low, double high, double flow, PlatformChoice &Best ) {
-    for( int step = 0; step < 50; ++step ) {
-        auto const middle { 0.5 * ( low + high ) };
-        auto const fmiddle { platformGap( Strut, middle, Trial ) };
-        if( ( fmiddle <= 0.0 ) == ( flow <= 0.0 ) ) { low = middle; flow = fmiddle; } else { high = middle; }
-    }
-    auto const p { platformPose( Strut, low, Trial.station, Trial.stay ) };
-    auto const hanging { unit( Strut.messenger - p.pivot ) };
-    auto const tilt { std::abs( std::atan2( hanging.y, -hanging.z ) ) };
-    auto const score { std::abs( low ) + 0.2 * tilt };
-    if( p.ok && hanging.z < 0.0 && score < Best.score ) { Best.score = score; Best.pose = p; Best.drop = low; Best.station = Trial.station; Best.hole = Trial.hole; }
-}
-
-// szukane miejsce zerowe f w -1,0 .. 2,5 m
-void platformScan( PlatformStrut const &Strut, PlatformTrial const &Trial, PlatformChoice &Best ) {
-    double previous { -1.0 };
-    double fprevious { platformGap( Strut, previous, Trial ) };
-    double drop { -1.0 + 0.02 };
-    while( drop <= 2.5 ) {
-        auto const fnow { platformGap( Strut, drop, Trial ) };
-        if( fprevious < 1e8 && fnow < 1e8 && ( fprevious <= 0.0 ) != ( fnow <= 0.0 ) ) {
-            platformRefine( Strut, Trial, previous, drop, fprevious, Best );
-        }
-        previous = drop; fprevious = fnow;
-        drop += 0.02;
-    }
-}
-
-// klocek tee: punkty pręta górnego, którymi może się łączyć z uchem ukośnika, i obrót bryły ukośnika z wybranym z nich
-using BarJoints = std::vector<std::pair<std::string, vec2>>;
-struct TeeTurn {
-    double tilt { 0.0 };
-    int best { -1 };
-    vec2 joint;
-};
-
-double normalizedAngle( double Angle ) {
-    auto const pi { std::numbers::pi };
-    while( Angle > pi ) { Angle -= 2.0 * pi; }
-    while( Angle < -pi ) { Angle += 2.0 * pi; }
-    return Angle;
-}
-
-TeeTurn teeTurn( BarJoints const &joints, double const upperY, double const topinsulator, double const mountY, double const reach, double const alpha ) {
-    TeeTurn turn;
-    for( std::size_t index = 0; index < joints.size(); ++index ) {
-        auto const need { upperY - ( topinsulator - joints[ index ].second.y ) - mountY };
-        if( std::abs( need ) > reach ) { continue; }
-        auto const turn0 { std::acos( need / reach ) };
-        auto const first { normalizedAngle( turn0 - alpha ) };
-        auto const second { normalizedAngle( -turn0 - alpha ) };
-        auto const candidate { std::abs( first ) < std::abs( second ) ? first : second };
-        if( turn.best < 0 || std::abs( candidate ) < std::abs( turn.tilt ) ) { turn.tilt = candidate; turn.best = static_cast<int>( index ); turn.joint = joints[ index ].second; }
-    }
-    return turn;
-}
-
-// klocek hangarms: zestaw ramion zawieszony na wsporniku siedzącym na rurze
-struct ArmHanging {
-    std::string setRole;
-    std::string headRole;
-    cantilever_part const *bracket { nullptr };
-    cantilever_part const *head { nullptr };
-    bool flip { false };
-    double bracketY { 0.0 };
-    vec2 hang;
-    vec2 zero;
-    double drop { 0.0 };
-};
-// postawione ramię i jego część z katalogu
-struct PlacedArm {
-    cantilever_placement placement;
-    cantilever_part const *part { nullptr };
-};
-// punkt zawieszenia zestawu, miejsce wspornika w poziomie i strona toru (-1: przeciwna słupowi)
-struct HangPoint {
-    vec2 hang;
-    double bracketY { 0.0 };
-    double side { 1.0 };
-};
-// miejsce wspornika na rurze: kierunek rury w stronę słupa, zero wspornika, położenie wzdłuż rury i zwis do punktu zawieszenia
-struct HolderSeat {
-    vec2 sup;
-    vec2 zero;
-    double along { 0.0 };
-    double drop { 0.0 };
-};
-
 // stan składania jednego wysięgnika
 class assembler {
 public:
@@ -1043,6 +1145,10 @@ public:
         m_points[ "steady_mount" ] = to_vec( Input.steady_mount );
         if( Registration != nullptr ) { m_points[ "registration" ] = { Registration->clamp, Registration->tube }; }
         for( auto const &[ pointName, inputPoint ] : Input.points ) { m_points[ pointName ] = to_vec( inputPoint ); }
+        // obejma linki na wysięgu pomocniczym (6011, 6111) przesunięta wzdłuż niego (korekta z terenu, użytkownik 2026-11-18)
+        if( auto const shift { Input.overrides.find( "#cord_shift" ) }; shift != Input.overrides.end() && m_points.count( "registration" ) ) {
+            m_points[ "registration" ].y += std::stod( shift->second );
+        }
     }
 
     bool run( std::vector<cantilever_step> const &Steps ) {
@@ -1057,30 +1163,24 @@ private:
         try {
             for( auto index { Begin }; index < End; ) {
                 auto const &step { Steps[ index ] };
-                if( step.op != "repeat" ) {
-                    execute( step );
-                    ++index;
+                if( step.op == "repeat" ) {
+                    // powtarzanie do ustalenia się punktu; ostrzeżenia zostają tylko z ostatniego przebiegu
+                    auto const passes { static_cast<int>( number( step.words[ 0 ] ) ) };
+                    auto const warnings { m_result.warnings.size() };
+                    for( int pass = 0; pass < passes; ++pass ) {
+                        m_result.warnings.resize( warnings );
+                        auto const before { point( step.words[ 1 ] ) };
+                        if( false == run( Steps, index + 1, step.end - 1 ) ) { return false; }
+                        if( length( point( step.words[ 1 ] ) - before ) < 1e-6 ) { break; }
+                    }
+                    index = step.end;
                     continue;
                 }
-                if( false == repeat( Steps, index ) ) { return false; }
-                index = step.end;
+                execute( step );
+                ++index;
             }
         }
         catch( failure const & ) { return false; }
-        return true;
-    }
-
-    // powtarzanie do ustalenia się punktu; ostrzeżenia zostają tylko z ostatniego przebiegu
-    bool repeat( std::vector<cantilever_step> const &Steps, std::size_t const index ) {
-        auto const &step { Steps[ index ] };
-        auto const passes { static_cast<int>( number( step.words[ 0 ] ) ) };
-        auto const warnings { m_result.warnings.size() };
-        for( int pass = 0; pass < passes; ++pass ) {
-            m_result.warnings.resize( warnings );
-            auto const before { point( step.words[ 1 ] ) };
-            if( false == run( Steps, index + 1, step.end - 1 ) ) { return false; }
-            if( length( point( step.words[ 1 ] ) - before ) < 1e-6 ) { break; }
-        }
         return true;
     }
 
@@ -1129,59 +1229,54 @@ private:
         if( auto const dot { Text.find( '.' ) }; dot != std::string::npos ) {
             auto const head { Text.substr( 0, dot ) };
             auto const tail { Text.substr( dot + 1 ) };
-            if( head == "rules" ) { return ruleValue( tail ); }
-            if( stationValue( head, tail, result ) ) { return result; }
+            if( head == "rules" ) {
+                auto const &rules { m_catalog.rules };
+                // odstęp uchwytu odciągu wymuszony we wpisie (korekta z terenu): najmniejszy, zalecany i największy naraz
+                if( tail.compare( 0, 8, "stay_gap" ) == 0 ) {
+                    auto const forced { m_input.overrides.find( "#stay_gap" ) };
+                    if( forced != m_input.overrides.end() ) { return std::stod( forced->second ); }
+                }
+                if( tail == "stay_gap_min" ) { return rules.stay_gap_min; }
+                if( tail == "stay_gap" ) { return rules.stay_gap; }
+                if( tail == "stay_gap_max" ) { return rules.stay_gap_max; }
+                if( tail == "clamp_margin" ) { return rules.clamp_margin; }
+                if( tail == "cord_clamp_inset" ) { return rules.cord_clamp_inset; }
+                fail( "unknown rule \"" + tail + "\"" );
+            }
+            if( auto const lineat { m_lines.find( head ) }; lineat != m_lines.end() ) {
+                auto const stationat { lineat->second.stations.find( tail ) };
+                if( stationat != lineat->second.stations.end() ) { return stationat->second; }
+            }
             if( is_part_field( tail ) ) {
                 part_field( part( head ), tail, result );
                 return result;
             }
-            if( partPointValue( head, tail, result ) ) { return result; }
+            // nazwany punkt modelu części: <rola>.<punkt>.y albo .z
+            if( has_role( head ) ) {
+                auto const last { tail.rfind( '.' ) };
+                if( last != std::string::npos ) {
+                    auto const &named { part( head ).points };
+                    auto const found { named.find( tail.substr( 0, last ) ) };
+                    if( found != named.end() ) {
+                        if( tail.substr( last + 1 ) == "y" ) { return found->second.first; }
+                        if( tail.substr( last + 1 ) == "z" ) { return found->second.second; }
+                    }
+                }
+            }
             if( auto const valueat { m_result.values.find( Text ) }; valueat != m_result.values.end() ) { return valueat->second; }
-            if( pointValue( Text, result ) ) { return result; }
+            // współrzędna punktu: <punkt>.y albo <punkt>.z
+            auto const last { Text.rfind( '.' ) };
+            auto const pointat { m_points.find( Text.substr( 0, last ) ) };
+            if( pointat != m_points.end() ) {
+                if( Text.substr( last + 1 ) == "y" ) { return pointat->second.y; }
+                if( Text.substr( last + 1 ) == "z" ) { return pointat->second.z; }
+            }
         }
         fail( "unknown value \"" + Text + "\"" );
     }
-    double ruleValue( std::string const &tail ) {
-        auto const &rules { m_catalog.rules };
-        if( tail == "stay_gap_min" ) { return rules.stay_gap_min; }
-        if( tail == "stay_gap" ) { return rules.stay_gap; }
-        if( tail == "stay_gap_max" ) { return rules.stay_gap_max; }
-        if( tail == "clamp_margin" ) { return rules.clamp_margin; }
-        if( tail == "cord_clamp_inset" ) { return rules.cord_clamp_inset; }
-        fail( "unknown rule \"" + tail + "\"" );
-    }
-    // nazwane położenie na członie: <człon>.<położenie>
-    bool stationValue( std::string const &head, std::string const &tail, double &result ) const {
-        if( auto const lineat { m_lines.find( head ) }; lineat != m_lines.end() ) {
-            auto const stationat { lineat->second.stations.find( tail ) };
-            if( stationat != lineat->second.stations.end() ) { result = stationat->second; return true; }
-        }
-        return false;
-    }
-    // nazwany punkt modelu części: <rola>.<punkt>.y albo .z
-    bool partPointValue( std::string const &head, std::string const &tail, double &result ) {
-        if( false == has_role( head ) ) { return false; }
-        auto const last { tail.rfind( '.' ) };
-        if( last == std::string::npos ) { return false; }
-        auto const &named { part( head ).points };
-        auto const found { named.find( tail.substr( 0, last ) ) };
-        if( found == named.end() ) { return false; }
-        if( tail.ends_with( ".y" ) ) { result = found->second.first; return true; }
-        if( tail.ends_with( ".z" ) ) { result = found->second.second; return true; }
-        return false;
-    }
-    // współrzędna punktu: <punkt>.y albo <punkt>.z
-    bool pointValue( std::string const &Text, double &result ) const {
-        auto const last { Text.rfind( '.' ) };
-        auto const pointat { m_points.find( Text.substr( 0, last ) ) };
-        if( pointat == m_points.end() ) { return false; }
-        if( Text.substr( last + 1 ) == "y" ) { result = pointat->second.y; return true; }
-        if( Text.substr( last + 1 ) == "z" ) { result = pointat->second.z; return true; }
-        return false;
-    }
     double number( std::string const &Text ) {
-        std::vector<term> terms;
-        if( false == split_expression( Text, terms ) ) { fail( "bad expression \"" + Text + "\"" ); }
+        auto const &terms { expression_terms( Text ) };
+        if( terms.empty() ) { fail( "bad expression \"" + Text + "\"" ); }
         double result { 0.0 };
         auto first { true };
         for( auto const &item : terms ) {
@@ -1227,10 +1322,28 @@ private:
     }
     // zestaw ramion stawiany zerem w punkcie przewodu "wire"; Flip: zestaw od słupa (obrót o 180 stopni wokół pionu).
     // Zestaw ze składnikami (member) stawia składniki zamiast siebie
-    void put_arm_set( std::string const &setrole, cantilever_part const &set, bool const flip ) {
+    // Tilt [stopnie]: cały zestaw pochylony wokół osi przewodu (wzdłuż toru), dodatnio - koniec z zawieszeniem w górę
+    // (korekta z terenu, użytkownik 2026-11-18: łapki na linie w 127x i podobnych pochylone w stronę mocowania)
+    void put_arm_set( std::string const &setrole, cantilever_part const &set, bool const flip, double const tilt = 0.0 ) {
         auto const side { flip ? -1.0 : 1.0 };
+        auto const pitch_angle { side * tilt * 3.14159265358979323846 / 180.0 };
+        auto const pc { std::cos( pitch_angle ) }, ps { std::sin( pitch_angle ) };
         auto const turn = [ & ]( cantilever_placement &Placement ) {
             if( flip ) { for( int column : { 0, 1 } ) { for( int row = 0; row < 3; ++row ) { Placement.rotation[ row * 3 + column ] = -Placement.rotation[ row * 3 + column ]; } } }
+            if( pitch_angle == 0.0 ) { return; }
+            // obrót wokół osi X przez punkt przewodu: położenie i osie części
+            auto const &wire { m_points[ "wire" ] };
+            auto const dy { Placement.position[ 1 ] - wire.y }, dz { Placement.position[ 2 ] - wire.z };
+            Placement.position[ 1 ] = wire.y + dy * pc - dz * ps;
+            Placement.position[ 2 ] = wire.z + dy * ps + dz * pc;
+            double rotated[ 9 ];
+            auto const &r { Placement.rotation };
+            for( int column = 0; column < 3; ++column ) {
+                rotated[ 0 + column ] = r[ 0 + column ];
+                rotated[ 3 + column ] = pc * r[ 3 + column ] - ps * r[ 6 + column ];
+                rotated[ 6 + column ] = ps * r[ 3 + column ] + pc * r[ 6 + column ];
+            }
+            std::copy( std::begin( rotated ), std::end( rotated ), std::begin( Placement.rotation ) );
         };
         if( set.members.empty() ) {
             auto placement { place( setrole, set.name, m_points[ "wire" ], toward_support, toward_support ) };
@@ -1238,14 +1351,19 @@ private:
             put( placement );
         }
         else {
-            // zestaw z osobnych modeli: każdy składnik w swoim położeniu i obrocie wokół pionu, cały zestaw obracany jak zwykły
+            // zestaw z osobnych modeli: każdy składnik w swoim położeniu i obrocie wokół pionu, cały zestaw obracany jak zwykły.
+            // rozstaw członów wzdłuż toru wymuszony we wpisie (korekta z terenu): połowa rozstawu zamiast X z danych
             auto const &wire { m_points[ "wire" ] };
+            auto const forced { m_input.overrides.find( "#arms_spread" ) };
+            auto const spread { forced != m_input.overrides.end() ? std::stod( forced->second ) : 0.0 };
             for( std::size_t index = 0; index < set.members.size(); ++index ) {
                 auto const &member { set.members[ index ] };
                 cantilever_placement placement;
                 placement.role = std::format( "{}.{}", setrole, index + 1 );
                 placement.part = member.part;
-                placement.position[ 0 ] = side * member.position[ 0 ];
+                auto const moved { spread > 0.0 && std::abs( member.position[ 0 ] ) > 1e-6 };
+                auto const x { moved ? std::copysign( spread, member.position[ 0 ] ) : member.position[ 0 ] };
+                placement.position[ 0 ] = side * x;
                 placement.position[ 1 ] = wire.y + side * member.position[ 1 ];
                 placement.position[ 2 ] = wire.z + member.position[ 2 ];
                 auto const angle { member.yaw * std::numbers::pi / 180.0 };
@@ -1264,6 +1382,26 @@ private:
                 }
             }
         }
+    }
+
+    // linka na opaskę na ukośniku zamiast do uchwytu liny (korekta z terenu, użytkownik 2026-11-18): opaska na osi ukośnika
+    // w podanej odległości od uchwytu głównego w stronę konstrukcji; To - ucho opaski. false, gdy wpis jej nie chce
+    bool cord_band( vec2 &To ) {
+        auto const band { m_input.overrides.find( "#cord_band" ) };
+        auto const at { m_input.overrides.find( "#cord_band_at" ) };
+        auto const strut { m_lines.find( "strut" ) };
+        if( band == m_input.overrides.end() || at == m_input.overrides.end() || strut == m_lines.end() || 0 == strut->second.stations.count( "head_clamp" ) ) { return false; }
+        auto const *bandpart { m_catalog.part( band->second ) };
+        if( bandpart == nullptr ) { m_result.warnings.push_back( "cantilever " + m_label + ": cord band \"" + band->second + "\" isn't in the catalogue" ); return false; }
+        auto const station { strut->second.stations.at( "head_clamp" ) - std::stod( at->second ) };
+        auto const axis { strut->second.at( station ) };
+        // opaska z punktem "eye" w modelu (4500: ucho w +Z modelu) - jak 4500 na rurze w 100x, ucho w dół;
+        // obejma z samym "eye" (odległość ucha od osi) - jak uchwyt główny
+        auto const eyepoint { bandpart->points.find( "eye" ) };
+        auto const witheye { eyepoint != bandpart->points.end() };
+        put( place( "cord_band", bandpart->name, axis, direction( "strut.down" ), rest_axis( witheye ? "+z" : "-z" ) ) );
+        To = axis - strut->second.normal * ( witheye ? eyepoint->second.second : bandpart->eye );
+        return true;
     }
 
     // część ustawiona drugi raz (w kolejnym przebiegu "repeat") zastępuje poprzednie ustawienie
@@ -1316,860 +1454,997 @@ private:
         return placement;
     }
 
-    // nazwany punkt modelu części; bez niego klocka nie da się wykonać
-    vec2 namedPoint( cantilever_part const &Part, std::string const &Name ) {
-        auto const found { Part.points.find( Name ) };
-        if( found == Part.points.end() ) { fail( "part \"" + Part.name + "\" has no point \"" + Name + "\"" ); }
-        return vec2 { found->second.first, found->second.second };
-    }
+    void execute( cantilever_step const &Step ) {
+        auto const &op { Step.op };
+        auto const &w { Step.words };
 
-    void stepPoint( std::vector<std::string> const &w ) {
-        m_points[ w[ 0 ] ] = point( w[ 1 ] );
-    }
+        if( op == "point" ) { m_points[ w[ 0 ] ] = point( w[ 1 ] ); return; }
 
-    void stepShift( std::vector<std::string> const &w ) {
-        auto const base { point( w[ 1 ] ) };
-        m_points[ w[ 0 ] ] = base + vec2 { number( w[ 2 ] ), number( w[ 3 ] ) };
-    }
-
-    void stepSide( std::vector<std::string> const &w ) {
-        // punkt na członie, odsunięty od jego osi wzdłuż prostopadłej skierowanej w górę
-        auto const &found { line_named( w[ 1 ] ) };
-        m_points[ w[ 0 ] ] = found.at( number( w[ 2 ] ) ) + found.normal * number( w[ 3 ] );
-    }
-
-    void stepLine( std::vector<std::string> const &w ) {
-        auto const origin { point( w[ 1 ] ) };
-        if( auto const &how { w[ 2 ] }; how == "toward" ) { make_line( w[ 0 ], origin, unit( point( w[ 3 ] ) - origin ) ); }
-        else if( how == "dir" ) { make_line( w[ 0 ], origin, unit( vec2 { number( w[ 3 ] ), number( w[ 4 ] ) } ) ); }
-        else { make_line( w[ 0 ], origin, line_named( w[ 3 ] ).direction ); }
-    }
-
-    void stepHang( std::vector<std::string> const &w ) {
-        // część wisząca w jednej linii z linką: zero w punkcie zawieszenia, prosta od punktu "end" do "hook" części
-        // idzie wzdłuż kierunku od punktu zaczepu linki do punktu zawieszenia
-        auto const &role { w[ 0 ] };
-        auto const &hung { part( role ) };
-        vec2 const hook { hung.hook[ 0 ], hung.hook[ 1 ] };
-        vec2 const end { hung.end[ 0 ], hung.end[ 1 ] };
-        if( length( hook - end ) < 1e-4 ) { fail( "part \"" + hung.name + R"(" has no "hook" and "end" points)" ); }
-        auto const axis { unit( hook - end ) };
-        auto const origin { point( w[ 1 ] ) };
-        auto const pull { unit( origin - point( w[ 2 ] ) ) };
-        auto const turn { std::atan2( pull.z, pull.y ) - std::atan2( axis.z, axis.y ) };
-        m_points[ role + ".hook" ] = origin + rotate( hook, turn );
-        m_points[ role + ".end" ] = origin + rotate( end, turn );
-        make_line( role, origin, pull );
-        put( place( role, hung.name, origin, pull, axis ) );
-    }
-
-    void stepHangat( std::vector<std::string> const &w ) {
-        // uchwyt liny wiszący pionowo hakiem w punkcie Hook (drugi uchwyt liny na ukośniku, 102x); zero (oś liny) trafia
-        // do punktu <rola>, haczyk i koniec do <rola>.hook, <rola>.end
-        auto const &role { w[ 0 ] };
-        auto const &hung { part( role ) };
-        vec2 const hook { hung.hook[ 0 ], hung.hook[ 1 ] };
-        vec2 const end { hung.end[ 0 ], hung.end[ 1 ] };
-        if( length( hook - end ) < 1e-4 ) { fail( "part \"" + hung.name + R"(" has no "hook" and "end" points)" ); }
-        auto const axis { unit( hook - end ) };
-        auto const turn { std::atan2( 1.0, 0.0 ) - std::atan2( axis.z, axis.y ) };
-        auto const origin { point( w[ 1 ] ) - rotate( hook, turn ) };
-        m_points[ role ] = origin;
-        m_points[ role + ".hook" ] = origin + rotate( hook, turn );
-        m_points[ role + ".end" ] = origin + rotate( end, turn );
-        make_line( role, origin, upward );
-        put( place( role, hung.name, origin, upward, axis ) );
-    }
-
-    void stepHangto( std::vector<std::string> const &w ) {
-        // uchwyt liny z zerem w punkcie Rope, zawieszony hakiem na uchu uchwytu stawianego na członie Line (ucho odsunięte o Side
-        // wzdłuż prostopadłej): ucho tam, gdzie jego odległość od liny równa się odległości haka od zera uchwytu (wyżej z dwóch
-        // rozwiązań); położenie ucha na członie trafia do stacji Station. Drugi uchwyt liny na ukośniku (102x)
-        auto const &role { w[ 0 ] };
-        auto const &hung { part( role ) };
-        vec2 const hook { hung.hook[ 0 ], hung.hook[ 1 ] };
-        vec2 const end { hung.end[ 0 ], hung.end[ 1 ] };
-        if( length( hook - end ) < 1e-4 ) { fail( "part \"" + hung.name + R"(" has no "hook" and "end" points)" ); }
-        auto const rope { point( w[ 1 ] ) };
-        auto &found { line_named( w[ 2 ] ) };
-        auto const side { number( w[ 4 ] ) };
-        auto const base { found.origin + found.normal * side - rope };
-        auto const radius { length( hook ) };
-        // s solves the equation: the squared length of (base + s * dir) equals r squared
-        auto const b { dot( base, found.direction ) };
-        auto const c { dot( base, base ) - radius * radius };
-        auto const delta { b * b - c };
-        if( delta < 0.0 ) { fail( "the " + role + " can't reach the " + w[ 2 ] + " from the rope" ); }
-        auto const s1 { -b - std::sqrt( delta ) };
-        auto const s2 { -b + std::sqrt( delta ) };
-        auto const e1 { found.at( s1 ) + found.normal * side };
-        auto const e2 { found.at( s2 ) + found.normal * side };
-        auto const pick { e1.z >= e2.z ? s1 : s2 };
-        auto const eye { e1.z >= e2.z ? e1 : e2 };
-        found.stations[ w[ 3 ] ] = pick;
-        auto const turn { std::atan2( ( eye - rope ).z, ( eye - rope ).y ) - std::atan2( hook.z, hook.y ) };
-        auto const axis { unit( hook - end ) };
-        auto const pull { rotate( axis, turn ) };
-        m_points[ role ] = rope;
-        m_points[ role + ".hook" ] = eye;
-        m_points[ role + ".end" ] = rope + rotate( end, turn );
-        make_line( role, rope, pull );
-        put( place( role, hung.name, rope, pull, axis ) );
-    }
-
-    void stepTangent( std::vector<std::string> const &w ) {
-        // człon z punktu, styczny do okręgu o promieniu Radius wokół punktu Center; okrąg leży pod członem.
-        // położenie Station to punkt styczności (rzut środka okręgu na oś członu)
-        auto const from { point( w[ 1 ] ) };
-        auto const center { point( w[ 2 ] ) };
-        auto const radius { number( w[ 3 ] ) };
-        auto const toward { center - from };
-        auto const distance { length( toward ) };
-        if( distance <= radius + 1e-6 ) { fail( "line \"" + w[ 0 ] + "\" starts inside the circle it should touch" ); }
-        auto const along { std::sqrt( distance * distance - radius * radius ) };
-        auto const base { std::atan2( toward.z, toward.y ) };
-        auto const offset { std::asin( radius / distance ) };
-        vec2 heading;
-        vec2 normal;
-        for( auto const sign : { 1.0, -1.0 } ) {
-            auto const angle { base + sign * offset };
-            heading = { std::cos( angle ), std::sin( angle ) };
-            normal = upward_normal( heading );
-            if( length( from + heading * along - normal * radius - center ) < 1e-6 ) { break; }
+        if( op == "shift" ) {
+            auto const base { point( w[ 1 ] ) };
+            m_points[ w[ 0 ] ] = base + vec2 { number( w[ 2 ] ), number( w[ 3 ] ) };
+            return;
         }
-        make_line( w[ 0 ], from, heading ).stations[ w[ 4 ] ] = along;
-    }
 
-    void stepLevel( std::vector<std::string> const &w ) {
-        // położenie na członie, w którym punkt odsunięty o Side wzdłuż prostopadłej wypada na wysokości punktu Target
-        auto &found { line_named( w[ 0 ] ) };
-        if( std::abs( found.direction.z ) < 1e-6 ) { fail( "line \"" + w[ 0 ] + "\" is level, nothing on it can be set to a height" ); }
-        auto const side { number( w[ 3 ] ) };
-        found.stations[ w[ 1 ] ] = ( point( w[ 2 ] ).z - found.origin.z - side * found.normal.z ) / found.direction.z;
-    }
+        if( op == "side" ) {
+            // punkt na członie, odsunięty od jego osi wzdłuż prostopadłej skierowanej w górę
+            auto const &found { line_named( w[ 1 ] ) };
+            m_points[ w[ 0 ] ] = found.at( number( w[ 2 ] ) ) + found.normal * number( w[ 3 ] );
+            return;
+        }
 
-    void stepAcross( std::vector<std::string> const &w ) {
-        // położenie na członie, w którym punkt odsunięty o Side wzdłuż prostopadłej wypada w poziomie (Y) punktu Target
-        auto &found { line_named( w[ 0 ] ) };
-        if( std::abs( found.direction.y ) < 1e-6 ) { fail( "line \"" + w[ 0 ] + "\" is vertical, nothing on it can be set across" ); }
-        auto const side { number( w[ 3 ] ) };
-        found.stations[ w[ 1 ] ] = ( point( w[ 2 ] ).y - found.origin.y - side * found.normal.y ) / found.direction.y;
-    }
+        if( op == "line" ) {
+            auto const origin { point( w[ 1 ] ) };
+            if( auto const &how { w[ 2 ] }; how == "toward" ) { make_line( w[ 0 ], origin, unit( point( w[ 3 ] ) - origin ) ); }
+            else if( how == "dir" ) { make_line( w[ 0 ], origin, unit( vec2 { number( w[ 3 ] ), number( w[ 4 ] ) } ) ); }
+            else { make_line( w[ 0 ], origin, line_named( w[ 3 ] ).direction ); }
+            return;
+        }
 
-    void stepProject( std::vector<std::string> const &w ) {
-        // rzut punktu na człon, najdalej do End - Inset; wystawanie członu za tym położeniem trafia do <człon>.overhang,
-        // a brakujący kawałek do <człon>.short
-        auto &found { line_named( w[ 0 ] ) };
-        auto const nominal { dot( point( w[ 2 ] ) - found.origin, found.direction ) };
-        auto const end { number( w[ 3 ] ) };
-        auto const inset { number( w[ 4 ] ) };
-        auto const along { std::min( nominal, end - inset ) };
-        found.stations[ w[ 1 ] ] = along;
-        m_result.values[ w[ 0 ] + ".overhang" ] = end - along;
-        m_result.values[ w[ 0 ] + ".short" ] = std::max( 0.0, nominal - ( end - inset ) );
-        // gdy człon nie sięga położenia nominalnego, część staje przy jego końcu (z zapasem Inset); katalog nie podaje
-        // sztywnej odległości, więc to nie jest uwaga do logu (Jan, 2026-10-13: obejma 4210)
-        if( nominal < 0.0 ) { warn( described( w[ 0 ] ) + " starts beyond the " + w[ 1 ] ); }
-    }
+        if( op == "hang" ) {
+            // część wisząca w jednej linii z linką: zero w punkcie zawieszenia, prosta od punktu "end" do "hook" części
+            // idzie wzdłuż kierunku od punktu zaczepu linki do punktu zawieszenia
+            auto const &role { w[ 0 ] };
+            auto const &hung { part( role ) };
+            vec2 const hook { hung.hook[ 0 ], hung.hook[ 1 ] };
+            vec2 const end { hung.end[ 0 ], hung.end[ 1 ] };
+            if( length( hook - end ) < 1e-4 ) { fail( "part \"" + hung.name + R"(" has no "hook" and "end" points)" ); }
+            auto const axis { unit( hook - end ) };
+            auto const origin { point( w[ 1 ] ) };
+            // linka poszła na opaskę na ukośniku (korekta z terenu): uchwyt liny bez linki wisi swobodnie, pionowo pod hakiem
+            // (użytkownik 2026-11-18: ma wisieć tam, gdzie ciągnie go siła - ciężar liny)
+            auto const loose { role == "messenger_clamp" && m_input.overrides.count( "#cord_band" ) > 0 };
+            auto const pull { loose ? vec2 { 0.0, 1.0 } : unit( origin - point( w[ 2 ] ) ) };
+            auto const turn { std::atan2( pull.z, pull.y ) - std::atan2( axis.z, axis.y ) };
+            m_points[ role + ".hook" ] = origin + rotate( hook, turn );
+            m_points[ role + ".end" ] = origin + rotate( end, turn );
+            make_line( role, origin, pull );
+            put( place( role, hung.name, origin, pull, axis ) );
+            return;
+        }
 
-    void stepLimit( std::vector<std::string> const &w ) {
-        // za położeniem Station musi zostać co najmniej Margin członu, który kończy się w End
-        auto const at { station( w[ 0 ], w[ 1 ] ) };
-        auto const overhang { number( w[ 2 ] ) - at };
-        auto const margin { number( w[ 3 ] ) };
-        m_result.values[ w[ 0 ] + ".overhang" ] = overhang;
-        if( overhang < margin ) { warn( described( w[ 0 ] ) + " is " + to_text( margin - overhang ) + " m too short for the " + w[ 1 ] ); }
-    }
+        if( op == "hangat" ) {
+            // uchwyt liny wiszący pionowo hakiem w punkcie Hook (drugi uchwyt liny na ukośniku, 102x); zero (oś liny) trafia
+            // do punktu <rola>, haczyk i koniec do <rola>.hook, <rola>.end
+            auto const &role { w[ 0 ] };
+            auto const &hung { part( role ) };
+            vec2 const hook { hung.hook[ 0 ], hung.hook[ 1 ] };
+            vec2 const end { hung.end[ 0 ], hung.end[ 1 ] };
+            if( length( hook - end ) < 1e-4 ) { fail( "part \"" + hung.name + R"(" has no "hook" and "end" points)" ); }
+            auto const axis { unit( hook - end ) };
+            auto const turn { std::atan2( 1.0, 0.0 ) - std::atan2( axis.z, axis.y ) };
+            auto const origin { point( w[ 1 ] ) - rotate( hook, turn ) };
+            m_points[ role ] = origin;
+            m_points[ role + ".hook" ] = origin + rotate( hook, turn );
+            m_points[ role + ".end" ] = origin + rotate( end, turn );
+            make_line( role, origin, upward );
+            put( place( role, hung.name, origin, upward, axis ) );
+            return;
+        }
 
-    void stepExport( std::vector<std::string> const &w ) {
-        // punkt do wyniku (values <punkt>.y, <punkt>.z) - dane dla edytora, np. zaczep drugiego przewodu na 4120 (117x/118x)
-        auto const at { point( w[ 0 ] ) };
-        m_result.values[ w[ 0 ] + ".y" ] = at.y;
-        m_result.values[ w[ 0 ] + ".z" ] = at.z;
-    }
+        if( op == "hangto" ) {
+            // uchwyt liny z zerem w punkcie Rope, zawieszony hakiem na uchu uchwytu stawianego na członie Line (ucho odsunięte o Side
+            // wzdłuż prostopadłej): ucho tam, gdzie jego odległość od liny równa się odległości haka od zera uchwytu (wyżej z dwóch
+            // rozwiązań); położenie ucha na członie trafia do stacji Station. Drugi uchwyt liny na ukośniku (102x)
+            auto const &role { w[ 0 ] };
+            auto const &hung { part( role ) };
+            vec2 const hook { hung.hook[ 0 ], hung.hook[ 1 ] };
+            vec2 const end { hung.end[ 0 ], hung.end[ 1 ] };
+            if( length( hook - end ) < 1e-4 ) { fail( "part \"" + hung.name + R"(" has no "hook" and "end" points)" ); }
+            auto const rope { point( w[ 1 ] ) };
+            auto &found { line_named( w[ 2 ] ) };
+            auto const side { number( w[ 4 ] ) };
+            auto const base { found.origin + found.normal * side - rope };
+            auto const radius { length( hook ) };
+            // s solves the equation: the squared length of (base + s * dir) equals r squared
+            auto const b { dot( base, found.direction ) };
+            auto const c { dot( base, base ) - radius * radius };
+            auto const delta { b * b - c };
+            if( delta < 0.0 ) { fail( "the " + role + " can't reach the " + w[ 2 ] + " from the rope" ); }
+            auto const s1 { -b - std::sqrt( delta ) };
+            auto const s2 { -b + std::sqrt( delta ) };
+            auto const e1 { found.at( s1 ) + found.normal * side };
+            auto const e2 { found.at( s2 ) + found.normal * side };
+            auto const pick { e1.z >= e2.z ? s1 : s2 };
+            auto const eye { e1.z >= e2.z ? e1 : e2 };
+            found.stations[ w[ 3 ] ] = pick;
+            auto const turn { std::atan2( ( eye - rope ).z, ( eye - rope ).y ) - std::atan2( hook.z, hook.y ) };
+            auto const axis { unit( hook - end ) };
+            auto const pull { rotate( axis, turn ) };
+            m_points[ role ] = rope;
+            m_points[ role + ".hook" ] = eye;
+            m_points[ role + ".end" ] = rope + rotate( end, turn );
+            make_line( role, rope, pull );
+            put( place( role, hung.name, rope, pull, axis ) );
+            return;
+        }
 
-    void stepAtleast( std::vector<std::string> const &w ) {
-        // położenie na członie nie bliżej początku niż Min (uchwyt liny ramion za izolatorem ukośnika, 105x/125x)
-        auto &found { line_named( w[ 0 ] ) };
-        auto const at { station( w[ 0 ], w[ 1 ] ) };
-        found.stations[ w[ 1 ] ] = std::max( at, number( w[ 2 ] ) );
-    }
-
-    void stepWindow( std::vector<std::string> const &w ) {
-        auto const at { station( w[ 0 ], w[ 1 ] ) };
-        if( w[ 2 ] != "-" && at < number( w[ 2 ] ) ) { warn( "the " + w[ 1 ] + " falls too close to the start of the " + w[ 0 ] ); }
-        if( w[ 3 ] != "-" && at > number( w[ 3 ] ) ) { warn( "the " + w[ 1 ] + " falls too close to the end of the " + w[ 0 ] ); }
-    }
-
-    void stepAnchor( std::vector<std::string> const &w ) {
-        // zaczep przesuwany w pionie tak, żeby łańcuch o długości Length + jeden z otworów części Holes sięgnął punktu
-        // Target; wybierany otwór z najmniejszym przesunięciem (zaczep odciągu na słupie jest regulowany, "~1,20 m")
-        auto const found { m_points.find( w[ 0 ] ) };
-        if( found == m_points.end() ) { fail( "unknown point \"" + w[ 0 ] + "\"" ); }
-        auto const target { point( w[ 1 ] ) };
-        auto const base { number( w[ 2 ] ) };
-        auto const &holes { part( w[ 3 ] ) };
-        if( holes.holes.empty() ) { fail( "part \"" + holes.name + "\" has no adjustment holes" ); }
-        auto const old { found->second };
-        auto const dy { target.y - old.y };
-        auto best { -1 };
-        auto bestz { old.z };
-        for( std::size_t hole = 0; hole < holes.holes.size(); ++hole ) {
-            auto const reach { base + holes.holes[ hole ] };
-            if( reach <= std::abs( dy ) ) { continue; }
-            auto const rise { std::sqrt( reach * reach - dy * dy ) };
-            for( auto const z : { target.z + rise, target.z - rise } ) {
-                if( best < 0 || std::abs( z - old.z ) < std::abs( bestz - old.z ) ) { best = static_cast<int>( hole ); bestz = z; }
+        if( op == "tangent" ) {
+            // człon z punktu, styczny do okręgu o promieniu Radius wokół punktu Center; okrąg leży pod członem.
+            // położenie Station to punkt styczności (rzut środka okręgu na oś członu)
+            auto const from { point( w[ 1 ] ) };
+            auto const center { point( w[ 2 ] ) };
+            auto const radius { number( w[ 3 ] ) };
+            auto const toward { center - from };
+            auto const distance { length( toward ) };
+            if( distance <= radius + 1e-6 ) { fail( "line \"" + w[ 0 ] + "\" starts inside the circle it should touch" ); }
+            auto const along { std::sqrt( distance * distance - radius * radius ) };
+            auto const base { std::atan2( toward.z, toward.y ) };
+            auto const offset { std::asin( radius / distance ) };
+            vec2 heading;
+            vec2 normal;
+            for( auto const sign : { 1.0, -1.0 } ) {
+                auto const angle { base + sign * offset };
+                heading = { std::cos( angle ), std::sin( angle ) };
+                normal = upward_normal( heading );
+                if( length( from + heading * along - normal * radius - center ) < 1e-6 ) { break; }
             }
+            make_line( w[ 0 ], from, heading ).stations[ w[ 4 ] ] = along;
+            return;
         }
-        if( best < 0 ) {
-            // brak do 2 cm: odciąg w poziomie na ostatnim otworze (luz na sworzniu, na oko niewidoczne; 0738/0748 na granicy)
-            if( auto const longest { base + holes.holes.back() }; std::abs( dy ) - longest > 0.02 ) {
-                warn( described( w[ 3 ] ) + " can't make the chain from the " + w[ 0 ] + " reach the " + w[ 1 ] + ", " + to_text( std::abs( dy ) - longest ) + " m short" );
-                return;
+
+        if( op == "level" ) {
+            // położenie na członie, w którym punkt odsunięty o Side wzdłuż prostopadłej wypada na wysokości punktu Target
+            auto &found { line_named( w[ 0 ] ) };
+            if( std::abs( found.direction.z ) < 1e-6 ) { fail( "line \"" + w[ 0 ] + "\" is level, nothing on it can be set to a height" ); }
+            auto const side { number( w[ 3 ] ) };
+            found.stations[ w[ 1 ] ] = ( point( w[ 2 ] ).z - found.origin.z - side * found.normal.z ) / found.direction.z;
+            return;
+        }
+
+        if( op == "across" ) {
+            // położenie na członie, w którym punkt odsunięty o Side wzdłuż prostopadłej wypada w poziomie (Y) punktu Target
+            auto &found { line_named( w[ 0 ] ) };
+            if( std::abs( found.direction.y ) < 1e-6 ) { fail( "line \"" + w[ 0 ] + "\" is vertical, nothing on it can be set across" ); }
+            auto const side { number( w[ 3 ] ) };
+            found.stations[ w[ 1 ] ] = ( point( w[ 2 ] ).y - found.origin.y - side * found.normal.y ) / found.direction.y;
+            return;
+        }
+
+        if( op == "project" ) {
+            // rzut punktu na człon, najdalej do End - Inset; wystawanie członu za tym położeniem trafia do <człon>.overhang,
+            // a brakujący kawałek do <człon>.short
+            auto &found { line_named( w[ 0 ] ) };
+            auto const nominal { dot( point( w[ 2 ] ) - found.origin, found.direction ) };
+            auto const end { number( w[ 3 ] ) };
+            auto const inset { number( w[ 4 ] ) };
+            auto const along { std::min( nominal, end - inset ) };
+            found.stations[ w[ 1 ] ] = along;
+            m_result.values[ w[ 0 ] + ".overhang" ] = end - along;
+            m_result.values[ w[ 0 ] + ".short" ] = std::max( 0.0, nominal - ( end - inset ) );
+            // gdy człon nie sięga położenia nominalnego, część staje przy jego końcu (z zapasem Inset); katalog nie podaje
+            // sztywnej odległości, więc to nie jest uwaga do logu (Jan, 2026-10-13: obejma 4210)
+            if( nominal < 0.0 ) { warn( described( w[ 0 ] ) + " starts beyond the " + w[ 1 ] ); }
+            return;
+        }
+
+        if( op == "limit" ) {
+            // za położeniem Station musi zostać co najmniej Margin członu, który kończy się w End
+            auto const at { station( w[ 0 ], w[ 1 ] ) };
+            auto const overhang { number( w[ 2 ] ) - at };
+            auto const margin { number( w[ 3 ] ) };
+            m_result.values[ w[ 0 ] + ".overhang" ] = overhang;
+            if( overhang < margin ) { warn( described( w[ 0 ] ) + " is " + to_text( margin - overhang ) + " m too short for the " + w[ 1 ] ); }
+            return;
+        }
+
+        if( op == "export" ) {
+            // punkt do wyniku (values <punkt>.y, <punkt>.z) - dane dla edytora, np. zaczep drugiego przewodu na 4120 (117x/118x)
+            auto const at { point( w[ 0 ] ) };
+            m_result.values[ w[ 0 ] + ".y" ] = at.y;
+            m_result.values[ w[ 0 ] + ".z" ] = at.z;
+            return;
+        }
+
+        if( op == "atleast" ) {
+            // położenie na członie nie bliżej początku niż Min (uchwyt liny ramion za izolatorem ukośnika, 105x/125x)
+            auto &found { line_named( w[ 0 ] ) };
+            auto const at { station( w[ 0 ], w[ 1 ] ) };
+            found.stations[ w[ 1 ] ] = std::max( at, number( w[ 2 ] ) );
+            return;
+        }
+
+        if( op == "window" ) {
+            auto const at { station( w[ 0 ], w[ 1 ] ) };
+            if( w[ 2 ] != "-" && at < number( w[ 2 ] ) ) { warn( "the " + w[ 1 ] + " falls too close to the start of the " + w[ 0 ] ); }
+            if( w[ 3 ] != "-" && at > number( w[ 3 ] ) ) { warn( "the " + w[ 1 ] + " falls too close to the end of the " + w[ 0 ] ); }
+            return;
+        }
+
+        if( op == "anchor" ) {
+            // zaczep przesuwany w pionie tak, żeby łańcuch o długości Length + jeden z otworów części Holes sięgnął punktu
+            // Target; wybierany otwór z najmniejszym przesunięciem (zaczep odciągu na słupie jest regulowany, "~1,20 m")
+            auto const found { m_points.find( w[ 0 ] ) };
+            if( found == m_points.end() ) { fail( "unknown point \"" + w[ 0 ] + "\"" ); }
+            auto const target { point( w[ 1 ] ) };
+            auto const base { number( w[ 2 ] ) };
+            auto const &holes { part( w[ 3 ] ) };
+            if( holes.holes.empty() ) { fail( "part \"" + holes.name + "\" has no adjustment holes" ); }
+            auto const old { found->second };
+            auto const dy { target.y - old.y };
+            auto best { -1 };
+            auto bestz { old.z };
+            for( std::size_t hole = 0; hole < holes.holes.size(); ++hole ) {
+                auto const reach { base + holes.holes[ hole ] };
+                if( reach <= std::abs( dy ) ) { continue; }
+                auto const rise { std::sqrt( reach * reach - dy * dy ) };
+                for( auto const z : { target.z + rise, target.z - rise } ) {
+                    if( best < 0 || std::abs( z - old.z ) < std::abs( bestz - old.z ) ) { best = static_cast<int>( hole ); bestz = z; }
+                }
             }
-            best = static_cast<int>( holes.holes.size() ) - 1;
-            bestz = target.z;
-        }
-        if( std::abs( bestz - old.z ) > 0.15 ) {
-            warn( "the " + w[ 0 ] + " had to move " + to_text( bestz - old.z ) + " m to reach the " + w[ 1 ] );
-        }
-        found->second.z = bestz;
-        m_result.values[ w[ 0 ] + ".shift" ] = bestz - old.z;
-        m_result.values[ w[ 3 ] + ".hole" ] = best;
-    }
-
-    void stepChain( std::vector<std::string> const &w ) {
-        // łańcuch o długości skokowej (Length + jeden z otworów części Holes) od punktu Anchor do punktu odsuniętego
-        // o Side od osi członu, w położeniu Station dobieranym tak, żeby odstęp Reference - Station leżał
-        // w przedziale Min..Max możliwie blisko Nominal
-        auto &found { line_named( w[ 0 ] ) };
-        auto const &newstation { w[ 1 ] };
-        auto const anchor { point( w[ 2 ] ) };
-        auto const side { number( w[ 3 ] ) };
-        ChainSearch search;
-        search.base = number( w[ 4 ] );
-        auto const &holes { part( w[ 5 ] ) };
-        search.reference = station( w[ 0 ], w[ 6 ] );
-        search.gapmin = number( w[ 7 ] );
-        search.gap = number( w[ 8 ] );
-        search.gapmax = number( w[ 9 ] );
-        if( holes.holes.empty() ) { fail( "part \"" + holes.name + "\" has no adjustment holes" ); }
-        search.pinbase = found.origin + found.normal * side - anchor;
-        search.along = dot( search.pinbase, found.direction );
-        auto const choice { chainChoice( holes.holes, search ) };
-        auto best { choice.hole };
-        auto chosen { search.reference - search.gap };
-        if( best < 0 ) {
-            // łańcuch za krótki, żeby w ogóle sięgnąć członu: położenie zalecane, części ustawione w linii mimo luki
-            warn( described( w[ 5 ] ) + " can't make the chain from the " + w[ 2 ] + " reach the " + w[ 0 ] );
-            best = static_cast<int>( holes.holes.size() ) - 1;
-        }
-        else {
-            chosen = choice.distance;
-            if( false == choice.fits ) {
-                warn( "no hole of \"" + holes.name + "\" puts the " + newstation + " " + to_text( search.gapmin, 2 ) + "-" + to_text( search.gapmax, 2 ) + " m from the " + w[ 6 ] + ", the nearest gives " + to_text( search.reference - chosen ) + " m" );
+            if( best < 0 ) {
+                // brak do 2 cm: odciąg w poziomie na ostatnim otworze (luz na sworzniu, na oko niewidoczne; 0738/0748 na granicy)
+                if( auto const longest { base + holes.holes.back() }; std::abs( dy ) - longest > 0.02 ) {
+                    warn( described( w[ 3 ] ) + " can't make the chain from the " + w[ 0 ] + " reach the " + w[ 1 ] + ", " + to_text( std::abs( dy ) - longest ) + " m short" );
+                    return;
+                }
+                best = static_cast<int>( holes.holes.size() ) - 1;
+                bestz = target.z;
             }
-        }
-        found.stations[ newstation ] = chosen;
-        m_result.values[ newstation + ".hole" ] = best;
-        m_result.values[ newstation + ".gap" ] = search.reference - chosen;
-    }
-
-    void stepPlace( std::vector<std::string> const &w ) {
-        auto role { w[ 0 ] };
-        if( role[ 0 ] == '?' ) { role.erase( 0, 1 ); if( false == has_role( role ) ) { return; } }
-        auto const &placedpart { part( role ) };
-        put( place( role, placedpart.name, point( w[ 1 ] ), direction( w[ 2 ] ), rest_axis( w[ 3 ] ) ) );
-    }
-
-    void stepRoll( std::vector<std::string> const &w ) {
-        // ćwierć obrotu wokół własnej osi; z warunkiem: tylko gdy schemat ma podaną rolę
-        if( w[ 1 ] != "-" && false == has_role( w[ 1 ] ) ) { return; }
-        auto *target { placed( w[ 0 ] ) };
-        if( target == nullptr ) { fail( R"("roll" of ")" + w[ 0 ] + "\", which isn't placed yet" ); }
-        roll_quarter( *target );
-    }
-
-    void stepFlip( std::vector<std::string> const &w ) {
-        // pół obrotu wokół własnej osi podłużnej (lokalnej Y): lokalne X i Z na przeciwną stronę (6010: ucho odciągu u góry, obejma wysięgu u dołu)
-        auto *target { placed( w[ 0 ] ) };
-        if( target == nullptr ) { fail( R"("flip" of ")" + w[ 0 ] + "\", which isn't placed yet" ); }
-        for( auto const index : { 0, 3, 6, 2, 5, 8 } ) { target->rotation[ index ] = -target->rotation[ index ]; }
-    }
-
-    void stepSnap( std::vector<std::string> const &w ) {
-        // położenie na członie przesunięte do najbliższego środka między sąsiednimi punktami <prefix>_1, _2, ... części roli
-        // (punkty leżą wzdłuż -Y części, zero części na początku członu): uchwyt 6710 jak U-śruba przez dwa otwory 6010
-        auto &found { line_named( w[ 0 ] ) };
-        auto const station { found.stations.find( w[ 1 ] ) };
-        if( station == found.stations.end() ) { fail( "line \"" + w[ 0 ] + "\" has no station \"" + w[ 1 ] + "\"" ); }
-        auto const &holder { part( w[ 2 ] ) };
-        std::vector<double> marks;
-        for( int index = 1; ; ++index ) {
-            auto const mark { holder.points.find( std::format( "{}_{}", w[ 3 ], index ) ) };
-            if( mark == holder.points.end() ) { break; }
-            marks.push_back( -mark->second.first );
-        }
-        if( marks.size() < 2 ) { fail( "part \"" + holder.name + "\" has fewer than two \"" + w[ 3 ] + "_N\" points" ); }
-        std::ranges::sort( marks );
-        auto best { 0.5 * ( marks[ 0 ] + marks[ 1 ] ) };
-        auto pair { 1 };
-        for( std::size_t index = 1; index + 1 < marks.size(); ++index ) {
-            auto const middle { 0.5 * ( marks[ index ] + marks[ index + 1 ] ) };
-            if( std::abs( middle - station->second ) < std::abs( best - station->second ) ) { best = middle; pair = static_cast<int>( index ) + 1; }
-        }
-        auto const shift { best - station->second };
-        if( std::abs( shift ) > 0.03 ) {
-            warn( "the " + w[ 1 ] + " on the " + w[ 0 ] + " is " + to_text( shift ) + " m from the nearest pair of " + w[ 3 ] + " points of \"" + holder.name + "\"" );
-        }
-        m_result.values[ w[ 1 ] + ".pair" ] = pair;
-        m_result.values[ w[ 1 ] + ".snap" ] = shift;
-        station->second = best;
-    }
-
-    void stepPlatform( std::vector<std::string> const &w ) {
-        // ukośnik peronowy 6010 (rola strut) wsparty odciągiem bez izolatora: oko ukośnika na zaczepie StrutMount przesuwanym
-        // w pionie, odciąg (stay + otwór stay_end) od zaczepu StayMount do stałego ucha "eye" ukośnika, kolumna od osi blachy
-        // 6710 (plate) do liny Messenger odchyla się swobodnie (Jan). Dla każdej pary otworów pod U-śrubę (hole_N, rola
-        // hanger_mount) i każdego otworu końcówki odciągu szukane jest takie obniżenie zaczepu ukośnika, przy którym kolumna
-        // dokładnie sięga liny; wybierane jest najmniejsze obniżenie, przy równych - kolumna najbliżej pionu.
-        PlatformStrut data;
-        data.mount = point( w[ 0 ] );
-        data.staymount = point( w[ 1 ] );
-        data.messenger = point( w[ 2 ] );
-        auto const &strutpart { part( "strut" ) };
-        auto const &endpart { part( "stay_end" ) };
-        auto const lug { namedPoint( strutpart, "eye" ) };                   // (Y, Z) w układzie rury: Y wzdłuż -rury
-        auto const lugstation { -lug.y };
-        auto const lugside { lug.z };                                        // ucho odciągu nad osią rury (modele 6010 od 2026-10-16)
-        data.pivotside = -namedPoint( part( "hanger_mount" ), "eye" ).z;     // oś blachy pod rurą
-        auto const &plate { part( "plate" ) };
-        auto const &hanger { part( "hanger" ) };
-        auto const &clamp { part( "messenger_clamp" ) };
-        data.column = ( namedPoint( plate, "pivot" ).z - namedPoint( plate, "eye" ).z ) + part( "hanger_insulator" ).length - namedPoint( hanger, "eye" ).z + clamp.hook[ 1 ];
-        auto const pairs { holePairs( strutpart ) };
-        if( pairs.empty() ) { fail( "part \"" + strutpart.name + R"(" has no pairs of "hole_N" points)" ); }
-        data.lugradius = std::sqrt( lugstation * lugstation + lugside * lugside );
-        data.lugangle = std::atan2( lugside, lugstation );                   // kąt ucha nad osią rury, widziany z oka
-        PlatformChoice best;
-        for( auto const station : pairs ) {
-            for( std::size_t hole = 0; hole < endpart.holes.size(); ++hole ) {
-                auto const stay { number( "stay.length" ) + endpart.holes[ hole ] };
-                platformScan( data, { station, stay, static_cast<int>( hole ) }, best );
+            if( std::abs( bestz - old.z ) > 0.15 ) {
+                warn( "the " + w[ 0 ] + " had to move " + to_text( bestz - old.z ) + " m to reach the " + w[ 1 ] );
             }
+            found->second.z = bestz;
+            m_result.values[ w[ 0 ] + ".shift" ] = bestz - old.z;
+            m_result.values[ w[ 3 ] + ".hole" ] = best;
+            return;
         }
-        if( best.hole < 0 ) { fail( "no position of the platform strut \"" + strutpart.name + "\" lets the stay and the hanging column reach the messenger" ); }
-        auto const hanging { unit( data.messenger - best.pose.pivot ) };
-        make_line( "strut", best.pose.origin, best.pose.direction );
-        auto &strut { line_named( "strut" ) };
-        strut.stations[ "top" ] = best.station;
-        strut.stations[ "lug" ] = lugstation;
-        m_points[ "strut_pin" ] = best.pose.origin;
-        m_points[ "stay_pin" ] = best.pose.origin + best.pose.direction * lugstation + upward_normal( best.pose.direction ) * lugside;
-        m_points[ "plate_pivot" ] = best.pose.pivot;
-        make_line( "column", best.pose.pivot, hanging );
-        m_result.values[ "strut.drop" ] = best.drop;
-        m_result.values[ "stay_end.hole" ] = best.hole;
-        m_result.values[ "column.tilt" ] = std::atan2( hanging.y, -hanging.z ) * 180.0 / std::numbers::pi;
-        // obniżenie zaczepu nie jest ostrzeżeniem: rura peronowa jest z polimeru, mocowanie może zejść nawet metr nad ziemię (Jan)
-    }
 
-    void stepTee( std::vector<std::string> const &w ) {
-        // wysięgnik z teownika (stary katalog Kolprojekt, 01xx, 09xx): izolator 7110 (rola strut_insulator) na zaczepie
-        // StrutMount i ukośnik teowy 6101 (rola strut) to jedna sztywna bryła obracająca się wokół zaczepu; pręt górny
-        // (rola stay, długość do punktu "eye") z izolatorem 7120 (rola stay_insulator) od zaczepu StayMount leży poziomo i łączy
-        // się z punktem "eye" ukośnika; lina nośna leży w siodle (rola messenger_clamp, punkt "rope") na poziomym ramieniu
-        // ukośnika, w zakresie slide_horizontal_min..max. Pozycja bryły: kąt z warunku poziomego pręta przy danym położeniu
-        // zaczepu górnego w poziomie, wysokość zaczepu dolnego z wysokości liny (wartość strut.drop), wysokość zaczepu górnego
-        // z wysokości ucha ukośnika (stay_mount.shift). Człony: strut_insulator, tee (oś poziomego ramienia, obrót bryły),
-        // stay (pręt), leg (linia slide_min..slide_max skośnego ramienia, położenie "end" na jej końcu).
-        auto const mount { point( w[ 0 ] ) };
-        auto const upper { point( w[ 1 ] ) };
-        auto const rope { point( w[ 2 ] ) };
-        auto const &strutpart { part( "strut" ) };
-        auto const slidemin { namedPoint( strutpart, "slide_min" ) };
-        auto const slidemax { namedPoint( strutpart, "slide_max" ) };
-        auto const flatmin { namedPoint( strutpart, "slide_horizontal_min" ) };
-        auto const flatmax { namedPoint( strutpart, "slide_horizontal_max" ) };
-        auto const eye { namedPoint( strutpart, "eye" ) };
-        auto const ropez { namedPoint( part( "messenger_clamp" ), "rope" ).z };
-        auto const legdir { unit( slidemax - slidemin ) };                 // skośne ramię w układzie części (w -Y i w górę)
-        auto const insulator { part( "strut_insulator" ).length };
-        auto const topinsulator { part( "stay_insulator" ).length };
-        auto const base { legdir * insulator };                             // od zaczepu do zera ukośnika, bryła w spoczynku
-        auto const body { base + eye };                                     // od zaczepu do ucha ukośnika
-        auto const &barpart { part( "stay" ) };
-        auto const joints { barJoints( barpart ) };
-        auto const reach { length( body ) };
-        auto const alpha { std::atan2( body.z, body.y ) };
-        auto const turn { teeTurn( joints, upper.y, topinsulator, mount.y, reach, alpha ) };
-        auto const tilt { turn.tilt };
-        auto const best { turn.best };
-        auto const &joint { turn.joint };
-        if( best < 0 ) { fail( "the strut \"" + strutpart.name + "\" can't reach the top bar \"" + barpart.name + "\" from its mount" ); }
-        m_result.values[ "stay.joint" ] = joints[ best ].first.compare( 0, 5, "hole_" ) == 0 ? std::stod( joints[ best ].first.substr( 5 ) ) : 0.0;
-        if( std::abs( tilt ) > 5.0 * std::numbers::pi / 180.0 ) {
-            warn( "the strut \"" + strutpart.name + "\" is tilted by " + to_text( tilt * 180.0 / std::numbers::pi ) + " degrees to meet the top bar" );
+        if( op == "chain" ) {
+            // łańcuch o długości skokowej (Length + jeden z otworów części Holes) od punktu Anchor do punktu odsuniętego
+            // o Side od osi członu, w położeniu Station dobieranym tak, żeby odstęp Reference - Station leżał
+            // w przedziale Min..Max możliwie blisko Nominal
+            auto &found { line_named( w[ 0 ] ) };
+            auto const &newstation { w[ 1 ] };
+            auto const anchor { point( w[ 2 ] ) };
+            auto const side { number( w[ 3 ] ) };
+            auto const base { number( w[ 4 ] ) };
+            auto const &holes { part( w[ 5 ] ) };
+            auto const reference { station( w[ 0 ], w[ 6 ] ) };
+            auto const gapmin { number( w[ 7 ] ) };
+            auto const gap { number( w[ 8 ] ) };
+            auto const gapmax { number( w[ 9 ] ) };
+            if( holes.holes.empty() ) { fail( "part \"" + holes.name + "\" has no adjustment holes" ); }
+            auto const pinbase { found.origin + found.normal * side - anchor };
+            auto const along { dot( pinbase, found.direction ) };
+            auto best { -1 };
+            auto bestdistance { 0.0 };
+            auto bestpenalty { 0.0 };
+            auto bestfits { false };
+            // otwór wymuszony we wpisie (korekta z terenu, użytkownik 2026-11-18: w który otwór 4400 wchodzi sworzeń); 0 - dobór
+            auto forced { -1 };
+            if( auto const hole { m_input.overrides.find( "#" + w[ 5 ] + "_hole" ) }; hole != m_input.overrides.end() ) {
+                forced = std::stoi( hole->second ) - 1;
+                if( forced < 0 || forced >= static_cast<int>( holes.holes.size() ) ) { forced = -1; }
+            }
+            for( std::size_t hole = 0; hole < holes.holes.size(); ++hole ) {
+                if( forced >= 0 && static_cast<int>( hole ) != forced ) { continue; }
+                auto const reach { base + holes.holes[ hole ] };
+                auto const discriminant { along * along - dot( pinbase, pinbase ) + reach * reach };
+                if( discriminant < 0.0 ) { continue; }
+                for( auto const sign : { -1.0, 1.0 } ) {
+                    auto const distance { -along + sign * std::sqrt( discriminant ) };
+                    auto const offset { reference - distance };
+                    auto const fits { offset >= gapmin - 1e-9 && offset <= gapmax + 1e-9 };
+                    auto const penalty { std::abs( offset - gap ) };
+                    if( best < 0 || ( fits && false == bestfits ) || ( fits == bestfits && penalty < bestpenalty ) ) {
+                        best = static_cast<int>( hole );
+                        bestdistance = distance;
+                        bestpenalty = penalty;
+                        bestfits = fits;
+                    }
+                }
+            }
+            auto chosen { reference - gap };
+            if( best < 0 ) {
+                // łańcuch za krótki, żeby w ogóle sięgnąć członu: położenie zalecane, części ustawione w linii mimo luki
+                warn( described( w[ 5 ] ) + " can't make the chain from the " + w[ 2 ] + " reach the " + w[ 0 ] );
+                best = static_cast<int>( holes.holes.size() ) - 1;
+            }
+            else {
+                chosen = bestdistance;
+                if( false == bestfits && forced < 0 ) {
+                    warn( "no hole of \"" + holes.name + "\" puts the " + newstation + " " + to_text( gapmin, 2 ) + "-" + to_text( gapmax, 2 ) + " m from the " + w[ 6 ] + ", the nearest gives " + to_text( reference - chosen ) + " m" );
+                }
+            }
+            found.stations[ newstation ] = chosen;
+            m_result.values[ newstation + ".hole" ] = best;
+            m_result.values[ newstation + ".gap" ] = reference - chosen;
+            return;
         }
-        // lina w siodle: położenie siodła na ramieniu i wysokość zaczepu dolnego
-        auto const along { rotate( toward_track, tilt ) };
-        auto const offset { rotate( base + flatmin, tilt ) + rotate( vec2 { 0.0, ropez }, tilt ) };
-        if( std::abs( along.y ) < 1e-6 ) { fail( "the strut \"" + strutpart.name + "\" stands vertical" ); }
-        auto const slide { ( rope.y - mount.y - offset.y ) / along.y };
-        vec2 const strutpin { mount.y, rope.z - offset.z - along.z * slide };
-        auto const flatlength { length( flatmax - flatmin ) };
-        if( slide < -1e-3 ) { warn( "the messenger is " + to_text( -slide ) + " m short of the saddle slide on the strut \"" + strutpart.name + "\"" ); }
-        if( slide > flatlength + 1e-3 ) { warn( "the messenger is " + to_text( slide - flatlength ) + " m beyond the saddle slide on the strut \"" + strutpart.name + "\"" ); }
-        auto const lug { strutpin + rotate( body, tilt ) };
-        vec2 const stay { upper.y, lug.z - joint.z };
-        auto const barline { unit( vec2 { lug.y, stay.z } - stay ) };
-        m_points[ "strut_pin" ] = strutpin;
-        m_points[ "strut_start" ] = strutpin + rotate( base, tilt );
-        m_points[ "stay_pin" ] = stay;
-        m_points[ "stay_start" ] = stay + barline * topinsulator;
-        m_points[ "strut_eye" ] = lug;
-        m_points[ "saddle" ] = strutpin + rotate( base + flatmin, tilt ) + along * slide;
-        // wszystkie nazwane punkty ukośnika w układzie wysięgnika: strut.<punkt> (np. strut.hole_2 - uchwyt linki 4230)
-        for( auto const &[ pointName, pointYZ ] : strutpart.points ) {
-            m_points[ "strut." + pointName ] = strutpin + rotate( base + vec2 { pointYZ.first, pointYZ.second }, tilt );
-        }
-        make_line( "strut_insulator", strutpin, rotate( legdir, tilt ) );
-        make_line( "tee", strutpin + rotate( base, tilt ), along );
-        make_line( "stay", stay, barline );
-        make_line( "leg", strutpin + rotate( base + slidemin, tilt ), rotate( legdir, tilt ) ).stations[ "end" ] = length( slidemax - slidemin );
-        m_result.values[ "strut.drop" ] = mount.z - strutpin.z;
-        m_result.values[ "stay_mount.shift" ] = stay.z - upper.z;
-        m_result.values[ "strut.tilt" ] = tilt * 180.0 / std::numbers::pi;
-        m_result.values[ "messenger_clamp.slide" ] = slide;
-    }
 
-    // pręt poziomy łączy się z uchem ukośnika swoim punktem "eye" (przechylne, 4310) albo jednym z otworów hole_N
-    // (nieprzechylne, 4320; otwór z najmniejszym obrotem bryły, bez preferencji - Jan 2026-10-18); punkt pręta leży
-    // o -z pod jego osią. Obrót bryły wokół zaczepu dolnego tak, żeby ucho wypadło o długość pręta przed zaczepem górnym
-    BarJoints barJoints( cantilever_part const &barpart ) {
-        BarJoints joints;
-        if( barpart.points.contains( "eye" ) ) { joints.emplace_back( "eye", namedPoint( barpart, "eye" ) ); }
-        for( int index = 1; index < 20; ++index ) {
-            auto const name { std::format( "hole_{}", index ) };
-            if( !barpart.points.contains( name ) ) { break; }
-            joints.emplace_back( name, namedPoint( barpart, name ) );
+        if( op == "place" ) {
+            auto role { w[ 0 ] };
+            if( role[ 0 ] == '?' ) { role.erase( 0, 1 ); if( false == has_role( role ) ) { return; } }
+            auto const &placedpart { part( role ) };
+            put( place( role, placedpart.name, point( w[ 1 ] ), direction( w[ 2 ] ), rest_axis( w[ 3 ] ) ) );
+            return;
         }
-        if( joints.empty() ) { joints.emplace_back( "length", vec2 { -barpart.length, 0.0 } ); }
-        return joints;
-    }
 
-    void stepTeeBar( std::vector<std::string> const &w ) {
-        // teownik nieprzechylny z siodłem na pręcie górnym (0109 wyk. 1 i 5): pręt (rola stay) z izolatorem (stay_insulator)
-        // poziomo od zaczepu StayMount, siodło (messenger_clamp, punkt "rope") na pręcie w zakresie slide_horizontal_min..max,
-        // ukośnik (strut) z izolatorem (strut_insulator) jako sztywna bryła z zaczepu StrutMount, punkt ukośnika Point w punkcie
-        // "eye" pręta. Wysokość pręta z liny (stay_mount.shift), obrót bryły z odległości w poziomie, wysokość zaczepu dolnego
-        // z wysokości ucha pręta (strut.drop). Oś izolatora: slide_min..slide_max ukośnika albo prosta od zera do Point.
-        auto const mount { point( w[ 0 ] ) };
-        auto const upper { point( w[ 1 ] ) };
-        auto const rope { point( w[ 2 ] ) };
-        auto const &strutpart { part( "strut" ) };
-        auto const &barpart { part( "stay" ) };
-        auto const joint { namedPoint( strutpart, w[ 3 ] ) };
-        auto const axis { ( strutpart.points.contains( "slide_min" ) && strutpart.points.contains( "slide_max" ) )
-            ? unit( namedPoint( strutpart, "slide_max" ) - namedPoint( strutpart, "slide_min" ) ) : unit( joint ) };
-        auto const bareye { namedPoint( barpart, "eye" ) };
-        auto const flatmin { namedPoint( barpart, "slide_horizontal_min" ) };
-        auto const flatmax { namedPoint( barpart, "slide_horizontal_max" ) };
-        auto const ropez { namedPoint( part( "messenger_clamp" ), "rope" ).z };
-        auto const insulator { part( "strut_insulator" ).length };
-        auto const topinsulator { part( "stay_insulator" ).length };
-        // pręt: oś na wysokości liny minus siodło
-        auto const barz { rope.z - ropez - flatmin.z };
-        vec2 const stay { upper.y, barz };
-        vec2 const barzero { upper.y - topinsulator, barz };
-        auto const eye { barzero + bareye };
-        // ukośnik: obrót bryły tak, żeby punkt Point wypadł w poziomie ucha pręta
-        auto const base { axis * insulator };
-        auto const body { base + joint };
-        auto const reach { length( body ) };
-        auto const dy { eye.y - mount.y };
-        if( std::abs( dy ) > reach ) { fail( "the strut \"" + strutpart.name + "\" can't reach the eye of the top bar \"" + barpart.name + "\"" ); }
-        auto const angle { std::acos( dy / reach ) };                       // kierunek bryły nad poziomem, w górę
-        auto const tilt { std::remainder( angle - std::atan2( body.z, body.y ), 2.0 * std::numbers::pi ) };
-        vec2 const strutpin { mount.y, eye.z - reach * std::sin( angle ) };
-        auto const slide { barzero.y + flatmin.y - rope.y };
-        auto const flatlength { length( flatmax - flatmin ) };
-        if( slide < -1e-3 ) { warn( "the messenger is " + to_text( -slide ) + " m short of the saddle slide on the bar \"" + barpart.name + "\"" ); }
-        if( slide > flatlength + 1e-3 ) { warn( "the messenger is " + to_text( slide - flatlength ) + " m beyond the saddle slide on the bar \"" + barpart.name + "\"" ); }
-        m_points[ "strut_pin" ] = strutpin;
-        m_points[ "strut_start" ] = strutpin + rotate( base, tilt );
-        m_points[ "stay_pin" ] = stay;
-        m_points[ "stay_start" ] = barzero;
-        m_points[ "saddle" ] = vec2 { rope.y, barz + flatmin.z };
-        for( auto const &[ pointName, pointYZ ] : strutpart.points ) {
-            m_points[ "strut." + pointName ] = strutpin + rotate( base + vec2 { pointYZ.first, pointYZ.second }, tilt );
+        if( op == "roll" ) {
+            // ćwierć obrotu wokół własnej osi; z warunkiem: tylko gdy schemat ma podaną rolę
+            if( w[ 1 ] != "-" && false == has_role( w[ 1 ] ) ) { return; }
+            auto *target { placed( w[ 0 ] ) };
+            if( target == nullptr ) { fail( R"("roll" of ")" + w[ 0 ] + "\", which isn't placed yet" ); }
+            roll_quarter( *target );
+            return;
         }
-        // nazwane punkty pręta w układzie wysięgnika: stay.<punkt> (np. stay.hole_1 - uchwyt linki 4230 na końcu pręta)
-        for( auto const &[ pointName, pointYZ ] : barpart.points ) {
-            m_points[ "stay." + pointName ] = barzero + vec2 { pointYZ.first, pointYZ.second };
-        }
-        make_line( "strut_insulator", strutpin, rotate( axis, tilt ) );
-        make_line( "tee", strutpin + rotate( base, tilt ), rotate( toward_track, tilt ) );
-        make_line( "stay", stay, toward_track );
-        // zakres przesuwu na ukośniku (węzeł 4360 na 6103): człon "leg" od slide_min do slide_max, położenie "end"
-        if( strutpart.points.contains( "slide_min" ) && strutpart.points.contains( "slide_max" ) ) {
-            auto const slidemin { namedPoint( strutpart, "slide_min" ) };
-            auto const slidemax { namedPoint( strutpart, "slide_max" ) };
-            make_line( "leg", strutpin + rotate( base + slidemin, tilt ), rotate( unit( slidemax - slidemin ), tilt ) ).stations[ "end" ] = length( slidemax - slidemin );
-        }
-        m_result.values[ "strut.drop" ] = mount.z - strutpin.z;
-        m_result.values[ "stay_mount.shift" ] = barz - upper.z;
-        m_result.values[ "strut.tilt" ] = tilt * 180.0 / std::numbers::pi;
-        m_result.values[ "messenger_clamp.slide" ] = slide;
-    }
 
-    void stepStretch( std::vector<std::string> const &w ) {
-        // część rozciągnięta między dwoma punktami, skalowana wzdłuż swojej osi spoczynkowej
-        auto role { w[ 0 ] };
-        auto const optional { role[ 0 ] == '?' };
-        if( optional ) { role.erase( 0, 1 ); }
-        auto const from { point( w[ 1 ] ) };
-        auto const to { point( w[ 2 ] ) };
-        auto const span { length( to - from ) };
-        m_result.values[ role + ".span" ] = span;
-        if( optional && false == has_role( role ) ) { return; }
-        auto const &stretched { part( role ) };
-        auto placement { place( role, stretched.name, from, unit( to - from ), rest_axis( w[ 3 ] ) ) };
-        auto const axis { ( w[ 3 ][ 1 ] == 'y' ? 1 : 2 ) };
-        if( stretched.length > 1e-6 ) { placement.scale[ axis ] = span / stretched.length; }
-        for( int across = 0; across < 3; ++across ) { if( across != axis ) { placement.scale[ across ] *= stretched.girth; } }
-        put( placement );
-    }
+        if( op == "flip" ) {
+            // pół obrotu wokół własnej osi podłużnej (lokalnej Y): lokalne X i Z na przeciwną stronę (6010: ucho odciągu u góry, obejma wysięgu u dołu)
+            auto *target { placed( w[ 0 ] ) };
+            if( target == nullptr ) { fail( R"("flip" of ")" + w[ 0 ] + "\", which isn't placed yet" ); }
+            for( auto const index : { 0, 3, 6, 2, 5, 8 } ) { target->rotation[ index ] = -target->rotation[ index ]; }
+            return;
+        }
 
-    void stepVee( std::vector<std::string> const &w ) {
-        // dwie jednakowe części rozciągnięte od punktu From do dwóch punktów po obu stronach punktu To, rozsuniętych
-        // wzdłuż toru (X) o +-Spread: linka w kształcie V. Druga część dostaje rolę <rola>_2
-        auto role { w[ 0 ] };
-        auto const optional { role[ 0 ] == '?' };
-        if( optional ) { role.erase( 0, 1 ); }
-        auto const from { point( w[ 1 ] ) };
-        auto const to { point( w[ 2 ] ) };
-        auto const spread { number( w[ 3 ] ) };
-        auto const legs { std::sqrt( spread * spread + dot( to - from, to - from ) ) };
-        m_result.values[ role + ".span" ] = legs;
-        if( optional && false == has_role( role ) ) { return; }
-        auto const &stretched { part( role ) };
-        for( auto const side : { -1.0, 1.0 } ) {
-            std::array const direction { side * spread / legs, ( to.y - from.y ) / legs, ( to.z - from.z ) / legs };
-            auto placement { place_3d( side < 0.0 ? role : role + "_2", stretched.name, from, direction, w[ 4 ] ) };
-            auto const axis { ( w[ 4 ][ 1 ] == 'y' ? 1 : 2 ) };
-            if( stretched.length > 1e-6 ) { placement.scale[ axis ] = legs / stretched.length; }
+        if( op == "snap" ) {
+            // położenie na członie przesunięte do najbliższego środka między sąsiednimi punktami <prefix>_1, _2, ... części roli
+            // (punkty leżą wzdłuż -Y części, zero części na początku członu): uchwyt 6710 jak U-śruba przez dwa otwory 6010
+            auto &found { line_named( w[ 0 ] ) };
+            auto const station { found.stations.find( w[ 1 ] ) };
+            if( station == found.stations.end() ) { fail( "line \"" + w[ 0 ] + "\" has no station \"" + w[ 1 ] + "\"" ); }
+            auto const &holder { part( w[ 2 ] ) };
+            std::vector<double> marks;
+            for( int index = 1; ; ++index ) {
+                auto const mark { holder.points.find( w[ 3 ] + "_" + std::to_string( index ) ) };
+                if( mark == holder.points.end() ) { break; }
+                marks.push_back( -mark->second.first );
+            }
+            if( marks.size() < 2 ) { fail( "part \"" + holder.name + "\" has fewer than two \"" + w[ 3 ] + "_N\" points" ); }
+            std::sort( marks.begin(), marks.end() );
+            auto best { 0.5 * ( marks[ 0 ] + marks[ 1 ] ) };
+            auto pair { 1 };
+            for( std::size_t index = 1; index + 1 < marks.size(); ++index ) {
+                auto const middle { 0.5 * ( marks[ index ] + marks[ index + 1 ] ) };
+                if( std::abs( middle - station->second ) < std::abs( best - station->second ) ) { best = middle; pair = static_cast<int>( index ) + 1; }
+            }
+            auto const shift { best - station->second };
+            if( std::abs( shift ) > 0.03 ) {
+                warn( "the " + w[ 1 ] + " on the " + w[ 0 ] + " is " + to_text( shift ) + " m from the nearest pair of " + w[ 3 ] + " points of \"" + holder.name + "\"" );
+            }
+            m_result.values[ w[ 1 ] + ".pair" ] = pair;
+            m_result.values[ w[ 1 ] + ".snap" ] = shift;
+            station->second = best;
+            return;
+        }
+
+        if( op == "platform" ) {
+            // ukośnik peronowy 6010 (rola strut) wsparty odciągiem bez izolatora: oko ukośnika na zaczepie StrutMount przesuwanym
+            // w pionie, odciąg (stay + otwór stay_end) od zaczepu StayMount do stałego ucha "eye" ukośnika, kolumna od osi blachy
+            // 6710 (plate) do liny Messenger odchyla się swobodnie (Jan). Dla każdej pary otworów pod U-śrubę (hole_N, rola
+            // hanger_mount) i każdego otworu końcówki odciągu szukane jest takie obniżenie zaczepu ukośnika, przy którym kolumna
+            // dokładnie sięga liny; wybierane jest najmniejsze obniżenie, przy równych - kolumna najbliżej pionu.
+            auto const mount { point( w[ 0 ] ) };
+            auto const staymount { point( w[ 1 ] ) };
+            auto const messenger { point( w[ 2 ] ) };
+            auto const &strutpart { part( "strut" ) };
+            auto const &endpart { part( "stay_end" ) };
+            auto const pointof = [&]( cantilever_part const &Part, std::string const &Name ) {
+                auto const found { Part.points.find( Name ) };
+                if( found == Part.points.end() ) { fail( "part \"" + Part.name + "\" has no point \"" + Name + "\"" ); }
+                return vec2 { found->second.first, found->second.second };
+            };
+            auto const lug { pointof( strutpart, "eye" ) };                     // (Y, Z) w układzie rury: Y wzdłuż -rury
+            auto const lugstation { -lug.y };
+            auto const lugside { lug.z };                                        // ucho odciągu nad osią rury (modele 6010 od 2026-10-16)
+            auto const pivotside { -pointof( part( "hanger_mount" ), "eye" ).z }; // oś blachy pod rurą
+            auto const &plate { part( "plate" ) };
+            auto const &hanger { part( "hanger" ) };
+            auto const &clamp { part( "messenger_clamp" ) };
+            auto const column { ( pointof( plate, "pivot" ).z - pointof( plate, "eye" ).z ) + part( "hanger_insulator" ).length - pointof( hanger, "eye" ).z + clamp.hook[ 1 ] };
+            std::vector<double> pairs;
+            {
+                std::vector<double> marks;
+                for( int index = 1; ; ++index ) {
+                    auto const found { strutpart.points.find( "hole_" + std::to_string( index ) ) };
+                    if( found == strutpart.points.end() ) { break; }
+                    marks.push_back( -found->second.first );
+                }
+                std::sort( marks.begin(), marks.end() );
+                for( std::size_t index = 0; index + 1 < marks.size(); ++index ) { pairs.push_back( 0.5 * ( marks[ index ] + marks[ index + 1 ] ) ); }
+            }
+            if( pairs.empty() ) { fail( "part \"" + strutpart.name + R"(" has no pairs of "hole_N" points)" ); }
+            auto const lugradius { std::sqrt( lugstation * lugstation + lugside * lugside ) };
+            auto const lugangle { std::atan2( lugside, lugstation ) };          // kąt ucha nad osią rury, widziany z oka
+            struct pose {
+                bool ok { false };
+                vec2 origin;
+                vec2 direction;
+                vec2 pivot;
+            };
+            auto const solve = [&]( double Drop, double Station, double Stay ) {
+                pose result;
+                vec2 const origin { mount.y, mount.z - Drop };
+                auto const between { staymount - origin };
+                auto const distance { length( between ) };
+                if( distance > lugradius + Stay || distance < std::abs( lugradius - Stay ) ) { return result; }
+                auto const along { ( lugradius * lugradius - Stay * Stay + distance * distance ) / ( 2.0 * distance ) };
+                auto const across { std::sqrt( std::max( 0.0, lugradius * lugradius - along * along ) ) };
+                auto const axis { unit( between ) };
+                vec2 const normal { -axis.z, axis.y };
+                // dwa punkty przecięcia; ucho jest po stronie toru (mniejsze Y)
+                auto const first { origin + axis * along + normal * across };
+                auto const second { origin + axis * along - normal * across };
+                auto const lugpoint { ( first.y < second.y ? first : second ) };
+                auto const toward { unit( lugpoint - origin ) };
+                auto const angle { std::atan2( toward.z, toward.y ) + lugangle };
+                // rura idzie w stronę toru (Y maleje); ucho leży nad nią
+                vec2 const direction { std::cos( angle ), std::sin( angle ) };
+                if( direction.y > -0.05 || direction.z < 0.0 ) { return result; }
+                auto const up { upward_normal( direction ) };
+                result.ok = true;
+                result.origin = origin;
+                result.direction = direction;
+                result.pivot = origin + direction * Station - up * pivotside;
+                return result;
+            };
+            auto bestscore { 1e9 };
+            pose best;
+            double bestdrop { 0.0 };
+            double beststation { 0.0 };
+            int besthole { -1 };
+            for( auto const station : pairs ) {
+                for( std::size_t hole = 0; hole < endpart.holes.size(); ++hole ) {
+                    auto const stay { number( "stay.length" ) + endpart.holes[ hole ] };
+                    // f(drop) = odległość osi blachy od liny - długość kolumny; szukane miejsce zerowe w -1,0 .. 2,5 m
+                    auto f = [&]( double Drop ) { auto const p { solve( Drop, station, stay ) }; return p.ok ? length( p.pivot - messenger ) - column : 1e9; };
+                    double previous { -1.0 };
+                    double fprevious { f( previous ) };
+                    double drop { -1.0 + 0.02 };
+                    while( drop <= 2.5 ) {
+                        auto const fnow { f( drop ) };
+                        if( fprevious < 1e8 && fnow < 1e8 && ( fprevious <= 0.0 ) != ( fnow <= 0.0 ) ) {
+                            double low { previous };
+                            double high { drop };
+                            double flow { fprevious };
+                            for( int step = 0; step < 50; ++step ) {
+                                auto const middle { 0.5 * ( low + high ) };
+                                auto const fmiddle { f( middle ) };
+                                if( ( fmiddle <= 0.0 ) == ( flow <= 0.0 ) ) { low = middle; flow = fmiddle; } else { high = middle; }
+                            }
+                            auto const p { solve( low, station, stay ) };
+                            auto const hanging { unit( messenger - p.pivot ) };
+                            auto const tilt { std::abs( std::atan2( hanging.y, -hanging.z ) ) };
+                            auto const score { std::abs( low ) + 0.2 * tilt };
+                            if( p.ok && hanging.z < 0.0 && score < bestscore ) { bestscore = score; best = p; bestdrop = low; beststation = station; besthole = static_cast<int>( hole ); }
+                        }
+                        previous = drop; fprevious = fnow;
+                        drop += 0.02;
+                    }
+                }
+            }
+            if( besthole < 0 ) { fail( "no position of the platform strut \"" + strutpart.name + "\" lets the stay and the hanging column reach the messenger" ); }
+            auto const hanging { unit( messenger - best.pivot ) };
+            make_line( "strut", best.origin, best.direction );
+            auto &strut { line_named( "strut" ) };
+            strut.stations[ "top" ] = beststation;
+            strut.stations[ "lug" ] = lugstation;
+            m_points[ "strut_pin" ] = best.origin;
+            m_points[ "stay_pin" ] = best.origin + best.direction * lugstation + upward_normal( best.direction ) * lugside;
+            m_points[ "plate_pivot" ] = best.pivot;
+            make_line( "column", best.pivot, hanging );
+            m_result.values[ "strut.drop" ] = bestdrop;
+            m_result.values[ "stay_end.hole" ] = besthole;
+            m_result.values[ "column.tilt" ] = std::atan2( hanging.y, -hanging.z ) * 180.0 / std::numbers::pi;
+            // obniżenie zaczepu nie jest ostrzeżeniem: rura peronowa jest z polimeru, mocowanie może zejść nawet metr nad ziemię (Jan)
+            return;
+        }
+
+        if( op == "tee" ) {
+            // wysięgnik z teownika (stary katalog Kolprojekt, 01xx, 09xx): izolator 7110 (rola strut_insulator) na zaczepie
+            // StrutMount i ukośnik teowy 6101 (rola strut) to jedna sztywna bryła obracająca się wokół zaczepu; pręt górny
+            // (rola stay, długość do punktu "eye") z izolatorem 7120 (rola stay_insulator) od zaczepu StayMount leży poziomo i łączy
+            // się z punktem "eye" ukośnika; lina nośna leży w siodle (rola messenger_clamp, punkt "rope") na poziomym ramieniu
+            // ukośnika, w zakresie slide_horizontal_min..max. Pozycja bryły: kąt z warunku poziomego pręta przy danym położeniu
+            // zaczepu górnego w poziomie, wysokość zaczepu dolnego z wysokości liny (wartość strut.drop), wysokość zaczepu górnego
+            // z wysokości ucha ukośnika (stay_mount.shift). Człony: strut_insulator, tee (oś poziomego ramienia, obrót bryły),
+            // stay (pręt), leg (linia slide_min..slide_max skośnego ramienia, położenie "end" na jej końcu).
+            auto const mount { point( w[ 0 ] ) };
+            auto const upper { point( w[ 1 ] ) };
+            auto const rope { point( w[ 2 ] ) };
+            auto const pointof = [&]( cantilever_part const &Part, std::string const &Name ) {
+                auto const found { Part.points.find( Name ) };
+                if( found == Part.points.end() ) { fail( "part \"" + Part.name + "\" has no point \"" + Name + "\"" ); }
+                return vec2 { found->second.first, found->second.second };
+            };
+            auto const &strutpart { part( "strut" ) };
+            auto const slidemin { pointof( strutpart, "slide_min" ) };
+            auto const slidemax { pointof( strutpart, "slide_max" ) };
+            auto const flatmin { pointof( strutpart, "slide_horizontal_min" ) };
+            auto const flatmax { pointof( strutpart, "slide_horizontal_max" ) };
+            auto const eye { pointof( strutpart, "eye" ) };
+            auto const ropez { pointof( part( "messenger_clamp" ), "rope" ).z };
+            auto const legdir { unit( slidemax - slidemin ) };                 // skośne ramię w układzie części (w -Y i w górę)
+            auto const insulator { part( "strut_insulator" ).length };
+            auto const topinsulator { part( "stay_insulator" ).length };
+            auto const base { legdir * insulator };                             // od zaczepu do zera ukośnika, bryła w spoczynku
+            auto const body { base + eye };                                     // od zaczepu do ucha ukośnika
+            // pręt poziomy łączy się z uchem ukośnika swoim punktem "eye" (przechylne, 4310) albo jednym z otworów hole_N
+            // (nieprzechylne, 4320; otwór z najmniejszym obrotem bryły, bez preferencji - Jan 2026-10-18); punkt pręta leży
+            // o -z pod jego osią. Obrót bryły wokół zaczepu dolnego tak, żeby ucho wypadło o długość pręta przed zaczepem górnym
+            auto const &barpart { part( "stay" ) };
+            std::vector<std::pair<std::string, vec2>> joints;
+            if( barpart.points.contains( "eye" ) ) { joints.push_back( { "eye", pointof( barpart, "eye" ) } ); }
+            for( int index = 1; index < 20; ++index ) {
+                auto const name { "hole_" + std::to_string( index ) };
+                if( !barpart.points.contains( name ) ) { break; }
+                joints.push_back( { name, pointof( barpart, name ) } );
+            }
+            if( joints.empty() ) { joints.push_back( { "length", vec2 { -barpart.length, 0.0 } } ); }
+            auto const reach { length( body ) };
+            auto const alpha { std::atan2( body.z, body.y ) };
+            auto const normalized = []( double Angle ) {
+                auto const pi { std::numbers::pi };
+                while( Angle > pi ) { Angle -= 2.0 * pi; }
+                while( Angle < -pi ) { Angle += 2.0 * pi; }
+                return Angle;
+            };
+            auto tilt { 0.0 };
+            auto best { -1 };
+            vec2 joint;
+            for( std::size_t index = 0; index < joints.size(); ++index ) {
+                auto const need { upper.y - ( topinsulator - joints[ index ].second.y ) - mount.y };
+                if( std::abs( need ) > reach ) { continue; }
+                auto const turn0 { std::acos( need / reach ) };
+                auto const first { normalized( turn0 - alpha ) };
+                auto const second { normalized( -turn0 - alpha ) };
+                auto const candidate { std::abs( first ) < std::abs( second ) ? first : second };
+                if( best < 0 || std::abs( candidate ) < std::abs( tilt ) ) { tilt = candidate; best = static_cast<int>( index ); joint = joints[ index ].second; }
+            }
+            if( best < 0 ) { fail( "the strut \"" + strutpart.name + "\" can't reach the top bar \"" + barpart.name + "\" from its mount" ); }
+            m_result.values[ "stay.joint" ] = joints[ best ].first.compare( 0, 5, "hole_" ) == 0 ? std::stod( joints[ best ].first.substr( 5 ) ) : 0.0;
+            if( std::abs( tilt ) > 5.0 * std::numbers::pi / 180.0 ) {
+                warn( "the strut \"" + strutpart.name + "\" is tilted by " + to_text( tilt * 180.0 / std::numbers::pi ) + " degrees to meet the top bar" );
+            }
+            // lina w siodle: położenie siodła na ramieniu i wysokość zaczepu dolnego
+            auto const along { rotate( toward_track, tilt ) };
+            auto const offset { rotate( base + flatmin, tilt ) + rotate( vec2 { 0.0, ropez }, tilt ) };
+            if( std::abs( along.y ) < 1e-6 ) { fail( "the strut \"" + strutpart.name + "\" stands vertical" ); }
+            auto const slide { ( rope.y - mount.y - offset.y ) / along.y };
+            vec2 const strutpin { mount.y, rope.z - offset.z - along.z * slide };
+            auto const flatlength { length( flatmax - flatmin ) };
+            if( slide < -1e-3 ) { warn( "the messenger is " + to_text( -slide ) + " m short of the saddle slide on the strut \"" + strutpart.name + "\"" ); }
+            if( slide > flatlength + 1e-3 ) { warn( "the messenger is " + to_text( slide - flatlength ) + " m beyond the saddle slide on the strut \"" + strutpart.name + "\"" ); }
+            auto const lug { strutpin + rotate( body, tilt ) };
+            vec2 const stay { upper.y, lug.z - joint.z };
+            auto const barline { unit( vec2 { lug.y, stay.z } - stay ) };
+            m_points[ "strut_pin" ] = strutpin;
+            m_points[ "strut_start" ] = strutpin + rotate( base, tilt );
+            m_points[ "stay_pin" ] = stay;
+            m_points[ "stay_start" ] = stay + barline * topinsulator;
+            m_points[ "strut_eye" ] = lug;
+            m_points[ "saddle" ] = strutpin + rotate( base + flatmin, tilt ) + along * slide;
+            // wszystkie nazwane punkty ukośnika w układzie wysięgnika: strut.<punkt> (np. strut.hole_2 - uchwyt linki 4230)
+            for( auto const &named : strutpart.points ) {
+                m_points[ "strut." + named.first ] = strutpin + rotate( base + vec2 { named.second.first, named.second.second }, tilt );
+            }
+            make_line( "strut_insulator", strutpin, rotate( legdir, tilt ) );
+            make_line( "tee", strutpin + rotate( base, tilt ), along );
+            make_line( "stay", stay, barline );
+            make_line( "leg", strutpin + rotate( base + slidemin, tilt ), rotate( legdir, tilt ) ).stations[ "end" ] = length( slidemax - slidemin );
+            m_result.values[ "strut.drop" ] = mount.z - strutpin.z;
+            m_result.values[ "stay_mount.shift" ] = stay.z - upper.z;
+            m_result.values[ "strut.tilt" ] = tilt * 180.0 / std::numbers::pi;
+            m_result.values[ "messenger_clamp.slide" ] = slide;
+            return;
+        }
+
+        if( op == "tee_bar" ) {
+            // teownik nieprzechylny z siodłem na pręcie górnym (0109 wyk. 1 i 5): pręt (rola stay) z izolatorem (stay_insulator)
+            // poziomo od zaczepu StayMount, siodło (messenger_clamp, punkt "rope") na pręcie w zakresie slide_horizontal_min..max,
+            // ukośnik (strut) z izolatorem (strut_insulator) jako sztywna bryła z zaczepu StrutMount, punkt ukośnika Point w punkcie
+            // "eye" pręta. Wysokość pręta z liny (stay_mount.shift), obrót bryły z odległości w poziomie, wysokość zaczepu dolnego
+            // z wysokości ucha pręta (strut.drop). Oś izolatora: slide_min..slide_max ukośnika albo prosta od zera do Point.
+            auto const mount { point( w[ 0 ] ) };
+            auto const upper { point( w[ 1 ] ) };
+            auto const rope { point( w[ 2 ] ) };
+            auto const pointof = [&]( cantilever_part const &Part, std::string const &Name ) {
+                auto const found { Part.points.find( Name ) };
+                if( found == Part.points.end() ) { fail( "part \"" + Part.name + "\" has no point \"" + Name + "\"" ); }
+                return vec2 { found->second.first, found->second.second };
+            };
+            auto const &strutpart { part( "strut" ) };
+            auto const &barpart { part( "stay" ) };
+            auto const joint { pointof( strutpart, w[ 3 ] ) };
+            auto const axis { ( strutpart.points.contains( "slide_min" ) && strutpart.points.contains( "slide_max" ) )
+                ? unit( pointof( strutpart, "slide_max" ) - pointof( strutpart, "slide_min" ) ) : unit( joint ) };
+            auto const bareye { pointof( barpart, "eye" ) };
+            auto const flatmin { pointof( barpart, "slide_horizontal_min" ) };
+            auto const flatmax { pointof( barpart, "slide_horizontal_max" ) };
+            auto const ropez { pointof( part( "messenger_clamp" ), "rope" ).z };
+            auto const insulator { part( "strut_insulator" ).length };
+            auto const topinsulator { part( "stay_insulator" ).length };
+            // pręt: oś na wysokości liny minus siodło
+            auto const barz { rope.z - ropez - flatmin.z };
+            vec2 const stay { upper.y, barz };
+            vec2 const barzero { upper.y - topinsulator, barz };
+            auto const eye { barzero + bareye };
+            // ukośnik: obrót bryły tak, żeby punkt Point wypadł w poziomie ucha pręta
+            auto const base { axis * insulator };
+            auto const body { base + joint };
+            auto const reach { length( body ) };
+            auto const dy { eye.y - mount.y };
+            if( std::abs( dy ) > reach ) { fail( "the strut \"" + strutpart.name + "\" can't reach the eye of the top bar \"" + barpart.name + "\"" ); }
+            auto const angle { std::acos( dy / reach ) };                       // kierunek bryły nad poziomem, w górę
+            auto const tilt { std::remainder( angle - std::atan2( body.z, body.y ), 2.0 * std::numbers::pi ) };
+            vec2 const strutpin { mount.y, eye.z - reach * std::sin( angle ) };
+            auto const slide { barzero.y + flatmin.y - rope.y };
+            auto const flatlength { length( flatmax - flatmin ) };
+            if( slide < -1e-3 ) { warn( "the messenger is " + to_text( -slide ) + " m short of the saddle slide on the bar \"" + barpart.name + "\"" ); }
+            if( slide > flatlength + 1e-3 ) { warn( "the messenger is " + to_text( slide - flatlength ) + " m beyond the saddle slide on the bar \"" + barpart.name + "\"" ); }
+            m_points[ "strut_pin" ] = strutpin;
+            m_points[ "strut_start" ] = strutpin + rotate( base, tilt );
+            m_points[ "stay_pin" ] = stay;
+            m_points[ "stay_start" ] = barzero;
+            m_points[ "saddle" ] = vec2 { rope.y, barz + flatmin.z };
+            for( auto const &named : strutpart.points ) {
+                m_points[ "strut." + named.first ] = strutpin + rotate( base + vec2 { named.second.first, named.second.second }, tilt );
+            }
+            // nazwane punkty pręta w układzie wysięgnika: stay.<punkt> (np. stay.hole_1 - uchwyt linki 4230 na końcu pręta)
+            for( auto const &named : barpart.points ) {
+                m_points[ "stay." + named.first ] = barzero + vec2 { named.second.first, named.second.second };
+            }
+            make_line( "strut_insulator", strutpin, rotate( axis, tilt ) );
+            make_line( "tee", strutpin + rotate( base, tilt ), rotate( toward_track, tilt ) );
+            make_line( "stay", stay, toward_track );
+            // zakres przesuwu na ukośniku (węzeł 4360 na 6103): człon "leg" od slide_min do slide_max, położenie "end"
+            if( strutpart.points.contains( "slide_min" ) && strutpart.points.contains( "slide_max" ) ) {
+                auto const slidemin { pointof( strutpart, "slide_min" ) };
+                auto const slidemax { pointof( strutpart, "slide_max" ) };
+                make_line( "leg", strutpin + rotate( base + slidemin, tilt ), rotate( unit( slidemax - slidemin ), tilt ) ).stations[ "end" ] = length( slidemax - slidemin );
+            }
+            m_result.values[ "strut.drop" ] = mount.z - strutpin.z;
+            m_result.values[ "stay_mount.shift" ] = barz - upper.z;
+            m_result.values[ "strut.tilt" ] = tilt * 180.0 / std::numbers::pi;
+            m_result.values[ "messenger_clamp.slide" ] = slide;
+            return;
+        }
+
+        if( op == "stretch" ) {
+            // część rozciągnięta między dwoma punktami, skalowana wzdłuż swojej osi spoczynkowej
+            auto role { w[ 0 ] };
+            auto const optional { role[ 0 ] == '?' };
+            if( optional ) { role.erase( 0, 1 ); }
+            auto const from { point( w[ 1 ] ) };
+            auto to { point( w[ 2 ] ) };
+            if( role == "cord" && ( false == optional || has_role( role ) ) ) { cord_band( to ); }
+            auto const span { length( to - from ) };
+            m_result.values[ role + ".span" ] = span;
+            if( optional && false == has_role( role ) ) { return; }
+            auto const &stretched { part( role ) };
+            auto placement { place( role, stretched.name, from, unit( to - from ), rest_axis( w[ 3 ] ) ) };
+            auto const axis { ( w[ 3 ][ 1 ] == 'y' ? 1 : 2 ) };
+            if( stretched.length > 1e-6 ) { placement.scale[ axis ] = span / stretched.length; }
             for( int across = 0; across < 3; ++across ) { if( across != axis ) { placement.scale[ across ] *= stretched.girth; } }
             put( placement );
+            return;
         }
-    }
 
-    void stepArmropes( std::vector<std::string> const &w ) {
-        // liny ramion (105x, 125x, 127x): od punktu From do ucha (holder) każdego postawionego ramienia (rola zaczynająca się od arms,
-        // część z punktem holder) - przy parze dwie osobne liny. Linka obrócona o 90 stopni wokół własnej osi względem stretch
-        // (płaska strona pionowo). Role: Rope, Rope.2, ...
-        auto rope { w[ 0 ] };
-        if( rope[ 0 ] == '?' ) { rope.erase( 0, 1 ); }
-        if( false == has_role( rope ) ) { return; }
-        auto const &cord { part( rope ) };
-        auto const from2 { point( w[ 1 ] ) };
-        std::array<double, 3> const from { 0.0, from2.y, from2.z };
-        auto const arms { placedArms( "holder", true ) };
-        for( std::size_t index = 0; index < arms.size(); ++index ) {
-            putArmRope( ( index == 0 ? rope : std::format( "{}.{}", rope, index + 1 ) ), cord, from, arms[ index ] );
+        if( op == "vee" ) {
+            // dwie jednakowe części rozciągnięte od punktu From do dwóch punktów po obu stronach punktu To, rozsuniętych
+            // wzdłuż toru (X) o +-Spread: linka w kształcie V. Druga część dostaje rolę <rola>_2
+            auto role { w[ 0 ] };
+            auto const optional { role[ 0 ] == '?' };
+            if( optional ) { role.erase( 0, 1 ); }
+            auto const from { point( w[ 1 ] ) };
+            auto to { point( w[ 2 ] ) };
+            // linka na opaskę na ukośniku (korekta z terenu): jedna linka do ucha opaski zamiast "V" do liny
+            if( role == "cord" && ( false == optional || has_role( role ) ) && cord_band( to ) ) {
+                auto const &stretched { part( role ) };
+                auto const span { length( to - from ) };
+                m_result.values[ role + ".span" ] = span;
+                auto placement { place( role, stretched.name, from, unit( to - from ), rest_axis( w[ 4 ] ) ) };
+                auto const axis { ( w[ 4 ][ 1 ] == 'y' ? 1 : 2 ) };
+                if( stretched.length > 1e-6 ) { placement.scale[ axis ] = span / stretched.length; }
+                for( int across = 0; across < 3; ++across ) { if( across != axis ) { placement.scale[ across ] *= stretched.girth; } }
+                put( placement );
+                return;
+            }
+            auto const spread { number( w[ 3 ] ) };
+            auto const legs { std::sqrt( spread * spread + dot( to - from, to - from ) ) };
+            m_result.values[ role + ".span" ] = legs;
+            if( optional && false == has_role( role ) ) { return; }
+            auto const &stretched { part( role ) };
+            for( auto const side : { -1.0, 1.0 } ) {
+                std::array<double, 3> const direction { side * spread / legs, ( to.y - from.y ) / legs, ( to.z - from.z ) / legs };
+                auto placement { place_3d( side < 0.0 ? role : role + "_2", stretched.name, from, direction, w[ 4 ] ) };
+                auto const axis { ( w[ 4 ][ 1 ] == 'y' ? 1 : 2 ) };
+                if( stretched.length > 1e-6 ) { placement.scale[ axis ] = legs / stretched.length; }
+                for( int across = 0; across < 3; ++across ) { if( across != axis ) { placement.scale[ across ] *= stretched.girth; } }
+                put( placement );
+            }
+            return;
         }
-    }
 
-    // postawione ramiona (rola zaczynająca się od arms) z częścią, która ma punkt Point; armsOnly: tylko części rodzaju "arms"
-    std::vector<PlacedArm> placedArms( std::string const &Point, bool const armsOnly ) const {
-        std::vector<PlacedArm> arms;
-        for( auto const &placed : m_result.parts ) {
-            if( placed.role.rfind( "arms", 0 ) != 0 ) { continue; }
-            auto const *armpart { m_catalog.part( placed.part ) };
-            if( armpart == nullptr || ( armsOnly && armpart->kind != "arms" ) || !armpart->points.contains( Point ) ) { continue; }
-            arms.emplace_back( placed, armpart );
+        if( op == "armropes" ) {
+            // liny ramion (105x, 125x, 127x): od punktu From do ucha (holder) każdego postawionego ramienia (rola zaczynająca się od arms,
+            // część z punktem holder) - przy parze dwie osobne liny. Linka obrócona o 90 stopni wokół własnej osi względem stretch
+            // (płaska strona pionowo). Role: Rope, Rope.2, ...
+            auto rope { w[ 0 ] };
+            if( rope[ 0 ] == '?' ) { rope.erase( 0, 1 ); }
+            if( false == has_role( rope ) ) { return; }
+            auto const &cord { part( rope ) };
+            auto const from2 { point( w[ 1 ] ) };
+            double const from[ 3 ] { 0.0, from2.y, from2.z };
+            // zestaw ramion na linie (127x i podobne, użytkownik 2026-11-18): pochylony wokół osi przewodu tak, żeby ramiona celowały
+            // w ucho liny na ukośniku (gdy ucho nie wypada na wysokości zawieszenia - mocowania przesunięte, ograniczenia na rurze)
+            if( false == m_hung_role.empty() && has_role( m_hung_role ) ) {
+                auto const &set { part( m_hung_role ) };
+                auto const found { set.points.find( "holder" ) };
+                if( found != set.points.end() && found->second.first > 1e-3 ) {
+                    auto const side { m_hung_flip ? -1.0 : 1.0 };
+                    auto const &wire { m_points[ "wire" ] };
+                    auto const across { side * ( from2.y - wire.y ) };
+                    if( across > 1e-3 ) {
+                        auto const target { std::atan2( from2.z - wire.z, across ) };
+                        auto const natural { std::atan2( found->second.second, found->second.first ) };
+                        auto const tilt { ( target - natural ) * 180.0 / 3.14159265358979323846 };
+                        m_result.values[ "arms.tilt" ] = tilt;
+                        if( std::abs( tilt ) > 0.01 ) { put_arm_set( m_hung_role, set, m_hung_flip, tilt ); }
+                    }
+                }
+            }
+            std::vector<cantilever_placement> arms;
+            for( auto const &placed : m_result.parts ) {
+                if( placed.role.rfind( "arms", 0 ) != 0 ) { continue; }
+                if( auto const *armpart { m_catalog.part( placed.part ) }; armpart == nullptr || armpart->kind != "arms" || !armpart->points.contains( "holder" ) ) { continue; }
+                arms.push_back( placed );
+            }
+            for( std::size_t index = 0; index < arms.size(); ++index ) {
+                auto const &arm { arms[ index ] };
+                auto const *armpart { m_catalog.part( arm.part ) };
+                auto const &hold { armpart->points.at( "holder" ) };
+                auto const foundx { armpart->points_x.find( "holder" ) };
+                auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
+                double to[ 3 ];
+                for( int row = 0; row < 3; ++row ) {
+                    to[ row ] = arm.position[ row ] + arm.rotation[ row * 3 + 0 ] * holdx + arm.rotation[ row * 3 + 1 ] * hold.first + arm.rotation[ row * 3 + 2 ] * hold.second;
+                }
+                double d[ 3 ] { to[ 0 ] - from[ 0 ], to[ 1 ] - from[ 1 ], to[ 2 ] - from[ 2 ] };
+                auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
+                if( span < 1e-6 ) { continue; }
+                for( auto &value : d ) { value /= span; }
+                double x[ 3 ] { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
+                auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
+                for( auto &value : x ) { value /= size; }
+                double const y[ 3 ] { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
+                cantilever_placement placement;
+                placement.role = ( index == 0 ? rope : rope + "." + std::to_string( index + 1 ) );
+                placement.part = cord.name;
+                for( int row = 0; row < 3; ++row ) {
+                    placement.position[ row ] = from[ row ];
+                    // obrót o 90 stopni wokół osi linki: X części = dawne Y, Y części = -dawne X
+                    placement.rotation[ row * 3 + 0 ] = y[ row ];
+                    placement.rotation[ row * 3 + 1 ] = -x[ row ];
+                    placement.rotation[ row * 3 + 2 ] = d[ row ];
+                }
+                if( cord.length > 1e-6 ) { placement.scale[ 2 ] = span / cord.length; }
+                placement.scale[ 0 ] *= cord.girth; placement.scale[ 1 ] *= cord.girth;
+                m_result.values[ placement.role + ".span" ] = span;
+                put( placement );
+            }
+            return;
         }
-        return arms;
-    }
 
-    // lina od punktu From do ucha (holder) ramienia Arm
-    void putArmRope( std::string_view Role, cantilever_part const &cord, std::array<double, 3> const &from, PlacedArm const &placedArm ) {
-        auto const &arm { placedArm.placement };
-        auto const *armpart { placedArm.part };
-        auto const &[ holdY, holdZ ] { armpart->points.at( "holder" ) };
-        auto const foundx { armpart->points_x.find( "holder" ) };
-        auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
-        std::array<double, 3> to;
-        for( int row = 0; row < 3; ++row ) {
-            to[ row ] = arm.position[ row ] + arm.rotation[ row * 3 + 0 ] * holdx + arm.rotation[ row * 3 + 1 ] * holdY + arm.rotation[ row * 3 + 2 ] * holdZ;
+        if( op == "armcords" ) {
+            // linki ramion odciągowych do liny nośnej (106x, 1054): na każdym postawionym ramieniu (rola zaczynająca się od arms) z punktem
+            // "cord_nom" obejma Clamp w tym punkcie (obrócona jak ramię, rura wzdłuż Y ramienia), z jej ucha linka Cord do punktu To
+            // (lina nośna). Jedno ramię: linka w V do dwóch punktów rozsuniętych wzdłuż toru o +-Spread; kilka ramion: każde
+            // pionowo do punktu To przesuniętego wzdłuż toru o +-Spread po stronie ramienia. Bez ramion z punktem cord_nom nic nie robi.
+            auto cordrole { w[ 0 ] };
+            if( cordrole[ 0 ] == '?' ) { cordrole.erase( 0, 1 ); }
+            auto clamprole { w[ 1 ] };
+            if( clamprole[ 0 ] == '?' ) { clamprole.erase( 0, 1 ); }
+            if( false == has_role( cordrole ) || false == has_role( clamprole ) ) { return; }
+            auto const &cord { part( cordrole ) };
+            auto const &clamp { part( clamprole ) };
+            auto const to { point( w[ 2 ] ) };
+            auto const spread { number( w[ 3 ] ) };
+            std::vector<cantilever_placement> arms;
+            for( auto const &placed : m_result.parts ) {
+                if( placed.role.rfind( "arms", 0 ) != 0 ) { continue; }
+                if( auto const *armpart { m_catalog.part( placed.part ) }; armpart == nullptr || !armpart->points.contains( "cord_nom" ) ) { continue; }
+                arms.push_back( placed );
+            }
+            if( arms.empty() ) { return; }
+            auto const transform = []( cantilever_placement const &Placement, double const X, double const Y, double const Z, double ( &Out )[ 3 ] ) {
+                for( int row = 0; row < 3; ++row ) {
+                    Out[ row ] = Placement.position[ row ] + Placement.rotation[ row * 3 + 0 ] * X + Placement.rotation[ row * 3 + 1 ] * Y + Placement.rotation[ row * 3 + 2 ] * Z;
+                }
+            };
+            auto const stretch = [ & ]( std::string const &Role, double const ( &From )[ 3 ], double const ( &To )[ 3 ] ) {
+                double d[ 3 ] { To[ 0 ] - From[ 0 ], To[ 1 ] - From[ 1 ], To[ 2 ] - From[ 2 ] };
+                auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
+                if( span < 1e-6 ) { return; }
+                for( auto &value : d ) { value /= span; }
+                // Z części wzdłuż linki, X części: oś toru bez składowej wzdłuż linki
+                double x[ 3 ] { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
+                auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
+                for( auto &value : x ) { value /= size; }
+                double const y[ 3 ] { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
+                cantilever_placement placement;
+                placement.role = Role;
+                placement.part = cord.name;
+                for( int row = 0; row < 3; ++row ) {
+                    placement.position[ row ] = From[ row ];
+                    placement.rotation[ row * 3 + 0 ] = x[ row ];
+                    placement.rotation[ row * 3 + 1 ] = y[ row ];
+                    placement.rotation[ row * 3 + 2 ] = d[ row ];
+                }
+                if( cord.length > 1e-6 ) { placement.scale[ 2 ] = span / cord.length; }
+                placement.scale[ 0 ] *= cord.girth; placement.scale[ 1 ] *= cord.girth;
+                m_result.values[ Role + ".span" ] = span;
+                put( placement );
+            };
+            for( std::size_t index = 0; index < arms.size(); ++index ) {
+                auto const &arm { arms[ index ] };
+                auto const *armpart { m_catalog.part( arm.part ) };
+                auto const &nominal { armpart->points.at( "cord_nom" ) };
+                auto const foundx { armpart->points_x.find( "cord_nom" ) };
+                double at[ 3 ];
+                transform( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominal.first, nominal.second, at );
+                auto clampplacement { arm };
+                clampplacement.role = clamprole + "." + std::to_string( index + 1 );
+                clampplacement.part = clamp.name;
+                clampplacement.model.clear();
+                std::fill( std::begin( clampplacement.scale ), std::end( clampplacement.scale ), 1.0 );
+                std::copy( std::begin( at ), std::end( at ), std::begin( clampplacement.position ) );
+                put( clampplacement );
+                double eye[ 3 ];
+                transform( clampplacement, 0.0, 0.0, clamp.eye, eye );
+                auto const suffix { "." + std::to_string( index + 1 ) };
+                if( arms.size() == 1 ) {
+                    for( auto const side : { -1.0, 1.0 } ) {
+                        double const target[ 3 ] { side * spread, to.y, to.z };
+                        stretch( cordrole + suffix + ( side < 0.0 ? "" : "_2" ), eye, target );
+                    }
+                }
+                else {
+                    double const target[ 3 ] { ( eye[ 0 ] < 0.0 ? -spread : spread ), to.y, to.z };
+                    stretch( cordrole + suffix, eye, target );
+                }
+            }
+            return;
         }
-        std::array d { to[ 0 ] - from[ 0 ], to[ 1 ] - from[ 1 ], to[ 2 ] - from[ 2 ] };
-        auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
-        if( span < 1e-6 ) { return; }
-        for( auto &value : d ) { value /= span; }
-        std::array x { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
-        auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
-        for( auto &value : x ) { value /= size; }
-        std::array const y { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
-        cantilever_placement placement;
-        placement.role = Role;
-        placement.part = cord.name;
-        for( int row = 0; row < 3; ++row ) {
-            placement.position[ row ] = from[ row ];
-            // obrót o 90 stopni wokół osi linki: X części = dawne Y, Y części = -dawne X
-            placement.rotation[ row * 3 + 0 ] = y[ row ];
-            placement.rotation[ row * 3 + 1 ] = -x[ row ];
-            placement.rotation[ row * 3 + 2 ] = d[ row ];
-        }
-        if( cord.length > 1e-6 ) { placement.scale[ 2 ] = span / cord.length; }
-        placement.scale[ 0 ] *= cord.girth; placement.scale[ 1 ] *= cord.girth;
-        m_result.values[ placement.role + ".span" ] = span;
-        put( placement );
-    }
 
-    void stepArmcords( std::vector<std::string> const &w ) {
-        // linki ramion odciągowych do liny nośnej (106x, 1054): na każdym postawionym ramieniu (rola zaczynająca się od arms) z punktem
-        // "cord_nom" obejma Clamp w tym punkcie (obrócona jak ramię, rura wzdłuż Y ramienia), z jej ucha linka Cord do punktu To
-        // (lina nośna). Jedno ramię: linka w V do dwóch punktów rozsuniętych wzdłuż toru o +-Spread; kilka ramion: każde
-        // pionowo do punktu To przesuniętego wzdłuż toru o +-Spread po stronie ramienia. Bez ramion z punktem cord_nom nic nie robi.
-        auto cordrole { w[ 0 ] };
-        if( cordrole[ 0 ] == '?' ) { cordrole.erase( 0, 1 ); }
-        auto clamprole { w[ 1 ] };
-        if( clamprole[ 0 ] == '?' ) { clamprole.erase( 0, 1 ); }
-        if( false == has_role( cordrole ) || false == has_role( clamprole ) ) { return; }
-        auto const &cord { part( cordrole ) };
-        auto const &clamp { part( clamprole ) };
-        auto const to { point( w[ 2 ] ) };
-        auto const spread { number( w[ 3 ] ) };
-        auto const arms { placedArms( "cord_nom", false ) };
-        if( arms.empty() ) { return; }
-        for( std::size_t index = 0; index < arms.size(); ++index ) {
-            auto const suffix { std::format( ".{}", index + 1 ) };
-            std::array<double, 3> eye;
-            putCordClamp( clamprole + suffix, clamp, arms[ index ], eye );
-            if( arms.size() == 1 ) { stretchCordPair( cordrole + suffix, cord, eye, to, spread ); }
+        if( op == "setarms" ) {
+            // zestaw ramion bez wspornika na rurze (ramiona na linie, 105x, 125x): zestaw zerem w punkcie przewodu, Side jak w hangarms;
+            // punkt zawieszenia (holder) zestawu trafia do punktu <rola>_holder. Bez roli zestawu nic nie robi
+            auto setrole { w[ 0 ] };
+            if( setrole[ 0 ] == '?' ) { setrole.erase( 0, 1 ); }
+            if( false == has_role( setrole ) ) { return; }
+            auto const &set { part( setrole ) };
+            auto const flip { point( w[ 1 ] ).y < 0.0 };
+            auto const found { set.points.find( "holder" ) };
+            if( found == set.points.end() ) { fail( "part \"" + set.name + R"(" has no "holder" point)" ); }
+            put_arm_set( setrole, set, flip );
+            m_points[ setrole + "_holder" ] = m_points[ "wire" ] + vec2 { ( flip ? -1.0 : 1.0 ) * found->second.first, found->second.second };
+            // zestaw na linie: "armropes" pochyla go potem w stronę ucha liny
+            m_hung_role = setrole;
+            m_hung_flip = flip;
+            return;
+        }
+
+        if( op == "hangarms" ) {
+            // zestaw ramion odciągowych: gotowy model z zerem w osi przewodu jezdnego i punktem "holder" (zawieszenie na wsporniku);
+            // wspornik na rurze członu Line: zero na spodzie rury, wprost nad punktem zawieszenia. Wspornik z punktami
+            // slide_min/slide_max (4240) ma zwis regulowany płynnie i głowicę (rola Head, punkt "eye" w głowicy); wspornik z punktem
+            // "eye" (4250, 4260) jest stały. Zestaw po stronie toru przeciwnej słupowi (punkt Side z Y < 0) jest obrócony o 180 stopni.
+            // Bez roli zestawu w schemacie klocek nic nie robi.
+            auto setrole { w[ 0 ] };
+            if( setrole[ 0 ] == '?' ) { setrole.erase( 0, 1 ); }
+            if( false == has_role( setrole ) ) { return; }
+            auto const &set { part( setrole ) };
+            auto const &bracket { part( w[ 1 ] ) };
+            auto headrole { w[ 2 ] };
+            if( headrole[ 0 ] == '?' ) { headrole.erase( 0, 1 ); }
+            auto const *head { has_role( headrole ) ? &part( headrole ) : nullptr };
+            auto const &tube { line_named( w[ 3 ] ) };
+            auto const flip { point( w[ 4 ] ).y < 0.0 };
+            auto const side { flip ? -1.0 : 1.0 };
+            auto const lookup = [ & ]( cantilever_part const &Part, char const *Name ) -> std::pair<double, double> const * {
+                auto const found { Part.points.find( Name ) };
+                return ( found != Part.points.end() ? &found->second : nullptr );
+            };
+            auto const *hold { lookup( set, "holder" ) };
+            if( hold == nullptr ) { fail( "part \"" + set.name + R"(" has no "holder" point)" ); }
+            // punkt zawieszenia względem przewodu, przy którym stoi zestaw (dwie sieci: przewód sieci B przestawiony na "wire")
+            vec2 const hang { m_points[ "wire" ].y + side * hold->first, m_points[ "wire" ].z + hold->second };
+            // zero wspornika: przesunięte od punktu zawieszenia o ucho głowicy (w głowicy ucho w -Y, po obróceniu w +Y)
+            auto offset { 0.0 };
+            if( head != nullptr ) {
+                auto const *eye { lookup( *head, "eye" ) };
+                if( eye != nullptr ) { offset = -side * eye->first; }
+            }
+            auto const bracket_y { hang.y + offset };
+            // punkt na spodzie rury nad tym miejscem
+            if( std::abs( tube.direction.y ) < 1e-6 ) { fail( "line \"" + w[ 3 ] + "\" is vertical, the arm holder can't be placed" ); }
+            auto const radius { has_role( w[ 3 ] ) ? part( w[ 3 ] ).radius : 0.019 };
+            // wspornik siedzi na rurze i przechyla się razem z nią (pochylony wysięg 6115 w 0194, Jan 2026-10-18): oś Y wspornika wzdłuż
+            // rury w stronę słupa, Z prostopadle w górę; wspornik ze stałym uchem (bez zwisu i otworów) stawiany tak, żeby ucho wypadło
+            // w poziomie punktu zawieszenia. Przy rurze poziomej wszystko jak dawniej
+            vec2 const sup { tube.direction.y < 0.0 ? vec2 { -tube.direction.y, -tube.direction.z } : tube.direction };
+            vec2 const up { -sup.z, sup.y };
+            auto const *fixedeye { ( lookup( bracket, "slide_min" ) == nullptr && lookup( bracket, "hole_1" ) == nullptr ) ? lookup( bracket, "eye" ) : nullptr };
+            auto along { ( bracket_y - tube.origin.y ) / tube.direction.y };
+            if( fixedeye != nullptr && std::abs( up.y ) > 1e-9 ) {
+                along = ( bracket_y - tube.origin.y + up.y * radius - sup.y * side * fixedeye->first - up.y * fixedeye->second ) / tube.direction.y;
+            }
+            auto const axis { tube.at( along ) };
+            vec2 const zero { axis.y - up.y * radius, axis.z - up.z * radius };
+            auto const turn = [ & ]( cantilever_placement &Placement ) {
+                if( flip ) { for( int column : { 0, 1 } ) { for( int row = 0; row < 3; ++row ) { Placement.rotation[ row * 3 + column ] = -Placement.rotation[ row * 3 + column ]; } } }
+            };
+            put_arm_set( setrole, set, flip );
+            auto const *slide_min { lookup( bracket, "slide_min" ) };
+            auto const *slide_max { lookup( bracket, "slide_max" ) };
+            auto drop { zero.z - hang.z };
+            // ucho wspornika ze stałym uchem na pochylonej rurze: wysokość ucha liczona po przechyle
+            if( fixedeye != nullptr ) { drop = zero.z + up.z * fixedeye->second - fixedeye->second - hang.z; }
+            if( slide_min != nullptr && slide_max != nullptr ) {
+                auto const low { -slide_min->second };
+                if( auto const high { -slide_max->second }; drop < low - 1e-3 || drop > high + 1e-3 ) {
+                    warn( "arm holder \"" + bracket.name + "\" would need " + to_text( drop ) + " m between the tube and the arms, its range is " + to_text( low ) + "-" + to_text( high ) + " m" );
+                }
+                m_result.values[ setrole + ".slide" ] = drop;
+                if( head != nullptr ) {
+                    auto headplacement { place( headrole, head->name, vec2 { bracket_y, hang.z }, toward_support, toward_support ) };
+                    turn( headplacement );
+                    put( headplacement );
+                }
+            }
+            else if( lookup( bracket, "hole_1" ) != nullptr ) {
+                // wspornik z otworami (4290): głowica w otworze najbliższym punktowi zawieszenia
+                std::pair<double, double> const *best { nullptr };
+                std::string bestname;
+                for( int hole = 1; hole < 20; ++hole ) {
+                    auto const name { "hole_" + std::to_string( hole ) };
+                    auto const *found { lookup( bracket, name.c_str() ) };
+                    if( found == nullptr ) { break; }
+                    if( best == nullptr || std::abs( drop + found->second ) < std::abs( drop + best->second ) ) { best = found; bestname = name; }
+                }
+                if( std::abs( drop + best->second ) > 0.01 ) {
+                    warn( "no hole of arm holder \"" + bracket.name + "\" fits the arms, " + bestname + " is " + to_text( drop + best->second ) + " m off their hanging point" );
+                }
+                m_result.values[ setrole + ".hole" ] = std::stod( bestname.substr( 5 ) );
+                if( head != nullptr ) {
+                    auto headplacement { place( headrole, head->name, vec2 { bracket_y, zero.z + best->second }, toward_support, toward_support ) };
+                    turn( headplacement );
+                    put( headplacement );
+                }
+            }
             else {
-                std::array<double, 3> const target { ( eye[ 0 ] < 0.0 ? -spread : spread ), to.y, to.z };
-                stretchCord( cordrole + suffix, cord, eye, target );
+                auto const *eye { lookup( bracket, "eye" ) };
+                if( eye != nullptr && std::abs( drop + eye->second ) > 0.01 ) {
+                    warn( "arm holder \"" + bracket.name + "\" holds the arms " + to_text( drop + eye->second ) + " m off their hanging point" );
+                }
             }
-        }
-    }
-
-    // jedno ramię: linka w V do dwóch punktów rozsuniętych wzdłuż toru o +-Spread
-    void stretchCordPair( std::string const &Role, cantilever_part const &cord, std::array<double, 3> const &eye, vec2 const &to, double const spread ) {
-        for( auto const side : { -1.0, 1.0 } ) {
-            std::array<double, 3> const target { side * spread, to.y, to.z };
-            stretchCord( Role + ( side < 0.0 ? "" : "_2" ), cord, eye, target );
-        }
-    }
-
-    // obejma linki na ramieniu Arm w jego punkcie "cord_nom", obrócona jak ramię; Eye: ucho obejmy w układzie wysięgnika
-    void putCordClamp( std::string_view Role, cantilever_part const &clamp, PlacedArm const &placedArm, std::array<double, 3> &eye ) {
-        auto const &arm { placedArm.placement };
-        auto const *armpart { placedArm.part };
-        auto const &[ nominalY, nominalZ ] { armpart->points.at( "cord_nom" ) };
-        auto const foundx { armpart->points_x.find( "cord_nom" ) };
-        std::array<double, 3> at;
-        placedPoint( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominalY, nominalZ, at );
-        auto clampplacement { arm };
-        clampplacement.role = Role;
-        clampplacement.part = clamp.name;
-        clampplacement.model.clear();
-        std::ranges::fill( clampplacement.scale, 1.0 );
-        std::ranges::copy( at, std::begin( clampplacement.position ) );
-        put( clampplacement );
-        placedPoint( clampplacement, 0.0, 0.0, clamp.eye, eye );
-    }
-
-    // linka Cord rozciągnięta w przestrzeni od punktu From do punktu To
-    void stretchCord( std::string const &Role, cantilever_part const &cord, std::array<double, 3> const &From, std::array<double, 3> const &To ) {
-        std::array d { To[ 0 ] - From[ 0 ], To[ 1 ] - From[ 1 ], To[ 2 ] - From[ 2 ] };
-        auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
-        if( span < 1e-6 ) { return; }
-        for( auto &value : d ) { value /= span; }
-        // Z części wzdłuż linki, X części: oś toru bez składowej wzdłuż linki
-        std::array x { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
-        auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
-        for( auto &value : x ) { value /= size; }
-        std::array const y { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
-        cantilever_placement placement;
-        placement.role = Role;
-        placement.part = cord.name;
-        for( int row = 0; row < 3; ++row ) {
-            placement.position[ row ] = From[ row ];
-            placement.rotation[ row * 3 + 0 ] = x[ row ];
-            placement.rotation[ row * 3 + 1 ] = y[ row ];
-            placement.rotation[ row * 3 + 2 ] = d[ row ];
-        }
-        if( cord.length > 1e-6 ) { placement.scale[ 2 ] = span / cord.length; }
-        placement.scale[ 0 ] *= cord.girth; placement.scale[ 1 ] *= cord.girth;
-        m_result.values[ Role + ".span" ] = span;
-        put( placement );
-    }
-
-    void stepSetarms( std::vector<std::string> const &w ) {
-        // zestaw ramion bez wspornika na rurze (ramiona na linie, 105x, 125x): zestaw zerem w punkcie przewodu, Side jak w hangarms;
-        // punkt zawieszenia (holder) zestawu trafia do punktu <rola>_holder. Bez roli zestawu nic nie robi
-        auto setrole { w[ 0 ] };
-        if( setrole[ 0 ] == '?' ) { setrole.erase( 0, 1 ); }
-        if( false == has_role( setrole ) ) { return; }
-        auto const &set { part( setrole ) };
-        auto const flip { point( w[ 1 ] ).y < 0.0 };
-        auto const found { set.points.find( "holder" ) };
-        if( found == set.points.end() ) { fail( "part \"" + set.name + R"(" has no "holder" point)" ); }
-        put_arm_set( setrole, set, flip );
-        m_points[ setrole + "_holder" ] = m_points[ "wire" ] + vec2 { ( flip ? -1.0 : 1.0 ) * found->second.first, found->second.second };
-    }
-
-    void stepHangarms( std::vector<std::string> const &w ) {
-        // zestaw ramion odciągowych: gotowy model z zerem w osi przewodu jezdnego i punktem "holder" (zawieszenie na wsporniku);
-        // wspornik na rurze członu Line: zero na spodzie rury, wprost nad punktem zawieszenia. Wspornik z punktami
-        // slide_min/slide_max (4240) ma zwis regulowany płynnie i głowicę (rola Head, punkt "eye" w głowicy); wspornik z punktem
-        // "eye" (4250, 4260) jest stały. Zestaw po stronie toru przeciwnej słupowi (punkt Side z Y < 0) jest obrócony o 180 stopni.
-        // Bez roli zestawu w schemacie klocek nic nie robi.
-        auto setrole { w[ 0 ] };
-        if( setrole[ 0 ] == '?' ) { setrole.erase( 0, 1 ); }
-        if( false == has_role( setrole ) ) { return; }
-        auto const &set { part( setrole ) };
-        auto const &bracket { part( w[ 1 ] ) };
-        auto headrole { w[ 2 ] };
-        if( headrole[ 0 ] == '?' ) { headrole.erase( 0, 1 ); }
-        auto const *head { has_role( headrole ) ? &part( headrole ) : nullptr };
-        auto const &tube { line_named( w[ 3 ] ) };
-        auto const flip { point( w[ 4 ] ).y < 0.0 };
-        auto const side { flip ? -1.0 : 1.0 };
-        auto const *hold { findPoint( set, "holder" ) };
-        if( hold == nullptr ) { fail( "part \"" + set.name + R"(" has no "holder" point)" ); }
-        // punkt zawieszenia względem przewodu, przy którym stoi zestaw (dwie sieci: przewód sieci B przestawiony na "wire")
-        vec2 const hang { m_points[ "wire" ].y + side * hold->first, m_points[ "wire" ].z + hold->second };
-        // zero wspornika: przesunięte od punktu zawieszenia o ucho głowicy (w głowicy ucho w -Y, po obróceniu w +Y)
-        auto offset { 0.0 };
-        if( head != nullptr ) {
-            auto const *eye { findPoint( *head, "eye" ) };
-            if( eye != nullptr ) { offset = -side * eye->first; }
-        }
-        auto const bracket_y { hang.y + offset };
-        auto const seat { holderSeat( tube, w[ 3 ], bracket, { hang, bracket_y, side } ) };
-        put_arm_set( setrole, set, flip );
-        hangOnHolder( { setrole, headrole, &bracket, head, flip, bracket_y, hang, seat.zero, seat.drop } );
-        auto bracketplacement { place( w[ 1 ], bracket.name, seat.zero, seat.sup, toward_support ) };
-        turnAround( bracketplacement, flip );
-        put( bracketplacement );
-        // wspornik musi siedzieć na rurze
-        if( auto const *tubepart { has_role( w[ 3 ] ) ? &part( w[ 3 ] ) : nullptr }; tubepart != nullptr && ( seat.along < 0.0 || seat.along > tubepart->length ) ) {
-            warn( "arm holder \"" + bracket.name + "\" falls " + to_text( seat.along < 0.0 ? -seat.along : seat.along - tubepart->length ) + " m off the " + w[ 3 ] + " tube" );
-        }
-    }
-
-    // miejsce wspornika Bracket na rurze członu Tube nad punktem zawieszenia Hang
-    HolderSeat holderSeat( line const &tube, std::string const &tubename, cantilever_part const &bracket, HangPoint const &hung ) {
-        auto const &hang { hung.hang };
-        auto const bracket_y { hung.bracketY };
-        auto const side { hung.side };
-        HolderSeat seat;
-        // punkt na spodzie rury nad tym miejscem
-        if( std::abs( tube.direction.y ) < 1e-6 ) { fail( "line \"" + tubename + "\" is vertical, the arm holder can't be placed" ); }
-        auto const radius { has_role( tubename ) ? part( tubename ).radius : 0.019 };
-        // wspornik siedzi na rurze i przechyla się razem z nią (pochylony wysięg 6115 w 0194, Jan 2026-10-18): oś Y wspornika wzdłuż
-        // rury w stronę słupa, Z prostopadle w górę; wspornik ze stałym uchem (bez zwisu i otworów) stawiany tak, żeby ucho wypadło
-        // w poziomie punktu zawieszenia. Przy rurze poziomej wszystko jak dawniej
-        vec2 const sup { tube.direction.y < 0.0 ? vec2 { -tube.direction.y, -tube.direction.z } : tube.direction };
-        vec2 const up { -sup.z, sup.y };
-        auto const *fixedeye { ( findPoint( bracket, "slide_min" ) == nullptr && findPoint( bracket, "hole_1" ) == nullptr ) ? findPoint( bracket, "eye" ) : nullptr };
-        auto along { ( bracket_y - tube.origin.y ) / tube.direction.y };
-        if( fixedeye != nullptr && std::abs( up.y ) > 1e-9 ) {
-            along = ( bracket_y - tube.origin.y + up.y * radius - sup.y * side * fixedeye->first - up.y * fixedeye->second ) / tube.direction.y;
-        }
-        auto const axis { tube.at( along ) };
-        vec2 const zero { axis.y - up.y * radius, axis.z - up.z * radius };
-        auto drop { zero.z - hang.z };
-        // ucho wspornika ze stałym uchem na pochylonej rurze: wysokość ucha liczona po przechyle
-        if( fixedeye != nullptr ) { drop = zero.z + up.z * fixedeye->second - fixedeye->second - hang.z; }
-        seat.sup = sup;
-        seat.zero = zero;
-        seat.along = along;
-        seat.drop = drop;
-        return seat;
-    }
-
-    // zestaw na wsporniku: ze zwisem regulowanym płynnie, z otworami albo ze stałym uchem
-    void hangOnHolder( ArmHanging const &hanging ) {
-        auto const &bracket { *hanging.bracket };
-        auto const *slide_min { findPoint( bracket, "slide_min" ) };
-        auto const *slide_max { findPoint( bracket, "slide_max" ) };
-        if( slide_min != nullptr && slide_max != nullptr ) { hangOnSlide( hanging, -slide_min->second, -slide_max->second ); }
-        else if( findPoint( bracket, "hole_1" ) != nullptr ) { hangOnHoles( hanging ); }
-        else {
-            auto const *eye { findPoint( bracket, "eye" ) };
-            if( eye != nullptr && std::abs( hanging.drop + eye->second ) > 0.01 ) {
-                warn( "arm holder \"" + bracket.name + "\" holds the arms " + to_text( hanging.drop + eye->second ) + " m off their hanging point" );
+            auto bracketplacement { place( w[ 1 ], bracket.name, zero, sup, toward_support ) };
+            turn( bracketplacement );
+            put( bracketplacement );
+            // wspornik musi siedzieć na rurze
+            if( auto const *tubepart { has_role( w[ 3 ] ) ? &part( w[ 3 ] ) : nullptr }; tubepart != nullptr && ( along < 0.0 || along > tubepart->length ) ) {
+                warn( "arm holder \"" + bracket.name + "\" falls " + to_text( along < 0.0 ? -along : along - tubepart->length ) + " m off the " + w[ 3 ] + " tube" );
             }
+            return;
         }
-    }
 
-    void hangOnSlide( ArmHanging const &hanging, double const low, double const high ) {
-        auto const drop { hanging.drop };
-        if( drop < low - 1e-3 || drop > high + 1e-3 ) {
-            warn( "arm holder \"" + hanging.bracket->name + "\" would need " + to_text( drop ) + " m between the tube and the arms, its range is " + to_text( low ) + "-" + to_text( high ) + " m" );
+        if( op == "registration" ) {
+            // ramiona odciągowe: stałe położenie względem przewodów jezdnych
+            if( m_registration == nullptr ) { fail( "unknown registration \"" + m_scheme.registration + "\"" ); }
+            for( auto const &item : m_registration->items ) {
+                cantilever_placement placement;
+                placement.role = "registration";
+                placement.part = item.part;
+                std::copy( std::begin( item.position ), std::end( item.position ), std::begin( placement.position ) );
+                std::copy( std::begin( item.rotation ), std::end( item.rotation ), std::begin( placement.rotation ) );
+                m_result.parts.push_back( placement );
+            }
+            return;
         }
-        m_result.values[ hanging.setRole + ".slide" ] = drop;
-        if( hanging.head != nullptr ) { putHead( hanging, hanging.hang.z ); }
-    }
 
-    // wspornik z otworami (4290): głowica w otworze najbliższym punktowi zawieszenia
-    void hangOnHoles( ArmHanging const &hanging ) {
-        auto const &bracket { *hanging.bracket };
-        auto const drop { hanging.drop };
-        std::pair<double, double> const *best { nullptr };
-        std::string bestname;
-        for( int hole = 1; hole < 20; ++hole ) {
-            auto const name { std::format( "hole_{}", hole ) };
-            auto const *found { findPoint( bracket, name.c_str() ) };
-            if( found == nullptr ) { break; }
-            if( best == nullptr || std::abs( drop + found->second ) < std::abs( drop + best->second ) ) { best = found; bestname = name; }
-        }
-        if( std::abs( drop + best->second ) > 0.01 ) {
-            warn( "no hole of arm holder \"" + bracket.name + "\" fits the arms, " + bestname + " is " + to_text( drop + best->second ) + " m off their hanging point" );
-        }
-        m_result.values[ hanging.setRole + ".hole" ] = std::stod( bestname.substr( 5 ) );
-        if( hanging.head != nullptr ) { putHead( hanging, hanging.zero.z + best->second ); }
-    }
-
-    // głowica wspornika na wysokości Z
-    void putHead( ArmHanging const &hanging, double const z ) {
-        auto headplacement { place( hanging.headRole, hanging.head->name, vec2 { hanging.bracketY, z }, toward_support, toward_support ) };
-        turnAround( headplacement, hanging.flip );
-        put( headplacement );
-    }
-
-    void stepRegistration( std::vector<std::string> const & ) {
-        // ramiona odciągowe: stałe położenie względem przewodów jezdnych
-        if( m_registration == nullptr ) { fail( "unknown registration \"" + m_scheme.registration + "\"" ); }
-        for( auto const &item : m_registration->items ) {
-            cantilever_placement placement;
-            placement.role = "registration";
-            placement.part = item.part;
-            std::ranges::copy( item.position, std::begin( placement.position ) );
-            std::ranges::copy( item.rotation, std::begin( placement.rotation ) );
-            m_result.parts.push_back( placement );
-        }
-    }
-
-    void execute( cantilever_step const &Step ) {
-        using Handler = void ( assembler::* )( std::vector<std::string> const & );
-        static std::map<std::string, Handler, std::less<>> const handlers {
-            { "point", &assembler::stepPoint }, { "shift", &assembler::stepShift }, { "side", &assembler::stepSide }, { "line", &assembler::stepLine },
-            { "hang", &assembler::stepHang }, { "hangat", &assembler::stepHangat }, { "hangto", &assembler::stepHangto }, { "tangent", &assembler::stepTangent },
-            { "level", &assembler::stepLevel }, { "across", &assembler::stepAcross }, { "project", &assembler::stepProject }, { "limit", &assembler::stepLimit },
-            { "export", &assembler::stepExport }, { "atleast", &assembler::stepAtleast }, { "window", &assembler::stepWindow }, { "anchor", &assembler::stepAnchor },
-            { "chain", &assembler::stepChain }, { "place", &assembler::stepPlace }, { "roll", &assembler::stepRoll }, { "flip", &assembler::stepFlip },
-            { "snap", &assembler::stepSnap }, { "platform", &assembler::stepPlatform }, { "tee", &assembler::stepTee }, { "tee_bar", &assembler::stepTeeBar },
-            { "stretch", &assembler::stepStretch }, { "vee", &assembler::stepVee }, { "armropes", &assembler::stepArmropes }, { "armcords", &assembler::stepArmcords },
-            { "setarms", &assembler::stepSetarms }, { "hangarms", &assembler::stepHangarms }, { "registration", &assembler::stepRegistration } };
-        auto const handler { handlers.find( Step.op ) };
-        if( handler == handlers.end() ) { fail( "unknown assembly step \"" + Step.op + "\"" ); }
-        ( this->*handler->second )( Step.words );
+        fail( "unknown assembly step \"" + op + "\"" );
     }
 
     cantilever_catalog const &m_catalog;
@@ -2178,8 +2453,10 @@ private:
     cantilever_registration const *m_registration;
     cantilever_result &m_result;
     std::string m_label;
-    std::map<std::string, vec2, std::less<>> m_points;
-    std::map<std::string, line, std::less<>> m_lines;
+    std::map<std::string, vec2> m_points;
+    std::string m_hung_role;            // zestaw ramion postawiony przez "setarms" (na linie)
+    bool m_hung_flip { false };
+    std::map<std::string, line> m_lines;
 
 public:
     // kierunek członu, gdy istnieje (do wyników zgodnych z dawnym solverem)
@@ -2188,6 +2465,112 @@ public:
         if( lookup == m_lines.end() ) { return false; }
         Direction = lookup->second.direction;
         return true;
+    }
+    bool role_given( std::string const &Role ) const { return has_role( Role ); }
+    // wskaźnik We na wysięgniku (karta 13-2100, użytkownik 2026-11-30): tablica pionowo między dwoma członami, na płaskowniku 20 x 2 mm
+    // od ucha dolnego uchwytu do ucha górnego (Jan 2026-12-06: tablica nie ma z tyłu mocowań i lewitowała); położenie wynika z odstępu
+    // członów. Pod ukośnikiem: obejma Foot na wysięgu pomocniczym i uchwyt Top na ukośniku; Above - nad nim: uchwyt Top na ukośniku,
+    // u góry drugi na rurze odciągu, a na pręcie (6007) płaskownik zagięty w hak. Facing: +1 - lico w +X wysięgnika, -1 - w -X.
+    // Części: "sign" (model Model spoza katalogu części, względem katalogu modeli), "sign_clamp", "sign_cord_clamp", "sign_bar" (bez
+    // modelu: zero w dolnym końcu, X - szerokość, -Y - lico, scale: promień osi haka albo 0, wznios pręta na metr X, długość)
+    struct sign_input {
+        double facing { 1.0 };
+        bool above { false };
+        double romb { 0.762 };          // wysokość rombu i całej tablicy (z tabliczką nad rombem), tył tablicy za zerem modelu
+        double height { 0.762 };
+        double back { 0.0 };
+        std::string model, foot, top;
+    };
+    bool place_sign( sign_input const &Sign, std::string &Reason ) {
+        // cała tablica z zapasem na uszy uchwytów; bez zapasu; z tabliczką nad rombem obok górnego członu (4 cm od osi rur)
+        if( place_sign_at( Sign, Sign.height + 2.0 * kSignMargin, kSignMargin, 0.0, Reason ) ) { return true; }
+        if( place_sign_at( Sign, Sign.height, 0.0, 0.0, Reason ) ) { return true; }
+        return Sign.romb < Sign.height && place_sign_at( Sign, Sign.romb, 0.0, 0.039, Reason );
+    }
+
+private:
+    static constexpr double kSignMargin { 0.03 };       // m od ucha uchwytu do rogu tablicy
+    static constexpr double kSignBarEnd { 0.015 };      // m płaskownika za osią ucha
+    static constexpr double kSignBarHalf { 0.001 };     // m, pół grubości płaskownika
+    static constexpr double kSignRod { 0.0069 };        // m, promień pręta odciągu 6007 (z modelu)
+
+    // uchwyty w odstępie Gap (ucho - ucho), dolny róg tablicy Low nad dolnym uchem, płaskownik Aside od osi rur w stronę lica
+    bool place_sign_at( sign_input const &Sign, double const Gap, double const Low, double const Aside, std::string &Reason ) {
+        std::string const lowerrole { Sign.above ? "strut" : "steady" };
+        std::string const upperrole { Sign.above ? "stay" : "strut" };
+        auto const lowerline { m_lines.find( lowerrole ) };
+        auto const upperline { m_lines.find( upperrole ) };
+        auto const *lowertube { m_result.find( lowerrole ) };
+        auto const *uppertube { m_result.find( upperrole ) };
+        auto const *footpart { m_catalog.part( Sign.above ? Sign.top : Sign.foot ) };
+        auto const *toppart { m_catalog.part( Sign.top ) };
+        if( lowerline == m_lines.end() || upperline == m_lines.end() || lowertube == nullptr || uppertube == nullptr ) {
+            Reason = Sign.above ? "it needs a strut and a stay" : "it needs a strut and a steady arm";
+            return false;
+        }
+        if( footpart == nullptr || toppart == nullptr ) { Reason = "parts " + Sign.foot + " / " + Sign.top + " missing from the catalogue"; return false; }
+        auto const *upperpart { m_catalog.part( uppertube->part ) };
+        auto const hook { Sign.above && ( upperpart == nullptr || upperpart->radius < 0.025 ) };     // pręt, nie rura 60 mm
+        auto const &S { upperline->second };
+        auto const &T { lowerline->second };
+        auto const eye { hook ? 0.0 : toppart->eye };
+        // S.o - S.n*e2 + S.d*s = T.o + T.n*e1 + (0, Gap) + T.d*t
+        auto const R { T.origin + T.normal * footpart->eye + vec2 { 0.0, Gap } - S.origin + S.normal * eye };
+        auto const determinant { T.direction.y * S.direction.z - S.direction.y * T.direction.z };
+        if( std::abs( determinant ) < 1e-6 ) { Reason = "the " + lowerrole + " and the " + upperrole + " are parallel"; return false; }
+        auto const s { ( T.direction.y * R.z - R.y * T.direction.z ) / determinant };
+        auto const t { ( S.direction.y * R.z - S.direction.z * R.y ) / determinant };
+        auto const top { S.at( s ) };
+        auto const foot { T.at( t ) };
+        if( false == on_tube( *lowertube, T, foot ) ) { Reason = "the gap between the " + lowerrole + " and the " + upperrole + " never fits the plate on the " + lowerrole; return false; }
+        if( false == on_tube( *uppertube, S, top ) ) { Reason = "the clamp would be off the " + upperrole; return false; }
+        put( place( "sign_cord_clamp", footpart->name, foot, T.normal, rest_axis( Sign.above ? "-z" : "+z" ) ) );
+        if( false == hook ) { put( place( "sign_clamp", toppart->name, top, S.normal * -1.0, rest_axis( "-z" ) ) ); }
+        auto const low { foot + T.normal * footpart->eye };
+        // hak: płaskownik przechodzi obok pręta, od strony lica
+        auto const aside { hook ? std::max( Aside, kSignRod + kSignBarHalf ) : Aside };
+        double const turned[ 9 ] { 0.0, -Sign.facing, 0.0, Sign.facing, 0.0, 0.0, 0.0, 0.0, 1.0 };
+        cantilever_placement bar;
+        bar.role = "sign_bar";
+        bar.part = "sign_bar";
+        bar.position[ 0 ] = Sign.facing * aside;
+        bar.position[ 1 ] = low.y;
+        bar.position[ 2 ] = low.z - kSignBarEnd;
+        std::copy( std::begin( turned ), std::end( turned ), std::begin( bar.rotation ) );
+        bar.scale[ 0 ] = hook ? aside : 0.0;
+        bar.scale[ 1 ] = hook && std::abs( S.direction.y ) > 1e-6 ? Sign.facing * S.direction.z / S.direction.y : 0.0;
+        bar.scale[ 2 ] = Gap + kSignBarEnd + ( hook ? 0.0 : kSignBarEnd );
+        m_result.parts.push_back( bar );
+        cantilever_placement plate;
+        plate.role = "sign";
+        plate.part = "sign";
+        plate.model = Sign.model;
+        plate.position[ 0 ] = Sign.facing * ( aside + kSignBarHalf + Sign.back );
+        plate.position[ 1 ] = low.y;
+        plate.position[ 2 ] = low.z + Low;
+        std::copy( std::begin( turned ), std::end( turned ), std::begin( plate.rotation ) );
+        m_result.parts.push_back( plate );
+        return true;
+    }
+    // punkt członu na samej rurze / pręcie (położenie względem początku części)
+    bool on_tube( cantilever_placement const &Tube, line const &Line, vec2 const &Point ) const {
+        auto const along { dot( Point - vec2 { Tube.position[ 1 ], Tube.position[ 2 ] }, Line.direction ) };
+        auto const *tube { m_catalog.part( Tube.part ) };
+        return tube != nullptr && along >= 0.0 && along <= tube->length;
+    }
+
+public:
+    // kroki dokładane do gotowego wysięgnika: gdy się nie złożą, wysięgnik zostaje bez nich (części i uwagi sprzed),
+    // z jedną uwagą Reason i przyczyną
+    bool run_optional( std::vector<cantilever_step> const &Steps, std::string const &Reason ) {
+        auto const parts { m_result.parts };
+        auto const warnings { m_result.warnings };
+        if( run( Steps ) ) { return true; }
+        auto const cause { m_result.warnings.size() > warnings.size() ? m_result.warnings.back() : std::string() };
+        m_result.parts = parts;
+        m_result.warnings = warnings;
+        m_result.warnings.push_back( "cantilever " + m_label + ": " + Reason + ( cause.empty() ? std::string() : " (" + cause + ")" ) );
+        return false;
     }
 };
 
@@ -2210,6 +2593,71 @@ bool solve_cantilever_once( cantilever_catalog const &Catalog, cantilever_scheme
     }
     assembler builder { Catalog, Scheme, Input, registration, Result };
     if( false == builder.run( assembly->steps ) ) { return false; }
+    // zastrzał 6506 z 102x jako opcja innych wysięgników rurowych (Jan 2026-11-01): role link, link_clamp, link_cord_clamp
+    // dokłada wpis (nadpisania), kroki daje złożenie "brace"; złożenia, które stawiają go same (102x), go nie dostają
+    if( builder.role_given( "link" ) && Result.find( "link" ) == nullptr ) {
+        vec2 direction;
+        if( false == builder.line_direction( "strut", direction ) || false == builder.line_direction( "steady", direction ) ) {
+            Result.warnings.push_back( "cantilever " + label + ": the brace 6506 needs a strut and a steady arm, this cantilever has none; left out" );
+        }
+        else if( auto const *brace { Catalog.assembly( "brace" ) }; brace == nullptr ) {
+            Result.warnings.push_back( "cantilever " + label + ": the brace 6506 needs the assembly \"brace\" in traction_cantilevers.txt; left out" );
+        }
+        else {
+            auto const parts { Result.parts };
+            auto const warnings { Result.warnings };
+            if( builder.run_optional( brace->steps, "the brace 6506 doesn't fit, left out" ) ) {
+                // klocki nie pilnują końców członów: oba otwory płaskownika w uszach uchwytów, uchwyt 4760 na samej rurze ukośnika
+                // (przy ukośniku prawie równoległym do wysięgu pomocniczego wysokość wypada daleko za rurą)
+                auto const *link { Result.find( "link" ) }, *top { Result.find( "link_clamp" ) }, *foot { Result.find( "link_cord_clamp" ) }, *strut { Result.find( "strut" ) };
+                auto const *linkpart { Catalog.part( link != nullptr ? link->part : std::string() ) };
+                auto const *toppart { Catalog.part( top != nullptr ? top->part : std::string() ) };
+                auto const *footpart { Catalog.part( foot != nullptr ? foot->part : std::string() ) };
+                auto const *strutpart { Catalog.part( strut != nullptr ? strut->part : std::string() ) };
+                std::string reason;
+                if( linkpart == nullptr || toppart == nullptr || footpart == nullptr || strutpart == nullptr ) { reason = "parts missing"; }
+                else {
+                    auto const gap = []( double const *A, double const *B ) { return std::hypot( A[ 1 ] - B[ 1 ], A[ 2 ] - B[ 2 ] ); };
+                    double const upper[ 3 ] { link->position[ 0 ] + link->rotation[ 1 ] * linkpart->length, link->position[ 1 ] + link->rotation[ 4 ] * linkpart->length,
+                        link->position[ 2 ] + link->rotation[ 7 ] * linkpart->length };
+                    vec2 along;
+                    builder.line_direction( "strut", along );
+                    auto const at { ( top->position[ 1 ] - strut->position[ 1 ] ) * along.y + ( top->position[ 2 ] - strut->position[ 2 ] ) * along.z };
+                    if( std::abs( gap( link->position.data(), foot->position.data() ) - footpart->eye ) > 0.005 ) { reason = "its lower hole isn't at the clamp on the steady arm"; }
+                    else if( std::abs( gap( upper, top->position.data() ) - toppart->eye ) > 0.005 ) { reason = "its upper hole isn't at the clamp on the strut"; }
+                    else if( at < 0.0 || at > strutpart->length ) { reason = "the clamp would be off the strut"; }
+                }
+                if( false == reason.empty() ) {
+                    Result.parts = parts;
+                    Result.warnings = warnings;
+                    Result.warnings.push_back( "cantilever " + label + ": the brace 6506 doesn't fit, left out (" + reason + ")" );
+                }
+            }
+        }
+    }
+
+    // wskaźnik We (wpis "sign" podwieszenia): "#sign" = 1 / -1 - strona lica; obejmy z podmian albo 4210-02 / 4760-01
+    if( auto const sign { Input.overrides.find( "#sign" ) }; sign != Input.overrides.end() ) {
+        auto const given = [ &Input ]( std::string const &Role, std::string const &Default ) {
+            auto const lookup { Input.overrides.find( Role ) };
+            return lookup != Input.overrides.end() ? lookup->second : Default;
+        };
+        std::string reason;
+        auto const parts { Result.parts };
+        assembler::sign_input plate;
+        plate.facing = sign->second == "-1" ? -1.0 : 1.0;
+        plate.above = given( "#sign_above", "0" ) == "1";
+        plate.height = std::stod( given( "#sign_height", "0.762" ) );
+        plate.romb = std::stod( given( "#sign_romb", std::to_string( plate.height ) ) );
+        plate.back = std::stod( given( "#sign_bulge", "0" ) );
+        plate.model = given( "#sign_model", "" );
+        plate.foot = given( "sign_cord_clamp", "4210-02" );
+        plate.top = given( "sign_clamp", "4760-01" );
+        if( false == builder.place_sign( plate, reason ) ) {
+            Result.parts = parts;
+            Result.warnings.push_back( "cantilever " + label + ": the indicator doesn't fit, left out (" + reason + ")" );
+        }
+    }
 
     // wartości z nazwami używanymi przez wysięgniki przechylne
     if( vec2 strut; builder.line_direction( "strut", strut ) ) { Result.strut_angle = std::atan2( strut.z, -strut.y ); }
@@ -2365,8 +2813,7 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
     std::ranges::stable_sort( candidates, []( candidate const &L, candidate const &R ) { return L.gap < R.gap; } );
     for( auto const &pair : candidates ) {
         if( FirstSide.shared.contains( pair.first ) || SecondSide.shared.contains( pair.second ) ) { continue; }
-        double a;
-        double b;
+        double a, b;
         height( First, pair.first, a );
         height( Second, pair.second, b );
         // średnia nie wychodzi ponad najwyższe położenie mocowania na słupie (odciąg ścięty do mount_max po jednej stronie)
@@ -2396,92 +2843,48 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
 }
 
 namespace {
-// jeden wysięgnik stawiany na słupie: mocowania, konsole, słup z fundamentem, uwagi i wysokości mocowań do wyniku
-class PoleSide {
-public:
-    PoleSide( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole, double const Distance, double const RailHead,
-        cantilever_umbrella const &Umbrella, cantilever_result &Result )
-        : catalog( Catalog ), scheme( Scheme ), pole( Pole ), distance( Distance ), railHead( RailHead ), umbrella( Umbrella ), result( Result ),
-          label( std::format( "{}-{} on pole \"{}\"", Scheme.card, Scheme.execution, Pole.name ) ),
-          steadyOnly( !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) ),
-          // oś słupa wzdłuż toru: przy wysięgnikach rozstawionych przesunięta od płaszczyzny wysięgnika
-          poleX( Umbrella.spread ? Umbrella.console_x : 0.0 ) {}
+bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
+    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
 
-    bool solve( cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, std::map<std::string, cantilever_point, std::less<>> const &Points ) {
-        if( false == findConsoles() ) { return false; }
-        auto const *strut { mountPart( onConsole( pole.strut ), "strut" ) };
-        auto const *stay { mountPart( onConsole( pole.stay ), "stay" ) };
-        auto const *steady { scheme.steady_mounted ? mountPart( onConsole( pole.steady ), "steady arm" ) : nullptr };
-        if( strut == nullptr || stay == nullptr || ( scheme.steady_mounted && steady == nullptr ) ) { return false; }
-        putPole();
-        Mounts mounts { *strut, *stay, Messenger.z - scheme.height };
-        auto const raise { mounts.raise };
-        mounts.staybolts = scheme.mount_stay + raise - stay->attach_z();
-        if( pole.mount_max != 0.0 && mounts.staybolts - railHead > pole.mount_max ) {
-            notes.push_back( "the stay mount was lowered to the highest mount position of the pole (" + to_text( pole.mount_max ) + " m above the rail head)" );
-            mounts.staybolts = railHead + pole.mount_max;
-        }
-        if( stayAtOrBelowStrut( mounts ) ) {
-            for( auto const &note : notes ) { result.warnings.push_back( "cantilever " + label + ": " + note ); }
-            return fail( "the pole is too short: the stay mount would have to be " + to_text( scheme.mount_stay + raise - stay->attach_z() - railHead ) + " m above the rail head, the pole allows "
-                + to_text( pole.mount_max ) + " m, which puts the stay at or below the strut; the cantilever isn't assembled" );
-        }
-        cantilever_input input;
-        input.messenger = Messenger;
-        input.overrides = Overrides;
-        input.points = Points;
-        mounts.stayeye = fix( "stay", *stay, mounts.staybolts );
-        input.strut_mount = fix( "strut", *strut, scheme.mount_strut + ( scheme.steady_mounted ? raise : 0.0 ) - strut->attach_z() );
-        if( steady != nullptr ) { input.steady_mount = fix( "steady", *steady, scheme.mount_steady - steady->attach_z() ); }
-        noteLowMounts();
-        mounts.shackleLength = shackleLength( Overrides );
-        return finish( assemble( input, mounts ) );
-    }
-
-private:
-    // mocowania ukośnika i odciągu, wysokość osi śrub mocowania odciągu i zaczep jego izolatora: to, za czym idzie składanie
-    struct Mounts {
-        cantilever_mount const &strut;
-        cantilever_mount const &stay;
-        double raise { 0.0 };
-        double staybolts { 0.0 };
-        cantilever_point stayeye {};
-        double shackleLength { 0.0 };
-    };
-
-    bool fail( std::string const &Reason ) { result.warnings.push_back( "cantilever " + label + ": " + Reason ); return false; }
-
-    cantilever_mount const *mountPart( std::string const &Name, char const *Use ) {
+    Result = cantilever_result();
+    auto const label { std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) + " on pole \"" + Pole.name + "\"" };
+    auto const fail = [ & ]( std::string const &Reason ) { Result.warnings.push_back( "cantilever " + label + ": " + Reason ); return false; };
+    auto const mountpart = [ & ]( std::string const &Name, char const *Use ) -> cantilever_mount const * {
         if( Name.empty() ) { fail( std::string( "the pole has no " ) + Use + " mount" ); return nullptr; }
-        auto const *mount { catalog.mount( Name ) };
+        auto const *mount { Catalog.mount( Name ) };
         if( mount == nullptr ) { fail( std::string( Use ) + " mount \"" + Name + "\" isn't in the catalogue" ); }
         return mount;
-    }
-
+    };
     // wysięgniki rozstawione: mocowania -06 tej samej karty (4610-06, 4620-06, 4630-06) na konsoli słupa (4890); rozstawione
     // wysięgi pomocnicze (0167, bez ukośnika i odciągu) na belce 4690 (steady_console, karta 33-0519), gdy słup ją ma
-    std::string onConsole( std::string const &Name ) const {
-        if( false == umbrella.spread || Name.empty() ) { return Name; }
+    auto const onconsole = [ & ]( std::string const &Name ) {
+        if( false == Umbrella.spread || Name.empty() ) { return Name; }
         return Name.substr( 0, Name.find( '-' ) ) + "-06";
-    }
-
-    // konsole wysięgników rozstawionych, po jednej na rolę mocowania; false, gdy słup nie ma konsoli
-    bool findConsoles() {
-        if( false == umbrella.spread ) { return true; }
+    };
+    auto const steadyonly { !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) };
+    std::map<std::string, cantilever_mount const *> consoles;
+    if( Umbrella.spread ) {
         for( auto const *role : { "stay", "strut", "steady" } ) {
-            if( ( std::string( role ) != "steady" && steadyOnly ) || ( std::string( role ) == "steady" && false == scheme.steady_mounted ) ) { continue; }
+            if( ( std::string( role ) != "steady" && steadyonly ) || ( std::string( role ) == "steady" && false == Scheme.steady_mounted ) ) { continue; }
             // sam wysięg pomocniczy (0167) na belce 4690; wysięg wysięgnika trzyzaczepowego na tej samej konsoli 4890, co reszta
-            auto const &name { steadyOnly && false == pole.steady_console.empty() ? pole.steady_console : pole.console };
-            auto const *found { name.empty() ? nullptr : catalog.mount( name ) };
+            auto const &name { steadyonly && false == Pole.steady_console.empty() ? Pole.steady_console : Pole.console };
+            auto const *found { name.empty() ? nullptr : Catalog.mount( name ) };
             if( found == nullptr || false == found->console ) {
                 return fail( name.empty() ? R"(the pole has no console for spread cantilevers ("console" / "steady_console" in its entry))" : "console \"" + name + "\" isn't in the catalogue as a console" );
             }
             consoles[ role ] = found;
         }
-        return true;
     }
+    auto const *strut { mountpart( onconsole( Pole.strut ), "strut" ) };
+    auto const *stay { mountpart( onconsole( Pole.stay ), "stay" ) };
+    auto const *steady { Scheme.steady_mounted ? mountpart( onconsole( Pole.steady ), "steady arm" ) : nullptr };
+    if( strut == nullptr || stay == nullptr || ( Scheme.steady_mounted && steady == nullptr ) ) { return false; }
+    // oś słupa wzdłuż toru: przy wysięgnikach rozstawionych przesunięta od płaszczyzny wysięgnika
+    auto const polex { Umbrella.spread ? Umbrella.console_x : 0.0 };
 
-    void add( std::string_view Role, std::string_view Part, std::string_view Model, double const Y, double const Z, double const X = 0.0 ) {
+    std::vector<cantilever_placement> poleparts;
+    auto const add = [ & ]( std::string const &Role, std::string const &Part, std::string const &Model, double const Y, double const Z, double const X = 0.0 ) {
         cantilever_placement placement;
         placement.role = Role;
         placement.part = Part;
@@ -2489,171 +2892,187 @@ private:
         placement.position[ 0 ] = X;
         placement.position[ 1 ] = Y;
         placement.position[ 2 ] = Z;
-        poleParts.push_back( placement );
-    }
-
+        poleparts.push_back( placement );
+    };
+    std::vector<std::string> notes;
+    // przechył słupa w stronę toru (-Y) wokół jego podstawy (Y = Distance, Z = RailHead)
+    auto const leanangle { ( Umbrella.spread || false == Umbrella.shared.empty() ? 0.0 : Umbrella.lean ) * 3.14159265358979323846 / 180.0 };
+    auto const leancos { std::cos( leanangle ) }, leansin { std::sin( leanangle ) };
+    auto const leaned = [ & ]( cantilever_point const &Point ) {
+        auto const dy { Point.y - Distance }, dz { Point.z - RailHead };
+        return cantilever_point { Distance + leancos * dy - leansin * dz, RailHead + leansin * dy + leancos * dz };
+    };
     // mocowanie z osią śrub na wysokości Bolts; zwraca punkt zaczepu izolatora
-    cantilever_point fix( std::string const &Role, cantilever_mount const &Mount, double Bolts ) {
+    std::map<std::string, double> heights;
+    auto const fix = [ & ]( std::string const &Role, cantilever_mount const &Mount, double Bolts ) {
         // parasol: mocowanie dwustronne na wspólnej wysokości, bez tyłu; po stronie z nakrętkami jego połówka "twin"
-        auto const shared { umbrella.shared.find( Role ) };
-        auto const twin { false == umbrella.spread && shared != umbrella.shared.end() && false == Mount.twin.empty() };
-        if( twin || ( umbrella.spread && shared != umbrella.shared.end() ) ) { Bolts = railHead + shared->second; }
-        auto const height { Bolts - railHead };
+        auto const shared { Umbrella.shared.find( Role ) };
+        auto const twin { false == Umbrella.spread && shared != Umbrella.shared.end() && false == Mount.twin.empty() };
+        if( twin || ( Umbrella.spread && shared != Umbrella.shared.end() ) ) { Bolts = RailHead + shared->second; }
+        auto const height { Bolts - RailHead };
         heights[ Role ] = height;
-        if( height > pole.top ) { notes.push_back( Role + " mount " + to_text( height - pole.top ) + " m above the top of the pole" ); }
-        auto const depth { pole.depth( height ) };
-        auto face { distance - 0.5 * depth };
+        if( height > Pole.top ) { notes.push_back( Role + " mount " + to_text( height - Pole.top ) + " m above the top of the pole" ); }
+        auto const depth { Pole.depth( height ) };
+        auto face { Distance - 0.5 * depth };
         auto const found { consoles.find( Role ) };
         auto const *console { found != consoles.end() ? found->second : nullptr };
         if( console != nullptr ) {
             // konsola na słupie (jedna na rolę, stawia ją jedna strona), mocowanie na jej punkcie, bliżej toru o jej grubość
-            putConsole( Role, *console, face, depth, Bolts );
+            if( Umbrella.console_parts ) {
+                add( Role + "_console", console->name, "", face, Bolts, polex );
+                if( false == console->back.empty() ) { add( Role + "_console_back", console->back, "", face + depth, Bolts, polex ); }
+            }
             face += console->console_face;
         }
-        add( Role + "_mount", ( twin && umbrella.nuts.contains( Role ) ) ? Mount.twin : Mount.name, "", face, Bolts );
+        add( Role + "_mount", ( twin && Umbrella.nuts.contains( Role ) ) ? Mount.twin : Mount.name, "", face, Bolts );
         if( false == twin && console == nullptr && false == Mount.back.empty() ) { add( Role + "_back", Mount.back, "", face + depth, Bolts ); }
         if( false == Mount.hinge.empty() ) { add( Role + "_hinge", Mount.hinge, "", face + Mount.point[ 0 ], Bolts + Mount.point[ 1 ] ); }
         if( false == Mount.rod.empty() ) { add( Role + "_rod", Mount.rod, "", face + Mount.point[ 0 ], Bolts + Mount.point[ 1 ] ); }
-        return cantilever_point { face + Mount.attach_y(), Bolts + Mount.attach_z() };
-    }
-
-    void putConsole( std::string const &Role, cantilever_mount const &console, double const face, double const depth, double const Bolts ) {
-        if( umbrella.console_parts ) {
-            add( Role + "_console", console.name, "", face, Bolts, poleX );
-            if( false == console.back.empty() ) { add( Role + "_console_back", console.back, "", face + depth, Bolts, poleX ); }
-        }
-    }
+        // przechylony słup: zaczep idzie z nim (części słupa obraca się na końcu)
+        return leaned( cantilever_point { face + Mount.attach_y(), Bolts + Mount.attach_z() } );
+    };
 
     // słup bramki stawia bramka
-    void putPole() {
-        if( umbrella.pole && false == pole.gantry ) {
-            add( "pole", pole.name, pole.model, distance, railHead, poleX );
-            if( pole.turn != 0.0 ) {
-                // model obrócony wokół pionu (zwis na bramce: profil szerszym bokiem wzdłuż toru)
-                auto const angle { pole.turn * std::numbers::pi / 180.0 };
-                auto const c { std::cos( angle ) };
-                auto const s { std::sin( angle ) };
-                std::array const turned { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-                std::ranges::copy( turned, poleParts.back().rotation.begin() );
-            }
-            // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
-            if( false == pole.foundation.empty() ) { add( "foundation", pole.name + "_foundation", pole.foundation, distance, railHead, poleX ); }
+    if( Umbrella.pole && false == Pole.gantry ) {
+        add( "pole", Pole.name, Pole.model, Distance, RailHead + Pole.lift, polex );
+        if( Pole.turn != 0.0 ) {
+            // model obrócony wokół pionu (zwis na bramce: profil szerszym bokiem wzdłuż toru)
+            auto const angle { Pole.turn * std::numbers::pi / 180.0 };
+            auto const c { std::cos( angle ) };
+            auto const s { std::sin( angle ) };
+            double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
+            std::copy( std::begin( turned ), std::end( turned ), poleparts.back().rotation.begin() );
         }
+        // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
+        if( false == Pole.foundation.empty() ) { add( "foundation", Pole.name + "_foundation", Pole.foundation, Distance, RailHead + Pole.lift, polex ); }
     }
-
+    auto const raise { Messenger.z - Scheme.height };
+    auto staybolts { Scheme.mount_stay + raise - stay->attach_z() };
+    if( Pole.mount_max != 0.0 && staybolts - RailHead > Pole.mount_max ) {
+        notes.push_back( "the stay mount was lowered to the highest mount position of the pole (" + to_text( Pole.mount_max ) + " m above the rail head)" );
+        staybolts = RailHead + Pole.mount_max;
+    }
     // odciąg z góry (zaczep odciągu nad zaczepem ukośnika w schemacie), który po ścięciu do mount_max wypadłby na wysokości
     // dolnego zaczepu albo niżej: konstrukcja wyszłaby odwrócona (101x na słupie 1701 - Jan 2026-10-15), więc nie składamy
-    bool stayAtOrBelowStrut( Mounts const &mounts ) const {
-        auto const strutbolts { scheme.mount_strut + ( scheme.steady_mounted ? mounts.raise : 0.0 ) - mounts.strut.attach_z() };
-        auto const designgap { ( scheme.mount_stay + mounts.raise - mounts.stay.attach_z() ) - strutbolts };
-        return designgap > 0.3 && mounts.staybolts - strutbolts < 0.5 * designgap;
+    {
+        auto const strutbolts { Scheme.mount_strut + ( Scheme.steady_mounted ? raise : 0.0 ) - strut->attach_z() };
+        auto const designgap { ( Scheme.mount_stay + raise - stay->attach_z() ) - strutbolts };
+        if( designgap > 0.3 && staybolts - strutbolts < 0.5 * designgap ) {
+            for( auto const &note : notes ) { Result.warnings.push_back( "cantilever " + label + ": " + note ); }
+            return fail( "the pole is too short: the stay mount would have to be " + to_text( Scheme.mount_stay + raise - stay->attach_z() - RailHead ) + " m above the rail head, the pole allows "
+                + to_text( Pole.mount_max ) + " m, which puts the stay at or below the strut; the cantilever isn't assembled" );
+        }
     }
-
+    cantilever_input input;
+    input.messenger = Messenger;
+    input.overrides = Overrides;
+    input.points = Points;
+    auto stayeye { fix( "stay", *stay, staybolts ) };
+    input.strut_mount = fix( "strut", *strut, Scheme.mount_strut + ( Scheme.steady_mounted ? raise : 0.0 ) - strut->attach_z() );
+    if( steady != nullptr ) {
+        auto steadyeye { Scheme.mount_steady };
+        if( Scheme.pulloff ) {
+            // odciąg sieci: zaczep obniżony pod przewód jezdny o b(a), a - odległość zaczepu od osi toru. Osi toru solver nie zna:
+            // przewód na łuku stoi odsunięty w stronę słupa (odciąg jest na zewnątrz łuku), więc a = czoło słupa od przewodu + 0,30
+            // (ZAŁOŻENIE, odsuw typowy; błąd b do ok. 1 cm)
+            auto const face { Distance - 0.5 * Pole.depth( 0.0 - RailHead ) };
+            steadyeye = -Catalog.rules.pulloff_drop_at( face + 0.30 );
+            heights[ "pulloff_drop" ] = -steadyeye;   // do wyniku razem z wysokościami mocowań (Result jest czyszczony przy składaniu)
+        }
+        input.steady_mount = fix( "steady", *steady, steadyeye - steady->attach_z() );
+        // odciąg podwójny: górna lina na drugim mocowaniu tego samego rodzaju, za liną nośną
+        if( Scheme.upper_mounted ) { input.points[ "upper_mount" ] = fix( "upper", *steady, Scheme.mount_upper + raise - steady->attach_z() ); }
+    }
     // zwis na bramce: mocowania nie mogą zejść poniżej jego końca
-    void noteLowMounts() {
-        if( pole.has_mount_min ) {
-            for( auto const &[ mountRole, mountHeight ] : heights ) {
-                if( mountHeight < pole.mount_min - 1e-6 ) { notes.push_back( mountRole + " mount " + to_text( pole.mount_min - mountHeight ) + " m below the lowest mount position of the pole" ); }
-            }
+    if( Pole.has_mount_min ) {
+        for( auto const &height : heights ) {
+            if( height.second < Pole.mount_min - 1e-6 ) { notes.push_back( height.first + " mount " + to_text( Pole.mount_min - height.second ) + " m below the lowest mount position of the pole" ); }
         }
     }
 
     // szekla odciągu wisi na uchu mocowania, a izolator na szekli: zaczep izolatora leży o długość szekli dalej wzdłuż odciągu,
     // którego kierunek zależy od złożenia, więc dwa przebiegi
-    double shackleLength( std::map<std::string, std::string, std::less<>> const &Overrides ) const {
-        std::string shacklename;
-        if( Overrides.contains( "stay_shackle" ) ) { shacklename = Overrides.at( "stay_shackle" ); }
-        else if( scheme.roles.contains( "stay_shackle" ) ) { shacklename = scheme.roles.at( "stay_shackle" ); }
-        auto const *shackle { shacklename.empty() ? nullptr : catalog.part( shacklename ) };
-        return shackle != nullptr ? shackle->length : 0.0;
-    }
-
-    bool assemble( cantilever_input &input, Mounts &mounts ) {
-        input.stay_mount = { mounts.stayeye.y - mounts.shackleLength, mounts.stayeye.z };
-        auto solved { solve_cantilever( catalog, scheme, input, result ) };
-        solved = followStayShift( input, mounts, solved );
-        solved = followStrutDrop( input, mounts, solved );
-        return followShackle( input, mounts, solved );
-    }
-
+    auto const shacklename { Overrides.contains( "stay_shackle" ) ? Overrides.at( "stay_shackle" ) : ( Scheme.roles.contains( "stay_shackle" ) ? Scheme.roles.at( "stay_shackle" ) : std::string() ) };
+    auto const *shackle { shacklename.empty() ? nullptr : Catalog.part( shacklename ) };
+    auto const shackle_length { shackle != nullptr ? shackle->length : 0.0 };
+    input.stay_mount = { stayeye.y - shackle_length, stayeye.z };
+    auto solved { solve_cantilever( Catalog, Scheme, input, Result ) };
     // zaczep odciągu przesunięty przez sposób składania (krok anchor): mocowanie na słupie idzie za nim
-    bool followStayShift( cantilever_input &input, Mounts &mounts, bool const solved ) {
-        if( auto const shifted { result.values.find( "stay_mount.shift" ) }; solved && shifted != result.values.end() && std::abs( shifted->second ) > 1e-4 ) {
-            auto const shift { shifted->second };
-            std::erase_if( poleParts, []( cantilever_placement const &Placement ) { return Placement.role.compare( 0, 5, "stay_" ) == 0; } );
-            mounts.staybolts += shift;
-            if( pole.mount_max != 0.0 && mounts.staybolts - railHead > pole.mount_max + 1e-6 ) {
-                notes.push_back( "the stay mount needs to be " + to_text( mounts.staybolts - railHead - pole.mount_max ) + " m above the highest mount position of the pole" );
-            }
-            mounts.stayeye = fix( "stay", mounts.stay, mounts.staybolts );
-            input.stay_mount = { mounts.stayeye.y - mounts.shackleLength, mounts.stayeye.z };
-            return solve_cantilever( catalog, scheme, input, result );
+    if( auto const shifted { Result.values.find( "stay_mount.shift" ) }; solved && shifted != Result.values.end() && std::abs( shifted->second ) > 1e-4 ) {
+        auto const shift { shifted->second };
+        std::erase_if( poleparts, []( cantilever_placement const &Placement ) { return Placement.role.compare( 0, 5, "stay_" ) == 0; } );
+        staybolts += shift;
+        if( Pole.mount_max != 0.0 && staybolts - RailHead > Pole.mount_max + 1e-6 ) {
+            notes.push_back( "the stay mount needs to be " + to_text( staybolts - RailHead - Pole.mount_max ) + " m above the highest mount position of the pole" );
         }
-        return solved;
+        stayeye = fix( "stay", *stay, staybolts );
+        input.stay_mount = { stayeye.y - shackle_length, stayeye.z };
+        solved = solve_cantilever( Catalog, Scheme, input, Result );
     }
-
     // zaczep ukośnika obniżony przez sposób składania (krok platform): mocowanie na słupie idzie za nim
-    bool followStrutDrop( cantilever_input &input, Mounts const &mounts, bool const solved ) {
-        if( auto const dropped { result.values.find( "strut.drop" ) }; solved && dropped != result.values.end() && std::abs( dropped->second ) > 1e-4 ) {
-            auto const drop { dropped->second };
-            std::erase_if( poleParts, []( cantilever_placement const &Placement ) { return Placement.role.compare( 0, 6, "strut_" ) == 0; } );
-            input.strut_mount = fix( "strut", mounts.strut, scheme.mount_strut + ( scheme.steady_mounted ? mounts.raise : 0.0 ) - mounts.strut.attach_z() - drop );
-            return solve_cantilever( catalog, scheme, input, result );
-        }
-        return solved;
+    if( auto const dropped { Result.values.find( "strut.drop" ) }; solved && dropped != Result.values.end() && std::abs( dropped->second ) > 1e-4 ) {
+        auto const drop { dropped->second };
+        std::erase_if( poleparts, []( cantilever_placement const &Placement ) { return Placement.role.compare( 0, 6, "strut_" ) == 0; } );
+        input.strut_mount = fix( "strut", *strut, Scheme.mount_strut + ( Scheme.steady_mounted ? raise : 0.0 ) - strut->attach_z() - drop );
+        solved = solve_cantilever( Catalog, Scheme, input, Result );
     }
-
-    bool followShackle( cantilever_input &input, Mounts const &mounts, bool const solved ) {
-        if( solved && mounts.shackleLength > 0.0 ) {
-            auto const *insulator { result.find( "stay_insulator" ) };
-            if( insulator == nullptr ) { insulator = result.find( "stay" ); }   // odciąg bez izolatora (peronowe): cięgno wprost na szekli
-            if( insulator != nullptr ) {
-                // kierunek odciągu do toru to -Y części
-                input.stay_mount = { mounts.stayeye.y - insulator->rotation[ 4 ] * mounts.shackleLength, mounts.stayeye.z - insulator->rotation[ 7 ] * mounts.shackleLength };
-                return solve_cantilever( catalog, scheme, input, result );
+    if( solved && shackle_length > 0.0 ) {
+        auto const *insulator { Result.find( "stay_insulator" ) };
+        if( insulator == nullptr ) { insulator = Result.find( "stay" ); }   // odciąg bez izolatora (peronowe): cięgno wprost na szekli
+        if( insulator != nullptr ) {
+            // kierunek odciągu do toru to -Y części
+            input.stay_mount = { stayeye.y - insulator->rotation[ 4 ] * shackle_length, stayeye.z - insulator->rotation[ 7 ] * shackle_length };
+            solved = solve_cantilever( Catalog, Scheme, input, Result );
+        }
+    }
+    for( auto const &note : notes ) { Result.warnings.push_back( "cantilever " + label + ": " + note ); }
+    for( auto const &height : heights ) { Result.values[ ( height.first == "pulloff_drop" ? std::string( "pulloff.drop" ) : "mount." + height.first ) ] = height.second; }
+    if( false == solved ) { return false; }
+    // wysięgnik pomocniczy bez ukośnika i odciągu (0167, 0169 - tylko zaczep na wysokości przewodu): bez ich mocowań na słupie
+    if( !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) ) {
+        std::erase_if( poleparts, []( cantilever_placement const &Placement ) {
+            return Placement.role.compare( 0, 6, "strut_" ) == 0 || Placement.role.compare( 0, 5, "stay_" ) == 0; } );
+        Result.values.erase( "mount.stay" );
+        Result.values.erase( "mount.strut" );
+    }
+    if( leanangle != 0.0 ) {
+        // słup z mocowaniami przechylony wokół podstawy (oś wzdłuż toru)
+        for( auto &placement : poleparts ) {
+            auto const point { leaned( cantilever_point { placement.position[ 1 ], placement.position[ 2 ] } ) };
+            placement.position[ 1 ] = point.y;
+            placement.position[ 2 ] = point.z;
+            double rotated[ 9 ];
+            auto const &r { placement.rotation };
+            for( int column = 0; column < 3; ++column ) {
+                rotated[ 0 + column ] = r[ 0 + column ];
+                rotated[ 3 + column ] = leancos * r[ 3 + column ] - leansin * r[ 6 + column ];
+                rotated[ 6 + column ] = leansin * r[ 3 + column ] + leancos * r[ 6 + column ];
             }
+            std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
         }
-        return solved;
+        Result.values[ "pole.lean" ] = Umbrella.lean;
     }
-
-    bool finish( bool const solved ) {
-        for( auto const &note : notes ) { result.warnings.push_back( "cantilever " + label + ": " + note ); }
-        for( auto const &[ mountRole, mountHeight ] : heights ) { result.values[ "mount." + mountRole ] = mountHeight; }
-        if( false == solved ) { return false; }
-        // wysięgnik pomocniczy bez ukośnika i odciągu (0167, 0169 - tylko zaczep na wysokości przewodu): bez ich mocowań na słupie
-        if( !scheme.roles.contains( "strut" ) && !scheme.roles.contains( "stay" ) ) {
-            std::erase_if( poleParts, []( cantilever_placement const &Placement ) {
-                return Placement.role.compare( 0, 6, "strut_" ) == 0 || Placement.role.compare( 0, 5, "stay_" ) == 0; } );
-            result.values.erase( "mount.stay" );
-            result.values.erase( "mount.strut" );
+    if( Umbrella.turn != 0.0 ) {
+        // słup z mocowaniami obrócony wokół swojej osi (X = polex, Y = Distance); wysięgnik zostaje w swojej płaszczyźnie (zawiasy)
+        auto const angle { Umbrella.turn * 3.14159265358979323846 / 180.0 };
+        auto const c { std::cos( angle ) }, s { std::sin( angle ) };
+        for( auto &placement : poleparts ) {
+            auto const dx { placement.position[ 0 ] - polex }, dy { placement.position[ 1 ] - Distance };
+            placement.position[ 0 ] = polex + c * dx - s * dy;
+            placement.position[ 1 ] = Distance + s * dx + c * dy;
+            double rotated[ 9 ];
+            auto const &r { placement.rotation };
+            for( int column = 0; column < 3; ++column ) {
+                rotated[ 0 + column ] = c * r[ 0 + column ] - s * r[ 3 + column ];
+                rotated[ 3 + column ] = s * r[ 0 + column ] + c * r[ 3 + column ];
+                rotated[ 6 + column ] = r[ 6 + column ];
+            }
+            std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
         }
-        result.parts.insert( result.parts.end(), poleParts.begin(), poleParts.end() );
-        return true;
+        Result.values[ "pole.turn" ] = Umbrella.turn;
     }
-
-    cantilever_catalog const &catalog;
-    cantilever_scheme const &scheme;
-    cantilever_pole const &pole;
-    double distance;
-    double railHead;
-    cantilever_umbrella const &umbrella;
-    cantilever_result &result;
-    std::string label;
-    bool steadyOnly;
-    double poleX;
-    std::map<std::string, cantilever_mount const *, std::less<>> consoles;
-    std::vector<cantilever_placement> poleParts;
-    std::vector<std::string> notes;
-    std::map<std::string, double, std::less<>> heights;
-};
-
-bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
-    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
-
-    Result = cantilever_result();
-    PoleSide side { Catalog, Scheme, Pole, Distance, RailHead, Umbrella, Result };
-    return side.solve( Messenger, Overrides, Points );
+    Result.parts.insert( Result.parts.end(), poleparts.begin(), poleparts.end() );
+    return true;
 }
 } // namespace
 

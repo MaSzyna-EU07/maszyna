@@ -177,10 +177,16 @@ set(SOURCES
 "world/catenary_tensioner.cpp"
 "world/catenary_suspension.cpp"
 "world/catenary_scene.cpp"
+"world/catenary_arcing.cpp"
+"world/catenary_dust.cpp"
 "world/catenary_cantilever.cpp"
 "world/catenary_layout.cpp"
+"world/catenary_overlap.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
+"world/catenary_fittings.cpp"
+"world/catenary_power.cpp"
+"world/catenary_power_scene.cpp"
 "world/TractionPower.cpp"
 "vehicle/cab/auxiliarycommands.cpp"
 "vehicle/cab/etcsstate.cpp"
@@ -318,6 +324,7 @@ set(SOURCES
 "simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
+"simulation/regionrelease.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
 "simulation/simulationsnapshotdriver.cpp"
 "scene/sceneeditor.cpp"
@@ -364,6 +371,8 @@ set(SOURCES
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
 "editor/editorGeoMap.cpp"
+"editor/editorForeign.cpp"
+"editor/editorMinimap.cpp"
 "editor/editorPreviews.cpp"
 "editor/editorIcons.cpp"
 "editor/editorClips.cpp"
@@ -905,6 +914,8 @@ set(CORE_SOURCES
 "utilities/parser.cpp"
 # the tape a scenery parser records and replays, for the cache of the world format
 "utilities/parsertape.cpp"
+# a file mapped into memory, for a tape too large to be held whole while it is split
+"utilities/mappedfile.cpp"
 "utilities/utilities.cpp"
 "utilities/workerpool.cpp"
 "utilities/hardwareinfo.cpp"
@@ -974,6 +985,8 @@ set(CORE_SOURCES
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
 "world/worldlogiccache.cpp"
+# and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
+"world/worldsource.cpp"
 "utilities/wholefile.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"

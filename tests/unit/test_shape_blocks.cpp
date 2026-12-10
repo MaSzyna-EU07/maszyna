@@ -396,7 +396,7 @@ TEST_CASE("shape blocks: the blocks held whole are refused when a terrain file o
 	world_logic_cache::load_settings settings;
 	settings.terrain = true;
 	std::vector<std::string> const files{scenario, terrainfile};
-	auto const sourcehash{world_logic_cache::source_hash(files, settings)};
+	auto const sourcehash{world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), settings)};
 	auto const path{folder.path() + "l107.shapes.eu07"};
 	{
 		std::vector<scene::shape_blocks::PlacedBlock> blocks;
@@ -405,17 +405,17 @@ TEST_CASE("shape blocks: the blocks held whole are refused when a terrain file o
 		REQUIRE(scene::shape_blocks::Write(output, std::move(blocks), {"grass"}, engine, sourcehash).empty());
 	}
 	// the files as they were: the cache is current
-	CHECK(scene::shape_blocks::Reader{}.Open(path, engine, world_logic_cache::source_hash(files, settings)).empty());
+	CHECK(scene::shape_blocks::Reader{}.Open(path, engine, world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), settings)).empty());
 	// a load without world.terrain has another source hash, so it neither uses the cache nor stands for it
 	auto without{settings};
 	without.terrain = false;
-	CHECK(world_logic_cache::source_hash(files, without) != sourcehash);
+	CHECK(world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), without) != sourcehash);
 	// a triangle more in the terrain file: the cache isn't used, the scenery is read and the cache made anew
 	{
 		std::ofstream terrain{terrainfile, std::ios::binary | std::ios::app};
 		terrain << "node -1 0 none triangles grass 0 0 1 0 1 0 0 0 endtri\n";
 	}
-	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, world_logic_cache::source_hash(files, settings)).empty());
+	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), settings)).empty());
 }
 
 TEST_CASE("shape blocks: the setting of the switch trackbeds decides the blocks held whole, so it goes into their source hash with world.terrain") {
@@ -424,10 +424,10 @@ TEST_CASE("shape blocks: the setting of the switch trackbeds decides the blocks 
 	auto trackbeds{settings};
 	trackbeds.switchTrackbeds = true;
 	// without world.terrain the tape keeps the shapes of the trackbeds whole and the setting reads them anew: every cache stays current
-	CHECK(world_logic_cache::source_hash(files, trackbeds) == world_logic_cache::source_hash(files, settings));
+	CHECK(world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), trackbeds) == world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), settings));
 	settings.terrain = true;
 	trackbeds.terrain = true;
-	CHECK(world_logic_cache::source_hash(files, trackbeds) != world_logic_cache::source_hash(files, settings));
+	CHECK(world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), trackbeds) != world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), settings));
 }
 
 TEST_CASE("shape blocks: world.terrain.heights goes into the source hash only with world.terrain, so the caches made without it stay current") {
@@ -435,14 +435,14 @@ TEST_CASE("shape blocks: world.terrain.heights goes into the source hash only wi
 	world_logic_cache::load_settings settings;
 	auto heights{settings};
 	heights.terrain_heights = true;
-	CHECK(world_logic_cache::source_hash(files, heights) == world_logic_cache::source_hash(files, settings));
+	CHECK(world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), heights) == world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), settings));
 	settings.terrain = true;
 	heights.terrain = true;
 	// turned on, the tape is recorded anew, and the height layer made with it
-	CHECK(world_logic_cache::source_hash(files, heights) != world_logic_cache::source_hash(files, settings));
+	CHECK(world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), heights) != world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), settings));
 	settings.switchTrackbeds = true;
 	heights.switchTrackbeds = true;
-	CHECK(world_logic_cache::source_hash(files, heights) != world_logic_cache::source_hash(files, settings));
+	CHECK(world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), heights) != world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), settings));
 }
 
 TEST_CASE("shape blocks: a file whose table of the sections has a tile that isn't one, or a radius that isn't finite or is negative, is refused") {
