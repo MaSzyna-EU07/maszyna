@@ -1,0 +1,143 @@
+#include "stdafx.h"
+#include "doctest.h"
+
+#include "world/eventnames.h"
+
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+// the events of a repeated name (world/eventnames.h, event_manager::insert()): they follow in the order of their statements in the
+// file, the first one leading them without running, whatever order the regions of the logic load in and are let go of (world.regions)
+
+namespace {
+
+struct event {
+	std::string m_name;
+	event *m_sibling{nullptr};
+	bool m_passive{true};
+	std::uint64_t order{0};
+	bool leads{false};
+
+	std::uint64_t StatementOrder() const { return order; }
+	void LeadRepeatedName(bool const Lead) { leads = Lead; }
+};
+
+// the events of one name as event_manager keeps them: all of them, and the one the name leads to
+class events_of_name {
+public:
+	explicit events_of_name(bool const Joined = false) : joined{Joined} {}
+
+	event *insert(std::uint64_t const Order) {
+		auto *added{made.emplace_back(std::make_unique<event>(event{"ev", nullptr, true, Order, false})).get()};
+		alive.push_back(added);
+		if (first == nullptr) {
+			names.First(added->m_name);
+			first = added;
+		}
+		else if (names.Link(*first, *added, joined)) {
+			first = added;
+		}
+		return added;
+	}
+
+	// as a region is let go of: the name goes to the first of the events left in the order of the statements
+	void take_out(std::unordered_set<event const *> const &Taken) {
+		std::erase_if(alive, [&Taken](event const *Event) { return Taken.contains(Event); });
+		repeated_names<event>::Relink(alive, Taken);
+		if (false == Taken.contains(first))
+			return;
+		first = nullptr;
+		for (auto *left : alive) {
+			names.LeadTakenOut(left->m_name);
+			if (first == nullptr || left->order < first->order)
+				first = left;
+		}
+	}
+
+	std::vector<event *> chain() const {
+		std::vector<event *> result;
+		for (auto *item{first}; item != nullptr && result.size() < 16; item = item->m_sibling)
+			result.push_back(item);
+		return result;
+	}
+
+private:
+	bool joined;
+	repeated_names<event> names;
+	std::deque<std::unique_ptr<event>> made;
+	std::vector<event *> alive;
+	event *first{nullptr};
+};
+
+} // namespace
+
+TEST_CASE("events of a repeated name inserted in the order of the file: the first leads, the later ones follow it, as they always did") {
+	events_of_name events;
+	auto *first{events.insert(1)};
+	auto *second{events.insert(2)};
+	auto *third{events.insert(3)};
+	CHECK(events.chain() == std::vector<event *>{first, second, third});
+	CHECK(first->leads);
+	CHECK_FALSE(second->leads);
+	CHECK_FALSE(third->leads);
+	// the first keeps whether it is only scanned, the ones appended to it are queued
+	CHECK(first->m_passive);
+	CHECK_FALSE(second->m_passive);
+	CHECK_FALSE(third->m_passive);
+}
+
+TEST_CASE("events of a repeated name inserted out of the order of the file follow the order of their statements") {
+	events_of_name events;
+	auto *later{events.insert(20)};
+	auto *earliest{events.insert(5)};
+	auto *middle{events.insert(12)};
+	CHECK(events.chain() == std::vector<event *>{earliest, middle, later});
+	CHECK(earliest->leads);
+	CHECK(earliest->m_passive);
+	CHECK_FALSE(middle->leads);
+	CHECK_FALSE(later->leads);
+	CHECK_FALSE(later->m_passive);
+}
+
+TEST_CASE("the event of a region let go of and loaded again takes the lead back, and nothing outside the region has it appended") {
+	events_of_name events;
+	auto *lead{events.insert(5)};
+	auto *kept{events.insert(9)};
+	events.take_out({lead});
+	// the event left runs, as it does with the region in
+	CHECK(events.chain() == std::vector<event *>{kept});
+	CHECK_FALSE(kept->leads);
+	// a region loading for the first time meanwhile adds to them, and doesn't make the event left lead
+	auto *added{events.insert(12)};
+	CHECK(events.chain() == std::vector<event *>{kept, added});
+	CHECK_FALSE(kept->leads);
+	// the region loads again: its event leads, and the others follow it
+	auto *back{events.insert(5)};
+	CHECK(events.chain() == std::vector<event *>{back, kept, added});
+	CHECK(back->leads);
+	CHECK_FALSE(kept->leads);
+	CHECK_FALSE(added->leads);
+}
+
+TEST_CASE("an event taken out of the middle of the events of its name leaves the rest linked in their order") {
+	events_of_name events;
+	auto *first{events.insert(1)};
+	auto *second{events.insert(2)};
+	auto *third{events.insert(3)};
+	events.take_out({second});
+	CHECK(events.chain() == std::vector<event *>{first, third});
+	CHECK(first->leads);
+}
+
+TEST_CASE("joined events of a repeated name follow the order of their statements, with none of them leading") {
+	events_of_name events{true};
+	auto *later{events.insert(9)};
+	auto *earlier{events.insert(3)};
+	CHECK(events.chain() == std::vector<event *>{earlier, later});
+	CHECK_FALSE(earlier->leads);
+	CHECK_FALSE(later->leads);
+}
