@@ -153,7 +153,7 @@ Os1234|Os|Halny|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|--nn|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|--nn
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|--nn
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|--nn
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-ynn
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-ynn
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-ynn
 5: 9.16|70|Dolna|Dolna|R3,@|2|13|1|13|1|6|false|3|-ynn
 stream: eof false fail false at 1975
@@ -176,7 +176,7 @@ ___________________________________________________________________|Os|Halny|Gor
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|--nn
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|--nn
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|--nn
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-ynn
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-ynn
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-ynn
 5: 9.16|70|Dolna|Dolna|R3,@|2|13|1|13|1|6|false|3|-ynn
 stream: eof false fail false at 1986
@@ -189,7 +189,7 @@ Os1234|Os|Halny|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|--nn|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|--nn
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|--nn
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|--nn
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-ynn
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-ynn
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-ynn
 5: 9.16|70|Dolna|Dolna|R3,@|2|13|1|13|1|6|false|3|-ynn
 stream: eof false fail false at 1929
@@ -202,7 +202,7 @@ Rodzaj|Os|Halny|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|--nn|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|--nn
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|--nn
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|--nn
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-ynn
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-ynn
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-ynn
 5: 9.16|70|Dolna|Dolna|R3,@|2|13|1|13|1|6|false|3|-ynn
 stream: eof false fail false at 1940
@@ -229,7 +229,7 @@ Os1234|||Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|----|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|----
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|----
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|----
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-y--
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-y--
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-y--
 5: 9.16|70|Dolna|Dolna|R3,@|2|13|1|13|1|6|false|3|-y--
 stream: eof false fail false at 1749
@@ -242,7 +242,7 @@ Os1234|Os|Halny|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|y---|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|y---
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|y---
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|y---
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|yy--
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|yy--
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|yy--
 5: 9.16|70|Dolna|Dolna|R3,@|2|13|1|13|1|6|false|3|yy--
 log: Bad timetable: unknown flag "ogrzewanie=tak" in row "Flagi" of Os1234
@@ -257,7 +257,7 @@ Os1234|Os|Drugi|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|--n-|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|--n-
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|--n-
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|--n-
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-yn-
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-yn-
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-yn-
 5: 9.16|70|Dolna|Dolna|R3,@|2|13|1|13|1|6|false|3|-yn-
 log: Bad timetable: row "Flagi" of Os1234 without the closing bracket
@@ -271,7 +271,7 @@ Os1234|Os|Halny|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|-n--|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|-n--
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|-n--
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|-n--
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-y--
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-y--
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-y--
 5: 9.16|70|Dolna|Dolna|R3,@|2|13|1|13|1|6|false|3|-y--
 log: Bad timetable: row "Flagi" of Os1234 without the closing bracket
@@ -323,7 +323,7 @@ Os1234|Os|Halny|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|--nn|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|--nn
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|--nn
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|--nn
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-ynn
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-ynn
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-ynn
 5: 0|70|R3,@|R3,@||0|-1|-1|13|0|0|false|-1|-ynn
 stream: eof true fail true at 1976
@@ -334,7 +334,7 @@ Os1234|Os|Halny|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|--nn|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|--nn
 1: 1.13|60|Gorna|G\xF3rna|R2H|1|-1|-1|12|47|0|false|2|--nn
 2: 5.06|60|Srodkowa|Srodkowa|po,R1,R2|1|12|54|12|55|1|false|1|--nn
-3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|false|-1|-ynn
+3: 0|50|Mijanka|Mijanka|pt,R11,Rx|1|-1|-1|12|58.5|0|true|-1|-ynn
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|-ynn
 5: 0|-1|nowhere|nowhere||0|-1|0|13|0|0|false|-1|-ynn
 stream: eof true fail true at 1766
@@ -353,17 +353,17 @@ TEST_CASE("timetable reader characterisation: more stations than the table holds
 	SUBCASE("as many as the table holds") {
 		auto const dump{readAndDump(header + stations + fullTimetable.substr(end))};
 		CHECK(dump.substr(0, dump.find('\n')) == "error 0");
-		CHECK(digest(dump) == 4255095328761158885ULL);
+		CHECK(digest(dump) == 7628966715972977678ULL);
 	}
 	SUBCASE("one more") {
 		auto const dump{readAndDump(fullTimetable.substr(0, begin) + stations + fullTimetable.substr(end))};
 		CHECK(dump.substr(0, dump.find('\n')) == "error -10");
-		CHECK(digest(dump) == 4227263422569221164ULL);
+		CHECK(digest(dump) == 15558966302767851035ULL);
 	}
 	SUBCASE("a full table without the bottom line") {
 		auto const dump{readAndDump(fullTimetable.substr(0, begin) + stations)};
 		CHECK(dump.substr(0, dump.find('\n')) == "error -10");
-		CHECK(digest(dump) == 4227263422569221164ULL);
+		CHECK(digest(dump) == 15558966302767851035ULL);
 	}
 }
 
@@ -380,7 +380,46 @@ TEST_CASE("timetable reader characterisation: a timetable cut short or damaged a
 		without += readAndDump(fullTimetable.substr(0, begin) + fullTimetable.substr(end));
 		twice += readAndDump(fullTimetable.substr(0, end) + " " + fullTimetable.substr(begin));
 	}
-	CHECK(digest(cut) == 3166533799908633467ULL);
-	CHECK(digest(without) == 15484918194106183997ULL);
-	CHECK(digest(twice) == 51865586809105388ULL);
+	CHECK(digest(cut) == 8219030312839835044ULL);
+	CHECK(digest(without) == 1422515862070641745ULL);
+	CHECK(digest(twice) == 1220784204730305963ULL);
+}
+
+namespace {
+
+// what read_timetable() returns and what it read, for the tests of single fields below
+struct read_result {
+	int error{0};
+	bool threw{false};
+	Mtable::timetable_data data;
+};
+
+read_result readTimetable(std::string const &text) {
+	std::istringstream input{text};
+	read_result result;
+	result.data.TrainName = "file";
+	test::log_capture const capture;
+	try {
+		result.error = Mtable::read_timetable(input, result.data);
+	} catch (std::exception const &) {
+		result.threw = true;
+	}
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("timetable reader: a station is a maintenance stop when its station ware has pt") {
+	// the station ware of Mijanka is "pt,R11,Rx,stopien=tak"; the reader used to look for pt in the number of the tracks
+	auto const result{readTimetable(fullTimetable)};
+	REQUIRE(result.error == 0);
+	CHECK(result.data.TimeTable[3].is_maintenance);
+	for (auto const i : {1, 2, 4, 5}) {
+		CAPTURE(i);
+		CHECK_FALSE(result.data.TimeTable[i].is_maintenance);
+	}
+	// pt given among other words of the ware, not as the first entry
+	auto const other{readTimetable(replaced(fullTimetable, "po,R1,R2", "po,R1 pt"))};
+	REQUIRE(other.error == 0);
+	CHECK(other.data.TimeTable[2].is_maintenance);
 }

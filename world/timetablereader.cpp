@@ -260,11 +260,11 @@ class TimetableReader {
 			record.StationWare += s;
 			fin >> s;
 		}
-		// cache relevant station data
-		record.is_maintenance = contains(s, "pt");
 		// service flags (eu07/maszyna#95): the ones of the station before, changed by the ones given here
 		record.flags = previous.flags;
 		record.StationWare = timetable::extract_flags(record.StationWare, record.flags);
+		// pt in the station ware: a maintenance (technical) stop, no passenger exchange there
+		record.is_maintenance = contains(record.StationWare, "pt");
 		readRadioChannel(record);
 	}
 
