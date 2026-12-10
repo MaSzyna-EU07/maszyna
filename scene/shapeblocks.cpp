@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <numeric>
 #include <ostream>
 #include <type_traits>
 
@@ -478,6 +479,18 @@ std::string Pack( PlacedBlock Block, PackedBlock &Packed ) {
 
 std::string Write( std::ostream &Output, std::vector<PackedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source ) {
 
+    std::vector<std::pair<world_geometry::tile_id, float>> sections;
+    sections.reserve( Blocks.size() );
+    for( auto const &block : Blocks ) {
+        sections.emplace_back( block.tile.entry.tile, block.radius );
+    }
+    return Write( Output, sections, Names, Engine, Source, [ &Blocks ]( std::size_t const Index, world_cache::PackedTile &Packed ) {
+        Packed = std::move( Blocks[ Index ].tile );
+        return std::string {}; } );
+}
+
+std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, float>> const &Sections, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source, BlockPacker const &Pack ) {
+
     world_cache::file_contents contents;
     contents.header.body = world_geometry::body::plane();
     contents.header.layer = world_cache::layer_kind::terrain_surface;
@@ -486,15 +499,17 @@ std::string Write( std::ostream &Output, std::vector<PackedBlock> Blocks, std::v
     contents.header.source_hash = Source;
     contents.names = Names;
     world_cache::package_block sections { sectionsTag, {} };
-    std::vector<world_cache::PackedTile> tiles;
-    tiles.reserve( Blocks.size() );
-    for( auto &block : Blocks ) {
-        appendValue( sections.data, block.tile.entry.tile.raw() );
-        appendValue( sections.data, block.radius );
-        tiles.push_back( std::move( block.tile ) );
+    for( auto const &[ tile, radius ] : Sections ) {
+        appendValue( sections.data, tile.raw() );
+        appendValue( sections.data, radius );
     }
     contents.package.push_back( std::move( sections ) );
-    return world_cache::write( Output, contents, std::move( tiles ) );
+    // the blocks go into the file in the order of their tiles
+    std::vector<std::size_t> order( Sections.size() );
+    std::iota( order.begin(), order.end(), std::size_t { 0 } );
+    std::ranges::sort( order, {}, [ &Sections ]( std::size_t const Index ) { return Sections[ Index ].first.raw(); } );
+    return world_cache::write( Output, contents, order.size(), [ &order, &Pack ]( std::size_t const Index, world_cache::PackedTile &Packed ) {
+        return Pack( order[ Index ], Packed ); } );
 }
 
 namespace {

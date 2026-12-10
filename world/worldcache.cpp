@@ -289,14 +289,39 @@ void write_tables(std::ostream &Output, file_contents const &Contents, file_layo
 	}
 }
 
+// the place of a tile in the order of the file
+std::tuple<std::uint64_t, std::uint8_t> tile_key(PackedTile const &Block) {
+	return {Block.entry.tile.raw(), Block.entry.lod};
+}
+
+// whether the tile Index comes after the one ahead of it in the order of the file. returns the empty string when it does, the reason
+// otherwise
+std::string out_of_order(std::vector<PackedTile> const &Blocks, std::size_t const Index) {
+	if (Index == 0)
+		return {};
+	auto const previous{tile_key(Blocks[Index - 1])};
+	auto const current{tile_key(Blocks[Index])};
+	if (previous == current)
+		return "a tile repeated in the same level of detail";
+	if (current < previous)
+		return "a tile out of the order of the file";
+	return {};
+}
+
 } // namespace
 
 std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles) {
 	auto &blocks{Tiles};
-	auto const key{[](PackedTile const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
-	std::ranges::sort(blocks, {}, key);
-	if (std::ranges::adjacent_find(blocks, {}, key) != blocks.end())
+	std::ranges::sort(blocks, {}, tile_key);
+	if (std::ranges::adjacent_find(blocks, {}, tile_key) != blocks.end())
 		return "a tile repeated in the same level of detail";
+	return write(Output, Contents, blocks.size(), [&blocks](std::size_t const Index, PackedTile &Packed) {
+		Packed = std::move(blocks[Index]);
+		return std::string{};
+	});
+}
+
+std::string write(std::ostream &Output, file_contents const &Contents, std::size_t const Count, tile_packer const &Pack) {
 	if (std::ranges::any_of(Contents.package, [](package_block const &Block) { return Block.bytes().size() > block_size_limit; }))
 		return "a package block over the size limit";
 	// the layout: the header, the sections, the names, the directory, the table of package blocks, then the blocks from the first
@@ -308,19 +333,14 @@ std::string write(std::ostream &Output, file_contents const &Contents, std::vect
 		layout.names_size += 4 + name.size();
 	layout.names_offset = header_size + 4 + section_count * section_entry_size;
 	layout.directory_offset = layout.names_offset + layout.names_size;
-	layout.directory_size = 4 + blocks.size() * directory_entry_size;
+	layout.directory_size = 4 + Count * directory_entry_size;
 	layout.package_offset = layout.directory_offset + layout.directory_size;
 	layout.package_size = 4 + Contents.package.size() * package_entry_size;
 	layout.blocks_offset = aligned(layout.package_offset + layout.package_size);
-	auto offset{layout.blocks_offset};
-	for (auto &block : blocks) {
-		if (block.bytes.empty())
-			continue;
-		block.entry.offset = offset;
-		offset = aligned(offset + block.bytes.size());
-	}
-	// the package blocks are packed one at a time as they are written, rather than all of them first: a tape of gigabytes isn't held
-	// packed whole. the tables ahead of the blocks go in as they will be, then again with the sizes of the packed blocks
+	// the tiles and the package blocks are packed one at a time as they are written, rather than all of them first: neither the
+	// tiles of a large scenery nor a tape of gigabytes is held packed whole. the tables ahead of the blocks go in with the room they
+	// take, then again with the places and the sizes of the packed blocks. a tile keeps only its entry once written
+	std::vector<PackedTile> blocks(Count);
 	std::vector<package_entry> package(Contents.package.size());
 	auto const start{Output.tellp()};
 	if (start == std::ostream::pos_type(-1))
@@ -332,9 +352,19 @@ std::string write(std::ostream &Output, file_contents const &Contents, std::vect
 		Output.write(reinterpret_cast<char const *>(Bytes.data()), static_cast<std::streamsize>(Bytes.size()));
 		written = Offset + Bytes.size();
 	}};
-	for (auto const &block : blocks) {
-		if (!block.bytes.empty())
-			put_block(block.entry.offset, block.bytes);
+	auto offset{layout.blocks_offset};
+	for (std::size_t index = 0; index < Count; ++index) {
+		auto &block{blocks[index]};
+		if (auto const error{Pack(index, block)}; !error.empty())
+			return error;
+		if (auto const error{out_of_order(blocks, index)}; !error.empty())
+			return error;
+		if (block.bytes.empty())
+			continue;
+		block.entry.offset = offset;
+		put_block(offset, block.bytes);
+		offset = aligned(offset + block.bytes.size());
+		std::vector<std::byte>().swap(block.bytes);
 	}
 	std::vector<std::byte> packed;
 	for (std::size_t index = 0; index < package.size(); ++index) {

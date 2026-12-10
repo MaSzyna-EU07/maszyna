@@ -661,3 +661,43 @@ TEST_CASE("shape blocks: a block goes with the shapes it was made of, in their o
 	changed[0].source ^= 1;
 	CHECK(differs(changed));
 }
+
+TEST_CASE("shape blocks: the blocks of the sections packed one at a time as the file takes them give the file of the blocks packed ahead") {
+	// three sections, the table of the sections not in the order of their tiles, each block its own
+	std::vector<std::pair<world_geometry::tile_id, float>> const sections{
+	    {*scene::shape_blocks::SectionTile(6, 1251, 250), 707.f}, {*scene::shape_blocks::SectionTile(6, 1250, 250), 790.25f}, {*scene::shape_blocks::SectionTile(6, 1250, 251), 600.5f}};
+	auto const blockOf = [](std::size_t const Index) {
+		auto block{wholeSection()};
+		block.nodes[1].name = "pole " + std::to_string(Index);
+		return scene::shape_blocks::Encode(block);
+	};
+	std::vector<scene::shape_blocks::PlacedBlock> placed;
+	for (std::size_t index = 0; index < sections.size(); ++index)
+		placed.emplace_back(sections[index].first, sections[index].second, blockOf(index));
+	std::ostringstream ahead{std::ios::binary};
+	REQUIRE(scene::shape_blocks::Write(ahead, std::move(placed), {"grass", "water@"}, engine, source).empty());
+
+	std::vector<std::size_t> asked;
+	auto const pack = [&sections, &blockOf, &asked](std::size_t const Index, world_cache::PackedTile &Packed) {
+		asked.push_back(Index);
+		scene::shape_blocks::PackedBlock packed;
+		auto failure{scene::shape_blocks::Pack({sections[Index].first, sections[Index].second, blockOf(Index)}, packed)};
+		Packed = std::move(packed.tile);
+		return failure;
+	};
+	std::ostringstream streamed{std::ios::binary};
+	REQUIRE(scene::shape_blocks::Write(streamed, sections, {"grass", "water@"}, engine, source, pack).empty());
+	CHECK(streamed.str() == ahead.str());
+	// each block asked for once, in the order of the tiles, the order of the file
+	REQUIRE(asked.size() == sections.size());
+	CHECK(std::ranges::is_sorted(asked, {}, [&sections](std::size_t const Index) { return sections[Index].first.raw(); }));
+	CHECK(asked.front() != 0);
+
+	// a block that can't be packed ends the file with its reason, and a section given twice is refused
+	std::ostringstream failed{std::ios::binary};
+	CHECK(scene::shape_blocks::Write(failed, sections, {"grass"}, engine, source, [](std::size_t, world_cache::PackedTile &) { return std::string{"too large"}; }) == "too large");
+	auto twice{sections};
+	twice.push_back(sections[0]);
+	std::ostringstream repeated{std::ios::binary};
+	CHECK(scene::shape_blocks::Write(repeated, twice, {"grass", "water@"}, engine, source, [&pack](std::size_t const Index, world_cache::PackedTile &Packed) { return pack(Index % 3, Packed); }) == "a tile repeated in the same level of detail");
+}
