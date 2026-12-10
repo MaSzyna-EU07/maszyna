@@ -69,30 +69,45 @@ void TTrain::OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Co
 }
 
 // the switch of a wiper of its own (wiperNswitchincrease / decrease, N as in the model): a valve or a knob; where the
-// wipers have one switch, that one. the gauge wiperN_sw: follows it
+// wipers have one switch, that one. the gauge wiperN_sw: (or wipers_sw:) follows it, with the click of a switch where the
+// cab gives the control no sound of its own
+void TTrain::stepWiperSwitch(int const wiper, int const delta)
+{
+	auto &wipers{occupied->wipers};
+	wipers.StepSelector(wiper, delta);
+	if (wipers.HasOwnSwitch(wiper))
+	{
+		wiperSwitchGauges[wiper].UpdateValue(static_cast<float>(wipers.SelectorPosition(wiper)), dsbSwitch);
+	}
+	else
+	{
+		ggWiperSw.UpdateValue(static_cast<float>(wipers.SelectorPosition()), dsbSwitch);
+	}
+}
 void TTrain::OnCommand_wiperownswitchincrease(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->wipers.StepSelector(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1switchincrease), 1);
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wipers.SelectorPosition()), Train->dsbSwitch);
+		Train->stepWiperSwitch(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1switchincrease), 1);
 	}
 }
 void TTrain::OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->wipers.StepSelector(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1switchdecrease), -1);
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wipers.SelectorPosition()), Train->dsbSwitch);
+		Train->stepWiperSwitch(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1switchdecrease), -1);
 	}
 }
 
-// the valve (or the isolating switch) that cuts a wiper off its drive; the gauge wiperNcutoff_sw: follows it
+// the valve (or the isolating switch) that cuts a wiper off its drive; the gauge wiperNcutoff_sw: follows it, with the click
+// of a switch where the cab gives the control no sound of its own
 void TTrain::OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->wipers.ToggleCutOff(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1cutofftoggle));
+		auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1cutofftoggle)};
+		Train->occupied->wipers.ToggleCutOff(wiper);
+		Train->wiperCutOffGauges[wiper].UpdateValue(Train->occupied->wipers.IsCutOff(wiper) ? 1.f : 0.f, Train->dsbSwitch);
 	}
 }
 

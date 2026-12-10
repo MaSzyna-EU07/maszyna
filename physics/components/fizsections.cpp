@@ -1686,7 +1686,11 @@ void physics::Vehicle::LoadFIZ_WiperList(std::string const &Input)
 		config.control = control == "Single" ? WiperControl::single : WiperControl::common;
 	}
 	extract_value(config.minPressure, "MinPress", Input, "");
-	extract_value(config.manualStrokeTime, "ManualTime", Input, "");
+	// a stroke by hand takes some time: without it the arm would jump, or go the wrong way and never come back
+	if (double manualTime{0.0}; extract_value(manualTime, "ManualTime", Input, "") && manualTime > 0.0)
+	{
+		config.manualStrokeTime = manualTime;
+	}
 }
 
 void physics::Vehicle::LoadFIZ_DimmerList(std::string const &Input)

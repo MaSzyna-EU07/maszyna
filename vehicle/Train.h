@@ -205,7 +205,8 @@ class TTrain {
     void updateMasterControllers( bool const lowvoltagepower );
     void updateBrakeControllers();
     void updateCabSwitches( bool const lowvoltagepower );
-    void updateWiperDriveGauges();
+    void updateWiperGauges();
+    void stepWiperSwitch(int wiper, int delta);
     void updateHeatingAndInstrumentLights();
     void updateButtons();
     void updateAuxiliaryButtons( bool const lowvoltagepower );
@@ -650,6 +651,8 @@ public: // reszta może by?publiczna
 	TGauge ggBrakeOperationModeCtrl; //przełącznik trybu pracy PS/PN/EP/MED
 
     TGauge ggWiperSw; // przelacznik wycieraczek
+    std::array<TGauge, physics::Wipers::controlCount> wiperSwitchGauges; // wiperN_sw: the switches of the wipers of their own
+    std::array<TGauge, physics::Wipers::controlCount> wiperCutOffGauges; // wiperNcutoff_sw: the cut-off valves of the wipers
     std::array<TGauge, physics::Wipers::controlCount> wiperDriveGauges; // wiperNdrive: the handles on the drives of the wipers
 
     TGauge ggMaxCurrentCtrl;

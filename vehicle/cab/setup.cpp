@@ -622,6 +622,8 @@ void TTrain::clear_cab_controls()
 	ggBrakeProfileR.Clear();
 	ggBrakeOperationModeCtrl.Clear();
 	ggWiperSw.Clear();
+	std::ranges::for_each(wiperSwitchGauges, [](TGauge &gauge) { gauge.Clear(); });
+	std::ranges::for_each(wiperCutOffGauges, [](TGauge &gauge) { gauge.Clear(); });
 	std::ranges::for_each(wiperDriveGauges, [](TGauge &gauge) { gauge.Clear(); });
 	ggMaxCurrentCtrl.Clear();
 	ggAutoRelayButton.Clear();
@@ -1105,6 +1107,11 @@ void TTrain::set_cab_controls(int const Cab)
 	if (ggWiperSw.SubModel != nullptr)
 	{
 		ggWiperSw.PutValue(static_cast<float>(occupied->wipers.SelectorPosition()));
+	}
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperSwitchGauges[wiper].PutValue(static_cast<float>(occupied->wipers.SelectorPosition(wiper)));
+		wiperCutOffGauges[wiper].PutValue(occupied->wipers.IsCutOff(wiper) ? 1.f : 0.f);
 	}
 
 	if (ggBrakeOperationModeCtrl.SubModel != nullptr)
@@ -1615,6 +1622,14 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"pantvalvesupdate_bt:", ggPantValvesUpdate},
 	                                                          {"pantvalvesoff_bt:", ggPantValvesOff},
 	                                                          {"wipers_sw:", ggWiperSw},
+	                                                          {"wiper1_sw:", wiperSwitchGauges[0]},
+	                                                          {"wiper2_sw:", wiperSwitchGauges[1]},
+	                                                          {"wiper3_sw:", wiperSwitchGauges[2]},
+	                                                          {"wiper4_sw:", wiperSwitchGauges[3]},
+	                                                          {"wiper1cutoff_sw:", wiperCutOffGauges[0]},
+	                                                          {"wiper2cutoff_sw:", wiperCutOffGauges[1]},
+	                                                          {"wiper3cutoff_sw:", wiperCutOffGauges[2]},
+	                                                          {"wiper4cutoff_sw:", wiperCutOffGauges[3]},
 	                                                          {"wiper1drive:", wiperDriveGauges[0]},
 	                                                          {"wiper2drive:", wiperDriveGauges[1]},
 	                                                          {"wiper3drive:", wiperDriveGauges[2]},
@@ -1682,10 +1697,6 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	    {"couplingdisconnect_sw:", &m_couplingdisconnect},
 	    {"couplingdisconnectback_sw:", &m_couplingdisconnectback},
 	    {"mirrors_sw:", &occupied->MirrorForbidden()},
-	    {"wiper1cutoff_sw:", &occupied->wipers.IsCutOff(0)},
-	    {"wiper2cutoff_sw:", &occupied->wipers.IsCutOff(1)},
-	    {"wiper3cutoff_sw:", &occupied->wipers.IsCutOff(2)},
-	    {"wiper4cutoff_sw:", &occupied->wipers.IsCutOff(3)},
 	};
 	{
 		auto lookup = autoboolgauges.find(Label);
@@ -1702,10 +1713,6 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	std::unordered_map<std::string, int const *> const autointgauges = {
 	    {"manualbrake:", &occupied->brakes.HandBrakePosition()},
 	    {"pantselect_sw:", &occupied->pantographCircuit.presets.second[cab_to_end()]},
-	    {"wiper1_sw:", &occupied->wipers.SelectorPosition(0)},
-	    {"wiper2_sw:", &occupied->wipers.SelectorPosition(1)},
-	    {"wiper3_sw:", &occupied->wipers.SelectorPosition(2)},
-	    {"wiper4_sw:", &occupied->wipers.SelectorPosition(3)},
 	};
 	{
 		auto lookup = autointgauges.find(Label);

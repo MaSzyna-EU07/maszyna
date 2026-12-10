@@ -48,7 +48,7 @@ void Wipers::SetToDefault()
 
 bool Wipers::StepSelector(int const delta)
 {
-	auto const position{std::clamp(selector + delta, 0, LastPosition())};
+	auto const position{std::clamp(selector + delta, 0, lastPosition())};
 	auto const moved{position != selector};
 	selector = position;
 	return moved;
@@ -65,7 +65,7 @@ bool Wipers::StepSelector(int const wiper, int const delta)
 	{
 		return StepSelector(delta);
 	}
-	auto const position{std::clamp(selectors[wiper] + delta, 0, LastPosition())};
+	auto const position{std::clamp(selectors[wiper] + delta, 0, lastPosition())};
 	auto const moved{position != selectors[wiper]};
 	selectors[wiper] = position;
 	return moved;
@@ -78,7 +78,7 @@ void Wipers::RestoreSnapshot(Snapshot const &state)
 	cutOff = state.cutOff;
 }
 
-bool Wipers::IsActive(int const wiper, WiperSupply const &supply) const
+bool Wipers::isActive(int const wiper, WiperSupply const &supply) const
 {
 	if (wiper < controlCount && cutOff[wiper])
 	{
@@ -103,11 +103,11 @@ bool Wipers::IsActive(int const wiper, WiperSupply const &supply) const
 }
 
 // a stroke on the drive: out after the interval in the park position, back after the wait at the far end
-WiperMotion Wipers::StepDriven(Arm &arm, int const wiper, bool const active, double const dt) const
+WiperMotion Wipers::stepDriven(Arm &arm, int const wiper, bool const active, double const dt) const
 {
 	auto const pneumatic{config.drive == WiperDrive::pneumatic};
 	// an electric wiper finishes a stroke by the position it started it in, the air follows the switch at once
-	auto const &scheme{config.schemes[pneumatic ? CurrentPosition(wiper) : arm.workingPosition]};
+	auto const &scheme{config.schemes[pneumatic ? currentPosition(wiper) : arm.workingPosition]};
 	WiperMotion motion;
 	arm.outTimer += dt;
 	arm.parkTimer += dt;
@@ -142,14 +142,14 @@ WiperMotion Wipers::StepDriven(Arm &arm, int const wiper, bool const active, dou
 		motion.atPark = true;
 		arm.outTimer = 0.0;
 		arm.returning = false;
-		arm.workingPosition = CurrentPosition(wiper);
+		arm.workingPosition = currentPosition(wiper);
 	}
 	motion.movedByAir = pneumatic && (motion.strokeOut || motion.strokeBack);
 	return motion;
 }
 
 // a pneumatic wiper moved by the handle on its drive: out to the far end and back, again while the handle is held
-void Wipers::StepByHand(Arm &arm, bool const held, double const dt) const
+void Wipers::stepByHand(Arm &arm, bool const held, double const dt) const
 {
 	if (arm.handle == Handle::none)
 	{
@@ -185,17 +185,24 @@ std::vector<WiperMotion> const &Wipers::Update(WiperSupply const &supply, double
 	for (auto wiper{0}; wiper < Count(); ++wiper)
 	{
 		auto &arm{arms[wiper]};
-		auto const active{IsActive(wiper, supply)};
+		auto const active{isActive(wiper, supply)};
 		if (config.drive == WiperDrive::pneumatic && false == active)
 		{
 			// the air stops it where it is; its handle moves it then
 			arm.outTimer += dt;
 			arm.parkTimer += dt;
-			StepByHand(arm, wiper < controlCount && handleHeld[wiper], dt);
+			stepByHand(arm, wiper < controlCount && handleHeld[wiper], dt);
 			continue;
 		}
 		arm.handle = Handle::none;
-		motions[wiper] = StepDriven(arm, wiper, active, dt);
+		if (wiper < controlCount && cutOff[wiper])
+		{
+			// the isolating switch takes the supply of the park circuit too: it stops where it is, as the air does
+			arm.outTimer += dt;
+			arm.parkTimer += dt;
+			continue;
+		}
+		motions[wiper] = stepDriven(arm, wiper, active, dt);
 	}
 	return motions;
 }

@@ -98,10 +98,13 @@ class Wipers
 	// the common switch, moved by delta positions within the rows; returns whether it moved
 	int const &SelectorPosition() const { return selector; }
 	bool StepSelector(int delta);
+	// whether the given wiper has a switch of its own (Control=Single, one of the first controlCount wipers)
+	bool HasOwnSwitch(int wiper) const { return config.control == WiperControl::single && wiper >= 0 && wiper < controlCount; }
 	// the switch of the given wiper (0 .. controlCount - 1); under a common switch that one
 	int const &SelectorPosition(int wiper) const;
 	bool StepSelector(int wiper, int delta);
-	// the valve that cuts the given wiper off its drive, or its isolating switch
+	// the valve that cuts the given wiper off its drive, or its isolating switch: a wiper cut off stops where it is, electric
+	// or pneumatic
 	bool const &IsCutOff(int wiper) const { return cutOff[wiper]; }
 	void ToggleCutOff(int wiper) { cutOff[wiper] = !cutOff[wiper]; }
 	// the handle on the drive of a pneumatic wiper held: it strokes out and back while held, and ends the stroke it is on
@@ -138,12 +141,11 @@ class Wipers
 		Handle handle{Handle::none}; // the stroke by hand of a pneumatic wiper
 	};
 
-	bool HasOwnSwitch(int wiper) const { return config.control == WiperControl::single && wiper < controlCount; }
-	int CurrentPosition(int wiper) const { return HasOwnSwitch(wiper) ? selectors[wiper] : selector; }
-	int LastPosition() const { return std::max(config.positions - 1, 0); }
-	bool IsActive(int wiper, WiperSupply const &supply) const;
-	WiperMotion StepDriven(Arm &arm, int wiper, bool active, double dt) const;
-	void StepByHand(Arm &arm, bool held, double dt) const;
+	int currentPosition(int wiper) const { return HasOwnSwitch(wiper) ? selectors[wiper] : selector; }
+	int lastPosition() const { return std::max(config.positions - 1, 0); }
+	bool isActive(int wiper, WiperSupply const &supply) const;
+	WiperMotion stepDriven(Arm &arm, int wiper, bool active, double dt) const;
+	void stepByHand(Arm &arm, bool held, double dt) const;
 
 	std::vector<Arm> arms;
 	std::vector<WiperMotion> motions;

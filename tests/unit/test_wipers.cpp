@@ -172,6 +172,16 @@ TEST_CASE("wipers: the drive, the switches, the air, the handle and the angles o
 	CHECK(cab->wipers.Angle(3) == -58.0);
 }
 
+TEST_CASE("wipers: a ManualTime of zero or less is ignored and the stroke by hand keeps its second") {
+	for (auto const manualTime : {0.0, -1.5}) {
+		CAPTURE(manualTime);
+		vehicle cab{wiper_list(nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"1", "0.7", "0.0", "0.5"}}))
+		                .set("WiperList", "Drive", "Pneumatic")
+		                .set("WiperList", "ManualTime", manualTime)};
+		CHECK(cab->wipers.config.manualStrokeTime == 1.0);
+	}
+}
+
 TEST_CASE("wipers: electric wipers on one switch move as TDynamicObject moved them") {
 	auto wipers{wipersOf(physics::WiperDrive::electric)};
 	LegacyWipers legacy;
@@ -295,18 +305,21 @@ TEST_CASE("wipers: the common switch stays within the rows") {
 	CHECK(none.SelectorPosition() == 0);
 }
 
-TEST_CASE("wipers: a wiper cut off its drive stops while the others work") {
+TEST_CASE("wipers: a wiper cut off its drive stops where it is while the others work") {
 	for (auto const drive : {physics::WiperDrive::pneumatic, physics::WiperDrive::electric}) {
 		CAPTURE(static_cast<int>(drive));
 		auto wipers{wipersOf(drive)};
 		wipers.StepSelector(3);
-		run(wipers, cab1, 0.2);
+		// out of the park position on the stroke (the pneumatic one waits the interval of the row first)
+		run(wipers, cab1, 0.6);
 		wipers.ToggleCutOff(1);
 		CHECK(wipers.IsCutOff(1));
 		auto const cutoff{wipers.Position(1)};
+		CHECK(cutoff > 0.0);
+		CHECK(cutoff < 1.0);
 		run(wipers, cab1, 3.0);
-		// the electric one parks, the pneumatic one stays
-		CHECK(wipers.Position(1) == (drive == physics::WiperDrive::pneumatic ? cutoff : 0.0));
+		// the isolating switch takes the park circuit of the electric one too: both stay
+		CHECK(wipers.Position(1) == cutoff);
 		auto moved{false};
 		for (auto step{0}; step < 50; ++step) {
 			auto const before{wipers.Position(0)};
@@ -314,6 +327,11 @@ TEST_CASE("wipers: a wiper cut off its drive stops while the others work") {
 			moved = moved || wipers.Position(0) != before;
 		}
 		CHECK(moved);
+		// put back on its drive with the switch off: the electric one parks as when switched off, the pneumatic one stays
+		wipers.StepSelector(-3);
+		wipers.ToggleCutOff(1);
+		run(wipers, cab1, 3.0);
+		CHECK(wipers.Position(1) == (drive == physics::WiperDrive::pneumatic ? cutoff : 0.0));
 	}
 }
 
