@@ -335,7 +335,8 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 
 void TSpeedPos::LimitCurve( double const Limit ) {
     curveLimit = Limit;
-    if( fVelNext < 0.0 && curveLimit >= 0.0 ) {
+    // a point the scan only marks its place by isn't driven by, nor updated
+    if( flags.HasAll( SpeedPointFlag::enabled ) && fVelNext < 0.0 && curveLimit >= 0.0 ) {
         fVelNext = curveLimit;
     }
 }

@@ -543,6 +543,7 @@ void TController::traceRouteNextTrack( RouteTraceState &state ) {
             sSpeedTable[iLast].Set(tLast,
                                    state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track
                                    (state.lastDirection > 0 ? state.track->iPrevDirection : state.track->iNextDirection) ? SpeedPointFlag::enabled : SpeedPointFlag::enabled | SpeedPointFlag::reverse);
+            sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
         }
     }
     // zwiększenie skanowanej odległości tylko jeśli istnieje dalszy tor
@@ -560,6 +561,9 @@ void TController::traceRouteEnd( RouteTraceState const &state ) {
             sSpeedTable[iLast].Set(
                 tLast, state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track,
                 state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::trackEnd | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::trackEnd);
+            if( tLast != nullptr ) {
+                sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
+            }
         }
     }
     else if( sSpeedTable[iLast].trTrack == tLast && false == TestFlag(sSpeedTable[iLast].trTrack->iCategoryFlag, 0x100) ) {
@@ -567,6 +571,7 @@ void TController::traceRouteEnd( RouteTraceState const &state ) {
         // TODO: investigate exactly how we can wind up not marking the last existing track as actual end
         // don't mark portals, as these aren't exactly track ends, but teleport devices
         sSpeedTable[iLast].flags |= SpeedPointFlag::enabled | SpeedPointFlag::trackEnd;
+        sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *sSpeedTable[ iLast ].trTrack ) );
     }
 }
 
