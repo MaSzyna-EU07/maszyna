@@ -29,14 +29,14 @@ http://mozilla.org/MPL/2.0/.
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
-extern char **environ;
 #endif
 
 namespace {
 
 // the settings files the compiler reads on top of eu07.ini of the game folder: those the editor read, the player's own and those given
 // with -ini, as the settings of the load are in the hash of the caches; and one of its own giving the run its own log files
-// (multiplelogs), as the log.txt of the game folder is the editor's
+// (multiplelogs), as the log.txt of the game folder is the editor's. that one is kept in the player's cache folder, not in the temporary
+// folder everyone can write to
 std::vector<std::string> settingsFiles() {
 
     std::vector<std::string> files;
@@ -44,9 +44,10 @@ std::vector<std::string> settingsFiles() {
         files.emplace_back(own.string());
     }
     files.insert(files.end(), Global.ini_files.begin(), Global.ini_files.end());
-    std::error_code error;
-    auto const logs{std::filesystem::temp_directory_path(error) / "eu07_source_compile.ini"};
-    if (!error) {
+    if (auto const logs{user_cache_path("eu07_source_compile.ini")}; false == logs.empty()) {
+        // a folder which can't be made fails the write below
+        std::error_code error;
+        std::filesystem::create_directories(logs.parent_path(), error);
         std::ofstream file{logs, std::ios_base::trunc};
         file << "multiplelogs yes\n";
         if (file.good()) {
@@ -180,12 +181,10 @@ std::optional<EditorSourceCompile::Outcome> EditorSourceCompile::Poll() {
     }
     auto const result{static_cast<simulation::test_result>(*code)};
     WriteLog(std::format("Editor: the compiler of \"{}\" ended with {} ({})", scenario, *code, simulation::to_string(result)));
-    if (result == simulation::test_result::run_again && keepterrain) {
-        // it wrote the binary terrain file, with no textures loaded: the next run builds the caches with it, then removes it, and the
-        // game writes its own
-        if (launch(scenario, false)) {
-            return std::nullopt;
-        }
+    // it wrote the binary terrain file, with no textures loaded: the next run builds the caches with it, then removes it, and the game
+    // writes its own
+    if (result == simulation::test_result::run_again && keepterrain && launch(scenario, false)) {
+        return std::nullopt;
     }
     if (pending.has_value()) {
         // a save made while it ran: the source of that one is made next

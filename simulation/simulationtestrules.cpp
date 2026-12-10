@@ -83,6 +83,25 @@ std::optional<double> parse_seconds(std::string_view const Text)
 	return value;
 }
 
+namespace {
+
+// the first option given without the option it goes with, empty if none
+std::string combinationError(test_command_line const &Options)
+{
+	// a game started without the test mode loads the assets, it can't do without them
+	if (Options.no_assets && false == Options.enabled)
+		return "--test-no-assets needs --test";
+	// the binary terrain file is kept or removed at the end of a run of --build-caches only
+	if (Options.keep_binary_terrain && Options.build_caches.empty())
+		return "--keep-binary-terrain needs --build-caches";
+	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
+	if (Options.no_assets && false == Options.build_caches.empty())
+		return "--build-caches loads the assets, it can't go with --test-no-assets";
+	return {};
+}
+
+} // namespace
+
 test_command_line parse_test_command_line(std::span<char const *const> const Arguments)
 {
 	test_command_line result;
@@ -131,15 +150,8 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 			i += static_cast<std::size_t>(snapshot::option_value_count(option));
 		}
 	}
-	// a game started without the test mode loads the assets, it can't do without them
-	if (result.no_assets && false == result.enabled && result.error.empty())
-		result.error = "--test-no-assets needs --test";
-	// the binary terrain file is kept or removed at the end of a run of --build-caches only
-	if (result.keep_binary_terrain && result.build_caches.empty() && result.error.empty())
-		result.error = "--keep-binary-terrain needs --build-caches";
-	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
-	if (result.no_assets && false == result.build_caches.empty() && result.error.empty())
-		result.error = "--build-caches loads the assets, it can't go with --test-no-assets";
+	if (result.error.empty())
+		result.error = combinationError(result);
 	return result;
 }
 
