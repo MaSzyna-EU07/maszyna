@@ -220,7 +220,7 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
-- **`world.binary` is on by default** (#NNN; `world.binary no` brings the old loading back): the logic of a scenery
+- **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (and `<scenery>.unbounded.sbt` where nodes reach past
   +-250 km), and read back from it while its sources are unchanged. Notices: the first start of a scenery after an
   update or a change of its files records the cache and takes longer on large sceneries (calkowo_v2 160 s instead of
