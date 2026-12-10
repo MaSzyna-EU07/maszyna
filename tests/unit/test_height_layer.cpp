@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "scene/heightlayer.h"
+#include "utilities/Globals.h"
 
 #include <cmath>
 #include <cstring>
@@ -290,6 +291,42 @@ TEST_CASE("the file holds the pyramid, a level of detail for each level, and is 
 	CHECK(read.spacing == 32.f);
 	CHECK(entry->y_min == read.yMin);
 	CHECK(entry->y_max == read.yMax);
+}
+
+TEST_CASE("the file is the same made on the threads of the pool as made on one, tile by tile, in the same order") {
+	// rectangles of other heights and slopes over 12 x 12 km, some apart, so that the finest tiles come in several batches and the
+	// levels up have holes
+	std::vector<std::vector<world_vertex>> rectangles;
+	for (int row = 0; row < 6; ++row) {
+		for (int column = 0; column < 6; ++column) {
+			if ((row + column) % 5 == 4)
+				continue;
+			auto const x{column * 2048.0};
+			auto const z{row * 2048.0};
+			rectangles.push_back(rectangle({x + 100.0, z + 50.0}, {x + 1900.0, z + 2000.0}, 100.0 + row * 7.0, 0.002 * column, -0.003 * row));
+		}
+	}
+	std::vector<scene::height_layer::Surface> surfaces;
+	for (std::size_t index = 0; index < rectangles.size(); ++index)
+		surfaces.push_back({rectangles[index], static_cast<std::uint32_t>(index % 3)});
+	auto const write = [&surfaces](bool const Threads, scene::height_layer::Summary &Summary) {
+		bool const was{Global.performance_multithreading};
+		Global.performance_multithreading = Threads;
+		std::ostringstream output;
+		auto const failure{scene::height_layer::Write(output, surfaces, {}, {"a", "b", "c"}, 11, 22, Summary)};
+		Global.performance_multithreading = was;
+		REQUIRE(failure.empty());
+		return output.str();
+	};
+	scene::height_layer::Summary one;
+	scene::height_layer::Summary pool;
+	auto const alone{write(false, one)};
+	CHECK(one.tiles[0] > 100);
+	CHECK(write(true, pool) == alone);
+	CHECK(pool.tiles == one.tiles);
+	CHECK(pool.holes == one.holes);
+	CHECK(pool.bytes == one.bytes);
+	CHECK(pool.area == one.area);
 }
 
 TEST_CASE("a tile drawn far off is split into pieces at the lines of the sections that fall on its nodes") {

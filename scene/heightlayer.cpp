@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/shapeblocks.h"
 #include "world/worldlogiccache.h"
+#include "utilities/workerpool.h"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <map>
 #include <optional>
@@ -207,7 +209,12 @@ std::size_t paintedSlot( heightmap::chunk_data const &Chunk, double const X, dou
     return best;
 }
 
-// the pyramid being built: the triangles and the chunks of the heightmap reaching each finest tile
+// the tiles made on the threads of worker_pool at a time, for each thread
+constexpr std::size_t tilesPerThread { 4 };
+
+// the pyramid being built: the triangles and the chunks of the heightmap reaching each finest tile. the finest tiles are made ahead
+// of the walk which builds the pyramid, a batch at a time on the threads of worker_pool, in the order the walk asks for them, so the
+// tiles and their order are those of making them one after another
 class Builder {
 public:
     Builder( std::vector<Surface> const &Surfaces, Heightmap const &Terrain, double const TriangleSpacing, std::vector<std::string> &Names, std::function<void( Tile && )> const &Emit ) :
@@ -225,6 +232,9 @@ public:
         std::map<std::uint64_t, world_geometry::tile_id> tops;
         addTops( m_triangles, tops );
         addTops( m_chunks, tops );
+        for( auto const &entry : tops ) {
+            listFinest( entry.second );
+        }
         for( auto const &[ raw, top ] : tops ) {
             if( auto tile { build( top ) }; tile.has_value() ) {
                 m_emit( std::move( *tile ) );
@@ -281,9 +291,46 @@ private:
         }
     }
 
+    // whether the triangles or the heightmap reach the finest tile
+    bool reached( world_geometry::tile_id const Tile ) const {
+        auto const place { Tile.to_face_ij() };
+        FinestKey const key { static_cast<int>( place.i ), static_cast<int>( place.j ) };
+        return m_chunks.contains( key ) || m_triangles.contains( key );
+    }
+
+    // the finest tiles reached under the tile, in the order build() goes through them
+    void listFinest( world_geometry::tile_id const Tile ) {
+        if( Tile.level() < finestLevel ) {
+            for( auto const child : Tile.children() ) {
+                listFinest( child );
+            }
+        }
+        else if( reached( Tile ) ) {
+            m_order.push_back( Tile );
+        }
+    }
+
+    // the next finest tile of the order, made with the batch it's in
+    std::optional<height_layer::Tile> take() {
+        if( m_made.empty() ) {
+            auto const threads { worker_pool::capacity() };
+            auto const count { std::min( threads * tilesPerThread, m_order.size() - m_given ) };
+            std::vector<std::optional<height_layer::Tile>> made( count );
+            Workers().run( count, threads, [ this, &made ]( std::size_t const Index ) {
+                made[ Index ] = sample( m_order[ m_given + Index ] ); } );
+            m_given += count;
+            for( auto &tile : made ) {
+                m_made.push_back( std::move( tile ) );
+            }
+        }
+        auto tile { std::move( m_made.front() ) };
+        m_made.pop_front();
+        return tile;
+    }
+
     std::optional<Tile> build( world_geometry::tile_id const Tile ) {
         if( Tile.level() == finestLevel ) {
-            return sample( Tile );
+            return ( reached( Tile ) ? take() : std::nullopt );
         }
         std::array<std::optional<height_layer::Tile>, 4> children;
         auto any { false };
@@ -301,7 +348,7 @@ private:
     }
 
     // a finest tile, of the heightmap where it reaches the tile and of the triangles elsewhere
-    std::optional<height_layer::Tile> sample( world_geometry::tile_id const Tile ) {
+    std::optional<height_layer::Tile> sample( world_geometry::tile_id const Tile ) const {
         auto const place { Tile.to_face_ij() };
         FinestKey const key { static_cast<int>( place.i ), static_cast<int>( place.j ) };
         auto const chunks { m_chunks.find( key ) };
@@ -412,6 +459,9 @@ private:
     std::vector<std::uint32_t> m_layers; // the names of the materials of the layers of the heightmap
     std::map<FinestKey, std::vector<TriangleRef>> m_triangles;
     std::map<FinestKey, std::vector<heightmap::chunk_key>> m_chunks;
+    std::vector<world_geometry::tile_id> m_order; // the finest tiles reached, in the order of the walk
+    std::size_t m_given { 0 }; // of m_order, those made so far
+    std::deque<std::optional<height_layer::Tile>> m_made; // made and not taken yet
 };
 
 template <typename Value_>
@@ -581,6 +631,73 @@ bool TerrainFile( std::string_view const Name ) {
     return name.ends_with( "_ter.scm" ) || name.ends_with( ".txtf" );
 }
 
+namespace {
+
+// the tiles of the file packed a batch at a time on the threads of worker_pool, and added to the file and its summary in the order
+// they came in, so the file is that of packing them one after another
+class TilePacker {
+public:
+    TilePacker( std::uint8_t const LodCount, Summary &Summary ) :
+        m_lodcount { LodCount }, m_summary { Summary } {}
+
+    void Add( Tile &&Tile ) {
+        if( false == failure.empty() ) { return; }
+        m_pending.push_back( std::move( Tile ) );
+        if( m_pending.size() >= worker_pool::capacity() * tilesPerThread ) {
+            Flush();
+        }
+    }
+
+    void Flush() {
+        std::vector<Packed> made( m_pending.size() );
+        Workers().run( m_pending.size(), worker_pool::capacity(), [ this, &made ]( std::size_t const Index ) {
+            made[ Index ] = pack( m_pending[ Index ] ); } );
+        for( auto &tile : made ) {
+            if( false == failure.empty() ) { break; }
+            failure = std::move( tile.failure );
+            ++m_summary.tiles[ tile.packed.entry.lod ];
+            m_summary.bytes += tile.packed.bytes.size();
+            if( tile.packed.entry.lod == 0 ) {
+                m_summary.holes += ( tile.holes > 0 ? 1 : 0 );
+                m_summary.area += tile.area;
+            }
+            packed.push_back( std::move( tile.packed ) );
+        }
+        m_pending.clear();
+    }
+
+    std::vector<world_cache::PackedTile> packed;
+    std::string failure;
+
+private:
+    struct Packed {
+        world_cache::PackedTile packed;
+        std::string failure;
+        std::ptrdiff_t holes { 0 }; // the nodes of the tile which are holes
+        double area { 0.0 }; // what the rest of them cover [km²]
+    };
+
+    Packed pack( Tile const &Tile ) const {
+        world_cache::tile_block block;
+        block.tile = Tile.tile;
+        block.lod = static_cast<std::uint8_t>( finestLevel - Tile.tile.level() );
+        block.y_min = Tile.yMin;
+        block.y_max = Tile.yMax;
+        block.chunks.push_back( Encode( Tile ) );
+        Packed made;
+        made.failure = world_cache::PackTile( block, m_lodcount, made.packed );
+        made.holes = std::ranges::count( Tile.holes, hole );
+        made.area = static_cast<double>( Tile.heights.size() - static_cast<std::size_t>( made.holes ) ) * Tile.spacing * Tile.spacing / 1e6;
+        return made;
+    }
+
+    std::uint8_t m_lodcount;
+    Summary &m_summary;
+    std::vector<Tile> m_pending;
+};
+
+} // namespace
+
 void Build( std::vector<Surface> const &Surfaces, Heightmap const &Terrain, double const TriangleSpacing, std::vector<std::string> &Names, std::function<void( Tile && )> const &Emit ) {
 
     Builder { Surfaces, Terrain, TriangleSpacing, Names, Emit }.Run();
@@ -597,25 +714,11 @@ std::string Write( std::ostream &Output, std::vector<Surface> const &Surfaces, H
     contents.header.source_hash = Source;
     Summary = {};
     Summary.tiles.assign( contents.header.lod_count, 0 );
-    std::vector<world_cache::PackedTile> packed;
-    std::string failure;
-    Build( Surfaces, Terrain, triangleSpacing, Names, [ &contents, &packed, &failure, &Summary ]( Tile &&Tile ) {
-        if( false == failure.empty() ) { return; }
-        world_cache::tile_block block;
-        block.tile = Tile.tile;
-        block.lod = static_cast<std::uint8_t>( finestLevel - Tile.tile.level() );
-        block.y_min = Tile.yMin;
-        block.y_max = Tile.yMax;
-        block.chunks.push_back( Encode( Tile ) );
-        failure = world_cache::PackTile( block, contents.header.lod_count, packed.emplace_back() );
-        ++Summary.tiles[ block.lod ];
-        Summary.bytes += packed.back().bytes.size();
-        if( block.lod == 0 ) {
-            auto const holes { std::ranges::count( Tile.holes, hole ) };
-            Summary.holes += ( holes > 0 ? 1 : 0 );
-            Summary.area += static_cast<double>( Tile.heights.size() - static_cast<std::size_t>( holes ) ) * Tile.spacing * Tile.spacing / 1e6;
-        } } );
-    if( false == failure.empty() ) { return failure; }
+    TilePacker packer { contents.header.lod_count, Summary };
+    Build( Surfaces, Terrain, triangleSpacing, Names, [ &packer ]( Tile &&Tile ) { packer.Add( std::move( Tile ) ); } );
+    packer.Flush();
+    if( false == packer.failure.empty() ) { return packer.failure; }
+    auto packed { std::move( packer.packed ) };
     contents.names = std::move( Names );
     return world_cache::write( Output, contents, std::move( packed ) );
 }
