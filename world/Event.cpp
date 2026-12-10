@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Event.h"
+#include "world/worldimport.h"
 
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
@@ -34,10 +35,12 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "utilities/lazyrandom.h"
 #include "widgets/map_objects.h"
 #include "physics/vehicle.h"
 
 #include <format>
+#include <unordered_set>
 
 void
 basic_event::event_conditions::bind( basic_event::node_sequence *Nodes ) {
@@ -65,6 +68,17 @@ basic_event::event_conditions::init( std::string_view const Eventname ) {
 //            m_ignored = true; // deaktywacja
             ErrorLog( std::format( "Bad event: \"{}\" can't test \"{}\" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time", Eventname, std::get<std::string>( target ), testname ) );
             flags &= ~( flags::track_busy | flags::track_free ); // zerowanie flag
+        }
+    }
+}
+
+void
+basic_event::event_conditions::collect_tracks( references &References ) const {
+
+    for( auto const *track : tracks ) {
+        if( track != nullptr ) {
+            References.nodes.push_back( static_cast<scene::basic_node const *>( track ) );
+            References.names.push_back( track->name() );
         }
     }
 }
@@ -618,6 +632,8 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     if( false == Scratchpad.location.offset.empty() ) {
         m_input.location += Scratchpad.location.offset.top();
     }
+    // world.planet: onto the body
+    m_input.location = world_geometry::scenery_point( m_input.location );
 
     std::string token;
     Input.getTokens( 1, false ); // komendy 'case sensitive'
@@ -948,6 +964,9 @@ whois_event::run_() {
         return;
     }
 
+    // the question asked of the vehicle (world/whoismode.h), +56 asks what +40 asks
+    auto const question { whois::question_of( m_input.flags ) };
+
     for( auto &target : m_targets ) {
         auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
@@ -959,10 +978,8 @@ whois_event::run_() {
         // +16: load type, load amount, max load amount
         // +8: destination, direction, engine power
         // +0: train name, station count, stop on next station
-        if( ( m_input.flags & ( flags::whois_name | flags::whois_load | flags::mode_alt ) )
-            == ( flags::whois_name | flags::whois_load ) ) {
-            // +48 (the whois_name | whois_load combination was unused; +56, same with mode_alt
-            // set, stays free for a future mode)
+        if( question == whois::question::station_after_next ) {
+            // +48
             // the timetable entry one past the next stop, and whether the train stops there
             auto const *owner { (
                 m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
@@ -987,10 +1004,10 @@ whois_event::run_() {
                 + "[X], "
                 + "[stop there: " + ( aheadstop != 0 ? "yes" : "no" ) + "]" );
         }
-        else if( m_input.flags & flags::whois_name ) {
+        else if( question == whois::question::next_station || question == whois::question::vehicle_name ) {
             // +32 or +40
             // next station name
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::next_station ) {
                 auto const *owner { (
                     m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
                         m_activator->Mechanik :
@@ -1031,10 +1048,10 @@ whois_event::run_() {
                     + "[X]" );
             }
         }
-        else if( m_input.flags & flags::whois_load ) {
+        else if( question == whois::question::vehicle_type || question == whois::question::load ) {
             // +16 or +24
             // jeśli pytanie o ładunek
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::vehicle_type ) {
                 // jeśli typ pojazdu
                 // TODO: define and recognize individual request types
                 auto const owner { (
@@ -1078,7 +1095,7 @@ whois_event::run_() {
             }
         }
         // +8
-        else if( m_input.flags & flags::mode_alt ) { // jeśli miejsce docelowe pojazdu
+        else if( question == whois::question::destination ) { // jeśli miejsce docelowe pojazdu
             targetcell->UpdateValues(
                 m_activator->asDestination, // adres docelowy
                 m_activator->DirectionGet(), // kierunek pojazdu względem czoła składu (1=zgodny,-1=przeciwny)
@@ -1203,8 +1220,19 @@ multi_event::init() {
     // child events bindings
     for( auto &childevent : m_children ) {
         std::get<basic_event *>( childevent ) = simulation::Events.FindEvent( std::get<std::string>( childevent ) );
-        if( std::get<basic_event *>( childevent ) == nullptr ) {
+        if( std::get<basic_event *>( childevent ) == nullptr
+         && false == simulation::Events.is_deferred( std::get<std::string>( childevent ) ) ) {
             ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find event \"" + std::get<std::string>( childevent ) + "\"" );
+        }
+    }
+}
+
+void
+multi_event::rebind_children() {
+
+    for( auto &childevent : m_children ) {
+        if( std::get<basic_event *>( childevent ) == nullptr ) {
+            std::get<basic_event *>( childevent ) = simulation::Events.FindEvent( std::get<std::string>( childevent ) );
         }
     }
 }
@@ -1238,6 +1266,66 @@ std::vector<scene::basic_node *> basic_event::target_nodes() const {
         }
     }
     return result;
+}
+
+void
+basic_event::collect_references( references &References ) const {
+
+    for( auto const *node : target_nodes() ) {
+        References.nodes.push_back( node );
+        References.names.push_back( node->name() );
+    }
+}
+
+void
+input_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
+        References.nodes.push_back( source );
+        References.names.push_back( source->name() );
+    }
+}
+
+void
+updatevalues_event::collect_references( references &References ) const {
+
+    input_event::collect_references( References );
+    m_conditions.collect_tracks( References );
+}
+
+void
+multi_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    m_conditions.collect_tracks( References );
+    for( auto const &child : m_children ) {
+        if( auto const *event { std::get<basic_event *>( child ) }; event != nullptr ) {
+            References.events.push_back( event );
+        }
+    }
+}
+
+void
+sound_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    for( auto const &target : m_sounds ) {
+        if( auto const *sound { std::get<sound_source *>( target ) }; sound != nullptr ) {
+            References.nodes.push_back( sound );
+            References.names.push_back( sound->name() );
+        }
+    }
+}
+
+void
+texture_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
+        References.nodes.push_back( source );
+        References.names.push_back( source->name() );
+    }
 }
 
 std::vector<std::string> multi_event::dump_children_names() const {
@@ -1299,8 +1387,12 @@ multi_event::run_() {
         WriteLog( "Type: Multi-event" );
         for( auto &childwrapper : m_children ) {
             auto *childevent { std::get<basic_event*>( childwrapper ) };
-            if( childevent == nullptr ) { continue; }
             if( std::get<bool>( childwrapper ) != conditiontest ) { continue; }
+            if( childevent == nullptr ) {
+                // an event of a region of the logic not loaded yet runs when it is
+                simulation::Events.launch_deferred( std::get<std::string>( childwrapper ), m_activator );
+                continue;
+            }
 
             if( childevent != this ) {
                 // normalnie dodać
@@ -1897,6 +1989,12 @@ switch_event::run_() {
     for( auto &target : m_targets ) {
         auto *targettrack { static_cast<TTrack *>( std::get<scene::basic_node *>( target ) ) };
         if( targettrack == nullptr ) { continue; }
+        // a switch run through stays as the wheels left it, out of use until checked (physics.derailment new with
+        // physics.derailment.runthrough yes)
+        if( targettrack->eType == tt_Switch
+         && targettrack->throw_refused( m_switchstate ) ) {
+            continue;
+        }
         // event effect code
         targettrack->Switch(
             m_switchstate,
@@ -2350,6 +2448,10 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
          && true == launcher->check_conditions() ) {
             // NOTE: only execution of event1 is supported for radio messages
             // TBD, TODO: consider ability/way to execute event2
+            if( launcher->Event1 == nullptr && true == launch_deferred( launcher->asEvent1Name, nullptr ) ) {
+                // the event is in a region of the logic not loaded yet, and runs when it loads
+                continue;
+            }
             simulation::Events.AddToQuery( launcher->Event1, nullptr );
         }
     }
@@ -2359,10 +2461,29 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
 void
 event_manager::update() {
 
+    auto const owndraws { Global.own_draws() };
+    if( owndraws ) {
+        ++m_drawframe;
+        m_drawruns.clear();
+    }
     // process currently queued events
     CheckQuery();
     // test list of global events for possible new additions to the queue
+    lazy_random_engine engine;
+    auto *const mainengine { thread_lazy_random_engine() };
     for( auto *launcher : m_launcherqueue ) {
+        if( owndraws ) {
+            // a test run without the assets: the launcher draws from an engine of its own, see m_drawframe
+            engine.engine.reset();
+            engine.seed[ 0 ] = own_draw_seed( m_drawframe, 4 );
+            engine.seed[ 1 ] = own_draw_key( launcher->name() );
+            set_thread_lazy_random_engine( &engine );
+        }
+        if( launcher->Event1 == nullptr ) {
+            // nothing to launch, unless the event is in a region of the logic not loaded yet
+            update_deferred_launcher( *launcher );
+            continue;
+        }
 		if (launcher->check_conditions() && launcher->Event1) {
 			// NOTE: we're presuming global events aren't going to use event2
 
@@ -2376,6 +2497,24 @@ event_manager::update() {
 				m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &launcher->Event1->name());
 			}
 		}
+    }
+    set_thread_lazy_random_engine( mainengine );
+}
+
+void
+event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
+
+    if( false == is_deferred( Launcher.asEvent1Name ) || false == Launcher.check_conditions() ) {
+        return;
+    }
+    if( Launcher.check_activation() ) {
+        WriteLog( "Eventlauncher: " + Launcher.name() );
+        launch_deferred( Launcher.asEvent1Name, nullptr );
+    }
+    if( Launcher.check_activation_key() ) {
+        WriteLog( "Eventlauncher: " + Launcher.name() );
+        // the command keeps the launch when it comes, as the event isn't there (simulation::state_manager::process_commands())
+        m_relay.post( user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3( 0.0f ), &Launcher.asEvent1Name );
     }
 }
 
@@ -2423,10 +2562,14 @@ event_manager::insert( basic_event *Event ) {
     }
 
     m_events.emplace_back( Event );
+    m_eventbirths.resize( m_events.size(), 0 );
+    ++m_lastbirth;
+    m_eventbirths.back() = m_lastbirth;
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
         m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
         if( Event->m_ignored != true
+         && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
             // event uruchamiany automatycznie po starcie
             AddToQuery( Event, nullptr );
@@ -2621,7 +2764,19 @@ event_manager::CheckQuery() {
         if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
-            m_workevent->run();
+            if( Global.own_draws() ) {
+                // a test run without the assets: the run draws from an engine of its own, see m_drawframe
+                lazy_random_engine engine;
+                engine.seed[ 0 ] = own_draw_seed( m_drawframe, 3 );
+                engine.seed[ 1 ] = own_draw_key( m_workevent->m_name ) + 0x9e3779b9u * m_drawruns[ m_workevent ]++;
+                auto *const mainengine { thread_lazy_random_engine() };
+                set_thread_lazy_random_engine( &engine );
+                m_workevent->run();
+                set_thread_lazy_random_engine( mainengine );
+            }
+            else {
+                m_workevent->run();
+            }
         } // if (tmpEvent->bEnabled)
     } // while
     return true;
@@ -2630,24 +2785,222 @@ event_manager::CheckQuery() {
 // legacy method, initializes events after deserialization from scenario file
 void
 event_manager::InitEvents() {
+    InitEvents( 0 );
+}
+
+void
+event_manager::InitEvents( std::size_t const First, std::unordered_set<basic_event const *> const &Reloaded ) {
     //łączenie eventów z pozostałymi obiektami
-    for( auto *event : m_events ) {
+    for( auto index { First }; index < m_events.size(); ++index ) {
+        auto *event { m_events[ index ] };
         event->init();
-        if( event->m_delay < 0 ) { AddToQuery( event, nullptr ); }
+        if( event->m_delay < 0 && false == Reloaded.contains( event ) ) { AddToQuery( event, nullptr ); }
     }
 }
 
 // legacy method, initializes event launchers after deserialization from scenario file
+bool
+event_manager::launch_deferred( std::string const &Name, TDynamicObject const *Owner ) {
+
+    auto const lookup { m_deferred.find( Name ) };
+    if( lookup == m_deferred.end() ) {
+        return false;
+    }
+    m_deferredlaunches[ lookup->second ].emplace_back( Name, Owner != nullptr ? Owner->name() : std::string {} );
+    return true;
+}
+
+void
+event_manager::rebind_deferred() {
+
+    for( auto *event : m_events ) {
+        if( auto *multi { dynamic_cast<multi_event *>( event ) }; multi != nullptr ) {
+            multi->rebind_children();
+        }
+    }
+    auto const rebind = [ this ]( basic_event *&Event, std::string const &Name ) {
+        if( Event == nullptr && Name != "none" ) {
+            Event = FindEvent( Name );
+        } };
+    for( auto *launcher : launchers() ) {
+        if( launcher->IsGlobal() || launcher->IsRadioActivated() ) {
+            rebind( launcher->Event1, launcher->asEvent1Name );
+            rebind( launcher->Event2, launcher->asEvent2Name );
+        }
+    }
+}
+
+void
+event_manager::release_deferred( std::span<std::uint64_t const> const Regions ) {
+
+    auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) };
+    if( released > 0 ) {
+        rebind_deferred();
+    }
+    for( auto const region : Regions ) {
+        auto const lookup { m_deferredlaunches.find( region ) };
+        if( lookup == m_deferredlaunches.end() ) {
+            continue;
+        }
+        auto const launches { std::move( lookup->second ) };
+        m_deferredlaunches.erase( lookup );
+        for( auto const &[ name, owner ] : launches ) {
+            if( auto *event { FindEvent( name ) }; event != nullptr ) {
+                AddToQuery( event, owner.empty() ? nullptr : simulation::Vehicles.find( owner ) );
+            }
+        }
+    }
+}
+
+void
+event_manager::defer_region( std::vector<std::string> const &Names, std::uint64_t const Region ) {
+
+    for( auto const &name : Names ) {
+        m_deferred.try_emplace( name, Region );
+    }
+}
+
+std::vector<basic_event *>
+event_manager::take_out( std::function<bool( basic_event const * )> const &Taken ) {
+
+    std::vector<basic_event *> out;
+    auto constexpr gone { static_cast<std::size_t>( -1 ) };
+    std::vector<std::size_t> places( m_events.size(), gone );
+    event_sequence events;
+    std::vector<std::uint64_t> births;
+    for( std::size_t index = 0; index < m_events.size(); ++index ) {
+        auto *event { m_events[ index ] };
+        if( event != nullptr && Taken( event ) ) {
+            out.push_back( event );
+            continue;
+        }
+        places[ index ] = events.size();
+        events.push_back( event );
+        births.push_back( index < m_eventbirths.size() ? m_eventbirths[ index ] : 0 );
+    }
+    if( out.empty() ) {
+        return out;
+    }
+    m_events = std::move( events );
+    m_eventbirths = std::move( births );
+    // a name leads to the first event of the name, the later ones are appended to it (insert())
+    std::unordered_set<std::string> orphaned;
+    for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
+        if( auto const place { places[ entry->second ] }; place != gone ) {
+            entry->second = place;
+            ++entry;
+        }
+        else {
+            orphaned.insert( entry->first );
+            entry = m_eventmap.erase( entry );
+        }
+    }
+    // one pass over the events left for all the names: the first of each takes it
+    for( std::size_t index = 0; false == orphaned.empty() && index < m_events.size(); ++index ) {
+        if( m_events[ index ] != nullptr && orphaned.contains( m_events[ index ]->m_name ) ) {
+            m_eventmap.try_emplace( m_events[ index ]->m_name, index );
+        }
+    }
+    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
+    std::erase_if( m_drawruns, [ &taken ]( auto const &Item ) { return taken.contains( Item.first ); } );
+    auto const unbind = [ &taken ]( basic_event *&Event ) {
+        if( taken.contains( Event ) ) {
+            Event = nullptr;
+        } };
+    for( auto *launcher : launchers() ) {
+        if( launcher != nullptr ) {
+            unbind( launcher->Event1 );
+            unbind( launcher->Event2 );
+        }
+    }
+    return out;
+}
+
+std::vector<TEventLauncher *>
+event_manager::take_out_launchers( std::function<bool( TEventLauncher const * )> const &Taken ) {
+
+    auto out { m_inputdrivenlaunchers.take_out( Taken ) };
+    auto radio { m_radiodrivenlaunchers.take_out( Taken ) };
+    out.insert( out.end(), radio.begin(), radio.end() );
+    std::unordered_set<TEventLauncher const *> const taken { out.begin(), out.end() };
+    std::erase_if( m_launcherqueue, [ &taken ]( TEventLauncher const *Launcher ) { return taken.contains( Launcher ); } );
+    return out;
+}
+
+std::vector<std::uint64_t>
+event_manager::births_of( std::span<basic_event * const> Events ) const {
+
+    return table_births::of( m_events, m_eventbirths, Events );
+}
+
+std::vector<std::uint64_t>
+event_manager::births_of( std::span<TEventLauncher * const> Launchers ) const {
+
+    // each launcher is in one of the two tables, the other one gives it none
+    auto births { m_inputdrivenlaunchers.births_of( Launchers ) };
+    auto const radio { m_radiodrivenlaunchers.births_of( Launchers ) };
+    for( std::size_t index = 0; index < births.size(); ++index ) {
+        births[ index ] = std::max( births[ index ], radio[ index ] );
+    }
+    return births;
+}
+
+void
+event_manager::settle( std::span<basic_event * const> Events, std::span<std::uint64_t const> Births ) {
+
+    auto const order { table_births::settle( m_events, m_eventbirths, m_lastbirth, Events, Births ) };
+    if( order.empty() ) {
+        return;
+    }
+    table_births::reorder( m_events, order );
+    table_births::reorder( m_eventbirths, order );
+    auto const moved { table_births::moves( order ) };
+    for( auto &[ name, place ] : m_eventmap ) {
+        place = moved[ place ];
+    }
+}
+
+std::vector<std::size_t>
+event_manager::launcher_places() const {
+
+    std::vector<std::size_t> places;
+    auto const &input { m_inputdrivenlaunchers.sequence() };
+    for( std::size_t index = 0; index < input.size(); ++index ) {
+        places.push_back( static_cast<std::size_t>( m_inputdrivenlaunchers.birth( index ) ) - 1 );
+    }
+    auto const first { static_cast<std::size_t>( m_inputdrivenlaunchers.last_birth() ) };
+    auto const &radio { m_radiodrivenlaunchers.sequence() };
+    for( std::size_t index = 0; index < radio.size(); ++index ) {
+        places.push_back( first + static_cast<std::size_t>( m_radiodrivenlaunchers.birth( index ) ) - 1 );
+    }
+    return places;
+}
+
+void
+event_manager::settle( std::span<TEventLauncher * const> Launchers, std::span<std::uint64_t const> Births ) {
+
+    m_inputdrivenlaunchers.settle( Launchers, Births );
+    m_radiodrivenlaunchers.settle( Launchers, Births );
+}
+
 void
 event_manager::InitLaunchers() {
 
-    std::vector<basic_table<TEventLauncher> *> launchertables {
-        &m_inputdrivenlaunchers,
-        &m_radiodrivenlaunchers
+    InitLaunchers( { 0, 0 } );
+}
+
+void
+event_manager::InitLaunchers( std::pair<std::size_t, std::size_t> const First ) {
+
+    std::vector<std::pair<basic_table<TEventLauncher> *, std::size_t>> launchertables {
+        { &m_inputdrivenlaunchers, First.first },
+        { &m_radiodrivenlaunchers, First.second }
     };
 
-    for( auto *launchertable : launchertables ) {
-        for( auto *launcher : launchertable->sequence() ) {
+    for( auto const &[ launchertable, first ] : launchertables ) {
+        auto const &launchers { launchertable->sequence() };
+        for( auto index { first }; index < launchers.size(); ++index ) {
+            auto *launcher { launchers[ index ] };
 
             if( launcher->iCheckMask != 0 ) {
                 if( launcher->asMemCellName != "none" ) {
@@ -2662,16 +3015,17 @@ event_manager::InitLaunchers() {
                 }
             }
 
+            // an event in a region of the logic not loaded yet is bound when the region loads (release_deferred())
             if( launcher->asEvent1Name != "none" ) {
                 launcher->Event1 = simulation::Events.FindEvent( launcher->asEvent1Name );
-                if( launcher->Event1 == nullptr ) {
+                if( launcher->Event1 == nullptr && false == is_deferred( launcher->asEvent1Name ) ) {
                     ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find event \"" + launcher->asEvent1Name + "\"" );
                 }
             }
 
             if( launcher->asEvent2Name != "none" ) {
                 launcher->Event2 = simulation::Events.FindEvent( launcher->asEvent2Name );
-                if( launcher->Event2 == nullptr ) {
+                if( launcher->Event2 == nullptr && false == is_deferred( launcher->asEvent2Name ) ) {
                     ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find event \"" + launcher->asEvent2Name + "\"" );
                 }
             }

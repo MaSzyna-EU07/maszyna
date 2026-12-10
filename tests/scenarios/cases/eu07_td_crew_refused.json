@@ -1,5 +1,5 @@
 {
-  "description": "Crew events which must change nothing (eu07/maszyna#510): the run of eu07_td_timetable, with a coach standing on track 2, and crew events set off at the start and again at 10:36, on the run: a second driver for the locomotive (it has one), a driver for the coach (no cab), a cab which is none of 1, -1, 0, a driver taken off the coach (it has none) and a vehicle the scenery lacks. Each is refused in the log and the train runs its timetable to the stop at Przystanek.",
+  "description": "Crew events which must change nothing (eu07/maszyna#510): the run of eu07_td_timetable, with a coach standing on track 2 clear of the fouling point of zwr02 (its end at z 1384; with 30.0 m it stood 3 m from the frog end, 0.6 m into the way of track 1), and crew events set off at the start and again at 10:36, on the run: a second driver for the locomotive (it has one), a driver for the coach (no cab), a cab which is none of 1, -1, 0, a driver taken off the coach (it has none) and a vehicle the scenery lacks. Each is refused in the log and the train runs its timetable to the stop at Przystanek.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_crew.scn",
@@ -8,7 +8,7 @@
       "trainset td/rozklad tdo_n1734 0.0 0.1",
       "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
       "endtrainset",
-      "trainset none tor2k 30.0 0.0",
+      "trainset none tor2k 45.0 0.0",
       "node -1 0 {{vehicle}}_coach dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic",
       "endtrainset"
     ],

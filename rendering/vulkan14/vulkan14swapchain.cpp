@@ -15,7 +15,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <algorithm>
+#include <format>
 #include <iterator>
+#include <string_view>
+#include <vector>
 
 namespace vk14
 {
@@ -66,6 +69,101 @@ bool wanted_srgb()
 	return (false == Global.gfx_shadergamma);
 }
 
+// the size of the images: the window's, unless the surface says its own
+VkExtent2D fit_extent(VkSurfaceCapabilitiesKHR const &Capabilities, int const Width, int const Height)
+{
+	VkExtent2D extent{static_cast<std::uint32_t>(Width), static_cast<std::uint32_t>(Height)};
+	if (Capabilities.currentExtent.width != 0xFFFFFFFFu)
+	{
+		extent = Capabilities.currentExtent;
+	}
+	extent.width = std::clamp(extent.width, Capabilities.minImageExtent.width, Capabilities.maxImageExtent.width);
+	extent.height = std::clamp(extent.height, Capabilities.minImageExtent.height, Capabilities.maxImageExtent.height);
+	return extent;
+}
+
+// with the generated frames one image more for each of them: all the images of a frame are acquired at once
+std::uint32_t image_count(VkSurfaceCapabilitiesKHR const &Capabilities, std::uint32_t const Generated)
+{
+	auto imagecount{Capabilities.minImageCount + 1 + Generated};
+	if (Capabilities.maxImageCount > 0)
+	{
+		imagecount = std::min(imagecount, Capabilities.maxImageCount);
+	}
+	return imagecount;
+}
+
+// the format: srgb when the shaders write linear colours (gfx.shadergamma no), as GLFW_SRGB_CAPABLE in opengl
+VkSurfaceFormatKHR choose_format(std::vector<VkSurfaceFormatKHR> const &Formats, bool const Srgb, std::string_view const Name)
+{
+	std::vector<VkFormat> const wanted{Srgb ? std::vector<VkFormat>{VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_A8B8G8R8_SRGB_PACK32} : std::vector<VkFormat>{VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A8B8G8R8_UNORM_PACK32}};
+	if ((Formats.size() == 1) && (Formats.front().format == VK_FORMAT_UNDEFINED))
+	{
+		// any format will do
+		return {wanted.front(), VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+	}
+	for (auto const format : wanted)
+	{
+		if (auto const lookup{std::ranges::find_if(Formats, [format](VkSurfaceFormatKHR const &Entry) { return (Entry.format == format) && (Entry.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR); })}; lookup != Formats.end())
+		{
+			return *lookup;
+		}
+	}
+	auto const chosen{Formats.front()};
+	log_warning(std::format("{}: no {} 8 bit format of the surface, using format {}", Name, (Srgb ? "srgb" : "unorm"), static_cast<int>(chosen.format)));
+	return chosen;
+}
+
+// the presentation: vsync waits for the screen (fifo, always there), without vsync mailbox, or else immediate
+VkPresentModeKHR choose_present_mode(std::vector<VkPresentModeKHR> const &Modes, bool const Vsync)
+{
+	if (Vsync)
+	{
+		return VK_PRESENT_MODE_FIFO_KHR;
+	}
+	for (auto const mode : {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR})
+	{
+		if (std::ranges::find(Modes, mode) != Modes.end())
+		{
+			return mode;
+		}
+	}
+	return VK_PRESENT_MODE_FIFO_KHR;
+}
+
+VkCompositeAlphaFlagBitsKHR choose_composite_alpha(VkCompositeAlphaFlagsKHR const Supported)
+{
+	if ((Supported & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) != 0)
+	{
+		return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	}
+	for (auto const alpha : {VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
+	{
+		if ((Supported & alpha) != 0)
+		{
+			return alpha;
+		}
+	}
+	return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+}
+
+// reflex (VK_NV_low_latency2) for the swapchain just made; true when it's on
+bool turn_on_low_latency(VkDevice const Device, VkSwapchainKHR const Swapchain, int const Level, std::string_view const Name)
+{
+	VkLatencySleepModeInfoNV mode{};
+	mode.sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV;
+	mode.lowLatencyMode = VK_TRUE;
+	mode.lowLatencyBoost = (Level > 1 ? VK_TRUE : VK_FALSE);
+	mode.minimumIntervalUs = 0;
+	auto const latencyresult{vkSetLatencySleepModeNV(Device, Swapchain, &mode)};
+	if (latencyresult != VK_SUCCESS)
+	{
+		log_warning(std::format("{}: reflex can't be turned on ({})", Name, result_string(latencyresult)));
+		return false;
+	}
+	return true;
+}
+
 } // namespace
 
 swapchain::~swapchain()
@@ -88,8 +186,7 @@ bool swapchain::create(instance const &Instance, device const &Device, GLFWwindo
 	}
 	Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SURFACE_KHR, reinterpret_cast<std::uint64_t>(m_surface), Name + " surface");
 
-	VkBool32 present{VK_FALSE};
-	if (!VK14_VERIFY(vkGetPhysicalDeviceSurfaceSupportKHR(Device.physical(), Device.families().graphics, m_surface, &present)) || (present == VK_FALSE))
+	if (VkBool32 present{VK_FALSE}; !VK14_VERIFY(vkGetPhysicalDeviceSurfaceSupportKHR(Device.physical(), Device.families().graphics, m_surface, &present)) || (present == VK_FALSE))
 	{
 		Reason = "the gpu can't show images in the window of " + Name;
 		return false;
@@ -105,7 +202,7 @@ bool swapchain::create(instance const &Instance, device const &Device, GLFWwindo
 			Reason = "no semaphores for " + Name;
 			return false;
 		}
-		Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_acquiresemaphores[i]), Name + " acquire " + std::to_string(i));
+		Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_acquiresemaphores[i]), std::format("{} acquire {}", Name, i));
 	}
 
 	return build(Reason);
@@ -117,7 +214,8 @@ bool swapchain::outdated() const
 	{
 		return true;
 	}
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	glfwGetFramebufferSize(m_window, &width, &height);
 	return (width != m_framebuffer.x) || (height != m_framebuffer.y);
 }
@@ -127,7 +225,8 @@ bool swapchain::build(std::string &Reason)
 	auto const physical{m_device->physical()};
 	auto const device{m_device->handle()};
 
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	glfwGetFramebufferSize(m_window, &width, &height);
 	if ((width <= 0) || (height <= 0))
 	{
@@ -142,28 +241,20 @@ bool swapchain::build(std::string &Reason)
 	}
 
 	VkSurfaceCapabilitiesKHR capabilities{};
-	auto const result{vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, m_surface, &capabilities)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, m_surface, &capabilities)}; result != VK_SUCCESS)
 	{
 		Reason = std::string("the surface of ") + m_name + " can't be queried (" + result_string(result) + ")";
 		note_failure(result);
 		return false;
 	}
 
-	VkExtent2D extent{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
-	if (capabilities.currentExtent.width != 0xFFFFFFFFu)
-	{
-		extent = capabilities.currentExtent;
-	}
-	extent.width = std::clamp(extent.width, capabilities.minImageExtent.width, capabilities.maxImageExtent.width);
-	extent.height = std::clamp(extent.height, capabilities.minImageExtent.height, capabilities.maxImageExtent.height);
+	auto const extent{fit_extent(capabilities, width, height)};
 	if ((extent.width == 0) || (extent.height == 0))
 	{
 		m_rebuild = true;
 		return true;
 	}
 
-	// the format: srgb when the shaders write linear colours (gfx.shadergamma no), as GLFW_SRGB_CAPABLE in opengl
 	auto const srgb{wanted_srgb()};
 	std::uint32_t formatcount{0};
 	vkGetPhysicalDeviceSurfaceFormatsKHR(physical, m_surface, &formatcount, nullptr);
@@ -174,70 +265,18 @@ bool swapchain::build(std::string &Reason)
 		Reason = "the surface of " + m_name + " has no formats";
 		return false;
 	}
-	std::vector<VkFormat> const wanted{srgb ? std::vector<VkFormat>{VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_A8B8G8R8_SRGB_PACK32} : std::vector<VkFormat>{VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A8B8G8R8_UNORM_PACK32}};
-	VkSurfaceFormatKHR chosen{formats.front()};
-	if ((formats.size() == 1) && (formats.front().format == VK_FORMAT_UNDEFINED))
-	{
-		// any format will do
-		chosen = {wanted.front(), VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-	}
-	else
-	{
-		auto found{false};
-		for (auto const format : wanted)
-		{
-			auto const lookup{std::find_if(formats.begin(), formats.end(), [format](VkSurfaceFormatKHR const &Entry) { return (Entry.format == format) && (Entry.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR); })};
-			if (lookup != formats.end())
-			{
-				chosen = *lookup;
-				found = true;
-				break;
-			}
-		}
-		if (false == found)
-		{
-			log_warning(m_name + ": no " + (srgb ? "srgb" : "unorm") + " 8 bit format of the surface, using format " + std::to_string(chosen.format));
-		}
-	}
+	auto const chosen{choose_format(formats, srgb, m_name)};
 
-	// the presentation: vsync waits for the screen (fifo, always there), without vsync mailbox, or else immediate
 	auto const vsync{wanted_vsync()};
 	std::uint32_t modecount{0};
 	vkGetPhysicalDeviceSurfacePresentModesKHR(physical, m_surface, &modecount, nullptr);
 	std::vector<VkPresentModeKHR> modes(modecount);
 	vkGetPhysicalDeviceSurfacePresentModesKHR(physical, m_surface, &modecount, modes.data());
-	auto presentmode{VK_PRESENT_MODE_FIFO_KHR};
-	if (false == vsync)
-	{
-		for (auto const mode : {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR})
-		{
-			if (std::find(modes.begin(), modes.end(), mode) != modes.end())
-			{
-				presentmode = mode;
-				break;
-			}
-		}
-	}
+	auto const presentmode{choose_present_mode(modes, vsync)};
 
-	// with the generated frames one image more for each of them: all the images of a frame are acquired at once
-	auto imagecount{capabilities.minImageCount + 1 + m_generatedcapacity};
-	if (capabilities.maxImageCount > 0)
-	{
-		imagecount = std::min(imagecount, capabilities.maxImageCount);
-	}
+	auto const imagecount{image_count(capabilities, m_generatedcapacity)};
 
-	auto compositealpha{VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR};
-	if ((capabilities.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) == 0)
-	{
-		for (auto const alpha : {VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
-		{
-			if ((capabilities.supportedCompositeAlpha & alpha) != 0)
-			{
-				compositealpha = alpha;
-				break;
-			}
-		}
-	}
+	auto const compositealpha{choose_composite_alpha(capabilities.supportedCompositeAlpha)};
 
 	// the images still in use by the frames in flight and the presentation have to be done with before they go
 	auto const oldswapchain{m_swapchain};
@@ -290,17 +329,7 @@ bool swapchain::build(std::string &Reason)
 	m_lowlatencyon = false;
 	if (lowlatency && (vkSetLatencySleepModeNV != nullptr))
 	{
-		VkLatencySleepModeInfoNV mode{};
-		mode.sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV;
-		mode.lowLatencyMode = VK_TRUE;
-		mode.lowLatencyBoost = (m_lowlatency > 1 ? VK_TRUE : VK_FALSE);
-		mode.minimumIntervalUs = 0;
-		auto const result{vkSetLatencySleepModeNV(device, m_swapchain, &mode)};
-		m_lowlatencyon = (result == VK_SUCCESS);
-		if (false == m_lowlatencyon)
-		{
-			log_warning(m_name + ": reflex can't be turned on (" + result_string(result) + ")");
-		}
+		m_lowlatencyon = turn_on_low_latency(device, m_swapchain, m_lowlatency, m_name);
 	}
 	m_format = chosen.format;
 	m_colorspace = chosen.colorSpace;
@@ -337,13 +366,62 @@ bool swapchain::build(std::string &Reason)
 			Reason = "the images of the swapchain of " + m_name + " can't be used";
 			return false;
 		}
-		m_instance->set_object_name(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(m_images[i]), m_name + " image " + std::to_string(i));
-		m_instance->set_object_name(device, VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_presentsemaphores[i]), m_name + " present " + std::to_string(i));
+		m_instance->set_object_name(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(m_images[i]), std::format("{} image {}", m_name, i));
+		m_instance->set_object_name(device, VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<std::uint64_t>(m_presentsemaphores[i]), std::format("{} present {}", m_name, i));
 	}
 
-	log_info("swapchain of " + m_name + ": " + std::to_string(m_extent.width) + "x" + std::to_string(m_extent.height) + ", " + std::to_string(count) + " images, " + (is_srgb(m_format) ? "srgb" : "unorm") + " format " + std::to_string(m_format) + ", present mode " +
-	         present_mode_string(m_presentmode) + (m_vsync ? " (vsync)" : ""));
+	log_info(std::format("swapchain of {}: {}x{}, {} images, {} format {}, present mode {}{}", m_name, m_extent.width, m_extent.height, count, (is_srgb(m_format) ? "srgb" : "unorm"), static_cast<int>(m_format), present_mode_string(m_presentmode), (m_vsync ? " (vsync)" : "")));
 	return true;
+}
+
+std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
+{
+	if (std::string reason; false == build(reason))
+	{
+		if (m_devicelost)
+		{
+			log_error(reason);
+			return acquire_result::failed;
+		}
+		// a surface or a swapchain which can't be had now (lost, or the window changed meanwhile) is tried again with the next
+		// frame, the window isn't drawn till then. said once
+		if (false == m_failing)
+		{
+			log_warning(reason + ", trying again with the next frames");
+			m_failing = true;
+		}
+		m_rebuild = true;
+		return acquire_result::skipped;
+	}
+	if (m_failing && (m_swapchain != VK_NULL_HANDLE))
+	{
+		log_info(m_name + ": the swapchain is back");
+		m_failing = false;
+	}
+	return std::nullopt;
+}
+
+// the images of the generated frames, shown before the one drawn; the swapchain has one image more for each of them, so the
+// images of a frame can all be acquired. one which can't be had leaves fewer of them
+void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const Generated)
+{
+	auto const room{std::min(std::min(Generated, m_generatedcapacity), m_acquirable - 1)};
+	for (std::uint32_t i = 0; i < room; ++i)
+	{
+		std::uint32_t image{0};
+		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, UINT64_MAX, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
+		if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
+		{
+			m_rebuild = true;
+			break;
+		}
+		if (extra == VK_SUBOPTIMAL_KHR)
+		{
+			m_rebuild = true;
+		}
+		m_states[image] = image_state{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
+		m_generated.push_back(image);
+	}
 }
 
 swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uint32_t const Generated)
@@ -351,28 +429,9 @@ swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uin
 	m_generated.clear();
 	if (outdated())
 	{
-		std::string reason;
-		if (false == build(reason))
+		if (auto const ended{rebuildForAcquire()}; ended.has_value())
 		{
-			if (m_devicelost)
-			{
-				log_error(reason);
-				return acquire_result::failed;
-			}
-			// a surface or a swapchain which can't be had now (lost, or the window changed meanwhile) is tried again with the next
-			// frame, the window isn't drawn till then. said once
-			if (false == m_failing)
-			{
-				log_warning(reason + ", trying again with the next frames");
-				m_failing = true;
-			}
-			m_rebuild = true;
-			return acquire_result::skipped;
-		}
-		if (m_failing && (m_swapchain != VK_NULL_HANDLE))
-		{
-			log_info(m_name + ": the swapchain is back");
-			m_failing = false;
+			return *ended;
 		}
 	}
 	if ((m_swapchain == VK_NULL_HANDLE) || m_rebuild)
@@ -392,42 +451,25 @@ swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uin
 		++m_acquired;
 		destroy_retired(false);
 	}
-	// the images of the generated frames, shown before the one drawn; the swapchain has one image more for each of them, so the
-	// images of a frame can all be acquired. one which can't be had leaves fewer of them
 	if ((result == VK_SUCCESS) || (result == VK_SUBOPTIMAL_KHR))
 	{
-		auto const room{std::min(std::min(Generated, m_generatedcapacity), m_acquirable - 1)};
-		for (std::uint32_t i = 0; i < room; ++i)
-		{
-			std::uint32_t image{0};
-			auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, UINT64_MAX, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
-			if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
-			{
-				m_rebuild = true;
-				break;
-			}
-			if (extra == VK_SUBOPTIMAL_KHR)
-			{
-				m_rebuild = true;
-			}
-			m_states[image] = image_state{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
-			m_generated.push_back(image);
-		}
+		acquireGenerated(Frame, Generated);
 	}
+	using enum acquire_result;
 	switch (result)
 	{
 	case VK_SUCCESS:
-		return acquire_result::ready;
+		return ready;
 	case VK_SUBOPTIMAL_KHR:
 		// the image is acquired and its semaphore will be signalled, so it's drawn and shown; the swapchain is made anew after
 		m_rebuild = true;
-		return acquire_result::ready;
+		return ready;
 	case VK_ERROR_OUT_OF_DATE_KHR:
 		m_rebuild = true;
-		return acquire_result::skipped;
+		return skipped;
 	case VK_ERROR_DEVICE_LOST:
 		log_error(std::string("vkAcquireNextImageKHR of ") + m_name + " failed with " + result_string(result));
-		return acquire_result::failed;
+		return failed;
 	default:
 		break;
 	}
@@ -637,8 +679,7 @@ void swapchain::destroy() noexcept
 {
 	// everything goes at once here, so the present semaphores aren't kept for later like in release_images(): nothing to allocate,
 	// which the destructor can't afford
-	auto const device{m_device != nullptr ? m_device->handle() : VK_NULL_HANDLE};
-	if (device != VK_NULL_HANDLE)
+	if (auto const device{m_device != nullptr ? m_device->handle() : VK_NULL_HANDLE}; device != VK_NULL_HANDLE)
 	{
 		for (auto const view : m_views)
 		{

@@ -951,7 +951,7 @@ void main()
                 if (shadow_tone < 1.0)
                     shadowSun = (1.0 - shadow_tone) * clamp(calc_shadow(), 0.0, 1.0);
                 // GL 4.6: the clouds hold the sun back where their shadow falls (as in apply_lights)
-                float cloudSun = cloud_shadow(mat3(inv_view) * f_pos.xyz);
+                float cloudSun = cloud_shadow(mat3(world_frame) * (mat3(inv_view) * f_pos.xyz));
                 glint += lights[0].color * lights[0].intensity * lobe * (1.0 - shadowSun) * cloudSun * wsNight;
             }
         }
@@ -1074,6 +1074,8 @@ void main()
             float reflectivity = param[1].z;
             float specularity = (tex_color.r + tex_color.g + tex_color.b) * 0.5;
             legacy_gloss();
+            // the snow lying on the scenery doesn't lie on the glass
+            snow_receiver = false;
             fragcolor = apply_lights(fragcolor, fragnormal, tex_color.rgb, reflectivity, specularity, shadow_tone);
         }
         vec4 color = vec4(fragcolor, glassA);

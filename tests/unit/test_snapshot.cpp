@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "physics/bufferstop.h"
 #include "simulation/simulationsnapshot.h"
 #include "utilities/parser.h"
 
@@ -258,6 +259,171 @@ TEST_CASE("snapshot: entries and keys of a newer version pass through a reader w
 	CHECK(loose.problems.empty());
 	REQUIRE(loose.records.size() == 2);
 	CHECK(loose.records[1] == *read.find("memcell", "a"));
+}
+
+TEST_CASE("snapshot: a buffer stop a vehicle met comes back as it was left, one of an older snapshot as built")
+{
+	SUBCASE("a demolished stop and one in the middle of a hit, through the text of the file")
+	{
+		bufferstop::state demolished;
+		demolished.crush = 0.62;
+		demolished.demolished = true;
+		demolished.climbed = true;
+		demolished.peak_force = 3.4e6;
+		bufferstop::state sliding;
+		sliding.slid = 2.5;
+		sliding.sliding = true;
+		sliding.absorbed = 41.0e3;
+		sliding.elastic.force = 120.0e3;
+		sliding.elastic.deflection = 0.07;
+		sliding.peak_force = 240.0e3;
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		auto &entry{document.add("bufferstop", "autotest_stub")};
+		snapshot::set_buffer_stop(entry, 0, sliding);
+		snapshot::set_buffer_stop(entry, 1, demolished);
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		CHECK(read.problems.empty());
+		auto const *back{read.find("bufferstop", "autotest_stub")};
+		REQUIRE(back != nullptr);
+		bufferstop::state first;
+		bufferstop::state second;
+		REQUIRE(snapshot::read_buffer_stop(*back, 0, first));
+		REQUIRE(snapshot::read_buffer_stop(*back, 1, second));
+		CHECK(first.slid == sliding.slid);
+		CHECK(first.sliding);
+		CHECK(first.absorbed == sliding.absorbed);
+		CHECK(first.elastic.force == sliding.elastic.force);
+		CHECK(first.elastic.deflection == sliding.elastic.deflection);
+		CHECK_FALSE(first.spent());
+		CHECK(second.crush == demolished.crush);
+		CHECK(second.demolished);
+		CHECK(second.climbed);
+		CHECK_FALSE(second.overrun);
+		CHECK(second.peak_force == demolished.peak_force);
+		CHECK(second.spent());
+	}
+	SUBCASE("a stop no vehicle met has no key, as the snapshots before had it")
+	{
+		snapshot::record entry{"bufferstop", "#17"};
+		snapshot::set_buffer_stop(entry, 0, {});
+		snapshot::set_buffer_stop(entry, 1, {});
+		CHECK(entry.fields.empty());
+		bufferstop::state state;
+		state.crush = 0.3;
+		CHECK_FALSE(snapshot::read_buffer_stop(entry, 0, state));
+		CHECK(state.crush == 0.3);
+	}
+	SUBCASE("damaged values are refused and told of, the stop left as built")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse("snapshot 1 endsnapshot bufferstop tor1 end1 0,0,0.5 end2 0,0,-0.5,0,0,0,0,0,0,0,0 endbufferstop")};
+		REQUIRE(read.find("bufferstop", "tor1") != nullptr);
+		bufferstop::state state;
+		CHECK_FALSE(snapshot::read_buffer_stop(*read.find("bufferstop", "tor1"), 0, state));
+		CHECK_FALSE(snapshot::read_buffer_stop(*read.find("bufferstop", "tor1"), 1, state));
+		CHECK_FALSE(state.touched());
+		CHECK(snapshot::take_refusals().size() == 2);
+	}
+	SUBCASE("the hit of an end of a vehicle under way, and a vehicle of an older snapshot in none")
+	{
+		snapshot::buffer_stop_hit hit;
+		hit.track = "autotest_stub";
+		hit.end = 1;
+		hit.speed = 14.0;
+		hit.worst = static_cast<int>(bufferstop::outcome::damaged);
+		hit.crush = 0.12;
+		hit.reported = true;
+		hit.pending = true;
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		auto &vehicle{document.add("vehicle", "autotest_off")};
+		snapshot::set_buffer_stop_hit(vehicle, 0, hit);
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		auto const *back{read.find("vehicle", "autotest_off")};
+		REQUIRE(back != nullptr);
+		CHECK(snapshot::read_buffer_stop_hit(*back, 0) == hit);
+		CHECK_FALSE(snapshot::read_buffer_stop_hit(*back, 1).has_value());
+		static_cast<void>(snapshot::take_refusals());
+		auto const damaged{snapshot::parse("snapshot 1 endsnapshot vehicle v bufferstop0 t bufferstop0hit 2,14,3,0,0,0 bufferstop1 t bufferstop1hit 1,14,9,0,0,0 endvehicle")};
+		REQUIRE(damaged.find("vehicle", "v") != nullptr);
+		CHECK_FALSE(snapshot::read_buffer_stop_hit(*damaged.find("vehicle", "v"), 0).has_value());
+		CHECK_FALSE(snapshot::read_buffer_stop_hit(*damaged.find("vehicle", "v"), 1).has_value());
+		CHECK(snapshot::take_refusals().size() == 2);
+	}
+}
+
+TEST_CASE("snapshot: a switch run through comes back damaged, one of an older snapshot undamaged")
+{
+	SUBCASE("run through, its refused throw told in the log: both come back from the text of the file")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_switch_damage(document.add("switch", "zwr02").set("state", 1).set("velocity", -1.0), {true, true});
+		auto const text{snapshot::to_text(document)};
+		CHECK(text.find("runthrough 1") != std::string::npos);
+		CHECK(text.find("runthroughtold 1") != std::string::npos);
+		auto const read{snapshot::parse(text)};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{true, true});
+		CHECK(read.find("switch", "zwr02")->value("state", 0) == 1);
+	}
+	SUBCASE("run through under monitor, a split on it told: told once, after the snapshot too")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_switch_damage(document.add("switch", "zwr02").set("state", 0), {true, false, true});
+		auto const text{snapshot::to_text(document)};
+		CHECK(text.find("runthroughsplittold 1") != std::string::npos);
+		CHECK(text.find("runthroughtold") == std::string::npos);
+		auto const read{snapshot::parse(text)};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{true, false, true});
+	}
+	SUBCASE("run through, no throw of it refused yet")
+	{
+		snapshot::record entry{"switch", "zwr02"};
+		snapshot::set_switch_damage(entry, {true, false});
+		CHECK(entry.has("runthrough"));
+		CHECK_FALSE(entry.has("runthroughtold"));
+		CHECK(snapshot::read_switch_damage(entry) == snapshot::switch_damage{true, false});
+	}
+	SUBCASE("a switch which wasn't run through has no keys for it, its entry as the snapshots before had it")
+	{
+		snapshot::record entry{"switch", "#17"};
+		entry.set("state", 1);
+		auto const before{entry};
+		snapshot::set_switch_damage(entry, {});
+		CHECK(entry == before);
+		CHECK(snapshot::read_switch_damage(entry) == snapshot::switch_damage{});
+	}
+	SUBCASE("an older snapshot, without the keys: the switch comes back undamaged, nothing refused")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse("snapshot 1 scenery td.scn endsnapshot switch zwr02 state 1 velocity -1 endswitch")};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{});
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a refusal told of a switch which wasn't run through is left out")
+	{
+		auto const read{snapshot::parse("snapshot 1 endsnapshot switch zwr02 state 0 runthrough 0 runthroughtold 1 endswitch")};
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{});
+	}
+	SUBCASE("a damaged value is refused and told of, the switch taken as undamaged")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse("snapshot 1 endsnapshot switch zwr02 state 0 runthrough yes endswitch")};
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{});
+		auto const refusals{snapshot::take_refusals()};
+		REQUIRE(refusals.size() == 1);
+		CHECK(refusals.front().find("runthrough") != std::string::npos);
+	}
 }
 
 TEST_CASE("snapshot: things of the scenery are named by their own names, or by their place in the table")
@@ -798,6 +964,102 @@ TEST_CASE("snapshot: the fingerprint of a changed scenery says what changed")
 	CHECK(snapshot::fingerprint_changes(older, now).empty());
 }
 
+TEST_CASE("snapshot: the regions loaded after the start go into the header and come back in their groups and order")
+{
+	std::vector<std::vector<std::uint64_t>> const groups{{0x2a00000000000001ULL, 0x2a00000000000002ULL}, {0x1f}, {0x2a00000000000003ULL}};
+	auto const text{snapshot::region_groups_text(groups)};
+	CHECK(text == "start|2a00000000000001,2a00000000000002|1f|2a00000000000003");
+	CHECK(snapshot::region_groups(text) == groups);
+	// a session loaded by regions which loaded none later
+	CHECK(snapshot::region_groups_text({}) == "start");
+	REQUIRE(snapshot::region_groups("start").has_value());
+	CHECK(snapshot::region_groups("start")->empty());
+	// the text goes through the file as a plain token
+	snapshot::document document;
+	document.add("snapshot", "1").set("regions", text);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.header() != nullptr);
+	CHECK(read.header()->text("regions") == text);
+	// what isn't such a list
+	for (std::string_view const damaged : {"", "1f", "start|", "start||1f", "start|1f,", "start|,1f", "start|xyz", "start|1f;2a", "begin|1f"})
+		CHECK_FALSE(snapshot::region_groups(damaged).has_value());
+}
+
+TEST_CASE("snapshot: the flank contacts going on come back, a vehicle of an older snapshot is in none")
+{
+	snapshot::flank_contact const into{"ET41-001", 1.25, 0.0, 0.375, 1.5e6, 1.3125, 0.5};
+	snapshot::flank_contact const along{"#12", 0.0, 0.0, 0.0625, 0.25e6, 0.25, 0.75};
+	SUBCASE("two contacts of a vehicle: they come back from the text of the file the very same")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		auto &entry{document.add("vehicle", "EN57-1001").set("track0", "tor_12").set("at0", 12.5)};
+		snapshot::set_flank_contacts(entry, {into, along});
+		auto const text{snapshot::to_text(document)};
+		CHECK(text.find("flankcontacts 2") != std::string::npos);
+		CHECK(text.find("flankcontact0 ET41-001") != std::string::npos);
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse(text)};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("vehicle", "EN57-1001") != nullptr);
+		CHECK(snapshot::read_flank_contacts(*read.find("vehicle", "EN57-1001")) == std::vector{into, along});
+		CHECK(read.find("vehicle", "EN57-1001")->text("track0") == "tor_12");
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a vehicle in no contact has no keys for it, its entry as the snapshots before had it")
+	{
+		snapshot::record entry{"vehicle", "#3"};
+		entry.set("track0", "tor_12");
+		auto const before{entry};
+		snapshot::set_flank_contacts(entry, {});
+		CHECK(entry == before);
+		CHECK(snapshot::read_flank_contacts(entry).empty());
+	}
+	SUBCASE("an older snapshot, without the keys: no contacts, nothing refused")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse("snapshot 1 scenery td.scn endsnapshot vehicle EN57-1001 track0 tor_12 at0 12.5 endvehicle")};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("vehicle", "EN57-1001") != nullptr);
+		CHECK(snapshot::read_flank_contacts(*read.find("vehicle", "EN57-1001")).empty());
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a damaged contact is refused and told of, the others of the vehicle kept")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse(
+		    "snapshot 1 endsnapshot vehicle EN57-1001 flankcontacts 4"
+		    " flankcontact0 ET41-001 flankcontact0state 1.25,0,0.375,1500000,1.3125,0.5"
+		    " flankcontact1 #12 flankcontact1state 0,0,x,250000,0.25,0.75"
+		    " flankcontact2 #13 flankcontact2state 0,0,0.1,-5,0.25,0.75"
+		    " flankcontact3 #14 flankcontact3state 0,0,0.1,inf,0.25 endvehicle")};
+		REQUIRE(read.find("vehicle", "EN57-1001") != nullptr);
+		CHECK(snapshot::read_flank_contacts(*read.find("vehicle", "EN57-1001")) == std::vector{into});
+		auto const refusals{snapshot::take_refusals()};
+		REQUIRE(refusals.size() == 3);
+		CHECK(refusals[0].find("flankcontact1state") != std::string::npos);
+		CHECK(refusals[1].find("flankcontact2state") != std::string::npos);
+		CHECK(refusals[2].find("flankcontact3state") != std::string::npos);
+	}
+	SUBCASE("a contact without the other vehicle, or a count which isn't one, is refused")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse(
+		    "snapshot 1 endsnapshot vehicle a flankcontacts 1 flankcontact0state 0,0,0.1,1,0.25,0.75 endvehicle"
+		    " vehicle b flankcontacts lots endvehicle vehicle c flankcontacts 1000 endvehicle")};
+		for (auto const *name : {"a", "b", "c"})
+		{
+			REQUIRE(read.find("vehicle", name) != nullptr);
+			CHECK(snapshot::read_flank_contacts(*read.find("vehicle", name)).empty());
+		}
+		auto const refusals{snapshot::take_refusals()};
+		REQUIRE(refusals.size() == 3);
+		CHECK(refusals[0].find("flankcontact0") != std::string::npos);
+		CHECK(refusals[1].find("flankcontacts") != std::string::npos);
+		CHECK(refusals[2].find("flankcontacts") != std::string::npos);
+	}
+}
+
 TEST_CASE("snapshot: a snapshot saved where one of the same name is takes a name of its own")
 {
 	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "snapshot_names"};
@@ -815,4 +1077,71 @@ TEST_CASE("snapshot: a snapshot saved where one of the same name is takes a name
 	std::ofstream{bare} << "snapshot 1 endsnapshot";
 	CHECK(snapshot::free_file(bare) == bare + "_2");
 	std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("snapshot: what a region let go of keeps reads back the same through the text of the file")
+{
+	namespace region_release = simulation::region_release;
+	region_release::region_state state;
+	state.tracks.push_back({1, 40.0, 0, true, false, true, true});
+	state.tracks.push_back({-1, 0.1, 2, false, false, false, false});
+	state.traction = {true, false, true};
+	state.cells.push_back({"SetVelocity 40", 40.0, -1.0, true, true});
+	state.cells.push_back({"", 1e-300, 0.1, false, false});
+	region_release::region_state::model model;
+	model.lights = {std::optional<float>{0.25f}, std::nullopt, std::optional<float>{1.0f}};
+	model.poses.push_back({"ramie gorne", 1, glm::vec3{0.0f, 45.5f, -0.1f}, glm::dvec3{0.0, 0.0, 0.0}});
+	model.poses.push_back({"szlaban", 3, glm::vec3{0.0f, 0.0f, 90.0f}, glm::dvec3{0.125, 1.0 / 3.0, -2.0}});
+	model.skins = {0, 7, 0, 9};
+	model.visible = false;
+	state.models.push_back(model);
+	state.models.emplace_back();
+	state.launchers = {0.0, 12.5};
+	auto const names = [](int const Handle) { return Handle == 0 ? std::string{} : std::format("skins/s{}", Handle); };
+	auto const handles = [](std::string const &Name) { return std::stoi(Name.substr(7)); };
+	snapshot::document document;
+	document.add("snapshot", "1").set("scenery", "country.scn");
+	snapshot::write_region_state(document.add("released", "1f4a"), state, names);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	auto const entries{read.of("released")};
+	REQUIRE(entries.size() == 1);
+	auto const back{snapshot::read_region_state(*entries.front(), handles)};
+	REQUIRE(back.has_value());
+	REQUIRE(back->tracks.size() == 2);
+	CHECK(back->tracks[0].switchstate == 1);
+	CHECK(back->tracks[0].runthrough);
+	CHECK(back->tracks[0].splittold);
+	CHECK(back->tracks[1].switchstate == -1);
+	CHECK(back->tracks[1].velocity == 0.1);
+	CHECK(back->tracks[1].damage == 2);
+	CHECK_FALSE(back->tracks[1].visible);
+	CHECK(back->traction == state.traction);
+	REQUIRE(back->cells.size() == 2);
+	CHECK(back->cells[0].text == "SetVelocity 40");
+	CHECK(back->cells[1].text.empty());
+	CHECK(back->cells[1].value1 == 1e-300);
+	CHECK(back->cells[0].sent);
+	CHECK_FALSE(back->cells[1].visible);
+	REQUIRE(back->models.size() == 2);
+	CHECK(back->models[0].lights == model.lights);
+	REQUIRE(back->models[0].poses.size() == 2);
+	CHECK(back->models[0].poses[0].part == "ramie gorne");
+	CHECK(back->models[0].poses[0].angles == model.poses[0].angles);
+	CHECK(back->models[0].poses[1].kinds == 3);
+	CHECK(back->models[0].poses[1].shift == model.poses[1].shift);
+	CHECK(back->models[0].skins == model.skins);
+	CHECK_FALSE(back->models[0].visible);
+	CHECK(back->models[1].poses.empty());
+	CHECK(back->models[1].visible);
+	CHECK(back->launchers == state.launchers);
+}
+
+TEST_CASE("snapshot: a region let go of whose entry lists less than it counts is refused")
+{
+	snapshot::document document;
+	document.add("released", "2").set("tracks", 1).set("cells", 0).set("models", 0).set("traction", "f").set("launchers", "");
+	(void)snapshot::take_refusals();
+	CHECK_FALSE(snapshot::read_region_state(*document.of("released").front(), [](std::string const &) { return 0; }).has_value());
+	CHECK_FALSE(snapshot::take_refusals().empty());
 }

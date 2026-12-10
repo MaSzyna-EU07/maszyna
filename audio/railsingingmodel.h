@@ -26,8 +26,8 @@ namespace audio::rail_singing {
 
 // the constants of the effect, gathered in one place
 struct tuning {
-    double speed_silent { 5.0 }; // km/h, below this the wheels give no sound to the rail
-    double speed_full { 15.0 }; // km/h, from here on the volume follows the speed alone
+    double speed_silent { 60.0 }; // km/h, below this the wheels give no sound to the rail
+    double speed_full { 120.0 }; // km/h, from here on the volume follows the speed alone
     double speed_reference { 100.0 }; // km/h, the speed the source is of volume 1 at
     double speed_exponent { 1.5 }; // the source grows with the speed to this power
     double source_cap { 1.5 }; // the most a source gives, however fast
@@ -122,5 +122,9 @@ heard combine( heard const &First, heard const &Second );
 using loops = std::array<std::vector<std::int16_t>, part_count>;
 std::size_t constexpr loop_length { std::size_t { 1 } << 18 };
 loops make_sound( unsigned Rate, std::uint32_t Seed );
+
+// the middles of the sixths of an octave the bands of the sound are balanced over: from 25 Hz up, below 20 kHz and below
+// half the given sample rate
+std::vector<double> BalanceCentres( double Rate );
 
 } // namespace audio::rail_singing

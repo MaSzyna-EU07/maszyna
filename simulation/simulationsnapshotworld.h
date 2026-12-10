@@ -17,6 +17,9 @@ http://mozilla.org/MPL/2.0/.
 class TDynamicObject;
 class TTrack;
 class basic_event;
+namespace bufferstop {
+struct installation;
+}
 
 // the simulation snapshot of the running game: taken from the scenery as it is, and put over a scenery just loaded.
 // the text of the file is in simulationsnapshot.h; the parts kept by a vehicle and by its driver are with those classes
@@ -56,6 +59,12 @@ void request(command_line const &Requests);
 std::optional<std::uint32_t> requested_seed();
 // the vehicle the player was in when the snapshot to be loaded was taken, if it tells
 std::string requested_player_vehicle();
+// whether the snapshot to be loaded was taken in a session which loaded the logic of the scenery whole, so this one has to as well
+// (world.regions): its header names no regions. false when there's no snapshot to load
+bool requested_whole_logic();
+// the groups of regions of the logic the session the snapshot to be loaded was taken in loaded after its start, in the order it
+// loaded them (world.regions, region_groups_text()); none when there's no snapshot to load or it was taken in a session loaded whole
+std::vector<std::vector<std::uint64_t>> requested_region_groups();
 // called when the simulation is about to start: loads the snapshot asked for
 void start();
 // called at the end of each frame of the simulation: writes the snapshots due
@@ -64,6 +73,8 @@ void update();
 // names of the things of the scenery, as the entries of a snapshot give them (reference())
 std::string track_reference(TTrack const *Track);
 TTrack *find_track(std::string const &Reference);
+// the track the buffer stop stands at the end of, nullptr if none has it (physics/bufferstop.h)
+TTrack const *buffer_stop_track(bufferstop::installation const *Stop);
 std::string vehicle_reference(TDynamicObject const *Vehicle);
 TDynamicObject *find_vehicle(std::string const &Reference);
 // an event is named by its name and, among the events sharing that name, its place

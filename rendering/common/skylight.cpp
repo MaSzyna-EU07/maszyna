@@ -12,6 +12,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "environment/skydome.h"
 #include "utilities/Globals.h"
+#include "simulation/simulationenvironment.h"
+
+#include <numbers>
 
 namespace
 {
@@ -22,7 +25,7 @@ float const SH_IRRADIANCE_BAND[3]{1.f, 2.f / 3.f, 0.25f};
 int const SH_BAND[gl::SKY_SH_COEFFICIENTS]{0, 1, 1, 1, 2, 2, 2, 2, 2};
 float const SH_Y00{0.282095f};
 float const SH_Y1{0.488603f};
-float const PI{3.14159265359f};
+float const PI{std::numbers::pi_v<float>};
 
 // real spherical harmonics of order 2 in a world space direction, in the order of light_common.glsl
 std::array<float, gl::SKY_SH_COEFFICIENTS> sh_basis(glm::vec3 const &n)
@@ -158,6 +161,10 @@ sky_light::sh_coefficients sky_light::dome_directional(CSkyDome const &Skydome, 
 void sky_light::begin_update()
 {
 	m_overcast = std::clamp(Global.Overcast, 0.f, 1.f);
+	auto const described{simulation::Environment.weather().described_look()};
+	m_greyness = (described ? 0.95f : 0.5f) * m_overcast;
+	m_falling_share = described ? 1.f - 0.4f * std::clamp(Global.Overcast - 1.f, 0.f, 1.f) : 1.f;
+	m_overcast_fog = described ? m_overcast : 0.f;
 	m_weight = 0.f;
 }
 
@@ -197,8 +204,7 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 	if (Global.gfx_ambient_sh)
 	{
 		// the dome changes with the sun, the weather and the light the simulation works out from them
-		std::array<glm::vec4, 3> const key{glm::vec4{Sundirection, Sunlight.direction.y}, glm::vec4{oldambient, m_overcast}, glm::vec4{olddiffuse, Global.gfx_ambient_groundalbedo}};
-		if (!m_dome_key || *m_dome_key != key)
+		if (std::array<glm::vec4, 3> const key{glm::vec4{Sundirection, Sunlight.direction.y}, glm::vec4{oldambient, m_overcast}, glm::vec4{olddiffuse, Global.gfx_ambient_groundalbedo}}; !m_dome_key || *m_dome_key != key)
 		{
 			m_dome_sh = dome_directional(Skydome, oldambient, olddiffuse, -Sunlight.direction.y);
 			m_dome_key = key;
@@ -219,12 +225,16 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 
 		// the atmosphere has no clouds: the overcast takes away the sunlight, greys the sky and evens out its light
 		// with the shadows of the clouds the sun is held back where they are, not everywhere
-		auto const overcastsun{m_cloud_shadows ? 1.f : (1.f - 0.65f * m_overcast)};
+		// a described weather: what its clouds let through on average goes everywhere, the fog of the view and the far scenery
+		// beyond the map of the shadows of the clouds too (a low sun under a sky covered over coloured them orange)
+		auto overcastsun{m_cloud_shadows ? 1.f : (1.f - 0.65f * m_overcast)};
+		if (m_overcast_fog > 0.f)
+			overcastsun = 1.f - 0.95f * m_overcast;
 		auto const sun{glm::vec3{result.sun_transmittance} * m_white_balance * (ATMOSPHERE_SUN_SCALE * Global.gfx_atmosphere_sun) * overcastsun};
-		auto const ambientscale{ATMOSPHERE_AMBIENT_SCALE * Global.gfx_atmosphere_ambient};
-		auto const ambient{desaturate(glm::vec3{result.radiance_sh[0]} * SH_Y00 * m_white_balance * ambientscale, 0.5f * m_overcast)};
-		m_sky_scale = ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky;
-		auto const fog{desaturate(glm::vec3{result.horizon} * m_white_balance * m_sky_scale, 0.5f * m_overcast)};
+		auto const ambientscale{ATMOSPHERE_AMBIENT_SCALE * Global.gfx_atmosphere_ambient * m_falling_share};
+		auto const ambient{desaturate(glm::vec3{result.radiance_sh[0]} * SH_Y00 * m_white_balance * ambientscale, m_greyness)};
+		m_sky_scale = ATMOSPHERE_SKY_SCALE * Global.gfx_atmosphere_sky * m_falling_share;
+		auto const fog{desaturate(glm::vec3{result.horizon} * m_white_balance * m_sky_scale, m_greyness)};
 		m_sky_flat_luminance = luminance(glm::vec3{result.average} * m_white_balance * m_sky_scale);
 
 		m_sunlight = glm::mix(olddiffuse, sun, m_weight);
@@ -238,7 +248,7 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 			auto const evenness{1.f - 0.75f * m_overcast};
 			for (std::size_t c = 1; c < directional.size(); ++c)
 			{
-				auto const atmosphere{desaturate(glm::vec3{result.radiance_sh[c]} * m_white_balance * (SH_IRRADIANCE_BAND[SH_BAND[c]] * ambientscale * evenness), 0.5f * m_overcast)};
+				auto const atmosphere{desaturate(glm::vec3{result.radiance_sh[c]} * m_white_balance * (SH_IRRADIANCE_BAND[SH_BAND[c]] * ambientscale * evenness), m_greyness)};
 				directional[c] = glm::mix(directional[c], atmosphere, m_weight);
 			}
 		}

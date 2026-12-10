@@ -65,10 +65,10 @@ class gpu_particles : public gfx::gpu_particles
 	void gpu_clear() override;
 
   private:
-	std::shared_ptr<buffer> make_buffer(VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name);
+	std::shared_ptr<buffer> make_buffer(VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) const;
 	void let_go(std::shared_ptr<buffer> &Buffer);
 	// the command of a draw reset before the compute pass counts its instances
-	void reset_command(command_stream *Commands, buffer const &Command);
+	void reset_command(command_stream *Commands, buffer const &Command) const;
 	static void collect(readback_ring &Readback, std::uint64_t Completed, std::size_t &Drawn);
 
 	VkDevice m_device{VK_NULL_HANDLE};

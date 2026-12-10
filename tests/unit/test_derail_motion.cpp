@@ -722,6 +722,45 @@ TEST_CASE("derail motion: ends side by side, the buffers almost touching, are dr
 	CHECK(straight.pull.z == doctest::Approx(1.0));
 }
 
+namespace {
+
+// a body of the shape set turning at 0.5 rad/s as it leaves the rails at the speed [m/s]: the friction under it stops the turning
+void checkFrictionStopsTurning(dm::vehicle_shape const &shape, double const speed) {
+	dm::scatter spin;
+	spin.yaw_rate = 0.5;
+	dm::body body;
+	body.begin(leaving(speed, dm::cause::off_rails), shape, ballast, spin);
+	auto current{speed};
+	auto most{0.0};
+	auto halfway{0.0};
+	for (int step = 0; step < 3000 && false == body.at_rest(); ++step) {
+		auto const next{std::max(0.0, current - dm::gravity * body.friction() * 0.01)};
+		body.step(0.01, 0.5 * (current + next) * 0.01, next, ballast);
+		if (current > 0.5 * speed && next <= 0.5 * speed) {
+			halfway = body.yaw_rate();
+		}
+		current = next;
+		most = std::max(most, std::abs(body.yaw_rate()));
+	}
+	MESSAGE(std::format("set turning at 0.5 rad/s at {:.0f} m/s: turned {:.1f} deg", speed, body.yaw() / degree));
+	CHECK(body.at_rest());
+	CHECK(body.yaw_rate() == 0.0);
+	// it never turns faster than it was set to
+	CHECK(most <= 0.5 + 1e-9);
+	CHECK(body.yaw() > 0.0);
+	// standing it stops within a turn of a few degrees; sliding fast, little holds it (the friction under it goes
+	// almost all against the way it slides), it slows the turning as it slows down
+	if (speed > 0.0) {
+		CHECK(halfway < 0.4);
+		CHECK(body.yaw() < 180.0 * degree);
+	}
+	else {
+		CHECK(body.yaw() < 15.0 * degree);
+	}
+}
+
+} // namespace
+
 TEST_CASE("derail motion: the yaw of the body") {
 	auto shape{eu07()};
 	shape.mass = 80e3;
@@ -757,37 +796,7 @@ TEST_CASE("derail motion: the yaw of the body") {
 	SUBCASE("the friction under it stops the turning, sliding or standing") {
 		for (auto const speed : {0.0, 30.0}) {
 			CAPTURE(speed);
-			dm::scatter spin;
-			spin.yaw_rate = 0.5;
-			dm::body body;
-			body.begin(leaving(speed, dm::cause::off_rails), shape, ballast, spin);
-			auto current{speed};
-			auto most{0.0};
-			auto halfway{0.0};
-			for (int step = 0; step < 3000 && false == body.at_rest(); ++step) {
-				auto const next{std::max(0.0, current - dm::gravity * body.friction() * 0.01)};
-				body.step(0.01, 0.5 * (current + next) * 0.01, next, ballast);
-				if (current > 0.5 * speed && next <= 0.5 * speed) {
-					halfway = body.yaw_rate();
-				}
-				current = next;
-				most = std::max(most, std::abs(body.yaw_rate()));
-			}
-			MESSAGE(std::format("set turning at 0.5 rad/s at {:.0f} m/s: turned {:.1f} deg", speed, body.yaw() / degree));
-			CHECK(body.at_rest());
-			CHECK(body.yaw_rate() == 0.0);
-			// it never turns faster than it was set to
-			CHECK(most <= 0.5 + 1e-9);
-			CHECK(body.yaw() > 0.0);
-			// standing it stops within a turn of a few degrees; sliding fast, little holds it (the friction under it goes
-			// almost all against the way it slides), it slows the turning as it slows down
-			if (speed > 0.0) {
-				CHECK(halfway < 0.4);
-				CHECK(body.yaw() < 180.0 * degree);
-			}
-			else {
-				CHECK(body.yaw() < 15.0 * degree);
-			}
+			checkFrictionStopsTurning(shape, speed);
 		}
 	}
 	SUBCASE("a body going askew slides harder, and the way it goes turns to the body") {
@@ -827,12 +836,13 @@ TEST_CASE("derail motion: a train off the track pushed from behind folds into a 
 		}
 		auto folds{0};
 		for (std::size_t index = 0; index < bent.size(); ++index) {
-			if (std::abs(bent[index]) > 10.0 * degree) {
-				++folds;
-				if (index + 1 < bent.size() && std::abs(bent[index + 1]) > 10.0 * degree) {
-					++pairs;
-					zigzags += (bent[index] * bent[index + 1] < 0.0 ? 1 : 0);
-				}
+			if (false == (std::abs(bent[index]) > 10.0 * degree)) {
+				continue;
+			}
+			++folds;
+			if (index + 1 < bent.size() && std::abs(bent[index + 1]) > 10.0 * degree) {
+				++pairs;
+				zigzags += (bent[index] * bent[index + 1] < 0.0 ? 1 : 0);
 			}
 		}
 		foldedtrains += (folds > 0 ? 1 : 0);
@@ -1018,6 +1028,13 @@ TEST_CASE("derail motion: the footprint of a body and two bodies in each other")
 	CHECK(print.half_width == doctest::Approx(1.4));
 	CHECK(print.low == doctest::Approx(0.0));
 	CHECK(print.high == doctest::Approx(4.0));
+	// its front crushed by 2 m: shorter by that, its middle 1 m back from the crushed end, the rear where it was
+	auto crushed{upright};
+	crushed.crushed_front = 2.0;
+	auto const short_print{dm::footprint_of(crushed, 24.5, 2.8, 4.0)};
+	CHECK(short_print.half_length == doctest::Approx(12.25 - 1.0 - dm::buffer_length));
+	CHECK(short_print.centre.z == doctest::Approx(-1.0));
+	CHECK(short_print.centre.z - short_print.half_length == doctest::Approx(print.centre.z - print.half_length));
 	// on its side to the left: as wide on the ground as it is high, all of it to the left, as low as it is wide
 	dm::pose lying;
 	lying.left = glm::dvec3{0.0, -1.0, 0.0};

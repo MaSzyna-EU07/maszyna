@@ -9,6 +9,7 @@ consist::consist() = default;
 consist::~consist() = default;
 
 vehicle &consist::add(definition const &Definition, int Cab, CouplingSet const couplings, double Velocity, double Gap) {
+	using enum VehicleEnd;
 	auto added{std::make_unique<vehicle>(Definition, Velocity, std::format("test{}", m_vehicles.size()), Cab)};
 	auto &physics{added->physics()};
 
@@ -21,8 +22,8 @@ vehicle &consist::add(definition const &Definition, int Cab, CouplingSet const c
 		position = m_positions.back() - 0.5 * (last.Dim.L + physics.Dim.L) - Gap;
 		physics.SetLoc(TLocation{position, 0.0, 0.0});
 		if (false == couplings.Empty()) {
-			last.Attach(VehicleEnd::rear, VehicleEnd::front, &physics, couplings, true, false);
-			physics.Attach(VehicleEnd::front, VehicleEnd::rear, &last, couplings, true, false);
+			last.Attach(rear, front, &physics, couplings, true, false);
+			physics.Attach(front, rear, &last, couplings, true, false);
 		}
 	}
 	else {
@@ -58,6 +59,7 @@ void consist::update_neighbours() {
 			neighbour.vehicle = reinterpret_cast<TDynamicObject *>(m_objects[other].data()); // NOSONAR see m_objects
 			neighbour.vehicle_end = NumberOf(otherend);
 			neighbour.distance = static_cast<float>(distance);
+			neighbour.other_length = otherPhysics.Dim.L;
 		}
 	}
 }
@@ -94,7 +96,7 @@ void consist::step(track const &Track, double Dt) {
 	update_brake_pipes(Dt);
 }
 
-void consist::update_brake_pipes(double Dt) const {
+void consist::update_brake_pipes(double Dt) {
 	// vehicle_table::update_brake_pipes()
 	std::vector<physics::Vehicle *> vehicles;
 	for (auto const &vehicle : m_vehicles) {

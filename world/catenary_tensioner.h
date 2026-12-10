@@ -37,9 +37,11 @@ http://mozilla.org/MPL/2.0/.
 //   pierścień 5080      zero w osi stosu, poziomo, punkt przesuwu po prowadnicy w -X (w stronę konstrukcji); ring_at nad spodem stosu
 //   lina                linka rozciągana (część typu cord, zero w zaczepie, w +Z, skalowana wzdłuż Z)
 #pragma once
+#include <array>
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace catenary {
@@ -52,11 +54,16 @@ struct tensioner_table {
     double rod { 2.00 };                    // długość pręta ciężarów, dla której liczono tablicę
     std::vector<double> temperatures;       // °C, rosnąco
     std::vector<double> distances;          // m, rosnąco
-    std::vector<std::vector<double>> b, s;  // [odległość][temperatura]
+    // [odległość][temperatura]
+    std::vector<std::vector<double>> b;
+    std::vector<std::vector<double>> s;
     // wzór z karty 13-0011 (stary katalog): b = bn - as·α·(t - tn), s = sn - 4·as·α·(t - tn); gdy podany, liczy się z niego
     // (wiersze tablicy zostają do porównania), bez przycinania do zakresu
     bool formula { false };
-    double bn { 1.75 }, sn { 2.25 }, tn { 10.0 }, alpha { 17e-6 };
+    double bn { 1.75 };
+    double sn { 2.25 };
+    double tn { 10.0 };
+    double alpha { 17e-6 };
     // ze wzoru, niezależnie od tego, czy tablica go używa
     void formula_values( double Temperature, double Distance, double &B, double &S ) const;
     // wartości dla temperatury i odległości (interpolacja dwuliniowa, poza zakresem przycięte do brzegu);
@@ -75,7 +82,7 @@ struct tensioner_weight {
 
 // numer koloru ciężaru w modelach (wykonania 1-4, Jan 2026-10-23): 1 żółty, 2 szary ładny, 3 żółty pędzlowany, 4 szary brzydki;
 // przyjmuje nazwę (zolty, szary, zolty_pedzel, szary_brzydki) albo cyfrę; 0 gdy nieznany
-int tensioner_color( std::string const &Name );
+int tensioner_color( std::string_view Name );
 
 struct tensioner_pulley {
     std::string name;
@@ -89,7 +96,7 @@ struct tensioner_pulley {
 
 struct tensioner_lever {
     std::string name;
-    std::map<std::string, std::pair<double, double>> holes; // nazwa otworu -> (wzdłuż osi od otworu I, odsunięcie w bok)
+    std::map<std::string, std::pair<double, double>, std::less<>> holes; // nazwa otworu -> (wzdłuż osi od otworu I, odsunięcie w bok)
 };
 
 // część liniowa w łańcuchu
@@ -103,17 +110,25 @@ struct tensioner_link {
 struct tensioner_type {
     int code { -1 };
     std::vector<std::pair<std::string, int>> stack;   // od dołu: ciężar, liczba
-    std::string messenger_hole, contact_hole, axis_hole;
+    std::string messenger_hole;
+    std::string contact_hole;
+    std::string axis_hole;
     // dźwignie szeregowo (2 liny + 2 przewody na jednym stosie): otwór przewodów pierwszej dźwigni ciągnie łańcuchem "cascade"
     // drugą dźwignię za jej otwór osi; druga dzieli dalej na drugą linę nośną i przewody. Puste = jedna dźwignia
-    std::string second_messenger_hole, second_contact_hole, second_axis_hole;
+    std::string second_messenger_hole;
+    std::string second_contact_hole;
+    std::string second_axis_hole;
     std::string rod;                    // pręt, gdy inny niż urządzenia
     std::string messenger_clamp;        // uchwyt krańcowy liny nośnej, gdy inny niż urządzenia
 };
 
 struct tensioner_device {
     std::string name;                   // karta, np. 0461
-    std::string table, pulley, lever, rod, rope;
+    std::string table;
+    std::string pulley;
+    std::string lever;
+    std::string rod;
+    std::string rope;
     std::string lever2;                 // druga dźwignia (szeregowo), gdy inna niż pierwsza
     double rope_diameter { 0.010 };
     std::string rope_eye;               // ucho (kausza) na obu końcach liny, nieskalowane; pusty = lina bez uch
@@ -127,7 +142,8 @@ struct tensioner_device {
     std::vector<tensioner_link> contact;   // od otworu dźwigni do wyrównywacza albo uchwytu krańcowego przewodu
     // dźwignie szeregowo: od otworu przewodów pierwszej do osi drugiej (z izolatorem) i od otworu liny drugiej do uchwytu drugiej
     // liny nośnej; przewody ("contact") wtedy z drugiej dźwigni
-    std::vector<tensioner_link> cascade, messenger2;
+    std::vector<tensioner_link> cascade;
+    std::vector<tensioner_link> messenger2;
     // kotwienie stałe (kind fixed): bez rolek i ciężarów; na konstrukcji dwa przegubowe uchwyty kotwienia (pierwsza część "mount",
     // 4430) - liny na wysokości liny nośnej, przewodów na wysokości przewodów, każdy w parze uchwytów poz. 1 (karta 43-0453).
     // Za wyrównywaczem łańcuch każdego drutu osobno (…_each), dwie liny nośne przez messenger_equalizer (sieć 32, 35)
@@ -136,44 +152,56 @@ struct tensioner_device {
     // dalej na uchwycie fixed_holder (4440-6), na wózku mała i duża (uchwyt 4440-5 = holder); lina od zaczepu na uchwycie stałym
     // (dead_end od osi dużej) przez małą ruchomą, małą stałą, dużą ruchomą i dużą stałą w dół. b z tablicy = oś dużej ruchomej.
     // Puste small_pulley = rolki równoległe (podwójne)
-    std::string small_pulley, fixed_holder;
+    std::string small_pulley;
+    std::string fixed_holder;
     // kotwienie rozdzielone: urządzenie tylko liny albo tylko przewodów (only), bez dźwigni - łańcuch wprost z uchwytu rolki
     // ruchomej; dwa takie składa urządzenie "kind split" (split <liny> <przewodów>). Prowadnica na ramach 5090 (frame <rama>
     // <od czoła do osi prowadnic> <prowadnica w Y> <strona stosu: -1 przy konstrukcji, +1 dalej> [owner]): stos pod liną (Y 0),
     // pierścień obrócony tak, żeby szekla trafiała w prowadnicę; owner stawia ramy i ich uchwyty
     std::string only;
     bool split { false };
-    std::string split_messenger, split_contact;
+    std::string split_messenger;
+    std::string split_contact;
     std::string frame;
-    double frame_length { 0.0 }, frame_y { 0.0 };
+    double frame_length { 0.0 };
+    double frame_y { 0.0 };
     int frame_side { -1 };
     bool frame_owner { false };
     double messenger_spread { 0.08 };   // rozstaw dwóch lin za messenger_equalizer
     bool messenger_equalizer_z { false }; // otwory messenger_equalizer w Z modelu (dźwignia 6403), a nie w Y (wyrównywacz 4410)
-    double small_spacing { 0.336 }, dead_end { 0.703 };
-    std::vector<tensioner_link> messenger_each, contact_each;
+    double small_spacing { 0.336 };
+    double dead_end { 0.703 };
+    std::vector<tensioner_link> messenger_each;
+    std::vector<tensioner_link> contact_each;
     tensioner_link messenger_equalizer;
     // stare złożenia: izolator rolkowy ESN-2025 zamiast 7150 (Jan 2026-10-24: ESN-2025 - 4420 - [wyrównywacz] - uchwyt);
     // puste = jak nowe
-    std::vector<tensioner_link> messenger_old, contact_old;
-    tensioner_link messenger_clamp, contact_clamp;
+    std::vector<tensioner_link> messenger_old;
+    std::vector<tensioner_link> contact_old;
+    tensioner_link messenger_clamp;
+    tensioner_link contact_clamp;
     tensioner_link contact_clamp_old;   // uchwyt krańcowy przewodów w starych złożeniach (5110, stara karta 33-0401); pusty = jak nowe
     tensioner_link equalizer;           // wyrównywacz przewodów jezdnych (tylko przy dwóch przewodach)
     double equalizer_spread { 0.08 };   // rozstaw przewodów za wyrównywaczem
     // zabezpieczenie 4600 wyk. 1: dwa ramiona z osi rolek (stałej i ruchomej) zbiegające się na dolnej śrubie, para po obu stronach rolek
-    std::string safety_fixed, safety_moving;
+    std::string safety_fixed;
+    std::string safety_moving;
     double safety_arm { 1.0 };          // rozstaw otworów ramienia
     double safety_offset { 0.06 };      // odsunięcie każdej pary od środka rolki w bok
     // zabezpieczenie 4600 wyk. 2 (rolki szeregowe, karta 13-0421 poz. 10): ramiona z osi małych rolek (stałej i ruchomej) w dół,
     // na końcach drążek; puste = bez niego. safety_series <ramię przy stałej> <ramię przy ruchomej> <drążek> <ramię> <drążek> <w bok>
-    std::string series_arm_fixed, series_arm_moving, series_bar;
-    double series_arm { 0.46268 }, series_bar_length { 1.30 };
+    std::string series_arm_fixed;
+    std::string series_arm_moving;
+    std::string series_bar;
+    double series_arm { 0.46268 };
+    double series_bar_length { 1.30 };
     // tytuł do wyboru w edytorze (karta z odmianą widoczna na liście mimo "-" w nazwie); puste = bez
     std::string title;
     // prowadnica ciężarów (5070, karta 33-0455) i pierścień prowadzący na wierzchu stosu (5080). Model prowadnicy: zero w osi
     // przesuwu pierścienia na dole, w +Z (długość), punkty "mount"/"end" mocowań do wsporników o guide_mount w -X (w stronę
     // konstrukcji). Pierścień: zero w osi stosu, poziomo, "mount" o ring_arm w -X (w osi przesuwu po prowadnicy); pusty = bez nich
-    std::string guide, ring;
+    std::string guide;
+    std::string ring;
     double guide_length { 4.50 };
     double guide_mount { 0.07 };
     double guide_bottom { 0.80 };       // spód prowadnicy nad główką szyny (karta 23-0018-2: 0,80, prowadnica 4,50 do 5,30)
@@ -187,11 +215,17 @@ struct tensioner_device {
     // mount_bottom (pivot_top / pivot_bottom nad / pod zerem 4450)
     struct bracket_set {
         std::vector<std::string> poles; // przedrostki nazw słupów, np. 1611-11 (najdłuższy pasujący wygrywa)
-        double hole_out { 0.04 }, hole_drop { 0.04 }, bolt { 0.217 };
-        std::string top_front, top_back, bottom_front, bottom_back;
+        double hole_out { 0.04 };
+        double hole_drop { 0.04 };
+        double bolt { 0.217 };
+        std::string top_front;
+        std::string top_back;
+        std::string bottom_front;
+        std::string bottom_back;
     };
     std::vector<bracket_set> brackets;
-    double pivot_top { 0.0 }, pivot_bottom { 0.0 };
+    double pivot_top { 0.0 };
+    double pivot_bottom { 0.0 };
     // otwór na końcu uchwytu (oś stałej rolki) nad jego zerem: uchwyt schodzi o tyle, żeby rolka została na swojej wysokości
     // (5040: hole_1 0,03 nad mount_bottom; wpis "pivot <góra> <dół> [rise <m>]")
     double mount_rise { 0.0 };
@@ -204,13 +238,13 @@ class tensioner_catalog {
 public:
     bool load( std::string const &Filename, std::vector<std::string> &Errors );
     void parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors );
-    tensioner_table const *table( std::string const &Name ) const;
-    tensioner_weight const *weight( std::string const &Name ) const;
-    tensioner_pulley const *pulley( std::string const &Name ) const;
-    tensioner_lever const *lever( std::string const &Name ) const;
-    tensioner_device const *device( std::string const &Name ) const;
+    tensioner_table const *table( std::string_view Name ) const;
+    tensioner_weight const *weight( std::string_view Name ) const;
+    tensioner_pulley const *pulley( std::string_view Name ) const;
+    tensioner_lever const *lever( std::string_view Name ) const;
+    tensioner_device const *device( std::string_view Name ) const;
     std::vector<tensioner_device> const &devices() const { return m_devices; }
-    std::map<std::string, double> const &part_lengths() const { return m_lengths; } // długości części liniowych (pręt)
+    std::map<std::string, double, std::less<>> const &part_lengths() const { return m_lengths; } // długości części liniowych (pręt)
     // numer typu sieci dla urządzeń: sieć bez własnych danych bierze dane innej (wpis "network <symbol> as <kod>"), inaczej jej kod
     int code_for( std::string const &Symbol, int Code ) const;
 
@@ -220,8 +254,8 @@ private:
     std::vector<tensioner_pulley> m_pulleys;
     std::vector<tensioner_lever> m_levers;
     std::vector<tensioner_device> m_devices;
-    std::map<std::string, double> m_lengths;
-    std::map<std::string, int> m_networks;
+    std::map<std::string, double, std::less<>> m_lengths;
+    std::map<std::string, int, std::less<>> m_networks;
 };
 
 struct tensioner_input {
@@ -237,18 +271,21 @@ struct tensioner_input {
     // nośnych i wszystkich przewodów jezdnych (daN), ciężar sieci na metr wiszący na linie (daN/m) i średnia rozpiętość
     // przęseł (m). Lina i przewody skracają się sprężyście, a lina dodatkowo zwisa bardziej, więc urządzenie ściąga je ku
     // przęsłom: rolka dalej od konstrukcji, ciężary wyżej. Sztywność 0 = bez tego (tablica jak przy pełnym stosie)
-    double messenger_stiffness { 0.0 }, contact_stiffness { 0.0 };
+    double messenger_stiffness { 0.0 };
+    double contact_stiffness { 0.0 };
     double load { 0.0 };
     double span { 0.0 };
     std::string color;                  // kolor ciężarów (tensioner_color); pusty = szary
     std::string top_color;              // kolor najwyższego ciężaru; pusty = jak reszta
     bool old_fittings { false };            // uchwyty krańcowe przewodów 5110 (druty zaśniedziałe)
-    bool old_messenger { false }, old_contact { false }; // izolatory rolkowe (łańcuchy messenger_old / contact_old) na linie / przewodach
+    // izolatory rolkowe (łańcuchy messenger_old / contact_old) na linie / przewodach
+    bool old_messenger { false };
+    bool old_contact { false };
     // punkty, w które celują łańcuchy do liny nośnej i do przewodów jezdnych (ostatnie podwieszenie, układ urządzenia);
     // bez nich łańcuchy poziomo wzdłuż +X
     bool aimed { false };
-    double messenger_target[ 3 ] { 0.0, 0.0, 0.0 };
-    double contact_target[ 3 ] { 0.0, 0.0, 0.0 };        // stare złożenie (druty zaśniedziałe): uchwyty krańcowe przewodów 5110 zamiast 5120
+    std::array<double, 3> messenger_target { 0.0, 0.0, 0.0 };
+    std::array<double, 3> contact_target { 0.0, 0.0, 0.0 };        // stare złożenie (druty zaśniedziałe): uchwyty krańcowe przewodów 5110 zamiast 5120
     double height { 0.0 };              // oś rolek nad główką szyny; 0 = z tablicy. Wyżej/niżej: ciężary o tyle samo (lina ta sama)
     double rope_height { 0.0 };         // kotwienie stałe: uchwyt liny nośnej nad główką; 0 = jak drut przy ostatnim podwieszeniu
     double ground { -0.50 };            // najniższe położenie spodu ciężarów względem główki szyny (grunt, fundament); ZAŁOŻENIE
@@ -265,38 +302,45 @@ struct tensioner_input {
 struct tensioner_placement {
     std::string role;
     std::string part;
-    double position[ 3 ] { 0.0, 0.0, 0.0 };
-    double rotation[ 9 ] { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
-    double scale[ 3 ] { 1.0, 1.0, 1.0 };
+    std::array<double, 3> position { 0.0, 0.0, 0.0 };
+    std::array<double, 9> rotation { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 };  // wierszami, kolumny to osie części
+    std::array<double, 3> scale { 1.0, 1.0, 1.0 };
 };
 
 struct tensioner_result {
     std::vector<tensioner_placement> parts;
     std::vector<std::vector<double>> rope;  // punkty liny (x, y, z) po kolei, od zaczepu przy rolce stałej do pręta
-    double b { 0.0 }, s { 0.0 };            // położenie rolki ruchomej i spodu ciężarów
+    // położenie rolki ruchomej i spodu ciężarów
+    double b { 0.0 };
+    double s { 0.0 };
     double stack_height { 0.0 };
     double height { 0.0 };                  // oś rolek nad główką szyny
     double lever_tilt { 0.0 };              // radiany: odchylenie uchwytu dźwigni od poziomu w dół (dźwignia od pionu w stronę konstrukcji u góry)
     // obrót krążków (radiany wokół +Y urządzenia) od położenia przy +10 °C: lina przewinięta przez rowek / promień
-    double turn_fixed_a { 0.0 }, turn_fixed_b { 0.0 }, turn_moving_a { 0.0 }, turn_moving_b { 0.0 };
+    double turn_fixed_a { 0.0 };
+    double turn_fixed_b { 0.0 };
+    double turn_moving_a { 0.0 };
+    double turn_moving_b { 0.0 };
     int weights { 0 };                      // zawieszone ciężary
     double tension { 0.0 };                 // daN, całkowity naciąg sieci od ciężarów (zero, gdy ciężary stoją na gruncie)
     double nominal_tension { 0.0 };         // daN, naciąg od pełnego stosu (jak w tablicy)
     double shortening { 0.0 };              // m, o ile rolka odjechała od tablicy przez mniejszy naciąg (sprężystość i zwis)
-    double messenger_tension { 0.0 }, contact_tension { 0.0 };
-    double messenger_end[ 3 ] { 0.0, 0.0, 0.0 };         // gdzie kończy się lina nośna (uchwyt krańcowy)
+    double messenger_tension { 0.0 };
+    double contact_tension { 0.0 };
+    std::array<double, 3> messenger_end { 0.0, 0.0, 0.0 };         // gdzie kończy się lina nośna (uchwyt krańcowy)
     std::vector<std::vector<double>> rope2;  // kotwienie rozdzielone: lina urządzenia przewodów (rope - urządzenia liny)
     // dźwignie szeregowo: druga lina nośna (z drugiej dźwigni) i naciągi obu lin osobno (messenger_tension to ich suma)
     bool cascade { false };
     bool fixed { false };                   // kotwienie stałe (bez ciężarów; b, s, naciąg zero)
     double rope_height { 0.0 };             // kotwienie stałe: wysokość uchwytu liny nośnej (height - przewodów)
-    double messenger2_end[ 3 ] { 0.0, 0.0, 0.0 };        // druga lina nośna: z drugiej dźwigni albo za wyrównywaczem kotwienia stałego
-    double messenger_tensions[ 2 ] { 0.0, 0.0 };
+    std::array<double, 3> messenger2_end { 0.0, 0.0, 0.0 };        // druga lina nośna: z drugiej dźwigni albo za wyrównywaczem kotwienia stałego
+    std::array<double, 2> messenger_tensions { 0.0, 0.0 };
     std::vector<std::vector<double>> contact_ends;       // gdzie kończą się przewody jezdne
     bool grounded { false };                // ciężary oparte o grunt: sieć bez naciągu od urządzenia
     // mocowania prowadnicy do wsporników na konstrukcji (dolne i górne, układ urządzenia); has_guide = false bez prowadnicy
     bool has_guide { false };
-    double guide_mount[ 3 ] { 0.0, 0.0, 0.0 }, guide_end[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> guide_mount { 0.0, 0.0, 0.0 };
+    std::array<double, 3> guide_end { 0.0, 0.0, 0.0 };
     std::vector<std::string> warnings;
 };
 
@@ -306,8 +350,8 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
 // wierzchołek bryły proceduralnej w układzie urządzenia; kolejne trójki to trójkąty, obchodzone przeciwnie do ruchu
 // wskazówek zegara patrząc z zewnątrz (w prawoskrętnym układzie urządzenia)
 struct tensioner_vertex {
-    double position[ 3 ];
-    double normal[ 3 ];
+    std::array<double, 3> position;
+    std::array<double, 3> normal;
 };
 
 // lina jako jedna bryła proceduralna: rura o promieniu Radius i Sides ścianach po całej ścieżce Result.rope (łuki na

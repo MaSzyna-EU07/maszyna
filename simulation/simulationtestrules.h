@@ -30,6 +30,7 @@ enum class test_result : int {
 	standstill = 13, // the tested trains stood still for test.standstill seconds without a result
 	error = 14, // the run could not start (a bad command line, the scenery failed to load) or the simulator threw
 	derailment = 15, // a vehicle of the tested trains derailed, with test.fail_on_derailment
+	run_again = 16, // --build-caches wrote the binary terrain file (.sbt) of the scenario, the caches are built by another run with it
 };
 
 std::string_view to_string(test_result Result);
@@ -45,6 +46,10 @@ struct test_command_line {
 	bool enabled{false}; // --test
 	std::optional<double> timeout; // --test-timeout <seconds of simulation time>
 	std::optional<double> wall_timeout; // --test-wall-timeout <seconds of real time>
+	bool no_assets{false}; // --test-no-assets: no models, textures nor sounds (eu07/maszyna#507); with --test only
+	// --build-caches <scenario>: a run of the test mode which loads the scenario only to write the caches of the world format
+	// (docs/world-format-eu07.md, section 10), for the release packages, and ends with what became of them
+	std::string build_caches;
 	std::string error; // what's wrong with them; empty if nothing
 };
 
@@ -66,6 +71,15 @@ inline constexpr double wall_timeout_loading_allowance{600.0};
 // loading, so a simulation that runs at least as fast as real time is never cut short. no simulation time limit
 // (test.timeout 0) means none in real time either, unless given
 double wall_clock_limit(std::optional<double> Given, double Simulationtimeout);
+
+// the simulation time of a frame of a test run [s]: 3 physics steps of 10 ms
+inline constexpr double default_test_frame_step{0.03};
+// the longest frame a test run may have [s]: the simulation makes up to 20 physics steps of 10 ms in a frame
+inline constexpr double longest_test_frame_step{0.2};
+
+// the simulation time of a frame of a test run [s] for test.step Configured: the default for 0 (or less), else Configured
+// kept between one physics step (10 ms) and longest_test_frame_step
+double test_frame_step(double Configured);
 
 // the limits and switches the end conditions go by
 struct test_limits {
@@ -107,5 +121,11 @@ std::optional<test_verdict> evaluate_derailment(test_progress &Progress, bool Te
 // the reason the verdict line gives: that of the verdict, and when the test went on after a tested train derailed
 // " [derailed: <the first>]" (", and N more" inside the brackets for more of them) at its end
 std::string verdict_reason(test_verdict const &Verdict, test_progress const &Progress);
+
+// how a run of --build-caches ended: a pass with the files and folders it wrote, and the binary terrain file of the scenery they stand
+// for (Binaryterrain, empty if none), which the package carries with them; an error with what failed, or with nothing written; run
+// again when the run wrote the binary terrain file (Terrainwritten), which leaves the caches to another run, as those recorded
+// without it would be out of date with it there
+test_verdict cache_build_verdict(std::span<std::string const> Written, std::span<std::string const> Failures, std::string_view Binaryterrain = {}, bool Terrainwritten = false);
 
 } // namespace simulation

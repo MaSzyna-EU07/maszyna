@@ -14,10 +14,19 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "world/switchfork.h"
 
+#include <vector>
+
 // oś poruszająca się po torze
 class TTrackFollower {
 
 public:
+// types
+    // a stretch of a track a probe ran along with a move: from and to are distances from the start of the path of the track
+    struct Passage {
+        TTrack *track { nullptr };
+        double from { 0.0 };
+        double to { 0.0 };
+    };
 // constructors
     TTrackFollower() = default;
 // destructor
@@ -59,6 +68,14 @@ public:
     // ahead of it, the way the axle goes forwards; none without a path
     glm::dvec3 PathDirection( double const Reach = 1.0 ) const;
     bool Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir);
+    // makes the follower a probe of the vehicle, which only goes along the tracks: it sets off no events, counts on no track,
+    // throws no switch it trails and makes no track to derail on, where its tracks end it stops. with each move Passages, if
+    // given, gets the stretches of the tracks it ran along (the antennas of the train protection, TDynamicObject). it's put on
+    // the track by Place()
+    void MakeProbe( TDynamicObject *Vehicle, std::vector<Passage> *Passages ) {
+        Owner = Vehicle;
+        probe = true;
+        passages = Passages; }
     // for a simulation snapshot: which path of a switch (0, 1) or a crossing (its segment number) the axle runs on, 0 on other tracks,
     // and which of the events of its track it has yet to set off
     int Path() const;
@@ -102,6 +119,8 @@ public:
     int iPath = -1; // the way of the switch the axle ran onto, -1 off a switch
     switch_fork::path_memory m_paths; // the ways of the switches it ran over last
     TTrack *m_facingentry = nullptr; // the switch it ran onto from the points, until the vehicle takes it
+    bool probe = false; // see MakeProbe()
+    std::vector<Passage> *passages = nullptr;
 };
 //---------------------------------------------------------------------------
 #endif

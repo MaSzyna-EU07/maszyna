@@ -55,6 +55,27 @@ layout(std140, set = PASS_SET, binding = WEATHER_UBO) uniform weather_ubo
 	// xy: world x and z of the direction the wind at the clouds blows to (unit), z: its speed, m/s, w: scale of the erosion of the
 	// edges of the clouds by the detail noise
 	vec4 cloud_wind;
+	// the snow lying on the ground (gl::weather_ubs::snow_cover, snow.glsl): x the depth over open flat ground, m, y the share of it
+	// the wind can carry, z how wet it is, w how heavily the snow falls now. not named snow_cover here: snow_sprites.glsl of the
+	// snow on the glasses has a constant of that name, and mat_snow_windscreen.frag takes both
+	vec4 snow_ground;
+	// xy: world x and z of where the wind which made the drifts blew to (unit), z: how far the drifts are made, w: its speed, m/s
+	vec4 snow_drift;
+	// xy: world x and z of the wind at the ground now, m/s, z: the snow it carries along the ground, w: the snow stuck to the faces
+	// turned to the wind
+	vec4 snow_wind;
+	// what lies on the heads of the rails and the surfaces in the open (environment/railsurface.h, the state the adhesion of the
+	// rails comes from): x the water, y the ice, z the leaves, 0..1, w the ice on the wires of the catenary, mm
+	vec4 surface_state;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake, gl::weather_ubs::snow_wake_*, snow_wake_map): xy world x and z of
+	// the middle of its map from the camera, z the height the bases of its texels are from, from the camera, w 1 when it holds any
+	vec4 snow_wake_origin;
+	// x: 1 / the side of the map, m, y: texels across it, z: the share of the side the haze fades out over at its edge, w: how much
+	// the haze billows, 0..1
+	vec4 snow_wake_params;
+	// the vehicle the camera is in, whose air is clear of that haze: the world around the camera of the fog volume
+	// to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
+	mat4 snow_wake_clear;
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];
 };
 
@@ -150,7 +171,8 @@ vec4 fog_analytic(vec3 direction, float near, float far, bool sky)
 	return fog_analytic_with(direction, near, far, sky ? max(fog_haze.x - fog_haze.z, 0.0) : fog_haze.x, fog_ground.x);
 }
 
-// share of the key light the clouds let through to a point, World its offset from the camera
+// share of the key light the clouds let through to a point, World its offset from the camera in the local axes of the body at the
+// camera (gl::scene_ubs::world_frame), which the weather is worked out in
 float cloud_shadow(vec3 world)
 {
 	if (cloud_shadow_params.w < 0.5)

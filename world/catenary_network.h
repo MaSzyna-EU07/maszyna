@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "world/catenary_solver.h"
@@ -36,7 +37,7 @@ struct network_definition {
 class type_registry {
 public:
     // katalog z plikami traction_<symbol>.txt i traction_tables.txt
-    void directory( std::string const &Path );
+    void directory( std::string_view Path );
     // odbiorca komunikatów o błędach w danych
     std::function<void( std::string const & )> on_error;
     // zwraca opis typu albo nullptr, gdy pliku nie ma lub jest niekompletny. Wskaźnik pozostaje ważny do końca programu
@@ -54,24 +55,35 @@ private:
     std::mutex m_mutex;
     std::string m_directory { "data/" };
     bool m_tablesloaded { false };
-    std::map<std::string, wire_data> m_wires;
-    std::map<std::string, std::map<int, std::vector<double>>> m_spacing;
-    std::map<std::string, std::unique_ptr<network_definition>> m_types; // nullptr = typ błędny, już zgłoszony
-    std::map<std::string, bool> m_reported;
+    std::map<std::string, wire_data, std::less<>> m_wires;
+    std::map<std::string, std::map<int, std::vector<double>>, std::less<>> m_spacing;
+    std::map<std::string, std::unique_ptr<network_definition>, std::less<>> m_types; // nullptr = typ błędny, już zgłoszony
+    std::map<std::string, bool, std::less<>> m_reported;
 };
 
 // wspólny katalog typów
 type_registry &types();
 
-struct vec3 { double x, y, z; };
+struct vec3 {
+    double x;
+    double y;
+    double z;
+    friend vec3 operator+( vec3 const &Left, vec3 const &Right ) { return { Left.x + Right.x, Left.y + Right.y, Left.z + Right.z }; }
+    friend vec3 operator-( vec3 const &Left, vec3 const &Right ) { return { Left.x - Right.x, Left.y - Right.y, Left.z - Right.z }; }
+    friend vec3 operator*( vec3 const &Left, double const Right ) { return { Left.x * Right, Left.y * Right, Left.z * Right }; }
+};
 
 // położenie przęsła w scenerii: końce przewodu jezdnego (osi sieci) i końce liny nośnej
 struct span_points {
-    vec3 contact_start, contact_end;
-    vec3 messenger_start, messenger_end;
+    vec3 contact_start;
+    vec3 contact_end;
+    vec3 messenger_start;
+    vec3 messenger_end;
     // druga (dolna) lina nośna kończy się gdzie indziej niż o odstęp lin pod pierwszą (uchwyt krańcowy w kotwieniu z dwiema liniami)
-    bool messenger2_start_set { false }, messenger2_end_set { false };
-    vec3 messenger2_start, messenger2_end;
+    bool messenger2_start_set { false };
+    bool messenger2_end_set { false };
+    vec3 messenger2_start;
+    vec3 messenger2_end;
 };
 
 // policzone przęsło
@@ -102,7 +114,10 @@ struct y_plan {
     bool   valid { false };     // false = linka w planie pod cięciwą liny nośnej
     double reach { 0.0 };       // m, odległość zacisku w tym przęśle od osi podwieszenia
     double total { 0.0 };       // m, odległość między zaciskami mierzona wzdłuż liny nośnej
-    vec3   start, control, end; // łuk: zacisk w tym przęśle, punkt kierujący, zacisk w sąsiednim (liczą się x i z)
+    // łuk: zacisk w tym przęśle, punkt kierujący, zacisk w sąsiednim (liczą się x i z)
+    vec3 start;
+    vec3 control;
+    vec3 end;
     // punkt linki w odległości Distance od osi podwieszenia, w głąb tego przęsła
     vec3 point( double Distance ) const;
 };
@@ -122,7 +137,8 @@ enum class fitting_kind { rope_clamp, wire_clamp, y_clamp, link_clamp };
 
 // odcinek przewodu, liny albo linki
 struct span_element {
-    vec3 from, to;
+    vec3 from;
+    vec3 to;
     element_kind kind;
 };
 

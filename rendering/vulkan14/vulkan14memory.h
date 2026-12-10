@@ -165,8 +165,11 @@ class buffer
 	{
 		return m_mapped;
 	}
-	// the device address of the buffer, made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT (the ray tracing)
-	VkDeviceAddress address() const;
+	// the device address of the buffer, made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT (the ray tracing); 0 without it
+	VkDeviceAddress address() const
+	{
+		return m_address;
+	}
 	// makes the writes of the cpu seen by the gpu where the memory isn't coherent
 	void flush(VkDeviceSize Offset, VkDeviceSize Size) const;
 	// makes the writes of the gpu seen by the cpu where the memory isn't coherent (readback memory may be cached)
@@ -182,7 +185,7 @@ class buffer
 	VmaAllocation m_allocation{VK_NULL_HANDLE};
 	VkDeviceSize m_size{0};
 	std::uint8_t *m_mapped{nullptr};
-	mutable VkDeviceAddress m_address{0}; // asked for the first time it's needed
+	VkDeviceAddress m_address{0}; // taken by create() when the usage has VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
 	MemoryCount counted;
 };
 
@@ -277,7 +280,7 @@ class deletion_queue
 	void flush();
 	std::size_t size() const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		return m_entries.size();
 	}
 
@@ -315,13 +318,13 @@ class frame_ring
 	void flush() const;
 	VkDeviceSize used() const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		return m_used;
 	}
 	// the offset in the buffer the next allocation aligned to Alignment would get
 	VkDeviceSize next_offset(VkDeviceSize Alignment) const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const alignment{std::max<VkDeviceSize>(Alignment, 4)};
 		return m_base + (m_used + alignment - 1) / alignment * alignment;
 	}

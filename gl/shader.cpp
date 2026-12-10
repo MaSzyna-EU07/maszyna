@@ -4,8 +4,6 @@
 #include "glsl_common.h"
 #include "utilities/Logs.h"
 
-#include <cstring>
-
 // the values of the components are those of opengl (material textures take them as the hint of their format)
 static_assert(static_cast<GLint>(gfx::shader_components::R) == GL_RED);
 static_assert(static_cast<GLint>(gfx::shader_components::RG) == GL_RG);
@@ -21,6 +19,7 @@ namespace
 
 GLenum shader_type(gfx::shader_stage const Stage)
 {
+    using enum gfx::shader_stage;
     switch (Stage)
     {
     case gfx::shader_stage::vertex:
@@ -54,8 +53,9 @@ std::string shader_log(GLuint const Shader)
     GLint length{0};
     glGetShaderiv(Shader, GL_INFO_LOG_LENGTH, &length);
     std::string info(static_cast<std::size_t>(std::max(length, 1)), '\0');
-    glGetShaderInfoLog(Shader, static_cast<GLsizei>(info.size()), nullptr, info.data());
-    info.resize(std::strlen(info.c_str()));
+    GLsizei written{0};
+    glGetShaderInfoLog(Shader, static_cast<GLsizei>(info.size()), &written, info.data());
+    info.resize(static_cast<std::size_t>(written));
     return info;
 }
 
@@ -64,8 +64,9 @@ std::string program_log(GLuint const Program)
     GLint length{0};
     glGetProgramiv(Program, GL_INFO_LOG_LENGTH, &length);
     std::string info(static_cast<std::size_t>(std::max(length, 1)), '\0');
-    glGetProgramInfoLog(Program, static_cast<GLsizei>(info.size()), nullptr, info.data());
-    info.resize(std::strlen(info.c_str()));
+    GLsizei written{0};
+    glGetProgramInfoLog(Program, static_cast<GLsizei>(info.size()), &written, info.data());
+    info.resize(static_cast<std::size_t>(written));
     return info;
 }
 
@@ -183,15 +184,15 @@ GLuint gl::shader::source_object() const
 {
     if (false == m_binary)
         return *this;
-    if (m_source_object == 0)
-        m_source_object = compile_source(preprocess(name, m_defines, false));
-    return m_source_object;
+    if (*m_source_object == 0)
+        *m_source_object = compile_source(preprocess(name, m_defines, false));
+    return *m_source_object;
 }
 
 gl::shader::~shader()
 {
-    if (m_source_object != 0)
-        glDeleteShader(m_source_object);
+    if (*m_source_object != 0)
+        glDeleteShader(*m_source_object);
     glDeleteShader(*this);
 }
 

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <format>
 
 namespace
@@ -67,7 +68,7 @@ void opengl46_exposure::init()
 	}
 }
 
-void opengl46_exposure::bind()
+void opengl46_exposure::bind() const
 {
 	m_exposure_ssbo->bind_base();
 }
@@ -78,9 +79,9 @@ std::unique_ptr<opengl46_exposure::bloom_chain> opengl46_exposure::make_bloom_ch
 	for (auto const &size : gfx::exposure_settings::bloom_sizes(Width, Height))
 	{
 		chain->sizes.push_back(size);
-		auto &texture{chain->down.emplace_back(std::make_unique<opengl_texture>())};
+		auto const &texture{chain->down.emplace_back(std::make_unique<opengl_texture>())};
 		texture->alloc_rendertarget(BLOOM_FORMAT, GL_RGB, size.x, size.y, 1, 1, GL_CLAMP_TO_EDGE);
-		auto &framebuffer{chain->down_fb.emplace_back(std::make_unique<gl::framebuffer>())};
+		auto const &framebuffer{chain->down_fb.emplace_back(std::make_unique<gl::framebuffer>())};
 		framebuffer->attach(*texture, GL_COLOR_ATTACHMENT0);
 		if (!framebuffer->is_complete())
 			return nullptr;
@@ -88,9 +89,9 @@ std::unique_ptr<opengl46_exposure::bloom_chain> opengl46_exposure::make_bloom_ch
 	for (std::size_t level = 0; level + 1 < chain->sizes.size(); ++level)
 	{
 		auto const &size{chain->sizes[level]};
-		auto &texture{chain->up.emplace_back(std::make_unique<opengl_texture>())};
+		auto const &texture{chain->up.emplace_back(std::make_unique<opengl_texture>())};
 		texture->alloc_rendertarget(BLOOM_FORMAT, GL_RGB, size.x, size.y, 1, 1, GL_CLAMP_TO_EDGE);
-		auto &framebuffer{chain->up_fb.emplace_back(std::make_unique<gl::framebuffer>())};
+		auto const &framebuffer{chain->up_fb.emplace_back(std::make_unique<gl::framebuffer>())};
 		framebuffer->attach(*texture, GL_COLOR_ATTACHMENT0);
 		if (!framebuffer->is_complete())
 			return nullptr;
@@ -102,9 +103,8 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 {
 	if (m_average_program == nullptr)
 		return;
-	float data[4];
-	if (m_readback.pop(data))
-		std::copy(std::begin(data), std::end(data), std::begin(m_readback_data));
+	if (std::array<float, 4> data{}; m_readback.pop(data.data()))
+		std::ranges::copy(data, std::begin(m_readback_data));
 
 	m_exposure_timer.begin();
 	m_exposure_ssbo->bind_base();
@@ -168,14 +168,14 @@ glm::vec3 opengl46_exposure::white_balance() const
 std::string opengl46_exposure::info_times()
 {
 	std::string text;
-	if (auto const time = m_exposure_timer.result())
+	if (auto const time = m_exposure_timer.result(); time.has_value())
 		text += " exposure: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_bloom_timer.result())
+	if (auto const time = m_bloom_timer.result(); time.has_value())
 		text += " bloom: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }
 
-void opengl46_exposure::draw_debug_ui()
+void opengl46_exposure::draw_debug_ui() const
 {
-	gfx::exposure_settings::draw_debug_ui(m_readback_data);
+	gfx::exposure_settings::draw_debug_ui(m_readback_data.data());
 }

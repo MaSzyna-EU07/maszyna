@@ -13,7 +13,7 @@ The runner drives the simulator's test mode (eu07/maszyna#541), which works with
 runner too and is meant for scenery authors as well:
 
 ```
-eu07 --test -s <scenery.scn> [--test-timeout <seconds>] [--test-wall-timeout <seconds>] [-seed <number|word>] [-ini <settings file>]
+eu07 --test -s <scenery.scn> [--test-timeout <seconds>] [--test-wall-timeout <seconds>] [--test-no-assets] [-seed <number|word>] [-ini <settings file>]
 ```
 
 With `--test` the simulator:
@@ -23,7 +23,8 @@ With `--test` the simulator:
   order), not the player's own `eu07.ini` in `%APPDATA%\MaSzyna` (`~/.config/MaSzyna` on Linux),
   so a test runs the same for whoever runs it,
 - draws nothing: the null renderer loads the 3D models (the physics needs some of their
-  data) but no textures, and the window stays hidden,
+  data) but no textures, and the window stays hidden; with `--test-no-assets` it loads even
+  less, see [Without the assets](#without-the-assets),
 - has no sound, no network, no python, no pause (not even one set by the scenery), and
   no crash dialog,
 - takes no input from outside: keys and mouse sent to its window, gamepad, UART (a cab
@@ -78,11 +79,51 @@ The test ends with the first of these:
 | 13 | standstill | the tested trains stood still for `test.standstill` seconds (default 300) and nothing reported a result. Trains waiting at a station or for a signal count as standing, so the limit has to be longer than such waits |
 | 14 | error | the run could not start: no `-s`, the scenery failed to load or has no vehicles, or the simulator threw |
 | 15 | derailment | a vehicle of the tested trains derailed, with `test.fail_on_derailment yes` (default `no`); ends at once. The reason tells the vehicle, the cause, the track and the speed: `autotest_x derailed (buckle) on track tdo_n222 at 46 km/h` |
+| 16 | run again | `--build-caches` only: the run wrote the binary terrain file of the scenario, and the caches are built by another run (see [Building the caches of the world format](#building-the-caches-of-the-world-format)) |
 
 A crash ends with the system's code instead (on Windows e.g. `0xC0000005`, -1073741819). The
 codes of the test mode keep clear of the ones a process gets when it goes wrong on its own: 1
 (killed with `TerminateProcess`, or a plain failure of most programs), 3 (`abort()` on Windows),
 126-127 (a shell that can't run the program) and 128 + a signal number (killed, on Linux).
+
+### Without the assets
+
+`--test-no-assets` on the command line, or `test.noassets yes` in `eu07.ini` or a `-ini` file
+(eu07/maszyna#507), makes a test run load only what the simulation goes by. It counts with `--test`
+only: without it the option is an error and the key changes nothing, so a game started for play
+loads everything as always. A scenery's `config` block can't change it, as the scenery is loading
+with it already (it's kept as the settings files say, and the log says so). With it:
+
+- no texture nor material file is read (no texture is read in the test mode anyway, the null
+  renderer hands out an empty one), and the files of the replaceable skins aren't looked for,
+- no sound file is decoded: a sound whose file is there is made silent, without its data, so what
+  the AI goes by stays the same (it waits for the guard's whistle only of a vehicle that has one),
+- no model of the scenery is read. An instance with a name stays in the scenery, without its
+  model, for the events: its model is read, for the layout of its parts only (the submodels, their
+  names and transforms; the geometry, most of the file, is passed over on the disk), when an
+  `animation` event animates one of its parts, so a turntable turns and the events done when an
+  animation ends still come. A `lights` event changes nothing, there's nothing it'd be seen on. An
+  instance without a name (`node ... none model ...`: trees, buildings, the decoration) is left
+  out: the events reach the instances by their names only. The models of the vehicles (anything
+  in `dynamic/`) are read whole: the height of a pantograph is measured off the geometry of its
+  shoe,
+- there is no terrain: the terrain includes (`*_ter.scm`, left out unread, as the game does when an
+  `.sbt` file holds the geometry; they hold triangles, lines and decoration only), the `terrain`
+  files (`.txtf`, `.btf`, `.sbt`), the 3D terrain models, the `triangles` and `lines` of the scenery
+  and the `heightmap_terrain` are left out, and the geometry cache of the scenery (`<scenery>.sbt`)
+  is neither read nor written,
+- the script screens of the vehicles (`luascreens`, `wasm`) are off, and the interface has the font
+  of imgui instead of those of the game (rasterizing their chinese glyphs took a second).
+
+A node left out takes the random numbers its uuid would, so a case runs as it does with the assets:
+the physicslogs of the cases on td.scn come out byte for byte the same with `--test-no-assets` and
+without it, but for the ones a derailed train leaves the track in. What is lost: a vehicle derailed
+with `physics.derailment new` that leaves the track has no ground but the level of the top of the
+ballast (it moves over the terrain the scenery's triangles make otherwise). The cases which need the
+terrain are marked `needs_models`. The terrain includes are left out unread, so their nodes take no
+random numbers: on a scenery with them a run with `--test-no-assets` draws other random numbers than
+one without (as a run with the `.sbt` of the scenery does), and the instances with names in them
+(the game's have names the editor gave them, `editor_...`) are gone for the events.
 
 The limits go in a `config` block of the scenery:
 
@@ -164,15 +205,106 @@ vehicle reads the cell of that vehicle, `<vehicle>:derailed`, not `__simulation.
 | 11 | `track_type` | a track of another kind (a road vehicle on rails, say) |
 | 12 | `trailed_switch` | it trailed through a switch with a movable nose set the other way |
 | 13 | `other` | something else set the derailment (a `SetDamage` command) |
+| 14 | `run_through` | it ran through a switch set the other way faster than 60 km/h (`new`, see [A switch run through](#a-switch-run-through)) |
+| 15 | `split_switch` | running onto a switch run through before from its points it ran forked on the loose blades (`new`) |
+| 16 | `flank_collision` | hit on the rails by the side or the corner of a vehicle on another track, at a switch or short of its fouling point (`physics.collisions new`) |
 
 The memory cell isn't made by the simulator because a node made at the start would take the random numbers of the
 scene and change every run of a scenery. `eu07_td_off_track_end_scenery_told` is an example.
+
+A hit on a buffer stop (`physics.bufferstops`, see `physics/bufferstop.h`) is told the same way, once the hit is over:
+the memory cells `__simulation.bufferstop` and `<track>:bufferstop` get the text `<vehicle> <outcome> <track>`, value 1
+the speed [km/h] it hit at and value 2 the code of the outcome (1 `held`, 2 `damaged`, 3 `rode_up`, 4 `demolished`,
+5 `overrun`), then the events of those names run, the vehicle their activator. `eu07_td_bufferstop_scenery_told` is an
+example. A vehicle riding up a stop also derails, as `overriding` (7).
+
+### A switch run through
+
+A rail vehicle running onto a switch from its frog end by the way the switch isn't set to pushes its blades over
+("rozprucie zwrotnicy", `world/switchfork.h`). It always went that way: the switch is thrown to that way at once, the
+events `<switch>:forced+` / `<switch>:forced-` of the scenery run, and the train goes on along the way it came by (a
+switch with a movable nose derails it, cause 12). Since the run-through PR the switch is also damaged for the rest of
+the run, and the log tells it once for each run-through:
+
+```
+switch zwr02 run through by ep07-424 at 23 km/h
+```
+
+Only a vehicle moving on a loaded scenery counts: one laid onto the tracks as the scenery loads, across a switch set
+the other way, throws it as before and damages nothing. With `physics.derailment new` and
+`physics.derailment.runthrough yes` (the damage of a run-through has its own key, default `no`: existing sceneries trail
+through switches set against the train in ordinary play, see below):
+
+- the damaged switch is out of use, as the rules of PKP PLK have it until it's checked on site (Ir-1 § 5 ust. 14,
+  Ie-10 (E-18) § 29-30):
+  `switch` events (the signaller's levers among them) don't throw it any more, the first refused throw is told
+  (`switch <name> was run through: out of use until checked, its throws refused`). Wheels coming from the frog end by
+  the other way still push it over;
+- a vehicle running onto it from its points (the train that ran through backing over it, which Ir-9 § 9 ust. 10
+  forbids): the flange of its leading wheel pushes the loose blades over to the other way (`Switch "<name>", run through
+  before, gave way under <vehicle> ...`), the axles after it take that way and the vehicle runs forked, as at a switch
+  thrown under it: past the limits of forked running it leaves the rails (`Bad driving: <vehicle> derailed running
+  forked on a switch run through before, ...`, cause 15 `split_switch`).
+
+With `physics.derailment new` alone:
+
+- a vehicle running through faster than 60 km/h (`switch_fork::run_through_speed`, a guess above the run-throughs at up
+  to 53 km/h that didn't derail in the reports of PKBWK) leaves the rails at it (cause 14 `run_through`).
+
+With `physics.derailment.runthrough no` (the default) the run-through is still told in the log, kept by the switch
+(and by the snapshots) and given to the scenery, but the switch obeys the throws and is run over from its points as
+before.
+
+With `monitor` (the default) nothing of that happens: the log tells what `new` would do with the same
+`physics.derailment.runthrough`, once for a switch (`derailment monitor: switch <name> was run through,
+physics.derailment new refuses its throws`, `derailment monitor: <vehicle> ran onto switch "<name>" from its points, run
+through before: ...`, both with `physics.derailment.runthrough yes` only; `derailment monitor: <vehicle> derailed running
+through switch ...` over 60 km/h). `old` and `off`: the log line of the run-through only.
+
+A scenery that wants to react declares the memory cell and the event `__simulation.runthrough`, as for a derailment:
+the cell gets the text `<switch> <vehicle>`, value 1 the speed [km/h], value 2 the way the blades were pushed over to,
+then the event runs, the vehicle its activator.
 
 A signal is passed at danger when the head of a train goes past a signal which its driver
 has in its speed table, showing stop. So it's the driver's view that counts: a train without
 a driver isn't watched, and neither is a signal the driver never scanned (a train placed at
 100 km/h 150 m before a signal at stop got past it before its AI first looked ahead; at
 60 km/h it was caught). Outside the test mode the same is written to the log, nothing more.
+
+## Building the caches of the world format
+
+```
+eu07 --build-caches <scenario.scn> [-ini <settings file>] [--test-wall-timeout <seconds>]
+```
+
+builds the caches of the world format of a scenario for the release packages, which carry them while the
+SVN keeps only the sources (docs/world-format-eu07.md, section 10, D3 (a)). It is a run of the test mode,
+with all that the test mode turns off, which loads the scenario from its files with `world.binary` on and
+`world.source` off, whatever the settings say, and writes, next to the scenario in the folder of the sceneries:
+
+- the logic cache, `<scenario>.logic.eu07`, and the files of the segments it shares with other scenarios,
+  `logic/<hash>.tape.eu07`, even when they are current,
+- the packages of the maps of the scenario, `source/<file>.eu07/`, read with `world.source`.
+
+It ends once the scenario is loaded, with no simulation, and its `test: ...` line lists what it wrote: the exit
+code is `pass` (0) when all of it was written, `error` (14) when anything failed or nothing was written. The
+assets are loaded (the terrain is a part of the caches), so it can't go with `--test-no-assets`, and
+`test.noassets` is ignored.
+
+The caches stand for the settings they were recorded with (`loadtraction`, `file.binary.terrain` and whether
+the binary terrain file of the scenery, `<scenario>.unbounded.sbt`, is there), so it is run with the `eu07.ini`
+the package ships. A scenery that gets an `.sbt` in a game run (with `file.binary.terrain yes`) gets it here
+too, as the caches stand for a load with it, the one a player has from the second start on. When there is no
+usable `.sbt` yet, the run writes it and nothing else, and ends with `run again` (16): the next run loads the
+scenery with the `.sbt`, writes the caches, removes the `.sbt` and ends with `pass`, its `test: ...` line
+naming the `.sbt` it removed. So the release tool runs it until it ends with anything but 16, twice at most.
+
+The `.sbt` isn't a part of the package. The run draws nothing (the null renderer loads no textures), so the
+`.sbt` it makes would show the translucent textures (`@` in the name) opaque and repeat the clamped ones
+(`:s`, `:t`). A player's game writes its own on the first start, which reads the scenery from its files
+and leaves the caches of the package as they are; from the second start on they're current. A load that
+writes the `.sbt` writes no logic cache, as one recorded without the `.sbt` would be out of date at once.
+One scenario per run, so that a large scenery leaves nothing behind in memory for the next one.
 
 ## Simulation snapshots
 
@@ -268,6 +400,9 @@ Python 3.10+, no extra packages. Options:
   of it the longest mission (about 25 minutes). A case on a mission of the base scenery with physicslog on
   (`vehicle` given) removes every physicslog written in the game dir meanwhile, so with `-j N`
   it runs alone, after the others.
+- `--no-assets` runs the simulator with `--test-no-assets` (see
+  [Without the assets](#without-the-assets)). With no cases named, the cases marked
+  `needs_models` are skipped (and listed); a case named on the command line always runs.
 - `--seed N` (a number or a word) runs the cases with another seed of the simulator's random
   numbers (`randomseed`) than the fixed one of the test mode, for a bug that shows up only
   sometimes: run the case with a few seeds. A seed repeats a run only in the test mode, see
@@ -350,6 +485,7 @@ to `logs/`.
 | `replace` | literal replacements in the text of the base scenery, a list of `[old, new]`, e.g. to put another locomotive on a mission; an `old` the scenery doesn't have is an error |
 | `physicslog` | `false` turns the physicslogs (and the black box) off for the run: on a scenery with dozens of AI trains each of them would write 3-4 kB per second of simulation into the game dir. Such a case has the result of the test mode and the log checks only (default `true`) |
 | `slow` | `true` marks a case that takes many minutes: skipped unless named or run with `--slow` |
+| `needs_models` | marks a case that can't pass without the models and the terrain, with the reason as its text, e.g. `"the derailed train slides down the embankment of the fragment's triangles"`: skipped with `--no-assets` unless named |
 | `xfail` | marks a case that fails because of a known, reported bug, with the reference and the reason as its text, e.g. `"eu07/maszyna#524: the AI never couples"`. Its failure is reported as `XFAIL` and doesn't fail the run; when it passes (`XPASS`) the run fails until the mark is removed |
 | `time` | replace the scenery start time, `HH:MM` |
 | `track_friction` | set the friction of every track of the base scenery (default in the sceneries is 0.15), e.g. for slippery rail |
@@ -359,7 +495,7 @@ to `logs/`.
 | `fragment` | `.scn` file in `cases/` added to the scenery: trainsets after `FirstInit` (before it they derail on unlinked track), the rest before it (launchers read after it never fire). Optional when the case keeps the scenery's trainsets |
 | `vars` | values for `{{name}}` in the fragment; a list becomes one line per item |
 | `timetable` | a timetable file in `cases/` for a trainset of the fragment, for a train whose timetable no scenery of the game has: copied to the game's `scenery/` dir as `autotest_<case>.txt` for the run and removed after it; the fragment names it `{{timetable}}` |
-| `vehicle_variants` | vehicles of the case's own, made from those of the game, e.g. with a `.fiz` key the game's data doesn't have yet: a list of `{ "name": ..., "from": "<dir>/<type>", "replace": [[old, new], ...] }`. For the run the vehicle's `.fiz`, with the literal replacements (an `old` it doesn't have is an error), and its `.mmd` are copied beside it in the game's `dynamic/` dir as `autotest_<case>_<name>` and removed after it; the fragment names the type `{{variant_<name>}}`, e.g. `dynamic pkp/et42_v2 112e-014-a {{variant_a}} ...`. The copy of the `.mmd` has the name of the vehicle it is made from in place of `(p2)`, the type name the simulator hands it, which some pass on to the include that names the model. An optional `"fiz_from": "<dir>/<file>"` copies that file instead of the vehicle's own `.fiz`, named in full, e.g. `pkp/e6act_v2/e6acta.fiz.inc` for a vehicle whose `.fiz` only includes it (`e6actad.fiz`); the `.mmd` still comes from `from`. Keys for a section of the included file can't go after the include on a line of their own: a second `Power:` line loads the power source anew |
+| `vehicle_variants` | vehicles of the case's own, made from those of the game, e.g. with a `.fiz` key the game's data doesn't have yet: a list of `{ "name": ..., "from": "<dir>/<type>", "replace": [[old, new], ...] }`. For the run the vehicle's `.fiz`, with the literal replacements (an `old` it doesn't have is an error), and its `.mmd` are copied beside it in the game's `dynamic/` dir as `autotest_<case>_<name>` and removed after it; the fragment names the type `{{variant_<name>}}`, e.g. `dynamic pkp/et42_v2 112e-014-a {{variant_a}} ...`. The copy of the `.mmd` has the name of the vehicle it is made from in place of `(p2)`, the type name the simulator hands it, which some pass on to the include that names the model. An optional `"fiz_from": "<dir>/<file>"` copies that file instead of the vehicle's own `.fiz`, named in full, e.g. `pkp/e6act_v2/e6acta.fiz.inc` for a vehicle whose `.fiz` only includes it (`e6actad.fiz`); the `.mmd` still comes from `from`. Keys for a section of the included file can't go after the include on a line of their own: a second `Power:` line loads the power source anew. Likewise an optional `"mmd_from": "<dir>/<file>"` copies that file instead of the vehicle's own `.mmd` (e.g. `pkp/e6act_v2/e6acta.mmd.inc`), and `"mmd_replace": [[old, new], ...]` are literal replacements in the copy of the `.mmd`, e.g. sounds the game's data doesn't have yet; a `.mmd.inc` copied so takes no parameters, so `(p1)` and the like have to be replaced by the values its vehicle's `.mmd` gives them |
 | `expect` | the result the test mode should end with: `pass`, `fail`, `signal_passed_at_danger`, `timeout`, `standstill`, `error` or `derailment`, or `wall_timeout` for the timeout of the real time watchdog (the timeout code with a verdict saying it was the real time; a case expecting `timeout` fails on it). Default `timeout` for a case with `duration`, else `pass` |
 | `duration` | seconds of simulation to record: the test timeout of the run (`--test-timeout`) |
 | `timeout` | wall-clock seconds before giving up, loading included: the simulator's `--test-wall-timeout` (default 600) |
@@ -430,6 +566,15 @@ vehicle holds one command at a time. The AI knows nothing of the genset: it clos
 and drives the timetable on it, at most 520 kW x 0.85 = 442 kW at the wheels (`traction_power`).
 `e6actad_catenary_td_timetable` is the same variant without the events: it stays on the catenary and takes several
 times that, which shows the check tells the two apart.
+`e6actad_genset_out_of_fuel` is the genset run with a tank of 1 l on the genset (`GensetFuelCapacity=1` added to the
+`Power:` line). The genset runs dry some 25 s after the train leaves, about 200 m out, at full power: the log says
+`Genset of <vehicle>: out of fuel`, the genset stops, the line breaker opens on the falling voltage and from 300 m on
+the train takes no traction force (`traction` `at_most` 0). The AI doesn't know why it lost the power (stage 3 of
+#536): it coasts on, and on 2026-12-03 it rolled past Przystanek at 20 km/h without braking, so the case doesn't
+check where the train ends.
+Its `.mmd` is the `e6acta.mmd.inc` that `e6actad.mmd` includes (`mmd_from`), with `(p1)` replaced by `e6actad` and the
+sounds of a genset (`genset:`, `gensetinc:`, `gensetignition:`, `gensetshutdown:`, samples of the BR285's MTU engines)
+put before `endsounds` (`mmd_replace`). The test mode plays no sound, so the case checks only that they load.
 
 ### Heavy trains
 
@@ -508,7 +653,7 @@ of the case, without a driver, run at `vars.velocity` km/h from `vars.offset` m 
 `eu07_td_off_track_buckle_fast` (133 km/h, `tdo_n222` buckled 600 mm over 8 m from the start with the `buckle`
 keyword of the track) and `eu07_td_off_track_overturn` (190 km/h, over the overturning speed of the R 600 m curve)
 from `tdo_n157`, `eu07_td_off_track_end` off the end of a track of its own (`vars.track_nodes`).
-`eu07_td_off_track_buckle` is `td_buckle_event.scn` with an EU07 and three coaches on the timetable, at the 46 km/h
+`eu07_td_off_track_buckle` is `td_buckle_event.scn` with an EU07 and three coaches on the timetable, at the 31-33 km/h
 of the AI. The `eu07_td_off_track_curve_*` cases have an EU07 overturn at 150 km/h on a track of R 300 m of their own,
 on level ground, on an embankment 4 m high and in a cutting, made of triangle strips in the fragment
 (`td_off_track_curve_*.scn`, written by `make_off_track_curves.py`: a curve of R 300 m from (-300, 400) about the
@@ -724,6 +869,33 @@ by the way the switch was set to then (the locomotive jumped 0.78 m off its trac
 split onto the two tracks with nothing in the log, and the AI traced its route through the switch as set (after the
 throw under the standing train through `tor1p`, track 1, while its head was on track 2).
 
+The `eu07_td_switch_flank_*` cases (fragment `td_switch_thrown.scn` too) take two bdhpumn coaches standing on track 2 of
+Stacja1 with their end towards `zwr01`, and the EU07 with three coaches running from the west line through `zwr01` set to
+track 1 (`keyctrl02`) at about 25 km/h. Past the frog end of `zwr01` (z 370) the axes of the two tracks part by 0.114 m a
+metre, from 1.93 m to the 3.50 m of the fouling point at z 384 (`physics.collisions new`, `physics.collisions.flank yes`):
+
+| case | where the end of the coaches stands | what happens |
+|---|---|---|
+| `eu07_td_switch_flank_foul_buffers` | z 368, 2 m short of the frog end: the ends 1.7 m apart across | a pair of buffers meets: the search on the switch keeps the two in line (`flank::EndsMeet()`), the collision of the ends takes them (collided at 24 km/h, both override); no flank contact |
+| `eu07_td_switch_flank_foul` | z 375.5, 8 m short of the fouling point: the ends 2.55 m apart across, the bodies 0.4 m into each other | only the corners meet: `flank collision: ... hit ..._foul2 at 27 km/h, ..., corner to corner`, the coach struck derails (`flank_collision`), the first coach of the train sweeping past it too |
+| `eu07_td_switch_flank_clear` | z 390, past the fouling point | the train passes, no flank contact; the zones are made (`flank contacts: the fouling zones of 2 switches`) |
+
+With `physics.collisions.flank no` the corner case gives a buffer crush of ends 2.55 m apart (both override), and the
+bodies of the clear case are never looked at.
+
+The `eu07_td_switch_run_through_*` cases (fragment `td_switch_run_through.scn`, see [A switch run through](#a-switch-run-through))
+run through `zwr02` from its frog end: the route of track 1 sets it for the train, and as the train starts on track 1
+(`event2` of `tdo_n1734`) it is thrown back to track 2. The fragment declares `__simulation.runthrough`, whose
+event checks the switch and the way in the cell.
+
+| case | what | result |
+| --- | --- | --- |
+| `eu07_td_switch_run_through_trailing` | the timetable train (EU07 and three coaches) runs through at 40 km/h | stays on the rails, the switch is told run through, the scenery is told; stops at Przystanek after 1403 m |
+| `eu07_td_switch_run_through_trailing_new` | as above, `physics.derailment new` and `physics.derailment.runthrough yes`; the switch thrown back to track 2 under the coaches once the locomotive is on the line | under 60 km/h it stays on the rails; the throw is refused, the coaches go on along track 1 |
+| `eu07_td_switch_run_through_backs` | an EU07 alone runs through at 26 km/h, stops on the line before a memory cell at stop at z 1500, changes direction and backs over `zwr02` from its points; `physics.derailment.runthrough yes` | `monitor`: backs onto track 1 on the rails, the log tells what `new` would do; passes on `tdo_n1744` |
+| `eu07_td_switch_run_through_backs_new` | as above, `physics.derailment new`, `physics.derailment.runthrough` left at `no` | the run-through is told, the blades aren't pushed over: backs onto track 1 on the rails; passes on `tdo_n1744` |
+| `eu07_td_switch_run_through_backs_derails` | as above, `physics.derailment new` and `physics.derailment.runthrough yes` | its leading wheel pushes the loose blades to track 2, the rear bogie takes it: forked, it derails (`split_switch`) at 32 km/h, which ends the test |
+
 ### Snapshot cases
 
 A case with a `snapshot` section checks the simulation snapshots (above) on its scenery instead of a
@@ -755,6 +927,11 @@ the run which went on (the log of the loaded run mustn't say a section "counted 
 coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
 derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
 which went on, without the throw under it being found again.
+
+`snapshot_td_bufferstop_friction` (fragment `td_off_track.scn`) takes its snapshot at 5 s, while the train of
+eu07_td_bufferstop_friction_held pushes the sliding stop of autotest_stub along its run-out. Loaded, the stop has to
+slide on from where it was and the hit has to go on as the same one: the loaded run logs it once, at the speed of the
+first touch, with the whole slide.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
@@ -891,6 +1068,11 @@ the row instead, logged by builds from this branch on.
   black box, either way along) are `min_bend` degrees or more; with `alternate` neighbouring bends of that size turn
   opposite ways (a zigzag), with `both_sides` some of the vehicles rest on either side of the track. A vehicle that
   stayed on the rails has no bend with its neighbours.
+- `bufferstop`, optional `vehicle` (a regex of the name, any by default), `track`, `outcome` (`held`, `damaged`,
+  `rode_up`, `demolished`, `overrun`), `min_speed`/`max_speed` [km/h], `min_deformed`/`max_deformed` (the frame of the
+  stop) and `min_slid`/`max_slid` (a sliding stop) [m], `min_crushed`/`max_crushed` (the end of the vehicle) [m],
+  `max_peak` [kN] (a check on the log): the first hit of the vehicle on a buffer stop, as the line
+  `bufferstop: <vehicle> hit the buffer stop of <track> (<kind>) at <speed> km/h: <outcome>, ...` tells it.
 - `no_overlap` `max_transient`, `max_at_rest` (a check on the log): with `physics.derailment new` the bodies of the
   vehicles off the track and of those near them don't go into each other. The simulator logs every second the most
   any two of them overlapped by (`derailment: the bodies overlap by up to ... m (which two, how they are related)

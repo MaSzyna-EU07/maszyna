@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
+#include "simulation/memoryreport.h"
+#include "world/powerline_node.h"
 #include "simulation/simulationsounds.h"
 #include "simulation/blackboxrecorder.h"
 #include "vehicle/Train.h"
@@ -686,6 +688,10 @@ int eu07_application::run()
 {
 	auto frame{0};
 	frame_pacer framepacer;
+	// the window of the test mode is hidden and takes no input: its messages are looked at a few times a second. looked for
+	// every frame, PeekMessage gives up the rest of the time slice of the thread when there are none, which in a short frame
+	// came to a tenth of it
+	auto nextpoll{std::chrono::steady_clock::now()};
 	Timer::subsystem.mainloop_period.start();
 	// main application loop
 	while (!glfwWindowShouldClose(m_windows.front()) && !m_modestack.empty())
@@ -696,7 +702,11 @@ int eu07_application::run()
 		Timer::subsystem.mainloop_total.start();
 		GfxRenderer->Frame_Start();
 		Timer::subsystem.loop_input.start();
-		glfwPollEvents();
+		if (false == Global.test.enabled || std::chrono::steady_clock::now() >= nextpoll)
+		{
+			glfwPollEvents();
+			nextpoll = std::chrono::steady_clock::now() + std::chrono::milliseconds{50};
+		}
 
 		if (m_headtrack)
 			m_headtrack->update();
@@ -834,7 +844,11 @@ int eu07_application::run()
 		// once the simulation is live (avoid streaming while the scenery is still loading)
 		Timer::subsystem.loop_terrain.start();
 		if (simulation::is_ready && EditorTerrain.active())
+		{
 			EditorTerrain.update(Global.pCamera.Pos);
+			// the spans of the power lines over the chunks just loaded hang as the air is now
+			simulation::PowerLines.Update();
+		}
 		Timer::subsystem.loop_terrain.stop();
 
 		Timer::subsystem.loop_tasks.start();
@@ -842,7 +856,10 @@ int eu07_application::run()
 		m_screenqueue.update();
 		Timer::subsystem.loop_tasks.stop();
 
-		if (!GfxRenderer->Render())
+		m_modes[m_modestack.top()]->begin_render();
+		auto const rendered { GfxRenderer->Render() };
+		m_modes[m_modestack.top()]->end_render();
+		if (!rendered)
 			break;
 
 		GfxRenderer->SwapBuffers();
@@ -923,6 +940,8 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
+	log_memory_report("as the program closes");
 	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
 	// count as well as those loaded with it
 	LogFilesInAnotherCase();
@@ -1408,7 +1427,11 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	auto const testcommandline{simulation::parse_test_command_line(arguments)};
 	if (false == testcommandline.error.empty())
 	{
-		simulation::test().conclude(simulation::test_result::error, testcommandline.error);
+		if (false == simulation::test().conclude(simulation::test_result::error, testcommandline.error))
+		{
+			// not a test run (--test-no-assets alone): told in the log, as any other start that fails
+			ErrorLog("Bad init: " + testcommandline.error);
+		}
 		return -1;
 	}
 	if (testcommandline.timeout.has_value())
@@ -1421,6 +1444,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.test.wall_timeout = testcommandline.wall_timeout;
 		Global.test.wall_timeout_from_command_line = true;
 	}
+	Global.test.build_caches = false == testcommandline.build_caches.empty();
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1513,6 +1537,19 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
+		else if (token == "--test-no-assets")
+		{
+			// taken from the command line above, applied once the settings files are read
+		}
+		else if (token == "--build-caches")
+		{
+			// the scenario whose caches are built (the command line above), loaded as one given with -s
+			if (i + 1 < Argc)
+			{
+				Global.SceneryFile = ToLower(Argv[++i]);
+				sceneryfromcommandline = true;
+			}
+		}
 		else if (token == "--load-snapshot" || token == "--snapshot-at" || token == "--load-snapshot-force")
 		{
 			// taken from the command line above, with their values
@@ -1526,6 +1563,11 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			{
 				Global.LoadIniFile(Argv[++i]);
 			}
+			// debug.memorystats given there counts from here on, before the scenery is loaded
+			if (Global.debug_memorystats)
+			{
+				start_heap_counting();
+			}
 		}
 		else
 		{
@@ -1535,8 +1577,9 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
-			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds]]"
-			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]" << std::endl;
+			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
+			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
+			          << " [--build-caches scenariofile (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
@@ -1563,7 +1606,16 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			simulation::test().conclude(simulation::test_result::error, "--test needs a scenery given with -s");
 			return -1;
 		}
+		// the command line wins over test.noassets of the settings files
+		if (testcommandline.no_assets)
+		{
+			Global.test.no_assets = true;
+		}
 		simulation::apply_test_mode_settings();
+		if (Global.test.skip_assets())
+		{
+			WriteLog("test: no textures, sounds, terrain nor models of the scenery loaded, model instances without a name left out (test.noassets)");
+		}
 	}
 
 	// a renderer this build doesn't have: the values of the removed renderers are taken for "default" as eu07.ini is read
