@@ -553,9 +553,19 @@ bool put_file(std::filesystem::path const &Path, std::string_view const Bytes, s
 	return replace_file(path, Bytes);
 }
 
-// removes what the folders of the regions of a package hold but the files of the package (Files), and the folder of the surroundings
-// once empty. returns the empty string on success, the reason of the failure otherwise
+// removes what the folders of the regions of a package hold but the files of the package (Files), the folder of the surroundings
+// once empty, and the files of writes of the package file and of stands_for.scm cut short (replace_file()). returns the empty
+// string on success, the reason of the failure otherwise
 std::string remove_others(std::filesystem::path const &Folder, std::set<std::filesystem::path> const &Files, std::size_t &Removed) {
+	for (std::string_view const name : {package_file, stands_for_file}) {
+		auto temporary{Folder / name};
+		temporary += ".tmp";
+		std::error_code error;
+		if (std::filesystem::remove(temporary, error))
+			++Removed;
+		else if (error)
+			return std::format("the file \"{}\" can't be removed: {}", temporary.string(), error.message());
+	}
 	for (std::string_view const part : {"logic", "surroundings"}) {
 		std::error_code error;
 		std::vector<std::filesystem::path> others;

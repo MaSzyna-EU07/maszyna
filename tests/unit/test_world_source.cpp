@@ -497,8 +497,10 @@ TEST_CASE("a package written anew writes only the files whose bytes changed, and
 	auto const old{std::filesystem::last_write_time(one) - std::chrono::hours{1}};
 	for (auto const &path : {one, two, root / "stands_for.scm"})
 		std::filesystem::last_write_time(path, old);
-	// a write cut short earlier left its file beside them
+	// writes cut short earlier left their files beside them, in the folder of the regions and in the package folder
 	folder.write("source/map/a.eu07/logic/stale.scm.tmp", "node");
+	folder.write("source/map/a.eu07/package.eu07.tmp", "version");
+	folder.write("source/map/a.eu07/stands_for.scm.tmp", "include");
 
 	// an edit changed the region 2 and took everything out of the region 3
 	package.runs[1].text = "node 900 0 B1 model 4 5 6 none 3 endmodel\n";
@@ -506,12 +508,14 @@ TEST_CASE("a package written anew writes only the files whose bytes changed, and
 	REQUIRE(world_source::write(packagefolder, package, &counts).empty());
 	CHECK(counts.written == 1);
 	CHECK(counts.kept == 2);
-	CHECK(counts.removed == 2);
+	CHECK(counts.removed == 4);
 	CHECK(std::filesystem::last_write_time(one) == old);
 	CHECK(std::filesystem::last_write_time(root / "stands_for.scm") == old);
 	CHECK(std::filesystem::last_write_time(two) != old);
 	CHECK_FALSE(std::filesystem::exists(three));
 	CHECK_FALSE(std::filesystem::exists(root / "logic/stale.scm.tmp"));
+	CHECK_FALSE(std::filesystem::exists(root / "package.eu07.tmp"));
+	CHECK_FALSE(std::filesystem::exists(root / "stands_for.scm.tmp"));
 	// read back: the region kept and the one written anew, in their order
 	std::string text;
 	REQUIRE(world_source::read(packagefolder, text).empty());
