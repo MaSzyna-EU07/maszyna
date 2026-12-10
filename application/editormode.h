@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTerrain.hpp"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
+#include "editor/editorMinimap.hpp"
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorTrack.hpp"
@@ -408,6 +409,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::size_t samples{0};
 		double band{300.0}; // m from the tracks the chunks made along them reach
 		bool shape{true}; // the formation and the slopes of the tracks as modifiers of the terrain
+		bool local{false}; // the terrain under the tracks is made anew only around the camera
+		// the model from the sheets downloaded by hand (.asc) in a folder, where they lie; kept per scenery
+		std::string sheetscenery; // the scenery the settings below were read for
+		bool sheets{false};
+		char sheetfolder[512]{};
+		float correction{0.0f}; // m added to the heights of the sheets
 		bool grow{true}; // while a track is laid, the terrain is made around the cursor where there's none
 		bool laying{false}; // the tracks committed are being laid: they leave the terrain as it is
 		bool follow{true}; // a track with its formation edited takes it along, the formation led anew
@@ -895,6 +902,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_include_gizmo(glm::mat4 const &View, glm::mat4 const &Projection, glm::dvec3 const &Camerapos);
 	// exports the scenery in legacy (text) format, with layers hidden in the editor left out of the picture
 	void export_scenery();
+	// leaves the editor into the cab of the vehicle nearest to the camera (Shift+F11), as F5 does in the free camera; false: none near
+	bool drive_nearest_vehicle();
 	// works the brush of the terrain under the cursor while the left mouse button is held
 	void handle_terrain_brush(double Deltatime);
 	// the chunk of the terrain (if any) covering the given world point
@@ -909,6 +918,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int m_terrain_add_count{4};       // chunks along a side added around the camera
 	float m_terrain_brush_radius{12.0f};
 	float m_terrain_brush_strength{4.0f}; // metres per second while held; for the paint, how fast it covers
+	// each tool has its brush of its own: the radius and the strength above are those of the tool they were last synced for
+	terrain_tool m_terrain_brush_of{terrain_tool::none};
+	// takes the brush of the tool chosen now, keeping the one of the tool left; Store: the settings are written to the disk
+	void terrain_brush_sync(bool const Store = false);
 	// the level brush
 	float m_terrain_target{0.0f}; // height the ground is led to
 	int m_terrain_level_mode{0}; // 0: up and down, 1: only raises, 2: only lowers
@@ -1007,9 +1020,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
 	void render_open_scenery_popup();
-	// the settings of the orthophoto, among the base layers in the layers window: asked to be opened there, the frame they were last
-	// drawn open in
+	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
+	void render_orthophoto_window();
 	// the user turned the orthophoto on or off, or the scenery keeps it so: the terrain model made, or the area drawn, leaves it as it
 	// is then, it turns it on only where nobody chose
 	bool m_orthophoto_chosen{false};
@@ -1080,6 +1093,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void ground_sources(editor_orthophoto &Layer);
 	std::size_t m_ortho_resident{0}; // chunks of the terrain in memory, as the imagery last heard of them
 	std::size_t m_ortho_waiting{0}; // squares of the terrain model asked for and not in yet, the same
+	// the map layers of the foreign sources (editor/foreign_sources.txt) drawn under the tracks of the minimap, when it's asked for
+	editor_minimap m_map_underlay;
+	// the map above under the minimap of the tracks, at the place of the scenery the orthophoto has
+	class map_underlay final : public minimap_underlay
+	{
+	  public:
+		explicit map_underlay(editor_mode &Mode) : m_mode{Mode} {}
+		bool controls() override;
+		void draw(ImDrawList &Drawlist, std::function<ImVec2(glm::dvec2 const &)> const &Screen, glm::dvec2 const &Low, glm::dvec2 const &High, double const Scale) override;
+		std::string status() override;
+		void release() override;
+
+	  private:
+		editor_mode &m_mode;
+	} m_map_underlay_link{*this};
 	std::string m_orthophoto_scenery;            // scenery whose origin is loaded
 	std::string m_orthophoto_mark;
 	std::vector<std::string> m_orthophoto_area_mark; // the lines of the download area as the scenery keeps them
@@ -3713,6 +3741,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		junction_node *junction{nullptr}; // selected junction
 		roadpoint_node *marker{nullptr}; // selected level crossing or traffic point
 		std::vector<glm::dvec3> points; // selected points where the pieces meet or end
+		bool dragpoints{false}; // the points where the pieces meet or end can be dragged; off they're only selected
+		bool held{false}; // the left mouse button is down over the view
+		bool dragging{false}; // a point where the pieces meet or end is dragged to another place
+		glm::dvec3 dragfrom{0.0}; // where the dragged point was
 		road_node::state settings; // layout shown in the window: of the selected piece, or of the pieces about to be built
 		bool whole{true}; // layout changes go to every piece of the road the selected one belongs to
 		bool varied{false}; // the selected piece is shown with lanes of its own for its end
@@ -3842,6 +3874,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// sets the width of the road at the selected points, or the height of each of them
 	void road_point_width(float const Width);
 	void road_point_heights(std::vector<double> const &Heights);
+	void road_drag_end();
+	// the roll of the road at the selected points, % of the width: positive lowers the inside of the bend there (on a straight
+	// the right side, going the way the first piece at the point goes); Auto: the roll the bend calls for at the speed of the road
+	void road_point_roll(double const Percent, bool const Auto);
 	bool road_points_apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes, std::vector<std::pair<junction_node *, junction_node::state>> const &Junctions);
 	// takes the selected points out of their roads
 	bool road_points_delete();

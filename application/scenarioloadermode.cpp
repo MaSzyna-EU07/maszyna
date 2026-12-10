@@ -114,11 +114,17 @@ bool scenarioloader_mode::update() {
 			// (null renderer), it would show the translucent textures opaque and repeat the clamped ones. the game of a player writes
 			// its own on the first load, and the caches are current from the second on
 			std::error_code error;
-			if (std::filesystem::remove(state->binaryTerrain, error); error) {
+			auto const removed{std::filesystem::remove(state->binaryTerrain, error)};
+			if (error) {
 				state->cachefailures.emplace_back(std::format("the binary terrain file {} couldn't be removed: {}", state->binaryTerrain, error.message()));
 			}
-			else {
+			else if (removed) {
 				WriteLog("Binary terrain file removed, the package doesn't carry it: \"" + state->binaryTerrain + "\"");
+			}
+			else {
+				// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
+				// on the plane), which comes with the scenery and stays
+				state->binaryTerrain.clear();
 			}
 		}
 		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
