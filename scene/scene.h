@@ -78,11 +78,15 @@ bool section_in_region( int const Row, int const Column );
 bool sections_on_tiles();
 // the extensions of the binary files of the scenery (.sbt) and of its terrain files (.btf). an unbounded region keeps its own
 // (.unbounded.sbt, .unbounded.btf): a file made with the region ending at +-250 km has the nodes beyond left out or put at the edge,
-// and must not stand in for them, nor the other way round
+// and must not stand in for them, nor the other way round. while the unbounded .sbt isn't there, the classic one with nothing at
+// the edge of the square is read in its place (basic_region::is_scene(), deserialize())
 std::string region_file_extension();
 std::string binary_terrain_extension();
-// the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries
-std::string region_file_name(std::string const &Scenariofile);
+// the extension of the binary files of the scenery of the classic square (.sbt)
+std::string classic_region_file_extension();
+// the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries, with the extension of the
+// region's own files or the one given
+std::string region_file_name(std::string const &Scenariofile, std::string const &Extension = region_file_extension());
 
 struct scratch_data {
 
