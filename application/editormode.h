@@ -3863,8 +3863,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_modifiers(road_node const &Road, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks);
 	// the terrain led to the selected road alone
 	void road_lead_selected();
-	// the models whose names begin so taken away in a step of the history, the holes of them closed; how many
-	std::size_t structures_remove(std::string const &Prefix, std::string const &Folder);
+	// the models whose names begin with any of the prefixes taken away in a step of the history, the holes of them closed; how many
+	std::size_t structures_remove(std::vector<std::string> const &prefixes, std::string const &Folder);
 	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
 	TAnimModel *structure_write(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
 	// the files of structures of this scenery no model uses deleted

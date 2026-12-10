@@ -43,8 +43,13 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
-// what the names of the models of the structures begin with
-std::string_view constexpr structure_prefix{"structure "};
+// what the names of the models of the structures begin with. A name goes into the header of its node in the scenery, which is
+// read word by word: with whitespace in it the node is read back as another one (the review of #721)
+std::string_view constexpr structure_prefix{"structure_"};
+static_assert(structure_prefix.find_first_of(" \t\r\n") == std::string_view::npos, "a model name is one word of a node header");
+// what parts the key of a road from the rest of a name: file_safe() leaves no '-' in a key, so the models of road "3" don't
+// begin with what those of road "3_1" begin with
+char constexpr structureSeparator{'-'};
 
 // the formations of tracks (the modifiers of the terrain not made by roads) which may reach the box
 std::vector<heightmap::modifier const *> formations_near(std::vector<heightmap::modifier> const &Modifiers, glm::dvec2 const &Low, glm::dvec2 const &High)
@@ -613,10 +618,25 @@ structure_names names_of(road_node const &Road)
 {
 	structure_names names;
 	names.clean = file_safe(road_key(Road));
-	names.prefix = std::string{structure_prefix} + names.clean + "_";
+	names.prefix = std::string{structure_prefix} + names.clean + structureSeparator;
 	names.models = structures_folder();
 	names.folder = "models/" + names.models;
 	return names;
+}
+
+// the piece of a road its structures are named by: the same whichever piece of it is shown in the profile window, as they're
+// built for the whole road (the review of #721)
+road_node const &namedPiece(std::vector<road_node *> const &pieces, road_node const &shown)
+{
+	road_node const *named{&shown};
+	auto key{road_key(shown)};
+	for (auto const *piece : pieces)
+		if (auto const pieceKey{road_key(*piece)}; pieceKey < key)
+		{
+			named = piece;
+			key = pieceKey;
+		}
+	return *named;
 }
 
 // the outlines of the holes of a structure, kept in a file beside its model so they can be closed again
@@ -749,11 +769,11 @@ void editor_mode::road_lead_selected()
 	tool.every_road = every;
 }
 
-std::size_t editor_mode::structures_remove(std::string const &Prefix, std::string const &Folder)
+std::size_t editor_mode::structures_remove(std::vector<std::string> const &prefixes, std::string const &Folder)
 {
 	std::vector<TAnimModel *> old;
 	for (auto *model : simulation::Instances.sequence())
-		if (model != nullptr && model->name().starts_with(Prefix))
+		if (model != nullptr && std::ranges::any_of(prefixes, [model](std::string const &prefix) { return model->name().starts_with(prefix); }))
 			old.push_back(model);
 	if (old.empty())
 		return 0;
@@ -797,7 +817,7 @@ TAnimModel *editor_mode::structure_write(std::string const &Folder, std::string 
 	auto const draft{Folder + Name + ".draft"};
 	if (false == Made.mesh.write(draft, At))
 		return nullptr;
-	auto const base{Name + "_" + content_name(draft)};
+	auto const base{Name + structureSeparator + content_name(draft)};
 	std::filesystem::rename(draft, Folder + base + ".t3d", error);
 	if (error)
 	{
@@ -841,7 +861,12 @@ void editor_mode::road_structures(bool const Remove)
 	if (tool.selected == nullptr)
 		return;
 	auto const pieces{editor_road::chain(*tool.selected)};
-	auto const names{names_of(*tool.selected)};
+	// the structures are built for the whole road: named by one piece of it, whichever is shown, and the ones of every piece go
+	// before they're built again (made before under another piece, they'd stay beside the new ones)
+	auto const names{names_of(namedPiece(pieces, *tool.selected))};
+	std::vector<std::string> prefixes{names.prefix};
+	for (auto const *piece : pieces)
+		prefixes.push_back(names_of(*piece).prefix);
 	// all that follows is one step for Ctrl+Z: the terrain, the models taken away and the models made
 	auto const before{history_room(12)};
 	terrain_history_step();
@@ -852,7 +877,7 @@ void editor_mode::road_structures(bool const Remove)
 	if (led)
 		m_streamer.remove_modifiers(old);
 	// the structures of before go, the holes of them closed
-	auto const removed{structures_remove(names.prefix, names.folder)};
+	auto const removed{structures_remove(prefixes, names.folder)};
 	if (Remove)
 	{
 		terrain_history_step();
@@ -916,7 +941,7 @@ void editor_mode::road_structures(bool const Remove)
 	for (auto &one : made_ones)
 	{
 		ground_of_structure(one.made);
-		auto *model{structure_write(names.folder, names.models, names.clean + "_" + std::to_string(one.number), one.at, one.made)};
+		auto *model{structure_write(names.folder, names.models, names.clean + structureSeparator + std::to_string(one.number), one.at, one.made)};
 		if (model == nullptr)
 		{
 			refused.push_back(format(STR_C("%s: the model couldn't be written in %s"), one.name.c_str(), names.folder.c_str()));
