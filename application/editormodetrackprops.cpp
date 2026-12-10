@@ -2297,10 +2297,10 @@ bool editor_mode::set_speed_from_radius(TTrack &Switch)
 	auto const reading{read_switch(Switch)};
 	if (reading.radius <= 0.0)
 		return false;
-	auto const speed{editor_track::diverging_speed(reading.radius)};
-	if (std::abs(editor_track::path_velocity(Switch, 1) - speed) < 1e-6)
+	auto const diverging{editor_track::diverging_speed(reading.radius)};
+	if (std::abs(editor_track::path_velocity(Switch, 1) - diverging) < 1e-6)
 		return false;
-	editor_track::path_velocities(Switch, editor_track::path_velocity(Switch, 0), speed);
+	editor_track::path_velocities(Switch, editor_track::path_velocity(Switch, 0), diverging);
 	return true;
 }
 

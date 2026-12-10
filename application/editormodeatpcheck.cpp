@@ -169,6 +169,7 @@ double brakingDistance(double const Speed)
 
 double constexpr kOverlapFast{100.0}; // [m] the overlap of a route entered faster than 60 km/h, Ie-4 § 13
 double constexpr kInfillLeast{600.0}; // [m] an infill group tells of its signal from so far before it at least, Ie-4 § 59
+double constexpr kGroupLeast{10.0}; // [m] a group at its signal stands so far before it at least: the antenna is some 5 m behind the head
 
 void problemsOfContent(EtcsBaliseContent const &Content, std::string const &Variant, double const Route, std::vector<AtpProblem> &Problems)
 {
@@ -380,6 +381,8 @@ void AtpTool::plkProblems(TrackPoint const &Point, TrackPointDefinition const &D
 			Problems.emplace_back(false, format(STR_C("An infill group %.0f m before its signal: it tells of it from 600 m at least, Ie-4 § 59"), *distance));
 		return;
 	}
+	if (*distance < kGroupLeast)
+		Problems.emplace_back(false, format(STR_C("The group %.0f m before its signal: a train reads it with its head past the signal, and at stop it trips there. 10 m at least"), *distance));
 	// the group at the signal: one before it tells the train the signal cleared, or it learns only here, braking to it
 	auto const infill = [this, &Definition, &Point](TrackPoint const *Other) {
 		if (Other == nullptr || Other == &Point || Other->m_editorremoved || Other->Definition().signal != Definition.signal)

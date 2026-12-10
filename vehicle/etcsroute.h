@@ -92,7 +92,7 @@ struct RouteSpeed
 struct RouteFacts
 {
 	std::vector<RouteSpeed> trackSpeeds;
-	std::vector<double> switches; // [m] where the route runs onto a switch or a crossing, by their place
+	std::vector<double> divergingSwitches; // [m] where the route runs onto a switch along its diverging path, by their place
 	std::vector<RouteEvent> events; // by their place
 	std::vector<physics::EtcsGradientStep> gradients;
 	double length{0.0}; // [m] walked: the end of the tracks, or of the reach

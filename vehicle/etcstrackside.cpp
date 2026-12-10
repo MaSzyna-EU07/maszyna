@@ -266,8 +266,9 @@ void alongTrack(RouteFacts &Facts, RoutePlace const &At, double const To, double
 	auto *track{At.track};
 	auto const velocity{track->VelocityGet()};
 	Facts.trackSpeeds.emplace_back(Walked, velocity > 0.0 ? velocity : 0.0);
-	if (track->eType == tt_Switch || track->eType == tt_Cross)
-		Facts.switches.push_back(Walked);
+	// run onto from the frog along the path it came off, from the blades along the one it is set to
+	if (auto const path{At.path >= 0 ? At.path : track->GetSwitchState()}; track->eType == tt_Switch && path > 0)
+		Facts.divergingSwitches.push_back(Walked);
 	auto const &segment{segmentOf(*track, At.path)};
 	if (auto const run{std::abs(To - At.offset)}; run > 1.0)
 	{

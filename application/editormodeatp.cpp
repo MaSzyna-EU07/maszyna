@@ -1536,7 +1536,7 @@ void AtpTool::renderSignals()
 	else
 	{
 		ImGui::InputDouble(STR_C("m before the signal##balise"), &baliseApproach, 1.0, 10.0, "%.0f");
-		baliseApproach = std::clamp(baliseApproach, 1.0, 200.0);
+		baliseApproach = std::clamp(baliseApproach, 10.0, 200.0);
 		item_tooltip("How far before a signal its balise group goes, along the tracks: a few metres, so the train reads the signal it passes");
 	}
 	std::array<char const *, 4> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs"), STR_C("Crossing discs")};

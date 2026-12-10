@@ -17938,6 +17938,9 @@ msgstr "Ograniczenie %.0f km/h zaczyna się %.0f m dalej, w drodze hamowania %.0
 msgid "An infill group %.0f m before its signal: it tells of it from 600 m at least, Ie-4 § 59"
 msgstr "Grupa infill %.0f m przed swoim semaforem: ma o nim informować z co najmniej 600 m, Ie-4 § 59"
 
+msgid "The group %.0f m before its signal: a train reads it with its head past the signal, and at stop it trips there. 10 m at least"
+msgstr "Grupa %.0f m przed swoim semaforem: pociąg odczytuje ją z czołem już za semaforem, a przy sygnale „Stój” hamuje tam nagle. Co najmniej 10 m"
+
 msgid "No infill group before the signal %s: a train learns it cleared only at this group, braking to it (Ie-4 § 59)"
 msgstr "Brak grupy infill przed semaforem %s: pociąg dowiaduje się o zmianie sygnału dopiero przy tej grupie, hamując do niej (Ie-4 § 59)"
 

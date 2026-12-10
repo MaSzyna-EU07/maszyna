@@ -57,25 +57,27 @@ double speedAt(std::vector<RouteSpeed> const &Layer, double const At)
 	return speed;
 }
 
-// the first switch From - To the path of which gives the tracks Speed or less from it on. only the first switch past the signal
-// counts: one which leaves the speed of its path open has the signal limit it, as the tracks before it and past it may be faster
-bool switchGives(RouteFacts const &Facts, double const From, double const To, double const Speed)
+// the route From - To takes a switch on its diverging path, and every one it takes so gives the tracks Speed or less from it on.
+// one which leaves the speed of its path open has the signal limit it, as the tracks before it and past it may be faster; the
+// switches taken along the main path aren't what the signal shows a speed for
+bool switchesGive(RouteFacts const &Facts, double const From, double const To, double const Speed)
 {
-	auto const first{std::ranges::find_if(Facts.switches, [From](double const At) { return At >= From; })};
-	return first != Facts.switches.end() && *first < To && speedAt(Facts.trackSpeeds, *first) <= Speed;
+	auto const within = [From, To](double const At) { return At >= From && At < To; };
+	return std::ranges::any_of(Facts.divergingSwitches, within)
+	    && std::ranges::all_of(Facts.divergingSwitches, [&Facts, &within, Speed](double const At) { return false == within(At) || speedAt(Facts.trackSpeeds, At) <= Speed; });
 }
 
 // the speeds of the signals the tracks of the route have themselves: a signal shows a speed for the switches set behind it, which
 // the tracks give where they are, the speed limit of the path of a switch from the switch on, as the static speed profile of the
-// ETCS has it. a signal whose speed the first switch past it, before the next signal, gives itself limits nothing; the speed of
-// the others holds from the signal on, where the tracks don't tell it
+// ETCS has it. a signal whose speed every switch taken on its diverging path past it, before the next signal, gives itself limits
+// nothing; the speed of the others holds from the signal on, where the tracks don't tell it
 void yieldToTracks(std::vector<RouteSpeed> &Signals, RouteFacts const &Facts, double const End)
 {
 	for (std::size_t i = 0; i < Signals.size(); ++i)
 	{
 		auto &signal{Signals[i]};
 		auto const to{i + 1 < Signals.size() ? Signals[i + 1].at : End};
-		if (signal.speed > 0.0 && switchGives(Facts, signal.at, to, signal.speed))
+		if (signal.speed > 0.0 && switchesGive(Facts, signal.at, to, signal.speed))
 			signal.speed = 0.0;
 	}
 }

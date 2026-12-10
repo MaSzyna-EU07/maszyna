@@ -880,7 +880,7 @@ TEST_CASE("etcs track side: the speed of a signal comes in at the switch whose p
 	auto facts{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
 	facts.trackSpeeds.push_back({800.0, 40.0});
 	facts.trackSpeeds.push_back({830.0, 120.0});
-	facts.switches.push_back(800.0);
+	facts.divergingSwitches.push_back(800.0);
 	auto const message{etcstrackside::RouteMessage(facts, request)};
 	REQUIRE(message.speedProfile.size() == 3);
 	CHECK(message.speedProfile[0].speed == doctest::Approx(120.0));
@@ -918,7 +918,7 @@ TEST_CASE("etcs track side: the speed of a signal comes in at the switch whose p
 		open.trackSpeeds.push_back({800.0, 0.0});
 		open.trackSpeeds.push_back({830.0, 120.0});
 		open.trackSpeeds.push_back({900.0, 40.0});
-		open.switches.push_back(800.0);
+		open.divergingSwitches.push_back(800.0);
 		auto const held{etcstrackside::RouteMessage(open, request)};
 		REQUIRE(held.speedProfile.size() >= 2);
 		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
@@ -930,8 +930,48 @@ TEST_CASE("etcs track side: the speed of a signal comes in at the switch whose p
 		open.trackSpeeds.push_back({500.0, 40.0});
 		open.trackSpeeds.push_back({600.0, 120.0});
 		open.trackSpeeds.push_back({800.0, 0.0});
-		open.switches.push_back(800.0);
+		open.divergingSwitches.push_back(800.0);
 		auto const held{etcstrackside::RouteMessage(open, request)};
+		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
+	}
+	// switch A at 800 m taken diverging at 40 km/h of its own, switch B at 900 m taken diverging too
+	auto twoSwitches = [](double const SpeedOfB) {
+		auto facts{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+		facts.trackSpeeds.emplace_back(800.0, 40.0);
+		facts.trackSpeeds.emplace_back(830.0, 120.0);
+		facts.trackSpeeds.emplace_back(900.0, SpeedOfB);
+		facts.trackSpeeds.emplace_back(930.0, 120.0);
+		facts.divergingSwitches.push_back(800.0);
+		facts.divergingSwitches.push_back(900.0);
+		return facts;
+	};
+	SUBCASE("a later diverging switch with no speed of its own: the signal limits from where it stands, as before") {
+		auto const held{etcstrackside::RouteMessage(twoSwitches(0.0), request)};
+		REQUIRE(held.speedProfile.size() >= 2);
+		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(held.speedProfile[1].speed == doctest::Approx(40.0));
+		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
+	}
+	SUBCASE("every diverging switch with a speed of its own: each gives it from where it is") {
+		auto const given{etcstrackside::RouteMessage(twoSwitches(40.0), request)};
+		REQUIRE(given.speedProfile.size() == 5);
+		CHECK(given.speedProfile[1].start == doctest::Approx(800.0));
+		CHECK(given.speedProfile[1].speed == doctest::Approx(40.0));
+		CHECK(given.speedProfile[2].speed == doctest::Approx(120.0));
+		CHECK(given.speedProfile[3].start == doctest::Approx(900.0));
+		CHECK(given.speedProfile[3].speed == doctest::Approx(40.0));
+	}
+	SUBCASE("a switch taken along its main path at the signal's speed doesn't stand for the open diverging one past it") {
+		// a station throat: the switch at 700 m taken straight at 40 km/h, the one at 800 m taken diverging with no speed of its
+		// own. the walk lists only the switches taken diverging
+		auto throat{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+		throat.trackSpeeds.emplace_back(700.0, 40.0);
+		throat.trackSpeeds.emplace_back(730.0, 120.0);
+		throat.trackSpeeds.emplace_back(800.0, 0.0);
+		throat.divergingSwitches.push_back(800.0);
+		auto const held{etcstrackside::RouteMessage(throat, request)};
+		REQUIRE(held.speedProfile.size() >= 2);
+		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
 		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
 	}
 }
