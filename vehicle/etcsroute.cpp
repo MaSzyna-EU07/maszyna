@@ -164,12 +164,9 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	// the signal of the group, the first one so near
 	auto const own{std::ranges::find(Facts.events, RouteEvent::Kind::signal, &RouteEvent::kind)};
 	auto const ownNear{Request.group && own != Facts.events.end() && own->at < kSignalNear};
-	if (Request.group && OwnSignalAtStop(Facts).has_value())
-	{
-		// at stop: no authority, which would end where the train is, but a train in the staff responsible mode trips (packet 137)
-		message.stopIfInStaffResponsible = true;
-		return message;
-	}
+	// at stop: a train in the staff responsible mode trips (packet 137)
+	auto const ownAtStop{Request.group && OwnSignalAtStop(Facts).has_value()};
+	message.stopIfInStaffResponsible = ownAtStop;
 	AuthorityWalk walk;
 	walk.end = Facts.length;
 	walk.request = &Request;
@@ -179,7 +176,9 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 		if (false == walk.take(event))
 			break;
 	physics::EtcsMovementAuthority authority;
-	authority.endOfAuthority = fromHead(walk.end);
+	// the authority up to its own signal at stop ends there, behind the head too: it takes back one an infill group gave past the
+	// signal before it went back to stop, and the train trips once its antenna is past the signal (3.13.10.2.7)
+	authority.endOfAuthority = ownAtStop ? walk.end - Request.ahead : fromHead(walk.end);
 	authority.releaseSpeed = Request.releaseSpeed;
 	authority.dangerPoint = walk.stopsAtDanger ? Request.overlap : 0.0;
 	message.authority = authority;

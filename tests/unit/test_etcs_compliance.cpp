@@ -93,12 +93,20 @@ bool says(physics::EtcsOnboard const &Unit, std::string const &Code) {
 
 } // namespace
 
-TEST_CASE("etcs track side: a group at its signal at stop sends no authority, only stop if in staff responsible") {
+TEST_CASE("etcs track side: a group at its signal at stop sends the authority ending at the signal and stop if in staff responsible") {
 	etcstrackside::RouteRequest request;
 	request.group = true;
 	auto const message{etcstrackside::RouteMessage(route({{10.0, Kind::signal, 0.0, 0.0}, {1500.0, Kind::signal, -1.0, -1.0}}), request)};
-	CHECK_FALSE(message.authority.has_value());
+	REQUIRE(message.authority.has_value());
+	CHECK(message.authority->endOfAuthority == doctest::Approx(10.0));
+	CHECK(message.authority->dangerPoint == doctest::Approx(request.overlap));
 	CHECK(message.stopIfInStaffResponsible);
+	// the antenna farther behind the head than the signal is ahead of it: the end behind the head, not moved up to it
+	request.ahead = 15.0;
+	auto const behind{etcstrackside::RouteMessage(route({{10.0, Kind::signal, 0.0, 0.0}}), request)};
+	REQUIRE(behind.authority.has_value());
+	CHECK(behind.authority->endOfAuthority == doctest::Approx(-5.0));
+	request.ahead = 0.0;
 	// a group before its signal, the infill of it: the authority to the signal at stop, with its overlap
 	request.group = false;
 	auto const infill{etcstrackside::RouteMessage(route({{700.0, Kind::signal, 0.0, 0.0}}), request)};
@@ -106,6 +114,30 @@ TEST_CASE("etcs track side: a group at its signal at stop sends no authority, on
 	CHECK(infill.authority->endOfAuthority == doctest::Approx(700.0));
 	CHECK(infill.authority->dangerPoint == doctest::Approx(request.overlap));
 	CHECK_FALSE(infill.stopIfInStaffResponsible);
+}
+
+TEST_CASE("etcs: an authority past a signal from an infill group, the signal back at stop: its group trips the train (3.13.10.2.7)") {
+	auto unit{onboard()};
+	unit.config.antenna = 5.0;
+	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
+	Run run{unit};
+	run(1.0, 0.0);
+	// the infill group while the signal showed proceed: the authority on past it
+	REQUIRE(unit.Read(balise(2000.0, 100.0)));
+	REQUIRE(unit.Mode() == physics::EtcsMode::fullSupervision);
+	run(5.0, 60.0);
+	// the signal went back to stop; its group, 3.5 m before it, read by the antenna 5 m behind the head
+	etcstrackside::RouteRequest request;
+	request.group = true;
+	request.ahead = unit.config.antenna;
+	auto const atSignal{etcstrackside::RouteMessage(route({{3.5, Kind::signal, 0.0, 0.0}, {1500.0, Kind::signal, -1.0, -1.0}}), request)};
+	REQUIRE(unit.Read(telegramOf(atSignal)));
+	CHECK(unit.Mode() == physics::EtcsMode::fullSupervision);
+	// the antenna past the signal: the trip
+	run(1.0, 60.0);
+	CHECK(unit.Mode() == physics::EtcsMode::trip);
+	CHECK(run.last.emergencyBrake);
+	CHECK(says(unit, "trip_end_of_authority"));
 }
 
 TEST_CASE("etcs track side: a signal showing shunting allowed (Ms2) ends the authority of a train, a shunting disc at stop doesn't") {
@@ -294,7 +326,7 @@ TEST_CASE("etcs track side: a signal at stop which lets the train on gives on si
 	CHECK(radio.modeAreas[0].speed == doctest::Approx(physics::etcsvalues::onSightSpeed));
 }
 
-TEST_CASE("etcs: the override past a signal at stop runs on in staff responsible, its group gives no authority") {
+TEST_CASE("etcs: the override past a signal at stop runs on in staff responsible, the authority of its group isn't taken") {
 	auto unit{onboard()};
 	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
 	Run run{unit};

@@ -708,6 +708,9 @@ bool EtcsOnboard::Read(AtpTelegram const &Telegram)
 	// the post trip takes no authority of a balise group: Start takes the train into the staff responsible mode first (4.4.14.1.6)
 	if (false == message.authority.has_value() || mode == EtcsMode::postTrip)
 		return true;
+	// the override lets the train past the signal at stop: the authority of its group, ending at the signal, isn't taken
+	if (overrideActive && message.stopIfInStaffResponsible)
+		return true;
 	accept(message);
 	// on sight and limited supervision last to the end of their area (modeProfile())
 	if (level == EtcsLevel::level1 && mode == EtcsMode::staffResponsible)

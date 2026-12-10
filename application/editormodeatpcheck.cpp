@@ -440,7 +440,8 @@ void AtpTool::renderPreview()
 	// the variant of the cell edited as if the cell selected it; those of the route as the switches are set now
 	auto const cellVariant{EtcsRouteVariantTrack(etcsVariant).empty() ? std::string_view{etcsVariant} : std::string_view{}};
 	auto const message{etcstrackside::BaliseMessage(draft, request, cellVariant)};
-	if (message.authority.has_value())
+	// at a signal at stop the end of the authority is the signal itself, shown by the post of the stop
+	if (message.authority.has_value() && false == message.stopIfInStaffResponsible)
 		previewEnd = message.authority->endOfAuthority;
 	if (message.stopIfInStaffResponsible)
 		previewStop = etcstrackside::GroupSignalAtStop(request.place);

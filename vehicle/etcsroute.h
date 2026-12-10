@@ -49,9 +49,9 @@ struct RouteRequest
 	// 0 v, an automatic block signal, a substitute signal), in on sight to the next signal; on a line with the stop markers of
 	// level 2 it ends at the last marker before a track with a vehicle on it (Ie-1 W ETCS 10, 11)
 	bool radio{false};
-	// a balise group at a signal asks: its own signal, the first one within kSignalNear, at stop gives no authority but "stop if in
-	// staff responsible"; one which lets a train on after it stopped gives the authority to the next signal in on sight (Ir-1a 7.3,
-	// 7.7)
+	// a balise group at a signal asks: its own signal, the first one within kSignalNear, at stop gives the authority ending at it,
+	// behind the head of the train too, and "stop if in staff responsible"; one which lets a train on after it stopped gives the
+	// authority to the next signal in on sight (Ir-1a 7.3, 7.7)
 	bool group{false};
 };
 
@@ -134,6 +134,6 @@ std::size_t NearestSample(std::vector<RouteSample> const &Samples, std::size_t c
 // first switch past it, before the next signal, comes down to it itself: the tracks give it there, from the switch on
 physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &Request);
 // [m] from the place, the signal of a balise group there (the first one within kSignalNear) while it shows stop and doesn't let a
-// train on after it stopped: the group gives no authority then, only "stop if in staff responsible"; none otherwise
+// train on after it stopped: the group gives the authority ending at it then, and "stop if in staff responsible"; none otherwise
 std::optional<double> OwnSignalAtStop(RouteFacts const &Facts);
 } // namespace etcstrackside
