@@ -1,0 +1,56 @@
+{
+  "description": "Two EU04 coupled by control (their independent brake valves are worked by time, LocBrakeHandle=Knorr) leave track 1 of Stacja1 through zwr02 set for them, stop on the line before a signal at stop (a memory cell at z 1500), change direction and back onto track 1. Changing direction, the AI moves into the cab of the other EU04 (TController::Activation()) and takes over its valve (adoptIndependentValve()); the test passes back on tdo_n1744 with the consist on the rails.",
+  "xfail": "after changing direction the AI, now in the cab of the other EU04, backs onto track 1 and on past the station's other exit signal stacja1_p at stop at about 100 km/h. Two EU07 coupled the same way do it on staging as well, so it is the AI's move into another vehicle of the consist, not the valve; not fixed here",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_switch_run_through.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none tdo_n1734 50.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp/eu04_v1 none eu04-01 0 headdriver 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_b dynamic pkp/eu04_v1 none eu04-01 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "route": "node -1 0 autotest_route_launcher eventlauncher 0 0 0 -1 none 1034 keyctrl04 end",
+    "throw": "none",
+    "throw_after": "none",
+    "order": "Obey_train 0 0"
+  },
+  "track_events": {
+    "tdo_n1734": [
+      "event0 autotest_wake",
+      "event2 autotest_throw"
+    ],
+    "tdo_n145": [
+      "event2 autotest_stop_info",
+      "event0 autotest_reverse"
+    ],
+    "tdo_n1744": [
+      "event1 autotest_back",
+      "event2 autotest_back"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null"
+  ],
+  "test_config": [
+    "test.timeout 500",
+    "test.standstill 120"
+  ],
+  "timeout": 700,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "EVENT LAUNCHED.*: autotest_reverse_done$"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}",
+      "max_offset": 0.6
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving"
+    }
+  ]
+}
