@@ -299,14 +299,14 @@ stream: eof false fail true at 844
 }
 
 TEST_CASE("timetable reader characterisation: the radio channels of the stations") {
-	// R alone and a negative channel are taken as channels, one over 10 isn't; of two channels the one not in use so far
+	// R alone and a negative channel aren't channels, nor is one over 10; of two channels the one not in use so far
 	auto text{replaced(fullTimetable, "R2 H    ", "R,R-3,RT")};
 	text = replaced(text, "po,R1,R2", "R-3,R4  ");
 	text = replaced(text, "pt,R11,Rx,stopien=tak", "R4,R5,R10,R11        ");
 	std::string const expected{R"(error 0
 Os1234|Os|Halny|Gorna|Dolna|G\xF3rna|Dolna|60|EN57|120.5|--nn|5
 0: 0|60|nowhere|nowhere||1|-1|-1|-1|-1|0|false|-1|--nn
-1: 1.13|60|Gorna|G\xF3rna|R,R-3,RT|1|-1|-1|12|47|0|false|-3|--nn
+1: 1.13|60|Gorna|G\xF3rna|R,R-3,RT|1|-1|-1|12|47|0|false|-1|--nn
 2: 5.06|60|Srodkowa|Srodkowa|R-3,R4|1|12|54|12|55|1|false|4|--nn
 3: 0|50|Mijanka|Mijanka|R4,R5,R10,R11|1|-1|-1|12|58.5|0|false|10|--nn
 4: 7.5|50|Laka_Waska|\xA3\xB9ka_W\xB9ska||2|-1|3|13|0|4.5|false|-1|--nn
@@ -422,4 +422,42 @@ TEST_CASE("timetable reader: a station is a maintenance stop when its station wa
 	auto const other{readTimetable(replaced(fullTimetable, "po,R1,R2", "po,R1 pt"))};
 	REQUIRE(other.error == 0);
 	CHECK(other.data.TimeTable[2].is_maintenance);
+}
+
+TEST_CASE("timetable reader: the radio channel of a station ware") {
+	auto const channel{[](std::string_view const ware) {
+		// the ware of Srodkowa, the second station; the first one gives R2
+		auto const result{readTimetable(replaced(fullTimetable, "po,R1,R2", ware))};
+		CHECK_FALSE(result.threw);
+		CHECK(result.error == 0);
+		return result.data.TimeTable[2].radio_channel;
+	}};
+	SUBCASE("an empty entry is skipped") {
+		CHECK(channel("po,,R4") == 4);
+		CHECK(channel(",R4") == 4);
+		CHECK(channel("R4,") == 4);
+	}
+	SUBCASE("an entry with a sign and no number, or a number out of range, is no channel and no exception") {
+		CHECK(channel("R-") == -1);
+		CHECK(channel("R-,R4") == 4);
+		CHECK(channel("R99999999999") == -1);
+		CHECK(channel("R99999999999,R4") == 4);
+	}
+	SUBCASE("R without a number, R0 and a negative number are no channel") {
+		CHECK(channel("R") == -1);
+		CHECK(channel("R0") == -1);
+		CHECK(channel("R-3") == -1);
+		CHECK(channel("R-3,R4") == 4);
+		// a channel that isn't one doesn't count as the one in use: of R2 and R4 the one not in use is taken
+		CHECK(channel("R-3,R2,R4") == 4);
+		CHECK(channel("R2,R-3") == 2);
+	}
+	SUBCASE("the channels 1 to 10, the words after the number aside, as before") {
+		CHECK(channel("R1") == 1);
+		CHECK(channel("R10") == 10);
+		CHECK(channel("R11") == -1);
+		CHECK(channel("R307") == -1);
+		CHECK(channel("R3H") == 3);
+		CHECK(channel("RT,Rd1,R5") == 5);
+	}
 }
