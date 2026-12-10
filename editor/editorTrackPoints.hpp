@@ -75,7 +75,7 @@ struct track_points
 	// from every track is told apart with a single lookup
 	void prepare(double const Reach)
 	{
-		near.clear();
+		reachable.clear();
 		prepared = Reach;
 		auto const rings{static_cast<std::int64_t>(std::ceil((Reach + widest) / (bucket * blockSide)))};
 		for (auto const &[block, held] : blocks)
@@ -84,7 +84,7 @@ struct track_points
 			auto const bz{static_cast<std::int64_t>(static_cast<std::int32_t>(block & 0xffffffffu))};
 			for (auto dx = -rings; dx <= rings; ++dx)
 				for (auto dz = -rings; dz <= rings; ++dz)
-					near.insert(key(bx + dx, bz + dz));
+					reachable.insert(key(bx + dx, bz + dz));
 		}
 	}
 	// the distance in the plan to the nearest point within Reach, less its half width; Reach+1 if none is that near.
@@ -96,7 +96,7 @@ struct track_points
 		auto const side{bucket * blockSide};
 		auto const bx{cell(X, side)};
 		auto const bz{cell(Z, side)};
-		if (prepared >= Reach && false == near.contains(key(bx, bz)))
+		if (prepared >= Reach && false == reachable.contains(key(bx, bz)))
 			return best;
 		auto const rings{static_cast<std::int64_t>(std::ceil((Reach + widest) / side))};
 		for (std::int64_t ring = 0; ring <= rings; ++ring)
@@ -110,7 +110,7 @@ struct track_points
 	}
 
   private:
-	std::unordered_set<std::uint64_t> near; // the blocks within the prepared reach of a point
+	std::unordered_set<std::uint64_t> reachable; // the blocks within the prepared reach of a point
 	double prepared{-1.0};
 	struct target
 	{
