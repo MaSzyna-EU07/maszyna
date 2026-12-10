@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <limits>
+#include <map>
 #include <vector>
 #include <memory>
 
@@ -1240,6 +1241,10 @@ public:
 
 
 class flank_zones; // vehicle/dynamic/flankzones.h
+class RoadZones; // vehicle/dynamic/roadzones.h
+namespace roadcontact {
+struct Share; // vehicle/roadcontact.h
+}
 
 class vehicle_table : public basic_table<TDynamicObject> {
 
@@ -1274,7 +1279,7 @@ public:
     flank_zones &
         flank_state();
     // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
-    // contacts are made anew at the next update
+    // contacts and the crossing zones of the road collisions are made anew at the next update
     void
         tracks_changed();
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
@@ -1352,6 +1357,26 @@ private:
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
+    // physics.collisions.road: the road vehicles and the trains meet at the level crossings, the road vehicles at the junctions
+    // (vehicle/roadcontact.h): looked at only for a vehicle moving with an axle on a track of a crossing zone
+    // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
+    void
+        updateRoadContacts( double const deltaTime );
+    // the vehicle and those on the tracks of the zones it is in: the pairs of updateRoadContacts()
+    void
+        gatherRoadPairs( TDynamicObject *vehicle );
+    // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
+    void
+        roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
+    // a contact of update_off_track_contacts() of a vehicle off the track with a road vehicle on its lane
+    // (vehicle_dynamic::RoadWreckMeets()), the footprints in the plan: the hit by the rules of the road collisions, not by those
+    // of a vehicle on the rails, the road vehicle a wreck as it would be on its lane; then the one off the track moved out
+    static void
+        roadWreckContact( TDynamicObject &loose, derail_motion::footprint const &loosePrint, TDynamicObject &car, derail_motion::footprint const &carPrint, derail_motion::contact const &hit );
+    // the share of a road hit the vehicle takes; a wreck leaves its lane thrown by the hit, which the motion off the track
+    // (vehicle/derailmotion.h) takes on
+    static void
+        takeRoadShare( TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why );
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
@@ -1373,6 +1398,17 @@ private:
     std::shared_ptr<flank_zones> m_flankzones;
     std::vector<std::pair<TDynamicObject *, TDynamicObject *>> m_flankpairs;
     bool m_foulchecked { false }; // the vehicles standing foul went to the log (physics.trackcheck)
+    // the crossing zones of updateRoadContacts(); the pairs of an update
+    std::shared_ptr<RoadZones> roadZones;
+    std::vector<std::pair<TDynamicObject *, TDynamicObject *>> roadPairs;
+    // two vehicles in a road contact: what the log tells when they part
+    struct RoadMeeting {
+        std::string names; // "<first> and <second>"
+        double depth { 0.0 }; // the most they overlapped by [m]
+        bool seen { false }; // in the contact in this update
+    };
+    // by the pair, the places of the vehicles in the table, the earlier first: told in the same order in every run
+    std::map<std::pair<std::uint32_t, std::uint32_t>, RoadMeeting> roadMeetings;
 };
 
 

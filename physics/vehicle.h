@@ -1241,6 +1241,15 @@ class Vehicle
 	// wheels climbed the rail: it leaves the rails upright, with physics.derailment new sideways to the Side (1 the left of
 	// its front, -1 the right) with the lateral acceleration [m/s2] of the push, the reason told in the log
 	void DerailFlank(int Side, double Acceleration, std::string const &Why);
+	// physics.collisions.road: a road vehicle wrecked in a road collision (vehicle/roadcontact.h), the reason told in the log.
+	// with physics.derailment new it leaves its lane and slides on its tyres, otherwise it stops where it is
+	void WreckOnRoad(std::string_view Why);
+	// whether the vehicle is such a wreck: its driver doesn't drive it any more
+	bool RoadWreck() const;
+	// physics.collisions.road: the end crushed by a road vehicle by the Depth [m] more, as far as it can be, told in the log
+	void CrushEnd(VehicleEnd End, double Depth, std::string_view Why);
+	// the force the end gives at as it is crushed now [N], by its crush curve
+	double EndGivesAt(VehicleEnd End) const;
 	// physics.collisions new: what the vehicle is for the defaults of its crush and its buffers, the crush curve and the
 	// height of the buffers of an end, and how long the push of its ends held its wheels over the climbing limit
 	collision::vehicle_kind collision_kind() const;
