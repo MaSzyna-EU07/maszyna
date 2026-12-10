@@ -40,3 +40,16 @@ TEST_CASE("parcel: two parcels side by side made one, a parcel apart refused") {
 	std::vector<std::vector<glm::dvec2>> const apart{{{0, 0}, {10, 0}, {10, 10}, {0, 10}}, {{30, 0}, {40, 0}, {40, 10}, {30, 10}}};
 	CHECK_FALSE(parcel::merge(apart, merged));
 }
+
+TEST_CASE("parcel: an outline with a number that isn't one, or with more points than a parcel has, is refused") {
+	parcel::found found;
+	std::string error;
+	CHECK_FALSE(parcel::read_answer("0\n021903_2.0003.176/5|SRID=2180;POLYGON((1 1,2 nan,3 3,1 1))", found, error));
+	CHECK_FALSE(parcel::read_answer("0\n021903_2.0003.176/5|SRID=2180;POLYGON((1 1,2 1e999,3 3,1 1))", found, error));
+	CHECK_FALSE(parcel::read_answer("0\n021903_2.0003.176/5|SRID=2180;POLYGON((1 1,2 2x,3 3,1 1))", found, error));
+	std::string many{"0\n021903_2.0003.176/5|SRID=2180;POLYGON(("};
+	for (int i = 0; i < 20002; ++i)
+		many += std::to_string(i) + " " + std::to_string(i % 7) + ",";
+	many += "0 0))";
+	CHECK_FALSE(parcel::read_answer(many, found, error));
+}

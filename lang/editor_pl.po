@@ -18261,3 +18261,6 @@ msgstr "Sceneria nie jest położona na mapie (brak originu w PUWG 1992): najpie
 
 msgid "A cadastral parcel (click it)##parcel"
 msgstr "Działka z katastru (kliknij ją)##parcel"
+
+msgid "Asking for the parcel..."
+msgstr "Pytam o działkę..."

@@ -226,11 +226,20 @@ std::array<crop_preset, 15> const &crop_presets()
 	return presets;
 }
 
+// the kind of a crop among those of the palette. It's known by the name of the crop as the code has it; a kind made by an
+// earlier build under the name translated is taken for it too
+std::vector<heightmap::grass_def>::const_iterator crop_kind_of(std::vector<heightmap::grass_def> const &Kinds, crop_preset const &Preset)
+{
+	std::string const translated{STR(Preset.name)};
+	return std::ranges::find_if(Kinds, [&Preset, &translated](heightmap::grass_def const &Kind) { return Kind.name == Preset.name || Kind.name == translated; });
+}
+
 // the kind of the grass palette of a crop
 heightmap::grass_def crop_kind(crop_preset const &Preset)
 {
 	heightmap::grass_def kind;
-	kind.name = STR(Preset.name);
+	// the name is how the kind is found again, so it's the same whatever the language of the editor
+	kind.name = Preset.name;
 	kind.base = Preset.base;
 	kind.tip = Preset.tip;
 	kind.height = Preset.height;
@@ -326,7 +335,7 @@ struct field_layout
 		auto const ring{headland > 0.0 ? Edge - headland * 0.5 : 1e9};
 		auto const u{across_rows(Point)};
 		auto const line{u - tramlines * (std::floor(u / tramlines) + 0.5)};
-		auto const at = [&](double const D) { return smooth01(1.0 - std::abs(std::abs(D) - 0.9) / std::max(0.05, Width)); };
+		auto const at = [Width](double const D) { return smooth01(1.0 - std::abs(std::abs(D) - 0.9) / std::max(0.05, Width)); };
 		auto const inner{body(Point, Edge)};
 		return std::max(at(ring) * (1.0 - inner), Edge > headland ? at(line) * inner : 0.0);
 	}
@@ -488,6 +497,8 @@ void editor_mode::cut_out_field()
 	patch.grass = settings.grass;
 	for (auto const &point : m_paint_outline)
 		patch.outline.emplace_back(point.x, point.z);
+	// the kind of grass a crop adds, the waves of the ground and the field are one step of the undo
+	terrain_history_step();
 	sow_crop(patch);
 	auto patches{m_streamer.patches()};
 	// the outline of a field put back to be drawn again: that field gets it, the rest of it as it was
@@ -500,7 +511,6 @@ void editor_mode::cut_out_field()
 		auto outline{std::move(patch.outline)};
 		patch = old;
 		patch.outline = std::move(outline);
-		terrain_history_step();
 		if (m_waves.on && apply_waves(patch.outline))
 			forget_ground();
 		auto const name{patch.name};
@@ -530,8 +540,6 @@ void editor_mode::cut_out_field()
 	}
 	auto const name{patch.name};
 	auto const separate{false == patch.paint};
-	// the waves of the ground and the field are one step of the undo
-	terrain_history_step();
 	if (m_waves.on && apply_waves(patch.outline))
 		forget_ground();
 	auto const outline{patch.outline};
@@ -1483,9 +1491,8 @@ void editor_mode::sow_crop(heightmap::surface_patch &Patch)
 	if (preset.height > 0.f)
 	{
 		// its grass from the palette, added the first time
-		auto const grassName{STR(preset.name)};
 		auto const &kinds{m_streamer.grass_kinds()};
-		if (auto const found{std::ranges::find_if(kinds, [&grassName](heightmap::grass_def const &Kind) { return Kind.name == grassName; })}; found != kinds.end())
+		if (auto const found{crop_kind_of(kinds, preset)}; found != kinds.end())
 			Patch.grass = static_cast<int>(found - kinds.begin());
 		else
 			Patch.grass = m_streamer.add_grass_kind(crop_kind(preset));
@@ -1570,8 +1577,7 @@ void editor_mode::update_crop_kinds()
 	{
 		if (preset.height <= 0.f)
 			continue;
-		auto const grassName{STR(preset.name)};
-		if (auto const found{std::ranges::find_if(kinds, [&grassName](heightmap::grass_def const &Kind) { return Kind.name == grassName; })}; found != kinds.end())
+		if (auto const found{crop_kind_of(kinds, preset)}; found != kinds.end())
 			m_streamer.grass_kind(static_cast<std::uint16_t>(found - kinds.begin()), crop_kind(preset));
 	}
 }
@@ -1655,6 +1661,7 @@ void editor_mode::paint_tramlines(heightmap::surface_patch const &Patch)
 
 void editor_mode::render_parcel_options()
 {
+	parcel_answer();
 	ImGui::SeparatorText(STR_C("From data##fields"));
 	ImGui::Checkbox(STR_C("A cadastral parcel (click it)##parcel"), &m_parcel_click);
 	item_tooltip("A click on the ground takes the outline of the parcel there from the cadastre (ULDK of GUGiK), Shift+click adds the "
@@ -1684,15 +1691,30 @@ void editor_mode::parcel_fetch(glm::dvec3 const &World, std::string const &Numbe
 	// the world x runs to the west and z to the north of the origin (north, east)
 	auto const north0{origin->x};
 	auto const east0{origin->y};
+	m_parcel_add = Add;
+	m_parcel_request.start(Number.empty() ? parcel::url_at(east0 - World.x, north0 + World.z) : parcel::url_of(Number));
+	m_parcel_status = STR_C("Asking for the parcel...");
+}
+
+void editor_mode::parcel_answer()
+{
 	parcel::found found;
 	std::string error;
-	auto const url{Number.empty() ? parcel::url_at(east0 - World.x, north0 + World.z) : parcel::url_of(Number)};
-	if (false == parcel::fetch(url, found, error))
+	std::string url;
+	if (false == m_parcel_request.take(found, error, url))
+		return;
+	if (false == error.empty())
 	{
 		m_parcel_status = format(STR_C("No parcel: %s"), error.c_str());
 		WriteLog("Editor: parcel " + url + ": " + error);
 		return;
 	}
+	auto const origin{georeference::scenery_origin()};
+	if (false == origin.has_value())
+		return;
+	auto const north0{origin->x};
+	auto const east0{origin->y};
+	auto const Add{m_parcel_add};
 	auto parcels{Add ? m_parcels : std::vector<std::vector<glm::dvec2>>{}};
 	auto ids{Add ? m_parcel_ids : std::vector<std::string>{}};
 	// the one taken already is taken away again

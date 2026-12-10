@@ -1709,7 +1709,7 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 	std::ofstream file{Path, std::ios::trunc};
 	if (false == file.is_open())
 		return false;
-	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ..., the shape drawn, the grass, the field (tabs between the fields)\n";
+	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ... (tabs between the fields)\n";
 	for (auto const &patch : Patches)
 	{
 		if (false == patch.follow)

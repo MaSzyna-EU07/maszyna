@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -19,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "editor/editorHttp.hpp"
@@ -29,6 +31,8 @@ namespace
 {
 
 std::string_view constexpr service{"https://uldk.gugik.gov.pl/?"};
+// the most points an outline is taken with: a parcel has tens of them, a few thousand at the very most
+std::size_t constexpr most_points{20000};
 
 // the outer rings of a POLYGON or a MULTIPOLYGON of the WKT, each without the point that closes it, read a character at a time:
 // the rings of a polygon are at the deepest level of the brackets, the first one in each polygon the outer one
@@ -42,19 +46,30 @@ struct ring_reader
 	std::vector<double> values;
 	std::vector<glm::dvec2> ring;
 	std::vector<std::vector<glm::dvec2>> rings;
+	bool broken{false}; // a number that isn't one, or more points than an outline can have: the answer isn't taken
 
 	void flushNumber()
 	{
 		if (number.empty())
 			return;
-		values.push_back(std::atof(number.c_str()));
+		double value{0.0};
+		auto const *last{number.data() + number.size()};
+		if (auto const [end, error]{std::from_chars(number.data(), last, value)}; error != std::errc{} || end != last || false == std::isfinite(value))
+			broken = true;
+		else if (values.size() < 4)
+			values.push_back(value);
 		number.clear();
 	}
 	void flushPoint()
 	{
 		flushNumber();
 		if (values.size() >= 2 && outer)
-			ring.emplace_back(values[0], values[1]);
+		{
+			if (ring.size() >= most_points)
+				broken = true;
+			else
+				ring.emplace_back(values[0], values[1]);
+		}
 		values.clear();
 	}
 	void open()
@@ -94,8 +109,10 @@ struct ring_reader
 			flushPoint();
 		else if (C == ' ' || C == '\t')
 			flushNumber();
-		else
+		else if (number.size() < 40)
 			number += C;
+		else
+			broken = true;
 	}
 };
 
@@ -105,6 +122,8 @@ std::vector<std::vector<glm::dvec2>> outerRings(std::string_view const Wkt)
 	reader.deepest = Wkt.find("MULTIPOLYGON") != std::string_view::npos ? 3 : 2;
 	for (auto const c : Wkt)
 		reader.take(c);
+	if (reader.broken)
+		return {};
 	return reader.rings;
 }
 
@@ -208,13 +227,54 @@ bool read_answer(std::string const &Text, found &Parcel, std::string &Error)
 	return true;
 }
 
-bool fetch(std::string const &Url, found &Parcel, std::string &Error)
+bool fetch(std::string const &Url, found &Parcel, std::string &Error, std::function<bool()> const &Stop)
 {
 	editor_http::client client;
 	std::vector<std::uint8_t> body;
-	if (false == client.get(Url, body, Error, [] { return false; }))
+	if (false == client.get(Url, body, Error, Stop))
 		return false;
 	return read_answer(std::string{body.begin(), body.end()}, Parcel, Error);
+}
+
+void request::start(std::string Url)
+{
+	cancel();
+	m_stop = false;
+	m_done = false;
+	m_busy = true;
+	m_thread = std::jthread([this, url = std::move(Url)]() {
+		found parcel;
+		std::string error;
+		auto const ok{fetch(url, parcel, error, [this]() { return m_stop.load(); })};
+		{
+			std::scoped_lock lock{m_mutex};
+			m_parcel = std::move(parcel);
+			m_error = ok ? std::string{} : (error.empty() ? std::string{"no answer"} : error);
+			m_url = url;
+		}
+		m_done = true;
+		m_busy = false;
+	});
+}
+
+void request::cancel()
+{
+	m_stop = true;
+	if (m_thread.joinable())
+		m_thread.join();
+	m_busy = false;
+	m_done = false;
+}
+
+bool request::take(found &Parcel, std::string &Error, std::string &Url)
+{
+	if (false == m_done.exchange(false))
+		return false;
+	std::scoped_lock lock{m_mutex};
+	Parcel = std::move(m_parcel);
+	Error = std::move(m_error);
+	Url = std::move(m_url);
+	return true;
 }
 
 bool merge(std::vector<std::vector<glm::dvec2>> const &Rings, std::vector<glm::dvec2> &Merged)

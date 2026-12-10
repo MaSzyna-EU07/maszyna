@@ -2,7 +2,8 @@
 // opengl46 and vulkan14, the same file in shaders/ogl46 and shaders/vk14). the including shader gives the parameters of the draw
 // (grass_tile, grass_part, grass_camera, grass_lod, grass_wind, grass_season), the kinds of the chunk (grass_base, grass_tip,
 // grass_shape, grass_dry, grass_head, grass_headshape, grass_light, grass_lods, grass_share, grass_chunk), the textures
-// (grass_heights, grass_density, grass_holes), read_kinds(), and VERTEX_ID and INSTANCE_ID.
+// (grass_heights, grass_density, grass_holes), read_kinds() (what's of the chunk, with grass_bound), read_kind() (the kind
+// of the blade, once it's known), and VERTEX_ID and INSTANCE_ID.
 //
 // the instances of a draw stand in a tile of a chunk. a plant takes its place in the tile from a sequence which spreads any number
 // of its first members evenly (R2, shifted for each tile), so drawing fewer of them thins the grass out evenly; a plant picks its
@@ -60,6 +61,14 @@ float lod_thinning(int kind, float distance)
 float lod_share(int kind, float distance)
 {
 	return lod_thinning(kind, distance) * (1.0 - smoothstep(grass_lods[kind].y, grass_lods[kind].z, distance));
+}
+
+// no kind of the chunk draws a larger share of its blades at the distance: grass_bound holds the farthest of the distances of
+// its kinds, and the share only grows with each of them
+float bound_share(float distance)
+{
+	float thinning = distance <= grass_bound.x ? 1.0 : pow(grass_bound.x / distance, 1.5);
+	return thinning * (1.0 - smoothstep(grass_bound.y, grass_bound.z, distance));
 }
 
 // the vertices of the plant of an archetype, of the segments of its stalk; the same as grass_field::plant_vertices()
@@ -326,6 +335,15 @@ void main()
 		collapse();
 		return;
 	}
+	// a blade past the share drawn at its distance along the ground is left out before its paint and its ground are read: its
+	// root is no nearer than that, the share only falls with the distance, and no kind of the chunk draws more than the bound
+	float rank = (float(blade) + 0.5) / grass_tile.w;
+	float flatdistance = length(point - grass_camera.xz);
+	if (flatdistance > grass_bound.z || rank >= bound_share(flatdistance))
+	{
+		collapse();
+		return;
+	}
 	vec2 local = point / grass_chunk.x;
 	float samples = grass_chunk.z;
 	vec4 density = texture(grass_density, (local * samples + 0.5) / (samples + 1.0));
@@ -352,8 +370,13 @@ void main()
 	vec3 groundnormal;
 	vec3 root = vec3(point.x, ground(point, groundnormal), point.y);
 	float distance = length(root - grass_camera.xyz);
-	float rank = (float(blade) + 0.5) / grass_tile.w;
-	if (kind < 0 || hole > 0.5 || distance > max(grass_lod.z, grass_lods[max(kind, 0)].z))
+	if (kind < 0 || hole > 0.5)
+	{
+		collapse();
+		return;
+	}
+	read_kind(kind);
+	if (distance > max(grass_lod.z, grass_lods[kind].z))
 	{
 		collapse();
 		return;

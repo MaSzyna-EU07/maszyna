@@ -39,8 +39,18 @@ layout(binding = 0) uniform sampler2D grass_heights; // heights of the grid poin
 layout(binding = 1) uniform sampler2D grass_density; // densities of the kinds, RGBA8
 layout(binding = 2) uniform sampler2D grass_holes; // holes cut in the ground, R8
 
-// the kinds are uniforms here
+// the farthest of the distances of the kinds of the chunk (as grass_lod), for leaving a blade out before its kind is known
+vec4 grass_bound;
+
+// the kinds are uniforms here: only the bound is worked out
 void read_kinds()
+{
+	grass_bound = vec4(0.0);
+	for (int i = 0; i < 4; ++i)
+		grass_bound.xyz = max(grass_bound.xyz, grass_lods[i].xyz);
+}
+
+void read_kind(int kind)
 {
 }
 

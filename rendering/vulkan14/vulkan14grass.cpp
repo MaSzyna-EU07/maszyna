@@ -135,6 +135,18 @@ grass_field::chunk_images const *grass_field::images(chunk_draw const &Draw)
 	}
 	table[4 * 4 + 0] = Draw.share;
 	table[4 * 4 + 1] = Draw.chunk;
+	// the farthest of the distances of the kinds, and whether any of them is more than plain grass (a plant, or distances of its
+	// own: kind_lod() gives the grass the power 0.5): a chunk of plain grass is drawn reading no more of the table than before
+	glm::vec4 bound{0.f};
+	for (std::size_t i = 0; i < 4; ++i)
+	{
+		bound.x = std::max(bound.x, Draw.lods[i].x);
+		bound.y = std::max(bound.y, Draw.lods[i].y);
+		bound.z = std::max(bound.z, Draw.lods[i].z);
+		if (Draw.share[static_cast<glm::length_t>(i)] > 0.f && (Draw.head[i].a != 0.f || Draw.lods[i].w != 0.5f))
+			bound.w = 1.f;
+	}
+	table[4 * 4 + 2] = bound;
 	if ((false == chunk.table_made) || (table != chunk.table) || (chunk.images[3] == nullptr))
 	{
 		auto map{chunk.images[3]};

@@ -55,6 +55,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGauge.hpp"
 #include "editor/editorClips.hpp"
 #include "editor/editorIcons.hpp"
+#include "editor/editorParcel.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
 
@@ -810,8 +811,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> m_parcel_ids;
 	std::string m_parcel_status;
 	void render_parcel_options();
-	// the parcel under World (or of Number when it isn't empty) fetched; Add: joined to those taken, or taken away when it's one of them
+	parcel::request m_parcel_request; // the parcel being fetched, in a thread of its own
+	bool m_parcel_add{false}; // what's being fetched is joined to those taken
+	// the parcel under World (or of Number when it isn't empty) asked for; Add: joined to those taken, or taken away when it's one
+	// of them. The answer is taken by parcel_answer() once it has come
 	void parcel_fetch(glm::dvec3 const &World, std::string const &Number, bool Add);
+	void parcel_answer();
 	// the grass of the field Patch grown in it: as dense as its field sows it, or fully
 	void grow_patch_grass(heightmap::surface_patch const &Patch);
 	// the tramlines of a field painted (heightmap::surface_patch::field): the soil in the ruts, the grass thinned

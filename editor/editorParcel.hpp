@@ -9,7 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <atomic>
+#include <functional>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -30,8 +34,31 @@ std::string url_at(double East, double North);
 std::string url_of(std::string const &Id);
 // the answer of the service read: true with the parcel, false with Error saying why (nothing there, a wrong number)
 bool read_answer(std::string const &Text, found &Parcel, std::string &Error);
-// fetched (blocking) and read
-bool fetch(std::string const &Url, found &Parcel, std::string &Error);
+// fetched (blocking, until Stop says to give up) and read
+bool fetch(std::string const &Url, found &Parcel, std::string &Error, std::function<bool()> const &Stop);
+
+// a parcel fetched in a thread of its own, so a service slow to answer doesn't hold the editor
+class request
+{
+  public:
+	~request() { cancel(); }
+	// the one before given up
+	void start(std::string Url);
+	void cancel();
+	bool busy() const { return m_busy; }
+	// true once, when the answer has come: the parcel, or Error saying why there's none; Url: what was asked
+	bool take(found &Parcel, std::string &Error, std::string &Url);
+
+  private:
+	std::jthread m_thread;
+	std::atomic<bool> m_busy{false};
+	std::atomic<bool> m_stop{false};
+	std::atomic<bool> m_done{false};
+	std::mutex m_mutex;
+	found m_parcel;
+	std::string m_error;
+	std::string m_url;
+};
 // the outlines of parcels lying side by side made one: the sides they share dropped, the rest joined in a ring; false if
 // they don't make one ring (not touching, or a hole between them)
 bool merge(std::vector<std::vector<glm::dvec2>> const &Rings, std::vector<glm::dvec2> &Merged);
