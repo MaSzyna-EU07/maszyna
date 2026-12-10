@@ -126,6 +126,10 @@ class TAnimPant
     double fAngleU; // Ra: aktualny kąt ramienia górnego
     double NoVoltTime; // czas od utraty kontaktu z drutem
     TTraction *hvPowerWire; // aktualnie podczepione druty, na razie tu
+    // iskrzenie (catenary_arcing): ślizg był w styku pod prądem w poprzednim kroku, i ten prąd
+    bool ArcContact { false };
+    bool ArcKnown { false }; // stan styku już znany (pierwszy krok po wczytaniu nie daje błysku dotknięcia)
+    double ArcCurrent { 0.0 };
     float fWidthExtra; // dodatkowy rozmiar poziomy poza część roboczą (fWidth)
     float fHeightExtra[5]; //łamana symulująca kształt nabieżnika
     // the ice on the wire (physics.weather.pantographs): seconds left of a break of the contact, and a break having been there
@@ -1239,6 +1243,8 @@ public:
 // TBD, TODO: make an object out of it
 public:
 // methods
+    // iskrzenie pantografu Index (łuk i iskry przy styku z przewodem), wołane z pętli pantografów
+    void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta );
     void update_shake( double const Timedelta );
     std::pair<double, double> shake_angles() const;
 // members
@@ -1400,8 +1406,9 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
-    // a test run without the assets (test.noassets): each vehicle, or group of the steps of the physics, draws from an engine seeded by
-    // the frame and its name, not by the run's engine, so the trains draw the same whatever else the scenery has (the road vehicles)
+    // a test run without the assets (test.noassets), and world.regions (global_settings::own_draws()): each vehicle, or group of the
+    // steps of the physics, draws from an engine seeded by the frame and its name, not by the run's engine, so the trains draw the same
+    // whatever else the scenery has (the road vehicles, the vehicles of the regions not loaded)
     bool m_owndraws { false };
     std::uint64_t m_drawframe { 0 }; // the frame of the update, for the seeds of the engines
     // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay

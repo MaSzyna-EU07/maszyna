@@ -43,6 +43,8 @@ class editor_map
 
 	// at the cursor, Size big; true when a place was clicked
 	bool render(glm::vec2 const &Size);
+	// the credit of the map drawn: of the foreign layer (editor/foreign_sources.txt), empty for the map of geoportal.gov.pl
+	static std::string credit();
 	void pick(glm::dvec2 const &Point);
 	// the map goes there, at most Scale m a pixel
 	void show(glm::dvec2 const &Point, double const Scale = 4.0);

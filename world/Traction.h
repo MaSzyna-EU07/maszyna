@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <string>
 #include <memory>
+#include <unordered_set>
+#include <vector>
 
 #include "scene/scenenode.h"
 #include "world/Segment.h"
@@ -48,7 +50,7 @@ class TTraction : public scene::basic_node
     float fResistivity { 0.0f }; //[om/m], przeliczone z [om/km]
     unsigned int Material { 0 }; // 1: Cu, 2: Al
     float WireThickness { 0.0f };
-    unsigned int DamageFlag { 0 }; // 1: zasniedziale, 128: zerwana
+    unsigned int DamageFlag { 0 }; // 1: zasniedziale, 2: przejsciowe, 4: czarne, 128: zerwana
     int Wires { 2 };
     float WireOffset { 0.0f };
     std::string asPowerSupplyName; // McZapkie: nazwa podstacji trakcyjnej
@@ -101,7 +103,8 @@ class TTraction : public scene::basic_node
     bool WhereIs();
     void ResistanceCalc(int d = -1, double r = 0, TTractionPowerSource *ps = nullptr);
     void PowerSet(TTractionPowerSource *ps);
-    double VoltageGet(double u, double i);
+    // Along: miejsce pantografu na przęśle (0 - pPoint1, 1 - pPoint2), dla nowej sieci (izolator sekcyjny w środku przęsła); <0 - nieznane
+    double VoltageGet(double u, double i, double Along = -1.0);
 
 private:
 // methods
@@ -126,6 +129,16 @@ public:
     // legacy method, initializes traction after deserialization from scenario file
     void
         InitTraction();
+    // initializes the traction pieces added from the index on, as InitTraction() does all of them, for a region of the logic loaded
+    // during the simulation: the new pieces get their power, the open ends of all of them are joined, and the new pieces work out
+    // their resistance and their parallel runs
+    void
+        InitTraction( std::size_t First );
+    // world.regions: takes the pieces of a region of the logic let go of out of the table: the pieces left lose their joins to them,
+    // as they were before the region loaded, and InitTraction( First ) joins them again when it loads anew. the pieces are the
+    // caller's to delete. returns: them
+    std::vector<TTraction *>
+        release( std::unordered_set<TTraction const *> const &Released );
 };
 
 //---------------------------------------------------------------------------
