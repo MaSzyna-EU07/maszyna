@@ -358,12 +358,13 @@ TEST_CASE("timetable reader characterisation: more stations than the table holds
 	SUBCASE("one more") {
 		auto const dump{readAndDump(fullTimetable.substr(0, begin) + stations + fullTimetable.substr(end))};
 		CHECK(dump.substr(0, dump.find('\n')) == "error -10");
-		CHECK(digest(dump) == 15558966302767851035ULL);
+		CHECK(digest(dump) == 15571384187094406144ULL);
 	}
 	SUBCASE("a full table without the bottom line") {
+		// the file ends where the bottom line should be: cut short, not too long
 		auto const dump{readAndDump(fullTimetable.substr(0, begin) + stations)};
-		CHECK(dump.substr(0, dump.find('\n')) == "error -10");
-		CHECK(digest(dump) == 15558966302767851035ULL);
+		CHECK(dump.substr(0, dump.find('\n')) == "error -9");
+		CHECK(digest(dump) == 226497511280018844ULL);
 	}
 }
 

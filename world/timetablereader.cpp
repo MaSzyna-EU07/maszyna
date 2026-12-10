@@ -325,6 +325,11 @@ class TimetableReader {
 			endTable = true;
 	}
 
+	// whether there's nothing but white space left to read
+	bool nothingLeft() {
+		return (fin >> std::ws).peek() == std::istream::traits_type::eof();
+	}
+
 	// the stations of the table, down to its bottom line
 	void readStations() {
 		// the header's flags hold from the start, entry 0 keeps them for the stations to inherit
@@ -333,7 +338,11 @@ class TimetableReader {
 		while (!fin.fail() && !endTable) {
 			// both bounds, so TimeTable[StationCount] and TimeTable[StationCount - 1] below stay in the table
 			if (data.StationCount < 0 || data.StationCount >= MaxTTableSize) {
-				conversionError = timetable_too_long;
+				// a full table with more to read is too long; one with the end of the file where its bottom line
+				// should be is cut short (below)
+				if (false == nothingLeft()) {
+					conversionError = timetable_too_long;
+				}
 				break;
 			}
 			++data.StationCount;
