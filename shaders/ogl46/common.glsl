@@ -122,9 +122,12 @@
 #define CAB_PROBE_ALBEDO_TEX 28
 #define SKY_OCCLUSION_HEIGHT_TEX 29
 #define SKY_OCCLUSION_TEX 30
+#define SNOW_WAKE_TEX 34
+#define SNOW_CELLS_TEX 35
 #define CAB_PROBE_MASK_TEX 31
 #define CAB_PROBE_UBO_BINDING 7
 #define CAB_PROBE_SSBO_BINDING 9
+#define SNOW_GROUP_SIZE 8
 #define CAB_PROBE_SH_SIZE 16
 #define CAB_PROBE_SH_GROUP_SIZE 64
 #define WEATHER_UBO_BINDING 5
@@ -286,6 +289,8 @@ struct model_draw_s
         float shadow_tone;
         // 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
         float cab_interior;
+        // 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
+        float swaying;
 };
 
 layout(std430, binding = MODEL_DRAW_SSBO_BINDING) readonly buffer model_draw_ssbo
@@ -313,6 +318,7 @@ layout(location = 11) flat in uint f_model_draw;
 #define alpha_mult model_draws[MODEL_DRAW].alpha_mult
 #define shadow_tone model_draws[MODEL_DRAW].shadow_tone
 #define cab_interior model_draws[MODEL_DRAW].cab_interior
+#define swaying model_draws[MODEL_DRAW].swaying
 #else
 layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
 {
@@ -328,6 +334,8 @@ layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
         float shadow_tone;
         // 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
         float cab_interior;
+        // 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
+        float swaying;
 };
 #endif
 
@@ -391,6 +399,12 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     vec4 rain_state;
     // the rain fallen when a blade last went over a place of its sweep (the wiper mask / 64), see gl::scene_ubs
     vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+    // the world space to the local axes of the body at the camera, x west, y up, z north (the identity on the plane), see gl::scene_ubs
+    mat4 world_frame;
+    // the world space to the axes of the maps of the occlusion of the sky (the identity on the plane), see gl::scene_ubs
+    mat4 sky_occlusion_frame;
+    // the wind swaying the trees of TreeGenX, see gl::scene_ubs and tree_sway.glsl
+    vec4 tree_wind;
 };
 
 #ifdef STAGE_VERTEX

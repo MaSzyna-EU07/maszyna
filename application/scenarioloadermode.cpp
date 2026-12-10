@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/memoryreport.h"
 #include "application/application.h"
 #include "application/scenarioloaderuilayer.h"
 #include "rendering/renderer.h"
@@ -23,7 +24,9 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
 
+#include <filesystem>
 #include <format>
+#include <system_error>
 
 scenarioloader_mode::scenarioloader_mode() {
     m_userinterface = std::make_shared<scenarioloader_ui>();
@@ -104,6 +107,25 @@ bool scenarioloader_mode::update() {
 		Application.push_mode(eu07_application::mode::launcher);
 		return true;
 	}
+	if (Global.test.build_caches) {
+		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
+		if (false == state->binaryTerrainWritten && false == state->binaryTerrain.empty()) {
+			// the caches stand for a load with the binary terrain file, which the package doesn't carry: made with no textures loaded
+			// (null renderer), it would show the translucent textures opaque and repeat the clamped ones. the game of a player writes
+			// its own on the first load, and the caches are current from the second on
+			std::error_code error;
+			if (std::filesystem::remove(state->binaryTerrain, error); error) {
+				state->cachefailures.emplace_back(std::format("the binary terrain file {} couldn't be removed: {}", state->binaryTerrain, error.message()));
+			}
+			else {
+				WriteLog("Binary terrain file removed, the package doesn't carry it: \"" + state->binaryTerrain + "\"");
+			}
+		}
+		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
+		state.reset();
+		simulation::test().finish(verdict.result, verdict.reason);
+		return true;
+	}
 	// the loading state holds the scenario file open, which on some systems keeps the file from being replaced
 	// when the scenery is saved in the editor. it'd also get in the way of another load
 	state.reset();
@@ -111,6 +133,8 @@ bool scenarioloader_mode::update() {
 	audio::renderer.complete_buffers();
 
 	WriteLog( "Scenario loading time: " + std::to_string( std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) + " seconds" );
+	// with debug.memorystats: where the memory of the scenery went
+	log_memory_report( "after loading the scenery" );
 	// TODO: implement and use next mode cue
 
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).

@@ -13,9 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14memory.h"
 #include "utilities/Globals.h"
 
-#include <cinttypes>
-#include <cstdio>
 #include <cstring>
+#include <format>
+#include <string_view>
 
 namespace vk14
 {
@@ -26,7 +26,7 @@ namespace
 // "1" -> 1; anything which isn't a plain number -> -1
 int index_of(std::string const &Text)
 {
-	if (Text.empty() || (Text.size() > 3) || (false == std::all_of(Text.begin(), Text.end(), [](char const Char) { return std::isdigit(static_cast<unsigned char>(Char)) != 0; })))
+	if (Text.empty() || (Text.size() > 3) || (false == std::ranges::all_of(Text, [](char const Char) { return std::isdigit(static_cast<unsigned char>(Char)) != 0; })))
 	{
 		return -1;
 	}
@@ -35,15 +35,13 @@ int index_of(std::string const &Text)
 
 std::string lowercase(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Char) { return static_cast<char>(std::tolower(Char)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Char) { return static_cast<char>(std::tolower(Char)); });
 	return Text;
 }
 
 std::string hex(std::uint64_t const Value)
 {
-	char text[24];
-	std::snprintf(text, sizeof(text), "0x%" PRIx64, Value);
-	return text;
+	return std::format("0x{:x}", Value);
 }
 
 char const *fault_address_type(VkDeviceFaultAddressTypeEXT const Type)
@@ -164,6 +162,53 @@ std::uint64_t device::score(capabilities const &Caps)
 	return (score << 40) + (Caps.device_local_memory >> 20);
 }
 
+namespace
+{
+
+// what the queues of a device lack, added to what the device is missing
+void noteMissingQueues(capabilities &caps, queue_families const &families, std::uint32_t const timestampbits)
+{
+	if (families.graphics == queue_families::invalid)
+	{
+		caps.missing.emplace_back("no queue family both draws and shows images in a window");
+	}
+	else if (timestampbits == 0)
+	{
+		caps.missing.emplace_back("the graphics queue has no timestamps (needed for the gpu times of the passes)");
+	}
+}
+
+// whether the device i is the one asked for (gfx.vulkan.device): by its index, or by a part of its name
+bool isWantedDevice(std::string_view const wanted, int const wantedindex, std::string_view const wantedname, std::uint32_t const i, capabilities const &caps)
+{
+	return (false == wanted.empty()) && ((wantedindex >= 0) ? (wantedindex == static_cast<int>(i)) : (lowercase(caps.device_name).find(wantedname) != std::string::npos));
+}
+
+// a device which can't be used: what it's missing goes to the log (when asked to, or when the device is the wanted one), the first
+// such reason is kept
+void noteUnusable(std::string const &label, capabilities const &caps, bool const verbose, bool const iswanted, std::string &firstmissing)
+{
+	if (verbose || iswanted)
+	{
+		log_warning(label + " can't be used:");
+		for (auto const &reason : caps.missing)
+		{
+			log_warning("  " + reason);
+		}
+	}
+	if (firstmissing.empty())
+	{
+		firstmissing = caps.device_name + ": " + caps.missing.front();
+	}
+}
+
+void warnWantedUnusable(std::string const &wanted, bool const wantedfound)
+{
+	log_warning("gfx.vulkan.device " + wanted + (wantedfound ? " can't be used" : " matches no device") + ", picking the device by itself");
+}
+
+} // namespace
+
 bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const &Wanted, bool const Verbose, std::string &Reason)
 {
 	m_physical = VK_NULL_HANDLE;
@@ -185,7 +230,7 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 	auto const wantedname{lowercase(Wanted)};
 	if (Verbose)
 	{
-		log_info(std::to_string(count) + " device(s)");
+		log_info(std::format("{} device(s)", count));
 	}
 
 	VkPhysicalDevice best{VK_NULL_HANDLE};
@@ -201,33 +246,15 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 		query_capabilities(devices[i], queried, caps);
 		std::uint32_t timestampbits{0};
 		auto const families{find_queue_families(Instance, devices[i], Surface, timestampbits)};
-		if (families.graphics == queue_families::invalid)
-		{
-			caps.missing.push_back("no queue family both draws and shows images in a window");
-		}
-		else if (timestampbits == 0)
-		{
-			caps.missing.push_back("the graphics queue has no timestamps (needed for the gpu times of the passes)");
-		}
+		noteMissingQueues(caps, families, timestampbits);
 
-		auto const label{"device " + std::to_string(i) + " \"" + caps.device_name + "\" (" + device_type_string(caps.device_type) + ", vulkan " + version_string(caps.api_version) + ")"};
-		auto const iswanted{(false == Wanted.empty()) && ((wantedindex >= 0) ? (wantedindex == static_cast<int>(i)) : (lowercase(caps.device_name).find(wantedname) != std::string::npos))};
+		auto const label{std::format("device {} \"{}\" ({}, vulkan {})", i, caps.device_name, device_type_string(caps.device_type), version_string(caps.api_version))};
+		auto const iswanted{isWantedDevice(Wanted, wantedindex, wantedname, i, caps)};
 		wantedfound |= iswanted;
 
 		if (false == caps.missing.empty())
 		{
-			if (Verbose || iswanted)
-			{
-				log_warning(label + " can't be used:");
-				for (auto const &reason : caps.missing)
-				{
-					log_warning("  " + reason);
-				}
-			}
-			if (firstmissing.empty())
-			{
-				firstmissing = caps.device_name + ": " + caps.missing.front();
-			}
+			noteUnusable(label, caps, Verbose, iswanted, firstmissing);
 			continue;
 		}
 		if (Verbose)
@@ -248,7 +275,7 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 
 	if (Verbose && (false == Wanted.empty()) && (chosen == VK_NULL_HANDLE))
 	{
-		log_warning("gfx.vulkan.device " + Wanted + (wantedfound ? " can't be used" : " matches no device") + ", picking the device by itself");
+		warnWantedUnusable(Wanted, wantedfound);
 	}
 	if (chosen == VK_NULL_HANDLE)
 	{
@@ -265,6 +292,141 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 	std::uint32_t timestampbits{0};
 	m_families = find_queue_families(Instance, m_physical, Surface, timestampbits);
 	return true;
+}
+
+void device::addExtensions(std::vector<std::string> const &Wanted, std::vector<char const *> &extensions, std::vector<std::string> &wantednames, feature_chain &enabled)
+{
+	// a device of the portability subset (vulkan on metal) has to be told the program knows it
+	std::uint32_t count{0};
+	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
+	std::vector<VkExtensionProperties> available(count);
+	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
+	m_portability_subset = std::ranges::any_of(available, [](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, "VK_KHR_portability_subset") == 0; });
+	if (m_portability_subset)
+	{
+		extensions.push_back("VK_KHR_portability_subset");
+	}
+	// the allocator keeps to the budget of the memory heaps where the driver tells it
+	m_memory_budget = m_capabilities.ext_memory_budget;
+	if (m_memory_budget)
+	{
+		extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+	}
+	// what a library asks for (dlss, with the features of vulkan 1.2 it takes for granted). the buffer device address of ext
+	// can't go with the one of the core, it's taken as the extension of khr
+	for (auto name : Wanted)
+	{
+		if (name == VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME)
+		{
+			name = VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME;
+		}
+		if (std::ranges::any_of(extensions, [&](char const *Entry) { return name == Entry; }))
+		{
+			continue;
+		}
+		if (std::ranges::none_of(available, [&](VkExtensionProperties const &Entry) { return name == Entry.extensionName; }))
+		{
+			log_warning("the device extension " + name + " asked for isn't available");
+			continue;
+		}
+		if (std::ranges::find(wantednames, name) == wantednames.end())
+		{
+			wantednames.push_back(name);
+		}
+	}
+	for (auto const &name : wantednames)
+	{
+		extensions.push_back(name.c_str());
+	}
+	if (false == Wanted.empty())
+	{
+		enabled.v12.timelineSemaphore = m_queried.v12.timelineSemaphore;
+		enabled.v12.descriptorIndexing = m_queried.v12.descriptorIndexing;
+		enabled.v12.bufferDeviceAddress = m_queried.v12.bufferDeviceAddress;
+	}
+}
+
+void device::addLowLatency(std::vector<char const *> &extensions, VkPhysicalDevicePresentIdFeaturesKHR &presentid)
+{
+	std::uint32_t count{0};
+	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
+	std::vector<VkExtensionProperties> available(count);
+	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
+	auto const has = [&](char const *Name) { return std::ranges::any_of(available, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; }); };
+	VkPhysicalDeviceFeatures2 features{};
+	features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+	features.pNext = &presentid;
+	vkGetPhysicalDeviceFeatures2(m_physical, &features);
+	presentid.pNext = nullptr;
+	m_low_latency = has(VK_NV_LOW_LATENCY_2_EXTENSION_NAME) && has(VK_KHR_PRESENT_ID_EXTENSION_NAME) && (presentid.presentId == VK_TRUE);
+	if (m_low_latency)
+	{
+		for (auto const *name : {VK_NV_LOW_LATENCY_2_EXTENSION_NAME, VK_KHR_PRESENT_ID_EXTENSION_NAME})
+		{
+			if (std::ranges::none_of(extensions, [name](char const *Entry) { return std::strcmp(Entry, name) == 0; }))
+			{
+				extensions.push_back(name);
+			}
+		}
+	}
+	else
+	{
+		log_info("gfx.reflex: " + m_capabilities.device_name + " has no VK_NV_low_latency2 with VK_KHR_present_id, reflex stays off");
+	}
+}
+
+void device::addFaultReport(std::vector<char const *> &extensions, VkPhysicalDeviceFaultFeaturesEXT &fault)
+{
+	std::uint32_t count{0};
+	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
+	std::vector<VkExtensionProperties> available(count);
+	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
+	auto const has = [&](char const *Name) { return std::ranges::any_of(available, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; }); };
+	auto const add = [&](char const *Name) {
+		if (std::ranges::none_of(extensions, [Name](char const *Entry) { return std::strcmp(Entry, Name) == 0; }))
+		{
+			extensions.push_back(Name);
+		}
+	};
+	if (Global.gfx_vulkan_checkpoints && has(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME))
+	{
+		add(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+		m_checkpoints = true;
+	}
+	if (has(VK_EXT_DEVICE_FAULT_EXTENSION_NAME))
+	{
+		VkPhysicalDeviceFeatures2 features{};
+		features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+		features.pNext = &fault;
+		vkGetPhysicalDeviceFeatures2(m_physical, &features);
+		fault.pNext = nullptr;
+		// the binary of the vendor is for its own tools, only the description and the addresses go to the log
+		fault.deviceFaultVendorBinary = VK_FALSE;
+		if (fault.deviceFault == VK_TRUE)
+		{
+			add(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
+			m_device_fault = true;
+		}
+	}
+}
+
+void device::logCreated() const
+{
+	log_info(std::format("using {}, queue families: graphics {}, compute {}{}, transfer {}{}", m_capabilities.device_name, m_families.graphics, m_families.compute,
+	                     m_families.dedicated_compute ? " (own)" : " (shared)", m_families.transfer, m_families.dedicated_transfer ? " (own)" : " (shared)"));
+	if (m_raytracing)
+	{
+		log_info("ray queries on, for the ray traced reflections (gfx.raytracing)");
+	}
+	if (m_low_latency)
+	{
+		log_info("VK_NV_low_latency2 on, for reflex (gfx.reflex)");
+	}
+	if (m_checkpoints || m_device_fault)
+	{
+		log_info(std::string("for the report of a lost device:") + (m_checkpoints ? " the checkpoints of the passes (gfx.vulkan.checkpoints)" : "") + (m_checkpoints && m_device_fault ? "," : "") +
+		         (m_device_fault ? " the fault info of the driver" : ""));
+	}
 }
 
 bool device::create(instance const &Instance, std::string &Reason, std::vector<std::string> const &Wanted)
@@ -285,7 +447,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	std::vector families{m_families.graphics};
 	for (auto const family : {m_families.compute, m_families.transfer})
 	{
-		if (std::find(families.begin(), families.end(), family) == families.end())
+		if (std::ranges::find(families, family) == families.end())
 		{
 			families.push_back(family);
 		}
@@ -307,56 +469,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	// the names asked for by a library, kept for the call which makes the device
 	std::vector<std::string> wantednames;
 	wantednames.reserve(Wanted.size());
-	{
-		// a device of the portability subset (vulkan on metal) has to be told the program knows it
-		std::uint32_t count{0};
-		vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
-		std::vector<VkExtensionProperties> available(count);
-		vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
-		m_portability_subset = std::any_of(available.begin(), available.end(), [](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, "VK_KHR_portability_subset") == 0; });
-		if (m_portability_subset)
-		{
-			extensions.push_back("VK_KHR_portability_subset");
-		}
-		// the allocator keeps to the budget of the memory heaps where the driver tells it
-		m_memory_budget = m_capabilities.ext_memory_budget;
-		if (m_memory_budget)
-		{
-			extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
-		}
-		// what a library asks for (dlss, with the features of vulkan 1.2 it takes for granted). the buffer device address of ext
-		// can't go with the one of the core, it's taken as the extension of khr
-		for (auto name : Wanted)
-		{
-			if (name == VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME)
-			{
-				name = VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME;
-			}
-			if (std::any_of(extensions.begin(), extensions.end(), [&](char const *Entry) { return name == Entry; }))
-			{
-				continue;
-			}
-			if (std::none_of(available.begin(), available.end(), [&](VkExtensionProperties const &Entry) { return name == Entry.extensionName; }))
-			{
-				log_warning("the device extension " + name + " asked for isn't available");
-				continue;
-			}
-			if (std::find(wantednames.begin(), wantednames.end(), name) == wantednames.end())
-			{
-				wantednames.push_back(name);
-			}
-		}
-		for (auto const &name : wantednames)
-		{
-			extensions.push_back(name.c_str());
-		}
-		if (false == Wanted.empty())
-		{
-			enabled.v12.timelineSemaphore = m_queried.v12.timelineSemaphore;
-			enabled.v12.descriptorIndexing = m_queried.v12.descriptorIndexing;
-			enabled.v12.bufferDeviceAddress = m_queried.v12.bufferDeviceAddress;
-		}
-	}
+	addExtensions(Wanted, extensions, wantednames, enabled);
 
 	// reflex (gfx.reflex, and with the frame generation of dlss, which takes it for granted): the sleep of the driver before the
 	// simulation of a frame and the markers of the frame, with the ids of the presents the markers are for
@@ -365,31 +478,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	m_low_latency = false;
 	if ((Global.gfx_reflex > 0) || (Global.gfx_framegeneration > 1))
 	{
-		std::uint32_t count{0};
-		vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
-		std::vector<VkExtensionProperties> available(count);
-		vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
-		auto const has = [&](char const *Name) { return std::any_of(available.begin(), available.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; }); };
-		VkPhysicalDeviceFeatures2 features{};
-		features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-		features.pNext = &presentid;
-		vkGetPhysicalDeviceFeatures2(m_physical, &features);
-		presentid.pNext = nullptr;
-		m_low_latency = has(VK_NV_LOW_LATENCY_2_EXTENSION_NAME) && has(VK_KHR_PRESENT_ID_EXTENSION_NAME) && (presentid.presentId == VK_TRUE);
-		if (m_low_latency)
-		{
-			for (auto const *name : {VK_NV_LOW_LATENCY_2_EXTENSION_NAME, VK_KHR_PRESENT_ID_EXTENSION_NAME})
-			{
-				if (std::none_of(extensions.begin(), extensions.end(), [name](char const *Entry) { return std::strcmp(Entry, name) == 0; }))
-				{
-					extensions.push_back(name);
-				}
-			}
-		}
-		else
-		{
-			log_info("gfx.reflex: " + m_capabilities.device_name + " has no VK_NV_low_latency2 with VK_KHR_present_id, reflex stays off");
-		}
+		addLowLatency(extensions, presentid);
 	}
 
 	// the ray traced reflections, asked for in eu07.ini (gfx.raytracing), where the device has what they need
@@ -424,39 +513,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	fault.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
 	m_checkpoints = false;
 	m_device_fault = false;
-	{
-		std::uint32_t count{0};
-		vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
-		std::vector<VkExtensionProperties> available(count);
-		vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
-		auto const has = [&](char const *Name) { return std::any_of(available.begin(), available.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; }); };
-		auto const add = [&](char const *Name) {
-			if (std::none_of(extensions.begin(), extensions.end(), [Name](char const *Entry) { return std::strcmp(Entry, Name) == 0; }))
-			{
-				extensions.push_back(Name);
-			}
-		};
-		if (Global.gfx_vulkan_checkpoints && has(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME))
-		{
-			add(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
-			m_checkpoints = true;
-		}
-		if (has(VK_EXT_DEVICE_FAULT_EXTENSION_NAME))
-		{
-			VkPhysicalDeviceFeatures2 features{};
-			features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-			features.pNext = &fault;
-			vkGetPhysicalDeviceFeatures2(m_physical, &features);
-			fault.pNext = nullptr;
-			// the binary of the vendor is for its own tools, only the description and the addresses go to the log
-			fault.deviceFaultVendorBinary = VK_FALSE;
-			if (fault.deviceFault == VK_TRUE)
-			{
-				add(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
-				m_device_fault = true;
-			}
-		}
-	}
+	addFaultReport(extensions, fault);
 
 	VkDeviceCreateInfo create{};
 	create.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -477,8 +534,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	create.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
 	create.ppEnabledExtensionNames = extensions.data();
 
-	auto const result{vkCreateDevice(m_physical, &create, nullptr, &m_device)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkCreateDevice(m_physical, &create, nullptr, &m_device)}; result != VK_SUCCESS)
 	{
 		m_device = VK_NULL_HANDLE;
 		Reason = std::string("vkCreateDevice failed with ") + result_string(result);
@@ -494,21 +550,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	Instance.set_object_name(m_device, VK_OBJECT_TYPE_DEVICE, reinterpret_cast<std::uint64_t>(m_device), "eu07 device");
 	Instance.set_object_name(m_device, VK_OBJECT_TYPE_QUEUE, reinterpret_cast<std::uint64_t>(m_graphics_queue), "graphics queue");
 
-	log_info("using " + m_capabilities.device_name + ", queue families: graphics " + std::to_string(m_families.graphics) + ", compute " + std::to_string(m_families.compute) + (m_families.dedicated_compute ? " (own)" : " (shared)") + ", transfer " +
-	         std::to_string(m_families.transfer) + (m_families.dedicated_transfer ? " (own)" : " (shared)"));
-	if (m_raytracing)
-	{
-		log_info("ray queries on, for the ray traced reflections (gfx.raytracing)");
-	}
-	if (m_low_latency)
-	{
-		log_info("VK_NV_low_latency2 on, for reflex (gfx.reflex)");
-	}
-	if (m_checkpoints || m_device_fault)
-	{
-		log_info(std::string("for the report of a lost device:") + (m_checkpoints ? " the checkpoints of the passes (gfx.vulkan.checkpoints)" : "") + (m_checkpoints && m_device_fault ? "," : "") +
-		         (m_device_fault ? " the fault info of the driver" : ""));
-	}
+	logCreated();
 	return true;
 }
 

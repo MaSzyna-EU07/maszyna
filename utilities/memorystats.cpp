@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <bit>
 #include <cstdlib>
+#include <format>
 #include <new>
 
 #include <mutex>
@@ -75,15 +76,17 @@ struct large_lock
 {
 	large_lock()
 	{
-		while (g_largelock.test_and_set(std::memory_order_acquire))
+		while (g_largelock.test_and_set())
 		{
 			std::this_thread::yield();
 		}
 	}
 	~large_lock()
 	{
-		g_largelock.clear(std::memory_order_release);
+		g_largelock.clear();
 	}
+	large_lock(large_lock const &) = delete;
+	large_lock &operator=(large_lock const &) = delete;
 };
 
 std::size_t size_class(std::size_t const Size)
@@ -140,7 +143,9 @@ void note_large(void *Block, std::size_t const Size)
 void forget_large(void *Block)
 {
 	large_lock lock;
-	for (std::size_t slot = 0; slot < g_largeused; ++slot)
+	// the count changes only on the way out
+	auto const used{g_largeused};
+	for (std::size_t slot = 0; slot < used; ++slot)
 	{
 		if (g_large[slot].block != Block)
 		{
@@ -159,10 +164,10 @@ void forget_large(void *Block)
 void countNew(void *Block)
 {
 	auto const size{block_size(Block)};
-	g_heapbytes.fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-	g_heapblocks.fetch_add(1, std::memory_order_relaxed);
-	g_classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-	g_classblocks[size_class(size)].fetch_add(1, std::memory_order_relaxed);
+	g_heapbytes.fetch_add(static_cast<std::int64_t>(size));
+	g_heapblocks.fetch_add(1);
+	g_classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size));
+	g_classblocks[size_class(size)].fetch_add(1);
 	if (size >= large_blocks::LARGE_BLOCK)
 	{
 		note_large(Block, size);
@@ -179,7 +184,7 @@ void *counted_new(std::size_t Size)
 	{
 		if (auto *block{std::malloc(Size)})
 		{
-			if (g_counting.load(std::memory_order_relaxed))
+			if (g_counting.load())
 			{
 				countNew(block);
 			}
@@ -200,13 +205,13 @@ void counted_delete(void *Block) noexcept
 	{
 		return;
 	}
-	if (g_counting.load(std::memory_order_relaxed))
+	if (g_counting.load())
 	{
 		auto const size{block_size(Block)};
-		g_heapbytes.fetch_sub(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-		g_heapblocks.fetch_sub(1, std::memory_order_relaxed);
-		g_classbytes[size_class(size)].fetch_sub(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-		g_classblocks[size_class(size)].fetch_sub(1, std::memory_order_relaxed);
+		g_heapbytes.fetch_sub(static_cast<std::int64_t>(size));
+		g_heapblocks.fetch_sub(1);
+		g_classbytes[size_class(size)].fetch_sub(static_cast<std::int64_t>(size));
+		g_classblocks[size_class(size)].fetch_sub(1);
 		if (size >= large_blocks::LARGE_BLOCK)
 		{
 			forget_large(Block);
@@ -284,7 +289,7 @@ void operator delete[](void *Block, std::nothrow_t const &) noexcept
 heap_memory query_heap_memory()
 {
 	auto const value = [](std::atomic<std::int64_t> const &Counter) {
-		return static_cast<std::uint64_t>(std::max<std::int64_t>(0, Counter.load(std::memory_order_relaxed)));
+		return static_cast<std::uint64_t>(std::max<std::int64_t>(0, Counter.load()));
 	};
 	heap_memory result;
 	result.bytes = value(g_heapbytes);
@@ -344,7 +349,7 @@ void calibrate_frames()
 
 void start_heap_counting()
 {
-	if (g_counting.load(std::memory_order_relaxed))
+	if (g_counting.load())
 	{
 		return;
 	}
@@ -353,13 +358,13 @@ void start_heap_counting()
 	std::array<void *, LARGE_FRAMES> frames;
 	capture_frames(frames);
 #endif
-	g_counting.store(true, std::memory_order_relaxed);
+	g_counting.store(true);
 	calibrate_frames();
 }
 
 bool heap_counting()
 {
-	return g_counting.load(std::memory_order_relaxed);
+	return g_counting.load();
 }
 
 namespace
@@ -423,8 +428,7 @@ frame_name name_frame(void *Address)
 		}
 	}
 #else
-	Dl_info info{};
-	if (::dladdr(reinterpret_cast<void *>(address), &info) != 0)
+	if (Dl_info info{}; ::dladdr(reinterpret_cast<void *>(address), &info) != 0)
 	{
 		if (info.dli_sname != nullptr)
 		{
@@ -437,24 +441,22 @@ frame_name name_frame(void *Address)
 		{
 			// without the names of the functions of the executable (no -rdynamic): addr2line -f -C -e <file> <offset> tells them
 			std::string file{info.dli_fname};
-			std::ostringstream name;
-			name << file.substr(file.find_last_of('/') + 1) << "+0x" << std::hex << (address - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
-			result.function = name.str();
+			result.function = std::format("{}+0x{:x}", file.substr(file.find_last_of('/') + 1), address - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
 		}
 	}
 #endif
 	if (result.function.empty())
 	{
-		std::ostringstream name;
-		name << "0x" << std::hex << address;
-		result.function = name.str();
+		result.function = std::format("0x{:x}", address);
 	}
 	// the qualified name, without what the demangled names of gcc have around it: the type returned, the parameters
 	auto function{result.function};
 	{
 		int depth{0};
 		std::size_t start{0};
-		for (std::size_t index = 0; index < function.size(); ++index)
+		// the name is cut only on the way out
+		auto const length{function.size()};
+		for (std::size_t index = 0; index < length; ++index)
 		{
 			auto const character{function[index]};
 			if (character == '<')
@@ -511,7 +513,7 @@ large_blocks query_large_blocks()
 		auto lookup{names.find(Address)};
 		if (lookup == names.end())
 		{
-			lookup = names.emplace(Address, name_frame(Address)).first;
+			lookup = names.try_emplace(Address, name_frame(Address)).first;
 		}
 		return lookup->second;
 	};
@@ -543,7 +545,7 @@ large_blocks query_large_blocks()
 		auto lookup{sites.find(site)};
 		if (lookup == sites.end())
 		{
-			lookup = sites.emplace(site, result.sites.size()).first;
+			lookup = sites.try_emplace(site, result.sites.size()).first;
 			result.sites.emplace_back(site);
 		}
 		auto &target{result.sites[lookup->second]};

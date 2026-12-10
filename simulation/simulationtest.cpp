@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/derailment.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
+#include "simulation/memoryreport.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -100,6 +101,18 @@ void apply_test_mode_settings()
 #endif
 	Global.iMultiplayer = 0;
 	Global.exec_on_exit.clear();
+	if (Global.test.build_caches)
+	{
+		// the caches are those of world.binary, recorded from the files with the assets: the maps aren't read from their packages
+		// (world.source), and the terrain isn't left out (test.noassets)
+		Global.world_binary = true;
+		Global.world_source = false;
+		Global.test.no_assets = false;
+	}
+	// nor the weather model: the eu07.ini of whoever runs the test mustn't decide its result (the live weather would put the date
+	// and the clock of the system in place of the scenario's, the weather in the physics would change the braking the test checks).
+	// global_settings::FinalizeConfig() does the same after every parse, a config block of the scenery included
+	Global.restrain_weather_model();
 	if (Global.test.skip_assets())
 	{
 		// without the assets (test.noassets) there's nothing for the screens of the vehicles to show, nor anybody to see them
@@ -270,8 +283,12 @@ void test_manager::signal_passed_at_danger(std::string_view const Vehicle, std::
 
 void test_manager::finish(test_result const Result, std::string_view const Reason)
 {
-	if (conclude(Result, Reason))
-		Application.queue_quit(true);
+	if (false == conclude(Result, Reason))
+		return;
+	// with debug.memorystats: what the run keeps in memory at its end, against what it kept once loaded. here on the main thread, out
+	// of the lock: the report walks the sections and the tables, which the watchdog of the wall clock mustn't do while they're filled
+	log_memory_report("at the end of the test");
+	Application.queue_quit(true);
 }
 
 bool test_manager::conclude(test_result const Result, std::string_view const Reason)

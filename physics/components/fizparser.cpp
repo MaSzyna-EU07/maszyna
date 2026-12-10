@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -1000,6 +999,12 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		fizlines.try_emplace("Security", inputline);
 		SecuritySystem.load(inputline, vmax);
 		extract_value(EmergencyBrakeWarningSignal, "EmergencyBrakeWarningSignal", inputline, "");
+		// the systems of the train protection beside the cab signal of SHP: the levels of the ETCS
+		auto const systems{ToLower(extract_value("AtpSystems", inputline))};
+		atp.config.etcsLevel1 = systems.find("etcsl1") != std::string::npos;
+		atp.config.etcsLevel2 = systems.find("etcsl2") != std::string::npos;
+		extract_value(atp.config.tractionCutOff, "EtcsTractionCutOff", inputline, "");
+		atp.config.etcsTrainInterface = ToLower(extract_value("EtcsTrainInterface", inputline)) == "yes";
 		return true;
 	}
 

@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/odometer.h"
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
+#include "world/worldgeometry.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -267,8 +268,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     //    pojazdy stojące nie potrzebują aktualizacji, chyba że np. ktoś im zmieni nastawę hamulca
     //    oddzielną listę można by zrobić na pojazdy z napędem, najlepiej posortowaną wg typu napędu
     // what the update goes through, for the debug panel. the counts are of the last call in the frame
-    // a test run without the assets draws from engines of the vehicles' own, see m_owndraws
-    m_owndraws = Global.test.skip_assets();
+    // a test run without the assets, and world.regions, draw from engines of the vehicles' own, see m_owndraws
+    m_owndraws = Global.own_draws();
     ++m_drawframe;
     auto &counts { Timer::subsystem.vehicles };
     counts.all = static_cast<unsigned int>( m_items.size() );
@@ -497,10 +498,11 @@ derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
         pose = physics.OffTrack.current();
     }
     else {
-        pose.position = Vehicle.GetPosition();
-        pose.front = Vehicle.VectorFront();
-        pose.left = Vehicle.VectorLeft();
-        pose.up = Vehicle.VectorUp();
+        // in the plan, as the motion off the track is (world_geometry::plan_point)
+        pose.position = world_geometry::plan_point( Vehicle.GetPosition() );
+        pose.front = world_geometry::plan_vector( Vehicle.VectorFront() );
+        pose.left = world_geometry::plan_vector( Vehicle.VectorLeft() );
+        pose.up = world_geometry::plan_vector( Vehicle.VectorUp() );
     }
     auto const &shape { physics.OffTrack.shape() };
     return derail_motion::footprint_of(
@@ -523,11 +525,13 @@ derail_motion::contact_body contact_body_of( TDynamicObject const &Vehicle ) {
     }
     else {
         // on the rails it goes along them only
-        glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
+        // in the plan, as the motion off the track is
+        auto const planfront { world_geometry::plan_vector( Vehicle.VectorFront() ) };
+        glm::dvec3 const front { planfront.x, 0.0, planfront.z };
         auto const length { glm::length( front ) };
         body.guided = true;
         body.guide = length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
-        body.base = Vehicle.GetPosition();
+        body.base = world_geometry::plan_point( Vehicle.GetPosition() );
         body.velocity = body.guide * physics.V();
     }
     return body;
@@ -598,7 +602,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
                 continue;
             }
             // the bounding circles first
-            auto const apart { other->GetPosition() - vehicle->GetPosition() };
+            auto const apart { world_geometry::plan_vector( other->GetPosition() - vehicle->GetPosition() ) };
             auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
             if( glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
                 continue;
@@ -1263,7 +1267,8 @@ vehicle_table::update_traction( TDynamicObject *Vehicle ) {
                     }
                     // jeśli t jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
                     // punkt styku płaszczyzny z drutem (dla generatora łuku el.)
-                    auto const vStyk { pantograph->hvPowerWire->pPoint1 + fRaParam * pantograph->hvPowerWire->vParametric };
+                    // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert)
+                    auto const vStyk { pantograph->hvPowerWire->pPoint1 + fRaParam * pantograph->hvPowerWire->vParametric + pantograph->hvPowerWire->sway_at( fRaParam ) };
                     auto const vGdzie { vStyk - pant0 }; // wektor
                     // odległość w pionie musi być w zasięgu ruchu "pionowego" pantografu
                     // musi się mieścić w przedziale ruchu pantografu

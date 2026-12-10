@@ -26,14 +26,13 @@ int leaving_path(int const Path, int const Set) {
 void path_memory::record(void const *Switch, int const Path) {
 	// the older record of the switch goes, the ones after it move up
 	auto const end{m_entries.begin() + m_count};
-	auto const found{std::find_if(m_entries.begin(), end, [Switch](auto const &Entry) { return Entry.first == Switch; })};
-	if (found != end) {
+	if (auto const found{std::find_if(m_entries.begin(), end, [Switch](auto const &Entry) { return Entry.first == Switch; })}; found != end) {
 		std::rotate(found, found + 1, end);
 		--m_count;
 	}
 	if (m_count == size) {
 		// the oldest goes
-		std::rotate(m_entries.begin(), m_entries.begin() + 1, m_entries.end());
+		std::ranges::rotate(m_entries, m_entries.begin() + 1);
 		--m_count;
 	}
 	m_entries[m_count++] = {Switch, Path};
@@ -102,18 +101,19 @@ bool run_through_derails(double const Speed) {
 }
 
 run_through_rules rules_of(run_through_model const Model, bool const Damage) {
+	using enum run_through_model;
 	run_through_rules rules;
 	switch (Model) {
-	case run_through_model::physical:
+	case physical:
 		rules.refuses_throws = Damage;
 		rules.splits = Damage;
 		rules.derails = true;
 		break;
-	case run_through_model::monitor:
+	case monitor:
 		rules.tells_damage = Damage;
 		rules.tells_derail = true;
 		break;
-	case run_through_model::legacy:
+	case legacy:
 	default: break;
 	}
 	return rules;

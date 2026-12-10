@@ -53,9 +53,9 @@ TSpeedPos::TSpeedPos(TTrack *track, double dist, SpeedPointFlags flag)
     Set(track, dist, flag);
 };
 
-TSpeedPos::TSpeedPos(basic_event *event, double dist, double length, DriverOrders order)
+TSpeedPos::TSpeedPos(basic_event *sourceEvent, double dist, double length, DriverOrders order)
 {
-    Set(event, dist, length, order);
+    Set(sourceEvent, dist, length, order);
 };
 
 void TSpeedPos::Clear()
@@ -72,7 +72,9 @@ void TSpeedPos::Clear()
 
 void TSpeedPos::CommandCheck()
 { // sprawdzenie typu komendy w evencie i określenie prędkości
-    using enum SpeedPointFlag;
+    using SpeedPointFlag::passengerStop, SpeedPointFlag::stopOnAutomaticBlock, SpeedPointFlag::shuntSignal,
+        SpeedPointFlag::outsideStation, SpeedPointFlag::signal, SpeedPointFlag::roadSpeed, SpeedPointFlag::sectionSpeed,
+        SpeedPointFlag::proximitySpeed, SpeedPointFlag::pointSpeed, SpeedPointFlag::signalAreaEnd;
     TCommandType command = evEvent->input_command();
     double value1 = evEvent->input_value(1);
     double value2 = evEvent->input_value(2);
@@ -164,49 +166,61 @@ void TSpeedPos::CommandCheck()
     }
 };
 
-bool TSpeedPos::Update()
-{
-    if( fDist < 0.0 ) {
-        // trzeba zazanaczyć, że minięty
-        flags |= SpeedPointFlag::elapsed;
-    }
-    bSeenAhead = signal_passing::seen_ahead_on_update( fDist, bSeenAhead );
-    if (flags & SpeedPointFlag::track) {
-        // road/track
-        if (trTrack) {
-            // może być NULL, jeśli koniec toru (???)
-            fVelNext = trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
+namespace {
 
-            if( trTrack->iCategoryFlag & 1 ) {
-                using enum SpeedPointFlag;
-                // railways
-                if( flags & switchTrack && (trTrack->GetSwitchState() & 1) != 0 != (flags.HasAny(switchState)) ) {
-                    // jeśli odcinek zmienny
-					// czy stan się zmienił?
-					// Ra: zakładam, że są tylko 2 możliwe stany
-					flags ^= switchState;
-					if (false == flags.HasAny(elapsed))
-					{
-						// jeszcze trzeba skanowanie wykonać od tego toru
-						// problem jest chyba, jeśli zwrotnica się przełoży zaraz po zjechaniu z niej
-						// na Mydelniczce potrafi skanować na wprost mimo pojechania na bok
-						return true;
-					}
-				}
-            }
-            else {
-                // roads and others
-                if( crossRoute != 0 && crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
-                    // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
-					// ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
-					// TODO: uzależnić prędkość od promienia;
-					// albo niech będzie ograniczona w skrzyżowaniu (velocity z ujemną wartością)
-					fVelNext = 30.0;
-				}
+// a point of a track or a road: takes its speed anew and looks at its switch again. returns true when the switch has
+// moved under a point not passed yet, so that the route has to be scanned from it again
+bool
+updateTrackPoint( TSpeedPos &point ) {
+    // może być NULL, jeśli koniec toru (???)
+    if( point.trTrack == nullptr ) { return false; }
+    point.fVelNext = point.trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
+
+    if( point.trTrack->iCategoryFlag & 1 ) {
+        using SpeedPointFlag::switchTrack, SpeedPointFlag::switchState, SpeedPointFlag::elapsed;
+        // railways
+        if( point.flags & switchTrack && (point.trTrack->GetSwitchState() & 1) != 0 != (point.flags.HasAny(switchState)) ) {
+            // jeśli odcinek zmienny
+            // czy stan się zmienił?
+            // Ra: zakładam, że są tylko 2 możliwe stany
+            point.flags ^= switchState;
+            if (false == point.flags.HasAny(elapsed))
+            {
+                // jeszcze trzeba skanowanie wykonać od tego toru
+                // problem jest chyba, jeśli zwrotnica się przełoży zaraz po zjechaniu z niej
+                // na Mydelniczce potrafi skanować na wprost mimo pojechania na bok
+                return true;
             }
         }
     }
-    else if (flags & SpeedPointFlag::event && (false == flags.HasAny(SpeedPointFlag::elapsed) || fVelNext == 0.0)) {
+    else {
+        // roads and others
+        if( point.crossRoute != 0 && point.crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
+            // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
+            // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
+            // TODO: uzależnić prędkość od promienia;
+            // albo niech będzie ograniczona w skrzyżowaniu (velocity z ujemną wartością)
+            point.fVelNext = 30.0;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool TSpeedPos::Update()
+{
+    using enum SpeedPointFlag;
+    if( fDist < 0.0 ) {
+        // trzeba zazanaczyć, że minięty
+        flags |= elapsed;
+    }
+    bSeenAhead = signal_passing::seen_ahead_on_update( fDist, bSeenAhead );
+    if (flags & track) {
+        // road/track
+        return updateTrackPoint( *this );
+    }
+    else if (flags & event && (false == flags.HasAny(elapsed) || fVelNext == 0.0)) {
         // jeśli event
 		// ignore already passed signals, but keep an eye on overrun stops
 		// (a PointVelocity cell is latched when the head passes it, except at 0, which has to be released by the cell)
@@ -222,11 +236,7 @@ std::string TSpeedPos::GetName() const
     if( flags & SpeedPointFlag::track ) // jeśli tor
         return trTrack->name();
     else if( flags & SpeedPointFlag::event ) // jeśli event
-        return
-            evEvent->m_name
-            + " [" + std::to_string( static_cast<int>( evEvent->input_value( 1 ) ) )
-            + ", " + std::to_string( static_cast<int>( evEvent->input_value( 2 ) ) )
-            + "]";
+        return std::format( "{} [{}, {}]", evEvent->m_name, static_cast<int>( evEvent->input_value( 1 ) ), static_cast<int>( evEvent->input_value( 2 ) ) );
     else
         return "";
 }
@@ -243,7 +253,7 @@ std::string TSpeedPos::TableText() const
 
 bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 { // sprawdzenie czy semafor jest zgodny z trybem jazdy
-	using enum SpeedPointFlag;
+	using SpeedPointFlag::shuntSignal, SpeedPointFlag::outsideStation, SpeedPointFlag::signal;
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
         if (flags & (signal | shuntSignal))
@@ -258,7 +268,7 @@ bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 	return false; // true gdy zatrzymanie, wtedy nie ma po co skanować dalej
 }
 
-bool TSpeedPos::Set(basic_event *event, double dist, double length, DriverOrders order, bool const Standing)
+bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, DriverOrders order, bool const Standing)
 { // zapamiętanie zdarzenia
     fDist = dist;
     // an event already behind the head when found (under a train set across a signal) wasn't passed by it. a moving
@@ -268,11 +278,11 @@ bool TSpeedPos::Set(basic_event *event, double dist, double length, DriverOrders
     bSeenAhead = signal_passing::seen_ahead_when_found( dist, Standing );
     flags = SpeedPointFlag::event;
     crossRoute = 0;
-    evEvent = event;
-    vPos = event->input_location(); // współrzędne eventu albo komórki pamięci (zrzutować na tor?)
+    evEvent = sourceEvent;
+    vPos = sourceEvent->input_location(); // współrzędne eventu albo komórki pamięci (zrzutować na tor?)
     // ignore events located behind the consist, but with exception of stop points which may be needed to update freshly received timetable
     if( dist + length < 0
-     && event->input_command() != TCommandType::cm_PassengerStopPoint ) {
+     && sourceEvent->input_command() != TCommandType::cm_PassengerStopPoint ) {
         return false;
     }
     flags |= SpeedPointFlag::enabled;

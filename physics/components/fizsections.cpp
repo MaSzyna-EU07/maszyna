@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -207,6 +206,62 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 	}
 }
 
+namespace
+{
+
+// the Brake section of a vehicle with brake cylinders: their pressures and sizes, the rigging and the kind of the brake
+void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
+{
+	extract_value(brakes.config.maxCylinderPressure[0], "MaxLBP", line, "");
+	if (brakes.config.maxCylinderPressure[0] < 0.01)
+	{
+		brakes.config.maxCylinderPressure[0] = brakes.config.maxCylinderPressure[3];
+	}
+	extract_value(brakes.config.maxCylinderPressure[1], "TareMaxBP", line, "");
+	extract_value(brakes.config.maxCylinderPressure[2], "MedMaxBP", line, "");
+	extract_value(brakes.config.maxCylinderPressure[4], "MaxASBP", line, "");
+	if (brakes.config.maxCylinderPressure[4] < 0.01)
+	{
+		brakes.config.maxCylinderPressure[4] = 0.0;
+	}
+
+	extract_value(brakes.config.cylinders.radius, "BCR", line, "");
+	extract_value(brakes.config.cylinders.stroke, "BCD", line, "");
+	extract_value(brakes.config.cylinders.springForce, "BCS", line, "");
+	extract_value(brakes.config.cylinders.slackAdjusterForce, "BSA", line, "");
+	extract_value(brakes.config.cylinders.riggingEfficiency, "BRE", line, "1");
+
+	extract_value(brakes.config.cylinders.leverRatio[0], "BCM", line, "");
+	extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
+	extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
+
+	brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
+
+	if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
+	{
+		brakes.loadSetting = 1;
+	}
+	else
+	{
+		brakes.loadSetting = 0;
+	}
+
+	brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
+	extract_value(brakes.config.valveVolume, "BVV", line, "");
+
+	{
+		std::map<std::string, int, std::less<>> brakemethods{{"P10-Bg", bp_P10Bg},  {"P10-Bgu", bp_P10Bgu},  {"FR513", bp_FR513}, {"FR510", bp_FR510},          {"Cosid", bp_Cosid},
+		                                        {"P10yBg", bp_P10yBg}, {"P10yBgu", bp_P10yBgu}, {"Disk1", bp_D1},    {"Disk1+Mg", bp_D1 + bp_MHS}, {"Disk2", bp_D2}};
+		auto lookup = brakemethods.find(extract_value("BM", line));
+		brakes.config.method = lookup != brakemethods.end() ? lookup->second : 0;
+	}
+
+	extract_value(brakes.config.rapidRatio, "RM", line, "1");
+	extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+}
+
+} // namespace
+
 void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 {
 
@@ -227,53 +282,7 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		extract_value(brakes.config.cylinders.count, "BCN", line, "");
 		if (brakes.config.cylinders.count > 0)
 		{
-
-			extract_value(brakes.config.maxCylinderPressure[0], "MaxLBP", line, "");
-			if (brakes.config.maxCylinderPressure[0] < 0.01)
-			{
-				brakes.config.maxCylinderPressure[0] = brakes.config.maxCylinderPressure[3];
-			}
-			extract_value(brakes.config.maxCylinderPressure[1], "TareMaxBP", line, "");
-			extract_value(brakes.config.maxCylinderPressure[2], "MedMaxBP", line, "");
-			extract_value(brakes.config.maxCylinderPressure[4], "MaxASBP", line, "");
-			if (brakes.config.maxCylinderPressure[4] < 0.01)
-			{
-				brakes.config.maxCylinderPressure[4] = 0.0;
-			}
-
-			extract_value(brakes.config.cylinders.radius, "BCR", line, "");
-			extract_value(brakes.config.cylinders.stroke, "BCD", line, "");
-			extract_value(brakes.config.cylinders.springForce, "BCS", line, "");
-			extract_value(brakes.config.cylinders.slackAdjusterForce, "BSA", line, "");
-			extract_value(brakes.config.cylinders.riggingEfficiency, "BRE", line, "1");
-
-			extract_value(brakes.config.cylinders.leverRatio[0], "BCM", line, "");
-			extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
-			extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
-
-			brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
-
-			if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
-			{
-				brakes.loadSetting = 1;
-			}
-			else
-			{
-				brakes.loadSetting = 0;
-			}
-
-			brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
-			extract_value(brakes.config.valveVolume, "BVV", line, "");
-
-			{
-				std::map<std::string, int, std::less<>> brakemethods{{"P10-Bg", bp_P10Bg},  {"P10-Bgu", bp_P10Bgu},  {"FR513", bp_FR513}, {"FR510", bp_FR510},          {"Cosid", bp_Cosid},
-				                                        {"P10yBg", bp_P10yBg}, {"P10yBgu", bp_P10yBgu}, {"Disk1", bp_D1},    {"Disk1+Mg", bp_D1 + bp_MHS}, {"Disk2", bp_D2}};
-				auto lookup = brakemethods.find(extract_value("BM", line));
-				brakes.config.method = lookup != brakemethods.end() ? lookup->second : 0;
-			}
-
-			extract_value(brakes.config.rapidRatio, "RM", line, "1");
-			extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+			readBrakeCylinders(brakes, line);
 		}
 	}
 	else

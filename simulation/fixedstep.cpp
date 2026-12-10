@@ -28,6 +28,10 @@ plan plan_frames(double const Accumulator, double const Drawn, double const Time
 	return result;
 }
 
+double drawn_leftover(double const Leftover, double const Since, double const Timespeed) {
+	return Leftover + std::max(Since, 0.0) * std::max(Timespeed, 0.0);
+}
+
 double drawn_fraction(double const Leftover) {
 	// the drawn time is one frame of the simulation before now, and now is Leftover after the end of the last one
 	return std::clamp(Leftover / frame, 0.0, 1.0);
@@ -55,6 +59,11 @@ pose blend(pose const &Before, pose const &After, double const Fraction) {
 glm::dvec3 carry(glm::dvec3 const &Point, pose const &From, pose const &To) {
 	auto const local { glm::transpose(glm::dmat3(From.matrix)) * (Point - From.position) };
 	return To.position + glm::dmat3(To.matrix) * local;
+}
+
+glm::dvec3 drawn_movement(glm::dvec3 const &Last, glm::dvec3 const &Drawn) {
+	auto const movement { Drawn - Last };
+	return (glm::length(movement) > most_blended ? glm::dvec3 { 0.0 } : movement);
 }
 
 } // namespace simulation::fixed_step

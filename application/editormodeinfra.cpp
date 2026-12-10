@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Track.h"
 #include "world/Traction.h"
+#include "vehicle/DynObj.h"
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
@@ -1388,6 +1389,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	sweeps_committed(Tracks);
 	switch_drives_committed(Tracks);
 	grade_lines_committed(Tracks);
+	m_atp.TracksChanged(Tracks);
 	if (m_infra_suspended || false == m_infra.follow)
 		return;
 	infra_load();

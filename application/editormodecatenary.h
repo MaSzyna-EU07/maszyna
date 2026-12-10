@@ -16,11 +16,14 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
+#include "utilities/detachedcache.h"
 
+#include <array>
 #include <limits>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct catenary_editor
@@ -106,7 +109,7 @@ struct catenary_editor
 		bool anchor_pick_contact{false}; // ... the contact wires only (anchored apart from the messenger)
 		int anchor_selected{-1}; // the anchor picked in the view: its chain is shown, the panel marks it, Del removes it
 		bool anchor_scroll{false}; // the panel scrolls to the anchor picked in the view, once
-		char power[64]{"none"};
+		std::array<char, 64> power{'n', 'o', 'n', 'e'};
 		float voltage{3000.0f};
 		int material{0}; // 0 cu, 1 al
 		int state{0}; // 0 new, 1 worn, 2 tarnished (state 0, 2, 1 in the entry)
@@ -257,7 +260,9 @@ struct catenary_editor
 		std::vector<chain_issue> issues;
 		std::vector<std::pair<std::size_t, double>> staggers; // the stagger at each pole, + towards its pole
 	};
-	mutable std::map<std::size_t, chain_report> m_chain_reports;
+	// catenary_chain_report() fills the reports through a const editor (the overlay asks for them); only the thread of the user
+	// interface gets to them
+	detached_cache<std::map<std::size_t, chain_report>> m_chain_reports;
 	chain_report const &catenary_chain_report(std::size_t const Chain) const;
 	void render_catenary_zigzag_ui();
 	void render_catenary_chain_report(std::size_t const Chain);
@@ -270,9 +275,14 @@ struct catenary_editor
 		std::string pole;
 		bool error{false};
 	};
-	mutable std::vector<std::pair<TTrack const *, int>> m_switch_paths; // the paths of switches, gathered again when the number of tracks changes
-	mutable std::size_t m_switch_tracks{static_cast<std::size_t>(-1)};
-	mutable std::map<std::size_t, switch_check> m_switch_checks;
+	struct SwitchCache
+	{
+		std::vector<std::pair<TTrack const *, int>> paths; // the paths of switches, gathered again when the number of tracks changes
+		std::size_t tracks{static_cast<std::size_t>(-1)};
+		std::map<std::size_t, switch_check> checks;
+	};
+	// catenary_switch_error() fills it through a const editor; only the thread of the user interface gets to it
+	detached_cache<SwitchCache> switchCache;
 	// superelevation of the track at the spot (radians, unsigned) and the horizontal shift of the axis of a leaning
 	// pantograph at Height above the rail heads, towards the inside of the bend (table 23-0007, curve with superelevation)
 	static double catenary_cant(catenary_spot const &Spot);
@@ -368,7 +378,7 @@ struct catenary_editor
 	// the anchors at both ends of the selected chain: add, settings, remove
 	void render_catenary_anchor_ui(std::size_t Chain);
 	// the anchor of the chain at its start (Start) or end; catenary_anchor_size() when none
-	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string const &File, bool Start, bool Contact = false) const;
+	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false);
 	// removes the anchor at the start or the end of the chain (one undo step with the chain)

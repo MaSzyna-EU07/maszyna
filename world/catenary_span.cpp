@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
 #include "utilities/utilities.h"
+#include "world/worldgeometry.h"
 
 #include <fstream>
 #include <locale>
@@ -218,6 +219,8 @@ fill_chunk( TTraction &Traction, gfx::geometry_handle &Chunk, std::vector<catena
         return {};
     }
     auto data { vertices( Traction, Solid ) };
+    // the wire where the wind blows it (TTraction::sway_at())
+    Traction.sway_vertices( data, false );
     gfx::userdata_array userdata;
     if( Chunk == null_handle ) {
         Chunk = GfxRenderer->Insert( data, userdata, Traction.m_catenaryspan->solidbank, GL_TRIANGLES );
@@ -354,6 +357,9 @@ catenary_solid
 catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
 
     if( definition( Traction ) == nullptr ) { return {}; }
+    // on a curved body the solids aren't made yet: they're laid out from the points in the world with +y as up, and so would stand
+    // askew there. the lines of the span, turned into the world as the rest of the traction, show it from every distance
+    if( true == world_geometry::current_body().curved() ) { return {}; }
     auto &span { *Traction.m_catenaryspan };
     // odległość kamery od odcinka łączącego końce przewodu jezdnego
     auto const axis { Traction.pPoint2 - Traction.pPoint1 };
@@ -425,6 +431,7 @@ catenary_span_refresh( TTraction &Traction ) {
     if( Traction.m_geometry == null_handle ) { return; }
     gfx::vertex_array vertices;
     if( false == catenary_span_lines( Traction, vertices ) ) { return; }
+    Traction.sway_vertices( vertices, true );
     gfx::userdata_array userdata;
     GfxRenderer->Replace( vertices, userdata, Traction.m_geometry, GL_LINES );
 }

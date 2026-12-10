@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/TrackSleepers.h"
+#include "world/worldview.h"
 #include "world/SleeperFastenings.h"
 #include "world/SleeperGeometry.h"
 #include "world/SleeperLayout.h"
@@ -137,8 +138,12 @@ std::pair<double, double> shared_zone( TTrack const &Track, int const Path ) {
 
 namespace {
 
-// the instances made so far, of all the tracks
-std::uint64_t makings { 0 };
+// the number of the next making of the instances, counted over all the tracks
+std::uint64_t nextMaking() {
+
+    static std::uint64_t makings { 0 };
+    return ++makings;
+}
 
 // the lengths along x of the parts of the model a timber is put together from
 struct part_lengths {
@@ -252,12 +257,60 @@ void put_fastenings( TTrack &Track, beam_model const &Parts, beam const &Beam, g
     }
 }
 
+// the beams, kept in the world, as the view of this thread sees them, and back
+void view_beams( std::vector<beam> &Beams ) {
+
+    if( world_geometry::current_view() == nullptr ) {
+        return;
+    }
+    for( auto &beam : Beams ) {
+        beam.from = world_geometry::view_point( beam.from );
+        beam.to = world_geometry::view_point( beam.to );
+        beam.along = world_geometry::view_vector( beam.along );
+    }
+}
+
+void beams_to_world( std::vector<beam> &Beams ) {
+
+    if( world_geometry::current_view() == nullptr ) {
+        return;
+    }
+    for( auto &beam : Beams ) {
+        beam.from = world_geometry::world_point( beam.from );
+        beam.to = world_geometry::world_point( beam.to );
+        beam.along = world_geometry::world_vector( beam.along );
+    }
+}
+
+// the instances laid in the view of this thread turned back into the axes of the world, with the middles of their runs
+void instances_to_world( laid &Laid ) {
+
+    if( world_geometry::current_view() == nullptr ) {
+        return;
+    }
+    auto const turn = []( std::vector<glm::mat4> &Transforms ) {
+        for( auto &transform : Transforms ) {
+            transform = world_geometry::transform_to_world( transform );
+        } };
+    for( auto &instances : Laid.instances ) {
+        turn( instances );
+    }
+    turn( Laid.whole );
+    turn( Laid.plain );
+    for( auto &run : Laid.chunks ) {
+        run.centre = world_geometry::offset_to_world( run.centre );
+    }
+}
+
 // the beams as instances of the parts of the model of the track: those of the fastenings with them, or left for later and the beams
 // kept for them meanwhile
 void instance( TTrack &Track, std::vector<beam> &&Beams, bool const Fastened ) {
 
+    // on a curved body laid in the local axes at the origin of the track, as on the plane, and turned back into the world
+    world_geometry::view_scope const view { Track.m_origin };
+    view_beams( Beams );
     auto &laid { Track.m_sleepers3d };
-    laid.made = ++makings;
+    laid.made = nextMaking();
     for( auto &instances : laid.instances ) {
         instances.clear();
     }
@@ -328,8 +381,10 @@ void instance( TTrack &Track, std::vector<beam> &&Beams, bool const Fastened ) {
     laid.whole.shrink_to_fit();
     laid.plain.shrink_to_fit();
     laid.chunks.shrink_to_fit();
+    instances_to_world( laid );
     if( false == Fastened && parts.fastened() ) {
         laid.fastened = false;
+        beams_to_world( Beams );
         laid.beams = std::move( Beams );
     }
 }
@@ -373,7 +428,7 @@ void lay( TTrack &Track, bool const Fastened ) {
     // the rails were made with the blades and the wing rails raised for the chairs of the model the track had then: where the model
     // of the panel raises them otherwise, they're made again, with it. Made again, they keep that model, so this happens once
     if( std::abs( wing_rise( Track ) - rise ) > 1e-4 ) {
-        auto &section { simulation::Region->section( Track.location() ) };
+        auto const &section { simulation::Region->section( Track.location() ) };
         if( section.m_geometrycreated ) {
             Track.rebuild_geometry( section.m_geometrybank );
         }

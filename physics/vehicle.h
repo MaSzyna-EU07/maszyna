@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
+#include "physics/weatherphysics.h"
 #include "physics/derailment.h"
 #include "physics/collision.h"
 #include "physics/bufferstop.h"
@@ -33,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
 #include "physics/components/wipers.h"
+#include "physics/components/atp.h"
 
 class TractionDrive;
 
@@ -446,6 +448,8 @@ class TSecuritySystem
 	bool is_braking() const;
 	bool is_engine_blocked() const;
 	bool radiostop_available() const;
+	// the vehicle has the cab signal (AwareSystem=CabSignal), which the SHP points along the track set off
+	bool HasCabSignal() const { return cabsignal_enabled; }
 	bool has_separate_acknowledge() const;
 	void load(std::string const &line, double vmax);
 	// what the device keeps from one step to the next, its timers and latches: read and put back by a snapshot of the simulation
@@ -728,6 +732,7 @@ class Vehicle
 	// diesel-electric drive it took a line of the cache which most vehicles read for nothing else
 	bool ShuntMode = false;
 	TSecuritySystem SecuritySystem;
+	Atp atp; // the automatic train protection, the systems which read the points along the track (physics/components/atp.h)
 	int EmergencyBrakeWarningSignal{0}; // combined with basic warningSignal when manual emergency brake is active
 	horn_supply const &HornSupply() const { return hornSupply; } // of the low and high tone horns (warningSignal 1 and 2)
 	horn_supply Horn3Supply{horn_supply::air}; // of the third horn (warningSignal 4)
@@ -971,6 +976,11 @@ class Vehicle
 
 	TTrackShape RunningShape; /*geometria toru po ktorym jedzie pojazd*/
 	TTrackParam RunningTrack; /*parametry toru po ktorym jedzie pojazd*/
+	// the weather the vehicle runs in (physics/weatherphysics.h), given by the scenery around it every step
+	// (TDynamicObject::weather_on_vehicle()), and the water and the ice it left on the brakes
+	TWeatherParam const &RunningWeather() const { return runningWeather; }
+	void SetRunningWeather(TWeatherParam const &Weather) { runningWeather = Weather; }
+	weather_physics::brake_state const &BrakeWeather() const { return brakeWeather; }
 	double const &OffsetTrackH() const { return offsetTrackH; }
 	void SetOffsetTrackH(double const Value) { offsetTrackH = Value; }
 	double const &OffsetTrackV() const { return offsetTrackV; } /*przesuniecie poz. i pion. w/m osi toru*/
@@ -1103,6 +1113,9 @@ class Vehicle
 	} sleep_brakes;
 
 	/*ABu: stale dla wyznaczania sil (i nie tylko) po optymalizacji*/
+	// the coefficient of V^2 of the drag in calm air, which the definition of the vehicle gives: set outright for a test of the
+	// drag in the weather
+	void SetDragConstForTest(double const Value) { dragConst = Value; }
 	double TotalMassxg = 0.0; /*totalMass*g*/
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
@@ -1394,6 +1407,15 @@ class Vehicle
 	/*! zbijanie czuwaka/SHP*/
 	void SecuritySystemReset(void);
 	void SecuritySystemCheck(double dt);
+	// a point of the train protection along the track, run over by the antenna of the cab driven from. returns: true if a system
+	// of the vehicle acts on it
+	bool AtpRead(AtpTelegram const &Telegram);
+	// a message of the radio block centre of the ETCS. returns: true if the ETCS takes it
+	bool AtpRadio(EtcsMessage const &Message);
+	// what the DMI of the ETCS hands over
+	void AtpDmi(EtcsRequest const Request, int const Value);
+	// a person drives from the cab of the vehicle, working the DMI of the ETCS; not the AI, nor nobody
+	void AtpPersonDriving(bool const Person);
 
 	bool BatterySwitch(bool State, range_t const Notify = range_t::consist);
 	bool EpFuseSwitch(bool State);
@@ -1510,6 +1532,14 @@ class Vehicle
 	void apply_dieselelectric_dynamic_brake(double dt); // the force in place of the drive's one, over the step dt
 	double dieselelectric_motor_current(double Moment) const; // the current of the motors giving the moment
 	double FrictionForce() const;
+	// the force the snow lying on the track holds the vehicle back with [N]: the snow over the heads of the rails pushed aside, the
+	// snow between them cut by the flanges
+	double SnowForce() const;
+	// the force the wind and the density of the air add to the drag of the calm air at 15 degrees FrictionForce() has [N], towards
+	// the front of the vehicle (RunningWeather(), physics.weather.wind and physics.weather.airdensity); 0 in calm air at 15 degrees
+	double WeatherDragForce() const;
+	// a step of the water and the ice on the brakes, and the friction of the brakes they leave (physics.weather.brakes)
+	void UpdateBrakeWeather(double dt);
 	double BrakeForceR(double ratio, double velocity) const;
 	double BrakeForceP(double press, double velocity) const;
 	double BrakeForce(const TTrackParam &Track);
@@ -1847,6 +1877,14 @@ class Vehicle
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
+	// what the train interface did on the orders of the track conditions of the ETCS, undone once they end
+	struct AtpOrdersFollowed
+	{
+		bool pantographsDown{false};
+	};
+	AtpOrdersFollowed atpOrders;
+	bool atpPersonDriving{false}; // AtpPersonDriving()
+	void followAtpOrders();
 	double eimicReal = 0;
 	std::string chkPath;
 	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/
@@ -1917,6 +1955,9 @@ class Vehicle
 	int PulseForceCount = 0;
 	std::string LoadQuantity; // jednostki miary
 	double FrictConst1 = 0.0;
+	double dragConst = 0.0; // the coefficient of V^2 of the drag in calm air (Cx times the area, a part of FrictConst1)
+	TWeatherParam runningWeather; // the weather the vehicle runs in (physics/weatherphysics.h)
+	weather_physics::brake_state brakeWeather; // the water and the ice on its brakes
 	double FrictConst2s = 0.0;
 	double FrictConst2d = 0.0;
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać

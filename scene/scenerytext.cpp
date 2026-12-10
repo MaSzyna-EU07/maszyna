@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iomanip>
 #include <locale>
 #include <sstream>
+#include <string_view>
 
 namespace scene::scenery_text
 {
@@ -26,6 +27,83 @@ bool is_separator(char const Char)
 {
 	return Char == ' ' || Char == '\t' || Char == '\n' || Char == '\r' || Char == ';';
 }
+
+namespace
+{
+
+// the end of the token that starts at the given place of the text: up to a separator or a comment, a quoted part whole
+std::size_t tokenEnd(std::string const &text, std::size_t idx)
+{
+	auto const size{text.size()};
+	auto const starts = [&text, &idx](char const *mark) { return text.compare(idx, 2, mark) == 0; };
+	while (idx < size && false == is_separator(text[idx]) && false == starts("//") && false == starts("/*"))
+	{
+		if (text[idx] == '\"')
+		{
+			// quoted part runs up to the closing quote, whatever is inside
+			++idx;
+			while (idx < size && text[idx] != '\"')
+			{
+				idx += (text[idx] == '\\' ? 2 : 1);
+			}
+		}
+		++idx;
+	}
+	return std::min(idx, size);
+}
+
+// the tokens of a scenery text one after another, the comments left out
+struct TokenScanner
+{
+	std::string const &text;
+	std::size_t position{0};
+
+	bool separator(std::size_t const at) const { return text[at] == ' ' || text[at] == '\t' || text[at] == '\n' || text[at] == '\r' || text[at] == ';'; }
+	bool comment(std::size_t const at) const { return at + 1 < text.size() && text[at] == '/' && (text[at + 1] == '/' || text[at + 1] == '*'); }
+
+	// past the separators and the comments before the next token
+	void skipToToken()
+	{
+		auto const size{text.size()};
+		while (position < size)
+		{
+			if (separator(position))
+				++position;
+			else if (comment(position))
+			{
+				auto const block{text[position + 1] == '*'};
+				auto const close{block ? text.find("*/", position + 2) : text.find('\n', position + 2)};
+				auto const closeLength{block ? 2 : 1};
+				position = close == std::string::npos ? size : close + closeLength;
+			}
+			else
+				break;
+		}
+	}
+
+	// the next token: its range, false at the end of the text
+	bool next(std::size_t &begin, std::size_t &end)
+	{
+		auto const size{text.size()};
+		skipToToken();
+		if (position >= size)
+			return false;
+		begin = position;
+		while (position < size && false == separator(position) && false == comment(position))
+			++position;
+		end = position;
+		return true;
+	}
+
+	std::string word(std::size_t const begin, std::size_t const end) const
+	{
+		auto result{text.substr(begin, end - begin)};
+		std::ranges::transform(result, result.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+		return result;
+	}
+};
+
+} // namespace
 
 // splits scenery text into tokens the same way the scenery parser does: comments are skipped, quoted text is kept together
 std::vector<text_token> tokenize(std::string const &Text)
@@ -54,21 +132,8 @@ std::vector<text_token> tokenize(std::string const &Text)
 			continue;
 		}
 		auto const begin{idx};
-		while (idx < size && false == is_separator(Text[idx]) && false == starts("//") && false == starts("/*"))
-		{
-			if (Text[idx] == '\"')
-			{
-				// quoted part runs up to the closing quote, whatever is inside
-				++idx;
-				while (idx < size && Text[idx] != '\"')
-				{
-					idx += (Text[idx] == '\\' ? 2 : 1);
-				}
-			}
-			++idx;
-		}
-		idx = std::min(idx, size);
-		tokens.push_back({begin, idx, ToLower(Text.substr(begin, idx - begin))});
+		idx = tokenEnd(Text, idx);
+		tokens.emplace_back(begin, idx, ToLower(Text.substr(begin, idx - begin)));
 	}
 	return tokens;
 }
@@ -112,7 +177,7 @@ bool patch_model(std::string &Text, model_placement const &Placement, std::strin
 		return false;
 	}
 	std::vector<text_change> changes;
-	auto const replace = [&](std::size_t const Index, std::string const &Value) { changes.push_back({tokens[Index].begin, tokens[Index].end, Value}); };
+	auto const replace = [&](std::size_t const Index, std::string const &Value) { changes.emplace_back(tokens[Index].begin, tokens[Index].end, Value); };
 	// optional blocks of three values, located past the texture
 	auto const last{tokens.size() - 1};
 	auto const find_block = [&](char const *Keyword) {
@@ -168,7 +233,7 @@ bool patch_model(std::string &Text, model_placement const &Placement, std::strin
 			if (unit)
 			{
 				// drop the block along with the whitespace separating it from the next token
-				changes.push_back({tokens[block].begin, tokens[block + 4].begin, ""});
+				changes.emplace_back(tokens[block].begin, tokens[block + 4].begin, "");
 			}
 			else
 			{
@@ -184,7 +249,7 @@ bool patch_model(std::string &Text, model_placement const &Placement, std::strin
 	}
 	if (false == additions.empty())
 	{
-		changes.push_back({tokens[last].begin, tokens[last].begin, additions});
+		changes.emplace_back(tokens[last].begin, tokens[last].begin, additions);
 	}
 	apply(Text, changes);
 	return true;
@@ -203,7 +268,7 @@ bool patch_memcell(std::string &Text, std::optional<glm::dvec3> const &Location,
 	if (Location)
 		changes.insert(changes.end(), {{tokens[5].begin, tokens[5].end, number(Location->x)}, {tokens[6].begin, tokens[6].end, number(Location->y)}, {tokens[7].begin, tokens[7].end, number(Location->z)}});
 	if (auto const &track{tokens[tokens.size() - 2]}; false == Track.empty() && track.text != Track)
-		changes.push_back({track.begin, track.end, Track});
+		changes.emplace_back(track.begin, track.end, Track);
 	apply(Text, changes);
 	return true;
 }
@@ -231,7 +296,7 @@ std::string detect_eol(std::string const &Text, std::string const &Fallback)
 	return (linebreak > 0 && Text[linebreak - 1] == '\r') ? "\r\n" : "\n";
 }
 
-void ensure_newline(std::string &Text, std::string const &Eol)
+void ensure_newline(std::string &Text, std::string_view const Eol)
 {
 	if (false == Text.empty() && Text.back() != '\n')
 	{
@@ -242,57 +307,30 @@ void ensure_newline(std::string &Text, std::string const &Eol)
 std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string> const &Kinds)
 {
 	std::vector<source_span> result;
-	std::size_t position{0};
-	auto const size{Text.size()};
-	auto const separator = [&](std::size_t const At) { return Text[At] == ' ' || Text[At] == '\t' || Text[At] == '\n' || Text[At] == '\r' || Text[At] == ';'; };
-	auto const comment = [&](std::size_t const At) { return At + 1 < size && Text[At] == '/' && (Text[At + 1] == '/' || Text[At + 1] == '*'); };
-	// the next token: its range, false at the end of the text
-	auto const next = [&](std::size_t &Begin, std::size_t &End) {
-		while (position < size)
-		{
-			if (separator(position))
-				++position;
-			else if (comment(position))
-			{
-				auto const block{Text[position + 1] == '*'};
-				auto const close{block ? Text.find("*/", position + 2) : Text.find('\n', position + 2)};
-				position = close == std::string::npos ? size : close + (block ? 2 : 1);
-			}
-			else
-				break;
-		}
-		if (position >= size)
-			return false;
-		Begin = position;
-		while (position < size && false == separator(position) && false == comment(position))
-			++position;
-		End = position;
-		return true;
-	};
-	auto const word = [&](std::size_t const Begin, std::size_t const End) {
-		auto text{Text.substr(Begin, End - Begin)};
-		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-		return text;
-	};
+	TokenScanner scanner{Text};
 	std::size_t begin{0};
 	std::size_t end{0};
-	while (next(begin, end))
+	while (scanner.next(begin, end))
 	{
-		if (word(begin, end) != "node")
+		if (scanner.word(begin, end) != "node")
 			continue;
 		auto const start{begin};
 		// range max, range min, name, type
 		auto complete{true};
-		for (int k = 0; k < 4 && complete; ++k)
-			complete = next(begin, end);
+		int k{0};
+		while (k < 4 && complete)
+		{
+			complete = scanner.next(begin, end);
+			++k;
+		}
 		if (false == complete)
 			break;
-		auto const kind{word(begin, end)};
+		auto const kind{scanner.word(begin, end)};
 		if (!Kinds.contains(kind))
 			continue;
 		auto const closing{"end" + kind};
-		while (next(begin, end))
-			if (word(begin, end) == closing)
+		while (scanner.next(begin, end))
+			if (scanner.word(begin, end) == closing)
 			{
 				result.push_back({static_cast<std::streamoff>(start), static_cast<std::streamoff>(end)});
 				break;

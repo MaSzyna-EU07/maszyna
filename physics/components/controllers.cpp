@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -1202,6 +1201,9 @@ void physics::Vehicle::EIMICLimit()
 		}
 	}
 	eimic = safe_clamp(eimic, -1.0, eimicpowerenabled ? eimic_max : 0.0);
+	// the train protection cuts the traction off: the brake stays
+	if (atp.Demand().tractionCutOff)
+		eimic = std::min(eimic, 0.0);
 }
 
 void physics::Vehicle::CheckSpeedCtrl(double dt)

@@ -112,7 +112,7 @@ class terrain_materials
 	virtual void gpu_copy(texture_array const &Array, int const Layer, texture_source *Source, std::array<float, 4> const &Default) = 0;
 	virtual void gpu_end_copies(bool const Copied) = 0;
 	// textures were made or given new content (the opengl renderer forgets the textures bound)
-	virtual void gpu_changed() {}
+	virtual void gpu_changed() { /* nothing to do where no texture bindings are cached */ }
 
 	material_manager &m_materials;
 	texture_bank &m_textures;

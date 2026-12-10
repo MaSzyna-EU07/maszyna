@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
+#include "simulation/memoryreport.h"
 #include "world/powerline_node.h"
 #include "simulation/simulationsounds.h"
 #include "simulation/blackboxrecorder.h"
@@ -939,6 +940,8 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
+	log_memory_report("as the program closes");
 	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
 	// count as well as those loaded with it
 	LogFilesInAnotherCase();
@@ -1441,6 +1444,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.test.wall_timeout = testcommandline.wall_timeout;
 		Global.test.wall_timeout_from_command_line = true;
 	}
+	Global.test.build_caches = false == testcommandline.build_caches.empty();
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1537,6 +1541,15 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		{
 			// taken from the command line above, applied once the settings files are read
 		}
+		else if (token == "--build-caches")
+		{
+			// the scenario whose caches are built (the command line above), loaded as one given with -s
+			if (i + 1 < Argc)
+			{
+				Global.SceneryFile = ToLower(Argv[++i]);
+				sceneryfromcommandline = true;
+			}
+		}
 		else if (token == "--load-snapshot" || token == "--snapshot-at" || token == "--load-snapshot-force")
 		{
 			// taken from the command line above, with their values
@@ -1550,6 +1563,11 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			{
 				Global.LoadIniFile(Argv[++i]);
 			}
+			// debug.memorystats given there counts from here on, before the scenery is loaded
+			if (Global.debug_memorystats)
+			{
+				start_heap_counting();
+			}
 		}
 		else
 		{
@@ -1560,7 +1578,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
-			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]" << std::endl;
+			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
+			          << " [--build-caches scenariofile (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}

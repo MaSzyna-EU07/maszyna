@@ -59,6 +59,9 @@ class imgui_backend : public imgui_renderer
 	}
 
   private:
+	// the draws of the frame of imgui, after its pipeline, buffers and transform are set
+	void drawLists(command_stream *Commands, ImDrawData const *drawdata, VkExtent2D Extent) const;
+
 	resources const *m_resources{nullptr};
 	shader_library *m_shaders{nullptr};
 	pipeline_library *m_pipelines{nullptr};

@@ -27,6 +27,7 @@ struct vehicle {
 	double mass{0.0}; // with its load [kg]
 	bool cut_out{false}; // the brake is cut out for a reason of its own (damage, the scenario, the player)
 	bool driven{false}; // the vehicle the train is driven from: its brake is never cut out
+	bool hauled{false}; // a powered vehicle hauled dead, with no one working it: it counts into the length and mass of the train
 };
 
 // the kind of train the inspector takes the consist for, and how it sets the brakes
@@ -92,8 +93,14 @@ std::vector<int> choose_legacy(std::vector<vehicle> const &Consist);
 bool is_cut_out(physics::Vehicle const &Vehicle);
 
 // what choose() needs to know of the vehicle. a brake the inspector cut out itself doesn't count as
-// cut out: the inspector decides about it anew
-vehicle describe(physics::Vehicle const &Vehicle, bool Driven);
+// cut out: the inspector decides about it anew. Working tells a powered vehicle works in the train (see works()), as
+// opposed to one hauled dead, which counts into the train's length and mass (Cw-1 §6, §19.2)
+vehicle describe(physics::Vehicle const &Vehicle, bool Driven, bool Working = true);
+
+// whether a powered vehicle works in the train, for describe(): it's the vehicle driven, a crew of its own drives it
+// (CrewDrives), or it's worked from the driven one by multiple control (MultipleControl). A crew that doesn't drive, a
+// passenger (the scenery's "p") or a crew made passive in a train with crews in more vehicles, doesn't make it work
+bool works(bool Driven, bool CrewDrives, bool MultipleControl);
 
 // the inspector puts the vehicle on Setting, as choose() gives it. cut_out cuts the brake out the way
 // the scenery's '0' does: b_dmg, which cuts the distributor off the brake pipe (as the cab's cut-out,

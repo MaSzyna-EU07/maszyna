@@ -96,12 +96,12 @@ TController::update_logs( double const dt ) {
 
 void
 TController::control_wheelslip() {
-    using enum driver_hint;
+    using driver_hint::sandingon, driver_hint::sandingoff, driver_hint::tractiveforcedecrease, driver_hint::brakingforcedecrease,
+        driver_hint::antislip;
     // a start that has slipped once keeps the sand on until the train is under way. with the sand off as soon as the
     // wheels grip again, the next notch slips again, and a heavy train on poor rails slips, grips and snatches over
     // and over, and may never get going (#187). a vehicle without sand starts as before
-    auto const velocity { std::abs( occupied->Vel ) };
-    if( mvControlling->SlippingWheels()
+    if( auto const velocity { std::abs( occupied->Vel ) }; mvControlling->SlippingWheels()
      && velocity < EU07_AI_SANDEDSTARTVELOCITY
      && false == mvControlling->IsMainCtrlNoPowerPos()
      && mvControlling->Sand > 0.0 ) {
@@ -135,6 +135,128 @@ TController::control_wheelslip() {
         // deactivate sandbox if we aren't slipping
         if( mvControlling->SandDose() ) {
             cue_action( sandingoff );
+        }
+    }
+}
+
+// running on the rear pantograph: raises the pantograph behind, as the vehicle runs
+void TController::raisePantographBehind( bool const useRegularPantographLayout ) {
+    if( iDirection >= 0 && useRegularPantographLayout ) {
+        // jak jedzie w kierunku sprzęgu 0
+        if( pantographUnit->pantographCircuit.RearVoltage() == 0.0
+            // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
+         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
+           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
+            cue_action( driver_hint::rearpantographvalveon );
+        }
+    }
+    else {
+        // jak jedzie w kierunku sprzęgu 0
+        if( pantographUnit->pantographCircuit.FrontVoltage() == 0.0
+            // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
+         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
+           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
+            cue_action( driver_hint::frontpantographvalveon );
+        }
+    }
+}
+
+// running on the rear pantograph: lowers the pantograph ahead once the vehicle is up to speed, if it has more than one
+void TController::lowerPantographAhead( bool const useRegularPantographLayout ) {
+    if( occupied->Vel > 5 && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) {
+        // opuszczenie przedniego po rozpędzeniu się o ile jest więcej niż jeden
+        if (iDirection >= 0 && useRegularPantographLayout) // jak jedzie w kierunku sprzęgu 0
+        { // poczekać na podniesienie tylnego
+            if (pantographUnit->pantographCircuit.FrontVoltage() != 0.0 && pantographUnit->pantographCircuit.RearVoltage() != 0.0)
+            { // czy jest napięcie zasilające na tylnym?
+                cue_action(driver_hint::frontpantographvalveoff); // opuszcza od sprzęgu 0
+            }
+        }
+        else
+        { // poczekać na podniesienie przedniego
+            if (pantographUnit->pantographCircuit.RearVoltage() != 0.0 && pantographUnit->pantographCircuit.FrontVoltage() != 0.0)
+            { // czy jest napięcie zasilające na przednim?
+                cue_action(driver_hint::rearpantographvalveoff); // opuszcza od sprzęgu 1
+            }
+        }
+    }
+}
+
+// the pantographs of a moving vehicle which doesn't have to keep them down
+void TController::controlPantographsRaised( int const shuntPantographSetup, bool const useRegularPantographLayout ) {
+    if( fActionTime > 0.0 ) {
+        if( shuntPantographSetup != 0 ) {
+            // shunting with the pantograph setup the .fiz suggests for it
+            control_pantographs_setup( shuntPantographSetup );
+        }
+        else if( occupied->AIHintPantstate() == 0 ) {
+            // jazda na tylnym
+            raisePantographBehind( useRegularPantographLayout );
+
+            lowerPantographAhead( useRegularPantographLayout );
+
+        }
+        else {
+            // use suggested pantograph setup
+            if( occupied->Vel > 5 ) {
+                using driver_hint::frontpantographvalveon, driver_hint::frontpantographvalveoff, driver_hint::rearpantographvalveon,
+                    driver_hint::rearpantographvalveoff;
+                auto const pantographsetup{ occupied->AIHintPantstate() };
+                cue_action(
+                    pantographsetup & 1 << 0 ? frontpantographvalveon : frontpantographvalveoff );
+                cue_action(
+                    pantographsetup & 1 << 1 ? rearpantographvalveon : rearpantographvalveoff );
+            }
+        }
+    }
+}
+
+// the pantographs of a moving vehicle
+void TController::controlPantographsMoving( int const shuntPantographSetup, bool const useRegularPantographLayout ) {
+    if( fOverhead2 >= 0.0 || iOverheadZero ) {
+        // jeśli jazda bezprądowa albo z opuszczonym pantografem
+        cue_action( driver_hint::mastercontrollersetzerospeed );
+    }
+
+    if( fOverhead2 > 0.0 || iOverheadDown ) {
+        // jazda z opuszczonymi pantografami
+        if( pantographUnit->pantographs[ VehicleEnd::front ].is_active ) {
+            cue_action( driver_hint::frontpantographvalveoff );
+        }
+        if( pantographUnit->pantographs[ VehicleEnd::rear ].is_active ) {
+            cue_action( driver_hint::rearpantographvalveoff );
+        }
+    }
+    else {
+        // jeśli nie trzeba opuszczać pantografów
+        // TODO: check if faction alone reduces frequency enough
+        controlPantographsRaised( shuntPantographSetup, useRegularPantographLayout );
+    }
+}
+
+// the pantographs of a vehicle standing for longer
+void TController::controlPantographsIdle( bool const useRegularPantographLayout ) {
+    if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
+    {
+        // the pantographs stay as they are
+    }
+    else
+    {
+        // spending a longer at a stop, raise also front pantograph
+        if (iDirection >= 0 && useRegularPantographLayout)
+        {
+            // jak jedzie w kierunku sprzęgu 0
+            if (pantographUnit->pantographCircuit.FrontVoltage() == 0.0)
+            {
+                cue_action(driver_hint::frontpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
+            }
+        }
+        else
+        {
+            if (pantographUnit->pantographCircuit.RearVoltage() == 0.0)
+            {
+                cue_action(driver_hint::rearpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
+            }
         }
     }
 }
@@ -173,81 +295,7 @@ TController::control_pantographs() {
 
     if( occupied->Vel > EU07_AI_NOMOVEMENT ) {
 
-        if( fOverhead2 >= 0.0 || iOverheadZero ) {
-            // jeśli jazda bezprądowa albo z opuszczonym pantografem
-            cue_action( driver_hint::mastercontrollersetzerospeed );
-        }
-
-        if( fOverhead2 > 0.0 || iOverheadDown ) {
-            // jazda z opuszczonymi pantografami
-            if( pantographUnit->pantographs[ VehicleEnd::front ].is_active ) {
-                cue_action( driver_hint::frontpantographvalveoff );
-            }
-            if( pantographUnit->pantographs[ VehicleEnd::rear ].is_active ) {
-                cue_action( driver_hint::rearpantographvalveoff );
-            }
-        }
-        else {
-            // jeśli nie trzeba opuszczać pantografów
-            // TODO: check if faction alone reduces frequency enough
-            if( fActionTime > 0.0 ) {
-                if( shuntpantographsetup != 0 ) {
-                    // shunting with the pantograph setup the .fiz suggests for it
-                    control_pantographs_setup( shuntpantographsetup );
-                }
-                else if( occupied->AIHintPantstate() == 0 ) {
-                    // jazda na tylnym
-                    if( iDirection >= 0 && useregularpantographlayout ) {
-                        // jak jedzie w kierunku sprzęgu 0
-                        if( pantographUnit->pantographCircuit.RearVoltage() == 0.0
-                            // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
-                         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
-                           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
-                            cue_action( driver_hint::rearpantographvalveon );
-                        }
-                    }
-                    else {
-                        // jak jedzie w kierunku sprzęgu 0
-                        if( pantographUnit->pantographCircuit.FrontVoltage() == 0.0
-                            // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
-                         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
-                           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
-                            cue_action( driver_hint::frontpantographvalveon );
-                        }
-                    }
-
-                    if( occupied->Vel > 5 && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) {
-                        // opuszczenie przedniego po rozpędzeniu się o ile jest więcej niż jeden
-						if (iDirection >= 0 && useregularpantographlayout) // jak jedzie w kierunku sprzęgu 0
-						{ // poczekać na podniesienie tylnego
-							if (pantographUnit->pantographCircuit.FrontVoltage() != 0.0 && pantographUnit->pantographCircuit.RearVoltage() != 0.0)
-							{ // czy jest napięcie zasilające na tylnym?
-								cue_action(driver_hint::frontpantographvalveoff); // opuszcza od sprzęgu 0
-							}
-						}
-						else
-						{ // poczekać na podniesienie przedniego
-							if (pantographUnit->pantographCircuit.RearVoltage() != 0.0 && pantographUnit->pantographCircuit.FrontVoltage() != 0.0)
-							{ // czy jest napięcie zasilające na przednim?
-								cue_action(driver_hint::rearpantographvalveoff); // opuszcza od sprzęgu 1
-							}
-						}
-					}
-
-                }
-                else {
-                    // use suggested pantograph setup
-                    if( occupied->Vel > 5 ) {
-                        using enum driver_hint;
-                        auto const pantographsetup{ occupied->AIHintPantstate() };
-                        cue_action(
-                            pantographsetup & 1 << 0 ? frontpantographvalveon : frontpantographvalveoff );
-                        cue_action(
-                            pantographsetup & 1 << 1 ? rearpantographvalveon : rearpantographvalveoff );
-                    }
-                }
-            }
-        }
+        controlPantographsMoving( shuntpantographsetup, useregularpantographlayout );
     }
     else if( shuntpantographsetup != 0 ) {
         // shunting with the suggested setup, also while standing, and without raising more pantographs when idling
@@ -256,28 +304,7 @@ TController::control_pantographs() {
         }
     }
     else {
-        if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
-		{
-		}
-		else
-		{
-			// spending a longer at a stop, raise also front pantograph
-			if (iDirection >= 0 && useregularpantographlayout)
-			{
-				// jak jedzie w kierunku sprzęgu 0
-				if (pantographUnit->pantographCircuit.FrontVoltage() == 0.0)
-				{
-					cue_action(driver_hint::frontpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
-				}
-			}
-			else
-			{
-				if (pantographUnit->pantographCircuit.RearVoltage() == 0.0)
-				{
-					cue_action(driver_hint::rearpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
-				}
-			}
-		}
+        controlPantographsIdle( useregularpantographlayout );
 	}
 }
 
@@ -285,7 +312,8 @@ TController::control_pantographs() {
 // a pantograph of the setup collects the voltage, so the vehicle doesn't lose its power on the way
 void
 TController::control_pantographs_setup( int const Setup ) {
-    using enum driver_hint;
+    using driver_hint::frontpantographvalveon, driver_hint::frontpantographvalveoff, driver_hint::rearpantographvalveon,
+        driver_hint::rearpantographvalveoff;
 
     auto const front { ( Setup & 1 << 0 ) != 0 };
     auto const rear { ( Setup & 1 << 1 ) != 0 };
@@ -308,7 +336,7 @@ TController::control_pantographs_setup( int const Setup ) {
 }
 
 void
-TController::control_horns( double const Timedelta ) {
+TController::control_horns( [[maybe_unused]] double const Timedelta ) {
     // horn control
     if( fWarningDuration > 0.0 ) {
         // jeśli pozostało coś do wytrąbienia trąbienie trwa nadal
@@ -333,43 +361,14 @@ TController::control_horns( double const Timedelta ) {
      && mvControlling->MainCtrlPowerPos() > 0 ) {
         // uruchomienie trąbienia przed ruszeniem
         fWarningDuration = 0.3; // czas trąbienia
-        cue_action( driver_hint::hornon, pVehicle->iHornWarning ); // wysokość tonu (2=wysoki)
+        cue_action( driver_hint::hornon, static_cast<float>( pVehicle->iHornWarning ) ); // wysokość tonu (2=wysoki)
         drivingFlags.startHornDone = true; // nie trąbić aż do ruszenia
         drivingFlags.startHornNow = false; // trąbienie zostało zorganizowane
     }
 }
 
-void
-TController::control_security_system( double const Timedelta ) {
-    if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
-        using enum driver_hint;
-        // jak zadziałało SHP
-        if( false == is_emu()
-         && occupied->DirActive == 0 ) {
-            cue_action( directionforward );
-        }
-        cue_action( shpsystemreset ); // to skasuj
-        if( BrakeCtrlPosition == 0 // TODO: verify whether it's 0 in all vehicle types
-         && AccDesired > 0.0
-         && occupied->SecuritySystem.is_braking() ) {
-            cue_action( trainbrakerelease );
-        }
-    }
-
-    if( occupied->SecuritySystem.is_blinking() ) {
-        using enum driver_hint;
-        // jak zadziałało CA/SHP
-        if( false == is_emu()
-         && occupied->DirActive == 0 ) {
-            cue_action( directionforward );
-        }
-        cue_action( securitysystemreset ); // to skasuj
-        if( BrakeCtrlPosition == 0 // TODO: verify whether it's 0 in all vehicle types
-         && AccDesired > 0.0
-         && occupied->SecuritySystem.is_braking() ) {
-            cue_action( trainbrakerelease );
-        }
-    }
+// the radio turned off after the radio-stop has stopped the vehicle
+void TController::controlRadioStop( double const timeDelta ) {
     // basic emergency stop handling, while at it
     if( true == occupied->RadioStopFlag() // radio-stop
      && occupied->Vel < 0.01 // and actual stop
@@ -379,9 +378,13 @@ TController::control_security_system( double const Timedelta ) {
             cue_action( driver_hint::radiooff );
         }
         else {
-            m_radiocontroltime += Timedelta;
+            m_radiocontroltime += timeDelta;
         }
     }
+}
+
+// the radio turned back on
+void TController::controlRadioRestore( double const timeDelta ) {
     if( iEngineActive
      && ( false == occupied->Radio() || false == occupied->RadioFuse() )
      && false == occupied->RadioStopFlag() ) {
@@ -398,9 +401,44 @@ TController::control_security_system( double const Timedelta ) {
             }
         }
         else {
-            m_radiocontroltime -= Timedelta;
+            m_radiocontroltime -= timeDelta;
         }
     }
+}
+
+void
+TController::control_security_system( double const Timedelta ) {
+    if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
+        using driver_hint::trainbrakerelease, driver_hint::directionforward, driver_hint::shpsystemreset;
+        // jak zadziałało SHP
+        if( false == is_emu()
+         && occupied->DirActive == 0 ) {
+            cue_action( directionforward );
+        }
+        cue_action( shpsystemreset ); // to skasuj
+        if( BrakeCtrlPosition == 0 // TODO: verify whether it's 0 in all vehicle types
+         && AccDesired > 0.0
+         && occupied->SecuritySystem.is_braking() ) {
+            cue_action( trainbrakerelease );
+        }
+    }
+
+    if( occupied->SecuritySystem.is_blinking() ) {
+        using driver_hint::trainbrakerelease, driver_hint::directionforward, driver_hint::securitysystemreset;
+        // jak zadziałało CA/SHP
+        if( false == is_emu()
+         && occupied->DirActive == 0 ) {
+            cue_action( directionforward );
+        }
+        cue_action( securitysystemreset ); // to skasuj
+        if( BrakeCtrlPosition == 0 // TODO: verify whether it's 0 in all vehicle types
+         && AccDesired > 0.0
+         && occupied->SecuritySystem.is_braking() ) {
+            cue_action( trainbrakerelease );
+        }
+    }
+    controlRadioStop( Timedelta );
+    controlRadioRestore( Timedelta );
 }
 
 void
@@ -415,13 +453,11 @@ TController::control_handles() {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
         // if the power station is heavily burdened drop down to series mode to reduce the load
-        auto const useseriesmodevoltage {
+        if( auto const useseriesmodevoltage {
             std::lerp(
                 mvControlling->EnginePowerSource.CollectorParameters.MinV,
                 mvControlling->EnginePowerSource.CollectorParameters.MaxV,
-                IsHeavyCargoTrain ? 0.35 : 0.40 ) };
-
-        if( fVoltage <= useseriesmodevoltage ) {
+                IsHeavyCargoTrain ? 0.35 : 0.40 ) }; fVoltage <= useseriesmodevoltage ) {
             cue_action( driver_hint::mastercontrollersetseriesmode );
         }
         // sanity check

@@ -74,7 +74,7 @@ class TTrainParameters
     double seconds_until_departure( double const Hour, double const Minute ) const;
     bool UpdateMTable(double hh, double mm, std::string_view NewName);
     bool UpdateMTable( scenario_time const &Time, std::string const &NewName );
-    bool RewindTimeTable( std::string actualStationName );
+    bool RewindTimeTable( std::string const &actualStationName );
     explicit TTrainParameters( std::string const &NewTrainName = "none" );
     void NewName(std::string_view NewTrainName);
     void UpdateVelocity(int StationCount, double vActual);
