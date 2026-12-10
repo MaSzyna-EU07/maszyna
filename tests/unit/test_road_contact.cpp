@@ -213,3 +213,69 @@ TEST_CASE("a car running into the side of a moving train loads the wheels of the
 	CHECK(hit.second.velocity.x == doctest::Approx((1.0 + rc::restitution) * 70.0 * kmh).epsilon(0.01));
 	CHECK(hit.second.velocity.z > 0.0);
 }
+
+TEST_CASE("a train passing a car whose nose is 5 cm inside its outline doesn't hit it, whichever way the rounding goes") {
+	// the car waits across the rails, its front 5 cm inside the right side of a train going by at 60 km/h. the closing speed is
+	// the rounding of the directions; here a heading off by 1e-9 rad either way gives some 2e-8 m/s
+	auto const waiting{body(false, 1500.0, {1.45 + 2.25 - 0.05, 0.0, 0.0}, {-1.0, 0.0, 0.0}, 0.0, 4.5, 1.8)};
+	for (auto const off : {-1e-9, 0.0, 1e-9}) {
+		CAPTURE(off);
+		auto const passing{body(true, 50e3, {0.0, 0.0, 0.0}, glm::normalize(glm::dvec3{off, 0.0, 1.0}), 60.0 * kmh, 24.0, 2.9)};
+		auto const contact{meet(passing, waiting)};
+		REQUIRE(contact.has_value());
+		auto const hit{rc::Respond(*contact, passing, waiting)};
+		CHECK(std::abs(hit.closing) < rc::closingFloor);
+		CHECK_FALSE(hit.second.wrecked);
+		CHECK(glm::length(hit.impulse) == 0.0);
+		CHECK(glm::length(hit.first.velocity) == 0.0);
+	}
+}
+
+TEST_CASE("a car rolling into the side of a standing train under the wreck speed bumps it and stays on its lane; a train running into a car wrecks it at any speed") {
+	auto const standing{body(true, 50e3, {0.0, 0.0, 0.0}, {0.0, 0.0, 1.0}, 0.0, 24.0, 2.9)};
+	auto const rolling{body(false, 1500.0, {1.45 + 2.25 - 0.05, 0.0, 0.0}, {-1.0, 0.0, 0.0}, 3.0 * kmh, 4.5, 1.8)};
+	auto const contact{meet(standing, rolling)};
+	REQUIRE(contact.has_value());
+	auto const bump{rc::Respond(*contact, standing, rolling)};
+	CHECK(bump.closing == doctest::Approx(3.0 * kmh));
+	CHECK_FALSE(bump.second.wrecked);
+	// the car bounces back along its lane, the train standing takes nothing along its rails
+	CHECK(bump.second.velocity.x == doctest::Approx((1.0 + rc::restitution) * 3.0 * kmh));
+	CHECK(std::abs(bump.first.velocity.z) < 1e-9);
+	// faster than the wreck speed: a wreck
+	auto fast{rolling};
+	fast.speed = 20.0 * kmh;
+	CHECK(rc::Respond(*contact, standing, fast).second.wrecked);
+	// a train at walking speed running into a car standing across the rails: the car on its lane can't give way along the
+	// rails, the train would stop on it, so it is a wreck and pushed ahead
+	auto const slow{train(3.0 * kmh)};
+	auto const struck{car()};
+	auto const shunt{meet(slow, struck)};
+	REQUIRE(shunt.has_value());
+	auto const pushed{rc::Respond(*shunt, slow, struck)};
+	CHECK(pushed.second.wrecked);
+	CHECK(3.0 * kmh + glm::dot(pushed.first.velocity, glm::dvec3{0.0, 0.0, 1.0}) > 2.9 * kmh);
+}
+
+TEST_CASE("a wreck sliding into a car on its lane: the car is a wreck at the wreck speed, slower it is bumped along its lane") {
+	// the wreck off its lane sliding along +z into the side of a car on a road along +x
+	auto sliding{body(false, 1300.0, {0.0, 0.0, -2.25 + 0.05}, {0.0, 0.0, 1.0}, 0.0, 4.5, 1.8)};
+	sliding.loose = true;
+	sliding.velocity = glm::dvec3{0.0, 0.0, 30.0 * kmh};
+	auto const onLane{body(false, 1500.0, {0.0, 0.0, 0.9}, {1.0, 0.0, 0.0}, 0.0, 4.5, 1.8)};
+	auto const contact{meet(sliding, onLane)};
+	REQUIRE(contact.has_value());
+	auto const hit{rc::Respond(*contact, sliding, onLane)};
+	CHECK(hit.closing == doctest::Approx(30.0 * kmh));
+	CHECK(hit.second.wrecked);
+	CHECK_FALSE(hit.first.wrecked);
+	// the wreck free: slowed down along its way, the car pushed along it
+	CHECK(hit.first.velocity.z < 0.0);
+	CHECK(hit.second.velocity.z > 0.0);
+	// at 10 km/h a bump: the car stays on its lane and takes nothing across it
+	sliding.velocity = glm::dvec3{0.0, 0.0, 10.0 * kmh};
+	auto const bump{rc::Respond(*contact, sliding, onLane)};
+	CHECK_FALSE(bump.second.wrecked);
+	CHECK(bump.first.velocity.z < 0.0);
+	CHECK(std::abs(bump.second.velocity.z) < 1e-9);
+}

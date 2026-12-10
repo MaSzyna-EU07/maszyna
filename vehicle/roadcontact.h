@@ -20,9 +20,10 @@ http://mozilla.org/MPL/2.0/.
 //
 // the hit: an impulse along the normal of the contact which stops the two closing in there and parts them with a small
 // restitution, and the friction of the faces sliding along each other. a train keeps to its rails: it takes the impulse along
-// them only, the rails take the rest. a car hit by a train, or by a car at wreckSpeed or more, is a wreck: free of its lane it
-// takes the impulse with its turning, and goes on sliding on its tyres off the road (derail_motion::cause::road). two cars meeting
-// slower only bump: both stay on their lanes.
+// them only, the rails take the rest. a car the train runs into, or a car in a hit closing in at wreckSpeed or more, is a wreck:
+// free of its lane it takes the impulse with its turning, and goes on sliding on its tyres off the road
+// (derail_motion::cause::road). a car meeting a car, or running into a train, slower only bumps: it stays on its lane. two closing
+// in slower than closingFloor don't hit at all.
 //
 // what the hit takes of the energy of the motion crushes the faces in it. a car crushes by the linear model of Campbell (SAE
 // 740565, the force per metre of the width of the face w (A + B c) at the crush c), a rail vehicle at the force its end gives at
@@ -36,6 +37,9 @@ namespace roadcontact
 // [m/s] two road vehicles closing in slower only bump, faster they are wrecks: 15 km/h, about twice the speed of the barrier hit
 // a car takes with no crush left (the b0 of Campbell, some 8 km/h). an assumption, not from a standard
 inline constexpr double wreckSpeed{15.0 / 3.6};
+// [m/s] two closing in slower than this don't hit: they touch, as a car waiting with its nose a few centimetres inside the
+// outline of a train passing along it, whose closing speed is the rounding of the directions, some 1e-17 m/s either way
+inline constexpr double closingFloor{0.1};
 // the restitution of the hit: accident reconstruction takes about 0.1 for the closing speeds of crashes. Antonetti (SAE 980552)
 // fitted it falling with the closing speed in bumper impacts; the value at crash speeds is the usual one of the literature and was
 // not checked against that paper
@@ -80,6 +84,11 @@ struct Body
 	// a rail vehicle: the force [N] its end the hit is at gives at, by the crush curve of the end
 	double frontYield{0.0};
 	double rearYield{0.0};
+	// a body off its lane or its rails already (a wreck, a derailed vehicle): free, moving at Velocity [m/s], level, and turning at
+	// YawRate [rad/s], to the left positive; guide and speed don't count
+	bool loose{false};
+	glm::dvec3 velocity{0.0};
+	double yawRate{0.0};
 };
 
 enum class Side
@@ -110,7 +119,8 @@ struct Outcome
 	Share first;
 	Share second;
 };
-// the hit of the contact (its normal out of the first into the second); none when the two don't close in at its point
+// the hit of the contact (its normal out of the first into the second); none when the two don't close in at its point at
+// closingFloor or faster
 Outcome Respond(derail_motion::contact const &contact, Body const &first, Body const &second);
 
 } // namespace roadcontact

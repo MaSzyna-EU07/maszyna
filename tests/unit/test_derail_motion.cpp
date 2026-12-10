@@ -6,9 +6,11 @@
 #include "physics/vehicle.h"
 #include "utilities/Globals.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1305,4 +1307,36 @@ TEST_CASE("derail motion: a road wreck tripped over off the road") {
 	auto const tripped{throwAcross(40.0 * kmh, verge)};
 	CHECK(tripped.lying);
 	CHECK(tripped.atRest);
+}
+
+TEST_CASE("derail motion: a road wreck sliding onto soft ground comes back from a snapshot with the friction it had") {
+	// thrown across a road along +z from its edge onto a field level with it, a few steps on: its rims furrow the soil
+	dm::flat_ground const field{0.0};
+	dm::formation edge;
+	edge.depth = 0.0;
+	edge.half_width = 0.0;
+	edge.slope = 3.0;
+	dm::site const kerb{&field, edge};
+	dm::body body;
+	body.begin(leaving(0.0, dm::cause::road), golf(), kerb);
+	body.kick(glm::dvec3{2.0, 0.0, 0.0}, 0.0);
+	auto speed{body.speed()};
+	for (int step = 0; step < 5; ++step) {
+		auto const direction{speed >= 0.0 ? 1.0 : -1.0};
+		auto const next{std::max(0.0, std::abs(speed) - dm::gravity * body.friction() * 0.01) * direction};
+		body.step(0.01, 0.5 * (speed + next) * 0.01, next, kerb);
+		speed = next;
+	}
+	REQUIRE_FALSE(kerb.Firm(body.current().position.x, body.current().position.z));
+	auto const state{body.state()};
+	dm::body restored;
+	REQUIRE(restored.state(state));
+	// the friction before its next step, which reads the ground of the last one: as it was, not that of a firm road
+	CHECK(restored.friction() == body.friction());
+	// the list of a build before the road wrecks, one number shorter: taken, the ground firm under it
+	dm::body older;
+	REQUIRE(older.state(std::span<double const>{state.data(), state.size() - 1}));
+	CHECK(older.friction() < body.friction());
+	// shorter still: refused
+	CHECK_FALSE(older.state(std::span<double const>{state.data(), state.size() - 2}));
 }

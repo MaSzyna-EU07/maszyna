@@ -504,7 +504,7 @@ private:
 	double m_fallspeed{0.0}; // [m/s], downwards negative
 	// on the ground, not falling. it leaves the rails above the top of the ballast, and drops onto it
 	bool m_grounded{false};
-	bool firm{true}; // the ground under it is firm (ground::Firm()), found anew at each step
+	bool firm{true}; // the ground under it is firm (ground::Firm()), found anew at each step; in the snapshot, friction() reads it
 	double m_lateral{0.0}; // [m/s], to the left positive
 	double m_grade{0.0}; // along the heading
 	double m_pitch{0.0}; // along the body

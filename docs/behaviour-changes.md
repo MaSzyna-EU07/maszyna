@@ -175,10 +175,13 @@ existing data.
   train meet at a level crossing by their bodies; with `physics.collisions.road.junctions yes` (default `no`, as the
   traffic of the sceneries doesn't give way at junctions and would wreck there) so do two road vehicles at a crossing
   of two roads. A train slows down a little and keeps to its rails; its end crushes only under a heavy lorry, and a
-  push across it three times the climbing limit derails it. A car hit by a train, or by another car at 15 km/h or more, is a wreck (new
-  derailment cause `road_collision`, 17): with `physics.derailment new` it leaves its lane thrown by the hit and slides
-  to a stop on its tyres, otherwise it stops where it is; its driver no longer drives it. Two cars meeting slower only
-  bump on their lanes. A car running into the one ahead on its lane at 15 km/h or more makes wrecks of both, whatever
+  push across it three times the climbing limit derails it. A car a train runs into, or a car in a hit closing in at 15 km/h
+  or more, is a wreck (new derailment cause `road_collision`, 17): with `physics.derailment new` it leaves its lane thrown
+  by the hit and slides to a stop on its tyres, otherwise it stops where it is; its driver no longer drives it. Two cars
+  meeting slower, or a car running slower into the side of a train, only bump on their lanes. A car and a train closing
+  in slower than 0.1 m/s don't hit (a car waiting with its nose a few cm inside a passing train), nor do a car and a train
+  going along each other within 10 degrees (a tram street, a road beside the rails). A wreck thrown onto the road meets
+  the traffic on its lane by the same rules. A car running into the one ahead on its lane at 15 km/h or more makes wrecks of both, whatever
   their masses (before, the legacy rule weighed by the masses derailed one or both). Before, road vehicles and trains
   went through each other. Notices: a train running through a crossing that a car stands on, or through road traffic
   crossing late. With `monitor` the log tells of the contacts (`road collision monitor: <train> would hit <car> at N

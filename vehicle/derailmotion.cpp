@@ -1026,6 +1026,8 @@ template <typename Body_, typename Visit_> void body::members(Body_ &Body, Visit
 	Visit(Body.m_pose.front);
 	Visit(Body.m_pose.left);
 	Visit(Body.m_pose.up);
+	// last: the list of an older build ends before it (state())
+	Visit(Body.firm);
 }
 
 std::vector<double> body::state() const {
@@ -1059,6 +1061,11 @@ bool body::state(std::span<double const> const State) {
 	members(restored, [&](auto &Value) {
 		using value_type = std::remove_cvref_t<decltype(Value)>;
 		constexpr std::size_t count{std::is_same_v<value_type, glm::dvec3> ? 3 : 1};
+		if (index == State.size() && static_cast<void const *>(&Value) == &restored.firm) {
+			// a list of a build before the road wrecks: the ground firm, as it was to every vehicle off the rails
+			restored.firm = true;
+			return;
+		}
 		if (false == valid || index + count > State.size()) {
 			valid = false;
 			return;

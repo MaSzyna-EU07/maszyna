@@ -160,18 +160,16 @@ std::vector<TTrack const *> nearTracks(TTrack const &track)
 		{
 			continue;
 		}
-		for (int path = 0; path < current->path_count(); ++path)
+		// both ends of each way, the way after way
+		for (int link = 0; link < 2 * current->path_count(); ++link)
 		{
-			for (int end = 0; end < 2; ++end)
+			auto const *next{current->path_neighbour(link / 2, link % 2)};
+			if (false == takesPart(next) || std::ranges::find(result, next) != result.end())
 			{
-				auto const *next{current->path_neighbour(path, end)};
-				if (false == takesPart(next) || std::ranges::find(result, next) != result.end())
-				{
-					continue;
-				}
-				result.emplace_back(next);
-				open.emplace_back(next, onwards);
+				continue;
 			}
+			result.emplace_back(next);
+			open.emplace_back(next, onwards);
 		}
 	}
 	return result;
@@ -181,7 +179,8 @@ std::vector<TTrack const *> nearTracks(TTrack const &track)
 class Finder
 {
 public:
-	explicit Finder(std::deque<TTrack *> const &sceneTracks) : tracks{sceneTracks} {}
+	// with Junctions the crossings of two roads too, without them those of a road and the rails only
+	Finder(std::deque<TTrack *> const &sceneTracks, bool const withJunctions) : tracks{sceneTracks}, junctions{withJunctions} {}
 
 	// the pairs of the tracks found crossing, in the order of the tracks
 	std::vector<std::pair<TTrack const *, TTrack const *>> Find()
@@ -233,17 +232,17 @@ private:
 		}
 	}
 
-	// the road tracks the track may cross, each pair once: a rail track any of them, a road track those after it in the order,
-	// and itself where it has more ways than one
+	// the road tracks the track may cross, each pair once: a rail track any of them, a road track with the junctions those after it
+	// in the order, and itself where it has more ways than one
 	std::vector<std::size_t> candidates(std::size_t const index) const
 	{
 		std::vector<std::size_t> result;
 		auto const &entry{entries[index]};
-		if (entry.segments.empty())
+		auto const road{isRoad(*tracks[index])};
+		if (entry.segments.empty() || (road && false == junctions))
 		{
 			return result;
 		}
-		auto const road{isRoad(*tracks[index])};
 		visitCells(entry.box, [this, index, road, &entry, &result](std::uint64_t const cell) {
 			auto const found{grid.find(cell)};
 			if (found == grid.end())
@@ -252,8 +251,7 @@ private:
 			}
 			for (auto const other : found->second)
 			{
-				auto const self{other == index && entry.segments.size() > 1};
-				if ((road && other <= index && false == self) || (false == road && other == index))
+				if (auto const self{other == index && entry.segments.size() > 1}; (road && other <= index && false == self) || (false == road && other == index))
 				{
 					continue;
 				}
@@ -306,6 +304,7 @@ private:
 	}
 
 	std::deque<TTrack *> const &tracks;
+	bool junctions{false};
 	std::vector<Entry> entries;
 	std::unordered_map<std::uint64_t, std::vector<std::size_t>> grid;
 };
@@ -351,21 +350,17 @@ void RoadZones::Build(path_table const &paths, bool const junctions)
 	roadCrossings = 0;
 	trackCount = paths.sequence().size();
 	built = true;
-	Finder finder{paths.sequence()};
+	// the crossings of roads only with physics.collisions.road.junctions
+	Finder finder{paths.sequence(), junctions};
 	for (auto const &[first, second] : finder.Find())
 	{
 		if (isRail(*first) || isRail(*second))
 		{
 			++railCrossings;
 		}
-		else if (junctions)
-		{
-			++roadCrossings;
-		}
 		else
 		{
-			// the crossings of roads are left out (physics.collisions.road.junctions no)
-			continue;
+			++roadCrossings;
 		}
 		auto const firstNear{nearTracks(*first)};
 		auto const secondNear{nearTracks(*second)};
@@ -404,8 +399,7 @@ RoadZones::Zones const &RoadZones::ZonesOfVehicle(std::size_t const place, Track
 	for (std::size_t index = 0; index < tracks.size(); ++index)
 	{
 		auto const *track{tracks[index]};
-		auto const before{tracks.begin() + static_cast<std::ptrdiff_t>(index)};
-		if (track == nullptr || std::ranges::find(tracks.begin(), before, track) != before)
+		if (auto const before{tracks.begin() + static_cast<std::ptrdiff_t>(index)}; track == nullptr || std::ranges::find(tracks.begin(), before, track) != before)
 		{
 			continue;
 		}

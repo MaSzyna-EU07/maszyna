@@ -21,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/roadcontact.h"
 #include "utilities/utilities.h"
 #include "world/Track.h"
+#include "world/WayCrossing.h"
+#include "world/worldgeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -79,8 +81,16 @@ void pairWith(TDynamicObject *vehicle, TTrack const &track, std::vector<std::pai
 	}
 }
 
-// the body of the vehicle on its track, for the contact: a road vehicle has no buffers, which derail_motion::footprint_of() takes
-// off its length, and the height of its definition, which for a rail vehicle up to 2 m is the height of its floor
+// a road vehicle in the Pose: it has no buffers, which derail_motion::footprint_of() takes off its length, and the height of
+// its definition
+derail_motion::footprint roadPrintOf(TDynamicObject const &vehicle, derail_motion::pose const &pose)
+{
+	auto const &physics{*vehicle.physics};
+	return derail_motion::footprint_of(pose, physics.Dim.L + 2.0 * derail_motion::buffer_length, physics.Dim.W > 0.5 ? physics.Dim.W : 1.8, physics.Dim.H > 0.5 ? physics.Dim.H : 1.5);
+}
+
+// the body of the vehicle on its track, for the contact: a road vehicle as roadPrintOf(), a rail vehicle with the height of its
+// definition, which up to 2 m is the height of its floor
 derail_motion::footprint contactPrintOf(TDynamicObject const &vehicle)
 {
 	auto const &physics{*vehicle.physics};
@@ -91,7 +101,7 @@ derail_motion::footprint contactPrintOf(TDynamicObject const &vehicle)
 	pose.up = vehicle.VectorUp();
 	if (roadVehicle(vehicle))
 	{
-		return derail_motion::footprint_of(pose, physics.Dim.L + 2.0 * derail_motion::buffer_length, physics.Dim.W > 0.5 ? physics.Dim.W : 1.8, physics.Dim.H > 0.5 ? physics.Dim.H : 1.5);
+		return roadPrintOf(vehicle, pose);
 	}
 	return derail_motion::footprint_of(pose, physics.Dim.L, physics.Dim.W > 0.5 ? physics.Dim.W : 3.0, physics.Dim.H > 2.0 ? physics.Dim.H : 4.0);
 }
@@ -102,6 +112,14 @@ glm::dvec3 guideOf(TDynamicObject const &vehicle)
 	glm::dvec3 const front{vehicle.VectorFront().x, 0.0, vehicle.VectorFront().z};
 	auto const length{glm::length(front)};
 	return length > 1e-6 ? front / length : glm::dvec3{0.0, 0.0, 1.0};
+}
+
+// a car and a rail vehicle going along each other, their guides nearer to parallel than two ways which cross
+// (waycrossing::Rules): a car following a tram on a tram street, a road beside the rails near a level crossing. they don't meet
+// here, as before the road collisions
+bool alongEachOther(TDynamicObject const &first, TDynamicObject const &second)
+{
+	return roadVehicle(first) != roadVehicle(second) && std::abs(glm::dot(guideOf(first), guideOf(second))) > std::cos(waycrossing::Rules{}.angle);
 }
 
 // the log of a new contact: the one that runs into the other, of the two the one going more towards it
@@ -180,8 +198,7 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 {
 	// physics.collisions new: the contacts act; monitor: the log tells of them, the vehicles go through each other as before
 	auto const acting{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad};
-	auto const watching{Global.collisions == global_settings::collision_model::monitor && Global.collisionsRoad};
-	if ((false == acting && false == watching) || deltaTime <= 0.0)
+	if (auto const watching{Global.collisions == global_settings::collision_model::monitor && Global.collisionsRoad}; (false == acting && false == watching) || deltaTime <= 0.0)
 	{
 		return;
 	}
@@ -260,6 +277,10 @@ void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, b
 	{
 		return;
 	}
+	if (alongEachOther(first, second))
+	{
+		return;
+	}
 	auto const hit{derail_motion::collide(contactPrintOf(first), contactPrintOf(second))};
 	if (false == hit.has_value())
 	{
@@ -268,13 +289,13 @@ void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, b
 	auto const firstVelocity{guideOf(first) * first.physics->V()};
 	auto const secondVelocity{guideOf(second) * second.physics->V()};
 	auto const closing{-glm::dot(secondVelocity - firstVelocity, hit->normal)};
-	auto const key{std::pair<TDynamicObject const *, TDynamicObject const *>{&first, &second}};
+	auto const key{std::pair{first.m_tableindex, second.m_tableindex}};
 	auto found{roadMeetings.find(key)};
 	if (found == roadMeetings.end())
 	{
-		if (closing <= 0.0)
+		if (closing < roadcontact::closingFloor)
 		{
-			// in each other without closing in: placed so by the scenery. nothing to tell
+			// in each other without closing in: placed so by the scenery, or touching. nothing to tell
 			return;
 		}
 		tellHit(first, second, hit->normal, closing, acting);
@@ -285,21 +306,76 @@ void vehicle_table::roadContact(TDynamicObject &first, TDynamicObject &second, b
 	meeting.seen = true;
 	meeting.depth = std::max(meeting.depth, hit->depth);
 	// with no damage of the crashes (crashdamage no, the debug mode) the hits are only told, the vehicles go through each other
-	if (false == acting || closing <= 0.0 || false == Global.crash_damage || DebugModeFlag)
+	if (false == acting || closing < roadcontact::closingFloor || false == Global.crash_damage || DebugModeFlag)
 	{
 		return;
 	}
 	auto const outcome{roadcontact::Respond(*hit, roadBodyOf(first), roadBodyOf(second))};
 	auto const why{std::format("{} and {} closing in at {:.0f} km/h", first.physics->Name, second.physics->Name, outcome.closing * 3.6)};
-	// a wreck leaves its lane thrown by the hit, which the motion off the track (vehicle/derailmotion.h) takes on
-	auto const take = [&why](TDynamicObject &vehicle, roadcontact::Share const &share) {
-		if (takeHit(vehicle, share, why))
-		{
-			vehicle.begin_off_track();
-			vehicle.physics->OffTrack.kick(share.velocity, share.yawRate);
-			vehicle.physics->SetV(vehicle.physics->OffTrack.speed());
-		}
-	};
-	take(first, outcome.first);
-	take(second, outcome.second);
+	takeRoadShare(first, outcome.first, why);
+	takeRoadShare(second, outcome.second, why);
+	// a wreck meets the other one in the contacts off the track from now on, not here: the meeting ends, not told as a parting
+	if (false == onItsTrack(first) || false == onItsTrack(second))
+	{
+		roadMeetings.erase(found);
+	}
+}
+
+bool vehicle_dynamic::RoadWreckMeets(TDynamicObject const &other)
+{
+	auto const acting{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad && Global.crash_damage && false == DebugModeFlag};
+	return acting && roadVehicle(other) && onItsTrack(other);
+}
+
+derail_motion::footprint vehicle_dynamic::RoadPrintOf(TDynamicObject const &car)
+{
+	derail_motion::pose pose;
+	pose.position = world_geometry::plan_point(car.GetPosition());
+	pose.front = world_geometry::plan_vector(car.VectorFront());
+	pose.left = world_geometry::plan_vector(car.VectorLeft());
+	pose.up = world_geometry::plan_vector(car.VectorUp());
+	return roadPrintOf(car, pose);
+}
+
+void vehicle_table::takeRoadShare(TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why)
+{
+	if (takeHit(vehicle, share, why))
+	{
+		vehicle.begin_off_track();
+		vehicle.physics->OffTrack.kick(share.velocity, share.yawRate);
+		vehicle.physics->SetV(vehicle.physics->OffTrack.speed());
+	}
+}
+
+void vehicle_table::roadWreckContact(TDynamicObject &loose, derail_motion::footprint const &loosePrint, TDynamicObject &car, derail_motion::footprint const &carPrint, derail_motion::contact const &hit)
+{
+	auto &motion{loose.physics->OffTrack};
+	roadcontact::Body looseBody;
+	looseBody.rail = false == roadVehicle(loose);
+	looseBody.mass = loose.physics->TotalMass();
+	looseBody.print = loosePrint;
+	looseBody.guide = loosePrint.axis;
+	looseBody.loose = true;
+	looseBody.velocity = motion.velocity();
+	looseBody.yawRate = motion.yaw_rate();
+	// the car along its lane, in the plan as the motion off the track is
+	roadcontact::Body carBody;
+	carBody.mass = car.physics->TotalMass();
+	carBody.print = carPrint;
+	auto const front{world_geometry::plan_vector(car.VectorFront())};
+	glm::dvec3 const level{front.x, 0.0, front.z};
+	carBody.guide = glm::length(level) > 1e-6 ? glm::normalize(level) : glm::dvec3{0.0, 0.0, 1.0};
+	carBody.speed = car.physics->V();
+	if (auto const outcome{roadcontact::Respond(hit, looseBody, carBody)}; outcome.closing >= roadcontact::closingFloor)
+	{
+		motion.kick(outcome.first.velocity, outcome.first.yawRate);
+		loose.physics->SetV(motion.speed());
+		takeRoadShare(car, outcome.second, std::format("{} and {} closing in at {:.0f} km/h", loose.physics->Name, car.physics->Name, outcome.closing * 3.6));
+	}
+	// moved out of the car, as out of a vehicle on the rails
+	if (auto const correction{derail_motion::contact_correction * std::max(0.0, hit.depth - derail_motion::contact_slop)}; correction > 0.0)
+	{
+		motion.nudge(-hit.normal * correction);
+		loose.place_off_track();
+	}
 }

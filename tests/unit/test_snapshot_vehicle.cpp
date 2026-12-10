@@ -806,8 +806,9 @@ TEST_CASE("snapshot: the motion of a vehicle off the track, put on another one, 
 	SUBCASE("a list of another length, or with a cause out of its range, leaves the motion as it was")
 	{
 		dm::body third;
+		// one number shorter is the list of a build before the road wrecks, taken (test_derail_motion.cpp); two are not
 		auto shorter{saved};
-		shorter.pop_back();
+		shorter.resize(saved.size() - 2);
 		CHECK_FALSE(third.state(shorter));
 		CHECK_FALSE(third.active());
 		auto wrong{saved};

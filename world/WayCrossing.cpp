@@ -70,7 +70,7 @@ public:
 	{
 	}
 
-	std::vector<Run> Find()
+	std::vector<Run> Find() const
 	{
 		std::vector<Run> runs;
 		if (one.points.empty() || other.points.size() < 2)
@@ -84,8 +84,7 @@ public:
 			double distance{0.0};
 			std::size_t segment{0};
 			auto const foot{fouling::nearest_on(other.points, one.points[index], distance, segment)};
-			auto const inside{distance < reach && std::abs(one.points[index].y - foot.y) < rules.height};
-			if (false == inside)
+			if (auto const inside{distance < reach && std::abs(one.points[index].y - foot.y) < rules.height}; false == inside)
 			{
 				open = false;
 				continue;
@@ -192,11 +191,11 @@ std::vector<Overlap> FindOverlaps(Way const &first, Way const &second, Rules con
 		overlap.point = run.point;
 		overlap.angle = run.angle;
 		// the stretch of the second way within the room of the first one, which this one is nearest to
-		auto const matching{std::ranges::find_if(secondRuns, [&secondFinder, &run](Run const &candidate) {
-			auto const [from, to]{secondFinder.Span(candidate)};
-			return from <= run.footHigh && to >= run.footLow;
-		})};
-		if (matching != secondRuns.end())
+		if (auto const matching{std::ranges::find_if(secondRuns, [&secondFinder, &run](Run const &candidate) {
+			    auto const [from, to]{secondFinder.Span(candidate)};
+			    return from <= run.footHigh && to >= run.footLow;
+		    })};
+		    matching != secondRuns.end())
 		{
 			if (rules.sharedEnds && atSharedEnd(*matching, second, first))
 			{

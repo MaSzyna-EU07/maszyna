@@ -114,7 +114,8 @@ derail_motion::contact_body contactBodyOf(Body const &body, bool const free)
 	derail_motion::contact_body result;
 	result.mass = body.mass;
 	result.base = body.print.centre;
-	result.velocity = body.guide * body.speed;
+	result.velocity = body.loose ? body.velocity : body.guide * body.speed;
+	result.yaw_rate = body.loose ? body.yawRate : 0.0;
 	result.guided = false == free;
 	result.guide = body.guide;
 	result.gyration = std::max((4.0 * body.print.half_length * body.print.half_length + 4.0 * body.print.half_width * body.print.half_width) / 12.0, 0.5);
@@ -187,19 +188,23 @@ Outcome Respond(derail_motion::contact const &contact, Body const &first, Body c
 {
 	Outcome result;
 	auto const &normal{contact.normal};
-	auto const firstVelocity{first.guide * first.speed};
-	auto const secondVelocity{second.guide * second.speed};
-	result.closing = -glm::dot(secondVelocity - firstVelocity, normal);
-	if (result.closing <= 0.0)
+	// how fast each runs into the other at the point
+	auto const firstIn{glm::dot(derail_motion::velocity_at(contactBodyOf(first, first.loose), contact.point), normal)};
+	auto const secondIn{-glm::dot(derail_motion::velocity_at(contactBodyOf(second, second.loose), contact.point), normal)};
+	result.closing = firstIn + secondIn;
+	if (result.closing < closingFloor)
 	{
 		return result;
 	}
-	// a car hit by a train, or hit hard enough by a car, is a wreck: free of its lane
-	auto const wrecks = [&result](Body const &body, Body const &other) { return false == body.rail && (other.rail || result.closing >= wreckSpeed); };
-	result.first.wrecked = wrecks(first, second);
-	result.second.wrecked = wrecks(second, first);
-	auto const firstBody{contactBodyOf(first, result.first.wrecked)};
-	auto const secondBody{contactBodyOf(second, result.second.wrecked)};
+	// a car on its lane in a hit hard enough, or one a rail vehicle runs into, is a wreck: free of its lane. on its lane it can't
+	// give way to a train coming at it across the lane, which would stop on it as on a wall
+	auto const wrecks = [&result](Body const &body, Body const &other, double const otherIn) {
+		return false == body.rail && false == body.loose && (result.closing >= wreckSpeed || (other.rail && otherIn >= closingFloor));
+	};
+	result.first.wrecked = wrecks(first, second, secondIn);
+	result.second.wrecked = wrecks(second, first, firstIn);
+	auto const firstBody{contactBodyOf(first, first.loose || result.first.wrecked)};
+	auto const secondBody{contactBodyOf(second, second.loose || result.second.wrecked)};
 	result.impulse = derail_motion::contact_impulse(contact, firstBody, secondBody, restitution);
 	fillShare(result.first, firstBody, -result.impulse, contact.point);
 	fillShare(result.second, secondBody, result.impulse, contact.point);

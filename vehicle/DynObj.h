@@ -1234,6 +1234,9 @@ public:
 
 class flank_zones; // vehicle/dynamic/flankzones.h
 class RoadZones; // vehicle/dynamic/roadzones.h
+namespace roadcontact {
+struct Share; // vehicle/roadcontact.h
+}
 
 class vehicle_table : public basic_table<TDynamicObject> {
 
@@ -1357,6 +1360,15 @@ private:
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
+    // a contact of update_off_track_contacts() of a vehicle off the track with a road vehicle on its lane
+    // (vehicle_dynamic::RoadWreckMeets()), the footprints in the plan: the hit by the rules of the road collisions, not by those
+    // of a vehicle on the rails, the road vehicle a wreck as it would be on its lane; then the one off the track moved out
+    static void
+        roadWreckContact( TDynamicObject &loose, derail_motion::footprint const &loosePrint, TDynamicObject &car, derail_motion::footprint const &carPrint, derail_motion::contact const &hit );
+    // the share of a road hit the vehicle takes; a wreck leaves its lane thrown by the hit, which the motion off the track
+    // (vehicle/derailmotion.h) takes on
+    static void
+        takeRoadShare( TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why );
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
@@ -1387,8 +1399,8 @@ private:
         double depth { 0.0 }; // the most they overlapped by [m]
         bool seen { false }; // in the contact in this update
     };
-    // by the pair, the vehicles in the order of the table
-    std::map<std::pair<TDynamicObject const *, TDynamicObject const *>, RoadMeeting> roadMeetings;
+    // by the pair, the places of the vehicles in the table, the earlier first: told in the same order in every run
+    std::map<std::pair<std::uint32_t, std::uint32_t>, RoadMeeting> roadMeetings;
 };
 
 

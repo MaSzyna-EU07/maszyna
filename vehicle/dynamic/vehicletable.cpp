@@ -495,6 +495,10 @@ namespace
 derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
 
     auto const &physics { *Vehicle.physics };
+    if( false == physics.OffTrack.active() && vehicle_dynamic::RoadWreckMeets( Vehicle ) ) {
+        // a road vehicle on its lane, which meets the one off the track by the rules of the road collisions
+        return vehicle_dynamic::RoadPrintOf( Vehicle );
+    }
     derail_motion::pose pose;
     if( physics.OffTrack.active() ) {
         pose = physics.OffTrack.current();
@@ -618,6 +622,11 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             if( hit->depth > deepest ) {
                 deepest = hit->depth;
                 deepestpair = std::format( "{} and {}, {}", vehicle->physics->Name, other->physics->Name, overlap_kind( *vehicle, *other ) );
+            }
+            if( false == otheroff && vehicle_dynamic::RoadWreckMeets( *other ) ) {
+                // a road vehicle on its lane: by the rules of the road collisions
+                roadWreckContact( *vehicle, print, *other, otherprint, *hit );
+                continue;
             }
             auto const body { contact_body_of( *vehicle ) };
             auto const otherbody { contact_body_of( *other ) };
