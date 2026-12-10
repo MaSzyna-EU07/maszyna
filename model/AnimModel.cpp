@@ -249,6 +249,25 @@ void TAnimContainer::PrepareModel()
     // "+AnsiString(vTranslation.x)+" "+AnsiString(vTranslation.y)+" "+AnsiString(vTranslation.z));
 }
 
+void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translation, int const Kinds)
+{
+	iAnim |= Kinds & 3;
+	if (Kinds & 1)
+	{
+		vRotateAngles = Angles;
+		vDesiredAngles = Angles;
+		if (pSubModel)
+			pSubModel->SetRotateXYZ(vRotateAngles);
+	}
+	if (Kinds & 2)
+	{
+		vTranslation = Translation;
+		vTranslateTo = Translation;
+		if (pSubModel)
+			pSubModel->SetTranslate(vTranslation);
+	}
+}
+
 bool TAnimContainer::InMovement()
 { // czy trwa animacja - informacja dla obrotnicy
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;

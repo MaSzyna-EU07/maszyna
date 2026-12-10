@@ -87,15 +87,37 @@ void main()
 		// born in the update: smoke_source::particle_emitter::initialize()
 		uint state = particle_hash(place ^ particle_hash(seed));
 		float polar = mix(source.launch.x, source.launch.y, particle_random(state));
-		float azimuth = radians(mix(-180.0, 180.0, particle_random(state)));
+		float around = particle_random(state);
+		float azimuth = radians(mix(-180.0, 180.0, around));
 		vec3 direction = vec3(-sin(polar) * sin(azimuth), cos(polar), sin(polar) * cos(azimuth));
+		// across the span of the source, to either side and up to 35 degrees off (the cloud of snow of a vehicle: out from under it,
+		// not along the track)
+		vec2 across = vec2(0.0);
+		if (source.span.w > 0.5 && dot(source.span.xz, source.span.xz) > 1e-6)
+		{
+			vec2 along = normalize(source.span.xz);
+			float side = (around < 0.5) ? -1.0 : 1.0;
+			float yaw = radians(mix(-35.0, 35.0, fract(around * 2.0)));
+			across = side * vec2(-along.y, along.x);
+			vec2 heading = vec2(across.x * cos(yaw) - across.y * sin(yaw), across.x * sin(yaw) + across.y * cos(yaw));
+			direction = vec3(heading.x * sin(polar), cos(polar), heading.y * sin(polar));
+		}
 		particle.velocity.xyz = direction * mix(source.launch.z, source.launch.w, particle_random(state));
+		// the velocity the source carries its particles with (the cloud of snow dragged after its vehicle), in the w of these
+		particle.velocity.xyz += vec3(source.location.w, source.previous.w, source.motion.w);
 		particle.position.w = radians(mix(0.0, 360.0, particle_random(state)));
 		particle.velocity.w = mix(source.initial.x, source.initial.y, particle_random(state));
 		particle.state = vec4(mix(source.initial.z, source.initial.w, particle_random(state)), 0.0, 0.0, 0.0);
 		// the births spread over the update: where the emitter was then, and the time since
 		float share = (float(order) + 0.5) / float(source.pool.w);
 		particle.position.xyz = mix(source.previous.xyz, source.location.xyz, share);
+		// anywhere along the span, beside the wheels on the side it's thrown to
+		if (dot(source.span.xyz, source.span.xyz) > 1e-6)
+		{
+			float along = particle_random(state) - 0.5;
+			float beside = mix(0.7, 1.3, particle_random(state));
+			particle.position.xyz += source.span.xyz * along + vec3(across.x, 0.0, across.y) * beside;
+		}
 		if (false == advance(particle, source, step.x * (1.0 - share)))
 			particle.state.x = 0.0;
 	}

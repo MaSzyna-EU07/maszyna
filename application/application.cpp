@@ -1490,6 +1490,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.test.wall_timeout = testcommandline.wall_timeout;
 		Global.test.wall_timeout_from_command_line = true;
 	}
+	Global.test.build_caches = false == testcommandline.build_caches.empty();
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1586,6 +1587,15 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		{
 			// taken from the command line above, applied once the settings files are read
 		}
+		else if (token == "--build-caches")
+		{
+			// the scenario whose caches are built (the command line above), loaded as one given with -s
+			if (i + 1 < Argc)
+			{
+				Global.SceneryFile = ToLower(Argv[++i]);
+				sceneryfromcommandline = true;
+			}
+		}
 		else if (token == "--load-snapshot" || token == "--snapshot-at" || token == "--load-snapshot-force")
 		{
 			// taken from the command line above, with their values
@@ -1630,7 +1640,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-ini settingsfile]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
-			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]" << std::endl;
+			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
+			          << " [--build-caches scenariofile (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}

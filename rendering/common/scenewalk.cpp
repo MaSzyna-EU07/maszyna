@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/scenewalk.h"
+#include "simulation/simulationenvironment.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/swayscope.h"
 #include "utilities/color.h"
@@ -31,6 +32,10 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
+#include "rendering/common/arcflicker.h"
+#include "rendering/common/wireice.h"
+#include "utilities/Timer.h"
+#include "physics/vehicle.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -161,11 +166,12 @@ float scene_walk::editor_ortho_reach()
 
 float scene_walk::editor_track_view_range(float const Range, bool const Apply)
 {
-	if (false == Apply || false == Global.editor_tracks)
+	// only the top view reaches past the scenery, to all of what's on the screen; the 3D view keeps the range of the game.
+	// Out to 50 km in the 3D view every section in sight was walked each frame and the tracks of all its cells drawn, with
+	// their sleepers: in a long scenery the frames of the tracks workspace dropped far below those of the catenary one
+	if (false == Apply || false == Global.editor_tracks || false == Global.EditorOrtho)
 		return Range;
-	float extra = 50000.0f;
-	if (Global.EditorOrtho)
-		extra = editor_ortho_reach();
+	auto const extra{editor_ortho_reach()};
 	return Range > extra ? Range : extra;
 }
 
@@ -945,7 +951,7 @@ void scene_walk::Render(TAnimModel *Instance)
         return;
     }
    // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
-    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( false == Instance->m_catenary ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
@@ -1111,10 +1117,19 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 			record.flags =
 				( instance->visible() ? scene::basic_cell::instance_visible : 0u )
 				| ( instance->m_instanceable ? scene::basic_cell::instance_instanceable : 0u )
+				// części sieci trakcyjnej mają własne zasięgi lod (Model3d.cpp), próg wielkości na ekranie gasił drobnicę już po kilkudziesięciu metrach
+				| ( instance->m_catenary ? scene::basic_cell::instance_keep_small : 0u )
 				| ( lightpoints ? scene::basic_cell::instance_lightpoints : 0u );
 			auto const &rotationscale { instance->rotation_scale() };
 			for( int column = 0; column < 3; ++column ) {
-				record.rotationscale[ column ] = rotationscale[ column ];
+				record.rotationscale[ column ] = glm::vec4{ glm::vec3{ rotationscale[ column ] }, 0.f };
+			}
+			// the rails of the pole of a part of the catenary, for the dust (world/catenary_dust.h): the height above the
+			// origin of the instance in w of the first column, 1 in w of the second; the matrices of the instances carry them
+			// in their bottom row (Render_Instanced(), instance_cull.comp)
+			if( instance->m_hasdustrail ) {
+				record.rotationscale[ 0 ].w = static_cast<float>( instance->m_dustrail - instance->location().y );
+				record.rotationscale[ 1 ].w = 1.f;
 			}
 		}
 		// an empty slot keeps its record without flags, and isn't drawn
@@ -1127,8 +1142,10 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 	glm::dvec3 low { std::numeric_limits<double>::max() };
 	glm::dvec3 high { std::numeric_limits<double>::lowest() };
 	auto radiusmax { 0.f };
+	auto keepsmall { false };
 	for( auto const &record : cache.records ) {
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
+		keepsmall = keepsmall || ( ( record.flags & scene::basic_cell::instance_keep_small ) != 0 );
 		glm::dvec3 const position { record.position };
 		low = glm::min( low, position );
 		high = glm::max( high, position );
@@ -1137,6 +1154,7 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 	cache.recordlocationradius = 0.f;
 	cache.recordradius = -1.f;
 	cache.recordradiusmax = radiusmax;
+	cache.recordkeepsmall = keepsmall;
 	if( low.x <= high.x ) {
 		auto const center { 0.5 * ( low + high ) };
 		auto locationradius { 0.0 };
@@ -1223,7 +1241,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	if( distancesquared >= slack * cache.rangesquared ) { return true; }
 	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
-	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
+	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( false == cache.recordkeepsmall ) && ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
 
 	return false;
 }
@@ -1333,7 +1351,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 
 		if( auto const drawdistancethreshold { m_renderpass.draw_range + 250 }; distancesquared > sq( drawdistancethreshold ) ) { continue; }
 
-		if( auto const radiussquared { record.radius * record.radius }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+		if( auto const radiussquared { record.radius * record.radius }; ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
 		 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { continue; }
 
 		if( batch_instance == nullptr ) {
@@ -1347,16 +1365,25 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		// The rotation and scale part comes from the record, the translation goes into its last
 		// column. The scale is folded in so the GPU-instanced path produces visually identical output
 		// to the regular per-instance path; the shader applies it via effective_modelview = instance_mv * model_local.
+		// the w of the columns of the record carry the rails of the dust, not a part of the transform
+		glm::vec3 const offset { location - m_renderpass.pass_camera.position() };
 		glm::mat4 const root {
-			record.rotationscale[ 0 ],
-			record.rotationscale[ 1 ],
-			record.rotationscale[ 2 ],
-			glm::vec4( glm::vec3( location - m_renderpass.pass_camera.position() ), 1.f ) };
+			glm::vec4{ glm::vec3{ record.rotationscale[ 0 ] }, 0.f },
+			glm::vec4{ glm::vec3{ record.rotationscale[ 1 ] }, 0.f },
+			glm::vec4{ glm::vec3{ record.rotationscale[ 2 ] }, 0.f },
+			glm::vec4( offset, 1.f ) };
+		auto modelview { view_matrix * root };
+		if( record.rotationscale[ 1 ].w > 0.5f ) {
+			// the bottom row of the matrix of the instance (effective_modelview() in common.glsl takes it out): the height of the
+			// rails relative to the camera, world space, and 1
+			modelview[ 0 ][ 3 ] = offset.y + record.rotationscale[ 0 ].w;
+			modelview[ 1 ][ 3 ] = 1.f;
+		}
 
 		auto const distance { static_cast<float>( distancesquared ) };
 		farthest_distancesquared = std::max( farthest_distancesquared, distance );
 		m_instance_survivors.push_back( {
-			view_matrix * root,
+			modelview,
 			distance,
 			static_cast<std::uint32_t>( std::upper_bound( m_instance_lodbounds.begin(), m_instance_lodbounds.end(), distance ) - m_instance_lodbounds.begin() ) } );
 	}
@@ -2894,7 +2921,7 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
         return;
     }
    // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
-    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( false == Instance->m_catenary ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
@@ -2955,40 +2982,126 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 
 	// McZapkie-261102: kolor zalezy od materialu i zasniedzenia
 	model_ubs.param[0] = glm::vec4(Traction->wire_color(), glm::min(1.0f, linealpha));
+	// the wind blowing the span aside (traction.vert), as the pantographs meet the wire
+	auto const swayaxis{Traction->sway_axis()};
+	// and the ice on the wires (environment/snowcover.h, the ice the pantographs meet): w its radial thickness, m, which the solids up
+	// close grow by; param[2] each kind, mm (the glaze, the hard rime, the soft rime, the wet snow), which colour the wires
+	// the ice is shown with the weather in the physics (physics.weather), as the pantographs meet it and the wind sways the wires;
+	// without it the wires look as they did before
+	// every value of the ice the draw takes comes from gfx::wire_ice_plan() (rendering/common/wireice.h), which has the switch
+	auto icestate{gfx::wire_ice_now()};
+	// the spans of a catenary type show no ice: the line shader would thicken their solids and leave them without their material
+	icestate.weather = icestate.weather && false == static_cast<bool>(Traction->m_catenaryspan);
+	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
+	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
+	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
+	icestate.target_height = Global.gfx_buffer_size().y;
+	auto const wireice{gfx::wire_ice_plan(icestate)};
+	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
+	model_ubs.param[2] = wireice.kinds_mm;
+
+	// up close a span drawn by the type of the catenary has solids: the wires and ropes in their real thickness and the fittings.
+	// then the lines aren't drawn - by themselves they'd show wherever they don't lie inside the solids (Jan 2026-11-06: lines by the Y)
+	auto const solid{catenary_span_solid(*Traction, Global.pCamera.Pos)};
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
-		walk_shadow_material(null_handle);
+	{
+		// the shadows go with the wires blown aside (physics.weather.wireshadows, with the weather in the physics), or stay as the
+		// wires stand still, drawn by the program they always were
+		if (Global.physics_weather.enabled && Global.physics_weather.wire_shadows)
+			walk_program(walk_shader::line_shadow);
+		else
+			walk_shadow_material(null_handle);
+	}
 	else
 		walk_program( walk_shader::line );
 
-	walk_draw(Traction->m_geometry);
+	// a span without wires of its own (the carrier of a network under construction or dismantled, all in a gap) has only the attached
+	// solids - the cords of the cantilevers, the ropes of the earthing (Jan 2026-12-05: drawn as lines only)
+	auto const solids{solid.wires != null_handle || solid.fittings != null_handle || solid.textured != null_handle || solid.rope != null_handle ||
+	                  solid.copper != null_handle || solid.bronze != null_handle || std::ranges::any_of(solid.alu, [](gfx::geometry_handle const &Alu) { return Alu != null_handle; })};
 
-	// up close also the solids of a span drawn by the type of the catenary: the wires and ropes in their real thickness and the fittings.
-	// they're opaque, so they're drawn without blending and write the depth; otherwise they'd cover one another by the order they're drawn in
-	if (auto const solid{catenary_span_solid(*Traction, Global.pCamera.Pos)}; solid.wires != null_handle)
+	if (false == solids)
+		walk_draw(Traction->m_geometry);
+	// iced wires: their lines drawn again a pixel aside (wire_pixel() of traction.vert), so they show wider than a pixel; the
+	// second pixel comes in by its opacity as the ice grows
+	if (false == solids && wireice.wider)
+	{
+		auto const opacity{model_ubs.param[0].a};
+		model_ubs.param[0].a = opacity * wireice.opacity;
+		model_ubs.param[1].w = wireice.pixel;
+		walk_draw(Traction->m_geometry);
+		++m_renderpass.draw_stats.drawcalls;
+		model_ubs.param[0].a = opacity;
+		model_ubs.param[1].w = wireice.thickness;
+	}
+
+	// the solids are opaque, so they're drawn without blending and write the depth; otherwise they'd cover one another by the order they're drawn in
+	if (solids)
 	{
 		auto const blending{walk_blending_enabled()};
 		if (m_renderpass.draw_mode != rendermode::shadows)
 			walk_blending(false);
-		model_ubs.param[0] = glm::vec4(Traction->wire_color(), 1.0f);
-		walk_draw(solid.wires);
-		++m_renderpass.draw_stats.drawcalls;
-		if (solid.fittings != null_handle)
-		{
-			walk_draw(solid.fittings);
+		// lit by a material of their own (Jan 2026-11-28: "po ludzku, z materiałem uczciwym"): the colour of the metal goes as the
+		// diffuse of the lighting, the sun and the lights of the scene shade it like any model. The debug colours of the powered
+		// sections, the shadows and the picking keep the flat colour of the line shader
+		auto const material{catenary_solid_material()};
+		auto const lit{material != null_handle && false == DebugTractionFlag &&
+		               (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::reflections)};
+		auto const draw = [this, lit, material](gfx::geometry_handle const Geometry, catenary_metal const &Metal, glm::vec3 const &Flat) {
+			if (Geometry == null_handle)
+				return;
+			if (lit)
+			{
+				lighting_data lighting;
+				lighting.diffuse = glm::vec4(Metal.color[0], Metal.color[1], Metal.color[2], 1.0f);
+				lighting.ambient = lighting.diffuse;
+				lighting.specular = glm::vec4(glm::vec3(Metal.gloss), 1.0f);
+				walk_material(material, nullptr, &lighting);
+			}
+			else
+				model_ubs.param[0] = glm::vec4(Flat, 1.0f);
+			walk_draw(Geometry);
 			++m_renderpass.draw_stats.drawcalls;
-		}
-		// the rope of the tensioning device at the end of the span (steel)
-		if (solid.rope != null_handle)
+		};
+		// unlit: lit like the wires by the ambient of the sun and half of the sun (the line shader draws the colour as it is: unlit it
+		// glowed at night)
+		auto const light{glm::vec3(Global.DayLight.ambient) + 0.5f * glm::vec3(Global.DayLight.diffuse)};
+		auto const flat = [&light](catenary_metal const &Metal) { return glm::vec3(Metal.color[0], Metal.color[1], Metal.color[2]) * light; };
+		auto const &wire{catenary_span_metal(*Traction, false)};
+		auto const &fitting{catenary_span_metal(*Traction, true)};
+		draw(solid.wires, wire, Traction->wire_color());
+		draw(solid.fittings, fitting, Traction->wire_color());
+		// the fittings from models (the hanger clamps 5420, Jan 2026-12-04): one textured solid of the span, in the material of their
+		// texture druty_osprzet_* (lit as any model); unlit passes as the stand-in fittings
+		if (solid.textured != null_handle)
 		{
-			auto const &steel{catenary_rope_metal()};
-			model_ubs.param[0] = glm::vec4(steel.color[0], steel.color[1], steel.color[2], 1.0f);
-			walk_draw(solid.rope);
-			++m_renderpass.draw_stats.drawcalls;
+			if (lit && solid.textured_material != null_handle)
+			{
+				walk_material(solid.textured_material);
+				walk_draw(solid.textured);
+				++m_renderpass.draw_stats.drawcalls;
+			}
+			else
+				draw(solid.textured, fitting, Traction->wire_color());
 		}
+		// the cords 9811 of the cantilevers (copper), in the colour of the wires
+		draw(solid.copper, wire, Traction->wire_color());
+		// the messenger of silicon bronze (the KB networks)
+		draw(solid.bronze, catenary_bronze_metal(*Traction), DebugTractionFlag ? Traction->wire_color() : flat(catenary_bronze_metal(*Traction)));
+		// the ropes of the tensioning devices and the steel cords (galvanised steel)
+		draw(solid.rope, catenary_rope_metal(), flat(catenary_rope_metal()));
+		// the AFL ropes of the earthing, the feeders and the cables of the LPN (aluminium)
+		// (by the state of the wires of their section, the user 2026-11-29)
+		for (std::size_t bucket = 0; bucket < solid.alu.size(); ++bucket)
+			draw(solid.alu[bucket], catenary_alu_metal(bucket), flat(catenary_alu_metal(bucket)));
 		if (m_renderpass.draw_mode != rendermode::shadows)
 			walk_blending(blending);
 	}
+
+	// the lines drawn next by the same program (lines_node) neither sway nor carry ice
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 
 	// debug data
 	++m_renderpass.draw_stats.traction;
@@ -3012,6 +3125,10 @@ void scene_walk::Render_Alpha(scene::lines_node const &Lines)
 	    (data.line_width > 0.f ? 10.f * data.line_width / std::max(0.5f * data.area.radius + 1.f, distance - (0.5f * data.area.radius)) : 1.f); // negative width means the lines are always opague
 
 	model_ubs.param[0] = glm::vec4(glm::vec3(data.lighting.diffuse * walk_sun_ambient()), glm::min(1.0f, linealpha));
+	// the program of the lines is the one of the wires, which reads the sway and the ice from param[1] and param[2]: whatever the last
+	// material left there would blow these lines aside or tint them as iced
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
 		walk_shadow_material(null_handle);
@@ -3158,10 +3275,52 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 
 	model_ubs.future = future_stack;
 
+	// the arcs at its pantographs
+	Render_arcs(Dynamic);
+
 	if (Dynamic->btnOn)
 		Dynamic->TurnOff(); // przywrócenie domyślnych pozycji submodeli
 
 	return true;
+}
+
+void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
+{
+	if ((m_renderpass.draw_mode != rendermode::color) || (false == Global.physics_weather.arcs) || (Dynamic->pants == nullptr))
+		return;
+	auto const camera{m_renderpass.pass_camera.position()};
+	for (int index = 0; index < Dynamic->iAnimType[ANIM_PANTS]; ++index)
+	{
+		auto const *pantograph{Dynamic->pants[index].fParamPants};
+		if ((pantograph == nullptr) || (pantograph->arc <= 0.f))
+			continue;
+		// the place of the arc in the view, pulled a little towards the camera out of the strip and the wire; drawn with the depth
+		// test, so the roof of the cab and a bridge hide it
+		auto const &view = OpenGLMatrices.data(GL_MODELVIEW);
+		auto center{view * glm::vec4(glm::vec3(pantograph->arc_position - camera), 1.f)};
+		auto const distance{glm::length(glm::vec3(center))};
+		if (distance > 0.5f)
+			center -= glm::vec4(glm::vec3(center) * (0.3f / distance), 0.f);
+		// the flicker of its light as well (gfx::local_lights)
+		auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(Dynamic), index, Timer::GetTime())};
+		auto const strength{std::clamp(pantograph->arc * flicker * Global.physics_weather.arc_brightness, 0.f, 1.f)};
+		::glPushMatrix();
+		::glLoadIdentity();
+		::glTranslatef(center.x, center.y, center.z);
+		::glRotated(std::atan2(center.x, center.z) * 180.0 / M_PI, 0.0, 1.0, 0.0);
+		// the billboard is 2.5 m across: the flash some 0.6..1 m
+		auto const scale{0.25f + 0.15f * strength};
+		::glScalef(scale, scale, scale);
+		walk_program(walk_shader::billboard);
+		walk_texture(0, m_glaretexture);
+		// blue-white and brighter than white, the bloom of the post processing takes it further
+		model_ubs.param[0] = glm::vec4(glm::vec3{2.4f, 2.8f, 3.4f} * strength, strength);
+		// added to what is behind it like the glare of a lamp, a flash rather than a sprite
+		walk_additive(true);
+		walk_draw(m_billboardgeometry);
+		walk_additive(false);
+		::glPopMatrix();
+	}
 }
 
 bool scene_walk::Render_Alpha(TModel3d *Model, material_data const *Material, float const Squaredistance)

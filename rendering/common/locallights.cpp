@@ -21,7 +21,9 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 
 #include "utilities/Globals.h"
+#include "rendering/common/arcflicker.h"
 #include "rendering/common/skyocclusion.h"
+#include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "scene/scene.h"
 #include "model/AnimModel.h"
@@ -30,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "simulation/simulation.h"
 #include "rendering/geometrybank.h"
+#include "world/catenary_arcing.h"
 #include "world/worldgeometry.h"
 
 namespace
@@ -251,6 +254,61 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 					continue;
 				}
 				gather_vehicle(vehicle, Camera, Geometry, freespotbrightness, compartmentbrightness);
+			}
+		}
+
+		// łuki pantografów (catenary_arcing): niebiesko-biały błysk, jasny także w dzień, bez cieni (zmienia się co klatkę)
+		if (Global.CatenaryArcing && (range > 0.f))
+		{
+			for (auto const &arc : catenary_arcing::arcs())
+			{
+				if (glm::length(arc.position - Camera) > range)
+				{
+					continue;
+				}
+				light flash;
+				flash.position = arc.position;
+				flash.color = arc.color * (Global.gfx_lights_freespot_intensity * catenary_arcing::parameters().arc_light * arc.intensity);
+				if (max_component(flash.color) <= LIGHT_THRESHOLD)
+				{
+					continue;
+				}
+				flash.range = std::min(light_range(flash.color), catenary_arcing::parameters().arc_light_range);
+				flash.radius = 0.05f;
+				flash.soft_falloff = true;
+				flash.cast_shadows = false;
+				m_lights.push_back(flash);
+			}
+		}
+
+		// the arcs at the pantographs (physics.weather.arcs): a blue-white light flickering at the wire, by day as well
+		if ((range > 0.f) && Global.physics_weather.arcs)
+		{
+			for (auto *vehicle : simulation::Vehicles.sequence())
+			{
+				if ((vehicle->pants == nullptr) || (glm::length(vehicle->GetPosition() - Camera) > range + vehicle->radius()))
+				{
+					continue;
+				}
+				for (int index = 0; index < vehicle->iAnimType[ANIM_PANTS]; ++index)
+				{
+					auto const *pantograph{vehicle->pants[index].fParamPants};
+					if ((pantograph == nullptr) || (pantograph->arc <= 0.f))
+					{
+						continue;
+					}
+					light arc;
+					arc.position = pantograph->arc_position;
+					// the arc flickers, as its billboard does (scene_walk::Render_arcs())
+					auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(vehicle), index, Timer::GetTime())};
+					arc.color = glm::vec3{0.70f, 0.82f, 1.00f} * (60.f * Global.physics_weather.arc_brightness * pantograph->arc * flicker);
+					arc.range = std::min(light_range(arc.color), 60.f);
+					arc.radius = 0.05f;
+					arc.soft_falloff = true;
+					arc.cast_shadows = false;
+					m_lights.emplace_back(arc);
+					++m_vehiclecount;
+				}
 			}
 		}
 

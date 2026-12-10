@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -120,8 +121,12 @@ struct directory_entry {
 struct package_block {
 	std::uint32_t tag{0};
 	std::vector<std::byte> data;
+	// bytes kept elsewhere which the block stands for when its data is empty: a part of a tape of gigabytes, packed where it lies
+	// rather than copied. they have to outlive the writing of the file
+	std::span<std::byte const> view;
 
-	friend bool operator==(package_block const &, package_block const &) = default;
+	// the bytes of the block
+	std::span<std::byte const> bytes() const { return data.empty() ? view : std::span<std::byte const>{data}; }
 };
 
 // a package block as the file holds it; the blocks of one tag follow each other in the order they were given
@@ -151,7 +156,7 @@ inline constexpr int compression_level{6};
 std::string write(std::ostream &Output, file_contents const &Contents);
 
 // the CRC-32 (IEEE 802.3, as zlib computes it) of the bytes
-std::uint32_t crc32(std::byte const *Data, std::size_t Size);
+std::uint32_t crc32(std::span<std::byte const> Data);
 
 // reads the header, the name table and the directory, and checks how the file is laid out; the blocks are read one by one later
 class reader {

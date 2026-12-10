@@ -16,12 +16,17 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Traction.h"
 #include "world/worldimport.h"
 #include "world/catenary_span.h"
+#include "world/tractionsway.h"
 #include "world/TractionTail.h"
 
 #include "simulation/simulation.h"
+#include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
 #include "world/TractionPower.h"
+#include "world/catenary_power_scene.h"
 #include "utilities/Logs.h"
+
+#include <ranges>
 #include "rendering/renderer.h"
 #include "world/worldview.h"
 
@@ -159,7 +164,8 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     m_tail = tail;
 
     Init(); // przeliczenie parametrów
-    catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ], tail.rope2.data(), tail.rope2set.data() );
+    catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ], tail.rope2.data(), tail.rope2set.data(), tail.spread.data(), tail.pulled ? tail.pull.data() : nullptr );
+    catenary_span_gaps( *this, tail.gapped[ 0 ] ? tail.gap[ 0 ].data() : nullptr, tail.gapped[ 1 ] ? tail.gap[ 1 ].data() : nullptr );
 
     // calculate traction location
     location( glm::mix( pPoint2, pPoint1, 0.5 ) );
@@ -221,13 +227,24 @@ TTraction::create_geometry( gfx::geometrybank_handle const &Geometrybank ) {
 
     viewed_points const viewed { *this, m_origin };
     gfx::vertex_array vertices;
+    line_vertices( vertices );
+    auto const elementcount = vertices.size() / 2;
+
+    gfx::userdata_array empty_userdata{};
+    m_geometry = world_geometry::insert_in_world( vertices, empty_userdata, Geometrybank, GL_LINES );
+
+    return elementcount;
+}
+
+// the lines of the span: of its catenary type where it has one, the approximation of the wires otherwise; cut for the sway where
+// the wind blows the wires aside (sway_vertices())
+void
+TTraction::line_vertices( gfx::vertex_array &vertices ) {
 
     if( catenary_span_lines( *this, vertices ) ) {
         // przęsło z typem sieci: lina nośna, podwieszenie Y i wieszaki policzone, zamiast przybliżenia poniżej
-        auto const elementcount = vertices.size() / 2;
-        gfx::userdata_array empty_userdata{};
-        m_geometry = world_geometry::insert_in_world( vertices, empty_userdata, Geometrybank, GL_LINES );
-        return elementcount;
+        sway_vertices( vertices, true );
+        return;
     }
 
     double ddp = std::hypot( pPoint2.x - pPoint1.x, pPoint2.z - pPoint1.z );
@@ -400,12 +417,70 @@ TTraction::create_geometry( gfx::geometrybank_handle const &Geometrybank ) {
         }
     }
 
-    auto const elementcount = vertices.size() / 2;
+    sway_vertices( vertices, true );
+}
 
-	gfx::userdata_array empty_userdata{};
-    m_geometry = world_geometry::insert_in_world( vertices, empty_userdata, Geometrybank, GL_LINES );
+bool TTraction::sway_cut() {
 
-    return elementcount;
+    return weather_physics::wires_sway( Global.physics_weather );
+}
+
+void TTraction::resway() {
+
+    // the solids up close are dropped and made anew the next time they're drawn; the lines here, of a span with a catenary type
+    // and of one without alike
+    catenary_span_refresh( *this );
+    if( m_geometry == null_handle ) { return; }
+    // made as create_geometry() makes them: in the axes of the view on a curved body, turned back into the world
+    viewed_points const viewed { *this, m_origin };
+    gfx::vertex_array vertices;
+    line_vertices( vertices );
+    gfx::userdata_array userdata;
+    world_geometry::replace_in_world( vertices, userdata, m_geometry, GL_LINES );
+}
+
+void TTraction::resway_all() {
+
+    for( auto *traction : simulation::Traction.sequence() ) {
+        if( traction != nullptr ) { traction->resway(); }
+    }
+}
+
+glm::dvec3 TTraction::sway_axis() const {
+
+    auto const along { glm::dvec2 { pPoint2.x - pPoint1.x, pPoint2.z - pPoint1.z } };
+    auto const length { glm::length( along ) };
+    if( length < 0.01 ) { return glm::dvec3 { 0.0 }; }
+    return glm::dvec3 { -along.y / length, 0.0, along.x / length };
+}
+
+double TTraction::sway() const {
+
+    auto const &settings { Global.physics_weather };
+    // the spans of a catenary type stand still: their solids are drawn by a material which doesn't move them, and a straight contact
+    // wire has no points between the supports to bend at
+    if( ( false == settings.enabled ) || ( false == settings.wire_wind ) || EditorModeFlag || m_catenaryspan ) { return 0.0; }
+    auto const axis { sway_axis() };
+    auto const wind { simulation::Environment.wind() };
+    auto const across { wind.x * axis.x + wind.z * axis.z };
+    auto const length { std::hypot( pPoint2.x - pPoint1.x, pPoint2.z - pPoint1.z ) };
+    auto const &snow { simulation::Environment.weather().snow() };
+    return weather_physics::wire_sway(
+        settings, length, across, snow.wire_ice(),
+        settings.air_density ? weather_physics::air_density( Global.AirTemperature ) : 1.0 );
+}
+
+glm::dvec3 TTraction::sway_at( double const Parameter ) const {
+
+    auto const sway { this->sway() };
+    if( sway == 0.0 ) { return glm::dvec3 { 0.0 }; }
+    return sway_axis() * ( sway * weather_physics::sway_profile( Parameter ) );
+}
+
+void TTraction::sway_vertices( gfx::vertex_array &Vertices, bool const Lines ) const {
+
+    // without the wind on the wires nothing is blown aside: the vertices stay as they were made
+    traction_sway_vertices( Vertices, Lines, sway_cut() && false == static_cast<bool>( m_catenaryspan ), m_origin, pPoint1, pPoint2 );
 }
 
 int TTraction::TestPoint(glm::dvec3 const &Point) const
@@ -531,8 +606,13 @@ void TTraction::PowerSet(TTractionPowerSource *ps)
     }
 };
 
-double TTraction::VoltageGet(double u, double i)
+double TTraction::VoltageGet(double u, double i, double Along)
 { // pobranie napięcia na przęśle po podłączeniu do niego rezystancji (res) - na razie jest to prąd
+    // przęsło nowej sieci (łańcuch) w obwodzie prądu stałego: napięcie z obwodu, pobór liczony w następnym kroku
+    if( m_catenary ) {
+        double voltage;
+        if( catenary_power_voltage( *this, i, Along, voltage ) ) { return voltage; }
+    }
     if (!psSection && !psPowered)
         return NominalVoltage; // jak nie ma zasilacza, to napięcie podane w przęśle
     // na początek można założyć, że wszystkie podstacje mają to samo napięcie i nie płynie prąd
@@ -627,16 +707,18 @@ TTraction::wire_color() const {
             }
             default: {break; }
         }
-        if( TestFlag( DamageFlag, 2 ) && false == TestFlag( DamageFlag, 1 ) ) {
+        if( TestFlag( DamageFlag, 4 ) && false == TestFlag( DamageFlag, 1 ) ) {
+            // czarna (Jan 2026-11-01): matowa, prawie czarna - między przejściową a zaśniedziałą
+            color = glm::vec3 { 0.06f, 0.055f, 0.05f };
+        }
+        else if( TestFlag( DamageFlag, 2 ) && false == TestFlag( DamageFlag, 1 ) ) {
             // stan przejściowy między nową a zaśniedziałą: ciemniejsza
             color *= 0.75f;
         }
-		color *= 0.2;
-        // w zaleźności od koloru swiatła
-        color.r *= Global.DayLight.ambient[ 0 ];
-        color.g *= Global.DayLight.ambient[ 1 ];
-        color.b *= Global.DayLight.ambient[ 2 ];
-        color *= 0.35f;
+        // w zaleźności od koloru swiatła. Renderer 4.6 (shader traction) bierze kolor jak sRGB (pow 2.2) i nie mnoży go przez nic;
+        // dawne mnożniki 0,2 i 0,35 (pod stary renderer) dawały tam czarne druty (Jan 2026-10-30)
+        // światło: otoczenie i połowa słońca (drut cienki, oświetlony z różnych stron)
+        color *= glm::vec3( Global.DayLight.ambient ) + 0.5f * glm::vec3( Global.DayLight.diffuse );
     }
     else {
         // tymczasowo pokazanie zasilanych odcinków
@@ -751,14 +833,22 @@ TTraction::export_as_text_( std::ostream &Output ) const {
 void
 traction_table::InitTraction() {
 
+    InitTraction( 0 );
+}
+
+void
+traction_table::InitTraction( std::size_t const First ) {
+
  //łączenie drutów ze sobą oraz z torami i eventami
 //    TGroundNode *nCurrent, *nTemp;
 //    TTraction *tmp; // znalezione przęsło
 
     int connection { -1 };
     TTraction *matchingtraction { nullptr };
+    // the pieces added from the index on; all of them for the whole scenery
+    auto const added { m_items | std::views::drop( static_cast<std::ptrdiff_t>( First ) ) };
 
-    for( auto *traction : m_items ) {
+    for( auto *traction : added ) {
         // podłączenie do zasilacza, żeby można było sumować prąd kilku pojazdów
         // a jednocześnie z jednego miejsca zmieniać napięcie eventem
         // wykonywane najpierw, żeby można było logować podłączenie 2 zasilaczy do jednego drutu
@@ -770,8 +860,11 @@ traction_table::InitTraction() {
             traction->PowerSet( powersource );
         }
         else {
+            // przęsło nowej sieci bez zasilacza: podstacja z pliku sieci albo tryb uproszczony (napięcie nominalne łańcucha) - prąd
+            // liczy catenary_power_scene, bez błędu i bez dorobionego zasilacza
             if( traction->asPowerSupplyName != "*" // gwiazdka dla przęsła z izolatorem
-             && traction->asPowerSupplyName != "none" ) { // dopuszczamy na razie brak podłączenia?
+             && traction->asPowerSupplyName != "none" // dopuszczamy na razie brak podłączenia?
+             && false == traction->m_catenary ) {
                 // logowanie błędu i utworzenie zasilacza o domyślnej zawartości
                 ErrorLog( "Bad scenario: traction piece connected to nonexistent power source \"" + traction->asPowerSupplyName + "\"" );
                 scene::node_data nodedata;
@@ -864,7 +957,7 @@ traction_table::InitTraction() {
     }
 
     auto endcount { 0 };
-    for( auto *traction : m_items ) {
+    for( auto *traction : added ) {
         // operacje mające na celu wykrywanie bieżni wspólnych i łączenie przęseł naprążania
         if( traction->WhereIs() ) {
             // true for outer pieces of the traction section
@@ -879,7 +972,7 @@ traction_table::InitTraction() {
     }
 
     std::vector<TTraction *> ends; ends.reserve( endcount );
-    for( auto *traction : m_items ) {
+    for( auto *traction : added ) {
         //łączenie bieżni wspólnych, w tym oznaczanie niepodanych jawnie
         if( false == traction->asParallel.empty() ) {
             // będzie wskaźnik na inne przęsło
@@ -951,4 +1044,20 @@ traction_table::InitTraction() {
             }
         }
     } while( true == connected );
+}
+
+std::vector<TTraction *>
+traction_table::release( std::unordered_set<TTraction const *> const &Released ) {
+
+    for( auto *traction : m_items ) {
+        if( traction == nullptr || Released.contains( traction ) ) {
+            continue;
+        }
+        for( auto &link : traction->hvNext ) {
+            if( link != nullptr && Released.contains( link ) ) {
+                link = nullptr;
+            }
+        }
+    }
+    return take_out( [ &Released ]( TTraction const *Traction ) { return Released.contains( Traction ); } );
 }
