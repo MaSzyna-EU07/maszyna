@@ -62,40 +62,63 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/dynamic/internal.h"
 
 
+// physics.derailment new: a stage of the update of a vehicle off the track, timed: its time is added to offTrackTook, which
+// reportOffTrackTime() tells once all the stages are done
+// (no vehicle when it is on the track: nothing is timed then)
+class TDynamicObject::off_track_watch {
+public:
+    explicit off_track_watch( TDynamicObject *Vehicle ) :
+        vehicle { Vehicle } {
+        if( vehicle != nullptr ) {
+            started = off_track_clock::now();
+        }
+    }
+    off_track_watch( off_track_watch const & ) = delete;
+    off_track_watch &operator=( off_track_watch const & ) = delete;
+    ~off_track_watch() {
+        if( vehicle != nullptr ) {
+            vehicle->offTrackTook += vehicle_dynamic::seconds_since( started );
+        }
+    }
+private:
+    TDynamicObject *vehicle;
+    off_track_clock::time_point started {};
+};
+
 bool TDynamicObject::Update(double dt, double dt1)
 {
-	if (dt1 == 0.0)
-        return true; // Ra: pauza
-    // physics.derailment new: all of the update of a vehicle off the track, timed; a warning once a second at most when it
-    // takes long, to find what makes a derailment slow
-    // (no vehicle when it is on the track: nothing is timed then)
-    class off_track_watch {
-    public:
-        off_track_watch( TDynamicObject *Vehicle, double const Frame ) :
-            vehicle { Vehicle }, frame { Frame } {
-            if( vehicle != nullptr ) {
-                started = off_track_clock::now();
-            }
-        }
-        off_track_watch( off_track_watch const & ) = delete;
-        off_track_watch &operator=( off_track_watch const & ) = delete;
-        ~off_track_watch() {
-            if( vehicle == nullptr ) {
-                return;
-            }
-            auto const took { vehicle_dynamic::seconds_since( started ) };
-            vehicle->m_offtrackupdatedue -= frame;
-            if( took > off_track_slow && vehicle->m_offtrackupdatedue <= 0.0 ) {
-                vehicle->m_offtrackupdatedue = 1.0;
-                ErrorLog( std::format( "derailment: warning: the update of {} off the track took {:.0f} ms in a frame of {:.3f} s", vehicle->physics->Name, took * 1000.0, frame ) );
-            }
-        }
-    private:
-        TDynamicObject *vehicle;
-        double frame;
-        off_track_clock::time_point started {};
-    };
-    off_track_watch const watch { physics->OffTrack.active() ? this : nullptr, dt1 };
+    auto const stage { UpdateBeforeMovement( dt1 ) };
+    if( stage == UpdateStage::moving ) {
+        UpdateMovement( dt, dt1 );
+    }
+    return UpdateAfterMovement( dt, dt1, stage );
+}
+
+// physics.derailment new: all of the update of a vehicle off the track, timed in its stages; a warning once a second at most when
+// it takes long, to find what makes a derailment slow
+void TDynamicObject::reportOffTrackTime( double const frame )
+{
+    if( false == offTrackTimed ) {
+        return;
+    }
+    offTrackTimed = false;
+    m_offtrackupdatedue -= frame;
+    if( offTrackTook > off_track_slow && m_offtrackupdatedue <= 0.0 ) {
+        m_offtrackupdatedue = 1.0;
+        ErrorLog( std::format( "derailment: warning: the update of {} off the track took {:.0f} ms in a frame of {:.3f} s", physics->Name, offTrackTook * 1000.0, frame ) );
+    }
+}
+
+// what Update() does before the movement of the physics: the track under the vehicle, its couplers, its supply, its driver
+TDynamicObject::UpdateStage TDynamicObject::UpdateBeforeMovement( double const dt1 )
+{
+    // off the track the stages are timed from here, see reportOffTrackTime()
+    offTrackTimed = ( dt1 != 0.0 ) && physics->OffTrack.active();
+    offTrackTook = 0.0;
+    if( dt1 == 0.0 ) {
+        return UpdateStage::finished; // Ra: pauza
+    }
+    off_track_watch const watch { offTrackTimed ? this : nullptr };
     if( m_offtrackterrain != nullptr && false == physics->OffTrack.active() ) {
         // physics.derailment new: back on the rails (rerail()), the terrain it slid over is let go
         m_offtrackterrain.reset();
@@ -106,16 +129,14 @@ bool TDynamicObject::Update(double dt, double dt1)
         // physics.derailment new: a vehicle off the track stopped along its heading still settles: it slides down a
         // slope, falls over, or comes to rest after the step its physics stopped in
         if( physics->OffTrack.active() && false == physics->OffTrack.at_rest() && bEnabled ) {
-            m_offtracktime = dt1;
-            Move( 0.0 );
-            update_off_track( dt1 );
+            return UpdateStage::settling;
         }
-        return true; // McZapkie: wylaczanie fizyki gdy nie potrzeba
+        return UpdateStage::finished; // McZapkie: wylaczanie fizyki gdy nie potrzeba
     }
     if (!MyTrack)
-        return false; // pojazdy postawione na torach portalowych mają MyTrack==NULL
+        return UpdateStage::failed; // pojazdy postawione na torach portalowych mają MyTrack==NULL
     if (!bEnabled)
-        return false; // a normalnie powinny mieć bEnabled==false
+        return UpdateStage::failed; // a normalnie powinny mieć bEnabled==false
 
     updateTrackParameters();
     updateCouplingState();
@@ -132,8 +153,53 @@ bool TDynamicObject::Update(double dt, double dt1)
     }
 
     switchOffMainsWithoutBattery();
+    return UpdateStage::moving;
+}
 
-    double const dDOMoveLen { moveByPhysics( dt, dt1 ) };
+// the movement of the physics of the vehicle in Update(), for what follows it
+void TDynamicObject::UpdateMovement( double const dt, double const dt1 )
+{
+    off_track_watch const watch { offTrackTimed ? this : nullptr };
+    // przekazanie pozycji do fizyki
+    // NOTE: coordinate system swap
+    // TODO: replace with regular glm vectors
+    TLocation const l {
+        -vPosition.x,
+         vPosition.z,
+         vPosition.y };
+    TRotation const r {
+        0.0,
+        0.0,
+        modelRot.z };
+    // McZapkie-260202 - dMoveLen przyda sie przy stukocie kol
+    stagedMove = GetdMoveLen() + physics->ComputeMovement(dt, dt1, ts, tp, tmpTraction, l, r);
+}
+
+// what Update() does after the movement of the physics; off the track the time of all the stages is told then
+bool TDynamicObject::UpdateAfterMovement( double const dt, double const dt1, UpdateStage const Stage )
+{
+    auto const result { finishUpdate( dt, dt1, Stage ) };
+    reportOffTrackTime( dt1 );
+    return result;
+}
+
+bool TDynamicObject::finishUpdate( double const dt, double const dt1, UpdateStage const Stage )
+{
+    off_track_watch const watch { offTrackTimed ? this : nullptr };
+    using enum UpdateStage;
+    switch( Stage ) {
+        case finished: { return true; }
+        case failed: { return false; }
+        case settling: {
+            m_offtracktime = dt1;
+            Move( 0.0 );
+            update_off_track( dt1 );
+            return true;
+        }
+        default: { break; }
+    }
+    double const dDOMoveLen { stagedMove };
+    moveByPhysics( dDOMoveLen, dt1 );
 
     if (!bEnabled) // usuwane pojazdy nie mają toru
     { // pojazd do usunięcia
@@ -422,31 +488,18 @@ void TDynamicObject::switchOffMainsWithoutBattery()
     }
 }
 
-// the vehicle moved by its physics in the step; the distance it went returned
-double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
+// the vehicle moved by the distance its physics went in the step (UpdateMovement())
+void TDynamicObject::moveByPhysics( double const moveLength, double const dt1 )
 {
-    // przekazanie pozycji do fizyki
-    // NOTE: coordinate system swap
-    // TODO: replace with regular glm vectors
-    TLocation const l {
-        -vPosition.x,
-         vPosition.z,
-         vPosition.y };
-    TRotation const r {
-        0.0,
-        0.0,
-        modelRot.z };
-    // McZapkie-260202 - dMoveLen przyda sie przy stukocie kol
-    double const dDOMoveLen = GetdMoveLen() + physics->ComputeMovement(dt, dt1, ts, tp, tmpTraction, l, r);
     if( Mechanik ) {
         // dodanie aktualnego przemieszczenia
-        Mechanik->MoveDistanceAdd( dDOMoveLen );
+        Mechanik->MoveDistanceAdd( moveLength );
     }
     if( simulation::Train != nullptr
      && simulation::Train->Dynamic() == this ) {
         // update distance meter in user-controlled cab
         // TBD: place the meter on physics logic level?
-        simulation::Train->add_distance( dDOMoveLen );
+        simulation::Train->add_distance( moveLength );
     }
     // physics.derailment new: derailed, the vehicle leaves the track and goes on the ground
     if( physics->leaves_track() ) {
@@ -454,14 +507,13 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
     }
     m_offtracktime = dt1;
     glm::dvec3 old_pos = vPosition;
-    Move(dDOMoveLen);
+    Move(moveLength);
     update_off_track( dt1 );
 
     // the movement ahead is for drawing the vehicle between the steps only: the test mode doesn't draw it
     if( false == Global.test.enabled ) {
         m_future_movement = (vPosition - old_pos) / dt1 * Timer::GetDeltaRenderTime();
     }
-    return dDOMoveLen;
 }
 
 // the clatter of the wheels over the rail joints, and the jolts they give
