@@ -1,6 +1,6 @@
 {
   "description": "Two EU04 coupled by control (their independent brake valves are worked by time, LocBrakeHandle=Knorr) leave track 1 of Stacja1 through zwr02 set for them, stop on the line before a signal at stop (a memory cell at z 1500), change direction and back onto track 1. Changing direction, the AI moves into the cab of the other EU04 (TController::Activation()) and takes over its valve (adoptIndependentValve()); the test passes back on tdo_n1744 with the consist on the rails.",
-  "xfail": "after changing direction the AI, now in the cab of the other EU04, backs onto track 1 and on past the station's other exit signal stacja1_p at stop at about 100 km/h. Two EU07 coupled the same way do it on staging as well, so it is the AI's move into another vehicle of the consist, not the valve; not fixed here",
+  "xfail": "after changing direction the AI, now in the cab of the other EU04, backs onto track 1 and on past the station's other exit signal stacja1_p at stop at about 100 km/h. Two EU07 coupled the same way do it on staging as well, so it is the AI's move into another vehicle of the consist, not the valve; not fixed here. The expected failure is that signal passed at danger, with the autotest_reverse_done check passing; on staging the two EU04 pass the memory cell at stop instead and never reverse",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_switch_run_through.scn",
