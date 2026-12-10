@@ -503,7 +503,7 @@ void harvest::start(std::string Folder, std::vector<probe> Probes, bool const Wh
 	{
 		std::scoped_lock lock{m_mutex};
 		m_counties.clear();
-		m_status.clear();
+		m_note = {};
 	}
 	m_thread = std::jthread([this, Folder = std::move(Folder), Probes = std::move(Probes), Whole]() mutable {
 		run(std::move(Folder), std::move(Probes), Whole);
@@ -521,8 +521,31 @@ void harvest::stop()
 
 std::string harvest::status() const
 {
-	std::scoped_lock lock{m_mutex};
-	return m_status;
+	Note note;
+	{
+		std::scoped_lock lock{m_mutex};
+		note = m_note;
+	}
+	using enum Note::Stage;
+	switch (note.stage)
+	{
+	case asking:
+		return format(STR_C("Asking which counties lie under the area: %zu of %zu points, %zu counties"), note.index, note.total, note.counties);
+	case readingWhole:
+		return format(STR_C("County %s (%zu of %zu): %.0f of %.0f MB read, %zu sheets, %zu trees"), note.county.c_str(), note.index, note.total, note.readMb, note.sizeMb,
+		              note.sheets, note.trees);
+	case readingWanted:
+		return format(STR_C("County %s (%zu of %zu): %.0f of up to %.0f MB read, %zu sheets passed, %zu wanted still to come"), note.county.c_str(), note.index, note.total,
+		              note.readMb, note.sizeMb, note.sheets, note.trees);
+	case stopped:
+		return STR_C("Stopped");
+	case stoppedKept:
+		return STR_C("Stopped; what came is kept");
+	case done:
+		return format(STR_C("Done: %zu counties under the area, %zu read now"), note.counties, note.total);
+	default:
+		return {};
+	}
 }
 
 std::vector<county> harvest::counties() const
@@ -531,10 +554,10 @@ std::vector<county> harvest::counties() const
 	return m_counties;
 }
 
-void harvest::set_status(std::string Text)
+void harvest::set_status(Note const &Now)
 {
 	std::scoped_lock lock{m_mutex};
-	m_status = std::move(Text);
+	m_note = Now;
 }
 
 // what a run works on
@@ -636,7 +659,7 @@ void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whol
 	ask_counties(work);
 	if (work.stopped())
 	{
-		set_status(STR_C("Stopped"));
+		set_status({.stage = Note::Stage::stopped});
 		return;
 	}
 	measure_packages(work);
@@ -651,11 +674,11 @@ void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whol
 	m_progress = 1.0;
 	if (work.stopped())
 	{
-		set_status(STR_C("Stopped; what came is kept"));
+		set_status({.stage = Note::Stage::stoppedKept});
 		return;
 	}
 	m_finished = true;
-	set_status(format(STR_C("Done: %zu counties under the area, %zu read now"), work.found.size(), work.todo));
+	set_status({.stage = Note::Stage::done, .total = work.todo, .counties = work.found.size()});
 }
 
 // the county under a point asked of the WMS; false if the service gave no answer, so the point is asked again next time
@@ -702,7 +725,7 @@ void harvest::ask_counties(job &Job)
 			c = known->second;
 		else
 		{
-			set_status(format(STR_C("Asking which counties lie under the area: %zu of %zu points, %zu counties"), i, Job.probes.size(), Job.found.size()));
+			set_status({.stage = Note::Stage::asking, .index = i, .total = Job.probes.size(), .counties = Job.found.size()});
 			if (false == ask_county(Job, probe, c))
 				continue;
 			answers[key] = c;
@@ -774,12 +797,14 @@ void harvest::read_package(job &Job, county const &County)
 		    received += Size;
 		    auto const part{static_cast<double>(Job.before + received) / static_cast<double>(std::max<std::uint64_t>(1, Job.total))};
 		    m_progress = 0.05 + 0.95 * std::min(1.0, part);
-		    if (Job.whole)
-			    set_status(format(STR_C("County %s (%zu of %zu): %.0f of %.0f MB read, %zu sheets, %zu trees"), teryt.c_str(), Job.index, Job.todo,
-			                      received / 1048576.0, length / 1048576.0, reading.passed, reading.cache.trees.size()));
-		    else
-			    set_status(format(STR_C("County %s (%zu of %zu): %.0f of up to %.0f MB read, %zu sheets passed, %zu wanted still to come"), teryt.c_str(), Job.index,
-			                      Job.todo, received / 1048576.0, length / 1048576.0, reading.passed, reading.sheets.size()));
+		    set_status({.stage = Job.whole ? Note::Stage::readingWhole : Note::Stage::readingWanted,
+		                .county = teryt,
+		                .index = Job.index,
+		                .total = Job.todo,
+		                .readMb = static_cast<double>(received) / 1048576.0,
+		                .sizeMb = static_cast<double>(length) / 1048576.0,
+		                .sheets = reading.passed,
+		                .trees = Job.whole ? reading.cache.trees.size() : reading.sheets.size()});
 		    // all the sheets wanted have come: the rest of the package isn't needed
 		    return zip.feed(Data, Size) && false == reading.all_come;
 	    },

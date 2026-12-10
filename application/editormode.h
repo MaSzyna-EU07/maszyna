@@ -157,6 +157,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			glm::dvec3 position{0.0};
 			glm::vec3 rotation{0.0f};
 			glm::vec3 scale{1.0f};
+			std::optional<scene::layer_handle> layer; // the layer it goes back to, kept as it's taken out; none: the one of the step
 		};
 
 		Action action{Action::Other};

@@ -116,7 +116,32 @@ class harvest
 	void ask_counties(job &Job);
 	void measure_packages(job &Job);
 	void read_package(job &Job, county const &County);
-	void set_status(std::string Text);
+
+	// what a run is doing, kept as numbers: status() makes the text of it on the thread of the window, the only one the
+	// translations are looked up on (their cache has no lock)
+	struct Note
+	{
+		enum class Stage
+		{
+			none,
+			asking,
+			readingWhole,
+			readingWanted,
+			stopped,
+			stoppedKept,
+			done
+		};
+		Stage stage{Stage::none};
+		std::string county;
+		std::size_t index{0}; // the point asked, the county read
+		std::size_t total{0}; // of the points, of the counties to be read
+		std::size_t counties{0}; // found
+		double readMb{0.0};
+		double sizeMb{0.0};
+		std::size_t sheets{0}; // passed
+		std::size_t trees{0}; // read whole: the trees; else the sheets wanted still to come
+	};
+	void set_status(Note const &Now);
 
 	std::jthread m_thread;
 	std::atomic<bool> m_running{false};
@@ -124,7 +149,7 @@ class harvest
 	std::atomic<bool> m_finished{false};
 	std::atomic<double> m_progress{0.0};
 	mutable std::mutex m_mutex;
-	std::string m_status;
+	Note m_note;
 	std::vector<county> m_counties;
 };
 

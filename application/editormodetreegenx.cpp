@@ -34,13 +34,17 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <limits>
 #include <numbers>
 #include <set>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace
 {
@@ -64,38 +68,65 @@ std::uint32_t seed_of(glm::dvec2 const &At)
 	return static_cast<std::uint32_t>(folded ^ (folded >> 29) ^ 0x9e3779b9U);
 }
 
-// the distance in the plan to the edge of a water body, 0 within one; Reach+1 if none is that near
-double water_distance(std::vector<heightmap::water_body> const &Water, glm::dvec2 const &At, double const Reach)
+// the distance in the plan to the nearest edge of the outline
+double edgeDistance(std::vector<glm::dvec2> const &Outline, glm::dvec2 const &At)
 {
-	auto best{Reach + 1.0};
-	for (auto const &body : Water)
+	auto best{std::numeric_limits<double>::max()};
+	for (std::size_t index = 0; index < Outline.size(); ++index)
 	{
-		auto const &outline{body.outline};
-		if (outline.size() < 3)
-			continue;
-		glm::dvec2 low{outline.front()};
-		glm::dvec2 high{outline.front()};
-		for (auto const &point : outline)
-		{
-			low = glm::min(low, point);
-			high = glm::max(high, point);
-		}
-		if (At.x < low.x - Reach || At.x > high.x + Reach || At.y < low.y - Reach || At.y > high.y + Reach)
-			continue;
-		if (geometry::point_in_polygon(outline, At))
-			return 0.0;
-		for (std::size_t index = 0; index < outline.size(); ++index)
-		{
-			auto const &a{outline[index]};
-			auto const &b{outline[(index + 1) % outline.size()]};
-			auto const along{b - a};
-			auto const length2{glm::dot(along, along)};
-			auto const t{length2 > 0.0 ? std::clamp(glm::dot(At - a, along) / length2, 0.0, 1.0) : 0.0};
-			best = std::min(best, glm::distance(At, a + along * t));
-		}
+		auto const &a{Outline[index]};
+		auto const &b{Outline[(index + 1) % Outline.size()]};
+		auto const along{b - a};
+		auto const length2{glm::dot(along, along)};
+		auto const t{length2 > 0.0 ? std::clamp(glm::dot(At - a, along) / length2, 0.0, 1.0) : 0.0};
+		best = std::min(best, glm::distance(At, a + along * t));
 	}
 	return best;
 }
+
+// the water bodies with the boxes of their outlines, worked out once for all the trees of a sieve rather than for each tree
+class WaterBodies
+{
+  public:
+	explicit WaterBodies(std::vector<heightmap::water_body> const &Water)
+	{
+		for (auto const &body : Water)
+		{
+			if (body.outline.size() < 3)
+				continue;
+			Body kept{&body.outline, body.outline.front(), body.outline.front()};
+			for (auto const &point : body.outline)
+			{
+				kept.low = glm::min(kept.low, point);
+				kept.high = glm::max(kept.high, point);
+			}
+			m_bodies.push_back(kept);
+		}
+	}
+	// the distance in the plan to the edge of a water body, 0 within one; Reach+1 if none is that near
+	double Distance(glm::dvec2 const &At, double const Reach) const
+	{
+		auto best{Reach + 1.0};
+		for (auto const &body : m_bodies)
+		{
+			if (At.x < body.low.x - Reach || At.x > body.high.x + Reach || At.y < body.low.y - Reach || At.y > body.high.y + Reach)
+				continue;
+			if (geometry::point_in_polygon(*body.outline, At))
+				return 0.0;
+			best = std::min(best, edgeDistance(*body.outline, At));
+		}
+		return best;
+	}
+
+  private:
+	struct Body
+	{
+		std::vector<glm::dvec2> const *outline;
+		glm::dvec2 low;
+		glm::dvec2 high;
+	};
+	std::vector<Body> m_bodies;
+};
 
 // the trees kept, in cells, to keep a spacing between them
 class spacing_grid
@@ -246,14 +277,13 @@ void editor_mode::treegenx_survey_start(bool const PlantAfter)
 	m_treegenx_status.clear();
 }
 
-trees::context editor_mode::treegenx_context(glm::dvec2 const &At, float const Height, float const Track, float const Road) const
+trees::context editor_mode::treegenx_context(glm::dvec2 const &At, float const Height, float const Track, float const Road, float const Water) const
 {
 	trees::context place;
 	place.height = Height;
 	place.track = Track;
 	place.road = Road;
-	auto const &mixes{m_treegenx_mixes};
-	place.water = static_cast<float>(water_distance(m_streamer.water(), At, mixes.reach.water));
+	place.water = Water;
 	if (auto const origin{georeference::scenery_origin()}; m_treegenx.forest_data && origin.has_value())
 	{
 		auto const east{origin->y - At.x};
@@ -267,8 +297,9 @@ trees::context editor_mode::treegenx_context(glm::dvec2 const &At, float const H
 namespace
 {
 
-// the trees of the data, all the counties read; a tree of a sheet across a border, given by both, once
-std::vector<zielsko::tree> zielsko_trees(std::string const &Folder)
+// the trees of the data the sieve keeps, all the counties read; a tree of a sheet across a border, given by both, once. The ones
+// it doesn't keep are let go as they're read, not gathered first
+std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, std::function<bool(zielsko::tree const &)> const &Keep)
 {
 	std::vector<zielsko::tree> data;
 	std::unordered_set<std::uint64_t> seen;
@@ -281,7 +312,7 @@ std::vector<zielsko::tree> zielsko_trees(std::string const &Folder)
 		if (false == zielsko::read_cache(entry.path().string(), cache))
 			continue;
 		for (auto const &tree : cache.trees)
-			if (seen.insert(zielsko::metre_of(tree.east, tree.north)).second)
+			if (Keep(tree) && seen.insert(zielsko::metre_of(tree.east, tree.north)).second)
 				data.push_back(tree);
 	}
 	return data;
@@ -303,48 +334,49 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 	auto const east0{origin->y};
 	auto const north0{origin->x};
 	auto const &settings{m_treegenx};
-	auto data{zielsko_trees(zielsko_folder())};
-	m_treegenx_sieve.clear();
-	if (data.empty())
-		return result;
 	track_points rails;
 	track_points roads;
 	rails.gather(1, 4.0);
 	roads.gather(2, 4.0);
-	// the taller first, for the spacing
-	std::ranges::sort(data, [](zielsko::tree const &A, zielsko::tree const &B) { return A.height > B.height; });
-	std::size_t low{0};
-	std::size_t outside{0};
-	std::size_t too_far{0};
-	std::size_t too_near{0};
-	std::size_t by_road{0};
-	std::size_t wet{0};
-	std::size_t crowded{0};
-	spacing_grid spaced{std::max(1.0, static_cast<double>(settings.spacing))};
 	auto const farthest{static_cast<double>(settings.farthest)};
 	auto const road_reach{std::max(30.0, static_cast<double>(m_treegenx_mixes.reach.road))};
 	// a tree far from every track or road is told apart at once, however far the reach
 	rails.prepare(farthest);
 	roads.prepare(road_reach);
+	std::size_t low{0};
+	std::size_t outside{0};
+	std::size_t too_far{0};
+	// the trees too low, outside the area or too far from the tracks let go as they're read
+	auto const keep = [this, &settings, &rails, east0, north0, farthest, &low, &outside, &too_far](zielsko::tree const &Tree) {
+		glm::dvec2 const at{east0 - Tree.east, Tree.north - north0};
+		if (Tree.height < settings.lowest)
+			++low;
+		else if (false == treegenx_in_scope(at))
+			++outside;
+		else if (rails.distance(at.x, at.y, farthest) > farthest)
+			++too_far;
+		else
+			return true;
+		return false;
+	};
+	auto data{zielsko_trees(zielsko_folder(), keep)};
+	m_treegenx_sieve.clear();
+	auto const read{data.size() + low + outside + too_far};
+	if (read == 0)
+		return result;
+	// the taller first, for the spacing
+	std::ranges::sort(data, [](zielsko::tree const &A, zielsko::tree const &B) { return A.height > B.height; });
+	std::size_t too_near{0};
+	std::size_t by_road{0};
+	std::size_t wet{0};
+	std::size_t crowded{0};
+	spacing_grid spaced{std::max(1.0, static_cast<double>(settings.spacing))};
+	WaterBodies const water{m_streamer.water()};
+	auto const water_reach{std::max(0.0, static_cast<double>(m_treegenx_mixes.reach.water))};
 	for (auto const &tree : data)
 	{
-		if (tree.height < settings.lowest)
-		{
-			++low;
-			continue;
-		}
 		glm::dvec2 const at{east0 - tree.east, tree.north - north0};
-		if (false == treegenx_in_scope(at))
-		{
-			++outside;
-			continue;
-		}
 		auto const track{rails.distance(at.x, at.y, farthest)};
-		if (track > farthest)
-		{
-			++too_far;
-			continue;
-		}
 		if (track < settings.nearest)
 		{
 			++too_near;
@@ -356,7 +388,8 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 			++by_road;
 			continue;
 		}
-		if (water_distance(m_streamer.water(), at, 0.0) <= 0.0)
+		auto const wet_by{water.Distance(at, water_reach)};
+		if (wet_by <= 0.0)
 		{
 			++wet;
 			continue;
@@ -368,7 +401,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 		}
 		if (settings.spacing > 0.0f)
 			spaced.add(at);
-		auto const place{treegenx_context(at, tree.height, static_cast<float>(track), static_cast<float>(road))};
+		auto const place{treegenx_context(at, tree.height, static_cast<float>(track), static_cast<float>(road), static_cast<float>(wet_by))};
 		auto species{trees::choose(place, m_treegenx_mixes, seed_of(at))};
 		if (species.empty())
 			continue;
@@ -385,7 +418,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 	}
 	m_treegenx_sieve = format(STR_C("Of %zu trees of the data: %zu too low, %zu outside the area, %zu too far from the tracks, %zu too near them, %zu by a road, "
 	                                "%zu in water, %zu too close to another, %zu over the limit; %zu left"),
-	                          data.size(), low, outside, too_far, too_near, by_road, wet, crowded, over, result.size());
+	                          read, low, outside, too_far, too_near, by_road, wet, crowded, over, result.size());
 	if (rails.empty())
 		m_treegenx_sieve += STR_C(". No tracks found in the scenery: the distance to the tracks takes every tree out");
 	WriteLog("TreeGenX: " + m_treegenx_sieve);
@@ -461,6 +494,8 @@ std::size_t editor_mode::treegenx_remove(bool const Joined)
 		copy.position = model->location();
 		copy.rotation = model->Angles();
 		copy.scale = model->Scale();
+		// each goes back to its own layer
+		copy.layer = model->layer();
 		step.layer = model->layer();
 		step.copies.push_back(std::move(copy));
 		erase_model(model);
@@ -1014,22 +1049,34 @@ void editor_mode::render_treegenx_window()
 namespace
 {
 
-// the box of the plan the tracks of the scenery lie in; false if there are none
-bool tracks_box(glm::dvec2 &Low, glm::dvec2 &High)
+double constexpr probeStep{400.0}; // m between the points ZIELSKO is asked of
+
+using probeCell = std::pair<std::int64_t, std::int64_t>;
+
+// the cells within Rings of the cell, as a circle of them
+void cellsRound(probeCell const &Centre, std::int64_t const Rings, std::set<probeCell> &Cells)
 {
-	Low = glm::dvec2{std::numeric_limits<double>::max()};
-	High = glm::dvec2{std::numeric_limits<double>::lowest()};
-	auto any{false};
-	for (auto const *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
-			continue;
-		glm::dvec2 const at{track->location().x, track->location().z};
-		Low = glm::min(Low, at);
-		High = glm::max(High, at);
-		any = true;
-	}
-	return any;
+	for (auto dx = -Rings; dx <= Rings; ++dx)
+		for (auto dz = -Rings; dz <= Rings; ++dz)
+			if (dx * dx + dz * dz <= (Rings + 1) * (Rings + 1))
+				Cells.emplace(Centre.first + dx, Centre.second + dz);
+}
+
+// the cells of probeStep the tracks of the scenery pass within Reach of: the tracks every 100 m, along all their length rather
+// than by one point each, and no cell over the box round them that holds no tree near a track
+std::set<probeCell> cellsNearTracks(double const Reach)
+{
+	track_points tracks;
+	tracks.gather(1, 100.0);
+	std::set<probeCell> passed;
+	for (auto const &[key, points] : tracks.buckets)
+		for (auto const &point : points)
+			passed.emplace(track_points::cell(point.x, probeStep), track_points::cell(point.z, probeStep));
+	auto const rings{static_cast<std::int64_t>(std::ceil(Reach / probeStep))};
+	std::set<probeCell> cells;
+	for (auto const &centre : passed)
+		cellsRound(centre, rings, cells);
+	return cells;
 }
 
 } // namespace
@@ -1052,13 +1099,18 @@ void editor_mode::treegenx_read_area()
 			high = glm::max(high, point);
 		}
 	}
-	// the whole scenery: as far as its tracks go, with the margin the trees are taken within
-	if (glm::dvec2 tracks_low, tracks_high; m_treegenx.scope == 1 && tracks_box(tracks_low, tracks_high))
-	{
-		low = tracks_low - glm::dvec2{m_treegenx.farthest};
-		high = tracks_high + glm::dvec2{m_treegenx.farthest};
-	}
 	std::vector<zielsko::probe> probes;
+	// the whole scenery: along its tracks, within the margin the trees are taken within; with no tracks, round the camera
+	if (m_treegenx.scope == 1)
+	{
+		for (auto const &[x, z] : cellsNearTracks(static_cast<double>(m_treegenx.farthest)))
+			add_probe(probes, origin->y - (static_cast<double>(x) + 0.5) * probeStep, origin->x + (static_cast<double>(z) + 0.5) * probeStep);
+		if (false == probes.empty())
+		{
+			m_zielsko_harvest.start(zielsko_folder(), std::move(probes), true);
+			return;
+		}
+	}
 	// a probe every 400 m, one past the far edges
 	auto const across{static_cast<int>(std::floor((high.x - low.x) / 400.0)) + 1};
 	auto const along{static_cast<int>(std::floor((high.y - low.y) / 400.0)) + 1};

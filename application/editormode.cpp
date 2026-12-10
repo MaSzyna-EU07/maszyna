@@ -5710,6 +5710,7 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
             copy.position = model->location();
             copy.rotation = model->Angles();
             copy.scale = model->Scale();
+            copy.layer = model->layer();
             if (m_node == model)
             {
                 m_node = nullptr;
@@ -5725,7 +5726,7 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
             auto *model = simulation::State.create_model(copy.serialized, copy.name, copy.position);
             if (model == nullptr)
                 continue;
-            scene::Layers.move(model, Snapshot.layer);
+            scene::Layers.move(model, copy.layer.value_or(Snapshot.layer));
             model->Angles(copy.rotation);
             model->Scale(copy.scale);
             model->uuid = copy.uuid;

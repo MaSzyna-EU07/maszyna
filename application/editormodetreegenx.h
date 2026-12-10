@@ -63,7 +63,7 @@
 	std::vector<glm::dvec2> treegenx_survey_points() const;
 	void treegenx_survey_start(bool PlantAfter);
 	// where a tree stands, for the choice of its species
-	trees::context treegenx_context(glm::dvec2 const &At, float Height, float Track, float Road) const;
+	trees::context treegenx_context(glm::dvec2 const &At, float Height, float Track, float Road, float Water) const;
 	std::vector<treegenx_candidate> treegenx_candidates();
 	void treegenx_count();
 	void treegenx_plant();
