@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <ostream>
 #include <ranges>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -310,27 +311,31 @@ private:
         }
     }
 
-    // the next finest tile of the order, made with the batch it's in
-    std::optional<height_layer::Tile> take() {
+    // the finest tile, the next of the order, made with the batch it's in. a tile asked for out of that order, or past its end, is a
+    // fault of the walk: an error rather than a tile under another id
+    std::optional<height_layer::Tile> take( world_geometry::tile_id const Tile ) {
         if( m_made.empty() ) {
             auto const threads { worker_pool::capacity() };
             auto const count { std::min( threads * tilesPerThread, m_order.size() - m_given ) };
             std::vector<std::optional<height_layer::Tile>> made( count );
             Workers().run( count, threads, [ this, &made ]( std::size_t const Index ) {
                 made[ Index ] = sample( m_order[ m_given + Index ] ); } );
-            m_given += count;
-            for( auto &tile : made ) {
-                m_made.push_back( std::move( tile ) );
+            for( std::size_t index = 0; index < count; ++index ) {
+                m_made.emplace_back( m_order[ m_given + index ], std::move( made[ index ] ) );
             }
+            m_given += count;
         }
-        auto tile { std::move( m_made.front() ) };
+        if( m_made.empty() || ( m_made.front().first != Tile ) ) {
+            throw std::logic_error( "the finest tiles of the height layer were asked for out of the order they were made in" );
+        }
+        auto tile { std::move( m_made.front().second ) };
         m_made.pop_front();
         return tile;
     }
 
     std::optional<Tile> build( world_geometry::tile_id const Tile ) {
         if( Tile.level() == finestLevel ) {
-            return ( reached( Tile ) ? take() : std::nullopt );
+            return ( reached( Tile ) ? take( Tile ) : std::nullopt );
         }
         std::array<std::optional<height_layer::Tile>, 4> children;
         auto any { false };
@@ -461,7 +466,7 @@ private:
     std::map<FinestKey, std::vector<heightmap::chunk_key>> m_chunks;
     std::vector<world_geometry::tile_id> m_order; // the finest tiles reached, in the order of the walk
     std::size_t m_given { 0 }; // of m_order, those made so far
-    std::deque<std::optional<height_layer::Tile>> m_made; // made and not taken yet
+    std::deque<std::pair<world_geometry::tile_id, std::optional<height_layer::Tile>>> m_made; // made and not taken yet, with their ids
 };
 
 template <typename Value_>

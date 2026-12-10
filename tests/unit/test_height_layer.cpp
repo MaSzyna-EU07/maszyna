@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include "scene/heightlayer.h"
 #include "utilities/Globals.h"
@@ -322,6 +323,58 @@ TEST_CASE("the file is the same made on the threads of the pool as made on one, 
 	scene::height_layer::Summary pool;
 	auto const alone{write(false, one)};
 	CHECK(one.tiles[0] > 100);
+	CHECK(write(true, pool) == alone);
+	CHECK(pool.tiles == one.tiles);
+	CHECK(pool.holes == one.holes);
+	CHECK(pool.bytes == one.bytes);
+	CHECK(pool.area == one.area);
+}
+
+TEST_CASE("the heightmap read from its packs makes the same file on the threads of the pool as on one") {
+	// a chunk in each finest tile of 14 x 14 but a few, of other heights, spacings and paint, kept in .tch packs, so that the finest
+	// tiles come in several batches (of 4 a thread) and each reads its chunks from the files on its own thread, as Glinojeck's do
+	test::scratch_folder folder{"height_layer_heightmap_threads"};
+	std::map<heightmap::pack_key, std::vector<heightmap::chunk_ptr>> packs;
+	std::vector<heightmap::chunk_key> keys;
+	for (int row = 0; row < 14; ++row) {
+		for (int column = 0; column < 14; ++column) {
+			if ((row * 14 + column) % 7 == 3)
+				continue;
+			// the chunk that starts 50 to 300 m into the tile: inside it whole
+			auto const key{heightmap::chunk_at(column * 1024.0 + 300.0, row * 1024.0 + 300.0)};
+			auto chunk{heightmap::chunk_data::make_flat(key, (row % 2 == 0) ? 2.f : 5.f, 100.f + static_cast<float>(row * 14 + column))};
+			chunk->layers[0] = static_cast<std::uint16_t>(column % 2);
+			packs[heightmap::pack_of(key)].push_back(chunk);
+			keys.push_back(key);
+		}
+	}
+	std::map<heightmap::pack_key, heightmap::pack_file> files;
+	for (auto const &[pack, chunks] : packs) {
+		auto const path{folder.path() + heightmap::pack_file_name(pack)};
+		REQUIRE(heightmap::write_pack(path, pack, chunks, true));
+		REQUIRE(files[pack].open(path));
+	}
+	REQUIRE(files.size() > 1);
+	scene::height_layer::Heightmap terrain;
+	terrain.chunks = keys;
+	terrain.read = [&files](heightmap::chunk_key const &Key) -> std::shared_ptr<heightmap::chunk_data const> {
+		auto const file{files.find(heightmap::pack_of(Key))};
+		return file != files.end() ? file->second.read(Key) : nullptr;
+	};
+	terrain.layers = {"grass", "farm06"};
+	auto const write = [&terrain](bool const Threads, scene::height_layer::Summary &Summary) {
+		bool const was{Global.performance_multithreading};
+		Global.performance_multithreading = Threads;
+		std::ostringstream output;
+		auto const failure{scene::height_layer::Write(output, {}, terrain, {"ground02"}, 11, 22, Summary)};
+		Global.performance_multithreading = was;
+		REQUIRE(failure.empty());
+		return output.str();
+	};
+	scene::height_layer::Summary one;
+	scene::height_layer::Summary pool;
+	auto const alone{write(false, one)};
+	CHECK(one.tiles[0] == keys.size());
 	CHECK(write(true, pool) == alone);
 	CHECK(pool.tiles == one.tiles);
 	CHECK(pool.holes == one.holes);
