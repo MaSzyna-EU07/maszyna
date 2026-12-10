@@ -420,6 +420,9 @@ void TController::LapBrake() {
 
 void TController::ZeroLocalBrake() {
 
+    // an independent brake the AI still asks for of a valve worked by time goes too: zeroed from outside the update (a
+    // driver made passive), it would come back as the AI's own once the driver is active again
+    independentBrakeAsked.reset();
     if( occupied->UniCtrlIntegratedLocalBrakeCtrl() ) {
         while( DecBrakeEIM() ) {
             // all work is done in the loop condition
