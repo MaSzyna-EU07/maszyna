@@ -149,7 +149,6 @@ void ui::vehiclepicker_panel::render_contents()
 			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 				auto skin = skinset_list[i];
 
-				//std::string label = skin->skins[0].stem().string();
 				std::string label = skin->skin;
 				if (skin->meta && !skin->meta->name.empty() && skin->meta->name != "?")
 					label = skin->meta->name;

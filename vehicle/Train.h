@@ -11,10 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <string>
 #include "vehicle/DynObj.h"
-#include "vehicle/Driver.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
 #include "vehicle/enginestart.h"
+#include "vehicle/linebreaker.h"
 #include "audio/sound.h"
 #include "scripting/PyInt.h"
 #include "input/command.h"
@@ -179,6 +179,36 @@ class TTrain {
     float universal_position( int const Index ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
+    // the parts of Update, in the order it calls them (vehicle/cab/update.cpp)
+  private:
+    void updateLineBreakerState( double const Deltatime );
+    void updateTimers( double const Deltatime );
+    void updateDoorAndDirectionStates();
+    void processReceivedCommands();
+    void returnMasterController( double const Deltatime );
+    void updateTachometer( double const Deltatime );
+    void updateVoltagesAndCurrents();
+    void resetUnitStates();
+    void updateUnitStates();
+    void completeUnitStates( int const in );
+    void updateFeedbackGauges() const;
+    void updateConverterOverload( double const Deltatime );
+    void updateSecondUnitGauges();
+    void updateClock();
+    void updateEngineGauges();
+    void updateBasicLamps();
+    void updateCircuitLamps( double const Deltatime );
+    void updateTrainLamps();
+    void turnOffLamps();
+    void updateSecondUnitLamps( bool const lowvoltagepower );
+    void updateMasterControllers( bool const lowvoltagepower );
+    void updateBrakeControllers();
+    void updateCabSwitches( bool const lowvoltagepower );
+    void updateHeatingAndInstrumentLights();
+    void updateButtons();
+    void updateAuxiliaryButtons( bool const lowvoltagepower );
+    void updateCabLightLevels();
+  public:
 	void UpdateDirectionRelays();
 	void SetupDirectionRelays();
 	bool prevBatState = false;
@@ -217,7 +247,7 @@ class TTrain {
         return ggHornButton.SubModel != nullptr && ggHornLowButton.SubModel == nullptr && ggHornHighButton.SubModel == nullptr; }
     // locates nearest vehicle belonging to the consist
 	TDynamicObject *find_nearest_consist_vehicle(bool freefly, glm::vec3 pos) const;
-    // mover master controller to specified position
+    // move the master controller to specified position
     void set_master_controller( double const Position );
     // moves train brake lever to specified position, potentially emits switch sound if conditions are met
     void set_train_brake( double const Position );
@@ -232,7 +262,7 @@ class TTrain {
     // helper, common part of pantograh valves state update methods
     void update_pantograph_valves();
     // the Index-th other vehicle in multiple whose engine the cab starts with its own switches (0: mainb_*, 1: mainc_*)
-    TMoverParameters *remote_engine( std::size_t const Index ) const;
+    physics::Vehicle *remote_engine( std::size_t const Index ) const;
     // the switches starting the engines of the other vehicles in multiple, for Deltatime seconds
     void update_remote_linebreakers( double const Deltatime );
     // update function subroutines
@@ -240,11 +270,14 @@ class TTrain {
     void update_sounds_runningnoise( sound_source &Sound );
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
+    void update_sounds_fmradio( double const Deltatime );
+    // the sounds of the ETCS on board, for the state of its supervision and its messages
+    void updateEtcsSounds();
     inline
-    end cab_to_end( int const End ) const {
-        return End == 2 ? end::rear : end::front; }
+    VehicleEnd cab_to_end( int const End ) const {
+        return End == 2 ? VehicleEnd::rear : VehicleEnd::front; }
     inline
-    end cab_to_end() const {
+    VehicleEnd cab_to_end() const {
         return cab_to_end( iCabn ); }
 	void update_screens(double dt);
 	void update_script_screens();
@@ -336,6 +369,8 @@ class TTrain {
     static void OnCommand_reverserbackward( TTrain *Train, command_data const &Command );
     static void OnCommand_alerteracknowledge( TTrain *Train, command_data const &Command );
 	static void OnCommand_cabsignalacknowledge( TTrain *Train, command_data const &Command );
+	// etcsdmi;<request>;<value>: what the DMI of the ETCS hands over (physics::EtcsRequest)
+	static void OnCommand_etcsdmi( TTrain *Train, command_data const &Command );
     static void OnCommand_batterytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_batteryenable( TTrain *Train, command_data const &Command );
     static void OnCommand_batterydisable( TTrain *Train, command_data const &Command );
@@ -373,6 +408,12 @@ class TTrain {
     static void OnCommand_oilfuelpumptoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_oilpumpenable( TTrain *Train, command_data const &Command );
     static void OnCommand_oilpumpdisable( TTrain *Train, command_data const &Command );
+    static void OnCommand_tractionmodetoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_tractionmodecatenary( TTrain *Train, command_data const &Command );
+    static void OnCommand_tractionmodegenset( TTrain *Train, command_data const &Command );
+    static void OnCommand_gensettoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_gensetenable( TTrain *Train, command_data const &Command );
+    static void OnCommand_gensetdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_waterheaterbreakertoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_waterheaterbreakerclose( TTrain *Train, command_data const &Command );
     static void OnCommand_waterheaterbreakeropen( TTrain *Train, command_data const &Command );
@@ -517,6 +558,13 @@ class TTrain {
 	static void OnCommand_radiovolumeincrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_radiovolumedecrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_radiovolumeset(TTrain *Train, command_data const &Command);
+	static void OnCommand_fmradiotoggle(TTrain *Train, command_data const &Command);
+	static void OnCommand_fmradiovolumeincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_fmradiovolumedecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_fmradiovolumeset(TTrain *Train, command_data const &Command);
+	static void OnCommand_fmradiotuneincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_fmradiotunedecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_fmradiotuneset(TTrain *Train, command_data const &Command);
 	static void OnCommand_radiofusetoggle(TTrain *Train, command_data const &Command);
 	static void OnCommand_radiofuseenable(TTrain *Train, command_data const &Command);
 	static void OnCommand_radiofusedisable(TTrain *Train, command_data const &Command);
@@ -547,13 +595,13 @@ class TTrain {
 
 // members
     TDynamicObject *DynamicObject { nullptr }; // przestawia zmiana pojazdu [F5]
-    TMoverParameters *mvControlled { nullptr }; // człon, w którym sterujemy silnikiem
-    TMoverParameters *mvOccupied { nullptr }; // człon, w którym sterujemy hamulcem
-    TMoverParameters *mvSecond { nullptr }; // drugi człon (ET40, ET41, ET42, ukrotnienia)
-    TMoverParameters *mvThird { nullptr }; // trzeci człon (SN61)
-    TMoverParameters *mvPantographUnit { nullptr }; // nearest pantograph equipped unit
+    physics::Vehicle *controlled { nullptr }; // człon, w którym sterujemy silnikiem
+    physics::Vehicle *occupied { nullptr }; // człon, w którym sterujemy hamulcem
+    physics::Vehicle *secondUnit { nullptr }; // drugi człon (ET40, ET41, ET42, ukrotnienia)
+    physics::Vehicle *thirdUnit { nullptr }; // trzeci człon (SN61)
+    physics::Vehicle *pantographUnit { nullptr }; // nearest pantograph equipped unit
     // helper variable, to prevent immediate switch between closing and opening line breaker circuit
-    int m_linebreakerstate { 0 }; // 0: open, 1: closed, 2: freshly closed (and yes this is awful way to go about it)
+    linebreaker::state m_linebreakerstate { linebreaker::state::open };
     static const commandhandler_map m_commandhandlers;
     control_mapper m_controlmapper;
 
@@ -598,6 +646,7 @@ public: // reszta może by?publiczna
     TGauge ggWiperSw; // przelacznik wycieraczek
 
     TGauge ggMaxCurrentCtrl;
+    TGauge ggAutoRelayButton; // przełącznik AutoRelay: rozruch automatyczny, załączenie bocznikowania spalinowozu
 
     TGauge ggMainOffButton;
     TGauge ggMainOnButton;
@@ -743,6 +792,10 @@ public: // reszta może by?publiczna
     TGauge ggFuelPumpButton; // fuel pump switch
     TGauge ggOilPumpButton; // oil pump switch
     TGauge ggOilFuelPumpButton; // joint oil and fuel pump switch
+    TGauge ggTractionModeSwitch; // traction selector of a dual-mode vehicle (catenary/genset)
+    TGauge ggGensetButton; // genset start switch of a dual-mode vehicle
+    TGauge ggGensetOnButton; // genset start push button of a dual-mode vehicle
+    TGauge ggGensetOffButton; // genset stop push button of a dual-mode vehicle
     TGauge ggMotorBlowersFrontButton; // front traction motor fan switch
     TGauge ggMotorBlowersRearButton; // rear traction motor fan switch
     TGauge ggMotorBlowersAllOffButton; // motor fans shutdown switch
@@ -807,6 +860,13 @@ public: // reszta może by?publiczna
     TButton btLampkaSprezarkaBOff;
     TButton btLampkaFuelPumpOff;
     TButton btLampkaOilPump;
+    // the genset and the traction selector of a dual-mode vehicle
+    TButton btLampkaGenset; // running
+    TButton btLampkaGensetStart; // the starter turns it
+    TButton btLampkaGensetB; // running, of the second unit
+    TButton btLampkaGensetFuel; // fuel reserve
+    TButton btLampkaTractionGenset; // the selector on the genset
+    TButton btLampkaTractionCatenary; // the selector on the catenary
     TButton btLampkaBocznik1;
     TButton btLampkaBocznik2;
     TButton btLampkaBocznik3;
@@ -875,6 +935,13 @@ public: // reszta może by?publiczna
     std::optional<sound_source> dsbReverserKey;
     std::optional<sound_source> dsbBuzzer;
     std::optional<sound_source> dsbBuzzerShp;
+    // the sounds of the ETCS on board, as its DMI plays them (.mmd: etcsinfo:, etcsoverspeed:, etcswarning:, etcsclick:)
+    std::optional<sound_source> etcsInfoSound; // S_info: a new message, a request of the driver refused
+    std::optional<sound_source> etcsOverspeedSound; // S1: the permitted speed exceeded
+    std::optional<sound_source> etcsWarningSound; // S2: the warning, as long as it lasts
+    std::optional<sound_source> etcsClickSound; // a key of the DMI pressed
+    int etcsInformation{-1}; // the events of the information sound played for, of the ETCS
+    bool etcsOverspeed{false};
     std::optional<sound_source> m_radiostop;
     std::optional<sound_source> dsbSlipAlarm;
     std::optional<sound_source> m_distancecounterclear;
@@ -916,12 +983,18 @@ public: // reszta może by?publiczna
     glm::vec2 pMechViewAngle { 0.0, 0.0 }; // camera pitch and yaw values, preserved while in external view
 
 private:
+    // drops the cab loaded so far: its model, its controls and its screens
+    void clearCab();
+    // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
+    bool initializeCabOrFallback(int CabNo, std::string const &FileName);
+    int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
     float fConverterTimer; // hunter-261211: dla przekaznika
     float fMainRelayTimer; // hunter-141211: zalaczanie WSa z opoznieniem
 	float fBatteryTimer = {-1.f}; // Hirek: zalaczanie baterii z opoznieniem (tylko gdy zdefiniowano takie zachowanie w fiz)
 	bool allowBatteryToggle = true; // Hirek: zabezpieczenie przed przelaczaniem bateri on/off
+	bool batteryButtonFired{false}; // the battery button held down has switched the battery already, until it is let go
     int ScreenUpdateRate { 0 }; // vehicle specific python screen update rate override
 
     // McZapkie-240302 - przyda sie do tachometru
@@ -943,7 +1016,7 @@ private:
     std::string asCarName[20]; // nazwa czlonu
     bool bMains[8]; // WSy
     float fCntVol[8]; // napiecie NN
-    bool bPants[8][2]; // podniesienie pantografow
+    std::array<ByEnd<bool>, 8> bPants; // podniesienie pantografow
     bool bFuse[8]; // nadmiarowe
     bool bBatt[8]; // baterie
     bool bConv[8]; // przetwornice
@@ -967,12 +1040,23 @@ private:
     bool m_dirneutral{ false }; // helper, true if direction set to neutral
     bool m_dirbackward{ false }; // helper, true if direction set to backward
     bool m_doorpermits{ false }; // helper, true if any door permit is active
-    float m_doorpermittimers[2] = { -1.f, -1.f };
+    BySide<float> m_doorpermittimers = { -1.f, -1.f };
 	float trainLenghtMeasureTimer = { -1.f };
     // ld substitute
     bool m_couplingdisconnect { false };
 	bool m_couplingdisconnectback { false };
     float m_radiovolume { Global.DefaultRadioVolume };
+    // broadcast radio receiver
+    bool m_fmradiopresent { false }; // the cab is equipped with the receiver
+    audio::fmradio_type m_fmradiotype { audio::fmradio_type::cheap };
+    bool m_fmradiopower { false };
+    bool m_fmradiotuned { false }; // helper, the tuning knob was set to its initial position
+    float m_fmradiovolume { 0.5f }; // position of the volume knob, in range 0-1
+    float m_fmradiodial { 50.f }; // position of the tuning knob, in range 0-100 covering the whole band. NOTE: gauges ignore changes of bound value smaller than 0.01, hence the wide range
+    int m_fmradiovolumechange { 0 }; // direction in which the volume knob is being turned
+    int m_fmradiotunechange { 0 }; // direction in which the tuning knob is being turned
+    float m_fmradiotunetime { 0.f }; // how long the tuning knob is being turned, it gets faster with time
+    sound_source m_fmradiosound { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // provides location and soundproofing of the receiver
 
   public:
     float fPress[20][7]; // cisnienia dla wszystkich czlonow
@@ -983,14 +1067,14 @@ private:
     // plays provided sound from position of the radio
 	bool radio_message_played;
     void radio_message( sound_source *Message, int const Channel );
-    inline auto RadioChannel() const { return Dynamic()->Mechanik ? Dynamic()->Mechanik->iRadioChannel : 1; }
-    inline auto &RadioChannel() { return Dynamic()->Mechanik->iRadioChannel; }
+    int RadioChannel() const;
+    void SetRadioChannel( int const Channel );
     inline TDynamicObject *Dynamic() { return DynamicObject; };
     inline TDynamicObject const *Dynamic() const { return DynamicObject; };
-    inline TMoverParameters *Controlled() { return mvControlled; };
-    inline TMoverParameters const *Controlled() const { return mvControlled; };
-    inline TMoverParameters *Occupied() { return mvOccupied; };
-    inline TMoverParameters const *Occupied() const { return mvOccupied; };
+    inline physics::Vehicle *Controlled() { return controlled; };
+    inline physics::Vehicle const *Controlled() const { return controlled; };
+    inline physics::Vehicle *Occupied() { return occupied; };
+    inline physics::Vehicle const *Occupied() const { return occupied; };
     void DynamicSet(TDynamicObject *d);
     void MoveToVehicle( TDynamicObject *target );
     // checks whether specified point is within boundaries of the active cab

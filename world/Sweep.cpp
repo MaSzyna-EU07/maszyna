@@ -19,7 +19,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
-#include "vehicle/DynObj.h"
 #include "world/Track.h"
 
 #include <glm/gtx/rotate_vector.hpp>
@@ -1356,7 +1355,7 @@ void sweep_table::create_geometry(scene::scratch_data &Scratchpad)
 		{
 			sweep->refresh();
 		}
-		if (Global.editor_session && false == Global.NvRenderer)
+		if (Global.editor_session)
 		{
 			// scenery opened for editing: the copies are kept apart, so they can be changed later
 			sweep->show();

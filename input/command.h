@@ -406,6 +406,13 @@ enum class user_command
 	wiperswitchincrease,
 	wiperswitchdecrease,
 	lightsset,
+	fmradiotoggle,
+	fmradiovolumeincrease,
+	fmradiovolumedecrease,
+	fmradiovolumeset,
+	fmradiotuneincrease,
+	fmradiotunedecrease,
+	fmradiotuneset,
 	oilfuelpumptoggle,
 	linebreakertoggleb,
 	linebreakeropenb,
@@ -445,6 +452,20 @@ enum class user_command
 	genericset27,
 	genericset28,
 	genericset29,
+	// the traction selector and the genset of a dual-mode vehicle (eu07/maszyna#536)
+	tractionmodetoggle,
+	tractionmodecatenary,
+	tractionmodegenset,
+	gensettoggle,
+	gensetenable,
+	gensetdisable,
+	// the flashlight of the player (Global.flashlight), at the end so the numbers of the commands before it stay as they were.
+	// an entity command, taken by the camera of the player (TCamera::OnCommand()): it isn't sent to the other machines of a network game
+	flashlighttoggle,
+	snapshotsave, // writes a snapshot of the simulation to the snapshots folder (simulation/simulationsnapshotworld.h)
+	// the DMI of the ETCS hands the ETCS a value entered or a request of the driver: etcsdmi;<request>;<value>, the request as
+	// physics::EtcsRequest numbers it. sent by the screen of the vehicle
+	etcsdmi,
 	none = -1
 };
 

@@ -2,6 +2,9 @@
 #include "widgets/trainingcard.h"
 #include "simulation/simulation.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 
 #ifdef __linux__
 #include <unistd.h>
@@ -10,7 +13,6 @@
 
 trainingcard_panel::trainingcard_panel() : ui_panel("Raport szkolenia", false)
 {
-	// size = {400, 500};
 	clear();
 }
 
@@ -177,7 +179,7 @@ void trainingcard_panel::render_contents()
 		{
 			state.store(2);
 			if (simulation::Trains.sequence().size() > 0)
-				distance = static_cast<float>(simulation::Trains.sequence()[0]->Dynamic()->MoverParameters->DistCounter);
+				distance = static_cast<float>(simulation::Trains.sequence()[0]->Dynamic()->physics->DistCounter());
 
 			if (save_thread.joinable())
 				save_thread.join();

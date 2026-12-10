@@ -25,12 +25,17 @@ public:
 	float getAngle() const;
     // return current hour angle
     double getHourAngle() const;
+    // local mean sidereal time, degrees, and the latitude of the observer, degrees north: what turns the stars
+    double getSiderealTime() const { return m_observer.lmst; }
+    double getLatitude() const { return m_observer.latitude; }
     // returns current intensity of the sun
 	float getIntensity();
     // sets current time, overriding one acquired from the system clock
     void setTime( int const Hour, int const Minute, int const Second );
 	// sets current geographic location
 	void setLocation( float const Longitude, float const Latitude );
+    // the place of the observer in decimal degrees, east and north (setLocation takes degrees and minutes after the point)
+    void set_observer( double const Longitude, double const Latitude );
 	// sets ambient temperature in degrees C.
 	void setTemperature( float const Temperature );
 	// sets surface pressure in milibars

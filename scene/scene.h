@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <unordered_map>
 #include <map>
+#include <optional>
+#include <utility>
 
 #include "utilities/parser.h"
 #include "rendering/geometrybank.h"
@@ -25,15 +27,66 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/sound.h"
 #include "input/command.h"
 #include "utilities/utilities.h"
+#include "utilities/detachedcache.h"
 
-class opengl_renderer;
-class opengl33_renderer;
+class opengl46_renderer;
 
 namespace scene {
 
 int constexpr EU07_CELLSIZE = 250;
 int constexpr EU07_SECTIONSIZE = 1000;
+// the side of the cubes of space the sections on the tiles of a curved body are looked up by, metres
+double constexpr EU07_TILECUBESIZE = 2048.0;
 int constexpr EU07_REGIONSIDESECTIONCOUNT = 500; // number of sections along a side of square region
+// on a curved body (docs/world-format-eu07.md, step 4) a section is a tile of the cube of this level, 0.6 to 0.85 km across on the
+// Earth: within the 1 km of the cells of a section, laid out in the local axes of the body at its middle
+int constexpr EU07_SECTIONTILELEVEL = 14;
+
+// a section of the region by its row (along z) and column (along x), counted with the middle of the region at 250, 250 as the region
+// always counted them. the region keeps only the sections that hold something, in a map of these keys, ordered row by row: the same
+// order as the index of the classic square of 500 x 500 sections, which the binary files (.sbt, .btf) keep
+//
+// on a curved body the row is the j and the column the i of a tile of the cube of EU07_SECTIONTILELEVEL, and face its face (0 to 5).
+// the face is 6 for the sections of the plane, the face of the plane in world_geometry's tiles, so a key of the plane is the one
+// it always was and comes in the same order
+struct section_key {
+    std::int32_t row { 0 };
+    std::int32_t column { 0 };
+    std::int32_t face { 6 };
+
+    friend constexpr auto operator<=>( section_key const &, section_key const & ) = default;
+};
+// the section of the point
+section_key section_key_at( glm::dvec3 const &Location );
+// the middle of the section
+glm::dvec3 section_center( section_key const Key );
+// the count of the sections of the classic square, and the index of a section in it, as the binary files keep it
+std::uint32_t constexpr classic_section_count { static_cast<std::uint32_t>( EU07_REGIONSIDESECTIONCOUNT * EU07_REGIONSIDESECTIONCOUNT ) };
+section_key classic_section_key( std::uint32_t const Index );
+std::uint32_t classic_section_index( section_key const Key );
+// whether the section lies in the classic square, the only ones the binary files can keep
+bool classic_section( section_key const Key );
+// the region ends at the classic square, unless world.binary (the new world format) lets it reach as far as its nodes do
+bool region_bounded();
+// the first and the last row or column of a run of them, cut to the region
+int region_index_low( int const Index );
+int region_index_high( int const Index );
+// whether the row and the column lie in the region
+bool section_in_region( int const Row, int const Column );
+// whether the sections are tiles of the cube of a curved body rather than the squares of the plane; then the sections near a point
+// are found by the cubes of space their centres lie in, not by rows and columns around it
+bool sections_on_tiles();
+// the extensions of the binary files of the scenery (.sbt) and of its terrain files (.btf). an unbounded region keeps its own
+// (.unbounded.sbt, .unbounded.btf): a file made with the region ending at +-250 km has the nodes beyond left out or put at the edge,
+// and must not stand in for them, nor the other way round. while the unbounded .sbt isn't there, the classic one with nothing at
+// the edge of the square is read in its place (basic_region::is_scene(), deserialize())
+std::string region_file_extension();
+std::string binary_terrain_extension();
+// the extension of the binary files of the scenery of the classic square (.sbt)
+std::string classic_region_file_extension();
+// the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries, with the extension of the
+// region's own files or the one given
+std::string region_file_name(std::string const &Scenariofile, std::string const &Extension = region_file_extension());
 
 struct scratch_data {
 
@@ -73,7 +126,9 @@ struct scratch_data {
         bool is_open { false };
         bool reversed { false };
         std::unordered_map<std::string, std::string> assignment;
+        int skipped { 0 }; // the road vehicles of the trainset left out (test.roadtraffic)
     } trainset;
+    std::size_t skipped_road_vehicles { 0 }; // the road vehicles of the scenery left out (test.roadtraffic)
 
     std::string name;
     std::string terrain_name;
@@ -83,6 +138,16 @@ struct scratch_data {
 };
 
 struct terrain_source;
+
+// a section of the region file (.sbt) waiting to be loaded: with world.binary the file is only looked through as the scenery loads,
+// and each section takes its geometry when it comes into use (docs/world-format-eu07.md, step 3)
+struct region_block {
+
+    std::shared_ptr<std::string const> file; // the name of the file, shared by its sections
+    std::uint64_t offset { 0 }; // the data of the section in the file, after its index and size
+    std::uint32_t size { 0 };
+    bool own { false }; // the game's own region file of the scenario, which goes when it's found damaged; not a file a scenery names
+};
 
 // piece of a binary terrain file holding geometry of a single section, waiting to be loaded
 struct terrain_block {
@@ -96,8 +161,7 @@ struct terrain_block {
 // TBD, TODO: replace with quadtree scheme?
 class basic_cell {
 
-    friend opengl_renderer;
-    friend opengl33_renderer;
+    friend opengl46_renderer;
 
 public:
 // constructors
@@ -128,6 +192,10 @@ public:
     // legacy method, updates geometry for pieces in the animation list
     void
         RaAnimate( unsigned int const Framestamp );
+    // whether RaAnimate() has anything to update in the frame
+    bool
+        animation_pending( unsigned int const Framestamp ) const {
+            return ( tTrackAnim != nullptr ) && ( Framestamp != m_framestamp ); }
     // sends content of the class to provided stream
     void
         serialize( std::ostream &Output ) const;
@@ -188,6 +256,9 @@ public:
     // removes provided event launcher from the cell
     void
         erase( TEventLauncher *Launcher );
+    // removes provided sound source from the cell
+    void
+        erase( sound_source *Sound );
     // find a vehicle located nearest to specified point, within specified radius. reurns: located vehicle and distance
     std::tuple<TDynamicObject *, float>
         find( glm::dvec3 const &Point, float const Radius, bool const Onlycontrolled, bool const Findbycoupler ) const;
@@ -230,9 +301,12 @@ public:
     struct instance_bucket_key {
         TModel3d *pModel { nullptr };
         std::array<material_handle, 5> skins {};
+        // an instance drawn on its own (not instanceable) culled on the gpu as a bucket of its own: it isn't drawn
+        // together with other instances of the model, as its submodel tree is prepared and walked for it alone
+        TAnimModel const *instance { nullptr };
 
         bool operator==( instance_bucket_key const &other ) const {
-            return pModel == other.pModel && skins == other.skins;
+            return pModel == other.pModel && skins == other.skins && instance == other.instance;
         }
     };
     struct instance_bucket_key_hash {
@@ -242,35 +316,63 @@ public:
                 // boost-style hash combine
                 h ^= std::hash<int>()( s ) + 0x9e3779b9 + ( h << 6 ) + ( h >> 2 );
             }
+            h ^= std::hash<TAnimModel const *>()( k.instance ) + 0x9e3779b9 + ( h << 6 ) + ( h >> 2 );
             return h;
         }
     };
     using instance_bucket_map = std::unordered_map< instance_bucket_key, std::vector<TAnimModel *>, instance_bucket_key_hash >;
-    // what it takes to tell that an instance is out of sight, copied from the instance.
+    // what it takes to cull and place an instance, copied from the instance.
     // a cell can hold thousands of instances, each of them large and placed wherever the memory was free, and a render
-    // pass rejects most of them. the renderer makes the copies and goes by them, to fetch only the instances it may draw
-    struct instance_bounds {
-        glm::vec3 center { 0.f }; // location of the instance, in the precision the frustum test takes it
+    // pass rejects most of them. the renderer makes the copies and goes by them, and reads the instance itself only
+    // for the first one of a batch drawn. the layout follows std430, for the copies to be handed to the gpu as they are
+    struct instance_record {
+        packed_vec3 position { 0.f }; // location of the instance, relative to the origin of the records of its bucket
         float radius { 0.f };
-        float rangesquaredmax { 0.f }; // past it the instance isn't drawn: by its own range, or the lod stages of its model
+        float rangesquaredmin { 0.f }; // visibility range of the instance
+        float rangesquaredmax { 0.f };
+        std::uint32_t flags { 0 }; // instance_record_flags
+        std::uint32_t pad { 0 }; // the copy of the gpu culling keeps there whether the instance was seen in the last frame
+        glm::vec4 rotationscale[ 3 ] {}; // columns of rotation and scale of the instance, w unused
+    };
+    static_assert( sizeof( instance_record ) == 80, "instance_record has to keep its std430 layout" );
+    static_assert( offsetof( instance_record, radius ) == 12, "instance_record has to keep its std430 layout" );
+    static_assert( offsetof( instance_record, flags ) == 24, "instance_record has to keep its std430 layout" );
+    static_assert( offsetof( instance_record, rotationscale ) == 32, "instance_record has to keep its std430 layout" );
+    enum instance_record_flags : std::uint32_t {
+        instance_visible = 1 << 0,
+        instance_instanceable = 1 << 1, // false once an event gave the instance animations or a skin of its own
+        instance_lightpoints = 1 << 2, // the model has light points seen from afar (TModel3d::HasLightPoints())
+        instance_keep_small = 1 << 3, // not left out for its small size on screen: a part of the catenary, which has lod ranges of its own
+    };
+    // caches of a bucket owned by the renderer; emptied whenever the content of the bucket changes
+    struct instance_bucket_cache {
+        std::vector<instance_record> records; // copies for the instances, in the same order
+        glm::dvec3 recordorigin { 0.0 }; // the records hold locations relative to it
+        float lodrangesquared { 0.f }; // past it no submodel of the model of the bucket is drawn
+        float rangesquared { std::numeric_limits<float>::max() }; // past it no instance of the bucket is drawn: the largest range of its instances, within lodrangesquared
+        // bounds of the visible instances of the records, for the tests of a whole bucket: a sphere around their locations
+        // (recordcenter, recordlocationradius), the radius of the sphere which holds the instances whole (negative when none
+        // of them is visible), and the largest radius of an instance
+        glm::dvec3 recordcenter { 0.0 };
+        float recordlocationradius { 0.f };
+        float recordradius { -1.f };
+        float recordradiusmax { 0.f };
+        bool recordlightpoints { false }; // the model of the bucket has light points seen from afar
+        bool recordkeepsmall { false }; // a visible record has instance_keep_small: the bucket isn't left out for its size
+        unsigned int recordsversion { 0 };
+        // place of the records in the record buffer of the gpu culling: first record, room, and the generation of
+        // the buffer it is good for. gpustale: the records changed since they were sent
+        std::uint32_t gpufirst { 0 };
+        std::uint32_t gpucapacity { 0 };
+        unsigned int gpugeneration { 0 };
+        bool gpustale { true };
     };
     struct instance_bucket {
         std::vector<TAnimModel *> instances;
-        // caches owned by the renderer; emptied whenever the content of the bucket changes
-        mutable std::vector<instance_bounds> bounds; // copies for the instances, in the same order
-        mutable unsigned int boundsversion { 0 };
-        // the largest rangesquaredmax of the copies - past it no instance of the bucket is drawn - and the version
-        // of the bounds it was taken with. set by the renderer before the cell is drawn, see Prepare_Instances()
-        float rangesquaredmax { 0.f };
-        unsigned int rangeversion { 0 };
-    };
-    // what the renderer keeps of the instances of the cell, set by it before the cell is drawn
-    struct instance_cache {
-        instance_sequence single; // the opaque instances drawn one by one, as they aren't instanceable
-        float rangesquaredmax { 0.f }; // the largest rangesquaredmax of the instance buckets
-        bool instancedonly { false }; // the cell holds nothing to draw but instances drawn with the instanced path
-        unsigned int boundsversion { 0 }; // version of the bounds of the renderer it was built with, 0: not built
-        unsigned int revoked { 0 }; // TAnimModel::s_instanceable_revoked at the time of the build
+        // the walks of the renderer (gfx::scene_walk, gfx::instance_cull) change the caches through a const bucket. with the
+        // walks run in parallel they change them only under the walk lock held exclusive (gfx::walk_sync::change), and the
+        // walks which read them hold it shared; otherwise only the thread of the renderer gets to them
+        detached_cache<instance_bucket_cache> cache;
     };
     using instance_bucketdata_map = std::unordered_map< instance_bucket_key, instance_bucket, instance_bucket_key_hash >;
     using sound_sequence = std::vector<sound_source *>;
@@ -289,12 +391,21 @@ public:
     linesnode_sequence m_lines;
     path_sequence m_paths; // path pieces
     instance_sequence m_instancesopaque;
+    // the instances of m_instancesopaque drawn each on its own (TAnimModel::m_instanceable false), in the same order: the walks
+    // go through these instead of reading every instance of the cell in each pass. made by the walks for the version of the
+    // instance records they go by and the count of the instances they were made from (gfx::scene_walk::Single_Instances())
+    struct single_instances {
+        instance_sequence instances;
+        unsigned int version { 0 };
+        std::size_t source { 0 };
+    };
+    // the walks make the list through a const cell, under the walk lock held exclusive (gfx::walk_sync::change)
+    detached_cache<single_instances> m_instancessingle;
     instance_sequence m_instancetranslucent;
     // batched instance buckets keyed by shared TModel3d*; populated alongside
     // m_instancesopaque for nodes whose TAnimModel::m_instanceable == true.
     // The renderer uses these to amortise per-model state setup across many instances.
     instance_bucketdata_map m_instancebuckets_opaque;
-    instance_cache m_instancecache;
     traction_sequence m_traction;
     sound_sequence m_sounds;
     eventlauncher_sequence m_eventlaunchers;
@@ -314,8 +425,7 @@ public:
 // basic scene partitioning structure, holds terrain geometry and collection of cells
 class basic_section {
 
-    friend opengl_renderer;
-    friend opengl33_renderer;
+    friend opengl46_renderer;
 
 public:
 // constructors
@@ -367,7 +477,8 @@ public:
             // some node types can extend bounding area of the target cell
             m_area.radius = std::max(
                 m_area.radius,
-                static_cast<float>( glm::length( m_area.center - targetcell.area().center ) + targetcell.area().radius ) ); }
+                static_cast<float>( glm::length( m_area.center - targetcell.area().center ) + targetcell.area().radius ) );
+            note_radius( m_area.radius ); }
     // erases provided node from the section
     template <class Type_>
     void
@@ -402,9 +513,20 @@ public:
 	// generates renderable version of held non-instanced geometry
     void
         create_geometry();
+    // whether create_geometry() has anything to make or to load
+    bool
+        geometry_pending() const {
+            return ( false == m_terrain.empty() ) || ( false == m_regionblocks.empty() ) || ( false == m_geometrycreated ); }
     // loads geometry of the section kept in binary terrain files, if any is waiting
     void
         load_terrain();
+    // loads the geometry of the section kept in the region file, if it waits there (world.binary); the simulation calls it too before
+    // it reads the ground of the section, so what it does doesn't depend on what was drawn
+    void
+        load_region_blocks();
+    // adds a section of the region file to be loaded when the section comes into use, its bounding area taken over at once
+    void
+        defer( region_block Block, bounding_area const &Area );
 	void
 	    create_map_geometry(const gfx::geometrybank_handle handle);
 	void
@@ -413,6 +535,15 @@ public:
     bounding_area const &
         area() const {
             return m_area; }
+    // the largest radius any section has reached, the reach the lookup of the sections near a point on the tiles of a curved body adds
+    // to the radius it looks in
+    static
+    float
+        largest_radius();
+    // takes the radius a section reached into the largest one
+    static
+    void
+        note_radius( float Radius );
 
     const gfx::geometrybank_handle get_map_geometry()
 	    { return m_map_geometryhandle;}
@@ -434,6 +565,7 @@ public:
     cell_array m_cells; // partitioning scheme
     shapenode_sequence m_shapes; // large pieces of opaque geometry and (legacy) terrain
     std::vector<terrain_block> m_terrain; // geometry in binary terrain files, loaded when the section comes into use
+    std::vector<region_block> m_regionblocks; // geometry in the region file, loaded when the section comes into use (world.binary)
     // TODO: implement dedicated, higher fidelity, fixed resolution terrain mesh item
 	// gfx renderer data
     gfx::geometrybank_handle m_geometrybank;
@@ -445,8 +577,7 @@ public:
 // top-level of scene spatial structure, holds collection of sections
 class basic_region {
 
-    friend opengl_renderer;
-    friend opengl33_renderer;
+    friend opengl46_renderer;
 
 public:
 // constructors
@@ -474,12 +605,12 @@ public:
     // checks whether specified file is a valid region data file
     bool
         is_scene( std::string const &Scenariofile ) const;
-    // stores content of the class in file with specified name
-    void
+    // stores content of the class in file with specified name. returns: true if the file was written, false otherwise
+    bool
         serialize( std::string const &Scenariofile ) const;
     // restores content of the class from file with specified name. returns: true on success, false otherwise
     bool
-        deserialize( std::string const &Scenariofile );
+        deserialize( std::string const &Scenariofile, bool const Ownfile = true );
     // removes the region file of specified scenario file, which turned out to be damaged, so the next start writes it anew
     void
         discard_scene( std::string const &Scenariofile ) const;
@@ -503,6 +634,7 @@ public:
     void
         insert( Type_ *Node ) {
             auto const location { Node->location() };
+            note_insert( location );
             if( false == point_inside( location ) ) {
                 // NOTE: nodes placed outside of region boundaries are discarded
                 // TBD, TODO: clamp coordinates to region boundaries?
@@ -516,6 +648,15 @@ public:
             for( auto const &point : Node->endpoints() ) {
                 if( point_inside( point ) ) {
                     section( point ).register_node( Node, point ); } } }
+    // where the first node or shape inserted since the last take_insert() went, for the region of the statement of the scenery that
+    // put it there (the logic cache, world/worldlogiccache.h)
+    void
+        note_insert( glm::dvec3 const &Location ) {
+            if( false == m_lastinsert.has_value() ) {
+                m_lastinsert = Location; } }
+    std::optional<glm::dvec3>
+        take_insert() {
+            return std::exchange( m_lastinsert, std::nullopt ); }
     // removes specified node from the region
     template <class Type_>
     void
@@ -556,8 +697,22 @@ public:
     // loads all geometry kept in binary terrain files which wasn't needed so far
     void
         load_terrain();
+    // looks through the region file, the sections loading their geometry as they come into use (world.binary)
+    bool
+        defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );
+    // the section of the index of the classic square, if the region has it
     basic_section* get_section(size_t section)
-	    { return m_sections[section]; }
+	    { return find_section( classic_section_key( static_cast<std::uint32_t>( section ) ) ); }
+    // the section of the key, if the region has it
+    basic_section *
+        find_section( section_key const Key ) const;
+    basic_section *
+        find_section( int const Row, int const Column ) const {
+            return find_section( section_key { Row, Column } ); }
+    // every section the region has, row by row
+    std::map<section_key, basic_section *> const &
+        all_sections() const {
+            return m_sections; }
 	gfx::geometrybank_handle
 	    get_map_poi_geometry() { return m_map_poipoints; }
 	glm::vec3 find_nearest_track_point(const glm::dvec3 &pos)
@@ -565,7 +720,7 @@ public:
 
 //private:
 // types
-    using section_array = std::array<basic_section *, sq(EU07_REGIONSIDESECTIONCOUNT)>;
+    using section_array = std::map<section_key, basic_section *>;
 
     struct region_scratchpad {
 
@@ -586,10 +741,20 @@ public:
 	// provides access to section enclosing specified point
 	basic_section &
 	    section( glm::dvec3 const &Location );
+    // takes a section made on the tiles of a curved body into the cubes of space sections() looks in
+    void
+        index_section( section_key const &Key, basic_section *Section );
+    // the sections in the cube of space given by its key, for sections() on the tiles of a curved body: where there is no grid of rows
+    // and columns to look the sections up by, as the tiles have none across the edges of the faces of the cube
+    void
+        gather_tile_sections( std::uint64_t Cube, glm::dvec3 const &Point, float Radius, std::vector<std::pair<section_key, basic_section *>> &Found ) const;
 
 // members
     section_array m_sections;
+    // the sections on the tiles of a curved body by the cube of space (EU07_TILECUBESIZE on a side) their centres lie in
+    std::unordered_map<std::uint64_t, std::vector<std::pair<section_key, basic_section *>>> m_tilecubes;
     region_scratchpad m_scratchpad;
+    std::optional<glm::dvec3> m_lastinsert;
 
 };
 

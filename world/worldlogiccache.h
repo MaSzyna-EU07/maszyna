@@ -1,0 +1,285 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "utilities/parsertape.h"
+#include "world/worldcache.h"
+
+class MappedFile;
+
+// the cache of the logic of a scenery on the plane body (docs/world-format-eu07.md, sections 7 and 13, step 2): the tape of what the
+// scenery parser gave the loader (utilities/parsertape.h), kept in a cache file of the logic layer next to the scenery. the loader
+// replays it through the same parsers when it is current, so the scenery it builds is the same bit for bit, with no include
+// expanded. until the logic is split into regions (step 3) the tape is one, in package blocks of the file
+namespace world_logic_cache {
+
+inline constexpr std::uint32_t tape_tag{world_cache::four_cc('T', 'A', 'P', 'E')};
+inline constexpr std::uint32_t statements_tag{world_cache::four_cc('S', 'T', 'M', 'T')};
+// the segments of a split cache, and the names of the files its tapes were recorded from
+inline constexpr std::uint32_t segments_tag{world_cache::four_cc('S', 'E', 'G', 'S')};
+inline constexpr std::uint32_t files_tag{world_cache::four_cc('F', 'I', 'L', 'E')};
+
+// a statement of the scenery on the tape: where its first entry is, and the region of the logic it belongs to, a tile of level 10 of
+// the plane body (8192 m) where it put its first node or shape, or none (0) for a statement of the whole package: an event with no
+// place, the time, the weather, a trainset. the logic still loads whole, in the order of the tape; the table is what loading it by
+// regions will go by (section 13, D4)
+struct statement {
+	// where its first entry is, on the tape of its segment (see segment)
+	std::uint64_t offset{0};
+	std::uint64_t region{0};
+	// the index of the transformations the statement was read with, in the list of contexts
+	std::uint32_t context{0};
+	// the state of the tape at the start of the statement, for a reader moved there (parser_tape::reader::seek)
+	parser_tape::state start;
+	// the index of its segment
+	std::uint32_t segment{0};
+	// a statement of a trainset (trainset, its vehicles, endtrainset) put into the region of its track, as the consist stands with no
+	// driver: a load by regions makes it with the package, in the order of the tape, when its region is one it starts with
+	bool vehicles{false};
+
+	friend bool operator==(statement const &, statement const &) = default;
+};
+
+// the transformations in force as a statement is read: the top of the origin stack and of the scale stack, if any, and the rotation;
+// what a region loaded on its own has to set before each of its statements, the directives that set them being of the whole package.
+// kept as the bits of the numbers, so they come back exactly
+struct context {
+	bool has_offset{false};
+	double offset_x{0.0};
+	double offset_y{0.0};
+	double offset_z{0.0};
+	bool has_scale{false};
+	float scale_x{1.0f};
+	float scale_y{1.0f};
+	float scale_z{1.0f};
+	float rotation_x{0.0f};
+	float rotation_y{0.0f};
+	float rotation_z{0.0f};
+
+	friend bool operator==(context const &, context const &) = default;
+};
+
+// two regions of the logic which hold objects of the same name (section 13, D4): which of them the name leads to, and so what refers
+// to it, depends on the order they load in, so they load together and in the order of the tape. the lower region first
+struct region_binding {
+	std::uint64_t first{0};
+	std::uint64_t second{0};
+
+	friend bool operator==(region_binding const &, region_binding const &) = default;
+	friend auto operator<=>(region_binding const &, region_binding const &) = default;
+};
+
+// the statements and the contexts they refer to, and the regions bound by repeated names, sorted and each pair once
+struct statement_table {
+	std::vector<statement> statements;
+	std::vector<context> contexts;
+	std::vector<region_binding> bindings;
+	// the regions a load by regions starts with: those around the vehicles of the scenery, with the regions bound to them; sorted
+	std::vector<std::uint64_t> start_regions;
+	// the events placed in regions which events of the whole package set off, each with its region, sorted by the name: a load by
+	// regions keeps a launch of one whose region isn't loaded until it is
+	std::vector<std::pair<std::string, std::uint64_t>> deferred_events;
+	// the vehicles of the consists standing with no driver which went into regions, each with the region of its consist, sorted by
+	// the name: a load by regions loads the region of the vehicle the player starts in, and starts with those of the vehicles the
+	// crew commands of the events name
+	std::vector<std::pair<std::string, std::uint64_t>> parked_vehicles;
+
+	friend bool operator==(statement_table const &, statement_table const &) = default;
+	// the index of the context, added when it differs from the last one
+	std::uint32_t context_index(context const &Context);
+};
+// the region of a statement that put its first node or shape at the point, in metres of the scenery
+std::uint64_t statement_region(double X, double Z);
+// notes that the two regions hold objects of the same name. nothing for one region, or for a statement of the whole package (0)
+void bind_regions(statement_table &Table, std::uint64_t First, std::uint64_t Second);
+// adds the item to its table. when its name is taken and Noting is set, Repeated(earlier, item) is called with the earlier item of
+// the name, which keeps it. returns: false if the name was taken. the table has find(name) and insert(item), the items name()
+template <typename Table_, typename Item_, typename Repeated_>
+bool insert_noting(Table_ &Table, Item_ *Item, bool const Noting, Repeated_ const &Repeated) {
+	Item_ const *earlier{Noting ? Table.find(Item->name()) : nullptr};
+	if (true == Table.insert(Item))
+		return true;
+	if (earlier != nullptr && earlier != Item)
+		Repeated(*earlier, *Item);
+	return false;
+}
+// the regions the bindings join, in groups which have to load together: each group sorted, the groups by their first region
+std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Table);
+// the regions with all those bound to any of them by repeated names, sorted, each once. none (0) is left out
+std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions);
+// the region of the consist of the vehicle of the name among the parked vehicles of the table; none (0) for a vehicle which isn't
+// one of them
+std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
+// the region of the statement of the index; none (0) for an index past the table, as std::string::npos
+std::uint64_t region_of_statement(statement_table const &Table, std::size_t Index);
+
+// an event recorded, as its placement in the regions sees it: the statement that gave it (npos for a name more than one statement
+// gives), the regions of the statements that made what it refers to (none, 0, for what no statement of a region made: a node of the
+// whole package, a cell built into the simulation, a power source, which are there whatever regions load), and the events it sets
+// off, by their indices among the events
+struct event_references {
+	std::string name;
+	std::size_t statement{std::string::npos};
+	std::vector<std::uint64_t> regions;
+	std::vector<std::size_t> children;
+};
+// what placing the events did: how many it put into regions, and each pair of regions it bound anew, with the index of the event
+// which bound it and whether by the events that event sets off rather than by what it refers to
+struct event_placement {
+	struct binding {
+		std::size_t event{0};
+		bool children{false};
+		std::uint64_t first{0};
+		std::uint64_t second{0};
+
+		friend bool operator==(binding const &, binding const &) = default;
+	};
+	std::size_t placed{0};
+	std::vector<binding> bindings;
+};
+// the regions an event goes into by the regions of the statements that made what it refers to: those regions, sorted, each once,
+// none (0) left out, as what no statement of a region made is always there; empty for an event which stays with the whole package
+std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions);
+// puts the statement of each event of the whole package which refers to something in regions into the first of its event_regions(),
+// binding the others to it; then binds the region of each event put into a region to the regions of the events it sets off. the
+// events in regions which an event of the whole package sets off, or a launcher of the whole package (Launched, by their indices among
+// the events), go into the deferred events of the table: a load by regions keeps their launches until their regions load
+event_placement place_events(statement_table &Table, std::vector<event_references> const &Events, std::vector<std::size_t> const &Launched);
+// the statements a load by regions starts with, in the order to replay them: those of the start regions in the order of the tape,
+// then those of the whole package in that order, with the consists of the start regions (statement::vehicles) among them, as the
+// vehicles were made in that order with every region loaded. empty for a table with no start regions
+std::vector<std::size_t> start_statements(statement_table const &Table);
+// the table as bytes: the contexts with the bits of their numbers, then the statements, the offsets as differences, then the
+// bindings and the start regions, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
+std::string encode_statements(statement_table const &Table);
+// returns false, leaving the table as it was, if the bytes aren't a whole table
+bool decode_statements(std::string_view Bytes, statement_table &Table);
+// the tape goes into package blocks of this size at most
+inline constexpr std::size_t tape_part_size{64u * 1024u * 1024u};
+
+// a part of the tape of a scenario, a tape of its own with its own table of files: a run of statements read from the included files
+// (the map, the same for every scenario which includes it the same way) or a run of those of the scenario file itself. a shared
+// segment starts with nothing of the scenario file which led to it, and goes into a file of its own named after the hash of its
+// bytes, so every scenario whose tape has the same run uses the same file; the others are kept in the cache of the scenario
+struct segment {
+	std::string tape;
+	// the file the tape is in instead, when split_tape() wrote it out there (a shared segment of a tape too large to be held whole)
+	std::string file;
+	// the tape mapped from a temporary file instead, when read_split() unpacked it there (a shared segment larger than
+	// mapped_segment_minimum); the file goes with the mapping
+	std::shared_ptr<MappedFile const> mapped;
+	// the names of the files of the tape, in the order of their indices (parser_tape::check gives them)
+	std::vector<std::string> files;
+	// the hash of the bytes of a shared segment, 0 for one of the scenario
+	std::uint64_t shared{0};
+
+	// the bytes of the tape held in memory or mapped
+	std::string_view bytes() const;
+};
+// a shared segment of more bytes than this is read from the cache into a temporary file and mapped, rather than held in memory
+inline constexpr std::size_t mapped_segment_minimum{64u * 1024u * 1024u};
+// a run of statements of the included files smaller than this stays in the cache of the scenario, rather than a file of its own
+inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
+// splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
+// and their start state on its tape. returns the empty string on success, the reason of the failure otherwise
+// Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
+// files ends and another begins, though no statement of the scenario file stands between them
+// Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
+// index of the segment after it (segment::file), rather than held in memory; for a tape of gigabytes. the caller removes the files
+std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
+// the file the tape of the cache is recorded into as it's recorded (parser_tape::writer::spill), next to the cache: a name of its own,
+// as two games may record the same scenery at once. the Spillfiles of split_tape() are this name with ".segment" after it
+std::string TapeFileName(std::string const &Cachefile);
+// removes the files of the tapes of the cache (TapeFileName()) and of their segments (split_tape()) left next to it by a load the game
+// ended during. on Windows a file another game is still writing is open, and stays
+void RemoveStaleTapeFiles(std::string const &Cachefile);
+// the file of a shared segment, in the folder of the sceneries
+std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
+
+// what decides the tokens a scenery gives besides its files, so a part of the source hash: the traction loaded or not, the binary
+// terrain file standing in for the terrain includes or not, the text put ahead of the scenery and the trainsets put in place of
+// those of the scenario
+struct load_settings {
+	bool load_traction{true};
+	bool binary_terrain{false};
+	// file.binary.terrain: whether the terrain files of a terrain directive load from their binary files, which decides what the
+	// directive gives the parser
+	bool file_binary_terrain{false};
+	// world.planet: the scenery is placed on a planet, which puts its nodes, and so the regions of its statements, elsewhere
+	bool planet{false};
+	std::string prepend;
+	std::string trainset_overrides;
+};
+
+// the cache of the scenario file: its name without the extension, in the folder of the sceneries, with .logic.eu07 after it. the $
+// marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile);
+
+// FNV-1a, 64 bits
+std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
+// the hash of the engine's layout of the cache: the version of the build, as the way the loader reads its tokens may change with it
+std::uint64_t engine_hash(std::string_view Version);
+
+// the stamp of a file the parser read: its size, the time of its last change and the hash of its bytes (FNV-1a); all ones in each
+// for a file that isn't there, all zeros for a name left empty, that of a text the program made. a file is as stamped when its size
+// is the same and its time too, or, the time being another, its bytes hash the same: an install by Steam or GOG, or a copy, doesn't
+// keep the times of the files, so a cache shipped in a release package is checked by the bytes of its files
+struct file_stamp {
+	std::uint64_t size{0};
+	std::uint64_t time{0};
+	std::uint64_t content{0};
+
+	friend bool operator==(file_stamp const &, file_stamp const &) = default;
+};
+inline constexpr std::uint32_t stamps_tag{world_cache::four_cc('S', 'T', 'M', 'P')};
+// the stamps of the files, in their order; each file is read whole
+std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files);
+// whether the file is as stamped: a size of its own makes it changed without reading it, as the time of the stamp makes it the same;
+// with another time it's read and hashed, unless the memo of the stamps has the hash of its bytes at this size and time
+bool stamp_current(std::string const &Name, file_stamp const &Stamp);
+// the memo of the stamps, a file of the player's own (user_cache_path): the size, the time and the hash of the bytes of each file
+// stamp_current() had to hash, by its full name, so that the next check of a cache installed with other times than its stamps (by
+// Steam, GOG or an update) takes the hash from it rather than reading the file again. read when a check first needs it, written by
+// sources_current() when a check added to it. one that isn't there or doesn't read whole is as empty; an empty name (the default)
+// keeps no memo
+void use_stamp_memo(std::filesystem::path File);
+// the hash of the sources: each file the parser read (its name, and the size and the hash of the bytes of its stamp; the time not,
+// which a copy doesn't keep) and the settings. names left empty are skipped
+std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings);
+// whether the files and the settings are those of the source hash: the stamps make the hash with the settings, and each file is as
+// its stamp says. returns the empty string if so, the reason why not otherwise
+std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t Source);
+
+// writes the cache of the tape (its bytes, and the names of the files it was recorded from), through a temporary file. returns the
+// empty string on success, the reason of the failure otherwise
+std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements = {});
+// reads the bytes of the tape of the cache, if the cache is there and current: of this engine, whole, and made from the files and
+// settings as they are now. returns the empty string when the tape can be replayed, the reason why not otherwise
+std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape);
+// as above, with the statement table of the cache and the names of the files of the tape, both empty when the cache has no table
+std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape, statement_table &Statements, std::vector<std::string> &Files);
+// writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already; the tape
+// of each from memory or from its file, segment::file), the names of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
+std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
+// reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
+// than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
+// string when the statements can be replayed, the reason why not otherwise
+std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements);
+
+} // namespace world_logic_cache

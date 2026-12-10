@@ -14,9 +14,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "model/AnimModel.h"
+#include <cmath>
+#include <limits>
 
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
+#include "model/TreeGenXModels.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "world/Event.h"
@@ -246,6 +249,25 @@ void TAnimContainer::PrepareModel()
     // "+AnsiString(vTranslation.x)+" "+AnsiString(vTranslation.y)+" "+AnsiString(vTranslation.z));
 }
 
+void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translation, int const Kinds)
+{
+	iAnim |= Kinds & 3;
+	if (Kinds & 1)
+	{
+		vRotateAngles = Angles;
+		vDesiredAngles = Angles;
+		if (pSubModel)
+			pSubModel->SetRotateXYZ(vRotateAngles);
+	}
+	if (Kinds & 2)
+	{
+		vTranslation = Translation;
+		vTranslateTo = Translation;
+		if (pSubModel)
+			pSubModel->SetTranslate(vTranslation);
+	}
+}
+
 bool TAnimContainer::InMovement()
 { // czy trwa animacja - informacja dla obrotnicy
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;
@@ -275,7 +297,8 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
     }
     else if( asReplacableTexture != "none" ) {
         // the same skin is typically shared by lots of instances, and locating its files takes a couple dozen disk lookups.
-        // NOTE: only located skins are kept, so a missing one is still searched for each time, the way it used to be
+        // NOTE: only located skins are kept here. A missing one is searched for again, but TextureTest() keeps its misses for the
+        // scenario, so that search is cheap and no negative cache is needed on top of it
         static std::unordered_map<std::string, material_data> skins;
         auto const skinkey { Global.asCurrentTexturePath + '|' + asReplacableTexture };
         auto const lookup { skins.find( skinkey ) };
@@ -311,6 +334,23 @@ TAnimModel::is_keyword( std::string const &Token ) const {
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
+    // an instance given another model (a power pole made anew) keeps none of the lights and variants of the one before
+    LightsOn = {};
+    LightsOff = {};
+    sm_winter_variant = nullptr;
+    sm_spring_variant = nullptr;
+    sm_summer_variant = nullptr;
+    sm_autumn_variant = nullptr;
+    iNumLights = 0;
+    if( true == Global.test.skip_assets() && false == ter ) {
+        // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
+        // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
+        // and the model is read for them when the first of these events gets its part (AddContainer()). with no light
+        // submodels known the lights events change nothing, there's nothing they'd be seen on
+        m_skintoken = texture;
+        m_deferredmodel = name;
+        return;
+    }
     if (!Init( name, texture ))
     {
         if (name != "notload")
@@ -530,6 +570,16 @@ bool submodel_tree_blocks_instancing( TSubModel const *Sub ) {
     if( submodel_tree_blocks_instancing( Sub->Next ) ) { return true; }
     return false;
 }
+
+// returns true if any submodel of the tree turns to the camera: a billboard is placed from the modelview of the drawn
+// instance, which a walk started from the origin of the instance doesn't have
+bool submodel_tree_faces_camera( TSubModel const *Sub ) {
+    if( Sub == nullptr ) { return false; }
+    if( ( Sub->b_Anim == TAnimType::at_Billboard ) || ( Sub->b_aAnim == TAnimType::at_Billboard ) ) { return true; }
+    if( submodel_tree_faces_camera( Sub->Child ) ) { return true; }
+    if( submodel_tree_faces_camera( Sub->Next ) ) { return true; }
+    return false;
+}
 } // anonymous namespace
 
 int TAnimModel::s_instanceable_total = 0;
@@ -550,6 +600,7 @@ void TAnimModel::update_instanceable_flag() {
     // refs are intentionally allowed — they're either passed per-instance via
     // Material() or share global state (season) across all instances.
     m_instanceable = false;
+    m_cameraindependent = ( pModel != nullptr ) && ( false == submodel_tree_faces_camera( pModel->Root ) );
     ++s_classified_total;
     if( pModel == nullptr ) { ++s_rejected_no_pmodel; return; }
     if( iNumLights != 0 ) { ++s_rejected_lights; return; }
@@ -559,8 +610,22 @@ void TAnimModel::update_instanceable_flag() {
     ++s_instanceable_total;
 }
 
+void TAnimModel::draw_alone() {
+
+    if( m_instanceable ) {
+        ++s_instanceable_revoked;
+        m_instanceable = false;
+        ++scene::node_state_version;
+    }
+}
+
 std::shared_ptr<TAnimContainer> TAnimModel::AddContainer(std::string const &Name)
 { // dodanie sterowania submodelem dla egzemplarza
+    if( ( pModel == nullptr ) && ( false == m_deferredmodel.empty() ) ) {
+        // the model of a test run without the assets, read now for its part an event animates (its layout only, see
+        // TModel3d::LoadFromBinFile())
+        pModel = TModelsManager::GetModel( std::exchange( m_deferredmodel, std::string{} ) );
+    }
     if (!pModel)
 		return nullptr;
     TSubModel *tsb = pModel->GetFromName(Name);
@@ -573,6 +638,7 @@ std::shared_ptr<TAnimContainer> TAnimModel::AddContainer(std::string const &Name
 		// the instanced path skips RaAnimate(), so this instance has to be drawn on its own
 		if( m_instanceable ) { ++s_instanceable_revoked; }
 		m_instanceable = false;
+		++scene::node_state_version;
 		return tmp;
     }
 	return nullptr;
@@ -672,6 +738,11 @@ void TAnimModel::on_season_update() {
 
 void TAnimModel::RaPrepare()
 { // ustawia światła i animacje we wzorcu modelu przed renderowaniem egzemplarza
+	if ((pModel != nullptr) && ((iNumLights > 0) || (false == m_animlist.empty())))
+	{
+		// the lights and animations of this instance are set in the submodels the other instances share
+		pModel->state_changed();
+	}
 	if (Global.UpdateMaterials)
 	    on_season_update();
     for (int i = 0; i < iNumLights; ++i)
@@ -741,8 +812,9 @@ void TAnimModel::RaPrepare()
 glm::mat4 const &TAnimModel::rotation_scale() {
 
     if( ( false == m_rotationscalevalid ) || ( vAngle != m_rotationscaleangles ) || ( m_scale != m_rotationscalescale ) ) {
-        // same order as the per-instance render path
+        // same order as the per-instance render path, after the axes of the scenery where it was put on a curved body
         glm::mat4 transform( 1.0f );
+        if( m_hasbasis ) { transform = glm::mat4( glm::mat3( m_basis ) ); }
         if( vAngle.y != 0.0f ) { transform = glm::rotate( transform, glm::radians( vAngle.y ), glm::vec3( 0.f, 1.f, 0.f ) ); }
         if( vAngle.x != 0.0f ) { transform = glm::rotate( transform, glm::radians( vAngle.x ), glm::vec3( 1.f, 0.f, 0.f ) ); }
         if( vAngle.z != 0.0f ) { transform = glm::rotate( transform, glm::radians( vAngle.z ), glm::vec3( 0.f, 0.f, 1.f ) ); }
@@ -808,6 +880,7 @@ void TAnimModel::SkinSet( int const Index, material_handle const Material ) {
     // the instance stays in the bucket of its old skin set, where it would get the textures of the batch
     if( m_instanceable ) { ++s_instanceable_revoked; }
     m_instanceable = false;
+    ++scene::node_state_version;
 }
 
 void TAnimModel::AnimUpdate(double dt)
@@ -831,7 +904,8 @@ TAnimModel::radius_() const {
 
     if( pModel == nullptr ) { return 0.f; }
     float const max_scale = std::max( { m_scale.x, m_scale.y, m_scale.z } );
-    return pModel->bounding_radius() * max_scale;
+    // what the wind can take a tree of TreeGenX beyond its bounds isn't scaled with the node
+    return pModel->bounding_radius() * max_scale + pModel->sway_reach();
 }
 
 // serialize() subclass details, sends content of the subclass to provided stream
@@ -854,6 +928,25 @@ TAnimModel::deserialize_( std::istream &Input ) {
 //     `angles` block entirely
 //   - if any axis of rotation needs all three components, emit `angles X Y Z`
 //   - emit `scale X Y Z` only when m_scale isn't (1,1,1)
+std::optional<TAnimModel::surroundings_appearance>
+TAnimModel::surroundings() const {
+
+    // lights and their states, or a skin given some other way than by the definition, are more than a record keeps
+    if( pModel == nullptr || iNumLights != 0 ) { return std::nullopt; }
+    if( m_skintoken.empty() && m_materialdata.replacable_skins[ 1 ] != null_handle ) { return std::nullopt; }
+    if( m_rangesquaredmax >= std::numeric_limits<double>::max() ) { return std::nullopt; }
+    surroundings_appearance result;
+    // the model file as the export writes it, which Load() takes back
+    result.model = pModel->NameGet() + ".t3d";
+    if( result.model.find( paths::models ) == 0 ) {
+        result.model.erase( 0, std::string{ paths::models }.size() );
+    }
+    result.skin = ( m_skintoken.empty() ? std::string { "none" } : m_skintoken );
+    result.range_max = static_cast<float>( std::sqrt( m_rangesquaredmax ) );
+    result.range_min = static_cast<float>( std::sqrt( m_rangesquaredmin ) );
+    return result;
+}
+
 void
 TAnimModel::export_as_text_( std::ostream &Output ) const {
 
@@ -878,6 +971,10 @@ TAnimModel::export_as_text_( std::ostream &Output ) const {
     if( modelfile.find( paths::models ) == 0 ) {
         // don't include 'models/' in the path
         modelfile.erase( 0, std::string{ paths::models }.size() );
+    }
+    // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
+    if( auto const variant { treegenx::variant_of( ToLower( pModel ? pModel->NameGet() : std::string{} ) ) }; false == variant.empty() ) {
+        modelfile = variant + ".t3d";
     }
     Output << modelfile << ' ';
     // texture

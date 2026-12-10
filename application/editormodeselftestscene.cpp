@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 #include "application/editormodeselftest.h"
+#include "physics/vehicle.h"
 
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
 {
@@ -266,8 +267,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			auto const head{vehicle->HeadPosition()};
 			auto const front{vehicle->VectorFront()};
 			auto const coupler = [&](int const End) {
-				auto const &coupler{vehicle->MoverParameters->Couplers[End]};
-				return coupler.Connected != nullptr ? coupler.Connected->Name + "/" + std::to_string(coupler.CouplingFlag) : std::string{"-"};
+				auto const &coupler{vehicle->physics->Couplers[End]};
+				return coupler.Connected != nullptr ? coupler.Connected->Name + "/" + std::to_string(coupler.CouplingFlag.Bits()) : std::string{"-"};
 			};
 			WriteLog(format("SELFTEST vehicle %s head %.2f %.2f front %.2f %.2f dir %d coupler0 %s coupler1 %s", vehicle->name().c_str(), head.x, head.z, front.x, front.z, vehicle->iDirection, coupler(0).c_str(), coupler(1).c_str()));
 		}
@@ -357,6 +358,20 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		if (false == ballast.empty())
 			Global.EditorOrthoTracks = ballast == "rails" ? 2 : ballast == "noballast" ? 1 : 0;
 		WriteLog(format("SELFTEST ortho extent %.0f tracks %d", Global.EditorOrthoExtent, Global.EditorOrthoTracks));
+		return selftest_result::handled;
+	}
+	if (command == "palette")
+	{
+		// the colours of the editor, as the settings choose them, but not saved: the docks and the islands change places
+		int palette{0};
+		words >> palette;
+		EditorSettings.palette(std::clamp(palette, 0, 3));
+		WriteLog(format("SELFTEST palette %d", EditorSettings.palette()));
+		return selftest_result::handled;
+	}
+	if (command == "docks")
+	{
+		WriteLog("SELFTEST docks " + editor_ui::docks_report());
 		return selftest_result::handled;
 	}
 	if (command == "mapstate")

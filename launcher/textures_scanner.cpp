@@ -9,8 +9,18 @@ void ui::vehicles_bank::scan_textures()
 		if (f->path().filename() != "textures.txt")
 			continue;
 
+		auto const folder{std::filesystem::relative(f->path().parent_path(), "dynamic/", error)};
+		try {
+			// the vehicles are kept by narrow names. on Windows a folder named with a character the code page lacks
+			// can't be given one and would throw at the first vehicle; the game couldn't load it by that name anyway
+			[[maybe_unused]] auto const name{folder.generic_string()};
+		}
+		catch (std::system_error const &) {
+			continue;
+		}
+		ctx_path = folder;
+
 		std::fstream stream(f->path(), std::ios_base::binary | std::ios_base::in);
-		ctx_path = std::filesystem::relative(f->path().parent_path(), "dynamic/", error);
 
 		std::string line;
 		while (std::getline(stream, line))
@@ -162,13 +172,13 @@ std::shared_ptr<ui::skin_meta> ui::vehicles_bank::parse_meta(const std::string &
 	std::getline(stream, meta->texture_author, ',');
 	std::getline(stream, meta->photo_author, ',');
 
-	meta->name = win1250_to_utf8(meta->name);
-	meta->short_id = win1250_to_utf8(meta->short_id);
-	meta->location = win1250_to_utf8(meta->location);
-	meta->rev_date = win1250_to_utf8(meta->rev_date);
-	meta->rev_company = win1250_to_utf8(meta->rev_company);
-	meta->texture_author = win1250_to_utf8(meta->texture_author);
-	meta->photo_author = win1250_to_utf8(meta->photo_author);
+	meta->name = data_text_to_utf8(meta->name);
+	meta->short_id = data_text_to_utf8(meta->short_id);
+	meta->location = data_text_to_utf8(meta->location);
+	meta->rev_date = data_text_to_utf8(meta->rev_date);
+	meta->rev_company = data_text_to_utf8(meta->rev_company);
+	meta->texture_author = data_text_to_utf8(meta->texture_author);
+	meta->photo_author = data_text_to_utf8(meta->photo_author);
 
 	meta->search_lowered +=
 	        ToLower("n:" + meta->name + ":i:" + meta->short_id + ":d:" + meta->location +

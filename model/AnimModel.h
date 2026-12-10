@@ -14,10 +14,13 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
+
 #include "utilities/Classes.h"
 #include "utilities/Float3d.h"
 #include "model/Model3d.h"
-#include "vehicle/DynObj.h"
+#include "model/materialdata.h"
+#include "utilities/Names.h"
 #include "scene/scenenode.h"
 
 const int iMaxNumLights = 8;
@@ -104,13 +107,19 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     inline
     basic_event * Event() {
         return evDone; };
+    // where the rotation and the shift are, and which of them the part has (+1 the rotation, +2 the shift), for world.regions: a model
+    // let go of with its region of the logic gets them back when it loads anew
+    glm::vec3 const &RotateAngles() const { return vRotateAngles; }
+    glm::dvec3 const &Translation() const { return vTranslation; }
+    int PoseKinds() const { return iAnim & 3; }
+    // puts the rotation and the shift of the kinds given there at once, with no animation, as Finish() does
+    void SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translation, int Kinds);
 };
 
 // opakowanie modelu, określające stan egzemplarza
 class TAnimModel : public scene::basic_node {
 
-    friend opengl_renderer;
-    friend opengl33_renderer;
+    friend opengl46_renderer;
     friend itemproperties_panel;
 
 public:
@@ -125,7 +134,20 @@ public:
     // Twin: instance set up for the same model and texture, to take them after instead of locating them again; can be nullptr.
     // Angles, Scale: content of the optional blocks of the definition, nullptr for a block which isn't there
     void Load( std::string const &Name, std::string const &Texture, TAnimModel const *Twin, glm::vec3 const *Angles, glm::vec3 const *Scale, bool const Transition );
+    // what a record of a tile of the surroundings keeps of the instance (scene/scenerychunks.h): the model file and the skin the way
+    // Load() takes them, and the ranges. nothing if the instance holds more than a record does: lights, a skin it can't name
+    struct surroundings_appearance {
+        std::string model;
+        std::string skin;
+        float range_max { 0.f };
+        float range_min { 0.f };
+    };
+    std::optional<surroundings_appearance> surroundings() const;
+    bool transition() const { return m_transition; }
 	std::shared_ptr<TAnimContainer> AddContainer(std::string const &Name);
+    // the instance drawn on its own from now on, not with the others of its model: one the game moves (the deer at the tracks),
+    // whose place the renderer takes anew in every frame
+    void draw_alone();
 	std::shared_ptr<TAnimContainer> GetContainer(std::string const &Name = "");
 	void LightSet( int const n, float const v );
     void SkinSet( int const Index, material_handle const Material );
@@ -138,6 +160,10 @@ public:
     material_data const *
         Material() const {
             return &m_materialdata; }
+    // the parts of the model its events animate
+    std::list<std::shared_ptr<TAnimContainer>> const &
+        Animations() const {
+            return m_animlist; }
     inline
     TModel3d *
         Model() const {
@@ -170,6 +196,20 @@ public:
     glm::vec3 const &
         Scale() const {
             return m_scale; }
+    // the axes of the scenery at the instance, in the world: the turn put before its angles when a scenery is put onto a curved
+    // body as it's read (world.planet, world_geometry::scenery_placement::frame). none on the plane: the angles turn about the axes
+    // of the world, as always
+    void
+        basis( glm::dmat3 const &Basis ) {
+            m_basis = Basis;
+            m_hasbasis = true;
+            m_rotationscalevalid = false; }
+    bool
+        has_basis() const {
+            return m_hasbasis; }
+    glm::dmat3 const &
+        basis() const {
+            return m_basis; }
 // members
 	std::list<std::shared_ptr<TAnimContainer>> m_animlist;
 
@@ -197,14 +237,18 @@ public:
 // members
 	std::shared_ptr<TAnimContainer> pRoot; // pojemniki sterujące, tylko dla aniomowanych submodeli
     TModel3d *pModel { nullptr };
+    std::string m_deferredmodel; // a test run without the assets (test.noassets): the model, read once an event animates its part
     glm::vec3 vAngle; // bazowe obroty egzemplarza względem osi
     glm::vec3 m_scale { 1.0f, 1.0f, 1.0f }; // per-axis scale (see Scale() accessors above)
+    glm::dmat3 m_basis { 1.0 }; // see basis()
+    bool m_hasbasis { false };
     // rotation and scale part of the instance transform, cached for the instanced render path.
     // rebuilt by rotation_scale() whenever the angles or the scale differ from the ones it was built from
     glm::mat4 m_rotationscale { 1.0f };
     glm::vec3 m_rotationscaleangles { 0.0f, 0.0f, 0.0f };
     glm::vec3 m_rotationscalescale { 1.0f, 1.0f, 1.0f };
     bool m_rotationscalevalid { false };
+    bool m_texturesprefetched { false }; // the renderer had the data of its textures read ahead (gfx.textures.streaming)
     material_data m_materialdata;
 
     std::string asText; // tekst dla wyświetlacza znakowego
@@ -232,6 +276,15 @@ public:
     // no lights, no submodel animations, no replacable skins, no seasonal variants.
     // computed once at end of Load() so the renderer can simply test the flag.
     bool m_instanceable { false };
+    // true if the walk of the submodel tree gives the same submodel-local transforms whatever modelview it starts from
+    // (no billboards turned to the camera): an instance drawn on its own can then be culled on the gpu like the instanced
+    // ones, its tree walked from the origin of the instance, which the culling places in view
+    bool m_cameraindependent { false };
+    // height of the rails (world y) at the pole a part of the catenary stands on (the zero of the pole), set by
+    // world/catenary_scene.cpp when it places the part: the dust of the shaders (world/catenary_dust.h) is laid by the height
+    // above it. the renderer hands it to the shaders in the bottom row of the matrix of the instance (instanced draws only)
+    double m_dustrail { 0.0 };
+    bool m_hasdustrail { false };
     // helper: evaluates current state and updates m_instanceable accordingly.
     void update_instanceable_flag();
     // helper: assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model

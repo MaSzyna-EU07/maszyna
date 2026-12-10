@@ -11,7 +11,7 @@ namespace map
 struct map_object
 {
 	std::string name;
-	glm::vec3 location;
+	glm::vec3 location; // in the plan the map is drawn in (world_geometry::plan_point)
 
 	virtual ~map_object() = default;
 	virtual gfx::basic_vertex vertex() {

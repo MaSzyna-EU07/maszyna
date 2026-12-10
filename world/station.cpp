@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
+#include "physics/vehicle.h"
 
 namespace simulation {
 
@@ -42,13 +43,13 @@ basic_station::update_load( TDynamicObject *First, Mtable::TTrainParameters &Sch
     auto *vehicle { First };
     while( vehicle != nullptr ) {
 
-        auto &parameters { *vehicle->MoverParameters };
+        auto &parameters { *vehicle->physics };
 
         if( parameters.Doors.range == 0.f ) { goto next; }
 
         if( parameters.LoadType.name.empty() ) {
             // (try to) set the cargo type for empty cars
-            parameters.LoadAmount = 0.f; // safety measure against edge cases
+            parameters.SetLoadAmount(0.f); // safety measure against edge cases
             parameters.AssignLoad( "passengers" );
             parameters.ComputeMass();
         }
@@ -56,19 +57,18 @@ basic_station::update_load( TDynamicObject *First, Mtable::TTrainParameters &Sch
         if( parameters.LoadType.name == "passengers" ) {
             // NOTE: for the time being we're doing simple, random load change calculation
             // TODO: exchange driven by station parameters and time of the day
-            auto unloadcount = static_cast<int>(
-                TestFlag( parameters.DamageFlag, dtrain_out ) ? parameters.LoadAmount :
-                laststop ? parameters.LoadAmount :
-                firststop ? 0 :
-                maintenancestop ? 0 :
-                std::min<float>(
-                    parameters.LoadAmount,
-                    static_cast<float>(Random( parameters.MaxLoad * 0.15f * stationsizemodifier )) ) );
-            auto loadcount = static_cast<int>(
-                TestFlag( parameters.DamageFlag, dtrain_out ) ? 0 :
-                laststop ? 0 :
-                maintenancestop ? 0 :
-                Random( parameters.MaxLoad * 0.15f * stationsizemodifier ) );
+            auto unloadcount = static_cast<int>( [&parameters, laststop, firststop, maintenancestop, stationsizemodifier]() -> float {
+                if( parameters.DamageFlag.HasAll(VehicleDamage::derailed) || laststop ) {
+                    return parameters.LoadAmount(); }
+                if( firststop || maintenancestop ) {
+                    return 0; }
+                return std::min<float>(
+                    parameters.LoadAmount(),
+                    static_cast<float>(Random( parameters.MaxLoad() * 0.15f * stationsizemodifier )) ); }() );
+            auto loadcount = static_cast<int>( [&parameters, laststop, maintenancestop, stationsizemodifier]() -> double {
+                if( parameters.DamageFlag.HasAll(VehicleDamage::derailed) || laststop || maintenancestop ) {
+                    return 0; }
+                return Random( parameters.MaxLoad() * 0.15f * stationsizemodifier ); }() );
             if( true == firststop ) {
                 // larger group at the initial station
                 loadcount *= 2;

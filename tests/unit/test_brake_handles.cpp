@@ -6,7 +6,7 @@
 #include "drive.h"
 #include "consist.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 using test::definition;
 using test::vehicle;
@@ -24,7 +24,7 @@ std::vector<test::channel> handle_channels() {
 
 // the vehicles with a driver's brake handle
 bool has_handle(vehicle &Vehicle) {
-	return Vehicle->BrakeCtrlPosNo > 1;
+	return Vehicle->brakes.config.handlePositions > 1;
 }
 
 void hold(vehicle &Vehicle, test::trace &Trace, std::string const &Event, double Position, double Seconds) {
@@ -35,9 +35,9 @@ void hold(vehicle &Vehicle, test::trace &Trace, std::string const &Event, double
 
 // every position of the driver's handle, recorded in the trace
 void every_position(vehicle &Vehicle, test::trace &Trace) {
-	Vehicle.hold_main_reservoir(std::max(Vehicle->MaxCompressor, 8.0));
-	REQUIRE(Vehicle->Handle != nullptr);
-	auto &handle{*Vehicle->Handle};
+	Vehicle.hold_main_reservoir(std::max(Vehicle->air.compressor.config.maxPressure, 8.0));
+	REQUIRE(Vehicle->brakes.driverValve != nullptr);
+	auto &handle{*Vehicle->brakes.driverValve};
 	Vehicle.record(Trace);
 
 	hold(Vehicle, Trace, "running", handle.GetPos(bh_RP), 90.0);
@@ -102,16 +102,16 @@ TEST_CASE("brake handles: the local brake handle of every real vehicle") {
 		if (false == has_handle(real)) {
 			continue;
 		}
-		real.hold_main_reservoir(std::max(real->MaxCompressor, 8.0));
+		real.hold_main_reservoir(std::max(real->air.compressor.config.maxPressure, 8.0));
 		test::trace trace{"local brake/" + path, handle_channels(), 100};
 		real.record(trace);
-		REQUIRE(real->Handle != nullptr);
-		real->BrakeLevelSet(real->Handle->GetPos(bh_RP));
+		REQUIRE(real->brakes.driverValve != nullptr);
+		real->BrakeLevelSet(real->brakes.driverValve->GetPos(bh_RP));
 		trace.mark("charge");
 		real.run(60.0);
 		for (auto const position : {0.25, 0.5, 1.0, 0.5, 0.0}) {
 			trace.mark(std::format("local {:f}", position));
-			real->LocalBrakePosA = position;
+			real->brakes.SetIndependentPosition(position);
 			real.run(15.0);
 		}
 		trace.check();
@@ -133,22 +133,22 @@ TEST_CASE("brake handles: the overload and the high pressure buttons of the MHZ 
 		vehicle real{definition, 0.0, "test", 1};
 		real->BatterySwitch(true);
 		real->CabActivisation();
-		real.hold_main_reservoir(std::max(real->MaxCompressor, 8.0));
+		real.hold_main_reservoir(std::max(real->air.compressor.config.maxPressure, 8.0));
 		test::trace trace{"brake handles/buttons/" + name, handle_channels(), 100};
 		real.record(trace);
-		REQUIRE(real->Handle != nullptr);
-		auto &handle{*real->Handle};
+		REQUIRE(real->brakes.driverValve != nullptr);
+		auto &handle{*real->brakes.driverValve};
 		driven_at(real, trace, "running", handle.GetPos(bh_RP), 60.0);
-		auto const running{real->PipePress};
+		auto const running{real->brakePipe.Pressure()};
 		handle.SetUniversalFlag(TUniversalBrake::ub_Overload);
 		driven_at(real, trace, "overload button", handle.GetPos(bh_RP), 30.0);
 		handle.SetUniversalFlag(0);
-		auto const overloaded{real->PipePress};
+		auto const overloaded{real->brakePipe.Pressure()};
 		driven_at(real, trace, "overload decaying", handle.GetPos(bh_RP), 240.0);
-		auto const decayed{real->PipePress};
+		auto const decayed{real->brakePipe.Pressure()};
 		handle.SetUniversalFlag(TUniversalBrake::ub_HighPressure);
 		driven_at(real, trace, "high pressure button, filling stroke", handle.GetPos(bh_FS), 10.0);
-		auto const filled{real->PipePress};
+		auto const filled{real->brakePipe.Pressure()};
 		handle.SetUniversalFlag(0);
 		driven_at(real, trace, "running", handle.GetPos(bh_RP), 120.0);
 		CHECK(running == doctest::Approx(5.0).epsilon(0.01));
@@ -171,12 +171,12 @@ void ready_knorr_ep(test::consist &Unit) {
 	Unit.add(definition::fiz("en57_v1/6bai"), 1);
 	Unit.add(definition::fiz("en57_v1/5bgb"));
 	auto &cab{Unit[0]};
-	REQUIRE(cab->BrakeHandle == TBrakeHandle::St113);
-	REQUIRE(cab->Handle != nullptr);
+	REQUIRE(cab->brakes.config.driverValveType == TBrakeHandle::St113);
+	REQUIRE(cab->brakes.driverValve != nullptr);
 	cab->BatterySwitch(true);
 	cab->CabActivisation();
 	cab.hold_brake_pipe(5.0);
-	cab->BrakeLevelSet(cab->Handle->GetPos(bh_RP));
+	cab->BrakeLevelSet(cab->brakes.driverValve->GetPos(bh_RP));
 	Unit.run(60.0);
 }
 
@@ -187,7 +187,7 @@ double ep_brake(test::consist &Unit, double Position, double Seconds) {
 	Unit.run(0.1);
 	cab->SwitchEPBrake(1);
 	Unit.run(Seconds);
-	return cab->BrakePress;
+	return cab->brakes.cylinderPressure;
 }
 
 // the EP force the St113 handle of the cab car gives in the given position
@@ -195,7 +195,7 @@ double ep_at(test::consist &Unit, double Position) {
 	auto &cab{Unit[0]};
 	cab->BrakeLevelSet(Position);
 	Unit.run(0.1);
-	return cab->Handle->GetEP();
+	return cab->brakes.driverValve->GetEP();
 }
 
 } // namespace
@@ -204,13 +204,13 @@ TEST_CASE("brake handles: the positions of the Knorr St113 EP brake") {
 	test::consist unit;
 	ready_knorr_ep(unit);
 	auto &cab{unit[0]};
-	REQUIRE(cab->Handle != nullptr);
-	auto &handle{*cab->Handle};
+	REQUIRE(cab->brakes.driverValve != nullptr);
+	auto &handle{*cab->brakes.driverValve};
 	// the keys: Num 6 running, Num 8 the first position on, Num 5 the middle of the handle
 	CHECK(handle.GetPos(bh_RP) == doctest::Approx(0.0));
 	CHECK(ep_at(unit, 0.0) == doctest::Approx(-1.0)); // EP release
 	CHECK(ep_at(unit, 1.0) == doctest::Approx(1.0)); // EP brake
-	CHECK(ep_at(unit, cab->BrakeCtrlPosNo / 2) == doctest::Approx(0.0)); // lap, Num 5
+	CHECK(ep_at(unit, cab->brakes.config.handlePositions / 2) == doctest::Approx(0.0)); // lap, Num 5
 	CHECK(ep_at(unit, handle.GetPos(bh_FB)) == doctest::Approx(0.0));
 	CHECK(ep_at(unit, handle.GetPos(bh_EPR)) == doctest::Approx(-1.0));
 	CHECK(ep_at(unit, handle.GetPos(bh_EPB)) == doctest::Approx(1.0));
@@ -254,10 +254,10 @@ TEST_CASE("brake handles: the Knorr St113 EP brake needs the control of the cab 
 	cab->DirectionBackward();
 	unit.run(0.1);
 	CHECK(cab->EpForce == doctest::Approx(0.0));
-	auto const held{cab->BrakePress};
+	auto const held{cab->brakes.cylinderPressure};
 	unit.run(5.0);
-	CHECK(cab->BrakePress < held + 0.05);
-	CHECK(cab->BrakePress > 0.2);
+	CHECK(cab->brakes.cylinderPressure < held + 0.05);
+	CHECK(cab->brakes.cylinderPressure > 0.2);
 	// and doesn't release either, until the control is powered again
 	CHECK(ep_brake(unit, 0.0, 5.0) > 0.2);
 	cab->SwitchEPBrake(0);
@@ -281,13 +281,13 @@ struct st113_sample {
 std::vector<st113_sample> st113_run() {
 	test::reseed_random();
 	vehicle real{definition::fiz("en57_v1/6bai")};
-	REQUIRE(real->BrakeHandle == TBrakeHandle::St113);
-	REQUIRE(real->Handle != nullptr);
-	real.hold_main_reservoir(std::max(real->MaxCompressor, 8.0));
-	auto &handle{*real->Handle};
+	REQUIRE(real->brakes.config.driverValveType == TBrakeHandle::St113);
+	REQUIRE(real->brakes.driverValve != nullptr);
+	real.hold_main_reservoir(std::max(real->air.compressor.config.maxPressure, 8.0));
+	auto &handle{*real->brakes.driverValve};
 	std::vector<st113_sample> samples;
-	auto const sample{[&] { samples.push_back({handle.GetCP(), real->PipePress, real->BrakePress, handle.GetEP()}); }};
-	auto const hold{[&](double Position, std::initializer_list<double> Seconds) {
+	auto const sample{[&samples, &handle, &real] { samples.emplace_back(handle.GetCP(), real->brakePipe.Pressure(), real->brakes.cylinderPressure, handle.GetEP()); }};
+	auto const hold{[&real, &sample](double Position, std::initializer_list<double> Seconds) {
 		real->BrakeLevelSet(Position);
 		for (auto const seconds : Seconds) {
 			real.run(seconds);

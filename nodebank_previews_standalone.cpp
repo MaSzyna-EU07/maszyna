@@ -10,9 +10,15 @@
 #include "editor/editorPreviews.hpp"
 #include <png.h>
 #include <cstring>
+#include <cmath>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
 
 // standalone generation of preview images of the models of the node bank of the scenery editor:
-// -generate-nodebank-previews [-entries "node ... endmodel" ...] [-resolution <pixels>] [-margin <pixels>] [-no-shadows] [-software]
+// -generate-nodebank-previews [-entries "node ... endmodel" ...] [-catenary] [-resolution <pixels>] [-margin <pixels>] [-no-shadows] [-software]
+// -catenary: the models of the catenary catalogue (data/traction_supports.txt) instead of the node bank, for the catenary editor
 // each image is a square png on white background, saved in textures/previews/nodebank under the path of the model
 
 namespace
@@ -25,6 +31,7 @@ struct preview_settings
 	int margin{64};
 	bool shadows{true};
 	bool software{false};
+	bool catenary{false}; // the masts, beams, drops and poles of the catenary catalogue (data/traction_supports.txt)
 };
 
 // prints a line on the console the generator was started from, and puts it in the log
@@ -100,6 +107,10 @@ bool parse_arguments(int const Argc, char *Argv[], preview_settings &Settings)
 		{
 			Settings.software = true;
 		}
+		else if (token == "-catenary")
+		{
+			Settings.catenary = true;
+		}
 		else
 		{
 			report("unknown option " + token, true);
@@ -112,6 +123,77 @@ bool parse_arguments(int const Argc, char *Argv[], preview_settings &Settings)
 		return false;
 	}
 	return true;
+}
+
+// the models of the catenary catalogue (data/traction_supports.txt) as node definitions, for the thumbnails of the catenary editor:
+// "pole|mast|beam <name> model <path> ...". The masts, beams and drops (poles with "drop") of the gantries have no texture of their
+// own, they get the first gantry texture of the editor, which looks them up by the same skin (editormodecatenary.cpp)
+std::vector<std::string> catenary_entries()
+{
+	std::vector<std::string> entries;
+	std::ifstream file("data/traction_supports.txt", std::ios_base::in | std::ios_base::binary);
+	std::set<std::string> models;
+	// the beams go every 0.1 m: one image for each full metre of a kind (the folder of the model, single elements apart), the
+	// beam nearest to that metre; the editor shows it for all beams around it (editormodecatenary.cpp, catenary_preview)
+	struct beam
+	{
+		std::string model;
+		double span{0.0};
+	};
+	std::map<std::string, std::vector<beam>> beams;
+	std::string line;
+	while (std::getline(file, line))
+	{
+		if (auto const comment{line.find("//")}; comment != std::string::npos)
+			line.erase(comment);
+		std::istringstream words{line};
+		std::string kind, name, token, model;
+		words >> kind >> name;
+		if (kind != "pole" && kind != "mast" && kind != "beam")
+			continue;
+		auto drop{false}, single{false};
+		double span{0.0};
+		while (words >> token)
+		{
+			if (token == "model")
+				words >> model;
+			else if (token == "drop")
+				drop = true;
+			else if (token == "single")
+				single = true;
+			else if (token == "span")
+				words >> span;
+		}
+		if (model.empty())
+			continue;
+		if (kind == "beam")
+		{
+			auto const slash{model.rfind('/')};
+			beams[(slash == std::string::npos ? std::string{} : model.substr(0, slash)) + (single ? "|single" : "")].push_back({model, span});
+			continue;
+		}
+		auto const gantry{kind != "pole" || drop};
+		auto const skin{gantry ? std::string{"siec_trakcyjna/bramki_new1"} : std::string{"none"}};
+		if (false == models.emplace(model + "|" + skin).second)
+			continue;
+		entries.emplace_back("node -1 0 none model 0 0 0 0 " + model + ".t3d " + skin + " endmodel");
+	}
+	for (auto const &kind : beams)
+	{
+		std::set<long> metres;
+		for (auto const &item : kind.second)
+			metres.insert(std::lround(item.span));
+		for (auto const metre : metres)
+		{
+			auto const *best{&kind.second.front()};
+			for (auto const &item : kind.second)
+				if (std::abs(item.span - metre) < std::abs(best->span - metre))
+					best = &item;
+			if (models.emplace(best->model + "|beam").second)
+				entries.emplace_back("node -1 0 none model 0 0 0 0 " + best->model + ".t3d siec_trakcyjna/bramki_new1 endmodel");
+		}
+	}
+	return entries;
 }
 
 // node definitions of the node bank, read the way the node bank panel of the editor reads them
@@ -143,8 +225,9 @@ std::vector<std::string> nodebank_entries()
 }
 
 // creates the hidden window with the gl context for the renderer. on a computer without a graphics driver able to provide
-// gl 3.3 the software rasterizer of mesa can take over: on linux mesa picks it by itself, on windows its opengl32.dll
-// (with the libraries it needs) is looked for in the mesa folder
+// gl 4.6 the software rasterizer of mesa can take over: on linux mesa picks it by itself, on windows its opengl32.dll
+// (with the libraries it needs) is looked for in the mesa folder.
+// llvmpipe implements everything gl 4.6 adds, but reports 4.5 (no formal 4.6 conformance), hence the version override
 GLFWwindow *create_context(bool const Software)
 {
 	if (Software)
@@ -152,8 +235,12 @@ GLFWwindow *create_context(bool const Software)
 #ifdef _WIN32
 		auto const folder{std::filesystem::absolute("mesa")};
 		::SetDllDirectoryW(folder.wstring().c_str());
+		::_putenv_s("MESA_GL_VERSION_OVERRIDE", "4.6");
+		::_putenv_s("MESA_GLSL_VERSION_OVERRIDE", "460");
 #else
 		::setenv("LIBGL_ALWAYS_SOFTWARE", "1", 1);
+		::setenv("MESA_GL_VERSION_OVERRIDE", "4.6", 1);
+		::setenv("MESA_GLSL_VERSION_OVERRIDE", "460", 1);
 #endif
 	}
 	if (glfwInit() == GLFW_FALSE)
@@ -164,8 +251,8 @@ GLFWwindow *create_context(bool const Software)
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
 	if (Global.gfx_gldebug)
 		glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GLFW_TRUE);
 	auto *window{glfwCreateWindow(64, 64, "eu07 previews", nullptr, nullptr)};
@@ -287,6 +374,8 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	{
 		Global.LoadIniFile("eu07.ini");
 	}
+	// the settings are read, so the log service writes as it goes instead of holding everything until it stops
+	OpenLogFiles();
 	// the progress goes to the console, the log keeps the details
 	Global.iWriteLogEnabled &= ~2;
 	std::thread logservice(LogService);
@@ -302,20 +391,16 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	preview_settings settings;
 	if (false == parse_arguments(Argc, Argv, settings))
 	{
-		report("usage: " + std::string(Argv[0]) + " -generate-nodebank-previews [-entries \"node ... endmodel\" ...] [-resolution <pixels>] [-margin <pixels>] [-no-shadows] [-software]", true);
+		report("usage: " + std::string(Argv[0]) + " -generate-nodebank-previews [-entries \"node ... endmodel\" ...] [-catenary] [-resolution <pixels>] [-margin <pixels>] [-no-shadows] [-software]", true);
 		return finish(1);
 	}
 
 	// the full renderer, drawing offscreen
 	Global.GfxRenderer = "default";
-	Global.LegacyRenderer = false;
-	Global.NvRenderer = false;
-	Global.BasicRenderer = false;
-	Global.gfx_usegles = false;
 	Global.gfx_skippipeline = false;
 	Global.gfx_postfx_motionblur_enabled = false;
 	Global.gfx_postfx_chromaticaberration_enabled = false;
-	Global.gfx_postfx_ssao_enabled = false;
+	Global.gfx_postfx_ao = 0;
 	Global.gfx_envmap_enabled = false;
 	Global.gfx_shadowmap_enabled = settings.shadows;
 	Global.shadowtune.map_size = std::max(Global.shadowtune.map_size, 2048u);
@@ -337,16 +422,16 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	auto *window{create_context(settings.software)};
 	if ((window == nullptr) && (false == settings.software))
 	{
-		report("no gl 3.3 context from the graphics driver, trying the software renderer");
+		report("no gl 4.6 context from the graphics driver, trying the software renderer");
 		settings.software = true;
 		window = create_context(true);
 	}
 	if (window == nullptr)
 	{
 #ifdef _WIN32
-		report("failed to create gl 3.3 context. for computers without a capable graphics driver put opengl32.dll of mesa (with the libraries it comes with) in the mesa folder", true);
+		report("failed to create gl 4.6 context. for computers without a capable graphics driver put opengl32.dll of mesa (with the libraries it comes with) in the mesa folder", true);
 #else
-		report("failed to create gl 3.3 context. without a display run it through xvfb-run", true);
+		report("failed to create gl 4.6 context. without a display run it through xvfb-run", true);
 #endif
 		return finish(1);
 	}
@@ -358,7 +443,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	}
 	report(std::string("renderer: ") + reinterpret_cast<char const *>(glGetString(GL_RENDERER)));
 
-	auto const entries{settings.entries.empty() ? nodebank_entries() : settings.entries};
+	auto const entries{settings.catenary ? catenary_entries() : settings.entries.empty() ? nodebank_entries() : settings.entries};
 	if (entries.empty())
 	{
 		report("no entries to draw, nodebank.txt is missing or empty", true);

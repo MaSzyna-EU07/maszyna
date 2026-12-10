@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "vehicle/DynObj.h"
+#include "physics/vehicle.h"
 
 #include <format>
 
@@ -22,12 +23,21 @@ namespace {
 
 // how often the temperature is checked, s of the simulation
 double constexpr check_interval { 60.0 };
-// the tracks the temperature can buckle, found at the first check
-std::vector<TTrack *> heat_sites;
-bool heat_sites_found { false };
-double heat_clock { 0.0 };
-// the tracks to buckle under a train, done with the next update rather than amid the moves of the vehicles
-std::vector<TTrack *> heat_due;
+// what the buckling by the heat keeps between the updates
+struct HeatState {
+    // the tracks the temperature can buckle, found at the first check
+    std::vector<TTrack *> sites;
+    bool sitesFound { false };
+    double clock { 0.0 };
+    // the tracks to buckle under a train, done with the next update rather than amid the moves of the vehicles
+    std::vector<TTrack *> due;
+};
+
+HeatState &heating() {
+
+    static HeatState kept;
+    return kept;
+}
 
 double rail_temperature_now() {
 
@@ -45,7 +55,10 @@ double TTrack::plan_radius( double const Distance, int &Outward ) const {
     auto const length { Segment->GetLength() };
     auto const reach { std::min( 5.0, 0.25 * length ) };
     auto const at { std::clamp( Distance, reach, length - reach ) };
-    glm::dvec3 behind, middle, ahead, across;
+    glm::dvec3 behind;
+    glm::dvec3 middle;
+    glm::dvec3 ahead;
+    glm::dvec3 across;
     Segment->plan_frame( at - reach, behind, across );
     Segment->plan_frame( at + reach, ahead, across );
     Segment->plan_frame( at, middle, across );
@@ -116,7 +129,7 @@ bool TTrack::buckle_now( track_buckle::declared const &Values, std::string const
     // made again with the buckle, which the rails, the sleepers and the axles on the track follow
     init_segments( false );
     auto const rebuild = []( TTrack &Track ) {
-        auto &section { simulation::Region->section( Track.location() ) };
+        auto const &section { simulation::Region->section( Track.location() ) };
         Track.rebuild_geometry( section.m_geometrycreated ? section.m_geometrybank : gfx::geometrybank_handle {} ); };
     rebuild( *this );
     for( auto *crossing : m_crossings ) {
@@ -147,8 +160,7 @@ bool TTrack::buckles_by_heat() const {
     if( radius > 0.0 && radius < 190.0 ) {
         return false;
     }
-    auto const natural { track_buckle::natural( outward != 0 && radius < track_buckle::curve_radius ) };
-    if( Segment->GetLength() < 2.0 * ( track_buckle::reach_share * natural.length + track_buckle::end_margin ) ) {
+    if( auto const natural { track_buckle::natural( outward != 0 && radius < track_buckle::curve_radius ) }; Segment->GetLength() < 2.0 * ( track_buckle::reach_share * natural.length + track_buckle::end_margin ) ) {
         return false;
     }
     return track_buckle::weak_spot( buckle_key(), Global.random_seed, Segment->GetLength(), m_cwr.worked );
@@ -166,28 +178,29 @@ void TTrack::update_buckling( double const Deltatime ) {
     if( Global.track_buckling != global_settings::track_buckling_mode::automatic ) {
         return;
     }
-    if( false == heat_sites_found ) {
-        heat_sites_found = true;
+    auto &heat { heating() };
+    if( false == heat.sitesFound ) {
+        heat.sitesFound = true;
         for( auto *track : simulation::Paths.sequence() ) {
             if( track != nullptr && track->buckles_by_heat() ) {
-                heat_sites.push_back( track );
+                heat.sites.push_back( track );
             }
         }
-        WriteLog( std::format( "Track buckling: {} places the heat can buckle", heat_sites.size() ) );
+        WriteLog( std::format( "Track buckling: {} places the heat can buckle", heat.sites.size() ) );
         // the first check right away, a scenario can start in the heat
-        heat_clock = check_interval;
+        heat.clock = check_interval;
     }
-    for( auto *track : heat_due ) {
+    for( auto *track : heat.due ) {
         track->buckle_under_train();
     }
-    heat_due.clear();
-    heat_clock += Deltatime;
-    if( heat_clock < check_interval ) {
+    heat.due.clear();
+    heat.clock += Deltatime;
+    if( heat.clock < check_interval ) {
         return;
     }
-    heat_clock = 0.0;
+    heat.clock = 0.0;
     auto const rail { rail_temperature_now() };
-    for( auto *track : heat_sites ) {
+    for( auto *track : heat.sites ) {
         if( track->is_buckled() ) {
             continue;
         }
@@ -204,17 +217,22 @@ void TTrack::update_buckling( double const Deltatime ) {
     }
 }
 
+void TTrack::reset_buckling() {
+
+    heating() = HeatState {};
+}
+
 void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
 
-    if( Global.track_buckling != global_settings::track_buckling_mode::automatic || is_buckled() || false == heat_sites_found ) {
+    if( Global.track_buckling != global_settings::track_buckling_mode::automatic || is_buckled() || false == heating().sitesFound ) {
         return;
     }
-    if( std::ranges::find( heat_sites, this ) == heat_sites.end() ) {
+    if( auto const &sites { heating().sites }; std::ranges::find( sites, this ) == sites.end() ) {
         return;
     }
     ++m_buckle_passes;
-    auto const *mover { Dynamic.MoverParameters };
-    auto const train { mover != nullptr && track_buckle::stirs( std::abs( mover->Vel ), mover->BrakePress > 0.5 ) };
+    auto const *physics { Dynamic.physics };
+    auto const train { physics != nullptr && track_buckle::stirs( std::abs( physics->Vel ), physics->brakes.cylinderPressure > 0.5 ) };
     auto const rise { rail_temperature_now() - m_cwr.neutral };
     auto const draw { track_buckle::draw( buckle_key(), Global.random_seed, track_buckle::pass, m_buckle_passes ) };
     m_buckle_armed = ( track_buckle::decide( rise, buckle_limits(), train, draw ) != track_buckle::verdict::none );
@@ -226,7 +244,7 @@ void TTrack::buckle_pass_leave() {
         return;
     }
     m_buckle_armed = false;
-    heat_due.push_back( this );
+    heating().due.push_back( this );
 }
 
 void TTrack::buckle_under_train() {

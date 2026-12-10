@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "rendering/renderer.h"
 #include "utilities/utilities.h"
 
 #include <algorithm>
@@ -265,7 +266,10 @@ void ui::scenerywizard_panel::render_form()
 		wrapped(error_colour, m_status);
 
 	ImGui::Spacing();
-	wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
+	if (auto const credit{editor_map::credit()}; credit.empty())
+		wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
+	else
+		wrapped_disabled(format(STR_C("Map: %s"), credit.c_str()));
 }
 
 void ui::scenerywizard_panel::render_place()

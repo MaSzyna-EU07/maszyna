@@ -17,10 +17,13 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
 #include "model/AnimModel.h"
+#include "world/catenary_scene.h"
 #include "rendering/renderer.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
 
 auto const EU07_CONTROLLER_MOUSESLIDERSIZE{ 0.6 };
 
@@ -32,7 +35,7 @@ mouse_slider::bind( user_command const &Command ) {
     m_universaldrag.reset();
 
     auto const *train { simulation::Train };
-    TMoverParameters const *vehicle { nullptr };
+    physics::Vehicle const *vehicle { nullptr };
     switch( m_command ) {
         using enum user_command;
         case jointcontrollerset:
@@ -61,7 +64,7 @@ mouse_slider::bind( user_command const &Command ) {
 
             auto const powerrange { static_cast<double>(
                 vehicle->CoupledCtrl ?
-                    vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo :
+                    vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo() :
                     vehicle->MainCtrlPosNo ) };
             // for simplicity upper half of the range controls power, lower controls brakes
 
@@ -69,37 +72,37 @@ mouse_slider::bind( user_command const &Command ) {
             m_value =
                 0.5
                 + 0.5 * ( vehicle->CoupledCtrl ?
-                        vehicle->MainCtrlPos + vehicle->ScndCtrlPos :
-                        vehicle->MainCtrlPos ) / powerrange
-                - 0.5 * occupied->LocalBrakePosA;
+                        vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() :
+                        vehicle->MainCtrlPos() ) / powerrange
+                - 0.5 * occupied->brakes.IndependentPosition();
             m_analogue = true;
             m_invertrange = false;
             break;
         }
         case user_command::mastercontrollerset: {
-            m_valuerange = vehicle->CoupledCtrl ? vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo : vehicle->MainCtrlPosNo;
-            m_value = vehicle->CoupledCtrl ? vehicle->MainCtrlPos + vehicle->ScndCtrlPos : vehicle->MainCtrlPos;
+            m_valuerange = vehicle->CoupledCtrl ? vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo() : vehicle->MainCtrlPosNo;
+            m_value = vehicle->CoupledCtrl ? vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() : vehicle->MainCtrlPos();
             m_analogue = false;
             m_invertrange = false;
             break;
         }
         case user_command::secondcontrollerset: {
-            m_valuerange = vehicle->ScndCtrlPosNo;
-            m_value = vehicle->ScndCtrlPos;
+            m_valuerange = vehicle->ScndCtrlPosNo();
+            m_value = vehicle->ScndCtrlPos();
             m_analogue = false;
             m_invertrange = true;
             break;
         }
         case user_command::trainbrakeset: {
             m_valuerange = 1.0;
-            m_value = ( vehicle->fBrakeCtrlPos - vehicle->Handle->GetPos( bh_MIN ) ) / ( vehicle->Handle->GetPos( bh_MAX ) - vehicle->Handle->GetPos( bh_MIN ) );
+            m_value = ( vehicle->brakes.HandlePositionSmooth() - vehicle->brakes.driverValve->GetPos( bh_MIN ) ) / ( vehicle->brakes.driverValve->GetPos( bh_MAX ) - vehicle->brakes.driverValve->GetPos( bh_MIN ) );
             m_analogue = true;
             m_invertrange = true;
             break;
         }
         case user_command::independentbrakeset: {
             m_valuerange = 1.0;
-            m_value = vehicle->LocalBrakePosA;
+            m_value = vehicle->brakes.IndependentPosition();
             m_analogue = true;
             m_invertrange = true;
             break;
@@ -351,6 +354,8 @@ drivermouse_input::button( int const Button, int const Action ) {
                     if( node == nullptr
                      || typeid(*node) != typeid(TAnimModel) )
                         return;
+                    // odłącznik sieci trakcyjnej (części z danych sieci): przełączenie do następnego stanu, inaczej event modelu
+                    if( catenary_disconnector_click( static_cast<TAnimModel const *>( node ) ) ) { return; }
                     simulation::Region->on_click( static_cast<TAnimModel const *>( node ) ); } );
         }
         // right button controls panning
@@ -616,6 +621,9 @@ drivermouse_input::default_bindings() {
         { "maxcurrent_sw:", {
             motoroverloadrelaythresholdtoggle,
             none } },
+        { "autorelay_sw:", {
+            notchingrelaytoggle,
+            none } },
         { "waterpumpbreaker_sw:", {
             waterpumpbreakertoggle,
             none } },
@@ -636,6 +644,18 @@ drivermouse_input::default_bindings() {
             none } },
         { "oilfuelpump_sw:", {
             oilfuelpumptoggle,
+            none } },
+        { "tractionmode_sw:", {
+            tractionmodetoggle,
+            none } },
+        { "genset_sw:", {
+            gensettoggle,
+            none } },
+        { "genset_on_bt:", {
+            gensetenable,
+            none } },
+        { "genset_off_bt:", {
+            gensetdisable,
             none } },
         { "motorblowersfront_sw:", {
             motorblowerstogglefront,
@@ -904,6 +924,15 @@ drivermouse_input::default_bindings() {
 		{ "radiovolumenext_sw:",{
 			radiovolumeincrease,
 			none } },
+		{ "fmradio_sw:",{
+			fmradiotoggle,
+			none } },
+		{ "fmradiovolume_sw:",{
+			fmradiovolumeincrease,
+			fmradiovolumedecrease } },
+		{ "fmradiotune_sw:",{
+			fmradiotuneincrease,
+			fmradiotunedecrease } },
         { "pantfront_sw:", {
             pantographtogglefront,
             none } },

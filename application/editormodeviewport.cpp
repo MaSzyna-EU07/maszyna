@@ -21,10 +21,13 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "imgui/imgui.h"
+#include "application/uidescription.h"
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
+#include <format>
 #include <functional>
 #include <vector>
 
@@ -39,6 +42,7 @@ struct editor_tool_button
 	bool group{false}; // a gap before it, it starts another group
 	bool enabled{true};
 	ImU32 accent{0}; // the colour of the family of the tool, 0 if it has none
+	char const *description{nullptr}; // how the tool works, shown once the cursor has rested on it; nullptr: the tooltip is shown then
 };
 
 namespace
@@ -76,15 +80,58 @@ bool begin_overlay(char const *Name, ImVec2 const &Position, ImVec2 const &Size)
 	return open;
 }
 
-// the name of the tool with its key, and what it does
+// the name of the tool with its key
+std::string button_title(tool_button const &Button)
+{
+	return Button.key != nullptr ? std::format("{}  [{}]", Button.label, Button.key) : std::string{Button.label};
+}
+
+// the name of the tool with its key, and what it does, at once; how it works once the cursor has rested on it
 void button_tooltip(tool_button const &Button)
 {
-	std::string tip{Button.label};
-	if (Button.key != nullptr)
-		tip += std::string{"  ["} + Button.key + "]";
+	auto const title{button_title(Button)};
 	if (Button.tooltip != nullptr)
-		tip += std::string{"\n"} + Button.tooltip;
-	ImGui::SetTooltip("%s", tip.c_str());
+		ImGui::SetTooltip("%s\n%s", title.c_str(), Button.tooltip);
+	else
+		ImGui::SetTooltip("%s", title.c_str());
+	if (Button.description != nullptr)
+		ui::rest_description(Button.description, title, ui_layer::font_bold);
+}
+
+// a hook of an arrow: back to the left for undo, on to the right for redo, R its size from the centre
+void draw_history_arrow(ImDrawList *List, ImVec2 const &Centre, float const R, bool const Redo, ImU32 const Colour)
+{
+	auto const s{scale()};
+	auto const direction{Redo ? -1.0f : 1.0f};
+	ImVec2 const from{Centre.x + direction * R, Centre.y + R * 0.9f};
+	ImVec2 const to{Centre.x - direction * R * 0.2f, Centre.y - R * 0.55f};
+	List->AddBezierCubic(from, ImVec2(Centre.x + direction * R * 1.6f, Centre.y + R * 0.2f), ImVec2(Centre.x + direction * R * 1.2f, Centre.y - R * 0.6f), to, Colour, 1.8f * s);
+	List->AddLine(to, ImVec2(to.x - direction * R * 0.9f, to.y), Colour, 1.8f * s);
+	List->AddTriangleFilled(ImVec2(to.x - direction * R * 1.45f, to.y), ImVec2(to.x - direction * R * 0.75f, to.y - R * 0.5f), ImVec2(to.x - direction * R * 0.75f, to.y + R * 0.5f), Colour);
+}
+
+ImU32 colour_of(int const Rgb, float const Alpha = 1.0f)
+{
+	return IM_COL32((Rgb >> 16) & 0xff, (Rgb >> 8) & 0xff, Rgb & 0xff, static_cast<int>(std::lround(Alpha * 255.0f)));
+}
+
+// a key of the keyboard as a small cap with its name, its left edge at the point, centred on its line; returns its width
+float key_cap(ImDrawList *List, ImVec2 const &Position, char const *Key, ImU32 const Colour)
+{
+	auto const s{scale()};
+	auto const text{ImGui::CalcTextSize(Key)};
+	auto const padx{4.0f * s};
+	auto const pady{1.0f * s};
+	ImVec2 const min{Position.x, Position.y - text.y * 0.5f - pady};
+	ImVec2 const max{Position.x + text.x + 2.0f * padx, Position.y + text.y * 0.5f + pady + 1.0f * s};
+	List->AddRect(min, max, (Colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 4.0f * s, 0, 1.0f * s);
+	List->AddText(ImVec2(min.x + padx, min.y + pady), Colour, Key);
+	return max.x - min.x;
+}
+
+float key_cap_width(char const *Key)
+{
+	return ImGui::CalcTextSize(Key).x + 8.0f * scale();
 }
 
 // the first letters of the label in place of the icon, if the renderer can't show images
@@ -123,6 +170,85 @@ void icon_button(tool_button const &Button, ImVec2 const &Position, int const Id
 		Button.action();
 }
 
+
+// the room the end of a row of the capsule keeps free, at scale 1: the line and the buttons of undo and redo after the last tool,
+// the padding of the window and the margin of the islands
+constexpr float capsule_history_room{128.0f};
+
+// the width of a tool of the capsule: the chosen tool with its name and key, the others as icons; a tool with no icon always by its name
+float capsule_button_width(tool_button const &Button, float const Height)
+{
+	if (false == Button.chosen && Button.picture != icon::count)
+		return Height;
+	auto const s{scale()};
+	auto width{2.0f * 10.0f * s + ImGui::CalcTextSize(Button.label).x};
+	if (Button.picture != icon::count)
+		width += editor_icons::size() + 7.0f * s;
+	if (Button.chosen && Button.key != nullptr)
+		width += 7.0f * s + key_cap_width(Button.key);
+	return width;
+}
+
+// the background of a tool of the capsule: filled when it's chosen, lighter under the cursor
+void capsule_button_background(ImDrawList *List, tool_button const &Button, ImVec2 const &Min, ImVec2 const &Max, bool const Hovered)
+{
+	auto const rounding{10.0f * scale()};
+	if (Button.chosen)
+		List->AddRectFilled(Min, Max, ImGui::GetColorU32(ImGuiCol_Header), rounding);
+	else if (Hovered && Button.enabled)
+		List->AddRectFilled(Min, Max, ImGui::GetColorU32(ImGuiCol_FrameBg), rounding);
+}
+
+ImU32 capsule_text_colour(tool_button const &Button, bool const Hovered)
+{
+	if (false == Button.enabled)
+		return ImGui::GetColorU32(ImGuiCol_TextDisabled);
+	return ImGui::GetColorU32(ImGuiCol_Text, Button.chosen || Hovered ? 1.0f : 0.72f);
+}
+
+// a tool of the capsule with its name: the icon in the colour of the mode if it's the chosen one, the name, the key of the chosen one
+void capsule_button_name(ImDrawList *List, tool_button const &Button, ImVec2 const &At, ImU32 const Text, ImU32 const Accent)
+{
+	auto const s{scale()};
+	auto const spacing{7.0f * s};
+	auto x{At.x + 10.0f * s};
+	if (Button.picture != icon::count)
+	{
+		auto const iconside{editor_icons::size()};
+		editor_icons::draw(List, Button.picture, ImVec2(x + iconside * 0.5f, At.y), Button.chosen ? Accent : Text);
+		x += iconside + spacing;
+	}
+	List->AddText(ImVec2(x, std::round(At.y - ImGui::GetFontSize() * 0.5f)), Text, Button.label);
+	if (Button.chosen && Button.key != nullptr)
+		key_cap(List, ImVec2(x + ImGui::CalcTextSize(Button.label).x + spacing, At.y), Button.key, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+}
+
+// one tool of the capsule; its name and key at once under the cursor, how it works when the cursor rests on it. true when clicked
+bool capsule_button(tool_button const &Button, int const Id, ImU32 const Accent)
+{
+	auto const height{42.0f * scale()};
+	auto const width{capsule_button_width(Button, height)};
+	auto const position{ImGui::GetCursorScreenPos()};
+	ImGui::PushID(Id);
+	auto const clicked{ImGui::InvisibleButton("##capsuletool", ImVec2(width, height))};
+	ImGui::PopID();
+	auto const hovered{ImGui::IsItemHovered()};
+	auto *list{ImGui::GetWindowDrawList()};
+	capsule_button_background(list, Button, position, ImVec2(position.x + width, position.y + height), hovered);
+	auto const text{capsule_text_colour(Button, hovered)};
+	auto const middle{position.y + height * 0.5f};
+	if (Button.chosen || Button.picture == icon::count)
+		capsule_button_name(list, Button, ImVec2(position.x, middle), text, Accent);
+	else
+		icon_or_letters(list, Button, ImVec2(position.x + width * 0.5f, middle), text);
+	auto const title{button_title(Button)};
+	if (hovered)
+		ImGui::SetTooltip("%s", title.c_str());
+	if (auto const *const description{Button.description != nullptr ? Button.description : Button.tooltip}; description != nullptr)
+		ui::rest_description(description, title, ui_layer::font_bold);
+	return clicked;
+}
+
 } // namespace
 
 void editor_mode::render_viewport_overlays()
@@ -148,14 +274,24 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 			char const *label;
 			char const *key;
 			nodebank_panel::edit_mode which;
+			char const *description;
 		};
-		mode const modes[] = {{icon::select, STR_C("Select"), "1", nodebank_panel::MODIFY},
-		                      {icon::insert, STR_C("Insert"), "2", nodebank_panel::ADD},
-		                      {icon::brush, STR_C("Brush"), "3", nodebank_panel::BRUSH},
-		                      {icon::area_fill, STR_C("Area fill"), "4", nodebank_panel::FILL},
-		                      {icon::copy_to_bank, STR_C("Copy to bank"), "5", nodebank_panel::COPY}};
+		mode const modes[] = {
+		    {icon::select, STR_C("Select"), "1", nodebank_panel::MODIFY,
+		     STR_C("LMB selects a model, Shift+LMB adds another one to the selection. The gizmo moves, turns and scales what is selected, and its properties are on the right.")},
+		    {icon::insert, STR_C("Insert"), "2", nodebank_panel::ADD,
+		     STR_C("LMB puts the model chosen in the node bank where you click. The node bank opens at the bottom.")},
+		    {icon::brush, STR_C("Brush"), "3", nodebank_panel::BRUSH,
+		     STR_C("Puts models of the node bank on the ground, in the way chosen in the tool options. Single model: each LMB click puts one at the cross. Many models in a circle: dragged with LMB, it scatters them along the cursor's path, and one Ctrl+Z takes the whole stroke back. Many models along a line: LMB clicks the points of a line on the ground, Enter fills a band along it, Backspace takes the last point back and Esc drops the line.")},
+		    {icon::area_fill, STR_C("Area fill"), "4", nodebank_panel::FILL,
+		     STR_C("LMB adds the points of the outline of an area, which is then filled with the models of the node bank, spread over it as the tool options set.")},
+		    {icon::copy_to_bank, STR_C("Copy to bank"), "5", nodebank_panel::COPY,
+		     STR_C("LMB on a model in the scene copies it into the node bank, to be put down again elsewhere.")}};
 		for (auto const &entry : modes)
+		{
 			Buttons.push_back({entry.picture, entry.label, entry.key, nullptr, ui()->mode() == entry.which, [this, which = entry.which]() { choose_edit_mode(which); }});
+			Buttons.back().description = entry.description;
+		}
 		break;
 	}
 	case work_area::tracks:
@@ -185,7 +321,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		add(track_tab::signals, true);
 		add(track_tab::kilometrage, false);
 		add(track_tab::lineside, false);
-		auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_gauge.is_open()};
+		auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_gauge.is_open()};
 		auto const more{EditorSettings.track_tools_more()};
 		Buttons.push_back({icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, gauge"), more, [more]() {
 			                   EditorSettings.track_tools_more(false == more);
@@ -197,6 +333,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		add(track_tab::station, false);
 		add(track_tab::station_signals, false);
 		add(track_tab::line_block, false);
+		add(track_tab::atp, false);
 		Buttons.push_back({icon::vehicle, STR_C("Trainset"), nullptr, STR_C("A trainset on the selected track: written to the scenery on save, and to drive at once"), vehicle, [this, vehicle]() {
 			                   show_track_tab(vehicle ? track_tab::path : track_tab::lineside);
 			                   m_vehicle.tab().expand = false == vehicle;
@@ -210,6 +347,19 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.back().accent = family_colour(2);
 		break;
 	}
+	case work_area::catenary:
+	{
+		// the pages of the catenary: poles with cantilevers, gantries, the wires of the chains
+		auto const page{catenary_page()};
+		Buttons.push_back({icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); }});
+		Buttons.push_back({icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries: masts and beams, the cantilevers on their drops and masts"), page == 1, [this]() { catenary_choose_page(1); }});
+		Buttons.push_back({icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); }});
+		Buttons.push_back({icon::gantry, STR_C("Semi-gantries"), nullptr, STR_C("Semi-gantries: the mast with its beam in one model (1901), T gantries; the cantilevers on their drops"), page == 4, [this]() { catenary_choose_page(4); }});
+		Buttons.push_back({icon::wires, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); }});
+		Buttons.push_back({icon::wires, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
+		Buttons.push_back({icon::wires, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); }});
+		break;
+	}
 	case work_area::roads:
 	{
 		auto &tool{m_roadtool};
@@ -220,16 +370,32 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		{
 			// what the place tool puts
 			char const *const kinds[] = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
+			char const *const descriptions[] = {STR_C("LMB where a road crosses a track puts a level crossing there."),
+			                                    STR_C("LMB on a road puts a point where the road vehicles appear and drive into the scenery."),
+			                                    STR_C("LMB on a road puts a point where the road vehicles leave the scenery and are taken off it."),
+			                                    STR_C("LMB on a road puts a pedestrian crossing across it.")};
 			for (int index = 0; index < static_cast<int>(std::size(kinds)); ++index)
+			{
 				Buttons.push_back({icon::count, kinds[index], nullptr, nullptr, tool.placekind == index, [&tool, index]() { tool.placekind = index; }, index == 0});
+				Buttons.back().description = descriptions[index];
+			}
 		}
+		Buttons.push_back({icon::profile, STR_C("Profile"), "P", STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
+		                   m_road_profile.open, [this]() { road_profile_window_toggle(); }, true});
 		Buttons.push_back({icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true});
 		break;
 	}
 	case work_area::terrain:
 	{
 		// what the left button does on the terrain
-		auto const choose = [this](terrain_tool const Tool) { return [this, Tool]() { m_terrain_tool = Tool; }; };
+		// another tool than the fields: the field picked with "Outline it again" no longer waits for its outline, which the fill can use up
+		auto const choose = [this](terrain_tool const Tool) {
+			return [this, Tool]() {
+				if (Tool != terrain_tool::fields)
+					m_patch_reoutline.clear();
+				m_terrain_tool = Tool;
+			};
+		};
 		auto const chosen = [this](terrain_tool const Tool) { return m_terrain_tool == Tool; };
 		Buttons.push_back({icon::select, STR_C("Select"), nullptr, STR_C("LMB picks the models, as in the surroundings"), chosen(terrain_tool::none), choose(terrain_tool::none)});
 		Buttons.push_back({icon::sculpt, STR_C("Sculpt"), nullptr, STR_C("LMB raises the terrain under the brush, Shift+LMB lowers it"), chosen(terrain_tool::sculpt), choose(terrain_tool::sculpt)});
@@ -237,10 +403,18 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.push_back({icon::profile, STR_C("Level"), nullptr, STR_C("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
 		                   chosen(terrain_tool::level), choose(terrain_tool::level)});
 		Buttons.push_back({icon::brush, STR_C("Paint"), nullptr, STR_C("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette"), chosen(terrain_tool::paint), choose(terrain_tool::paint)});
+		Buttons.emplace_back(icon::grass, STR_C("Grass"), nullptr, STR_C("LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away"), chosen(terrain_tool::grass),
+		                     choose(terrain_tool::grass));
 		Buttons.push_back({icon::chunks, STR_C("Chunks"), nullptr, STR_C("LMB adds a chunk next to the clicked one, Shift+LMB removes it"), chosen(terrain_tool::chunks), choose(terrain_tool::chunks)});
 		Buttons.push_back({icon::area_fill, STR_C("Water"), nullptr, STR_C("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"), chosen(terrain_tool::water), choose(terrain_tool::water)});
 		Buttons.push_back({icon::count, STR_C("Fill"), nullptr, STR_C("LMB adds a point of the outline of an area to fill with a material, Shift+LMB takes the last one back"), chosen(terrain_tool::fill),
 		                   choose(terrain_tool::fill)});
+		Buttons.emplace_back(icon::grass, STR_C("Fields"), nullptr,
+		                     STR_C("LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; "
+		                           "Shift+LMB takes the last one back"),
+		                     chosen(terrain_tool::fields), choose(terrain_tool::fields));
+		Buttons.emplace_back(icon::hole, STR_C("Holes"), nullptr, STR_C("LMB cuts a hole in the terrain under the brush (portals of tunnels), Shift+LMB closes it"), chosen(terrain_tool::holes),
+		                     choose(terrain_tool::holes));
 		auto const orthophoto{m_orthophoto.enabled()};
 		Buttons.push_back({icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
 		                   [this, orthophoto]() { choose_orthophoto(false == orthophoto); }, true});
@@ -254,10 +428,9 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.push_back({icon::joints, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
 		                   choose(terrain_tool::restore)});
 		Buttons.push_back({icon::count, STR_C("Orthophoto settings..."), nullptr, nullptr, orthophoto_settings_open(), [this]() {
-			                   // among the base layers in the layers window
-			                   ui()->show_layers();
-			                   m_orthophoto_window = true;
+			                   m_orthophoto_window = false == m_orthophoto_window;
 		                   }});
+		Buttons.back().description = STR_C("Opens the base layers of the map in the Layers window: the settings of the orthophoto and further WMS layers of your own, laid over it.");
 		break;
 	}
 	}
@@ -400,14 +573,7 @@ void editor_mode::render_toolbar_tools()
 		list->AddRectFilled(position, end, hovered && enabled ? ImGui::GetColorU32(ImGuiCol_HeaderHovered) : ImGui::GetColorU32(ImGuiCol_FrameBg), rounding);
 		auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.85f) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
 		// a hook of an arrow: back to the left for undo, on to the right for redo
-		auto const centre{ImVec2(position.x + buttonheight * 0.5f, position.y + buttonheight * 0.5f)};
-		auto const r{buttonheight * 0.22f};
-		auto const direction{redo ? -1.0f : 1.0f};
-		ImVec2 const from{centre.x + direction * r, centre.y + r * 0.9f};
-		ImVec2 const to{centre.x - direction * r * 0.2f, centre.y - r * 0.55f};
-		list->AddBezierCubic(from, ImVec2(centre.x + direction * r * 1.6f, centre.y + r * 0.2f), ImVec2(centre.x + direction * r * 1.2f, centre.y - r * 0.6f), to, colour, 1.8f * s);
-		list->AddLine(to, ImVec2(to.x - direction * r * 0.9f, to.y), colour, 1.8f * s);
-		list->AddTriangleFilled(ImVec2(to.x - direction * r * 1.45f, to.y), ImVec2(to.x - direction * r * 0.75f, to.y - r * 0.5f), ImVec2(to.x - direction * r * 0.75f, to.y + r * 0.5f), colour);
+		draw_history_arrow(list, ImVec2(position.x + buttonheight * 0.5f, position.y + buttonheight * 0.5f), buttonheight * 0.22f, redo, colour);
 		if (hovered)
 			ImGui::SetTooltip("%s", (redo ? format(STR_C("Redo (Ctrl+Y): %zu steps"), steps) : format(STR_C("Undo (Ctrl+Z): %zu steps"), steps)).c_str());
 		if (clicked && enabled)
@@ -418,6 +584,163 @@ void editor_mode::render_toolbar_tools()
 				undo_last();
 		}
 	}
+}
+
+void editor_mode::render_capsule()
+{
+	render_mode_plate();
+	ImGui::SameLine(0.0f, 6.0f * scale());
+	render_capsule_tools();
+	// undo and redo after a line
+	auto const s{scale()};
+	auto const side{42.0f * s};
+	ImGui::SameLine(0.0f, 6.0f * s);
+	auto const position{ImGui::GetCursorScreenPos()};
+	ImGui::GetWindowDrawList()->AddLine(ImVec2(position.x, position.y + side * 0.25f), ImVec2(position.x, position.y + side * 0.75f), ImGui::GetColorU32(ImGuiCol_Separator), 1.0f * s);
+	ImGui::Dummy(ImVec2(1.0f * s, side));
+	ImGui::SameLine(0.0f, 6.0f * s);
+	render_history_button(false, side);
+	ImGui::SameLine(0.0f, 2.0f * s);
+	render_history_button(true, side);
+}
+
+void editor_mode::render_mode_plate()
+{
+	struct area
+	{
+		char const *label;
+		work_area which;
+		icon picture;
+		char const *key;
+		char const *description;
+	};
+	// the descriptions as those of the row of the work modes of the flat palettes, see render_workspaces()
+	std::array<area, 5> const areas{{
+	    {STR_C("Surroundings"), work_area::surroundings, icon::work_surroundings, "F2", STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
+	    {STR_C("Tracks"), work_area::tracks, icon::work_tracks, "F3", STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
+	    {STR_C("Roads"), work_area::roads, icon::work_roads, "F4", STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
+	    {STR_C("Terrain"), work_area::terrain, icon::work_terrain, "F5", STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto")},
+	    {STR_C("Catenary"), work_area::catenary, icon::work_catenary, "F6", STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
+	}};
+	auto const s{scale()};
+	auto const dark{EditorSettings.palette() == 3};
+	auto const current{current_work_area()};
+	auto const *chosen{&areas[0]};
+	for (auto const &entry : areas)
+		if (entry.which == current)
+			chosen = &entry;
+	// the plate in the colour of the mode: its icon, its name in the bold font, its key under it
+	auto *font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
+	auto const fontsize{font->FontSize};
+	auto const name{font->CalcTextSizeA(fontsize, FLT_MAX, 0.0f, chosen->label)};
+	auto const iconside{editor_icons::size()};
+	auto const height{42.0f * s};
+	auto const pad{11.0f * s};
+	auto const width{pad + iconside + 9.0f * s + std::max(name.x, ImGui::CalcTextSize(chosen->key).x) + 10.0f * s + 10.0f * s + pad};
+	auto const position{ImGui::GetCursorScreenPos()};
+	if (ImGui::InvisibleButton("##modeplate", ImVec2(width, height)))
+		ImGui::OpenPopup("##modes");
+	auto const hovered{ImGui::IsItemHovered()};
+	auto *list{ImGui::GetWindowDrawList()};
+	auto const accent{work_area_colour(current, dark)};
+	list->AddRectFilled(position, ImVec2(position.x + width, position.y + height), colour_of(accent, hovered ? 0.88f : 1.0f), 10.0f * s);
+	auto const white{IM_COL32(255, 255, 255, 255)};
+	auto const middle{position.y + height * 0.5f};
+	editor_icons::draw(list, chosen->picture, ImVec2(position.x + pad + iconside * 0.5f, middle), white);
+	auto const textx{position.x + pad + iconside + 9.0f * s};
+	auto const keysize{ImGui::GetFontSize() * 0.85f};
+	auto const top{middle - (fontsize + keysize) * 0.5f};
+	list->AddText(font, fontsize, ImVec2(textx, top), white, chosen->label);
+	if (ui_layer::font_bold == nullptr)
+		list->AddText(font, fontsize, ImVec2(textx + 1.0f, top), white, chosen->label);
+	list->AddText(ImGui::GetFont(), keysize, ImVec2(textx, top + fontsize), IM_COL32(255, 255, 255, 200), chosen->key);
+	// a chevron: the list of the modes opens from it
+	auto const cx{position.x + width - pad - 4.0f * s};
+	list->AddTriangleFilled(ImVec2(cx - 4.0f * s, middle - 2.0f * s), ImVec2(cx + 4.0f * s, middle - 2.0f * s), ImVec2(cx, middle + 3.0f * s), IM_COL32(255, 255, 255, 210));
+	if (hovered)
+		ImGui::SetTooltip("%s", STR_C("Work modes"));
+	ui::rest_description(std::format("{}\n\n{}", chosen->description, STR_C("A click opens the list of the work modes; F2 to F6 switch to them at once.")), std::format("{}  [{}]", chosen->label, chosen->key),
+	                     ui_layer::font_bold);
+	if (false == ImGui::BeginPopup("##modes"))
+		return;
+	ImGui::TextDisabled("%s", STR_C("Work modes"));
+	for (auto const &entry : areas)
+	{
+		auto const row{ImGui::GetCursorScreenPos()};
+		auto const rowheight{30.0f * s};
+		auto const rowwidth{std::max(240.0f * s, ImGui::GetContentRegionAvail().x)};
+		ImGui::PushID(static_cast<int>(entry.which));
+		auto const picked{ImGui::Selectable("##mode", entry.which == current, 0, ImVec2(rowwidth, rowheight))};
+		ui::rest_description(entry.description, std::format("{}  [{}]", entry.label, entry.key), ui_layer::font_bold);
+		ImGui::PopID();
+		auto *popup{ImGui::GetWindowDrawList()};
+		auto const square{26.0f * s};
+		ImVec2 const squaremin{row.x + 2.0f * s, row.y + (rowheight - square) * 0.5f};
+		popup->AddRectFilled(squaremin, ImVec2(squaremin.x + square, squaremin.y + square), colour_of(work_area_colour(entry.which, dark)), 8.0f * s);
+		editor_icons::draw(popup, entry.picture, ImVec2(squaremin.x + square * 0.5f, squaremin.y + square * 0.5f), white);
+		popup->AddText(ImVec2(squaremin.x + square + 10.0f * s, row.y + (rowheight - ImGui::GetFontSize()) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), entry.label);
+		key_cap(popup, ImVec2(row.x + rowwidth - key_cap_width(entry.key) - 4.0f * s, row.y + rowheight * 0.5f), entry.key, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+		if (picked)
+		{
+			choose_work_area(entry.which);
+			ImGui::CloseCurrentPopup();
+		}
+	}
+	ImGui::EndPopup();
+}
+
+void editor_mode::render_capsule_tools()
+{
+	std::vector<tool_button> buttons;
+	buttons.reserve(24);
+	work_area_tools(buttons);
+	auto const s{scale()};
+	auto const accent{colour_of(work_area_colour(current_work_area(), EditorSettings.palette() == 3))};
+	// in a window too narrow for all the tools in a row (the tracks with More at 1366 px) they go on in the next row, under the
+	// plate of the mode. each row keeps the room of the undo and redo, which follow the last tool
+	auto const height{42.0f * s};
+	auto const *viewport{ImGui::GetMainViewport()};
+	auto const rowend{viewport->WorkPos.x + viewport->WorkSize.x - capsule_history_room * s};
+	for (std::size_t index = 0; index < buttons.size(); ++index)
+	{
+		auto const &button{buttons[index]};
+		auto const gap{button.group ? 12.0f * s : 2.0f * s};
+		if (index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
+			ImGui::SameLine(0.0f, gap);
+		// a tool of a family of its own (the kinds of track, the roads) keeps the colour it has in the flat toolbar
+		if (capsule_button(button, static_cast<int>(index), button.accent != 0 ? button.accent : accent) && button.enabled && button.action)
+			button.action();
+	}
+}
+
+void editor_mode::render_history_button(bool const Redo, float const Side)
+{
+	// as Ctrl+Z and Ctrl+Y: not in the middle of a drag, it would go on from the state which was undone
+	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active};
+	auto const steps{Redo ? g_redo.size() : m_history.size()};
+	auto const enabled{steps > 0 && false == dragging && false == m_history_busy};
+	auto const position{ImGui::GetCursorScreenPos()};
+	auto const clicked{ImGui::InvisibleButton(Redo ? "##capsuleredo" : "##capsuleundo", ImVec2(Side, Side))};
+	auto const hovered{ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)};
+	auto *list{ImGui::GetWindowDrawList()};
+	if (hovered && enabled)
+		list->AddRectFilled(position, ImVec2(position.x + Side, position.y + Side), ImGui::GetColorU32(ImGuiCol_FrameBg), 10.0f * scale());
+	auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.72f) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
+	draw_history_arrow(list, ImVec2(position.x + Side * 0.5f, position.y + Side * 0.5f), Side * 0.2f, Redo, colour);
+	if (hovered)
+		ImGui::SetTooltip("%s", (Redo ? format(STR_C("Redo (Ctrl+Y): %zu steps"), steps) : format(STR_C("Undo (Ctrl+Z): %zu steps"), steps)).c_str());
+	// the same descriptions as those of the edit menu
+	if (Redo)
+		ui::rest_description(STR_C("Makes the change taken back with Ctrl+Z again, one by one, in the order they were taken back."), STR_C("Redo  [Ctrl+Y]"), ui_layer::font_bold);
+	else
+		ui::rest_description(STR_C("Takes back the last change made in the editor, such as a move, an object added or deleted, or a change of the tracks or the terrain. Pressed again, it goes further back. Ctrl+Y makes a change taken back again."),
+		                     STR_C("Undo  [Ctrl+Z]"), ui_layer::font_bold);
+	if (false == clicked || false == enabled)
+		return;
+	if (Redo)
+		redo_last();
+	else
+		undo_last();
 }
 
 void editor_mode::render_viewport_gizmo()
