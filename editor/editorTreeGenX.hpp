@@ -88,6 +88,7 @@ class survey
 
   private:
 	void run(std::string Path, std::vector<glm::dvec2> Points);
+	std::vector<glm::dvec2> cells_wanted(std::vector<glm::dvec2> const &Points);
 	void set_status(std::string Text);
 
 	std::jthread m_thread;

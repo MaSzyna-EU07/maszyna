@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <cctype>
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -115,6 +116,28 @@ trees::leaf_kind leaves_of_letter(char const Letter)
 std::vector<std::string> const bdot_words{"ptlz", "las", "leśn", "lesn", "zadrzew", "krzew", "roslin", "roślin"};
 std::vector<std::string> const bdl_words{"wydziel", "drzewost", "siedlis", "gatun"};
 
+// a name as it may stand in the query of an address: all but letters, digits and - _ . ~ as %XX
+std::string escaped(std::string_view const Name)
+{
+	std::string result;
+	for (auto const letter : Name)
+	{
+		auto const code{static_cast<unsigned char>(letter)};
+		if (std::isalnum(code) != 0 || letter == '-' || letter == '_' || letter == '.' || letter == '~')
+			result += letter;
+		else
+			result += std::format("%{:02X}", static_cast<unsigned>(code));
+	}
+	return result;
+}
+
+// the layers of the two services to be asked
+struct forest_layers
+{
+	std::string bdot;
+	std::string bdl;
+};
+
 // the answer of a service to a question put at the end of Answer; false if it wasn't answered
 bool ask(editor_http::client &Client, std::string const &Url, editor_http::stop_check const &Stop, std::string &Answer)
 {
@@ -124,6 +147,21 @@ bool ask(editor_http::client &Client, std::string const &Url, editor_http::stop_
 		return false;
 	Answer.append(body.begin(), body.end());
 	return true;
+}
+
+// what the services say of a cell; Answered false if a question failed, so the cell stays unknown and is asked again
+trees::forest_record ask_cell(editor_http::client &Client, editor_http::stop_check const &Stop, forest_layers const &Layers, glm::dvec2 const &Cell, bool &Answered)
+{
+	std::string answer;
+	Answered = Layers.bdot.empty() || ask(Client, question(bdot_service, Layers.bdot, Cell.x, Cell.y), Stop, answer);
+	auto record{trees::read_forest_answer(answer)};
+	// the stand only where there's a forest: the Forest Data Bank has nothing elsewhere
+	auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || Layers.bdot.empty()};
+	if (false == forested || Layers.bdl.empty())
+		return record;
+	if (false == ask(Client, question(bdl_service, Layers.bdl, Cell.x, Cell.y), Stop, answer))
+		Answered = false;
+	return trees::read_forest_answer(answer);
 }
 
 } // namespace
@@ -138,7 +176,7 @@ std::string layers_matching(std::vector<std::pair<std::string, std::string>> con
 			continue;
 		if (false == result.empty())
 			result += ',';
-		result += name;
+		result += escaped(name);
 	}
 	return result;
 }
@@ -285,6 +323,24 @@ void survey::set_status(std::string Text)
 	m_status = std::move(Text);
 }
 
+// the cells still to be asked, each once
+std::vector<glm::dvec2> survey::cells_wanted(std::vector<glm::dvec2> const &Points)
+{
+	std::vector<glm::dvec2> wanted;
+	std::scoped_lock lock{m_mutex};
+	std::unordered_map<std::uint64_t, bool> taken;
+	for (auto const &point : Points)
+	{
+		auto const key{m_map.key(point.x, point.y)};
+		if (m_map.known(point.x, point.y) || false == taken.try_emplace(key, true).second)
+			continue;
+		// the middle of the cell
+		auto const step{m_map.step()};
+		wanted.emplace_back((std::floor(point.x / step) + 0.5) * step, (std::floor(point.y / step) + 0.5) * step);
+	}
+	return wanted;
+}
+
 void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 {
 	if (false == editor_http::available())
@@ -292,21 +348,7 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 		set_status("This build can't fetch anything over the network");
 		return;
 	}
-	// the cells still to be asked, each once
-	std::vector<glm::dvec2> wanted;
-	{
-		std::scoped_lock lock{m_mutex};
-		std::unordered_map<std::uint64_t, bool> taken;
-		for (auto const &point : Points)
-		{
-			auto const key{m_map.key(point.x, point.y)};
-			if (m_map.known(point.x, point.y) || false == taken.try_emplace(key, true).second)
-				continue;
-			// the middle of the cell
-			auto const step{m_map.step()};
-			wanted.emplace_back((std::floor(point.x / step) + 0.5) * step, (std::floor(point.y / step) + 0.5) * step);
-		}
-	}
+	auto const wanted{cells_wanted(Points)};
 	if (wanted.empty())
 	{
 		set_status("Every cell of the area is known already");
@@ -314,49 +356,33 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 		return;
 	}
 	set_status("Reading what the services have");
-	auto const bdot{editor_orthophoto::describe(bdot_service)};
-	auto const bdl{editor_orthophoto::describe(bdl_service)};
-	auto const bdot_layers{layers_matching(bdot.layers, bdot_words)};
-	auto const bdl_layers{layers_matching(bdl.layers, bdl_words)};
-	WriteLog(std::format("TreeGenX: BDOT10k layers asked: {}; Forest Data Bank layers asked: {}", bdot_layers.empty() ? "none" : bdot_layers, bdl_layers.empty() ? "none" : bdl_layers));
-	if (bdot_layers.empty() && bdl_layers.empty())
+	editor_http::stop_check const stopping{[this]() { return m_stop.load(); }};
+	auto const bdot{editor_orthophoto::describe(bdot_service, stopping)};
+	auto const bdl{editor_orthophoto::describe(bdl_service, stopping)};
+	forest_layers const layers{layers_matching(bdot.layers, bdot_words), layers_matching(bdl.layers, bdl_words)};
+	WriteLog(std::format("TreeGenX: BDOT10k layers asked: {}; Forest Data Bank layers asked: {}", layers.bdot.empty() ? "none" : layers.bdot, layers.bdl.empty() ? "none" : layers.bdl));
+	if (layers.bdot.empty() && layers.bdl.empty())
 	{
 		set_status(
 		    std::format("No layer of forests found in the services ({}; {})", bdot.error.empty() ? "BDOT10k answered" : bdot.error, bdl.error.empty() ? "the Forest Data Bank answered" : bdl.error));
 		return;
 	}
 	editor_http::client client;
-	editor_http::stop_check const stopping{[this]() { return m_stop.load(); }};
 	std::size_t asked{0};
 	std::size_t failed{0};
 	for (auto const &cell : wanted)
 	{
 		if (m_stop)
 			break;
-		std::string answer;
-		auto unanswered{false};
-		if (false == bdot_layers.empty() && false == ask(client, question(bdot_service, bdot_layers, cell.x, cell.y), stopping, answer))
-		{
+		auto answered{true};
+		auto const record{ask_cell(client, stopping, layers, cell, answered)};
+		if (false == answered)
 			++failed;
-			unanswered = true;
-		}
-		auto record{trees::read_forest_answer(answer)};
-		// the stand only where there's a forest: the Forest Data Bank has nothing elsewhere
-		auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || bdot_layers.empty()};
-		if (forested && false == bdl_layers.empty())
-		{
-			if (false == ask(client, question(bdl_service, bdl_layers, cell.x, cell.y), stopping, answer))
-			{
-				++failed;
-				unanswered = true;
-			}
-			record = trees::read_forest_answer(answer);
-		}
 		++asked;
 		{
 			std::scoped_lock lock{m_mutex};
 			// a cell a question failed for stays unknown, to be asked again
-			if (false == unanswered)
+			if (answered)
 				m_map.put(cell.x, cell.y, record);
 			if (asked % 200 == 0)
 				m_map.save(Path);

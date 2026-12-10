@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -43,7 +44,7 @@ struct tree
 // what's kept of a county
 struct county_cache
 {
-	std::set<std::string> sheets; // the sheets read whole
+	std::set<std::string, std::less<>> sheets; // the sheets read whole
 	bool complete{false}; // the whole package read: a sheet not among the read ones has no trees
 	bool band{false}; // a file of the first version: only the trees near the tracks, no sheets known
 	std::vector<tree> trees;
@@ -66,11 +67,17 @@ std::string sheet_of(double East, double North);
 // the address of the question to the WMS of the tree models about the point, and the package it answers with
 std::string county_query(double East, double North);
 bool county_of_answer(std::string const &Answer, county &Out);
+// the code of a county as it may name a file: digits only
+bool teryt_valid(std::string_view Teryt);
 
 // all the trees of the GML of a sheet, each once (Seen: their metre of the plan); returns how many were added
 std::size_t read_sheet(char const *Text, std::size_t Size, std::unordered_set<std::uint64_t> &Seen, std::vector<tree> &Out);
 // the metre of the plan a tree stands on
 std::uint64_t metre_of(double East, double North);
+
+// the names of the entries of a zip which have come whole in the bytes given, read the way a package is as it streams in; false
+// with the reason once it can't be read on (zip64, sizes kept after the data, an entry over the limits)
+bool zip_names(std::uint8_t const *Data, std::size_t Size, std::vector<std::string> &Names, std::string &Error);
 
 // the file of a county
 bool write_cache(std::string const &Path, county_cache const &Cache);
@@ -103,7 +110,12 @@ class harvest
 	std::vector<county> counties() const;
 
   private:
+	struct job; // what a run works on (editorZielsko.cpp)
 	void run(std::string Folder, std::vector<probe> Probes, bool Whole);
+	static bool ask_county(job &Job, probe const &Probe, county &Out);
+	void ask_counties(job &Job);
+	void measure_packages(job &Job);
+	void read_package(job &Job, county const &County);
 	void set_status(std::string Text);
 
 	std::jthread m_thread;

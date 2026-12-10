@@ -22,7 +22,13 @@ http://mozilla.org/MPL/2.0/.
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <cctype>
+#include <charconv>
+#include <system_error>
+#include <functional>
 #include <limits>
+#include <map>
+#include <set>
 #include <string_view>
 
 namespace zielsko
@@ -46,15 +52,27 @@ std::uint16_t read16(std::uint8_t const *P)
 	return static_cast<std::uint16_t>(P[0] | (P[1] << 8));
 }
 
-std::uint64_t read64(std::uint8_t const *P)
-{
-	return static_cast<std::uint64_t>(read32(P)) | (static_cast<std::uint64_t>(read32(P + 4)) << 32);
-}
+// the most an entry of a package may hold packed and unpacked: a sheet of trees is a few megabytes, and what a server declares
+// beyond this is refused, not kept in memory
+std::uint64_t constexpr largest_packed{256ull * 1024 * 1024};
+std::uint64_t constexpr largest_unpacked{1024ull * 1024 * 1024};
 
+// an entry of a zip as it has come whole
+struct zip_entry
+{
+	std::string name;
+	std::uint16_t method{0}; // 0 stored, 8 deflated
+	std::uint8_t const *data{nullptr};
+	std::size_t size{0}; // packed
+	std::size_t unpacked{0}; // as the header declares
+};
+
+// a zip read as it comes: each entry handed over once its bytes are all there. Only what can be read forwards and bounded: no
+// zip64, no sizes kept after the data, no entry over the limits above
 class zip_stream
 {
   public:
-	using entry_sink = std::function<void(std::string const &Name, std::uint16_t Method, std::uint8_t const *Data, std::size_t Size)>;
+	using entry_sink = std::function<void(zip_entry const &Entry)>;
 	explicit zip_stream(entry_sink Sink) : m_sink(std::move(Sink)) {}
 
 	// false once the zip can't be read on
@@ -68,62 +86,64 @@ class zip_stream
 			m_offset = 0;
 		}
 		m_pending.insert(m_pending.end(), Data, Data + Size);
-		for (;;)
-		{
-			auto const available{m_pending.size() - m_offset};
-			if (available < 4)
-				return true;
-			auto const *head{m_pending.data() + m_offset};
-			auto const signature{read32(head)};
-			if (signature == 0x02014b50 || signature == 0x06054b50 || signature == 0x06064b50)
-			{
-				// the central directory: all the entries passed
-				m_finished = true;
-				return true;
-			}
-			if (signature != 0x04034b50)
-			{
-				m_error = "not a zip, or a zip of an unknown layout";
-				return false;
-			}
-			if (available < 30)
-				return true;
-			auto const flags{read16(head + 6)};
-			auto const method{read16(head + 8)};
-			std::uint64_t compressed{read32(head + 18)};
-			auto const namelength{read16(head + 26)};
-			auto const extralength{read16(head + 28)};
-			if (available < 30u + namelength + extralength)
-				return true;
-			if ((flags & 0x8) != 0)
-			{
-				m_error = "the zip keeps the sizes after the data, it can't be read as it comes";
-				return false;
-			}
-			if (compressed == 0xffffffffu)
-			{
-				// zip64: the sizes in the extra field
-				auto const *extra{head + 30 + namelength};
-				for (std::size_t at = 0; at + 4 <= extralength;)
-				{
-					auto const id{read16(extra + at)};
-					auto const size{read16(extra + at + 2)};
-					if (id == 0x0001 && size >= 16 && at + 4 + 16 <= extralength)
-						compressed = read64(extra + at + 4 + 8);
-					at += 4u + size;
-				}
-			}
-			auto const whole{30u + namelength + extralength + compressed};
-			if (available < whole)
-				return true;
-			std::string const name(reinterpret_cast<char const *>(head + 30), namelength);
-			m_sink(name, method, head + 30 + namelength + extralength, static_cast<std::size_t>(compressed));
-			m_offset += static_cast<std::size_t>(whole);
-		}
+		auto more{step::entry};
+		while (more == step::entry)
+			more = next();
+		return more != step::broken;
 	}
 	std::string const &error() const { return m_error; }
 
   private:
+	enum class step { entry, wait, broken }; // an entry passed, more bytes needed (or the end reached), the zip can't be read
+
+	step fail(char const *Why)
+	{
+		m_error = Why;
+		return step::broken;
+	}
+
+	// the entry at the offset, if it's all there
+	step next()
+	{
+		auto const available{m_pending.size() - m_offset};
+		if (available < 4)
+			return step::wait;
+		auto const *head{m_pending.data() + m_offset};
+		auto const signature{read32(head)};
+		if (signature == 0x02014b50 || signature == 0x06054b50 || signature == 0x06064b50)
+		{
+			// the central directory: all the entries passed
+			m_finished = true;
+			return step::wait;
+		}
+		if (signature != 0x04034b50)
+			return fail("not a zip, or a zip of an unknown layout");
+		if (available < 30)
+			return step::wait;
+		if ((read16(head + 6) & 0x8) != 0)
+			return fail("the zip keeps the sizes after the data, it can't be read as it comes");
+		std::uint64_t const packed{read32(head + 18)};
+		std::uint64_t const unpacked{read32(head + 22)};
+		if (packed == 0xffffffffu || unpacked == 0xffffffffu)
+			return fail("a zip64 entry, which isn't read");
+		if (packed > largest_packed || unpacked > largest_unpacked)
+			return fail("an entry of the zip is larger than a sheet of trees can be");
+		std::size_t const namelength{read16(head + 26)};
+		std::size_t const extralength{read16(head + 28)};
+		auto const whole{30u + namelength + extralength + static_cast<std::size_t>(packed)};
+		if (available < whole)
+			return step::wait;
+		zip_entry entry;
+		entry.name.assign(reinterpret_cast<char const *>(head + 30), namelength);
+		entry.method = read16(head + 8);
+		entry.data = head + 30 + namelength + extralength;
+		entry.size = static_cast<std::size_t>(packed);
+		entry.unpacked = static_cast<std::size_t>(unpacked);
+		m_sink(entry);
+		m_offset += whole;
+		return step::entry;
+	}
+
 	entry_sink m_sink;
 	std::vector<std::uint8_t> m_pending;
 	std::size_t m_offset{0};
@@ -224,6 +244,19 @@ std::string county_query(double const East, double const North)
 	              wms, layer, layer, East - d, North - d, East + d, North + d);
 }
 
+bool zip_names(std::uint8_t const *Data, std::size_t const Size, std::vector<std::string> &Names, std::string &Error)
+{
+	zip_stream zip{[&Names](zip_entry const &Entry) { Names.push_back(Entry.name); }};
+	auto const read{zip.feed(Data, Size)};
+	Error = zip.error();
+	return read;
+}
+
+bool teryt_valid(std::string_view const Teryt)
+{
+	return false == Teryt.empty() && Teryt.size() <= 8 && std::ranges::all_of(Teryt, [](unsigned char const Letter) { return std::isdigit(Letter) != 0; });
+}
+
 bool county_of_answer(std::string const &Answer, county &Out)
 {
 	// .../InneDane/Drzewa3D/LOD1/2023/02/0219.zip
@@ -237,8 +270,103 @@ bool county_of_answer(std::string const &Answer, county &Out)
 	Out.url = Answer.substr(start, end + 4 - start);
 	auto const slash{Out.url.find_last_of('/')};
 	Out.teryt = Out.url.substr(slash + 1, Out.url.size() - slash - 1 - 4);
-	return false == Out.teryt.empty();
+	// the code becomes the name of a file: digits only, whatever the answer holds
+	return teryt_valid(Out.teryt);
 }
+
+namespace
+{
+
+// the number at the start of Text, which is moved past it; false if there's none. Never reads past the end of Text
+bool number(std::string_view &Text, double &Value)
+{
+	auto const start{Text.find_first_not_of(" \t\r\n")};
+	if (start == std::string_view::npos)
+		return false;
+	auto const *first{Text.data() + start};
+	auto const *last{Text.data() + Text.size()};
+	// a plus sign is not taken by from_chars
+	if (*first == '+' && first + 1 < last)
+		++first;
+	auto const [end, error]{std::from_chars(first, last, Value)};
+	if (error != std::errc{} || false == std::isfinite(Value))
+		return false;
+	Text.remove_prefix(static_cast<std::size_t>(end - Text.data()));
+	return true;
+}
+
+// what stands between the > of the first tag starting as Tag and the next <; empty if the object hasn't one
+std::string_view value_of(std::string_view const Object, std::string_view const Tag)
+{
+	auto const at{Object.find(Tag)};
+	if (at == std::string_view::npos)
+		return {};
+	auto const value{Object.find('>', at)};
+	if (value == std::string_view::npos)
+		return {};
+	auto const end{Object.find('<', value)};
+	if (end == std::string_view::npos)
+		return {};
+	return Object.substr(value + 1, end - value - 1);
+}
+
+// the middle of a ring of points given as east, north, height each (the packages give them in that order), the last as the first;
+// false if it has fewer than 3 points
+bool ring_middle(std::string_view Numbers, double &East, double &North)
+{
+	double sum_e{0.0};
+	double sum_n{0.0};
+	int count{0};
+	double first_e{0.0};
+	double first_n{0.0};
+	double e{0.0};
+	double n{0.0};
+	double h{0.0};
+	while (number(Numbers, e) && number(Numbers, n) && number(Numbers, h))
+	{
+		if (count == 0)
+		{
+			first_e = e;
+			first_n = n;
+		}
+		else if (e == first_e && n == first_n)
+			break;
+		sum_e += e;
+		sum_n += n;
+		++count;
+	}
+	if (count < 3)
+		return false;
+	East = sum_e / count;
+	North = sum_n / count;
+	return true;
+}
+
+// the tree an object of the GML is the trunk of; false for a crown or an object that can't be read.
+// A tree is two objects: the trunk (a prism of 10 sides, 12 faces) and the crown (128 faces) over it; the trunk tells where it
+// stands by the ring of its foot, the first face. The crown is passed over
+bool trunk_of(std::string_view const Object, tree &Tree)
+{
+	std::size_t faces{0};
+	auto face{Object.find("<gml:Polygon")};
+	while (face != std::string_view::npos && faces <= 20)
+	{
+		++faces;
+		face = Object.find("<gml:Polygon", face + 12);
+	}
+	if (faces == 0 || faces > 20)
+		return false;
+	auto height_text{value_of(Object, "<veg:height")};
+	double height{0.0};
+	if (false == number(height_text, height) || height <= 0.0)
+		return false;
+	if (false == ring_middle(value_of(Object, "<gml:posList"), Tree.east, Tree.north))
+		return false;
+	Tree.height = static_cast<float>(height);
+	return true;
+}
+
+} // namespace
 
 std::size_t read_sheet(char const *Text, std::size_t const Size, std::unordered_set<std::uint64_t> &Seen, std::vector<tree> &Out)
 {
@@ -246,78 +374,18 @@ std::size_t read_sheet(char const *Text, std::size_t const Size, std::unordered_
 	std::string_view const open{"<veg:SolitaryVegetationObject"};
 	std::string_view const close{"</veg:SolitaryVegetationObject>"};
 	std::size_t added{0};
-	std::size_t at{0};
-	while (at < text.size())
+	auto start{text.find(open)};
+	while (start != std::string_view::npos)
 	{
-		auto const start{text.find(open, at)};
-		if (start == std::string_view::npos)
-			break;
 		auto const end{text.find(close, start)};
 		if (end == std::string_view::npos)
 			break;
-		at = end + close.size();
-		auto const object{text.substr(start, end - start)};
-		// a tree is two objects: the trunk (a prism of 10 sides, 12 faces) and the crown (128 faces) over it; the trunk tells where
-		// it stands by the ring of its foot, the first face. The crown is passed over
-		std::size_t faces{0};
-		for (std::size_t p = object.find("<gml:Polygon"); p != std::string_view::npos && faces <= 20; p = object.find("<gml:Polygon", p + 12))
-			++faces;
-		if (faces == 0 || faces > 20)
-			continue;
-		auto const heightat{object.find("<veg:height")};
-		if (heightat == std::string_view::npos)
-			continue;
-		auto const heightvalue{object.find('>', heightat)};
-		auto const height{std::strtod(object.data() + heightvalue + 1, nullptr)};
-		auto const listat{object.find("<gml:posList")};
-		if (listat == std::string_view::npos)
-			continue;
-		auto const listvalue{object.find('>', listat)};
-		auto const listend{object.find('<', listvalue)};
-		if (listvalue == std::string_view::npos || listend == std::string_view::npos)
-			continue;
-		// the ring of the foot: east, north, height of each point (the packages give them in that order), the last as the first
-		std::string const numbers{object.substr(listvalue + 1, listend - listvalue - 1)};
-		char const *p{numbers.c_str()};
-		char *next{nullptr};
-		double sum_e{0.0};
-		double sum_n{0.0};
-		int count{0};
-		double first_e{0.0};
-		double first_n{0.0};
-		for (int i = 0;; ++i)
+		if (tree found; trunk_of(text.substr(start, end - start), found) && Seen.insert(metre_of(found.east, found.north)).second)
 		{
-			auto const e{std::strtod(p, &next)};
-			if (next == p)
-				break;
-			p = next;
-			auto const n{std::strtod(p, &next)};
-			if (next == p)
-				break;
-			p = next;
-			std::strtod(p, &next);
-			if (next == p)
-				break;
-			p = next;
-			if (i == 0)
-			{
-				first_e = e;
-				first_n = n;
-			}
-			else if (e == first_e && n == first_n)
-				break;
-			sum_e += e;
-			sum_n += n;
-			++count;
+			Out.push_back(found);
+			++added;
 		}
-		if (count < 3 || height <= 0.0)
-			continue;
-		auto const east{sum_e / count};
-		auto const north{sum_n / count};
-		if (false == Seen.insert(metre_of(east, north)).second)
-			continue;
-		Out.emplace_back(east, north, static_cast<float>(height));
-		++added;
+		start = text.find(open, end + close.size());
 	}
 	return added;
 }
@@ -400,6 +468,13 @@ bool read_cache(std::string const &Path, county_cache &Cache)
 	auto const count{get32()};
 	if (false == in.good())
 		return false;
+	// the trees declared have to be there: nothing is allocated for a count the file can't hold
+	auto const at{in.tellg()};
+	in.seekg(0, std::ios::end);
+	auto const left{static_cast<std::uint64_t>(in.tellg() - at)};
+	in.seekg(at);
+	if (static_cast<std::uint64_t>(count) * 10 > left)
+		return false;
 	std::vector<char> data(static_cast<std::size_t>(count) * 10);
 	in.read(data.data(), static_cast<std::streamsize>(data.size()));
 	if (static_cast<std::size_t>(in.gcount()) != data.size())
@@ -407,9 +482,9 @@ bool read_cache(std::string const &Path, county_cache &Cache)
 	Cache.trees.reserve(count);
 	for (std::uint32_t i = 0; i < count; ++i)
 	{
-		std::int32_t e;
-		std::int32_t n;
-		std::uint16_t h;
+		std::int32_t e{0};
+		std::int32_t n{0};
+		std::uint16_t h{0};
 		std::memcpy(&e, data.data() + i * 10, 4);
 		std::memcpy(&n, data.data() + i * 10 + 4, 4);
 		std::memcpy(&h, data.data() + i * 10 + 8, 2);
@@ -462,217 +537,269 @@ void harvest::set_status(std::string Text)
 	m_status = std::move(Text);
 }
 
+// what a run works on
+struct harvest::job
+{
+	std::string folder;
+	std::vector<probe> probes;
+	bool whole{false};
+	editor_http::client client;
+	editor_http::stop_check stopped;
+	std::map<std::string, county, std::less<>> found;
+	std::map<std::string, std::set<std::string, std::less<>>, std::less<>> wanted;
+	std::map<std::string, county_cache, std::less<>> caches;
+	std::size_t failed{0}; // points not asked for their county
+	std::uint64_t total{0}; // bytes of the packages to be read
+	std::size_t todo{0}; // packages to be read
+	std::uint64_t before{0}; // bytes of the packages read so far
+	std::size_t index{0}; // of the package being read
+};
+
+namespace
+{
+
+using point_key = std::pair<long long, long long>;
+
+// the answers kept from the runs before: a line a point, east north teryt url
+std::map<point_key, county> read_answers(std::string const &Path)
+{
+	std::map<point_key, county> answers;
+	std::ifstream in{Path};
+	long long east{0};
+	long long north{0};
+	county c;
+	while (in >> east >> north >> c.teryt >> c.url)
+		// a code that isn't one never becomes the name of a file
+		if (c.teryt == "-" || teryt_valid(c.teryt))
+			answers[{east, north}] = c;
+	return answers;
+}
+
+// what the reading of a package has come to
+struct package
+{
+	county_cache &cache;
+	std::set<std::string, std::less<>> &sheets; // wanted, still to come
+	bool whole;
+	std::unordered_set<std::uint64_t> seen{};
+	std::size_t passed{0};
+	std::size_t added{0};
+	bool all_come{false};
+
+	// the trees of a sheet of the package, unless it's been read before
+	void take(zip_entry const &Entry)
+	{
+		if (false == Entry.name.ends_with(".gml"))
+			return;
+		++passed;
+		auto const sheet{sheet_of_file(Entry.name)};
+		if (cache.sheets.contains(sheet) || false == read(Entry))
+			return;
+		cache.sheets.insert(sheet);
+		sheets.erase(sheet);
+		if (false == whole && sheets.empty())
+			all_come = true;
+	}
+
+  private:
+	bool read(zip_entry const &Entry)
+	{
+		if (Entry.method == 0)
+		{
+			added += read_sheet(reinterpret_cast<char const *>(Entry.data), Entry.size, seen, cache.trees);
+			return true;
+		}
+		if (Entry.method != 8)
+			return false;
+		// unpacked into as much as the entry declares and no more: its sizes are within the limits of the zip reader
+		std::vector<char> text(Entry.unpacked);
+		auto const length{stbi_zlib_decode_noheader_buffer(text.data(), static_cast<int>(text.size()), reinterpret_cast<char const *>(Entry.data), static_cast<int>(Entry.size))};
+		if (length < 0)
+		{
+			WriteLog("ZIELSKO: can't unpack " + Entry.name);
+			return false;
+		}
+		added += read_sheet(text.data(), static_cast<std::size_t>(length), seen, cache.trees);
+		return true;
+	}
+};
+
+} // namespace
+
 void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whole)
 {
-	editor_http::client client;
-	auto const stopped = [this]() { return m_stop.load(); };
-	// 1. the counties under the points, asked of the WMS, and the sheets each of them has to give. The answers are kept beside the
-	// files of the counties (a line a point: east north teryt url), so a point asked once isn't asked again
-	std::map<std::string, county> found;
-	std::map<std::string, std::set<std::string>> wanted;
-	std::map<std::pair<long long, long long>, county> answers;
-	auto const answers_path{Folder + "counties.txt"};
-	{
-		std::ifstream in{answers_path};
-		long long east, north;
-		county c;
-		while (in >> east >> north >> c.teryt >> c.url)
-			answers[{east, north}] = c;
-	}
-	std::size_t asked{0};
-	std::size_t failed{0};
-	for (std::size_t i = 0; i < Probes.size() && false == stopped(); ++i)
-	{
-		m_progress = 0.05 * static_cast<double>(i) / static_cast<double>(std::max<std::size_t>(1, Probes.size()));
-		std::pair<long long, long long> const key{std::llround(Probes[i].east), std::llround(Probes[i].north)};
-		county c;
-		if (auto const known{answers.find(key)}; known != answers.end())
-			c = known->second;
-		else
-		{
-			set_status(format(STR_C("Asking which counties lie under the area: %zu of %zu points, %zu counties"), i, Probes.size(), found.size()));
-			std::vector<std::uint8_t> answer;
-			std::string error;
-			if (false == client.get(county_query(Probes[i].east, Probes[i].north), answer, error, stopped))
-			{
-				// not kept: asked again next time
-				if (++failed == 1)
-					WriteLog("ZIELSKO: the county under " + std::to_string(key.first) + " " + std::to_string(key.second) + " not asked: " + error);
-				continue;
-			}
-			std::string const text(answer.begin(), answer.end());
-			if (false == county_of_answer(text, c))
-			{
-				// an error of the service isn't an answer: asked again next time
-				if (text.empty() || text.find("ServiceException") != std::string::npos)
-				{
-					if (++failed == 1)
-						WriteLog("ZIELSKO: the service gave no answer for " + std::to_string(key.first) + " " + std::to_string(key.second) + ": " +
-						         text.substr(0, 200));
-					continue;
-				}
-				// no county of the models there (abroad): kept as such
-				c = county{"-", "-"};
-			}
-			answers[key] = c;
-			++asked;
-		}
-		if (c.teryt == "-")
-			continue;
-		found.emplace(c.teryt, c);
-		wanted[c.teryt].insert(Probes[i].sheet);
-	}
-	if (asked > 0)
-	{
-		std::error_code error;
-		std::filesystem::create_directories(Folder, error);
-		std::ofstream out{answers_path, std::ios::trunc};
-		for (auto const &[key, c] : answers)
-			out << key.first << ' ' << key.second << ' ' << c.teryt << ' ' << c.url << '\n';
-	}
-	if (stopped())
+	job work;
+	work.folder = std::move(Folder);
+	work.probes = std::move(Probes);
+	work.whole = Whole;
+	work.stopped = [this]() { return m_stop.load(); };
+	ask_counties(work);
+	if (work.stopped())
 	{
 		set_status(STR_C("Stopped"));
 		return;
 	}
-	// 2. the sheets read before taken away; the sizes of the packages still to be read
-	std::map<std::string, county_cache> caches;
-	for (auto &[teryt, c] : found)
+	measure_packages(work);
+	// the packages read until all the sheets wanted have come (or to the end), each sheet passed kept
+	for (auto &[teryt, c] : work.found)
 	{
-		auto &cache{caches[teryt]};
-		read_cache(Folder + teryt + ".drz", cache);
-		auto &sheets{wanted[teryt]};
-		if (cache.complete)
-			sheets.clear();
-		else
-			for (auto const &sheet : cache.sheets)
-				sheets.erase(sheet);
-		c.needed = Whole ? (cache.complete ? 0 : 1) : sheets.size();
-		if (c.needed > 0)
-		{
-			// the length of the package: the transfer given up at its first bytes
-			std::uint64_t length{0};
-			std::string error;
-			client.get_stream(c.url, [](std::uint8_t const *, std::size_t) { return false; }, length, error, stopped);
-			c.size = length;
-		}
-	}
-	{
-		std::scoped_lock lock{m_mutex};
-		for (auto const &[teryt, c] : found)
-			m_counties.push_back(c);
-	}
-	std::uint64_t total{0};
-	std::size_t todo{0};
-	for (auto const &[teryt, c] : found)
-		if (c.needed > 0)
-		{
-			total += c.size;
-			++todo;
-		}
-	if (failed > 0)
-		WriteLog("ZIELSKO: " + std::to_string(failed) + " of " + std::to_string(Probes.size()) + " points not asked for their county (the network)");
-	WriteLog("ZIELSKO: " + std::to_string(found.size()) + " counties under the area, " + std::to_string(todo) + " to be read, up to " +
-	         std::to_string(total / 1048576) + " MB");
-	// 3. the packages read until all the sheets wanted have come (or to the end), each sheet passed kept
-	std::uint64_t before{0};
-	std::size_t index{0};
-	for (auto &[teryt, c] : found)
-	{
-		if (stopped())
+		if (work.stopped())
 			break;
-		if (c.needed == 0)
-			continue;
-		++index;
-		auto &cache{caches[teryt]};
-		auto &sheets{wanted[teryt]};
-		auto const path{Folder + teryt + ".drz"};
-		std::unordered_set<std::uint64_t> seen;
-		for (auto const &t : cache.trees)
-			seen.insert(metre_of(t.east, t.north));
-		std::size_t passed{0};
-		std::size_t added{0};
-		bool all_come{false};
-		std::uint64_t length{0};
-		std::uint64_t received{0};
-		zip_stream zip{[&passed, &cache, &seen, &added, &sheets, &all_come, Whole](std::string const &Name, std::uint16_t const Method, std::uint8_t const *Data, std::size_t const Size) {
-			if (Name.size() < 4 || Name.compare(Name.size() - 4, 4, ".gml") != 0)
-				return;
-			++passed;
-			auto const sheet{sheet_of_file(Name)};
-			if (cache.sheets.count(sheet) != 0)
-				return;
-			if (Method == 0)
-				added += read_sheet(reinterpret_cast<char const *>(Data), Size, seen, cache.trees);
-			else if (Method == 8 && Size <= static_cast<std::size_t>(std::numeric_limits<int>::max()))
-			{
-				int length_out{0};
-				auto *text{stbi_zlib_decode_noheader_malloc(reinterpret_cast<char const *>(Data), static_cast<int>(Size), &length_out)};
-				if (text == nullptr)
-				{
-					WriteLog("ZIELSKO: can't unpack " + Name);
-					return;
-				}
-				added += read_sheet(text, static_cast<std::size_t>(length_out), seen, cache.trees);
-				std::free(text);
-			}
-			else
-				return;
-			cache.sheets.insert(sheet);
-			sheets.erase(sheet);
-			if (false == Whole && sheets.empty())
-				all_come = true;
-		}};
-		std::string error;
-		auto const ok{client.get_stream(
-		    c.url,
-		    [this, &received, before, total, Whole, &teryt, index, todo, &length, &passed, &cache, &sheets, &zip, &all_come](std::uint8_t const *Data, std::size_t const Size) {
-			    received += Size;
-			    auto const part{static_cast<double>(before + received) / static_cast<double>(std::max<std::uint64_t>(1, total))};
-			    m_progress = 0.05 + 0.95 * std::min(1.0, part);
-			    if (Whole)
-				    set_status(format(STR_C("County %s (%zu of %zu): %.0f of %.0f MB read, %zu sheets, %zu trees"), teryt.c_str(), index, todo,
-				                      received / 1048576.0, length / 1048576.0, passed, cache.trees.size()));
-			    else
-				    set_status(format(STR_C("County %s (%zu of %zu): %.0f of up to %.0f MB read, %zu sheets passed, %zu wanted still to come"), teryt.c_str(), index,
-				                      todo, received / 1048576.0, length / 1048576.0, passed, sheets.size()));
-			    if (false == zip.feed(Data, Size))
-				    return false;
-			    // all the sheets wanted have come: the rest of the package isn't needed
-			    return false == all_come;
-		    },
-		    length, error, stopped)};
-		before += c.size;
-		if (ok)
-			cache.complete = true;
-		else if (false == all_come)
-		{
-			if (false == zip.error().empty())
-				error = zip.error();
-			WriteLog("ZIELSKO: county " + teryt + " not read to the end: " + error);
-		}
-		if (cache.complete && cache.band)
-			cache.band = false;
-		// what's come is kept, also when stopped
-		if (false == write_cache(path, cache))
-			WriteLog("ZIELSKO: can't write " + path);
-		WriteLog("ZIELSKO: county " + teryt + ": " + std::to_string(passed) + " sheets passed, " + std::to_string(added) + " trees added, " +
-		         std::to_string(received / 1048576) + " MB read");
-		{
-			std::scoped_lock lock{m_mutex};
-			for (auto &entry : m_counties)
-				if (entry.teryt == teryt)
-					entry.needed = sheets.size();
-		}
+		if (c.needed > 0)
+			read_package(work, c);
 	}
 	m_progress = 1.0;
-	if (stopped())
+	if (work.stopped())
 	{
 		set_status(STR_C("Stopped; what came is kept"));
 		return;
 	}
 	m_finished = true;
-	set_status(format(STR_C("Done: %zu counties under the area, %zu read now"), found.size(), todo));
+	set_status(format(STR_C("Done: %zu counties under the area, %zu read now"), work.found.size(), work.todo));
+}
+
+// the county under a point asked of the WMS; false if the service gave no answer, so the point is asked again next time
+bool harvest::ask_county(job &Job, probe const &Probe, county &Out)
+{
+	auto const where{std::to_string(std::llround(Probe.east)) + " " + std::to_string(std::llround(Probe.north))};
+	std::vector<std::uint8_t> answer;
+	std::string error;
+	if (false == Job.client.get(county_query(Probe.east, Probe.north), answer, error, Job.stopped))
+	{
+		if (++Job.failed == 1)
+			WriteLog("ZIELSKO: the county under " + where + " not asked: " + error);
+		return false;
+	}
+	std::string const text(answer.begin(), answer.end());
+	if (county_of_answer(text, Out))
+		return true;
+	// an error of the service isn't an answer
+	if (text.empty() || text.find("ServiceException") != std::string::npos)
+	{
+		if (++Job.failed == 1)
+			WriteLog("ZIELSKO: the service gave no answer for " + where + ": " + text.substr(0, 200));
+		return false;
+	}
+	// no county of the models there (abroad): kept as such
+	Out = county{"-", "-"};
+	return true;
+}
+
+// the counties under the points, and the sheets each of them has to give. The answers are kept beside the files of the counties,
+// so a point asked once isn't asked again
+void harvest::ask_counties(job &Job)
+{
+	auto const answers_path{Job.folder + "counties.txt"};
+	auto answers{read_answers(answers_path)};
+	std::size_t asked{0};
+	for (std::size_t i = 0; i < Job.probes.size() && false == Job.stopped(); ++i)
+	{
+		auto const &probe{Job.probes[i]};
+		m_progress = 0.05 * static_cast<double>(i) / static_cast<double>(std::max<std::size_t>(1, Job.probes.size()));
+		point_key const key{std::llround(probe.east), std::llround(probe.north)};
+		county c;
+		if (auto const known{answers.find(key)}; known != answers.end())
+			c = known->second;
+		else
+		{
+			set_status(format(STR_C("Asking which counties lie under the area: %zu of %zu points, %zu counties"), i, Job.probes.size(), Job.found.size()));
+			if (false == ask_county(Job, probe, c))
+				continue;
+			answers[key] = c;
+			++asked;
+		}
+		if (c.teryt == "-")
+			continue;
+		Job.found.emplace(c.teryt, c);
+		Job.wanted[c.teryt].insert(probe.sheet);
+	}
+	if (asked == 0)
+		return;
+	std::error_code error;
+	std::filesystem::create_directories(Job.folder, error);
+	std::ofstream out{answers_path, std::ios::trunc};
+	for (auto const &[key, c] : answers)
+		out << key.first << ' ' << key.second << ' ' << c.teryt << ' ' << c.url << '\n';
+}
+
+// the sheets read before taken away; the sizes of the packages still to be read
+void harvest::measure_packages(job &Job)
+{
+	for (auto &[teryt, c] : Job.found)
+	{
+		auto &cache{Job.caches[teryt]};
+		read_cache(Job.folder + teryt + ".drz", cache);
+		auto &sheets{Job.wanted[teryt]};
+		if (cache.complete)
+			sheets.clear();
+		else
+			std::erase_if(sheets, [&cache](std::string const &Sheet) { return cache.sheets.contains(Sheet); });
+		c.needed = sheets.size();
+		if (Job.whole)
+			c.needed = cache.complete ? 0 : 1;
+		if (c.needed == 0)
+			continue;
+		// the length of the package: the transfer given up at its first bytes
+		std::string error;
+		Job.client.get_stream(c.url, [](std::uint8_t const *, std::size_t) { return false; }, c.size, error, Job.stopped);
+		Job.total += c.size;
+		++Job.todo;
+	}
+	{
+		std::scoped_lock lock{m_mutex};
+		for (auto const &[teryt, c] : Job.found)
+			m_counties.push_back(c);
+	}
+	if (Job.failed > 0)
+		WriteLog("ZIELSKO: " + std::to_string(Job.failed) + " of " + std::to_string(Job.probes.size()) + " points not asked for their county (the network)");
+	WriteLog("ZIELSKO: " + std::to_string(Job.found.size()) + " counties under the area, " + std::to_string(Job.todo) + " to be read, up to " +
+	         std::to_string(Job.total / 1048576) + " MB");
+}
+
+void harvest::read_package(job &Job, county const &County)
+{
+	++Job.index;
+	auto const &teryt{County.teryt};
+	auto &cache{Job.caches[teryt]};
+	package reading{cache, Job.wanted[teryt], Job.whole};
+	for (auto const &t : cache.trees)
+		reading.seen.insert(metre_of(t.east, t.north));
+	std::uint64_t length{0};
+	std::uint64_t received{0};
+	zip_stream zip{[&reading](zip_entry const &Entry) { reading.take(Entry); }};
+	std::string error;
+	auto const ok{Job.client.get_stream(
+	    County.url,
+	    [this, &Job, &teryt, &reading, &zip, &received, &length](std::uint8_t const *Data, std::size_t const Size) {
+		    received += Size;
+		    auto const part{static_cast<double>(Job.before + received) / static_cast<double>(std::max<std::uint64_t>(1, Job.total))};
+		    m_progress = 0.05 + 0.95 * std::min(1.0, part);
+		    if (Job.whole)
+			    set_status(format(STR_C("County %s (%zu of %zu): %.0f of %.0f MB read, %zu sheets, %zu trees"), teryt.c_str(), Job.index, Job.todo,
+			                      received / 1048576.0, length / 1048576.0, reading.passed, reading.cache.trees.size()));
+		    else
+			    set_status(format(STR_C("County %s (%zu of %zu): %.0f of up to %.0f MB read, %zu sheets passed, %zu wanted still to come"), teryt.c_str(), Job.index,
+			                      Job.todo, received / 1048576.0, length / 1048576.0, reading.passed, reading.sheets.size()));
+		    // all the sheets wanted have come: the rest of the package isn't needed
+		    return zip.feed(Data, Size) && false == reading.all_come;
+	    },
+	    length, error, Job.stopped)};
+	Job.before += County.size;
+	if (ok)
+		cache.complete = true;
+	else if (false == reading.all_come)
+		WriteLog("ZIELSKO: county " + teryt + " not read to the end: " + (zip.error().empty() ? error : zip.error()));
+	if (cache.complete && cache.band)
+		cache.band = false;
+	// what's come is kept, also when stopped
+	if (auto const path{Job.folder + teryt + ".drz"}; false == write_cache(path, cache))
+		WriteLog("ZIELSKO: can't write " + path);
+	WriteLog("ZIELSKO: county " + teryt + ": " + std::to_string(reading.passed) + " sheets passed, " + std::to_string(reading.added) + " trees added, " +
+	         std::to_string(received / 1048576) + " MB read");
+	std::scoped_lock lock{m_mutex};
+	for (auto &entry : m_counties)
+		if (entry.teryt == teryt)
+			entry.needed = reading.sheets.size();
 }
 
 } // namespace zielsko

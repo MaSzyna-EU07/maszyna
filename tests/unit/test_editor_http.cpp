@@ -180,7 +180,7 @@ TEST_CASE("editor http: a stream gets the body as it comes, and the body of an e
 	}
 	{
 		local_server server{answer("404 Not Found")};
-		CHECK_FALSE(client.get_stream(server.url(), sink, length, error, []() { return false; }, true));
+		CHECK_FALSE(client.get_stream(server.url(), sink, length, error, []() { return false; }, editor_http::client::stream_options{true, 0}));
 		CHECK(error == "HTTP 404");
 		CHECK(got == body);
 	}

@@ -264,6 +264,31 @@ trees::context editor_mode::treegenx_context(glm::dvec2 const &At, float const H
 	return place;
 }
 
+namespace
+{
+
+// the trees of the data, all the counties read; a tree of a sheet across a border, given by both, once
+std::vector<zielsko::tree> zielsko_trees(std::string const &Folder)
+{
+	std::vector<zielsko::tree> data;
+	std::unordered_set<std::uint64_t> seen;
+	std::error_code error;
+	for (auto const &entry : std::filesystem::directory_iterator{Folder, error})
+	{
+		if (entry.path().extension() != ".drz")
+			continue;
+		zielsko::county_cache cache;
+		if (false == zielsko::read_cache(entry.path().string(), cache))
+			continue;
+		for (auto const &tree : cache.trees)
+			if (seen.insert(zielsko::metre_of(tree.east, tree.north)).second)
+				data.push_back(tree);
+	}
+	return data;
+}
+
+} // namespace
+
 std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 {
 	std::vector<treegenx_candidate> result;
@@ -278,21 +303,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 	auto const east0{origin->y};
 	auto const north0{origin->x};
 	auto const &settings{m_treegenx};
-	// the trees of the data, all the counties read; a tree of a sheet across a border, given by both, once
-	std::vector<zielsko::tree> data;
-	std::unordered_set<std::uint64_t> seen;
-	std::error_code error;
-	for (auto const &entry : std::filesystem::directory_iterator{zielsko_folder(), error})
-	{
-		if (entry.path().extension() != ".drz")
-			continue;
-		zielsko::county_cache cache;
-		if (false == zielsko::read_cache(entry.path().string(), cache))
-			continue;
-		for (auto const &tree : cache.trees)
-			if (seen.insert(zielsko::metre_of(tree.east, tree.north)).second)
-				data.push_back(tree);
-	}
+	auto data{zielsko_trees(zielsko_folder())};
 	m_treegenx_sieve.clear();
 	if (data.empty())
 		return result;
@@ -311,6 +322,10 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 	std::size_t crowded{0};
 	spacing_grid spaced{std::max(1.0, static_cast<double>(settings.spacing))};
 	auto const farthest{static_cast<double>(settings.farthest)};
+	auto const road_reach{std::max(30.0, static_cast<double>(m_treegenx_mixes.reach.road))};
+	// a tree far from every track or road is told apart at once, however far the reach
+	rails.prepare(farthest);
+	roads.prepare(road_reach);
 	for (auto const &tree : data)
 	{
 		if (tree.height < settings.lowest)
@@ -335,7 +350,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 			++too_near;
 			continue;
 		}
-		auto const road{roads.empty() ? 1e9 : roads.distance(at.x, at.y, std::max(30.0, static_cast<double>(m_treegenx_mixes.reach.road)))};
+		auto const road{roads.empty() ? 1e9 : roads.distance(at.x, at.y, road_reach)};
 		if (road < settings.road)
 		{
 			++by_road;
@@ -423,11 +438,15 @@ TAnimModel *editor_mode::treegenx_put(glm::dvec2 const &At, float const Height, 
 
 std::size_t editor_mode::treegenx_remove(bool const Joined)
 {
+	// all of them one step of the history, however many: what it takes to put each back is kept in the step
+	EditorSnapshot step;
+	step.action = EditorSnapshot::Action::Array;
+	step.copies_removed = true;
+	step.joined = Joined;
 	std::vector<TAnimModel *> found;
 	for (auto *model : simulation::Instances.sequence())
 		if (model != nullptr && model->name().starts_with(treegenx_prefix) && treegenx_in_scope(glm::dvec2{model->location().x, model->location().z}))
 			found.push_back(model);
-	auto joined{Joined};
 	for (auto *model : found)
 	{
 		if (m_node == model)
@@ -435,8 +454,22 @@ std::size_t editor_mode::treegenx_remove(bool const Joined)
 			m_node = nullptr;
 			ui()->set_node(nullptr);
 		}
-		delete_model(model, joined);
-		joined = true;
+		EditorSnapshot::array_copy copy;
+		copy.uuid = model->uuid;
+		model->export_as_text(copy.serialized);
+		copy.name = model->name();
+		copy.position = model->location();
+		copy.rotation = model->Angles();
+		copy.scale = model->Scale();
+		step.layer = model->layer();
+		step.copies.push_back(std::move(copy));
+		erase_model(model);
+	}
+	if (false == found.empty())
+	{
+		trim_history();
+		m_history.push_back(std::move(step));
+		g_redo.clear();
 	}
 	return found.size();
 }
@@ -978,6 +1011,29 @@ void editor_mode::render_treegenx_window()
 	ImGui::End();
 }
 
+namespace
+{
+
+// the box of the plan the tracks of the scenery lie in; false if there are none
+bool tracks_box(glm::dvec2 &Low, glm::dvec2 &High)
+{
+	Low = glm::dvec2{std::numeric_limits<double>::max()};
+	High = glm::dvec2{std::numeric_limits<double>::lowest()};
+	auto any{false};
+	for (auto const *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
+			continue;
+		glm::dvec2 const at{track->location().x, track->location().z};
+		Low = glm::min(Low, at);
+		High = glm::max(High, at);
+		any = true;
+	}
+	return any;
+}
+
+} // namespace
+
 void editor_mode::treegenx_read_area()
 {
 	auto const origin{georeference::scenery_origin()};
@@ -995,6 +1051,12 @@ void editor_mode::treegenx_read_area()
 			low = glm::min(low, point);
 			high = glm::max(high, point);
 		}
+	}
+	// the whole scenery: as far as its tracks go, with the margin the trees are taken within
+	if (glm::dvec2 tracks_low, tracks_high; m_treegenx.scope == 1 && tracks_box(tracks_low, tracks_high))
+	{
+		low = tracks_low - glm::dvec2{m_treegenx.farthest};
+		high = tracks_high + glm::dvec2{m_treegenx.farthest};
 	}
 	std::vector<zielsko::probe> probes;
 	// a probe every 400 m, one past the far edges

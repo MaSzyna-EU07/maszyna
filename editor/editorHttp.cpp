@@ -273,7 +273,7 @@ client::~client()
 		::WinHttpCloseHandle(m_platform->session);
 }
 
-bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop, bool const ErrorBody)
+bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop, stream_options const &Options)
 {
 	Length = 0;
 	if (m_platform->session == nullptr)
@@ -309,13 +309,18 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 	if (auto const status{request.status()}; status != 200)
 	{
 		// the body of the error first, where it's wanted: reading it may set an error of its own
-		if (ErrorBody && false == request.read_each(Sink))
+		if (Options.error_body && false == request.read_each(Sink))
 			return false;
 		request.close();
 		Error = "HTTP " + std::to_string(status);
 		return false;
 	}
 	Length = request.content_length();
+	if (Options.largest > 0 && Length > Options.largest)
+	{
+		Error = kTooLarge;
+		return false;
+	}
 	if (false == request.read_each(Sink))
 		return false;
 	request.close();
@@ -437,7 +442,7 @@ client::~client()
 		libcurl().easy_cleanup(m_platform->curl);
 }
 
-bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop, bool const ErrorBody)
+bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop, stream_options const &Options)
 {
 	Length = 0;
 	auto const &curl{libcurl()};
@@ -459,7 +464,7 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 		bool started{false};
 		bool refused{false}; // a status other than 200, its body not wanted
 		bool given_up{false}; // by the sink
-	} received{&Sink, handle, &Length, ErrorBody};
+	} received{&Sink, handle, &Length, Options.error_body};
 	auto const write = +[](char *Data, std::size_t Size, std::size_t Count, void *User) -> std::size_t {
 		auto *into = static_cast<receiver *>(User);
 		if (false == into->started)
@@ -509,6 +514,9 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 		curl.easy_setopt(handle, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS | CURLPROTO_HTTP));
 		curl.easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS | CURLPROTO_HTTP));
 	}
+	// a body declared longer than the caller takes is refused before it comes
+	if (Options.largest > 0)
+		curl.easy_setopt(handle, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(Options.largest));
 	curl.easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
 	curl.easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 10L);
 	curl.easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
@@ -529,7 +537,10 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 	}
 	if (code != CURLE_OK)
 	{
-		Error = received.given_up ? std::string{"given up"} : std::string{curl.easy_strerror(code)};
+		if (code == CURLE_FILESIZE_EXCEEDED)
+			Error = kTooLarge;
+		else
+			Error = received.given_up ? std::string{"given up"} : std::string{curl.easy_strerror(code)};
 		return false;
 	}
 	return true;
@@ -540,7 +551,7 @@ bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t 
 client::client() = default;
 client::~client() = default;
 
-bool client::get_stream(std::string const &, sink const &, std::uint64_t &Length, std::string &Error, stop_check const &, bool)
+bool client::get_stream(std::string const &, sink const &, std::uint64_t &Length, std::string &Error, stop_check const &, stream_options const &)
 {
 	Length = 0;
 	Error = "no http client in this build";
@@ -565,7 +576,7 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 		    Out.insert(Out.end(), Data, Data + Size);
 		    return true;
 	    },
-	    length, Error, Stop, true)};
+	    length, Error, Stop, stream_options{true, kLargest})};
 	if (read)
 		return true;
 	if (over)

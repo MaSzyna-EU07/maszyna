@@ -18352,9 +18352,6 @@ msgstr "Pędzel##treegenxtab"
 msgid "Pool##treegenxtab"
 msgstr "Pula##treegenxtab"
 
-msgid "The scenery isn't laid on the map (no origin in PUWG 1992): set its origin first"
-msgstr "Sceneria nie jest położona na mapie (brak początku w PUWG 1992): najpierw ustaw jej początek"
-
 msgid "Vegetation"
 msgstr "Roślinność"
 
