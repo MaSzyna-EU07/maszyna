@@ -150,7 +150,7 @@ std::string chunk_store::spill( std::filesystem::path const &File ) {
         block.tile = source.tile;
         block.y_min = static_cast<float>( -source.spread );
         block.y_max = static_cast<float>( source.spread );
-        block.chunks.push_back( world_cache::chunk { instances_tag, 0, source.records } );
+        block.chunks.emplace_back( instances_tag, 0, source.records );
     }
     {
         std::ofstream output( File, std::ios::binary | std::ios::trunc );

@@ -62,8 +62,8 @@ http://mozilla.org/MPL/2.0/.
 void TDynamicObject::LoadExchange( int const Disembark, int const Embark, int const Platforms ) {
     if( Platforms == 0 ) { return; } // edge case, if there's no accessible platforms discard the request
 
-    m_exchange.unload_count += Disembark;
-    m_exchange.load_count += Embark;
+    m_exchange.unload_count += static_cast<float>( Disembark );
+    m_exchange.load_count += static_cast<float>( Embark );
     m_exchange.platforms = Platforms;
     m_exchange.time = 0.0;
 }
@@ -131,7 +131,7 @@ exchangeLoad( TDynamicObject &vehicle, TDynamicObject::exchange_data &exchange, 
     while( exchange.unload_count > 0.01
         && exchange.time >= 1.0 ) {
 
-        exchange.time -= 1.0;
+        exchange.time = static_cast<float>( exchange.time - 1.0 );
         auto const exchangesize = std::min( exchange.unload_count, vehicle.physics->UnLoadSpeed * exchangespeed );
         exchange.unload_count -= exchangesize;
         vehicle.physics->UnloadStep( exchangesize );
@@ -144,7 +144,7 @@ exchangeLoad( TDynamicObject &vehicle, TDynamicObject::exchange_data &exchange, 
         while( exchange.load_count > 0.01
             && exchange.time >= 1.0 ) {
 
-            exchange.time -= 1.0;
+            exchange.time = static_cast<float>( exchange.time - 1.0 );
             auto const exchangesize = std::min( exchange.load_count, vehicle.physics->LoadSpeed * exchangespeed );
             exchange.load_count -= exchangesize;
             vehicle.physics->LoadStep( exchangesize );
@@ -189,7 +189,7 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
 
         if( exchangespeed > 0.f ) {
 
-            m_exchange.time += Deltatime;
+            m_exchange.time = static_cast<float>( m_exchange.time + Deltatime );
             exchangeLoad( *this, m_exchange, exchangespeed );
         }
     }
@@ -273,7 +273,7 @@ TDynamicObject::update_load_visibility() {
     auto visiblechunkcount { (
         SectionLoadOrder.empty() ?
             0 :
-            static_cast<int>( std::ceil( loadpercentage * SectionLoadOrder.size() - 0.001f ) ) ) };
+            static_cast<int>( std::ceil( loadpercentage * static_cast<double>( SectionLoadOrder.size() ) - 0.001f ) ) ) };
     for( auto *section : SectionLoadOrder ) {
         if( visiblechunkcount == 0 ) { break; }
         section->load_chunks_visible++;
@@ -291,7 +291,7 @@ TDynamicObject::update_load_offset() {
             0.0 :
             100.0 * physics->LoadAmount() / physics->MaxLoad() ) };
 
-    LoadOffset = std::lerp( physics->LoadType.offset_min, 0.f, safe_clamp( 0.0, 1.0, loadpercentage * 0.01 ) );
+    LoadOffset = static_cast<float>( std::lerp( physics->LoadType.offset_min, 0.f, safe_clamp( 0.0, 1.0, loadpercentage * 0.01 ) ) );
 }
 
 void
@@ -300,8 +300,8 @@ TDynamicObject::shuffle_load_order() {
     // order of visible load chunks, nothing security related -- see the engines in Globals.h
     std::shuffle( std::begin( SectionLoadOrder ), std::end( SectionLoadOrder ), Global.random_engine ); // NOSONAR
     // shift chunks assigned to corridors to the end of the list, so they show up last
-    std::stable_partition(
-        std::begin( SectionLoadOrder ), std::end( SectionLoadOrder ),
+    std::ranges::stable_partition(
+        SectionLoadOrder,
         []( vehicle_section const *section ) {
             return section->compartment->pName.find("compartment") == 0 || section->compartment->pName.find("przedzial") == 0; } );
     // NOTE: potentially we're left with a mix of corridor and external section loads

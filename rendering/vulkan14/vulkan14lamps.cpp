@@ -44,7 +44,7 @@ void vulkan14_renderer::begin_local_shadow_rendering()
 
 void vulkan14_renderer::begin_local_shadow_target()
 {
-	auto &ctx{*m_context};
+	auto const &ctx{*m_context};
 	auto const &scene{ctx.scene};
 	auto const &target{m_draw->local_target};
 	auto const commands{m_commands};
@@ -155,7 +155,7 @@ void vulkan14_renderer::render_lamp_shadows()
 	// vehicles near the camera cast the shadows of the lamps, and the occupied cab
 	lamps.lamp_vehicles(Global.pCamera.Pos);
 	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	auto *cab{vehiclesrange > 0.0 ? lamps.shadow_cab() : nullptr};
+	auto *cab{vehiclesrange > 0.0 ? vk14::local_shadow_maps::shadow_cab() : nullptr};
 
 	auto timing{false};
 	for (auto const idx : slots)
@@ -302,7 +302,7 @@ void vulkan14_renderer::render_headlight_shadows()
 		return;
 	}
 	// the occupied cab, as in render_lamp_shadows()
-	auto *cab{lamps.shadow_cab()};
+	auto *cab{vk14::local_shadow_maps::shadow_cab()};
 	auto timing{false};
 	for (auto const idx : slots)
 	{
@@ -327,8 +327,7 @@ void vulkan14_renderer::render_headlight_shadows()
 		float fieldofview;
 		headlight_projector(*light, projector, rotation, projection, nearplane, fieldofview);
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
-		auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)};
-		if (false == lamps.headlight_wanted(idx, moved, m_framestamp))
+		if (auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == lamps.headlight_wanted(idx, moved, m_framestamp))
 		{
 			continue;
 		}
@@ -383,7 +382,7 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	begin_local_shadow_rendering();
 	// the instances culled on the gpu, each slot with a culling of its own; the occupied cab, within the reach
 	auto *cull{light_shadow_cull(m_context->scene.cull.headlights, Slot, Global.gfx_gpucull_shadows_headlights)};
-	auto *cab{((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector) <= reach + Cab->radius())) ? Cab : nullptr};
+	auto const *cab{((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector) <= reach + Cab->radius())) ? Cab : nullptr};
 	auto const *owner{Light.owner};
 	if (walks_wanted())
 	{
@@ -442,8 +441,7 @@ vk14::instance_cull *vulkan14_renderer::light_shadow_cull(std::vector<std::uniqu
 	{
 		// the buffers of its own, the records and the kernels of the main view
 		auto culling{std::make_unique<vk14::instance_cull>()};
-		vk14::cull_environment environment;
-		if (false == culling->init(environment, ctx.device.handle(), ctx.pipelines, ctx.shaders, ctx.scene.pass_layout, &cull.main))
+		if (vk14::cull_environment environment; false == culling->init(environment, ctx.device.handle(), ctx.pipelines, ctx.shaders, ctx.scene.pass_layout, &cull.main))
 		{
 			culling->destroy(ctx.device.handle());
 			return nullptr;

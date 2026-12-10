@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <ranges>
 #include <tuple>
 
 namespace
@@ -105,14 +106,14 @@ template <typename ChunkList> void rebuildRows(ChunkList &list, terrain_streamer
 		list.triangles += grid_triangles(row.cells);
 		packs.push_back(heightmap::pack_of(row.key));
 	}
-	std::sort(packs.begin(), packs.end());
-	list.files = static_cast<std::size_t>(std::unique(packs.begin(), packs.end()) - packs.begin());
+	std::ranges::sort(packs);
+	list.files = static_cast<std::size_t>(std::ranges::unique(packs).begin() - packs.begin());
 	list.chunks = rows.size();
 	// the filter: a part of the name of the file, or of the coordinates of the chunk
 	if (list.filter[0] != '\0')
 	{
 		std::string const filter{list.filter};
-		std::erase_if(rows, [&](auto const &Row) {
+		std::erase_if(rows, [&filter](auto const &Row) {
 			return heightmap::pack_file_name(heightmap::pack_of(Row.key)).find(filter) == std::string::npos &&
 			       format("%d,%d", Row.key.first, Row.key.second).find(filter) == std::string::npos;
 		});
@@ -205,7 +206,7 @@ template <typename ChunkList> void sortRows(ChunkList &list, terrain_streamer &s
 		order.emplace_back(sortValue(list.sortcolumn, list.rows[i], streamer), i);
 	auto const descending{list.descending};
 	auto const &rows{list.rows};
-	std::sort(order.begin(), order.end(), [&](auto const &A, auto const &B) {
+	std::ranges::sort(order, [&](auto const &A, auto const &B) {
 		if (A.first != B.first)
 			return descending ? B.first < A.first : A.first < B.first;
 		// the same value: by the place of the chunk, the same way
@@ -215,8 +216,8 @@ template <typename ChunkList> void sortRows(ChunkList &list, terrain_streamer &s
 	});
 	decltype(list.rows) sorted;
 	sorted.reserve(list.rows.size());
-	for (auto const &entry : order)
-		sorted.push_back(list.rows[entry.second]);
+	for (auto const index : order | std::views::values)
+		sorted.push_back(list.rows[index]);
 	list.rows = std::move(sorted);
 	list.resort = false;
 }
@@ -252,19 +253,22 @@ template <typename ChunkList, typename GoTo> void renderChunkRow(ChunkList &list
 	else
 		ImGui::TextDisabled("-");
 	ImGui::TableSetColumnIndex(column_state);
+	using enum chunk_state;
 	switch (stateOf(row, chunk))
 	{
-	case chunk_state::stored:
+	case stored:
 		ImGui::TextDisabled("%s", STR_C("in the file"));
 		break;
-	case chunk_state::loaded:
+	case loaded:
 		ImGui::TextUnformatted(STR_C("loaded"));
 		break;
-	case chunk_state::edited:
+	case edited:
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.35f, 1.0f), "%s", STR_C("changed, not saved"));
 		break;
-	case chunk_state::added:
+	case added:
 		ImGui::TextColored(ImVec4(0.45f, 0.9f, 0.45f, 1.0f), "%s", STR_C("new, not saved"));
+		break;
+	default:
 		break;
 	}
 }
@@ -297,12 +301,12 @@ void renderChunkTable(ChunkList &list, terrain_streamer &streamer, heightmap::ch
 	clipper.Begin(static_cast<int>(list.rows.size()));
 	if (findhere)
 	{
-		auto const found{std::find_if(list.rows.begin(), list.rows.end(), [&](auto const &Row) { return Row.key == here; })};
+		auto const found{std::ranges::find_if(list.rows, [&](auto const &Row) { return Row.key == here; })};
 		if (found != list.rows.end())
 		{
 			auto const index{static_cast<int>(found - list.rows.begin())};
 			clipper.IncludeItemByIndex(index);
-			ImGui::SetScrollY(std::max(0.0f, index * height - ImGui::GetWindowHeight() * 0.5f));
+			ImGui::SetScrollY(std::max(0.0f, static_cast<float>(index) * height - ImGui::GetWindowHeight() * 0.5f));
 		}
 	}
 	while (clipper.Step())

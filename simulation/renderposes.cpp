@@ -65,6 +65,8 @@ void render_poses::apply(double const Leftover, TCamera &Camera, bool const Ride
 	// the vehicles added since the last frame of the simulation are drawn where they are
 	m_physics.resize(vehicles.size());
 	m_hasbefore.resize(vehicles.size(), 0);
+	m_drawn.resize(vehicles.size());
+	m_hasdrawn.resize(vehicles.size(), 0);
 	for (std::size_t index = 0; index < vehicles.size(); ++index) {
 		auto *vehicle { vehicles[index] };
 		m_physics[index] = pose_of(*vehicle);
@@ -72,6 +74,13 @@ void render_poses::apply(double const Leftover, TCamera &Camera, bool const Ride
 			continue;
 		auto const drawn { fixed_step::blend(m_before[index], m_physics[index], fraction) };
 		set_pose(*vehicle, drawn);
+		// the physics gives its speed times the length of the frame, but the drawn poses don't go on as evenly: a frame which runs no
+		// frame of the simulation, or two, moves them by more or less. the temporal anti-aliasing would take the vehicle from where
+		// it wasn't in the frame before
+		if (m_hasdrawn[index] != 0)
+			vehicle->SetDrawnMovement(fixed_step::drawn_movement(m_drawn[index], drawn.position));
+		m_drawn[index] = drawn.position;
+		m_hasdrawn[index] = 1;
 		if (vehicle == Camera.m_owner) {
 			// the camera goes with its vehicle: in its cab, or watching it from where it was put against it
 			if (Rides)

@@ -325,13 +325,13 @@ void TDynamicObject::announce( announcement_t const Announcement, bool const Chi
 
     if( m_doorspeakers.empty() ) { return; }
 
-    auto const *driver { (
+    auto const *controller { (
         ctOwner != nullptr ?
             ctOwner :
             Mechanik ) };
-    if( driver == nullptr ) { return; }
+    if( controller == nullptr ) { return; }
 
-    auto const &timetable { driver->TrainTimetable() };
+    auto const &timetable { controller->TrainTimetable() };
     auto const &announcements { m_pasystem.announcements };
     auto playchime { Chime };
 

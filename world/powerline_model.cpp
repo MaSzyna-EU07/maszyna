@@ -353,18 +353,9 @@ void buildLamp(t3d::Model &Model, LampParts const &Parts, LampSpec const &Spec, 
 	auto const heading{radians(Spec.heading)};
 	glm::dvec3 const out{std::sin(heading), 0.0, std::cos(heading)};
 	auto const axis{armAxis(arm, Foot, out)};
+	// one tube along the whole arm, its pieces meeting in the bend without a gap
 	t3d::Builder const tube{Model.Mesh("arms", "pole", {}, steel), 1.0};
-	for (std::size_t i = 0; i + 1 < axis.size(); ++i)
-	{
-		tube.Frustum({.base = axis[i],
-		              .axis = glm::normalize(axis[i + 1] - axis[i]),
-		              .length = glm::distance(axis[i], axis[i + 1]),
-		              .baseRadius = 0.5 * arm.tube,
-		              .topRadius = 0.5 * arm.tube,
-		              .segments = tubeSides,
-		              .uRepeat = 1.0,
-		              .caps = (i + 2 == axis.size())});
-	}
+	tube.Tube(axis, 0.5 * arm.tube, tubeSides, 1.0, true);
 	// the luminaire on the end of the arm, tilted up by the arm and by itself, then as it's mounted: turned aside round
 	// the upright and rolled about its own axis
 	glm::dvec3 const upright{0.0, 1.0, 0.0};

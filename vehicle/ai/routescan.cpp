@@ -222,6 +222,14 @@ int signedNibble(unsigned const value)
 
 //---------------------------------------------------------------------------
 
+bool TController::holds( std::function<bool( TTrack const * )> const &Track, std::function<bool( basic_event const * )> const &Event ) const
+{
+    auto const track = [ &Track ]( TTrack const *Path ) { return Path != nullptr && Track( Path ); };
+    auto const event = [ &Event ]( basic_event const *Item ) { return Item != nullptr && Event( Item ); };
+    return track( tLast ) || event( eSignSkip ) || event( eSignNext )
+        || std::ranges::any_of( sSpeedTable, [ &track, &event ]( TSpeedPos const &Point ) { return track( Point.trTrack ) || event( Point.evEvent ); } );
+}
+
 void TController::TableClear()
 { // wyczyszczenie tablicy
     sSpeedTable.clear();

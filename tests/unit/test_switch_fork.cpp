@@ -420,8 +420,7 @@ namespace {
 // physics.derailment and physics.derailment.runthrough for the test, restored after it
 class run_through_setting {
 public:
-	run_through_setting(global_settings::derailment_model const Model, bool const Damage) :
-	    m_model{Global.derailment}, m_damage{Global.derailment_run_through_damage} {
+	run_through_setting(global_settings::derailment_model const Model, bool const Damage) {
 		Global.derailment = Model;
 		Global.derailment_run_through_damage = Damage;
 	}
@@ -433,8 +432,8 @@ public:
 	run_through_setting &operator=(run_through_setting const &) = delete;
 
 private:
-	global_settings::derailment_model m_model;
-	bool m_damage;
+	global_settings::derailment_model m_model{Global.derailment};
+	bool m_damage{Global.derailment_run_through_damage};
 };
 
 } // namespace

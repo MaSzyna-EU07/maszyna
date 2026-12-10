@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 
 terrain_streamer EditorTerrain;
 
@@ -102,6 +103,70 @@ void erase_shape(std::vector<scene::shape_node> &Shapes, gfx::geometry_handle co
 			return;
 		}
 	}
+}
+
+// the material of a patch: its own, else the first of the palette, else grass
+std::string patchMaterial(heightmap::surface_patch const &Patch, heightmap::manifest const &Manifest)
+{
+	if (false == Patch.material.empty())
+		return Patch.material;
+	if (Manifest.layers.empty())
+		return std::string{"grass"};
+	return Manifest.layers.front().material;
+}
+
+// metres the texture of a patch repeats at: its own, else the size given by the material, else 8 m
+double patchRepeat(float const Size, IMaterial const *Material)
+{
+	if (Size > 0.f)
+		return static_cast<double>(Size);
+	if (Material != nullptr && Material->GetSize().x > 0.f)
+		return static_cast<double>(Material->GetSize().x);
+	return 8.0;
+}
+
+// the strength a fill paints a point with: inside the outline, led through the blend of Feather across it, the edge shifted by
+// the noise
+double fillStrength(std::vector<glm::dvec2> const &Outline, double const Feather, double const Noise, double const NoiseScale, double const Strength, double const Px, double const Pz)
+{
+	// the blend runs across the outline, half of it inside
+	auto const margin{Feather * 0.5};
+	glm::dvec2 const point{Px, Pz};
+	bool inside{false};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
+	{
+		auto const &a{Outline[i]};
+		auto const &b{Outline[j]};
+		if ((a.y > Pz) != (b.y > Pz) && Px < (b.x - a.x) * (Pz - a.y) / (b.y - a.y) + a.x)
+			inside = !inside;
+		if (Feather > 0.0 || Noise > 0.0)
+		{
+			auto const run{b - a};
+			auto const length{glm::dot(run, run)};
+			auto const t{length > 1e-12 ? std::clamp(glm::dot(point - a, run) / length, 0.0, 1.0) : 0.0};
+			nearest = std::min(nearest, glm::length(point - (a + run * t)));
+		}
+	}
+	if (Feather <= 0.0 && Noise <= 0.0)
+		return inside ? Strength : 0.0;
+	// signed distance from the outline, inside positive, the edge shifted by the noise, led smoothly through the blend
+	auto distance{inside ? nearest : -nearest};
+	if (Noise > 0.0)
+		distance += Noise * heightmap::natural_noise(Px, Pz, NoiseScale, 0);
+	if (Feather <= 0.0)
+		return distance > 0.0 ? Strength : 0.0;
+	auto const t{std::clamp((distance + margin) / Feather, 0.0, 1.0)};
+	return Strength * t * t * (3.0 - 2.0 * t);
+}
+
+// whether a hole sample stays as it is: a marked cut leaves the holes there are, a marked close closes those of its own mark only,
+// and the holes cut by hand leave the holes of the fields (FieldHole) both ways
+bool holeKept(bool const Marked, bool const Cut, std::uint8_t const Sample, std::uint8_t const Mark, std::uint8_t const FieldHole)
+{
+	if (false == Marked)
+		return Sample == FieldHole;
+	return Cut ? Sample != 0 : Sample != Mark;
 }
 
 } // namespace
@@ -318,18 +383,8 @@ void terrain_streamer::worker()
 		switch (task.type)
 		{
 		case job::kind::pack:
-		{
-			auto const path{pack_path(task.pack)};
-			std::error_code ec;
-			if (std::filesystem::exists(path, ec))
-			{
-				auto file{std::make_shared<heightmap::pack_file>()};
-				std::scoped_lock lock{m_filemutex};
-				if (file->open(path, &done.error))
-					done.file = file;
-			}
+			readPack(task, done);
 			break;
-		}
 		case job::kind::chunk:
 		{
 			std::scoped_lock lock{m_filemutex};
@@ -359,6 +414,19 @@ void terrain_streamer::worker()
 		std::scoped_lock lock{m_mutex};
 		m_results.push_back(std::move(done));
 		--m_busy;
+	}
+}
+
+void terrain_streamer::readPack(job const &Task, result &Done)
+{
+	auto const path{pack_path(Task.pack)};
+	std::error_code ec;
+	if (std::filesystem::exists(path, ec))
+	{
+		auto file{std::make_shared<heightmap::pack_file>()};
+		std::scoped_lock lock{m_filemutex};
+		if (file->open(path, &Done.error))
+			Done.file = file;
 	}
 }
 
@@ -880,7 +948,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	publish_grass(Camera);
 }
 
-void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
+void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 {
 	if (GfxRenderer == nullptr)
 		return;
@@ -904,9 +972,9 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
 			kinds.push_back(entry);
 		}
 		auto const reach{static_cast<double>(std::max(Global.gfx_grass_distance, Global.gfx_grass_fadedistance)) + 2.0};
-		for (auto const &entry : m_chunks)
+		for (auto const &[chunkKey, owned] : m_chunks)
 		{
-			auto const &chunk{*entry.second};
+			auto const &chunk{*owned};
 			auto const &data{chunk.data()};
 			auto const count{data.grass_count()};
 			if (count == 0 || data.grass_density.size() != static_cast<std::size_t>(data.grass + 1) * (data.grass + 1) * count || false == data.valid())
@@ -936,7 +1004,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera)
 			if (m_placement)
 			{
 				// turned as the mesh of the chunk is
-				auto const piece{piece_at(chunk_centre(entry.first))};
+				auto const piece{piece_at(chunk_centre(chunkKey))};
 				grass.placed = true;
 				grass.origin = piece.point(glm::dvec3{low.x, 0.0, low.y});
 				grass.frame = piece.frame;
@@ -1001,10 +1069,10 @@ bool terrain_streamer::waits_for_ground(heightmap::surface_patch const &Patch) c
 	glm::dvec2 low;
 	glm::dvec2 high;
 	Patch.bounds(low, high);
-	auto const first{heightmap::chunk_at(low.x, low.y)};
-	auto const last{heightmap::chunk_at(high.x, high.y)};
-	for (auto z{std::min(first.second, last.second)}; z <= std::max(first.second, last.second); ++z)
-		for (auto x{std::min(first.first, last.first)}; x <= std::max(first.first, last.first); ++x)
+	auto const [firstX, firstZ]{heightmap::chunk_at(low.x, low.y)};
+	auto const [lastX, lastZ]{heightmap::chunk_at(high.x, high.y)};
+	for (auto z{std::min(firstZ, lastZ)}; z <= std::max(firstZ, lastZ); ++z)
+		for (auto x{std::min(firstX, lastX)}; x <= std::max(firstX, lastX); ++x)
 		{
 			using enum pack_state::state;
 			chunk_key const key{x, z};
@@ -1233,7 +1301,7 @@ std::vector<std::pair<terrain_streamer::chunk_key, int>> terrain_streamer::store
 		auto const cells{file.chunk_cells()};
 		result.insert(result.end(), cells.begin(), cells.end());
 	}
-	std::sort(result.begin(), result.end());
+	std::ranges::sort(result);
 	return result;
 }
 
@@ -1634,34 +1702,8 @@ bool terrain_streamer::fill(std::vector<glm::dvec2> const &Outline, double Feath
 	// the blend runs across the outline, half of it inside
 	auto const margin{Feather * 0.5};
 	auto const reach{margin + Noise};
-	return paint_area(low - glm::dvec2{reach}, high + glm::dvec2{reach}, Layer, true, [&](double const Px, double const Pz) {
-		glm::dvec2 const point{Px, Pz};
-		bool inside{false};
-		auto nearest{std::numeric_limits<double>::max()};
-		for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
-		{
-			auto const &a{Outline[i]};
-			auto const &b{Outline[j]};
-			if ((a.y > Pz) != (b.y > Pz) && Px < (b.x - a.x) * (Pz - a.y) / (b.y - a.y) + a.x)
-				inside = !inside;
-			if (Feather > 0.0 || Noise > 0.0)
-			{
-				auto const run{b - a};
-				auto const length{glm::dot(run, run)};
-				auto const t{length > 1e-12 ? std::clamp(glm::dot(point - a, run) / length, 0.0, 1.0) : 0.0};
-				nearest = std::min(nearest, glm::length(point - (a + run * t)));
-			}
-		}
-		if (Feather <= 0.0 && Noise <= 0.0)
-			return inside ? Strength : 0.0;
-		// signed distance from the outline, inside positive, the edge shifted by the noise, led smoothly through the blend
-		auto distance{inside ? nearest : -nearest};
-		if (Noise > 0.0)
-			distance += Noise * heightmap::natural_noise(Px, Pz, NoiseScale, 0);
-		if (Feather <= 0.0)
-			return distance > 0.0 ? Strength : 0.0;
-		auto const t{std::clamp((distance + margin) / Feather, 0.0, 1.0)};
-		return Strength * t * t * (3.0 - 2.0 * t);
+	return paint_area(low - glm::dvec2{reach}, high + glm::dvec2{reach}, Layer, true, [&Outline, Feather, Noise, NoiseScale, Strength](double const Px, double const Pz) {
+		return fillStrength(Outline, Feather, Noise, NoiseScale, Strength, Px, Pz);
 	});
 }
 
@@ -1772,7 +1814,7 @@ bool terrain_streamer::cut(double X, double Z, double Radius, bool Cut)
 	if (Radius <= 0.0)
 		return false;
 	return cut_area(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, Cut, false,
-	                [&](double const Px, double const Pz) { return (Px - X) * (Px - X) + (Pz - Z) * (Pz - Z) <= Radius * Radius; });
+	                [X, Z, Radius](double const Px, double const Pz) { return (Px - X) * (Px - X) + (Pz - Z) * (Pz - Z) <= Radius * Radius; });
 }
 
 bool terrain_streamer::cut(std::vector<glm::dvec2> const &Outline, bool Cut)
@@ -1780,7 +1822,7 @@ bool terrain_streamer::cut(std::vector<glm::dvec2> const &Outline, bool Cut)
 	if (Outline.size() < 3)
 		return false;
 	auto const [low, high]{outline_bounds(Outline)};
-	return cut_area(low, high, Cut, true, [&](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz); });
+	return cut_area(low, high, Cut, true, [&Outline](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz); });
 }
 
 bool terrain_streamer::cut_field(std::vector<glm::dvec2> const &Outline, bool const Cut)
@@ -1788,7 +1830,7 @@ bool terrain_streamer::cut_field(std::vector<glm::dvec2> const &Outline, bool co
 	if (Outline.size() < 3)
 		return false;
 	auto const [low, high]{outline_bounds(Outline)};
-	auto const inside = [&](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz); };
+	auto const inside = [&Outline](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz); };
 	if (cut_area(low, high, Cut, true, inside, kFieldHole) || Cut)
 		return true;
 	return cut_area(low, high, false, true, inside); // cut before the holes of the fields were marked: all of it
@@ -1799,47 +1841,52 @@ bool terrain_streamer::cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bo
 {
 	bool changed{false};
 	for (auto *chunk : chunks_in(Min, Max, Load))
-	{
-		auto const &current{chunk->data()};
-		if (false == Cut && false == current.has_holes())
-			continue; // nothing to close
-		auto data{std::make_shared<heightmap::chunk_data>(current)};
-		data->ensure_holes();
-		auto const step{heightmap::chunk_size / data->holes};
-		auto const low{data->corner()};
-		auto const xs{index_range(low.x, step, data->holes + 1, Min.x, Max.x)};
-		auto const zs{index_range(low.y, step, data->holes + 1, Min.y, Max.y)};
-		std::uint8_t const value{Cut ? Mark : std::uint8_t{0}};
-		auto const marked{Mark != 255};
-		bool touched{false};
-		for (int iz = zs.first; iz <= zs.second; ++iz)
-			for (int ix = xs.first; ix <= xs.second; ++ix)
-			{
-				auto &sample{data->hole_mask[static_cast<std::size_t>(iz) * (data->holes + 1) + ix]};
-				// a marked cut leaves the holes there are as they are, a marked close closes its own only; the holes cut by hand (the
-				// Holes tool, the Fill section) leave the holes of the fields as they are both ways: a field is closed only by giving
-				// it back, and its mesh never stands over closed ground
-				if (auto const kept{marked ? (Cut ? sample != 0 : sample != Mark) : sample == kFieldHole}; sample == value || kept || false == Inside(low.x + ix * step, low.y + iz * step))
-					continue;
-				sample = value;
-				touched = true;
-			}
-		if (false == touched)
-			continue;
-		data->compact_holes();
-		remember(*chunk);
-		// the mesh leaves the cells cut out entirely, the material cuts the rest
-		chunk->replace(std::move(data), true, true);
-		changed = true;
-	}
+		if (cutChunk(*chunk, Min, Max, Cut, Inside, Mark))
+			changed = true;
 	return changed;
+}
+
+bool terrain_streamer::cutChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Cut, std::function<bool(double X, double Z)> const &Inside,
+                                std::uint8_t const Mark)
+{
+	auto const &current{Chunk.data()};
+	if (false == Cut && false == current.has_holes())
+		return false; // nothing to close
+	auto data{std::make_shared<heightmap::chunk_data>(current)};
+	data->ensure_holes();
+	auto const step{heightmap::chunk_size / data->holes};
+	auto const low{data->corner()};
+	auto const [xFirst, xLast]{index_range(low.x, step, data->holes + 1, Min.x, Max.x)};
+	auto const [zFirst, zLast]{index_range(low.y, step, data->holes + 1, Min.y, Max.y)};
+	std::uint8_t const value{Cut ? Mark : std::uint8_t{0}};
+	auto const marked{Mark != 255};
+	bool touched{false};
+	for (int iz = zFirst; iz <= zLast; ++iz)
+		for (int ix = xFirst; ix <= xLast; ++ix)
+		{
+			auto &sample{data->hole_mask[static_cast<std::size_t>(iz) * (data->holes + 1) + ix]};
+			// a marked cut leaves the holes there are as they are, a marked close closes its own only; the holes cut by hand (the
+			// Holes tool, the Fill section) leave the holes of the fields as they are both ways: a field is closed only by giving
+			// it back, and its mesh never stands over closed ground
+			if (auto const kept{holeKept(marked, Cut, sample, Mark, kFieldHole)}; sample == value || kept || false == Inside(low.x + ix * step, low.y + iz * step))
+				continue;
+			sample = value;
+			touched = true;
+		}
+	if (false == touched)
+		return false;
+	data->compact_holes();
+	remember(Chunk);
+	// the mesh leaves the cells cut out entirely, the material cuts the rest
+	Chunk.replace(std::move(data), true, true);
+	return true;
 }
 
 bool terrain_streamer::grass(double X, double Z, double Radius, double Strength, std::uint16_t Kind, bool Erase)
 {
 	if (Radius <= 0.0 || Strength <= 0.0)
 		return false;
-	return grass_area(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, Kind, Erase, false, [&](double const Px, double const Pz) {
+	return grass_area(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, Kind, Erase, false, [X, Z, Radius, Strength](double const Px, double const Pz) {
 		auto const distance{std::sqrt((Px - X) * (Px - X) + (Pz - Z) * (Pz - Z))};
 		return distance > Radius ? 0.0 : Strength * falloff(distance, Radius);
 	});
@@ -1850,7 +1897,7 @@ bool terrain_streamer::grass(std::vector<glm::dvec2> const &Outline, std::uint16
 	if (Outline.size() < 3)
 		return false;
 	auto const [low, high]{outline_bounds(Outline)};
-	return grass_area(low, high, Kind, Erase, true, [&](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz) ? 1.0 : 0.0; });
+	return grass_area(low, high, Kind, Erase, true, [&Outline](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz) ? 1.0 : 0.0; });
 }
 
 bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Kind, bool const Erase, bool const Load, std::function<double(double X, double Z)> const &Amount)
@@ -1878,9 +1925,7 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 				auto const count{data->grass_count()};
 				if (count >= heightmap::max_chunk_grass)
 				{
-					WriteLog("Editor: chunk " + std::to_string(current.key.first) + "," + std::to_string(current.key.second) + " has " + std::to_string(count) +
-					             " kinds of grass already, no room for another",
-					         logtype::generic);
+					WriteLog(std::format("Editor: chunk {},{} has {} kinds of grass already, no room for another", current.key.first, current.key.second, count), logtype::generic);
 					continue;
 				}
 				slot = static_cast<int>(count);
@@ -2836,7 +2881,7 @@ void terrain_streamer::build_water()
 	for (auto const index : m_patchesbuilt)
 	{
 		auto const &patch{m_manifest.patches[index]};
-		auto const surface = [&](double const X, double const Z, double &Height) {
+		auto const surface = [&patch, this](double const X, double const Z, double &Height) {
 			if (false == patch.follow)
 			{
 				if (patch.height(X, Z, Height))
@@ -2871,10 +2916,10 @@ void terrain_streamer::build_water()
 		auto const middle{(low + high) * 0.5};
 		if (false == in_region(middle))
 			continue;
-		auto const name{patch.material.empty() ? (m_manifest.layers.empty() ? std::string{"grass"} : m_manifest.layers.front().material) : patch.material};
+		auto const name{patchMaterial(patch, m_manifest)};
 		auto const material{GfxRenderer->Fetch_Material(name)};
 		auto const *materialdata{GfxRenderer->Material(material)};
-		auto const repeat{patch.size > 0.f ? static_cast<double>(patch.size) : (materialdata != nullptr && materialdata->GetSize().x > 0.f) ? static_cast<double>(materialdata->GetSize().x) : 8.0};
+		auto const repeat{patchRepeat(patch.size, materialdata)};
 		glm::dvec3 const centre{middle.x, 0.5 * (bottom + top), middle.y};
 		auto const piece{piece_at(centre)};
 		auto const placed{piece.point(centre)};

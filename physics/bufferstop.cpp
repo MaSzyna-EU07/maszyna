@@ -80,7 +80,7 @@ std::vector<std::string_view> fields(std::string_view Text, char const Separator
 
 std::string lowercase(std::string_view Text) {
 	std::string result{Text};
-	std::transform(result.begin(), result.end(), result.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(result, result.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return result;
 }
 
@@ -110,23 +110,25 @@ double series_stiffness(double const First, double const Second) {
 } // namespace
 
 std::string_view kind_name(kind const Kind) {
+	using enum kind;
 	switch (Kind) {
-	case kind::none:
+	case none:
 		return "none";
-	case kind::buffered:
+	case buffered:
 		return "buffered";
-	case kind::hydraulic:
+	case hydraulic:
 		return "hydraulic";
-	case kind::friction:
+	case friction:
 		return "friction";
-	case kind::rigid:
+	case rigid:
 	default:
 		return "rigid";
 	}
 }
 
 std::optional<kind> kind_of(std::string_view const Name) {
-	for (auto const candidate : {kind::none, kind::rigid, kind::buffered, kind::hydraulic, kind::friction}) {
+	using enum kind;
+	for (auto const candidate : {none, rigid, buffered, hydraulic, friction}) {
 		if (Name == kind_name(candidate)) {
 			return candidate;
 		}
@@ -205,7 +207,7 @@ std::optional<definition> read_attribute(std::string_view const Value) {
 	}
 	switch (*type) {
 	case kind::buffered:
-		if (first) {
+		if (first.has_value()) {
 			stop.buffer_energy = *first * 1000.0;
 		}
 		break;
@@ -216,7 +218,7 @@ std::optional<definition> read_attribute(std::string_view const Value) {
 		break;
 	}
 	case kind::friction:
-		if (first) {
+		if (first.has_value()) {
 			stop.elements = std::max(1, static_cast<int>(std::lround(*first)));
 		}
 		stop.runout = second.value_or(stop.runout);
@@ -225,7 +227,7 @@ std::optional<definition> read_attribute(std::string_view const Value) {
 	default:
 		break;
 	}
-	if (setback) {
+	if (setback.has_value()) {
 		stop.setback = *setback;
 		if (*type == kind::friction) {
 			// the track ends where the run-out does: a face nearer the end leaves less of it
@@ -265,18 +267,19 @@ double friction_force(definition const &Stop, double const Slid) {
 }
 
 std::string_view outcome_name(outcome const Outcome) {
+	using enum outcome;
 	switch (Outcome) {
-	case outcome::held:
+	case held:
 		return "held";
-	case outcome::damaged:
+	case damaged:
 		return "damaged";
-	case outcome::rode_up:
+	case rode_up:
 		return "rode_up";
-	case outcome::demolished:
+	case demolished:
 		return "demolished";
-	case outcome::overrun:
+	case overrun:
 		return "overrun";
-	case outcome::none:
+	case none:
 	default:
 		return "none";
 	}
@@ -308,8 +311,7 @@ contact_result after_override(definition const &Stop, state &Stop_state, double 
 	auto const velocity{std::max(Closing, 0.0)};
 	auto const brings{0.5 * Mass * velocity * velocity};
 	auto const frame{Stop.frame.energy(Stop_state.crush, Stop.demolish)};
-	auto const holds{frame + 0.5 * Mass * collision::gravity * ride_up_lift};
-	if (brings <= holds) {
+	if (auto const holds{frame + 0.5 * Mass * collision::gravity * ride_up_lift}; brings <= holds) {
 		// it comes to rest on the stop, which stands, damaged
 		result.residual = 0.0;
 		result.result = outcome::rode_up;
@@ -453,8 +455,7 @@ struct ContactRun {
 		auto const budget{std::min(input.budget, 0.5 * input.mass * velocity * velocity - std::max(0.0, input.vehicle_capacity - now.absorbed))};
 		auto crushedEnd{input};
 		crushedEnd.vehicle_end.crush = vehicleCrush;
-		auto const hit{frame_hit(stop, now, crushedEnd, velocity, pressed.force, input.dt - time, budget)};
-		if (hit.crushing) {
+		if (auto const hit{frame_hit(stop, now, crushedEnd, velocity, pressed.force, input.dt - time, budget)}; hit.crushing) {
 			vehicleCrush += hit.crush1;
 			now.crush += hit.crush2;
 			result.work += hit.work;
@@ -518,10 +519,8 @@ struct ContactRun {
 		if (pressed.loading && pressed.force > pressed.yield) {
 			giveWay(pressed);
 		}
-		else if (pressed.loading && deflection >= travel - 1e-9) {
-			if (hitFrames(pressed)) {
-				return false;
-			}
+		else if (pressed.loading && deflection >= travel - 1e-9 && hitFrames(pressed)) {
+			return false;
 		}
 		result.force = std::max(result.force, pressed.force);
 		absorb(pressed, step);

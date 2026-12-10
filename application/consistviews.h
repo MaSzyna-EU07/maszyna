@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <span>
 #include <vector>
 #include "physics/vehicletypes.h"
 
@@ -50,14 +51,14 @@ private:
 	// the vehicle the camera goes with in the Train: the one picked before, or the Driven one
 	TDynamicObject *pick(std::vector<TDynamicObject *> const &Train, TDynamicObject *Driven);
 	// the Index coupling of the Train, 0 its front end, Train.size() its rear end
-	static coupling_place coupling_at(std::vector<TDynamicObject *> const &Train, int Index);
+	static coupling_place coupling_at(std::span<TDynamicObject *const> Train, int Index);
 	// the distance to a vehicle not coupled beyond the End of the Vehicle, negative for none
 	static double gap_beyond(TDynamicObject const *Vehicle, VehicleEnd End);
 	// keeps up the way the train goes and works out where its ends are, for the trackside view
 	cameraviews::train_motion motion_of(std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven);
 
 	cameraviews::placement place_orbit(TCamera &Camera, double Seconds);
-	cameraviews::placement place_shunting(TCamera const &Camera, std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven, double Seconds);
+	cameraviews::placement place_shunting(TCamera const &Camera, std::span<TDynamicObject *const> Train, TDynamicObject const *Driven, double Seconds);
 	cameraviews::placement place_coupling(TCamera const &Camera, std::vector<TDynamicObject *> const &Train, double Seconds);
 	cameraviews::placement place_trackside(std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven);
 

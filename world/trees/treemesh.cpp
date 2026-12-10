@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <span>
 
@@ -113,7 +114,8 @@ outline_point widest_of(foliage const Leaves)
 
 bool needles(foliage const Leaves)
 {
-	return Leaves == foliage::needle_tuft || Leaves == foliage::needle_brush || Leaves == foliage::needle_flat;
+	using enum foliage;
+	return Leaves == needle_tuft || Leaves == needle_brush || Leaves == needle_flat;
 }
 
 // one leaf, a tuft or a spray of needles to be made
@@ -164,8 +166,7 @@ class builder
 
 	mesh_part &part_of(part const Kind, bool const TwoSided)
 	{
-		auto found{std::ranges::find(m_mesh.parts, Kind, &mesh_part::kind)};
-		if (found != m_mesh.parts.end())
+		if (auto found{std::ranges::find(m_mesh.parts, Kind, &mesh_part::kind)}; found != m_mesh.parts.end())
 			return *found;
 		mesh_part made;
 		made.kind = Kind;
@@ -640,12 +641,7 @@ class builder
 		auto const scale{std::min(4.f, std::sqrt(1.f / share))};
 		if (m_species.flower_size > 0.f)
 		{
-			auto &flowers{part_of(part::flowers, true)};
-			auto const keep{std::min(1.f, 2400.f * share / std::max(1.f, static_cast<float>(ends.size()) * 3.f))};
-			for (auto const index : ends)
-				for (int flower = 0; flower < 3; ++flower)
-					if (random.chance(keep))
-						blossom(flowers, index, m_species.flower_size * scale, random);
+			makeFlowers(ends, share, scale, random);
 		}
 		if (m_species.fruit_size > 0.f)
 		{
@@ -655,6 +651,17 @@ class builder
 				if (random.chance(keep))
 					fruit(fruits, index, m_species.fruit_size * std::sqrt(scale), random);
 		}
+	}
+
+	// three flowers at each end of a twig, as many of them kept as the share of the leaves takes
+	void makeFlowers(std::vector<int> const &Ends, float const Share, float const Scale, random &Random)
+	{
+		auto &flowers{part_of(part::flowers, true)};
+		auto const keep{std::min(1.f, 2400.f * Share / std::max(1.f, static_cast<float>(Ends.size()) * 3.f))};
+		for (auto const index : Ends)
+			for (int flower = 0; flower < 3; ++flower)
+				if (Random.chance(keep))
+					blossom(flowers, index, m_species.flower_size * Scale, Random);
 	}
 
 	// five petals round a centre, facing out and up
@@ -727,7 +734,7 @@ std::size_t tree_mesh::triangles() const
 mesh_part const *tree_mesh::find(part const Kind) const
 {
 	auto const found{std::ranges::find(parts, Kind, &mesh_part::kind)};
-	return found == parts.end() ? nullptr : &*found;
+	return found == parts.end() ? nullptr : std::to_address(found);
 }
 
 tree_mesh build_mesh(skeleton const &Skeleton, species const &Species, instance const &Tree, int const Level, float const Share, bool const Bare)

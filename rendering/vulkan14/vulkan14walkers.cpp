@@ -343,7 +343,7 @@ void vulkan14_renderer::walk_groups_run(std::size_t const Tasks, std::function<v
 	for (std::size_t task = 0; task < Tasks; ++task)
 	{
 		ctx.models.add(
-		    [&, task]() {
+		    [this, &mutex, &finished, &left, &failure, &Work, task]() {
 			    {
 				    // covered by the hold of the walk waiting for it
 				    gfx::walk_sync::borrowed_scope scope;
@@ -377,7 +377,7 @@ void vulkan14_renderer::walk_groups_run(std::size_t const Tasks, std::function<v
 	}
 	{
 		std::unique_lock lock(mutex);
-		finished.wait(lock, [&]() { return left == 0; });
+		finished.wait(lock, [&left]() { return left == 0; });
 	}
 	// the banks the helpers' draws used, marked with those of the walk
 	for (std::size_t task = 0; task < Tasks; ++task)

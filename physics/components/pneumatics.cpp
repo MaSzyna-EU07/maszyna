@@ -990,6 +990,9 @@ double physics::Vehicle::MainValveHandlePosition() const
 		if (SpeedCtrlUnit.BrakeInterventionUnbraking)
 			pos = brakes.driverValve->GetPos(bh_RP);
 	}
+	// the service brake of the train protection: a full service application, unless the driver brakes harder
+	if (atp.Demand().serviceBrake && pos < brakes.driverValve->GetPos(bh_FB))
+		pos = brakes.driverValve->GetPos(bh_FB);
 	return pos;
 }
 
@@ -1004,7 +1007,7 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 	// vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
-	auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
+	auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
 	                        (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
 	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
 	if (brakes.alarmChain || (ownemergency && false == pulleeMode))

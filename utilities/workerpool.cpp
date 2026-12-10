@@ -47,14 +47,14 @@ worker_pool::~worker_pool()
 	m_stop = true;
 	// a job of no seats, which the threads looking out for one see, and the sleeping ones are woken for
 	m_ticket.store(((m_ticket.load() >> seat_bits) + 1) << seat_bits);
-	for (auto &data : m_threads)
+	for (auto const &data : m_threads)
 	{
 		if (data->sleeping.exchange(false))
 		{
 			data->start.release();
 		}
 	}
-	for (auto &data : m_threads)
+	for (auto const &data : m_threads)
 	{
 		data->thread.join();
 	}

@@ -463,6 +463,9 @@ enum class user_command
 	// an entity command, taken by the camera of the player (TCamera::OnCommand()): it isn't sent to the other machines of a network game
 	flashlighttoggle,
 	snapshotsave, // writes a snapshot of the simulation to the snapshots folder (simulation/simulationsnapshotworld.h)
+	// the DMI of the ETCS hands the ETCS a value entered or a request of the driver: etcsdmi;<request>;<value>, the request as
+	// physics::EtcsRequest numbers it. sent by the screen of the vehicle
+	etcsdmi,
 	none = -1
 };
 

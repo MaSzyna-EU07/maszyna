@@ -242,6 +242,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	// other controls
 	dict->insert("ca", occupied->SecuritySystem.is_vigilance_blinking());
 	dict->insert("shp", occupied->SecuritySystem.is_cabsignal_blinking());
+	vehicle_cab::InsertEtcsState(*dict, occupied->atp);
 	dict->insert("distance_counter", m_distancecounter);
 	dict->insert("pantpress", std::abs(pantographUnit->pantographAir.Pressure()));
 	dict->insert("universal3", InstrumentLightActive);

@@ -229,12 +229,12 @@ struct door_data
 
   private:
 	// the permit, the state and the requests of a door, and whether it and its step open or close
-	void UpdateRequests(basic_door &door, StepInputs const &Inputs, bool localopencontrol, bool remoteopencontrol, bool localclosecontrol, bool remoteclosecontrol);
+	void UpdateRequests(basic_door &door, StepInputs const &Inputs, bool localopencontrol, bool remoteopencontrol, bool localclosecontrol, bool remoteclosecontrol) const;
 	bool OpenRequest(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
 	bool CloseRequest(basic_door const &door, StepInputs const &Inputs, bool localclosecontrol, bool remoteclosecontrol) const;
 	bool StepFolding(basic_door const &door) const;
 	float OpenDuration(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
-	void Move(basic_door &door, StepInputs const &Inputs, double Deltatime);
+	void Move(basic_door &door, StepInputs const &Inputs, double Deltatime) const;
 	void UpdateTimers(StepInputs const &Inputs, double Deltatime);
 };
 

@@ -99,7 +99,7 @@ void grass_field::gpu_release(std::uint64_t const Id)
 	if (m_resources != nullptr)
 	{
 		// the frames in flight may still read them
-		m_resources->deletions->push(m_resources->uploads->current_value(), [images = std::move(lookup->second.images)]() {});
+		m_resources->deletions->push(m_resources->uploads->current_value(), [images = std::move(lookup->second.images)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	m_chunks.erase(lookup);
 }

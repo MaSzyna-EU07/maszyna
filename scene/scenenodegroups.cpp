@@ -389,6 +389,18 @@ node_groups::remove( scene::basic_node *Node ) {
 }
 
 void
+node_groups::remove( basic_event *Event ) {
+
+    auto const lookup { m_groupmap.find( Event->group() ) };
+    if( lookup == m_groupmap.end() ) { return; }
+    std::erase( lookup->second.events, Event );
+    if( lookup->second.nodes.empty() && lookup->second.events.empty() ) {
+        m_rewrite.erase( lookup->first );
+        m_groupmap.erase( lookup );
+    }
+}
+
+void
 node_groups::leave( scene::basic_node *Node ) {
 
     auto const group { Node->group() };

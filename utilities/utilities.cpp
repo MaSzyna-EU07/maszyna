@@ -106,7 +106,7 @@ std::filesystem::path user_config_path(const std::string &filename)
 		{
 			// said once, so whoever set XDG_CONFIG_HOME knows why the settings aren't there
 			static std::once_flag told;
-			std::call_once(told, [&] { WriteLog(std::format("Settings kept in \"{}\", the folder of the earlier releases, since \"{}\" doesn't exist", folder.string(), wanted.string())); });
+			std::call_once(told, [&folder, &wanted] { WriteLog(std::format(R"(Settings kept in "{}", the folder of the earlier releases, since "{}" doesn't exist)", folder.string(), wanted.string())); });
 		}
 		return folder / filename;
 	}
@@ -206,9 +206,9 @@ std::uint32_t own_draw_seed(std::uint64_t const Frame, std::uint32_t const Phase
 {
 	// splitmix64
 	auto value{(static_cast<std::uint64_t>(Global.random_seed) << 32) ^ (Frame * 8 + Phase)};
-	value += 0x9e3779b97f4a7c15ull;
-	value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
-	value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
+	value += 0x9e3779b97f4a7c15ULL;
+	value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+	value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
 	return static_cast<std::uint32_t>(value ^ (value >> 31));
 }
 
@@ -625,11 +625,10 @@ std::string data_text_to_utf8(std::string const &Text)
 	{
 		return Text;
 	}
-	std::u32string codepoints;
 	// a text in windows-1250 can happen to be valid utf-8 as well: two capital letters with marks in a row, as the bytes
 	// D3 A3 of "WOLKA" with its marks, make a sequence of two bytes. such a pair decodes to a letter between U+0180 and
 	// U+07FF (cyrillic, greek and the like), which the texts of the data files, when they are in utf-8, don't have
-	if (utf8_to_utf32(Text, codepoints) && std::ranges::none_of(codepoints, [](char32_t const Codepoint) { return Codepoint >= 0x180 && Codepoint < 0x800; }))
+	if (std::u32string codepoints; utf8_to_utf32(Text, codepoints) && std::ranges::none_of(codepoints, [](char32_t const Codepoint) { return Codepoint >= 0x180 && Codepoint < 0x800; }))
 	{
 		return Text;
 	}
@@ -821,7 +820,7 @@ void keep_exists(std::string const &Name, bool const Exists)
 
 bool FileExists(std::string const &Filename)
 {
-	if (auto const known{load_cache::exists(Filename)})
+	if (auto const known{load_cache::exists(Filename)}; known.has_value())
 		return *known;
 	auto const result{std::filesystem::exists(Filename)};
 	load_cache::keep_exists(Filename, result);

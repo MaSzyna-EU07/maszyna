@@ -126,6 +126,7 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::reverserbackward, &TTrain::OnCommand_reverserbackward},
     {user_command::alerteracknowledge, &TTrain::OnCommand_alerteracknowledge},
     {user_command::cabsignalacknowledge, &TTrain::OnCommand_cabsignalacknowledge},
+    {user_command::etcsdmi, &TTrain::OnCommand_etcsdmi},
     {user_command::batterytoggle, &TTrain::OnCommand_batterytoggle},
     {user_command::batteryenable, &TTrain::OnCommand_batteryenable},
     {user_command::batterydisable, &TTrain::OnCommand_batterydisable},

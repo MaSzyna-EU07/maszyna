@@ -199,6 +199,7 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 
 bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const Notify)
 {
+	using enum VehicleSide;
 
 	auto const initialstate{Doors.permit_preset};
 
@@ -210,8 +211,8 @@ bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const No
 		auto const permitleft{((doors & 1) != 0)};
 		auto const permitright{((doors & 2) != 0)};
 
-		PermitDoors(CabActive > 0 ? VehicleSide::left : VehicleSide::right, permitleft, Notify);
-		PermitDoors(CabActive > 0 ? VehicleSide::right : VehicleSide::left, permitright, Notify);
+		PermitDoors(CabActive > 0 ? left : right, permitleft, Notify);
+		PermitDoors(CabActive > 0 ? right : left, permitright, Notify);
 	}
 
 	return Doors.permit_preset != initialstate;
@@ -219,6 +220,7 @@ bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const No
 
 bool physics::Vehicle::PermitDoorStep(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{Doors.step_enabled};
 
@@ -226,7 +228,7 @@ bool physics::Vehicle::PermitDoorStep(bool const State, range_t const Notify)
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
-		SendCtrlToNext(VehicleCommand::doorStep, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::doorStep, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return Doors.step_enabled != initialstate;
@@ -234,6 +236,7 @@ bool physics::Vehicle::PermitDoorStep(bool const State, range_t const Notify)
 
 bool physics::Vehicle::PermitDoors(VehicleSide const Door, bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	bool const initialstate{Doors.instances[Door].open_permit};
 
@@ -242,12 +245,13 @@ bool physics::Vehicle::PermitDoors(VehicleSide const Door, bool const State, ran
 	if (Notify != range_t::local)
 	{
 
+		auto const sideOne{CabActive > 0 ? VehicleSide::left : VehicleSide::right}; // 1=lewe, 2=prawe (swap if reversed)
 		SendCtrlToNext(VehicleCommand::doorPermit,
 		               (State ? 1 : -1) // positive: grant, negative: revoke
-		                   * (Door == (CabActive > 0 ? VehicleSide::left : VehicleSide::right) ? // 1=lewe, 2=prawe (swap if reversed)
+		                   * (Door == sideOne ?
 		                          1 :
 		                          2),
-		               CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return Doors.instances[Door].open_permit != initialstate;
@@ -265,6 +269,7 @@ void physics::Vehicle::PermitDoors_(VehicleSide const Door, bool const State)
 
 bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{Doors.remote_only};
 
@@ -272,7 +277,7 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
-		SendCtrlToNext(VehicleCommand::doorMode, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::doorMode, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	if (true == State)
@@ -288,6 +293,7 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 
 bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto &door{Doors.instances[Door]};
 	// no early return when the door already is in the requested state; one would keep the command from reaching the
@@ -314,11 +320,12 @@ bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, ra
 	if (Notify != range_t::local)
 	{
 
+		auto const sideOne{CabActive > 0 ? VehicleSide::left : VehicleSide::right}; // 1=lewe, 2=prawe (swap if reversed)
 		SendCtrlToNext(State == true ? VehicleCommand::doorOpen : VehicleCommand::doorClose,
-		               Door == (CabActive > 0 ? VehicleSide::left : VehicleSide::right) ? // 1=lewe, 2=prawe (swap if reversed)
+		               Door == sideOne ?
 		                   1 :
 		                   2,
-		               CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return result;
@@ -327,6 +334,7 @@ bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, ra
 // toggle door lock
 bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{Doors.lock_enabled};
 
@@ -334,7 +342,7 @@ bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
-		SendCtrlToNext(VehicleCommand::doorLock, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::doorLock, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return Doors.lock_enabled != initialstate;
@@ -343,6 +351,7 @@ bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 // toggles departure warning
 bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (departureSignalOn == State)
 	{
@@ -354,7 +363,7 @@ bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
-		SendCtrlToNext(VehicleCommand::departureSignal, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::departureSignal, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return true;
@@ -467,7 +476,7 @@ void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime
 }
 
 // the permit, the state and the requests of a door, and whether it and its step open or close
-void physics::door_data::UpdateRequests(basic_door &door, StepInputs const &Inputs, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol)
+void physics::door_data::UpdateRequests(basic_door &door, StepInputs const &Inputs, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol) const
 {
 	// revoke permit if...
 	door.open_permit = true == door.open_permit // ...we already have one...
@@ -540,7 +549,7 @@ float physics::door_data::OpenDuration(basic_door const &door, bool const localo
 }
 
 // a door and its step moved as they open or close
-void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime)
+void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime) const
 {
 	// doors
 	if (true == door.is_opening)

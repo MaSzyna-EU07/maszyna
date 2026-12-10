@@ -38,6 +38,8 @@ class grass_field : public gfx::grass_field
 
 	grass_field() = default;
 	~grass_field() override;
+	grass_field(grass_field const &) = delete;
+	grass_field &operator=(grass_field const &) = delete;
 
 	// called once, before anything is made
 	void init(resources const &Resources);

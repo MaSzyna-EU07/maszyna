@@ -21,9 +21,11 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace
@@ -71,60 +73,35 @@ struct oriented_piece
 
 // the pieces of a road in order along it, each with the way it goes: from an end no other piece of the road meets; at a fork
 // the run stops
-std::vector<oriented_piece> ordered_chain(std::vector<road_node *> const &Pieces)
+std::vector<oriented_piece> ordered_chain(std::span<road_node *const> const Pieces)
 {
 	auto const &pieces{Pieces};
 	using oriented = oriented_piece;
 	// the pieces in order along the road, each with the way it goes: from an end no other piece of the road meets
 	auto const end_of = [](road_node const *Road, int const End) { return Road->definition().point(static_cast<double>(End)); };
 	auto const meets = [&](glm::dvec3 const &Point, road_node const *Except) {
-		for (auto const *other : pieces)
-			if (other != Except && (glm::distance(end_of(other, 0), Point) < kJoin || glm::distance(end_of(other, 1), Point) < kJoin))
-				return true;
-		return false;
+		return std::ranges::any_of(pieces, [&](road_node const *Other) { return Other != Except && (glm::distance(end_of(Other, 0), Point) < kJoin || glm::distance(end_of(Other, 1), Point) < kJoin); });
 	};
 	road_node *start{pieces.front()};
 	bool start_reversed{false};
-	for (auto *road : pieces)
+	// the first piece with an end no other piece meets: the end it starts from
+	if (auto const open{std::ranges::find_if(pieces, [&meets, &end_of](road_node const *Road) { return false == meets(end_of(Road, 0), Road) || false == meets(end_of(Road, 1), Road); })};
+	    open != pieces.end())
 	{
-		if (false == meets(end_of(road, 0), road))
-		{
-			start = road;
-			start_reversed = false;
-			break;
-		}
-		if (false == meets(end_of(road, 1), road))
-		{
-			start = road;
-			start_reversed = true;
-			break;
-		}
+		start = *open;
+		start_reversed = meets(end_of(*open, 0), *open);
 	}
 	std::vector<oriented> order{{start, start_reversed}};
-	std::vector<road_node *> left{pieces};
-	left.erase(std::find(left.begin(), left.end(), start));
+	std::vector<road_node *> left(pieces.begin(), pieces.end());
+	left.erase(std::ranges::find(left, start));
 	while (false == left.empty())
 	{
 		auto const tail{end_of(order.back().road, order.back().reversed ? 0 : 1)};
-		auto next{left.end()};
-		bool reversed{false};
-		for (auto it{left.begin()}; it != left.end(); ++it)
-		{
-			if (glm::distance(end_of(*it, 0), tail) < kJoin)
-			{
-				next = it;
-				reversed = false;
-				break;
-			}
-			if (glm::distance(end_of(*it, 1), tail) < kJoin)
-			{
-				next = it;
-				reversed = true;
-				break;
-			}
-		}
+		// the first piece with an end at the tail: the way it goes by the end that's there
+		auto const next{std::ranges::find_if(left, [&tail, &end_of](road_node const *Road) { return glm::distance(end_of(Road, 0), tail) < kJoin || glm::distance(end_of(Road, 1), tail) < kJoin; })};
 		if (next == left.end())
 			break; // a fork: the rest isn't in line with this run
+		bool const reversed{false == (glm::distance(end_of(*next, 0), tail) < kJoin)};
 		order.push_back({*next, reversed});
 		left.erase(next);
 	}
@@ -189,7 +166,8 @@ chain_profile build_profile(road_node *Road)
 	profile.order = ordered_chain(editor_road::chain(*Road));
 	for (auto const &entry : profile.order)
 		profile.states.push_back(entry.road->definition());
-	std::vector<double> sums, counts;
+	std::vector<double> sums;
+	std::vector<double> counts;
 	auto const node = [&](glm::dvec3 const &Position, double const Run) {
 		profile.positions.push_back(Position);
 		profile.runs.push_back(Run);
@@ -261,10 +239,11 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 		auto const list{parts(Profile.states[ref.entry].axis)};
 		auto const a{absolute(*list[ref.part])};
 		auto const forward{ref.first == ref.node0};
-		auto const s0{Profile.runs[ref.first]}, s1{Profile.runs[later]};
+		auto const s0{Profile.runs[ref.first]};
+		auto const s1{Profile.runs[later]};
 		int constexpr steps{32};
-		std::vector<double> along{0.0};
-		std::vector<glm::dvec3> points{bezier(a, forward ? 0.0 : 1.0)};
+		std::vector along{0.0};
+		std::vector points{bezier(a, forward ? 0.0 : 1.0)};
 		glm::dvec3 previous{points.front()};
 		for (int i = 1; i <= steps; ++i)
 		{
@@ -292,11 +271,13 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t const First, std::size_t const Last, double const Grade, double const Crest, double const Sag,
                     std::vector<double> &Heights, std::vector<double> &Grades)
 {
-	std::vector<double> runs, heights;
+	std::vector<double> runs;
+	std::vector<double> heights;
 	sample_between(Profile, First, Last, runs, heights);
 	if (runs.size() < 3)
 		return {Grade, false};
-	auto const from{Profile.runs[First]}, to{Profile.runs[Last]};
+	auto const from{Profile.runs[First]};
+	auto const to{Profile.runs[Last]};
 	auto const length{to - from};
 	if (length < 1.0)
 		return {Grade, false};
@@ -306,7 +287,7 @@ road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t con
 	for (std::size_t i = 0; i < count; ++i)
 	{
 		auto const s{from + ds * static_cast<double>(i)};
-		auto const it{std::lower_bound(runs.begin(), runs.end(), s)};
+		auto const it{std::ranges::lower_bound(runs, s)};
 		auto const k{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(it - runs.begin(), 1, static_cast<std::ptrdiff_t>(runs.size()) - 1))};
 		auto const t{(s - runs[k - 1]) / std::max(1e-9, runs[k] - runs[k - 1])};
 		design[i] = heights[k - 1] + (heights[k] - heights[k - 1]) * std::clamp(t, 0.0, 1.0);
@@ -323,7 +304,8 @@ road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t con
 		return design[i] + (design[i + 1] - design[i]) * (x - static_cast<double>(i));
 	};
 	auto const grade_at = [&](double const S) {
-		auto const a{std::max(from, S - ds)}, b{std::min(to, S + ds)};
+		auto const a{std::max(from, S - ds)};
+		auto const b{std::min(to, S + ds)};
 		return b - a > 1e-9 ? (height_at(b) - height_at(a)) / (b - a) : 0.0;
 	};
 	for (std::size_t k = First; k <= Last; ++k)
@@ -356,7 +338,7 @@ struct road_class
 	float crest; // m
 	float sag; // m
 };
-road_class const kRoadClasses[]{
+std::array<road_class, 8> const kRoadClasses{{
     {"Field or forest track", 12.0f, 300.0f, 200.0f},
     {"Access road (D)", 10.0f, 600.0f, 300.0f},
     {"Local road (L)", 8.0f, 1000.0f, 600.0f},
@@ -365,7 +347,7 @@ road_class const kRoadClasses[]{
     {"Main road of fast traffic (GP)", 5.0f, 4500.0f, 2500.0f},
     {"Expressway (S)", 4.5f, 8000.0f, 3500.0f},
     {"Motorway (A)", 4.0f, 12000.0f, 4500.0f},
-};
+}};
 
 // a node of the run whose grade the operation changed: only there the handles of the parts are given the grade
 bool grade_changed(chain_profile const &Profile, std::vector<double> const &Grades, std::size_t const Node)
@@ -491,15 +473,15 @@ void write_run_end(chain_profile const &Profile, std::size_t const End, double c
 	}
 	if (false == moved)
 		return;
-	for (auto const &arm : editor_road::arms_at(Profile.positions[End]))
+	for (auto const &[junctionNode, armIndex] : editor_road::arms_at(Profile.positions[End]))
 	{
-		auto entry{std::ranges::find_if(Junctions, [&arm](auto const &Listed) { return Listed.first == arm.first; })};
+		auto entry{std::ranges::find_if(Junctions, [junctionNode](auto const &Listed) { return Listed.first == junctionNode; })};
 		if (entry == Junctions.end())
 		{
-			Junctions.emplace_back(arm.first, arm.first->definition());
+			Junctions.emplace_back(junctionNode, junctionNode->definition());
 			entry = std::prev(Junctions.end());
 		}
-		entry->second.arms[arm.second].position.y = Height;
+		entry->second.arms[armIndex].position.y = Height;
 	}
 }
 
@@ -591,7 +573,8 @@ void editor_mode::road_profile_smooth()
 		grades.front() = profile.grades.front();
 	if (end_joined(profile, grades.size() - 1))
 		grades.back() = profile.grades.back();
-	double moved{0.0}, steepest{0.0};
+	double moved{0.0};
+	double steepest{0.0};
 	for (std::size_t i = 0; i < heights.size(); ++i)
 	{
 		moved = std::max(moved, std::abs(heights[i] - profile.heights[i]));
@@ -620,7 +603,7 @@ bool editor_mode::road_profile_commit(road_node *Road, std::vector<double> const
 		return false;
 	road_profile_sample();
 	// the points selected in the view go up or down with the nodes
-	if (std::any_of(m_road_profile.selected.begin(), m_road_profile.selected.end(), [](char const Selected) { return Selected != 0; }))
+	if (std::ranges::any_of(m_road_profile.selected, [](char const Selected) { return Selected != 0; }))
 		road_profile_select_points();
 	return true;
 }
@@ -632,7 +615,9 @@ void editor_mode::road_profile_operation()
 	auto profile{build_profile(view.road)};
 	if (profile.empty() || view.selected.size() != profile.runs.size())
 		return;
-	std::size_t first{profile.runs.size()}, last{0}, count{0};
+	std::size_t first{profile.runs.size()};
+	std::size_t last{0};
+	std::size_t count{0};
 	for (std::size_t i = 0; i < view.selected.size(); ++i)
 		if (view.selected[i] != 0)
 		{
@@ -832,7 +817,8 @@ void editor_mode::road_profile_sample()
 	view.node_runs.assign(profile.runs.begin(), profile.runs.end());
 	view.node_heights.assign(profile.heights.begin(), profile.heights.end());
 	view.node_positions = profile.positions;
-	std::vector<double> runs, heights;
+	std::vector<double> runs;
+	std::vector<double> heights;
 	std::vector<glm::dvec3> points;
 	sample_between(profile, 0, profile.runs.size() - 1, runs, heights, &points);
 	for (std::size_t i = 0; i < runs.size(); ++i)
@@ -941,10 +927,10 @@ void editor_mode::render_road_profile_window()
 	if (ImGui::SmallButton(STR_C("Read again##roadprofile")))
 		road_profile_sample();
 	ImGui::SameLine();
-	char const *const exaggerations[]{STR_C("fit to the window"), "1 : 1", "1 : 2", "1 : 5", "1 : 10", "1 : 20", "1 : 50"};
-	int const factors[]{0, 1, 2, 5, 10, 20, 50};
+	std::array<char const *, 7> const exaggerations{STR_C("fit to the window"), "1 : 1", "1 : 2", "1 : 5", "1 : 10", "1 : 20", "1 : 50"};
+	std::array const factors{0, 1, 2, 5, 10, 20, 50};
 	ImGui::SetNextItemWidth(150.0f);
-	ImGui::Combo(STR_C("Heights stretched##roadprofile"), &view.exaggeration, exaggerations, IM_ARRAYSIZE(exaggerations));
+	ImGui::Combo(STR_C("Heights stretched##roadprofile"), &view.exaggeration, exaggerations.data(), static_cast<int>(exaggerations.size()));
 	item_tooltip("How much more the heights are drawn than the lengths: fit to the window shows every little change as a hill;\n1:10 is what the profiles of roads are usually drawn at");
 
 	// the graph
@@ -955,7 +941,8 @@ void editor_mode::render_road_profile_window()
 	auto *draw{ImGui::GetWindowDrawList()};
 	draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(25, 28, 32, 255));
 	auto const length{std::max(1.0f, view.node_runs.back())};
-	float low{std::numeric_limits<float>::max()}, high{-low};
+	float low{std::numeric_limits<float>::max()};
+	float high{-low};
 	for (auto const h : view.heights)
 	{
 		low = std::min(low, h);
@@ -990,7 +977,7 @@ void editor_mode::render_road_profile_window()
 	draw->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
 	// the grid: heights every round number of metres, the run every round number of metres
 	auto const round_step = [](float const Range, float const Lines) {
-		float const steps[]{0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f};
+		std::array const steps{0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f};
 		for (auto const step : steps)
 			if (Range / step <= Lines)
 				return step;
@@ -1057,7 +1044,7 @@ void editor_mode::render_road_profile_window()
 				chosen = chosen != 0 ? 0 : 1;
 			else if (chosen == 0)
 			{
-				std::fill(view.selected.begin(), view.selected.end(), 0);
+				std::ranges::fill(view.selected, 0);
 				chosen = 1;
 			}
 			if (chosen != 0)
@@ -1109,7 +1096,7 @@ void editor_mode::render_road_profile_window()
 			view.boxing = false;
 			auto const tiny{b.x - a.x < 3.0f && b.y - a.y < 3.0f};
 			if (false == io.KeyShift)
-				std::fill(view.selected.begin(), view.selected.end(), 0);
+				std::ranges::fill(view.selected, 0);
 			if (false == tiny)
 				for (std::size_t i = 0; i < view.node_runs.size(); ++i)
 				{
@@ -1138,10 +1125,10 @@ void editor_mode::render_road_profile_window()
 	else if (graph_hovered && view.runs.size() >= 2)
 	{
 		auto const run{(mouse.x - origin.x) / size.x * length};
-		auto const it{std::lower_bound(view.runs.begin(), view.runs.end(), run)};
+		auto const it{std::ranges::lower_bound(view.runs, run)};
 		auto const i{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(it - view.runs.begin(), 1, static_cast<std::ptrdiff_t>(view.runs.size()) - 1))};
 		auto const grade{(view.heights[i] - view.heights[i - 1]) / std::max(0.01f, view.runs[i] - view.runs[i - 1]) * 100.0f};
-		auto const g{std::lower_bound(view.ground_runs.begin(), view.ground_runs.end(), run)};
+		auto const g{std::ranges::lower_bound(view.ground_runs, run)};
 		auto const gi{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(g - view.ground_runs.begin(), 0, static_cast<std::ptrdiff_t>(view.ground.size()) - 1))};
 		draw->AddLine(ImVec2(mouse.x, origin.y), ImVec2(mouse.x, origin.y + size.y), IM_COL32(255, 255, 255, 60));
 		if (hovered_node >= 0)
@@ -1157,7 +1144,8 @@ void editor_mode::render_road_profile_window()
 
 	// what's done to the selected nodes
 	std::size_t count{0};
-	std::size_t first{view.selected.size()}, last{0};
+	std::size_t first{view.selected.size()};
+	std::size_t last{0};
 	float sum{0.0f};
 	for (std::size_t i = 0; i < view.selected.size(); ++i)
 		if (view.selected[i] != 0)
@@ -1170,13 +1158,13 @@ void editor_mode::render_road_profile_window()
 	ImGui::SeparatorText(STR_C("Selected nodes##roadprofile"));
 	if (ImGui::SmallButton(STR_C("Select all##roadprofile")))
 	{
-		std::fill(view.selected.begin(), view.selected.end(), 1);
+		std::ranges::fill(view.selected, 1);
 		road_profile_select_points();
 	}
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Select none##roadprofile")))
 	{
-		std::fill(view.selected.begin(), view.selected.end(), 0);
+		std::ranges::fill(view.selected, 0);
 		road_profile_select_points();
 	}
 	ImGui::SameLine();
@@ -1184,9 +1172,9 @@ void editor_mode::render_road_profile_window()
 		ImGui::TextDisabled("%s", STR_C("none: click the nodes in the graph or the points in the view"));
 	else
 		ImGui::Text(STR_C("%zu, from %.0f m to %.0f m"), count, view.node_runs[first], view.node_runs[last]);
-	char const *const operations[]{STR_C("Level##roadop"), STR_C("One grade"), STR_C("Vertical curve"), STR_C("Over the ground"), STR_C("Up or down by"), STR_C("Even out")};
+	std::array<char const *, 6> const operations{STR_C("Level##roadop"), STR_C("One grade"), STR_C("Vertical curve"), STR_C("Over the ground"), STR_C("Up or down by"), STR_C("Even out")};
 	ImGui::SetNextItemWidth(200.0f);
-	ImGui::Combo(STR_C("What to make of them##roadprofile"), &view.op, operations, IM_ARRAYSIZE(operations));
+	ImGui::Combo(STR_C("What to make of them##roadprofile"), &view.op, operations.data(), static_cast<int>(operations.size()));
 	switch (view.op)
 	{
 	case 0:

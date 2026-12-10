@@ -30,6 +30,7 @@ http:
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "world/TrackPoint.h"
 
 #include "imgui/imgui.h"
 #include "imgui/ImGuizmo.h"
@@ -40,6 +41,7 @@ http:
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <set>
@@ -47,6 +49,25 @@ http:
 #include "application/editormodetrackshared.h"
 
 using namespace track_mode;
+
+namespace
+{
+
+// the name of a point of a track as the scenery file numbers it: the ends point 1 to 4, the control vectors 1 to 4, two of each
+// to a path
+std::string pointCode(editor_track::point_ref const &Point)
+{
+	auto const first{2 * Point.path + 1};
+	switch (Point.kind)
+	{
+	case editor_track::point_kind::start: return std::format("P{}", first);
+	case editor_track::point_kind::end: return std::format("P{}", first + 1);
+	case editor_track::point_kind::control1: return std::format("CV{}", first);
+	default: return std::format("CV{}", first + 1);
+	}
+}
+
+} // namespace
 
 
 TTrack *editor_mode::selected_track() const
@@ -249,6 +270,16 @@ void editor_mode::draw_track_overlay() const
 			}
 			if (selected)
 				drawlist->AddCircle(screen, 10.0f, IM_COL32(255, 220, 40, 255), 16, 2.5f);
+			// in the select tool the points are named as the scenery file has them
+			if (m_track_tab == track_tab::path)
+			{
+				auto const code{pointCode(point)};
+				// those of the second path of a switch above, its start being where the first one starts
+				ImVec2 const at{screen.x + 9.0f, screen.y - 22.0f - 16.0f * static_cast<float>(point.path)};
+				auto const size{ImGui::CalcTextSize(code.c_str())};
+				drawlist->AddRectFilled(ImVec2(at.x - 2.0f, at.y - 1.0f), ImVec2(at.x + size.x + 2.0f, at.y + size.y + 1.0f), IM_COL32(0, 0, 0, 170), 3.0f);
+				drawlist->AddText(at, IM_COL32(255, 255, 255, 255), code.c_str());
+			}
 		}
 	}
 	if (m_track_snap.track != nullptr)
@@ -343,6 +374,35 @@ void editor_mode::push_kilometrage_snapshot()
 	snap.kilometrage = std::move(before);
 	m_history.push_back(std::move(snap));
 	g_redo.clear();
+}
+
+void editor_mode::push_trackpoint_snapshot(TrackPointChanges Changes)
+{
+	if (Changes.empty())
+		return;
+	trim_history();
+	EditorSnapshot snap;
+	snap.action = EditorSnapshot::Action::TrackPoints;
+	scene::basic_node const *node{nullptr};
+	if (false == Changes.changed.empty())
+		node = Changes.changed.front().first;
+	else if (false == Changes.created.empty())
+		node = Changes.created.front();
+	else
+		node = Changes.removed.front();
+	snap.node_name = node->name();
+	snap.position = node->location();
+	snap.trackpoints = std::move(Changes);
+	m_history.push_back(std::move(snap));
+	g_redo.clear();
+}
+
+void editor_mode::restore_trackpoints(EditorSnapshot &Snapshot, bool const Undo)
+{
+	TrackPointChanges opposite;
+	AtpTool::Restore(Snapshot.trackpoints, Undo, opposite);
+	Snapshot.trackpoints = std::move(opposite);
+	m_atp.AfterHistory();
 }
 
 void editor_mode::restore_kilometrage(EditorSnapshot &Snapshot)
@@ -481,9 +541,9 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 		profile_restore();
 }
 
-std::array<editor_mode::track_mode, 16> const &editor_mode::track_modes()
+std::array<editor_mode::track_mode, 17> const &editor_mode::track_modes()
 {
-	static std::array<track_mode, 16> const modes{{
+	static std::array<track_mode, 17> const modes{{
 	    {"Select", "Esc", track_tab::path, "LMB on a path selects it: its points, control vectors and parameters", editor_icons::icon::select, 0},
 	    {"Lay track", "L", track_tab::lay, "Lays new track through the clicked points, on the ground or from a free end of a track", editor_icons::icon::lay_track, 0},
 	    {"Plan", "G", track_tab::straights, "The plan of the line laid: LMB on a straight drags its ends or the middle, on a curve its vertex and radius. C works too", editor_icons::icon::curve, 0},
@@ -495,6 +555,7 @@ std::array<editor_mode::track_mode, 16> const &editor_mode::track_modes()
 	    {"Station signals", nullptr, track_tab::station_signals, "The signals of a whole station placed at once, named after its code, and what its signalling lacks: LMB on a switch opens the station", editor_icons::icon::station_signals, 1},
 	    {"Line block", nullptr, track_tab::line_block, "The block of the lines out of a station: its block signals, warning discs and block sections", editor_icons::icon::line_block, 1},
 	    {"Kilometrage", "X", track_tab::kilometrage, "The km of the railway lines: LMB on a track puts a point of the km there, a jump of the km too", editor_icons::icon::kilometrage, 1},
+	    {"Train protection", nullptr, track_tab::atp, "The points of the train protection on the tracks (ATP): LMB on a track puts an SHP point there, LMB on a point selects it, dragged it goes to another place on the tracks; the SHP points can be put at the signals at once", editor_icons::icon::signal, 1},
 	    {"Catenary", "F6", track_tab::catenary, "Poles with cantilevers by the track, the card chosen from the catalogue by the distance of the pole; the spans checked against the catalogue", editor_icons::icon::catenary, 1},
 	    {"Posts", "B", track_tab::lineside, "Along the track: the hectometre posts every 100 m, the W17 fouling point markers, trainsets", editor_icons::icon::objects, 1},
 	    {"Profile", "P", track_tab::profile, "Vertical profile (grade line) along the line", editor_icons::icon::profile, 2},
@@ -656,6 +717,7 @@ std::string editor_mode::track_mode_name() const
 	case track_tab::station_signals: return STR_C("Station signals");
 	case track_tab::line_block: return STR_C("Line block");
 	case track_tab::kilometrage: return STR_C("Kilometrage");
+	case track_tab::atp: return STR_C("Train protection");
 	case track_tab::turntable: return STR_C("Turntable");
 	case track_tab::catenary: return catenary_mode_name();
 	default: return STR_C("Select");
@@ -671,6 +733,7 @@ void editor_mode::render_track_inspector()
 	m_joints.set_open(m_track_window_open && m_track_tab == track_tab::joints);
 	m_srk.set_open(m_track_window_open && srk_tab(), m_track_tab == track_tab::station_signals ? srk_tool::part::signals : m_track_tab == track_tab::line_block ? srk_tool::part::lines : srk_tool::part::station);
 	m_km.set_open(m_track_window_open && m_track_tab == track_tab::kilometrage);
+	m_atp.SetOpen(m_track_window_open && m_track_tab == track_tab::atp);
 	if (false == m_track_window_open || m_track_tab != track_tab::lineside)
 	{
 		m_sweep.open = false;
@@ -772,6 +835,7 @@ void editor_mode::render_track_tool_options()
 		m_srk.render_options();
 		break;
 	case track_tab::kilometrage: m_km.render_options(); break;
+	case track_tab::atp: m_atp.render_options(); break;
 	case track_tab::catenary: render_catenary_ui(); break;
 	case track_tab::turntable: render_turntable_ui(); break;
 	default:
@@ -1928,6 +1992,8 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		hints = {{"LMB on a track of a line", "a block boundary there, or on one: away"}};
 	else if (m_track_window_open && m_track_tab == track_tab::kilometrage)
 		hints = {{"LMB on a track", "a point of the km there"}, {"Mouse over a track", "its km by the cursor"}};
+	else if (m_track_window_open && m_track_tab == track_tab::atp)
+		hints = {{"LMB on a track", "an SHP point there"}, {"LMB on a point", "selects it"}, {"Drag a point", "to another place on the tracks"}};
 	else if (m_track_window_open && m_track_tab == track_tab::joints)
 		hints = {{"LMB on a row", "show the place"}, {"Fix", "joins the ends, aligns them"}};
 	else if (m_track_window_open && m_track_tab == track_tab::infra)

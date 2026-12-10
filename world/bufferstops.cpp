@@ -136,13 +136,13 @@ template <typename Install_> void installMarked(TTrack &track, int const end, bo
 	auto const &attribute{track.m_bufferstopattributes[end]};
 	if (attribute.empty()) {
 		if (automatic && takes_stop(track) && is_free(track, end)) {
-			ends.push_back({&track, end, bufferstops::end_point(track, end), bufferstops::outward(track, end)});
+			ends.emplace_back(&track, end, bufferstops::end_point(track, end), bufferstops::outward(track, end));
 		}
 		return;
 	}
 	auto const stop{bufferstop::read_attribute(attribute)};
 	if (false == stop.has_value()) {
-		ErrorLog(std::format("Bad track: bufferstop{} \"{}\" of track \"{}\" isn't a buffer stop, ignored", end + 1, attribute, track.name()));
+		ErrorLog(std::format(R"(Bad track: bufferstop{} "{}" of track "{}" isn't a buffer stop, ignored)", end + 1, attribute, track.name()));
 		return;
 	}
 	if (stop->type == bufferstop::kind::none) {

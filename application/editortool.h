@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 class TTrack;
 class editor_nmt;
+struct TrackPointChanges; // application/editormodeatp.h
 
 enum class editor_selftest_result
 {
@@ -36,7 +37,7 @@ enum class editor_selftest_result
 
 enum class editor_first_step { tracks, lay, laid, wheel, join, turnout, undo, save, drive, look, top, select, shape, profile, profile_point, profile_apply, terrain, nmt, plan, plan_band, plan_apply, signal, posts, bend, trace, gizmo, vector, template_open, template_clicked, ride, count };
 
-enum class editor_track_tab { straights, route, path, turnout, profile, speed, joints, infra, lay, lineside, turntable, parallel, signals, station, station_signals, line_block, kilometrage, catenary };
+enum class editor_track_tab { straights, route, path, turnout, profile, speed, joints, infra, lay, lineside, turntable, parallel, signals, station, station_signals, line_block, kilometrage, catenary, atp };
 
 struct track_hover
 {
@@ -194,6 +195,8 @@ class editor_history
 	virtual void push_track_snapshot(std::vector<std::pair<TTrack *, editor_track::state>> States, std::vector<TTrack *> Created = {}, std::vector<TTrack *> Removed = {}) = 0;
 	// the changes of the kilometrage made since the last step: one step of the history
 	virtual void push_kilometrage_snapshot() = 0;
+	// the points of the train protection changed: one step of the history
+	virtual void push_trackpoint_snapshot(TrackPointChanges Changes) = 0;
 
   protected:
 	~editor_history() = default;

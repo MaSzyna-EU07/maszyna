@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14shadows.h"
 #include "rendering/vulkan14/vulkan14cabprobe.h"
 #include "rendering/vulkan14/vulkan14skyocclusion.h"
+#include "rendering/vulkan14/vulkan14snowwake.h"
 #include "rendering/vulkan14/vulkan14terrain.h"
 #include "rendering/vulkan14/vulkan14grass.h"
 #include "rendering/vulkan14/vulkan14particles.h"
@@ -478,6 +479,8 @@ struct scene_state
 	// the shadow maps of the lamps and the headlights (the stage P4), and the programs drawing the cube maps
 	local_shadow_maps lamps;
 	std::shared_ptr<scene_program> cube_shadow, cube_alpha_shadow;
+	// the shadows of the wires of the traction, blown aside by the wind as they are drawn (wire_sway.glsl)
+	std::shared_ptr<scene_program> wire_shadow, cube_wire_shadow;
 	target_formats cube_formats;
 	// the probe of the occupied cab (the stage A4): its maps, the programs and the targets drawing it, the kernel of the spherical
 	// harmonics of the light it reflects and their storage (CAB_PROBE_SSBO), and the stand-in of its maps
@@ -490,6 +493,9 @@ struct scene_state
 	// the occlusion of the sky by the scenery around the camera (the track T): its maps, and their stand-ins while there are none
 	sky_occlusion_maps skyocclusion;
 	std::shared_ptr<image> skyocclusion_heights_empty, skyocclusion_empty;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, and the stand-in read without one
+	SnowWakeMap snowwake;
+	std::shared_ptr<image> snowwake_empty;
 	// the materials of the heightmap terrain (the stage P6), made with the bank of the textures
 	std::unique_ptr<terrain_materials> terrain;
 	// the grass of the heightmap terrain, and its program, made when it's first drawn
@@ -824,6 +830,7 @@ struct vulkan14_renderer::draw_state
 	bool blending{false};
 	bool cullface{true};
 	bool glare{false};
+	bool additive{false}; // added to what is there like the glare, but with the depth test (scene_walk::walk_additive())
 	bool depthmask_off{false}; // the editor overlay: no depth written whatever the blending
 	// the colour pass of the opaque scene after its depth (render_scene_depth()), keepdepth: the draws whose depth the prepass drew with
 	// the alpha test (prepassed, set by walk_material()) find it in the depth buffer and don't write it again. without the write the

@@ -61,5 +61,8 @@ inline constexpr double most_blended { 50.0 };
 pose blend(pose const &Before, pose const &After, double Fraction);
 // a point of the world seen from a vehicle in the pose From, where it is when the vehicle is in the pose To: the camera in a cab
 glm::dvec3 carry(glm::dvec3 const &Point, pose const &From, pose const &To);
+// the way a vehicle went between the frame drawn before, where it was drawn at Last, and this one, where it is drawn at Drawn: what
+// the velocities of the frame take (the motion blur, the temporal anti-aliasing). none for a vehicle put somewhere else
+glm::dvec3 drawn_movement(glm::dvec3 const &Last, glm::dvec3 const &Drawn);
 
 } // namespace simulation::fixed_step

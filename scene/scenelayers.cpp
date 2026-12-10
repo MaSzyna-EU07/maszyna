@@ -139,6 +139,7 @@ void node_layers::clear()
 	m_shapeserased = false;
 	m_templates.clear();
 	m_instances.clear();
+	m_directives->clear();
 	m_instance = 0;
 	m_initialized = false;
 	m_terraindirective = false;
@@ -1150,12 +1151,17 @@ std::string node_layers::directive(instance_handle const Instance) const
 	{
 		return included.directive;
 	}
+	if (auto const kept{m_directives->find(Instance)}; kept != m_directives->end())
+	{
+		return kept->second;
+	}
 	std::string text(static_cast<std::size_t>(included.span.end - included.span.begin), '\0');
 	std::ifstream input{path(included.layer), std::ios_base::binary};
 	if (false == input.is_open() || false == input.seekg(included.span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good())
 	{
 		return {};
 	}
+	m_directives->emplace(Instance, text);
 	return text;
 }
 

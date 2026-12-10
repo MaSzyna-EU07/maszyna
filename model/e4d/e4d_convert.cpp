@@ -230,8 +230,7 @@ void converter::stars(gfx::vertex_array const &Vertices, std::uint32_t const Nod
 }
 
 void converter::geometry(TSubModel const &Submodel, std::uint32_t const Node) {
-	auto const drawable{(Submodel.eType >= 0 && Submodel.eType <= gl_primitive_last) || Submodel.eType == TP_STARS};
-	if (false == drawable || Submodel.m_geometry.handle == null_handle || Submodel.m_geometry.vertex_count <= 0)
+	if (auto const drawable{(Submodel.eType >= 0 && Submodel.eType <= gl_primitive_last) || Submodel.eType == TP_STARS}; false == drawable || Submodel.m_geometry.handle == null_handle || Submodel.m_geometry.vertex_count <= 0)
 		return;
 	auto const &vertexdata{GfxRenderer->Vertices(Submodel.m_geometry.handle)};
 	if (vertexdata.empty())
@@ -364,8 +363,7 @@ int command_read(int const Argc, char *Argv[], bool const Dump) {
 		return 1;
 	}
 	model loaded;
-	auto const result{read(std::as_bytes(std::span{file.data.get(), file.size}), loaded, {true, true})};
-	if (false == result.ok) {
+	if (auto const result{read(std::as_bytes(std::span{file.data.get(), file.size}), loaded, {true, true})}; false == result.ok) {
 		std::cerr << std::format("{}: {}\n", Argv[3], result.error);
 		return 1;
 	}

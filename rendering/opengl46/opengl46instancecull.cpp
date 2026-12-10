@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <array>
 #include <format>
 
 namespace
@@ -94,13 +95,13 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 		m_lods->update(m_lodlist.data(), 0, static_cast<GLsizeiptr>(m_lodlist.size() * sizeof(float)));
 	// counts and cursors start at zero
 	glClearNamedBufferSubData(*m_counters, GL_R32UI, 0, countersize, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
-	std::uint32_t const header[gl::INSTANCE_COUNTER_HEADER]{m_setup.frame, 0, m_entries, 0, 0, 0, 0, 0};
-	m_counters->update(header, 0, sizeof(header));
+	std::array<std::uint32_t, gl::INSTANCE_COUNTER_HEADER> const header{m_setup.frame, 0, m_entries, 0, 0, 0, 0, 0};
+	m_counters->update(header.data(), 0, sizeof(header));
 
 	bind_buffers();
 
 	// planes moved to the camera of the pass, in double precision: the cpu tests world coordinates
-	glm::vec4 planes[6];
+	std::array<glm::vec4, 6> planes{};
 	frustum_planes(planes);
 	glProgramUniformMatrix4fv(*m_shared->cull_program, 0, 1, GL_FALSE, glm::value_ptr(View));
 	glProgramUniform4fv(*m_shared->cull_program, 1, 6, glm::value_ptr(planes[0]));
@@ -247,11 +248,10 @@ std::string opengl46_instance_cull::info_times(std::string const &Label)
 	std::string text;
 	if (Global.gfx_gpucull == 0)
 		return text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 	{
 		text += " " + Label + ": " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms";
-		auto const second{m_secondtimer.result()};
-		if (m_twophase && second)
+		if (auto const second{m_secondtimer.result()}; m_twophase && second.has_value())
 			text += " (+" + to_string(static_cast<double>(*second) / 1000000.0, 3) + " ms second phase)";
 		text += "\n";
 	}

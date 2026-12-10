@@ -151,7 +151,11 @@ void main()
 
     // most of the glass is clear: the lighting of the 4.6 renderers is skipped there, it would be multiplied by an alpha of ~0
     if (finalA > 0.002)
+    {
+        // the snow lying on the scenery doesn't lie on the glass, which has the snow of its own
+        snow_receiver = false;
         fragcolor = apply_lights(fragcolor, fragnormal, albedo, reflectivity, specularity, shadow_tone);
+    }
 
     // thin snow glows when you look towards the sun / a lamp
     if ((finalA > 0.002) && (snowA > 0.001) && (snow_translucency > 0.0) && (lights_count > 0U))

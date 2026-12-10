@@ -138,16 +138,17 @@ void logMonitoredHit(track_end_contact &contact, bufferstop::contact_input input
 // is gone
 void crushEnd(physics::Vehicle &vehicle, VehicleEnd const end, track_end_contact &contact, double const crush)
 {
+	using enum VehicleEnd;
 	auto &thiscoupler{vehicle.Couplers[end]};
 	auto const before{thiscoupler.crush};
 	thiscoupler.crush += crush;
 	contact.vehicle_crush += crush;
 	if (before < collision::crush_mark && thiscoupler.crush >= collision::crush_mark)
 	{
-		ErrorLog(std::format("Bad driving: {} at {:.0f} km/h, the {} end of {} crushed by {:.2f} m", hitDescription(vehicle.Name, *contact.stop), contact.speed, end == VehicleEnd::front ? "front" : "rear", vehicle.Name,
+		ErrorLog(std::format("Bad driving: {} at {:.0f} km/h, the {} end of {} crushed by {:.2f} m", hitDescription(vehicle.Name, *contact.stop), contact.speed, end == front ? "front" : "rear", vehicle.Name,
 		                     thiscoupler.crush));
 	}
-	vehicle.OffTrack.crushed(vehicle.Couplers[VehicleEnd::front].crush, vehicle.Couplers[VehicleEnd::rear].crush);
+	vehicle.OffTrack.crushed(vehicle.Couplers[front].crush, vehicle.Couplers[rear].crush);
 	if (thiscoupler.crush >= collision::draw_gear_crush && false == thiscoupler.broken && thiscoupler.CouplingFlag == Coupling::none)
 	{
 		vehicle.damage_coupler(end);

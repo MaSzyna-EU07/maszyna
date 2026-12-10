@@ -182,7 +182,7 @@ void store::write(std::ostream &Output) const {
 	Output << "# the states after a line \"" << stamp_prefix << "<yyyy-mm-dd>\" were last updated on that day (UTC)\n";
 	Output << std::fixed << std::setprecision(4);
 	// by the day, then by the name as the map has them
-	std::vector<std::map<std::string, state>::value_type const *> entries;
+	std::vector<std::map<std::string, state, std::less<>>::value_type const *> entries;
 	entries.reserve(m_states.size());
 	for (auto const &entry : m_states)
 		entries.push_back(&entry);
@@ -277,7 +277,7 @@ std::size_t store::expire(day const Today, std::chrono::days const Period) {
 }
 
 bool store::holds(store const &Other) const {
-	return std::all_of(Other.m_states.begin(), Other.m_states.end(), [this](auto const &Entry) {
+	return std::ranges::all_of(Other.m_states, [this](auto const &Entry) {
 		auto const lookup{m_states.find(Entry.first)};
 		return lookup != m_states.end() && false == newer(Entry.second, lookup->second);
 	});
@@ -408,8 +408,7 @@ bool save(store &States, std::filesystem::path const &File, day const Today, std
 	// saved since this one read it is merged in, not overwritten
 	{
 		store saved;
-		std::ifstream input{File, std::ios::binary};
-		if (input.is_open())
+		if (std::ifstream input{File, std::ios::binary}; input.is_open())
 			saved.read(input, Today);
 		States.merge(saved);
 		// the vehicles not run for long, of this simulation and of the others alike, so the file doesn't keep every

@@ -54,7 +54,7 @@ struct run_result {
 
 // the vehicle runs into the stop at the speed from 1 cm before it, step by step as the game steps it, until it leaves the
 // stop again, rides up it or goes on past it
-run_result run(bs::definition const &Stop, bs::contact_input Input, double const Speed, bs::state Start = {}) {
+run_result run(bs::definition const &Stop, bs::contact_input Input, double const Speed, bs::state const &Start = {}) {
 	run_result result;
 	result.stop = Start;
 	Input.closing = Speed;

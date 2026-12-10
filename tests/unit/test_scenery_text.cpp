@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the text of the scenery files as the editor saves them (scene/scenerytext.h, scene/scenelayerssave.cpp): the files
@@ -26,7 +27,7 @@ std::string fixture() {
 }
 
 // the fixture with the line ends given, whichever the checkout gave it
-std::string with_line_ends(std::string const &Text, std::string const &Eol) {
+std::string with_line_ends(std::string_view const Text, std::string_view const Eol) {
 	std::string result;
 	for (auto const character : Text) {
 		if (character == '\r')
@@ -39,12 +40,12 @@ std::string with_line_ends(std::string const &Text, std::string const &Eol) {
 	return result;
 }
 
-std::string text_of(std::string const &Text, scene::source_span const &Span) {
-	return Text.substr(static_cast<std::size_t>(Span.begin), static_cast<std::size_t>(Span.end - Span.begin));
+std::string text_of(std::string_view const Text, scene::source_span const &Span) {
+	return std::string{Text.substr(static_cast<std::size_t>(Span.begin), static_cast<std::size_t>(Span.end - Span.begin))};
 }
 
 // the definition in the text which holds the piece given
-std::string definition(std::string const &Text, std::string const &Piece) {
+std::string definition(std::string const &Text, std::string_view const Piece) {
 	for (auto const &span : node_definitions(Text, {"model", "memcell", "eventlauncher"})) {
 		auto const node{text_of(Text, span)};
 		if (node.find(Piece) != std::string::npos)

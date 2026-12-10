@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14context.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 
 namespace vk14
@@ -25,11 +27,11 @@ namespace
 struct simulate_constants
 {
 	std::uint32_t places;
-	std::uint32_t pad0[3];
+	std::array<std::uint32_t, 3> pad0;
 	glm::vec4 step;
 	glm::vec4 wind;
 	std::uint32_t seed;
-	std::uint32_t pad1[3];
+	std::array<std::uint32_t, 3> pad1;
 };
 static_assert(offsetof(simulate_constants, step) == 16 && offsetof(simulate_constants, seed) == 48, "the layout of the constants of particles_smoke_simulate.comp");
 
@@ -37,12 +39,12 @@ static_assert(offsetof(simulate_constants, step) == 16 && offsetof(simulate_cons
 struct prepare_constants
 {
 	std::uint32_t places;
-	std::uint32_t pad0[3];
+	std::array<std::uint32_t, 3> pad0;
 	glm::vec3 origin;
 	float pad1;
 	glm::mat4 view;
 	glm::vec4 options;
-	glm::vec4 planes[5];
+	std::array<glm::vec4, 5> planes;
 };
 static_assert(offsetof(prepare_constants, origin) == 16 && offsetof(prepare_constants, view) == 32 && offsetof(prepare_constants, options) == 96 && offsetof(prepare_constants, planes) == 112,
               "the layout of the constants of particles_smoke_prepare.comp");
@@ -51,13 +53,13 @@ static_assert(offsetof(prepare_constants, origin) == 16 && offsetof(prepare_cons
 struct precipitation_block
 {
 	glm::uvec4 counts;
-	glm::vec4 offsets[3];
+	std::array<glm::vec4, 3> offsets;
 	glm::vec4 sizes;
 	glm::vec4 velocity;
 	glm::vec4 timing;
 	glm::mat4 view;
 	glm::vec4 options;
-	glm::vec4 planes[5];
+	std::array<glm::vec4, 5> planes;
 };
 static_assert(offsetof(precipitation_block, view) == 112 && offsetof(precipitation_block, planes) == 192 && sizeof(precipitation_block) == 272, "the layout of the block of particles_precipitation.comp");
 
@@ -129,7 +131,7 @@ void gpu_particles::let_go(std::shared_ptr<buffer> &Buffer)
 	if ((Buffer != nullptr) && (m_deletions != nullptr))
 	{
 		// the frames in flight may still read it
-		m_deletions->push(m_uploads->current_value(), [old = std::move(Buffer)]() {});
+		m_deletions->push(m_uploads->current_value(), [old = std::move(Buffer)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	Buffer.reset();
 }
@@ -256,14 +258,14 @@ void gpu_particles::gpu_simulate(smoke_simulation const &Simulation, std::vector
 
 void gpu_particles::reset_command(command_stream *const Commands, buffer const &Command) const
 {
-	std::uint32_t const command[4]{4, 0, 0, 0};
-	update_buffer(Commands, Command, command, sizeof(command), 0);
+	std::array<std::uint32_t, 4> const command{4, 0, 0, 0};
+	update_buffer(Commands, Command, command.data(), sizeof(command), 0);
 }
 
 void gpu_particles::collect(readback_ring &Readback, std::uint64_t const Completed, std::size_t &Drawn)
 {
-	std::uint32_t command[4];
-	if (Readback.pop(Completed, command, sizeof(command)))
+	std::array<std::uint32_t, 4> command{};
+	if (Readback.pop(Completed, command.data(), sizeof(command)))
 	{
 		Drawn = command[1];
 	}
@@ -283,7 +285,7 @@ void gpu_particles::gpu_render_smoke(smoke_draw const &Draw, std::size_t &Drawn)
 	constants.origin = Draw.origin;
 	constants.view = Draw.view;
 	constants.options = Draw.options;
-	std::copy(Draw.planes.begin(), Draw.planes.end(), constants.planes);
+	std::ranges::copy(Draw.planes, constants.planes.begin());
 	m_host.bind(m_smokeprepare);
 	m_smokeprepare.dispatch(commands,
 	                        {buffer_descriptor(m_particles->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_sources->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_owners->handle(), 0, VK_WHOLE_SIZE),
@@ -314,13 +316,13 @@ void gpu_particles::gpu_render_precipitation(precipitation_draw const &Draw)
 	}
 	precipitation_block block{};
 	block.counts = Draw.counts;
-	std::copy(Draw.offsets.begin(), Draw.offsets.end(), block.offsets);
+	std::ranges::copy(Draw.offsets, block.offsets.begin());
 	block.sizes = Draw.sizes;
 	block.velocity = Draw.velocity;
 	block.timing = Draw.timing;
 	block.view = Draw.view;
 	block.options = Draw.options;
-	std::copy(Draw.planes.begin(), Draw.planes.end(), block.planes);
+	std::ranges::copy(Draw.planes, block.planes.begin());
 	auto const slice{m_ring->allocate(sizeof(block), m_alignment)};
 	if (false == bool(slice))
 	{

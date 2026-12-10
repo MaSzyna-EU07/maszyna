@@ -370,16 +370,20 @@ std::vector<editor_mode::stray_drive> const &editor_mode::stray_drives(bool cons
 				drive.switches.push_back(standing.values[0] + suffix);
 			kept->drives.push_back(std::move(drive));
 		}
-		m_drives_stray.frame.reset();
+		m_drives_stray.time.reset();
 	}
-	// the list in the switch tool and the marks in the view ask in each frame: told once, and again after a step in the frame
+	// the list in the switch tool and the marks in the view ask in each frame, the tracks of a big scenery are too many to look at as
+	// often: told again after a step or a track more or less, and once a second for a change made otherwise (a name typed in)
+	auto constexpr period{1.0}; // [s]
 	auto &stray{m_drives_stray};
-	auto const frame{ImGui::GetFrameCount()};
+	auto const now{ImGui::GetTime()};
 	auto const history{history_revision()};
-	if (stray.frame == frame && stray.history == history)
+	auto const tracks{simulation::Paths.sequence().size()};
+	if (false == Wait && stray.time.has_value() && now - *stray.time < period && stray.history == history && stray.tracks == tracks)
 		return stray.drives;
-	stray.frame = frame;
+	stray.time = now;
 	stray.history = history;
+	stray.tracks = tracks;
 	stray.drives.clear();
 	// a switch is told by the name, as the events of the drive find it in the game, by the same test the deletion of a switch takes its
 	// drive away by; a drive of a double switch is stray with all of its switches gone, while one stands it still throws it

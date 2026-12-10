@@ -555,8 +555,8 @@ constexpr std::array builtins{builtin{"sosna_zwyczajna", pine},      builtin{"sw
 std::vector<std::string> builtin_species()
 {
 	std::vector<std::string> ids;
-	for (auto const &entry : builtins)
-		ids.emplace_back(entry.first);
+	for (auto const &[id, text] : builtins)
+		ids.emplace_back(id);
 	return ids;
 }
 

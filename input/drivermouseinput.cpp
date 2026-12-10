@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
 #include "model/AnimModel.h"
+#include "world/catenary_scene.h"
 #include "rendering/renderer.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
@@ -353,6 +354,8 @@ drivermouse_input::button( int const Button, int const Action ) {
                     if( node == nullptr
                      || typeid(*node) != typeid(TAnimModel) )
                         return;
+                    // odłącznik sieci trakcyjnej (części z danych sieci): przełączenie do następnego stanu, inaczej event modelu
+                    if( catenary_disconnector_click( static_cast<TAnimModel const *>( node ) ) ) { return; }
                     simulation::Region->on_click( static_cast<TAnimModel const *>( node ) ); } );
         }
         // right button controls panning

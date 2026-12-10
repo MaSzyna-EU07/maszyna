@@ -934,6 +934,9 @@ private:
 
 // getters
 public:
+    // world.regions: whether the speed table, or a track or a signal the driver keeps from its scan, is a track Track picks or an
+    // event Event picks, so that the region of the logic holding it stays
+    bool holds( std::function<bool( TTrack const * )> const &Track, std::function<bool( basic_event const * )> const &Event ) const;
     TDynamicObject const *Vehicle() const {
         return pVehicle; }
     // the physics log (physicslog/<vehicle>.dat): the name of its file without the extension, its first line and

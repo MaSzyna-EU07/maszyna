@@ -278,6 +278,18 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 	}
 }
 
+void TTrain::OnCommand_etcsdmi(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS)
+		return;
+	Train->occupied->AtpDmi(static_cast<physics::EtcsRequest>(static_cast<int>(Command.param1)), static_cast<int>(Command.param2));
+	if (Train->etcsClickSound)
+	{
+		Train->etcsClickSound->gain(Train->etcsClickSound->m_amplitudeoffset + Train->etcsClickSound->m_amplitudefactor);
+		Train->etcsClickSound->play(sound_flags::exclusive);
+	}
+}
+
 void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &Command)
 {
 	// TODO: visual feedback

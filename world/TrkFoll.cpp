@@ -21,6 +21,9 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "vehicle/Driver.h"
 #include "utilities/Logs.h"
+
+#include <algorithm>
+#include <cstdlib>
 #include "physics/vehicle.h"
 #include "world/worldgeometry.h"
 
@@ -104,6 +107,11 @@ int TTrackFollower::JoinedEnd(int const End) const
 TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
 { // przejechanie na inny odcinkek toru, z ewentualnym rozpruciem
     auto facing { false }; // onto a switch from its points
+    auto trailed { -1 }; // a probe onto a switch from its heel: the way it goes, which it doesn't throw
+    if( pTrack == nullptr && probe ) {
+        // where its tracks end, a probe stops
+        return nullptr;
+    }
     if (pTrack)
         switch (pTrack->eType)
         {
@@ -113,7 +121,9 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
                 break;
             }
             int i = JoinedEnd( end );
-            if (i > 0) // jeżeli wjazd z ostrza
+            if( i > 0 && probe )
+                trailed = ( i >> 1 );
+            else if (i > 0) // jeżeli wjazd z ostrza
                 pTrack->SwitchForced(i >> 1, Owner); // to przełożenie zwrotnicy - rozprucie!
             else
                 facing = true; // from the points: the way the switch is set to
@@ -140,7 +150,8 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
             iSegment = CrossEntry( *pTrack, iSegment, end );
             if ((end ? iSegment : -iSegment) < 0)
                 fDirection = -fDirection; // wtórna zmiana
-            pTrack->SwitchForced(abs(iSegment) - 1, nullptr); // wybór zapamiętanego segmentu
+            if( false == probe )
+                pTrack->SwitchForced(abs(iSegment) - 1, nullptr); // wybór zapamiętanego segmentu
         }
         break;
         }
@@ -150,7 +161,7 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
         if (!end) // jeśli dodana od strony zero, to zmiana kierunku
             fDirection = -fDirection; // wtórna zmiana
     }
-    else
+    else if( false == probe )
     { // najpierw +1, później -1, aby odcinek izolowany wspólny dla tych torów nie wykrył zera
         pTrack->AxleCounter(+1, Owner); // zajęcie nowego toru
         if (pCurrentTrack)
@@ -158,10 +169,17 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
     }
     pCurrentTrack = pTrack;
     pCurrentSegment = pCurrentTrack != nullptr ? pCurrentTrack->CurrentSegment() : nullptr;
+    if( probe && pCurrentTrack != nullptr && pCurrentTrack->SwitchExtension != nullptr ) {
+        // a probe goes the way an axle would, without the track thrown for it
+        auto const way { pCurrentTrack->eType == tt_Cross ? std::abs( iSegment ) - 1 : trailed };
+        if( way >= 0 && way < 6 && pCurrentTrack->SwitchExtension->Segments[ way ] != nullptr ) {
+            pCurrentSegment = pCurrentTrack->SwitchExtension->Segments[ way ];
+        }
+    }
     // on a switch the axle keeps to the way it ran onto: a throw under it doesn't move it to the other one
     iPath = -1;
     if( pCurrentTrack != nullptr && pCurrentTrack->eType == tt_Switch && pCurrentTrack->SwitchExtension != nullptr ) {
-        iPath = ( pCurrentTrack->SwitchExtension->CurrentIndex & 1 );
+        iPath = ( trailed >= 0 ? ( trailed & 1 ) : ( pCurrentTrack->SwitchExtension->CurrentIndex & 1 ) );
         m_paths.record( pCurrentTrack, iPath );
         if( facing ) {
             m_facingentry = pCurrentTrack;
@@ -249,7 +267,7 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
     { // pętla przesuwająca wózek przez kolejne tory, aż do trafienia w jakiś
         if( pCurrentTrack == nullptr ) { return false; } // nie ma toru, to nie ma przesuwania
         // TODO: refactor following block as track method
-        if( pCurrentTrack->m_events ) { // sumaryczna informacja o eventach
+        if( pCurrentTrack->m_events && false == probe ) { // sumaryczna informacja o eventach
             // omijamy cały ten blok, gdy tor nie ma on żadnych eventów (większość nie ma)
             int const eventfilter { (
                 false == ismoving ? 0 : // only moving vehicles activate events type 1/2
@@ -303,6 +321,9 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
             return false;
         // if (fDistance==0.0) return true; //Ra: jak stoi, to chyba dalej nie ma co kombinować?
         s = fCurrentDistance + fDistance; // doliczenie przesunięcia
+        if( passages != nullptr ) {
+            passages->push_back( { pCurrentTrack, fCurrentDistance, std::clamp( s, 0.0, pCurrentSegment->GetLength() ) } );
+        }
         // Ra: W Point2 toru może znajdować się "dziura", która zamieni energię kinetyczną
         // ruchu wzdłużnego na energię potencjalną, zamieniającą się potem na energię
         // sprężystości na amortyzatorach. Należałoby we wpisie toru umieścić współczynnik
@@ -426,7 +447,7 @@ bool TTrackFollower::Place( TTrack *Track, int const Path, double const Distance
     }
     if( segment == nullptr ) { return false; }
 
-    if( Track != pCurrentTrack ) {
+    if( Track != pCurrentTrack && false == probe ) {
         // najpierw +1, później -1, as in SetCurrentTrack()
         Track->AxleCounter( +1, Owner );
         if( pCurrentTrack != nullptr ) {

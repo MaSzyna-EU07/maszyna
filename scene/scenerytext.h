@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace scene
@@ -83,7 +84,7 @@ bool patch_launcher(std::string &Text, glm::dvec3 const &Location, std::string &
 // the line end of the text, from its first line; Fallback for a text of one line
 std::string detect_eol(std::string const &Text, std::string const &Fallback);
 // a line end at the end of the text, unless it has one or is empty
-void ensure_newline(std::string &Text, std::string const &Eol);
+void ensure_newline(std::string &Text, std::string_view Eol);
 // locations of the node definitions of specified kinds in the text of a scenery file: from "node" to the closing "end<kind>",
 // tokens split as the parser does it, comments skipped
 std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string> const &Kinds);

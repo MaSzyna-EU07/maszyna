@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/TrackPoint.h"
 #include "world/powerline_entry.h"
 
 #include "simulation/simulation.h"
@@ -405,6 +406,8 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		return result;
 	}
 	auto const root{layer_handle{1}};
+	// what is read of the files is read again once they're written, also those left half way by a failed save
+	m_directives->clear();
 	save_state state;
 	auto const fail = [&](std::string const &Message) {
 		result.message = format(STR_C("Scenery not saved: %s"), Message.c_str());
@@ -1044,6 +1047,68 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		state.patches[source.layer].edits.emplace_back(std::move(edit));
 		rewritten.emplace(point);
 	}
+	// the points of the train protection on the tracks
+	std::vector<TrackPoint *> savedtrackpoints;
+	std::vector<TrackPoint const *> droppedtrackpoints;
+	auto const trackpoint_text = [](TrackPoint &Point, glm::dvec3 const &Offset) {
+		auto const definition{Point.Definition()};
+		auto local{definition};
+		local.position -= Offset;
+		Point.Define(local);
+		std::string text;
+		Point.export_as_text(text);
+		Point.Define(definition);
+		text.erase(text.find_last_not_of(" \t\r\n") + 1);
+		return text;
+	};
+	for (auto *point : simulation::TrackPoints.sequence())
+	{
+		if (point == nullptr || point->from_template())
+		{
+			continue;
+		}
+		auto const nodelayer{resolve(point->layer())};
+		if (false == is_output(nodelayer))
+		{
+			continue;
+		}
+		auto const lookup{m_sources.find(point)};
+		if (lookup == m_sources.end())
+		{
+			if (point->m_editorremoved || false == point->dirty())
+			{
+				continue;
+			}
+			created[nodelayer].emplace_back(point, trackpoint_text(*point, layer(nodelayer).context_insert().offset));
+			savedtrackpoints.push_back(point);
+			continue;
+		}
+		auto const &source{lookup->second};
+		if ((false == point->m_editorremoved && false == point->dirty()) || false == writable(source.layer))
+		{
+			continue;
+		}
+		if (false == load(source.layer))
+		{
+			return fail(state.error);
+		}
+		file_patch::edit edit;
+		edit.begin = source.span.begin;
+		edit.end = source.span.end;
+		if (point->m_editorremoved)
+		{
+			droppedtrackpoints.push_back(point);
+		}
+		else
+		{
+			edit.text = trackpoint_text(*point, source.context.offset);
+			edit.length = edit.text.size();
+			edit.node = point;
+			savedtrackpoints.push_back(point);
+		}
+		state.patches[source.layer].edits.emplace_back(std::move(edit));
+		rewritten.emplace(point);
+	}
 	// the conductors of the power lines and their poles
 	std::vector<powerline_entry *> savedlines;
 	std::vector<powerline_entry const *> droppedlines;
@@ -1583,6 +1648,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 
 	// the scenery files now match the scene, update the bookkeeping to reflect it
 	Groups.saved();
+	m_directives->clear();
 	auto removedterrain{false};
 	for (auto const output : outputs)
 	{
@@ -1717,6 +1783,14 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		point->m_dirty = false;
 	}
 	for (auto const *point : droppedroadpoints)
+	{
+		m_sources.erase(point);
+	}
+	for (auto *point : savedtrackpoints)
+	{
+		point->m_dirty = false;
+	}
+	for (auto const *point : droppedtrackpoints)
 	{
 		m_sources.erase(point);
 	}

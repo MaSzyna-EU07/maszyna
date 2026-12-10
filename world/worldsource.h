@@ -1,0 +1,130 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "utilities/parser.h"
+#include "world/worldlogiccache.h"
+
+// the source of the world format on the plane body (docs/world-format-eu07.md, sections 7 and 13): the map of a scenario in packages,
+// split into files by the regions of its logic, in the syntax of .scn. the scenario file stays as it is: its trainsets, its events and
+// its time are what scenarios differ in. a package stands for a run of the includes of the scenario file with no statement of the
+// scenario between them, and is shared by the scenarios with the same run. each statement is copied byte for byte from the file it
+// was read from, with the comments ahead of it; a statement of a node template (*.inc) or of a file included with parameters goes as
+// the include directive which made it; the transformations it was read with are written out around it. read in place of the run, the
+// package gives the loader the same scenery as the files it was made from
+namespace world_source {
+
+// a run of statements of one region read with the same transformations, as it goes into the file of its region
+struct run {
+	std::uint64_t region{0};
+	// the text of the run: the directives of its transformations, its statements, the ends of the transformations
+	std::string text;
+	// a run of the layer of the surroundings, the model instances nothing can refer to: its region is then the tile of level 13 of
+	// the plane body (1024 m) its first instance stands in, and it goes into the folder surroundings/ rather than logic/
+	bool surroundings{false};
+};
+
+// the package of a map
+struct package {
+	// the file the first include of the run opens, as the tape names it; the folder of the package is named after it (folder_name)
+	std::string file;
+	// the text of the scenario file the package stands for: its include directives, from the first one to the end of the last one
+	std::string stands_for;
+	// its runs, in the order the scenery reads them
+	std::vector<run> runs;
+	// the files the map was read from, their stamps, and the hash of the sources made of them
+	std::vector<std::string> files;
+	std::vector<world_logic_cache::file_stamp> stamps;
+	std::uint64_t source{0};
+	// the rotation in effect ahead of the run in the scenario it was recorded from. its runs open with the rotations their statements
+	// were read with, whole, and a rotation set ahead of the includes doesn't add to them as an origin would: the package stands for
+	// the includes only where the scenario has the same rotation ahead of them
+	std::array<float, 3> rotation{};
+};
+
+// gives the bytes of the file of the name (as the tape names it); false if it can't be read
+using file_reader = std::function<bool(std::string const &Name, std::string &Bytes)>;
+
+// what a split made of the scenario recorded on the tape: the packages of its maps, and the runs of includes which got none, each the
+// file its first include opens and why (one of templates only, one read inside an origin or a scale of the scenario, ...)
+struct split_result {
+	std::vector<package> packages;
+	std::vector<std::pair<std::string, std::string>> skipped;
+};
+
+// what a statement of the scenery made, as the loader notes it for the layer of the surroundings (sections 9 and 11: instances and
+// prefabs in tiles of level 13)
+enum class surroundings_part : std::uint8_t {
+	// nothing of the surroundings: a statement of the logic, or a transformation
+	none,
+	// a model instance nothing can refer to: it goes into the layer of the surroundings on its own
+	instance,
+	// geometry with no logic (a shape, lines): it goes there only as a part of a template instance, a prefab, as geometry outside a
+	// template may be the terrain, which has layers of its own (section 9)
+	geometry
+};
+struct statement_surroundings {
+	surroundings_part part{surroundings_part::none};
+	// the tile it stands in (surroundings_tile), 0 if it has none
+	std::uint64_t tile{0};
+};
+
+// splits the maps of the scenario recorded on the tape (whole, with its include entries; see parser_tape::writer::include) into their
+// packages. returns the empty string on success, the reason why the scenario can't be split otherwise
+// Surroundings: what each statement of the table made; the statements past its end are of the logic. a model instance of the
+// surroundings goes into the layer of the surroundings, in the tile it stands in, and so does a template instance (the include of a
+// template, or of a file given parameters) made of model instances and geometry of the surroundings and of transformations alone, in
+// the tile of the first of them. the rest stays in the logic
+std::string split(std::string_view Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result, std::vector<statement_surroundings> const &Surroundings = {});
+// the tile of the layer of the surroundings at the point, in metres of the scenery: of level 13 of the plane body (1024 m), 0 outside
+// the square of the plane
+std::uint64_t surroundings_tile(double X, double Z);
+
+// the folder of the package of a map: in the folder source/ of the folder of the sceneries, the file the first include of the map
+// opens, relative to the folder of the sceneries, without the extension, with .eu07 after it. the packages are kept apart from the
+// files of the sceneries, as the caches are. empty for a file outside the folder of the sceneries
+std::string folder_name(std::string const &Sceneryfolder, std::string const &File);
+// the file of a region in the folder of the package; region 0 is the file of the statements of the whole package
+std::string region_file_name(std::uint64_t Region);
+// the file of a tile of the surroundings in the folder of the package
+std::string surroundings_file_name(std::uint64_t Tile);
+
+// writes the package into its folder: the package file, the text it stands for and the file of each region. returns the empty
+// string on success, the reason of the failure otherwise
+std::string write(std::string const &Folder, package const &Package);
+// what the package file says of a package: the text it stands for, its files, their stamps and the hash of its sources; false if
+// there's no package of this version
+bool read_header(std::string const &Folder, package &Header);
+// the text of the map the package holds: the runs of all its regions in their order. returns the empty string on success, the reason
+// why it can't be read otherwise
+std::string read(std::string const &Folder, std::string &Text);
+
+// the text the parser reads in place of the includes of a scenario from the include of the file on (cParser::substituteIncludes):
+// the package of the file in the folder of the sceneries, when it stands for that very text, was made with the rotation the scenario
+// has ahead of the include, and is current with the settings of the load. none otherwise, with the reason in the log
+std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, std::array<float, 3> const &Rotation,
+                                             world_logic_cache::load_settings const &Settings);
+
+// the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
+// texts, in their order
+std::string region_text(package const &Package, std::uint64_t Region, bool Surroundings = false);
+std::string join_regions(std::vector<std::string> const &Regiontexts, std::string &Text);
+
+} // namespace world_source

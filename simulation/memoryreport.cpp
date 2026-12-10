@@ -43,18 +43,18 @@ std::string block_size_line( heap_memory const &Heap ) {
 
     std::string text { " by block size:" };
     std::size_t first { 0 };
-    for( auto const &range : size_ranges ) {
+    for( auto const &sizeRange : size_ranges ) {
         std::uint64_t bytes { 0 };
         std::uint64_t blocks { 0 };
-        for( auto index { first }; index <= range.last; ++index ) {
+        for( auto index { first }; index <= sizeRange.last; ++index ) {
             bytes += Heap.classbytes[ index ];
             blocks += Heap.classblocks[ index ];
         }
-        first = range.last + 1;
+        first = sizeRange.last + 1;
         if( blocks == 0 ) {
             continue;
         }
-        text += std::format( " {}: {} in {};", range.name, memory_megabytes( bytes ), blocks );
+        text += std::format( " {}: {} in {};", sizeRange.name, memory_megabytes( bytes ), blocks );
     }
     return text + "\n";
 }

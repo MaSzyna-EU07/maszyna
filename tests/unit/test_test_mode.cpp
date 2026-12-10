@@ -8,6 +8,7 @@
 #include <exception>
 #include <new>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 // the test mode of the simulator (eu07 --test, eu07/maszyna#541): its exit codes, command line and end conditions
@@ -45,7 +46,7 @@ std::optional<simulation::test_verdict> run(simulation::test_progress &Progress,
 TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or aborted process")
 {
 	std::array const results{test_result::pass, test_result::fail, test_result::signal_passed_at_danger, test_result::timeout, test_result::standstill, test_result::error,
-	                         test_result::derailment};
+	                         test_result::derailment, test_result::run_again};
 	for (auto const result : results)
 	{
 		auto const code{static_cast<int>(result)};
@@ -63,6 +64,7 @@ TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or abort
 	CHECK(static_cast<int>(test_result::standstill) == 13);
 	CHECK(static_cast<int>(test_result::error) == 14);
 	CHECK(static_cast<int>(test_result::derailment) == 15);
+	CHECK(static_cast<int>(test_result::run_again) == 16);
 	CHECK(simulation::to_string(test_result::derailment) == "derailment");
 }
 
@@ -166,6 +168,76 @@ TEST_CASE("test mode: --test-no-assets (eu07/maszyna#507)")
 		auto const commandline{parse({"--test", "-s", "--test-no-assets"})};
 		CHECK_FALSE(commandline.no_assets);
 		CHECK(commandline.error.empty());
+	}
+}
+
+TEST_CASE("test mode: --build-caches")
+{
+	SUBCASE("a run of the test mode with its scenario")
+	{
+		auto const commandline{parse({"-ini", "build.ini", "--build-caches", "td.scn"})};
+		CHECK(commandline.enabled);
+		CHECK(commandline.build_caches == "td.scn");
+		CHECK(commandline.error.empty());
+	}
+	SUBCASE("without the scenario it is an error")
+	{
+		auto const commandline{parse({"--build-caches"})};
+		CHECK(commandline.enabled);
+		CHECK(commandline.build_caches.empty());
+		CHECK(commandline.error == "--build-caches needs a scenario file");
+	}
+	SUBCASE("the caches hold the terrain, so not without the assets")
+	{
+		CHECK(parse({"--test-no-assets", "--build-caches", "td.scn"}).error == "--build-caches loads the assets, it can't go with --test-no-assets");
+	}
+	SUBCASE("its value isn't taken for an option, nor is it the value of another")
+	{
+		auto const scenario{parse({"--build-caches", "--test"})};
+		CHECK(scenario.build_caches == "--test");
+		CHECK(scenario.error.empty());
+		CHECK(parse({"-s", "--build-caches", "--test"}).build_caches.empty());
+	}
+}
+
+TEST_CASE("test mode: the verdict of --build-caches")
+{
+	std::vector<std::string> const written{"scenery/td.logic.eu07", "scenery/source/td/drogi.eu07"};
+	std::vector<std::string> const none;
+	SUBCASE("what it wrote, when nothing failed")
+	{
+		auto const verdict{simulation::cache_build_verdict(written, none)};
+		CHECK(verdict.result == test_result::pass);
+		CHECK(verdict.reason == "caches built: scenery/td.logic.eu07, scenery/source/td/drogi.eu07");
+	}
+	SUBCASE("a failure is an error, whatever was written")
+	{
+		std::vector<std::string> const failures{"a couldn't be written: disk full", "b couldn't be written: denied"};
+		auto const verdict{simulation::cache_build_verdict(written, failures)};
+		CHECK(verdict.result == test_result::error);
+		CHECK(verdict.reason == "the caches weren't built: a couldn't be written: disk full; b couldn't be written: denied");
+	}
+	SUBCASE("nothing written is an error")
+	{
+		auto const verdict{simulation::cache_build_verdict(none, none)};
+		CHECK(verdict.result == test_result::error);
+		CHECK(verdict.reason == "no cache was written");
+	}
+	SUBCASE("the binary terrain file the caches stand for, which the package doesn't carry")
+	{
+		auto const verdict{simulation::cache_build_verdict(written, none, "scenery/td.unbounded.sbt")};
+		CHECK(verdict.result == test_result::pass);
+		CHECK(verdict.reason == "caches built: scenery/td.logic.eu07, scenery/source/td/drogi.eu07; for a load with the binary terrain file scenery/td.unbounded.sbt, removed: the game writes its own");
+	}
+	SUBCASE("the binary terrain file written by the run: another run builds the caches")
+	{
+		auto const verdict{simulation::cache_build_verdict(none, none, "scenery/td.unbounded.sbt", true)};
+		CHECK(verdict.result == test_result::run_again);
+		CHECK(static_cast<int>(verdict.result) == 16);
+		CHECK(simulation::to_string(verdict.result) == "run again");
+		CHECK(verdict.reason == "binary terrain file written: scenery/td.unbounded.sbt; the caches stand for a load with it, run --build-caches again to build them");
+		std::vector<std::string> const failures{"a couldn't be written: disk full"};
+		CHECK(simulation::cache_build_verdict(none, failures, "scenery/td.unbounded.sbt", true).result == test_result::error);
 	}
 }
 

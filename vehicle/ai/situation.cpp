@@ -96,12 +96,12 @@ TController::update_logs( double const dt ) {
 
 void
 TController::control_wheelslip() {
-    using enum driver_hint;
+    using driver_hint::sandingon, driver_hint::sandingoff, driver_hint::tractiveforcedecrease, driver_hint::brakingforcedecrease,
+        driver_hint::antislip;
     // a start that has slipped once keeps the sand on until the train is under way. with the sand off as soon as the
     // wheels grip again, the next notch slips again, and a heavy train on poor rails slips, grips and snatches over
     // and over, and may never get going (#187). a vehicle without sand starts as before
-    auto const velocity { std::abs( occupied->Vel ) };
-    if( mvControlling->SlippingWheels()
+    if( auto const velocity { std::abs( occupied->Vel ) }; mvControlling->SlippingWheels()
      && velocity < EU07_AI_SANDEDSTARTVELOCITY
      && false == mvControlling->IsMainCtrlNoPowerPos()
      && mvControlling->Sand > 0.0 ) {
@@ -199,7 +199,8 @@ void TController::controlPantographsRaised( int const shuntPantographSetup, bool
         else {
             // use suggested pantograph setup
             if( occupied->Vel > 5 ) {
-                using enum driver_hint;
+                using driver_hint::frontpantographvalveon, driver_hint::frontpantographvalveoff, driver_hint::rearpantographvalveon,
+                    driver_hint::rearpantographvalveoff;
                 auto const pantographsetup{ occupied->AIHintPantstate() };
                 cue_action(
                     pantographsetup & 1 << 0 ? frontpantographvalveon : frontpantographvalveoff );
@@ -237,6 +238,7 @@ void TController::controlPantographsMoving( int const shuntPantographSetup, bool
 void TController::controlPantographsIdle( bool const useRegularPantographLayout ) {
     if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
     {
+        // the pantographs stay as they are
     }
     else
     {
@@ -310,7 +312,8 @@ TController::control_pantographs() {
 // a pantograph of the setup collects the voltage, so the vehicle doesn't lose its power on the way
 void
 TController::control_pantographs_setup( int const Setup ) {
-    using enum driver_hint;
+    using driver_hint::frontpantographvalveon, driver_hint::frontpantographvalveoff, driver_hint::rearpantographvalveon,
+        driver_hint::rearpantographvalveoff;
 
     auto const front { ( Setup & 1 << 0 ) != 0 };
     auto const rear { ( Setup & 1 << 1 ) != 0 };
@@ -333,7 +336,7 @@ TController::control_pantographs_setup( int const Setup ) {
 }
 
 void
-TController::control_horns( double const Timedelta ) {
+TController::control_horns( [[maybe_unused]] double const Timedelta ) {
     // horn control
     if( fWarningDuration > 0.0 ) {
         // jeśli pozostało coś do wytrąbienia trąbienie trwa nadal
@@ -358,7 +361,7 @@ TController::control_horns( double const Timedelta ) {
      && mvControlling->MainCtrlPowerPos() > 0 ) {
         // uruchomienie trąbienia przed ruszeniem
         fWarningDuration = 0.3; // czas trąbienia
-        cue_action( driver_hint::hornon, pVehicle->iHornWarning ); // wysokość tonu (2=wysoki)
+        cue_action( driver_hint::hornon, static_cast<float>( pVehicle->iHornWarning ) ); // wysokość tonu (2=wysoki)
         drivingFlags.startHornDone = true; // nie trąbić aż do ruszenia
         drivingFlags.startHornNow = false; // trąbienie zostało zorganizowane
     }
@@ -406,7 +409,7 @@ void TController::controlRadioRestore( double const timeDelta ) {
 void
 TController::control_security_system( double const Timedelta ) {
     if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
-        using enum driver_hint;
+        using driver_hint::trainbrakerelease, driver_hint::directionforward, driver_hint::shpsystemreset;
         // jak zadziałało SHP
         if( false == is_emu()
          && occupied->DirActive == 0 ) {
@@ -421,7 +424,7 @@ TController::control_security_system( double const Timedelta ) {
     }
 
     if( occupied->SecuritySystem.is_blinking() ) {
-        using enum driver_hint;
+        using driver_hint::trainbrakerelease, driver_hint::directionforward, driver_hint::securitysystemreset;
         // jak zadziałało CA/SHP
         if( false == is_emu()
          && occupied->DirActive == 0 ) {
@@ -450,13 +453,11 @@ TController::control_handles() {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
         // if the power station is heavily burdened drop down to series mode to reduce the load
-        auto const useseriesmodevoltage {
+        if( auto const useseriesmodevoltage {
             std::lerp(
                 mvControlling->EnginePowerSource.CollectorParameters.MinV,
                 mvControlling->EnginePowerSource.CollectorParameters.MaxV,
-                IsHeavyCargoTrain ? 0.35 : 0.40 ) };
-
-        if( fVoltage <= useseriesmodevoltage ) {
+                IsHeavyCargoTrain ? 0.35 : 0.40 ) }; fVoltage <= useseriesmodevoltage ) {
             cue_action( driver_hint::mastercontrollersetseriesmode );
         }
         // sanity check

@@ -354,18 +354,18 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 	// the first step, the ends at one place
 	std::optional<double> start;
 	auto const gap = [&]() { return (running->Loc().X - lying->Loc().X) - start.value_or(running->Loc().X - lying->Loc().X); };
-	pair.neighbours_found = [&]() {
+	pair.neighbours_found = [&start, &running, &lying]() {
 		if (false == start.has_value()) {
 			start = running->Loc().X - lying->Loc().X;
 		}
-		auto const gap{(running->Loc().X - lying->Loc().X) - *start};
+		auto const measuredGap{(running->Loc().X - lying->Loc().X) - *start};
 		auto &fromrunning{running->Neighbours[VehicleEnd::front]};
-		fromrunning.distance = static_cast<float>(gap);
+		fromrunning.distance = static_cast<float>(measuredGap);
 		fromrunning.off_track = true;
 		fromrunning.own_share = 1.0;
 		fromrunning.other_share = -1.0;
 		auto &fromlying{lying->Neighbours[VehicleEnd::rear]};
-		fromlying.distance = static_cast<float>(gap);
+		fromlying.distance = static_cast<float>(measuredGap);
 		fromlying.off_track = true;
 		fromlying.own_share = -1.0;
 		fromlying.other_share = 1.0;

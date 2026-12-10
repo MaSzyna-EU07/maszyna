@@ -141,7 +141,7 @@ int physics::Vehicle::DettachStatus(int ConnectNo)
 
 bool physics::Vehicle::Dettach(int ConnectNo)
 { // rozlaczanie
-	using enum Coupling;
+	using Coupling::coupler, Coupling::brakeHose, Coupling::mainHose, Coupling::control, Coupling::gangway, Coupling::heating;
 
 	auto &thiscoupler{Couplers[ConnectNo]};
 	auto &othervehicle{thiscoupler.Connected};
@@ -157,8 +157,8 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 	if (couplingstate < 0)
 	{
 		// gdy scisniete zderzaki, chyba ze zerwany sprzeg (wirtualnego nie odpinamy z drugiej strony)
-		std::tie(othercoupler.Connected, othercoupler.ConnectedNr, othercoupler.CouplingFlag) = std::make_tuple(nullptr, -1, none);
-		std::tie(thiscoupler.Connected, thiscoupler.ConnectedNr, thiscoupler.CouplingFlag) = std::make_tuple(nullptr, -1, none);
+		std::tie(othercoupler.Connected, othercoupler.ConnectedNr, othercoupler.CouplingFlag) = std::make_tuple(nullptr, -1, Coupling::none);
+		std::tie(thiscoupler.Connected, thiscoupler.ConnectedNr, thiscoupler.CouplingFlag) = std::make_tuple(nullptr, -1, Coupling::none);
 	}
 	else if (couplingstate > 0)
 	{ // odłączamy węże i resztę, pozostaje sprzęg fizyczny, który wymaga dociśnięcia (z wirtualnym nic)
@@ -221,7 +221,7 @@ enum class traction_kind
 
 traction_kind traction_of(TEngineType const Engine)
 {
-	using enum traction_kind;
+	using traction_kind::electric, traction_kind::diesel;
 	using enum TEngineType;
 	switch (Engine)
 	{
@@ -232,7 +232,7 @@ traction_kind traction_of(TEngineType const Engine)
 	case DieselElectric:
 		return diesel;
 	default:
-		return none;
+		return traction_kind::none;
 	}
 }
 
@@ -256,13 +256,104 @@ bool physics::Vehicle::ControlCouplingAllowed(VehicleEnd const End, physics::Veh
 
 CouplingSet physics::Vehicle::CompatibleCoupling(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const
 {
-	using enum Coupling;
+	using Coupling::control, Coupling::permanent;
 	if (false == CouplingType.HasAny(control) || CouplingType.HasAny(permanent) || ControlCouplingAllowed(End, Other, OtherEnd))
 	{
 		return CouplingType;
 	}
 	return CouplingType.Without(control);
 }
+
+namespace
+{
+
+// the damping of a coupling and the force it is scaled by: of the coupler alone without a coupling
+struct CouplingDamping
+{
+	double beta;
+	double fmax;
+};
+
+// what the legacy force of the springs of a coupling is taken from
+struct CouplingMotion
+{
+	double newDistance; // between the couplers after the step, negative with the buffers pressed in [m]
+	double distDelta; // McZapkie-191103: poprawka na histereze
+	double dirF; // DirF() of the end
+	double dV; // CouplerVelocityDifference() of the end
+	CouplingDamping damping;
+};
+
+// potentially generate sounds on clash or stretch
+void couplerSounds(TCoupling &coupler, double const newDistance, double const dV, double const velocity)
+{
+	auto const absdV{std::abs(dV)};
+	if (newDistance < 0.0 && coupler.Dist > newDistance && dV < -0.1 && false == coupler.has_adapter())
+	{ // HACK: with adapter present we presume buffers won't clash
+		// 090503: dzwieki pracy zderzakow
+		SetFlag(coupler.sounds, absdV > 5.0 ? sound::bufferclash | sound::loud : sound::bufferclash);
+	}
+	else if (coupler.CouplingFlag != Coupling::none && newDistance > 0.001 && coupler.Dist <= 0.001 && absdV > 0.005 && velocity > 1.0)
+	{
+		// 090503: dzwieki pracy sprzegu
+		SetFlag(coupler.sounds, absdV > 0.035 ? sound::couplerstretch | sound::loud : sound::couplerstretch);
+	}
+}
+
+CouplingDamping couplingDamping(TCoupling const &coupler, TCoupling const &other)
+{
+	if (coupler.CouplingFlag == Coupling::none)
+	{
+		return {coupler.beta, (coupler.FmaxC + coupler.FmaxB) * CouplerTune};
+	}
+	// usrednij bo wspolny sprzeg
+	return {0.5 * (coupler.beta + other.beta), 0.5 * (coupler.FmaxC + coupler.FmaxB + other.FmaxC + other.FmaxB) * CouplerTune};
+}
+
+// the force of the springs of both ends (springK, the sum of their stiffness) at the distance dist, damped
+double springForce(double const springK, double const dist, CouplingMotion const &motion)
+{
+	if (motion.distDelta > 0)
+	{
+		return -springK * dist / 2.0 * motion.dirF - motion.damping.fmax * motion.dV * motion.damping.beta;
+	}
+	return -springK * dist / 2.0 * motion.dirF * motion.damping.beta - motion.damping.fmax * motion.dV * motion.damping.beta;
+}
+
+// the coupler stretched: its force, and the collision check once it is stretched past the travel of both couplers
+double draftForce(TCoupling &coupler, TCoupling const &other, CouplingMotion const &motion)
+{
+	auto const force{springForce(coupler.SpringKC + other.SpringKC, coupler.Dist, motion)};
+	// liczenie sily ze sprezystosci sprzegu
+	if (motion.newDistance > coupler.DmaxC + other.DmaxC)
+	{
+		// zderzenie
+		coupler.CheckCollision = true;
+	}
+	return force;
+}
+
+// how far the buffers of the pair can be pressed in
+double bufferTravel(TCoupling const &coupler, TCoupling const &other)
+{
+	return (coupler.has_adapter() || other.has_adapter() ? std::min(coupler.DmaxB, other.DmaxB) : // HACK: only take into account buffering ability of automatic coupler
+	            coupler.DmaxB + other.DmaxB);
+}
+
+// the buffers pressed in: their force, and the collision check once they are pressed in past their travel
+double bufferForce(TCoupling &coupler, TCoupling const &other, CouplingMotion const &motion, double const collisionDistance)
+{
+	auto const force{springForce(coupler.SpringKB + other.SpringKB, coupler.Dist, motion)};
+	// liczenie sily ze sprezystosci zderzaka
+	if (-motion.newDistance > collisionDistance)
+	{
+		// zderzenie
+		coupler.CheckCollision = true;
+	}
+	return force;
+}
+
+} // namespace
 
 // *************************************************************************************************
 // Q: 20160713
@@ -290,19 +381,7 @@ double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 	auto const newdistance{rawdistance < 0.0 ? std::min(0.0, rawdistance + crushed) : rawdistance};
 
 	auto const dV{CouplerVelocityDifference(End, *othervehicle, otherend)};
-	auto const absdV{std::abs(dV)};
-
-	// potentially generate sounds on clash or stretch
-	if (newdistance < 0.0 && thiscoupler.Dist > newdistance && dV < -0.1 && false == thiscoupler.has_adapter())
-	{ // HACK: with adapter present we presume buffers won't clash
-		// 090503: dzwieki pracy zderzakow
-		SetFlag(thiscoupler.sounds, absdV > 5.0 ? sound::bufferclash | sound::loud : sound::bufferclash);
-	}
-	else if (thiscoupler.CouplingFlag != Coupling::none && newdistance > 0.001 && thiscoupler.Dist <= 0.001 && absdV > 0.005 && Vel > 1.0)
-	{
-		// 090503: dzwieki pracy sprzegu
-		SetFlag(thiscoupler.sounds, absdV > 0.035 ? sound::couplerstretch | sound::loud : sound::couplerstretch);
-	}
+	couplerSounds(thiscoupler, newdistance, dV, Vel);
 
 	thiscoupler.CheckCollision = false;
 	thiscoupler.Dist = 0.0;
@@ -320,62 +399,17 @@ double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 
 		thiscoupler.Dist = safe_clamp(newdistance, thiscoupler.has_adapter() ? 0 : -thiscoupler.DmaxB, thiscoupler.DmaxC);
 
-		double BetaAvg = 0;
-		double Fmax = 0;
-
-		if (thiscoupler.CouplingFlag == Coupling::none)
-		{
-
-			BetaAvg = thiscoupler.beta;
-			Fmax = (thiscoupler.FmaxC + thiscoupler.FmaxB) * CouplerTune;
-		}
-		else
-		{
-			// usrednij bo wspolny sprzeg
-			BetaAvg = 0.5 * (thiscoupler.beta + othercoupler.beta);
-			Fmax = 0.5 * (thiscoupler.FmaxC + thiscoupler.FmaxB + othercoupler.FmaxC + othercoupler.FmaxB) * CouplerTune;
-		}
-		auto const distDelta{std::abs(newdistance) - std::abs(thiscoupler.Dist)}; // McZapkie-191103: poprawka na histereze
+		CouplingMotion const motion{newdistance, std::abs(newdistance) - std::abs(thiscoupler.Dist), static_cast<double>(DirF(End)), dV, couplingDamping(thiscoupler, othercoupler)};
 
 		if (newdistance > 0)
 		{
-
-			if (distDelta > 0)
-			{
-				CF = -(thiscoupler.SpringKC + othercoupler.SpringKC) * thiscoupler.Dist / 2.0 * DirF(End) - Fmax * dV * BetaAvg;
-			}
-			else
-			{
-				CF = -(thiscoupler.SpringKC + othercoupler.SpringKC) * thiscoupler.Dist / 2.0 * DirF(End) * BetaAvg - Fmax * dV * BetaAvg;
-			}
-			// liczenie sily ze sprezystosci sprzegu
-			if (newdistance > thiscoupler.DmaxC + othercoupler.DmaxC)
-			{
-				// zderzenie
-				thiscoupler.CheckCollision = true;
-			}
+			CF = draftForce(thiscoupler, othercoupler, motion);
 			CouplerStretchCheck(End, CF, dt);
 		}
 		if (newdistance < 0)
 		{
-
-			if (distDelta > 0)
-			{
-				CF = -(thiscoupler.SpringKB + othercoupler.SpringKB) * thiscoupler.Dist / 2.0 * DirF(End) - Fmax * dV * BetaAvg;
-			}
-			else
-			{
-				CF = -(thiscoupler.SpringKB + othercoupler.SpringKB) * thiscoupler.Dist / 2.0 * DirF(End) * BetaAvg - Fmax * dV * BetaAvg;
-			}
-			// liczenie sily ze sprezystosci zderzaka
-			auto const collisiondistance{(thiscoupler.has_adapter() || othercoupler.has_adapter() ?
-			                                  std::min(thiscoupler.DmaxB, othercoupler.DmaxB) : // HACK: only take into account buffering ability of automatic coupler
-			                                  thiscoupler.DmaxB + othercoupler.DmaxB)};
-			if (-newdistance > collisiondistance)
-			{
-				// zderzenie
-				thiscoupler.CheckCollision = true;
-			}
+			auto const collisiondistance{bufferTravel(thiscoupler, othercoupler)};
+			CF = bufferForce(thiscoupler, othercoupler, motion, collisiondistance);
 			if (-newdistance >= std::min(collisiondistance, dEpsilon))
 			{
 				automatic_coupling(End, *othervehicle, otherend);

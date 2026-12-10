@@ -202,6 +202,24 @@ existing data.
   drives into the station instead of out onto the line, and the free camera starts at rail height).
   The settings dump at the start of log.txt has the new line `physics.fixedstep`. With `test.step` the test mode
   shows it: the physicslog stays the same whatever the length of its frames.
+- **`world.regions.release yes`** (new, on by default; acts only with `world.regions yes`, which is off by default;
+  `world.regions.release no` keeps every region loaded, as before): a region of the logic (8192 m) that no vehicle with
+  a driver or in motion has had within one region of it for 300 s of the simulation is let go of. Its tracks, wires,
+  memory cells, models, sounds, events and launchers are deleted, and what the events changed of them (switches,
+  speed limits, memory cells, lights, visibility, launcher timers) is kept; when a vehicle comes near again the region
+  loads anew from the logic cache, gets that state back, and its `onstart` events don't run again. A region is kept,
+  with the reason in the log, while anything outside it points at it: a vehicle or a driver's scan on its tracks, an
+  event in the queue, an outside event, launcher, track or wire referring to it, a moving track, an isolated section
+  shared with outside tracks. Nothing is let go of while a Lua script of the scenery runs. The log gets the lines
+  `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
+  synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
+- **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,
+  seeded from the run's seed and the frame and keyed by their names, as a test run without the assets already did; a
+  vehicle or a trainset loading draws from one keyed by the name of its vehicle. Before, a consist standing with no
+  driver in a region not loaded left out its draws, and every other vehicle got other random values (on
+  l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
+  are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
+  changes them.
 
 ## Data keys that need new data
 
