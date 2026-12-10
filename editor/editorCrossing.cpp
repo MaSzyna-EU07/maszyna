@@ -129,7 +129,7 @@ std::vector<glm::dvec2> grown(std::vector<glm::dvec2> const &Outline, double con
 		auto const &b{Outline[(i + 1) % count]};
 		area += a.x * b.y - b.x * a.y;
 	}
-	auto const outward = [&](glm::dvec2 const &A, glm::dvec2 const &B) {
+	auto const outward = [&area](glm::dvec2 const &A, glm::dvec2 const &B) {
 		auto const edge{B - A};
 		auto const length{glm::length(edge)};
 		if (length < 1e-9)
@@ -170,7 +170,7 @@ std::vector<std::vector<glm::dvec2>> inside_of(std::vector<glm::dvec2> const &Po
 		auto const &a{Outline[i]};
 		auto const &b{Outline[(i + 1) % Outline.size()]};
 		std::vector<glm::dvec2> next;
-		auto const side = [&](glm::dvec2 const &P) { return keep * ((b.x - a.x) * (P.y - a.y) - (b.y - a.y) * (P.x - a.x)); };
+		auto const side = [&a, &b, &keep](glm::dvec2 const &P) { return keep * ((b.x - a.x) * (P.y - a.y) - (b.y - a.y) * (P.x - a.x)); };
 		for (std::size_t j = 0; j < rest.size(); ++j)
 		{
 			auto const &p{rest[j]};
@@ -494,7 +494,7 @@ class maker
 	void floor()
 	{
 		auto const floor_part{mesh.build("dno", true)};
-		auto const lift = [&](glm::dvec2 const &P) { return f.lift(P, f.floor(f.s_of(P))); };
+		auto const lift = [this](glm::dvec2 const &P) { return f.lift(P, f.floor(f.s_of(P))); };
 		if (false == open_kind(k))
 		{
 			// under the structure, a strip a metre long at a time, from the face to the face whichever the skew
@@ -532,7 +532,7 @@ class maker
 			double constexpr step{1.0};
 			int const nx{std::max(1, static_cast<int>(std::ceil((highest.x - low.x) / step)))};
 			int const nz{std::max(1, static_cast<int>(std::ceil((highest.y - low.y) / step)))};
-			auto const height = [&](glm::dvec2 const &P) { return cutting_at(P) - 0.05; };
+			auto const height = [this](glm::dvec2 const &P) { return cutting_at(P) - 0.05; };
 			for (int iz = 0; iz < nz; ++iz)
 				for (int ix = 0; ix < nx; ++ix)
 				{
@@ -676,7 +676,7 @@ class maker
 				std::vector<double> us;
 				for (int i = 0; i <= pieces; ++i)
 					us.push_back(from + (w.length - from) * i / pieces);
-				auto const low = [&](glm::dvec2 const &P) { return f.floor(f.s_of(P)) - kFooting; };
+				auto const low = [this](glm::dvec2 const &P) { return f.floor(f.s_of(P)) - kFooting; };
 				for (std::size_t i = 0; i + 1 < us.size(); ++i)
 				{
 					auto const a{w.start + w.way * us[i]};
@@ -703,7 +703,7 @@ class maker
 	{
 		skirt_line line;
 		auto const to_track{f.m * static_cast<double>(-Sign)};
-		auto const edge = [&](double const U) {
+		auto const edge = [this, &W](double const U) {
 			auto const p{W.start + W.way * U + W.out * dim.wall};
 			return f.lift(p, wing_top(W, std::max(0.0, U)));
 		};
@@ -799,7 +799,7 @@ class maker
 				xs.push_back(a + clear);
 		}
 		xs.insert(xs.end(), {half, ends});
-		auto const opening = [&](double const X) {
+		auto const opening = [this, &d](double const X) {
 			for (int i = 0; i < spans; ++i)
 				if (X >= span_start(i) - 1e-6 && X <= span_start(i) + clear + 1e-6)
 					return opening_at(X);
@@ -855,7 +855,7 @@ class maker
 		auto const edge{half + 0.5};
 		auto const fronts{mesh.build("czola", true)};
 		auto const caps{mesh.build("oczepy", true)};
-		auto const plan = [&](double const Xa, double const Xb, double const Back, double const Front) {
+		auto const plan = [this, &Sign, &d](double const Xa, double const Xb, double const Back, double const Front) {
 			return std::array<glm::dvec2, 4>{f.place(Xa, f.s_at(Xa, d - Sign * Back)), f.place(Xb, f.s_at(Xb, d - Sign * Back)), f.place(Xb, f.s_at(Xb, d + Sign * Front)),
 			                                 f.place(Xa, f.s_at(Xa, d + Sign * Front))};
 		};
@@ -905,12 +905,12 @@ class maker
 			{
 				auto const p0{start + (kPi - 2.0 * start) * j / parts};
 				auto const p1{start + (kPi - 2.0 * start) * (j + 1) / parts};
-				auto const in = [&](double const P, double const R) { return glm::dvec2{middle + R * std::cos(P), centre_y + R * std::sin(P)}; };
+				auto const in = [&centre_y, &middle](double const P, double const R) { return glm::dvec2{middle + R * std::cos(P), centre_y + R * std::sin(P)}; };
 				auto const i0{in(p0, radius)};
 				auto const i1{in(p1, radius)};
 				auto const o0{in(p0, radius + thick)};
 				auto const o1{in(p1, radius + thick)};
-				auto const at = [&](glm::dvec2 const &Q, double const Out) { return f.node(Q.x, d + Out, Q.y); };
+				auto const at = [this, &d](glm::dvec2 const &Q, double const Out) { return f.node(Q.x, d + Out, Q.y); };
 				ring.quad(at(i0, proud), at(i1, proud), at(o1, proud), at(o0, proud), f.trackside * static_cast<double>(Sign));
 				ring.quad(at(o0, 0.0), at(o1, 0.0), at(o1, proud), at(o0, proud), glm::dvec3{std::cos(0.5 * (p0 + p1)) * f.across.x, std::sin(0.5 * (p0 + p1)), std::cos(0.5 * (p0 + p1)) * f.across.z});
 			}
@@ -1148,7 +1148,7 @@ class maker
 		int const panels{std::max(4, 2 * static_cast<int>(std::lround(length / (2.0 * panel))))};
 		auto const low{soffit + 0.5 * size}; // the middle of the bottom chord, on the bearings
 		auto const high{low + height};
-		auto const at = [&](int const I) { return A + (B - A) * I / panels; };
+		auto const at = [&A, &B, &panels](int const I) { return A + (B - A) * I / panels; };
 		auto const sides{girder_lines(One)};
 		for (auto const d : sides)
 		{
@@ -1199,7 +1199,7 @@ class maker
 	// raised to cover it. A bridge: the whole opening from the end of one wing to the other cut out, none raised
 	void terrain()
 	{
-		auto const edge = [&](wing const &W, double const U) { return W.start + W.way * U + W.out * (dim.wall - kInset); };
+		auto const edge = [this](wing const &W, double const U) { return W.start + W.way * U + W.out * (dim.wall - kInset); };
 		if (open_kind(k))
 		{
 			auto const &l0{wing_of[0][0]}, &r0{wing_of[0][1]}, &l1{wing_of[1][0]}, &r1{wing_of[1][1]};
@@ -1212,7 +1212,7 @@ class maker
 			// from inside the headwall, where the line of the edge along each wing meets the line the hole starts at, out to the
 			// ends of the wings: four corners, never a notch
 			auto const d{sign * (reach_of(sign) - kInset)};
-			auto const back = [&](wing const &W) {
+			auto const back = [this, &d, &edge](wing const &W) {
 				auto const towards{glm::dot(W.way, f.m)};
 				auto const from{glm::dot(edge(W, 0.0) - f.origin, f.m)};
 				return std::abs(towards) < 1e-6 ? 0.0 : (d - from) / towards;
@@ -1263,16 +1263,16 @@ class maker
 			foot_at[side_index(sign)] = std::max(foot_d, crown_d + 0.5);
 		}
 		// the distance of the end from the axis of the track at a height over the floor: on the plane of the slope
-		auto const end_at = [&](int const Sign, double const Over) {
+		auto const end_at = [this, &crown_at, &foot_at, &height](int const Sign, double const Over) {
 			auto const i{side_index(Sign)};
 			auto const t{std::clamp(Over / height, 0.0, 1.2)};
 			return foot_at[i] + (crown_at[i] - foot_at[i]) * t;
 		};
-		auto const floor_y = [&](double const X, double const D) { return f.floor(f.s_at(X, D)); };
+		auto const floor_y = [this](double const X, double const D) { return f.floor(f.s_at(X, D)); };
 		auto const low_angle{std::asin(std::clamp(-centre / radius, -1.0, 1.0))};
 		int const parts{28};
 		auto const shell{mesh.build("rura", false, true)};
-		auto const angle = [&](int const I) { return low_angle + (kPi - 2.0 * low_angle) * I / parts; };
+		auto const angle = [&low_angle](int const I) { return low_angle + (kPi - 2.0 * low_angle) * I / parts; };
 		for (int i = 0; i < parts; ++i)
 		{
 			auto const a0{angle(i)};
@@ -1303,7 +1303,7 @@ class maker
 			auto const i{side_index(sign)};
 			auto const run{(foot_at[i] - crown_at[i]) / height}; // of the slope for a metre of height
 			glm::dvec3 const away{glm::normalize(f.trackside * static_cast<double>(sign) + kUp * run)};
-			auto const on = [&](double const R, double const A, double const Proud) {
+			auto const on = [this, &away, &centre, &end_at, &floor_y, &sign](double const R, double const A, double const Proud) {
 				auto const x{R * std::cos(A)};
 				auto const y{std::max(0.0, centre + R * std::sin(A))};
 				auto const d{sign * end_at(sign, y)};
@@ -1371,7 +1371,7 @@ using flat_polygon = std::vector<glm::dvec2>;
 flat_polygon clipped(flat_polygon const &Polygon, glm::dvec2 const &A, glm::dvec2 const &B, double const Keep)
 {
 	flat_polygon result;
-	auto const side = [&](glm::dvec2 const &P) { return Keep * ((B.x - A.x) * (P.y - A.y) - (B.y - A.y) * (P.x - A.x)); };
+	auto const side = [&A, &B, &Keep](glm::dvec2 const &P) { return Keep * ((B.x - A.x) * (P.y - A.y) - (B.y - A.y) * (P.x - A.x)); };
 	for (std::size_t i = 0; i < Polygon.size(); ++i)
 	{
 		auto const &p{Polygon[i]};
@@ -1437,7 +1437,7 @@ std::vector<glm::dvec3> ground_outside(std::vector<ground_cell> const &Cells, st
 			auto const normal{glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])};
 			if (std::abs(normal.y) < 1e-12)
 				continue;
-			auto const height_at = [&](glm::dvec2 const &P) {
+			auto const height_at = [&normal, &triangle](glm::dvec2 const &P) {
 				return triangle[0].y - (normal.x * (P.x - triangle[0].x) + normal.z * (P.y - triangle[0].z)) / normal.y;
 			};
 			std::vector<flat_polygon> pieces{{{triangle[0].x, triangle[0].z}, {triangle[1].x, triangle[1].z}, {triangle[2].x, triangle[2].z}}};
@@ -1558,12 +1558,12 @@ std::vector<shaded_triangle> preview(options const &Options)
 	place.slope = 1.5;
 	place.width = 7.0;
 	place.bench = 4.0;
-	auto const ground = [&](glm::dvec2 const &P) {
+	auto const ground = [&place](glm::dvec2 const &P) {
 		glm::dvec2 const m{-place.track.y, place.track.x};
 		auto const d{std::abs(glm::dot(P, m))};
 		return std::max(0.0, formation - std::max(0.0, d - place.half_width) / place.slope);
 	};
-	place.ground = [&](glm::dvec2 const &P, double &Height) {
+	place.ground = [&ground](glm::dvec2 const &P, double &Height) {
 		Height = ground(P);
 		return true;
 	};
@@ -1576,7 +1576,7 @@ std::vector<shaded_triangle> preview(options const &Options)
 	int const count{static_cast<int>(2.0 * reach / cell)};
 	std::vector<ground_cell> cut;
 	glm::dvec3 const grass{0.36, 0.52, 0.24}, road{0.22, 0.22, 0.24};
-	auto const raised = [&](glm::dvec2 const &P) {
+	auto const raised = [&ground, &made](glm::dvec2 const &P) {
 		auto height{ground(P)};
 		for (auto const &area : made.raise)
 			if (in_outline(area.outline, P))
@@ -1619,7 +1619,7 @@ std::vector<shaded_triangle> preview(options const &Options)
 	{
 		auto const a{t * (i * 2.5)};
 		auto const b{t * (i * 2.5 + 2.5)};
-		auto const on = [&](glm::dvec2 const &P, double const D, double const Y) { return glm::dvec3{P.x + m.x * D, Y, P.y + m.y * D}; };
+		auto const on = [&m](glm::dvec2 const &P, double const D, double const Y) { return glm::dvec3{P.x + m.x * D, Y, P.y + m.y * D}; };
 		glm::dvec3 const ballast{0.55, 0.50, 0.45};
 		out.push_back({{on(a, -1.7, formation + 0.35), on(b, -1.7, formation + 0.35), on(b, 1.7, formation + 0.35)}, ballast});
 		out.push_back({{on(a, -1.7, formation + 0.35), on(b, 1.7, formation + 0.35), on(a, 1.7, formation + 0.35)}, ballast});

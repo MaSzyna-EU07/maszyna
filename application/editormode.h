@@ -185,6 +185,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::optional<srk_hand_joints> hand_joints; // the joints of a station put by hand changed too, these were the ones before
 		std::optional<kilometrage::state> kilometrage; // the kilometrage before the change (Action::Kilometrage)
 		std::vector<array_copy> copies; // models an array added to the one it was made of
+		bool copies_removed{false}; // the step took the copies out of the scene instead: undo puts them back, redo takes them out
 		bool joined{false}; // undone and redone together with the change before it
 		std::shared_ptr<terrain_streamer::change const> terrain; // the heightmap terrain from before the change (Action::Terrain)
 		std::uint64_t serial{next_serial()}; // of each step made, for the revision of the history
@@ -3856,6 +3857,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground before the faces cut away; written as models of their own with the outlines of their holes beside them.
 	// Remove: the ones of the road taken away and their holes closed
 	void road_structures(bool Remove);
+	// the roads the terrain is led to: all of them, or the selected one with the pieces it goes on in
+	std::vector<road_node *> roads_chosen() const;
+	// the modifiers a road shapes the terrain with, in parts where a stretch is left alone
+	void road_modifiers(road_node const &Road, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks);
+	// the terrain led to the selected road alone
+	void road_lead_selected();
+	// the models whose names begin so taken away in a step of the history, the holes of them closed; how many
+	std::size_t structures_remove(std::string const &Prefix, std::string const &Folder);
+	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
+	TAnimModel *structure_write(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
+	// the files of structures of this scenery no model uses deleted
+	void structure_files_cleanup();
+	// room made in the history for so many steps, and its length then; the steps added since that length made one for Ctrl+Z
+	std::size_t history_room(std::size_t Steps);
+	void history_join_since(std::size_t Before);
 	// the terrain within the outline raised to the height at least: over a structure under an embankment
 	// the ground of the cells of the grid cut out whole round the holes of a structure, put into its model: the terrain's own
 	// triangles on its last heights, cut along the edges of the holes, textured with the material covering most of the chunk
@@ -3865,6 +3881,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void structure_textures_search(bool Earth);
 	// the kind and the settings chosen as it will be built, turned round by dragging it
 	static void render_structure_preview(crossing::options const &Options);
+	// the sections of the road profile window: the terrain led to the road shown there, and the structures under the tracks
+	void render_road_terrain_options(road_node *Road);
+	void render_road_structure_options(road_node *Road);
+	void render_structure_kind();
+	void render_structure_textures();
+	// What done with the road selected for it, the profile sampled anew afterwards
+	void on_profile_road(road_node *Road, std::function<void()> const &What);
 	// what's chosen in the window done to the selected nodes
 	void road_profile_operation();
 	void render_road_profile_window();

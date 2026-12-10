@@ -50,7 +50,7 @@ bool square_touches(glm::dvec2 const &Low, double const Size, std::vector<glm::d
 		if (p.x > Low.x && p.x < high.x && p.y > Low.y && p.y < high.y)
 			return true;
 	auto const cross = [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x * B.y - A.y * B.x; };
-	auto const crossing = [&](glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C, glm::dvec2 const &D) {
+	auto const crossing = [&cross](glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C, glm::dvec2 const &D) {
 		auto const r{B - A};
 		auto const q{D - C};
 		auto const denominator{cross(r, q)};
@@ -159,7 +159,7 @@ bool terrain_streamer::cut_cells(std::vector<glm::dvec2> const &Outline, bool co
 				}
 		if (false == any)
 			continue;
-		auto const cut_cell = [&](int const Ix, int const Iz) {
+		auto const cut_cell = [&reached, &width, &x0, &x1, &z0, &z1](int const Ix, int const Iz) {
 			return Ix >= x0 && Ix <= x1 && Iz >= z0 && Iz <= z1 && reached[static_cast<std::size_t>(Iz - z0) * width + (Ix - x0)] != 0;
 		};
 		bool touched{false};

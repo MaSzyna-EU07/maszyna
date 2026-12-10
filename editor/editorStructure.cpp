@@ -188,7 +188,7 @@ void builder::solid(std::array<glm::dvec3, 8> const &Corners) const
 	glm::dvec3 middle{0.0};
 	for (auto const &corner : Corners)
 		middle += corner * 0.125;
-	auto const face = [&](int const A, int const B, int const C, int const D) {
+	auto const face = [this, &Corners, &middle](int const A, int const B, int const C, int const D) {
 		auto const centre{(Corners[A] + Corners[B] + Corners[C] + Corners[D]) * 0.25};
 		quad(Corners[A], Corners[B], Corners[C], Corners[D], centre - middle);
 	};
