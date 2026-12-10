@@ -32,11 +32,14 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
+#include "rendering/common/skincache.h"
 #include "rendering/common/arcflicker.h"
 #include "rendering/common/wireice.h"
 #include "utilities/Timer.h"
 #include "physics/vehicle.h"
 #include <algorithm>
+#include <atomic>
+#include <bit>
 #include <chrono>
 #include <string>
 #include <string_view>
@@ -166,11 +169,12 @@ float scene_walk::editor_ortho_reach()
 
 float scene_walk::editor_track_view_range(float const Range, bool const Apply)
 {
-	if (false == Apply || false == Global.editor_tracks)
+	// only the top view reaches past the scenery, to all of what's on the screen; the 3D view keeps the range of the game.
+	// Out to 50 km in the 3D view every section in sight was walked each frame and the tracks of all its cells drawn, with
+	// their sleepers: in a long scenery the frames of the tracks workspace dropped far below those of the catenary one
+	if (false == Apply || false == Global.editor_tracks || false == Global.EditorOrtho)
 		return Range;
-	float extra = 50000.0f;
-	if (Global.EditorOrtho)
-		extra = editor_ortho_reach();
+	auto const extra{editor_ortho_reach()};
 	return Range > extra ? Range : extra;
 }
 
@@ -950,7 +954,7 @@ void scene_walk::Render(TAnimModel *Instance)
         return;
     }
    // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
-    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( false == Instance->m_catenary ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
@@ -1046,6 +1050,12 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 				Update_Instance_Records( bucket.first.pModel, instancebucket, Cell->m_area.center );
 			}
 		}
+		if( m_instancecullpass && bucket_has_lights( instancebucket ) ) {
+			// the culling of the gpu takes the light states of the instances from their records. only the first pass of the frame has
+			// them to refresh (Refresh_Light_Records() checks again under the lock), so the others don't stop the walkers for it
+			gfx::walk_sync::change change { instancebucket.cache->lightsframe.load() != m_framestamp };
+			Refresh_Light_Records( instancebucket );
+		}
 		if( buckettests && Bucket_Culled( instancebucket ) ) {
 			walk_bucket_culled( instancebucket );
 			continue;
@@ -1076,6 +1086,32 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 }
 
 // makes the records of the instances held by a bucket of a scene cell, with locations relative to Origin
+bool scene_walk::bucket_has_lights( scene::basic_cell::instance_bucket const &Bucket )
+{
+	auto const found { std::ranges::find_if( Bucket.instances, []( TAnimModel const *Instance ) { return Instance != nullptr; } ) };
+	return ( found != Bucket.instances.end() ) && ( *found )->has_lights();
+}
+
+void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket )
+{
+	// once a frame, by the first pass which gets to the bucket
+	auto &cache { *Bucket.cache };
+	if( ( cache.records.size() != Bucket.instances.size() ) || ( cache.lightsframe.load() == m_framestamp ) ) { return; }
+	cache.lightsframe.store( m_framestamp );
+	for( std::size_t idx = 0; idx < Bucket.instances.size(); ++idx ) {
+		auto *instance { Bucket.instances[ idx ] };
+		if( instance == nullptr ) { continue; }
+		// the timers of blinking lights go by the frames (once a frame, whichever pass gets here first)
+		instance->RaAnimate( m_framestamp );
+		auto const bits { instance->instance_light_bits() };
+		auto &word { cache.records[ idx ].rotationscale[ 0 ].w };
+		if( std::bit_cast<std::uint32_t>( word ) != bits ) {
+			word = std::bit_cast<float>( bits );
+			cache.gpustale = true;
+		}
+	}
+}
+
 void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin )
 {
 	auto &cache { *Bucket.cache };
@@ -1116,11 +1152,23 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 			record.flags =
 				( instance->visible() ? scene::basic_cell::instance_visible : 0u )
 				| ( instance->m_instanceable ? scene::basic_cell::instance_instanceable : 0u )
+				// części sieci trakcyjnej mają własne zasięgi lod (Model3d.cpp), próg wielkości na ekranie gasił drobnicę już po kilkudziesięciu metrach
+				| ( instance->m_catenary ? scene::basic_cell::instance_keep_small : 0u )
 				| ( lightpoints ? scene::basic_cell::instance_lightpoints : 0u );
 			auto const &rotationscale { instance->rotation_scale() };
 			for( int column = 0; column < 3; ++column ) {
-				record.rotationscale[ column ] = rotationscale[ column ];
+				record.rotationscale[ column ] = glm::vec4{ glm::vec3{ rotationscale[ column ] }, 0.f };
 			}
+			// the rails of the pole of a part of the catenary, for the dust (world/catenary_dust.h): 1 in w of the second column,
+			// the height above the origin of the instance in w of the third (w of the first is the light state, below); the
+			// matrices of the instances carry them in their bottom row (Render_Instanced(), instance_cull.comp)
+			if( instance->m_hasdustrail ) {
+				record.rotationscale[ 1 ].w = 1.f;
+				record.rotationscale[ 2 ].w = static_cast<float>( instance->m_dustrail - instance->location().y );
+			}
+			// the light state of an instance of a model with lights (gfx.instancedlights) in the w left unused, which the culling of the
+			// gpu carries into the element [0][3] of the matrix it makes of the record (Refresh_Light_Records() keeps it current)
+			record.rotationscale[ 0 ].w = std::bit_cast<float>( instance->instance_light_bits() );
 		}
 		// an empty slot keeps its record without flags, and isn't drawn
 		cache.records.emplace_back( record );
@@ -1132,8 +1180,10 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 	glm::dvec3 low { std::numeric_limits<double>::max() };
 	glm::dvec3 high { std::numeric_limits<double>::lowest() };
 	auto radiusmax { 0.f };
+	auto keepsmall { false };
 	for( auto const &record : cache.records ) {
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
+		keepsmall = keepsmall || ( ( record.flags & scene::basic_cell::instance_keep_small ) != 0 );
 		glm::dvec3 const position { record.position };
 		low = glm::min( low, position );
 		high = glm::max( high, position );
@@ -1142,6 +1192,7 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 	cache.recordlocationradius = 0.f;
 	cache.recordradius = -1.f;
 	cache.recordradiusmax = radiusmax;
+	cache.recordkeepsmall = keepsmall;
 	if( low.x <= high.x ) {
 		auto const center { 0.5 * ( low + high ) };
 		auto locationradius { 0.0 };
@@ -1228,7 +1279,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	if( distancesquared >= slack * cache.rangesquared ) { return true; }
 	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
-	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
+	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( false == cache.recordkeepsmall ) && ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
 
 	return false;
 }
@@ -1309,6 +1360,8 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	TAnimModel *batch_instance { nullptr }; // the first instance drawn; its RaPrepare() and material serve the whole bucket
 	material_data const *batch_material { nullptr };
 	float farthest_distancesquared { 0.f };
+	// a model with numbered lights (gfx.instancedlights): each instance animates its lights, and their state goes with its matrix
+	auto const lit { ( frontinstance != nullptr ) && frontinstance->has_lights() };
 
 	for( auto const &queued : Instances ) {
 		auto const &record { queued.bucket->cache->records[ queued.index ] };
@@ -1338,13 +1391,25 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 
 		if( auto const drawdistancethreshold { m_renderpass.draw_range + 250 }; distancesquared > sq( drawdistancethreshold ) ) { continue; }
 
-		if( auto const radiussquared { record.radius * record.radius }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+		if( auto const radiussquared { record.radius * record.radius }; ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
 		 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { continue; }
 
+		auto *instance { queued.bucket->instances[ queued.index ] };
 		if( batch_instance == nullptr ) {
-			batch_instance = queued.bucket->instances[ queued.index ];
-			batch_instance->RaPrepare();
+			batch_instance = instance;
+			if( lit ) {
+				batch_instance->RaPrepareInstanced();
+				light_parts_of( *Model );
+			}
+			else {
+				batch_instance->RaPrepare();
+			}
 			batch_material = batch_instance->Material();
+		}
+		std::uint32_t lightbits { 0 };
+		if( lit ) {
+			instance->RaAnimate( m_framestamp );
+			lightbits = instance->instance_light_bits();
 		}
 
 		// Build the camera-relative root modelview for this instance:
@@ -1352,21 +1417,39 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		// The rotation and scale part comes from the record, the translation goes into its last
 		// column. The scale is folded in so the GPU-instanced path produces visually identical output
 		// to the regular per-instance path; the shader applies it via effective_modelview = instance_mv * model_local.
+		// the w of the columns of the record carry the light word of a lit instance (Refresh_Light_Records()) and the rails of the
+		// dust, not a part of the transform: they're zeroed here as instance_cull.comp does, or view * root would be sheared by
+		// them, and go into the bottom row of the modelview below
+		glm::vec3 const offset { location - m_renderpass.pass_camera.position() };
 		glm::mat4 const root {
-			record.rotationscale[ 0 ],
-			record.rotationscale[ 1 ],
-			record.rotationscale[ 2 ],
-			glm::vec4( glm::vec3( location - m_renderpass.pass_camera.position() ), 1.f ) };
+			glm::vec4{ glm::vec3{ record.rotationscale[ 0 ] }, 0.f },
+			glm::vec4{ glm::vec3{ record.rotationscale[ 1 ] }, 0.f },
+			glm::vec4{ glm::vec3{ record.rotationscale[ 2 ] }, 0.f },
+			glm::vec4( offset, 1.f ) };
 
 		auto const distance { static_cast<float>( distancesquared ) };
 		farthest_distancesquared = std::max( farthest_distancesquared, distance );
+		auto modelview { view_matrix * root };
+		if( lit ) {
+			// the light state in the element [0][3], which is 0 in an affine matrix (effective_modelview() of the shaders)
+			modelview[ 0 ][ 3 ] = std::bit_cast<float>( lightbits );
+		}
+		if( record.rotationscale[ 1 ].w > 0.5f ) {
+			// the rails of the dust in the bottom row of the matrix (effective_modelview() in common.glsl takes it out): 1, and their
+			// height relative to the camera, world space
+			modelview[ 1 ][ 3 ] = 1.f;
+			modelview[ 2 ][ 3 ] = offset.y + record.rotationscale[ 2 ].w;
+		}
 		m_instance_survivors.push_back( {
-			view_matrix * root,
+			modelview,
 			distance,
 			static_cast<std::uint32_t>( std::upper_bound( m_instance_lodbounds.begin(), m_instance_lodbounds.end(), distance ) - m_instance_lodbounds.begin() ) } );
 	}
 
-	if( m_instance_survivors.empty() ) { return; }
+	if( m_instance_survivors.empty() ) {
+		m_lightparts.clear();
+		return;
+	}
 
 	// group the modelviews by lod band into a contiguous array, for the upload. every distance in
 	// a band selects the same lod; the nearest one represents the band.
@@ -1436,6 +1519,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 
 		++m_renderpass.draw_stats.instanced_drawcalls;
 	}
+	end_light_parts();
 
 	m_renderpass.draw_stats.instances += static_cast<int>( m_instance_survivors.size() );
 	m_renderpass.draw_stats.models += static_cast<int>( m_instance_survivors.size() );
@@ -2036,6 +2120,8 @@ bool scene_walk::Render_cab(TDynamicObject const *Dynamic, float const Lightleve
 		// ABu: Rendering kabiny jako ostatniej, zeby bylo widac przez szyby, tylko w widoku ze srodka
 		return false;
 	}
+	// the levers of the cab the editor shows moving, over what the gauges have set
+	Dynamic->ApplyEditorPoses();
 
 	if (Dynamic->mdKabina)
 	{ // bo mogła zniknąć przy przechodzeniu do innego pojazdu
@@ -2162,6 +2248,58 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	return result;
 }
 
+void scene_walk::light_parts_of(TModel3d &Model)
+{
+	m_lightparts.clear();
+	auto const &parts{Model.instance_parts()};
+	for (std::size_t slot = 0; slot < parts.lights_on.size(); ++slot)
+	{
+		if (parts.lights_on[slot] != nullptr)
+		{
+			m_lightparts.emplace_back(parts.lights_on[slot], static_cast<float>(1 + slot));
+		}
+		if (parts.lights_off[slot] != nullptr)
+		{
+			m_lightparts.emplace_back(parts.lights_off[slot], static_cast<float>(9 + slot));
+		}
+	}
+}
+
+void scene_walk::end_light_parts()
+{
+	if (m_lightparts.empty())
+	{
+		return;
+	}
+	m_lightparts.clear();
+	m_lightpart = 0.f;
+	model_ubs.light_part = 0.f;
+}
+
+void scene_walk::prepare_group_instance(scene_walk &Walk, TAnimModel *Instance, bool const Instanced, TModel3d &Model)
+{
+	if (Instanced && Instance->has_lights())
+	{
+		// instances of a model with lights (gfx.instancedlights): the parts of the lights are all walked, the state of each instance
+		// comes with its matrix from the culling (rotationscale[0].w of its record, Refresh_Light_Records())
+		Instance->RaPrepareInstanced();
+		Walk.light_parts_of(Model);
+		return;
+	}
+	Instance->RaPrepare();
+}
+
+gfx::geometry_handle scene_walk::submodel_geometry(TSubModel *Submodel)
+{
+	if ((Submodel->m_skin == nullptr) || (TSubModel::pRoot == nullptr))
+	{
+		return Submodel->m_geometry.handle;
+	}
+	// the pose of the joints may be another in the next frame: the walk isn't kept (Record_Indirect_Draws())
+	m_indirectchanging = true;
+	return gfx::skin_cache::instance().geometry(*Submodel, *TSubModel::pRoot, m_framestamp);
+}
+
 // opaque characters of a text display, laid out in a row the same way as the translucent ones
 void scene_walk::Render_text(TSubModel *Submodel)
 {
@@ -2196,6 +2334,17 @@ void scene_walk::Render_children(TSubModel *Submodel)
 void scene_walk::Render(TSubModel *Submodel)
 {
 	glDebug("Render TSubModel");
+
+	// the instanced walk of a model with lights: the part of a light the subtree is of, for the shaders (gl::model_ubs::light_part)
+	auto const outerlightpart{m_lightpart};
+	if (false == m_lightparts.empty())
+	{
+		if (auto const found{std::ranges::find(m_lightparts, Submodel, &std::pair<TSubModel const *, float>::first)}; found != m_lightparts.end())
+		{
+			m_lightpart = found->second;
+		}
+		model_ubs.light_part = m_lightpart;
+	}
 
 	if ((Submodel->iVisible) && (TSubModel::fSquareDist >= Submodel->fSquareMinDist) && (TSubModel::fSquareDist < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
 	{
@@ -2260,7 +2409,7 @@ void scene_walk::Render(TSubModel *Submodel)
 						model_ubs.emission = Submodel->f4Emision.a;
 
 					// main draw call
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 
 					// post-draw reset
 					model_ubs.emission = 0.0f;
@@ -2290,13 +2439,13 @@ void scene_walk::Render(TSubModel *Submodel)
 						// również 0
 						walk_shadow_material(Submodel->m_material);
 					}
-                    walk_draw(Submodel->m_geometry.handle);
+                    walk_draw(submodel_geometry(Submodel));
                     break;
 				}
 				case rendermode::pickscenery:
 				{
 					walk_program( walk_shader::pick );
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 					break;
 				}
 				case rendermode::pickcontrols:
@@ -2314,7 +2463,7 @@ void scene_walk::Render(TSubModel *Submodel)
                         model_ubs.param[0] = glm::vec4(pick_color(m_pickcontrolsitems.size()), 1.0f);
                     }
 
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 					break;
 				}
 				default:
@@ -2341,7 +2490,7 @@ void scene_walk::Render(TSubModel *Submodel)
 					// main draw call
                     model_ubs.param[1].x = 8.0f;
 
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 				}
 				break;
 			}
@@ -2359,6 +2508,11 @@ void scene_walk::Render(TSubModel *Submodel)
 			model_ubs.future = future_stack;
 			::glPopMatrix();
 		}
+	}
+	if (false == m_lightparts.empty())
+	{
+		m_lightpart = outerlightpart;
+		model_ubs.light_part = m_lightpart;
 	}
 	if (Submodel->Next && (Submodel->iAlpha & Submodel->iFlags & 0x1F000000))
 		Render(Submodel->Next); // dalsze rekurencyjnie
@@ -2899,7 +3053,7 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
         return;
     }
    // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
-    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( false == Instance->m_catenary ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
@@ -2968,6 +3122,8 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	// without it the wires look as they did before
 	// every value of the ice the draw takes comes from gfx::wire_ice_plan() (rendering/common/wireice.h), which has the switch
 	auto icestate{gfx::wire_ice_now()};
+	// the spans of a catenary type show no ice: the line shader would thicken their solids and leave them without their material
+	icestate.weather = icestate.weather && false == static_cast<bool>(Traction->m_catenaryspan);
 	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
 	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
 	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
@@ -2975,6 +3131,10 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	auto const wireice{gfx::wire_ice_plan(icestate)};
 	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
 	model_ubs.param[2] = wireice.kinds_mm;
+
+	// up close a span drawn by the type of the catenary has solids: the wires and ropes in their real thickness and the fittings.
+	// then the lines aren't drawn - by themselves they'd show wherever they don't lie inside the solids (Jan 2026-11-06: lines by the Y)
+	auto const solid{catenary_span_solid(*Traction, Global.pCamera.Pos)};
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
 	{
@@ -2988,10 +3148,16 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	else
 		walk_program( walk_shader::line );
 
-	walk_draw(Traction->m_geometry);
+	// a span without wires of its own (the carrier of a network under construction or dismantled, all in a gap) has only the attached
+	// solids - the cords of the cantilevers, the ropes of the earthing (Jan 2026-12-05: drawn as lines only)
+	auto const solids{solid.wires != null_handle || solid.fittings != null_handle || solid.textured != null_handle || solid.rope != null_handle ||
+	                  solid.copper != null_handle || solid.bronze != null_handle || std::ranges::any_of(solid.alu, [](gfx::geometry_handle const &Alu) { return Alu != null_handle; })};
+
+	if (false == solids)
+		walk_draw(Traction->m_geometry);
 	// iced wires: their lines drawn again a pixel aside (wire_pixel() of traction.vert), so they show wider than a pixel; the
 	// second pixel comes in by its opacity as the ice grows
-	if (wireice.wider)
+	if (false == solids && wireice.wider)
 	{
 		auto const opacity{model_ubs.param[0].a};
 		model_ubs.param[0].a = opacity * wireice.opacity;
@@ -3002,29 +3168,65 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 		model_ubs.param[1].w = wireice.thickness;
 	}
 
-	// up close also the solids of a span drawn by the type of the catenary: the wires and ropes in their real thickness and the fittings.
-	// they're opaque, so they're drawn without blending and write the depth; otherwise they'd cover one another by the order they're drawn in
-	if (auto const solid{catenary_span_solid(*Traction, Global.pCamera.Pos)}; solid.wires != null_handle)
+	// the solids are opaque, so they're drawn without blending and write the depth; otherwise they'd cover one another by the order they're drawn in
+	if (solids)
 	{
 		auto const blending{walk_blending_enabled()};
 		if (m_renderpass.draw_mode != rendermode::shadows)
 			walk_blending(false);
-		model_ubs.param[0] = glm::vec4(Traction->wire_color(), 1.0f);
-		walk_draw(solid.wires);
-		++m_renderpass.draw_stats.drawcalls;
-		if (solid.fittings != null_handle)
-		{
-			walk_draw(solid.fittings);
+		// lit by a material of their own (Jan 2026-11-28: "po ludzku, z materiałem uczciwym"): the colour of the metal goes as the
+		// diffuse of the lighting, the sun and the lights of the scene shade it like any model. The debug colours of the powered
+		// sections, the shadows and the picking keep the flat colour of the line shader
+		auto const material{catenary_solid_material()};
+		auto const lit{material != null_handle && false == DebugTractionFlag &&
+		               (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::reflections)};
+		auto const draw = [this, lit, material](gfx::geometry_handle const Geometry, catenary_metal const &Metal, glm::vec3 const &Flat) {
+			if (Geometry == null_handle)
+				return;
+			if (lit)
+			{
+				lighting_data lighting;
+				lighting.diffuse = glm::vec4(Metal.color[0], Metal.color[1], Metal.color[2], 1.0f);
+				lighting.ambient = lighting.diffuse;
+				lighting.specular = glm::vec4(glm::vec3(Metal.gloss), 1.0f);
+				walk_material(material, nullptr, &lighting);
+			}
+			else
+				model_ubs.param[0] = glm::vec4(Flat, 1.0f);
+			walk_draw(Geometry);
 			++m_renderpass.draw_stats.drawcalls;
-		}
-		// the rope of the tensioning device at the end of the span (steel)
-		if (solid.rope != null_handle)
+		};
+		// unlit: lit like the wires by the ambient of the sun and half of the sun (the line shader draws the colour as it is: unlit it
+		// glowed at night)
+		auto const light{glm::vec3(Global.DayLight.ambient) + 0.5f * glm::vec3(Global.DayLight.diffuse)};
+		auto const flat = [&light](catenary_metal const &Metal) { return glm::vec3(Metal.color[0], Metal.color[1], Metal.color[2]) * light; };
+		auto const &wire{catenary_span_metal(*Traction, false)};
+		auto const &fitting{catenary_span_metal(*Traction, true)};
+		draw(solid.wires, wire, Traction->wire_color());
+		draw(solid.fittings, fitting, Traction->wire_color());
+		// the fittings from models (the hanger clamps 5420, Jan 2026-12-04): one textured solid of the span, in the material of their
+		// texture druty_osprzet_* (lit as any model); unlit passes as the stand-in fittings
+		if (solid.textured != null_handle)
 		{
-			auto const &steel{catenary_rope_metal()};
-			model_ubs.param[0] = glm::vec4(steel.color[0], steel.color[1], steel.color[2], 1.0f);
-			walk_draw(solid.rope);
-			++m_renderpass.draw_stats.drawcalls;
+			if (lit && solid.textured_material != null_handle)
+			{
+				walk_material(solid.textured_material);
+				walk_draw(solid.textured);
+				++m_renderpass.draw_stats.drawcalls;
+			}
+			else
+				draw(solid.textured, fitting, Traction->wire_color());
 		}
+		// the cords 9811 of the cantilevers (copper), in the colour of the wires
+		draw(solid.copper, wire, Traction->wire_color());
+		// the messenger of silicon bronze (the KB networks)
+		draw(solid.bronze, catenary_bronze_metal(*Traction), DebugTractionFlag ? Traction->wire_color() : flat(catenary_bronze_metal(*Traction)));
+		// the ropes of the tensioning devices and the steel cords (galvanised steel)
+		draw(solid.rope, catenary_rope_metal(), flat(catenary_rope_metal()));
+		// the AFL ropes of the earthing, the feeders and the cables of the LPN (aluminium)
+		// (by the state of the wires of their section, the user 2026-11-29)
+		for (std::size_t bucket = 0; bucket < solid.alu.size(); ++bucket)
+			draw(solid.alu[bucket], catenary_alu_metal(bucket), flat(catenary_alu_metal(bucket)));
 		if (m_renderpass.draw_mode != rendermode::shadows)
 			walk_blending(blending);
 	}
@@ -3364,7 +3566,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 						model_ubs.emission = Submodel->f4Emision.a;
 
 					// main draw call
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 
 					model_ubs.emission = 0.0f;
 					break;
@@ -3389,7 +3591,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					{
 						walk_shadow_material(Submodel->m_material);
 					}
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 					break;
 				}
 				default:
@@ -3504,14 +3706,14 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
                         model_ubs.param[1].x = pointsize * fogfactor * 4.0f;
 						model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * std::min(1.f, lightlevel) * 0.5f);
 
-						walk_draw(Submodel->m_geometry.handle);
+						walk_draw(submodel_geometry(Submodel));
 					}
                     model_ubs.param[1].x = pointsize * 4.0f;
 					model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * std::min(1.f, lightlevel));
 
                     walk_light_query(Submodel, true);
 
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 
                     walk_light_query(Submodel, false);
 

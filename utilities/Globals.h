@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <map>
 #include <optional>
+#include <vector>
 
 #ifdef WITH_UART
 #include "utilities/uart.h"
@@ -102,6 +103,7 @@ struct global_settings {
     std::string local_start_vehicle{ "EU07-424" };
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
+    bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
     struct test_settings {
         bool enabled{ false };
@@ -131,8 +133,12 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
+        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
+        bool keep_binary_terrain{ false };
     };
     test_settings test;
+    // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
+    std::vector<std::string> ini_files;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan
@@ -187,6 +193,13 @@ struct global_settings {
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load
     // logs
 	bool priorityLoadText3D{false}; // ladowanie T3D priorytetowo
+	bool modelformat_eu07m{false}; // modelformat ng3d: models are loaded from their .ng3d files where there are some
+	// modelstreaming yes: the geometry of the larger scenery models loaded from .ng3d files is read when they're about to be drawn and
+	// let go of when they're unused for a while (rendering/geometrystreamer.h); no: it's read with the models, as before
+	bool modelstreaming{true};
+	int modelstreaming_minsize{256}; // KiB of the .ng3d file, below which a model is loaded whole
+	float modelstreaming_evictafter{30.f}; // seconds a streamed model goes undrawn before its geometry is let go of
+	int modelstreaming_budget{0}; // MB of the geometry of the streamed models above which it's let go of sooner; 0 no limit
     int iWriteLogEnabled{ 3 }; // maska bitowa: 1-zapis do pliku, 2-okienko, 4-nazwy torów
     bool MultipleLogs{ false };
     bool crashdump_full{ false }; // crash dump with the whole memory of the process instead of the small one
@@ -380,6 +393,8 @@ struct global_settings {
     bool ResourceSweep{ true }; // gfx resource garbage collection
     bool ResourceMove{ false }; // gfx resources are moved between cpu and gpu side instead of sending a copy
     bool gfx_texture_streaming{ false }; // data of dds textures is read by worker threads, the rest of the loading doesn't wait for it
+    // whether eu07.ini sets gfx.textures.streaming; when it doesn't, the textures are streamed with the vulkan renderer only
+    bool gfx_texture_streaming_set{ false };
     float gfx_texture_releasedistance{ 0.f }; // gl textures of vehicles farther than this many draw ranges are released. 0 = off
     bool compress_tex{ true }; // all textures are compressed on gpu side
     std::string asSky{ "1" };
@@ -511,13 +526,24 @@ struct global_settings {
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
 	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be
-	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
+	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any, but with new and
+	// physics.collisions.road (below)
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
 	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,
 	// meet by their sides (vehicle/flankcontact.h); with monitor they pass through each other and the log tells of it (flank
 	// collision monitor:); no: they pass through each other there, as before, untold
 	bool collisions_flank = true;
+	// physics.collisions.road: with physics.collisions new, the road vehicles meet the trains at the level crossings (and one
+	// another at the junctions, with physics.collisions.road.junctions) by their bodies, and run into the one ahead on a lane
+	// by the same model (vehicle/roadcontact.h);
+	// with monitor they pass through each other and the log tells of it (road collision monitor:); no: they pass through each
+	// other, and the one ahead on a lane is hit by the legacy rule, as before
+	bool collisionsRoad = true;
+	// physics.collisions.road.junctions: with physics.collisions.road, the road vehicles meet one another at the crossings of
+	// roads too. no (the default, as the traffic of the sceneries doesn't give way at the junctions and would wreck there):
+	// they pass through each other there, as before
+	bool collisionsRoadJunctions = false;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
@@ -593,6 +619,12 @@ struct global_settings {
     // keep them out of the instanced draws) are culled with the instances as well, each one a group of its own, in every pass
     // culled on the gpu, and with 1 drawn from the result. models with billboards stay on the cpu
     bool gfx_gpucull_models = true;
+    // the scenery models with numbered lights (Light_On## / Light_Off##, the lights event) drawn with the instanced draws: the
+    // state of the lights of each instance goes with its matrix, and the shaders hide the parts it doesn't show. no: each one
+    // drawn on its own, as before
+    bool gfx_instancedlights = false;
+    // the skinned parts of EU07M models moved by a compute shader where the renderer can (the vulkan one), else on the cpu
+    bool gfx_skinning_gpu = true;
     // TreeGenX (model/TreeGenXModels.cpp): the share of the leaves of a full tree the trees of the pool carry; the models made are
     // kept apart for each share
     float treegenx_share = 1.f;
@@ -615,6 +647,13 @@ struct global_settings {
     // (opengl 4.6) the geometry of the banks without user data (models, scenery) is kept in a few large buffers shared by them, so
     // the multi draws can take the chunks of many models at once. read when a bank sets its buffers up (load time)
     bool gfx_geometry_shared = true;
+    // (vulkan, opengl 4.6) the shapes of the scenery (the terrain and the triangles of the .scn) go to the card in the compact layout of the EU07M
+    // models, 28 bytes a vertex instead of 48, with their vertices welded where they are the same in every bit (rendering/compactmesh.h).
+    // read when a section makes its geometry
+    bool gfx_geometry_compact = false;
+    // with gfx.geometry.compact and world.binary the welded shapes of the sections are kept in the cache of the shapes of the scenario
+    // (<scenario>.shapes.eu07 beside the logic cache, scene/shapeblocks.h) and read from it at the next start
+    bool gfx_geometry_compact_cache = false;
     // (opengl 4.6) the depth of the whole opaque scene of the main view is drawn before its colour, the instances included
     bool gfx_depthprepass_scene = false;
     // (opengl 4.6) the depth pass of the scene (gfx_depthprepass_scene, or the one of the contact shadows) walks the scene for
@@ -630,6 +669,10 @@ struct global_settings {
     float gfx_grass_density = 1.f;
     // (opengl 4.6) the smoke is simulated and drawn on the gpu (opengl46_gpu_particles), lit by the sun, the sky and the lamps
     // when gfx_smoke_lighting; false: simulated on the cpu and drawn as before
+    // sieć trakcyjna: iskrzenie pantografu (łuk, iskry) przy oblodzonym przewodzie, oderwaniu pod prądem i przejściu sekcji;
+    // mnożnik częstości i liczby iskier
+    bool CatenaryArcing { false };
+    float CatenaryArcingScale { 1.f };
     bool gfx_smoke_gpu = true;
     bool gfx_smoke_lighting = true;
     // (opengl 4.6) the particles of the gpu fade where they near what is behind them, over this share of their size (smoke) or of
@@ -638,6 +681,9 @@ struct global_settings {
     // (opengl 4.6) rain and snow as particles around the camera, lit like the smoke (opengl46_gpu_particles), at most this many of
     // them in the heaviest rain or snow; false: the textured cylinder, as before
     bool gfx_precipitation_gpu = true;
+    // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
+    // the world, on the tops and the windward sides); false: none, as before
+    bool gfx_catenary_snow = false;
     // gfx.precipitation.flakes: the falling snow of the gpu drawn as flakes (short, a crystal up close) rather than as the streaks
     // the rain is drawn with. off by default: the snowfall of the existing sceneries looks as it did
     bool gfx_precipitation_flakes = false;
@@ -713,6 +759,13 @@ struct global_settings {
     float gfx_atmosphere_ambient { 1.f }; // brightness of the ambient light
     float gfx_atmosphere_sun { 1.f }; // brightness of the sunlight
     float gfx_atmosphere_haze { 1.f }; // amount of aerosols (mie scattering) on a clear day; grows with the overcast
+    // the spectral atmosphere (gfx.atmosphere.spectral): the sky worked out at four wavelengths from the day through the twilight into
+    // the night, the aerosols and the ozone by the place and the season, the blue of the far land, the light of a thick fog; off, the
+    // sky and the fog are as they were
+    bool gfx_atmosphere_spectral { false };
+    // kind of the aerosols of the place, with the spectral atmosphere: auto (rural, polar beyond the polar circles), continental (clean), rural, urban, maritime,
+    // desert, polar. they set the colour and the amount of the haze; the season changes their amount and the ozone
+    std::string gfx_atmosphere_aerosol { "auto" };
     float gfx_atmosphere_altitude { 200.f }; // height of the scenery above the sea level, in metres
     bool gfx_postfx_autoexposure { true }; // the exposure follows the brightness of the image, within limits
     float gfx_postfx_autoexposure_key { 0.3f }; // average luminance of the image the exposure is set for

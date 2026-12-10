@@ -469,6 +469,10 @@ public:
     void init() override;
     // the animation it set brought to its end at once, for the editor which shows it with the time stopped
     void finish() const;
+    // the form "clip <name> <pace>": an animation clip of the model (EU07M) started, or the clips stopped with a pace of 0
+    static constexpr int clip_animation{ 16 };
+    // the form "channel <name> <value>": a channel of the model (EU07M) set, which moves the joints and the clips bound to it
+    static constexpr int channel_animation{ 32 };
 
 private:
 // methods
@@ -478,6 +482,7 @@ private:
     void deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) override;
     // run() subclass details
     void run_() override;
+    void run_clips() const;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
 // members
@@ -559,6 +564,30 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     float m_velocity{ 0.f };
+};
+
+
+
+// odłącznik nowej sieci trakcyjnej (wpis "disconnector" w pliku sieci): "event <nazwa> disconnector <opóźnienie> <odłącznik> closed|open|earthed endevent"
+class disconnector_event : public basic_event {
+
+public:
+// methods
+    // prepares event for use
+    void init() override;
+
+private:
+// methods
+    // event type string
+    std::string type() const override;
+    // deserialize() subclass details
+    void deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) override;
+    // run() subclass details
+    void run_() override;
+    // export_as_text() subclass details
+    void export_as_text_( std::ostream &Output ) const override;
+// members
+    int m_state { 0 }; // 0 zamknięty, 1 otwarty, 2 uszyniony
 };
 
 

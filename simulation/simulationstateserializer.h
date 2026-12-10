@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -30,6 +32,10 @@ namespace simulation {
 
 struct deserializer_state {
 	std::string scenariofile;
+	// the file the tape being recorded goes out to as it's recorded, next to the cache, rather than held in memory: the tape of a
+	// scenery whose geometry is read from its text holds every token of it. none when the file couldn't be made
+	std::filesystem::path tapefile;
+	std::optional<std::ofstream> tapestream;
 	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of
 	// the tape it replays and their reader
 	parser_tape::writer recorder;
@@ -79,6 +85,9 @@ struct deserializer_state {
 	bool partial { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
+	// the source hash of the logic cache the scenery was replayed from or recorded into, 0 without it; the cache of the shapes goes
+	// with it (scene/shapeblocks.h)
+	std::uint64_t logicsource { 0 };
 	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
 	// of them failed, for --build-caches
 	std::vector<std::string> cachefiles;
@@ -99,6 +108,12 @@ struct deserializer_state {
 	// replays the segments of the logic cache instead of reading the files
 	deserializer_state(std::string const &File, std::vector<world_logic_cache::segment> &&Segments)
 	    : scenariofile(File), segments(std::move(Segments)), replaying(true), input(replayer) { }
+	deserializer_state(deserializer_state const &) = delete;
+	deserializer_state &operator=(deserializer_state const &) = delete;
+	deserializer_state(deserializer_state &&) = delete;
+	deserializer_state &operator=(deserializer_state &&) = delete;
+	// the file of the tape of a load that ended before the tape was written into the cache goes
+	~deserializer_state();
 };
 
 class state_serializer {

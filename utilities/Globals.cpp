@@ -1279,6 +1279,40 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "modelformat")
+    {
+        // ng3d: a model with an .ng3d file beside its .e3d / .t3d is loaded from it; legacy: the .ng3d files are left alone
+        std::string value;
+        ParseOne(Parser, value, 1);
+        modelformat_eu07m = value == "ng3d";
+        return true;
+    }
+
+    if (token == "modelstreaming")
+    {
+        // yes: the geometry of the larger scenery models of .ng3d files is read when they're about to be drawn
+        ParseOne(Parser, modelstreaming);
+        return true;
+    }
+
+    if (token == "modelstreaming.minsize")
+    {
+        ParseOneClamped(Parser, modelstreaming_minsize, 0, 1 << 20);
+        return true;
+    }
+
+    if (token == "modelstreaming.evictafter")
+    {
+        ParseOneClamped(Parser, modelstreaming_evictafter, 1.f, 3600.f);
+        return true;
+    }
+
+    if (token == "modelstreaming.budget")
+    {
+        ParseOneClamped(Parser, modelstreaming_budget, 0, 1 << 20);
+        return true;
+    }
+
     if (token == "fpslimit")
     {
         float fpslimit = 0.f;
@@ -1375,6 +1409,18 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "physics.collisions.flank")
     {
         ParseOne(Parser, collisions_flank, 1);
+        return true;
+    }
+
+    if (token == "physics.collisions.road")
+    {
+        ParseOne(Parser, collisionsRoad, 1);
+        return true;
+    }
+
+    if (token == "physics.collisions.road.junctions")
+    {
+        ParseOne(Parser, collisionsRoadJunctions, 1);
         return true;
     }
 
@@ -2105,6 +2151,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens();
         Parser >> gfx_texture_streaming;
+        gfx_texture_streaming_set = true;
     }
     else if (Token == "gfx.textures.releasedistance")
     {
@@ -2226,6 +2273,16 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_gpucull_models;
     }
+    else if (Token == "gfx.instancedlights")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_instancedlights;
+    }
+    else if (Token == "gfx.skinning.gpu")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_skinning_gpu;
+    }
     else if (Token == "treegenx.share")
     {
         Parser.getTokens(1);
@@ -2261,6 +2318,16 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_geometry_shared;
     }
+    else if (Token == "gfx.geometry.compact")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_geometry_compact;
+    }
+    else if (Token == "gfx.geometry.compact.cache")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_geometry_compact_cache;
+    }
     else if (Token == "gfx.depthprepass.scene")
     {
         Parser.getTokens(1);
@@ -2294,6 +2361,17 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> gfx_grass_density;
         gfx_grass_density = std::clamp(gfx_grass_density, 0.f, 4.f);
     }
+    else if (Token == "catenary.arcing")
+    {
+        Parser.getTokens(1);
+        Parser >> CatenaryArcing;
+    }
+    else if (Token == "catenary.arcing.scale")
+    {
+        Parser.getTokens(1);
+        Parser >> CatenaryArcingScale;
+        CatenaryArcingScale = std::clamp(CatenaryArcingScale, 0.f, 10.f);
+    }
     else if (Token == "gfx.smoke.gpu")
     {
         Parser.getTokens(1);
@@ -2309,6 +2387,17 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_particles_soft;
         gfx_particles_soft = std::clamp(gfx_particles_soft, 0.f, 4.f);
+    }
+    else if (Token == "gfx.catenary.snow")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_catenary_snow;
+    }
+    else if (Token == "gfx.catenary.profiled_wire")
+    {
+        // przewód jezdny z bliska jako profil Djp (rowki, starty spód) zamiast sześciokąta; domyślnie wyłączone
+        Parser.getTokens(1);
+        Parser >> CatenarySettings.profiled_wire;
     }
     else if (Token == "gfx.precipitation.gpu")
     {
@@ -2546,6 +2635,8 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.atmosphere.ambient" ) { readvalue( gfx_atmosphere_ambient, 0.f, 16.f ); }
     else if( Token == "gfx.atmosphere.sun" ) { readvalue( gfx_atmosphere_sun, 0.f, 16.f ); }
     else if( Token == "gfx.atmosphere.haze" ) { readvalue( gfx_atmosphere_haze, 0.f, 32.f ); }
+    else if( Token == "gfx.atmosphere.spectral" ) { readswitch( gfx_atmosphere_spectral ); }
+    else if( Token == "gfx.atmosphere.aerosol" ) { Parser.getTokens( 1 ); Parser >> gfx_atmosphere_aerosol; }
     else if( Token == "gfx.atmosphere.altitude" ) { readvalue( gfx_atmosphere_altitude, 0.f, 9000.f ); }
     else if( Token == "gfx.postfx.autoexposure" ) { readswitch( gfx_postfx_autoexposure ); }
     else if( Token == "gfx.postfx.autoexposure.key" ) { readvalue( gfx_postfx_autoexposure_key, 0.001f, 100.f ); }
@@ -2976,6 +3067,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
     export_as_text( Output, "physics.collisions.flank", collisions_flank );
+    export_as_text( Output, "physics.collisions.road", collisionsRoad );
+    export_as_text( Output, "physics.collisions.road.junctions", collisionsRoadJunctions );
     export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
@@ -3079,6 +3172,11 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "hiddenevents", iHiddenEvents );
     export_as_text( Output, "pause", ( iPause & 1 ) != 0 );
 	export_as_text(Output, "priorityLoadText3D", priorityLoadText3D);
+	export_as_text(Output, "modelformat", std::string{modelformat_eu07m ? "ng3d" : "legacy"});
+	export_as_text(Output, "modelstreaming", modelstreaming);
+	export_as_text(Output, "modelstreaming.minsize", modelstreaming_minsize);
+	export_as_text(Output, "modelstreaming.evictafter", modelstreaming_evictafter);
+	export_as_text(Output, "modelstreaming.budget", modelstreaming_budget);
     export_as_text( Output, "lang", asLang );
     export_as_text( Output, "python.updatetime", PythonScreenUpdateRate );
     Output
@@ -3180,6 +3278,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.shadows.lamps", gfx_gpucull_shadows_lamps );
     export_as_text( Output, "gfx.gpucull.sleepers", gfx_gpucull_sleepers );
     export_as_text( Output, "gfx.gpucull.models", gfx_gpucull_models );
+    export_as_text( Output, "gfx.instancedlights", gfx_instancedlights );
+    export_as_text( Output, "gfx.skinning.gpu", gfx_skinning_gpu );
     export_as_text( Output, "treegenx.share", treegenx_share );
     export_as_text( Output, "treegenx.wind", treegenx_wind );
     export_as_text( Output, "treegenx.season", treegenx_season );
@@ -3187,16 +3287,22 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
+    export_as_text( Output, "gfx.geometry.compact", gfx_geometry_compact );
+    export_as_text( Output, "gfx.geometry.compact.cache", gfx_geometry_compact_cache );
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
+    export_as_text( Output, "catenary.arcing", CatenaryArcing );
+    export_as_text( Output, "catenary.arcing.scale", CatenaryArcingScale );
     export_as_text( Output, "gfx.smoke.gpu", gfx_smoke_gpu );
     export_as_text( Output, "gfx.smoke.lighting", gfx_smoke_lighting );
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
+    export_as_text( Output, "gfx.catenary.snow", gfx_catenary_snow );
+    export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
     export_as_text( Output, "gfx.precipitation.particles", gfx_precipitation_particles );
     export_as_text( Output, "gfx.precipitation.flakes", gfx_precipitation_flakes );
     export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );
@@ -3234,6 +3340,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.atmosphere.ambient", gfx_atmosphere_ambient );
     export_as_text( Output, "gfx.atmosphere.sun", gfx_atmosphere_sun );
     export_as_text( Output, "gfx.atmosphere.haze", gfx_atmosphere_haze );
+    export_as_text( Output, "gfx.atmosphere.spectral", gfx_atmosphere_spectral );
+    export_as_text( Output, "gfx.atmosphere.aerosol", gfx_atmosphere_aerosol );
     export_as_text( Output, "gfx.atmosphere.altitude", gfx_atmosphere_altitude );
     export_as_text( Output, "gfx.postfx.autoexposure", gfx_postfx_autoexposure );
     export_as_text( Output, "gfx.postfx.autoexposure.key", gfx_postfx_autoexposure_key );

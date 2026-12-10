@@ -62,6 +62,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/flankzones.h"
+#include "vehicle/dynamic/roadzones.h"
 #include "vehicle/flankcontact.h"
 #include "world/Fouling.h"
 
@@ -445,6 +446,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
 
     update_off_track_contacts( totaltime );
     update_flank_contacts( totaltime );
+    updateRoadContacts( totaltime );
 
     Timer::subsystem.vehicles_update.start();
     {
@@ -493,6 +495,10 @@ namespace
 derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
 
     auto const &physics { *Vehicle.physics };
+    if( false == physics.OffTrack.active() && vehicle_dynamic::RoadWreckMeets( Vehicle ) ) {
+        // a road vehicle on its lane, which meets the one off the track by the rules of the road collisions
+        return vehicle_dynamic::RoadPrintOf( Vehicle );
+    }
     derail_motion::pose pose;
     if( physics.OffTrack.active() ) {
         pose = physics.OffTrack.current();
@@ -505,8 +511,9 @@ derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
         pose.up = world_geometry::plan_vector( Vehicle.VectorUp() );
     }
     auto const &shape { physics.OffTrack.shape() };
+    // off the track, the length of its shape: of a road vehicle with no buffers longer than its definition
     return derail_motion::footprint_of(
-        pose, physics.Dim.L,
+        pose, physics.OffTrack.active() ? shape.length : physics.Dim.L,
         physics.OffTrack.active() ? shape.width : ( physics.Dim.W > 0.5 ? physics.Dim.W : 3.0 ),
         physics.OffTrack.active() ? shape.height : ( physics.Dim.H > 2.0 ? physics.Dim.H : 4.0 ) );
 }
@@ -615,6 +622,11 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             if( hit->depth > deepest ) {
                 deepest = hit->depth;
                 deepestpair = std::format( "{} and {}, {}", vehicle->physics->Name, other->physics->Name, overlap_kind( *vehicle, *other ) );
+            }
+            if( false == otheroff && vehicle_dynamic::RoadWreckMeets( *other ) ) {
+                // a road vehicle on its lane: by the rules of the road collisions
+                roadWreckContact( *vehicle, print, *other, otherprint, *hit );
+                continue;
             }
             auto const body { contact_body_of( *vehicle ) };
             auto const otherbody { contact_body_of( *other ) };
@@ -862,6 +874,9 @@ vehicle_table::tracks_changed() {
 
     if( m_flankzones != nullptr ) {
         m_flankzones->invalidate();
+    }
+    if( roadZones != nullptr ) {
+        roadZones->Invalidate();
     }
 }
 

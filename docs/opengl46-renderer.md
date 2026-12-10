@@ -67,12 +67,13 @@ existed.
 | `gfx.ambient.sh.strength` | `1.0` | 0..2: how much the ambient light differs between directions (0 = uniform, as before) |
 | `gfx.ambient.groundalbedo` | `0.1` | 0..1: how much light the ground below the horizon gives back (to the directional ambient light and to the atmosphere) |
 | `gfx.envmap.ggx yes/no` | `yes` | rough reflections read the environment map prefiltered with the GGX lobe (made in a compute pass after each update of the map) instead of its plain mipmaps |
-| `gfx.atmosphere yes/no` | `yes` | the sky, the colour of the sunlight, the ambient light and the fog colour come from a physical model of the atmosphere (Hillaire 2020) during the day; the old sky takes over between 10 degrees of sun elevation and 6 degrees below the horizon, and at night. Render only: the simulation keeps its own values |
+| `gfx.atmosphere yes/no` | `yes` | the sky, the colour of the sunlight, the ambient light and the fog colour come from a physical model of the atmosphere (Hillaire 2020). The drawn sky and the colours of the far fog are the atmosphere's at every height of the sun: the day, the sunset, the twilight (the earth's shadow, the belt of Venus) and the night (airglow and starlight, the sky lit by the moon); its brightness below about 6 degrees of sun elevation is evened out the way the eye adapts (the light of the sky falling by 10^n shows as 10^(0.25 n)), and the light of the scene (sun, ambient light, fog) follows the same adaptation, so the land is never brighter than the sky over it; the sun under the horizon gives no light. The light is worked out at four wavelengths (630, 560, 490, 430 nm) and turned to rgb by the CIE observer, which gives the clean blue of the twilight and the gold of the sunset. The far land is seen through the air (aerial perspective): it fades into the colour of the sky at the horizon and turns blue with the distance (rayleigh scattering, on top of the haze of the weather). With the moon as the key light its light stays the simulation's. Render only: the simulation keeps its own values |
 | `gfx.atmosphere.sky` | `1.0` | brightness of the drawn sky and of the fog colour (1 = calibrated against the old sky) |
 | `gfx.atmosphere.ambient` | `1.0` | brightness of the ambient light from the atmosphere |
 | `gfx.atmosphere.sun` | `1.0` | brightness of the sunlight from the atmosphere |
 | `gfx.atmosphere.haze` | `1.0` | amount of aerosols on a clear day (whiter, hazier sky); the weather adds to it with the overcast |
 | `gfx.atmosphere.altitude` | `200` | height of the scenery above the sea level, metres |
+| `gfx.atmosphere.aerosol` | `auto` | kind of the aerosols of the place: `continental` (clean), `rural`, `urban` (soot: greyer, dimmer haze), `maritime` (white haze), `desert` (yellowish dust), `polar`; `auto` is rural, polar beyond the polar circles. Can be set in the `config` section of a scenery. The season changes the amount of the aerosols (clearer, bluer air in the winter) and the ozone (most in the early spring), by the date and the latitude; with the winter season the ground under the sky is snow |
 | `gfx.postfx.autoexposure yes/no` | `yes` | the exposure follows the average brightness of the image (luminance histogram, compute pass) |
 | `gfx.postfx.autoexposure.key` | `0.3` | average luminance of the image the exposure is set for |
 | `gfx.postfx.autoexposure.min` | `-1.0` | the most the exposure darkens a bright image, EV |
@@ -682,6 +683,7 @@ editor goes through the first `dynamiclights` headlights, the reflections throug
   the headlights with maps (of the slots, how many ready), the size of the maps, how many were drawn so far, and the draw
   calls and cpu time of the last frame which drew any, with their GPU time in the timings (`headlight shadows:`); the count
   and the reach can be changed in the window.
+- The debug windows open each on its own from **Windows > Renderer** of the menu (debug mode, Ctrl+Shift+F12), with "Open all" and "Close all" there; every window closes with its own button.
 - **Sky and exposure** window (next to the Light clusters window): the switches and scales above, the share of the
   atmosphere, the colours of the sun, ambient light and fog in use, and the measured luminance and exposure.
   Shift+F12 shows the GPU time of `atmosphere:` (look-up tables, only when the sun moved or the weather changed),

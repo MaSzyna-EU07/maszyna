@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <atomic>
 #include <vector>
 #include <deque>
 #include <array>
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "rendering/geometrybank.h"
 #include "scene/scenenode.h"
+#include "scene/shapeblocks.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -78,11 +80,15 @@ bool section_in_region( int const Row, int const Column );
 bool sections_on_tiles();
 // the extensions of the binary files of the scenery (.sbt) and of its terrain files (.btf). an unbounded region keeps its own
 // (.unbounded.sbt, .unbounded.btf): a file made with the region ending at +-250 km has the nodes beyond left out or put at the edge,
-// and must not stand in for them, nor the other way round
+// and must not stand in for them, nor the other way round. while the unbounded .sbt isn't there, the classic one with nothing at
+// the edge of the square is read in its place (basic_region::is_scene(), deserialize())
 std::string region_file_extension();
 std::string binary_terrain_extension();
-// the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries
-std::string region_file_name(std::string const &Scenariofile);
+// the extension of the binary files of the scenery of the classic square (.sbt)
+std::string classic_region_file_extension();
+// the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries, with the extension of the
+// region's own files or the one given
+std::string region_file_name(std::string const &Scenariofile, std::string const &Extension = region_file_extension());
 
 struct scratch_data {
 
@@ -270,9 +276,9 @@ public:
     // sets center point of the cell
     void
         center( glm::dvec3 Center );
-	// generates renderable version of held non-instanced geometry in specified geometry bank
+	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
-        create_geometry( gfx::geometrybank_handle const &Bank );
+        create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void
@@ -328,7 +334,9 @@ public:
         float rangesquaredmax { 0.f };
         std::uint32_t flags { 0 }; // instance_record_flags
         std::uint32_t pad { 0 }; // the copy of the gpu culling keeps there whether the instance was seen in the last frame
-        glm::vec4 rotationscale[ 3 ] {}; // columns of rotation and scale of the instance, w unused
+        // columns of rotation and scale of the instance; their w: the light state of a lit instance (gfx.instancedlights), and the
+        // rails of the dust of a part of the catenary, 1 when known and their height above the origin of the instance
+        glm::vec4 rotationscale[ 3 ] {};
     };
     static_assert( sizeof( instance_record ) == 80, "instance_record has to keep its std430 layout" );
     static_assert( offsetof( instance_record, radius ) == 12, "instance_record has to keep its std430 layout" );
@@ -338,6 +346,7 @@ public:
         instance_visible = 1 << 0,
         instance_instanceable = 1 << 1, // false once an event gave the instance animations or a skin of its own
         instance_lightpoints = 1 << 2, // the model has light points seen from afar (TModel3d::HasLightPoints())
+        instance_keep_small = 1 << 3, // not left out for its small size on screen: a part of the catenary, which has lod ranges of its own
     };
     // caches of a bucket owned by the renderer; emptied whenever the content of the bucket changes
     struct instance_bucket_cache {
@@ -353,7 +362,11 @@ public:
         float recordradius { -1.f };
         float recordradiusmax { 0.f };
         bool recordlightpoints { false }; // the model of the bucket has light points seen from afar
+        bool recordkeepsmall { false }; // a visible record has instance_keep_small: the bucket isn't left out for its size
         unsigned int recordsversion { 0 };
+        // the frame the light states of the instances of a model with lights were last put in the records (gfx.instancedlights).
+        // written under the lock of the walks (gfx::walk_sync), read without it by the walkers to tell whether to take it
+        std::atomic<unsigned int> lightsframe { 0 };
         // place of the records in the record buffer of the gpu culling: first record, room, and the generation of
         // the buffer it is good for. gpustale: the records changed since they were sent
         std::uint32_t gpufirst { 0 };
@@ -507,6 +520,25 @@ public:
 	// generates renderable version of held non-instanced geometry
     void
         create_geometry();
+    // makes the geometry of the shapes from the block of the cache of the shapes of the section, if it has one that goes with the
+    // shapes loaded; the shapes it doesn't make are made as always
+    void
+        CreateShapesFromBlock();
+    // the bank the geometry of the shapes goes to: one of their own when they go in the compact layout (shape_node::CompactGeometry()),
+    // the bank of the section otherwise. made with the geometry of the section
+    gfx::geometrybank_handle const &
+        ShapeBank() const {
+            return ( shapeBank != null_handle ? shapeBank : m_geometrybank ); }
+    // the shapes of the section in the order it makes their geometry: its own, then those of its cells, opaque and translucent (the
+    // blocks of the cache of the shapes keep them in this order)
+    std::vector<shape_node *>
+        ShapesInOrder();
+    // the block of the cache of the shapes of the section, waiting for its geometry (scene/shapeblocks.h): the file and the tile
+    struct ShapeBlockSource {
+        std::shared_ptr<shape_blocks::Reader> reader;
+        world_geometry::tile_id tile;
+    };
+    std::optional<ShapeBlockSource> shapeBlock;
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
@@ -518,6 +550,12 @@ public:
     // it reads the ground of the section, so what it does doesn't depend on what was drawn
     void
         load_region_blocks();
+    // reads the geometry of the section waiting in the region file and in binary terrain files into Apart, an empty section, and
+    // leaves the section waiting for it: for a section which holds no shapes yet, so that the shapes of Apart (ShapesInOrder()) are
+    // the ones load_region_blocks() and load_terrain() would give it, in the same order. returns: false, Apart not to be used, when
+    // the section isn't such or a block of the region file can't be read whole
+    bool
+        ReadDeferredGeometry( basic_section &Apart ) const;
     // adds a section of the region file to be loaded when the section comes into use, its bounding area taken over at once
     void
         defer( region_block Block, bounding_area const &Area );
@@ -563,6 +601,7 @@ public:
     // TODO: implement dedicated, higher fidelity, fixed resolution terrain mesh item
 	// gfx renderer data
     gfx::geometrybank_handle m_geometrybank;
+    gfx::geometrybank_handle shapeBank; // see ShapeBank()
     bool m_geometrycreated { false };
 
     gfx::geometrybank_handle m_map_geometryhandle;
@@ -691,6 +730,12 @@ public:
     // loads all geometry kept in binary terrain files which wasn't needed so far
     void
         load_terrain();
+    // the blocks of the cache of the shapes (gfx.geometry.compact with world.binary, scene/shapeblocks.h): read from the file if it's
+    // current, otherwise made of the shapes of all the sections (those waiting in the region and terrain files loaded for it) and
+    // written first. the sections whose geometry isn't made yet get their blocks. Source: the source hash of the logic cache the
+    // scenery was loaded with
+    void
+        AttachShapeBlocks( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
         defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );

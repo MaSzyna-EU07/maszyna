@@ -55,6 +55,12 @@ physics::PantographAirSupply physics::Vehicle::PantographAirSupplyNow() const
 	return supply;
 }
 
+// what the wipers need to know in the step
+physics::WiperSupply physics::Vehicle::WiperSupplyNow() const
+{
+	return {CabActive, lowVoltage.IsBatteryOn(), air.MainReservoirPressure()};
+}
+
 // the pantographs' pressure switch: low, it opens the line breaker (or locks the converter of a unit) once;
 // primed again over 4.6 bar, where the pantographs' compressor stops at 4.8
 void physics::Vehicle::PantPressureSwitchCheck()
