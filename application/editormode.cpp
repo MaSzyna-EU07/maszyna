@@ -1456,6 +1456,11 @@ bool editor_mode::update()
     selftest_step();
     steps.step("selftest");
     thumbnails_trim();
+    if (auto const compiled{sourceCompile.Poll()}; compiled.has_value())
+    {
+        ui()->set_status(compiled->text, compiled->failed);
+        WriteLog("Editor: " + compiled->text, logtype::generic);
+    }
     // the drives of the switches go to the tips of their blades once, as the templates of the scenery are known
     if (false == m_drives_checked)
     {
@@ -3635,6 +3640,8 @@ bool editor_mode::save()
     }
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
+    if (result.success && Global.world_source && false == Global.SceneryFile.empty())
+        sourceCompile.Start(Global.SceneryFile);
     return result.success;
 }
 

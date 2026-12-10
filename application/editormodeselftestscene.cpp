@@ -344,6 +344,14 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		save();
 		return selftest_result::handled;
 	}
+	if (command == "sourcecompilewait")
+	{
+		// the compiler the save started with world.source (and the runs after it) ends before the script goes on
+		if (sourceCompile.Running())
+			return selftest_result::again;
+		WriteLog("SELFTEST sourcecompilewait: done");
+		return selftest_result::handled;
+	}
 	if (command == "layermerge")
 	{
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
