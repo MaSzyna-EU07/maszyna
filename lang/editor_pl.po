@@ -18069,3 +18069,26 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+# the new scenery wizard: a town or a village found by name
+
+msgid "or find a town or village by name"
+msgstr "albo znajdź miasto lub wieś po nazwie"
+
+msgid "The towns and villages of the State Register of Geographical Names; the Polish letters can be typed without their marks"
+msgstr "Miasta i wsie z Państwowego Rejestru Nazw Geograficznych; polskie litery można pisać bez ogonków"
+
+msgid "No town or village of that name"
+msgstr "Nie ma miasta ani wsi o takiej nazwie"
+
+msgid " (town)"
+msgstr " (miasto)"
+
+msgid "%.4f N, %.4f E"
+msgstr "%.4f N, %.4f E"
+
+msgid "The position of this place can't be used"
+msgstr "Położenia tej miejscowości nie da się użyć"
+
+msgid "Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci"
+msgstr "Miasta i wsie: Państwowy Rejestr Nazw Geograficznych (PRNG), przez polskie-miejscowosci"
