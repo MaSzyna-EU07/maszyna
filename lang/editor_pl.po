@@ -18109,14 +18109,14 @@ msgstr "Fale szumu (m)##bed"
 msgid "Slope tolerance (m)"
 msgstr "Tolerancja skarpy (m)"
 
-msgid "How far the ground may lie off the slope of the modifier (1:1.5) and still count as the slope"
-msgstr "O ile teren może odstawać od skarpy modyfikatora (1:1,5), żeby nadal liczył się jako skarpa"
+msgid "How far the ground may lie off the slope the modifier is designed with and still count as the slope"
+msgstr "O ile teren może odstawać od skarpy zaprojektowanej w modyfikatorze, żeby nadal liczył się jako skarpa"
 
 msgid "Cut the track bed and the slopes"
 msgstr "Wytnij torowisko i skarpy"
 
-msgid "The pieces cut before along the same modifiers are made anew. Ctrl+Z takes it back"
-msgstr "Kawałki wycięte wcześniej wzdłuż tych samych torów są robione od nowa. Ctrl+Z cofa"
+msgid "The pieces cut before along the same modifiers are made anew, also the ones given a texture of their own since; a piece renamed stays. Ctrl+Z takes it back"
+msgstr "Kawałki wycięte wcześniej wzdłuż tych samych modyfikatorów są robione od nowa, także te, którym nadano potem własną teksturę; kawałek o zmienionej nazwie zostaje. Ctrl+Z cofa"
 
 msgid "Track bed and slopes"
 msgstr "Torowisko i skarpy"
