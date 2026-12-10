@@ -654,12 +654,15 @@ if (WITH_OPENVR)
 	target_include_directories(eu07_settings INTERFACE ${OPENVR_INCLUDE_DIR})
 	target_link_libraries(eu07_settings INTERFACE ${OPENVR_LIBRARY})
 	if(WIN32)
-		find_file(OPENVR_RUNTIME_DLL openvr_api.dll
-			HINTS "[HKEY_CURRENT_USER\\Software\\Valve\\Steam;SteamPath]/steamapps/common/SteamVR/bin/win64"
-			DOC "Path to the x64 OpenVR runtime DLL"
-			REQUIRED)
+		set(OPENVR_RUNTIME_DLL "${DEPS_DIR}/openvr/bin/win64/openvr_api.dll")
+		file(SHA256 "${OPENVR_RUNTIME_DLL}" OPENVR_RUNTIME_SHA256)
+		if(NOT OPENVR_RUNTIME_SHA256 STREQUAL "71db78e77e577db6d0666c25437695d42ceafb9c7f8da94fbe765525b8e2f5f2")
+			message(FATAL_ERROR "Unexpected SHA-256 for the OpenVR SDK v1.14.15 x64 runtime")
+		endif()
 		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OPENVR_RUNTIME_DLL}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
+			COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses"
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${DEPS_DIR}/openvr/LICENSE" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses/openvr-LICENSE.txt"
 			COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/openvrconfig" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/openvrconfig"
 			VERBATIM)
 	endif()

@@ -396,7 +396,7 @@ std::unique_ptr<vr_interface> vr_openvr::create_func()
     auto backend = std::make_unique<vr_openvr>();
     if (!backend->vr_system)
         return nullptr;
-    return std::unique_ptr<vr_interface>(backend.release());
+    return backend;
 }
 
 std::unordered_map<std::string, vr_openvr::button_bindings> vr_openvr::m_buttonbindings =
