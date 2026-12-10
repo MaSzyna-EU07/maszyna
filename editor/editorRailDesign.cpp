@@ -204,9 +204,23 @@ void find_limits(plan &Plan, double const Speed)
 glm::dvec2 heading_of(segment_data const &Piece, bool const AtEnd)
 {
 	auto const control{plan_of(Piece.points[AtEnd ? segment_data::point::control2 : segment_data::point::control1])};
-	auto const chord{plan_of(Piece.points[segment_data::point::end] - Piece.points[segment_data::point::start])};
-	auto const along{glm::length(control) > 1e-6 ? (AtEnd ? -control : control) : chord};
+	auto along{plan_of(Piece.points[segment_data::point::end] - Piece.points[segment_data::point::start])};
+	if (glm::length(control) > 1e-6)
+		along = AtEnd ? -control : control;
 	return glm::length(along) > 1e-9 ? glm::normalize(along) : glm::dvec2{0.0, 1.0};
+}
+
+// the heading at the I-th joint of the pieces: at the ends of the first and the last, between them the mean of the two meeting
+glm::dvec2 joint_heading(std::vector<segment_data> const &Pieces, std::size_t const I)
+{
+	glm::dvec2 heading;
+	if (I == 0)
+		heading = heading_of(Pieces.front(), false);
+	else if (I == Pieces.size())
+		heading = heading_of(Pieces.back(), true);
+	else
+		heading = heading_of(Pieces[I - 1], true) + heading_of(Pieces[I], false);
+	return glm::length(heading) > 1e-9 ? glm::normalize(heading) : glm::dvec2{0.0, 1.0};
 }
 
 // the curvature of the piece at an end, positive turning to the left
@@ -229,11 +243,8 @@ std::vector<glm::dvec3> joints_beside(std::vector<segment_data> const &Pieces, d
 	std::vector<glm::dvec3> joints;
 	for (std::size_t i = 0; i <= Pieces.size(); ++i)
 	{
-		auto const first{i == 0};
-		auto const last{i == Pieces.size()};
-		auto const &point{first ? Pieces.front().points[segment_data::point::start] : Pieces[i - 1].points[segment_data::point::end]};
-		auto heading{first ? heading_of(Pieces.front(), false) : last ? heading_of(Pieces.back(), true) : heading_of(Pieces[i - 1], true) + heading_of(Pieces[i], false)};
-		heading = glm::length(heading) > 1e-9 ? glm::normalize(heading) : glm::dvec2{0.0, 1.0};
+		auto const &point{i == 0 ? Pieces.front().points[segment_data::point::start] : Pieces[i - 1].points[segment_data::point::end]};
+		auto const heading{joint_heading(Pieces, i)};
 		glm::dvec2 const left{-heading.y, heading.x};
 		joints.emplace_back(point.x + left.x * Offset, point.y, point.z + left.y * Offset);
 	}
@@ -333,8 +344,10 @@ std::vector<segment_data> beside(std::vector<segment_data> const &Pieces, double
 		auto const middle{0.5 * (startcurvature + endcurvature)};
 		if (source.radius != 0.0f && std::abs(middle) > 1e-7)
 		{
+			// the track to the left of a curve to the left is on its inside, the one to the right on its outside, and the other way round
 			auto const radius{static_cast<double>(source.radius)};
-			piece.radius = static_cast<float>(std::copysign(std::abs(std::abs(radius) - std::copysign(Offset, middle)), radius));
+			auto const inward{middle > 0.0 ? Offset : -Offset};
+			piece.radius = static_cast<float>(std::copysign(std::abs(std::abs(radius) - inward), radius));
 		}
 		moved.push_back(piece);
 	}

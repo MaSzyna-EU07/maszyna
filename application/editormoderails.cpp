@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 // F3 Tracks, From data: the lines of a railway map (editor/editorRailData) within the chunks round the camera designed
 // as tracks by the norms (editor/editorRailDesign) and laid on the ground, the way the lay tool lays its tracks: the heights
 // fitted to the ground as a grade line, each piece named after its place on its line. A line is cut into its stretches by the
-// map alone and each stretch is designed whole, so what's laid in one area meets what's laid in the next one, whenever.
+// map alone and each stretch is designed whole, so what's laid in one area meets what's laid in the next one, whenever, as long as
+// the pieces and the stretches are made with the same settings; where they aren't, the ends that don't meet are told of. A piece
+// counts as laid by a path lying at its ends, not by its name.
 
 #include "stdafx.h"
 #include "application/editormode.h"
@@ -22,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorTrack.hpp"
 #include "environment/georeference.h"
+#include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
@@ -50,6 +53,8 @@ double const kLabelReach{2500.0};
 double const kJointReach{0.2}; // m in the plan, a free end this near the start of a run is the track it goes on from
 double const kJointSearch{60.0}; // m, round the place on the ground the free ends are looked for, whatever their height
 double const kFar{10.0}; // m, a line designed this far from the points of the map is shown as one to check
+double const kAcross{1.0}; // m, a free end this near the line, along it, is a track of the line
+double const kAlong{0.99}; // the cosine of the angle within which a free end runs along the line
 ImU32 const kMapColour{IM_COL32(120, 190, 255, 200)};
 ImU32 const kTrackColour{IM_COL32(90, 230, 110, 240)};
 ImU32 const kSlowColour{IM_COL32(255, 170, 60, 240)};
@@ -93,9 +98,38 @@ glm::dvec2 point_on(segment_data const &Piece, double const T)
 glm::dvec2 heading_at(segment_data const &Piece, bool const AtEnd)
 {
 	auto const control{plan_of(Piece.points[AtEnd ? segment_data::point::control2 : segment_data::point::control1])};
-	auto const chord{plan_of(Piece.points[segment_data::point::end] - Piece.points[segment_data::point::start])};
-	auto const along{glm::length(control) > 1e-6 ? (AtEnd ? -control : control) : chord};
+	auto along{plan_of(Piece.points[segment_data::point::end] - Piece.points[segment_data::point::start])};
+	if (glm::length(control) > 1e-6)
+		along = AtEnd ? -control : control;
 	return glm::length(along) > 1e-9 ? glm::normalize(along) : glm::dvec2{0.0, 1.0};
+}
+
+// whether a path of the track has its ends at Start and End in the plan, whichever way round
+bool lies_at(TTrack const &Track, glm::dvec2 const &Start, glm::dvec2 const &End)
+{
+	if (Track.m_editorremoved || (Track.iCategoryFlag & 15) != ::track_mode::kRailCategory)
+		return false;
+	auto const at = [](glm::dvec3 const &Point, glm::dvec2 const &Place) { return glm::distance(plan_of(Point), Place) <= kJointReach; };
+	return std::ranges::any_of(Track.m_paths, [&at, &Start, &End](segment_data const &Path) {
+		auto const &from{Path.points[segment_data::point::start]};
+		auto const &to{Path.points[segment_data::point::end]};
+		return (at(from, Start) && at(to, End)) || (at(from, End) && at(to, Start));
+	});
+}
+
+bool laid_in(scene::basic_section const &Section, glm::dvec2 const &Start, glm::dvec2 const &End)
+{
+	return std::ranges::any_of(Section.m_cells, [&Start, &End](scene::basic_cell const &Cell) {
+		return std::ranges::any_of(Cell.m_directories.paths, [&Start, &End](TTrack const *Track) { return lies_at(*Track, Start, End); });
+	});
+}
+
+// the colour of a piece of a plan in the preview
+ImU32 plan_colour(bool const Astray, bool const Slow)
+{
+	if (Astray)
+		return kBadColour;
+	return Slow ? kSlowColour : kTrackColour;
 }
 
 std::string piece_name(std::string const &Stretch, std::size_t const Track, std::size_t const Index)
@@ -193,6 +227,11 @@ std::vector<std::size_t> editor_mode::rails_lines_in_area() const
 	return found;
 }
 
+bool editor_mode::rails_current(rails_plan const &Plan) const
+{
+	return Plan.spacing == m_rails.spacing && Plan.piece == m_rails.piece && Plan.norms == laying_norms() && Plan.shape == m_route.design.shape;
+}
+
 void editor_mode::rails_design()
 {
 	auto const lines{rails_lines_in_area()};
@@ -202,8 +241,7 @@ void editor_mode::rails_design()
 	std::vector<rails_plan> plans;
 	for (std::size_t i = 0; i < lines.size(); ++i)
 	{
-		auto const kept{std::ranges::find(m_rails_plans, lines[i], &rails_plan::line)};
-		if (kept != m_rails_plans.end() && kept->spacing == m_rails.spacing && kept->piece == m_rails.piece)
+		if (auto const kept{std::ranges::find(m_rails_plans, lines[i], &rails_plan::line)}; kept != m_rails_plans.end() && rails_current(*kept))
 		{
 			plans.push_back(*kept);
 			continue;
@@ -213,7 +251,9 @@ void editor_mode::rails_design()
 		plan.line = lines[i];
 		plan.spacing = m_rails.spacing;
 		plan.piece = m_rails.piece;
-		plan.design = rail_design::design_of(line.bends, line.stretch.speed, norms, m_route.design.shape);
+		plan.norms = norms;
+		plan.shape = m_route.design.shape;
+		plan.design = rail_design::design_of(line.bends, line.stretch.speed, norms, plan.shape);
 		if (plan.design.shape.valid)
 		{
 			plan.deviation = rail_design::deviation_of(plan.design.shape, line.points);
@@ -235,18 +275,33 @@ void editor_mode::rails_design()
 	WriteLog("Editor: " + m_rails_status);
 }
 
+// whether the piece is laid: a path of the rails lies with its ends at the ends of the piece, in the plan. Not by the name of the
+// piece, which is its number in a division the next session can make otherwise
+bool editor_mode::rails_laid(segment_data const &Piece) const
+{
+	auto const start{plan_of(Piece.points[segment_data::point::start])};
+	auto const end{plan_of(Piece.points[segment_data::point::end])};
+	auto const middle{0.5 * (start + end)};
+	double ground{Camera.Pos.y};
+	m_streamer.height_at(middle.x, middle.y, ground);
+	auto const reach{0.5 * glm::distance(start, end) + kJointSearch};
+	return std::ranges::any_of(simulation::Region->sections({middle.x, ground, middle.y}, static_cast<float>(reach)),
+	                           [&start, &end](scene::basic_section const *Section) { return laid_in(*Section, start, end); });
+}
+
 // the pieces of the plan lying in the area and not laid yet, as runs of ones following one another: first and last
 std::vector<std::pair<std::size_t, std::size_t>> editor_mode::rails_runs(rails_plan const &Plan) const
 {
 	glm::dvec2 low;
 	glm::dvec2 high;
 	rails_area(low, high);
-	auto const &name{m_rails_lines[Plan.line].stretch.name};
+	// of a double line the left track is the one looked for: the axis has no track of its own
+	auto const &laid{Plan.tracks.front()};
 	std::vector<std::pair<std::size_t, std::size_t>> runs;
 	std::optional<std::size_t> open;
 	for (std::size_t i = 0; i < Plan.axis.size(); ++i)
 	{
-		auto const wanted{within(middle_of(Plan.axis[i]), low, high) && simulation::Paths.find(piece_name(name, 0, i)) == nullptr};
+		auto const wanted{within(middle_of(Plan.axis[i]), low, high) && false == rails_laid(laid[i])};
 		if (wanted && false == open.has_value())
 			open = i;
 		if (false == wanted && open.has_value())
@@ -284,24 +339,45 @@ std::optional<editor_track::snap_target> editor_mode::rails_joint(glm::dvec2 con
 	return std::nullopt;
 }
 
+// a free end of the rails on the line near the place, but not at it: the track laid there before was cut into other pieces, or
+// into other stretches, and the run doesn't meet it
+bool editor_mode::rails_missed(glm::dvec2 const &At, glm::dvec2 const &Heading) const
+{
+	double ground{Camera.Pos.y};
+	m_streamer.height_at(At.x, At.y, ground);
+	auto const ends{editor_track::free_ends(nullptr, ::track_mode::kRailCategory, {At.x, ground, At.y}, kJointSearch, {})};
+	return std::ranges::any_of(ends, [&At, &Heading](editor_track::snap_target const &End) {
+		auto const away{plan_of(End.position) - At};
+		auto const direction{plan_of(End.direction)};
+		if (glm::length(away) <= kJointReach || glm::length(direction) < 1e-6)
+			return false;
+		auto const across{std::abs(Heading.x * away.y - Heading.y * away.x)};
+		return across < kAcross && std::abs(glm::dot(glm::normalize(direction), Heading)) > kAlong;
+	});
+}
+
 // the heights of the pieces of a run of the axis: a grade line of the norms fitted to the ground under it, going on from
-// the tracks laid before at its ends where there are some
-void editor_mode::rails_heights(std::vector<segment_data> &Run, double const Speed, double const Offset) const
+// the tracks laid before at its ends where there are some; returns how many of its ends missed a track laid before
+std::size_t editor_mode::rails_heights(std::vector<segment_data> &Run, double const Speed, double const Offset) const
 {
 	auto const nan{std::numeric_limits<double>::quiet_NaN()};
 	ground_follow::ends ends{0.0, nan, 0.0, nan};
-	auto const end_of = [this, &Run, Offset](bool const AtEnd, double &Height, double &Grade) {
+	std::size_t missed{0};
+	auto const end_of = [this, &Run, Offset, &missed](bool const AtEnd, double &Height, double &Grade) {
 		auto const &piece{AtEnd ? Run.back() : Run.front()};
 		auto const at{plan_of(piece.points[AtEnd ? segment_data::point::end : segment_data::point::start])};
 		auto const heading{heading_at(piece, AtEnd)};
 		// of a double line the left track is the one looked for: the axis has no track of its own
-		auto const joint{rails_joint(at + glm::dvec2{-heading.y, heading.x} * Offset)};
+		auto const spot{at + glm::dvec2{-heading.y, heading.x} * Offset};
+		auto const joint{rails_joint(spot)};
 		if (joint.has_value())
 		{
 			Height = joint->position.y;
 			Grade = AtEnd ? grade_of(joint->direction) : -grade_of(joint->direction);
 			return;
 		}
+		if (rails_missed(spot, heading))
+			++missed;
 		Height = bed_height({at.x, Camera.Pos.y, at.y}, heading, nullptr);
 	};
 	end_of(false, ends.height0, ends.grade0);
@@ -310,6 +386,7 @@ void editor_mode::rails_heights(std::vector<segment_data> &Run, double const Spe
 	grading.settings.speed = Speed;
 	auto const bed = [this](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions) { return bed_heights(Points, Directions, nullptr); };
 	ground_follow::follow(Run, ends, bed, grading);
+	return missed;
 }
 
 // the pieces of one track of a run made paths of the scenery, named after their places on the line
@@ -330,7 +407,7 @@ void editor_mode::rails_create(rails_plan const &Plan, std::vector<segment_data>
 	}
 }
 
-std::size_t editor_mode::rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created) const
+std::size_t editor_mode::rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const
 {
 	auto const offset{Plan.pair ? 0.5 * static_cast<double>(Plan.spacing) : 0.0};
 	auto const speed{m_rails_lines[Plan.line].stretch.speed};
@@ -338,7 +415,7 @@ std::size_t editor_mode::rails_lay_plan(rails_plan const &Plan, std::vector<TTra
 	for (auto const &[first, last] : rails_runs(Plan))
 	{
 		std::vector<segment_data> run(Plan.axis.begin() + static_cast<std::ptrdiff_t>(first), Plan.axis.begin() + static_cast<std::ptrdiff_t>(last) + 1);
-		rails_heights(run, speed, offset);
+		Missed += rails_heights(run, speed, offset);
 		if (Plan.pair)
 		{
 			rails_create(Plan, rail_design::beside(run, offset), 0, first, Created);
@@ -353,16 +430,23 @@ std::size_t editor_mode::rails_lay_plan(rails_plan const &Plan, std::vector<TTra
 
 void editor_mode::rails_lay()
 {
-	if (m_rails_plans.empty())
+	// the plans are of the area and the settings they were designed for: the camera moved on, or the settings changed, they're
+	// designed again (the ones still current kept)
+	auto const designed = [this](std::size_t const Line) {
+		auto const plan{std::ranges::find(m_rails_plans, Line, &rails_plan::line)};
+		return plan != m_rails_plans.end() && rails_current(*plan);
+	};
+	if (false == std::ranges::all_of(rails_lines_in_area(), designed))
 		rails_design();
 	// the tracks take only their heights from the ground: the terrain is shaped under them by the tools of the terrain
 	m_nmt_state.laying = true;
 	std::vector<TTrack *> created;
 	std::size_t pieces{0};
+	std::size_t missed{0};
 	for (std::size_t i = 0; i < m_rails_plans.size(); ++i)
 	{
 		if (m_rails_plans[i].design.shape.valid)
-			pieces += rails_lay_plan(m_rails_plans[i], created);
+			pieces += rails_lay_plan(m_rails_plans[i], created, missed);
 	}
 	if (false == created.empty())
 	{
@@ -376,6 +460,8 @@ void editor_mode::rails_lay()
 		length += track->Length();
 	m_rails_status = created.empty() ? std::string{STR_C("Nothing to lay: the tracks of the lines of the area lie there already, or no line goes through it")}
 	                                 : format(STR_C("Laid %zu paths, %.1f km of track, along %zu pieces of the lines. Ctrl+Z takes it back"), created.size(), length / 1000.0, pieces);
+	if (missed > 0)
+		m_rails_status += "\n" + format(STR_C("%zu ends of the tracks laid now don't meet the tracks laid there before: these were made with other pieces or other settings of the stretches"), missed);
 	if (scene::Layers.active() == null_handle)
 		m_rails_status += "\n" + std::string{STR_C("The scenery isn't opened for editing, the new track won't be saved")};
 	WriteLog("Editor: " + m_rails_status);
@@ -397,7 +483,7 @@ void editor_mode::draw_rails_plan(rails_pen const &Line, rails_plan const &Plan)
 			if (glm::distance(middle_of(track[i]), camera) > kPreviewReach)
 				continue;
 			auto const slow{Plan.speeds[i] < line.stretch.speed};
-			Line({point_on(track[i], 0.0), point_on(track[i], 0.25), point_on(track[i], 0.5), point_on(track[i], 0.75), point_on(track[i], 1.0)}, astray ? kBadColour : slow ? kSlowColour : kTrackColour, 2.5f);
+			Line({point_on(track[i], 0.0), point_on(track[i], 0.25), point_on(track[i], 0.5), point_on(track[i], 0.75), point_on(track[i], 1.0)}, plan_colour(astray, slow), 2.5f);
 		}
 }
 

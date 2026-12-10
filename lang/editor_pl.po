@@ -18088,6 +18088,9 @@ msgstr "Zaprojektowano odcinków w obszarze: %zu, z czego nie udało się: %zu"
 msgid "Nothing to lay: the tracks of the lines of the area lie there already, or no line goes through it"
 msgstr "Nie ma czego układać: tory linii z tego obszaru już leżą albo żadna linia przez niego nie przechodzi"
 
+msgid "%zu ends of the tracks laid now don't meet the tracks laid there before: these were made with other pieces or other settings of the stretches"
+msgstr "%zu końców torów ułożonych teraz nie styka się z torami ułożonymi tam wcześniej: tamte powstały przy innej długości kawałków albo innych ustawieniach odcinków"
+
 msgid "Laid %zu paths, %.1f km of track, along %zu pieces of the lines. Ctrl+Z takes it back"
 msgstr "Ułożono torów: %zu, %.1f km toru, na %zu kawałkach linii. Ctrl+Z cofa"
 

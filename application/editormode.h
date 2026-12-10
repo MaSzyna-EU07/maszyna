@@ -2492,6 +2492,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::size_t line{0};
 		float spacing{4.0f}; // the settings it was designed with
 		float piece{100.0f};
+		alignment::limits norms;
+		alignment::transition_shape shape{alignment::transition_shape::cubic_parabola};
 		bool pair{false}; // two tracks, either side of the axis
 		rail_design::plan design;
 		rail_design::deviation deviation;
@@ -2515,12 +2517,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void rails_make_lines();
 	void rails_area(glm::dvec2 &Low, glm::dvec2 &High) const;
 	std::vector<std::size_t> rails_lines_in_area() const;
+	bool rails_current(rails_plan const &Plan) const; // designed with the settings there are now
 	void rails_design();
+	bool rails_laid(segment_data const &Piece) const;
 	std::vector<std::pair<std::size_t, std::size_t>> rails_runs(rails_plan const &Plan) const;
 	std::optional<editor_track::snap_target> rails_joint(glm::dvec2 const &At) const;
-	void rails_heights(std::vector<segment_data> &Run, double Speed, double Offset) const;
+	bool rails_missed(glm::dvec2 const &At, glm::dvec2 const &Heading) const;
+	std::size_t rails_heights(std::vector<segment_data> &Run, double Speed, double Offset) const;
 	void rails_create(rails_plan const &Plan, std::vector<segment_data> const &Pieces, std::size_t Track, std::size_t First, std::vector<TTrack *> &Created) const;
-	std::size_t rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created) const;
+	std::size_t rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const;
 	void rails_lay();
 	using rails_pen = std::function<void(std::vector<glm::dvec2> const &, unsigned int, float)>; // draws a line on the ground
 	void draw_rails_plan(rails_pen const &Line, rails_plan const &Plan) const;

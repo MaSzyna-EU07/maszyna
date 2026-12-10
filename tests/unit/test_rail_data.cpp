@@ -46,6 +46,28 @@ TEST_CASE("rail data: the map is read, a file of another system refused")
 	CHECK_FALSE(rail_data::read_geojson("not a map", other, error));
 }
 
+TEST_CASE("rail data: numbers of the map out of their range are the defaults, a speed no more than a line's")
+{
+	// NT and EL too large for an int, a speed of "inf" and one too fast
+	char const *const odd{R"({"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::2180"}},"features":[
+{"type":"Feature","properties":{"LN":"1","km_s":0,"km_e":1,"v_k":"inf","NT":1e12,"EL":-1e300},"geometry":{"type":"LineString","coordinates":[[0,0],[0,1000]]}},
+{"type":"Feature","properties":{"LN":"2","km_s":0,"km_e":1,"v_k":9000,"NT":"nan","EL":"1e40"},"geometry":{"type":"LineString","coordinates":[[0,0],[0,1000]]}},
+{"type":"Feature","properties":{"LN":"3","km_s":0,"km_e":1,"v_k":"120","NT":"2","EL":3},"geometry":{"type":"LineString","coordinates":[[0,0],[0,1000]]}}]})"};
+	rail_data::dataset data;
+	std::string error;
+	REQUIRE(rail_data::read_geojson(odd, data, error));
+	REQUIRE(data.sections.size() == 3);
+	CHECK(data.sections[0].about.speed == 0.0);
+	CHECK(data.sections[0].about.tracks == 1);
+	CHECK(data.sections[0].about.electrified == 0);
+	CHECK(data.sections[1].about.speed == 250.0);
+	CHECK(data.sections[1].about.tracks == 1);
+	CHECK(data.sections[1].about.electrified == 0);
+	CHECK(data.sections[2].about.speed == 120.0);
+	CHECK(data.sections[2].about.tracks == 2);
+	CHECK(data.sections[2].about.electrified == 3);
+}
+
 TEST_CASE("rail data: the sections of a line make one chain, the whisker gone")
 {
 	rail_data::dataset data;
@@ -129,6 +151,21 @@ TEST_CASE("rail design: a curve too sharp for the line is slower, its cant and t
 	CHECK(*std::ranges::min_element(speeds) == plan.limits.front().speed);
 }
 
+namespace
+{
+
+// the piece of the arc of the curve: the sharpest one
+std::size_t sharpest_piece(std::vector<segment_data> const &Pieces)
+{
+	std::size_t sharpest{0};
+	for (std::size_t i = 0; i < Pieces.size(); ++i)
+		if (Pieces[i].radius > 0.0f && (Pieces[sharpest].radius <= 0.0f || Pieces[i].radius < Pieces[sharpest].radius))
+			sharpest = i;
+	return sharpest;
+}
+
+} // namespace
+
 TEST_CASE("rail design: the two tracks of a double line run the spacing apart")
 {
 	std::vector<glm::dvec2> const bends{{0.0, 0.0}, {2000.0, 0.0}, {2000.0, 2000.0}};
@@ -145,6 +182,27 @@ TEST_CASE("rail design: the two tracks of a double line run the spacing apart")
 		if (i > 0)
 			CHECK(glm::distance(left[i].points[segment_data::point::start], left[i - 1].points[segment_data::point::end]) < 1e-9);
 	}
+	// the curve turns to the left: the left track is on its inside, the right one on its outside
+	auto const arc{sharpest_piece(axis)};
+	REQUIRE(axis[arc].radius > 0.0f);
+	CHECK(left[arc].radius == doctest::Approx(axis[arc].radius - 2.0f));
+	CHECK(right[arc].radius == doctest::Approx(axis[arc].radius + 2.0f));
 	// a curve sharper than the offset has no track beside it on its inside
 	CHECK(rail_design::beside(axis, 5000.0).empty());
+}
+
+TEST_CASE("rail design: in a curve to the right the right track of a double line is on its inside")
+{
+	std::vector<glm::dvec2> const bends{{0.0, 0.0}, {2000.0, 0.0}, {2000.0, -2000.0}};
+	auto const plan{rail_design::design_of(bends, 120.0, alignment::limits{}, alignment::transition_shape::cubic_parabola)};
+	REQUIRE(plan.shape.valid);
+	auto const axis{rail_design::pieces_of(plan, 100.0)};
+	auto const left{rail_design::beside(axis, 2.0)};
+	auto const right{rail_design::beside(axis, -2.0)};
+	REQUIRE(left.size() == axis.size());
+	REQUIRE(right.size() == axis.size());
+	auto const arc{sharpest_piece(axis)};
+	REQUIRE(axis[arc].radius > 0.0f);
+	CHECK(left[arc].radius == doctest::Approx(axis[arc].radius + 2.0f));
+	CHECK(right[arc].radius == doctest::Approx(axis[arc].radius - 2.0f));
 }

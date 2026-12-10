@@ -10,11 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorRailData.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -35,22 +34,32 @@ double const kSamePoint{0.05}; // m, points nearer than this are one
 double const kSpikeAngle{30.0}; // degrees, a sharper bend by a short side is an artefact of the drawing
 double const kSpikeSide{30.0}; // m
 double const kTurnBack{150.0}; // degrees, a bend this sharp is one whatever its sides
+double const kFastestLine{250.0}; // km/h, the most a line of the map is designed for
+double const kLargestCount{100.0}; // of the counts of the map (tracks, the code of the traction)
 
 double number_of(json const &Properties, char const *Key, double const Default)
 {
 	auto const found{Properties.find(Key)};
 	if (found == Properties.end())
 		return Default;
+	double value{Default};
 	if (found->is_number())
-		return found->get<double>();
-	if (found->is_string())
+		value = found->get<double>();
+	else if (found->is_string())
 	{
 		auto const &text{found->get_ref<std::string const &>()};
-		double value{Default};
-		auto const read{std::from_chars(text.data(), text.data() + text.size(), value)};
-		return read.ec == std::errc{} ? value : Default;
+		if (std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc{})
+			value = Default;
 	}
-	return Default;
+	// from_chars reads "inf" and "nan" too
+	return std::isfinite(value) ? value : Default;
+}
+
+// a count of the map as an int; the default where it's out of the range of the counts, which an int may not hold
+int count_of(json const &Properties, char const *Key, int const Default)
+{
+	auto const value{number_of(Properties, Key, static_cast<double>(Default))};
+	return value >= 0.0 && value <= kLargestCount ? static_cast<int>(value) : Default;
 }
 
 std::string text_of(json const &Properties, char const *Key)
@@ -128,9 +137,9 @@ void read_line(json const &Feature, json const &Properties, dataset &Data)
 	read.about.line = text_of(Properties, "LN");
 	read.about.km_start = number_of(Properties, "km_s", 0.0);
 	read.about.km_end = number_of(Properties, "km_e", 0.0);
-	read.about.speed = number_of(Properties, "v_k", 0.0);
-	read.about.tracks = static_cast<int>(number_of(Properties, "NT", 1.0));
-	read.about.electrified = static_cast<int>(number_of(Properties, "EL", 0.0));
+	read.about.speed = std::min(number_of(Properties, "v_k", 0.0), kFastestLine);
+	read.about.tracks = count_of(Properties, "NT", 1);
+	read.about.electrified = count_of(Properties, "EL", 0);
 	Data.sections.push_back(std::move(read));
 }
 
@@ -266,7 +275,7 @@ void chains_of_line(std::vector<section const *> Sections, double const Toleranc
 		if (one.points.size() < 2)
 			continue;
 		++number;
-		one.name = number == 1 ? base : base + "_" + std::to_string(number);
+		one.name = number == 1 ? base : std::format("{}_{}", base, number);
 		Chains.push_back(std::move(one));
 	}
 }
@@ -424,9 +433,7 @@ stretch stretch_of(legs const &Legs, span const &Span, std::size_t const Number)
 {
 	auto const &source{*Legs.source};
 	stretch made;
-	std::array<char, 32> suffix{};
-	std::snprintf(suffix.data(), suffix.size(), "_s%02zu", Number);
-	made.name = source.name + suffix.data();
+	made.name = std::format("{}_s{:02}", source.name, Number);
 	made.about = source.sections[Span.of.section];
 	made.speed = Span.of.speed;
 	made.about.tracks = Span.of.pair ? std::max(2, made.about.tracks) : 1;
