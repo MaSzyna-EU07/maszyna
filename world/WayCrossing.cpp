@@ -93,7 +93,7 @@ public:
 			if (false == open)
 			{
 				open = true;
-				runs.emplace_back(Run{index, index, footAlong, footAlong, distance, 0.5 * (one.points[index] + foot), 0.0});
+				runs.emplace_back(index, index, footAlong, footAlong, distance, 0.5 * (one.points[index] + foot), 0.0);
 				runs.back().angle = angleBetween(directionAt(one.points, index), plan(other.points[segment + 1]) - plan(other.points[segment]));
 				continue;
 			}

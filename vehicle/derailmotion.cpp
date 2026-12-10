@@ -107,7 +107,8 @@ namespace {
 // it goes straight on as it was going, with no departure angle nor its scatter: off the end of the track, pushed off in a
 // collision, or thrown by a road collision, whose hit gives it its way (body::kick())
 bool straightOn(cause const Cause) {
-	return Cause == cause::end_of_track || Cause == cause::collision || Cause == cause::road;
+	using enum cause;
+	return Cause == end_of_track || Cause == collision || Cause == road;
 }
 
 } // namespace

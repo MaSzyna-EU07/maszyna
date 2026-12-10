@@ -1287,10 +1287,12 @@ TEST_CASE("derail motion: a road wreck tripped over off the road") {
 	dm::formation edge{road};
 	edge.half_width = 0.0;
 	dm::site const kerb{&field, edge};
-	for (int step = 2; step <= 40 && tripping < 0.0; ++step) {
+	int step{2};
+	while (step <= 40 && tripping < 0.0) {
 		if (auto const speed{0.5 * step}; throwAcross(speed, kerb).lying) {
 			tripping = speed;
 		}
+		++step;
 	}
 	MESSAGE(std::format("a car sliding sideways off the road onto a field trips over from {:.1f} m/s ({:.0f} km/h)", tripping, tripping * 3.6));
 	// the order of the critical sliding velocity of the cars (NHTSA): not at walking speed, by 30 km/h

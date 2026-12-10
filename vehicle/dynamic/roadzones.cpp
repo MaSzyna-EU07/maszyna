@@ -149,7 +149,7 @@ template <typename Visit> void visitCells(Box const &box, Visit const &visit)
 // the track and those joined to it within zoneMargin of its ends, over every way of a switch
 std::vector<TTrack const *> nearTracks(TTrack const &track)
 {
-	std::vector<TTrack const *> result{&track};
+	std::vector result{&track};
 	std::vector<std::pair<TTrack const *, double>> open{{&track, 0.0}};
 	while (false == open.empty() && result.size() < 64)
 	{

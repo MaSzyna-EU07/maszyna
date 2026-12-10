@@ -73,12 +73,13 @@ glm::dvec3 leftOf(glm::dvec3 const &guide)
 // the face of the body the contact is at: an end where the normal goes more along it than across
 Side sideOf(Body const &body, glm::dvec3 const &normal, glm::dvec3 const &point)
 {
+	using enum Side;
 	if (std::abs(glm::dot(normal, body.print.axis)) < std::sqrt(0.5))
 	{
-		return Side::side;
+		return side;
 	}
 	glm::dvec3 const offset{point.x - body.print.centre.x, 0.0, point.z - body.print.centre.z};
-	return glm::dot(offset, body.print.axis) >= 0.0 ? Side::front : Side::rear;
+	return glm::dot(offset, body.print.axis) >= 0.0 ? front : rear;
 }
 
 // [m] how wide the face is: an end across the body, a side along it
