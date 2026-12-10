@@ -218,7 +218,9 @@ int main(int argc, char *argv[])
 			ErrorLog("Critical error: " + std::string(Error.what()));
 			std::string msg = "Simulator crash occured :(\n";
 			msg += Error.what();
-			MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+			// a test run has nobody to close it, as the crash report knows (utilities/crashdump.cpp)
+			if (false == Global.test.enabled)
+				MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
 			exitcode = 1;
 		}
 #else

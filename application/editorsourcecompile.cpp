@@ -33,17 +33,13 @@ http://mozilla.org/MPL/2.0/.
 
 namespace {
 
-// the settings files the compiler reads on top of eu07.ini of the game folder: those the editor read, the player's own and those given
-// with -ini, as the settings of the load are in the hash of the caches; and one of its own giving the run its own log files
+// the settings files the compiler reads on top of eu07.ini (the player's, as the editor read it: --player-settings): those given to the
+// editor with -ini, as the settings of the load are in the hash of the caches; and one of its own giving the run its own log files
 // (multiplelogs), as the log.txt of the game folder is the editor's. that one is kept in the player's cache folder, not in the temporary
 // folder everyone can write to
 std::vector<std::string> settingsFiles() {
 
-    std::vector<std::string> files;
-    if (auto const own{user_config_path("eu07.ini")}; false == own.empty() && std::filesystem::exists(own)) {
-        files.emplace_back(own.string());
-    }
-    files.insert(files.end(), Global.ini_files.begin(), Global.ini_files.end());
+    std::vector<std::string> files{Global.ini_files.begin(), Global.ini_files.end()};
     if (auto const logs{user_cache_path("eu07_source_compile.ini")}; false == logs.empty()) {
         // a folder which can't be made fails the write below
         std::error_code error;
@@ -134,8 +130,16 @@ bool EditorSourceCompile::launch(std::string const &Scenario, bool const Keepter
         argv.push_back(text.data());
     }
     argv.push_back(nullptr);
+    // the descriptors of the editor (its log files, the sockets of the network) stay with it, as on Windows (bInheritHandles FALSE)
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || __GLIBC_MINOR__ >= 34)
+    posix_spawn_file_actions_addclosefrom_np(&actions, 3);
+#endif
     pid_t child{0};
-    if (posix_spawn(&child, path.c_str(), nullptr, nullptr, argv.data(), environ) != 0) {
+    auto const spawned{posix_spawn(&child, path.c_str(), &actions, nullptr, argv.data(), environ)};
+    posix_spawn_file_actions_destroy(&actions);
+    if (spawned != 0) {
         ErrorLog(std::format("Bad world source: the compiler couldn't be started for \"{}\"", Scenario));
         return false;
     }

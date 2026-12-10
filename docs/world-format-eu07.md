@@ -834,10 +834,13 @@ files of an older major version of the format, so `.scn` still ships in the pack
   source after a save is what the compiler makes of the saved files, not something written from the region in memory. So with
   `world.source` on, the editor starts the compiler, `eu07 --build-caches <scenario>`, in a process of its own at a low priority
   after each save, and says in its status bar when the packages and the caches are made anew, or that the compiler failed and its
-  log is in `logs/`. The run reads the player's `eu07.ini` on top of that of the game folder, as the settings of the load are in the
-  hash of the caches, and writes its own log files. It keeps the player's binary terrain file (`--keep-binary-terrain`); when it had
+  log is in `logs/`. The run reads the player's `eu07.ini` in place of that of the game folder (`--player-settings`), as the game
+  does, and the files given to the editor with `-ini` on top, as the settings of the load are in the hash of the caches, and writes its
+  own log files. It keeps the player's binary terrain file (`--keep-binary-terrain`); when it had
   to write one, with no textures loaded, the next run builds the caches with it and removes it, as for the release packages. A save
-  made while a run goes on gets a run of its own after it. The whole scenario is compiled again, not the changed regions alone.
+  made while a run goes on gets a run of its own after it. The whole scenario is compiled again, not the changed regions alone, and
+  loaded a second time next to the editor: the memory of a load with the null renderer comes on top of the editor's while it runs (on
+  td 0.3 GB next to the editor's 2.5 GB; on the largest sceneries a few gigabytes).
 - The editor works in the local frame of the camera or of the tile, in millimetres. Saving rounds to 1 µm, so repeated edits don't
   move objects.
 

@@ -1459,8 +1459,9 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	fs::path iniPath = user_config_path("eu07.ini");
 
 	// a test reads the settings of the game folder only (and those given with -ini), not the player's own
-	// (%APPDATA%/MaSzyna, ~/.config/MaSzyna), so it runs the same for whoever runs it
-	if (false == Global.test.enabled && !iniPath.empty() && fs::exists(iniPath))
+	// (%APPDATA%/MaSzyna, ~/.config/MaSzyna), so it runs the same for whoever runs it. the compiler the editor
+	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
+	if ((false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
 	{
 		Global.LoadIniFile(iniPath.string().c_str());
 	}
@@ -1538,7 +1539,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
-		else if (token == "--test-no-assets" || token == "--keep-binary-terrain")
+		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--player-settings")
 		{
 			// taken from the command line above, applied once the settings files are read
 		}

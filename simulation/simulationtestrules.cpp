@@ -94,6 +94,8 @@ std::string combinationError(test_command_line const &Options)
 	// the binary terrain file is kept or removed at the end of a run of --build-caches only
 	if (Options.keep_binary_terrain && Options.build_caches.empty())
 		return "--keep-binary-terrain needs --build-caches";
+	if (Options.player_settings && Options.build_caches.empty())
+		return "--player-settings needs --build-caches";
 	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
 	if (Options.no_assets && false == Options.build_caches.empty())
 		return "--build-caches loads the assets, it can't go with --test-no-assets";
@@ -134,6 +136,10 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		else if (option == "--keep-binary-terrain")
 		{
 			result.keep_binary_terrain = true;
+		}
+		else if (option == "--player-settings")
+		{
+			result.player_settings = true;
 		}
 		else if (option == "--build-caches")
 		{
@@ -253,7 +259,7 @@ test_verdict cache_build_verdict(std::span<std::string const> const Written, std
 
 std::vector<std::string> cache_build_arguments(std::string_view const Scenario, std::span<std::string const> const Settingsfiles, bool const Keepbinaryterrain)
 {
-	std::vector<std::string> arguments;
+	std::vector<std::string> arguments{"--player-settings"};
 	for (auto const &file : Settingsfiles)
 	{
 		arguments.emplace_back("-ini");
