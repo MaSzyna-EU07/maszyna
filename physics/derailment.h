@@ -301,6 +301,22 @@ std::optional<double> trusted_speed(double Limit);
 // speed of the limit, or at the speed [m/s] it runs at. never for a track without a limit
 bool limit_too_high(vehicle_state const &Vehicle, track_state const &Track, double Velocity, double Limit);
 
+// ---- the AI on a curve without a speed limit (physics.derailment new)
+//
+// a curve without a limit leaves the speed to the driver, and the timetable of the AI may ask for more than the curve
+// takes (moczniki_eu06_eu07: su46-041 at 94 km/h on an unlimited 220 m curve without cant, where it overturns). the AI
+// keeps there to the limit the scenery should have given: the highest one the curve takes at its trusted speed, so one
+// limit_too_high() takes for right. a player is left to the criteria, as on any track
+
+// the lowest speed [m/s] from the one the cant balances at which the vehicle, without the forces of its couplings,
+// overturns or its flange climbs the rail on the curve and the cant of the track (without a buckle, damage flags and
+// unevenness); none when it doesn't at the fastest [m/s]
+std::optional<double> curve_speed(vehicle_state const &Vehicle, track_state const &Track, double Fastest);
+
+// the speed limit [km/h] whose trusted speed is the speed [km/h] a curve takes (curve_speed()), in whole km/h; none
+// when it would be 0 or less (no train gets round such a curve, and the criteria decide as before)
+std::optional<double> curve_limit(double CurveSpeed);
+
 // whether the criterion of the verdict holds as well on the track without a buckle, damage flags and unevenness: the
 // curve, the cant and the forces of the couplings give it. the condition at the step of the verdict; the window it held
 // over is the verdict's

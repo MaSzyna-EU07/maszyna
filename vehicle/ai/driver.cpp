@@ -421,6 +421,10 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         }
         aiControlled = Humandriver;
         pVehicle->Controller = Humandriver;
+        // the limits of the curves without one are the AI's (curveSpeedLimit())
+        for( auto &point : sSpeedTable ) {
+            point.LimitCurve( -1.0 );
+        }
         if( aiwasdriving ) {
             // same with the headlight dimmer, which is only applied for the human driver
             sync_lights_dimmer();

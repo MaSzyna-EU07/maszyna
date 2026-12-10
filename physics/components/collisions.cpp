@@ -801,6 +801,17 @@ double physics::Vehicle::centre_of_gravity() const
 	return derailment::loaded_centre_of_gravity(empty, emptyMass, loadmass, loadshare, Floor, Dim.H);
 }
 
+derailment::vehicle_state physics::Vehicle::DerailmentState() const
+{
+	derailment::vehicle_state vehicle;
+	vehicle.mass = totalMass - mred;
+	vehicle.axles = nAxles > 0 ? nAxles : 4;
+	vehicle.length = Dim.L;
+	vehicle.axle_base = aDist > 0.0 ? aDist : bDist;
+	vehicle.centre_of_gravity = centre_of_gravity();
+	return vehicle;
+}
+
 void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam const &Track, double const Distance)
 {
 	if (DamageFlag.HasAll(VehicleDamage::derailed) || false == TestFlag(CategoryFlag, 1) || DebugModeFlag)
@@ -813,12 +824,7 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 	{
 		return;
 	}
-	derailment::vehicle_state vehicle;
-	vehicle.mass = totalMass - mred;
-	vehicle.axles = nAxles > 0 ? nAxles : 4;
-	vehicle.length = Dim.L;
-	vehicle.axle_base = aDist > 0.0 ? aDist : bDist;
-	vehicle.centre_of_gravity = centre_of_gravity();
+	auto vehicle{DerailmentState()};
 	for (auto const end : VehicleEnds)
 	{
 		auto const *other{Neighbours[end].vehicle};

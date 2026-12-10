@@ -668,3 +668,52 @@ TEST_CASE("derailment: on a curve whose limit is too high, the couplings derail 
 		CHECK(limited(pushed, track, speed, -1.0) == verdict.result);
 	}
 }
+
+TEST_CASE("derailment: the limit the AI keeps to on a curve without one") {
+	// as in moczniki_eu06_eu07: a 220 m curve without cant and without a limit, which overturns an EU07 at about 93 km/h
+	dr::track_state track;
+	track.radius = 220.0;
+	auto const vehicle{eu07_alone()};
+	auto const speed{dr::curve_speed(vehicle, track, 200.0)};
+	REQUIRE(speed.has_value());
+	auto const curve{*speed / kmh};
+	CHECK(curve > 88.0);
+	CHECK(curve < 98.0);
+	// the lowest speed the criteria derail it at on that curve
+	CHECK(verdict_at(vehicle, track, curve + 1.0).result == dr::outcome::overturned);
+	CHECK(verdict_at(vehicle, track, curve - 1.0).result == dr::outcome::none);
+	// the forces of the couplings aren't the curve's
+	CHECK(dr::curve_speed(eu07_pushed(200e3), track, 200.0).value_or(0.0) == doctest::Approx(*speed));
+
+	auto const limit{dr::curve_limit(curve)};
+	REQUIRE(limit.has_value());
+	SUBCASE("the highest limit in whole km/h whose trusted speed the curve takes") {
+		CHECK(*limit == doctest::Approx(std::floor((curve - dr::trusted_limit_margin) / dr::trusted_limit_factor)));
+		CHECK(*limit > 75.0);
+		CHECK(*limit < 85.0);
+		// a limit the guard of the trusted limits takes for right, and 1 km/h more for one too high
+		CHECK_FALSE(dr::limit_too_high(vehicle, track, *limit * kmh, *limit));
+		CHECK(dr::limit_too_high(vehicle, track, *limit * kmh, *limit + 1.0));
+	}
+	SUBCASE("at the limit it takes a harder push in the buffers to overturn it than just under the curve's speed") {
+		auto const atlimit{derailing_compression(track, *limit)};
+		auto const justunder{derailing_compression(track, curve - 2.0)};
+		REQUIRE(justunder > 0.0);
+		CHECK((atlimit == 0.0 || atlimit > justunder));
+	}
+	SUBCASE("cant lets it go faster") {
+		auto canted{track};
+		canted.cant = cant(100.0);
+		CHECK(dr::curve_speed(vehicle, canted, 200.0).value_or(0.0) > *speed);
+	}
+	SUBCASE("none where it takes the curve at the fastest it goes, or on a straight track") {
+		CHECK_FALSE(dr::curve_speed(vehicle, track, (curve - 2.0) * kmh).has_value());
+		CHECK(dr::curve_speed(vehicle, track, (curve + 2.0) * kmh).has_value());
+		CHECK_FALSE(dr::curve_speed(vehicle, dr::track_state{}, 200.0).has_value());
+	}
+	SUBCASE("no limit for a curve no train gets round") {
+		CHECK_FALSE(dr::curve_limit(dr::trusted_limit_margin).has_value());
+		CHECK_FALSE(dr::curve_limit(6.0).has_value());
+		CHECK(dr::curve_limit(7.0).value_or(0.0) == doctest::Approx(1.0));
+	}
+}

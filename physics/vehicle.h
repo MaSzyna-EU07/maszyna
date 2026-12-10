@@ -1220,6 +1220,8 @@ class Vehicle
 	void derail(derailment::verdict const &Verdict, derailment::vehicle_state const &Vehicle, derailment::track_state const &Track, std::string const *TrackName = nullptr);
 	// height of the centre of gravity above the rail with the load [m]
 	double centre_of_gravity() const;
+	// the vehicle as the criteria of derailment.h see it, without the forces of its couplings
+	derailment::vehicle_state DerailmentState() const;
 	// the vehicle is back on the rails (resetconsist, SetDamage taking VehicleDamage::derailed off): not derailed any more, and the
 	// criteria of derailment start from scratch, so a later derailment goes the way its model has it
 	void rerail();

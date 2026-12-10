@@ -494,7 +494,8 @@ struct global_settings {
 	// it; off, it stays on the rails at any speed; monitor, the legacy draw decides and the log tells where the criteria
 	// would derail a vehicle (derailment monitor:, once for a vehicle on a track), for the run of a scenery as it was.
 	// new is the default: the tracks whose speed limit allows more than a vehicle survives in their curve (144 of them
-	// in 12 bundled sceneries) don't derail a train driven at the limit, physics.derailment.trustlimits below
+	// in 12 bundled sceneries) don't derail a train driven at the limit, physics.derailment.trustlimits below; on a curve
+	// without a limit the AI keeps to the one the curve takes (TController::curveSpeedLimit())
 	enum class derailment_model { off, old, physical, monitor };
 	derailment_model derailment = derailment_model::physical;
 	// physics.derailment.trustlimits, with new: on a track whose speed limit (and 10 % and 5 km/h over it) the curve and

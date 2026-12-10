@@ -121,12 +121,17 @@ existing data.
   `yes`, #546) a curve whose speed limit is too high for it derails nothing driven under 1.1 times the limit and
   5 km/h, the forces of the couplings of a train braking or pushing there included (#631); a buckle, the damage flags
   or the unevenness of the track still derail at any speed. The log names such a track once (`derailment monitor:
-  data: ...`). An unknown name now means `new` as well. The damage of a switch run through from its frog end (#587:
+  data: ...`). On a curve without a speed limit the AI keeps to the highest limit the guard would take for right
+  there, for the vehicles of its consist: the speed the curve overturns them or lets their flange climb at, less
+  5 km/h, divided by 1.1 (#631; moczniki_eu06_eu07 overturned su46-041 at 94 km/h on such a 220 m curve, it now
+  takes it at 75 km/h). A human driver is left to the criteria there, as before. An unknown name now means `new` as
+  well. The damage of a switch run through from its frog end (#587:
   its throws refused, a train running onto it from its points split) has its own key, `physics.derailment.runthrough`,
   default `no`, so with this default such a switch obeys the signaller and is run over as before; only a run-through
   over 60 km/h derails.
   Notices: a train driven well over the limit of a curve overturns, a switch thrown under a train derails it, a train
-  run off the end of a track goes on onto the ground. Needs: nothing; `physics.derailment monitor` in eu07.ini brings
+  run off the end of a track goes on onto the ground, an AI train slows down for a curve without a limit that it would
+  take too fast. Needs: nothing; `physics.derailment monitor` in eu07.ini brings
   back the previous default, `old` the legacy draw alone.
 - **Collisions past the buffers calibrated against the head-on collision of Szczekociny 2012** (`physics.collisions
   new`, feat/collision-calibration). Ends without a crash zone crush for up to 4 m instead of 1.2 m (locomotive) and

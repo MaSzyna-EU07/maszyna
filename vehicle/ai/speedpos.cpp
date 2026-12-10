@@ -66,6 +66,7 @@ void TSpeedPos::Clear()
     fPointDist = 0.0;
     fDist = 0.0;
     bSeenAhead = false;
+    curveLimit = -1.0;
     vPos = glm::dvec3(0, 0, 0);
     trTrack = nullptr; // brak wskaźnika
 };
@@ -175,6 +176,9 @@ updateTrackPoint( TSpeedPos &point ) {
     // może być NULL, jeśli koniec toru (???)
     if( point.trTrack == nullptr ) { return false; }
     point.fVelNext = point.trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
+    if( point.fVelNext < 0.0 && point.curveLimit >= 0.0 ) {
+        point.fVelNext = point.curveLimit;
+    }
 
     if( point.trTrack->iCategoryFlag & 1 ) {
         using SpeedPointFlag::switchTrack, SpeedPointFlag::switchState, SpeedPointFlag::elapsed;
@@ -308,6 +312,7 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 { // zapamiętanie zmiany prędkości w torze
     fDist = dist; // odległość do początku toru
     trTrack = track; // TODO: (t) może być NULL i nie odczytamy końca poprzedniego :/
+    curveLimit = -1.0;
     if (trTrack)
     {
         crossRoute = 0;
@@ -327,3 +332,10 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
                 trTrack->CurrentSegment()->FastGetPoint_0();
     }
 };
+
+void TSpeedPos::LimitCurve( double const Limit ) {
+    curveLimit = Limit;
+    if( fVelNext < 0.0 && curveLimit >= 0.0 ) {
+        fVelNext = curveLimit;
+    }
+}
