@@ -302,11 +302,11 @@ void test_manager::logTrains() const
 {
 	for (auto const *vehicle : simulation::Vehicles.sequence())
 	{
-		auto const *driver { vehicle->Mechanik };
-		if (driver == nullptr || false == driver->primary())
+		auto const *controller { vehicle->Mechanik };
+		if (controller == nullptr || false == controller->primary())
 			continue;
 		auto const &physics { *vehicle->physics };
-		WriteLog(std::format("test: train {} ({}), station {} of {}, {:.3f} km run, {:.1f} km/h", driver->TrainName(), physics.Name, driver->StationIndex(), driver->StationCount(),
+		WriteLog(std::format("test: train {} ({}), station {} of {}, {:.3f} km run, {:.1f} km/h", controller->TrainName(), physics.Name, controller->StationIndex(), controller->StationCount(),
 		                     physics.DistCounter(), physics.Vel));
 	}
 }
@@ -315,11 +315,11 @@ void test_manager::logTrainSamples(double const Time) const
 {
 	for (auto const *vehicle : simulation::Vehicles.sequence())
 	{
-		auto const *driver { vehicle->Mechanik };
-		if (driver == nullptr || false == driver->primary())
+		auto const *controller { vehicle->Mechanik };
+		if (controller == nullptr || false == controller->primary())
 			continue;
 		auto const &physics { *vehicle->physics };
-		WriteLog(std::format("test: sample at {:.0f} s, {}, station {}, {:.3f} km run, {:.1f} km/h", Time, physics.Name, driver->StationIndex(), physics.DistCounter(), physics.Vel));
+		WriteLog(std::format("test: sample at {:.0f} s, {}, station {}, {:.3f} km run, {:.1f} km/h", Time, physics.Name, controller->StationIndex(), physics.DistCounter(), physics.Vel));
 	}
 }
 

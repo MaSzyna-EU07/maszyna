@@ -45,8 +45,8 @@ void set_pose(TDynamicObject &Vehicle, fixed_step::pose const &Pose) {
 // how far from the camera a vehicle can be drawn [m]: the range of the scenery with the margins of the walk of the cells, for the
 // zoom and the factor of the distances, twice over for the viewports which draw farther
 double nearRange() {
-	auto const range { static_cast<double>(Global.BaseDrawRange) * std::max(1.0, static_cast<double>(Global.fDistanceFactor)) * 2.0 + 250.0 };
-	return range * std::max(1.0, static_cast<double>(Global.ZoomFactor)) + 1000.0;
+	auto const reach { static_cast<double>(Global.BaseDrawRange) * std::max(1.0, static_cast<double>(Global.fDistanceFactor)) * 2.0 + 250.0 };
+	return reach * std::max(1.0, static_cast<double>(Global.ZoomFactor)) + 1000.0;
 }
 
 } // namespace
@@ -55,8 +55,8 @@ void render_poses::selectNear(TCamera const &Camera) {
 	m_near.clear();
 	auto const &vehicles { Vehicles.sequence() };
 	auto const &positions { Vehicles.positions() };
-	auto const range { nearRange() };
-	auto const rangesquared { range * range };
+	auto const reach { nearRange() };
+	auto const rangesquared { reach * reach };
 	for (std::size_t index = 0; index < vehicles.size(); ++index) {
 		// one the update hasn't seen yet is taken as near
 		if (index >= positions.size() || glm::length2(positions[index] - Camera.Pos) <= rangesquared || vehicles[index] == Camera.m_owner)

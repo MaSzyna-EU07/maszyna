@@ -223,6 +223,13 @@ inline bool KinematicBrakesReleased( double const MostApplied, bool const Settle
     return Settled && ( MostApplied <= 0.4 );
 }
 
+// physics.lod: whether a consist going kinematically brakes for the stop Distance [m] ahead kinematically: nearer than it would brake
+// to it late (LateDistance), or braking so since its last tick (Latched) with the stop still nearer than it would go by its forces
+// again for (StopDistance). a stop farther, as when a signal ahead clears and another at stop lies beyond it, isn't braked for so
+inline bool KinematicLateStop( bool const Latched, double const Distance, double const LateDistance, double const StopDistance ) {
+    return ( Latched && ( Distance < StopDistance ) ) || ( Distance <= LateDistance );
+}
+
 // parameters for the material object, as currently used by various simulator models
 class TDynamicObject { // klasa pojazdu
 
@@ -887,6 +894,7 @@ private:
         bool waiting { false }; // its consist went kinematically standing (head)
         double braking { 0.0 }; // what its brakes slow its consist down with [m/s2], 0 or negative, as they release (head)
         bool stopping { false }; // its consist brakes kinematically for a stop which came up too near, till it stands (head)
+        bool stood { false }; // its consist stood so, and its driver's valve still brakes (head)
         double handle { 0.0 }; // the position of the driver's brake valve its consist went kinematically standing with (head)
         double independent { 0.0 }; // and of the independent brake (head)
         bool resumed { false }; // its consist went by its forces again, and Update() has yet to bring its pantographs to the wire
@@ -1375,12 +1383,13 @@ private:
     // nothing) and done after all of them, in the order of the drivers (updateKinematicConsist())
     struct KinematicDecision {
         TDynamicObject *head { nullptr };
-        TController const *driver { nullptr };
+        TController const *controller { nullptr };
         std::vector<TDynamicObject *> train;
         physics::Vehicle *occupied { nullptr }; // the vehicle the driver sits in
         double standingsince { -1.0 };
         bool ending { false }; // the driver no longer leads the consist kinematically: its last tick
         bool stopping { false }; // braking kinematically for a stop which came up too near, till the consist stands
+        bool stood { false }; // standing after it, the driver's valve still braking
         bool eligible { false };
         double time { 0.0 }; // the time the consist goes in the tick [s]
         double braking { 0.0 };
@@ -1395,6 +1404,12 @@ private:
         decideKinematicConsist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const;
     void
         updateKinematicConsist( KinematicDecision const &Decision );
+    void
+        findKinematicDrivers();
+    void
+        queueKinematicTick( TDynamicObject &Vehicle, bool Enabled, double Deltatime );
+    void
+        markKinematicVehicles( std::vector<std::uint8_t> &Coarse );
     std::vector<KinematicDecision> m_kinematicdecisions; // of the ticks of a step, kept for the memory
     // the vehicles of the ticks of the update placed by their axles after the steps of all of them, see
     // TDynamicObject::PlaceKinematic()

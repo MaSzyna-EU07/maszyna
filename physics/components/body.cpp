@@ -54,9 +54,12 @@ bool legacy_derailed_slides(physics::Vehicle const &Vehicle)
 std::vector<std::pair<physics::Vehicle *, int>> coupledLine(physics::Vehicle &Vehicle)
 {
 	std::vector<std::pair<physics::Vehicle *, int>> train{{&Vehicle, 1}};
-	for (std::size_t i = 0; i < train.size(); ++i)
+	// the line grows as it's gone along
+	std::size_t next{0};
+	while (next < train.size())
 	{
-		auto const [vehicle, direction] = train[i];
+		auto const [vehicle, direction] = train[next];
+		++next;
 		for (auto const end : VehicleEnds)
 		{
 			auto const &coupler{vehicle->Couplers[end]};

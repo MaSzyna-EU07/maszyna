@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <random>
+#include <span>
 #include <iterator>
 #include <limits>
 #include <numbers>
@@ -177,7 +178,7 @@ struct KinematicForces {
 };
 
 KinematicForces
-kinematicTrainForces( std::vector<TDynamicObject *> const &Train ) {
+kinematicTrainForces( std::span<TDynamicObject *const> const Train ) {
 
     auto power { 0.0 };
     auto mass { 0.0 };
@@ -250,21 +251,21 @@ kinematicSeparate( std::vector<TDynamicObject *> const &Train ) {
             return coupler.CouplingFlag.HasAny( Coupling::coupler ) && ( next != nullptr ) && ( next->physics == coupler.Connected ); } ); } );
 }
 
-// whether no other vehicle is near the free ends of the train. a train standing (Standing) minds only those which move. the
-// neighbours the vehicles keep (update_neighbours()) reach only some tens of metres, so the track is looked along from each free end
-// as far as the clearance
+// whether no other vehicle is within the Clearance [m] of the free ends of the train. a train standing (Standing) minds only those
+// which move. the neighbours the vehicles keep (update_neighbours()) reach only some tens of metres, so the track is looked along
+// from each free end as far as the clearance
 bool
-kinematicClear( std::vector<TDynamicObject *> const &Train, bool const Standing ) {
+kinematicClear( std::span<TDynamicObject *const> const Train, bool const Standing, double const Clearance ) {
 
-    return std::ranges::all_of( Train, [ Standing ]( TDynamicObject const *Vehicle ) {
-        return std::ranges::all_of( VehicleEnds, [ Vehicle, Standing ]( VehicleEnd const End ) {
+    return std::ranges::all_of( Train, [ Standing, Clearance ]( TDynamicObject const *Vehicle ) {
+        return std::ranges::all_of( VehicleEnds, [ Vehicle, Standing, Clearance ]( VehicleEnd const End ) {
             if( Vehicle->physics->Couplers[ End ].CouplingFlag.HasAny( Coupling::coupler ) ) {
                 return true;
             }
-            auto const [ other, otherend, distance, found ] { Vehicle->find_vehicle( NumberOf( End ), kinematicClearance, true ) };
+            auto const [ other, otherend, distance, found ] { Vehicle->find_vehicle( NumberOf( End ), Clearance, true ) };
             return ( false == found )
                 || ( other == nullptr )
-                || ( distance > kinematicClearance )
+                || ( distance > Clearance )
                 || ( Standing && other->physics->Vel < kinematicStandingSpeed ); } ); } );
 }
 
@@ -274,20 +275,19 @@ kinematicClear( std::vector<TDynamicObject *> const &Train, bool const Standing 
 TController const *
 kinematicDriver( TDynamicObject const *Vehicle ) {
 
-    auto const *driver { Vehicle->Mechanik };
-    if( driver == nullptr
-     || false == driver->AIControllFlag()
-     || false == driver->primary() ) {
+    auto const *controller { Vehicle->Mechanik };
+    if( controller == nullptr
+     || false == controller->AIControllFlag()
+     || false == controller->primary() ) {
         return nullptr;
     }
-    auto const order { driver->order_current() };
-    auto const others {
-        DriverOrder::prepareEngine | DriverOrder::releaseEngine | DriverOrder::changeDirection | DriverOrder::connect
-        | DriverOrder::disconnect | DriverOrder::bank };
-    if( false == order.HasAny( DriverOrder::obeyTrain | DriverOrder::shunt | DriverOrder::looseShunt ) || order.HasAny( others ) ) {
+    using enum DriverOrder;
+    auto const order { controller->order_current() };
+    if( auto const others { prepareEngine | releaseEngine | changeDirection | connect | disconnect | bank };
+        false == order.HasAny( obeyTrain | shunt | looseShunt ) || order.HasAny( others ) ) {
         return nullptr;
     }
-    return driver;
+    return controller;
 }
 
 // whether the consist of the driver stands with its driver not wanting to go
@@ -321,16 +321,29 @@ kinematicStopping( TController const &Driver, physics::Vehicle const &Occupied, 
 }
 
 // whether the consist going kinematically brakes for a stop which came up too near to brake for by its forces (kinematicStopping()),
-// or braked for one at its last tick and still runs with the stop ahead: it goes on kinematically till it stands, whoever comes
-// near. handed back to its forces on the way, its brakes, released in the kinematic step, would take seconds to apply, and it
-// would run past the stop
+// or braked for one at its last tick and still runs with a stop ahead as near as it would go by its forces again for: it goes on
+// kinematically till it stands, whoever comes near but a vehicle right at its ends. handed back to its forces on the way, its
+// brakes, released in the kinematic step, would take seconds to apply, and it would run past the stop. a stop farther (a signal
+// ahead clearing, with another at stop beyond it) ends it
 bool
 kinematicStoppingLate( TController const &Driver, physics::Vehicle const &Occupied, bool const Stopping ) {
 
     if( ( Occupied.Vel <= 0.0 ) || ( Driver.NextVelocity() != 0.0 ) ) {
         return false;
     }
-    return Stopping || ( Driver.ProximityDistance() <= kinematicBrakingDistance( Occupied, kinematicLateBraking, kinematicLateMargin ) );
+    return KinematicLateStop( Stopping, Driver.ProximityDistance(), kinematicBrakingDistance( Occupied, kinematicLateBraking, kinematicLateMargin ),
+        kinematicBrakingDistance( Occupied, kinematicStopBraking, kinematicStopMargin ) );
+}
+
+// whether the consist which stood kinematically after a late stop (kinematicStoppingLate()) still stands with its driver's valve
+// braking: its brake cylinders, released by the kinematic step, don't say so, and handed back to its forces it would wait for them
+// to apply and then to release, or roll on a grade before they apply. it goes on kinematically till its driver releases the valve
+// to start, when the released cylinders are what the valve says
+bool
+kinematicHolding( physics::Vehicle const &Occupied ) {
+
+    auto const &valve { Occupied.brakes.driverValve };
+    return ( Occupied.Vel < kinematicStandingSpeed ) && ( valve != nullptr ) && ( Occupied.brakes.HandlePositionSmooth() > valve->GetPos( bh_RP ) + 0.2 );
 }
 
 // whether the brakes of the train are settled: the pressure in no brake cylinder changing
@@ -486,52 +499,18 @@ vehicle_table::updateKinematicConsists( double const Deltatime, std::vector<std:
     if( simulation::Train != nullptr ) {
         observers.emplace_back( simulation::Train->Dynamic()->GetPosition() );
     }
-    // the drivers move between the vehicles seldom: one which came to another one is seen in a period at most, and its consist
-    // goes by its forces till then
-    if( m_kinematicdriversdue <= 0 ) {
-        m_kinematicdrivers.clear();
-        for( std::size_t index = 0; index < m_items.size(); ++index ) {
-            if( m_items[ index ]->Mechanik != nullptr ) {
-                m_kinematicdrivers.emplace_back( static_cast<std::uint32_t>( index ) );
-            }
-        }
-        m_kinematicdriversdue = kinematicPeriod;
-    }
-    --m_kinematicdriversdue;
+    findKinematicDrivers();
     auto &decisions { m_kinematicdecisions };
     decisions.clear();
     for( auto const place : m_kinematicdrivers ) {
-        auto *vehicle { m_items[ place ] };
-        auto const *driver { kinematicDriver( vehicle ) };
-        // a driver which no longer leads its consist kinematically (an order which touches other vehicles, the player taking
-        // over) has its last tick at once: the consist goes the time it had yet to go, and by its forces from then on
-        auto const ending { ( driver == nullptr ) && vehicle->kinematic.active && ( vehicle->Mechanik != nullptr ) };
-        if( ( driver == nullptr ) && ( false == ending ) ) {
-            continue;
-        }
-        auto &state { vehicle->kinematic };
-        if( state.phase < 0 ) {
-            state.phase = m_kinematicphases;
-            m_kinematicphases = ( m_kinematicphases + 1 ) % kinematicPeriod;
-        }
-        if( state.active ) {
-            state.pending += Deltatime;
-        }
-        // turned off, the consists going kinematically stop to at once
-        auto const due { ( enabled && false == ending ) ? ( m_kinematicstep % kinematicPeriod ) == static_cast<std::uint64_t>( state.phase ) : state.active };
-        if( due ) {
-            auto &decision { decisions.emplace_back() };
-            decision.head = vehicle;
-            decision.driver = ( ending ? vehicle->Mechanik : driver );
-            decision.ending = ending;
-        }
+        queueKinematicTick( *m_items[ place ], enabled, Deltatime );
     }
     // the ticks decide at once, as none of them changes anything: a tick sees the others as they were before the step, whatever
     // the number of the threads. a thread for each CONSISTS_PER_THREAD ticks, up to all the cores
     std::size_t constexpr CONSISTS_PER_THREAD { 8 };
     auto const decide = [ this, &decisions, enabled, &observers, Deltatime ]( std::size_t const Index ) {
         auto &decision { decisions[ Index ] };
-        decision = decideKinematicConsist( *decision.head, *decision.driver, enabled && false == decision.ending, observers, Deltatime ); };
+        decision = decideKinematicConsist( *decision.head, *decision.controller, enabled && false == decision.ending, observers, Deltatime ); };
     if( auto const threads { std::min( worker_pool::capacity(), decisions.size() / CONSISTS_PER_THREAD ) }; threads > 1 ) {
         Workers().run( decisions.size(), threads, decide );
     }
@@ -552,7 +531,59 @@ vehicle_table::updateKinematicConsists( double const Deltatime, std::vector<std:
             apply( index );
         }
     }
-    // the vehicles of the consists without a tick in this step are left alone, but those which left their consist
+    markKinematicVehicles( Coarse );
+}
+
+// the drivers move between the vehicles seldom: one which came to another one is seen in a period at most, and its consist goes by
+// its forces till then
+void
+vehicle_table::findKinematicDrivers() {
+
+    if( m_kinematicdriversdue <= 0 ) {
+        m_kinematicdrivers.clear();
+        for( std::size_t index = 0; index < m_items.size(); ++index ) {
+            if( m_items[ index ]->Mechanik != nullptr ) {
+                m_kinematicdrivers.emplace_back( static_cast<std::uint32_t>( index ) );
+            }
+        }
+        m_kinematicdriversdue = kinematicPeriod;
+    }
+    --m_kinematicdriversdue;
+}
+
+// the tick of the consist of the vehicle with a driver, when it's due in this step
+void
+vehicle_table::queueKinematicTick( TDynamicObject &Vehicle, bool const Enabled, double const Deltatime ) {
+
+    auto const *controller { kinematicDriver( &Vehicle ) };
+    // a driver which no longer leads its consist kinematically (an order which touches other vehicles, the player taking over) has
+    // its last tick at once: the consist goes the time it had yet to go, and by its forces from then on
+    auto const ending { ( controller == nullptr ) && Vehicle.kinematic.active && ( Vehicle.Mechanik != nullptr ) };
+    if( ( controller == nullptr ) && ( false == ending ) ) {
+        return;
+    }
+    auto &state { Vehicle.kinematic };
+    if( state.phase < 0 ) {
+        state.phase = m_kinematicphases;
+        m_kinematicphases = ( m_kinematicphases + 1 ) % kinematicPeriod;
+    }
+    if( state.active ) {
+        state.pending += Deltatime;
+    }
+    // turned off, the consists going kinematically stop to at once
+    auto const due { ( Enabled && false == ending ) ? ( m_kinematicstep % kinematicPeriod ) == static_cast<std::uint64_t>( state.phase ) : state.active };
+    if( due ) {
+        auto &decision { m_kinematicdecisions.emplace_back() };
+        decision.head = &Vehicle;
+        decision.controller = ( ending ? Vehicle.Mechanik : controller );
+        decision.ending = ending;
+    }
+}
+
+// the vehicles of the consists without a tick in this step are left alone, but those which left their consist
+void
+vehicle_table::markKinematicVehicles( std::vector<std::uint8_t> &Coarse ) {
+
     auto count { 0u };
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
         if( m_kinematicticked[ index ] == m_kinematicstep ) {
@@ -582,7 +613,7 @@ vehicle_table::decideKinematicConsist( TDynamicObject &Head, TController const &
 
     KinematicDecision decision;
     decision.head = &Head;
-    decision.driver = &Driver;
+    decision.controller = &Driver;
     auto const &state { Head.kinematic };
     decision.train = coupled_train( &Head );
     auto const &train { decision.train };
@@ -612,14 +643,17 @@ vehicle_table::decideKinematicConsist( TDynamicObject &Head, TController const &
         ( physics->brakes.HandlePositionSmooth() == state.handle ) && ( physics->brakes.IndependentPosition() == state.independent ) :
         kinematicBrakesSettled( train ) };
     decision.stopping = Enabled && state.active && kinematicStoppingLate( Driver, *physics, state.stopping );
+    decision.stood = Enabled && state.active && ( state.stood || state.stopping ) && kinematicHolding( *physics );
+    // braking late, or standing after it: only a vehicle right at the ends of the consist hands it back to its forces
+    auto const late { decision.stopping || decision.stood };
     auto const eligible {
         Enabled
-        && ( decision.stopping
+        && ( late
           || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady )
             && false == std::ranges::any_of( Observers, inreach ) ) )
         && std::ranges::all_of( train, kinematicVehicle )
         && false == std::ranges::any_of( train, others )
-        && kinematicClear( train, state.active ? state.waiting : ( physics->Vel < kinematicStandingSpeed ) )
+        && kinematicClear( train, state.active ? ( state.waiting || decision.stood ) : ( physics->Vel < kinematicStandingSpeed ), late ? kinematicLateMargin : kinematicClearance )
         // a consist coupled or uncoupled since the last tick goes by its forces again
         && ( ( false == state.active ) || ( train.size() == state.vehicles ) ) };
     decision.eligible = eligible;
@@ -653,6 +687,7 @@ vehicle_table::updateKinematicConsist( KinematicDecision const &Decision ) {
     }
     state.braking = Decision.braking;
     state.stopping = Decision.eligible && Decision.stopping;
+    state.stood = Decision.eligible && Decision.stood;
     state.pending = 0.0;
     state.vehicles = Decision.train.size();
     if( Decision.time > 0.0 ) {
@@ -899,8 +934,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     for( auto const place : m_kinematicdrivers ) {
         // the drivers of the consists not read above
         if( false == counted ) { break; }
-        auto const *driver { m_items[ place ]->Mechanik };
-        if( ( m_kinematicactive[ place ] != 0 ) && ( driver != nullptr ) && driver->AIControllFlag() ) { ++counts.ai; }
+        auto const *controller { m_items[ place ]->Mechanik };
+        if( ( m_kinematicactive[ place ] != 0 ) && ( controller != nullptr ) && controller->AIControllFlag() ) { ++counts.ai; }
     }
 
     Timer::subsystem.vehicles_prepare.start();

@@ -279,6 +279,8 @@ bool TDynamicObject::PlaceKinematic()
     m_placedue = false;
     m_offtrackplaced = false;
     place_by_axles();
+    // and where its physics has it, as a step by the forces passes it (moveByPhysics()): what frame 7 to an external program reports
+    physics->SetLoc( { -vPosition.x, vPosition.z, vPosition.y } );
     m_future_movement = ( vPosition - m_placefrom ) / m_placetime * Timer::GetDeltaRenderTime();
     return ( m_forkbogies.Switch != nullptr )
         || ( m_forkends[ VehicleEnd::front ].Switch != nullptr )

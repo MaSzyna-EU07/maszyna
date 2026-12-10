@@ -124,3 +124,17 @@ TEST_CASE("physics.lod: a running consist goes kinematically only with its brake
 	// released, but a cylinder still filling or emptying
 	CHECK_FALSE(KinematicBrakesReleased(0.1, false));
 }
+
+TEST_CASE("physics.lod: a late stop is braked for kinematically while it's near, not latched for whatever stop comes next") {
+	// at 140 km/h: braking late (0.6 m/s2, 50 m) takes 1310 m, by the forces again (0.3 m/s2, 300 m) 2821 m
+	double constexpr late{1310.0};
+	double constexpr stop{2821.0};
+	// a stop coming up nearer than it would brake late for
+	CHECK(KinematicLateStop(false, 1200.0, late, stop));
+	CHECK_FALSE(KinematicLateStop(false, 1400.0, late, stop));
+	// braking for it since the last tick: on while the stop is nearer than the consist would go by its forces for, as it slows
+	CHECK(KinematicLateStop(true, 1400.0, late, stop));
+	CHECK(KinematicLateStop(true, 2800.0, late, stop));
+	// the signal ahead cleared, the next stop is a signal 4 km on: the consist goes as any other again
+	CHECK_FALSE(KinematicLateStop(true, 4000.0, late, stop));
+}
