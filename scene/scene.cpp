@@ -2150,21 +2150,43 @@ struct MaterialNumbers {
     }
 };
 
+// whether the block which holds the shapes of a section whole keeps the shapes of its cell: an active one with shapes
+bool
+keptCell( basic_cell const &Cell ) {
+
+    return Cell.m_active && ( ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ) );
+}
+
+// visits the shapes the block which holds the shapes of the section whole keeps, in its order, the order the section makes their
+// geometry (ShapesInOrder()): its own (ShapeNode::sectionLevel), then those of its kept cells (keptCell()), opaque before
+// translucent, each with the index of its cell. the one walk of both the gathering of the materials and the making of the block, so
+// a shape the block takes always has its material numbered
+template <typename Section_, typename Visitor_>
+void
+forEachWholeShape( Section_ &Section, Visitor_ const &Visit ) {
+
+    for( auto &shape : Section.m_shapes ) {
+        Visit( shape, shape_blocks::ShapeNode::sectionLevel );
+    }
+    for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
+        auto &cell { Section.m_cells[ index ] };
+        if( false == keptCell( cell ) ) { continue; }
+        for( auto &shape : cell.m_shapesopaque ) {
+            Visit( shape, static_cast<std::uint32_t>( index ) );
+        }
+        for( auto &shape : cell.m_shapestranslucent ) {
+            Visit( shape, static_cast<std::uint32_t>( index ) );
+        }
+    }
+}
+
 // the materials of the shapes the section holds whole, each once, in the order wholeShapeBlock() meets them
 std::vector<material_handle>
 wholeShapeMaterials( basic_section const &Section ) {
 
     std::vector<material_handle> materials;
-    auto const add { [ &materials ]( std::vector<shape_node> const &Shapes ) {
-        for( auto const &shape : Shapes ) {
-            if( std::ranges::find( materials, shape.data().material ) == materials.end() ) { materials.push_back( shape.data().material ); }
-        } } };
-    add( Section.m_shapes );
-    for( auto const &cell : Section.m_cells ) {
-        if( false == cell.m_active ) { continue; }
-        add( cell.m_shapesopaque );
-        add( cell.m_shapestranslucent );
-    }
+    forEachWholeShape( Section, [ &materials ]( shape_node const &Shape, std::uint32_t ) {
+        if( std::ranges::find( materials, Shape.data().material ) == materials.end() ) { materials.push_back( Shape.data().material ); } } );
     return materials;
 }
 
@@ -2206,21 +2228,14 @@ shape_blocks::SectionBlock
 wholeShapeBlock( basic_section &Section, MaterialNumbers const &Materials, StoredCounts &Counts ) {
 
     shape_blocks::SectionBlock block;
-    for( auto &shape : Section.m_shapes ) {
-        shape.radius(); // the radius is worked out when it's first asked for
-        addWholeShape( shape, shape_blocks::ShapeNode::sectionLevel, block, Materials, Counts );
-    }
     for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
-        auto &cell { Section.m_cells[ index ] };
-        if( ( false == cell.m_active ) || ( cell.m_shapesopaque.empty() && cell.m_shapestranslucent.empty() ) ) { continue; }
-        block.cells.emplace_back( static_cast<std::uint32_t>( index ), cell.m_area.radius );
-        for( auto *shapes : { &cell.m_shapesopaque, &cell.m_shapestranslucent } ) {
-            for( auto &shape : *shapes ) {
-                shape.radius();
-                addWholeShape( shape, static_cast<std::uint32_t>( index ), block, Materials, Counts );
-            }
+        if( auto const &cell { Section.m_cells[ index ] }; keptCell( cell ) ) {
+            block.cells.emplace_back( static_cast<std::uint32_t>( index ), cell.m_area.radius );
         }
     }
+    forEachWholeShape( Section, [ &block, &Materials, &Counts ]( shape_node &Shape, std::uint32_t const Cell ) {
+        Shape.radius(); // the radius is worked out when it's first asked for
+        addWholeShape( Shape, Cell, block, Materials, Counts ); } );
     return block;
 }
 
