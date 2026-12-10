@@ -206,7 +206,7 @@ inline knots::line wing_shares( rail_cut const *Before, rail_cut const *After, g
     auto const stock { Stock.y > Stock.x };
     // whole along the low section, none along the stock rail, between along the forged ends
     auto const share = [&]( double const At ) {
-        auto const low { [through, going, coming, lowto, lowfrom, At]() -> double {
+        auto const low { [through, going, coming, lowto, lowfrom, At]() {
             if( through ) {
                 return 1.0; }
             auto const fromgoing { going ? std::clamp( ( lowto + wing_forged - At ) / wing_forged, 0.0, 1.0 ) : 0.0 };
@@ -215,7 +215,7 @@ inline knots::line wing_shares( rail_cut const *Before, rail_cut const *After, g
         auto const whole { stock ? std::clamp( std::max( Stock.x - At, At - Stock.y ) / wing_forged, 0.0, 1.0 ) : 1.0 };
         return std::min( low, whole ); };
     std::array<double, 8> places { lowto, lowto + wing_forged, lowfrom - wing_forged, lowfrom, Stock.x - wing_forged, Stock.x, Stock.y, Stock.y + wing_forged };
-    std::sort( places.begin(), places.end() );
+    std::ranges::sort( places );
     for( auto const at : places ) {
         if( result.empty() || at > result.back().x + 1e-6 ) {
             result.emplace_back( at, share( at ) );
@@ -240,7 +240,7 @@ inline knots::line part_rises( knots::line const &Shares, double const Rise, dou
         places.push_back( Heel );
         places.push_back( Heel + wing_forged );
     }
-    std::sort( places.begin(), places.end() );
+    std::ranges::sort( places );
     for( auto const at : places ) {
         if( result.empty() || at > result.back().x + 1e-6 ) {
             auto const heel { Heel > 0.0 && at >= Heel ? std::clamp( ( Heel + wing_forged - at ) / wing_forged, 0.0, 1.0 ) : 0.0 };

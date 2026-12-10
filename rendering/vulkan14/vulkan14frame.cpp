@@ -28,11 +28,13 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/Model3d.h"
 #include "model/AnimModel.h"
+#include "world/catenary_dust.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "utilities/color.h"
+#include "rendering/common/snowwakeview.h"
 
 #include <chrono>
 
@@ -676,6 +678,7 @@ bool vulkan14_renderer::Render()
 	scene.lamps.begin_frame(m_commands, value);
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
+	scene.snowwake.BeginFrame(value, slot);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -772,7 +775,7 @@ bool vulkan14_renderer::Render()
 		scene.images_ready = true;
 		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get()};
+		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get()};
 		std::vector<vk14::image_use> clears;
 		for (auto *image : standins)
 		{
@@ -858,6 +861,16 @@ bool vulkan14_renderer::Render()
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
 		{
+			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
+			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
+			// map lies: the fog volume reads this frame's map from this frame's place. the copy to the map is recorded below
+			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), false)};
+			simulation::Particles.snow_sight(wakeview.sight.range);
+			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
 			update_weather();
 		}
 		if (m_asyncframe)
@@ -883,6 +896,8 @@ bool vulkan14_renderer::Render()
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
 		scene.skyocclusion.clear();
+		scene.snowwake.Clear();
+		m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
 		scene.lamps.reset_lamps();
 		scene.lamps.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
@@ -903,6 +918,8 @@ bool vulkan14_renderer::Render()
 	}
 	// what the maps of the occlusion of the sky were given, copied to them
 	scene.skyocclusion.flush(m_commands);
+	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
+	scene.snowwake.Flush(m_commands);
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -1660,43 +1677,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		}
 		if (owner != nullptr)
 		{
-			auto const cabactive{owner->ActiveCab() != 0 ? owner->ActiveCab() : 1};
-			for (int i = 0; i < 4; ++i)
-			{
-				if (i < owner->dWiperPos.size())
-				{
-					int index = cabactive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
-					// the places of its sweep the blade went over since the last frame get the rain fallen now
-					auto const position{owner->dWiperPos[index]};
-					gl::wiper_pass_mark(scene_ubs, i, (m_wiperlastpos[i] < 0.0) ? position : m_wiperlastpos[i], position, static_cast<float>(m_wiperrain));
-					m_wiperlastpos[i] = position;
-					scene_ubs.wiper_pos[i] = owner->dWiperPos[index];
-					if (owner->dWiperPos[index] > 0. && owner->wiperDirection[index])
-					{
-						scene_ubs.wiper_pos[i] += 1.;
-					}
-					if (owner->dWiperPos[index] < .025)
-					{
-						scene_ubs.wiper_timer_out[i] = scene_ubs.time;
-						scene_ubs.wiper_bugs_out[i] = static_cast<float>(m_wiperbugs);
-					}
-					if (owner->dWiperPos[index] > .975)
-					{
-						scene_ubs.wiper_timer_return[i] = scene_ubs.time;
-						scene_ubs.wiper_bugs_return[i] = static_cast<float>(m_wiperbugs);
-					}
-				}
-				else
-				{
-					scene_ubs.wiper_pos[i] = 0.;
-					scene_ubs.wiper_timer_out[i] = -1000.;
-					scene_ubs.wiper_timer_return[i] = -1000.;
-					scene_ubs.wiper_bugs_out[i] = -1.;
-					scene_ubs.wiper_bugs_return[i] = -1.;
-					gl::wiper_pass_mark(scene_ubs, i, 0.0, 1.0, -1.f);
-					m_wiperlastpos[i] = -1.0;
-				}
-			}
+			// the blades for the glasses: the rain where they went, their places, the moments they left their ends
+			gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
 		}
 		else
 		{
@@ -1815,6 +1797,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		auto const fogtarget{glm::ivec2{vp.width, vp.height}};
 		// the occlusion of the sky by the scenery, seen from the camera of the view
 		scene.skyocclusion.setup_scene(scene_ubs, m_colorpass.pass_camera.position());
+		// the dust on the poles and the fittings of the catenary, its noise placed by the camera of the view
+		catenary_dust::setup_scene(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 		gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());

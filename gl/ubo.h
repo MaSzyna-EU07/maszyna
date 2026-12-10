@@ -6,6 +6,8 @@
 #include "world/worldgeometry.h"
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <cmath>
+#include <vector>
 #include <cstddef>
 #include <array>
 #include <utility>
@@ -110,12 +112,15 @@ namespace gl
     // the probe of the cab drawn last, a small level of its albedo, which the drawing of the probe reads to tell where the windows of
     // the cab are (gfx::cab_probe, gl::scene_ubs::cab_probe_sun). bound directly, like the ones above
     const size_t CAB_PROBE_MASK_TEX = MAX_TEXTURES + HELPER_TEXTURES + 19;
+    // the haze of the snow the vehicles throw up, a map around the camera (gfx.snow.wake, gfx::SnowWakeField,
+    // gl::weather_ubs::snow_wake_*; RGBA16F: the extinction at the ground, the height of its top, the height of its base), which the
+    // fog volume takes into its density. bound directly, like the ones above (20 and 21 are WATER_SNOW_*_TEX, below)
+    const size_t SNOW_WAKE_TEX = MAX_TEXTURES + HELPER_TEXTURES + 22;
     // the snow lying around the camera (opengl46_snow, snow.glsl): a texel of four floats (RGBA32F) for every texel of the maps of
     // the occlusion of the sky (gfx::sky_occlusion), toroidal as they are: the height of the surface of the snow, its depth, the
     // ceiling over it and how much it is blown off (-1) or blown in (1). a texture and not a storage buffer: integrated Intel
     // graphics offer 16 storage buffer points, and the point 18 it had was the one of the cells of the rain as well. bound directly
-    // with every pass, a stand-in of one texel without the drifts (20 and 21 are WATER_SNOW_*_TEX, below; 22 is left to the haze
-    // of the snow the vehicles throw up, #577)
+    // with every pass, a stand-in of one texel without the drifts
     const size_t SNOW_CELLS_TEX = MAX_TEXTURES + HELPER_TEXTURES + 23;
 
     struct scene_ubs
@@ -209,6 +214,22 @@ namespace gl
         glm::vec4 cab_probe_sun_color;
         glm::vec4 cab_probe_sun_box;
         glm::vec4 cab_probe_sun_world;
+        // the dust on the poles and the fittings of the catenary (catenary_dust, the materials with param_dust): xyz the world position
+        // of the camera wrapped to the period of the noise of the dust (catenary_dust::kPeriod), w 1 when it's drawn; rgb its colour
+        // (linear), a its strength; x the share of it on the vertical faces, y on the faces looking down, z how patchy it is, w the
+        // height above the rails taken for the models which don't know theirs; x, y, z the share of the gloss, the metalness and the
+        // reflection full dust takes away, w unused; the profile over the height above the rails, two points (height, amount) a vector
+        glm::vec4 dust_origin;
+        glm::vec4 dust_color;
+        glm::vec4 dust_params;
+        glm::vec4 dust_params2;
+        glm::vec4 dust_profile[4];
+        // the snow on the same parts in winter (dust.glsl): xyz colour (linear), w how much (0: none - not winter, switched off)
+        glm::vec4 snow_color;
+        // x on the tops, y on the windward sides, z on the lee sides and underneath, w patchiness
+        glm::vec4 snow_params;
+        // x, y, z: how much full snow takes of the gloss, the metal and the reflection; w: size of the regions of one wind, m
+        glm::vec4 snow_params2;
         // the insects the vehicle had met (rain_wind.w) when the blades were at the ends of their sweep, as wiper_timer_out and
         // wiper_timer_return (mat_bugs_windscreen: what hit the glass since a blade went over it); -1 not known
         glm::vec4 wiper_bugs_out;
@@ -240,7 +261,7 @@ namespace gl
         glm::vec4 tree_wind;
     };
 
-    static_assert(sizeof(scene_ubs) == 1152 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1328 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -254,6 +275,74 @@ namespace gl
         auto const last{wiper_pass_bucket(std::max(From, To))};
         for (auto bucket{wiper_pass_bucket(std::min(From, To))}; bucket <= last; ++bucket)
             Scene.wiper_rain_pass[bucket][Wiper] = Value;
+    }
+
+    // the place of a blade (dWiperPos) the glasses are given: 0 where it is not a number (the park), as nothing of the glass is wiped
+    inline double wiper_place(double const Position)
+    {
+        return std::isfinite(Position) ? Position : 0.0;
+    }
+
+    // the moments blade Wiper left its park and its far end (scene_ubs::wiper_timer_out, wiper_timer_return) and the insects met
+    // then (wiper_bugs_out, wiper_bugs_return), which give the glass under the blade its insects (mat_bugs_windscreen): taken in the
+    // frames the blade goes by an end, from it or to it, and kept while it rests at one (the moment made anew in every frame of the
+    // rest gave a place which took it a new set of insects in every frame: they flickered where the blades go, until a blade moved).
+    // A blade leaving an end in one step past its band (dWiperPos goes by dt / WiperSpeed a frame: past .025 at once below 50 fps
+    // for 0.8 s) takes the moment in that step, as it came from the end. Last: the place of the blade in the frame before, -1 for
+    // none yet. A blade at rest keeps its place exactly (the park 0, the far end 1); a change below a millionth counts as rest
+    inline void wiper_moments(scene_ubs &Scene, glm::length_t const Wiper, double const Position, double const Last, float const Bugs)
+    {
+        if ((Last >= 0.0) && (std::abs(Position - Last) < 1e-6))
+            return;
+        auto const from{(Last < 0.0) ? Position : Last};
+        if (std::min(Position, from) < .025)
+        {
+            Scene.wiper_timer_out[Wiper] = Scene.time;
+            Scene.wiper_bugs_out[Wiper] = Bugs;
+        }
+        if (std::max(Position, from) > .975)
+        {
+            Scene.wiper_timer_return[Wiper] = Scene.time;
+            Scene.wiper_bugs_return[Wiper] = Bugs;
+        }
+    }
+
+    // blade Wiper of the vehicle the camera is in, for the glasses of this frame: the places of its sweep it went over since the
+    // frame before get the rain fallen now (wiper_pass_mark), its place goes to scene_ubs::wiper_pos (+1 on its way Back) and the
+    // moments it left its ends are kept (wiper_moments). Position: dWiperPos; Last: its place in the frame before, -1 for none
+    // yet. Gives back its place now, the Last of the next frame
+    inline double wiper_blade(scene_ubs &Scene, glm::length_t const Wiper, double const Position, bool const Back, double const Last, float const Rain, float const Bugs)
+    {
+        auto const position{wiper_place(Position)};
+        wiper_pass_mark(Scene, Wiper, (Last < 0.0) ? position : Last, position, Rain);
+        Scene.wiper_pos[Wiper] = static_cast<float>(((position > 0.0) && Back) ? position + 1.0 : position);
+        wiper_moments(Scene, Wiper, position, Last, Bugs);
+        return position;
+    }
+
+    // the blades of the vehicle the camera is in, for the glasses of this frame (wiper_blade), in the channels of the masks: the
+    // Positions (dWiperPos) and the Directions (wiperDirection) of the vehicle, the other way round from its rear cab (Reversed).
+    // Last: their places in the frame before, kept for the next one. a channel with no blade gets none: not wiped, no moments
+    inline void wiper_blades(scene_ubs &Scene, std::array<double, 4> &Last, std::vector<double> const &Positions, std::vector<bool> const &Directions, bool const Reversed, float const Rain, float const Bugs)
+    {
+        auto const count{Positions.size()};
+        for (std::size_t blade = 0; blade < Last.size(); ++blade)
+        {
+            auto const wiper{static_cast<glm::length_t>(blade)};
+            if (blade < count)
+            {
+                auto const index{Reversed ? count - 1 - blade : blade};
+                Last[blade] = wiper_blade(Scene, wiper, Positions[index], Directions[index], Last[blade], Rain, Bugs);
+                continue;
+            }
+            Scene.wiper_pos[wiper] = 0.f;
+            Scene.wiper_timer_out[wiper] = -1000.f;
+            Scene.wiper_timer_return[wiper] = -1000.f;
+            Scene.wiper_bugs_out[wiper] = -1.f;
+            Scene.wiper_bugs_return[wiper] = -1.f;
+            wiper_pass_mark(Scene, wiper, 0.0, 1.0, -1.f);
+            Last[blade] = -1.0;
+        }
     }
 
     // the camera of a pass in the world for the scene block (scene_ubs::camera_hi, camera_lo)
@@ -570,13 +659,14 @@ namespace gl
     // layout std140: parameters of the atmosphere (GLSL: atmosphere_ubo). distances in kilometres, coefficients per kilometre
     struct atmosphere_ubs
     {
-        // rgb: rayleigh scattering, w: rayleigh scale height
+        // scattering and absorption per kilometre at four wavelengths: x 630, y 560, z 490, w 430 nm
         glm::vec4 rayleigh;
-        // x: mie scattering, y: mie extinction, z: mie scale height, w: mie phase asymmetry
-        glm::vec4 mie;
-        // rgb: ozone absorption, w: altitude of the middle of the ozone layer
+        glm::vec4 mie_scattering;
+        glm::vec4 mie_extinction;
         glm::vec4 ozone;
-        // rgb: albedo of the ground, w: half width of the ozone layer
+        // x: rayleigh scale height, y: mie scale height, z: altitude of the middle of the ozone layer, w: its half width
+        glm::vec4 heights;
+        // x: albedo of the ground, y: asymmetry of the mie phase function, z: 1 with the spectral atmosphere, w unused
         glm::vec4 ground;
         // world space direction towards the sun (y up), w unused
         glm::vec4 sun_direction;
@@ -584,10 +674,20 @@ namespace gl
         float top_radius;
         // distance of the observer from the centre of the planet
         float observer_radius;
-        float padding;
+        // the sky-view table holds the radiance times this: kept near 1 from the day to the deep twilight, where the radiance
+        // falls by eight orders of magnitude, out of the range of the 16 bit floats of the table
+        float skyview_exposure;
+        // xyz: world space direction towards the moon, w: average brightness of the sky it lights, as drawn (0 when it is down)
+        glm::vec4 moon;
+        // rgb: the night sky without the moon at the zenith, as drawn (airglow and starlight), w unused
+        glm::vec4 night;
+        // rows of the matrix from the light at the four wavelengths (a sun of irradiance 1 at each) to linear rgb
+        glm::vec4 spectral_r;
+        glm::vec4 spectral_g;
+        glm::vec4 spectral_b;
     };
 
-    static_assert(sizeof(atmosphere_ubs) == 96, "bad size of atmosphere_ubs");
+    static_assert(sizeof(atmosphere_ubs) == 208, "bad size of atmosphere_ubs");
 
     // layout std430: what atmosphere_ambient.comp works out for the cpu (GLSL: atmosphere_result_ssbo). radiance with
     // the sun of illuminance 1
@@ -658,14 +758,27 @@ namespace gl
         // what lies on the heads of the rails and the surfaces in the open (environment/railsurface.h, the same state the adhesion of
         // the rails comes from): x the water, y the ice, z the leaves, 0..1, w the ice on the wires of the catenary, mm
         glm::vec4 surface_state;
+        // the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::SnowWakeField, SNOW_WAKE_TEX): xy world x and z of the
+        // middle of its map from the camera of the pass, z the height the bases of its texels are from, from the camera, w 1 when the
+        // map holds any
+        glm::vec4 snow_wake_origin;
+        // x 1 / the side of the map, m, y the texels across it, z the width of its edge the haze fades out over, as a share of the
+        // side, w how much the haze billows (the noise of the fog taken into its density and its top), 0..1
+        glm::vec4 snow_wake_params;
+        // the vehicle the camera is in, whose air is clear of that haze (gfx::SnowWakeField::ClearBoxOf()): the world around the
+        // camera of the fog volume to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
+        glm::mat4 snow_wake_clear;
+        // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog
+        glm::vec4 sky_model;
         cloud_layer_ubs cloud_layers[MAX_CLOUD_LAYERS];
         // filled on the gpu (fog_horizon.comp) while the atmosphere is used, by the cpu otherwise
         glm::vec4 fog_horizon[FOG_HORIZON_SAMPLES];
     };
 
-    static_assert(offsetof(weather_ubs, cloud_layers) == 256, "bad layout of weather_ubs");
-    static_assert(offsetof(weather_ubs, fog_horizon) == 256 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
-    static_assert(sizeof(weather_ubs) == 256 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
+    static_assert(offsetof(weather_ubs, snow_wake_clear) == 288, "bad layout of weather_ubs");
+    static_assert(offsetof(weather_ubs, cloud_layers) == 368, "bad layout of weather_ubs");
+    static_assert(offsetof(weather_ubs, fog_horizon) == 368 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
+    static_assert(sizeof(weather_ubs) == 368 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
 
     // the weather buffer is written by fog_horizon.comp as a storage block bound here for the pass. the point is one of the
     // instance culling, which binds its buffers before every use
@@ -752,13 +865,16 @@ namespace gl
         glm::vec4 settling;
         glm::vec4 color;
         glm::vec4 oldcolor;
+        // xyz: the births are spread along this vector, half of it to either side of the emitter (the cloud of snow of a vehicle,
+        // along it), w: 1 when the particles are launched across it, to either side, instead of all around
+        glm::vec4 span;
         // the local axes of the body at the emitter (x to the west, y up, z to the north) in the world: the velocities of the
         // particles and the wind are in them. the axes of the world on the plane
         glm::vec4 axis_x;
         glm::vec4 axis_y;
         glm::vec4 axis_z;
     };
-    static_assert(sizeof(particle_smoke_source) == 224, "bad size of particle_smoke_source");
+    static_assert(sizeof(particle_smoke_source) == 240, "bad size of particle_smoke_source");
 
     // layout std430: GLSL particle_draw_s, read by the draws as attributes of instances
     struct particle_draw

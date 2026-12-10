@@ -758,7 +758,7 @@ TEST_CASE("parser: a file which ends right after the end of an include is read t
 		for (auto const *const text : {"include map.inc end", "include map.inc end\n"}) {
 			CAPTURE(text);
 			cParser parser(text, cParser::buffer_TEXT, folder.path());
-			std::map<std::string, std::string> map;
+			std::map<std::string, std::string, std::less<>> map;
 			deserialize_map(map, parser);
 			CHECK(map["alpha"] == "One");
 			CHECK(map["beta"] == "Two");

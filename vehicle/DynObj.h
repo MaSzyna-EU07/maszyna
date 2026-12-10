@@ -35,11 +35,15 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <memory>
 
+// the snow the vehicles throw up hanging in the air over the tracks (vehicle/snowwake.h)
+namespace snow_wake { class Haze; }
+
 class script_screen; // scripting/scriptscreens.h
 namespace simulation::snapshot {
 class record; // simulation/simulationsnapshot.h
 }
 namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
+namespace etcstrackside { struct RouteRequest; } // vehicle/etcstrackside.h
 enum class script_language; // scripting/scriptscreens.h
 
 #define EU07_SOUND_BOGIESOUNDS
@@ -121,6 +125,10 @@ class TAnimPant
     double fAngleU; // Ra: aktualny kąt ramienia górnego
     double NoVoltTime; // czas od utraty kontaktu z drutem
     TTraction *hvPowerWire; // aktualnie podczepione druty, na razie tu
+    // iskrzenie (catenary_arcing): ślizg był w styku pod prądem w poprzednim kroku, i ten prąd
+    bool ArcContact { false };
+    bool ArcKnown { false }; // stan styku już znany (pierwszy krok po wczytaniu nie daje błysku dotknięcia)
+    double ArcCurrent { 0.0 };
     float fWidthExtra; // dodatkowy rozmiar poziomy poza część roboczą (fWidth)
     float fHeightExtra[5]; //łamana symulująca kształt nabieżnika
     // the ice on the wire (physics.weather.pantographs): seconds left of a break of the contact, and a break having been there
@@ -638,6 +646,10 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
+    bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
+    double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
+    float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
     std::vector<pantograph_sounds> m_pantographsounds; // typically 2 but can be less (or more?)
     std::vector<door_sounds> m_doorsounds; // can expect symmetrical arrangement, but don't count on it
@@ -709,6 +721,12 @@ private:
   public:
     // where the strip of a pantograph meets the wire, world space
     glm::dvec3 pantograph_head( TAnimPant const &Pantograph ) const;
+    // how much snow it throws up now, 0..1 (snow_wake::Strength()): none without the snow on the tracks in the physics
+    float snow_thrown() const {
+        return m_snowthrown; }
+    // the vehicle stirs the air over its track in an update of Timedelta seconds: the slices of the haze of the snow under it,
+    // from buffer to buffer, take what it throws up (snow_wake::Haze, gfx.snow.wake)
+    void stir_snow_haze( snow_wake::Haze &Into, double const Timedelta ) const;
   private:
     // forked running (world/switchfork.h): a switch thrown under the train put two axles following each other on its
     // two ways. the vehicle whose axle came to the points after the throw keeps watch: of its two bogies, or of its end
@@ -799,6 +817,8 @@ private:
     TDynamicObject();
     ~TDynamicObject();
 	void place_on_track(TTrack *Track, double fDist, bool Reversed);
+	// the axles were put somewhere else: the antennas of the train protection are placed by them anew with the next move
+	void ReplaceAtpAntennas() { atpPlaced = false; }
     // zwraca długość pojazdu albo 0, jeśli błąd
     double Init(
         std::string Name, std::string BaseDir, std::string asReplacableSkin, std::string Type_Name,
@@ -877,6 +897,24 @@ private:
     void snapshot_load_machinery( simulation::snapshot::record const &Entry );
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
+    // the antennas of the train protection moved with the axles. they're kept while the scenery has points of the train
+    // protection and the vehicle carries a system of it, placed by the front axle; the one of the cab driven from reads them
+    void moveAtpAntennas( double const Distance );
+    void placeAtpAntennas();
+    void readAtpPoints();
+    // the point handed to the train protection of the vehicle. returns: true if it read it
+    bool readAtpPoint( TrackPoint const &Point, bool const Along );
+    // the radio block centre of the ETCS sends the train what the route ahead allows, every few seconds of a session; in level 1
+    // the infill ahead of a signal does, as the train comes to its end of authority
+    void updateEtcsRadio();
+    // the route ahead of the antenna of the cab driven from, for the track side of the ETCS
+    etcstrackside::RouteRequest etcsRouteRequest() const;
+    // at the place of the magnet (MagnetLocation) from the ends of the vehicle: by the front (coupler 0), by the rear
+    std::array<TTrackFollower, 2> atpAntennas;
+    std::array<std::vector<TTrackFollower::Passage>, 2> atpPassages;
+    bool atpPlaced { false };
+    double etcsRadioNext { 0.0 }; // [s] the time of the simulation of the next message of the radio block centre
+    std::string etcsLogged; // the mode and the level of the ETCS the log told of last
     // the vehicle placed on the track by its axles
     void place_by_axles();
     // the vehicle leaves the track: its motion on the ground begun, with the terrain around it
@@ -1139,6 +1177,9 @@ public:
     std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material );
     void OverheadTrack(float o);
     glm::dvec3 get_future_movement() const;
+    // the vehicle drawn Movement metres from where it was drawn in the frame before (physics.fixedstep, simulation/renderposes.h): the
+    // movement the velocities of the frame take, for the motion blur and the temporal anti-aliasing
+    void SetDrawnMovement(glm::dvec3 const &Movement);
 	void move_set(double distance);
     // playes specified announcement, potentially preceding it with a chime
     void announce( announcement_t const Announcement, bool const Chime = true );
@@ -1155,6 +1196,8 @@ public:
 // TBD, TODO: make an object out of it
 public:
 // methods
+    // iskrzenie pantografu Index (łuk i iskry przy styku z przewodem), wołane z pętli pantografów
+    void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta );
     void update_shake( double const Timedelta );
     std::pair<double, double> shake_angles() const;
 // members
@@ -1316,8 +1359,9 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
-    // a test run without the assets (test.noassets): each vehicle, or group of the steps of the physics, draws from an engine seeded by
-    // the frame and its name, not by the run's engine, so the trains draw the same whatever else the scenery has (the road vehicles)
+    // a test run without the assets (test.noassets), and world.regions (global_settings::own_draws()): each vehicle, or group of the
+    // steps of the physics, draws from an engine seeded by the frame and its name, not by the run's engine, so the trains draw the same
+    // whatever else the scenery has (the road vehicles, the vehicles of the regions not loaded)
     bool m_owndraws { false };
     std::uint64_t m_drawframe { 0 }; // the frame of the update, for the seeds of the engines
     // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay

@@ -21,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/psychrometry.h"
 #include "environment/snowcover.h"
 #include "utilities/utilities.h"
+#include "vehicle/snowwake.h"
+#include "rendering/particles.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,12 +31,18 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
 
     Track.snow = 0.0;
     Track.snow_density = 0.0;
+    m_snowahead = 0.0;
+    m_snowlifted = 0.0;
+    m_snowthrown = 0.f;
     if( false == Global.physics_snow ) { return; }
     auto const moving { std::abs( physics->V() ) > 0.05 };
-    for( auto *axle : { &Axle0, &Axle1 } ) {
+    for( auto const *axle : { &Axle0, &Axle1 } ) {
         auto *track { axle->GetTrack() };
         // the tracks of the trains; the roads keep their snow as they are
         if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
+        // a metre and a half to either side, without the slack of the passage: behind the axle it's cleared, before it not yet
+        auto const distance { axle->GetTranslation() };
+        m_snowahead = std::max( { m_snowahead, track->snow_at( distance + 1.5, 0.0 ), track->snow_at( distance - 1.5, 0.0 ) } );
         Track.snow = std::max( Track.snow, track->snow_at( axle->GetTranslation() ) );
         if( moving ) {
             track->snow_cleared( axle->GetTranslation() );
@@ -43,8 +51,43 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     if( Track.snow > 0.0 ) {
         Track.snow_density = simulation::Environment.weather().snow().density();
     }
+    // what it throws up: the vehicles behind the first one go over the track it cleared, and still lift the snow beside it. none
+    // lies beside a track in a tunnel
+    auto const &snow { simulation::Environment.weather().snow() };
+    auto const tunnel { ( MyTrack != nullptr ) && ( MyTrack->eEnvironment == e_tunnel ) };
+    m_snowlifted = snow_wake::Lifted( m_snowahead, tunnel ? 0.0 : static_cast<double>( snow.depth() ) );
+    m_snowthrown = snow_wake::Strength( { physics->V(), m_snowlifted, snow.fresh(), snow.wetness() } );
+    // the first time it goes through snow which can fly up, it joins the vehicles throwing up a cloud: it stirs the haze of the
+    // snow over its track, and while it's among the nearest to the camera within the reach of the particles of its cloud, it's
+    // lent a source of them, all along it a little over the heads of the rails (particle_manager::update())
+    if( auto const level { SnowWakeLevel() }; moving && ( false == m_snowwake ) && ( m_snowlifted > 0.02 ) && ( level > snow_wake::LEVEL_NONE ) ) {
+        m_snowwake = true;
+        simulation::Particles.insert_snow_wake( this, { 0.0, 0.25, 0.0 }, static_cast<float>( std::max( physics->Dim.L - 1.0, 1.0 ) ), level );
+    }
 }
 
+void TDynamicObject::stir_snow_haze( snow_wake::Haze &Into, double const Timedelta ) const {
+
+    if( ( false == bEnabled ) || ( m_snowthrown <= 0.f ) ) { return; }
+    auto const front { VectorFront() };
+    auto const speed { physics->V() };
+    snow_wake::Stir stir;
+    stir.velocity = glm::vec3{ front * speed };
+    stir.way = static_cast<float>( std::abs( speed ) * Timedelta );
+    stir.seconds = static_cast<float>( Timedelta );
+    stir.strength = m_snowthrown;
+    // a vehicle without its size in the .fiz is taken for a car
+    stir.height = ( physics->Dim.H > 0.0 ? static_cast<float>( physics->Dim.H ) : 4.f );
+    stir.width = ( physics->Dim.W > 0.0 ? static_cast<float>( physics->Dim.W ) : 3.f );
+    stir.pass = Into.BeginPass();
+    // a place every spacing of the slices
+    auto const length { std::max( physics->Dim.L, 1.0 ) };
+    auto const places { std::max( static_cast<int>( std::ceil( length / snow_wake::Haze::SPACING ) ) + 1, 2 ) };
+    for( int place = 0; place < places; ++place ) {
+        stir.place = vPosition + front * ( length * ( static_cast<double>( place ) / ( places - 1 ) - 0.5 ) );
+        Into.Stir( stir );
+    }
+}
 
 void TDynamicObject::rails_on_track( TTrackParam &Track ) {
 
@@ -59,7 +102,7 @@ void TDynamicObject::rails_on_track( TTrackParam &Track ) {
     }
     auto const &rails { simulation::Environment.weather().rails().state() };
     auto factor { 1.0 };
-    for( auto *axle : { &Axle0, &Axle1 } ) {
+    for( auto const *axle : { &Axle0, &Axle1 } ) {
         auto const *track { axle->GetTrack() };
         if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
         auto const distance { axle->GetTranslation() };
@@ -73,7 +116,7 @@ void TDynamicObject::rails_on_track( TTrackParam &Track ) {
     }
     Track.friction = Track.friction_dry * factor;
     if( std::abs( physics->V() ) > 0.05 ) {
-        for( auto *axle : { &Axle0, &Axle1 } ) {
+        for( auto const *axle : { &Axle0, &Axle1 } ) {
             if( auto *track { axle->GetTrack() }; ( track != nullptr ) && ( ( track->iCategoryFlag & 1 ) != 0 ) ) {
                 track->wheels_passed( axle->GetTranslation() );
             }
@@ -106,8 +149,7 @@ TWeatherParam TDynamicObject::weather_around( TTrackParam const &Track ) const {
     auto const wind { simulation::Environment.wind() };
     auto const front3 { VectorFront() };
     glm::dvec2 front { front3.x, front3.z };
-    auto const length { glm::length( front ) };
-    if( length > 1e-3 ) {
+    if( auto const length { glm::length( front ) }; length > 1e-3 ) {
         front /= length;
         glm::dvec2 const air { wind.x, wind.z };
         weather.wind_along = glm::dot( air, front );
@@ -143,13 +185,13 @@ bool TDynamicObject::wire_ice_break( TAnimPant &Pantograph, int const Index, int
             settings, snow.wire_ice( kind::glaze ), snow.wire_ice( kind::rime_hard ), snow.wire_ice( kind::rime_soft ), snow.wire_ice( kind::wet_snow ) ) };
     // the first pantograph on the wire in the direction of the travel scrapes the ice off for the ones behind it
     auto const leading { ( Activepantographs < 2 ) || ( Pantograph.vPos.x * physics->V() >= 0.0 ) };
-    auto const rate { weather_physics::break_rate( settings, ice, snow.plaster(), physics->V(), leading ) };
-    if( ( rate <= 0.0 ) || ( Random() >= rate * Deltatime ) ) { return false; }
+    if( auto const rate { weather_physics::break_rate( settings, ice, snow.plaster(), physics->V(), leading ) };
+        ( rate <= 0.0 ) || ( Random() >= rate * Deltatime ) ) { return false; }
     Pantograph.contact_break = weather_physics::break_length( settings, ice, Random() );
     Pantograph.contact_broken = true;
     ++contact_breaks;
-    // a break under a current strikes an arc
-    Pantograph.arc = ( settings.arcs ? static_cast<float>( weather_physics::arc_strength( Current ) ) : 0.f );
+    // a break under a current strikes an arc; with catenary.arcing it is struck by pantograph_arcing()
+    Pantograph.arc = ( settings.arcs && ( false == Global.CatenaryArcing ) ? static_cast<float>( weather_physics::arc_strength( Current ) ) : 0.f );
     if( Pantograph.arc > 0.f ) {
         Pantograph.arc_position = pantograph_head( Pantograph );
         if( Index < static_cast<int>( m_pantographsounds.size() ) ) {

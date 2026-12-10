@@ -141,17 +141,44 @@ void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
     }
 }
 
+// an instance with no name and a model with no smoke, which isn't a platform: what a tile may keep, if a record holds all of it
+bool unnamed_plain_model( TAnimModel const &Instance ) {
+
+    if( false == Instance.name().empty() ) { return false; }
+    return Instance.Model() != nullptr && Instance.Model()->smoke_sources().empty() && false == platform_model( *Instance.Model() );
+}
+
 } // namespace
+
+bool surroundings_instance( TAnimModel const &Instance ) {
+
+    return unnamed_plain_model( Instance ) && Instance.surroundings().has_value();
+}
+
+namespace {
+
+// how the instance looks in a tile, if it's of the kind the tiles take
+auto candidate_appearance( TAnimModel const &Instance ) -> decltype( Instance.surroundings() ) {
+
+    if( false == chunking() || false == unnamed_plain_model( Instance ) ) { return {}; }
+    return Instance.surroundings();
+}
+
+} // namespace
+
+bool chunk_candidate( TAnimModel const &Instance ) {
+
+    return candidate_appearance( Instance ).has_value();
+}
 
 bool chunk_instance( TAnimModel const &Instance ) {
 
-    if( false == chunking() ) { return false; }
-    if( false == Instance.name().empty() ) { return false; }
-    if( Instance.Model() == nullptr || false == Instance.Model()->smoke_sources().empty() || platform_model( *Instance.Model() ) ) { return false; }
-    auto const appearance { Instance.surroundings() };
+    auto const appearance { candidate_appearance( Instance ) };
     if( false == appearance.has_value() ) { return false; }
 
     auto &chunks { state() };
+    // an instance of a region of the logic loaded during the simulation, once the tiles are written, is made as it is
+    if( chunks.store.spilled() ) { return false; }
     scene::chunk_instance record;
     record.model = chunks.store.name( appearance->model );
     record.skin = chunks.store.name( appearance->skin );

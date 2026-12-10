@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/TrackPoint.h"
 #include "world/powerline_node.h"
 #include "world/powerline_pole.h"
 #include "world/Traction.h"
@@ -41,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "vehicle/Driver.h"
 #include "world/catenary_scene.h"
+#include "world/catenary_power_scene.h"
 #include "physics/vehicle.h"
 
 #include <format>
@@ -56,6 +58,7 @@ road_table Roads;
 sweep_table Sweeps;
 junction_table Junctions;
 roadpoint_table Roadpoints;
+TrackPointTable TrackPoints;
 powerline_table PowerLines;
 powerpole_table PowerPoles;
 traction_table Traction;
@@ -79,6 +82,8 @@ bool is_ready { false };
 std::shared_ptr<deserializer_state>
 state_manager::deserialize_begin(std::string const &Scenariofile) {
 
+	// the tracks the heat buckles are those of this scenery, not of one loaded before in the same run
+	TTrack::reset_buckling();
 	return m_serializer.deserialize_begin( Scenariofile );
 }
 
@@ -223,6 +228,23 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
 
     Timer::subsystem.sim_powergrid.start();
     simulation::Powergrid.update( totaltime );
+    // nowa sieć (łańcuchy): obwód prądu stałego z poborem pojazdów z poprzedniego kroku
+    catenary_power_update( totaltime );
+    // rozebrana sieć: luźne wysięgniki przy kamerze kołyszą się na wietrze. Pogoda z podanym wiatrem przy ziemi (METAR, panel
+    // pogody): sam wiatr otoczenia, bo to już on. Bez niego wiatr otoczenia jest losowy (0-4 m/s) i dochodzi jako podmuchy do wiatru
+    // chmur / 1,5
+    {
+        glm::dvec3 surface { 0.0 };
+        if( false == simulation::Environment.weather().conditions().wind_described ) {
+            auto const clouds { simulation::Environment.weather().cloud_velocity() };
+            surface = glm::dvec3 { clouds.x / 1.5, 0.0, clouds.y / 1.5 };
+        }
+        catenary_scene_sway( totaltime, Global.pCamera.Pos, surface + glm::dvec3 { simulation::Environment.wind() } );
+    }
+    // sieć za zmianą temperatury: po kawałku, najbliższa kamery najpierw
+    catenary_scene_frame( Global.pCamera.Pos );
+    // odłączniki przełączone eventem albo kliknięciem: kołyska / nóż i wajcha dochodzą do nowego położenia
+    catenary_disconnector_animate( totaltime );
     Timer::subsystem.sim_powergrid.stop();
     // road junctions, level crossings and the points road vehicles appear at; ahead of the vehicles, so the drivers act on what these decide
     Timer::subsystem.sim_roads.start();
@@ -489,6 +511,9 @@ void state_manager::process_commands() {
 
 			if (ev)
 				Events.AddToQuery(ev, vehicle);
+			else
+				// an event in a region of the logic not loaded yet (world.regions) runs when the region loads
+				Events.launch_deferred(event_name, vehicle);
 		}
 
 		if (commanddata.command == user_command::setlight) {
@@ -529,7 +554,7 @@ void state_manager::process_commands() {
 			Global.AirTemperature = commanddata.param1;
 			Global.Overcast = commanddata.param2;
 			simulation::Environment.compute_weather();
-			catenary_scene_temperature(); // ciężary kotwień idą za temperaturą
+			catenary_scene_temperature_later(); // ciężary kotwień i wysięgniki idą za temperaturą po kawałku (catenary_scene_frame)
 		}
 
 		if (commanddata.command == user_command::insertmodel) {

@@ -39,6 +39,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
+	# and the layout of the islands of the light and the dark palettes
+	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
@@ -46,6 +48,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${DEPS_DIR}/zstd/zstd.c"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the map the haze of the snow the vehicles throw up is drawn from
+	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with

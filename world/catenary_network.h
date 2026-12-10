@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "world/catenary_solver.h"
@@ -20,6 +21,8 @@ struct wire_data {
     double modulus { 0.0 };     // Pa, moduł sprężystości przewodu (liny skręcane: niższy niż drutu); 0 = nieznany
 };
 
+enum class rope_metal { copper, steel, bronze };
+
 // pełny opis typu sieci: dane dla solvera i dane potrzebne tylko do rysowania
 struct network_definition {
     network_type type;
@@ -27,6 +30,8 @@ struct network_definition {
     double       contact_spacing { 0.0 };   // m, rozstaw dwóch przewodów jezdnych; 0 = wziąć ze scenerii
     wire_data    contact_wire;
     wire_data    messenger_wire;
+    // metal liny nośnej (wpis "catenary_wire_metal"): stalowa (Fe70-2C) rysowana jak liny stalowe, krzemobrązowa (KB) własnym kolorem
+    rope_metal   messenger_metal { rope_metal::copper };
     wire_data    y_wire;
     wire_data    hanger_wire;               // linka wieszaków
     double       y_plan_offset { 0.5 };     // przebieg linki Y w planie na łuku: 0 = przez oś podwieszenia, 1 = prosto od zacisku do zacisku
@@ -36,7 +41,7 @@ struct network_definition {
 class type_registry {
 public:
     // katalog z plikami traction_<symbol>.txt i traction_tables.txt
-    void directory( std::string const &Path );
+    void directory( std::string_view Path );
     // odbiorca komunikatów o błędach w danych
     std::function<void( std::string const & )> on_error;
     // zwraca opis typu albo nullptr, gdy pliku nie ma lub jest niekompletny. Wskaźnik pozostaje ważny do końca programu
@@ -54,10 +59,10 @@ private:
     std::mutex m_mutex;
     std::string m_directory { "data/" };
     bool m_tablesloaded { false };
-    std::map<std::string, wire_data> m_wires;
-    std::map<std::string, std::map<int, std::vector<double>>> m_spacing;
-    std::map<std::string, std::unique_ptr<network_definition>> m_types; // nullptr = typ błędny, już zgłoszony
-    std::map<std::string, bool> m_reported;
+    std::map<std::string, wire_data, std::less<>> m_wires;
+    std::map<std::string, std::map<int, std::vector<double>>, std::less<>> m_spacing;
+    std::map<std::string, std::unique_ptr<network_definition>, std::less<>> m_types; // nullptr = typ błędny, już zgłoszony
+    std::map<std::string, bool, std::less<>> m_reported;
 };
 
 // wspólny katalog typów
@@ -67,19 +72,21 @@ struct vec3 {
     double x;
     double y;
     double z;
+    friend vec3 operator+( vec3 const &Left, vec3 const &Right ) { return { Left.x + Right.x, Left.y + Right.y, Left.z + Right.z }; }
+    friend vec3 operator-( vec3 const &Left, vec3 const &Right ) { return { Left.x - Right.x, Left.y - Right.y, Left.z - Right.z }; }
+    friend vec3 operator*( vec3 const &Left, double const Right ) { return { Left.x * Right, Left.y * Right, Left.z * Right }; }
 };
 
 // położenie przęsła w scenerii: końce przewodu jezdnego (osi sieci) i końce liny nośnej
 struct span_points {
-    vec3 contact_start;
-    vec3 contact_end;
-    vec3 messenger_start;
-    vec3 messenger_end;
+    vec3 contact_start, contact_end;
+    vec3 messenger_start, messenger_end;
     // druga (dolna) lina nośna kończy się gdzie indziej niż o odstęp lin pod pierwszą (uchwyt krańcowy w kotwieniu z dwiema liniami)
-    bool messenger2_start_set { false };
-    bool messenger2_end_set { false };
-    vec3 messenger2_start;
-    vec3 messenger2_end;
+    bool messenger2_start_set { false }, messenger2_end_set { false };
+    vec3 messenger2_start, messenger2_end;
+    // rozstaw przewodów jezdnych w uchwytach na początku i końcu przęsła, inny niż w typie (ramiona 6207/6208: 0,10 m); przechodzi
+    // w rozstaw typu do pierwszego wieszaka. 0 = jak w typie
+    double contact_spread[ 2 ] { 0.0, 0.0 };
 };
 
 // policzone przęsło
@@ -129,7 +136,7 @@ y_plan solve_y_plan( network_definition const &Definition, y_side const &Mine, y
 
 // elementy przęsła do narysowania
 enum class element_kind { contact, messenger, y_rope, hanger, link };
-enum class fitting_kind { rope_clamp, wire_clamp, y_clamp, link_clamp };
+enum class fitting_kind { rope_clamp, wire_clamp, y_clamp, link_clamp, spacer, limiter_clamp };
 
 // odcinek przewodu, liny albo linki
 struct span_element {
@@ -138,11 +145,14 @@ struct span_element {
     element_kind kind;
 };
 
-// miejsce połączenia: uchwyt wieszaka na linie i na przewodzie, zacisk linki Y na linie nośnej, zacisk łączący dwie liny
+// miejsce połączenia: uchwyt wieszaka na linie i na przewodzie, zacisk linki Y na linie nośnej, zacisk łączący dwie liny, uchwyt
+// odległościowy dwóch przewodów jezdnych (spacer: position w środku między przewodami)
 struct span_fitting {
     vec3 position;
     vec3 along;         // kierunek przewodu w tym miejscu, poziomy, jednostkowy
     fitting_kind kind;
+    double spread { 0.0 };  // uchwyt odległościowy: rozstaw przewodów jezdnych w tym miejscu
+    bool on_y { false };    // uchwyt wieszaka na linie: na lince Y, nie na linie nośnej
 };
 
 struct span_geometry {
@@ -169,7 +179,59 @@ struct solid_vertex {
 // bryły do oglądania z bliska: przewody i liny jako graniastosłupy o średnicach z tabeli przewodów (Wires), w miejscach
 // połączeń prostopadłościany zastępcze, do zastąpienia modelami uchwytów (Fittings). Kolejne trójki wierzchołków to trójkąty.
 // Przewody i osprzęt są osobno, bo rysowane są z różnych materiałów
-void build_solid( network_definition const &Definition, span_geometry const &Geometry, std::vector<solid_vertex> &Wires, std::vector<solid_vertex> &Fittings );
+// przewód jezdny z bliska (Jan 2026-12-03): profilowany Djp (Kolprojekt t. 6, 26-9871: koło D z dwoma rowkami na uchwyty) zamiast
+// sześciokąta, w stałym pionie; Wear - wytarcie od pantografów [m], spłaszczony spód. Bez profilu jak dotąd
+struct contact_profile {
+    bool   profiled { false };
+    double wear { 0.0 };
+};
+void build_solid( network_definition const &Definition, span_geometry const &Geometry, std::vector<solid_vertex> &Wires, std::vector<solid_vertex> &Fittings,
+    contact_profile const &Profile = contact_profile {} );
+// przekrój przewodu Djp o średnicy Diameter, starty o Wear od spodu: krawędzie w płaszczyźnie (u w bok, v w górę) obchodzone przeciwnie
+// do ruchu wskazówek zegara; round - część koła (normalne promieniowe), inaczej płaska ściana
+struct profile_edge {
+    double u0, v0, u1, v1;
+    bool round;
+};
+std::vector<profile_edge> contact_profile_edges( double Diameter, double Wear );
+
+// skrzyżowanie przewodów jezdnych dwóch przęseł nad rozjazdem (karta 33-0561 „połączenia mechaniczne rozjazdu”): przewód
+// drugiego przęsła przechodzi nad przewodem tego wyżej o więcej niż 0, ale mniej niż kCrossingLimiterGap (np. 5,40 i 5,41 m).
+// Na dolnym przewodzie zakłada się ogranicznik: dwa zaciski 5380-1 w odstępie ~1,80 m i nad nimi 2,0 m przewodu jezdnego
+// (9871-1 przy Djp 100, 9871-3 przy Djp 150). Górny przewód przechodzi między dolnym a tym odcinkiem, więc uniesienie
+// któregokolwiek pantografem podnosi oba
+double constexpr kCrossingLimiterGap { 0.03 };
+struct crossing_point {
+    vec3 position;      // punkt na dolnym przewodzie (tego przęsła) pod skrzyżowaniem
+    vec3 along;         // kierunek dolnego przewodu, poziomy, jednostkowy
+    double gap { 0.0 }; // m, o ile przewód drugiego przęsła jest wyżej
+    // ogranicznik na kilku przejściach naraz (przewód rozjazdowy w "V" przechodzi nad dolnym i wraca, użytkownik 2026-11-16: ogranicznik
+    // zaczyna się przed pierwszym przejściem i kończy za drugim): position - pierwsze, last - ostatnie przejście na tym przewodzie
+    bool spread { false };
+    vec3 last { 0.0, 0.0, 0.0 };
+};
+// przecięcie przewodów jezdnych dwóch przęseł w planie, w którym przewody są w pionie bliżej niż Limit (w obie strony): punkt na przewodzie
+// przęsła Mine, jego kierunek i różnica wysokości (drugie minus to, ze znakiem)
+struct crossing_raw {
+    vec3 position;
+    vec3 along;
+    double gap { 0.0 };
+};
+void crossing_points( span_geometry const &Mine, span_geometry const &Other, double Limit, std::vector<crossing_raw> &Output );
+// przejścia na tych samych dolnych przewodach łączone w ograniczniki: punkty na jednym przewodzie (do 3 cm w bok od jego kierunku)
+// do 25 m od siebie - jeden ogranicznik od pierwszego do ostatniego (spread), pojedynczy punkt - jak dotąd 2 m w jego miejscu
+void group_crossings( std::vector<crossing_raw> const &Points, std::vector<crossing_point> &Output );
+// skrzyżowania przewodów jezdnych tego przęsła (Mine) z przewodami drugiego (Other), w których drugie idzie wyżej o (0, kCrossingLimiterGap).
+// Ogranicznik osobny na każdym dolnym przewodzie; przecięcia tego samego dolnego przewodu z dwoma górnymi (do 2 m wzdłuż, ok. 0,7 m
+// przy skosie 1:9) łączone w jedno, w środku między nimi
+void find_crossings( span_geometry const &Mine, span_geometry const &Other, std::vector<crossing_point> &Output );
+// bryły ogranicznika na skrzyżowaniu: odcinek przewodu (Wires) o promieniu przewodu jezdnego Radius i zaciski (Fittings).
+// ZASTĘPCZE: zaciski 5380-1 jako prostopadłościany do czasu modeli, odcinek nad dolnym przewodem tak, żeby przeszedł nad górnym
+// Clamps (Jan 2026-12-04): zamiast prostopadłościanów zacisków 5380 - ich miejsca (oś dolnego przewodu, limiter_clamp) do modelu;
+// Lift > 0 - oś odcinka nad osią dolnego przewodu wg modelu zacisku (punkt "wire"), inaczej jak dotąd
+// Profile - przewód profilowany: odcinek ogranicznika z tego samego przewodu, zamontowany do góry nogami (Jan 2026-12-04)
+void build_crossing_limiter( crossing_point const &Crossing, double Radius, std::vector<solid_vertex> &Wires, std::vector<solid_vertex> &Fittings,
+    std::vector<span_fitting> *Clamps = nullptr, double Lift = 0.0, contact_profile const *Profile = nullptr );
 
 // średnica przewodu: z tabeli, a gdy jej tam nie ma, oszacowana z masy jak dla linki miedzianej
 double wire_diameter( wire_data const &Wire );

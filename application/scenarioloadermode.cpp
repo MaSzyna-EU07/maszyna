@@ -24,7 +24,9 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
 
+#include <filesystem>
 #include <format>
+#include <system_error>
 
 scenarioloader_mode::scenarioloader_mode() {
     m_userinterface = std::make_shared<scenarioloader_ui>();
@@ -103,6 +105,31 @@ bool scenarioloader_mode::update() {
 		Global.SceneryFile.clear();
 		Application.pop_mode();
 		Application.push_mode(eu07_application::mode::launcher);
+		return true;
+	}
+	if (Global.test.build_caches) {
+		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
+		if (false == state->binaryTerrainWritten && false == state->binaryTerrain.empty()) {
+			// the caches stand for a load with the binary terrain file, which the package doesn't carry: made with no textures loaded
+			// (null renderer), it would show the translucent textures opaque and repeat the clamped ones. the game of a player writes
+			// its own on the first load, and the caches are current from the second on
+			std::error_code error;
+			auto const removed{std::filesystem::remove(state->binaryTerrain, error)};
+			if (error) {
+				state->cachefailures.emplace_back(std::format("the binary terrain file {} couldn't be removed: {}", state->binaryTerrain, error.message()));
+			}
+			else if (removed) {
+				WriteLog("Binary terrain file removed, the package doesn't carry it: \"" + state->binaryTerrain + "\"");
+			}
+			else {
+				// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
+				// on the plane), which comes with the scenery and stays
+				state->binaryTerrain.clear();
+			}
+		}
+		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
+		state.reset();
+		simulation::test().finish(verdict.result, verdict.reason);
 		return true;
 	}
 	// the loading state holds the scenario file open, which on some systems keeps the file from being replaced

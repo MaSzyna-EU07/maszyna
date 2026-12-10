@@ -920,6 +920,39 @@ void editor_mode::select_tracks(std::vector<TTrack *> const &Tracks)
 	ui()->set_node(m_node);
 }
 
+bool editor_mode::select_route_between(std::vector<TTrack *> const &Tracks)
+{
+	auto const middle = [](TTrack const &Track) { return bezier{Track.m_paths.front()}.point(0.5); };
+	TTrack *from{nullptr};
+	TTrack *to{nullptr};
+	double farthest{-1.0};
+	for (std::size_t i = 0; i < Tracks.size(); ++i)
+		for (std::size_t j = i + 1; j < Tracks.size(); ++j)
+			if (auto const distance{geometry::plan_distance(middle(*Tracks[i]), middle(*Tracks[j]))}; distance > farthest)
+			{
+				farthest = distance;
+				from = Tracks[i];
+				to = Tracks[j];
+			}
+	// fewer than two tracks: no route between them
+	if (from == nullptr || to == nullptr)
+		return false;
+	editor_track::route route;
+	std::string error;
+	if (false == editor_track::find_route(from, to, route, error))
+	{
+		ui()->set_status(STR(error), true);
+		return false;
+	}
+	std::vector<TTrack *> tracks;
+	tracks.reserve(route.spans.size());
+	for (auto const &span : route.spans)
+		tracks.push_back(span.track);
+	select_tracks(tracks);
+	ui()->set_status(format(STR_C("The route from %s to %s: %s selected"), from->name().c_str(), to->name().c_str(), tracks_count(selected_tracks().size()).c_str()), false);
+	return true;
+}
+
 std::size_t editor_mode::tracks_apply(std::vector<TTrack *> const &Tracks, std::function<bool(TTrack &)> const &Change, bool const Rebuild, char const *What)
 {
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
@@ -2148,6 +2181,11 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 	if (ImGui::Button(STR_C("Alike..."), ImVec2(width, 0.0f)))
 		ImGui::OpenPopup("##similar");
 	item_tooltip("Selects the tracks of the whole scenery which have the same rails, trackbed, speed... as the selected ones");
+	ImGui::BeginDisabled(Tracks.size() < 2);
+	if (ImGui::Button(STR_C("Route between"), ImVec2(-1.0f, 0.0f)))
+		select_route_between(Tracks);
+	ImGui::EndDisabled();
+	item_tooltip("Selects all the tracks of the route between the first and the last track of a stretch, through the switches between them: select the two with Shift+click, then set the speed or another property of the whole stretch below");
 	if (ImGui::BeginPopup("##similar"))
 	{
 		char const *const keys[] = {"rails", "trackbed", "speed", "environment", "circuits", "overhead"};
@@ -2181,6 +2219,12 @@ editor_mode::selftest_result editor_mode::selftest_props(std::string const &Comm
 				tracks.push_back(track);
 		select_tracks(tracks);
 		WriteLog(format("SELFTEST tracksel: %zu tracks selected", selected_tracks().size()));
+		return selftest_result::handled;
+	}
+	if (Command == "trackroute")
+	{
+		auto const found{select_route_between(selected_tracks())};
+		WriteLog(format("SELFTEST trackroute: %s, %zu tracks selected", found ? "found" : "none", selected_tracks().size()));
 		return selftest_result::handled;
 	}
 	if (Command == "trackprop")

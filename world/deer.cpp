@@ -161,7 +161,7 @@ bool is_water(scene::shape_node const &Shape)
 		return false;
 	}
 	auto name{material->GetName()};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return (name.find("water") != std::string::npos) || (name.find("woda") != std::string::npos) || (name.find("wody") != std::string::npos);
 }
 
@@ -216,8 +216,7 @@ struct ground_probe
 	void shape(scene::shape_node const &Shape)
 	{
 		auto const &data{Shape.data()};
-		auto const centre{world_geometry::plan_point(glm::dvec3{data.area.center})};
-		if ((data.area.radius >= 0.f) && (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > data.area.radius))
+		if (auto const centre{world_geometry::plan_point(glm::dvec3{data.area.center})}; (data.area.radius >= 0.f) && (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > data.area.radius))
 		{
 			return;
 		}
@@ -346,10 +345,11 @@ struct path_place
 // connected paths. false where the paths end earlier, or reach a crossing of roads or a switch
 bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance, path_place &Place)
 {
-	auto *track{Track};
+	auto const *track{Track};
 	auto left{Distance};
 	// as far as a train could go; a loop of paths ends it as well
-	for (int step = 0; (step < 10000) && (track != nullptr); ++step)
+	int step{0};
+	while ((step < 10000) && (track != nullptr))
 	{
 		auto const length{track->Length()};
 		if (auto const room{Direction > 0.0 ? length - Offset : Offset}; left > room)
@@ -362,6 +362,7 @@ bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance,
 				return false;
 			}
 			Offset = (Direction > 0.0 ? 0.0 : track->Length());
+			++step;
 			continue;
 		}
 		auto const segment{track->CurrentSegment()};
@@ -412,8 +413,30 @@ bool platform_model(TAnimModel const &Instance)
 		return false;
 	}
 	auto name{model->NameGet()};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return name.find("peron") != std::string::npos;
+}
+
+// a platform model in the cell near the Position, what it is; empty for none
+std::string platformInCell(scene::basic_cell const &Cell, glm::dvec3 const &Position)
+{
+	if (glm::length(Cell.m_area.center - Position) > Cell.m_area.radius + Platformsearch)
+	{
+		return {};
+	}
+	// a long platform (a model of 400 m) is placed by its middle: the reach of the model counts as well
+	auto const nearby{[&Position](TAnimModel *Instance) {
+		return (Instance != nullptr) && (glm::length(Instance->location() - Position) < Platformrange + Instance->radius()) &&
+			   platform_model(*Instance);
+	}};
+	for (auto const *instances : {&Cell.m_instancesopaque, &Cell.m_instancetranslucent})
+	{
+		if (auto const found{std::ranges::find_if(*instances, nearby)}; found != instances->end())
+		{
+			return std::format("platform model {}", (*found)->Model()->NameGet());
+		}
+	}
+	return {};
 }
 
 // a platform about the place: a model of one near it, or the ground beside the track raised to its height. what was found, empty for none
@@ -421,25 +444,13 @@ std::string near_platform(path_place const &Place)
 {
 	// the scenery is looked through in the world
 	auto const position{world_geometry::plan_world_point(Place.position)};
-	for (auto *section : simulation::Region->sections(position, static_cast<float>(Platformsearch)))
+	for (auto const *section : simulation::Region->sections(position, static_cast<float>(Platformsearch)))
 	{
 		for (auto const &cell : section->m_cells)
 		{
-			if (glm::length(cell.m_area.center - position) > cell.m_area.radius + Platformsearch)
+			if (auto const found{platformInCell(cell, position)}; false == found.empty())
 			{
-				continue;
-			}
-			// a long platform (a model of 400 m) is placed by its middle: the reach of the model counts as well
-			auto const nearby{[&position](TAnimModel *Instance) {
-				return (Instance != nullptr) && (glm::length(Instance->location() - position) < Platformrange + Instance->radius()) &&
-					   platform_model(*Instance);
-			}};
-			for (auto const *instances : {&cell.m_instancesopaque, &cell.m_instancetranslucent})
-			{
-				if (auto const found{std::ranges::find_if(*instances, nearby)}; found != instances->end())
-				{
-					return std::format("platform model {}", (*found)->Model()->NameGet());
-				}
+				return found;
 			}
 		}
 	}
@@ -489,8 +500,8 @@ float vat_turn(glm::dvec3 const &Heading, vat_clip const &Animation, int const C
 // scenery put onto a body the model gets the axes of the scenery at its zero, the axes of the plan its heading is in
 TAnimModel *make_deer(vat_clip const &Animation, glm::dvec3 const &Position, float const Turn, float const Pitch, bool const Moving)
 {
-	auto const range{static_cast<int>(std::ceil(Global.deer_distance + 500.0))};
-	auto const definition{std::format("node {} 0 none model 0 0 0 0 {}.t3d none endmodel", range, Animation.model)};
+	auto const rangeMax{static_cast<int>(std::ceil(Global.deer_distance + 500.0))};
+	auto const definition{std::format("node {} 0 none model 0 0 0 0 {}.t3d none endmodel", rangeMax, Animation.model)};
 	auto *model{simulation::State.create_model(definition, "none", Position)};
 	if (model == nullptr)
 	{
@@ -632,9 +643,9 @@ void simulation::deer_herd::update(double const Deltatime)
 	std::erase_if(m_deer, [this, &train, speed, horn, now](deer &Animal) { return tend(Animal, train, speed, horn, now); });
 }
 
-bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &Train, double const Speed, bool const Horn, double const Now) const
+bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &trainPosition, double const Speed, bool const Horn, double const Now) const
 {
-	auto const distance{glm::length(Animal.model->location() - Train)};
+	auto const distance{glm::length(Animal.model->location() - trainPosition)};
 	Animal.closest = std::min(Animal.closest, distance);
 	if (((Animal.closest < Passedclose) && (distance > Animal.closest + Passedmargin)) || (distance > Global.deer_distance + 1500.0))
 	{
@@ -649,7 +660,7 @@ bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &Train, double c
 		// the train the time to get away from it (deer.reactiontime) off, or the horn: the faster the train, the sooner
 		if ((Horn && (distance < Global.deer_hornrange)) || (distance < std::max(static_cast<double>(Global.deer_reactiondistance), Speed * Global.deer_reactiontime)))
 		{
-			alarm(Animal, Train, Now);
+			alarm(Animal, trainPosition, Now);
 		}
 		break;
 	case alarmed:
@@ -742,7 +753,7 @@ bool simulation::deer_herd::spawn(TDynamicObject const &Vehicle)
 	return true;
 }
 
-void simulation::deer_herd::alarm(deer &Animal, glm::dvec3 const &Train, double const Now) const
+void simulation::deer_herd::alarm(deer &Animal, glm::dvec3 const &trainPosition, double const Now) const
 {
 	// it starts from the moment of the grazing nearest ahead whose start it has (every Window seconds)
 	auto const grazed{fraction((Animal.frame + (Now - Animal.time) * Grazing.fps) / Grazing.frames) * Grazing.frames / Grazing.fps};
@@ -754,7 +765,7 @@ void simulation::deer_herd::alarm(deer &Animal, glm::dvec3 const &Train, double 
 	Animal.clip = window;
 	Animal.time = Now + std::max(0.0, wait);
 	// it looks at the train
-	Animal.look = look_clip(Animal.heading, world_geometry::plan_vector(Train - Animal.model->location()));
+	Animal.look = look_clip(Animal.heading, world_geometry::plan_vector(trainPosition - Animal.model->location()));
 	Animal.state = deer_state::alarmed;
 }
 

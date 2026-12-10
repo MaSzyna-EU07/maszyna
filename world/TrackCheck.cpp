@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <string_view>
 
 namespace track_check {
 
@@ -20,7 +21,7 @@ namespace {
 
 constexpr double kmh{3.6};
 
-reference make_reference(std::string const &Name, double const Mass, double const Length, double const AxleBase, double const BodyHeight, derailment::vehicle_class const Class) {
+reference make_reference(std::string_view const Name, double const Mass, double const Length, double const AxleBase, double const BodyHeight, derailment::vehicle_class const Class) {
 	reference result;
 	result.name = Name;
 	result.vehicle.mass = Mass;
@@ -36,7 +37,7 @@ double cant_angle(double const Cant, double const Gauge) {
 	return std::asin(std::clamp(std::abs(Cant) / (1000.0 * derailment::contact_spacing(Gauge)), 0.0, 1.0));
 }
 
-void append(std::string &Text, std::string const &Part) {
+void append(std::string &Text, std::string_view const Part) {
 	if (false == Text.empty()) {
 		Text += "; ";
 	}

@@ -271,6 +271,11 @@ and works with memcells, tracks and vehicles through the table `eu07.events` (`e
   functions give for a missing object, is taken as no object, as before. An event run without a vehicle gives its
   handler `nil` for the vehicle.
 
+`eu07.events.dynobj_getnextisolated(vehicle, end)` gives the name of the first isolated circuit past the end `0` (front) or `1`
+(rear) of a vehicle which the track under the axle at that end isn't in, going along the tracks as the switches are set, e.g. to
+tell which way a vehicle standing within one circuit faces. It gives `nil` at the end of the tracks, on a loop, or past 1000
+pieces of track without another circuit.
+
 Instead of `io`, a scenery script reads and writes files through `eu07`, as the Lua screens read theirs:
 
 | function                         | meaning                                                                                  |
