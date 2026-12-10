@@ -130,6 +130,8 @@ struct global_settings {
         bool road_traffic{ false };
         // the road vehicles of the scenery and of its spawn points are left out
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
+        // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
+        bool build_caches{ false };
     };
     test_settings test;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
@@ -141,11 +143,30 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
     bool world_binary{ false };
+    // world.source: the maps of a scenario are read from the packages of the source of the new world format (world/worldsource.h)
+    // where there are some and they're current: a run of includes of the scenario file from a package next to the file its first
+    // include opens (scenery/source/<file>.eu07/), the files of the regions of the logic of the map, in the syntax of .scn. the scenario file is read
+    // as it is, and the logic cache (world.binary) isn't used. off by default, and without a package or with one out of date: then the
+    // includes are read from their files, as always
+    bool world_source{ false };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
     // stays the same and the rest takes no memory. not in the editor, nor on a curved body. off by default: then nothing changes
     bool world_chunks{ false };
+    // world.regions: with world.binary, the logic loads by its regions of 8192 m (docs/world-format-eu07.md, section 13, step 3): of
+    // a current logic cache only the statements of the whole package and of the regions around the vehicles of the scenery (with the
+    // regions bound to them by repeated names) are replayed first, and the rest comes in region by region as the vehicles come near
+    // it. off by default: then the whole logic loads
+    bool world_regions{ false };
+    // world.regions.release: with world.regions, a region of the logic no vehicle has needed for 300 s of the simulation is let go of,
+    // with what the events changed of it kept, and loads anew when a vehicle comes near (simulation/regionrelease.h). not while a
+    // script of the scenery runs. off: the regions loaded stay, as before
+    bool world_regions_release{ true };
+    // the vehicles and the events draw from engines of their own, seeded from the frame and keyed by their names, rather than from
+    // the one of the run: in a test run without the assets, and with world.regions, where which of them are loaded (and since when)
+    // mustn't change what the others draw
+    bool own_draws() const { return test.skip_assets() || ( world_binary && world_regions ); }
     // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
     // worked out for 52 degrees north, 19 east, as always
@@ -632,6 +653,10 @@ struct global_settings {
     float gfx_grass_density = 1.f;
     // (opengl 4.6) the smoke is simulated and drawn on the gpu (opengl46_gpu_particles), lit by the sun, the sky and the lamps
     // when gfx_smoke_lighting; false: simulated on the cpu and drawn as before
+    // sieć trakcyjna: iskrzenie pantografu (łuk, iskry) przy oblodzonym przewodzie, oderwaniu pod prądem i przejściu sekcji;
+    // mnożnik częstości i liczby iskier
+    bool CatenaryArcing { false };
+    float CatenaryArcingScale { 1.f };
     bool gfx_smoke_gpu = true;
     bool gfx_smoke_lighting = true;
     // (opengl 4.6) the particles of the gpu fade where they near what is behind them, over this share of their size (smoke) or of
@@ -640,6 +665,9 @@ struct global_settings {
     // (opengl 4.6) rain and snow as particles around the camera, lit like the smoke (opengl46_gpu_particles), at most this many of
     // them in the heaviest rain or snow; false: the textured cylinder, as before
     bool gfx_precipitation_gpu = true;
+    // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
+    // the world, on the tops and the windward sides); false: none, as before
+    bool gfx_catenary_snow = false;
     // gfx.precipitation.flakes: the falling snow of the gpu drawn as flakes (short, a crystal up close) rather than as the streaks
     // the rain is drawn with. off by default: the snowfall of the existing sceneries looks as it did
     bool gfx_precipitation_flakes = false;
@@ -715,6 +743,13 @@ struct global_settings {
     float gfx_atmosphere_ambient { 1.f }; // brightness of the ambient light
     float gfx_atmosphere_sun { 1.f }; // brightness of the sunlight
     float gfx_atmosphere_haze { 1.f }; // amount of aerosols (mie scattering) on a clear day; grows with the overcast
+    // the spectral atmosphere (gfx.atmosphere.spectral): the sky worked out at four wavelengths from the day through the twilight into
+    // the night, the aerosols and the ozone by the place and the season, the blue of the far land, the light of a thick fog; off, the
+    // sky and the fog are as they were
+    bool gfx_atmosphere_spectral { false };
+    // kind of the aerosols of the place, with the spectral atmosphere: auto (rural, polar beyond the polar circles), continental (clean), rural, urban, maritime,
+    // desert, polar. they set the colour and the amount of the haze; the season changes their amount and the ozone
+    std::string gfx_atmosphere_aerosol { "auto" };
     float gfx_atmosphere_altitude { 200.f }; // height of the scenery above the sea level, in metres
     bool gfx_postfx_autoexposure { true }; // the exposure follows the brightness of the image, within limits
     float gfx_postfx_autoexposure_key { 0.3f }; // average luminance of the image the exposure is set for

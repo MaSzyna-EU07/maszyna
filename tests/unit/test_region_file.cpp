@@ -8,6 +8,8 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 // the region file (<scenery>.sbt), the static geometry of a scenery the game caches beside it: a file cut short or
 // damaged is turned down before any of it is used, and the game writes it so that it is never left cut short
@@ -102,6 +104,50 @@ TEST_CASE("region file: sections the region can't hold, held twice, or of imposs
 		many[byte] = static_cast<char>(0xff);
 	}
 	CHECK(check(many).find("more than the 250000") != std::string::npos);
+}
+
+TEST_CASE("region file: a file with a section along the edge of the square is told from one within it") {
+	// with world.binary the file of the classic square stands in for the missing one of the unbounded region only while the
+	// scenery stays within the square, which it doesn't if it has anything in the first or the last row or column
+	auto const reaches{[](std::vector<section> const &Sections) {
+		std::istringstream input{region(Sections)};
+		REQUIRE(check(input.str()) == "");
+		return scene::region_file::reaches_edge(input, 500);
+	}};
+	CHECK_FALSE(reaches({}));
+	CHECK_FALSE(reaches({{1 * 500 + 1, "abc"}, {250 * 500 + 250, std::string(1000, 'x')}, {498 * 500 + 498, ""}}));
+	CHECK(reaches({{250 * 500 + 250, "abc"}, {0 * 500 + 7, "d"}}));
+	CHECK(reaches({{250 * 500 + 250, "abc"}, {499 * 500 + 7, "d"}}));
+	CHECK(reaches({{7 * 500 + 0, "d"}, {250 * 500 + 250, "abc"}}));
+	CHECK(reaches({{250 * 500 + 250, "abc"}, {7 * 500 + 499, "d"}}));
+	// a file cut short in a section header counts as one which may reach the edge
+	std::istringstream cut{region({{250 * 500 + 250, "abc"}, {251 * 500 + 250, "d"}}).substr(0, 4 * 3 + 8 + 3 + 4)};
+	CHECK(scene::region_file::reaches_edge(cut, 500));
+}
+
+TEST_CASE("region file: the file of the classic square stands in for the missing one of the unbounded region, if nothing of it is at the edge") {
+	// with world.binary a scenery's .sbt had no .unbounded.sbt beside it, so its geometry was read from the text on every load
+	test::scratch_folder const folder{"region_to_read"};
+	auto const own{folder.path("a.unbounded.sbt")};
+	auto const classic{folder.path("a.sbt")};
+	auto const to_read{[&own, &classic] { return scene::region_file::FileToRead(own, classic, header, version, 500); }};
+	CHECK(to_read() == own);
+	folder.write("a.sbt", region({{1 * 500 + 1, "abc"}, {250 * 500 + 250, "d"}, {498 * 500 + 498, ""}}));
+	CHECK(to_read() == classic);
+	// a scenery reaching past the square, a file cut short, a file of another kind
+	folder.write("a.sbt", region({{250 * 500 + 250, "abc"}, {0 * 500 + 7, "d"}}));
+	CHECK(to_read() == own);
+	folder.write("a.sbt", region({{250 * 500 + 250, "abc"}, {7 * 500 + 499, "d"}}));
+	CHECK(to_read() == own);
+	folder.write("a.sbt", region({{1 * 500 + 1, "abc"}, {250 * 500 + 250, "d"}}).substr(0, 20));
+	CHECK(to_read() == own);
+	folder.write("a.sbt", region({{1 * 500 + 1, "abc"}}, header, version + 1));
+	CHECK(to_read() == own);
+	// the own file is read once it's there
+	folder.write("a.sbt", region({{1 * 500 + 1, "abc"}}));
+	REQUIRE(to_read() == classic);
+	folder.write("a.unbounded.sbt", region({{1 * 500 + 1, "abc"}}));
+	CHECK(to_read() == own);
 }
 
 TEST_CASE("region file: the header of a section is read and checked") {

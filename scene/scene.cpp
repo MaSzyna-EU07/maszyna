@@ -83,11 +83,9 @@ std::uint32_t const EU07_FILEHEADER { MAKE_ID4( 'E','U','0','7' ) };
 std::uint32_t const EU07_FILEVERSION_REGION { MAKE_ID4( 'S', 'B', 'T', '2' ) };
 std::map<std::string, basic_node *> Hierarchy;
 
-namespace {
-
-// name of the region file kept for specified scenario file
+// name of the region file kept for specified scenario file, with the extension of the region's own files or the one given
 std::string
-region_file_name( std::string const &Scenariofile ) {
+region_file_name( std::string const &Scenariofile, std::string const &Extension ) {
 
     auto filename { Scenariofile };
     while( filename[ 0 ] == '$' ) {
@@ -96,10 +94,12 @@ region_file_name( std::string const &Scenariofile ) {
     }
     erase_extension( filename );
     filename = Global.asCurrentSceneryPath + filename;
-    filename += region_file_extension();
+    filename += Extension;
 
     return filename;
 }
+
+namespace {
 
 // reads the next section of a region file into the provided list. returns: the empty string on success, the reason
 // of the failure otherwise
@@ -662,6 +662,12 @@ basic_cell::erase( TEventLauncher *Launcher ) {
     m_eventlaunchers.erase(
         std::remove( std::begin( m_eventlaunchers ), std::end( m_eventlaunchers ), Launcher ),
         std::end( m_eventlaunchers ) );
+}
+
+void
+basic_cell::erase( sound_source *Sound ) {
+
+    std::erase( m_sounds, Sound );
 }
 
 // registers provided path in the lookup directory of the cell
@@ -1577,6 +1583,12 @@ binary_terrain_extension() {
     return region_bounded() ? ".btf" : ".unbounded.btf";
 }
 
+std::string
+classic_region_file_extension() {
+
+    return EU07_FILEEXTENSION_REGION;
+}
+
 bool
 region_bounded() {
 
@@ -1728,12 +1740,31 @@ basic_region::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, doubl
     return false;
 }
 
+namespace {
+
+// the region file to read the geometry of the scenario from, as it's named on the disk: the region's own, or with world.binary on
+// the plane, while the file of the unbounded region isn't there, the file of the classic square, made by a load without world.binary
+// or brought with the scenery. the two hold the same sections for a scenery within the square; a file with anything in the
+// sections along the edge of the square isn't taken for one
+std::string
+region_file_to_read( std::string const &Scenariofile ) {
+
+    // the names the scenery includes come in lowercase
+    auto const own { FileOnDisk( region_file_name( Scenariofile ) ) };
+    if( true == region_bounded() || true == sections_on_tiles() ) {
+        return own;
+    }
+    return region_file::FileToRead(
+        own, FileOnDisk( region_file_name( Scenariofile, EU07_FILEEXTENSION_REGION ) ), EU07_FILEHEADER, EU07_FILEVERSION_REGION, EU07_REGIONSIDESECTIONCOUNT );
+}
+
+} // namespace
+
 // checks whether specified file is a valid region data file
 bool
 basic_region::is_scene( std::string const &Scenariofile ) const {
 
-    // the file as it's named on the disk, the names the scenery includes come in lowercase
-    auto const filename { FileOnDisk( region_file_name( Scenariofile ) ) };
+    auto const filename { region_file_to_read( Scenariofile ) };
 
     if( false == FileExists( filename ) ) {
         return false;
@@ -1750,14 +1781,14 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
     return true;
 }
 
-// stores content of the class in file with specified name
-void
+// stores content of the class in file with specified name. returns: true if the file was written, false otherwise
+bool
 basic_region::serialize( std::string const &Scenariofile ) const {
 
     if( std::ranges::any_of( m_sections, []( auto const &Entry ) { return false == classic_section( Entry.first ); } ) ) {
         // the indices of the file reach only as far as the classic square
         WriteLog( "Binary version of the scenery not made: the scenery reaches beyond the square of +-250 km the file can hold" );
-        return;
+        return false;
     }
     // a file there in another case is written over, not joined by a second one next to it
     auto const filename { FileOnDiskToWrite( region_file_name( Scenariofile ) ) };
@@ -1781,15 +1812,19 @@ basic_region::serialize( std::string const &Scenariofile ) const {
         } } ) };
     if( false == error.empty() ) {
         ErrorLog( "Bad file: binary version of the scenery wasn't written, " + error );
+        return false;
     }
+    return true;
 }
 
 // restores content of the class from file with specified name. returns: true on success, false otherwise
 bool
 basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile ) {
 
-    // the file as it's named on the disk, the names the scenery includes come in lowercase
-    auto const filename { FileOnDisk( region_file_name( Scenariofile ) ) };
+    auto const filename { region_file_to_read( Scenariofile ) };
+    if( filename != FileOnDisk( region_file_name( Scenariofile ) ) ) {
+        WriteLog( "Region file: \"" + filename + "\" of the classic square stands in for the missing \"" + region_file_name( Scenariofile ) + "\"" );
+    }
 
     if( false == FileExists( filename ) ) {
 		Global.file_binary_terrain_state = false;

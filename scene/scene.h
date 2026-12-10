@@ -80,9 +80,15 @@ bool section_in_region( int const Row, int const Column );
 bool sections_on_tiles();
 // the extensions of the binary files of the scenery (.sbt) and of its terrain files (.btf). an unbounded region keeps its own
 // (.unbounded.sbt, .unbounded.btf): a file made with the region ending at +-250 km has the nodes beyond left out or put at the edge,
-// and must not stand in for them, nor the other way round
+// and must not stand in for them, nor the other way round. while the unbounded .sbt isn't there, the classic one with nothing at
+// the edge of the square is read in its place (basic_region::is_scene(), deserialize())
 std::string region_file_extension();
 std::string binary_terrain_extension();
+// the extension of the binary files of the scenery of the classic square (.sbt)
+std::string classic_region_file_extension();
+// the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries, with the extension of the
+// region's own files or the one given
+std::string region_file_name(std::string const &Scenariofile, std::string const &Extension = region_file_extension());
 
 struct scratch_data {
 
@@ -252,6 +258,9 @@ public:
     // removes provided event launcher from the cell
     void
         erase( TEventLauncher *Launcher );
+    // removes provided sound source from the cell
+    void
+        erase( sound_source *Sound );
     // find a vehicle located nearest to specified point, within specified radius. reurns: located vehicle and distance
     std::tuple<TDynamicObject *, float>
         find( glm::dvec3 const &Point, float const Radius, bool const Onlycontrolled, bool const Findbycoupler ) const;
@@ -325,7 +334,9 @@ public:
         float rangesquaredmax { 0.f };
         std::uint32_t flags { 0 }; // instance_record_flags
         std::uint32_t pad { 0 }; // the copy of the gpu culling keeps there whether the instance was seen in the last frame
-        glm::vec4 rotationscale[ 3 ] {}; // columns of rotation and scale of the instance, w unused
+        // columns of rotation and scale of the instance; their w: the light state of a lit instance (gfx.instancedlights), and the
+        // rails of the dust of a part of the catenary, 1 when known and their height above the origin of the instance
+        glm::vec4 rotationscale[ 3 ] {};
     };
     static_assert( sizeof( instance_record ) == 80, "instance_record has to keep its std430 layout" );
     static_assert( offsetof( instance_record, radius ) == 12, "instance_record has to keep its std430 layout" );
@@ -335,6 +346,7 @@ public:
         instance_visible = 1 << 0,
         instance_instanceable = 1 << 1, // false once an event gave the instance animations or a skin of its own
         instance_lightpoints = 1 << 2, // the model has light points seen from afar (TModel3d::HasLightPoints())
+        instance_keep_small = 1 << 3, // not left out for its small size on screen: a part of the catenary, which has lod ranges of its own
     };
     // caches of a bucket owned by the renderer; emptied whenever the content of the bucket changes
     struct instance_bucket_cache {
@@ -350,6 +362,7 @@ public:
         float recordradius { -1.f };
         float recordradiusmax { 0.f };
         bool recordlightpoints { false }; // the model of the bucket has light points seen from afar
+        bool recordkeepsmall { false }; // a visible record has instance_keep_small: the bucket isn't left out for its size
         unsigned int recordsversion { 0 };
         // the frame the light states of the instances of a model with lights were last put in the records (gfx.instancedlights).
         // written under the lock of the walks (gfx::walk_sync), read without it by the walkers to tell whether to take it
@@ -625,8 +638,8 @@ public:
     // checks whether specified file is a valid region data file
     bool
         is_scene( std::string const &Scenariofile ) const;
-    // stores content of the class in file with specified name
-    void
+    // stores content of the class in file with specified name. returns: true if the file was written, false otherwise
+    bool
         serialize( std::string const &Scenariofile ) const;
     // restores content of the class from file with specified name. returns: true on success, false otherwise
     bool
