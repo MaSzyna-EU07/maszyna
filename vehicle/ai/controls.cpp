@@ -1289,6 +1289,19 @@ void TController::takeOverIndependentValve()
         occupied->brakes.config.maxCylinderPressure[ 0 ] );
 }
 
+// changing cab into another vehicle within the update, its handle of a valve worked by time isn't an ask either; set as
+// the position asked for, SetTimeControllers() at the end of this update works the valve towards it
+void TController::adoptIndependentValve()
+{
+    // an ask still held is that of the vehicle left
+    independentBrakeAsked.reset();
+    if( false == occupied->brakes.independentValve->Time ) { return; }
+    occupied->brakes.SetIndependentPosition( time_brake_valve::TakeOverPosition(
+        occupied->brakes.IndependentPosition(),
+        occupied->brakes.independentValve->GetCP(),
+        occupied->brakes.config.maxCylinderPressure[ 0 ] ) );
+}
+
 void TController::CheckTimeControllers()
 {
     // TODO: rework this method to use hint system and regardless of driver type

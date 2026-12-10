@@ -82,7 +82,7 @@ existing data.
   and releases only when it asks for no braking. Before, it moved the handle a step at a time from release, so the brake
   came on seconds late. Notices: such locomotives running alone, mostly shunting, brake sooner and stop further before where they stop; an
   ET21 no longer passes a signal at stop it shunts up to. A player who takes over from the AI finds the handle at lap
-  while the cylinder holds a pressure, and at release with none. Needs: nothing.
+  while the AI asked for a pressure and the cylinder holds one, and otherwise at release. Needs: nothing.
 
 ## Cab controls
 
