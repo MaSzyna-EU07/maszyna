@@ -352,9 +352,13 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 	{
 		// the pages of the catenary: poles with cantilevers, gantries, the wires of the chains
 		auto const page{catenary_page()};
-		Buttons.emplace_back(icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one, LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); });
-		Buttons.emplace_back(icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries: masts and beams, the cantilevers on their drops and masts"), page == 1, [this]() { catenary_choose_page(1); });
-		Buttons.emplace_back(icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); });
+		Buttons.push_back({icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); }});
+		Buttons.push_back({icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries: masts and beams, the cantilevers on their drops and masts"), page == 1, [this]() { catenary_choose_page(1); }});
+		Buttons.push_back({icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); }});
+		Buttons.push_back({icon::gantry, STR_C("Semi-gantries"), nullptr, STR_C("Semi-gantries: the mast with its beam in one model (1901), T gantries; the cantilevers on their drops"), page == 4, [this]() { catenary_choose_page(4); }});
+		Buttons.push_back({icon::wires, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); }});
+		Buttons.push_back({icon::wires, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
+		Buttons.push_back({icon::wires, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); }});
 		break;
 	}
 	case work_area::roads:
@@ -428,9 +432,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.push_back({icon::joints, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
 		                   choose(terrain_tool::restore)});
 		Buttons.push_back({icon::count, STR_C("Orthophoto settings..."), nullptr, nullptr, orthophoto_settings_open(), [this]() {
-			                   // among the base layers in the layers window
-			                   ui()->show_layers();
-			                   m_orthophoto_window = true;
+			                   m_orthophoto_window = false == m_orthophoto_window;
 		                   }});
 		Buttons.back().description = STR_C("Opens the base layers of the map in the Layers window: the settings of the orthophoto and further WMS layers of your own, laid over it.");
 		break;

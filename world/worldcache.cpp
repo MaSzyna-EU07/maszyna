@@ -57,10 +57,6 @@ constexpr std::array<std::uint32_t, 256> crc_table() {
 
 constexpr auto crc_lookup{crc_table()};
 
-void put_bytes(std::ostream &Output, std::vector<std::byte> const &Bytes) {
-	Output.write(reinterpret_cast<char const *>(Bytes.data()), static_cast<std::streamsize>(Bytes.size()));
-}
-
 void put_zeros(std::ostream &Output, std::size_t Count) {
 	constexpr std::array<char, 256> zeros{};
 	while (Count > 0) {
@@ -93,7 +89,7 @@ std::vector<std::byte> raw_block(std::vector<chunk> const &Chunks) {
 }
 
 // the block packed with zstd, a frame per 64 KB, the frames one after another as zstd reads them
-bool pack(std::vector<std::byte> const &Raw, std::vector<std::byte> &Packed) {
+bool pack(std::span<std::byte const> const Raw, std::vector<std::byte> &Packed) {
 	Packed.clear();
 	std::vector<std::byte> frame;
 	for (std::size_t start = 0; start < Raw.size(); start += frame_size) {
@@ -107,25 +103,15 @@ bool pack(std::vector<std::byte> const &Raw, std::vector<std::byte> &Packed) {
 	return true;
 }
 
-struct stored_package_block {
-	package_entry entry;
-	std::vector<std::byte> bytes;
-};
-
-// the package blocks checked and packed, in the order given
-std::string store_package(file_contents const &Contents, std::vector<stored_package_block> &Blocks) {
-	for (auto const &block : Contents.package) {
-		if (block.data.size() > block_size_limit)
-			return "a package block over the size limit";
-		stored_package_block stored;
-		stored.entry.tag = block.tag;
-		if (!pack(block.data, stored.bytes))
-			return "a package block couldn't be packed";
-		stored.entry.raw_size = static_cast<std::uint32_t>(block.data.size());
-		stored.entry.stored_size = static_cast<std::uint32_t>(stored.bytes.size());
-		stored.entry.crc = crc32(stored.bytes);
-		Blocks.push_back(std::move(stored));
-	}
+// the package block packed, with its entry but for its offset
+std::string store_package_block(package_block const &Block, package_entry &Entry, std::vector<std::byte> &Packed) {
+	auto const raw{Block.bytes()};
+	Entry.tag = Block.tag;
+	if (!pack(raw, Packed))
+		return "a package block couldn't be packed";
+	Entry.raw_size = static_cast<std::uint32_t>(raw.size());
+	Entry.stored_size = static_cast<std::uint32_t>(Packed.size());
+	Entry.crc = crc32(Packed);
 	return {};
 }
 
@@ -256,38 +242,24 @@ std::string write(std::ostream &Output, file_contents const &Contents) {
 	return write(Output, Contents, std::move(blocks));
 }
 
-std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles) {
-	auto &blocks{Tiles};
-	auto const key{[](PackedTile const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
-	std::ranges::sort(blocks, {}, key);
-	if (std::ranges::adjacent_find(blocks, {}, key) != blocks.end())
-		return "a tile repeated in the same level of detail";
-	std::vector<stored_package_block> package;
-	if (auto const error{store_package(Contents, package)}; !error.empty())
-		return error;
-	// the layout: the header, the sections, the names, the directory, the table of package blocks, then the blocks from the first
-	// multiple of 4 KB, the tiles' first
+namespace {
+
+// where the parts of a file go: the names, the directory, the table of package blocks, the blocks from the first multiple of 4 KB
+// after them, and the end of the blocks
+struct file_layout {
+	std::uint64_t names_offset{0};
+	std::uint64_t names_size{0};
+	std::uint64_t directory_offset{0};
+	std::uint64_t directory_size{0};
+	std::uint64_t package_offset{0};
+	std::uint64_t package_size{0};
+	std::uint64_t blocks_offset{0};
+	std::uint64_t end{0};
+};
+
+// the header, the sections, the names, the directory and the table of package blocks: what comes ahead of the blocks
+void write_tables(std::ostream &Output, file_contents const &Contents, file_layout const &Layout, std::vector<PackedTile> const &Blocks, std::vector<package_entry> const &Package) {
 	constexpr std::uint32_t section_count{4};
-	std::uint64_t names_size{4};
-	for (auto const &name : Contents.names)
-		names_size += 4 + name.size();
-	auto const names_offset{static_cast<std::uint64_t>(header_size + 4 + section_count * section_entry_size)};
-	auto const directory_offset{names_offset + names_size};
-	auto const directory_size{4 + blocks.size() * directory_entry_size};
-	auto const package_offset{directory_offset + directory_size};
-	auto const package_size{4 + package.size() * package_entry_size};
-	auto const blocks_offset{aligned(package_offset + package_size)};
-	auto offset{blocks_offset};
-	for (auto &block : blocks) {
-		if (block.bytes.empty())
-			continue;
-		block.entry.offset = offset;
-		offset = aligned(offset + block.bytes.size());
-	}
-	for (auto &block : package) {
-		block.entry.offset = offset;
-		offset = aligned(offset + block.bytes.size());
-	}
 	write_header(Output, Contents.header);
 	sn_utils::ls_uint32(Output, section_count);
 	auto const section{[&Output](section_id const Id, std::uint64_t const Offset, std::uint64_t const Size) {
@@ -295,39 +267,88 @@ std::string write(std::ostream &Output, file_contents const &Contents, std::vect
 		sn_utils::ls_uint64(Output, Offset);
 		sn_utils::ls_uint64(Output, Size);
 	}};
-	section(section_id::names, names_offset, names_size);
-	section(section_id::directory, directory_offset, directory_size);
-	section(section_id::package, package_offset, package_size);
-	section(section_id::blocks, blocks_offset, offset - blocks_offset);
+	section(section_id::names, Layout.names_offset, Layout.names_size);
+	section(section_id::directory, Layout.directory_offset, Layout.directory_size);
+	section(section_id::package, Layout.package_offset, Layout.package_size);
+	section(section_id::blocks, Layout.blocks_offset, Layout.end - Layout.blocks_offset);
 	sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(Contents.names.size()));
 	for (auto const &name : Contents.names) {
 		sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(name.size()));
 		Output.write(name.data(), static_cast<std::streamsize>(name.size()));
 	}
-	sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(blocks.size()));
-	for (auto const &block : blocks)
+	sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(Blocks.size()));
+	for (auto const &block : Blocks)
 		write_entry(Output, block.entry);
-	sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(package.size()));
-	for (auto const &block : package) {
-		sn_utils::ls_uint32(Output, block.entry.tag);
-		sn_utils::ls_uint64(Output, block.entry.offset);
-		sn_utils::ls_uint32(Output, block.entry.stored_size);
-		sn_utils::ls_uint32(Output, block.entry.raw_size);
-		sn_utils::ls_uint32(Output, block.entry.crc);
+	sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(Package.size()));
+	for (auto const &entry : Package) {
+		sn_utils::ls_uint32(Output, entry.tag);
+		sn_utils::ls_uint64(Output, entry.offset);
+		sn_utils::ls_uint32(Output, entry.stored_size);
+		sn_utils::ls_uint32(Output, entry.raw_size);
+		sn_utils::ls_uint32(Output, entry.crc);
 	}
-	auto written{package_offset + package_size};
-	auto const put_block{[&Output, &written](std::uint64_t const Offset, std::vector<std::byte> const &Bytes) {
+}
+
+} // namespace
+
+std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles) {
+	auto &blocks{Tiles};
+	auto const key{[](PackedTile const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
+	std::ranges::sort(blocks, {}, key);
+	if (std::ranges::adjacent_find(blocks, {}, key) != blocks.end())
+		return "a tile repeated in the same level of detail";
+	if (std::ranges::any_of(Contents.package, [](package_block const &Block) { return Block.bytes().size() > block_size_limit; }))
+		return "a package block over the size limit";
+	// the layout: the header, the sections, the names, the directory, the table of package blocks, then the blocks from the first
+	// multiple of 4 KB, the tiles' first
+	constexpr std::uint32_t section_count{4};
+	file_layout layout;
+	layout.names_size = 4;
+	for (auto const &name : Contents.names)
+		layout.names_size += 4 + name.size();
+	layout.names_offset = header_size + 4 + section_count * section_entry_size;
+	layout.directory_offset = layout.names_offset + layout.names_size;
+	layout.directory_size = 4 + blocks.size() * directory_entry_size;
+	layout.package_offset = layout.directory_offset + layout.directory_size;
+	layout.package_size = 4 + Contents.package.size() * package_entry_size;
+	layout.blocks_offset = aligned(layout.package_offset + layout.package_size);
+	auto offset{layout.blocks_offset};
+	for (auto &block : blocks) {
+		if (block.bytes.empty())
+			continue;
+		block.entry.offset = offset;
+		offset = aligned(offset + block.bytes.size());
+	}
+	// the package blocks are packed one at a time as they are written, rather than all of them first: a tape of gigabytes isn't held
+	// packed whole. the tables ahead of the blocks go in as they will be, then again with the sizes of the packed blocks
+	std::vector<package_entry> package(Contents.package.size());
+	auto const start{Output.tellp()};
+	if (start == std::ostream::pos_type(-1))
+		return "the cache file couldn't be written";
+	write_tables(Output, Contents, layout, blocks, package);
+	auto written{layout.package_offset + layout.package_size};
+	auto const put_block{[&Output, &written](std::uint64_t const Offset, std::span<std::byte const> const Bytes) {
 		put_zeros(Output, Offset - written);
-		put_bytes(Output, Bytes);
+		Output.write(reinterpret_cast<char const *>(Bytes.data()), static_cast<std::streamsize>(Bytes.size()));
 		written = Offset + Bytes.size();
 	}};
 	for (auto const &block : blocks) {
 		if (!block.bytes.empty())
 			put_block(block.entry.offset, block.bytes);
 	}
-	for (auto const &block : package)
-		put_block(block.entry.offset, block.bytes);
+	std::vector<std::byte> packed;
+	for (std::size_t index = 0; index < package.size(); ++index) {
+		if (auto const error{store_package_block(Contents.package[index], package[index], packed)}; !error.empty())
+			return error;
+		package[index].offset = offset;
+		put_block(offset, packed);
+		offset = aligned(offset + packed.size());
+	}
 	put_zeros(Output, offset - written);
+	layout.end = offset;
+	Output.seekp(start);
+	write_tables(Output, Contents, layout, blocks, package);
+	Output.seekp(start + static_cast<std::streamoff>(offset));
 	if (!Output)
 		return "the cache file couldn't be written";
 	return {};
