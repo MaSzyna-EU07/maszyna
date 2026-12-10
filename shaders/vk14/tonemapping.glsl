@@ -1,3 +1,5 @@
+#ifndef TONEMAPPING_GLSL
+#define TONEMAPPING_GLSL
 #include "common.glsl"
 
 const float pureWhite = 1.0;
@@ -49,6 +51,44 @@ vec3 filmic(vec3 x)
 #define AGX_LOOK 0
 #endif
 
+// the input transform (inset) of AgX and its inverse (the outset)
+const mat3 AGX_INSET = mat3(
+    0.842479062253094, 0.0784335999999992, 0.0792237451477643,
+    0.0423282422610123, 0.878468636469772, 0.0791661274605434,
+    0.0423756549057051, 0.0784336, 0.879142973793104
+);
+const mat3 AGX_OUTSET = mat3(
+    1.19687900512017, -0.0980208811401368, -0.0990297440797205,
+    -0.0528968517574562, 1.15190312990417, -0.0989611768448433,
+    -0.0529716355144438, -0.0980434501171241, 1.15107367264116
+);
+
+// DEFAULT_LOG2_MIN = -6.0
+// DEFAULT_LOG2_MAX = +4.5
+// MIDDLE_GRAY = 0.18
+// log2(pow(2, VALUE) * MIDDLE_GRAY)
+const float AGX_MIN_EV = -8.47393;
+const float AGX_MAX_EV = 2.026069;
+
+// the look (ASC CDL and saturation)
+const vec3 AGX_LOOK_LUMA = vec3(0.2126, 0.7152, 0.0722);
+const vec3 AGX_LOOK_OFFSET = vec3(0.0);
+#if AGX_LOOK == 1
+// Golden
+const vec3 AGX_LOOK_SLOPE = vec3(1.0, 0.9, 0.5);
+const vec3 AGX_LOOK_POWER = vec3(0.8);
+const float AGX_LOOK_SAT = 0.8;
+#elif AGX_LOOK == 2
+// Punchy
+const vec3 AGX_LOOK_SLOPE = vec3(1.0);
+const vec3 AGX_LOOK_POWER = vec3(1.35);
+const float AGX_LOOK_SAT = 1.1;
+#else
+const vec3 AGX_LOOK_SLOPE = vec3(1.0);
+const vec3 AGX_LOOK_POWER = vec3(1.6);
+const float AGX_LOOK_SAT = 0.9;
+#endif
+
 vec3 AgxDefaultContrastApprox(vec3 x)
 {
     vec3 x2 = x * x;
@@ -65,26 +105,14 @@ vec3 AgxDefaultContrastApprox(vec3 x)
 
 vec3 Agx(vec3 val)
 {
-    mat3 agx_mat = mat3(
-        0.842479062253094, 0.0784335999999992, 0.0792237451477643,
-        0.0423282422610123, 0.878468636469772, 0.0791661274605434,
-        0.0423756549057051, 0.0784336, 0.879142973793104
-    );
-
-    // DEFAULT_LOG2_MIN = -6.0
-    // DEFAULT_LOG2_MAX = +4.5
-    // MIDDLE_GRAY = 0.18
-    // log2(pow(2, VALUE) * MIDDLE_GRAY)
-    const float min_ev = -8.47393;
-    const float max_ev = 2.026069;
     const float agx_eps = 1e-6;
 
     // Input transform (inset)
-    val = agx_mat * val;
+    val = AGX_INSET * val;
 
     // Log2 space encoding. max() avoids -INF/NaN for zero/negative inputs.
-    val = clamp(log2(max(val, vec3(agx_eps))), min_ev, max_ev);
-    val = (val - min_ev) / (max_ev - min_ev);
+    val = clamp(log2(max(val, vec3(agx_eps))), AGX_MIN_EV, AGX_MAX_EV);
+    val = (val - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV);
 
     // Apply sigmoid function approximation.
     return AgxDefaultContrastApprox(val);
@@ -92,43 +120,19 @@ vec3 Agx(vec3 val)
 
 vec3 AgxEotf(vec3 val)
 {
-    mat3 agx_mat_inv = mat3(
-        1.19687900512017, -0.0980208811401368, -0.0990297440797205,
-        -0.0528968517574562, 1.15190312990417, -0.0989611768448433,
-        -0.0529716355144438, -0.0980434501171241, 1.15107367264116
-    );
-
     // Inverse input transform (outset)
-    val = agx_mat_inv * val;
+    val = AGX_OUTSET * val;
 
     return max(val, vec3(0.0));
 }
 
 vec3 AgxLook(vec3 val)
 {
-    vec3 lw = vec3(0.2126, 0.7152, 0.0722);
-    float luma = dot(val, lw);
-
-    vec3 offset = vec3(0.0);
-    vec3 slope = vec3(1.0);
-    vec3 power = vec3(1.6);
-    float sat = 0.9;
-
-#if AGX_LOOK == 1
-    // Golden
-    slope = vec3(1.0, 0.9, 0.5);
-    power = vec3(0.8);
-    sat = 0.8;
-#elif AGX_LOOK == 2
-    // Punchy
-    slope = vec3(1.0);
-    power = vec3(1.35);
-    sat = 1.1;
-#endif
+    float luma = dot(val, AGX_LOOK_LUMA);
 
     // ASC CDL
-    val = pow(max(val * slope + offset, vec3(0.0)), power);
-    return vec3(luma) + sat * (val - vec3(luma));
+    val = pow(max(val * AGX_LOOK_SLOPE + AGX_LOOK_OFFSET, vec3(0.0)), AGX_LOOK_POWER);
+    return vec3(luma) + AGX_LOOK_SAT * (val - vec3(luma));
 }
 
 vec3 ApplyAgX(vec3 linearColorRec709)
@@ -137,6 +141,36 @@ vec3 ApplyAgX(vec3 linearColorRec709)
     linearColorRec709 = AgxLook(linearColorRec709);
     linearColorRec709 = AgxEotf(linearColorRec709);
     return linearColorRec709;
+}
+
+// the colour ApplyAgX() turns into Display (linear, 0..1), for the surfaces which show an image as it is (the script screens drawn as
+// displays). the greys come back as they were; AgX shows no colour more saturated than its inset allows, so a saturated one comes
+// out as the nearest it can show
+vec3 InverseAgX(vec3 display)
+{
+    // the look keeps the luminance of the colour before it, found in a few steps from that of the result
+    vec3 val = AGX_INSET * display;
+    vec3 graded = max(val, vec3(0.0));
+    vec3 contrast = vec3(0.0);
+    float luma = dot(val, AGX_LOOK_LUMA);
+    for (int step = 0; step < 4; ++step)
+    {
+        graded = max(vec3(luma) + (val - vec3(luma)) / AGX_LOOK_SAT, vec3(0.0));
+        contrast = (pow(graded, 1.0 / AGX_LOOK_POWER) - AGX_LOOK_OFFSET) / AGX_LOOK_SLOPE;
+        luma = dot(contrast, AGX_LOOK_LUMA);
+    }
+    // the sigmoid rises over all of 0..1: halved until it is found
+    vec3 low = vec3(0.0);
+    vec3 high = vec3(1.0);
+    for (int step = 0; step < 16; ++step)
+    {
+        vec3 middle = (low + high) * 0.5;
+        bvec3 below = lessThan(AgxDefaultContrastApprox(middle), contrast);
+        low = mix(low, middle, below);
+        high = mix(middle, high, below);
+    }
+    vec3 encoded = (low + high) * 0.5;
+    return max(AGX_OUTSET * exp2(encoded * (AGX_MAX_EV - AGX_MIN_EV) + AGX_MIN_EV), vec3(0.0));
 }
 
 // white balance of the camera (von kries in the bradford cone space). Gains: ratios of the cone responses of the white of
@@ -169,3 +203,5 @@ vec4 tonemap(vec4 x)
 	//return FBOUT(vec4(ACESFilm(hdr), x.a));
 	//return FBOUT(vec4(reinhard(x.rgb), x.a));
 }
+
+#endif

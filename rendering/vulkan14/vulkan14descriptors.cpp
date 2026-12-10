@@ -17,12 +17,13 @@ namespace vk14
 
 // samplers
 
-bool samplers::create(device const &Device, float Anisotropy, std::string &Reason, float const LodBias)
+bool samplers::create(device const &Device, float Anisotropy, std::string &Reason, float const LodBias, float const ScreenBias)
 {
 	auto const handle{Device.handle()};
 	auto const maxanisotropy{Device.caps().limits.maxSamplerAnisotropy};
 	auto const maxbias{Device.caps().limits.maxSamplerLodBias};
 	auto const lodbias{std::clamp(LodBias, -maxbias, maxbias)};
+	auto const screenbias{std::clamp(LodBias + ScreenBias, -maxbias, maxbias)};
 	VkFormatProperties depthformat{};
 	vkGetPhysicalDeviceFormatProperties(Device.physical(), VK_FORMAT_D32_SFLOAT, &depthformat);
 	auto const depthlinear{(depthformat.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0};
@@ -47,6 +48,10 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 		{
 			info.mipLodBias = lodbias;
 		}
+		else if (&Sampler == &screen)
+		{
+			info.mipLodBias = screenbias;
+		}
 		// the border of the clamped samplers: the farthest depth of the reverse z, black
 		info.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
 		if (Compare)
@@ -67,6 +72,7 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 		return true;
 	};
 	return make(repeat_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false, "repeat aniso") && make(clamp_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, Anisotropy, false, "clamp aniso") &&
+	       make(screen, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false, "screen") &&
 	       make(clamp_s_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, Anisotropy, false, "clamp s aniso", VK_SAMPLER_ADDRESS_MODE_REPEAT) &&
 	       make(clamp_t_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false, "clamp t aniso", VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE) &&
 	       make(clamp_linear, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, 1.f, false, "clamp linear") && make(clamp_nearest, VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, false, 1.f, false, "clamp nearest") &&
@@ -79,7 +85,7 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 
 void samplers::destroy(VkDevice Device)
 {
-	for (auto *sampler : {&repeat_aniso, &clamp_aniso, &clamp_s_aniso, &clamp_t_aniso, &clamp_linear, &clamp_nearest, &shadow, &repeat_linear, &panorama, &repeat_nearest, &depth})
+	for (auto *sampler : {&repeat_aniso, &clamp_aniso, &screen, &clamp_s_aniso, &clamp_t_aniso, &clamp_linear, &clamp_nearest, &shadow, &repeat_linear, &panorama, &repeat_nearest, &depth})
 	{
 		if (*sampler != VK_NULL_HANDLE)
 		{

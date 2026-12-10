@@ -582,6 +582,11 @@ struct global_settings {
 	int screens_cabframes{4}; // the script screens in the cab are refreshed every so many rendered frames
 	int screens_externalframes{30}; // the script screens outside the cab (destination signs) are refreshed every so many rendered frames
 	bool screens_gpupost{true}; // the post-processing of the script screens (image:led_post, image:resize) on the gpu, when the renderer can
+	// screens.display: a lit script screen shows the very image of its script on the monitor, whatever light falls on it and whatever
+	// the exposure and the tonemapping make of the scene (as with the legacy renderer); off, it is lit as any other surface
+	bool screensDisplay{true};
+	// screens.lodbias: the bias of the mipmaps of the textures the scripts draw into, so their text stays sharp from the seat
+	float screensLodBias{-1.f};
 
     bool gfx_skiprendering = false;
     // the size of the image the scene of the main window is drawn to: -1 until the renderer works it out from the window and

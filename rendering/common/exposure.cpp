@@ -155,6 +155,17 @@ glm::vec4 exposure_settings::tonemap_params(std::size_t const Bloomlevels)
 	return glm::vec4{bloom, Global.gfx_postfx_autoexposure ? 1.f : 0.f, std::exp2(compensation), Bloomlevels > 0 ? 1.f / static_cast<float>(Bloomlevels) : 0.f};
 }
 
+glm::vec4 exposure_settings::screen_display()
+{
+	if (!Global.screensDisplay)
+		return glm::vec4{0.f};
+	// without the post-processing the shaders tonemap the image themselves, with no exposure and no bloom
+	if (Global.gfx_skippipeline)
+		return glm::vec4{1.f, 1.f, 0.f, 0.f};
+	auto const params{tonemap_params(1)};
+	return glm::vec4{1.f, params.z, params.y, Global.gfx_postfx_bloom ? Global.gfx_postfx_bloom_intensity : 0.f};
+}
+
 glm::vec3 exposure_settings::white_balance()
 {
 	if (!Global.gfx_postfx_whitebalance)

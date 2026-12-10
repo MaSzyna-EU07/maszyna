@@ -808,6 +808,8 @@ void opengl_texture::update_from_memory(size_t width, size_t height, const uint8
 		glGenTextures(1, &id);
 		glBindTexture(target, id);
 		set_filtering();
+		// the image of a script, text mostly: mipmaps sharper than those of the scene, so it stays legible from the seat
+		glTexParameterf(target, GL_TEXTURE_LOD_BIAS, Global.screensLodBias);
 		glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap_mode_s);
 		glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap_mode_t);
 	}
@@ -853,6 +855,7 @@ void opengl_texture::upload_from_thread(size_t width, size_t height, const uint8
 	glGenTextures(1, &upload.id);
 	glBindTexture(target, upload.id);
 	set_filtering();
+	glTexParameterf(target, GL_TEXTURE_LOD_BIAS, Global.screensLodBias);
 	glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap_mode_s);
 	glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap_mode_t);
 	glTexImage2D(target, 0, GL_SRGB8_ALPHA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, raw);

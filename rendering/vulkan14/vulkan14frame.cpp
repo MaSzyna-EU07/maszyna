@@ -1697,6 +1697,9 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// the reflections: the ground below the horizon of the environment map, and the screen space ones set up for the colour pass of
 	// the main view only. and how the water of the scenery is drawn (gfx.water.realistic, water_surface.glsl)
 	scene_ubs.env_params = glm::vec4{Global.gfx_ambient_groundalbedo, (m_rtfoliage ? 0.f : 1.f), Global.gfx_interior_bounce, (Global.gfx_water_realistic ? 1.f : 0.f)};
+	// what the tonemapping makes of the image, which the script screens drawn as displays undo
+	scene_ubs.screen_display = gfx::exposure_settings::screen_display();
+	scene_ubs.screen_white_balance = glm::vec4{Global.gfx_skippipeline ? glm::vec3{0.f} : gfx::exposure_settings::white_balance(), 0.f};
 	gfx::screen_reflections::clear(scene_ubs);
 
 	if (vp.main)
@@ -2268,7 +2271,8 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 	glm::vec3 const colour{glm::pow(glm::max(glm::vec3{model_ubs.param[0]}, glm::vec3{0.f}), glm::vec3{2.2f})};
 	auto const value{std::max({model_ubs.param[0].r, model_ubs.param[0].g, model_ubs.param[0].b})};
 	ray.colour = (value > 0.f ? colour * (model_ubs.param[1].x / value) : glm::vec3{0.f});
-	ray.glow = model_ubs.emission;
+	// a script screen drawn as a display gives its light as a negative emission (gl::model_ubs::emission)
+	ray.glow = std::abs(model_ubs.emission);
 	// the id of a texture of the material in the image table, 0: none (yet)
 	auto const image_of = [&](texture_handle const Texture) -> std::uint64_t {
 		if (Texture == null_handle)

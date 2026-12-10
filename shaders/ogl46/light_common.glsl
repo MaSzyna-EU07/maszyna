@@ -23,6 +23,7 @@ layout(std140, binding = CAB_PROBE_UBO_BINDING) uniform cab_probe_ubo
 #include "envmapping.glsl"
 #include "ssr.glsl"
 #include "conversion.glsl"
+#include "screen_display.glsl"
 #include "weather_common.glsl"
 #include "sky_occlusion.glsl"
 
@@ -1050,6 +1051,9 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
 {
     // Diffuse colour is applied once, to the albedo; the light terms below are not scaled by it again
     texturecolor *= material_diffuse();
+    // a lit script screen drawn as a display shows the image of its script, whatever light falls on it
+    if (display_surface)
+        return screen_display_color(texturecolor * emission);
 #ifndef NO_SNOW
     // not inside the cabs and the interiors of the vehicles, under their roofs
     // a sunless surface takes none, but the leaves of the trees drawn so (no sun on their crossed planes), never in a cab
