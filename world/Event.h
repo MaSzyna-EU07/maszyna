@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -801,6 +803,12 @@ public:
     void
         defer( std::unordered_map<std::string, std::uint64_t> Events ) {
             m_deferred = std::move( Events ); }
+    // a load from the statements of the logic cache: the statement of the first event of each repeated name in the file, the one
+    // which leads the name whatever order the events load in (repeated_names)
+    void
+        FirstOfRepeatedNames( std::vector<std::pair<std::string, std::uint64_t>> const &Firsts ) {
+            for( auto const &[ name, order ] : Firsts ) {
+                repeatedNames.FirstInFile( name, order ); } }
     // returns: true for an event in a region of the logic not loaded yet
     bool
         is_deferred( std::string const &Name ) const {

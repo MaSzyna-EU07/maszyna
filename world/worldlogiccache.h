@@ -95,6 +95,9 @@ struct statement_table {
 	// the name: a load by regions loads the region of the vehicle the player starts in, and starts with those of the vehicles the
 	// crew commands of the events name
 	std::vector<std::pair<std::string, std::uint64_t>> parked_vehicles;
+	// the events whose name more than one statement gives, each with the statement of the first of them, which leads the name
+	// (repeated_names): a load by statements keeps it the lead whatever order the events load in
+	std::vector<std::pair<std::string, std::uint64_t>> repeated_events;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one

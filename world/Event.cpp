@@ -2540,7 +2540,7 @@ event_manager::insert( basic_event *Event ) {
     lastOrder = std::max( lastOrder, Event->statementOrder );
     // najpierw sprawdzamy, czy nie ma, a potem dopisujemy
     auto lookup = m_eventmap.find( Event->m_name );
-    auto leads { false };
+    auto comesfirst { false };
     if( lookup != m_eventmap.end() ) {
         // duplicate of already existing event
         auto const size = Event->m_name.size();
@@ -2570,20 +2570,19 @@ event_manager::insert( basic_event *Event ) {
             // a region of the logic loading again told it when it loaded first
             ErrorLog( "Bad scenario: duplicate event name \"" + Event->m_name + "\"" );
         }
-        leads = repeatedNames.Link( *m_events[ lookup->second ], *Event, Global.bJoinEvents );
+        comesfirst = repeatedNames.Link( *m_events[ lookup->second ], *Event, Global.bJoinEvents );
     }
 
     m_events.emplace_back( Event );
     m_eventbirths.resize( m_events.size(), 0 );
     ++m_lastbirth;
     m_eventbirths.back() = m_lastbirth;
-    if( leads ) {
+    if( comesfirst ) {
         lookup->second = m_events.size() - 1;
     }
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
         m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
-        repeatedNames.First( Event->m_name );
         if( Event->Ignored() != true
          && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
@@ -2920,7 +2919,6 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
         if( event == nullptr || false == orphaned.contains( event->m_name ) ) {
             continue;
         }
-        repeatedNames.LeadTakenOut( event->m_name );
         if( auto const [ entry, added ] { m_eventmap.try_emplace( event->m_name, index ) };
             false == added && event->StatementOrder() < m_events[ entry->second ]->StatementOrder() ) {
             entry->second = index;

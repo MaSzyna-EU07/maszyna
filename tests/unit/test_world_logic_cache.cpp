@@ -183,6 +183,8 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	table.deferred_events = {{"lt_log", at_zero}, {"lt_log2", far_east}};
 	// the vehicles of the consists standing with no driver, by the name, with the regions of their consists
 	table.parked_vehicles = {{"et22-001", far_east}, {"sm42-002", at_zero}, {"sm42-003", at_zero}};
+	// the events of a repeated name, with the statement of the first of them
+	table.repeated_events = {{"przejazd_on", 1}, {"semafor_s1", 3}};
 	CHECK(world_logic_cache::parked_vehicle_region(table, "sm42-002") == at_zero);
 	CHECK(world_logic_cache::parked_vehicle_region(table, "et22-001") == far_east);
 	CHECK(world_logic_cache::parked_vehicle_region(table, "sm42") == 0);

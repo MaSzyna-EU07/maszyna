@@ -468,7 +468,7 @@ std::string encode_statements(statement_table const &Table) {
 	put_varint(bytes, Table.start_regions.size());
 	for (auto const region : Table.start_regions)
 		put_varint(bytes, region);
-	for (auto const *named : {&Table.deferred_events, &Table.parked_vehicles}) {
+	for (auto const *named : {&Table.deferred_events, &Table.parked_vehicles, &Table.repeated_events}) {
 		put_varint(bytes, named->size());
 		for (auto const &[name, region] : *named) {
 			put_varint(bytes, name.size());
@@ -498,7 +498,8 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 		if (!get_statement(Bytes, position, offset, segment, result.contexts.size(), item))
 			return false;
 	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions)
-	    || !get_deferred(Bytes, position, result.deferred_events) || !get_deferred(Bytes, position, result.parked_vehicles))
+	    || !get_deferred(Bytes, position, result.deferred_events) || !get_deferred(Bytes, position, result.parked_vehicles)
+	    || !get_deferred(Bytes, position, result.repeated_events))
 		return false;
 	if (position != Bytes.size())
 		return false;

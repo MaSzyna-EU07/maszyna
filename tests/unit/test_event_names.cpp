@@ -31,11 +31,13 @@ class events_of_name {
 public:
 	explicit events_of_name(bool const Joined = false) : joined{Joined} {}
 
+	// the statement of the first event of the name in the file, as the statement table of the logic cache gives it
+	void first_in_file(std::uint64_t const Order) { names.FirstInFile("ev", Order); }
+
 	event *insert(std::uint64_t const Order) {
 		auto *added{made.emplace_back(std::make_unique<event>(event{"ev", nullptr, true, Order, false})).get()};
 		alive.push_back(added);
 		if (first == nullptr) {
-			names.First(added->m_name);
 			first = added;
 		}
 		else if (names.Link(*first, *added, joined)) {
@@ -52,7 +54,6 @@ public:
 			return;
 		first = nullptr;
 		for (auto *left : alive) {
-			names.LeadTakenOut(left->m_name);
 			if (first == nullptr || left->order < first->order)
 				first = left;
 		}
@@ -121,6 +122,46 @@ TEST_CASE("the event of a region let go of and loaded again takes the lead back,
 	CHECK(back->leads);
 	CHECK_FALSE(kept->leads);
 	CHECK_FALSE(added->leads);
+}
+
+TEST_CASE("an event of a later statement than the first of its name doesn't take the lead while the first is let go of") {
+	// a name with events in three regions, of statements 1, 3 and 5
+	events_of_name events;
+	auto *first{events.insert(1)};
+	auto *middle{events.insert(3)};
+	auto *last{events.insert(5)};
+	events.take_out({first});
+	CHECK(events.chain() == std::vector<event *>{middle, last});
+	CHECK_FALSE(middle->leads);
+	events.take_out({middle});
+	CHECK(events.chain() == std::vector<event *>{last});
+	CHECK_FALSE(last->leads);
+	// the region of the middle one loads again: both run, as they do in a whole load
+	auto *middleback{events.insert(3)};
+	CHECK(events.chain() == std::vector<event *>{middleback, last});
+	CHECK_FALSE(middleback->leads);
+	CHECK_FALSE(last->leads);
+	// and the region of the first one: it leads again
+	auto *firstback{events.insert(1)};
+	CHECK(events.chain() == std::vector<event *>{firstback, middleback, last});
+	CHECK(firstback->leads);
+	CHECK_FALSE(middleback->leads);
+	CHECK_FALSE(last->leads);
+}
+
+TEST_CASE("events of a repeated name loading for the first time before the first of the name run until it loads") {
+	events_of_name events;
+	events.first_in_file(5);
+	auto *later{events.insert(20)};
+	auto *middle{events.insert(12)};
+	CHECK(events.chain() == std::vector<event *>{middle, later});
+	CHECK_FALSE(middle->leads);
+	CHECK_FALSE(later->leads);
+	auto *first{events.insert(5)};
+	CHECK(events.chain() == std::vector<event *>{first, middle, later});
+	CHECK(first->leads);
+	CHECK_FALSE(middle->leads);
+	CHECK_FALSE(later->leads);
 }
 
 TEST_CASE("an event taken out of the middle of the events of its name leaves the rest linked in their order") {
