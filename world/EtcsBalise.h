@@ -46,7 +46,7 @@ http://mozilla.org/MPL/2.0/.
 // "data tsr@works 40:500:300", is sent only while the text of the cell is the name of the variant (works), besides the keys
 // without one, which are always sent. the variant adds its conditions, restrictions and mode areas to those always sent and
 // gives its level order and text instead of theirs; the authority of a signal isn't a part of a variant. a cell with the text
-// "off" switches the point off: no train reads it (physics::Atp::Read()).
+// "off" switches the point off: no train reads it (physics::Atp::Read()); "hide" switches it off and takes its models out of view.
 //
 // a variant named route:<track>, "data condition@route:t_2 platform:300:250:2", is sent as the route set ahead of the group runs
 // over the track named (as an encoder at an entry signal sends what the route set leads to), whatever the cell: the platforms of

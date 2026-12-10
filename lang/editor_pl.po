@@ -17614,8 +17614,8 @@ msgstr "Pochyl z przechyłką"
 msgid "The rotation about z set to the cant of the track at the point, so the model leans as the track does on a curve. A balise of the ETCS gets it by itself as it's placed or moved"
 msgstr "Obrót wokół osi z ustawiony według przechyłki toru w miejscu punktu, żeby model pochylał się jak tor na łuku. Balisa ETCS dostaje go sama przy wstawianiu i przesuwaniu"
 
-msgid "A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same"
-msgstr "Komórka, którą sceneria przełącza punkt swoimi eventami (UpdateValues), odczytywana, gdy pociąg przejeżdża. Jej tekst \"off\" wyłącza punkt; w grupie balis ETCS tekst wybiera wysyłany wariant treści. Pusta dla punktu, który zawsze działa tak samo"
+msgid "A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off, \"hide\" switches it off and hides its model; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same"
+msgstr "Komórka, którą sceneria przełącza punkt swoimi eventami (UpdateValues), odczytywana, gdy pociąg przejeżdża. Jej tekst \"off\" wyłącza punkt, \"hide\" wyłącza go i ukrywa jego model; w grupie balis ETCS tekst wybiera wysyłany wariant treści. Pusta dla punktu, który zawsze działa tak samo"
 
 msgid "Pick one of the scenery, by a part of its name"
 msgstr "Wybierz z obecnych w scenerii, po części nazwy"

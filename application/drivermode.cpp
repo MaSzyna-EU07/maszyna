@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "world/Event.h"
 #include "world/deer.h"
+#include "world/TrackPoint.h"
 #include "input/messaging.h"
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
@@ -707,6 +708,7 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_events.start();
 	simulation::Events.update();
 	simulation::Region->update_events();
+	simulation::TrackPoints.FollowCells();
 	Timer::subsystem.sim_events.stop();
 	Timer::subsystem.sim_lights.start();
 	simulation::Lights.update();
