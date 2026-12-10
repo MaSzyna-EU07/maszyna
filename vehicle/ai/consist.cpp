@@ -500,6 +500,8 @@ bool TController::CheckVehicles(DriverOrders user)
             iTableDirection = 0;
         }
     } // blok wykonywany, gdy aktywnie prowadzi
+    // the limits the AI keeps to on the curves without one are the ones its vehicles take, a changed consist takes others
+    limitCurves();
     return true;
 }
 

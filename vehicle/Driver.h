@@ -727,6 +727,8 @@ private:
     // own, the lowest the vehicles of the consist take there (derailment::curve_limit()); negative for none: a human
     // driver, another model of the derailment, a track with a limit, a straight one, a switch or a road
     double curveSpeedLimit( TTrack const &Track ) const;
+    // sets the limits of curveSpeedLimit() on the track points of the speed table anew, for the consist and driver it has now
+    void limitCurves();
     void traceRouteNextTrack( RouteTraceState &state );
     void traceRouteEnd( RouteTraceState const &state );
     void tableRescanFrom( int const index, double const scanDistance );

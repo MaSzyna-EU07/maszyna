@@ -485,6 +485,14 @@ double TController::curveSpeedLimit( TTrack const &Track ) const {
     return limit;
 }
 
+void TController::limitCurves() {
+    for( auto &point : sSpeedTable ) {
+        if( point.flags.HasAll( SpeedPointFlag::track ) && point.trTrack != nullptr ) {
+            point.LimitCurve( curveSpeedLimit( *point.trTrack ) );
+        }
+    }
+}
+
 // a track the scan gets to for the first time: its events, and the track itself where it matters for the driving
 void TController::traceRouteNewTrack( RouteTraceState &state ) {
     if( Global.iWriteLogEnabled & 8 ) {
