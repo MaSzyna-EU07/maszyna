@@ -68,16 +68,33 @@ void physics::Vehicle::WaterHeaterCheck(double const /*Timestep*/)
 	}
 }
 
+namespace
+{
+
+// whether a pump of the start type is asked to run: the manual one by its switch, the automatic one by the engine, the one
+// with the automatic fallback by either
+bool pumpDemanded(start_t const startType, bool const manualDemand, bool const automaticDemand)
+{
+	switch (startType)
+	{
+	case start_t::manual:
+		return manualDemand;
+	case start_t::automatic:
+		return automaticDemand;
+	case start_t::manualwithautofallback:
+		return manualDemand || automaticDemand;
+	default:
+		return false; // shouldn't ever get this far but, eh
+	}
+}
+
+} // namespace
+
 // fuel pump status update
 void physics::Vehicle::FuelPumpCheck(double const /*Timestep*/)
 {
-	using enum start_t;
-
 	FuelPump.is_active = true == (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) && false == FuelPump.is_disabled &&
-	                     (FuelPump.is_active || (FuelPump.start_type == manual                 ? FuelPump.is_enabled :
-	                                             FuelPump.start_type == automatic              ? diesel.startupRequested || lineBreaker.IsClosed() :
-	                                             FuelPump.start_type == manualwithautofallback ? FuelPump.is_enabled || diesel.startupRequested || lineBreaker.IsClosed() :
-	                                                                                                      false)); // shouldn't ever get this far but, eh
+	                     (FuelPump.is_active || pumpDemanded(FuelPump.start_type, FuelPump.is_enabled, diesel.startupRequested || lineBreaker.IsClosed()));
 }
 
 // oil pump status update
@@ -85,16 +102,19 @@ void physics::Vehicle::OilPumpCheck(double const Timestep)
 {
 
 	OilPump.is_active = true == (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) && false == lineBreaker.IsClosed() && false == OilPump.is_disabled &&
-	                    (OilPump.is_active || (OilPump.start_type == start_t::manual                 ? OilPump.is_enabled :
-	                                           OilPump.start_type == start_t::automatic              ? diesel.startupRequested :
-	                                           OilPump.start_type == start_t::manualwithautofallback ? OilPump.is_enabled || diesel.startupRequested :
-	                                                                                                   false)); // shouldn't ever get this far but, eh
+	                    (OilPump.is_active || pumpDemanded(OilPump.start_type, OilPump.is_enabled, diesel.startupRequested));
 
 	auto const minpressure{OilPump.pressure_minimum > 0.f ? OilPump.pressure_minimum : 0.15f}; // arbitrary fallback value
 
-	OilPump.pressure_target = enrot > 0.1 ? std::lerp( minpressure, OilPump.pressure_maximum, static_cast<float>( EngineRPMRatio() ) ) * OilPump.resource_amount :
-        true == OilPump.is_active ? std::min( minpressure + 0.1f, OilPump.pressure_maximum ) : // slight pressure margin to give time to switch off the pump and start the engine
-        0.f;
+	if (enrot > 0.1)
+	{
+		OilPump.pressure_target = std::lerp( minpressure, OilPump.pressure_maximum, static_cast<float>( EngineRPMRatio() ) ) * OilPump.resource_amount;
+	}
+	else
+	{
+		OilPump.pressure_target = true == OilPump.is_active ? std::min( minpressure + 0.1f, OilPump.pressure_maximum ) : // slight pressure margin to give time to switch off the pump and start the engine
+		                              0.f;
+	}
 
 	if (OilPump.pressure < OilPump.pressure_target)
 	{
@@ -111,13 +131,14 @@ void physics::Vehicle::OilPumpCheck(double const Timestep)
 // water pump breaker state toggle
 bool physics::Vehicle::WaterPumpBreakerSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 	bool const initialstate{WaterPump.breaker};
 
 	WaterPump.breaker = State;
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterPumpBreakerSwitch, WaterPump.breaker ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterPumpBreakerSwitch, WaterPump.breaker ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterPump.breaker != initialstate;
@@ -126,6 +147,7 @@ bool physics::Vehicle::WaterPumpBreakerSwitch(bool State, range_t const Notify)
 // water pump state toggle
 bool physics::Vehicle::WaterPumpSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (WaterPump.start_type == start_t::battery)
 	{
@@ -139,7 +161,7 @@ bool physics::Vehicle::WaterPumpSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterPumpSwitch, WaterPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterPumpSwitch, WaterPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterPump.is_enabled != initialstate;
@@ -148,6 +170,7 @@ bool physics::Vehicle::WaterPumpSwitch(bool State, range_t const Notify)
 // water pump state toggle
 bool physics::Vehicle::WaterPumpSwitchOff(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (WaterPump.start_type == start_t::battery)
 	{
@@ -161,7 +184,7 @@ bool physics::Vehicle::WaterPumpSwitchOff(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterPumpSwitchOff, WaterPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterPumpSwitchOff, WaterPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterPump.is_disabled != initialstate;
@@ -170,19 +193,14 @@ bool physics::Vehicle::WaterPumpSwitchOff(bool State, range_t const Notify)
 // water heater breaker state toggle
 bool physics::Vehicle::WaterHeaterBreakerSwitch(bool State, range_t const Notify)
 {
-	/*
-	    if( FuelPump.start_type == start::automatic ) {
-	        // automatic fuel pump ignores 'manual' state commands
-	        return false;
-	    }
-	*/
+	using enum Coupling;
 	bool const initialstate{WaterHeater.breaker};
 
 	WaterHeater.breaker = State;
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterHeaterBreakerSwitch, WaterHeater.breaker ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterHeaterBreakerSwitch, WaterHeater.breaker ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterHeater.breaker != initialstate;
@@ -191,19 +209,14 @@ bool physics::Vehicle::WaterHeaterBreakerSwitch(bool State, range_t const Notify
 // water heater state toggle
 bool physics::Vehicle::WaterHeaterSwitch(bool State, range_t const Notify)
 {
-	/*
-	    if( FuelPump.start_type == start::automatic ) {
-	    // automatic fuel pump ignores 'manual' state commands
-	    return false;
-	    }
-	*/
+	using enum Coupling;
 	bool const initialstate{WaterHeater.is_enabled};
 
 	WaterHeater.is_enabled = State;
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterHeaterSwitch, WaterHeater.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterHeaterSwitch, WaterHeater.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return WaterHeater.is_enabled != initialstate;
@@ -212,6 +225,7 @@ bool physics::Vehicle::WaterHeaterSwitch(bool State, range_t const Notify)
 // water circuits link state toggle
 bool physics::Vehicle::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (false == diesel.heat.auxiliary_water_circuit)
 	{
@@ -225,7 +239,7 @@ bool physics::Vehicle::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::waterCircuitsLinkSwitch, waterCircuitsLink ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::waterCircuitsLinkSwitch, waterCircuitsLink ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return waterCircuitsLink != initialstate;
@@ -234,6 +248,7 @@ bool physics::Vehicle::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
 // fuel pump state toggle
 bool physics::Vehicle::FuelPumpSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (FuelPump.start_type == start_t::automatic)
 	{
@@ -247,7 +262,7 @@ bool physics::Vehicle::FuelPumpSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::fuelPumpSwitch, FuelPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::fuelPumpSwitch, FuelPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return FuelPump.is_enabled != initialstate;
@@ -255,6 +270,7 @@ bool physics::Vehicle::FuelPumpSwitch(bool State, range_t const Notify)
 
 bool physics::Vehicle::FuelPumpSwitchOff(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (FuelPump.start_type == start_t::automatic)
 	{
@@ -268,7 +284,7 @@ bool physics::Vehicle::FuelPumpSwitchOff(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::fuelPumpSwitchOff, FuelPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::fuelPumpSwitchOff, FuelPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return FuelPump.is_disabled != initialstate;
@@ -277,6 +293,7 @@ bool physics::Vehicle::FuelPumpSwitchOff(bool State, range_t const Notify)
 // oil pump state toggle
 bool physics::Vehicle::OilPumpSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (OilPump.start_type == start_t::automatic)
 	{
@@ -290,7 +307,7 @@ bool physics::Vehicle::OilPumpSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::oilPumpSwitch, OilPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::oilPumpSwitch, OilPump.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return OilPump.is_enabled != initialstate;
@@ -298,6 +315,7 @@ bool physics::Vehicle::OilPumpSwitch(bool State, range_t const Notify)
 
 bool physics::Vehicle::OilPumpSwitchOff(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (OilPump.start_type == start_t::automatic)
 	{
@@ -311,7 +329,7 @@ bool physics::Vehicle::OilPumpSwitchOff(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::oilPumpSwitchOff, OilPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::oilPumpSwitchOff, OilPump.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return OilPump.is_disabled != initialstate;
@@ -351,14 +369,14 @@ void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment
 		Mw -= dizel_MomentumRetarder(nrotValue * Transmision.Ratio, dt) * Transmision.Ratio * Transmision.Efficiency;
 	Fw = Mw * 2.0 / wheelDiameter / nPoweredAxles;
 	ft = Fw * nPoweredAxles; // sila trakcyjna
-	ft = ft * DirAbsolute; // DirActive*CabActive;
+	ft = ft * DirAbsolute;
 }
 
 // tmp: the revolutions the engine aims at [1/s], see UpdateEngineRevolutions()
 void physics::Vehicle::DieselElectricTractionForce(double tmp)
 {
 	double PosRatio;
-	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute}; //*CabActive*DirActive;
+	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute};
 	auto tempUmax = 0.0;
 	auto tempImax = 0.0;
 	// jazda manewrowa
@@ -593,8 +611,7 @@ double physics::Vehicle::dieselelectric_dynamic_brake_limit() const
 void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 {
 	auto &brake{DEDynamicBrake};
-	auto const nopower{brake.source == diesel_electric_dynamic_brake::control::controller ? eimicReal <= 0.0 : IsMainCtrlNoPowerPos()};
-	if (lineBreaker.IsClosed() && DirActive != 0 && false == FuseFlag && false == slippingWheels && nopower)
+	if (auto const nopower{brake.source == diesel_electric_dynamic_brake::control::controller ? eimicReal <= 0.0 : IsMainCtrlNoPowerPos()}; lineBreaker.IsClosed() && DirActive != 0 && false == FuseFlag && false == slippingWheels && nopower)
 	{
 		brake.level += std::clamp(dieselelectric_dynamic_brake_demand() - brake.level, -brake.rate * dt, brake.rate * dt);
 	}
@@ -618,7 +635,14 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 void physics::Vehicle::apply_dieselelectric_dynamic_brake(double const dt)
 {
 	auto const force{dt > 0.0 ? std::min(DEDynamicBrake.force, totalMass * std::abs(travelSpeed) / dt) : DEDynamicBrake.force};
-	ft = travelSpeed > 0.0 ? -force : travelSpeed < 0.0 ? force : 0.0;
+	if (travelSpeed > 0.0)
+	{
+		ft = -force;
+	}
+	else
+	{
+		ft = travelSpeed < 0.0 ? force : 0.0;
+	}
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
@@ -742,14 +766,11 @@ bool physics::Vehicle::dizel_GearShiftRequest(double const VelUp, double const V
 				OK = true;
 			}
 		}
-		else if (Vel < VelDown)
+		else if (Vel < VelDown && ScndCtrlActualPos > 0)
 		{
 			// shift down
-			if (ScndCtrlActualPos > 0)
-			{
-				diesel.automaticGearShift = -1;
-				OK = true;
-			}
+			diesel.automaticGearShift = -1;
+			OK = true;
 		}
 	}
 	return OK;
@@ -1487,7 +1508,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	    while( fuelConsumed >= 0.83 ) {
 	        fuelConsumed = fuelConsumed - 0.83;
 	        fuelQueue.DestroyProductMatching( null, 1 );
-	    }//if
+	    }
 
 	    if( engineon )
 	        temp_turbo = temp_turbo + 0.3 * ( t_pozycja );

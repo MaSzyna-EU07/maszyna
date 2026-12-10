@@ -269,8 +269,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     //    pojazdy stojące nie potrzebują aktualizacji, chyba że np. ktoś im zmieni nastawę hamulca
     //    oddzielną listę można by zrobić na pojazdy z napędem, najlepiej posortowaną wg typu napędu
     // what the update goes through, for the debug panel. the counts are of the last call in the frame
-    // a test run without the assets draws from engines of the vehicles' own, see m_owndraws
-    m_owndraws = Global.test.skip_assets();
+    // a test run without the assets, and world.regions, draw from engines of the vehicles' own, see m_owndraws
+    m_owndraws = Global.own_draws();
     ++m_drawframe;
     auto &counts { Timer::subsystem.vehicles };
     counts.all = static_cast<unsigned int>( m_items.size() );
@@ -1273,7 +1273,8 @@ vehicle_table::update_traction( TDynamicObject *Vehicle ) {
                     }
                     // jeśli t jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
                     // punkt styku płaszczyzny z drutem (dla generatora łuku el.)
-                    auto const vStyk { pantograph->hvPowerWire->pPoint1 + fRaParam * pantograph->hvPowerWire->vParametric };
+                    // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert)
+                    auto const vStyk { pantograph->hvPowerWire->pPoint1 + fRaParam * pantograph->hvPowerWire->vParametric + pantograph->hvPowerWire->sway_at( fRaParam ) };
                     auto const vGdzie { vStyk - pant0 }; // wektor
                     // odległość w pionie musi być w zasięgu ruchu "pionowego" pantografu
                     // musi się mieścić w przedziale ruchu pantografu

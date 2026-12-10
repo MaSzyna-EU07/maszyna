@@ -80,8 +80,6 @@ std::uint32_t const EU07_FILEHEADER { MAKE_ID4( 'E','U','0','7' ) };
 std::uint32_t const EU07_FILEVERSION_REGION { MAKE_ID4( 'S', 'B', 'T', '2' ) };
 std::map<std::string, basic_node *> Hierarchy;
 
-namespace {
-
 // name of the region file kept for specified scenario file
 std::string
 region_file_name( std::string const &Scenariofile ) {
@@ -97,6 +95,8 @@ region_file_name( std::string const &Scenariofile ) {
 
     return filename;
 }
+
+namespace {
 
 // reads the next section of a region file into the provided list. returns: the empty string on success, the reason
 // of the failure otherwise
@@ -163,10 +163,13 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex 
             traction->pPoint1, traction->vParametric, pantographposition, vFront, vUp, vLeft, pantograph->fWidth );
         // jeśli tylko jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
         if( false == contact.within ) { continue; }
-        auto fVertical = contact.vertical;
+        // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert): the crossing moved with it,
+        // against the pantograph; with no wind it is the crossing as found
+        auto const swayed = ai_wire::moved( contact, traction->sway_at( contact.parameter ), vUp, vLeft, pantograph->fWidth );
+        auto fVertical = swayed.vertical;
         if( fVertical >= 0.0 ) {
             // jeśli ponad pantografem (bo może łapać druty spod wiaduktu)
-            auto const fHorizontal = contact.horizontal;
+            auto const fHorizontal = swayed.horizontal;
 
             if (Global.bEnableTraction
              && fVertical < pantograph->PantWys - 0.15 ) {
@@ -220,9 +223,10 @@ basic_cell::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dv
             // a broken wire powers nothing
             continue;
         }
-        if( ai_wire::reaches(
-                ai_wire::span_contact( traction->pPoint1, traction->vParametric, Point, Front, Up, Left, Halfwidth ),
-                Minheight, Maxheight ) ) {
+        // the wire where the wind blows it to, as the pantographs meet it (update_traction()); where it hangs still without the wind
+        auto const contact { ai_wire::span_contact( traction->pPoint1, traction->vParametric, Point, Front, Up, Left, Halfwidth ) };
+        if( false == contact.within ) { continue; }
+        if( ai_wire::reaches( ai_wire::moved( contact, traction->sway_at( contact.parameter ), Up, Left, Halfwidth ), Minheight, Maxheight ) ) {
             return true;
         }
     }
@@ -655,6 +659,12 @@ basic_cell::erase( TEventLauncher *Launcher ) {
     m_eventlaunchers.erase(
         std::remove( std::begin( m_eventlaunchers ), std::end( m_eventlaunchers ), Launcher ),
         std::end( m_eventlaunchers ) );
+}
+
+void
+basic_cell::erase( sound_source *Sound ) {
+
+    std::erase( m_sounds, Sound );
 }
 
 // registers provided path in the lookup directory of the cell
@@ -1611,14 +1621,14 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
     return true;
 }
 
-// stores content of the class in file with specified name
-void
+// stores content of the class in file with specified name. returns: true if the file was written, false otherwise
+bool
 basic_region::serialize( std::string const &Scenariofile ) const {
 
     if( std::ranges::any_of( m_sections, []( auto const &Entry ) { return false == classic_section( Entry.first ); } ) ) {
         // the indices of the file reach only as far as the classic square
         WriteLog( "Binary version of the scenery not made: the scenery reaches beyond the square of +-250 km the file can hold" );
-        return;
+        return false;
     }
     // a file there in another case is written over, not joined by a second one next to it
     auto const filename { FileOnDiskToWrite( region_file_name( Scenariofile ) ) };
@@ -1642,7 +1652,9 @@ basic_region::serialize( std::string const &Scenariofile ) const {
         } } ) };
     if( false == error.empty() ) {
         ErrorLog( "Bad file: binary version of the scenery wasn't written, " + error );
+        return false;
     }
+    return true;
 }
 
 // restores content of the class from file with specified name. returns: true on success, false otherwise

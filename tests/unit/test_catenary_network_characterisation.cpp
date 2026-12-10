@@ -91,8 +91,10 @@ std::string loaded(std::string const &Folder, std::string const &Tables, std::ve
 		auto const *definition{registry.find(symbol)};
 		text += "== " + symbol + "\n" + (definition != nullptr ? dump(*definition) : "  none\n");
 		for (auto error : errors) {
-			for (auto at{error.find(prefix)}; at != std::string::npos; at = error.find(prefix, at)) {
+			auto at{error.find(prefix)};
+			while (at != std::string::npos) {
 				error.replace(at, prefix.size(), "<data>/");
+				at = error.find(prefix, at);
 			}
 			text += "  error " + error + "\n";
 		}
@@ -302,8 +304,7 @@ std::string drawn(std::vector<Drawing> const &Cases) {
 	for (auto const &item : Cases) {
 		text += "== " + item.name + "\n";
 		catenary::span_solution solution;
-		std::string error;
-		if (false == catenary::solve_span_points(item.definition, item.gaps, item.points, item.yStart, item.yEnd, solution, error)) {
+		if (std::string error; false == catenary::solve_span_points(item.definition, item.gaps, item.points, item.yStart, item.yEnd, solution, error)) {
 			text += "  not solved: " + error + "\n";
 			continue;
 		}
@@ -314,7 +315,7 @@ std::string drawn(std::vector<Drawing> const &Cases) {
 	return text;
 }
 
-std::vector<double> const gaps60{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
+std::vector const gaps60{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
 
 std::vector<Drawing> wireCases() {
 	std::vector<Drawing> cases;
@@ -323,7 +324,7 @@ std::vector<Drawing> wireCases() {
 	skew.messenger_start.x += 0.2;
 	skew.messenger_start.z -= 0.1;
 	skew.messenger_end.x -= 0.15;
-	cases.push_back({"two contact wires askew, the messenger wire off their axis", yNet(), gaps60, skew, false, false});
+	cases.emplace_back("two contact wires askew, the messenger wire off their axis", yNet(), gaps60, skew, false, false);
 	auto narrow{yNet()};
 	narrow.contact_spacing = 0.0;
 	cases.push_back({"two contact wires as far apart as the scenery says", narrow, {5.0, 10.0, 10.0, 10.0, 5.0}, between({0.0, 5.0, 0.0}, {0.0, 5.0, -40.0}, 1.7, 1.7), true, true, 0.04});
@@ -339,33 +340,33 @@ std::vector<Drawing> wireCases() {
 std::vector<Drawing> yCases() {
 	std::vector<Drawing> cases;
 	auto const straight{between({0.0, 5.0, 0.0}, {60.0, 5.0, 0.0}, 1.7, 1.7)};
-	cases.push_back({"Y ropes at both supports", yNet(), gaps60, straight});
-	cases.push_back({"a Y rope at the second support only, the span askew", yNet(), gaps60, between({5.0, 6.0, 5.0}, {53.0, 6.5, 41.0}, 1.6, 1.8), false, true});
+	cases.emplace_back("Y ropes at both supports", yNet(), gaps60, straight);
+	cases.emplace_back("a Y rope at the second support only, the span askew", yNet(), gaps60, between({5.0, 6.0, 5.0}, {53.0, 6.5, 41.0}, 1.6, 1.8), false, true);
 	auto one{yNet()};
 	one.type.contact_count = 1;
 	one.type.y_hanger_drop = 0.0;
-	cases.push_back({"a Y rope at the first support only, over one contact wire", one, gaps60, straight, true, false});
+	cases.emplace_back("a Y rope at the first support only, over one contact wire", one, gaps60, straight, true, false);
 	return cases;
 }
 
 std::vector<Drawing> ropeCases() {
 	std::vector<Drawing> cases;
-	std::vector<double> const gaps{2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5};
+	std::vector const gaps{2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5};
 	auto const straight{between({0.0, 5.0, 0.0}, {70.0, 5.2, 0.0}, 1.4, 1.4)};
-	cases.push_back({"two messenger wires", twoRopeNet(), gaps, straight});
-	cases.push_back({"two messenger wires, the lower one let go at the first support", twoRopeNet(), gaps, straight, false, true});
+	cases.emplace_back("two messenger wires", twoRopeNet(), gaps, straight);
+	cases.emplace_back("two messenger wires, the lower one let go at the first support", twoRopeNet(), gaps, straight, false, true);
 	auto anchored{straight};
 	anchored.messenger2_start_set = true;
 	anchored.messenger2_start = {0.0, 6.3, 0.4};
 	anchored.messenger2_end_set = true;
 	anchored.messenger2_end = {70.0, 6.0, -0.3};
-	cases.push_back({"two messenger wires, the lower one ending apart from the upper one", twoRopeNet(), gaps, anchored, false, false});
+	cases.emplace_back("two messenger wires, the lower one ending apart from the upper one", twoRopeNet(), gaps, anchored, false, false);
 	anchored.messenger2_end_set = false;
-	cases.push_back({"two messenger wires, the lower one ending apart at the first support, a Y rope at the second", twoRopeNet(), gaps, anchored, false, true});
+	cases.emplace_back("two messenger wires, the lower one ending apart at the first support, a Y rope at the second", twoRopeNet(), gaps, anchored, false, true);
 	auto touching{twoRopeNet()};
 	touching.type.messenger_stack = 0.0;
 	touching.type.y_junction_drop = 0.0;
-	cases.push_back({"two messenger wires with no gap between them", touching, gaps, straight});
+	cases.emplace_back("two messenger wires with no gap between them", touching, gaps, straight);
 	cases.push_back({"two messenger wires in a span without hangers, the lower one ending apart", twoRopeNet(), {}, anchored});
 	return cases;
 }
@@ -374,11 +375,10 @@ std::vector<Drawing> ropeCases() {
 std::string drawnRound(catenary::network_definition const &Definition) {
 	auto const first{between({0.0, 5.0, 0.0}, {60.0, 5.0, 0.0}, 1.7, 1.7)};
 	auto const second{between({60.0, 5.0, 0.0}, {108.0, 5.2, 36.0}, 1.7, 1.6)};
-	std::vector<double> const gaps{3.0, 3.5, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 5.5, 3.0};
+	std::vector const gaps{3.0, 3.5, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 5.5, 3.0};
 	catenary::span_solution firstSolution;
 	catenary::span_solution secondSolution;
-	std::string error;
-	if (false == catenary::solve_span_points(Definition, gaps60, first, true, true, firstSolution, error) ||
+	if (std::string error; false == catenary::solve_span_points(Definition, gaps60, first, true, true, firstSolution, error) ||
 	    false == catenary::solve_span_points(Definition, gaps, second, true, false, secondSolution, error)) {
 		return "not solved: " + error + "\n";
 	}

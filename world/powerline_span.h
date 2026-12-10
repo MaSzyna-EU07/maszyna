@@ -59,6 +59,11 @@ double constexpr SteepestHalfSpan{50.0};
 // that doesn't hang (SpanCurve())
 std::optional<double> MidSag(double Length, double Rise, double Parameter);
 
+// the least height (m) of the curve of the span (SpanCurve()) over a ground running straight from FromGround to ToGround (m,
+// below its first support and under its second, both from the height of the first support: below it, so negative), the
+// span looked at in Samples points; nullopt for a span that doesn't hang
+std::optional<double> LeastClearance(double Length, double Rise, double Parameter, double FromGround, double ToGround, int Samples = 65);
+
 // the pull of a conductor (or of the conductors of a circuit together) on a pole
 struct Pull
 {

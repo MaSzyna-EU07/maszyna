@@ -143,7 +143,7 @@ void TTrain::OnCommand_heatingdisable(TTrain *Train, command_data const &Command
 		{
 			position = 1.0;
 		}
-		Train->ggTrainHeatingButton.UpdateValue(position, Train->dsbSwitch);
+		Train->ggTrainHeatingButton.UpdateValue(static_cast<float>(position), Train->dsbSwitch);
 	}
 	else if (Command.action == GLFW_RELEASE && Train->occupied->trainHeating.config.switchImpulse)
 	{

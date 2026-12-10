@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <format>
 
 namespace
@@ -102,9 +103,8 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 {
 	if (m_average_program == nullptr)
 		return;
-	float data[4];
-	if (m_readback.pop(data))
-		std::copy(std::begin(data), std::end(data), std::begin(m_readback_data));
+	if (std::array<float, 4> data{}; m_readback.pop(data.data()))
+		std::ranges::copy(data, std::begin(m_readback_data));
 
 	m_exposure_timer.begin();
 	m_exposure_ssbo->bind_base();
@@ -168,14 +168,14 @@ glm::vec3 opengl46_exposure::white_balance() const
 std::string opengl46_exposure::info_times()
 {
 	std::string text;
-	if (auto const time = m_exposure_timer.result())
+	if (auto const time = m_exposure_timer.result(); time.has_value())
 		text += " exposure: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_bloom_timer.result())
+	if (auto const time = m_bloom_timer.result(); time.has_value())
 		text += " bloom: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }
 
 void opengl46_exposure::draw_debug_ui() const
 {
-	gfx::exposure_settings::draw_debug_ui(m_readback_data);
+	gfx::exposure_settings::draw_debug_ui(m_readback_data.data());
 }

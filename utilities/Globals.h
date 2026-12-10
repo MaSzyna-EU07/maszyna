@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/light.h"
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
+#include "physics/weatherphysics.h"
 #include <atomic>
 #include <map>
 #include <optional>
@@ -128,6 +129,8 @@ struct global_settings {
         bool road_traffic{ false };
         // the road vehicles of the scenery and of its spawn points are left out
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
+        // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
+        bool build_caches{ false };
     };
     test_settings test;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
@@ -139,11 +142,30 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
     bool world_binary{ false };
+    // world.source: the maps of a scenario are read from the packages of the source of the new world format (world/worldsource.h)
+    // where there are some and they're current: a run of includes of the scenario file from a package next to the file its first
+    // include opens (scenery/source/<file>.eu07/), the files of the regions of the logic of the map, in the syntax of .scn. the scenario file is read
+    // as it is, and the logic cache (world.binary) isn't used. off by default, and without a package or with one out of date: then the
+    // includes are read from their files, as always
+    bool world_source{ false };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
     // stays the same and the rest takes no memory. not in the editor, nor on a curved body. off by default: then nothing changes
     bool world_chunks{ false };
+    // world.regions: with world.binary, the logic loads by its regions of 8192 m (docs/world-format-eu07.md, section 13, step 3): of
+    // a current logic cache only the statements of the whole package and of the regions around the vehicles of the scenery (with the
+    // regions bound to them by repeated names) are replayed first, and the rest comes in region by region as the vehicles come near
+    // it. off by default: then the whole logic loads
+    bool world_regions{ false };
+    // world.regions.release: with world.regions, a region of the logic no vehicle has needed for 300 s of the simulation is let go of,
+    // with what the events changed of it kept, and loads anew when a vehicle comes near (simulation/regionrelease.h). not while a
+    // script of the scenery runs. off: the regions loaded stay, as before
+    bool world_regions_release{ true };
+    // the vehicles and the events draw from engines of their own, seeded from the frame and keyed by their names, rather than from
+    // the one of the run: in a test run without the assets, and with world.regions, where which of them are loaded (and since when)
+    // mustn't change what the others draw
+    bool own_draws() const { return test.skip_assets() || ( world_binary && world_regions ); }
     // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
     // worked out for 52 degrees north, 19 east, as always
@@ -195,6 +217,8 @@ struct global_settings {
     std::string Period{}; // time of the day, based on sun position
     bool FullPhysics{ true }; // full calculations performed for each simulation step
     bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
+    bool physics_snow{ false }; // physics.snow: the snow lying on the tracks holds the vehicles back (TTrack::snow_at()); off (the default) as before
+    weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
@@ -203,8 +227,47 @@ struct global_settings {
     bool debug_memorystats{ false }; // the memory of the parts of the program in the debug panel, with new and delete counted (start_heap_counting()). slows the loading down
     bool bnewAirCouplers{ true };
     float fMoveLight{ 0.f }; // numer dnia w roku albo -1
+    // seasons.wintertextures: the winter variants of the textures and models (winter:) in winter, as always; off, the winter is the
+    // autumn till the end of January and the spring from February, the snow lying on it as the weather has it
+    bool WinterTextures{ true };
+    // weather.mode: the weather of the scenery and the starter as they set it (scenery), with weather.manual over it (manual: the
+    // values of a weather section), the weather the climate of the place has in the month (auto, as preset random), a preset of the
+    // climate or one drawn as often as each comes (preset, weather.preset), or the weather now at the vehicle driven, from Open-Meteo,
+    // on a scenery laid on the map (live, environment/liveweather.h; the weather of the scenery elsewhere)
+    enum class weather_mode : int { scenery = 0, manual, automatic, preset, live };
+    weather_mode WeatherMode{ weather_mode::scenery };
+    // weather.scenerymodel: the weather section of a scenery (weather.mode scenery) taken the way the other modes take theirs: the
+    // grey, dimmer light under its clouds, the wind at the ground from the wind group of its METAR, and the snow told from the
+    // rain by the dew point of its METAR. off by default: such a scenery looks and runs as it did before; the new entries of the
+    // section (wind, dewpoint, humidity) are taken either way
+    bool WeatherSceneryModel{ false };
+    // the weather is taken by the full model: asked for with weather.scenerymodel, or in a mode the player chose over the scenery's
+    bool weather_model() const { return WeatherSceneryModel || ( WeatherMode != weather_mode::scenery ); }
+    // the weather model (physics.weather, physics.snow, weather.mode, weather.scenerymodel) off where the run has to go as it did
+    // before it. in a network session the model isn't kept the same on the machines yet: each would work out a weather of its own
+    // from its own eu07.ini, its camera and the live reports, and the physics of the vehicles would go apart. in a test run (--test)
+    // the eu07.ini of whoever runs it mustn't decide the result: the live weather would fetch a report and put the date and the
+    // clock of the system in place of the scenario's, a random preset would change the run, the weather in the physics the braking
+    // and the adhesion. what the model draws (gfx.snow, gfx.wetsurfaces, gfx.precipitation.flakes) changes nothing in the
+    // simulation and is left alone. called by FinalizeConfig(), so after every parse: a config block of a scenery can't turn the
+    // model back on. true when it changed anything
+    bool restrain_weather_model() {
+        if( ( false == network_session() ) && ( false == test.enabled ) ) { return false; }
+        if( ( false == physics_weather.enabled ) && ( false == physics_snow ) && ( WeatherMode == weather_mode::scenery ) && ( false == WeatherSceneryModel ) ) { return false; }
+        physics_weather.enabled = false;
+        physics_snow = false;
+        WeatherMode = weather_mode::scenery;
+        WeatherSceneryModel = false;
+        return true;
+    }
+    std::vector<std::string> WeatherManual; // weather.manual: the body of a weather section, up to endweather
+    std::string WeatherPreset{ "random" }; // weather.preset: a preset of environment/climate.h by its name, or random
+    float WeatherLiveInterval{ 300.f }; // weather.live.interval: seconds between the fetches of the live weather, 60..300
+    bool WeatherLiveLockTime{ true }; // weather.live.locktime: with the live weather the time can't go faster nor be set by hand, it keeps the clock of the system
+    std::string ScenarioDate; // scenario.date as given (DD.MM or today), for the settings in the log; the day itself is fMoveLight
     bool FakeLight{ false }; // toggle between fixed and dynamic daylight
     double fTimeSpeed{ 1.0 }; // przyspieszenie czasu, zmienna do testów
+    bool ClockLocked{ false }; // the clock of the simulation is the one of the system: it goes as fast as it, whatever fTimeSpeed says, and can't be set by hand (the live weather with weather.live.locktime)
 	double default_timespeed { 1.0 }; // timescale loaded from config
     double fLatitudeDeg{ 52.0 }; // szerokość geograficzna
     float ScenarioTimeOverride{ std::numeric_limits<float>::quiet_NaN() }; // requested scenario start time
@@ -586,6 +649,9 @@ struct global_settings {
     // (opengl 4.6) rain and snow as particles around the camera, lit like the smoke (opengl46_gpu_particles), at most this many of
     // them in the heaviest rain or snow; false: the textured cylinder, as before
     bool gfx_precipitation_gpu = true;
+    // gfx.precipitation.flakes: the falling snow of the gpu drawn as flakes (short, a crystal up close) rather than as the streaks
+    // the rain is drawn with. off by default: the snowfall of the existing sceneries looks as it did
+    bool gfx_precipitation_flakes = false;
     int gfx_precipitation_particles = 65536;
     // (opengl 4.6) the model block of every draw and the matrices of instances are written to persistently mapped buffers,
     // one for each of the last frames, instead of with glBufferSubData. read at the start
@@ -746,6 +812,17 @@ struct global_settings {
     // 2 medium (512 m, 1 m), 3 high (512 m, 0.5 m, searched farther); whether the sun (the moon) is held back too, and the light of
     // the volumetric fog
     int gfx_skyvisibility { 2 };
+    // the snow lying on the scenery (environment/snowcover.h): 0 none, 1 on the surfaces only, 2 with the drifts as a surface of their own
+    // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 renderer.
+    // none by default: the existing sceneries look as they did until the player turns it on
+    int gfx_snow { 0 };
+    // gfx.wetsurfaces: the surfaces in the open darker and glossier where wet, glassy where iced, as the weather leaves the rails
+    // (environment/railsurface.h); in the opengl 4.6 renderer. off by default, as gfx_snow
+    bool gfx_wetsurfaces { false };
+    // gfx.snow.wake: the cloud of snow the vehicles throw up going through the loose snow on the tracks (vehicle/snowwake.h); only
+    // with gfx.snow and physics.snow on. 0 (no): none; 1 (medium): the haze of the snow in the fog of the main view on a coarser
+    // map and a few particles under the vehicles next to the camera; 2 (max): the haze on a finer map, more particles, further
+    int gfx_snow_wake { 1 };
     bool gfx_skyvisibility_sun { true };
     bool gfx_skyvisibility_fog { true };
     // the occlusion only around the tracks with the tunnel flag (the geometry there makes the tunnel dark, the portals, the passage at
@@ -895,6 +972,11 @@ struct global_settings {
 
 	std::vector<std::pair<std::string, std::string>> network_servers;
 	std::optional<std::pair<std::string, std::string>> network_client;
+	// a network session: this machine serves the simulation (network.server) or follows one (network.client)
+	bool network_session() const
+	{
+		return (false == network_servers.empty()) || network_client.has_value();
+	}
 	float desync = 0.0f;
 
 	std::unordered_map<int, std::string> trainset_overrides;
