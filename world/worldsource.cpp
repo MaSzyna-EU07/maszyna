@@ -540,6 +540,19 @@ bool replace_file(std::filesystem::path const &Path, std::string_view const Byte
 	return true;
 }
 
+// a file of a package: left as it is when it holds its bytes already, so only the regions an edit changed are written anew. its path
+// goes into Files, the files the package has
+bool put_file(std::filesystem::path const &Path, std::string_view const Bytes, std::set<std::filesystem::path> &Files, write_counts &Counts) {
+	auto const path{Path.lexically_normal()};
+	Files.insert(path);
+	if (holds(path, Bytes)) {
+		++Counts.kept;
+		return true;
+	}
+	++Counts.written;
+	return replace_file(path, Bytes);
+}
+
 // removes what the folders of the regions of a package hold but the files of the package (Files), and the folder of the surroundings
 // once empty. returns the empty string on success, the reason of the failure otherwise
 std::string remove_others(std::filesystem::path const &Folder, std::set<std::filesystem::path> const &Files, std::size_t &Removed) {
@@ -553,7 +566,8 @@ std::string remove_others(std::filesystem::path const &Folder, std::set<std::fil
 		if (error && error != std::errc::no_such_file_or_directory)
 			return std::format("the folder \"{}\" can't be read: {}", (Folder / part).string(), error.message());
 		for (auto const &other : others) {
-			if (std::filesystem::remove_all(other, error); error)
+			std::filesystem::remove_all(other, error);
+			if (error)
 				return std::format("the file \"{}\" can't be removed: {}", other.string(), error.message());
 			++Removed;
 		}
@@ -751,19 +765,8 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		std::filesystem::create_directories(folder / "surroundings", error);
 	if (error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
-	// a file of the package: left as it is when it holds its bytes already, so only the regions an edit changed are written anew
 	std::set<std::filesystem::path> files;
-	auto const put{[&folder, &files, &counts](std::string_view const Name, std::string_view const Bytes) {
-		auto const path{(folder / Name).lexically_normal()};
-		files.insert(path);
-		if (holds(path, Bytes)) {
-			++counts.kept;
-			return true;
-		}
-		++counts.written;
-		return replace_file(path, Bytes);
-	}};
-	if (false == put(stands_for_file, Package.stands_for))
+	if (false == put_file(folder / stands_for_file, Package.stands_for, files, counts))
 		return std::format("the file \"{}\" can't be written", (folder / stands_for_file).string());
 	// the files of the logic first, then those of the surroundings, each by its region
 	std::set<std::pair<bool, std::uint64_t>> regions;
@@ -778,7 +781,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		text += std::format("file {}\n", file);
 	for (auto const &[surroundings, region] : regions) {
 		auto const name{surroundings ? surroundings_file_name(region) : region_file_name(region)};
-		if (false == put(name, region_text(Package, region, surroundings)))
+		if (false == put_file(folder / name, region_text(Package, region, surroundings), files, counts))
 			return std::format("the file \"{}\" can't be written", (folder / name).string());
 		text += std::format("region {}\n", name);
 	}
