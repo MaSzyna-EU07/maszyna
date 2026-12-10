@@ -57,6 +57,7 @@ struct image_use;
 struct ray_draw;
 struct chunk_source;
 class command_stream;
+struct glare_point;
 } // namespace vk14
 
 class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
@@ -200,8 +201,14 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void walk_cull_face(bool const Enabled) override;
 	void walk_decal(bool const Enabled) override;
 	void walk_glare(bool const Enabled) override;
+	void walk_additive(bool const Enabled) override;
 	void walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry) override;
 	void walk_light_query(TSubModel *Submodel, bool const Begin) override;
+	// takes the results of the occlusion queries of the points of light of a frame the gpu is done with
+	void read_glare_results(std::vector<vk14::glare_point> const &Points, std::vector<std::uint32_t> const &Results);
+	// the points of light the last frame had no queries left for keep their glare whole; and the points nothing was heard of
+	// for long are dropped, now and then
+	void settle_glares();
 	void walk_editor_cursor() override;
 	gfx::geometrybank_manager &walk_geometry() override;
 	bool walk_indirect_source(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source) override;
@@ -259,7 +266,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	indirect_counts draw_indirect_depth(vk14::instance_cull &Cull, command_set const Set);
 	indirect_counts draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set);
 	// Count recorded draws from First with the program (a multi draw with more than one) and the state of the draws
-	bool draw_indirect(vk14::instance_cull &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend);
+	bool draw_indirect(vk14::instance_cull const &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend);
 	// the variant of a program for the multi draws, nullptr when there's none
 	// Pending: its shaders are being compiled by the background threads, the draws it's for are left out till they're there
 	vk14::scene_program *multidraw_program(vk14::scene_program &Program, bool &Pending);
@@ -329,8 +336,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::size_t m_helpgroups{0};
 	// the passes the walkers walk, as the main renderer walked them (render_shadows(), render_lamp_shadow(), render_headlight_shadow())
 	void walk_cascade(std::size_t const Index);
-	void walk_lamp(bool const Vehicles, std::vector<TDynamicObject *> const &Dynamics, TDynamicObject *Cab, TAnimModel const *Owner, vk14::instance_cull *Cull, float const Near);
-	void walk_headlight(TDynamicObject const *Owner, TDynamicObject *Cab, vk14::instance_cull *Cull);
+	void walk_lamp(bool const Vehicles, std::vector<TDynamicObject *> const &Dynamics, TDynamicObject const *Cab, TAnimModel const *Owner, vk14::instance_cull *Cull, float const Near);
+	void walk_headlight(TDynamicObject const *Owner, TDynamicObject const *Cab, vk14::instance_cull *Cull);
 	// the walk lock taken by the main thread for the frame (walk_sync::open()) and the walkers given passes in it
 	bool m_walkwindow{false};
 	std::size_t m_walkjobs{0};
@@ -389,7 +396,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::vector<glm::mat4> m_rtinstances; // the modelviews of the instanced draws noted (walk_instances())
 	void render_picking(rendermode const Mode);
 	// the sky dome and the sun and the moon
-	void render_environment(world_environment *Environment);
+	void render_environment(world_environment const *Environment);
 	void render_particles();
 	void render_precipitation();
 	void render_editor_overlay();
@@ -406,8 +413,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void render_generation(std::size_t const Viewport);
 	// the light buffer of the pass: the sun, the ambient light, the fog, the headlights, the lamps (the clustered lights)
 	void update_lights(light_array &Lights, bool const Headlights = true, bool const Clustered = false);
-	void write_local_light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View);
-	void headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview);
+	void write_local_light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const;
+	void headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const;
 	// the light buffer and its header written for the draws which follow
 	void upload_light_header();
 	void upload_lights();

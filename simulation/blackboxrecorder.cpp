@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "input/command.h"
+#include "physics/derailment.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
@@ -59,8 +60,9 @@ constexpr float cameraturn{0.05f};
 constexpr float listmove{0.1f};
 constexpr float listspeed{0.5f};
 
-std::string text_of(std::string_view const Win1250) {
-	return win1250_to_utf8(std::string{Win1250});
+// a text of the data files or of the settings (names of tracks, signals, vehicles, the scenery file) as utf-8
+std::string text_of(std::string_view const Text) {
+	return data_text_to_utf8(std::string{Text});
 }
 
 blackbox::driver driver_of(TDynamicObject const &Vehicle) {
@@ -275,7 +277,8 @@ void blackbox_recorder::update(double const Deltatime) {
 		if (keyframe)
 			m_keyframedue = std::max(m_keyframedue + keyframeinterval, m_time);
 		m_lookdue = std::max(m_lookdue + lookinterval, m_time);
-		m_file.flush();
+		// what the second recorded goes to the file, written by a thread of its own
+		m_output.hand_over();
 	}
 }
 
@@ -286,7 +289,7 @@ void blackbox_recorder::close() {
 		return;
 	m_writer->end(m_time);
 	m_writer.reset();
-	m_file.close();
+	m_output.close();
 	using milliseconds = std::chrono::duration<double, std::milli>;
 	WriteLog(std::format("Black box: recording closed; {} looks around, {:.3f} ms each on average, the longest {:.3f} ms", m_looks,
 	    m_looks > 0 ? milliseconds{m_looktime}.count() / m_looks : 0.0, milliseconds{m_looklongest}.count()));
@@ -298,15 +301,11 @@ void blackbox_recorder::open() {
 	std::error_code error;
 	std::filesystem::create_directories("physicslog", error);
 	auto const filename{std::format("physicslog/{}_{}.blackbox", scenery_stem(Global.SceneryFile), local_time("%Y-%m-%d_%H-%M-%S"))};
-	m_file.open(filename, std::ios::out | std::ios::binary | std::ios::trunc);
-	if (false == m_file.is_open()) {
+	if (false == m_output.open(filename)) {
 		ErrorLog(std::format("Black box: can't create \"{}\"", filename));
 		return;
 	}
-	// a buffer of its own, so the file is written to the disk in large pieces, mostly at the flush after a look;
-	// given once the file is open and before anything is written: MSVC's file buffer passes over one given earlier
-	m_file.rdbuf()->pubsetbuf(m_filebuffer.data(), static_cast<std::streamsize>(m_filebuffer.size()));
-	m_writer = std::make_unique<blackbox::writer>(m_file);
+	m_writer = std::make_unique<blackbox::writer>(m_output.stream());
 	WriteLog(std::format("Black box: recording to \"{}\"", filename));
 
 	auto const &time{simulation::Time.data()};
@@ -323,7 +322,7 @@ void blackbox_recorder::open() {
 	m_keyframedue = keyframeinterval;
 	m_lookdue = lookinterval;
 	m_cabdue = 0.0;
-	m_file.flush();
+	m_output.hand_over();
 }
 
 // where the stop points read off the tracks are and which way the trains they are for go: the driver reads the events
@@ -551,6 +550,8 @@ void blackbox_recorder::look_around(bool const Keyframe) {
 	auto const switches{clock::now()};
 	look_at_signals();
 	auto const signals{clock::now()};
+	// its pointers aren't kept past the look: a vehicle taken off the scenery before the next one would leave them dangling
+	m_looked.clear();
 	using milliseconds = std::chrono::duration<double, std::milli>;
 	if (milliseconds{signals - start}.count() > slowlook) {
 		WriteLog(std::format("Black box: a look around at {:.1f} s took {:.1f} ms: vehicles {:.1f} ({}{}), couplers {:.1f}, switches {:.1f}, signals {:.1f}", m_time,
@@ -576,15 +577,65 @@ std::uint8_t cause_of(derail_motion::cause const Cause) {
 	}
 }
 
+// the cause of the motion off the track closest to what derailed the vehicle: a buckle as the vehicle went
+std::uint8_t cause_of(derailment::reason const Reason, derailment::outcome const Outcome) {
+	switch (Reason) {
+	case derailment::reason::overturned:
+		return blackbox::derailment_causes::overturned;
+	case derailment::reason::buckle:
+		return Outcome == derailment::outcome::overturned ? blackbox::derailment_causes::overturned : blackbox::derailment_causes::flange_climbed;
+	case derailment::reason::end_of_track:
+		return blackbox::derailment_causes::end_of_track;
+	case derailment::reason::pulled_off:
+		return blackbox::derailment_causes::pulled_off;
+	case derailment::reason::collision:
+	case derailment::reason::overriding:
+	case derailment::reason::pushed_off:
+		return blackbox::derailment_causes::collision;
+	default:
+		return blackbox::derailment_causes::flange_climbed;
+	}
+}
+
 } // namespace
 
+void blackbox_recorder::derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
+	std::scoped_lock lock{m_mutex};
+	// before the recording starts (a vehicle derailing in the first frame) the first look writes it
+	if (m_writer == nullptr || Vehicle == nullptr)
+		return;
+	write_derailed(Vehicle, Notice);
+}
+
+void blackbox_recorder::write_derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
+	auto &entry{m_vehicles[Vehicle]};
+	if (entry.derailed)
+		return;
+	entry.derailed = true;
+	blackbox::derailment_state state;
+	state.time = m_time;
+	state.vehicle = vehicle_id(Vehicle);
+	state.phase = blackbox::derailment_phases::derailed;
+	state.cause = cause_of(Notice.why, Vehicle->physics->Derailed());
+	state.position = Vehicle->GetPosition();
+	state.heading = static_cast<float>(std::atan2(Vehicle->VectorFront().x, Vehicle->VectorFront().z));
+	// as it derailed, along its front as it moves now
+	state.speed_kmh = static_cast<float>(std::copysign(Notice.velocity, Vehicle->physics->V()));
+	state.reason = static_cast<std::uint8_t>(Notice.why);
+	state.track = text_of(Notice.track);
+	m_writer->derailment(state);
+}
+
 void blackbox_recorder::look_at_derailments() {
-	for (auto *vehicle : simulation::Vehicles.sequence()) {
-		if (false == vehicle->bEnabled)
-			continue;
+	for (auto const &[vehicle, looked] : m_looked) {
 		auto const &motion{vehicle->physics->OffTrack};
-		auto const id{vehicle_id(vehicle)};
-		auto &entry{m_vehicles[vehicle]};
+		auto &entry{*looked};
+		auto const id{entry.id};
+		// the derailment itself first, if it came before the recording did; forgotten once back on the rails
+		if (auto const *notice{vehicle->derailment_notice()})
+			write_derailed(vehicle, *notice);
+		else
+			entry.derailed = false;
 		if (false == motion.active()) {
 			entry.derailment = 0;
 			continue;
@@ -603,6 +654,10 @@ void blackbox_recorder::look_at_derailments() {
 		state.roll = static_cast<float>(motion.roll());
 		state.travelled = static_cast<float>(motion.travelled());
 		state.lying = motion.lying();
+		if (auto const *notice{vehicle->derailment_notice()}) {
+			state.reason = static_cast<std::uint8_t>(notice->why);
+			state.track = text_of(notice->track);
+		}
 		// seen first at rest, it left the track before
 		for (auto written = entry.derailment + 1; written <= phase; ++written) {
 			state.phase = (written == 1 ? blackbox::derailment_phases::left_track : blackbox::derailment_phases::at_rest);
@@ -613,10 +668,8 @@ void blackbox_recorder::look_at_derailments() {
 }
 
 void blackbox_recorder::look_at_couplers() {
-	for (auto *vehicle : simulation::Vehicles.sequence()) {
-		if (false == vehicle->bEnabled)
-			continue;
-		auto &entry{m_vehicles[vehicle]};
+	for (auto const &[vehicle, looked] : m_looked) {
+		auto &entry{*looked};
 		auto const *physics{vehicle->physics};
 		for (int side = 0; side < 2; ++side) {
 			auto const flags{physics->Couplers[side].CouplingFlag};
@@ -681,12 +734,14 @@ void blackbox_recorder::write_camera() {
 
 void blackbox_recorder::look_at_vehicles(bool const Keyframe) {
 	std::vector<blackbox::vehicle_state> states;
+	// the vehicles on the scenery, kept with their entries for the rest of the look
+	m_looked.clear();
 	for (auto *vehicle : simulation::Vehicles.sequence()) {
 		if (false == vehicle->bEnabled)
 			continue;
-		auto const id{vehicle_id(vehicle)};
-		auto &entry{m_vehicles[vehicle]};
-		auto const state{state_of(*vehicle, id)};
+		auto &entry{entry_of(vehicle)};
+		m_looked.emplace_back(vehicle, &entry);
+		auto const state{state_of(*vehicle, entry.id)};
 		auto const changed{false == entry.listed || glm::distance(state.position, entry.last.position) > listmove || std::abs(state.speed_kmh - entry.last.speed_kmh) > listspeed ||
 		                   state.driving != entry.last.driving};
 		if (Keyframe || changed) {
@@ -758,18 +813,22 @@ void blackbox_recorder::look_at_timetable(TDynamicObject const &Vehicle, std::ui
 	m_writer->timetable(data);
 }
 
-std::uint32_t blackbox_recorder::vehicle_id(TDynamicObject const *Vehicle) {
-	if (auto const lookup{m_vehicles.find(Vehicle)}; lookup != m_vehicles.end())
-		return lookup->second.id;
-
-	auto &entry{m_vehicles[Vehicle]};
+blackbox_recorder::vehicle_entry &blackbox_recorder::entry_of(TDynamicObject const *Vehicle) {
+	auto const [lookup, fresh]{m_vehicles.try_emplace(Vehicle)};
+	auto &entry{lookup->second};
+	if (false == fresh)
+		return entry;
 	entry.id = m_nextvehicle++;
 	auto const *physics{Vehicle->physics};
 	auto const *driver{Vehicle->Mechanik};
 	auto const train{driver != nullptr && driver->TrainName() != "none" ? driver->TrainName() : std::string{}};
 	m_writer->vehicle({entry.id, text_of(Vehicle->name()), text_of(physics->TypeName), text_of(train), static_cast<float>(physics->Dim.L), static_cast<float>(physics->Dim.W),
 	    static_cast<std::uint8_t>(physics->CategoryFlag)});
-	return entry.id;
+	return entry;
+}
+
+std::uint32_t blackbox_recorder::vehicle_id(TDynamicObject const *Vehicle) {
+	return entry_of(Vehicle).id;
 }
 
 std::uint32_t blackbox_recorder::known_id(TDynamicObject const *Vehicle) {

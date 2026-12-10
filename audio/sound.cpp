@@ -1197,6 +1197,13 @@ sound_source::range() const {
     return m_range;
 }
 
+// sets the main sound of the emitter to specified buffer, such as one made by the code
+void
+sound_source::main_buffer( audio::buffer_handle const Buffer ) {
+
+    sound( sound_id::main ).buffer = Buffer;
+}
+
 void
 sound_source::update_counter( sound_handle const Sound, int const Value ) {
 

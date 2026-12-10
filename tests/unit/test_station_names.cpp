@@ -19,6 +19,7 @@ using timetable::station_ascii;
 using timetable::station_caption;
 using timetable::station_key;
 using timetable::stop_point_is_for;
+using timetable::stop_point_station;
 
 namespace {
 
@@ -82,6 +83,29 @@ bool matched_before(std::string const &Text, bool const Event, std::string const
 
 bool matched_now(std::string const &Text, bool const Event, std::string const &Nextstop) {
 	return stop_point_is_for(text_seen(Text, Event), Nextstop);
+}
+
+// the W4 of the text, with the event and without it, matched now whenever it was before; the matches and those new counted
+void checkStopPoint(std::string const &Nextstop, std::string const &Name, std::string const &Text, int &Matches, int &Gained) {
+	auto const &nextstop{Nextstop};
+	auto const &name{Name};
+	auto const &text{Text};
+	for (auto const event : {true, false}) {
+		CAPTURE(nextstop);
+		CAPTURE(text);
+		CAPTURE(event);
+		auto const before{matched_before(text, event, nextstop)};
+		auto const now{matched_now(text, event, nextstop)};
+		// nothing is lost
+		CHECK((false == before || now));
+		// and nothing changes for the spellings the comparison never told apart: a name without polish letters
+		// and without spaces
+		if (name == station_ascii(name) && name.find(' ') == std::string::npos) {
+			CHECK(before == now);
+		}
+		Matches += (now ? 1 : 0);
+		Gained += (now && false == before ? 1 : 0);
+	}
 }
 
 } // namespace
@@ -252,22 +276,7 @@ TEST_CASE("station names: every W4 the driver matched before is matched now") {
 		for (auto const &name : names) {
 			for (auto const *suffix : {"", "#W4-1"}) {
 				auto const text{"PassengerStopPoint:" + name + suffix};
-				for (auto const event : {true, false}) {
-					CAPTURE(nextstop);
-					CAPTURE(text);
-					CAPTURE(event);
-					auto const before{matched_before(text, event, nextstop)};
-					auto const now{matched_now(text, event, nextstop)};
-					// nothing is lost
-					CHECK((false == before || now));
-					// and nothing changes for the spellings the comparison never told apart: a name without polish letters
-					// and without spaces
-					if (name == station_ascii(name) && name.find(' ') == std::string::npos) {
-						CHECK(before == now);
-					}
-					matches += (now ? 1 : 0);
-					gained += (now && false == before ? 1 : 0);
-				}
+				checkStopPoint(nextstop, name, text, matches, gained);
 			}
 		}
 	}
@@ -292,4 +301,13 @@ TEST_CASE("station names: the caption of a station is its name as written, in ut
 	CHECK(station_caption("").empty());
 	// a name already in utf-8 stays
 	CHECK(station_caption("Bia\xC5\x82" "a_Podlaska") == "Bia\xC5\x82" "a Podlaska");
+}
+
+TEST_CASE("station names: the station of a W4 text is what follows the prefix, up to the '#'") {
+	CHECK(stop_point_station("PassengerStopPoint:Biala_Podlaska") == "Biala_Podlaska");
+	CHECK(stop_point_station("PassengerStopPoint:Bia\xB3" "a Podlaska#W4-P1-T2-1") == "Bia\xB3" "a Podlaska");
+	CHECK(stop_point_station("PassengerStopPoint:Lodz_Zabieniec  #1") == "Lodz_Zabieniec");
+	CHECK(stop_point_station("PassengerStopPoint:#1").empty());
+	CHECK(stop_point_station("SetVelocity 40").empty());
+	CHECK(stop_point_station("").empty());
 }

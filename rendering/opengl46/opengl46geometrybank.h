@@ -33,7 +33,7 @@ public:
 // methods:
     static
     void
-        reset() {;}
+        reset() { /* intentionally empty */ }
     // a line for the debug panel: the pages of the shared buffers and how much of them the banks take
     static
     std::string
@@ -50,7 +50,7 @@ private:
         bool is_good{ false }; // true if local content of the chunk matches the data on the opengl end
     };
 
-    typedef std::vector<chunk_record> chunkrecord_sequence;
+    using chunkrecord_sequence = std::vector<chunk_record>;
 
 // methods:
     // create() subclass details

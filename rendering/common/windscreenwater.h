@@ -108,7 +108,7 @@ class windscreen_water
 	// the glasses of the model of a cab found and set up
 	void build(TModel3d &Cab);
 	// the triangles of a glass laid into its map; Inside: a point inside the cab
-	void rasterize(TSubModel *Submodel, material_handle Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const;
+	void rasterize(TSubModel const *Submodel, material_handle Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const;
 	// the slots given to the materials of the glasses (every frame: a material made anew takes its default params)
 	void assign(bool Assigned);
 	// the snow of the glasses of the snow Block says are simulated laid together, after the step

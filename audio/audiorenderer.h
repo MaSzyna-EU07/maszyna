@@ -114,9 +114,15 @@ public:
     ~openal_renderer();
 
     audio::buffer_handle fetch_buffer( std::string const &Filename );
+    // a sound the simulator makes itself, unless the sound folder holds a file of its name (audio::buffer_manager::create_generated())
+    audio::buffer_handle generated_buffer( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate );
+    // a buffer of 16 bit mono samples made by the code, under the given name
+    audio::buffer_handle make_buffer( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate );
     audio::openal_buffer const &buffer( audio::buffer_handle const Buffer ) const;
     // makes buffers of all sound files still decoded in the background (sound.asyncload), waiting for them
     void complete_buffers();
+    // forgets which sound files were found and which weren't, for the next scenario load
+    void clear_file_lookups() { m_buffers.clear_file_lookups(); }
     // the sound buffers and the bytes of their data, for the debug panel
     memory_count buffers_memory() const { return m_buffers.memory(); }
 

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <limits>
 #include <vector>
 
 #include "utilities/Classes.h"
@@ -73,6 +74,9 @@ struct node_data {
     layer_handle layer { null_handle }; // scenery layer the node is defined in, if any
     instance_handle instance { 0 }; // include of an *.inc template which defines the node, if it isn't defined directly by a scenery layer file
 };
+
+// gives the vertices of each triangle with a zero normal the flat normal of the triangle, by its authored winding
+void fill_missing_normals( std::vector<world_vertex> &Vertices );
 
 // holds unique piece of geometry, covered with single material
 class shape_node
@@ -160,6 +164,10 @@ public:
     // sets whether the shape is drawn with the translucent geometry (used by generated geometry)
     void
         translucent( bool const Translucent );
+    // sets the distances the shape is drawn from, in metres; Max 0 or less: as far as the scene is drawn (used by generated
+    // geometry made in more than one detail)
+    void
+        range( double const Min, double const Max );
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
@@ -204,6 +212,12 @@ inline
 void
 shape_node::translucent( bool const Translucent ) {
     m_data.translucent = Translucent;
+}
+inline
+void
+shape_node::range( double const Min, double const Max ) {
+    m_data.rangesquared_min = Min * Min;
+    m_data.rangesquared_max = ( Max > 0.0 ? Max * Max : std::numeric_limits<double>::max() );
 }
 // data access
 inline

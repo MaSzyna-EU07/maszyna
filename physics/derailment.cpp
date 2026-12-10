@@ -282,4 +282,79 @@ std::string report(verdict const &Verdict, vehicle_state const &Vehicle, track_s
 	                   Vehicle.ends[0].compression / 1000.0, Vehicle.ends[1].compression / 1000.0, Track.damage, Track.uneven_cross);
 }
 
+std::string_view reason_name(reason const Reason) {
+	switch (Reason) {
+	case reason::none: return "none";
+	case reason::flange_climb: return "flange_climb";
+	case reason::overturned: return "overturned";
+	case reason::end_of_track: return "end_of_track";
+	case reason::pulled_off: return "pulled_off";
+	case reason::collision: return "collision";
+	case reason::buckle: return "buckle";
+	case reason::overriding: return "overriding";
+	case reason::pushed_off: return "pushed_off";
+	case reason::overspeed: return "overspeed";
+	case reason::track_gauge: return "track_gauge";
+	case reason::track_type: return "track_type";
+	case reason::trailed_switch: return "trailed_switch";
+	case reason::other: return "other";
+	case reason::run_through: return "run_through";
+	case reason::split_switch: return "split_switch";
+	case reason::flank_collision: return "flank_collision";
+	}
+	return "other";
+}
+
+std::string cell_text(notice const &Notice) {
+	return std::format("{} {} {}", Notice.vehicle, reason_name(Notice.why), Notice.track.empty() ? std::string_view{"none"} : std::string_view{Notice.track});
+}
+
+std::string derailed_name(std::string_view const Vehicle) {
+	return std::string{Vehicle} + ":derailed";
+}
+
+std::string describe(notice const &Notice) {
+	return std::format("{} derailed ({}) {} at {:.0f} km/h", Notice.vehicle, reason_name(Notice.why),
+	                   Notice.track.empty() ? std::string{"on a track without a name"} : "on track " + Notice.track, std::abs(Notice.velocity));
+}
+
+std::optional<double> trusted_speed(double const Limit) {
+	if (Limit < 0.0) {
+		return std::nullopt;
+	}
+	return Limit * trusted_limit_factor + trusted_limit_margin;
+}
+
+bool from_track_alone(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double const Velocity) {
+	auto vehicle{Vehicle};
+	vehicle.ends = {};
+	track_state track;
+	track.radius = Track.radius;
+	track.cant = Track.cant;
+	track.gauge = Track.gauge;
+	switch (Verdict.result) {
+	case outcome::overturned:
+		return unloading_ratio(body_acceleration(vehicle, track, Velocity), vehicle.centre_of_gravity, contact_spacing(track.gauge)) >= 1.0;
+	case outcome::off_rails:
+		return flange_forces(vehicle, track, Velocity).ratio() >= climbing_limit;
+	default:
+		return false;
+	}
+}
+
+verdict limited_verdict(verdict const &Verdict, bool const TrackAlone, double const Velocity, double const Limit) {
+	auto const trusted{trusted_speed(Limit)};
+	if (Verdict.result == outcome::none || false == TrackAlone || false == trusted.has_value() || std::abs(Velocity) * 3.6 > *trusted) {
+		return Verdict;
+	}
+	auto result{Verdict};
+	result.result = outcome::none;
+	return result;
+}
+
+std::string held_back_report(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double const Velocity, double const Limit, std::string_view const TrackName) {
+	return std::format("held on the rails on track {} under its trusted speed of {:.0f} km/h (speed limit {:.0f} km/h, too high for the curve: a defect of the scenery): {}",
+	                   TrackName.empty() ? "(none)" : TrackName, trusted_speed(Limit).value_or(0.0), Limit, report(Verdict, Vehicle, Track, Velocity, TrackName));
+}
+
 } // namespace derailment

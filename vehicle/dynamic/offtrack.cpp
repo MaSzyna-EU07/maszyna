@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/worldgeometry.h"
 
 namespace
 {
@@ -79,15 +80,18 @@ void add_triangle( glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C
     Out.push_back( { A, B, C } );
 }
 
-// the triangles of a piece of the scenery's geometry within the rectangle (x, z), as the editor gathers the ground
+// the triangles of a piece of the scenery's geometry within the rectangle (x, z), as the editor gathers the ground. the
+// motion off the track goes on in the plan (world_geometry::plan_point): the world itself on the plane, the tangent plane at
+// the zero of the scenery on a curved body; the geometry is taken into it
 void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
     auto const &data { Shape.data() };
-    if( data.area.radius >= 0.f && outside( data.area.center, data.area.radius, Min, Max ) ) {
+    if( data.area.radius >= 0.f && outside( world_geometry::plan_point( glm::dvec3 { data.area.center } ), data.area.radius, Min, Max ) ) {
         return;
     }
     if( false == data.vertices.empty() ) {
+        auto const vertex = [ &data ]( std::size_t const Index ) { return world_geometry::plan_point( glm::dvec3 { data.vertices[ Index ].position } ); };
         for( std::size_t i = 0; i + 2 < data.vertices.size(); i += 3 ) {
-            add_triangle( data.vertices[ i ].position, data.vertices[ i + 1 ].position, data.vertices[ i + 2 ].position, Min, Max, Out );
+            add_triangle( vertex( i ), vertex( i + 1 ), vertex( i + 2 ), Min, Max, Out );
         }
         return;
     }
@@ -97,7 +101,7 @@ void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec
     }
     auto const &vertices { GfxRenderer->Vertices( data.geometry ) };
     auto const &indices { GfxRenderer->Indices( data.geometry ) };
-    auto const point = [ &data, &vertices ]( std::size_t const Index ) { return data.origin + glm::dvec3 { vertices[ Index ].position }; };
+    auto const point = [ &data, &vertices ]( std::size_t const Index ) { return world_geometry::plan_point( data.origin + glm::dvec3 { vertices[ Index ].position } ); };
     if( indices.empty() ) {
         for( std::size_t i = 0; i + 2 < vertices.size(); i += 3 ) {
             add_triangle( point( i ), point( i + 1 ), point( i + 2 ), Min, Max, Out );
@@ -112,8 +116,8 @@ void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec
     }
 }
 
-// the ground of the scenery within the rectangle (x, z): its terrain and the other opaque geometry of its sections,
-// and the heightmap terrain where it is loaded. the models aren't ground
+// the ground of the scenery within the rectangle (x, z) of the plan: its terrain and the other opaque geometry of its
+// sections, and the heightmap terrain where it is loaded, in the plan. the models aren't ground
 ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) {
     ground_triangles triangles;
     if( simulation::Region == nullptr ) {
@@ -121,13 +125,15 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
     }
     auto const centre { 0.5 * ( Min + Max ) };
     std::vector<scene::basic_section *> sections;
-    simulation::Region->sections( glm::dvec3 { centre.x, 0.0, centre.y }, static_cast<float>( 0.5 * glm::length( Max - Min ) ), sections );
-    for( auto const *section : sections ) {
+    simulation::Region->sections( world_geometry::plan_on_body( glm::dvec3 { centre.x, 0.0, centre.y } ), static_cast<float>( 0.5 * glm::length( Max - Min ) ), sections );
+    for( auto *section : sections ) {
+        // the geometry the region file keeps for the section, if it waits there, so the ground doesn't depend on what was drawn
+        section->load_region_blocks();
         for( auto const &shape : section->m_shapes ) {
             add_shape( shape, Min, Max, triangles );
         }
         for( auto const &cell : section->m_cells ) {
-            if( outside( cell.m_area.center, cell.m_area.radius, Min, Max ) ) {
+            if( outside( world_geometry::plan_point( glm::dvec3 { cell.m_area.center } ), cell.m_area.radius, Min, Max ) ) {
                 continue;
             }
             for( auto const &shape : cell.m_shapesopaque ) {
@@ -136,7 +142,7 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
         }
     }
     if( EditorTerrain.active() ) {
-        EditorTerrain.gather_triangles( Min, Max, triangles );
+        EditorTerrain.gather_plan_triangles( Min, Max, triangles );
     }
     return triangles;
 }
@@ -151,10 +157,12 @@ glm::dvec3 level_left_of( glm::dvec3 const &Front ) {
 derail_motion::end_point end_point_of( TDynamicObject const &Vehicle, VehicleEnd const End ) {
     auto const facing { End == VehicleEnd::front ? 1.0 : -1.0 };
     auto const &motion { Vehicle.physics->OffTrack };
-    glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
+    // in the plan, as the motion off the track is
+    auto const planfront { world_geometry::plan_vector( Vehicle.VectorFront() ) };
+    glm::dvec3 const front { planfront.x, 0.0, planfront.z };
     auto const length { glm::length( front ) };
     auto const axis { length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 } };
-    auto const middle { motion.active() ? motion.base() : Vehicle.GetPosition() };
+    auto const middle { motion.active() ? motion.base() : world_geometry::plan_point( Vehicle.GetPosition() ) };
     return derail_motion::end_point {
         middle + glm::dvec3 { 0.0, derail_motion::buffer_height, 0.0 } + axis * ( facing * 0.5 * Vehicle.physics->Dim.L ),
         axis * facing,
@@ -181,7 +189,26 @@ std::string_view side_name( int const Side ) {
     return Side < 0 ? "right" : "none";
 }
 
+// the level unit vector the vehicle moves along with a positive V, its front, in the plan
+glm::dvec3 level_front_of( TDynamicObject const &Vehicle ) {
+    auto const planfront { world_geometry::plan_vector( Vehicle.VectorFront() ) };
+    glm::dvec3 const front { planfront.x, 0.0, planfront.z };
+    auto const length { glm::length( front ) };
+    return length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
+}
+
 } // namespace
+
+void vehicle_dynamic::measure_off_track( neighbour_data &Neighbour, TDynamicObject const &Self, VehicleEnd const End ) {
+    auto const &other { *Neighbour.vehicle };
+    auto const meeting { derail_motion::meet( end_point_of( Self, End ), end_point_of( other, Neighbour.FacingEnd() ) ) };
+    // pressed into each other the buffers give along the bisector of the bend, apart the coupling between the beams
+    auto const direction { meeting.gap < 0.0 ? meeting.push : meeting.pull };
+    Neighbour.distance = static_cast<float>( meeting.gap );
+    Neighbour.off_track = true;
+    Neighbour.own_share = -glm::dot( direction, level_front_of( Self ) );
+    Neighbour.other_share = glm::dot( direction, level_front_of( other ) );
+}
 
 double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
 
@@ -192,28 +219,69 @@ double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
     return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, physics->Neighbours[ End ].FacingEnd() ) ).gap;
 }
 
+derailment::notice const *TDynamicObject::new_derailment() {
+
+    if( false == physics->DamageFlag.HasAll( VehicleDamage::derailed ) ) {
+        m_derailment.reset();
+        return nullptr;
+    }
+    if( m_derailment ) {
+        return nullptr;
+    }
+    // what derailed it, at the speed it had then; the flag of the damage set by something else (SetDamage) is other
+    auto const known { physics->DerailedBy() != derailment::reason::none };
+    auto const *track { RaTrackGet() };
+    // run off the end of a track it's on the piece made past the end (TTrack::NullCreate(), auto_null): the track it ran off
+    if( ( track != nullptr ) && ( ( track->iCategoryFlag & 0x80 ) != 0 ) && ( track->CurrentPrev() != nullptr ) ) {
+        track = track->CurrentPrev();
+    }
+    m_derailment = derailment::notice {
+        asName,
+        known ? physics->DerailedBy() : derailment::reason::other,
+        track != nullptr ? track->name() : std::string(),
+        known ? physics->DerailVelocity() : std::abs( physics->V() ) * 3.6 };
+    return &*m_derailment;
+}
+
 double TDynamicObject::off_track_offset() const {
 
     if( false == physics->OffTrack.active() ) {
         return 0.0;
     }
-    auto const middle { 0.5 * ( Axle0.pPosition + Axle1.pPosition ) };
-    auto const offset { vPosition - middle };
+    auto const offset { world_geometry::plan_point( vPosition ) - track_bed().point };
     return glm::dot( glm::dvec3 { offset.x, 0.0, offset.z }, level_left_of( track_front() ) );
+}
+
+TTrackFollower const *TDynamicObject::forked_leading_axle() const {
+
+    if( m_forkbogies.Switch == nullptr
+     || vehicle_dynamic::same_way( Axle0, Axle1 ) ) {
+        return nullptr;
+    }
+    return ( physics->V() >= 0.0 ? &Axle0 : &Axle1 );
 }
 
 glm::dvec3 TDynamicObject::track_front() const {
 
-    auto const along { Axle0.pPosition - Axle1.pPosition };
+    // in the plan, as the motion off the track is
+    auto const along { world_geometry::plan_vector( Axle0.pPosition - Axle1.pPosition ) };
     glm::dvec3 const flat { along.x, 0.0, along.z };
     auto const length { glm::length( flat ) };
-    return length > 1e-6 ? flat / length : glm::dvec3 { 0.0, 0.0, 1.0 };
+    auto const chord { length > 1e-6 ? flat / length : glm::dvec3 { 0.0, 0.0, 1.0 } };
+    // forked, the line between the axles is a chord across the two ways: the track of the leading axle instead
+    if( auto const *leading { forked_leading_axle() }; leading != nullptr ) {
+        if( auto const way { world_geometry::plan_vector( leading->PathDirection() ) }; glm::length( way ) > 0.5 ) {
+            return glm::dot( way, chord ) >= 0.0 ? way : -way;
+        }
+    }
+    return chord;
 }
 
 derail_motion::formation TDynamicObject::track_bed() const {
 
     derail_motion::formation bed;
-    bed.point = 0.5 * ( Axle0.pPosition + Axle1.pPosition );
+    auto const *leading { forked_leading_axle() };
+    bed.point = world_geometry::plan_point( leading != nullptr ? leading->pPosition : 0.5 * ( Axle0.pPosition + Axle1.pPosition ) );
     bed.direction = track_front();
     if( auto const *track { RaTrackGet() }; track != nullptr ) {
         // the ballast out of the rails, as wide as the track draws it
@@ -231,8 +299,8 @@ int TDynamicObject::outward_side() const {
         return physics->DerailAcceleration() < 0.0 ? -outside : outside;
     }
     // a straight track: the path under the vehicle as it is, a buckle on it, turns from the rear axle to the front one
-    auto const front { Axle0.PathDirection() };
-    auto const rear { Axle1.PathDirection() };
+    auto const front { world_geometry::plan_vector( Axle0.PathDirection() ) };
+    auto const rear { world_geometry::plan_vector( Axle1.PathDirection() ) };
     auto const turn { glm::dot( front, level_left_of( rear ) ) };
     // a turn under a tenth of a milliradian is a straight track
     if( std::abs( turn ) < 1e-4 ) {
@@ -244,7 +312,8 @@ int TDynamicObject::outward_side() const {
 
 void TDynamicObject::gather_off_track_terrain() {
 
-    auto const &position { physics->OffTrack.active() ? physics->OffTrack.current().position : vPosition };
+    // in the plan, as the motion off the track is
+    auto const position { physics->OffTrack.active() ? physics->OffTrack.current().position : world_geometry::plan_point( vPosition ) };
     // as far as it may slide, and some
     auto const slide { derail_motion::stopping_distance( physics->V(), derailment::off_rails_friction ).value_or( 0.0 ) };
     auto const reach { std::min( slide + physics->Dim.L + 50.0, 600.0 ) };
@@ -252,7 +321,8 @@ void TDynamicObject::gather_off_track_terrain() {
     m_offtrackcropped = false;
     // the terrain of another vehicle, where it covers the way this one goes: around it and around where it stops going
     // straight on, by its length and the margin the terrain is gathered again at
-    glm::dvec3 heading { vFront.x, 0.0, vFront.z };
+    auto const planfront { world_geometry::plan_vector( vFront ) };
+    glm::dvec3 heading { planfront.x, 0.0, planfront.z };
     if( physics->OffTrack.active() ) {
         heading = physics->OffTrack.heading();
     }
@@ -331,8 +401,9 @@ void TDynamicObject::begin_off_track() {
     shape.mass = physics->TotalMass();
 
     derail_motion::start start;
-    start.position = vPosition;
-    start.front = vFront;
+    // the motion off the track goes on in the plan
+    start.position = world_geometry::plan_point( vPosition );
+    start.front = world_geometry::plan_vector( vFront );
     start.line = track_front();
     start.speed = physics->V();
     start.reason = physics->DerailCause();
@@ -346,6 +417,8 @@ void TDynamicObject::begin_off_track() {
     // each vehicle its own way of going off, from the seed of the run (the same seed, the same way)
     auto const scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, physics->Name ) ) };
     physics->OffTrack.begin( start, shape, m_offtracksite, scatter );
+    // its ends as crushed in the collision that derailed it, if one did
+    physics->OffTrack.crushed( physics->Couplers[ VehicleEnd::front ].crush, physics->Couplers[ VehicleEnd::rear ].crush );
     m_pulledoff = {};
     m_offtracklogdue = 0.0;
     m_offtrackslowdue = 0.0;
@@ -353,7 +426,7 @@ void TDynamicObject::begin_off_track() {
     m_offtrackfrom = physics->OffTrack.current().position;
 
     auto const heading { physics->OffTrack.heading() };
-    auto const front { glm::dvec3 { vFront.x, 0.0, vFront.z } };
+    auto const front { glm::dvec3 { start.front.x, 0.0, start.front.z } };
     auto const turn { std::asin( std::clamp( glm::dot( heading, level_left_of( glm::normalize( front ) ) ), -1.0, 1.0 ) ) };
     std::string terrain { "no terrain, level ground" };
     if( m_offtrackterrain != nullptr ) {
@@ -410,6 +483,9 @@ void TDynamicObject::move_off_track( double const Distance ) {
     m_offtrackaxles += glm::dot( pose.position - std::exchange( m_offtrackfrom, pose.position ), track_front() );
     if( std::abs( m_offtrackaxles ) >= 0.1 ) {
         move_axles( std::exchange( m_offtrackaxles, 0.0 ) );
+        // off the rails it runs on no way of a switch: the switches its axles went over are not watched for forked running
+        Axle0.TakeFacingEntry();
+        Axle1.TakeFacingEntry();
     }
 
     place_off_track();
@@ -417,7 +493,7 @@ void TDynamicObject::move_off_track( double const Distance ) {
         crop_off_track_terrain();
     }
 
-    pull_neighbours( Distance );
+    pull_neighbours( time );
 
     // what it cost: a frame of the vehicle off the track should take well under a millisecond
     auto const took { vehicle_dynamic::seconds_since( started ) };
@@ -430,11 +506,12 @@ void TDynamicObject::move_off_track( double const Distance ) {
 
 void TDynamicObject::place_off_track() {
 
+    // the pose of the motion off the track is in the plan, back in the world
     auto const &pose { physics->OffTrack.current() };
-    vPosition = pose.position;
-    vFront = pose.front;
-    vLeft = pose.left;
-    vUp = pose.up;
+    vPosition = world_geometry::plan_world_point( pose.position );
+    vFront = world_geometry::plan_world_vector( pose.front );
+    vLeft = world_geometry::plan_world_vector( pose.left );
+    vUp = world_geometry::plan_world_vector( pose.up );
     modelRot.z = std::atan2( -vFront.x, vFront.z );
     mMatrix = glm::inverse( BasisChange( vLeft, vUp, vFront ) );
     auto const half { 0.5 * physics->Dim.L * vFront };
@@ -443,7 +520,7 @@ void TDynamicObject::place_off_track() {
     m_offtrackplaced = true;
 }
 
-void TDynamicObject::pull_neighbours( double const Distance ) {
+void TDynamicObject::pull_neighbours( double const Time ) {
 
     for (auto const end : VehicleEnds) {
         auto const &coupler { physics->Couplers[ end ] };
@@ -455,7 +532,8 @@ void TDynamicObject::pull_neighbours( double const Distance ) {
         }
         auto &other { *neighbour->physics };
         auto const otherend { physics->Neighbours[ end ].FacingEnd() };
-        glm::dvec3 const otherfront { neighbour->vFront.x, 0.0, neighbour->vFront.z };
+        auto const otherplanfront { world_geometry::plan_vector( neighbour->vFront ) };
+        glm::dvec3 const otherfront { otherplanfront.x, 0.0, otherplanfront.z };
         if( glm::length( otherfront ) < 1e-6 ) {
             continue;
         }
@@ -469,7 +547,10 @@ void TDynamicObject::pull_neighbours( double const Distance ) {
         auto const magnitude { glm::length( glm::dvec3 { force.x, 0.0, force.z } ) };
         auto const mass { other.TotalMass() - other.Mred() };
         auto const ratio { derail_motion::pull_ratio( magnitude, angle, mass, other.NAxles() ) };
-        if( false == m_pulledoff[ end ].update( ratio >= derailment::climbing_limit, Distance ) ) {
+        // the flange climbs the rail over the distance the wheels of the vehicle pulled run along it, whatever this one
+        // does: lying at rest beside the track, it went on pulling the vehicle running past it, which then never got
+        // the distance the climb takes
+        if( false == m_pulledoff[ end ].update( ratio >= derailment::climbing_limit, std::abs( other.V() ) * Time ) ) {
             continue;
         }
         // the way the force across it goes: towards this one pulled, away from it pushed

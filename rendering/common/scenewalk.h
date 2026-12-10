@@ -128,6 +128,7 @@ class scene_walk
 		pick, // a colour for the picking of the scenery or the controls
 		pick_surface, // the gradient of a touch screen for the picking of the controls
 		line, // the wires of the traction and the lines
+		line_shadow, // the shadows of the wires of the traction, blown aside by the wind as the wires are drawn (wire_sway.glsl)
 		billboard, // the glare of a lamp
 		freespot // the point of light of a lamp
 	};
@@ -158,12 +159,17 @@ class scene_walk
 	scene::basic_cell::instance_sequence const &Single_Instances(scene::basic_cell const &Cell) const;
 	// whether none of the instances of a bucket can pass the culling of the current pass, by the bounds of their records
 	bool Bucket_Culled(scene::basic_cell::instance_bucket const &Bucket) const;
+	// whether the current pass draws an instance whose model has light points (Lightpoints) however small it is in the view,
+	// so that its lamps are seen from afar (Global.gfx_lights_freespot_far)
+	bool Keeps_Light_Points(bool const Lightpoints) const;
 	// the sphere around the locations of the visible instances of a bucket, with a margin for the precision of the records
 	static scene::bounding_area Bucket_Area(scene::basic_cell::instance_bucket const &Bucket);
 	bool Render(TDynamicObject *Dynamic);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	void Render(TSubModel *Submodel);
+	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
+	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
 	void Render(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
 	// renders the per-track sleeper instances (TTrack::m_sleeper_local_transforms) via GPU instancing.
@@ -187,6 +193,8 @@ class scene_walk
 	void Render_Alpha(TTraction *Traction);
 	void Render_Alpha(scene::lines_node const &Lines);
 	bool Render_Alpha(TDynamicObject *Dynamic);
+	// the flashes of the arcs at the pantographs of a vehicle (physics.weather.arcs), where gfx::local_lights puts their light
+	void Render_arcs(TDynamicObject const *Dynamic);
 	bool Render_Alpha(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render_Alpha(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	void Render_Alpha(TSubModel *Submodel);
@@ -272,6 +280,8 @@ class scene_walk
 	// the glare of a lamp: drawn without the depth test, added to what is there; drawn only where the point of the light was
 	// seen (walk_light_query() of the last frame, when the backend has it)
 	virtual void walk_glare(bool const Enabled) = 0;
+	// added to what is there like the glare, but with the depth test (the flash of an arc, hidden by what stands in front of it)
+	virtual void walk_additive(bool const Enabled) = 0;
 	virtual void walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry) = 0;
 	virtual void walk_light_query(TSubModel *Submodel, bool const Begin) = 0;
 	// what the backend may draw itself (the gpu culling of the opengl renderer); by default the walk draws everything
@@ -357,6 +367,9 @@ class scene_walk
 	void Expire_Indirect_Records();
 	// a scenery is being loaded: the tracks and the models the records were made for may be gone
 	void Clear_Indirect_Records();
+	// the node is about to be deleted: the records of the model drawn on its own let go of it, so that an instance made later at
+	// its address doesn't get them
+	void Forget_Indirect_Records(scene::basic_node const *Node);
 
 	// members
 	renderpass_config m_renderpass; // parameters for current render pass

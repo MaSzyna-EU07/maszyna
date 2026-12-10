@@ -10,8 +10,15 @@ For how the lights are handled, see [clustered-lighting.md](clustered-lighting.m
 
 - A graphics card and driver that provide **OpenGL 4.6** (core profile). What the driver offers is written to
   the log at start: `Renderer:`, `Vendor:` and `GL version:`.
-- A CPU with AVX2, as before.
+- Beyond the core of OpenGL 4.6: `EXT_texture_compression_s3tc` (the DDS textures) and `EXT_texture_sRGB`, and at least
+  16 shader storage buffer binding points (`GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS`, `gl::MAX_SSBO_BINDINGS`; OpenGL 4.6
+  itself guarantees 8). A driver without them gets an error line in the log at start, and the materials which need the
+  missing points don't compile (drawn pink). The drivers of integrated Intel graphics offer exactly 16 points (see
+  `gl/ubo.h`).
+- A CPU with AVX2, as before (a build with `-DENABLE_AVX2=OFF` runs without it).
 - Windows and Linux. macOS provides OpenGL only up to 4.1, so the renderer does not run there.
+
+Which graphics cards have OpenGL 4.6 drivers, and the rest of the requirements: [README](../README.md#system-requirements).
 
 On Linux, `glxinfo -B` should report an `OpenGL core profile version string` of 4.6 or newer.
 
@@ -180,6 +187,11 @@ scales can also be changed in the **Light clusters** debug window.
   shines always). Their colour, power, cone and the optional `Radius:`/`SoftFalloff:`/`CastShadows:` are those of the light
   point (brightness `gfx.lights.freespot.intensity`, the self-illumination threshold doesn't matter), and they fade in the
   daylight as the cab lamp does. The dimming of the cab lamp applies only to the lamp under the top.
+- **Lamps seen from afar** (`gfx.lights.freespot.far`, default `yes`): a scenery model with light points (not `LightOnly`) is
+  drawn however small it is in the view, so its lamps are seen as far as the ranges of their submodels (`MaxDistance` of the
+  light point and of every submodel above it) and the draw range reach. Before, a model smaller than 0.3% of the view was left
+  out whole, lamps too: a dwarf signal at a few hundred metres, a signal head at a kilometre or two. `no` brings that back. It
+  holds in the colour pass only; shadows and reflections leave small models out as before.
 - **`LightOnly: true`** (an optional entry of any `FreeSpotLight`, after `HotspotAngle:` with the others; in e3d the flag 0x8
   after the radius) makes the light point only a light: it lights its surroundings, but its glowing point and its glare,
   seen from afar, aren't drawn. For lights hidden in fittings, the backlight of a desk and the like.
@@ -265,6 +277,7 @@ shadows of the sun, see `headlight shadows:` in Shift+F12); with the vehicle on 
 | `gfx.lights.shadows.vehicles.range` | `50` | distance from the camera within which vehicles (and the occupied cab) cast the shadows of scenery lamps, metres; 0: only the scenery does |
 | `gfx.lights.shadows.headlights` | `2` | 0..4: how many sets of headlights (vehicle ends) cast shadows; 0: none |
 | `gfx.lights.shadows.headlights.range` | `250` | 10..1000: distance ahead of the vehicle within which things cast the shadows of its headlights, metres |
+| `gfx.lights.glare.fade yes/no` | `yes` | `yes`: the glare of a light point follows how much of its point is seen over time (up in 0.12 s, down in 0.6 s), so a flake of snow or a drop of rain going past the point doesn't blink the glare of a signal; `no`: the glare by the last occlusion query alone, as before. Both renderers |
 
 **The probe of the cab** (`gfx.cabprobe`, OpenGL and Vulkan): two cube maps drawn from the middle of the box of the cab model,
 in the space of the cab (they stay right while the vehicle moves): the light of the lights of the cab the cab reflects (the
@@ -536,6 +549,7 @@ are no longer loaded.
 | `gfx.particles.soft` | `1.0` | 0..4: how far in front of the scenery the particles fade out, as a share of the half size of a particle of smoke, and times 0.25 m for rain and snow; 0: cut, as before |
 | `gfx.precipitation.gpu yes/no` | `yes` | rain and snow as particles, see above; `no`: the textured cylinder, as before |
 | `gfx.precipitation.particles` | `65536` | 0..1048576: the particles of the heaviest rain or snow; lighter rain has fewer, down to 15% of it |
+| `gfx.precipitation.flakes yes/no` | `no` | `yes`: a flake of the falling snow is short (at most three times as long as it is wide) and, large enough on the screen, drawn as a clump of six-armed crystals; `no`: as a streak like a drop of rain, as before. OpenGL 4.6 and Vulkan |
 
 ### Models drawn from the GPU
 

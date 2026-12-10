@@ -61,8 +61,8 @@
 #define WATER_TRAIL 1024
 #define WATER_MAP 256
 #define WATER_GROUP_SIZE 64
-#define WATER_SSBO_BINDING 16
-#define RAIN_CELLS_SSBO_BINDING 18
+#define WATER_SSBO_BINDING 5
+#define RAIN_CELLS_SSBO_BINDING 7
 #define WATER_UBO_BINDING 6
 #define WATER_MASK_TEX 25
 #define WATER_LAYER_TEXELS 2097152
@@ -87,12 +87,12 @@
 #define ENVMAP_GGX_LEVELS 7
 #define ENVMAP_GGX_ROUGHNESS_MIN 0.200000
 #define ENVMAP_GGX_GROUP_SIZE 8
-#define SKY_SSBO_BINDING 5
+#define SKY_UBO_BINDING 3
 #define EXPOSURE_SSBO_BINDING 6
 #define EXPOSURE_HISTOGRAM_BINS 256
 #define EXPOSURE_HISTOGRAM_GROUP_SIZE 16
 #define ATMOSPHERE_UBO_BINDING 4
-#define ATMOSPHERE_RESULT_SSBO_BINDING 7
+#define ATMOSPHERE_RESULT_SSBO_BINDING 9
 #define ATMOSPHERE_TRANSMITTANCE_WIDTH 256
 #define ATMOSPHERE_TRANSMITTANCE_HEIGHT 64
 #define ATMOSPHERE_MULTISCATTERING_SIZE 32
@@ -122,8 +122,12 @@
 #define CAB_PROBE_ALBEDO_TEX 28
 #define SKY_OCCLUSION_HEIGHT_TEX 29
 #define SKY_OCCLUSION_TEX 30
+#define SNOW_WAKE_TEX 34
+#define SNOW_CELLS_TEX 35
 #define CAB_PROBE_MASK_TEX 31
-#define CAB_PROBE_SSBO_BINDING 17
+#define CAB_PROBE_UBO_BINDING 7
+#define CAB_PROBE_SSBO_BINDING 9
+#define SNOW_GROUP_SIZE 8
 #define CAB_PROBE_SH_SIZE 16
 #define CAB_PROBE_SH_GROUP_SIZE 64
 #define WEATHER_UBO_BINDING 5
@@ -197,7 +201,7 @@ layout(std430, binding = LIGHT_SSBO_BINDING) readonly buffer light_ssbo
         uint lights_count;
         // 1 if the shading takes the lights from the list of the cluster of a fragment, see cluster_ubo
         uint lights_clustered;
-        // scale of the directional part of the sky ambient light, see sky_ssbo
+        // scale of the directional part of the sky ambient light, see sky_ubo
         float sky_ambient_factor;
         // 1 if rough reflections come from the prefiltered environment map
         uint env_ggx;
@@ -207,7 +211,7 @@ layout(std430, binding = LIGHT_SSBO_BINDING) readonly buffer light_ssbo
 
 // directional part of the sky ambient light: real spherical harmonics (bands 1 and 2, band 0 is ambient) of the light
 // a surface facing a world space direction gets, in units of ambient. see gl::sky_data
-layout(std430, binding = SKY_SSBO_BINDING) readonly buffer sky_ssbo
+layout(std140, binding = SKY_UBO_BINDING) uniform sky_ubo
 {
         vec4 sky_ambient_sh[9];
 };
@@ -285,6 +289,8 @@ struct model_draw_s
         float shadow_tone;
         // 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
         float cab_interior;
+        // 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
+        float swaying;
 };
 
 layout(std430, binding = MODEL_DRAW_SSBO_BINDING) readonly buffer model_draw_ssbo
@@ -312,6 +318,7 @@ layout(location = 11) flat in uint f_model_draw;
 #define alpha_mult model_draws[MODEL_DRAW].alpha_mult
 #define shadow_tone model_draws[MODEL_DRAW].shadow_tone
 #define cab_interior model_draws[MODEL_DRAW].cab_interior
+#define swaying model_draws[MODEL_DRAW].swaying
 #else
 layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
 {
@@ -327,6 +334,8 @@ layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
         float shadow_tone;
         // 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
         float cab_interior;
+        // 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
+        float swaying;
 };
 #endif
 
@@ -390,6 +399,12 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     vec4 rain_state;
     // the rain fallen when a blade last went over a place of its sweep (the wiper mask / 64), see gl::scene_ubs
     vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+    // the world space to the local axes of the body at the camera, x west, y up, z north (the identity on the plane), see gl::scene_ubs
+    mat4 world_frame;
+    // the world space to the axes of the maps of the occlusion of the sky (the identity on the plane), see gl::scene_ubs
+    mat4 sky_occlusion_frame;
+    // the wind swaying the trees of TreeGenX, see gl::scene_ubs and tree_sway.glsl
+    vec4 tree_wind;
 };
 
 #ifdef STAGE_VERTEX

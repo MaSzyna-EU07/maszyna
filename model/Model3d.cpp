@@ -14,6 +14,8 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "stdafx.h"
 #include "model/Model3d.h"
+#include "model/TreeGenXModels.h"
+#include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -27,6 +29,8 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 
 #include <bit>
+#include <filesystem>
+#include <system_error>
 
 //---------------------------------------------------------------------------
 
@@ -1843,6 +1847,17 @@ void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 		phase.submodel->fSquareMaxDist = farlimit * farlimit;
 	}
 }
+
+// whether the submodel, the submodels under it or the ones after it hold a light point seen from afar
+bool has_light_points(TSubModel const *Submodel)
+{
+	for (auto const *submodel = Submodel; submodel != nullptr; submodel = submodel->Next)
+	{
+		if (((submodel->eType == TP_FREESPOTLIGHT) && (false == submodel->bLightOnly)) || has_light_points(submodel->Child))
+			return true;
+	}
+	return false;
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
@@ -1860,11 +1875,17 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 	auto const name{FileName};
 	// cache the file name, in case someone wants it later
 	m_filename = name;
+	m_sways = trees::is_tree_model(m_filename);
 
 	asBinary = name + ".e3d";
 	// the files as they're named on the disk, the name given is in lowercase
 	auto const textfile{FileCased(name + ".t3d")};
 	auto const binaryfile{FileCased(asBinary)};
+	// the binary file made of the text one: written over where it's there in another case, made next to the text otherwise
+	if (false == binaryfile.empty())
+		asBinary = binaryfile;
+	else if (false == textfile.empty())
+		asBinary = textfile.substr(0, textfile.size() - 4) + ".e3d";
 
 	// Hirek: Jesli mamy ustawione priorityLoadText3D na yes to wpierw ladujemy t3d
 	if (Global.priorityLoadText3D && (false == textfile.empty()))
@@ -1889,6 +1910,8 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
+
+	m_lightpoints = has_light_points(Root);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
 	if (false == result)
@@ -1943,7 +1966,12 @@ void TSubModel::serialize(std::ostream &s, std::vector<TSubModel *> &models, std
 	if (m_material > 0 && Global.iConvertModels & 16)
 		flags &= ~0x30; // don't save phase information, will be guessed on binary load from material
 	sn_utils::ls_uint32(s, flags);
-	sn_utils::ls_int32(s, (int32_t)get_container_pos(transforms, *fMatrix));
+	// a submodel whose definition broke off before its transform (see Load()) has no matrix. -1 is what the binary
+	// loader reads back as no matrix
+	if (fMatrix != nullptr)
+		sn_utils::ls_int32(s, (int32_t)get_container_pos(transforms, *fMatrix));
+	else
+		sn_utils::ls_int32(s, -1);
 
 	sn_utils::ls_int32(s, m_geometry.vertex_count);
 	sn_utils::ls_int32(s, m_geometry.vertex_offset);
@@ -1993,7 +2021,7 @@ void TSubModel::serialize(std::ostream &s, std::vector<TSubModel *> &models, std
 		s.put(0);
 }
 
-void TModel3d::SaveToBinFile(std::string const &FileName)
+bool TModel3d::SaveToBinFile(std::string const &FileName)
 {
 	WriteLog("saving e3d model..");
 
@@ -2111,8 +2139,11 @@ void TModel3d::SaveToBinFile(std::string const &FileName)
 	s.seekp(e3d_spos);
 	sn_utils::ls_uint32(s, (uint32_t)(4 + end - e3d_spos));
 	s.close();
+	// a write which failed on the way (the disk full) leaves its mark on the stream till here
+	auto const written{false == s.fail()};
 
 	WriteLog("..done.");
+	return written;
 }
 
 void TSubModel::deserialize(std::istream &s)
@@ -2325,6 +2356,10 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				s.seekg(pos + sm_size * i);
 				Root[i].deserialize(s);
 			}
+		}
+		else if (m_layoutonly && (((type & 0x00FFFFFF) == MAKE_ID4('V', 'N', 'T', 0)) || ((type & 0x00FFFFFF) == MAKE_ID4('I', 'D', 'X', 0))))
+		{
+			// the geometry isn't read, the model holds its layout only
 		}
 		else if ((type & 0x00FFFFFF) == MAKE_ID4('V', 'N', 'T', 0)) // geometry vertices
 		{
@@ -2666,6 +2701,13 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 			break;
 		}
 		}
+		if (m_layoutonly)
+		{
+			// no geometry, nothing to draw: the counts of the header would promise vertices that aren't there
+			Root[i].m_geometry.vertex_count = 0;
+			Root[i].m_geometry.index_count = 0;
+			continue;
+		}
 		if (false == hastangents)
 		{
 			gfx::calculate_tangents(Root[i].Vertices, Root[i].Indices, type);
@@ -2729,6 +2771,7 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 				float opacity = mat->get_or_guess_opacity();
 
 				// set phase flag based on material opacity
+				m_passguessed = true;
 				if (opacity == 0.0f)
 					iFlags |= 0x20; // translucent
 				else
@@ -2834,9 +2877,58 @@ bool TSubModel::HasAnyVertexUserData() const
 	return false;
 };
 
+namespace
+{
+// the file lies in specified folder of the game, whatever the case of the names
+bool starts_with_folder(std::string const &File, std::string_view const Folder)
+{
+	if (File.size() < Folder.size())
+		return false;
+	for (std::size_t i = 0; i < Folder.size(); ++i)
+	{
+		auto const character{File[i] == '\\' ? '/' : static_cast<char>(std::tolower(static_cast<unsigned char>(File[i])))};
+		if (character != Folder[i])
+			return false;
+	}
+	return true;
+}
+} // namespace
+
+// set while a model whose geometry nobody needs in a test run without the assets is loaded (the low poly interior of a
+// vehicle): it's read for its layout only, as the models of the scenery are
+thread_local bool g_model_layout_only_request{false};
+
 void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 { // wczytanie modelu z pliku binarnego
 	WriteLog("Loading binary format 3d model data from \"" + FileName + "\"...", logtype::model);
+
+	if (Global.test.skip_assets() && (g_model_layout_only_request || (false == dynamic && false == starts_with_folder(FileName, "dynamic/"))))
+	{
+		// a test run without the assets (test.noassets) takes of a model of the scenery what the simulation goes by: the
+		// submodels, their names and transforms (the animated parts, the lights, the turntables). the chunks of the
+		// geometry, most of the file, are passed over on the disk rather than read. a vehicle is read whole: the height of
+		// its pantographs is measured off the geometry of their shoes (TSubModel::MaxY()), and a model of a vehicle set in
+		// the scenery as decoration may be the one of a vehicle, whose instances share it
+		m_layoutonly = true;
+		std::ifstream file(FileName, std::ios::binary);
+		if (false == file.is_open())
+		{
+			ErrorLog("Bad model: can't open file \"" + FileName + "\"", logtype::model);
+			return;
+		}
+		uint32_t const type = sn_utils::ld_uint32(file);
+		uint32_t const size = sn_utils::ld_uint32(file) - 8;
+		if (type == MAKE_ID4('E', '3', 'D', '0'))
+		{
+			deserialize(file, size, dynamic);
+			WriteLog("Finished loading the layout of 3d model \"" + FileName + "\"", logtype::model);
+		}
+		else
+		{
+			ErrorLog("Bad model: unknown main chunk in file \"" + FileName + "\"", logtype::model);
+		}
+		return;
+	}
 
 	// the file is read whole in one go and parsed from memory
 	auto const filedata{read_whole_file(FileName)};
@@ -3053,6 +3145,30 @@ void TModel3d::assign_variant_groups()
 	}
 }
 
+namespace
+{
+
+// the binary copy of a model the game made itself (a tree of TreeGenX), which nothing else can make again: written under another
+// name and given its own once the whole of it is there. a copy cut short (the disk full, the game stopped on the way) is so
+// never taken for the model: the text model stays to be read, and the copy is made again the next time
+void save_whole(TModel3d &Model, std::string const &FileName)
+{
+	auto const part{FileName + ".part"};
+	std::error_code error;
+	if (Model.SaveToBinFile(part))
+	{
+		std::filesystem::rename(part, FileName, error);
+		if (!error)
+		{
+			return;
+		}
+	}
+	std::filesystem::remove(part, error);
+	ErrorLog("Bad file: the binary copy \"" + FileName + "\" couldn't be written, the text model stays in use", logtype::file);
+}
+
+} // namespace
+
 void TModel3d::Init()
 { // obrócenie początkowe układu współrzędnych, dla
   // pojazdów wykonywane po analizie animacji
@@ -3087,9 +3203,26 @@ void TModel3d::Init()
 
 		assign_variant_groups();
 
-		if (Global.iConvertModels & 1 && false == asBinary.empty())
+		// the trees of TreeGenX (model/TreeGenXModels.cpp) are made by the game itself, as text: their binary copy is kept whatever
+		// convertmodels says, so they're made and read as text only once. with treegenx.generate off the game writes nothing
+		// of the trees on its own, their copy neither (convertmodels still makes it, as of any text model)
+		if (auto const made_tree{Global.treegenx_generate && treegenx::is_tree(m_filename)}; made_tree && false == asBinary.empty())
 		{
-			SaveToBinFile(asBinary);
+			save_whole(*this, asBinary);
+			asBinary = "";
+		}
+		else if (Global.iConvertModels & 1 && false == asBinary.empty())
+		{
+			// a tree is written whole with treegenx.generate off too: a cut copy would be taken for it once it's on again,
+			// and the text model deleted
+			if (treegenx::is_tree(m_filename))
+			{
+				save_whole(*this, asBinary);
+			}
+			else
+			{
+				SaveToBinFile(asBinary);
+			}
 			asBinary = ""; // zablokowanie powtórnego zapisu
 		}
 	}

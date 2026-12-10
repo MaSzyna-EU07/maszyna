@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -447,7 +446,10 @@ bool physics::Vehicle::readWiperList(std::string const &line)
 		WriteLog("Read WiperList: number of entries exceeded capacity of the data table");
 		return false;
 	}
-	parser >> WiperList[idx].byteSum >> WiperList[idx].WiperSpeed >> WiperList[idx].interval >> WiperList[idx].outBackDelay;
+	// the mask of the wipers is a number: read into an int and clamped, as the parser would take only its first character for a uint8_t
+	int bytesum{0};
+	parser >> bytesum >> WiperList[idx].WiperSpeed >> WiperList[idx].interval >> WiperList[idx].outBackDelay;
+	WiperList[idx].byteSum = static_cast<uint8_t>(std::clamp(bytesum, 0, 255));
 	return true;
 }
 
@@ -649,14 +651,6 @@ bool physics::Vehicle::LoadFIZ(std::string const &chkpath)
 	std::string file = TypeName + ".fiz";
 
 	WriteLog("LOAD FIZ FROM " + file);
-	/*
-	    std::ifstream in(file);
-	    if (!in.is_open())
-	    {
-	        WriteLog("E8 - FIZ FILE NOT EXIST.");
-	        return false;
-	    }
-	*/
 	cParser fizparser(file, cParser::buffer_FILE, chkpath);
 	if (false == fizparser.ok())
 	{
@@ -702,9 +696,6 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 	std::map<std::string, std::string, std::less<>> fizlines;
 	std::string inputline;
-	/*
-	    while (std::getline(in, inputline))
-	*/
 	while (fizparser.ok())
 	{
 
@@ -738,9 +729,6 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		}
 		LoadFIZ_TableRow(inputline);
 	} // while line
-	/*
-	    in.close();
-	*/
 	// Operacje na zebranych parametrach - przypisywanie do wlasciwych zmiennych i ustawianie
 	// zaleznosci
 
@@ -1010,6 +998,12 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		fizlines.try_emplace("Security", inputline);
 		SecuritySystem.load(inputline, vmax);
 		extract_value(EmergencyBrakeWarningSignal, "EmergencyBrakeWarningSignal", inputline, "");
+		// the systems of the train protection beside the cab signal of SHP: the levels of the ETCS
+		auto const systems{ToLower(extract_value("AtpSystems", inputline))};
+		atp.config.etcsLevel1 = systems.find("etcsl1") != std::string::npos;
+		atp.config.etcsLevel2 = systems.find("etcsl2") != std::string::npos;
+		extract_value(atp.config.tractionCutOff, "EtcsTractionCutOff", inputline, "");
+		atp.config.etcsTrainInterface = ToLower(extract_value("EtcsTrainInterface", inputline)) == "yes";
 		return true;
 	}
 

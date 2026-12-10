@@ -3972,6 +3972,12 @@ msgstr "Zielone, jak reszta symulatora"
 msgid "Amber, of the editor"
 msgstr "Bursztynowe, własne edytora"
 
+msgid "Light, in the colour of the work mode"
+msgstr "Jasne, w kolorze trybu pracy"
+
+msgid "Dark, in the colour of the work mode"
+msgstr "Ciemne, w kolorze trybu pracy"
+
 msgid "Surroundings"
 msgstr "Otoczenie"
 
@@ -4214,6 +4220,243 @@ msgstr "Przyciąganie do kroku z ustawień gizma"
 
 msgid "Split the road at the cursor, or make a point there"
 msgstr "Podziel drogę przy kursorze albo zrób tam punkt"
+
+msgid "%+.2f m"
+msgstr "%+.2f m"
+
+msgid "%.0f m long, nodes: %zu, heights %.1f - %.1f m; the road grey, the ground brown"
+msgstr "długość %.0f m, węzłów: %zu, wysokości %.1f - %.1f m; droga szara, teren brązowy"
+
+msgid "%.0f m: road %.2f m, ground %.2f m, grade %.1f %%"
+msgstr "%.0f m: droga %.2f m, teren %.2f m, pochylenie %.1f %%"
+
+msgid "%zu, from %.0f m to %.0f m"
+msgstr "%zu, od %.0f m do %.0f m"
+
+msgid "A crest curve of R %.0f m, %.0f m long, between %.2f %% and %.2f %%"
+msgstr "Łuk wypukły R %.0f m, długość %.0f m, między %.2f %% a %.2f %%"
+
+msgid "A curve rounding off where the grade before the selected nodes meets the one after them:\nthe grades are read from the nodes just outside the selection, so select a stretch with some of the road left on both sides"
+msgstr "Łuk pionowy zaokrąglający miejsce, gdzie pochylenie przed zaznaczonymi węzłami spotyka się z pochyleniem za nimi:\npochylenia są brane z węzłów tuż poza zaznaczeniem, więc zaznacz odcinek tak, żeby z obu stron zostało trochę drogi"
+
+msgid "A dip curve of R %.0f m, %.0f m long, between %.2f %% and %.2f %%"
+msgstr "Łuk wklęsły R %.0f m, długość %.0f m, między %.2f %% a %.2f %%"
+
+msgid "Access road (D)"
+msgstr "Droga dojazdowa (D)"
+
+msgid "All the selected nodes at this height, with no grade at them"
+msgstr "Wszystkie zaznaczone węzły na tej wysokości, bez pochylenia"
+
+msgid "Apply to the selected nodes##roadprofile"
+msgstr "Zastosuj do zaznaczonych węzłów##roadprofile"
+
+msgid "By (m)##roadshift"
+msgstr "O (m)##roadshift"
+
+msgid "By the grade and the radii of the class of the road below; the first and the last selected node stay"
+msgstr "Według pochylenia i promieni klasy drogi poniżej; pierwszy i ostatni zaznaczony węzeł zostają na miejscu"
+
+msgid "Class of the road##roadprofile"
+msgstr "Klasa drogi##roadprofile"
+
+msgid "Collector road (Z)"
+msgstr "Droga zbiorcza (Z)"
+
+msgid "Crest radius (m)##road"
+msgstr "Promień łuku wypukłego (m)##road"
+
+msgid "Dip radius (m)##road"
+msgstr "Promień łuku wklęsłego (m)##road"
+
+msgid "Each selected node put this much over the ground under it; less than 0 puts it into a cutting"
+msgstr "Każdy zaznaczony węzeł tyle nad terenem pod nim; mniej niż 0 daje wykop"
+
+msgid "Even out"
+msgstr "Wyrównaj"
+
+msgid "Even out the whole road"
+msgstr "Wyrównaj całą drogę"
+
+msgid "Evened out over %.0f m: grade up to %.1f %%, crests R %.0f m, dips R %.0f m"
+msgstr "Wyrównane na %.0f m: pochylenie do %.1f %%, łuki wypukłe R %.0f m, wklęsłe R %.0f m"
+
+msgid "Expressway (S)"
+msgstr "Droga ekspresowa (S)"
+
+msgid "Field or forest track"
+msgstr "Droga polna lub leśna"
+
+msgid "From the first selected node on, up along the road where it's more than 0"
+msgstr "Od pierwszego zaznaczonego węzła; więcej niż 0 to w górę wzdłuż drogi"
+
+msgid "From the first selected node to the last##roadgrade"
+msgstr "Od pierwszego zaznaczonego węzła do ostatniego##roadgrade"
+
+msgid "Grade (%)##roadgrade"
+msgstr "Pochylenie (%)##roadgrade"
+
+msgid "Grade and radii##roadprofile"
+msgstr "Pochylenie i promienie##roadprofile"
+
+msgid "Height (m)##roadlevel"
+msgstr "Wysokość (m)##roadlevel"
+
+msgid "Heights stretched##roadprofile"
+msgstr "Przewyższenie##roadprofile"
+
+msgid "How much more the heights are drawn than the lengths: fit to the window shows every little change as a hill;\n1:10 is what the profiles of roads are usually drawn at"
+msgstr "Ile razy wysokości są rysowane większe niż długości: dopasowanie do okna robi z każdej drobnej zmiany górę;\nprofile dróg rysuje się zwykle w 1:10"
+
+msgid "LMB on a node: select it   Shift+LMB: add or take out   drag a node up or down: its height (Ctrl: finer)   drag over the graph: select a stretch   the selected nodes show in the view too"
+msgstr "LPM na węźle: zaznacz   Shift+LPM: dodaj albo odznacz   przeciągnij węzeł w górę lub w dół: wysokość (Ctrl: dokładniej)   przeciągnij po wykresie: zaznacz odcinek   zaznaczone węzły widać też w widoku"
+
+msgid "Less than 0 lowers them: a road into a cutting, then lead the terrain to it"
+msgstr "Mniej niż 0 obniża: droga w wykopie, potem dociągnij do niej teren"
+
+msgid "Level at %.2f m over %.0f m"
+msgstr "Poziomo na %.2f m na długości %.0f m"
+
+msgid "Level##roadop"
+msgstr "Poziomo##roadop"
+
+msgid "Local road (L)"
+msgstr "Droga lokalna (L)"
+
+msgid "Main road (G)"
+msgstr "Droga główna (G)"
+
+msgid "Main road of fast traffic (GP)"
+msgstr "Droga główna ruchu przyspieszonego (GP)"
+
+msgid "Motorway (A)"
+msgstr "Autostrada (A)"
+
+msgid "No room for the radius set: the curve is as long as the selection lets it be"
+msgstr "Brak miejsca na zadany promień: łuk jest tak długi, jak pozwala zaznaczenie"
+
+msgid "Node %d: %.0f m, height %.2f m"
+msgstr "Węzeł %d: %.0f m, wysokość %.2f m"
+
+msgid "Nodes moved by %+.2f m. Ctrl+Z takes it back"
+msgstr "Węzły przesunięte o %+.2f m. Ctrl+Z cofa"
+
+msgid "Nodes put %.2f m over the ground: %zu"
+msgstr "Węzły %.2f m nad terenem: %zu"
+
+msgid "One grade"
+msgstr "Stałe pochylenie"
+
+msgid "One grade of %.2f %% over %.0f m"
+msgstr "Stałe pochylenie %.2f %% na długości %.0f m"
+
+msgid "Over the ground"
+msgstr "Po terenie"
+
+msgid "Over the ground by (m)##roadground"
+msgstr "Nad terenem o (m)##roadground"
+
+msgid "Profile evened out over %.0f m, nodes: %zu; steepest %.1f %%, moved by up to %.2f m. Ctrl+Z takes it back"
+msgstr "Profil wyrównany na %.0f m, węzłów: %zu; najstromiej %.1f %%, przesunięte najwyżej o %.2f m. Ctrl+Z cofa"
+
+msgid "Radius (m)##roadcurve"
+msgstr "Promień (m)##roadcurve"
+
+msgid "Read again##roadprofile"
+msgstr "Odczytaj ponownie##roadprofile"
+
+msgid "Select a road (Roads, Select, LMB on a piece) and its profile shows here"
+msgstr "Zaznacz drogę (Drogi → Zaznaczanie → LPM na odcinku), a jej profil pojawi się tutaj"
+
+msgid "Select all##roadprofile"
+msgstr "Zaznacz wszystkie##roadprofile"
+
+msgid "Select none##roadprofile"
+msgstr "Odznacz##roadprofile"
+
+msgid "Select the nodes in the graph first"
+msgstr "Najpierw zaznacz węzły na wykresie"
+
+msgid "Select two nodes at least: the curve goes between the first and the last"
+msgstr "Zaznacz co najmniej dwa węzły: łuk idzie między pierwszym a ostatnim"
+
+msgid "Select two nodes at least: the grade runs from the first to the last"
+msgstr "Zaznacz co najmniej dwa węzły: pochylenie biegnie od pierwszego do ostatniego"
+
+msgid "Select two nodes at least: what's between them is evened out"
+msgstr "Zaznacz co najmniej dwa węzły: wyrównywane jest to, co między nimi"
+
+msgid "Selected nodes moved by %+.2f m"
+msgstr "Zaznaczone węzły przesunięte o %+.2f m"
+
+msgid "Selected nodes##roadprofile"
+msgstr "Zaznaczone węzły##roadprofile"
+
+msgid "Sets the steepest grade and the smallest radii of the vertical curves about as the rules have them for that class"
+msgstr "Ustawia największe pochylenie i najmniejsze promienie łuków pionowych mniej więcej tak, jak przepisy dają dla tej klasy"
+
+msgid "Steepest grade (%)##road"
+msgstr "Największe pochylenie (%)##road"
+
+msgid "The grades before and after the selected nodes don't meet between them: select more of the road, or set a grade first"
+msgstr "Pochylenia przed i za zaznaczonymi węzłami nie spotykają się między nimi: zaznacz więcej drogi albo najpierw ustaw pochylenie"
+
+msgid "The grades on both sides are the same: a straight grade between them"
+msgstr "Pochylenia z obu stron są takie same: między nimi stałe pochylenie"
+
+msgid "The heights of the whole road: grades no steeper and curves no sharper than set, as near the heights it had as that lets;\nits two ends stay where they are, so it keeps meeting the junctions. Ctrl+Z takes it back"
+msgstr "Wysokości całej drogi: pochylenia nie większe i łuki nie ostrzejsze niż ustawione, możliwie blisko dotychczasowych wysokości;\noba końce zostają na miejscu, więc droga dalej trafia w skrzyżowania. Ctrl+Z cofa"
+
+msgid "The road forks: only the run from its end to the fork was evened out"
+msgstr "Droga się rozwidla: wyrównany tylko odcinek od jej końca do rozwidlenia"
+
+msgid "The road is too short to even out"
+msgstr "Droga jest za krótka, żeby wyrównać profil"
+
+msgid "The smallest radius of the vertical curve over a hilltop: the larger, the farther a driver sees over it"
+msgstr "Najmniejszy promień łuku pionowego na wzniesieniu: im większy, tym dalej kierowca widzi za szczyt"
+
+msgid "The whole road##roadprofile"
+msgstr "Cała droga##roadprofile"
+
+msgid "Up or down by"
+msgstr "W górę albo w dół o"
+
+msgid "Vertical curve"
+msgstr "Łuk pionowy"
+
+msgid "Vertical profile of the road###roadprofile"
+msgstr "Profil pionowy drogi###roadprofile"
+
+msgid "What to make of them##roadprofile"
+msgstr "Co z nimi zrobić##roadprofile"
+
+msgid "fit to the window"
+msgstr "dopasuj do okna"
+
+msgid "none: click the nodes in the graph or the points in the view"
+msgstr "brak: kliknij węzły na wykresie albo punkty w widoku"
+
+msgid "their average"
+msgstr "ich średnia"
+
+msgid "The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"
+msgstr "Profil pionowy zaznaczonej drogi w osobnym oknie: przeciąganie węzłów, poziomowanie, pochylenie, łuk pionowy"
+
+msgid "No terrain under the selected nodes"
+msgstr "Pod zaznaczonymi węzłami nie ma terenu"
+
+msgid "The ends are too far apart in height for %.1f %%: evened out at %.1f %%, the least they allow"
+msgstr "Końce leżą zbyt daleko od siebie w wysokości na %.1f %%: wyrównano z %.1f %%, najmniejszym pochyleniem, na jakie pozwalają"
+
+msgid "A value of the operation isn't a number: type it in again"
+msgstr "Wartość operacji nie jest liczbą: wpisz ją ponownie"
+
+msgid "The first and the last selected node are at one place along the road: there's no grade between them"
+msgstr "Pierwszy i ostatni zaznaczony węzeł leżą w jednym miejscu drogi: nie ma między nimi pochylenia"
+
+msgid "The vertical profile of the selected road, in a window of its own"
+msgstr "Profil pionowy zaznaczonej drogi, w osobnym oknie"
 
 msgid "Split the selected track at the cursor, a break of the grade at the height of the ground"
 msgstr "Podziel zaznaczony tor przy kursorze, załamanie niwelety na wysokości terenu"
@@ -5806,6 +6049,21 @@ msgstr "Dodaje do zaznaczenia połączone tory, według ustawień „Zaznaczanie
 
 msgid "Selects the tracks of the whole scenery which have the same rails, trackbed, speed... as the selected ones"
 msgstr "Zaznacza w całej scenerii tory, które mają te same szyny, podsypkę, prędkość... co zaznaczone"
+
+msgid "Route between"
+msgstr "Trasa między"
+
+msgid "Selects all the tracks of the route between the first and the last track of a stretch, through the switches between them: select the two with Shift+click, then set the speed or another property of the whole stretch below"
+msgstr "Zaznacza wszystkie tory trasy między pierwszym a ostatnim torem odcinka, przez rozjazdy między nimi: zaznacz oba z Shift+klik, a potem ustaw poniżej prędkość albo inną właściwość całego odcinka"
+
+msgid "The route from %s to %s: %s selected"
+msgstr "Trasa od %s do %s: zaznaczono %s"
+
+msgid "Select the first and the last path of the route"
+msgstr "Zaznacz pierwszy i ostatni tor trasy"
+
+msgid "No route connects the selected paths"
+msgstr "Żadna trasa nie łączy zaznaczonych torów"
 
 msgid "The same rails"
 msgstr "Te same szyny"
@@ -14313,6 +14571,162 @@ msgstr "Kursor rysowany w obrazie (stream)"
 msgid "The pointer drawn by the editor into the frame instead of the one of the system: seen by those watching a stream\nor a recording of the window (Discord, OBS, the capture of the system), which leave the system pointer out"
 msgstr "Wskaźnik rysowany przez edytor w klatce zamiast systemowego: widać go w streamie\ni w nagraniu okna (Discord, OBS, przechwytywanie systemowe), które pomijają wskaźnik systemu"
 
+msgid "Single model##brush"
+msgstr "Pojedynczy model##brush"
+
+msgid "Many models##brush"
+msgstr "Wiele modeli##brush"
+
+msgid "LMB: one model at the cross on the ground"
+msgstr "LPM: jeden model w miejscu krzyżyka na gruncie"
+
+msgid "Hold LMB: models in the circle along the cursor's path; one Ctrl+Z takes the whole stroke back"
+msgstr "Przytrzymaj LPM: modele w okręgu wzdłuż drogi kursora; jedno Ctrl+Z cofa całe pociągnięcie"
+
+msgid "Radius##brush"
+msgstr "Promień##brush"
+
+msgid "Random, anywhere in the circle"
+msgstr "Losowe"
+
+msgid "Uniform (grid)"
+msgstr "Równomierne (siatka)"
+
+msgid "Feathered to the edge"
+msgstr "Rozmyte do krawędzi"
+
+msgid "Fill##brush"
+msgstr "Wypełnienie##brush"
+
+msgid "Spacing##brush"
+msgstr "Odstęp##brush"
+
+msgid "The step of the grid the models stand on"
+msgstr "Krok siatki, na której stoją modele"
+
+msgid "The least distance between two models"
+msgstr "Najmniejsza odległość między dwoma modelami"
+
+msgid "Density##brush"
+msgstr "Gęstość##brush"
+
+msgid "%.1f per 100 m²"
+msgstr "%.1f na 100 m²"
+
+msgid "How many models a 100 m² the ground under the stroke gets, as many as the spacing lets in.\nGround the stroke has gone over gets no more when the cursor comes back over it"
+msgstr "Ile modeli na 100 m² dostaje teren pod pociągnięciem, o ile pozwala na to odstęp.\nTeren, po którym pociągnięcie już przeszło, nie dostaje więcej, gdy kursor na niego wraca"
+
+msgid "How many models a 100 m² the middle of the stroke gets, fewer and fewer towards its edge, as many as the spacing lets in.\nGround the stroke has gone over gets no more when the cursor comes back over it"
+msgstr "Ile modeli na 100 m² dostaje środek pociągnięcia, coraz mniej ku jego brzegowi, o ile pozwala na to odstęp.\nTeren, po którym pociągnięcie już przeszło, nie dostaje więcej, gdy kursor na niego wraca"
+
+msgid "Turn##brush"
+msgstr "Obrót##brush"
+
+msgid "Fixed##brushturn"
+msgstr "Stały##brushturn"
+
+msgid "Random##brushturn"
+msgstr "Losowy##brushturn"
+
+msgid "Angles x y z##brush"
+msgstr "Kąty x y z##brush"
+
+msgid "Each way x y z##brushturn"
+msgstr "W obie strony x y z##brushturn"
+
+msgid "Each model turned by a random angle up to this much each way: x and z tilt it, y turns it round (180: any way)"
+msgstr "Każdy model obrócony o losowy kąt do tylu stopni w obie strony: x i z go przechylają, y obraca wokół pionu (180: dowolnie)"
+
+msgid "Scale##brush"
+msgstr "Skala##brush"
+
+msgid "Fixed##brushscale"
+msgstr "Stała##brushscale"
+
+msgid "Random##brushscale"
+msgstr "Losowa##brushscale"
+
+msgid "Percent x y z##brush"
+msgstr "Procent x y z##brush"
+
+msgid "The same on every axis##brush"
+msgstr "Jednakowa na wszystkich osiach##brush"
+
+msgid "Each way##brushscale"
+msgstr "W obie strony##brushscale"
+
+msgid "Each way x y z##brushscale"
+msgstr "W obie strony x y z##brushscale"
+
+msgid "Each model scaled by a random share up to this much each way from its own size"
+msgstr "Każdy model przeskalowany losowo o tyle procent w obie strony od własnego rozmiaru"
+
+msgid "Brush: %zu models put; Ctrl+Z takes the whole stroke back"
+msgstr "Pędzel: postawiono %zu modeli; Ctrl+Z cofa całe pociągnięcie"
+
+msgid "Brush: a dab puts %d models at most; widen the spacing or narrow the circle for the rest"
+msgstr "Pędzel: jedno dotknięcie stawia najwyżej %d modeli; zwiększ odstęp albo zmniejsz koło, by objąć resztę"
+
+msgid "In a circle##brushshape"
+msgstr "W kole##brushshape"
+
+msgid "Along a line##brushshape"
+msgstr "Wzdłuż linii##brushshape"
+
+msgid "LMB: the points of the line; Enter puts the models, Backspace takes the last point back, Esc drops the line"
+msgstr "LPM: punkty linii; Enter stawia modele, Backspace cofa ostatni punkt, Esc porzuca linię"
+
+msgid "Width each side##brushline"
+msgstr "Szerokość w każdą stronę##brushline"
+
+msgid "How far to each side of the line the models go; 0: one row on the line itself"
+msgstr "Jak daleko w każdą stronę od linii sięgają modele; 0: jeden rząd na samej linii"
+
+msgid "Regular, in rows"
+msgstr "Regularnie, w rzędach"
+
+msgid "Irregular, anywhere in the band"
+msgstr "Nieregularnie, gdziekolwiek w pasie"
+
+msgid "Fill##brushline"
+msgstr "Wypełnienie##brushline"
+
+msgid "Spacing##brushline"
+msgstr "Odstęp##brushline"
+
+msgid "The step along the line and between the rows"
+msgstr "Krok wzdłuż linii i odstęp między rzędami"
+
+msgid "Irregularity##brushline"
+msgstr "Nieregularność##brushline"
+
+msgid "Each model moved off its place in the rows by up to this share of the spacing each way; 0: exactly in rows"
+msgstr "Każdy model przesunięty ze swojego miejsca w rzędzie o najwyżej taką część odstępu w każdą stronę; 0: dokładnie w rzędach"
+
+msgid "Density##brushline"
+msgstr "Gęstość##brushline"
+
+msgid "Fewer towards the edges##brushline"
+msgstr "Rzadziej ku krawędziom##brushline"
+
+msgid "Size at the edges##brushline"
+msgstr "Rozmiar na krawędziach##brushline"
+
+msgid "The size of the models at the edges of the band, as a share of their size on the line; between, it goes evenly from one to the other"
+msgstr "Rozmiar modeli na krawędziach pasa jako część ich rozmiaru na linii; pomiędzy zmienia się równomiernie od jednego do drugiego"
+
+msgid "Brush: a line needs two points at least"
+msgstr "Pędzel: linia potrzebuje co najmniej dwóch punktów"
+
+msgid "Brush: no models put along the line"
+msgstr "Pędzel: wzdłuż linii nie postawiono żadnego modelu"
+
+msgid "Brush: %zu models put along the line, the most one line puts; Ctrl+Z takes them back"
+msgstr "Pędzel: postawiono %zu modeli wzdłuż linii, najwięcej, ile stawia jedna linia; Ctrl+Z je cofa"
+
+msgid "Brush: %zu models put along the line; Ctrl+Z takes them back"
+msgstr "Pędzel: postawiono %zu modeli wzdłuż linii; Ctrl+Z je cofa"
+
 msgid "Track names outside of ASCII..."
 msgstr "Nazwy torów spoza ASCII..."
 
@@ -16328,9 +16742,398 @@ msgstr "Ortofoto: %zu kafli widoku pobieranych w pierwszej kolejności (Ctrl+~)"
 msgid "Orthophoto: the view is all shown already (Ctrl+~)"
 msgstr "Ortofoto: cały widok jest już pokazany (Ctrl+~)"
 
+# the descriptions shown after the cursor rests on an entry of the main menu for 3 s
+msgid "Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."
+msgstr "Włącza albo wyłącza tryb debugowania symulatora. Okna i log pokazują więcej, działają polecenia debugowania, np. skok w czasie. W menu Okna dochodzą ImGui Demo i Headlight config."
+
+msgid "Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."
+msgstr "Pyta, czy zamknąć symulator: Y albo Tak zamyka, N, Nie albo ponowne F10 zamyka pytanie."
+
+msgid "Writes the messages of the simulator to its log file: log.txt in the game folder, or a file for each run in the logs folder when the simulator keeps them apart. Turned off, nothing more is written there until it's turned on again. The choice lasts until the simulator is closed."
+msgstr "Zapisuje komunikaty symulatora do pliku logu: log.txt w folderze gry albo osobnego pliku dla każdego uruchomienia w folderze logs, gdy symulator trzyma je osobno. Po wyłączeniu nic więcej się tam nie zapisuje, dopóki znowu go nie włączysz. Wybór obowiązuje do zamknięcia symulatora."
+
+msgid "Saves the picture of the window as a PNG file in the screenshots folder, named by the date and time. The file is written in the background, a moment after the click."
+msgstr "Zapisuje obraz okna jako plik PNG w folderze zrzutów ekranu, z datą i godziną w nazwie. Plik zapisuje się w tle, chwilę po kliknięciu."
+
+msgid "The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."
+msgstr "Okno z komunikatami symulatora, tymi samymi, które idą do pliku logu, najnowsze na dole. Widać tu też ostrzeżenia i błędy scenerii."
+
+msgid "What the scene holds, by its kind and name, with a search. From here you select an object without looking for it in the view."
+msgstr "Co zawiera scena, według rodzaju i nazwy, z wyszukiwarką. Stąd zaznaczysz obiekt bez szukania go w widoku."
+
+msgid "The files the scenery is made of (the scenery and its includes) and the base layers of the map. Here you choose which file new objects go to, hide a layer and save."
+msgstr "Pliki, z których składa się sceneria (sceneria i jej include'y), oraz warstwy bazowe mapy. Tu wybierasz, do którego pliku trafiają nowe obiekty, ukrywasz warstwę i zapisujesz."
+
+msgid "The bank of what can be placed: models, tracks and scenery templates, in groups with previews. Choose one, then click in the view to put it there."
+msgstr "Bank tego, co można wstawić: modele, tory i szablony scenerii, w grupach z podglądami. Wybierz pozycję, a potem kliknij w widoku, żeby ją tam postawić."
+
+msgid "The demo window of ImGui, the library these windows are made with. For those who work on the interface."
+msgstr "Okno demonstracyjne ImGui, biblioteki, z której są zrobione te okna. Dla osób pracujących nad interfejsem."
+
+msgid "A debug window of the renderer with the settings of the headlights of the vehicles, to try them out live."
+msgstr "Okno debugowania renderera z ustawieniami reflektorów pojazdów, do wypróbowania na żywo."
+
+msgid "The list of the nodes registered in the scene. A click on one takes the camera to it, and its identifier and type show when the cursor is over it."
+msgstr "Lista węzłów zarejestrowanych w scenie. Kliknięcie węzła przenosi do niego kamerę, a po najechaniu widać jego identyfikator i typ."
+
+msgid "The window of the changes made in this session, the newest at the end, which Ctrl+Z takes back one by one. In it you set how many changes are kept and how far from the camera an object may be placed."
+msgstr "Okno zmian zrobionych w tej sesji, najnowsze na końcu. Ctrl+Z cofa je po kolei. Tu ustawiasz, ile zmian jest pamiętanych i jak daleko od kamery można postawić obiekt."
+
+msgid "The settings of the editor, such as the colours of the interface, the node bank and the signals. They are kept in eu07_editor.ini in the user's profile and come back at the next start."
+msgstr "Ustawienia edytora, np. kolory interfejsu, bank obiektów i sygnalizacja. Zapisują się w eu07_editor.ini w profilu użytkownika i wracają przy następnym starcie."
+
+msgid "Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."
+msgstr "Zamyka tę scenerię i uruchamia edytor od nowa z kreatorem nowej scenerii, w którym podajesz jej nazwę i miejsce na mapie. Najpierw zapisz Ctrl+S to, co chcesz zachować."
+
+msgid "Starts the editor again with another scenery, chosen from the scenery folder. Save first with Ctrl+S what you want to keep here."
+msgstr "Uruchamia edytor od nowa z inną scenerią, wybraną z folderu scenery. Najpierw zapisz Ctrl+S to, co chcesz tu zachować."
+
+msgid "Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."
+msgstr "Zapisuje zmiany do plików scenerii, z których pochodzą. Definicje, których nie zmieniałeś, zostają w plikach bajt w bajt, a edytowany obiekt zapisuje się od nowa. Działa, gdy sceneria była wczytana z -edit."
+
+msgid "Writes the whole scene as the editor holds it to files with _export in their names, next to the scenario. The scenery files aren't changed. Useful to see what the editor has loaded, or as a start for another scenery."
+msgstr "Zapisuje całą scenę, tak jak ją ma edytor, do plików z _export w nazwie, obok scenariusza. Pliki scenerii zostają bez zmian. Przydaje się, żeby zobaczyć, co edytor wczytał, albo jako początek innej scenerii."
+
+msgid "The settings of the tool in use, such as the radius and the type of a track, the profile of a road or the brush of the terrain. What it shows changes with the tool."
+msgstr "Ustawienia używanego narzędzia, np. promień i typ toru, profil drogi albo pędzel terenu. Zawartość zmienia się razem z narzędziem."
+
+msgid "The properties of what is selected: its position and turn, the model and its textures, the parameters of a track and more. A change made here goes into the scene at once and Ctrl+Z takes it back."
+msgstr "Właściwości zaznaczonego obiektu: położenie i obrót, model i tekstury, parametry toru i inne. Zmiana wprowadzona tutaj od razu trafia do sceny, a Ctrl+Z ją cofa."
+
+msgid "Sets of models put down at random, such as several kinds of trees or houses: at each click one model of the set is picked, so the place doesn't look copied."
+msgstr "Zestawy modeli stawianych losowo, np. kilka rodzajów drzew albo domów. Przy każdym kliknięciu losuje się jeden model z zestawu, więc okolica nie wygląda na skopiowaną."
+
+msgid "The descriptions of the scenery templates (includes): what parameters they take and what the parameters mean, so the editor shows them as named fields. Only the descriptions are kept, the templates aren't changed."
+msgstr "Opisy szablonów scenerii (include): jakie parametry przyjmują i co one znaczą, żeby edytor pokazywał je jako nazwane pola. Zapisują się tylko opisy, same szablony zostają bez zmian."
+
+msgid "Puts all the windows and docks of the editor back where they are at the first start."
+msgstr "Ustawia wszystkie okna i doki edytora z powrotem tam, gdzie są przy pierwszym uruchomieniu."
+
+msgid "Unpinned, the docks hide at the edges of the screen and slide out when the cursor comes to them, leaving more room for the view. Pinned, they stay open. Ctrl+Space switches between the two."
+msgstr "Odpięte doki chowają się przy krawędziach ekranu i wysuwają, gdy podjedzie do nich kursor, więc widok ma więcej miejsca. Przypięte zostają otwarte. Ctrl+Spacja przełącza między tymi stanami."
+
+msgid "Takes back the last change made in the editor, such as a move, an object added or deleted, or a change of the tracks or the terrain. Pressed again, it goes further back. Ctrl+Y makes a change taken back again."
+msgstr "Cofa ostatnią zmianę w edytorze, np. przesunięcie, dodanie lub usunięcie obiektu albo zmianę torów czy terenu. Kolejne naciśnięcia cofają dalej. Ctrl+Y przywraca cofniętą zmianę."
+
+msgid "Makes the change taken back with Ctrl+Z again, one by one, in the order they were taken back."
+msgstr "Przywraca zmiany cofnięte Ctrl+Z, po kolei, w kolejności cofania."
+
+msgid "Deletes what's selected: a model, tracks, a piece or a point of a road, a signal or an included scenery template. Ctrl+Z brings it back."
+msgstr "Usuwa zaznaczenie: model, tory, odcinek lub punkt drogi, semafor albo dołączony szablon scenerii. Ctrl+Z przywraca usunięte."
+
+msgid "Copies the selected models, with all the models of their groups, to the clipboard of the editor. Ctrl+V puts them at the cursor, Ctrl+RMB at the point clicked in the view."
+msgstr "Kopiuje zaznaczone modele razem z modelami z ich grup do schowka edytora. Ctrl+V wstawia je przy kursorze, a Ctrl+PPM w klikniętym miejscu widoku."
+
+msgid "Puts new copies of the copied models at the cursor, set around it as they were around the selected one. Ctrl+RMB in the view pastes them where you click. Each paste makes new copies."
+msgstr "Wstawia nowe kopie skopiowanych modeli przy kursorze, rozstawione wokół niego tak jak wokół zaznaczonego modelu. Ctrl+PPM w widoku wstawia je w klikniętym miejscu. Każde wklejenie tworzy nowe kopie."
+
+msgid "Ties the selected models into a group: from now on they move and turn together, and a click on one of them selects them all. First select the models with Shift+LMB."
+msgstr "Łączy zaznaczone modele w grupę: odtąd przesuwają się i obracają razem, a kliknięcie jednego zaznacza wszystkie. Najpierw zaznacz modele z Shift+LPM."
+
+msgid "Breaks the group of the selected model: each of its models is selected and moved by itself again."
+msgstr "Rozbija grupę zaznaczonego modelu: każdy z jej modeli znowu zaznacza się i przesuwa osobno."
+
+msgid "Moves each selected model, and each model of their groups, straight down or up onto the terrain or the object under it. The turn of the models stays as it was."
+msgstr "Przesuwa każdy zaznaczony model, także modele z ich grup, prosto w dół lub w górę na teren albo obiekt pod nim. Obrót modeli zostaje bez zmian."
+
+msgid "The camera flies smoothly to the selected object and stops a little way off, looking at it."
+msgstr "Kamera płynnie podlatuje do zaznaczonego obiektu i zatrzymuje się w niewielkiej odległości, patrząc na niego."
+
+msgid "Opens the track panel at the search field: type the name of a track, Polish letters too, and the editor finds it and takes the camera there."
+msgstr "Otwiera panel torów na polu wyszukiwania: wpisz nazwę toru, także z polskimi literami, a edytor go znajdzie i przeniesie tam kamerę."
+
+msgid "Bends the selected model, such as a platform edge or a fence, along the nearest track, so it follows the curve. How it bends is set in the inspector."
+msgstr "Wygina zaznaczony model, np. krawędź peronu albo płot, wzdłuż najbliższego toru, żeby szedł po łuku. Sposób wyginania ustawia się w inspektorze."
+
+msgid "A window with all the keys and mouse actions of the editor, grouped by mode of work. F1 opens and closes it at any time."
+msgstr "Okno ze wszystkimi klawiszami i akcjami myszy edytora, pogrupowanymi według trybu pracy. F1 otwiera je i zamyka w dowolnej chwili."
+
+msgid "Short lessons, each with a picture of the keys and the mouse, from the camera and the first track to a whole line, the terrain and saving. The lessons done are ticked off."
+msgstr "Krótkie lekcje, każda z rysunkiem klawiszy i myszy: od kamery i pierwszego toru po całą linię, teren i zapis. Ukończone lekcje są odhaczane."
+
+msgid "Switches between the perspective camera and the view straight down without perspective, as on a map. Pressed again, it brings the camera back as it was. In the top view the wheel zooms."
+msgstr "Przełącza między kamerą z perspektywą a widokiem prosto z góry bez perspektywy, jak na mapie. Ponowne naciśnięcie przywraca kamerę do poprzedniego położenia. W widoku z góry kółko przybliża."
+
+msgid "In the top view, zoomed in, the curves show their radius and length and the switches their name and type, as on a track plan. Where labels would overlap, some are left out."
+msgstr "W widoku z góry, po przybliżeniu, łuki pokazują promień i długość, a rozjazdy nazwę i typ, jak na planie torów. Gdzie napisy by na siebie nachodziły, część jest pomijana."
+
+msgid "Draws on the roads the lanes the road vehicles drive along, so you can check where they go at junctions and roundabouts."
+msgstr "Rysuje na drogach pasy, po których jeżdżą pojazdy drogowe, żeby sprawdzić, którędy jadą na skrzyżowaniach i rondach."
+
+msgid "A window that checks the models along the tracks against the structure gauge and over the roads against the clearance, and lists those that stick into them, so they can be moved."
+msgstr "Okno, które sprawdza modele przy torach względem skrajni budowli, a nad drogami względem skrajni drogowej, i wypisuje te, które w nie wchodzą, żeby można je było przesunąć."
+
+msgid "Sets the time of day, the day of the year, the visibility, the clouds and the air temperature, to see the scenery in the editor as it will look at that time. It doesn't change the scenery files."
+msgstr "Ustawia porę dnia, dzień roku, widoczność, zachmurzenie i temperaturę powietrza, żeby zobaczyć w edytorze, jak sceneria będzie wtedy wyglądać. Nie zmienia plików scenerii."
+
+msgid "A small map of the whole scenery in its own window: the tracks and the camera. A click on it takes the camera there, and the stations (W4) can be found by name."
+msgstr "Mała mapa całej scenerii w osobnym oknie: tory i kamera. Kliknięcie na mapie przenosi tam kamerę, a stacje (W4) można wyszukać po nazwie."
+
+msgid "Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."
+msgstr "Włącza ortofotomapę z geoportal.gov.pl pod scenerią. Pobiera się wokół kamery, zapisuje w pamięci podręcznej na dysku i układa według originu scenerii, czyli jej miejsca na mapie."
+
+msgid "Opens the base layers of the map in the Layers window: the settings of the orthophoto and further WMS layers of your own, laid over it."
+msgstr "Otwiera warstwy bazowe mapy w oknie Warstwy: ustawienia ortofotomapy i własne dodatkowe warstwy WMS nałożone na nią."
+
+msgid "Every model in the scenery made from the same file as the selected one is moved straight down or up to the ground under it. Useful after the terrain has changed under many copies of one model."
+msgstr "Każdy model w scenerii z tego samego pliku co zaznaczony przesuwa się prosto w dół lub w górę na grunt pod nim. Przydaje się, gdy teren zmienił się pod wieloma kopiami jednego modelu."
+
+msgid "LMB selects a model, Shift+LMB adds another one to the selection. The gizmo moves, turns and scales what is selected, and its properties are on the right."
+msgstr "LPM zaznacza model, Shift+LPM dodaje kolejny do zaznaczenia. Gizmo przesuwa, obraca i skaluje zaznaczenie, a jego właściwości są po prawej."
+
+msgid "LMB puts the model chosen in the node bank where you click. The node bank opens at the bottom."
+msgstr "LPM stawia model wybrany w banku obiektów w klikniętym miejscu. Bank obiektów otwiera się na dole."
+
+msgid "Puts models of the node bank on the ground, in the way chosen in the tool options. Single model: each LMB click puts one at the cross. Many models in a circle: dragged with LMB, it scatters them along the cursor's path, and one Ctrl+Z takes the whole stroke back. Many models along a line: LMB clicks the points of a line on the ground, Enter fills a band along it, Backspace takes the last point back and Esc drops the line."
+msgstr "Stawia na gruncie modele z banku obiektów, w sposób wybrany w opcjach narzędzia. Pojedynczy model: każde kliknięcie LPM stawia jeden w miejscu krzyżyka. Wiele modeli w kole: przeciągany z LPM rozrzuca je wzdłuż drogi kursora, a jedno Ctrl+Z cofa całe pociągnięcie. Wiele modeli wzdłuż linii: LPM wskazuje punkty linii na gruncie, Enter wypełnia modelami pas wzdłuż niej, Backspace cofa ostatni punkt, a Esc porzuca linię."
+
+msgid "LMB adds the points of the outline of an area, which is then filled with the models of the node bank, spread over it as the tool options set."
+msgstr "LPM dodaje punkty obrysu obszaru, który potem wypełnia się modelami z banku obiektów, rozłożonymi według opcji narzędzia."
+
+msgid "LMB on a model in the scene copies it into the node bank, to be put down again elsewhere."
+msgstr "LPM na modelu w scenie kopiuje go do banku obiektów, żeby można go było postawić gdzie indziej."
+
+msgid "LMB where a road crosses a track puts a level crossing there."
+msgstr "LPM w miejscu, gdzie droga przecina tor, stawia tam przejazd kolejowy."
+
+msgid "LMB on a road puts a point where the road vehicles appear and drive into the scenery."
+msgstr "LPM na drodze stawia punkt, w którym pojawiają się pojazdy drogowe i wjeżdżają w scenerię."
+
+msgid "LMB on a road puts a point where the road vehicles leave the scenery and are taken off it."
+msgstr "LPM na drodze stawia punkt, w którym pojazdy drogowe opuszczają scenerię i znikają."
+
+msgid "LMB on a road puts a pedestrian crossing across it."
+msgstr "LPM na drodze stawia na niej przejście dla pieszych."
+
+msgid "A click opens the list of the work modes; F2 to F6 switch to them at once."
+msgstr "Kliknięcie otwiera listę trybów pracy, a F2–F6 przełączają je od razu."
+
+msgid "Undo  [Ctrl+Z]"
+msgstr "Cofnij  [Ctrl+Z]"
+
+msgid "Redo  [Ctrl+Y]"
+msgstr "Ponów  [Ctrl+Y]"
+
+msgid "The editor draws the mouse pointer into the picture itself, so it is seen by those who watch a stream or a recording of the window: Discord, OBS and the capture of the system leave the pointer of the system out."
+msgstr "Edytor sam rysuje kursor myszy w obrazie, żeby widzieli go oglądający transmisję albo nagranie okna: Discord, OBS i przechwytywanie systemu pomijają kursor systemowy."
+
+msgid "The light and the dark colours lay the editor out as islands over the view: the docks are taken apart and their windows float. Back in the green or the amber colours the windows go back to the docks they had before."
+msgstr "Jasne i ciemne kolory układają edytor w wyspy nad widokiem: doki są rozbierane, a ich okna pływają. Po powrocie do zielonych albo bursztynowych kolorów okna wracają do doków, w których były wcześniej."
 msgid "Preparing the graphics (takes longer at the first start of a new version)"
 msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dłużej)"
 
+msgid "Weather physics"
+msgstr "Fizyka pogody"
+
+msgid "Settings (physics.weather in eu07.ini)"
+msgstr "Ustawienia (physics.weather w eu07.ini)"
+
+msgid "Rails in the open"
+msgstr "Szyny pod gołym niebem"
+
+msgid "Vehicle driven"
+msgstr "Prowadzony pojazd"
+
+msgid "Weather in the physics"
+msgstr "Pogoda w fizyce"
+
+msgid "Heads of the rails"
+msgstr "Główki szyn"
+
+msgid "Wet and iced brakes"
+msgstr "Mokre i oblodzone hamulce"
+
+msgid "Wind in the drag"
+msgstr "Wiatr w oporze powietrza"
+
+msgid "Density of the air in the drag"
+msgstr "Gęstość powietrza w oporze"
+
+msgid "Ice on the wires and the pantographs"
+msgstr "Lód na drutach i pantografy"
+
+msgid "Adhesion, wet rail"
+msgstr "Przyczepność, mokra szyna"
+
+msgid "Adhesion, first water on a dirty rail"
+msgstr "Przyczepność, pierwsza woda na brudnej szynie"
+
+msgid "Adhesion, ice on the rail"
+msgstr "Przyczepność, lód na szynie"
+
+msgid "Adhesion, snow on the rail"
+msgstr "Przyczepność, śnieg na szynie"
+
+msgid "Adhesion, leaves, dry"
+msgstr "Przyczepność, liście, suche"
+
+msgid "Adhesion, leaves, wet"
+msgstr "Przyczepność, liście, mokre"
+
+msgid "Adhesion, the least"
+msgstr "Przyczepność, najmniejsza"
+
+msgid "Leaves falling in the autumn"
+msgstr "Opadanie liści jesienią"
+
+msgid "Rail cleaned by the wheels, s"
+msgstr "Szyna oczyszczona przez koła, s"
+
+msgid "Sand restores, share of the dry rail"
+msgstr "Piasek przywraca, część suchej szyny"
+
+msgid "Brake friction wet, cast iron"
+msgstr "Tarcie hamulca mokrego, żeliwo"
+
+msgid "Brake friction wet, composite"
+msgstr "Tarcie hamulca mokrego, kompozyt"
+
+msgid "Brake friction wet, disc"
+msgstr "Tarcie hamulca mokrego, tarcza"
+
+msgid "Brake friction iced, cast iron"
+msgstr "Tarcie hamulca oblodzonego, żeliwo"
+
+msgid "Brake friction iced, composite"
+msgstr "Tarcie hamulca oblodzonego, kompozyt"
+
+msgid "Brake friction iced, disc"
+msgstr "Tarcie hamulca oblodzonego, tarcza"
+
+msgid "Drag growing with the wind across"
+msgstr "Wzrost oporu przy wietrze bocznym"
+
+msgid "Breaks of the contact by the ice"
+msgstr "Przerwy styku przez lód"
+
+msgid "Break of the contact at 1 mm of ice, s"
+msgstr "Przerwa styku przy 1 mm lodu, s"
+
+msgid "Breaks of a pantograph behind another"
+msgstr "Przerwy pantografu za innym"
+
+msgid "Defaults"
+msgstr "Domyślne"
+
+msgid "kept in eu07.ini, not by this window"
+msgstr "zapisuje się w eu07.ini, nie w tym oknie"
+
+msgid "A network session: the weather in the physics is off, the same on every machine."
+msgstr "Sesja sieciowa: pogoda w fizyce jest wyłączona, tak samo na każdym komputerze."
+
+msgid "A network session: the weather is the one of the scenery, the same on every machine."
+msgstr "Sesja sieciowa: pogoda jest ta ze scenerii, taka sama na każdym komputerze."
+
+msgid "Dirt of a dry spell"
+msgstr "Brud po suchych dniach"
+
+msgid "Ice"
+msgstr "Lód"
+
+msgid "Leaves"
+msgstr "Liście"
+
+msgid "Time faster"
+msgstr "Przyspieszenie czasu"
+
+msgid "Adhesion of a rail no wheels went over: %.0f%% of the dry one"
+msgstr "Przyczepność szyny, po której nie przejechały koła: %.0f%% suchej"
+
+msgid "The ai drivers and the roads go by: %.0f%%"
+msgstr "AI i drogi liczą z: %.0f%%"
+
+msgid "Ice on the wires: %.1f mm"
+msgstr "Lód na drutach: %.1f mm"
+
+msgid "no vehicle driven"
+msgstr "brak prowadzonego pojazdu"
+
+msgid "Adhesion of the rails under it: %.0f%% of the dry one"
+msgstr "Przyczepność szyn pod nim: %.0f%% suchej"
+
+msgid "Rain %.2f, snow around the running gear %.2f, %.1f deg C"
+msgstr "Deszcz %.2f, śnieg przy podwoziu %.2f, %.1f °C"
+
+msgid "Wind %.1f m/s from the front, %.1f m/s across, air %.0f%%"
+msgstr "Wiatr %.1f m/s z przodu, %.1f m/s z boku, powietrze %.0f%%"
+
+msgid "Drag of the weather: %.2f kN"
+msgstr "Opór od pogody: %.2f kN"
+
+msgid "Brakes: water %.2f, ice %.2f, friction %.0f%%"
+msgstr "Hamulce: woda %.2f, lód %.2f, tarcie %.0f%%"
+
+msgid "Breaks of the contact of the pantographs: %d"
+msgstr "Przerwy styku pantografów: %d"
+
+msgid "Wires blown aside by the wind, pantographs torn off"
+msgstr "Druty odchylane przez wiatr, zrywanie pantografów"
+
+msgid "Tension of a contact wire, N"
+msgstr "Naciąg przewodu jezdnego, N"
+
+msgid "Diameter of a contact wire, m"
+msgstr "Średnica przewodu jezdnego, m"
+
+msgid "Wind %.1f m/s blows a span of 65 m across it %.2f m aside"
+msgstr "Wiatr %.1f m/s odchyla przęsło 65 m w poprzek o %.2f m"
+
+msgid "Shadows of the wires blown aside with them"
+msgstr "Cienie drutów odchylane razem z nimi"
+
+msgid "Arcs at the breaks of the contact"
+msgstr "Łuki elektryczne przy przerwach styku"
+
+msgid "Glaze on the wires (icing)"
+msgstr "Gołoledź na drutach (oblodzenie)"
+
+msgid "Hard rime on the wires"
+msgstr "Szadź twarda na drutach"
+
+msgid "Soft rime and hoarfrost on the wires"
+msgstr "Szadź miękka (sadź) i szron na drutach"
+
+msgid "Wet snow on the wires"
+msgstr "Mokry śnieg na drutach"
+
+msgid "Breaks of the contact by the glaze"
+msgstr "Przerwy styku od gołoledzi"
+
+msgid "Breaks of the contact by the hard rime"
+msgstr "Przerwy styku od szadzi twardej"
+
+msgid "Breaks of the contact by the soft rime"
+msgstr "Przerwy styku od szadzi miękkiej"
+
+msgid "Breaks of the contact by the wet snow"
+msgstr "Przerwy styku od mokrego śniegu"
+
+msgid "Brightness of the arcs"
+msgstr "Jasność łuków"
+
+msgid "glaze %.1f, hard rime %.1f, soft rime %.1f, wet snow %.1f mm"
+msgstr "gołoledź %.1f, szadź twarda %.1f, szadź miękka %.1f, mokry śnieg %.1f mm"
+
+msgid "Arc at the pantograph %d: %.0f%%"
+msgstr "Łuk na pantografie %d: %.0f%%"
+
+msgid "of a preset of the climate (weather.mode preset)"
+msgstr "z presetu klimatu (weather.mode preset)"
+
+msgid "now at the vehicle driven, Open-Meteo (weather.mode live)"
+msgstr "bieżąca przy prowadzonym pojeździe, Open-Meteo (weather.mode live)"
+
+msgid "Weather data by Open-Meteo.com (CC BY 4.0)"
+msgstr "Dane pogodowe: Open-Meteo.com (CC BY 4.0)"
+
+msgid "The time can't go faster with the live weather (weather.live.locktime)"
+msgstr "Przy pogodzie na żywo czasu nie można przyspieszyć (weather.live.locktime)"
+
+msgid "Time acceleration: locked by the live weather (weather.live.locktime)"
+msgstr "Przyspieszenie czasu: zablokowane przez pogodę na żywo (weather.live.locktime)"
+
+msgid "Date and time: the ones of the system, for the live weather (weather.live.locktime)"
+msgstr "Data i godzina: systemowe, dla pogody na żywo (weather.live.locktime)"
 msgid "The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it"
 msgstr "Nazwa pliku sieci trakcyjnej nie może zawierać spacji, ';', cudzysłowów, ':' ani \"..\" ani zaczynać się ukośnikiem: dyrektywa dołączająca plik nie odczytałaby jej"
 
@@ -16339,3 +17142,930 @@ msgstr "Nie udało się zapisać terenu: %s. Pliki sieci trakcyjnej są już zap
 
 msgid "Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed"
 msgstr "Pliki terenu lub sieci trakcyjnej mogą być już zapisane, pliki scenerii nie: zapisz ponownie po usunięciu przyczyny"
+
+# scenery editor: train protection (ATP)
+
+msgid "Train protection"
+msgstr "Zabezpieczenie pociągu"
+
+msgid "an SHP point there"
+msgstr "punkt SHP w tym miejscu"
+
+msgid "LMB on a point"
+msgstr "LPM na punkcie"
+
+msgid "The trains running towards the end of the track"
+msgstr "Pociągi jadące w stronę końca toru"
+
+msgid "The trains running towards the start of the track"
+msgstr "Pociągi jadące w stronę początku toru"
+
+msgid "The trains running both ways"
+msgstr "Pociągi jadące w obu kierunkach"
+
+msgid "Click a rail track to put an SHP point on it"
+msgstr "Kliknij tor kolejowy, aby postawić na nim punkt SHP"
+
+msgid "Click: an SHP point here, %.1f m from the start of the track"
+msgstr "Klik: punkt SHP tutaj, %.1f m od początku toru"
+
+msgid "The point lies on no track"
+msgstr "Punkt nie leży na żadnym torze"
+
+msgid "The point can't be changed: %s"
+msgstr "Nie można zmienić punktu: %s"
+
+msgid "The point can't be removed: %s"
+msgstr "Nie można usunąć punktu: %s"
+
+msgid "The point %s removed. Ctrl+Z takes it back"
+msgstr "Usunięto punkt %s. Ctrl+Z go przywraca"
+
+msgid "New points"
+msgstr "Nowe punkty"
+
+msgid "Both ways"
+msgstr "W obu kierunkach"
+
+msgid "Running away from the camera"
+msgstr "Jadące od kamery"
+
+msgid "Running towards the camera"
+msgstr "Jadące w stronę kamery"
+
+msgid "The trains which read the point placed: both ways, or only those running one way. The arrows at the mouse show it"
+msgstr "Pociągi, które odczytują stawiany punkt: w obu kierunkach albo tylko jadące w jedną stronę. Pokazują to strzałki przy kursorze"
+
+msgid "With the model of the resonator"
+msgstr "Z modelem rezonatora"
+
+msgid "The point gets the model of the SHP resonator (pkp/rezonator.t3d), as rezonator.inc puts it. Its place, rotation and scale are set for the point selected"
+msgstr "Punkt dostaje model rezonatora SHP (pkp/rezonator.t3d), ustawiony tak jak w rezonator.inc. Jego położenie, obrót i skalę ustawia się dla zaznaczonego punktu"
+
+msgid "Selected point"
+msgstr "Zaznaczony punkt"
+
+msgid "None: LMB on a point selects it"
+msgstr "Brak: LPM na punkcie go zaznacza"
+
+msgid "It lies on no track"
+msgstr "Nie leży na żadnym torze"
+
+msgid "On the track %s, %.1f m from its start"
+msgstr "Na torze %s, %.1f m od jego początku"
+
+msgid "m from the start of the track"
+msgstr "m od początku toru"
+
+msgid "Turn about"
+msgstr "Odwróć"
+
+msgid "A cell the scenery switches the point by, read as a train runs over it: what it holds goes to the train with the point. Empty for a point which always acts, as an SHP resonator does"
+msgstr "Komórka, którą sceneria przełącza punkt, odczytywana, gdy pociąg nad nim przejeżdża: jej zawartość trafia do pociągu razem z punktem. Pusta dla punktu, który działa zawsze, jak rezonator SHP"
+
+msgid "What the point is within its system, for a system of points of more kinds. Empty for SHP"
+msgstr "Czym jest punkt w swoim systemie, dla systemów z punktami kilku rodzajów. Pusty dla SHP"
+
+msgid "Model"
+msgstr "Model"
+
+msgid "Data of the point"
+msgstr "Dane punktu"
+
+msgid "What the point tells the trains beside its system: pairs of a key and a value, as the system takes them. SHP takes none"
+msgstr "Co punkt przekazuje pociągom poza swoim systemem: pary klucz i wartość, w postaci przyjmowanej przez system. SHP nie przyjmuje żadnych"
+
+msgid "Add an entry"
+msgstr "Dodaj wpis"
+
+msgid "Offset (m)"
+msgstr "Przesunięcie (m)"
+
+msgid "From the point on the axis of the track: x to the right of the trains it faces, y up, z towards them"
+msgstr "Od punktu na osi toru: x w prawo od pociągów, których dotyczy, y w górę, z w ich stronę"
+
+msgid "Rotation (degrees)"
+msgstr "Obrót (stopnie)"
+
+msgid "The points of the scenery (%zu)###atplist"
+msgstr "Punkty scenerii (%zu)###atplist"
+
+msgid "on no track"
+msgstr "poza torem"
+
+# scenery editor: train protection (ATP), the signals and dragging
+
+msgid "The points of the train protection on the tracks (ATP): LMB on a track puts an SHP point there, LMB on a point selects it, dragged it goes to another place on the tracks; the SHP points can be put at the signals at once"
+msgstr "Punkty zabezpieczenia pociągu na torach (ATP): LPM na torze stawia tam punkt SHP, LPM na punkcie go zaznacza, przeciągnięty przechodzi w inne miejsce na torach; punkty SHP można też postawić od razu przy sygnalizatorach"
+
+msgid "to another place on the tracks"
+msgstr "w inne miejsce na torach"
+
+msgid "Click: select the point %s, drag: move it along the tracks"
+msgstr "Klik: zaznacz punkt %s, przeciągnij: przesuń go po torach"
+
+msgid "The point %s moved. Ctrl+Z takes it back"
+msgstr "Przesunięto punkt %s. Ctrl+Z go cofa"
+
+msgid "The point %s moved, it belongs to the signal %s. Ctrl+Z takes it back"
+msgstr "Przesunięto punkt %s, należy do sygnalizatora %s. Ctrl+Z go cofa"
+
+msgid "No signals found: the signal templates are still being looked for, or the scenery has no signals of the templates"
+msgstr "Nie znaleziono sygnalizatorów: szablony sygnalizatorów są jeszcze wyszukiwane albo sceneria nie ma sygnalizatorów z szablonów"
+
+msgid "SHP points placed at %zu signals. Left out: %zu with their point already, %zu with an SHP resonator before them, %zu whose track ends or splits before them"
+msgstr "Postawiono punkty SHP przy %zu sygnalizatorach. Pominięto: %zu mających już swój punkt, %zu z rezonatorem SHP przed nimi, %zu, przed którymi tor się kończy lub rozgałęzia"
+
+msgid "The points of the train protection (ATP) on the tracks. LMB on a rail track puts an SHP point there, the track resonator which sets off the cab signal; LMB on a point selects it, dragged it goes to another place on the tracks. A scenery saved with them can't be opened by a simulator older than this one"
+msgstr "Punkty zabezpieczenia pociągu (ATP) na torach. LPM na torze kolejowym stawia tam punkt SHP, rezonator torowy wyzwalający sygnalizację kabinową; LPM na punkcie go zaznacza, przeciągnięty przechodzi w inne miejsce na torach. Scenerii zapisanej z nimi nie otworzy symulator starszy niż ten"
+
+msgid "Belongs to the signal ahead"
+msgstr "Należy do sygnalizatora przed nim"
+
+msgid "A point placed or dragged by hand belongs to the nearest signal ahead of it for the trains it faces, of the kinds chosen below. Moved, the signal takes its points along"
+msgstr "Punkt postawiony lub przeciągnięty ręcznie należy do najbliższego sygnalizatora przed nim dla pociągów, których dotyczy, z rodzajów wybranych niżej. Przesunięty sygnalizator zabiera swoje punkty ze sobą"
+
+msgid "At the signals"
+msgstr "Przy sygnalizatorach"
+
+msgid "m before the signal"
+msgstr "m przed sygnalizatorem"
+
+msgid "How far before a signal its SHP point goes, along the tracks: 200 m by the rules, 180 to 300 m"
+msgstr "Jak daleko przed sygnalizatorem staje jego punkt SHP, mierząc wzdłuż torów: według przepisów 200 m, od 180 do 300 m"
+
+msgid "Main signals"
+msgstr "Semafory"
+
+msgid "Block signals"
+msgstr "Semafory SBL"
+
+msgid "Warning discs"
+msgstr "Tarcze ostrzegawcze"
+
+msgid "Place SHP points at the signals"
+msgstr "Postaw punkty SHP przy sygnalizatorach"
+
+msgid "Each signal of the kinds chosen gets an SHP point the distance given before it, unless it has one already or an older SHP resonator (an event of rezonator.inc) stands before it. One step of the history"
+msgstr "Każdy sygnalizator wybranych rodzajów dostaje punkt SHP w podanej odległości przed sobą, chyba że już go ma albo stoi przed nim starszy rezonator SHP (event z rezonator.inc). Jeden krok historii"
+
+msgid "It belongs to no signal"
+msgstr "Nie należy do żadnego sygnalizatora"
+
+msgid "It belongs to the signal %s, which isn't found"
+msgstr "Należy do sygnalizatora %s, którego nie znaleziono"
+
+msgid "It belongs to the signal %s, %.0f m ahead"
+msgstr "Należy do sygnalizatora %s, %.0f m dalej"
+
+msgid "It belongs to the signal %s, not ahead of it on the tracks"
+msgstr "Należy do sygnalizatora %s, który nie stoi przed nim na torach"
+
+msgid "Bind to the signal ahead"
+msgstr "Przypisz do sygnalizatora przed nim"
+
+msgid "No signal of the kinds chosen ahead of the point"
+msgstr "Przed punktem nie ma sygnalizatora wybranych rodzajów"
+
+msgid "Unbind"
+msgstr "Odepnij"
+
+msgid "Drag to change, double click to type a value"
+msgstr "Przeciągnij, aby zmienić, kliknij dwukrotnie, aby wpisać wartość"
+
+# scenery editor: train protection (ATP), the balise groups of the ETCS
+
+msgid "Click a rail track to put an ETCS balise group on it"
+msgstr "Kliknij tor kolejowy, aby postawić na nim grupę balis ETCS"
+
+msgid "A point of the train protection goes on a plain rail track, not on a switch nor a road"
+msgstr "Punkt zabezpieczenia pociągu stawia się na zwykłym torze kolejowym, nie na rozjeździe ani drodze"
+
+msgid "Click: an ETCS balise group here, %.1f m from the start of the track"
+msgstr "Klik: grupa balis ETCS tutaj, %.1f m od początku toru"
+
+msgid "The point %s placed. Ctrl+Z takes it back"
+msgstr "Postawiono punkt %s. Ctrl+Z go cofa"
+
+msgid "The point %s placed, it belongs to the signal %s. Ctrl+Z takes it back"
+msgstr "Postawiono punkt %s, należy do sygnalizatora %s. Ctrl+Z go cofa"
+
+msgid "ETCS balise groups placed at %zu signals. Left out: %zu with their group already, %zu whose track ends or splits before them"
+msgstr "Postawiono grupy balis ETCS przy %zu sygnalizatorach. Pominięto: %zu mających już swoją grupę, %zu, przed którymi tor się kończy lub rozgałęzia"
+
+msgid "SHP: a track resonator"
+msgstr "SHP: rezonator torowy"
+
+msgid "ETCS: a balise group"
+msgstr "ETCS: grupa balis"
+
+msgid "At a signal: the authority of its route"
+msgstr "Przy sygnalizatorze: zezwolenie na jazdę jego przebiegu"
+
+msgid "The order of a level transition"
+msgstr "Rozkaz zmiany poziomu"
+
+msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given"
+msgstr "Grupa balis przy sygnalizatorze należy do sygnalizatora przed nią i daje pociągom w poziomie 1 zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Grupa z rozkazem każe pociągom zmienić poziom po podanej odległości"
+
+msgid "Level 0"
+msgstr "Poziom 0"
+
+msgid "Level 1"
+msgstr "Poziom 1"
+
+msgid "Level 2"
+msgstr "Poziom 2"
+
+msgid "SHP (national system)"
+msgstr "SHP (system krajowy)"
+
+msgid "m to the border"
+msgstr "m do granicy"
+
+msgid "Radio block centre"
+msgstr "Centrum RBC"
+
+msgid "m before the signal##balise"
+msgstr "m przed sygnalizatorem##balise"
+
+msgid "How far before a signal its balise group goes, along the tracks: a few metres, so the train reads the signal it passes"
+msgstr "Jak daleko przed sygnalizatorem staje jego grupa balis, mierząc wzdłuż torów: kilka metrów, żeby pociąg odczytał sygnalizator, który mija"
+
+msgid "Place ETCS balise groups at the signals"
+msgstr "Postaw grupy balis ETCS przy sygnalizatorach"
+
+msgid "Each signal of the kinds chosen gets a balise group of level 1 the distance given before it, unless it has one already: it gives the trains the authority of the route the signal opens. One step of the history"
+msgstr "Każdy sygnalizator wybranych rodzajów dostaje grupę balis poziomu 1 w podanej odległości przed sobą, chyba że już ją ma: daje ona pociągom zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Jeden krok historii"
+
+msgid "Try autobind"
+msgstr "Przypisz automatycznie"
+
+msgid "Each balise group which gives the authority of the route ahead and belongs to no signal is bound to the nearest signal of the kinds chosen ahead of it, for the trains it faces. One step of the history. The groups it can't bind are listed with the signal nearest to them in a straight line"
+msgstr "Każda grupa balis, która daje zezwolenie na jazdę przebiegu przed nią i nie należy do żadnego sygnalizatora, zostaje przypisana do najbliższego sygnalizatora wybranych rodzajów przed nią, dla pociągów, na które jest zwrócona. Jeden krok historii. Grupy, których nie da się przypisać, są wypisane z najbliższym sygnalizatorem w linii prostej"
+
+msgid "Balise groups bound to their signals: %d, not bound: %d"
+msgstr "Grupy balis przypisane do sygnalizatorów: %d, nieprzypisane: %d"
+
+msgid "Not bound, with the signal nearest in a straight line (LMB: select the group and show it):"
+msgstr "Nieprzypisane, z najbliższym sygnalizatorem w linii prostej (LPM: zaznacza grupę i pokazuje ją):"
+
+msgid "%s: no signal known"
+msgstr "%s: edytor nie zna żadnego sygnalizatora"
+
+msgid "%s: %s %.1f m away"
+msgstr "%s: %s w odległości %.1f m"
+
+msgid ", its layer is locked"
+msgstr ", jej warstwa jest zablokowana"
+
+msgid ", no track reads the signal: the trains don't see it"
+msgstr ", żaden tor nie odczytuje sygnalizatora: pociągi go nie widzą"
+
+msgid "Non-stopping area"
+msgstr "Obszar zakazu zatrzymania"
+
+msgid "Tunnel stopping area (W ETCS 14)"
+msgstr "Bezpieczne miejsce zatrzymania w tunelu (W ETCS 14)"
+
+msgid "Sound horn (W 6, W 6b, W 7, W ETCS 13)"
+msgstr "Daj sygnał Rp 1 (W 6, W 6b, W 7, W ETCS 13)"
+
+msgid "Powerless: lower the pantograph (We 1, We 2 ... We 3)"
+msgstr "Odcinek beznapięciowy: opuść pantograf (We 1, We 2 ... We 3)"
+
+msgid "Neutral section: main switch off (We 8 ... We 9)"
+msgstr "Odcinek neutralny: wyłącz wyłącznik szybki (We 8 ... We 9)"
+
+msgid "Radio hole"
+msgstr "Brak zasięgu radia"
+
+msgid "Air tightness"
+msgstr "Szczelność (zamknij wloty klimatyzacji)"
+
+msgid "Regenerative brake off (W ETCS 15)"
+msgstr "Zakaz hamowania odzyskowego (W ETCS 15)"
+
+msgid "Eddy current brake off (W ETCS 15)"
+msgstr "Zakaz hamulca wiroprądowego (W ETCS 15)"
+
+msgid "Magnetic shoe brake off (W ETCS 15)"
+msgstr "Zakaz hamulca szynowego (W ETCS 15)"
+
+msgid "Big metal masses"
+msgstr "Duże masy metalowe"
+
+msgid "Change of the traction system (We 10)"
+msgstr "Zmiana systemu zasilania (We 10)"
+
+msgid "Allowed current"
+msgstr "Dopuszczalny prąd"
+
+msgid "Station platform"
+msgstr "Peron"
+
+msgid "Movement authority"
+msgstr "Zezwolenie na jazdę"
+
+msgid "The authority of the route ahead"
+msgstr "Zezwolenie na jazdę przebiegu przed grupą"
+
+msgid "The group gives the trains the authority of the route set ahead of it: up to the first signal at stop, with the speeds of the tracks and their gradients, as the encoder at a signal does (packets 12, 21, 27). A train in staff responsible passing it while the signal shows stop trips (packet 137). On for a group at a signal"
+msgstr "Grupa daje pociągom zezwolenie na jazdę przebiegu ułożonego przed nią: do pierwszego sygnalizatora wskazującego stój, z prędkościami torów i ich pochyleniami, jak koder przy sygnalizatorze (pakiety 12, 21, 27). Pociąg w trybie SR mijający ją, gdy sygnalizator wskazuje stój, zostaje zatrzymany (pakiet 137). Włączone dla grupy przy sygnalizatorze"
+
+msgid "It belongs to a signal, but gives no authority"
+msgstr "Należy do sygnalizatora, ale nie daje zezwolenia na jazdę"
+
+msgid "Release speed (km/h)"
+msgstr "Prędkość zwolnienia (km/h)"
+
+msgid "The speed the train may approach the end of the authority at, close to it: 20 km/h, the national value V_NVREL of the PKP PLK; 0 to work it out on board"
+msgstr "Prędkość, z jaką pociąg może zbliżać się do końca zezwolenia, tuż przed nim: 20 km/h, wartość krajowa V_NVREL PKP PLK; 0, aby liczyć ją na pokładzie"
+
+msgid "Overlap (m)"
+msgstr "Droga ochronna (m)"
+
+msgid "The danger point beyond the end of the authority: the overlap behind the signal, 50 m, 100 m for an entry faster than 60 km/h (Ie-4)"
+msgstr "Punkt niebezpieczny za końcem zezwolenia: droga ochronna za sygnalizatorem, 50 m, 100 m przy wjeździe szybszym niż 60 km/h (Ie-4)"
+
+msgid "Level transition"
+msgstr "Zmiana poziomu"
+
+msgid "Order a level transition"
+msgstr "Rozkaz zmiany poziomu"
+
+msgid "The trains change to the level given past the border, the distance given ahead of the group (packet 41), as the signs W ETCS 4/5 (level 1), 7/8 (level 2) and 6/9 (leaving the ETCS) mark it. Into level 2 the train calls the radio block centre given (packet 42). A transition to SHP or level 0 is acknowledged by the driver"
+msgstr "Pociągi przechodzą na podany poziom za granicą leżącą w podanej odległości przed grupą (pakiet 41), tak jak oznaczają ją wskaźniki W ETCS 4/5 (poziom 1), 7/8 (poziom 2) i 6/9 (wyjazd z ETCS). Przed poziomem 2 pociąg łączy się z podanym RBC (pakiet 42). Przejście na SHP lub poziom 0 maszynista potwierdza"
+
+msgid "Level##transition"
+msgstr "Poziom##transition"
+
+msgid "Not electrified"
+msgstr "Niezelektryfikowana"
+
+msgid "AC 25 kV 50 Hz"
+msgstr "AC 25 kV 50 Hz"
+
+msgid "AC 15 kV 16.7 Hz"
+msgstr "AC 15 kV 16,7 Hz"
+
+msgid "DC 3 kV"
+msgstr "DC 3 kV"
+
+msgid "DC 1.5 kV"
+msgstr "DC 1,5 kV"
+
+msgid "DC 600/750 V"
+msgstr "DC 600/750 V"
+
+msgid "System"
+msgstr "System"
+
+msgid "Current (A)"
+msgstr "Prąd (A)"
+
+msgid "On the left"
+msgstr "Po lewej"
+
+msgid "On the right"
+msgstr "Po prawej"
+
+msgid "On both sides"
+msgstr "Po obu stronach"
+
+msgid "Side"
+msgstr "Strona"
+
+msgid "m from the group"
+msgstr "m od grupy"
+
+msgid "m long"
+msgstr "m długości"
+
+msgid "Track conditions"
+msgstr "Warunki torowe"
+
+msgid "What the trains are to do over a stretch ahead of the group (packets 39, 40, 67, 68, 69): the ETCS announces it on the DMI as the train comes near, and the driver acts on it; a train whose interface carries it out lowers the pantographs by itself. The conditions a group gives replace those the train has from where the first of them starts"
+msgstr "Co pociągi mają zrobić na odcinku przed grupą (pakiety 39, 40, 67, 68, 69): ETCS zapowiada to na DMI, gdy pociąg się zbliża, a maszynista reaguje; pociąg, którego interfejs je wykonuje, sam opuszcza pantografy. Warunki podane przez grupę zastępują te, które pociąg ma, od początku pierwszego z nich"
+
+msgid "Add a track condition"
+msgstr "Dodaj warunek torowy"
+
+msgid "Temporary speed restrictions"
+msgstr "Doraźne ograniczenia prędkości"
+
+msgid "A speed the trains keep over a stretch ahead of the group, until the whole train is past it (packet 65): the speed of a restriction signed W 8, W 9 and W 14. A restriction given again over the same stretch replaces the one there"
+msgstr "Prędkość, której pociągi trzymają się na odcinku przed grupą, aż cały pociąg go minie (pakiet 65): prędkość ograniczenia oznaczonego W 8, W 9 i W 14. Ograniczenie podane ponownie na tym samym odcinku zastępuje dotychczasowe"
+
+msgid "km/h"
+msgstr "km/h"
+
+msgid "m from the group##tsr"
+msgstr "m od grupy##tsr"
+
+msgid "m long##tsr"
+msgstr "m długości##tsr"
+
+msgid "Add a restriction"
+msgstr "Dodaj ograniczenie"
+
+msgid "On sight (OS)"
+msgstr "Jazda na widoczność (OS)"
+
+msgid "Shunting (SH)"
+msgstr "Manewry (SH)"
+
+msgid "m from the group##mode"
+msgstr "m od grupy##mode"
+
+msgid "m long##mode"
+msgstr "m długości##mode"
+
+msgid "km/h##mode"
+msgstr "km/h##mode"
+
+msgid "Mode profile"
+msgstr "Profil trybów"
+
+msgid "Where the trains in full supervision change to on sight, as on a partly occupied track or on the substitute signal Sz, to shunting, or to limited supervision, the level 1 LS the signs W ETCS 1-3 mark, at the speed given (packet 80). The driver acknowledges the mode; without it the service brake applies after 5 s"
+msgstr "Gdzie pociągi w trybie FS przechodzą na jazdę na widoczność, jak na częściowo zajęty tor lub na sygnał zastępczy Sz, na manewry albo na nadzór ograniczony, poziom 1 LS oznaczony wskaźnikami W ETCS 1-3, z podaną prędkością (pakiet 80). Maszynista potwierdza tryb; bez tego po 5 s działa hamowanie służbowe"
+
+msgid "Add an area"
+msgstr "Dodaj obszar"
+
+msgid "Text message"
+msgstr "Komunikat tekstowy"
+
+msgid "A text the DMI shows the driver as the train passes the group (packet 72): a crossing, works on the track. Empty for none"
+msgstr "Tekst, który DMI pokazuje maszyniście, gdy pociąg mija grupę (pakiet 72): przejazd, roboty na torze. Pusty, gdy brak"
+
+msgid "Announcements of the track ahead"
+msgstr "Zapowiedzi toru przed grupą"
+
+msgid "With the model of the balise"
+msgstr "Z modelem balisy"
+
+msgid "The balise group gets the model of a balise (przytorowe/etcs_balisa) in the middle of the track, 0.17 m down, tilted with the cant of the track. Its place, rotation and scale are set for the point selected"
+msgstr "Grupa balis dostaje model balisy (przytorowe/etcs_balisa) w osi toru, 0,17 m niżej, pochylony z przechyłką toru. Jego położenie, obrót i skalę ustawia się dla zaznaczonego punktu"
+
+msgid "Tilt with the cant"
+msgstr "Pochyl z przechyłką"
+
+msgid "The rotation about z set to the cant of the track at the point, so the model leans as the track does on a curve. A balise of the ETCS gets it by itself as it's placed or moved"
+msgstr "Obrót wokół osi z ustawiony według przechyłki toru w miejscu punktu, żeby model pochylał się jak tor na łuku. Balisa ETCS dostaje go sama przy wstawianiu i przesuwaniu"
+
+msgid "A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same"
+msgstr "Komórka, którą sceneria przełącza punkt swoimi eventami (UpdateValues), odczytywana, gdy pociąg przejeżdża. Jej tekst \"off\" wyłącza punkt; w grupie balis ETCS tekst wybiera wysyłany wariant treści. Pusta dla punktu, który zawsze działa tak samo"
+
+msgid "Pick one of the scenery, by a part of its name"
+msgstr "Wybierz z obecnych w scenerii, po części nazwy"
+
+msgid "%s isn't in the scenery"
+msgstr "%s nie ma w scenerii"
+
+msgid "A part of the name"
+msgstr "Część nazwy"
+
+msgid "Events as a train runs over it"
+msgstr "Eventy przy przejeździe pociągu"
+
+msgid "The events of the scenery run for a train as it runs over the point: to switch a signal, a memory cell, a sound, a message of the scenario"
+msgstr "Eventy scenerii uruchamiane dla pociągu, gdy przejeżdża przez punkt: do przełączenia semafora, komórki pamięci, dźwięku, komunikatu scenariusza"
+
+msgid "Either way"
+msgstr "W obu kierunkach"
+
+msgid "Towards the end of the track"
+msgstr "W stronę końca toru"
+
+msgid "Towards its start"
+msgstr "W stronę jego początku"
+
+msgid "Every train driven from a cab"
+msgstr "Każdy pociąg prowadzony z kabiny"
+
+msgid "Only a train whose train protection reads the point"
+msgstr "Tylko pociąg, którego system ochrony odczytuje punkt"
+
+msgid "Every train: whatever way the point faces and whatever train protection the train has. Only a train which reads it: one with the system of the point, running the way it faces, the point not switched off"
+msgstr "Każdy pociąg: bez względu na kierunek punktu i system ochrony pociągu. Tylko pociąg, który go odczytuje: z systemem punktu, jadący w kierunku, w który punkt jest skierowany, gdy punkt nie jest wyłączony"
+
+msgid "Variants of the content"
+msgstr "Warianty treści"
+
+msgid "Always sent"
+msgstr "Wysyłane zawsze"
+
+msgid "The content edited below: what the group always sends, or a variant, sent besides it while the text of the memory cell of the point is the name of the variant (UpdateValues <cell> <variant> 0 0). A variant adds its conditions, restrictions and areas, and gives its level order and text instead"
+msgstr "Treść edytowana poniżej: to, co grupa wysyła zawsze, albo wariant, wysyłany dodatkowo, gdy tekst komórki pamięci punktu jest nazwą wariantu (UpdateValues <komórka> <wariant> 0 0). Wariant dodaje swoje warunki, ograniczenia i obszary, a rozkaz zmiany poziomu i tekst daje zamiast tamtych"
+
+msgid "Add a variant"
+msgstr "Dodaj wariant"
+
+msgid "Remove the variant"
+msgstr "Usuń wariant"
+
+msgid "works, closed..."
+msgstr "roboty, zamkniete..."
+
+msgid "Without a memory cell the group sends only what it always sends"
+msgstr "Bez komórki pamięci grupa wysyła tylko to, co zawsze"
+
+msgid "Click: %.0f m ahead of the group %s"
+msgstr "Kliknij: %.0f m przed grupą %s"
+
+msgid "Pick a place on the route ahead of the selected group, as its switches are set; the button again gives it up"
+msgstr "Wskaż miejsce na przebiegu przed zaznaczoną grupą, przy obecnym ułożeniu zwrotnic; ponowne kliknięcie przycisku rezygnuje"
+
+msgid "Picks the place by a click on the tracks ahead of the group, along the route the switches are set to; once more gives it up"
+msgstr "Wskazuje miejsce kliknięciem na torze przed grupą, wzdłuż przebiegu, na który są ułożone zwrotnice; ponowne kliknięcie rezygnuje"
+
+msgid "authority"
+msgstr "zezwolenie"
+
+msgid "%s at %.0f m"
+msgstr "%s za %.0f m"
+
+msgid "conditions: %zu"
+msgstr "warunki: %zu"
+
+msgid "TSR: %zu"
+msgstr "ograniczenia: %zu"
+
+msgid "mode areas: %zu"
+msgstr "obszary trybów: %zu"
+
+msgid "text"
+msgstr "tekst"
+
+msgid "variants: %zu"
+msgstr "warianty: %zu"
+
+msgid "nothing"
+msgstr "nic"
+
+msgid " (the variant %s)"
+msgstr " (wariant %s)"
+
+msgid "%s ends %.0f m ahead, past the end of the route ahead (%.0f m)%s"
+msgstr "%s kończy się %.0f m przed grupą, za końcem przebiegu (%.0f m)%s"
+
+msgid "Two conditions \"%s\" overlap%s"
+msgstr "Dwa warunki \"%s\" nakładają się%s"
+
+msgid "no limit from %.0f m"
+msgstr "bez ograniczenia od %.0f m"
+
+msgid "%.0f km/h from %.0f m"
+msgstr "%.0f km/h od %.0f m"
+
+msgid "%+.0f per mille from %.0f m"
+msgstr "%+.0f promili od %.0f m"
+
+msgid "TSR %.0f km/h: %.0f - %.0f m"
+msgstr "Ograniczenie %.0f km/h: %.0f - %.0f m"
+
+msgid "Text: %s"
+msgstr "Tekst: %s"
+
+msgid "The memory cell %s isn't in the scenery"
+msgstr "Komórki pamięci %s nie ma w scenerii"
+
+msgid "The event %s isn't in the scenery"
+msgstr "Eventu %s nie ma w scenerii"
+
+msgid "The track condition %s is of a kind the trains don't know: they don't get it"
+msgstr "Warunek torowy %s jest rodzaju, którego pociągi nie znają: nie dostają go"
+
+msgid "The signal %s it belongs to isn't found among the signals of the scenery: the point won't move with it"
+msgstr "Nie znaleziono sygnalizatora %s, do którego należy, wśród sygnalizatorów scenerii: punkt nie będzie się z nim przesuwał"
+
+msgid "The signal %s it belongs to isn't ahead of it on the tracks"
+msgstr "Sygnalizator %s, do którego należy, nie stoi przed nim na torach"
+
+msgid "It has variants but no memory cell: it sends only what it always sends"
+msgstr "Ma warianty, ale nie ma komórki pamięci: wysyła tylko to, co zawsze"
+
+msgid "It sends nothing: no authority, no level transition, no announcements"
+msgstr "Nic nie wysyła: ani zezwolenia, ani zmiany poziomu, ani zapowiedzi"
+
+msgid "It's read both ways: a train running against it takes what it sends for its own way ahead. Make it face the trains it is for"
+msgstr "Jest odczytywana w obu kierunkach: pociąg jadący w przeciwną stronę weźmie to, co wysyła, za swoją drogę przed sobą. Skieruj ją na pociągi, dla których jest"
+
+msgid "It gives the authority of the route ahead but belongs to no signal: bind it to the signal it stands at"
+msgstr "Daje zezwolenie na jazdę przebiegu, ale nie należy do żadnego sygnalizatora: przywiąż ją do sygnalizatora, przy którym stoi"
+
+msgid "No problems found"
+msgstr "Nie znaleziono problemów"
+
+msgid "What a train reads here"
+msgstr "Co odczytuje tu pociąg"
+
+msgid "What a train running over the group gets from it now: the route ahead as its switches are set and its signals show in the editor, and what the group adds, of the variant edited"
+msgstr "Co dostaje teraz pociąg przejeżdżający przez grupę: przebieg przed nią przy obecnym ułożeniu zwrotnic i wskazaniach sygnalizatorów w edytorze oraz to, co dodaje grupa, w edytowanym wariancie"
+
+msgid "Authority: %.0f m, to a signal at stop"
+msgstr "Zezwolenie: %.0f m, do sygnalizatora wskazującego stój"
+
+msgid "Authority: %.0f m, to the end of the route looked at"
+msgstr "Zezwolenie: %.0f m, do końca sprawdzanego przebiegu"
+
+msgid "Speeds: %s"
+msgstr "Prędkości: %s"
+
+msgid "Gradients: %s"
+msgstr "Pochylenia: %s"
+
+msgid "No authority"
+msgstr "Brak zezwolenia"
+
+msgid ", RBC %s"
+msgstr ", RBC %s"
+
+msgid "Level %s from %.0f m%s"
+msgstr "Poziom %s od %.0f m%s"
+
+msgid "Check all the points"
+msgstr "Sprawdź wszystkie punkty"
+
+msgid "Each point of the scenery checked: its cell, events and signal there, and of a balise group what it sends against the tracks ahead of it"
+msgstr "Sprawdza każdy punkt scenerii: czy jest jego komórka, eventy i sygnalizator, a w grupie balis to, co wysyła, względem torów przed nią"
+
+msgid "Points with errors: %d, with warnings only: %d"
+msgstr "Punkty z błędami: %d, tylko z ostrzeżeniami: %d"
+
+msgid "RMB: select the point and show it"
+msgstr "PPM: zaznacz punkt i pokaż go"
+
+msgid "EoA"
+msgstr "EoA"
+
+msgid "Stop: stop if in SR"
+msgstr "Stój: stop w SR"
+
+msgid "Pick##track"
+msgstr "Wskaż##track"
+
+msgid "Click a track the routes ahead of the selected group run over: the variant is sent when the route set runs over it"
+msgstr "Kliknij tor, przez który biegną przebiegi przed zaznaczoną grupą: wariant jest wysyłany, gdy ułożony przebieg przez niego prowadzi"
+
+msgid "No route from the group runs over the track %s"
+msgstr "Żaden przebieg od grupy nie prowadzi przez tor %s"
+
+msgid "Click: a variant for the routes over the track %s"
+msgstr "Kliknij: wariant dla przebiegów przez tor %s"
+
+msgid "The content edited below: what the group always sends, or a variant, sent besides it while the text of the memory cell of the point is the name of the variant (UpdateValues <cell> <variant> 0 0), or while the route set ahead runs over the track of a variant of the route. A variant adds its conditions, restrictions and areas, and gives its level order and text instead"
+msgstr "Treść edytowana poniżej: to, co grupa wysyła zawsze, albo wariant, wysyłany dodatkowo, gdy tekst komórki pamięci punktu jest nazwą wariantu (UpdateValues <komórka> <wariant> 0 0), albo gdy ułożony przebieg prowadzi przez tor wariantu przebiegu. Wariant dodaje swoje warunki, ograniczenia i obszary, a rozkaz zmiany poziomu i tekst daje zamiast tamtych"
+
+msgid "Sent by the text of the memory cell:"
+msgstr "Wysyłany według tekstu komórki pamięci:"
+
+msgid "Sent by the route: pick its track"
+msgstr "Wysyłany według przebiegu: wskaż jego tor"
+
+msgid "The variant is sent when the route set ahead of the group runs over the track clicked next: the platforms of the track the route leads to, say. Several of them may be sent at once"
+msgstr "Wariant jest wysyłany, gdy ułożony przebieg przed grupą prowadzi przez tor kliknięty jako następny: np. perony toru, na który prowadzi przebieg. Kilka takich wariantów może być wysłanych naraz"
+
+msgid "Click the track of the route on the scene"
+msgstr "Kliknij tor przebiegu na scenie"
+
+msgid "No route from the group runs over the track %s of its variant"
+msgstr "Żaden przebieg od grupy nie prowadzi przez tor %s jej wariantu"
+
+msgid "Variants of the route sent now: %s"
+msgstr "Warianty przebiegu wysyłane teraz: %s"
+
+msgid "Route over %s"
+msgstr "Przebieg przez %s"
+
+msgid "Assign from the camera"
+msgstr "Przypisz z kamery"
+
+msgid "The place clicked on the map is where the camera stands now: the middle of the scenery is set from it, so the orthophoto, the terrain model and the map lie under the scenery again. Fly the camera to a place you know on the map (a station, a crossing), click that place and assign"
+msgstr "Punkt kliknięty na mapie to miejsce, gdzie teraz stoi kamera: z tego ustawiany jest środek scenerii, tak że ortofotomapa, NMT i mapa znów leżą pod scenerią. Przeleć kamerą nad znane miejsce (stację, przejazd), kliknij je na mapie i przypisz"
+
+msgid "The middle the scenery file gives"
+msgstr "Środek zapisany w pliku scenerii"
+
+msgid "m acknowledged before the border"
+msgstr "m przed granicą potwierdzenie"
+
+msgid "A transition to SHP or to level 0 is acknowledged by the driver, one to level 1 or 2 is not (SUBSET-026 5.10.4.1): the DMI shows the announcement as the order comes and asks for the acknowledgement once the train is so far before the border (L_ACKLEVELTR). The whole distance asks for it at once. Not acknowledged 5 s past the border, the service brake applies"
+msgstr "Przejście na SHP lub poziom 0 maszynista potwierdza, na poziom 1 lub 2 nie (SUBSET-026 5.10.4.1): DMI pokazuje zapowiedź od razu po odczycie rozkazu, a o potwierdzenie prosi, gdy pociąg jest tyle przed granicą (L_ACKLEVELTR). Cała odległość oznacza prośbę od razu. Bez potwierdzenia 5 s za granicą włącza się hamowanie służbowe"
+
+msgid "Balises in the group: %d"
+msgstr "Balis w grupie: %d"
+
+msgid "Worked out from what the group sends, and drawn one by one 3 m apart, the way the trains it faces run"
+msgstr "Wyliczone z tego, co grupa wysyła, i rysowane co 3 m w kierunku jazdy pociągów, dla których jest grupa"
+
+msgid "at least two: missing the group could be dangerous (SUBSET-091 ETCS_TR07)"
+msgstr "co najmniej dwie: pominięcie grupy mogłoby być niebezpieczne (SUBSET-091 ETCS_TR07)"
+
+msgid "two: a fixed balise and one switched by the signal or the cell"
+msgstr "dwie: balisa stała i przełączana przez semafor lub komórkę"
+
+msgid "its content takes about %d bits, 830 a balise"
+msgstr "jej treść zajmuje ok. %d bitów, po 830 na balisę"
+
+msgid "number##tsr"
+msgstr "numer##tsr"
+
+msgid "NID_TSR: a restriction of the same number replaces it, a group revoking the number takes it away (packet 66). 0 for none: it replaces a restriction it overlaps"
+msgstr "NID_TSR: ograniczenie o tym samym numerze je zastępuje, grupa odwołująca numer je znosi (pakiet 66). 0 bez numeru: zastępuje ograniczenie, które nakrywa"
+
+msgid "number revoked##tsr"
+msgstr "odwołany numer##tsr"
+
+msgid "Revoke a restriction"
+msgstr "Odwołaj ograniczenie"
+
+msgid "The restriction of the number given is taken away as the train passes the group (packet 66), the works over"
+msgstr "Ograniczenie o podanym numerze znika, gdy pociąg mija grupę (pakiet 66): po zakończeniu robót"
+
+msgid "Limited supervision (LS)"
+msgstr "Nadzór ograniczony (LS)"
+
+msgid "Important"
+msgstr "Ważny"
+
+msgid "Shown in bold with the sound; an auxiliary one comes without the sound (Q_TEXTCLASS)"
+msgstr "Pokazywany pogrubiony, z dźwiękiem; pomocniczy przychodzi bez dźwięku (Q_TEXTCLASS)"
+
+msgid "Not acknowledged"
+msgstr "Bez potwierdzenia"
+
+msgid "Acknowledged"
+msgstr "Do potwierdzenia"
+
+msgid "Acknowledged, else the service brake"
+msgstr "Do potwierdzenia, inaczej hamowanie służbowe"
+
+msgid "Acknowledged, else the emergency brake"
+msgstr "Do potwierdzenia, inaczej hamowanie nagłe"
+
+msgid "Q_TEXTCONFIRM: the driver acknowledges it; not acknowledged by its end, the brake given applies till it is"
+msgstr "Q_TEXTCONFIRM: maszynista go potwierdza; niepotwierdzony do swojego końca uruchamia podane hamowanie aż do potwierdzenia"
+
+msgid "Over a length"
+msgstr "Na długości"
+
+msgid "L_TEXTDISPLAY: shown until the train ran so far from the group; without it until acknowledged, or for 30 s"
+msgstr "L_TEXTDISPLAY: pokazywany, aż pociąg przejedzie tyle od grupy; bez tego do potwierdzenia albo przez 30 s"
+
+msgid "m##textlength"
+msgstr "m##textlength"
+
+msgid "TSR revoked: %zu"
+msgstr "odwołane ograniczenia: %zu"
+
+msgid "TSR %d revoked"
+msgstr "Ograniczenie %d odwołane"
+
+msgid "Stop if in staff responsible"
+msgstr "Zatrzymanie w trybie SR (pakiet 137)"
+
+msgid "The overlap of %.0f m is short for a route entered faster than 60 km/h: 100 m, Ie-4 § 13"
+msgstr "Droga ochronna %.0f m jest za krótka dla przebiegu z wjazdem powyżej 60 km/h: 100 m, Ie-4 § 13"
+
+msgid "The restriction %.0f km/h starts %.0f m ahead, more than twice the braking distance of %.0f m, Ie-30 § 6"
+msgstr "Ograniczenie %.0f km/h zaczyna się %.0f m dalej, więcej niż dwie drogi hamowania po %.0f m, Ie-30 § 6"
+
+msgid "The restriction %.0f km/h starts %.0f m ahead, within the braking distance of %.0f m: the group of Ie-30 § 6 is to be that far before it at least"
+msgstr "Ograniczenie %.0f km/h zaczyna się %.0f m dalej, w drodze hamowania %.0f m: grupa z Ie-30 § 6 ma stać co najmniej tyle przed nim"
+
+msgid "An infill group %.0f m before its signal: it tells of it from 600 m at least, Ie-4 § 59"
+msgstr "Grupa infill %.0f m przed swoim semaforem: ma o nim informować z co najmniej 600 m, Ie-4 § 59"
+
+msgid "No infill group before the signal %s: a train learns it cleared only at this group, braking to it (Ie-4 § 59)"
+msgstr "Brak grupy infill przed semaforem %s: pociąg dowiaduje się o zmianie sygnału dopiero przy tej grupie, hamując do niej (Ie-4 § 59)"
+
+msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens; the infill is the same group 600 m or more before the signal. One with an order tells the trains to change to a level after the distance given. One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected. A stop marker is no balise group: the radio block centre of level 2 ends the authority at the last one before a block with a vehicle on it, where the line has them.\nAt a shunting disc the group tells a train in shunting the aspect of the disc: Ms1 trips it. At the sign W 5, the border of shunting, facing the trains running out to the line, it trips a train in shunting always. Into a shunting area asks the driver to acknowledge the mode SH. The neutral section, the pantographs, the horn and the restriction start 100 m ahead: pick their places on the track once the group is placed"
+msgstr "Grupa balis przy semaforze należy do semafora przed nią i daje pociągom w poziomie 1 zezwolenie na jazdę przebiegiem, który semafor otwiera; infill to ta sama grupa 600 m lub więcej przed semaforem. Grupa z rozkazem każe pociągom zmienić poziom po podanej odległości. Grupa zapowiedzi informuje o torze przed pociągiem: warunki torowe (sekcje neutralne, opuszczenie pantografów, sygnał Rp1), ograniczenia prędkości, tekst; wypełnia się je po postawieniu i zaznaczeniu grupy. Wskaźnik zatrzymania nie jest grupą balis: RBC poziomu 2 kończy zezwolenie na ostatnim wskaźniku przed odstępem zajętym przez pojazd, na linii, która je ma.\nPrzy tarczy manewrowej grupa podaje pociągowi w trybie SH wskazanie tarczy: przy Ms1 zatrzymuje go (TR). Przy wskaźniku W 5, granicy przetaczania, zwrócona do pociągów jadących w stronę szlaku, zatrzymuje pociąg w SH zawsze. „Wjazd w obszar manewrowy” prosi maszynistę o potwierdzenie trybu SH. Sekcja neutralna, pantografy, Rp1 i ograniczenie zaczynają się 100 m przed grupą: po postawieniu wskaż ich miejsca na torze"
+
+msgid "A stop marker of level 2 (W ETCS 10, 11)"
+msgstr "Wskaźnik zatrzymania poziomu 2 (W ETCS 10, 11)"
+
+msgid "number##lx"
+msgstr "numer##lx"
+
+msgid "Protected##lx"
+msgstr "Strzeżony##lx"
+
+msgid "Q_LXSTATUS: a protected crossing is passed as the line; the variant of the cell for the crossing at fault sends it not protected"
+msgstr "Q_LXSTATUS: przejazd strzeżony pociąg mija jak linię; wariant komórki dla przejazdu w usterce wysyła go jako niestrzeżony"
+
+msgid "km/h##lx"
+msgstr "km/h##lx"
+
+msgid "m from the group##lx"
+msgstr "m od grupy##lx"
+
+msgid "m long##lx"
+msgstr "m długości##lx"
+
+msgid "Stop before it##lx"
+msgstr "Zatrzymanie przed nim##lx"
+
+msgid "Q_STOPLX: the train stops in the area so long before the crossing, then passes it at its speed"
+msgstr "Q_STOPLX: pociąg zatrzymuje się w obszarze o tej długości przed przejazdem, potem mija go z jego prędkością"
+
+msgid "m area##lx"
+msgstr "m obszaru##lx"
+
+msgid "Level crossings"
+msgstr "Przejazdy kolejowo-drogowe"
+
+msgid "A level crossing not protected (packet 88): its start is the end of the authority till the train slowed down to its speed, or stopped before it where that's asked for, then it passes it at the speed, Ir-1b § 25"
+msgstr "Przejazd niestrzeżony (pakiet 88): jego początek jest końcem zezwolenia, aż pociąg zwolni do jego prędkości albo zatrzyma się przed nim, gdy tego wymaga; potem mija go z tą prędkością, Ir-1b § 25"
+
+msgid "Add a level crossing"
+msgstr "Dodaj przejazd"
+
+msgid "level crossings: %zu"
+msgstr "przejazdy: %zu"
+
+msgid "Level crossing %d protected"
+msgstr "Przejazd %d strzeżony"
+
+msgid "Level crossing %d not protected, %.0f km/h: %.0f - %.0f m"
+msgstr "Przejazd %d niestrzeżony, %.0f km/h: %.0f - %.0f m"
+
+msgid "Shunting"
+msgstr "Manewry"
+
+msgid "Nothing"
+msgstr "Nic"
+
+msgid "The aspect of its signal"
+msgstr "Wskazanie jej sygnalizatora"
+
+msgid "Stop: the border of a shunting area"
+msgstr "Stój: granica obszaru manewrowego"
+
+msgid "Danger for shunting"
+msgstr "Stój dla manewrów"
+
+msgid "What the group tells a train in shunting mode (packet 132): the aspect of its signal, the first one within 100 m, stop at a shunting disc showing Ms1 or a signal at stop without Ms2; or stop always, at the border of a shunting area. A train in shunting trips at a stop, Ir-1a § 3.7 puts groups at the shunting discs"
+msgstr "Co grupa mówi pociągowi w trybie manewrowym (pakiet 132): wskazanie jej sygnalizatora, pierwszego w promieniu 100 m – stój przy tarczy manewrowej z Ms1 albo semaforze „stój” bez Ms2; albo stój zawsze, na granicy obszaru manewrowego. Pociąg w trybie manewrowym przy „stój” jest zatrzymywany przez system (TR); Ir-1a § 3 ust. 7 stawia grupy przy tarczach manewrowych"
+
+msgid "danger for shunting"
+msgstr "stój dla manewrów"
+
+msgid "Infill: the authority, 600 m or more before the signal"
+msgstr "Infill: zezwolenie na jazdę, 600 m lub więcej przed semaforem"
+
+msgid "At a shunting disc (Tm): its aspect for shunting"
+msgstr "Przy tarczy manewrowej (Tm): jej wskazanie dla manewrów"
+
+msgid "Border of shunting (W 5): stop in shunting"
+msgstr "Granica przetaczania (W 5): stój w trybie SH"
+
+msgid "Into a shunting area: the mode SH"
+msgstr "Wjazd w obszar manewrowy: tryb SH"
+
+msgid "Temporary speed restriction (TSR)"
+msgstr "Doraźne ograniczenie prędkości (TSR)"
+
+msgid "Neutral section (We 8 - We 9)"
+msgstr "Sekcja neutralna (We 8 - We 9)"
+
+msgid "Lowering the pantographs (We 1 - We 3)"
+msgstr "Opuszczenie pantografów (We 1 - We 3)"
+
+msgid "Sound the horn (W 6, W 6b, W 7)"
+msgstr "Sygnał Rp1 (W 6, W 6b, W 7)"
+
+msgid "At a crossing warning disc (Osp): its crossing"
+msgstr "Przy tarczy ostrzegawczej przejazdowej (Osp): jej przejazd"
+
+msgid "Crossing discs"
+msgstr "Tarcze przejazdowe"
+
+msgid "The crossing of its crossing warning disc (Osp)"
+msgstr "Przejazd jej tarczy ostrzegawczej przejazdowej (Osp)"
+
+msgid "The group reads the crossing warning disc within 100 m ahead of it, as its encoder does (Ir-1b § 2): at Osp1 and with the disc dark it tells the train of the crossing not protected, at 20 km/h where the disc says it is; at Osp2 that it's protected (packet 88). Its groups are required, Ir-1a § 3.7"
+msgstr "Grupa czyta tarczę ostrzegawczą przejazdową do 100 m przed sobą, tak jak jej koder (Ir-1b § 2): przy Osp1 i ciemnej tarczy podaje pociągowi przejazd niestrzeżony, 20 km/h w miejscu, które podaje tarcza; przy Osp2 – że jest strzeżony (pakiet 88). Takie grupy są obowiązkowe, Ir-1a § 3 ust. 7"
+
+msgid "crossing disc"
+msgstr "tarcza przejazdowa"
+
+msgid "The place of the crossing##disc"
+msgstr "Miejsce przejazdu##disc"
+
+msgid "Where the crossing is, from the group. Unticked: where the memory cell of the disc says, which the older templates (top.inc, tsosp.inc) give as 500 m whatever the crossing; pick it on the track then"
+msgstr "Gdzie jest przejazd, licząc od grupy. Bez zaznaczenia: tam, gdzie mówi komórka pamięci tarczy, a starsze szablony (top.inc, tsosp.inc) podają zawsze 500 m, niezależnie od przejazdu; wtedy wskaż go na torze"
+
+msgid "m from the group##disc"
+msgstr "m od grupy##disc"
+
+msgid "m long##disc"
+msgstr "m długości##disc"
+
+msgid "Picks a signal of the scenery, the nearest first, by a part of its name: those the editor knows from the described templates, and those known only by their memory cell <name>_sem_mem"
+msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te, które edytor zna z opisanych szablonów, i te znane tylko z komórki pamięci <nazwa>_sem_mem"
+
+msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
+msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"

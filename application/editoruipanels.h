@@ -13,23 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "editor/editorIncludeInfo.hpp"
 #include "editor/editorPreviews.hpp"
+#include "editor/editorScatter.hpp"
 
 #include <functional>
-/*
-// helper, associated bool is set when the primary value was changed and expects processing at the observer's leisure
-template<typename Type_>
-using changeable = std::pair<Type_, bool>;
 
-// helper, holds a set of changeable properties for a scene node
-struct item_properties {
-
-    scene::basic_node const *node { nullptr }; // properties' owner
-
-    changeable<std::string> name {};
-    changeable<glm::dvec3> location {};
-    changeable<glm::vec3> rotation {};
-};
-*/
 // include of a scenery template selected in the editor, with the values its directive passes to the template.
 // owned by the editor mode; the node properties let the user change the values
 struct include_selection
@@ -111,12 +98,37 @@ class brush_object_list
   public:
 	void render_options(nodebank_panel &Bank);
 
+	// one model where clicked, or many in the circle of the brush while the button is held
+	enum class kind
+	{
+		single,
+		multi,
+	};
+
 	// class use
 	std::vector<std::string> Objects; // manual list, used when source is set to manual
 	std::string *GetRandomObject();
 	bool useRandom = {false};
 	model_set_ref source;
-	float spacing{1.0f};
+	// the many put in the circle along the path of the cursor, or along a line clicked on the ground point by point
+	enum class shape
+	{
+		circle,
+		along_line,
+	};
+
+	kind way{kind::multi};
+	shape stroke{shape::circle};
+	scatter::dab_settings dab; // the circle of the many and how they fill it
+	scatter::line_settings line; // the band along the line and how it's filled
+	scatter::look_settings look; // the turn and the scale of each model
+
+  private:
+	void render_look();
+	// the settings of the stroke of many models
+	void render_dab();
+	// the settings of the many along a line
+	void render_line();
 };
 
 class nodebank_panel : public ui_panel
@@ -299,6 +311,8 @@ class memcells_panel : public ui_panel
   private:
 	// methods
 	void render_list();
+	// a row of the list, for the cell
+	void renderListRow(TMemCell *Cell);
 	void render_cell();
 	void select(TMemCell *Cell);
 	// members

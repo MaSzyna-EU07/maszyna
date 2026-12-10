@@ -7,6 +7,7 @@
   "vars": {
     "consist": "node -1 0 {{vehicle}} dynamic pkp\\sn61_v2 SN61-13 SN61_v1 0 headdriver 0 0 enddynamic"
   },
+  "note": "max_time of the second stop: over 40 seeds (run.py --seed) the stop came at 357.7-366.6 s without the assets before the own draws of fc7f55229 (2 of 40 past the former 366) and at 357.4-366.9 s with them (7 of 40), the spread of where the railcar stops short of the signal and how long it waits before it creeps up to it. 369 s is the largest plus 2 s; before the fix of #479 the railcar needed about 11.7 s more (about 374 s), which still fails.",
   "duration": 540,
   "timeout": 900,
   "checks": [
@@ -35,7 +36,7 @@
       "hold": 20,
       "min_distance": 2550,
       "max_distance": 2750,
-      "max_time": 366,
+      "max_time": 369,
       "nth": 2
     },
     {

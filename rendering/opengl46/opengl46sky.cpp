@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 opengl46_sky::~opengl46_sky()
 {
-	GLuint const tables[]{m_transmittance_table, m_multiscattering_table, m_skyview_table};
+	std::array<GLuint, 3> const tables{m_transmittance_table, m_multiscattering_table, m_skyview_table};
 	for (auto const table : tables)
 	{
 		if (table != 0)
@@ -38,8 +38,8 @@ GLuint opengl46_sky::create_table(GLsizei const Width, GLsizei const Height)
 	glTextureParameteri(table, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTextureParameteri(table, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTextureParameteri(table, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	float const black[4]{0.f, 0.f, 0.f, 0.f};
-	glClearTexImage(table, 0, GL_RGBA, GL_FLOAT, black);
+	std::array<float, 4> const black{0.f, 0.f, 0.f, 0.f};
+	glClearTexImage(table, 0, GL_RGBA, GL_FLOAT, black.data());
 	return table;
 }
 
@@ -77,8 +77,8 @@ void opengl46_sky::init()
 		Global.gfx_envmap_ggx = false;
 	}
 
-	m_sky_ssbo = std::make_unique<gl::ssbo>(sizeof(gl::sky_data), gl::SKY_SSBO_BINDING);
-	m_sky_ssbo->update(m_sky_data);
+	m_sky_ubo = std::make_unique<gl::ubo>(sizeof(gl::sky_data), gl::SKY_UBO_BINDING);
+	m_sky_ubo->update(m_sky_data);
 	m_atmosphere_ubo = std::make_unique<gl::ubo>(sizeof(gl::atmosphere_ubs), gl::ATMOSPHERE_UBO_BINDING);
 	m_atmosphere_result_ssbo = std::make_unique<gl::ssbo>(sizeof(gl::atmosphere_result), gl::ATMOSPHERE_RESULT_SSBO_BINDING);
 
@@ -92,9 +92,9 @@ void opengl46_sky::init()
 
 void opengl46_sky::bind()
 {
-	m_sky_ssbo->bind_base();
+	m_sky_ubo->bind_uniform();
 	m_atmosphere_ubo->bind_uniform();
-	m_atmosphere_result_ssbo->bind_base();
+	// the result of the atmosphere is bound by its pass only (update_atmosphere()): its point is shared by the compute passes
 }
 
 void opengl46_sky::update_atmosphere(glm::vec3 const &Sundirection)
@@ -159,7 +159,7 @@ void opengl46_sky::update(opengl46_light &Sunlight, glm::vec3 &Fogcolor, CSkyDom
 	if (!m_sky_data_uploaded || std::memcmp(&skydata, &m_sky_data, sizeof(skydata)) != 0)
 	{
 		m_sky_data = skydata;
-		m_sky_ssbo->update(m_sky_data);
+		m_sky_ubo->update(m_sky_data);
 		m_sky_data_uploaded = true;
 	}
 }
@@ -209,14 +209,14 @@ void opengl46_sky::prefilter(gl::cubemap const &Source)
 std::string opengl46_sky::info_times()
 {
 	std::string text;
-	if (auto const time = m_atmosphere_timer.result())
+	if (auto const time = m_atmosphere_timer.result(); time.has_value())
 		text += " atmosphere: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_prefilter_timer.result())
+	if (auto const time = m_prefilter_timer.result(); time.has_value())
 		text += " envmap ggx: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }
 
-void opengl46_sky::draw_debug_ui()
+void opengl46_sky::draw_debug_ui() const
 {
 	m_light.draw_debug_ui();
 }

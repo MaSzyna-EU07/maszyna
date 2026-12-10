@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicletypes.h"
 #include "physics/derailment.h"
 #include "physics/consistbraking.h"
+#include "physics/components/hosetrains.h"
 #include "vehicle/derailmotion.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
@@ -30,11 +31,19 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
+#include <limits>
 #include <vector>
 #include <memory>
 
+// the snow the vehicles throw up hanging in the air over the tracks (vehicle/snowwake.h)
+namespace snow_wake { class Haze; }
+
 class script_screen; // scripting/scriptscreens.h
+namespace simulation::snapshot {
+class record; // simulation/simulationsnapshot.h
+}
 namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
+namespace etcstrackside { struct RouteRequest; } // vehicle/etcstrackside.h
 enum class script_language; // scripting/scriptscreens.h
 
 #define EU07_SOUND_BOGIESOUNDS
@@ -118,6 +127,14 @@ class TAnimPant
     TTraction *hvPowerWire; // aktualnie podczepione druty, na razie tu
     float fWidthExtra; // dodatkowy rozmiar poziomy poza część roboczą (fWidth)
     float fHeightExtra[5]; //łamana symulująca kształt nabieżnika
+    // the ice on the wire (physics.weather.pantographs): seconds left of a break of the contact, and a break having been there
+    // since the contact last held (the contact coming back after it isn't the pantograph coming up to the wire)
+    double contact_break{0.0};
+    bool contact_broken{false};
+    // the arc a break under a current strikes (physics.weather.arcs): how strong it is now, 0..1, and where, world space (the head of
+    // the pantograph at the wire)
+    float arc{0.f};
+    glm::dvec3 arc_position{0.0};
     // double fHorizontal; //Ra 2015-01: położenie drutu względem osi pantografu
 
     // factory ktore mozna nadpisac z fiza
@@ -351,7 +368,6 @@ private:
     TAnimValveGear *pValveGear;
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
-    TAnim *pants; // indeks obiektu animującego dla pantografu 0
     TAnim *wipers; // wycieraczki
 	std::vector<double> wiperOutTimer = std::vector<double>(8, 0.0);
 	std::vector<double> wiperParkTimer = std::vector<double>(8, 0.0);
@@ -408,6 +424,8 @@ private:
         // TODO: split pantograph sound into one for contact of arm with the wire, and electric arc sound
         sound_source sPantUp { sound_placement::external };
         sound_source sPantDown { sound_placement::external };
+        // the crackle of an arc at a break of the contact ("pantographarc:" of the .mmd, else made by the simulator)
+        sound_source arc { sound_placement::external, 250.f };
     };
 
     struct door_sounds {
@@ -477,6 +495,16 @@ private:
         sound_source transmission { sound_placement::engine };
         sound_source rsEngageSlippery { sound_placement::engine }; // moved from cab
 		sound_source retarder { sound_placement::engine };
+        // the genset of a dual-mode vehicle, beside the sounds of its electric part
+        sound_source genset_engine { sound_placement::engine }; // genset: running, mixed by its revolutions
+        sound_source genset_revving { sound_placement::engine }; // gensetinc: its revolutions rising
+        sound_source genset_ignition { sound_placement::engine }; // gensetignition: the starter
+        sound_source genset_shutdown { sound_placement::engine }; // gensetshutdown: stopped
+        bool genset_cranking_last { false }; // helpers, the state of the genset in the previous update
+        bool genset_running_last { false };
+        double genset_volume { 0.0 };
+        float genset_revs_last { -1.f }; // [rpm]
+        float genset_revs_change { 0.f };
 
         void position( glm::vec3 const Location );
 		void render( physics::Vehicle const &Vehicle, double const Deltatime );
@@ -494,6 +522,7 @@ private:
         void renderFanSounds( physics::Vehicle const &Vehicle );
         void renderRelaySounds( physics::Vehicle const &Vehicle );
         void renderTransmissionSound( physics::Vehicle const &Vehicle );
+        void renderGensetSounds( physics::Vehicle const &Vehicle, double const Deltatime );
     };
     // single source per door (pair) on the centreline
     struct doorspeaker_sounds {
@@ -570,8 +599,6 @@ private:
     TButton btShutters1; // cooling shutters for primary water circuit
     TButton btShutters2; // cooling shutters for auxiliary water circuit
 
-    double dRailLength { 0.0 };
-    std::vector<axle_sounds> m_axlesounds;
     // engine sounds
     powertrain_sounds m_powertrainsounds;
     sound_source sDirectionRelayD { sound_placement::engine }; // przekaznik kierunkowy do przodu
@@ -615,6 +642,10 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
+    bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
+    double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
+    float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
     std::vector<pantograph_sounds> m_pantographsounds; // typically 2 but can be less (or more?)
     std::vector<door_sounds> m_doorsounds; // can expect symmetrical arrangement, but don't count on it
@@ -633,7 +664,6 @@ private:
     sound_source rscurve { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // youBy
     sound_source rsDerailment { sound_placement::external, 2 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // McZapkie-051202
 
-    exchange_data m_exchange; // state of active load exchange procedure, if any
     exchange_sounds m_exchangesounds; // sounds associated with the load exchange
 
     std::vector<doorspeaker_sounds> m_doorspeakers;
@@ -660,13 +690,61 @@ private:
   public:
     int iHornWarning; // numer syreny do użycia po otrzymaniu sygnału do jazdy
     bool bEnabled; // Ra: wyjechał na portal i ma być usunięty
+    int contact_breaks{0}; // breaks of the contact of its pantographs by the ice on the wires (physics.weather.pantographs)
   protected:
     int iNumAxles; // ilość osi
     std::string asModel;
 
   private:
-    TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine = false ) const;
+    // Path: on a switch, the way of it the search goes over (-1 not known, or not a switch): physics.collisions new, a vehicle
+    // on the other way beside this one isn't ahead of it (vehicle/flankcontact.h)
+    TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine = false, int const Path = -1 ) const;
+    // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
+    int path_on( TTrack const *Switch ) const;
     void ABuCheckMyTrack();
+    // the snow on the track under the axles into Track (the more of the two: the leading one meets it), the places the moving
+    // vehicle goes over pushed clear of it (TTrack::snow_at(), physics.snow)
+    void snow_on_track( TTrackParam &Track );
+    // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
+    // them left them; the wheels of a moving vehicle go over them now
+    void rails_on_track( TTrackParam &Track );
+    // the weather the vehicle runs in (physics::Vehicle::RunningWeather()): what falls, the snow around, the wind, the air; worked
+    // out from the scenery around the vehicle and handed to its physics
+    void weather_on_vehicle( TTrackParam const &Track );
+    TWeatherParam weather_around( TTrackParam const &Track ) const;
+    // whether the ice on the wire breaks the contact of a pantograph in this step (physics.weather.pantographs)
+    bool wire_ice_break( TAnimPant &Pantograph, int const Index, int const Activepantographs, double const Current, double const Deltatime );
+  public:
+    // where the strip of a pantograph meets the wire, world space
+    glm::dvec3 pantograph_head( TAnimPant const &Pantograph ) const;
+    // how much snow it throws up now, 0..1 (snow_wake::Strength()): none without the snow on the tracks in the physics
+    float snow_thrown() const {
+        return m_snowthrown; }
+    // the vehicle stirs the air over its track in an update of Timedelta seconds: the slices of the haze of the snow under it,
+    // from buffer to buffer, take what it throws up (snow_wake::Haze, gfx.snow.wake)
+    void stir_snow_haze( snow_wake::Haze &Into, double const Timedelta ) const;
+  private:
+    // forked running (world/switchfork.h): a switch thrown under the train put two axles following each other on its
+    // two ways. the vehicle whose axle came to the points after the throw keeps watch: of its two bogies, or of its end
+    // and the vehicle coupled there. none while they run on one way
+    struct fork_watch {
+        TTrack const *Switch { nullptr };
+        bool told { false }; // past what the vehicle takes: derailed, or told in the log
+    };
+    fork_watch m_forkbogies;
+    ByEnd<fork_watch> m_forkends;
+    // the axle of the vehicle coupled at the End that is nearest to this vehicle, none without one
+    TTrackFollower const *coupled_axle( VehicleEnd const End ) const;
+    // the axles that ran onto a switch from its points in the move by the Distance [m]: did the one ahead of each take
+    // the same way
+    void watch_fork_entries( double const Distance );
+    // the vehicle running forked: how far the bogies turned under the body, or the coupled ends are apart sideways
+    void update_forks();
+    // running forked past what the vehicle takes, as physics.derailment has it
+    void fork_past( fork_watch &Watch, int const Side, std::string const &Why );
+    // the leading axle ran onto the Switch, run through before, from its points: its flange pushes the loose blades over,
+    // the axles after it run forked (physics.derailment new), or the log tells they would (monitor)
+    void split_at( TTrack &Switch );
 
     std::string rTypeName; // nazwa typu pojazdu
 	std::string rReplacableSkin; // nazwa tekstury pojazdu
@@ -718,6 +796,14 @@ private:
     bool bDisplayCab; // czy wyswietlac kabine w train.cpp
     int iCabs; // maski bitowe modeli kabin
     TTrack *MyTrack; // McZapkie-030303: tor na ktorym stoi, ABu
+    // what Update() reads of every vehicle in every frame, kept here with MyTrack and the drivers: each was alone on a line
+    // of the cache between the sounds and the buttons of the model, which nothing else of the frame reads
+    TAnim *pants; // indeks obiektu animującego dla pantografu 0
+  private:
+    double dRailLength { 0.0 };
+    exchange_data m_exchange; // state of active load exchange procedure, if any
+    std::vector<axle_sounds> m_axlesounds;
+  public:
     int iOverheadMask; // maska przydzielana przez AI pojazdom posiadającym pantograf, aby wymuszały jazdę bezprądową
     TTractionParam tmpTraction;
     double fAdjustment; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
@@ -727,6 +813,8 @@ private:
     TDynamicObject();
     ~TDynamicObject();
 	void place_on_track(TTrack *Track, double fDist, bool Reversed);
+	// the axles were put somewhere else: the antennas of the train protection are placed by them anew with the next move
+	void ReplaceAtpAntennas() { atpPlaced = false; }
     // zwraca długość pojazdu albo 0, jeśli błąd
     double Init(
         std::string Name, std::string BaseDir, std::string asReplacableSkin, std::string Type_Name,
@@ -769,8 +857,8 @@ private:
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );
-    void updatePantograph( int i, double fPantCurrent, double &fCurrent, double dt1 );
-    void updatePantographVoltage( int i, TAnimPant const *p, double PantDiff, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantograph( int i, int activepantographs, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantographVoltage( int i, TAnimPant *p, double PantDiff, bool icebreak, double fPantCurrent, double &fCurrent, double dt1 );
     void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
     void playPantographDropSounds();
     void updateWipers( double dt1 );
@@ -779,15 +867,50 @@ public:
     bool FastUpdate(double dt);
     void Move(double fDistance);
     void FastMove(double fDistance);
+    // the vehicle's part of a simulation snapshot (simulation/simulationsnapshotvehicle.cpp): its place, consist, physics and
+    // what else it keeps, written to an entry of the snapshot
+    void snapshot_save( simulation::snapshot::record &Entry ) const;
+    // puts the vehicle where the entry has it, or takes it out of the simulation if it was gone by then. returns: false if it can't be done
+    // (a track which isn't there, or a place more than a metre from the one in the world the entry gives); the vehicle stays where the scenery put it then
+    bool snapshot_place( simulation::snapshot::record const &Entry );
+    // sets the rest of the vehicle as the entry has it; after the vehicles are placed and coupled
+    void snapshot_load( simulation::snapshot::record const &Entry );
     // physics.derailment new, the vehicle off the track (vehicle/derailmotion.h): the offset of its body from the axis of
     // the track at the place nearest to it, to the left of its front positive [m]; 0 while it's on the track
     double off_track_offset() const;
+    // the vehicle derailed since the last look, by any model: what the scenery and the test mode are told, once each
+    // time it leaves the rails; nothing otherwise. put back on the rails it's forgotten
+    derailment::notice const *new_derailment();
+    // its derailment while it's off the rails, nothing on them
+    derailment::notice const *derailment_notice() const { return m_derailment ? &*m_derailment : nullptr; }
     // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
     // buffers pressed in
     double off_track_gap( VehicleEnd End ) const;
 private:
+    // what the vehicle keeps of its machinery beside its physics in its entry of a snapshot: the pantographs as they stand,
+    // the passengers getting on and off, the rail joints under it, the lights of its compartments
+    void snapshot_save_machinery( simulation::snapshot::record &Entry ) const;
+    void snapshot_load_machinery( simulation::snapshot::record const &Entry );
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
+    // the antennas of the train protection moved with the axles. they're kept while the scenery has points of the train
+    // protection and the vehicle carries a system of it, placed by the front axle; the one of the cab driven from reads them
+    void moveAtpAntennas( double const Distance );
+    void placeAtpAntennas();
+    void readAtpPoints();
+    // the point handed to the train protection of the vehicle. returns: true if it read it
+    bool readAtpPoint( TrackPoint const &Point, bool const Along );
+    // the radio block centre of the ETCS sends the train what the route ahead allows, every few seconds of a session; in level 1
+    // the infill ahead of a signal does, as the train comes to its end of authority
+    void updateEtcsRadio();
+    // the route ahead of the antenna of the cab driven from, for the track side of the ETCS
+    etcstrackside::RouteRequest etcsRouteRequest() const;
+    // at the place of the magnet (MagnetLocation) from the ends of the vehicle: by the front (coupler 0), by the rear
+    std::array<TTrackFollower, 2> atpAntennas;
+    std::array<std::vector<TTrackFollower::Passage>, 2> atpPassages;
+    bool atpPlaced { false };
+    double etcsRadioNext { 0.0 }; // [s] the time of the simulation of the next message of the radio block centre
+    std::string etcsLogged; // the mode and the level of the ETCS the log told of last
     // the vehicle placed on the track by its axles
     void place_by_axles();
     // the vehicle leaves the track: its motion on the ground begun, with the terrain around it
@@ -805,10 +928,13 @@ private:
     // the path as it lies, a buckle on it
     derail_motion::formation track_bed() const;
     glm::dvec3 track_front() const;
+    // the bogies running forked on the two ways of a switch: the axle leading by the way the vehicle goes, whose track
+    // is the line of the bed. none while the axles run on one way, the bed then between them
+    TTrackFollower const *forked_leading_axle() const;
     int outward_side() const;
-    // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, the step
-    // having travelled the distance
-    void pull_neighbours( double Distance );
+    // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, over the step
+    // of the time [s]
+    void pull_neighbours( double Time );
     // the scraping of the vehicle off the track, until it stops, and its state to the log every second
     void update_off_track( double Deltatime );
 
@@ -831,6 +957,7 @@ private:
     bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
     ByEnd<derailment::stretch> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
     derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
+    std::optional<derailment::notice> m_derailment; // of new_derailment(), while the vehicle is off the rails
     // the model, the axes and the coupling points placed by the motion off the track
     void place_off_track();
 public:
@@ -1007,12 +1134,21 @@ public:
     TDynamicObject * Neighbour(int &dir);
     // updates potential collision sources
     void update_neighbours();
+    // physics.bufferstops: finds the buffer stops ahead of the ends of the vehicle, past the neighbours there, and tells
+    // the scenery of a hit of the frame before (vehicle/dynamic/bufferstop.cpp)
+    void update_track_ends();
     // physics.derailment new: the vehicle and the other one, one of them off the track, are in line, close enough
     // across to run into each other
     bool in_line_with( TDynamicObject const &Other ) const;
+    // physics.collisions new: on a switch the vehicle and the other one, on two ways of it, are beside each other, not
+    // one ahead of the other (vehicle/flankcontact.h, flank::PassesBy())
+    bool passes_by( TDynamicObject const &Other, int const Path, int const OtherPath ) const;
     // locates potential collision source within specified range, scanning its route in specified direction. InLine:
     // physics.derailment new, the scan goes on past a vehicle off the track beside the line (or beside this one off it)
     auto find_vehicle( int const Direction, double const Range, bool const InLine = false ) const -> std::tuple<TDynamicObject *, int, double, bool>;
+    // a test run without the assets: own_draw_key() of the name, the part of the seeds of its engines which is the vehicle's own
+    // (vehicle_table::update()), made at the first use
+    mutable std::optional<std::uint32_t> m_drawkey;
     // locates potential vehicle connected with specific coupling type and satisfying supplied predicate
     template <typename Predicate_>
     auto find_vehicle( CouplingSet const couplings, Predicate_ const Predicate ) -> TDynamicObject *;
@@ -1037,6 +1173,9 @@ public:
     std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material );
     void OverheadTrack(float o);
     glm::dvec3 get_future_movement() const;
+    // the vehicle drawn Movement metres from where it was drawn in the frame before (physics.fixedstep, simulation/renderposes.h): the
+    // movement the velocities of the frame take, for the motion blur and the temporal anti-aliasing
+    void SetDrawnMovement(glm::dvec3 const &Movement);
 	void move_set(double distance);
     // playes specified announcement, potentially preceding it with a chime
     void announce( announcement_t const Announcement, bool const Chime = true );
@@ -1092,6 +1231,8 @@ public:
 
 
 
+class flank_zones; // vehicle/dynamic/flankzones.h
+
 class vehicle_table : public basic_table<TDynamicObject> {
 
 public:
@@ -1117,11 +1258,42 @@ public:
         off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
     void
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
+    // physics.collisions new: the fouling zones and the flank contacts going on of update_flank_contacts(), for the snapshots
+    // (simulation/simulationsnapshot.h, flank_contact). none before the first update looked for them; the one which isn't
+    // const makes them, without the zones, which the next update builds
+    flank_zones const *
+        flank_state() const { return m_flankzones.get(); }
+    flank_zones &
+        flank_state();
+    // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
+    // contacts are made anew at the next update
+    void
+        tracks_changed();
+    // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
+    void
+        restart_draws() { m_drawframe = 0; }
 
 private:
+    // what the loops of update() and update_steps_parallel() over all the vehicles go by, of each vehicle by its place in
+    // the table: taken on the threads of worker_pool along with the neighbours, so that those loops read a short array in
+    // place of the objects of a thousand vehicles. read where they were read before, with nothing changing them between
+    struct vehicle_facts {
+        static constexpr std::uint32_t nowhere { std::numeric_limits<std::uint32_t>::max() }; // no vehicle at that end
+        static constexpr std::uint32_t unseen { nowhere - 1 }; // coupled with one it doesn't see next to it, or one not in the table
+        std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
+        bool active { false }; // its physics on, or the user in it
+        bool loading { false }; // exchanging its load
+    };
+
     // maintenance; removes from tracks consists with vehicles marked as disabled
     bool
         erase_disabled();
+    // the constants of the physics of the vehicles, the vehicles next to them and then their facts, on the threads of worker_pool
+    void
+        update_neighbours_and_facts();
+    // the facts of the vehicle at Index in the table, once the places of all of them are set
+    void
+        take_facts( std::size_t const Index );
     // working space of update_steps_parallel(), kept between the updates: the groups of the vehicles (joined by union find), the
     // group of each root, the groups done on the threads and in the main thread
     std::vector<std::uint32_t> m_groupparent;
@@ -1129,6 +1301,7 @@ private:
     std::vector<std::vector<std::uint32_t>> m_groups;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
+    std::vector<vehicle_facts> m_facts; // by the place of the vehicle in the table, refilled at each update()
 
     // marks the vehicles the physical coupler model covers (couplerphysics yes in eu07.ini): the player's train and
     // the trains it closes in on
@@ -1137,11 +1310,40 @@ private:
     // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
     void
         update_brake_pipes( double const Deltatime );
+    // the vehicle goes into m_brakepipes if its step of the physics left the air of its hoses to exchange
+    void
+        collect_brake_pipes( TDynamicObject const *Vehicle );
+    // the exchange of update_brake_pipes() for the vehicles in m_brakepipes
+    void
+        exchange_brake_pipes( double const Deltatime );
+    // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
+    void
+        report_derailments();
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
     // what the bodies overlap by goes to the log every second
     void
         update_off_track_contacts( double const Deltatime );
+    // physics.collisions new: the bodies of the vehicles on the rails at the switches, up to their fouling points, run into
+    // each other from the side (vehicle/flankcontact.h): the force of the contact along their rails and across them, the
+    // wheels of a vehicle pushed over the rail off it. looked at only for a vehicle moving with an axle in a fouling zone
+    // with physics.collisions monitor the log tells of the contacts and they don't act; with physics.trackcheck the vehicles
+    // standing foul of a switch at the start go to the log, whatever the collisions
+    void
+        update_flank_contacts( double const Deltatime );
+    // the fouling zones, made if they aren't, or made anew if the tracks changed
+    void
+        prepare_flank_zones();
+    // physics.trackcheck: the vehicles with a corner of the body in the room of the other way of a switch, closer to its axis
+    // than half the spacing of the axes at the fouling point (trackcheck: <vehicle>: stands foul of the switch ...)
+    void
+        log_foul_vehicles() const;
+    // the vehicle and those on the other way of the switch of a zone it is in: the pairs of update_flank_contacts()
+    void
+        gather_flank_pairs( TDynamicObject *Vehicle );
+    // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
+    void
+        flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
@@ -1151,7 +1353,18 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
+    // a test run without the assets (test.noassets), and world.regions (global_settings::own_draws()): each vehicle, or group of the
+    // steps of the physics, draws from an engine seeded by the frame and its name, not by the run's engine, so the trains draw the same
+    // whatever else the scenery has (the road vehicles, the vehicles of the regions not loaded)
+    bool m_owndraws { false };
+    std::uint64_t m_drawframe { 0 }; // the frame of the update, for the seeds of the engines
+    // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
+    physics::hose_trains_cache m_hosetrains;
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()
+    // the fouling zones of the switches and the contacts going on, of update_flank_contacts(); the pairs of an update
+    std::shared_ptr<flank_zones> m_flankzones;
+    std::vector<std::pair<TDynamicObject *, TDynamicObject *>> m_flankpairs;
+    bool m_foulchecked { false }; // the vehicles standing foul went to the log (physics.trackcheck)
 };
 
 

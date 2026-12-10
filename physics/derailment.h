@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -180,6 +181,8 @@ public:
 	bool update(bool Holds, double Distance, double Window = window);
 	double distance() const { return m_distance; }
 	void reset() { m_distance = 0.0; }
+	// the distance a snapshot kept (simulation/simulationsnapshot.h)
+	void restore(double Distance) { m_distance = Distance; }
 
 private:
 	double m_distance{0.0};
@@ -205,15 +208,20 @@ public:
 	// the step travelled the distance [m]; the condition at its end goes for the whole of it
 	verdict update(vehicle_state const &Vehicle, track_state const &Track, double Velocity, double Distance);
 	void reset();
+	// neither criterion held over any distance yet: a step of no distance then changes nothing of the monitor and derails
+	// nothing, whatever it would find (a stretch adds no distance, or is emptied when it is empty)
+	bool idle() const { return m_overturning.distance() == 0.0 && m_climbing.distance() == 0.0; }
 
 private:
 	stretch m_overturning;
 	stretch m_climbing;
 };
 
-// the friction of a derailed vehicle sliding along [-]: on its wheels on the sleepers and the ballast, or on its side
-inline constexpr double off_rails_friction{0.3};
-inline constexpr double overturned_friction{0.5};
+// the friction of a derailed vehicle sliding along [-]: on its wheels ploughing the sleepers and the ballast, or on its
+// side digging into the ground (GH#556: with 0.3 and 0.5 a train off the track at 130-150 km/h slid some 250 m, more than
+// a derailment on soil gives)
+inline constexpr double off_rails_friction{0.45};
+inline constexpr double overturned_friction{0.7};
 double sliding_friction(outcome Outcome);
 
 // the lowest speed [m/s] from the one the cant balances at which the flange of the leading axle climbs the rail (Y / Q
@@ -225,5 +233,77 @@ std::optional<double> climbing_speed(vehicle_state const &Vehicle, track_state c
 // acceleration ..., wheel unloading ..., Y/Q ... (mass ..., centre of gravity ..., couplings pushing ... / ... kN,
 // track damage ..., cross level ... mm)"
 std::string report(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity, std::string_view TrackName);
+
+// ---- what the scenery and the test mode are told
+
+// what put a vehicle off the rails, by any model of the derailment (physics.derailment new, monitor or old) and of the
+// collisions. the codes are public: the memory cell __simulation.derailment holds them in its value 2, and the black
+// box in its derailment records (blackbox_doc.md); 1 to 5 are the causes of the motion off the track
+enum class reason : std::uint8_t {
+	none = 0,
+	flange_climb = 1, // the flange climbed the rail (new)
+	overturned = 2, // it overturned in a curve (new)
+	end_of_track = 3, // it ran off the end of the track
+	pulled_off = 4, // the coupling of a vehicle off the track pulled it off (new)
+	collision = 5, // the legacy derailment in a collision
+	buckle = 6, // it left the rails on a buckled track (new)
+	overriding = 7, // it climbed onto the vehicle it hit (physics.collisions new)
+	pushed_off = 8, // the force pressing its ends pushed it off the track (physics.collisions new)
+	overspeed = 9, // the legacy draw: too fast in a curve (old, monitor)
+	track_gauge = 10, // the gauge of the track doesn't fit the vehicle
+	track_type = 11, // a track of another kind than the vehicle
+	trailed_switch = 12, // it trailed through a switch with a movable nose set the other way
+	other = 13, // something else derailed it: a SetDamage command of a scenery
+	run_through = 14, // it ran through a switch set the other way too fast (new, world/switchfork.h)
+	split_switch = 15, // running onto a switch run through before from its points it ran forked on the loose blades (new)
+	flank_collision = 16 // hit on the rails by the side or the corner of a vehicle on another track (physics.collisions new)
+};
+// the name of the cause in the log and the memory cell, e.g. "end_of_track"
+std::string_view reason_name(reason Reason);
+
+// a vehicle derailed: what the scenery (the memory cell and the events of __simulation.derailment) and the test mode
+// are told, once each time it leaves the rails
+struct notice {
+	std::string vehicle; // name of the vehicle
+	reason why{reason::other};
+	std::string track; // name of the track it derailed on, empty for a track without one
+	double velocity{0.0}; // [km/h] as it derailed
+};
+// the text of the memory cell __simulation.derailment, and of <vehicle>:derailed: "<vehicle> <cause> <track>", "none"
+// for a track without a name
+std::string cell_text(notice const &Notice);
+// the name of the memory cell and of the event of the derailment of that one vehicle: "<vehicle>:derailed"
+std::string derailed_name(std::string_view Vehicle);
+// for the log and the verdict of a test: "<vehicle> derailed (<cause>) on track <track> at <speed> km/h"
+std::string describe(notice const &Notice);
+
+// ---- the speed limits of the tracks trusted (physics.derailment.trustlimits in eu07.ini)
+//
+// some tracks of the sceneries allow more speed than a vehicle survives in their curves (physics.trackcheck finds
+// them). a vehicle the curve and the cant alone would derail there at a speed under the trusted one below runs as the
+// scenery tells its driver to: the limit is the defect, not the driving, so the vehicle stays on the rails and the log
+// tells of the track. over the trusted speed the driver went too fast, and the verdict goes. a verdict the forces of the
+// couplings, a buckle, the damage flags or the unevenness of the track bring about goes at any speed
+
+// the speed limit of a track is trusted up to limit * factor + margin [km/h]: the overspeed a driver keeps to, and a
+// margin for the slow limits
+inline constexpr double trusted_limit_factor{1.1};
+inline constexpr double trusted_limit_margin{5.0}; // [km/h]
+// the speed [km/h] up to which the speed limit [km/h] of a track is trusted; none for a track without a limit (a
+// negative one): there the drivers go by the signals and the timetable, and the criteria decide
+std::optional<double> trusted_speed(double Limit);
+
+// whether the curve and the cant alone give the verdict: its criterion holds as well for the vehicle without the forces
+// of its couplings, on the track without a buckle, damage flags and unevenness (the track physics.trackcheck checks the
+// limits on). the condition at the step of the verdict; the window it held over is the verdict's
+bool from_track_alone(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity);
+
+// the verdict that goes with the speed limits trusted, at the speed [m/s] on a track with the limit [km/h]: the given
+// one, or one with no outcome (and the values of the given one) when the track alone gives it under the trusted speed
+verdict limited_verdict(verdict const &Verdict, bool TrackAlone, double Velocity, double Limit);
+
+// what the log tells of a verdict held back, after the name of the vehicle: "held on the rails on track t1 under its
+// trusted speed of 159 km/h (speed limit 140 km/h, too high for the curve: a defect of the scenery): " and the report
+std::string held_back_report(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity, double Limit, std::string_view TrackName);
 
 } // namespace derailment

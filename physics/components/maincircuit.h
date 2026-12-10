@@ -75,6 +75,22 @@ class LineBreaker
 		return true;
 	}
 
+	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		bool closed{false};
+		double initCountdown{0.0};
+	};
+	Snapshot TakeSnapshot() const
+	{
+		return {closed, initCountdown};
+	}
+	void RestoreSnapshot(Snapshot const &State)
+	{
+		closed = State.closed;
+		initCountdown = State.initCountdown;
+	}
+
   private:
 	bool closed{false};
 	double initCountdown{0.0}; // how long it still initialises [s]
@@ -103,6 +119,24 @@ class LineContactors
 	double TimeSinceSwitch() const { return lastSwitchTime; }
 	void RestartSwitchTimer() { lastSwitchTime = 0.0; }
 	void AdvanceSwitchTimer(double const dt) { lastSwitchTime += dt; }
+
+	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		bool closed{false};
+		bool forcedOpen{false};
+		double lastSwitchTime{0.0};
+	};
+	Snapshot TakeSnapshot() const
+	{
+		return {closed, forcedOpen, lastSwitchTime};
+	}
+	void RestoreSnapshot(Snapshot const &State)
+	{
+		closed = State.closed;
+		forcedOpen = State.forcedOpen;
+		lastSwitchTime = State.lastSwitchTime;
+	}
 
   private:
 	bool closed{false};
@@ -167,6 +201,26 @@ class ProtectionRelays
 	void UpdatePressureSwitch(double const cylinderPressure, double const pipePressure)
 	{
 		pressureSwitch = config.hasPressureSwitch && ((config.pressureSwitchWatchesCylinders && cylinderPressure > 2.0) || pipePressure < 3.6);
+	}
+
+	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		bool noVoltage{true};
+		bool overvoltage{true};
+		bool ground{true};
+		bool pressureSwitch{false};
+	};
+	Snapshot TakeSnapshot() const
+	{
+		return {noVoltage, overvoltage, ground, pressureSwitch};
+	}
+	void RestoreSnapshot(Snapshot const &State)
+	{
+		noVoltage = State.noVoltage;
+		overvoltage = State.overvoltage;
+		ground = State.ground;
+		pressureSwitch = State.pressureSwitch;
 	}
 
   private:
@@ -236,16 +290,17 @@ class PowerConverter
 		{
 			overloaded |= false == supply.lineBreakerClosed && supply.lowVoltage24v;
 		}
+		using enum start_t;
 		switch (config.start)
 		{
-		case start_t::disabled:
+		case disabled:
 			allow = false;
 			// NOTE: if there's no converter in vehicle we can end the check here
 			return;
-		case start_t::automatic:
+		case automatic:
 			allow = supply.lineBreakerClosed;
 			break;
-		case start_t::direction:
+		case direction:
 			allow = supply.directionActive;
 			break;
 		default:
@@ -277,6 +332,28 @@ class PowerConverter
 
 	// for the tests of the parts it feeds: the converter running, or not, whatever its conditions
 	void SetRunningForTest(bool const State) { running = State; }
+
+	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		bool allow{false};
+		bool allowLocal{true};
+		bool running{false};
+		bool overloaded{false};
+		double startDelayTimer{0.0};
+	};
+	Snapshot TakeSnapshot() const
+	{
+		return {allow, allowLocal, running, overloaded, startDelayTimer};
+	}
+	void RestoreSnapshot(Snapshot const &State)
+	{
+		allow = State.allow;
+		allowLocal = State.allowLocal;
+		running = State.running;
+		overloaded = State.overloaded;
+		startDelayTimer = State.startDelayTimer;
+	}
 
   private:
 	bool allow{false};

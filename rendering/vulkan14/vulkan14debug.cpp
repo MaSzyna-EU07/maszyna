@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14context.h"
 
+#include "rendering/particles.h"
 #include "rendering/common/exposure.h"
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
@@ -109,7 +110,7 @@ std::string vulkan14_renderer::cull_info()
 // the statistics of the scene (the part "Scene statistics" of opengl46_renderer::Update_Debug_Info())
 std::string vulkan14_renderer::scene_info()
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	debug_stats shadowstats;
 	for (auto const &shadowpass : m_shadowpass)
 	{
@@ -171,6 +172,10 @@ std::string vulkan14_renderer::scene_info()
 	if (Global.gfx_skyvisibility > 0)
 	{
 		text += " " + scene.skyocclusion.info() + "\n";
+	}
+	if (SnowWakeLevel() > 0)
+	{
+		text += " " + scene.snowwake.Info() + "\n";
 	}
 	text += cascades + line(" submodels:", colour.submodels, shadowstats.submodels) + line(" paths:    ", colour.paths, shadowstats.paths) +
 	        line(" shapes:   ", colour.shapes, shadowstats.shapes) + " traction: " + to_string(colour.traction, 7) + "\n" + " lines:    " + to_string(colour.lines, 7) + "\n" +
@@ -414,7 +419,7 @@ void vulkan14_renderer::render_cluster_heatmap(std::size_t const Index)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &targets{scene.targets[Index]};
+	auto const &targets{scene.targets[Index]};
 	auto &draw{*m_draw};
 	auto const commands{m_commands};
 	if ((scene.clusters.params.valid == 0) || (false == bool(targets.output)) || (false == bool(targets.depth)))

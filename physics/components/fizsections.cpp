@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -193,6 +192,7 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 
 	extract_value(aDist, "Ad", line, "");
 	extract_value(bDist, "Bd", line, "");
+	extract_value(rMin, "Rmin", line, "");
 
 	if (AxleInertialMoment <= 0.0)
 	{
@@ -205,6 +205,62 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 		mred = k * std::pow(wheelDiameter, 2.0) * nAxles;
 	}
 }
+
+namespace
+{
+
+// the Brake section of a vehicle with brake cylinders: their pressures and sizes, the rigging and the kind of the brake
+void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
+{
+	extract_value(brakes.config.maxCylinderPressure[0], "MaxLBP", line, "");
+	if (brakes.config.maxCylinderPressure[0] < 0.01)
+	{
+		brakes.config.maxCylinderPressure[0] = brakes.config.maxCylinderPressure[3];
+	}
+	extract_value(brakes.config.maxCylinderPressure[1], "TareMaxBP", line, "");
+	extract_value(brakes.config.maxCylinderPressure[2], "MedMaxBP", line, "");
+	extract_value(brakes.config.maxCylinderPressure[4], "MaxASBP", line, "");
+	if (brakes.config.maxCylinderPressure[4] < 0.01)
+	{
+		brakes.config.maxCylinderPressure[4] = 0.0;
+	}
+
+	extract_value(brakes.config.cylinders.radius, "BCR", line, "");
+	extract_value(brakes.config.cylinders.stroke, "BCD", line, "");
+	extract_value(brakes.config.cylinders.springForce, "BCS", line, "");
+	extract_value(brakes.config.cylinders.slackAdjusterForce, "BSA", line, "");
+	extract_value(brakes.config.cylinders.riggingEfficiency, "BRE", line, "1");
+
+	extract_value(brakes.config.cylinders.leverRatio[0], "BCM", line, "");
+	extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
+	extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
+
+	brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
+
+	if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
+	{
+		brakes.loadSetting = 1;
+	}
+	else
+	{
+		brakes.loadSetting = 0;
+	}
+
+	brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
+	extract_value(brakes.config.valveVolume, "BVV", line, "");
+
+	{
+		std::map<std::string, int, std::less<>> brakemethods{{"P10-Bg", bp_P10Bg},  {"P10-Bgu", bp_P10Bgu},  {"FR513", bp_FR513}, {"FR510", bp_FR510},          {"Cosid", bp_Cosid},
+		                                        {"P10yBg", bp_P10yBg}, {"P10yBgu", bp_P10yBgu}, {"Disk1", bp_D1},    {"Disk1+Mg", bp_D1 + bp_MHS}, {"Disk2", bp_D2}};
+		auto lookup = brakemethods.find(extract_value("BM", line));
+		brakes.config.method = lookup != brakemethods.end() ? lookup->second : 0;
+	}
+
+	extract_value(brakes.config.rapidRatio, "RM", line, "1");
+	extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+}
+
+} // namespace
 
 void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 {
@@ -226,53 +282,7 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		extract_value(brakes.config.cylinders.count, "BCN", line, "");
 		if (brakes.config.cylinders.count > 0)
 		{
-
-			extract_value(brakes.config.maxCylinderPressure[0], "MaxLBP", line, "");
-			if (brakes.config.maxCylinderPressure[0] < 0.01)
-			{
-				brakes.config.maxCylinderPressure[0] = brakes.config.maxCylinderPressure[3];
-			}
-			extract_value(brakes.config.maxCylinderPressure[1], "TareMaxBP", line, "");
-			extract_value(brakes.config.maxCylinderPressure[2], "MedMaxBP", line, "");
-			extract_value(brakes.config.maxCylinderPressure[4], "MaxASBP", line, "");
-			if (brakes.config.maxCylinderPressure[4] < 0.01)
-			{
-				brakes.config.maxCylinderPressure[4] = 0.0;
-			}
-
-			extract_value(brakes.config.cylinders.radius, "BCR", line, "");
-			extract_value(brakes.config.cylinders.stroke, "BCD", line, "");
-			extract_value(brakes.config.cylinders.springForce, "BCS", line, "");
-			extract_value(brakes.config.cylinders.slackAdjusterForce, "BSA", line, "");
-			extract_value(brakes.config.cylinders.riggingEfficiency, "BRE", line, "1");
-
-			extract_value(brakes.config.cylinders.leverRatio[0], "BCM", line, "");
-			extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
-			extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
-
-			brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
-
-			if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
-			{
-				brakes.loadSetting = 1;
-			}
-			else
-			{
-				brakes.loadSetting = 0;
-			}
-
-			brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
-			extract_value(brakes.config.valveVolume, "BVV", line, "");
-
-			{
-				std::map<std::string, int, std::less<>> brakemethods{{"P10-Bg", bp_P10Bg},  {"P10-Bgu", bp_P10Bgu},  {"FR513", bp_FR513}, {"FR510", bp_FR510},          {"Cosid", bp_Cosid},
-				                                        {"P10yBg", bp_P10yBg}, {"P10yBgu", bp_P10yBgu}, {"Disk1", bp_D1},    {"Disk1+Mg", bp_D1 + bp_MHS}, {"Disk2", bp_D2}};
-				auto lookup = brakemethods.find(extract_value("BM", line));
-				brakes.config.method = lookup != brakemethods.end() ? lookup->second : 0;
-			}
-
-			extract_value(brakes.config.rapidRatio, "RM", line, "1");
-			extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+			readBrakeCylinders(brakes, line);
 		}
 	}
 	else
@@ -517,6 +527,8 @@ void scale_strength(coupler_physics::link_strength &Link, double const Factor)
 //   FcrushPeak, FcrushPlateau [kN] the force the end starts to crush at, and keeps crushing at
 //   CrushOnset, CrushDensify, CrushLimit [m] the crush the peak drops at, it packs down past, it can't go past
 //   CrushHardening [1/m] the growth of the force past CrushDensify, to the plateau for each metre
+//   FcrushMax [kN] the most force it gives at, never below the peak nor the plateau: it packs down to it, crushing on
+//     at it to CrushLimit
 //   CrashZone [yes/no] built to EN 15227: energy absorbers and anticlimbers; AntiClimber [yes/no] on its own
 //   BufferHeight [m] of the empty vehicle above the rail
 //   BufferCategory [A/B/C/L/P] the buffers of EN 15551 (P those of the coaches) in place of kB and DmaxB
@@ -544,6 +556,7 @@ collision::end_definition collision_definition(std::string const &Line)
 	definition.onset = number("CrushOnset", 1.0);
 	definition.densify = number("CrushDensify", 1.0);
 	definition.hardening = number("CrushHardening", 1.0);
+	definition.ceiling = number("FcrushMax", 1000.0);
 	definition.limit = number("CrushLimit", 1.0);
 	definition.crash_zone = flag("CrashZone");
 	definition.anticlimber = flag("AntiClimber");
@@ -1139,6 +1152,11 @@ void physics::Vehicle::LoadFIZ_Genset(std::string const &Line)
 	Genset.start_time = std::max(Genset.start_time, 0.0);
 	Genset.spinup_time = std::max(Genset.spinup_time, 0.01);
 	Genset.traction_share = std::clamp(Genset.traction_share, 0.0, 1.0);
+	extract_value(Genset.fuel_rate, "GensetNomFuelConsRate", Line, "250");
+	extract_value(Genset.fuel_capacity, "GensetFuelCapacity", Line, "0");
+	Genset.fuel_rate = std::max(Genset.fuel_rate, 0.0);
+	Genset.fuel_capacity = std::max(Genset.fuel_capacity, 0.0);
+	Genset.fuel_level = Genset.fuel_capacity; // the tank starts full
 }
 
 void physics::Vehicle::LoadFIZ_SpeedControl(std::string const &Line)
