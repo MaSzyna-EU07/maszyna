@@ -576,9 +576,10 @@ void radiiBySagitta(line &Result, TrackSamples const &Track)
 		auto room{std::numeric_limits<double>::max()};
 		if (auto const change{std::abs(grade_after(Result, i) - grade_after(Result, i - 1))}; change > 1e-9)
 			room = std::min(point.chainage - Result.points[i - 1].chainage, Result.points[i + 1].chainage - point.chainage) / change;
+		// a sagitta of 0, the track right through the point, is no curve, as one of a few nanometres is
 		if (radius > room)
 			point.radius = std::floor(room);
-		else if (radius > 0.0)
+		else
 			point.radius = std::round(radius);
 	}
 }
@@ -655,7 +656,7 @@ void takeBends(line &Result, TrackSamples const &Track, std::size_t const First,
 void insertBends(line &Result, std::vector<pvi> const &Bends)
 {
 	Result.points.insert(Result.points.end() - 1, Bends.begin(), Bends.end());
-	std::sort(Result.points.begin(), Result.points.end(), [](pvi const &Left, pvi const &Right) { return Left.chainage < Right.chainage; });
+	std::stable_sort(Result.points.begin(), Result.points.end(), [](pvi const &Left, pvi const &Right) { return Left.chainage < Right.chainage; });
 	std::vector<pvi> points;
 	for (auto const &point : Result.points)
 		if (points.empty() || point.chainage - points.back().chainage >= 0.5 || &point == &Result.points.back())
@@ -1147,7 +1148,7 @@ void GroundFit::holdHeights()
 	}
 	// the bounds which contradict each other about one place, as of two crossovers into lines fitted apart in height, hold as far
 	// as both can: the line keeps between them. Held both, it would tear itself apart over them
-	std::sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return static_cast<double>(A.cell) + A.part < static_cast<double>(B.cell) + B.part; });
+	std::stable_sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return static_cast<double>(A.cell) + A.part < static_cast<double>(B.cell) + B.part; });
 	for (std::size_t first = 0; first < bounds.size();)
 	{
 		auto last{first + 1};
@@ -1775,7 +1776,8 @@ void GroundFit::simplify(std::ptrdiff_t Faults)
 	for (;;)
 	{
 		auto candidates{simpler()};
-		std::sort(candidates.begin(), candidates.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
+		// stable: of the candidates which depart alike the first one, with every standard library
+		std::stable_sort(candidates.begin(), candidates.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
 		auto const chosen{std::ranges::find_if(candidates, [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= Faults; })};
 		if (chosen == candidates.end())
 			break;
