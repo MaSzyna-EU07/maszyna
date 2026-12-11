@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/datanumber.h"
 #include "utilities/dictionary.h"
 
 #ifdef __GNUC__
@@ -131,6 +132,13 @@ void share_screen_names(PyObject *Globals, PyObject *Main, PyObject *Builtins)
 		}
 	}
 	Py_DECREF(pythonbuiltinsmodule);
+}
+
+// a parameter of a command a screen sends, "name;param1;param2": one which isn't a number is logged and taken as 0,
+// instead of std::stoi throwing out of the screen renderer and ending the game
+int command_parameter(std::string const &Command, std::size_t const First, std::size_t const Count = std::string::npos)
+{
+	return data_number::read_or(Command.substr(First, Count), 0, "parameter", std::format(R"(command "{}" of a python screen)", Command), logtype::generic);
 }
 
 } // namespace
@@ -313,12 +321,12 @@ void render_task::run()
 					size_t pos2 = cmd.find(';', pos1 + 1);
 					if (pos2 == std::string::npos)
 					{
-						p1 = std::stoi(cmd.substr(pos1 + 1));
+						p1 = command_parameter(cmd, pos1 + 1);
 					}
 					else
 					{
-						p1 = std::stoi(cmd.substr(pos1 + 1, pos2 - pos1 - 1));
-						p2 = std::stoi(cmd.substr(pos2 + 1));
+						p1 = command_parameter(cmd, pos1 + 1, pos2 - pos1 - 1);
+						p2 = command_parameter(cmd, pos2 + 1);
 					}
 				}
 
