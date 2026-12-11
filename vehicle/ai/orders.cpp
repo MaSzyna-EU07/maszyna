@@ -587,10 +587,6 @@ bool TController::putOrderCommand( std::string_view const newCommand, double con
         return true;
     }
 
-	if (newCommand == "SetSignal") {
-		putCommandSetSignal( newValue1, newValue2 );
-	}
-
     return false; // nierozpoznana - wysłać bezpośrednio do pojazdu
 }
 
@@ -670,6 +666,12 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     if (NewCommand == "Change_direction")
     {
         putCommandChangeDirection( NewValue1, NewLocation );
+        return true;
+    }
+
+    if (NewCommand == "SetSignal")
+    { // the driver's own: not handed on to the vehicle, which doesn't know it
+        putCommandSetSignal( NewValue1, NewValue2 );
         return true;
     }
 
@@ -1169,12 +1171,10 @@ void TController::uncoupleVehicle( TDynamicObject *decoupledVehicle, int const d
 
 // 3rd stage of the uncoupling: the buffers compressed and the vehicle uncoupled
 void TController::updateDisconnectUncouple() {
-    if( iVehicleCount >= 0 ) {
-        // zmieni się po odczepieniu
-        WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
-        cue_action( driver_hint::independentbrakerelease );
-        cue_action( driver_hint::bufferscompress );
-    }
+    // UpdateDisconnect() calls it only while iVehicleCount >= 0, which changes after the uncoupling
+    WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
+    cue_action( driver_hint::independentbrakerelease );
+    cue_action( driver_hint::bufferscompress );
 
     WriteLog( "Uncoupling [" + occupied->Name + "]: from " + ( occupied->DirAbsolute > 0 ? "front" : "rear" ) );
     int decoupledend; // numer sprzęgu, który sprawdzamy albo odczepiamy
