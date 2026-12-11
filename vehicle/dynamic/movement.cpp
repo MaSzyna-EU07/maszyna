@@ -84,10 +84,8 @@ void TDynamicObject::Move(double fDistance)
     }
 }
 
-void TDynamicObject::move_axles(double fDistance)
-{ // przesuwanie pojazdu po
-    // trajektorii polega na
-    // przesuwaniu poszczególnych osi
+void TDynamicObject::pick_event_axle()
+{
     // Ra: wartość prędkości 2km/h ma ograniczyć aktywację eventów w przypadku
     // drgań
     if (Axle0.GetTrack() == Axle1.GetTrack()) // przed przesunięciem
@@ -101,6 +99,13 @@ void TDynamicObject::move_axles(double fDistance)
         // aktualnie eventy aktywuje druga oś, żeby AI nie wyłączało sobie semafora
         // za szybko
     }
+}
+
+void TDynamicObject::move_axles(double fDistance)
+{ // przesuwanie pojazdu po
+    // trajektorii polega na
+    // przesuwaniu poszczególnych osi
+    pick_event_axle();
     if (fDistance > 0.0)
     { // gdy ruch w stronę sprzęgu 0, doliczyć korektę do osi 1
         bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
@@ -116,6 +121,53 @@ void TDynamicObject::move_axles(double fDistance)
         bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
         bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
     }
+}
+
+TDynamicObject::TrackMove TDynamicObject::TrackMoveAhead( UpdateStage const Stage ) const
+{
+    using enum TrackMove;
+    if( Stage == UpdateStage::settling ) {
+        // Move( 0.0 ) of finishUpdate() off the track: move_off_track() meets the vehicles next to it and pulls them off the rails
+        return neighbours;
+    }
+    if( Stage != UpdateStage::moving ) {
+        return none;
+    }
+    // what Move() of moveByPhysics() goes by, from the vehicle itself only
+    if( physics->OffTrack.active()
+     || physics->leaves_track()
+     || m_forkends[ VehicleEnd::front ].Switch != nullptr
+     || m_forkends[ VehicleEnd::rear ].Switch != nullptr ) {
+        // off the track, or watching the coupled vehicle for forked running (update_forks())
+        return neighbours;
+    }
+    auto const distance { stagedMove };
+    if( Axle0.LeavesPath( distance ) || Axle1.LeavesPath( distance ) ) {
+        // an axle runs onto the next track, maybe onto a switch from its points (watch_fork_entries())
+        return neighbours;
+    }
+    if( false == bEnabled
+     || m_offtrackplaced
+     || false == Axle0.StaysOnPath( distance )
+     || false == Axle1.StaysOnPath( distance ) ) {
+        return own;
+    }
+    return alone;
+}
+
+void TDynamicObject::MoveAhead()
+{
+    // Move() of moveByPhysics(), on the track, for axles staying on their paths: move_axles() and place_by_axles(); what follows
+    // them (the switches run onto, forked running) is left to moveByPhysics(), it may look at the vehicles next to this one
+    aheadFrom = vPosition;
+    auto const distance { stagedMove };
+    pick_event_axle();
+    Axle0.MoveOnPath( distance );
+    Axle1.MoveOnPath( distance );
+    if( distance != 0.0 ) {
+        place_by_axles();
+    }
+    movedAhead = true;
 }
 
 void TDynamicObject::place_by_axles()

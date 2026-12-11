@@ -1289,6 +1289,17 @@ void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Ow
     }
 }
 
+bool TTrack::has_events() const {
+
+    if( m_events ) {
+        return true;
+    }
+    auto const bound = []( event_sequence const &Events ) {
+        return std::ranges::any_of( Events, []( auto const &Event ) { return Event.second != nullptr; } ); };
+    return bound( m_events0 ) || bound( m_events1 ) || bound( m_events2 )
+        || bound( m_events0all ) || bound( m_events1all ) || bound( m_events2all );
+}
+
 std::string TTrack::RemoteIsolatedName()
 { // podaje nazwę odcinka izolowanego, jesli nie ma on jeszcze przypisanych zdarzeń
     for (const TIsolated *iso : Isolated)

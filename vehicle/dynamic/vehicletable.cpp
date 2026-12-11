@@ -1358,7 +1358,11 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
             [ this ]( std::uint32_t const Left, std::uint32_t const Right ) {
                 return m_groups[ Left ].size() > m_groups[ Right ].size(); } );
     }
-    auto const movement = [ this, &moving, &Coarse, Deltatime, Totaltime, seed ]( std::size_t const Group ) {
+    // the moves along the tracks made ahead need the vehicles next to each one in its group: not when they are groups of one vehicle
+    // each. nor in a view (world_geometry::view_scope) of this thread, which the threads of worker_pool don't have
+    auto const ahead { ( false == counts.movementSerial ) && ( world_geometry::current_view() == nullptr ) };
+    m_trackmoves.assign( itemcount, TDynamicObject::TrackMove::none );
+    auto const movement = [ this, &moving, &Coarse, Deltatime, Totaltime, seed, ahead ]( std::size_t const Group ) {
         auto const &members { m_groups[ m_movinggroups[ Group ] ] };
         lazy_random_engine engine;
         engine.seed[ 0 ] = seed;
@@ -1370,6 +1374,9 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
                 timed( update_time( index ), [ this, index, &Coarse, Deltatime, Totaltime ]() {
                     m_items[ index ]->UpdateMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime ); } );
             }
+        }
+        if( ahead ) {
+            move_ahead( members );
         }
         set_thread_lazy_random_engine( threadengine ); };
     // a thread for each MOVING_PER_THREAD vehicles moving, up to all the cores and the groups: with fewer, waking the threads takes
@@ -1383,10 +1390,36 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
     counts.movementGroups = static_cast<unsigned int>( m_movinggroups.size() );
     if( threads > 1 ) {
         Workers().run( m_movinggroups.size(), threads, movement );
-        return;
     }
-    for( std::size_t group = 0; group < m_movinggroups.size(); ++group ) {
-        movement( group );
+    else {
+        for( std::size_t group = 0; group < m_movinggroups.size(); ++group ) {
+            movement( group );
+        }
+    }
+    counts.movedAhead = static_cast<unsigned int>( std::ranges::count( m_trackmoves, TDynamicObject::TrackMove::alone ) );
+}
+
+// the moves along the tracks of the stage after the movement of update_staged() which touch the vehicle alone, made ahead of that
+// stage for the Members of a group, right after their movement and on its thread (TDynamicObject::MoveAhead()). the stage after
+// the movement goes one vehicle after another in the order of the table; a vehicle whose part of it looks at the vehicles next to it
+// (TDynamicObject::TrackMove::neighbours) would see those moved ahead where it would see them unmoved, and could pull them off the
+// rails before their move: so the vehicles next to such a one are left to that stage. the vehicles next to each vehicle are in its
+// group (make_groups()), so the group decides alone. the results are those of the stage after the movement making all the moves,
+// whatever the threads
+void
+vehicle_table::move_ahead( std::vector<std::uint32_t> const &Members ) {
+
+    using enum TDynamicObject::TrackMove;
+    for( auto const index : Members ) {
+        m_trackmoves[ index ] = m_items[ index ]->TrackMoveAhead( m_stages[ index ] );
+    }
+    track_moves::leave_next_to_watchers( Members, m_trackmoves, [ this ]( std::uint32_t const Index ) {
+        return m_facts[ Index ].neighbours; } );
+    for( auto const index : Members ) {
+        if( m_trackmoves[ index ] == alone ) {
+            timed( update_time( index ), [ this, index ]() {
+                m_items[ index ]->MoveAhead(); } );
+        }
     }
 }
 

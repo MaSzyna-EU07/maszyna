@@ -231,6 +231,8 @@ struct subsystem_stopwatches {
         unsigned int movementThreads { 0 };
         unsigned int movementGroups { 0 };
         bool movementSerial { false };
+        // the vehicles whose move along the tracks was made ahead, with their movement (vehicle_table::move_ahead())
+        unsigned int movedAhead { 0 };
         // rail vehicles standing still (below 0.01 km/h) with the physics on, and what keeps it on by the test of
         // physics::Vehicle::ComputeTotalForce(); a vehicle can have several of these
         struct awake_reasons {

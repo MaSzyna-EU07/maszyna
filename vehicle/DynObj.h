@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/consistbraking.h"
 #include "physics/components/hosetrains.h"
 #include "vehicle/derailmotion.h"
+#include "vehicle/dynamic/trackmoves.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
 #include "vehicle/AirCoupler.h"
@@ -814,6 +815,15 @@ private:
     UpdateStage UpdateBeforeMovement( double dt1 );
     void UpdateMovement( double dt, double dt1 );
     bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
+    // what the move of the vehicle along the tracks in the stage after the movement (UpdateAfterMovement()) touches, when the
+    // stage before it ended with Stage: so that vehicle_table::update_movement() can make it ahead of that stage, on the thread
+    // of the group of the vehicle
+    using TrackMove = track_moves::kind;
+    TrackMove TrackMoveAhead( UpdateStage Stage ) const;
+    // the move along the tracks of the stage after the movement made now, for a vehicle whose TrackMoveAhead() is alone: the axles
+    // moved along their paths by the distance of the movement, the vehicle placed on them. the stage after the movement finds it
+    // done (moveByPhysics()). the same as making it in that stage, as long as no other vehicle looks at this one before then
+    void MoveAhead();
 private:
     // a stage of the update of a vehicle off the track, timed: its time added to offTrackTook (vehicle/dynamic/update.cpp)
     class off_track_watch;
@@ -826,6 +836,9 @@ private:
     bool finishUpdate( double dt, double dt1, UpdateStage Stage );
     // the distance of the movement of the physics, from UpdateMovement() to what follows it
     double stagedMove { 0.0 };
+    // the move along the tracks made ahead (MoveAhead()), and where the vehicle was before it, for moveByPhysics()
+    bool movedAhead { false };
+    glm::dvec3 aheadFrom { 0.0 };
     // the steps of Update() (vehicle/dynamic/update.cpp)
     void updateTrackParameters();
     void updateCouplingState();
@@ -874,6 +887,8 @@ private:
     void snapshot_load_machinery( simulation::snapshot::record const &Entry );
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
+    // the axle which sets off the events, the second one in the way of the vehicle, picked again while both are on one track
+    void pick_event_axle();
     // the vehicle placed on the track by its axles
     void place_by_axles();
     // the vehicle leaves the track: its motion on the ground begun, with the terrain around it
@@ -1266,6 +1281,9 @@ private:
     // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
     void
         update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
+    // the moves along the tracks which touch the vehicle alone, made ahead for the members of a group in update_movement()
+    void
+        move_ahead( std::vector<std::uint32_t> const &Members );
     // the time of the vehicle at Index in update_staged(), null when it isn't timed
     float *
         update_time( std::size_t const Index );
@@ -1278,6 +1296,7 @@ private:
     std::size_t m_groupcount { 0 };
     std::vector<std::uint32_t> m_movinggroups;
     std::vector<TDynamicObject::UpdateStage> m_stages;
+    std::vector<TDynamicObject::TrackMove> m_trackmoves; // what the move along the tracks of each vehicle touches, see move_ahead()
     std::vector<float> m_updatetimes;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
