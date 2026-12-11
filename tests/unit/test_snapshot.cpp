@@ -964,6 +964,29 @@ TEST_CASE("snapshot: the fingerprint of a changed scenery says what changed")
 	CHECK(snapshot::fingerprint_changes(older, now).empty());
 }
 
+TEST_CASE("snapshot: the time the frames of the simulation hadn't run yet goes into the header and comes back as it was")
+{
+	snapshot::take_refusals();
+	// physics.fixedstep: a drawn frame of 30 ms leaves 10 ms of every other one to the next one, in frames of 20 ms
+	snapshot::document document;
+	snapshot::set_frame_leftover(document.add("snapshot", "1").set("timer", 60.02), 0.01);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.header() != nullptr);
+	CHECK(snapshot::frame_leftover(*read.header()) == 0.01);
+	// a snapshot taken by a simulator which didn't keep it, or without physics.fixedstep, goes on from a whole frame
+	snapshot::record older{"snapshot", "1"};
+	CHECK(snapshot::frame_leftover(older) == 0.0);
+	CHECK(snapshot::take_refusals().empty());
+	// what can't be one is refused, and the run goes on from a whole frame
+	for (std::string_view const damaged : {"-0.01", "nan", "1e9", "inf", "x"})
+	{
+		snapshot::record header{"snapshot", "1"};
+		header.fields = {{"frameleftover", std::string{damaged}}};
+		CHECK(snapshot::frame_leftover(header) == 0.0);
+		CHECK(snapshot::take_refusals().size() == 1);
+	}
+}
+
 TEST_CASE("snapshot: the regions loaded after the start go into the header and come back in their groups and order")
 {
 	std::vector<std::vector<std::uint64_t>> const groups{{0x2a00000000000001ULL, 0x2a00000000000002ULL}, {0x1f}, {0x2a00000000000003ULL}};
