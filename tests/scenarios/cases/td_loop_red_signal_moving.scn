@@ -1,0 +1,11 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// on td's loop back towards Stacja1: the head of the consist (vars.consist, the lead vehicle first) 10 m past point 1
+// of tdo_n240, facing point 1, runs at {{velocity}} km/h towards the entry signal stacja1_p, at the far end of the
+// track koniec some 760 m ahead (eight tracks of 94 m, curves of 600 m, flat). No route is set into Stacja1, so the
+// signal stays at stop and the AI has to stop in front of it.
+// placed with a velocity below 1 (negative here, the trainset being reversed) the locomotives start with the
+// independent brake full on (TDynamicObject::Init()), which the AI wants at once anyway
+trainset none tdo_n240 10.0 -{{velocity}}
+reversed
+{{consist}}
+endtrainset
