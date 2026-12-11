@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "rendering/common/debugwindows.h"
 #include "application/uilayer.h"
 
 #include <algorithm>
@@ -933,10 +934,12 @@ void ui_layer::render_menu_contents()
 		{
 			ImGui::MenuItem(STR_C("ImGui Demo"), nullptr, &m_imgui_demo);
 			editor_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
-			bool ret = ImGui::MenuItem(STR_C("Headlight config"), nullptr, GfxRenderer->Debug_Ui_State(std::nullopt));
-
-			GfxRenderer->Debug_Ui_State(ret);
-			editor_description(STR_C("A debug window of the renderer with the settings of the headlights of the vehicles, to try them out live."));
+			// the debug windows of the renderer, each on its own
+			if (ImGui::BeginMenu(STR_C("Renderer")))
+			{
+				gfx::debug_windows_menu();
+				ImGui::EndMenu();
+			}
 		}
 		if(EditorModeFlag){
 			ImGui::MenuItem(STR_C("Scene Hierarchy"), nullptr, &m_editor_hierarchy);

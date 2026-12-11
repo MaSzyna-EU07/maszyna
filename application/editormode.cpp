@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "rendering/common/debugwindows.h"
 #include "world/TrackPoint.h"
 #include "world/TrackSleepers.h"
 #include <filesystem>
@@ -34,6 +35,7 @@ extern char **environ;
 #include "editor/editorGeoreference.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSettings.hpp"
+#include "editor/editorForeign.hpp"
 #include "editor/editorModelSets.hpp"
 #include "editor/editorTrackPresets.hpp"
 #include "editor/editorIncludeInfo.hpp"
@@ -49,6 +51,7 @@ extern char **environ;
 #include "utilities/Globals.h"
 #include "utilities/glmHelpers.h"
 #include "simulation/simulation.h"
+#include "vehicle/DynObj.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "widgets/weatherpanel.h"
@@ -559,6 +562,7 @@ editor_mode::editor_mode() {
 	kilometrage::reset();
 	m_userinterface = std::make_shared<editor_ui>();
 	// the area fill settings live in the node bank window, in the tab of the fill mode
+	m_minimap.underlay(&m_map_underlay_link);
 	ui()->set_fill_options([this]() { render_area_fill(); });
 	ui()->set_gizmo_options([this]() { render_gizmo_options(); });
 	ui()->set_toolbar_options([this]() { render_toolbar(); });
@@ -587,6 +591,7 @@ editor_mode::editor_mode() {
 	ui()->set_array_options([this]() { render_array(); });
 	ui()->set_bend_options([this]() { render_bend(); });
 	ui()->set_file_actions([this]() { save(); }, [this]() { export_scenery(); });
+	ui()->set_drive_action([this]() { drive_nearest_vehicle(); });
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
 	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
 	ui()->set_memcell_focus([this](scene::basic_node *Node) { start_focus(Node); });
@@ -1449,6 +1454,9 @@ bool editor_mode::update()
 
     simulation::State.update_clocks();
     simulation::Environment.update();
+    // the catenary follows a change of the air temperature a piece at a time, the nearest to the camera first
+    if (simulation::is_ready)
+        catenary_scene_frame(Global.pCamera.Pos);
     // bindings are matched with the objects by their locations, before anything gets moved
     if (false == m_bindings_loaded && simulation::is_ready)
         infra_load();
@@ -1728,6 +1736,7 @@ bool editor_mode::update()
     m_gauge.render_windows();
     m_minimap.render_windows();
     render_track_names_window();
+    render_orthophoto_window();
 
     // roads: trajectories of the lanes, and the tools of the road window
     update_road_tool();
@@ -1958,16 +1967,23 @@ void editor_mode::render_terrain_ui()
         }
     }
 
+    terrain_brush_sync();
     if (terrain_brush() && ImGui::CollapsingHeader(STR_C("Brush"), ImGuiTreeNodeFlags_DefaultOpen))
     {
         ImGui::SetNextItemWidth(120.0f);
         ImGui::DragFloat(STR_C("Radius (m)"), &m_terrain_brush_radius, 0.25f, 0.5f, 500.0f, "%.1f");
         m_terrain_brush_radius = std::max(0.5f, m_terrain_brush_radius);
+        bool edited{ImGui::IsItemDeactivatedAfterEdit()};
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("[ and ]: smaller and larger. Each tool keeps a brush of its own"));
         ImGui::SetNextItemWidth(120.0f);
         ImGui::DragFloat(STR_C("Strength"), &m_terrain_brush_strength, 0.05f, 0.05f, 50.0f, "%.2f");
         m_terrain_brush_strength = std::max(0.05f, m_terrain_brush_strength);
+        edited |= ImGui::IsItemDeactivatedAfterEdit();
+        if (edited)
+            terrain_brush_sync(true);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Sculpting: metres per second at the middle of the brush; smoothing, levelling, painting and restoring: how fast they work"));
+            ImGui::SetTooltip("%s", STR_C("Sculpting: metres per second at the middle of the brush; smoothing, levelling, painting and restoring: how fast they work.\nShift+[ and Shift+]: weaker and stronger. Each tool keeps a brush of its own"));
         if (m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level)
         {
             auto touchup = m_streamer.touch_up();
@@ -2596,6 +2612,41 @@ void editor_mode::render_orthophoto_ui()
     bool changed = false; // apply to the layer
     bool persist = false; // and store in the editor settings
 
+    // what lies under the scenery: the orthophoto of geoportal.gov.pl, or a map layer which comes much quicker
+    {
+        auto const layers{editor_foreign::layers()};
+        std::string current{STR("Orthophoto (geoportal.gov.pl)")};
+        std::string credit;
+        for (auto const &item : layers)
+            if (item.name == config.layer)
+            {
+                current = STR(item.title);
+                credit = item.credit;
+            }
+        ImGui::SetNextItemWidth(260.0f);
+        if (ImGui::BeginCombo(STR_C("Layer"), current.c_str()))
+        {
+            if (ImGui::Selectable(STR_C("Orthophoto (geoportal.gov.pl)"), config.layer.empty()))
+            {
+                config.layer.clear();
+                changed = persist = true;
+            }
+            for (auto const &item : layers)
+                if (ImGui::Selectable((STR(item.title) + "###layer_" + item.name).c_str(), config.layer == item.name))
+                {
+                    config.layer = item.name;
+                    changed = persist = true;
+                }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("The orthophoto of geoportal.gov.pl (and of the other countries where it has none), or instead of it a map or the world-wide imagery,\n"
+                                         "which come much quicker: to find the way around, then back to the orthophoto for the work. The list: editor/foreign_sources.txt, map lines"));
+        if (false == credit.empty())
+            ImGui::TextDisabled(STR_C("Map: %s"), credit.c_str());
+    }
+
+    ImGui::Separator();
     ImGui::TextUnformatted(STR_C("Scenery origin (0,0,0) in PUWG 1992 / EPSG:2180"));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("PUWG 1992 (EPSG:2180): the coordinate system of the maps of Poland, in metres; the numbers as on geoportal.gov.pl"));
@@ -2644,7 +2695,7 @@ void editor_mode::render_orthophoto_ui()
     changed |= ImGui::SliderInt(STR_C("Distance (tiles)"), &config.radius, 0, editor_orthophoto::max_radius);
     persist |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::SameLine();
-    int const span = static_cast<int>((2 * config.radius + 1) * editor_orthophoto::tile_size);
+    int const span = static_cast<int>((2 * config.radius + 1) * m_orthophoto.tile_side());
     ImGui::TextDisabled("%d x %d m", span, span);
 
     // ImGui 1.73 has no public disabled state yet, the internal item flag does the job
@@ -2801,6 +2852,15 @@ void editor_mode::render_orthophoto_ui()
             m_orthophoto.clear_cache();
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(STR_C("Deletes downloaded tiles from disk. They are fetched again around the camera."));
+        ImGui::SameLine();
+        if (ImGui::Button(STR_C("Reload other sources")))
+        {
+            editor_foreign::reload();
+            m_orthophoto.retry_failed();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(STR_C("Reads the list of the sources beyond geoportal.gov.pl again (the services of other countries and the world-wide imagery and terrain): %s\n%s"),
+                              editor_foreign::sources_file().c_str(), editor_foreign::status().c_str());
         ImGui::TreePop();
     }
 
@@ -2810,6 +2870,8 @@ void editor_mode::render_orthophoto_ui()
         save_orthophoto_settings();
 
     ImGui::TextDisabled(STR_C("Imagery: GUGiK, geoportal.gov.pl"));
+    if (auto const credits{editor_foreign::credits(editor_foreign::kind::ortho)}; false == credits.empty())
+        ImGui::TextDisabled(STR_C("Outside Poland: %s"), credits.c_str());
 }
 
 void editor_mode::draw_orthophoto()
@@ -3354,7 +3416,7 @@ bool editor_mode::save()
     };
     // the catenary straight in the scenery files: the node entries of the changed ones go into the files of their layers anew
     scene::node_blocks catenaryblocks;
-    catenaryblocks.kinds = {"suspension", "chain", "gantry", "anchor"};
+    catenaryblocks.kinds = {"suspension", "chain", "gantry", "anchor", "earthing", "disconnector"};
     std::vector<std::string> catenaryinline;
     for (auto const &file : catenary_scene_files())
     {
@@ -3451,8 +3513,10 @@ bool editor_mode::save()
         starter_trainset(trailing);
     auto const result = scene::Layers.save(rootstatements, trailing, statements, &catenaryblocks);
     if (result.success)
+    {
         for (auto const &file : catenaryinline)
             catenary_scene_file_saved(file);
+    }
     if (result.success && controls)
         m_turntable_included = true;
     if (result.success && noses)
@@ -3748,6 +3812,22 @@ void editor_mode::place_include(std::string const &File, int const RotationMode,
                      (preview.second > 0 ? format(STR_C(", other statements of the template, working once the scenery is saved and loaded again: %d"), static_cast<int>(preview.second)) : std::string{}));
 }
 
+bool editor_mode::drive_nearest_vehicle()
+{
+    // the same search F5 makes in the free camera of the driving, around the camera of the editor
+    auto *dynamic{std::get<TDynamicObject *>(simulation::Region->find_vehicle(Camera.Pos, 50, false, false))};
+    if (dynamic == nullptr)
+    {
+        ui()->set_status(STR("No vehicle within 50 m of the camera"), true);
+        return false;
+    }
+    // entered at the start of the driving (driver_mode::update), as after "Place and drive"
+    Global.editor_enter_vehicle = dynamic->name();
+    WriteLog("Editor: driving " + dynamic->name(), logtype::generic);
+    Application.pop_mode();
+    return true;
+}
+
 void editor_mode::export_scenery()
 {
     // hiding a layer clears the visibility flag of its nodes, and the flag is a part of exported node data.
@@ -3762,8 +3842,35 @@ void editor_mode::export_scenery()
         scene::Layers.visible(layer, false);
 }
 
+void editor_mode::terrain_brush_sync(bool const Store)
+{
+    auto const index = [](terrain_tool const Tool) { return static_cast<int>(Tool); };
+    if (m_terrain_tool != m_terrain_brush_of)
+    {
+        // the brush of the tool left is kept, the one of the tool chosen is taken; a tool not set up yet takes over the brush as it is
+        if (m_terrain_brush_of != terrain_tool::none)
+            EditorSettings.terrain_brush(index(m_terrain_brush_of), m_terrain_brush_radius, m_terrain_brush_strength);
+        float radius, strength;
+        if (m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
+        {
+            m_terrain_brush_radius = std::clamp(radius, 0.5f, 500.0f);
+            m_terrain_brush_strength = std::clamp(strength, 0.05f, 50.0f);
+        }
+        if (m_terrain_brush_of != terrain_tool::none)
+            EditorSettings.save();
+        m_terrain_brush_of = m_terrain_tool;
+        return;
+    }
+    if (Store && m_terrain_tool != terrain_tool::none)
+    {
+        EditorSettings.terrain_brush(index(m_terrain_tool), m_terrain_brush_radius, m_terrain_brush_strength);
+        EditorSettings.save();
+    }
+}
+
 void editor_mode::handle_terrain_brush(double Deltatime)
 {
+    terrain_brush_sync();
     // the ground itself along the ray through the cursor in this frame
     glm::dvec3 world;
     if (false == terrain_cursor(world))
@@ -4272,19 +4379,53 @@ void editor_mode::render_map_menu()
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"));
     ui::rest_description(STR_C("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."));
-    // the settings among the base layers in the layers window
-    if (ImGui::MenuItem(STR_C("Orthophoto settings..."), nullptr, orthophoto_settings_open()))
-    {
-        ui()->show_layers();
-        m_orthophoto_window = true;
-    }
-    ui::rest_description(STR_C("Opens the base layers of the map in the Layers window: the settings of the orthophoto and further WMS layers of your own, laid over it."));
+    if (ImGui::MenuItem(STR_C("Orthophoto settings..."), nullptr, m_orthophoto_window))
+        m_orthophoto_window = false == m_orthophoto_window;
     ImGui::EndMenu();
+}
+
+bool editor_mode::map_underlay::controls()
+{
+	m_mode.load_orthophoto_settings(); // the origin of the scenery, as the orthophoto has it
+	auto const &origin{m_mode.m_orthophoto.settings()};
+	return m_mode.m_map_underlay.controls(origin.north != 0.0 || origin.east != 0.0);
+}
+
+void editor_mode::map_underlay::draw(ImDrawList &Drawlist, std::function<ImVec2(glm::dvec2 const &)> const &Screen, glm::dvec2 const &Low, glm::dvec2 const &High, double const Scale)
+{
+	auto const &origin{m_mode.m_orthophoto.settings()};
+	m_mode.m_map_underlay.draw(Drawlist, editor_minimap::view{origin.north, origin.east, Low, High, Scale, Screen});
+}
+
+std::string editor_mode::map_underlay::status()
+{
+	return m_mode.m_map_underlay.status();
+}
+
+void editor_mode::map_underlay::release()
+{
+	m_mode.m_map_underlay.release();
+}
+
+// the settings of the orthophoto, floating (Jan 2026-12-06: at the bottom of the layers window nobody could find them); it doesn't dock,
+// so it can't get lost in the layout
+void editor_mode::render_orthophoto_window()
+{
+    if (false == m_orthophoto_window)
+        return;
+    ImGui::SetNextWindowPos(ImVec2(editor_ui::view_min().x + 60.0f, editor_ui::view_min().y + 50.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(480.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin((std::string(STR_C("Orthophoto settings...")) + "###orthophotosettings").c_str(), &m_orthophoto_window, ImGuiWindowFlags_NoDocking))
+    {
+        m_orthophoto_frame = ImGui::GetFrameCount();
+        render_orthophoto_ui();
+    }
+    ImGui::End();
 }
 
 bool editor_mode::orthophoto_settings_open() const
 {
-    // drawn open in the layers window in this frame or in the last one
+    // drawn in this frame or in the last one
     return ImGui::GetCurrentContext() != nullptr && ImGui::GetFrameCount() - m_orthophoto_frame <= 1;
 }
 
@@ -4359,7 +4500,7 @@ void editor_mode::render_base_layers()
     if (save)
         EditorSettings.save();
 
-    // the orthophoto at the bottom, its settings opened here from the map menu too
+    // the orthophoto at the bottom, its settings in a window of their own
     ImGui::PushID("orthophoto");
     bool enabled{m_orthophoto.enabled()};
     if (ImGui::Checkbox("##visible", &enabled))
@@ -4367,17 +4508,11 @@ void editor_mode::render_base_layers()
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"));
     ImGui::SameLine();
-    if (m_orthophoto_window)
-    {
-        ImGui::SetNextItemOpen(true);
-        m_orthophoto_window = false;
-    }
-    if (ImGui::TreeNode("##settings", "%s", STR_C("Orthophoto (geoportal.gov.pl)")))
-    {
-        m_orthophoto_frame = ImGui::GetFrameCount();
-        render_orthophoto_ui();
-        ImGui::TreePop();
-    }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(STR_C("Orthophoto (geoportal.gov.pl)"));
+    ImGui::SameLine();
+    if (ImGui::SmallButton(STR_C("Orthophoto settings...")))
+        m_orthophoto_window = true;
     ImGui::PopID();
 
     // the terrain of the model under the tracks laid, as the terrain panel has it too
@@ -4552,6 +4687,9 @@ void editor_mode::update_wms_layers()
     }
 }
 
+// View > Catenary: what the overlay of the catenary tool draws (application/editormodecatenary.cpp)
+void catenary_view_menu();
+
 void editor_mode::render_view_menu()
 {
     if (false == ImGui::BeginMenu(STR_C("View")))
@@ -4603,6 +4741,16 @@ void editor_mode::render_view_menu()
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("Checks which models enter the structure gauge of the tracks and the clearance over the roads (skrajnia budowli)"));
     ui::rest_description(STR_C("A window that checks the models along the tracks against the structure gauge and over the roads against the clearance, and lists those that stick into them, so they can be moved."));
+    catenary_view_menu();
+    // the windows of the renderer settings (headlights, light clusters, sun shadows, weather, particles, sky and exposure, instance
+    // culling, pickbuffer), each on its own as in Windows > Renderer of the driving mode, here without the debug mode (Jan 2026-12-06)
+    if (ImGui::BeginMenu(STR_C("Renderer settings")))
+    {
+        gfx::debug_windows_menu();
+        ImGui::EndMenu();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("The windows of the renderer settings that used to open together with the headlight configuration, each on its own"));
     ImGui::Separator();
     ImGui::MenuItem(STR_C("Weather and time"), nullptr, &m_environment_open);
     if (ImGui::IsItemHovered())
@@ -4668,7 +4816,7 @@ void editor_mode::render_environment_window()
         {
             Global.AirTemperature = std::clamp(temperature, -35.0f, 40.0f);
             simulation::Environment.compute_weather();
-            catenary_scene_temperature(); // ciężary kotwień idą za temperaturą
+            catenary_scene_temperature_later(); // ciężary kotwień i wysięgniki idą za temperaturą po kawałku (catenary_scene_frame)
         }
         // the layers of clouds, the fog and a weather report, as the weather section of a scenery describes them
         if (ImGui::CollapsingHeader(STR_C("Clouds, fog and weather report")))
@@ -6967,6 +7115,7 @@ void editor_mode::render_shortcuts_window()
 	      {"PrtScr", "Screenshot"},
 	      {"Ctrl+Shift+F11", "Export scenery dump"},
 	      {"F11", "Leave the editor"},
+	      {"Shift+F11", "Leave the editor into the cab of the nearest vehicle"},
 	      {"F10", "Quit the simulator"}}},
 	    {"Fields of work", {{"F2", "Surroundings"}, {"F3", "Tracks"}, {"F4", "Roads"}, {"F5", "Terrain"}, {"F6", "Catenary"}}},
 	    {"Camera",
@@ -6974,7 +7123,8 @@ void editor_mode::render_shortcuts_window()
 	      {"RMB held, W S A D", "Fly forwards, back, left, right (arrows in the legacy scheme)"},
 	      {"RMB held, E / Q", "Fly up / down (Page Up / Page Down in the legacy scheme)"},
 	      {"F", "Fly to the selected"},
-	      {"O", "Top view, orthographic"}}},
+	      {"O", "Top view, orthographic"},
+	      {"F7", "Wireframe on / off"}}},
 	    {"Ride along the track",
 	     {{"Y", "Ride along the track under the cursor, the tools working on; Y again leaves"},
 	      {"RMB held, W / S", "Drive; Shift faster, Ctrl+W / Ctrl+Down much faster"},
@@ -7930,6 +8080,22 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
     if (ui()->mode() == nodebank_panel::TRACK && is_press(Action) && (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && typed_key(Key))
         return;
 
+    // the brush of the terrain: [ ] the radius, Shift+[ ] the strength, a tenth at a time
+    if (m_terrain_open && terrain_brush() && (Key == GLFW_KEY_LEFT_BRACKET || Key == GLFW_KEY_RIGHT_BRACKET) && (Action == GLFW_PRESS || Action == GLFW_REPEAT) &&
+        (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && false == ImGui::GetIO().WantTextInput)
+    {
+        terrain_brush_sync();
+        auto const factor{Key == GLFW_KEY_RIGHT_BRACKET ? 1.1f : 1.f / 1.1f};
+        if (Mods & GLFW_MOD_SHIFT)
+            m_terrain_brush_strength = std::clamp(m_terrain_brush_strength * factor, 0.05f, 50.0f);
+        else
+            m_terrain_brush_radius = std::clamp(m_terrain_brush_radius * factor, 0.5f, 500.0f);
+        m_terrain_status = format(STR_C("Brush: radius %.1f m, strength %.2f"), m_terrain_brush_radius, m_terrain_brush_strength);
+        if (Action == GLFW_PRESS)
+            terrain_brush_sync(true);
+        return;
+    }
+
     // the catenary tool may have keys of its own
     if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_on_key(Key, Action, Mods))
         return;
@@ -7959,6 +8125,8 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         case GLFW_KEY_F4: choose_work_area(work_area::roads); break;
         case GLFW_KEY_F5: choose_work_area(work_area::terrain); break;
         case GLFW_KEY_F6: choose_work_area(work_area::catenary); break;
+        // the view in wireframe, to see where the surfaces really lie (the ballast against the terrain, say)
+        case GLFW_KEY_F7: Global.bWireFrame = !Global.bWireFrame; break;
         // the edit modes in the order of the toolbar; in the track mode the digits typed as a value were taken already
         case GLFW_KEY_1: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::MODIFY); break;
         case GLFW_KEY_2: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::ADD); break;
@@ -8081,6 +8249,10 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         if (!Global.ctrlState && !Global.shiftState)
         {
             Application.pop_mode();
+        }
+        else if (Global.shiftState && !Global.ctrlState)
+        {
+            drive_nearest_vehicle();
         }
         else if (Global.ctrlState && Global.shiftState)
         {
@@ -8392,6 +8564,12 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
                 if (viewport_click())
                     road_click();
             });
+            m_roadtool.held = true;
+        }
+        else if (is_release(Action))
+        {
+            m_roadtool.held = false;
+            road_drag_end();
         }
         m_input.mouse.button(Button, Action);
         return;

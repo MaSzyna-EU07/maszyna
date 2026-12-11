@@ -126,6 +126,8 @@ class editor_ui : public ui_layer
 	}
 	// actions of the file menu, performed by the editor mode
 	void set_file_actions(std::function<void()> Save, std::function<void()> Export);
+	// "Drive the nearest vehicle" of the File menu (Shift+F11)
+	void set_drive_action(std::function<void()> Drive) { m_drive = std::move(Drive); }
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
@@ -308,6 +310,7 @@ class editor_ui : public ui_layer
 	memcells_panel m_memcellspanel{"Memory cells", false};
 	std::function<void()> m_save;
 	std::function<void()> m_export;
+	std::function<void()> m_drive;
 	std::function<void()> m_newscenery;
 	std::function<void()> m_openscenery;
 	brush_object_list m_brushobjects;

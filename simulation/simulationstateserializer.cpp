@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
 #include "world/catenary_scene.h"
+#include "world/catenary_arcing.h"
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
@@ -58,19 +59,22 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
+#include "utilities/mappedfile.h"
 #include "simulation/logicregions.h"
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "vehicle/crew.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
+#include <functional>
 #include <fstream>
-#include <optional>
 #include <iterator>
 #include <array>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -155,6 +159,13 @@ double vehicle_length( std::string const &Folder, std::string const &Type ) {
 
     physics::Vehicle probe( 0.0, Type, Type, 0 );
     return probe.LoadFIZ( paths::dynamic + Folder + "/" ) ? probe.Dim.L : 0.0;
+}
+
+// with world.regions the statement of a catenary stays with the whole package, loaded at the start and never let go of, rather than
+// going into the region of the first thing it made: its spans reach over many regions, and the catenary keeps their addresses.
+// splitting it by the regions is left to whoever needs it: the chains, the anchors and the power circuit cross their edges
+void package_wide_catenary() {
+    simulation::Region->take_insert();
 }
 
 // the catenary straight in the scenery file belongs to the file (layer) it's in, the scenery save writes it there
@@ -632,12 +643,15 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     std::size_t sharedbytes { 0 };
     std::size_t ownbytes { 0 };
     for( auto const &part : Segments ) {
+        // the tape of a segment written out to a file is there
+        std::error_code ignored;
+        auto const size { part.file.empty() ? part.bytes().size() : static_cast<std::size_t>( std::filesystem::file_size( std::filesystem::path { part.file }, ignored ) ) };
         if( part.shared != 0 ) {
             ++shared;
-            sharedbytes += part.tape.size();
+            sharedbytes += size;
         }
         else {
-            ownbytes += part.tape.size();
+            ownbytes += size;
         }
     }
     return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
@@ -828,6 +842,8 @@ state_serializer::logic_cache_engine() {
 std::shared_ptr<deserializer_state>
 state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain ) {
 
+    // the caches installed with other times than their stamps are checked by the bytes of their files once, then by the memo
+    world_logic_cache::use_stamp_memo( user_cache_path( "file_stamps.txt" ) );
     if( true == Global.world_source && false == Global.editor_session && Scenariofile != "$.scn" ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
@@ -896,9 +912,48 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( true == state->input.ok() ) {
         state->input.startRecording( state->recorder );
         state->recording = true;
+        // the tape goes out to a file as it's recorded, without the file it stays in memory. the files a load the game ended during
+        // left behind go first
+        auto const writtenfile { FileOnDiskToWrite( cachefile ) };
+        world_logic_cache::RemoveStaleTapeFiles( writtenfile );
+        state->tapefile = std::filesystem::path { world_logic_cache::TapeFileName( writtenfile ) };
+        state->tapestream.emplace( state->tapefile, std::ios::binary | std::ios::trunc );
+        if( true == state->tapestream->is_open() ) {
+            state->recorder.spill( *state->tapestream );
+        }
+        else {
+            state->tapestream.reset();
+            state->tapefile.clear();
+        }
     }
     return state;
 }
+
+deserializer_state::~deserializer_state() {
+
+    if( false == tapefile.empty() ) {
+        // the stream goes first, closing its file, and nothing here throws
+        tapestream.reset();
+        std::error_code ignored;
+        std::filesystem::remove( tapefile, ignored );
+    }
+}
+
+namespace {
+
+// the files a tape was split into (world_logic_cache::split_tape) go once the cache is written, or failed to be
+void
+remove_segment_files( std::vector<world_logic_cache::segment> const &Segments ) {
+
+    for( auto const &segment : Segments ) {
+        if( false == segment.file.empty() ) {
+            std::error_code ignored;
+            std::filesystem::remove( std::filesystem::path { segment.file }, ignored );
+        }
+    }
+}
+
+} // namespace
 
 std::shared_ptr<deserializer_state>
 state_serializer::deserialize_begin( std::string const &Scenariofile ) {
@@ -912,6 +967,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
     // podwieszenia sieci trakcyjnej poprzedniej scenerii
     catenary_scene_clear();
+    catenary_arcing::clear();
     // the trees of TreeGenX the previous scenery asked for, and the time of the year they were made for
     treegenx::reset();
 
@@ -1034,7 +1090,12 @@ state_serializer::deserialize_statement( deserializer_state &State, std::string 
     }
     else if( Token == "catenary" ) {
         // sieć trakcyjna: plik z podwieszeniami, "catenary <plik> endcatenary"
-        catenary_scene_load( Input );
+        // punkty pliku względem bloku "origin", w którym stoi dyrektywa
+        auto const &location { State.scratchpad.location };
+        auto const offset { location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { location.offset.top() } };
+        double const shift[ 3 ] { offset.x, offset.y, offset.z };
+        catenary_scene_load( Input, shift );
+        package_wide_catenary();
     }
     else if( Token == "skin" ) {
         // domyślna tekstura podwieszeń sieci z tego pliku: plik sieci z dyrektywy "catenary" dołączony jako warstwa
@@ -1144,14 +1205,14 @@ state_serializer::replay_statement( deserializer_state &State, std::size_t const
     auto const &item { statements[ Index ] };
     auto const &segment { State.segments[ item.segment ] };
     if( State.replaysegment != item.segment ) {
-        State.replayer = parser_tape::reader { segment.tape };
+        State.replayer = parser_tape::reader { segment.bytes() };
         State.replaysegment = item.segment;
     }
     // the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
     auto const end {
         ( Index + 1 < statements.size() && statements[ Index + 1 ].segment == item.segment ) ?
             static_cast<std::size_t>( statements[ Index + 1 ].offset ) :
-            segment.tape.size() - 1 };
+            segment.bytes().size() - 1 };
     State.replayer.seek( static_cast<std::size_t>( item.offset ), end, item.start, segment.files );
     restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
     // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
@@ -1722,16 +1783,42 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         auto const files { state->recorder.files() };
         auto const includes { state->recorder.includes() };
         auto const bytes { state->recorder.finish() };
-        // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
+        // the tape recorded into its file is read from there, and the shared segments it splits into go to files of their own, so
+        // that no copy of a tape of gigabytes is held in memory
         auto const writtenfile { FileOnDiskToWrite( cachefile ) };
-        std::vector<world_logic_cache::segment> segments;
-        if( true == world_source_write_asked() ) {
-            // ahead of the split, which moves the statements of the table onto the tapes of the segments
-            write_world_source( *state, bytes, files );
+        std::string error;
+        std::optional<MappedFile> spilled;
+        std::string_view tape { bytes };
+        if( false == state->tapefile.empty() ) {
+            state->tapestream->close();
+            spilled.emplace( state->tapefile );
+            tape = spilled->Bytes();
+            if( state->tapestream->fail() || false == spilled->IsMapped() ) {
+                error = std::format( "its tape couldn't be recorded into file \"{}\"", state->tapefile.string() );
+            }
         }
-        auto error { world_logic_cache::split_tape( bytes, files, includes, state->statements, segments ) };
+        // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
+        std::vector<world_logic_cache::segment> segments;
+        if( true == error.empty() && true == world_source_write_asked() ) {
+            // ahead of the split, which moves the statements of the table onto the tapes of the segments
+            write_world_source( *state, tape, files );
+        }
+        if( true == error.empty() ) {
+            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} );
+        }
         if( true == error.empty() ) {
             error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, files, logic_cache_engine(), state->cachesettings, state->statements );
+        }
+        auto const tapesize { tape.size() };
+        auto const segmentstext { segments_text( segments ) };
+        remove_segment_files( segments );
+        // the file of the tape goes once it isn't mapped any more
+        spilled.reset();
+        if( false == state->tapefile.empty() ) {
+            state->tapestream.reset();
+            std::error_code ignored;
+            std::filesystem::remove( state->tapefile, ignored );
+            state->tapefile.clear();
         }
         if( false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
@@ -1752,7 +1839,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             }
             WriteLog(
                 "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
-                + std::to_string( bytes.size() ) + " bytes (" + segments_text( segments ) + "); " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
+                + std::to_string( tapesize ) + " bytes (" + segmentstext + "); " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
                 + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names, events and references, in " + groups_text( world_logic_cache::bound_regions( state->statements ) ) + "; " + std::to_string( placedevents ) + " events placed in the regions of their targets; " + std::to_string( placedtrainsets ) + " consists standing with no driver placed in the regions of their tracks; " + std::to_string( placedisolated ) + " isolated sections placed in the regions of their tracks" );
             WriteLog( "Logic cache: " + bindings_text( state->bindingsources ) );
@@ -2059,6 +2146,7 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     catenary_scene_loaded();
     simulation::Traction.InitTraction();
     catenary_scene_resolve();
+    package_wide_catenary();
     simulation::Events.InitEvents();
     simulation::Events.InitLaunchers();
     simulation::Memory.InitCells();
@@ -2293,7 +2381,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         road->create_lanes();
         scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
     }
-    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" ) {
+    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" || nodedata.type == "earthing" || nodedata.type == "disconnector" ) {
         // the names are referred to by the other entries as they're written, the parser gives them in lower case
         auto name { nodedata.name };
         if( false == header.empty() ) {
@@ -2314,7 +2402,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 name = words[ 2 ];
             }
         }
-        catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ) );
+        auto const offset { Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { Scratchpad.location.offset.top() } };
+        double const shift[ 3 ] { offset.x, offset.y, offset.z };
+        catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ), shift );
+        package_wide_catenary();
     }
     else if( nodedata.type == "sweep" ) {
 
@@ -3204,11 +3295,16 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 		else if (Global.file_binary_terrain && file.ends_with(".sbt"))
 		{
 			// whether the file can be used decides which terrain includes the scenery skips, so a recorded tape follows it. the
-			// file the loader reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched
+			// file the loader reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched,
+			// and the classic one too, which stands in while the unbounded one isn't there
 			auto stem{file};
 			replace_slashes(stem);
 			erase_extension(stem);
 			Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::region_file_extension()));
+			if (false == scene::region_bounded())
+			{
+				Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::classic_region_file_extension()));
+			}
 			include_binary_terrain(file, Scratchpad);
 		}
 	}
