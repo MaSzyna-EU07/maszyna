@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackPoint.h"
 
 #include "model/AnimModel.h"
+#include "physics/components/atp.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
@@ -275,6 +276,15 @@ bool TrackPoint::Shows(scene::basic_node const *Node) const
 	return Node != nullptr && std::ranges::find(models, Node) != models.end();
 }
 
+void TrackPoint::FollowCell()
+{
+	if (memcell == nullptr)
+		return;
+	auto const shown{false == physics::Atp::Hidden(memcell->Text())};
+	for (auto *instance : models)
+		instance->visible(shown);
+}
+
 void TrackPoint::Hide()
 {
 	if (models.empty())
@@ -331,6 +341,13 @@ void TrackPointTable::CreateModels()
 	for (auto *point : m_items)
 		if (point != nullptr)
 			point->Show();
+}
+
+void TrackPointTable::FollowCells()
+{
+	for (auto *point : m_items)
+		if (point != nullptr)
+			point->FollowCell();
 }
 
 void TrackPointTable::Reindex()

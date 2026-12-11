@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
 #include "world/switchfork.h"
+#include "world/switchspeed.h"
 
 namespace scene {
 class basic_cell;
@@ -118,6 +119,10 @@ class TSwitchExtension
     bool m_throwrefusaltold { false }; // the log told a throw of it was (or, monitor, would be) refused
     bool m_splittold { false }; // monitor: the log told a vehicle running onto it from its points would split on it
     float fVelocity = -1.0; // maksymalne ograniczenie prędkości (ustawianej eventem)
+    float straightVelocity { -1.f }; // "velocitystraight": the limit of the main path over what fVelocity says of it, -1: none
+    // the speed entries of the switch, world/switchspeed.h
+    switch_speed::Entries Speeds() const {
+        return { fVelocity, straightVelocity }; }
 	glm::dvec3 vTrans; // docelowa translacja przesuwnicy
     material_handle m_material3 = 0; // texture of auto generated switch trackbed
     gfx::geometry_handle Geometry3; // geometry of auto generated switch trackbed

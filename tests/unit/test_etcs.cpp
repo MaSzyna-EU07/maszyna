@@ -8,7 +8,9 @@
 #include "physics/vehicle.h"
 #include "steps.h"
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 
 // the ETCS on board: the braking curves of SUBSET-026 3.13 from the data the driver entered, the supervision limits, and the
 // modes, levels and procedures of the onboard unit
@@ -222,6 +224,93 @@ TEST_CASE("etcs: the acceleration the train still gains before the brake acts co
 	auto const steep{supervisor.Supervise(input)};
 	CHECK(steep.ebi == doctest::Approx(capped.ebi));
 	CHECK(steep.permitted == doctest::Approx(capped.permitted));
+}
+
+TEST_CASE("etcs: the time to indication in the ceiling speed monitoring, shown under T_dispTTI (3.13.10.3.10)") {
+	physics::EtcsBrakeModel model;
+	model.train = passengerTrain();
+	physics::EtcsSupervisor supervisor;
+	supervisor.Prepare(model, {{physics::EtcsTarget::Kind::speedDecrease, 3000.0, 40.0}}, {});
+	physics::EtcsSupervisionInput input;
+	input.profile = {{0.0, 120.0}};
+	input.speed = 100.0;
+	auto const distant{supervisor.Supervise(input)};
+	REQUIRE(distant.monitoring == physics::EtcsMonitoring::ceiling);
+	CHECK(distant.timeToIndication < 0.0);
+	auto const indication{distant.indicationDistance};
+	// 10 s at 100 km/h before the indication
+	input.front = indication - 10.0 * 100.0 / 3.6;
+	auto const approaching{supervisor.Supervise(input)};
+	REQUIRE(approaching.monitoring == physics::EtcsMonitoring::ceiling);
+	CHECK(approaching.timeToIndication == doctest::Approx(10.0).epsilon(0.01));
+	// slower than the target speed the train never reaches an indication of it
+	input.speed = 35.0;
+	CHECK(supervisor.Supervise(input).timeToIndication < 0.0);
+	// past the indication: the target speed monitoring, without it
+	input.speed = 100.0;
+	input.front = indication + 10.0;
+	auto const past{supervisor.Supervise(input)};
+	REQUIRE(past.monitoring == physics::EtcsMonitoring::target);
+	CHECK(past.timeToIndication < 0.0);
+}
+
+TEST_CASE("etcs: the time to indication shown sounds the information once (ERA_ERTMS_015560 8.2.2.5.7)") {
+	auto unit{onboard()};
+	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
+	Run run{unit};
+	run(1.0, 0.0);
+	REQUIRE(unit.Read(balise(3000.0, 120.0)));
+	run(1.0, 100.0);
+	REQUIRE(unit.Mode() == physics::EtcsMode::fullSupervision);
+	REQUIRE(unit.Supervision().timeToIndication < 0.0);
+	auto const sounds{unit.InformationSound()};
+	auto const ceiling = [&unit] { return unit.Supervision().monitoring == physics::EtcsMonitoring::ceiling; };
+	for (int i = 0; i < 1200 && ceiling() && unit.Supervision().timeToIndication < 0.0; ++i)
+		run(0.1, 100.0);
+	REQUIRE(unit.Supervision().timeToIndication >= 0.0);
+	CHECK(unit.Supervision().timeToIndication > 13.0);
+	CHECK(unit.InformationSound() == sounds + 1);
+	// shown up to the indication without another sound; the target speed monitoring then has its own
+	for (int i = 0; i < 200 && ceiling(); ++i)
+		run(0.1, 100.0);
+	REQUIRE_FALSE(ceiling());
+	CHECK(unit.Supervision().timeToIndication < 0.0);
+	CHECK(unit.InformationSound() == sounds + 2);
+}
+
+TEST_CASE("etcs: the speed of a train shaking on its couplers doesn't throw the indication about while it accelerates") {
+	// two trains accelerating at 0.3 m/s2 from 60 km/h, the speed of one of them swinging 0.5 km/h at 2 Hz as on its couplers
+	auto clean{onboard()};
+	auto shaking{onboard()};
+	auto deviation{0.0};
+	for (auto *unit : {&clean, &shaking}) {
+		unit->StartForTest(physics::EtcsLevel::level1, passengerTrain());
+		REQUIRE(unit->Read(balise(5000.0, 160.0)));
+	}
+	auto const step{0.02};
+	for (int i = 0; i < test::StepsOf(30.0, step); ++i) {
+		auto const time{i * step};
+		auto const speed{60.0 + 3.6 * 0.3 * time};
+		auto const swing{0.5 * std::sin(2.0 * std::numbers::pi * 2.0 * time)};
+		for (auto *unit : {&clean, &shaking}) {
+			physics::AtpInputs inputs;
+			inputs.velocity = unit == &clean ? speed : speed + swing;
+			inputs.powered = true;
+			inputs.cab = 1;
+			inputs.moved = speed / 3.6 * step;
+			inputs.brakePipe = 5.0;
+			inputs.personDriving = true;
+			unit->Update(inputs, step);
+		}
+		// past the first seconds, in which the estimate of the acceleration settles
+		if (time < 10.0)
+			continue;
+		auto const reference{clean.Supervision().indicationDistance};
+		REQUIRE(reference > 0.0);
+		deviation = std::max(deviation, std::abs(shaking.Supervision().indicationDistance - reference));
+	}
+	// the swing of the speed itself moves it about 11 m; the one of the acceleration must not add tens of metres to that
+	CHECK(deviation < 15.0);
 }
 
 TEST_CASE("etcs: the desk closed ends the mission: the train stands by, its authority gone, the train data kept") {
@@ -542,4 +631,27 @@ TEST_CASE("etcs: over the permitted speed the overspeed, the warning, the servic
 	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::normal);
 	run(1.0, 108.0);
 	CHECK(run.last.emergencyBrake);
+}
+
+TEST_CASE("etcs: of the levels of a transition order the train takes the first one it is fitted for (packet 41)") {
+	// level 2, else level 1, else SHP
+	physics::EtcsLevelTransition order{physics::EtcsLevel::level2, 300.0, "7"};
+	order.alternatives = {physics::EtcsLevel::level1, physics::EtcsLevel::ntc};
+	auto const announced = [&order](bool const Level1, bool const Level2) {
+		auto unit{onboard()};
+		unit.config.level1 = Level1;
+		unit.config.level2 = Level2;
+		unit.StartForTest(physics::EtcsLevel::ntc, passengerTrain());
+		physics::EtcsMessage message;
+		message.levelTransition = order;
+		physics::AtpTelegram telegram;
+		telegram.system = physics::AtpSystem::etcs;
+		telegram.etcs = message;
+		unit.Read(telegram);
+		return unit.Display().announcedLevel;
+	};
+	CHECK(announced(true, true) == physics::EtcsLevel::level2);
+	CHECK(announced(true, false) == physics::EtcsLevel::level1);
+	// a train of SHP only stays in it: no transition to the level it is in
+	CHECK(announced(false, false) == physics::EtcsLevel::unknown);
 }

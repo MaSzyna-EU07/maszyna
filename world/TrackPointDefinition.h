@@ -20,7 +20,8 @@ http://mozilla.org/MPL/2.0/.
 //   (against), or both, the default,
 // - system: the system of the train protection it belongs to (physics::AtpSystem), shp by default,
 // - kind: what it is within its system, for a system of points of more kinds,
-// - memcell: a cell the scenery switches the point by, read when a train runs over it (a signal ahead, a level crossing),
+// - memcell: a cell the scenery switches the point by, read when a train runs over it (a signal ahead, a level crossing): its
+//   text "off" switches the point off, "hide" switches it off and takes its model out of view,
 // - signal: the signal the point belongs to, the one it stands before (the SHP resonator of a signal): the editor moves the point
 //   with it,
 // - data: the static data the point tells the trains, as the system takes it,

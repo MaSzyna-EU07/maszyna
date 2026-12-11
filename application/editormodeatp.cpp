@@ -259,8 +259,8 @@ std::vector<std::string> signalsNamed(std::vector<standing_signal> const &Known,
 	return names;
 }
 
-// the name of a variant as typed, made one the data takes: lower case, without spaces, @ and colons; "off" isn't one, it switches
-// the point off
+// the name of a variant as typed, made one the data takes: lower case, without spaces, @ and colons; "off" and "hide" aren't
+// ones, they switch the point off
 std::string variantName(std::string_view const Typed)
 {
 	std::string name;
@@ -269,7 +269,7 @@ std::string variantName(std::string_view const Typed)
 		auto const lower{static_cast<char>(std::tolower(static_cast<unsigned char>(letter)))};
 		name += std::isalnum(static_cast<unsigned char>(lower)) != 0 || lower == '-' ? lower : '_';
 	}
-	return name == "off" ? std::string{} : name;
+	return name == "off" || name == "hide" ? std::string{} : name;
 }
 
 // the model a point of the system gets when it's given one
@@ -705,7 +705,7 @@ bool needsSignal(TrackPointDefinition const &Definition)
 	if (Definition.system != physics::AtpSystem::etcs || Definition.kind == kEtcsMarkerKind || false == Definition.signal.empty())
 		return false;
 	auto const content{ReadEtcsBalise(Definition)};
-	auto const level1{content.levelOrder.has_value() && content.levelOrder->level == physics::EtcsLevel::level1};
+	auto const level1{content.levelOrder.has_value() && content.levelOrder->Orders(physics::EtcsLevel::level1)};
 	return content.authority && false == level1;
 }
 
@@ -1536,7 +1536,7 @@ void AtpTool::renderSignals()
 	else
 	{
 		ImGui::InputDouble(STR_C("m before the signal##balise"), &baliseApproach, 1.0, 10.0, "%.0f");
-		baliseApproach = std::clamp(baliseApproach, 1.0, 200.0);
+		baliseApproach = std::clamp(baliseApproach, 10.0, 200.0);
 		item_tooltip("How far before a signal its balise group goes, along the tracks: a few metres, so the train reads the signal it passes");
 	}
 	std::array<char const *, 4> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs"), STR_C("Crossing discs")};
@@ -1661,7 +1661,7 @@ void AtpTool::renderSelected()
 	if (changed && track != nullptr)
 		fitToCant(draft, *track, draftOffset);
 	changed = nameField(STR_C("Memory cell"), draft.memcell, false) || changed;
-	item_tooltip("A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same");
+	item_tooltip("A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off, \"hide\" switches it off and hides its model; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same");
 	changed = renderEvents() || changed;
 	if (draft.system == physics::AtpSystem::etcs)
 	{

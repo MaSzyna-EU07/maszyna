@@ -27,6 +27,9 @@ namespace etcsvalues
 {
 double constexpr tWarning{2.0}; // [s] between the warning and the service brake intervention
 double constexpr tDriver{4.0}; // [s] the reaction of the driver between the permitted speed and the service brake intervention
+// [s] T_dispTTI: the time to indication is shown under it in the ceiling speed monitoring (3.13.10.3.10). it is shown as
+// A_NVMAXREDADH 62 asks, which leaves the deceleration as it is: the simulator knows no reduced adhesion to limit it for
+double constexpr dispTti{14.0};
 double constexpr kvInt{0.7}; // the integrated correction factor of the speed, the default national value
 double constexpr krInt{0.9}; // of the train length
 double constexpr ktInt{1.1}; // of the brake build up time
@@ -167,6 +170,7 @@ struct EtcsSupervision
 	double targetDistance{-1.0}; // [m] to it, below 0 for none
 	double releaseSpeed{0.0}; // of the end of the authority, shown in the target and the release speed monitoring
 	double indicationDistance{-1.0}; // [m] to the indication of the shown target, below 0 past it or none
+	double timeToIndication{-1.0}; // [s] at the present speed to that indication, in the ceiling speed monitoring under T_dispTTI; below 0 none
 };
 
 // the supervision status after the last one, by the transitions of 3.13.10.3.4, 3.13.10.4 and 3.13.10.5.5: the warning lasts
