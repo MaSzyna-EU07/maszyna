@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uilayer.h"
 #include "launcher/scenery_list.h"
 #include "launcher/keymapper.h"
+#include "launcher/editor_shortcuts_panel.h"
 #include "launcher/vehicle_picker.h"
 #include "launcher/textures_scanner.h"
 #include "launcher/scenery_scanner.h"
@@ -33,6 +34,7 @@ private:
 
 	ui::scenerylist_panel m_scenerylist_panel;
 	ui::keymapper_panel m_keymapper_panel;
+	ui::editor_shortcuts_panel m_editorshortcuts_panel;
 	ui::vehiclepicker_panel m_vehiclepicker_panel;
 	ui::scenerywizard_panel m_scenerywizard_panel;
 
