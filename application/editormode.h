@@ -3813,6 +3813,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float maxgrade{6.0f}; // %
 		float crest{1500.0f}; // m
 		float sag{800.0f}; // m
+		std::optional<std::array<float, 3>> pavedlimits; // the three above as they were before the road was made dirt, to go back to
 		bool ring{false}; // the build tool makes roundabouts
 		float ringradius{15.f}; // of the middle of the road going around
 		std::string island{"none"}; // what the middle of a roundabout is covered with
@@ -3840,6 +3841,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_road_selection();
 	bool render_road_layout(road_node::state &State);
 	bool render_road_material(char const *Label, std::string &Value);
+	static bool render_texture_angle(std::optional<float> &Angle);
+	void road_surface_type_changed(road_node::state &State);
+	bool render_road_unevenness(road_node::state &State);
 	void render_junction_layout(junction_node &Junction);
 	void junction_apply(junction_node &Junction, junction_node::state const &State);
 	// leads the banks of the corners of a junction to the ground beside it
@@ -3908,6 +3912,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_select(road_node *Road);
 	void junction_select(junction_node *Junction);
 	void road_apply();
+	void render_road_barriers();
+	void road_barriers_apply(std::vector<road_barrier::entry> const &Barriers);
 	bool road_delete();
 	bool road_split();
 	void road_cancel();
