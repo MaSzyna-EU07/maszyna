@@ -188,8 +188,11 @@ std::string road_key(road_node const &Road)
 {
 	if (false == Road.name().empty())
 		return "road " + Road.name();
+	// by both ends, as several unnamed pieces often start at the centre of one junction (the review of #721)
 	auto const start{Road.definition().point(0.0)};
-	return std::format("road at {:.0f} {:.0f} {:.0f}", start.x * 10.0, start.y * 10.0, start.z * 10.0);
+	auto const end{Road.definition().point(1.0)};
+	return std::format("road at {:.0f} {:.0f} {:.0f} to {:.0f} {:.0f} {:.0f}", start.x * 10.0, start.y * 10.0, start.z * 10.0, end.x * 10.0,
+	                   end.y * 10.0, end.z * 10.0);
 }
 
 // the modifiers the roads shape the terrain with: each road's own, and the parts of it (" #n")
@@ -1192,7 +1195,7 @@ void editor_mode::render_road_terrain_options(road_node *Road)
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Let go##roadterrain")))
 		on_profile_road(Road, [this]() { road_terrain(true); });
-	item_tooltip(STR_C("The terrain no longer shaped by the road (of the selected one, or of all of them)"));
+	item_tooltip(STR_C("The terrain no longer shaped by the road (of the selected one, or of all of them). The grass taken from under the road isn't grown again; Ctrl+Z brings it back"));
 }
 
 void editor_mode::render_structure_kind()
@@ -1283,7 +1286,7 @@ void editor_mode::render_road_structure_options(road_node *Road)
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Take them away##structure")))
 		on_profile_road(Road, [this]() { road_structures(true); });
-	item_tooltip(STR_C("The structures of this road taken away and the holes before their faces closed. Ctrl+Z brings them back"));
+	item_tooltip(STR_C("The structures of this road taken away and the holes before their faces closed. The cells of the terrain round them are closed whole, holes cut there by hand too. Ctrl+Z brings them back"));
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Delete unused files##structure")))
 		structure_files_cleanup();

@@ -21558,8 +21558,8 @@ msgstr "Obiekty pod torami: postawione %zu z %zu skrzyżowań. Ctrl+Z cofa cało
 msgid "The terrain made flat under the roadway and its sides, with slopes of the grade set for the banks (1:n) down or up to the ground around, rough as the natural slopes of the track bed are set. It follows the road when it's led again. Ctrl+Z takes it back"
 msgstr "Teren wyrównany pod jezdnią i poboczami, ze skarpami o nachyleniu ustawionym dla skarp drogi (1:n) w dół albo w górę do terenu obok, nierównymi jak naturalne skarpy torowiska. Ponowne dociągnięcie idzie za drogą. Ctrl+Z cofa"
 
-msgid "The terrain no longer shaped by the road (of the selected one, or of all of them)"
-msgstr "Teren przestaje się dopasowywać do drogi (zaznaczonej albo wszystkich)"
+msgid "The terrain no longer shaped by the road (of the selected one, or of all of them). The grass taken from under the road isn't grown again; Ctrl+Z brings it back"
+msgstr "Teren przestaje się dopasowywać do drogi (zaznaczonej albo wszystkich). Trawa zabrana spod drogi nie odrasta; Ctrl+Z ją przywraca"
 
 msgid "Where the road crosses the formation of a track (its modifier of the terrain). Under the embankment (a pipe, a box culvert, an arch, a frame, a slab): faces where the slopes come down to them, wings along the slopes, the ground over them raised to cover them. Bridges (deck or through plate girders, a truss): the embankment cut away between the abutments, the deck on bearings. Every edge of the cut ground lies inside a wall or a wing, the opening has a floor of its own"
 msgstr "Tam, gdzie droga przecina torowisko (jego modyfikator terenu). Pod nasypem (rura, przepust skrzynkowy, sklepienie, rama, płyta): czoła tam, gdzie skarpa schodzi do obiektu, skrzydła wzdłuż skarp, teren nad obiektem podniesiony, by go przykryć. Mosty (blachownica z jazdą górą lub dołem, kratownica): nasyp wycięty między przyczółkami, przęsło na łożyskach. Każda krawędź wyciętego terenu leży wewnątrz ściany albo skrzydła, otwór ma własne dno"
@@ -21573,8 +21573,8 @@ msgstr "Tekstury z textures/ z betonem, cegłą, kamieniem albo murem w nazwie; 
 msgid "At every crossing of this road with the formation of a track, where the road runs under it at the height set in the profile. The structures of the road built before are taken away first. Ctrl+Z takes all of it back, the models and the terrain"
 msgstr "Na każdym skrzyżowaniu tej drogi z nasypem toru, tam gdzie droga biegnie pod nim na wysokości z profilu. Obiekty tej drogi postawione wcześniej najpierw znikają. Ctrl+Z cofa całość: modele i teren"
 
-msgid "The structures of this road taken away and the holes before their faces closed. Ctrl+Z brings them back"
-msgstr "Obiekty tej drogi usunięte, dziury przed ich czołami zamknięte. Ctrl+Z je przywraca"
+msgid "The structures of this road taken away and the holes before their faces closed. The cells of the terrain round them are closed whole, holes cut there by hand too. Ctrl+Z brings them back"
+msgstr "Obiekty tej drogi usunięte, dziury przed ich czołami zamknięte. Komórki terenu wokół nich są zamykane w całości, także dziury wycięte tam ręcznie. Ctrl+Z je przywraca"
 
 msgid "Delete unused files##structure"
 msgstr "Usuń nieużywane pliki##structure"
