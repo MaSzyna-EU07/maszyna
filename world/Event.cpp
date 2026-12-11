@@ -244,6 +244,7 @@ basic_event::deserialize_targets( std::string const &Input ) {
 void
 basic_event::run() {
 
+    ++s_runs;
     WriteLog( "EVENT LAUNCHED" + ( m_activator ? " by " + m_activator->asName : "" ) + ": " + m_name );
     run_();
 }

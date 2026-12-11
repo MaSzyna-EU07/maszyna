@@ -65,6 +65,11 @@ public:
     virtual
     void
         run();
+    // how many times an event ran since the start: what is read ahead of the serial update is taken again after one ran, see
+    // TDynamicObject::TakeTrackShapeAhead()
+    static
+    std::uint64_t
+        runs() { return s_runs; }
     // sends basic content of the class in legacy (text) format to provided stream
     virtual
     void
@@ -107,6 +112,9 @@ public:
     double m_delay { 0.0 };
     double m_delayrandom { 0.0 }; // zakres dodatkowego opóźnienia // standardowo nie będzie dodatkowego losowego opóźnienia
     double m_delaydeparture { std::numeric_limits<double>::quiet_NaN() }; // departure-based event delay
+
+private:
+    inline static std::uint64_t s_runs { 0 }; // see runs()
 
 protected:
 // types
