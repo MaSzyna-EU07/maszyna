@@ -166,10 +166,10 @@ The tests record the behaviour as it is. The following points may deserve a look
 - **`Random(10) - Random(10)` (`physics/components/fizsections.cpp`, the noise of the control pipe pressure `brakes.controlReservoirPressure`, `CntrlPipePress` before):** the order the two calls were evaluated in isn't specified. MSVC Release, MSVC Debug and GCC gave different traces, a control pipe pressure mirrored around 5 bar, which failed 32 tests on the Linux CI. Fixed: the draws are sequenced in the order of MSVC Release, which the golden traces were recorded with.
 - **`TCommand::Location` isn't initialised** in a new vehicle. The game always sets it through `PutCommand()`, but a test calling `RunCommand()` directly got different results run to run.
 - **The `CompressorList` table (`air.compressor.list`) holds `int`s** (`physics/components/airsupply.h`), though its factors are fractions: 0.9 is read as 0. No game vehicle has the list yet.
-- **A train whose pipe leaks under 2.75 bar before its start-up can't be released:**
-  - Where this happens: an FV4a handle and an LSt valve, for example 4 minutes standing with wagons, waiting for a hot engine.
-  - The cause: the pipe gets cut off the main reservoir (`lock_old` in `UpdatePipePressure`). The AI presses its unlock button only for the lock set by `LPOn` and `LPOff` (`control_main_pipe`).
-  - The same after every emergency stop of such a train, by the alarm chain or the radio-stop: reset, it stays with its pipe empty until the releaser is held (`b_rls`), which the test of the emergency stops does.
+- **The tests' own driver can't charge a pipe that fell under 2.75 bar:**
+  - Where this happens: an FV4a handle and an LSt valve, for example 4 minutes standing with wagons, waiting for a hot engine, and after every emergency stop by the alarm chain or the radio-stop.
+  - The cause: the handle gets cut off the main reservoir (`lock_old` in `MainValveSupply`, `physics/components/pneumatics.cpp`) until the releaser is held (`b_rls`) or the unlock button pressed (`ub_UnlockPipe`). The driver of the tests (`tests/unit/drive.cpp`) only moves the handle, so the test of the emergency stops holds the releaser itself.
+  - The game's AI isn't stuck there: it works the releaser while the pipe is under 3 bar, as it wants to start or charges standing (`brake_releaser::decide`, `vehicle/brakereleaser.cpp`). The scenario cases `eu07_td_leaked_pipe_start` and `sm42_td_leaked_pipe_start` have such a train charge its pipe and leave on time.
 - **EW58:**
   - Its electrodynamic brake comes in only by the stages of the ep brake (TUHEX), never by the brake pipe alone.
   - It needs 110 V, from the converter of the middle car only.
@@ -192,7 +192,7 @@ The tests record the behaviour as it is. The following points may deserve a look
   - An EN57AKL alone doesn't charge its pipe.
   - The TEM2 barely moves, and the SM31 crawls at 0.3 km/h at full power, its motors taking 444 A.
   - The draisine can't start from rest (the pump's force is under the resistance of a standing draisine).
-  - The Elf and the Impuls, their doors opened with the steps permitted, close the doors as they start off but keep the steps out, which keeps them from moving.
+  - The Elf and the Impuls don't move off while the door permit the test gave stays on. Where doors need a permit, a permit counts as an open door: it keeps the flag of the electrodynamic brake on (`InductionMotorDynamicBrakeFlag`, `physics/components/traction.cpp`) and the holding brake of the consist applied (`UpdateShuntMode` and `ComputeDemand`, `physics/consistbraking.cpp`). The steps aren't what holds them: folded, with the doors closed and the permit kept, the train still stands; with the permit taken back it leaves. Their steps staying out under the permit is meant so (`StepFolding`, `physics/components/doors.cpp`; `test_door_closure.cpp` pins it).
   - The ED72 holds an ep application with its handle at running, and with the ep brake switched off too; only the ep release position lets it off. The EW58 releases at running.
   - The road vehicle (MAN) is only slowed down by a minute of full service.
 - **A train run with five physics steps in a frame:** an EU07 with wagons takes no current, its controller at full power, and rolls at a few km/h. The test steps the vehicles the way `TDynamicObject` does (`FastComputeMovement` for the steps before the last one), so the game may do the same.

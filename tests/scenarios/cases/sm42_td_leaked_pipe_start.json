@@ -1,0 +1,27 @@
+{
+  "description": "SM42 (FV4a handle, LSt valve, compressor driven by the diesel engine) with three coaches on td.scn, standing cold on track 1 of Stacja1 with no order for 10 minutes: nothing feeds the brake pipe, which empties. Then the driver gets the order to run as a train, starts the locomotive and has to charge the pipe again: below 2.75 bar the FV4a is cut off the main reservoir (lock_old in MainValveSupply), and the AI lifts that with the brake releaser (brake_releaser::decide, b_rls). The train has to leave and stop at Przystanek; the case ends before the next leg.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_leaked_pipe.scn",
+  "vars": {
+    "order_time": "1044",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic",
+      "node -1 0 {{vehicle}}_c1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic",
+      "node -1 0 {{vehicle}}_c2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic",
+      "node -1 0 {{vehicle}}_c3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "track_events": {
+    "tdo_n1734": "event0 autotest_wake"
+  },
+  "test_config": [
+    "test.standstill 900"
+  ],
+  "duration": 820,
+  "checks": [
+    { "type": "starts", "min_speed": 20, "within": 720 },
+    { "type": "max_speed", "limit": 90, "tolerance": 3 },
+    { "type": "stops", "moving_speed": 20, "stop_speed": 1.0, "hold": 0, "min_distance": 1380, "max_distance": 1420 }
+  ]
+}
