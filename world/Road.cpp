@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cmath>
 #include <functional>
+#include <type_traits>
 
 namespace
 {
@@ -280,7 +281,7 @@ void loft_band(std::vector<world_vertex> &Output, loft_rows const &Rows, std::si
 		{
 			return Values[Idx + 1];
 		}
-		return Values[Idx] + (Values[Idx + 1] - Values[Idx]) * static_cast<decltype(Values[Idx] - Values[Idx])>(static_cast<double>(Part) / Parts);
+		return Values[Idx] + (Values[Idx + 1] - Values[Idx]) * static_cast<std::remove_cvref_t<decltype(Values[Idx])>>(static_cast<double>(Part) / Parts);
 	};
 	for (int part = 0; part < Parts; ++part)
 	{
