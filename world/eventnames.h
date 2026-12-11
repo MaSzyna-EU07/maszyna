@@ -1,0 +1,87 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+
+// the events of a repeated name (event_manager::insert()): they follow in the order of their statements in the scenery file, whatever
+// order the regions of the logic load in and are let go of (world.regions). the first of them in the file leads: it doesn't run, the
+// events appended to it do, unless the events are joined (doczepka, taki wirtualny multiple bez warunków). while it isn't loaded, none
+// leads. an event has the name, the next event of the name (m_sibling), whether it is only scanned (m_passive), the order of its
+// statement (StatementOrder()) and the lead (LeadRepeatedName())
+template <class Event_>
+class repeated_names {
+
+public:
+    // the statement of the first event of the name in the file, as the statement table of the logic cache gives it, before any loads
+    void
+        FirstInFile( std::string const &Name, std::uint64_t const Order ) {
+            fileFirsts.insert_or_assign( Name, Order );
+            noteFirst( Name, Order ); }
+    // returns: true if Event, the only event of its name loaded, leads the name: it is the first of the name in the file as the logic
+    // cache gives it, so a whole load ignores it as it does when the events after it are in. without the cache the first isn't known
+    bool
+        LeadsAlone( Event_ const &Event, bool const Joined ) const {
+            if( Joined ) {
+                return false;
+            }
+            auto const first { fileFirsts.find( Event.m_name ) };
+            return first != fileFirsts.end() && first->second == Event.StatementOrder(); }
+    // puts Event among the events of its name, Lead the first of them loaded. returns: true if Event comes first
+    bool
+        Link( Event_ &Lead, Event_ &Event, bool const Joined ) {
+            noteFirst( Lead.m_name, Lead.StatementOrder() );
+            auto const first { noteFirst( Event.m_name, Event.StatementOrder() ) };
+            if( Event.StatementOrder() < Lead.StatementOrder() ) {
+                Event.m_sibling = &Lead;
+                Lead.m_passive = false; // ten doczepiony może być tylko kolejkowany
+                // dezaktywacja pierwotnego - taka proteza na wsteczną zgodność
+                Lead.LeadRepeatedName( false );
+                Event.LeadRepeatedName( false == Joined && Event.StatementOrder() == first );
+                return true;
+            }
+            auto *previous { &Lead };
+            while( previous->m_sibling != nullptr && previous->m_sibling->StatementOrder() <= Event.StatementOrder() ) {
+                previous = previous->m_sibling;
+            }
+            Event.m_sibling = previous->m_sibling;
+            previous->m_sibling = &Event;
+            Event.m_passive = false;
+            Lead.LeadRepeatedName( false == Joined && Lead.StatementOrder() == first );
+            return false; }
+    // the events left after those Taken holds were taken out, linked past them in their order
+    template <class Sequence_, class Taken_>
+    static
+    void
+        Relink( Sequence_ &Events, Taken_ const &Taken ) {
+            for( auto *event : Events ) {
+                while( event != nullptr && event->m_sibling != nullptr && Taken.contains( event->m_sibling ) ) {
+                    event->m_sibling = event->m_sibling->m_sibling;
+                }
+            } }
+
+private:
+    // notes the order as one of an event of the name. returns: the earliest order of the name noted, kept when its event is taken out
+    std::uint64_t
+        noteFirst( std::string const &Name, std::uint64_t const Order ) {
+            auto const [ entry, added ] { firsts.try_emplace( Name, Order ) };
+            if( false == added ) {
+                entry->second = std::min( entry->second, Order );
+            }
+            return entry->second; }
+
+    // the earliest statement of each repeated name, of those loaded or the first in the file
+    std::unordered_map<std::string, std::uint64_t> firsts;
+    // the first statement of each repeated name in the file, from the logic cache (FirstInFile())
+    std::unordered_map<std::string, std::uint64_t> fileFirsts;
+};

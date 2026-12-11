@@ -102,6 +102,9 @@ struct statement_table {
 	// the name: a load by regions loads the region of the vehicle the player starts in, and starts with those of the vehicles the
 	// crew commands of the events name
 	std::vector<std::pair<std::string, std::uint64_t>> parked_vehicles;
+	// the events whose name more than one statement gives, each with the statement of the first of them, which leads the name
+	// (repeated_names): a load by statements keeps it the lead whatever order the events load in
+	std::vector<std::pair<std::string, std::uint64_t>> repeated_events;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one
@@ -202,7 +205,8 @@ inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
 // and their start state on its tape. the statements of the shapes of the cache (statement::cachedShapes) are left out: of the table,
 // and of the tapes but for the entries they hold besides their tokens (the groups of the templates opened and closed on the way),
-// which go with the statement after them. a run of them alone keeps its last one, which holds those entries. returns the empty
+// which go with the statement after them. a run of them alone keeps its last one, which holds those entries. the statements the
+// repeated events name (statement_table::repeated_events) are renumbered as those before them are left out. returns the empty
 // string on success, the reason of the failure otherwise
 // Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
 // files ends and another begins, though no statement of the scenario file stands between them
