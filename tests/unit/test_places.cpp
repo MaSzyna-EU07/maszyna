@@ -2,145 +2,84 @@
 #include "doctest.h"
 #include "editor/editorPlaces.hpp"
 
-#include <algorithm>
-#include <sstream>
+#include <limits>
 #include <string>
-#include <vector>
+#include <string_view>
 
 namespace
 {
 
-// a few lines as tools/places/make_places.py writes them, the towns first
-std::string const kFile{"# a comment\n"
-                        "Łódź\tpow. Łódź, woj. łódzkie\t517592\t194560\t1\n"
-                        "Warszawa\tpow. Warszawa, woj. mazowieckie\t522297\t210122\t1\n"
-                        "Ząbkowice Śląskie\tpow. ząbkowicki, woj. dolnośląskie\t505897\t168125\t1\r\n"
-                        "Boguszów-Gorce\tpow. wałbrzyski, woj. dolnośląskie\t507553\t161957\t1\n"
-                        "Nowa Wieś\tpow. a, woj. b\t520000\t200000\t0\n"
-                        "Nowa Wieś Wielka\tpow. c, woj. d\t530000\t180000\t0\n"
-                        "Warszawka\tpow. e, woj. f\t510000\t210000\t0\n"
-                        "Podgórze Górne\tpow. g, woj. h\t500000\t200000\t0\n"
-                        "Górno\tpow. i, woj. j\t508000\t207000\t0\n"
-                        "Zagórze\tpow. k, woj. l\t502000\t190000\t0\n"};
-
-editor_places::table places()
-{
-	std::istringstream input{kFile};
-	return editor_places::table{editor_places::read(input)};
-}
-
-std::string first_found(editor_places::table const &Places, std::string_view const Query)
-{
-	auto const found{Places.find(Query, 10)};
-	return found.empty() ? std::string{} : Places.all()[found.front()].name;
-}
-
-std::vector<std::string> names_found(editor_places::table const &Places, std::string_view const Query)
-{
-	std::vector<std::string> result;
-	for (auto const index : Places.find(Query, 10))
-		result.push_back(Places.all()[index].name);
-	return result;
-}
+// an answer in the form Nominatim gives with format=jsonv2&addressdetails=1, trimmed to the fields read: the positions as text,
+// a city, a village, a result with no name of its own, a county, and ones whose position can't be used
+std::string_view constexpr kAnswer{R"([
+  {"name": "Łódź", "display_name": "Łódź, województwo łódzkie, Polska", "lat": "51.7687323", "lon": "19.4569911",
+   "addresstype": "city", "address": {"city": "Łódź", "state": "województwo łódzkie", "country_code": "pl"}},
+  {"name": "Nowa Wieś", "lat": "52.1000000", "lon": "20.5000000", "addresstype": "village",
+   "address": {"village": "Nowa Wieś", "county": "powiat grodziski", "state": "województwo mazowieckie"}},
+  {"name": "", "display_name": "Górno, gmina Górno, powiat kielecki", "lat": 50.8461, "lon": 20.8317, "addresstype": "village",
+   "address": {"county": "powiat kielecki", "state": "województwo świętokrzyskie"}},
+  {"name": "powiat ząbkowicki", "lat": "50.5567621", "lon": "16.8564374", "addresstype": "county"},
+  {"name": "Berlin", "lat": "52.5170365", "lon": "13.3888599", "addresstype": "city"},
+  {"name": "Bez liczb", "lat": "nan", "lon": "19.0", "addresstype": "town"},
+  {"name": "Bez długości", "lat": "51.0", "addresstype": "town"},
+  {"name": "Zła liczba", "lat": "51.0x", "lon": "19.0", "addresstype": "town"},
+  "not a result"
+])"};
 
 } // namespace
 
-TEST_CASE("places: a file is read a place a line, the comments and a line break of Windows ignored")
+TEST_CASE("places: an answer of the server gives its places, the county and the province of each, the towns marked")
 {
-	auto const table{places()};
-	REQUIRE(table.all().size() == 10);
-	auto const &first{table.all().front()};
-	CHECK(first.name == "Łódź");
-	CHECK(first.where == "pow. Łódź, woj. łódzkie");
-	CHECK(first.latitude == 517592);
-	CHECK(first.longitude == 194560);
-	CHECK(first.town);
-	CHECK(table.all()[2].name == "Ząbkowice Śląskie");
-	CHECK(table.all()[2].longitude == 168125);
-	CHECK_FALSE(table.all()[4].town);
+	auto const found{editor_places::read_answer(kAnswer)};
+	REQUIRE(found.size() == 3);
+	CHECK(found[0].name == "Łódź");
+	CHECK(found[0].where == "województwo łódzkie");
+	CHECK(found[0].town);
+	CHECK(found[0].latitude == doctest::Approx(51.7687323));
+	CHECK(found[0].longitude == doctest::Approx(19.4569911));
+	CHECK(found[1].name == "Nowa Wieś");
+	CHECK(found[1].where == "powiat grodziski, województwo mazowieckie");
+	CHECK_FALSE(found[1].town);
+	// no name of its own: the first part of the name shown, and the position given as numbers is read too
+	CHECK(found[2].name == "Górno");
+	CHECK(found[2].latitude == doctest::Approx(50.8461));
 }
 
-TEST_CASE("places: a line which isn't a place, or isn't in Poland, is left out")
+TEST_CASE("places: a text which isn't an answer of the server gives no places")
 {
-	std::istringstream input{"\n"
-	                         "#\tx\t1\t1\t1\n"
-	                         "\tno name\t520000\t200000\t1\n"
-	                         "Few\tfields\t520000\n"
-	                         "Many\tfields\t520000\t200000\t1\t1\n"
-	                         "Text\tlatitude\tfifty\t200000\t1\n"
-	                         "Half\tlatitude\t520000.5\t200000\t1\n"
-	                         "Huge\tlatitude\t99999999999\t200000\t1\n"
-	                         "Kind\tunknown\t520000\t200000\t2\n"
-	                         "Paris\tfrance\t488566\t23522\t1\n"
-	                         "Zero\tzero\t0\t0\t0\n"
-	                         "Kept\tpow. a, woj. b\t520000\t200000\t0\n"};
-	auto const read{editor_places::read(input)};
-	REQUIRE(read.size() == 1);
-	CHECK(read.front().name == "Kept");
-	std::istringstream empty;
-	CHECK(editor_places::read(empty).empty());
-	CHECK(editor_places::table{}.find("warszawa", 10).empty());
+	CHECK(editor_places::read_answer("").empty());
+	CHECK(editor_places::read_answer("<html>Bandwidth limit exceeded</html>").empty());
+	CHECK(editor_places::read_answer(R"({"error": "Unable to geocode"})").empty());
+	CHECK(editor_places::read_answer(R"([{"name": "Łódź", "lat": )").empty());
+	CHECK(editor_places::read_answer("[]").empty());
 }
 
-TEST_CASE("places: a position outside the box of Poland is none")
+TEST_CASE("places: a position outside the box of Poland, or not a number, is none")
 {
-	CHECK_FALSE(editor_places::degrees({"x", "y", 0, 0, false}).has_value());
-	CHECK_FALSE(editor_places::degrees({"x", "y", 600000, 200000, false}).has_value());
-	CHECK_FALSE(editor_places::degrees({"x", "y", 520000, 300000, false}).has_value());
-	CHECK(editor_places::degrees({"x", "y", 522297, 210122, false}).has_value());
+	editor_places::place place{"Ząbkowice Śląskie", "", 50.5897, 16.8125, true};
+	REQUIRE(editor_places::degrees(place).has_value());
+	CHECK(editor_places::degrees(place)->x == doctest::Approx(50.5897));
+	place.longitude = 13.0;
+	CHECK_FALSE(editor_places::degrees(place).has_value());
+	place.longitude = 16.8;
+	place.latitude = 56.0;
+	CHECK_FALSE(editor_places::degrees(place).has_value());
+	place.latitude = std::numeric_limits<double>::quiet_NaN();
+	CHECK_FALSE(editor_places::degrees(place).has_value());
 }
 
-TEST_CASE("places: the name is folded to lower case without the Polish marks, the spaces and hyphens made one space")
+TEST_CASE("places: the query is trimmed, its inner white space made one space")
 {
-	CHECK(editor_places::folded("Ząbkowice Śląskie") == "zabkowice slaskie");
-	CHECK(editor_places::folded("  ŁÓDŹ  ") == "lodz");
-	CHECK(editor_places::folded("Boguszów-Gorce") == "boguszow gorce");
-	CHECK(editor_places::folded("a \t - b") == "a b");
-	CHECK(editor_places::folded("") == "");
-	CHECK(editor_places::folded("   ") == "");
-	// bytes that aren't text, a letter cut in half among them, stay and don't throw
-	CHECK(editor_places::folded("\xC4") == "\xC4");
-	CHECK(editor_places::folded("\xFF\xFEx") == "\xFF\xFEx");
+	CHECK(editor_places::trimmed("  Nowa \t Wieś \r\n") == "Nowa Wieś");
+	CHECK(editor_places::trimmed("Łódź") == "Łódź");
+	CHECK(editor_places::trimmed(" \t ").empty());
+	CHECK(editor_places::trimmed("").empty());
 }
 
-TEST_CASE("places: the search finds a town typed without its marks, the town of a name before the villages")
+TEST_CASE("places: the address of a search asks for the settlements of Poland in Polish, the query written as %XX")
 {
-	auto const table{places()};
-	CHECK(first_found(table, "zabkowice slaskie") == "Ząbkowice Śląskie");
-	CHECK(first_found(table, "WARSZAWA") == "Warszawa");
-	CHECK(first_found(table, "lodz") == "Łódź");
-	CHECK(first_found(table, "boguszow gorce") == "Boguszów-Gorce");
-	CHECK(names_found(table, "warsz") == std::vector<std::string>{"Warszawa", "Warszawka"});
-	CHECK(names_found(table, "nowa wies") == std::vector<std::string>{"Nowa Wieś", "Nowa Wieś Wielka"});
-}
-
-TEST_CASE("places: a word of the name the query starts counts, though the query is found inside another word first")
-{
-	auto const table{places()};
-	// "gor" is found inside "podgorze" before "gorne", and inside "zagorze" alone: the name starting with it first, then the
-	// names with a word starting with it (the town first), then the one with it only inside a word
-	CHECK(names_found(table, "gor") == std::vector<std::string>{"Górno", "Boguszów-Gorce", "Podgórze Górne", "Zagórze"});
-}
-
-TEST_CASE("places: a query too short, empty, of white space or of nothing found gives nothing")
-{
-	auto const table{places()};
-	CHECK(table.find("", 10).empty());
-	CHECK(table.find("a", 10).empty());
-	CHECK(table.find("  w  ", 10).empty());
-	CHECK(table.find("qqqxxzz", 10).empty());
-	CHECK(table.find("\xFF\xFE\xFD", 10).empty());
-	CHECK(table.find("warszawa", 0).empty());
-}
-
-TEST_CASE("places: the search gives at most as many as asked, each once")
-{
-	auto const table{places()};
-	auto const found{table.find("ow", 3)};
-	CHECK(found.size() == 3);
-	auto sorted{found};
-	std::ranges::sort(sorted);
-	CHECK(std::ranges::adjacent_find(sorted) == sorted.end());
-	for (auto const index : found)
-		CHECK(index < table.all().size());
+	auto const url{editor_places::search_url(editor_places::default_server, " Łódź  Kaliska&x=1 ")};
+	CHECK(url == "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=pl&accept-language=pl"
+	             "&featureType=settlement&limit=20&q=%C5%81%C3%B3d%C5%BA%20Kaliska%26x%3D1");
+	CHECK(editor_places::search_url("https://example.org/search", "a-b_c.d~e").ends_with("&q=a-b_c.d~e"));
 }

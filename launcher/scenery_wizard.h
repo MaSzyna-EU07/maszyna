@@ -11,9 +11,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/uilayer.h"
 #include "editor/editorGeoMap.hpp"
+#include "editor/editorPlaces.hpp"
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <future>
 #include <string>
@@ -40,12 +40,12 @@ class scenerywizard_panel : public ui_panel
 
 	void render_form();
 	void render_place();
-	// the search of a town or a village by name under the coordinates: the list follows the text as it's typed
+	// the search of a town or a village by name under the coordinates, asked on Enter or with the button, never as it's typed
 	void render_town_search();
-	// the list of the places found, the one chosen with the arrows lit
+	// the list of the places found; a click goes to one
 	void render_town_list();
-	// the centre put on the place of the list Index of editor_places::game().all(), unless its position can't be used
-	void go_to_town(std::size_t Index);
+	// the centre put on the place, unless its position can't be used
+	void go_to_town(editor_places::place const &Place);
 	// the centre put on Point, PUWG (east, north), and the map taken there
 	void centre_on(glm::dvec2 const &Point);
 	void render_range();
@@ -66,11 +66,9 @@ class scenerywizard_panel : public ui_panel
 	char m_filename[64]{};
 	char m_title[128]{};
 	char m_place[64]{};
-	std::array<char, 64> m_town{};          // the name typed in the search
-	std::string m_town_query;               // the name the list below was found for
-	std::vector<std::size_t> m_town_found;  // the places found, indices of editor_places::game().all()
-	std::size_t m_town_choice{0};           // the one Enter goes to
-	bool m_town_listed{false};              // the list is shown: from a change of the name until a place is gone to
+	std::array<char, 64> m_town{};   // the name typed in the search
+	editor_places::search m_towns;   // the places found for it, asked of OpenStreetMap
+	bool m_town_listed{false};       // the list is shown: from a search until a place is gone to
 	std::string m_status;
 	range_shape m_shape{range_shape::square};
 	int m_side{2}; // km, the side of the square

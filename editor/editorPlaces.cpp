@@ -10,12 +10,25 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorPlaces.hpp"
 
+#include "editor/editorHttp.hpp"
+#include "utilities/Logs.h"
+
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
-#include <compare>
+#include <cstdint>
+#include <format>
 #include <fstream>
+#include <functional>
+#include <initializer_list>
+#include <map>
+#include <mutex>
+#include <string_view>
+#include <thread>
 #include <utility>
 
 namespace editor_places
@@ -24,196 +37,285 @@ namespace editor_places
 namespace
 {
 
-// the box of Poland the degrees of a place must lie in, with a margin; the same as tools/places/make_places.py keeps
+// the box of Poland the degrees of a place must lie in, with a margin
 double constexpr kLatitudeLow{48.9};
 double constexpr kLatitudeHigh{55.0};
 double constexpr kLongitudeLow{14.0};
 double constexpr kLongitudeHigh{24.2};
 
-// the Polish letters and the letters they're found by
-std::array<std::pair<std::string_view, char>, 18> const kMarked{{{"ą", 'a'}, {"ć", 'c'}, {"ę", 'e'}, {"ł", 'l'}, {"ń", 'n'}, {"ó", 'o'},
-                                                                 {"ś", 's'}, {"ź", 'z'}, {"ż", 'z'}, {"Ą", 'a'}, {"Ć", 'c'}, {"Ę", 'e'},
-                                                                 {"Ł", 'l'}, {"Ń", 'n'}, {"Ó", 'o'}, {"Ś", 's'}, {"Ź", 'z'}, {"Ż", 'z'}}};
+// the kinds of result which are areas of the administration, not settlements
+std::array<std::string_view, 5> const kAreas{"state", "region", "province", "county", "municipality"};
 
-bool is_space(char const Letter)
+// the requests of the whole program at least this far apart: a little over the second the usage policy of Nominatim allows
+std::chrono::milliseconds constexpr kSpacing{1100};
+
+// what the searches of all the windows share: the answers kept for the session, and when the last request went
+struct session
 {
-	// the hyphen counts as a space: "Boguszow Gorce" finds "Boguszów-Gorce"
-	return Letter == ' ' || Letter == '\t' || Letter == '\n' || Letter == '\r' || Letter == '-';
-}
-
-// how well a name matches the query, the smaller the better
-struct match
-{
-	int kind; // 0: the name is the query, 1: it starts with it, 2: a word of it does, 3: the query is inside a word
-	int village; // 0: a town, 1: a village
-	std::size_t length;
-	std::size_t index;
-
-	auto operator<=>(match const &) const = default;
+	std::mutex mutex;
+	std::map<std::string, std::vector<place>, std::less<>> kept;
+	std::chrono::steady_clock::time_point last{};
 };
 
-std::optional<match> matched(std::string const &Name, std::string const &Query, bool const Town, std::size_t const Index)
+session &shared()
 {
-	auto at{Name.find(Query)};
-	if (at == std::string::npos)
-		return std::nullopt;
-	int kind{3};
-	if (Name == Query)
-		kind = 0;
-	else if (at == 0)
-		kind = 1;
-	else
-	{
-		// a word of the name the query starts counts, though the query is found inside another word before it ("gor" in
-		// "podgorze gorne")
-		while (at != std::string::npos && Name[at - 1] != ' ')
-			at = Name.find(Query, at + 1);
-		if (at != std::string::npos)
-			kind = 2;
-	}
-	return match{kind, Town ? 0 : 1, Name.size(), Index};
-}
-
-// the fields of a line of the file, apart by tabs
-std::vector<std::string_view> fields(std::string_view Line)
-{
-	std::vector<std::string_view> result;
-	while (true)
-	{
-		auto const tab{Line.find('\t')};
-		result.push_back(Line.substr(0, tab));
-		if (tab == std::string_view::npos)
-			return result;
-		Line.remove_prefix(tab + 1);
-	}
-}
-
-std::optional<std::int32_t> whole(std::string_view const Text)
-{
-	std::int32_t value{0};
-	auto const [end, error]{std::from_chars(Text.data(), Text.data() + Text.size(), value)};
-	if (error != std::errc{} || end != Text.data() + Text.size())
-		return std::nullopt;
+	static session value;
 	return value;
 }
 
-// the place of a line, none if it isn't one
-std::optional<place> parsed(std::string_view Line)
+bool is_space(char const Letter)
 {
-	if (false == Line.empty() && Line.back() == '\r')
-		Line.remove_suffix(1);
-	if (Line.empty() || Line.front() == '#')
+	return Letter == ' ' || Letter == '\t' || Letter == '\n' || Letter == '\r';
+}
+
+// a byte a query keeps as it is in an address; the others are written as %XX
+bool unreserved(unsigned char const Byte)
+{
+	if ((Byte >= 'a' && Byte <= 'z') || (Byte >= 'A' && Byte <= 'Z') || (Byte >= '0' && Byte <= '9'))
+		return true;
+	return Byte == '-' || Byte == '.' || Byte == '_' || Byte == '~';
+}
+
+// the address of the search: the one the game data names, else Nominatim of OpenStreetMap
+std::string const &server()
+{
+	static std::string const address{[] {
+		std::ifstream input{std::string{server_file}};
+		std::string line;
+		while (std::getline(input, line))
+		{
+			auto const text{trimmed(line)};
+			if (text.empty() || text.front() == '#')
+				continue;
+			if (text.starts_with("https://"))
+				return text;
+			WriteLog(std::format("Editor: {} doesn't name an https address, {} is asked", server_file, default_server));
+			break;
+		}
+		return std::string{default_server};
+	}()};
+	return address;
+}
+
+// a number of the answer, which Nominatim gives as text
+std::optional<double> number_of(nlohmann::json const &Value)
+{
+	if (Value.is_number())
+		return Value.get<double>();
+	if (false == Value.is_string())
 		return std::nullopt;
-	auto const parts{fields(Line)};
-	if (parts.size() != 5 || parts[0].empty() || (parts[4] != "0" && parts[4] != "1"))
+	auto const &text{Value.get_ref<std::string const &>()};
+	double result{0.0};
+	auto const [end, error]{std::from_chars(text.data(), text.data() + text.size(), result)};
+	if (error != std::errc{} || end != text.data() + text.size())
 		return std::nullopt;
-	auto const latitude{whole(parts[2])};
-	auto const longitude{whole(parts[3])};
-	if (false == latitude.has_value() || false == longitude.has_value())
+	return result;
+}
+
+std::string text_of(nlohmann::json const &Object, char const *Key)
+{
+	auto const found{Object.find(Key)};
+	if (found == Object.end() || false == found->is_string())
+		return {};
+	return found->get<std::string>();
+}
+
+std::optional<double> number_at(nlohmann::json const &Object, char const *Key)
+{
+	auto const found{Object.find(Key)};
+	if (found == Object.end())
 		return std::nullopt;
-	place result{std::string{parts[0]}, std::string{parts[1]}, *latitude, *longitude, parts[4] == "1"};
+	return number_of(*found);
+}
+
+// the county and the province of the address of a result
+std::string where_of(nlohmann::json const &Result)
+{
+	auto const address{Result.find("address")};
+	if (address == Result.end() || false == address->is_object())
+		return {};
+	std::string result;
+	for (auto const *key : {"county", "state"})
+	{
+		auto const part{text_of(*address, key)};
+		if (part.empty())
+			continue;
+		if (false == result.empty())
+			result += ", ";
+		result += part;
+	}
+	return result;
+}
+
+// the place of a result of the answer, none if it isn't one
+std::optional<place> place_of(nlohmann::json const &Result)
+{
+	if (false == Result.is_object())
+		return std::nullopt;
+	place result;
+	result.name = text_of(Result, "name");
+	if (result.name.empty())
+	{
+		auto const shown{text_of(Result, "display_name")};
+		result.name = shown.substr(0, shown.find(','));
+	}
+	auto const latitude{number_at(Result, "lat")};
+	auto const longitude{number_at(Result, "lon")};
+	if (result.name.empty() || false == latitude.has_value() || false == longitude.has_value())
+		return std::nullopt;
+	result.latitude = *latitude;
+	result.longitude = *longitude;
+	result.where = where_of(Result);
+	auto const kind{text_of(Result, "addresstype")};
+	// a settlement is asked for, but a county or a province comes with it: not a place to put a scenery on
+	if (std::ranges::find(kAreas, kind) != kAreas.end())
+		return std::nullopt;
+	result.town = kind == "city" || kind == "town";
 	if (false == degrees(result).has_value())
 		return std::nullopt;
 	return result;
 }
 
+// waits until the request may go, at least kSpacing after the one before it, whichever window asked that; false when told to stop
+bool wait_turn(std::atomic<bool> const &Stop)
+{
+	std::chrono::steady_clock::time_point turn;
+	{
+		auto &state{shared()};
+		std::scoped_lock const lock{state.mutex};
+		turn = std::max(std::chrono::steady_clock::now(), state.last + kSpacing);
+		state.last = turn;
+	}
+	while (std::chrono::steady_clock::now() < turn)
+	{
+		if (Stop.load())
+			return false;
+		std::this_thread::sleep_for(std::chrono::milliseconds{50});
+	}
+	return false == Stop.load();
+}
+
+// the places of the query, asked of the server on the thread of the search; none when it wasn't answered
+std::optional<std::vector<place>> fetch(std::string const Query, std::shared_ptr<std::atomic<bool>> const Stop)
+{
+	if (false == wait_turn(*Stop))
+		return std::nullopt;
+	editor_http::client client;
+	std::vector<std::uint8_t> body;
+	std::string error;
+	if (false == client.get(search_url(server(), Query), body, error, [&Stop]() { return Stop->load(); }))
+	{
+		WriteLog(std::format("Editor: the towns and villages couldn't be searched for: {}", error));
+		return std::nullopt;
+	}
+	auto found{read_answer(std::string{body.begin(), body.end()})};
+	auto &state{shared()};
+	std::scoped_lock const lock{state.mutex};
+	state.kept.insert_or_assign(Query, found);
+	return found;
+}
+
 } // namespace
 
-std::vector<place> read(std::istream &Input)
-{
-	std::vector<place> result;
-	std::string line;
-	while (std::getline(Input, line))
-	{
-		if (auto entry{parsed(line)})
-			result.push_back(std::move(*entry));
-	}
-	return result;
-}
-
-table::table(std::vector<place> Places) : m_places{std::move(Places)}
-{
-	m_folded.reserve(m_places.size());
-	for (auto const &entry : m_places)
-		m_folded.push_back(folded(entry.name));
-}
-
-table const &game()
-{
-	static table const places{[] {
-		std::ifstream input{std::string{file}, std::ios::binary};
-		return table{input.is_open() ? read(input) : std::vector<place>{}};
-	}()};
-	return places;
-}
-
-std::string folded(std::string_view const Text)
+std::string trimmed(std::string_view const Query)
 {
 	std::string result;
-	result.reserve(Text.size());
-	std::size_t at{0};
-	while (at < Text.size())
+	for (auto const letter : Query)
 	{
-		if (is_space(Text[at]))
+		if (false == is_space(letter))
 		{
-			// one space for a run, none at the start
-			if (false == result.empty() && result.back() != ' ')
-				result += ' ';
-			++at;
+			result += letter;
 			continue;
 		}
-		if (auto const letter{static_cast<unsigned char>(Text[at])}; letter < 0x80)
-		{
-			result += (letter >= 'A' && letter <= 'Z') ? static_cast<char>(letter - 'A' + 'a') : static_cast<char>(letter);
-			++at;
-			continue;
-		}
-		auto const rest{Text.substr(at)};
-		auto const found{std::ranges::find_if(kMarked, [&rest](auto const &Pair) { return rest.starts_with(Pair.first); })};
-		if (found == kMarked.end())
-		{
-			result += Text[at];
-			++at;
-			continue;
-		}
-		result += found->second;
-		at += found->first.size();
+		// one space for a run, none at the start
+		if (false == result.empty() && result.back() != ' ')
+			result += ' ';
 	}
 	if (false == result.empty() && result.back() == ' ')
 		result.pop_back();
 	return result;
 }
 
-std::vector<std::size_t> table::find(std::string_view const Query, std::size_t const Most) const
+std::string search_url(std::string_view const Server, std::string_view const Query)
 {
-	std::vector<std::size_t> result;
-	auto const query{folded(Query)};
-	// a single letter would match most of the country
-	if (Most == 0 || query.size() < 2)
-		return result;
-	std::vector<match> matches;
-	for (std::size_t i = 0; i < m_folded.size(); ++i)
+	std::string result{Server};
+	result += "?format=jsonv2&addressdetails=1&countrycodes=pl&accept-language=pl&featureType=settlement&limit=20&q=";
+	for (auto const letter : trimmed(Query))
 	{
-		if (auto const found{matched(m_folded[i], query, m_places[i].town, i)})
-			matches.push_back(*found);
+		auto const byte{static_cast<unsigned char>(letter)};
+		if (unreserved(byte))
+			result += letter;
+		else
+			result += std::format("%{:02X}", static_cast<unsigned>(byte));
 	}
-	auto const kept{std::min(Most, matches.size())};
-	std::ranges::partial_sort(matches, matches.begin() + static_cast<std::ptrdiff_t>(kept));
-	result.reserve(kept);
-	for (std::size_t i = 0; i < kept; ++i)
-		result.push_back(matches[i].index);
+	return result;
+}
+
+std::vector<place> read_answer(std::string_view const Answer)
+{
+	std::vector<place> result;
+	auto const answer{nlohmann::json::parse(Answer.begin(), Answer.end(), nullptr, false)};
+	if (false == answer.is_array())
+		return result;
+	for (auto const &entry : answer)
+	{
+		if (auto found{place_of(entry)})
+			result.push_back(std::move(*found));
+	}
 	return result;
 }
 
 std::optional<glm::dvec2> degrees(place const &Place)
 {
-	auto const latitude{static_cast<double>(Place.latitude) * 1e-4};
-	auto const longitude{static_cast<double>(Place.longitude) * 1e-4};
-	if (false == std::isfinite(latitude) || false == std::isfinite(longitude))
+	if (false == std::isfinite(Place.latitude) || false == std::isfinite(Place.longitude))
 		return std::nullopt;
-	if (latitude < kLatitudeLow || latitude > kLatitudeHigh || longitude < kLongitudeLow || longitude > kLongitudeHigh)
+	if (Place.latitude < kLatitudeLow || Place.latitude > kLatitudeHigh || Place.longitude < kLongitudeLow || Place.longitude > kLongitudeHigh)
 		return std::nullopt;
-	return glm::dvec2{latitude, longitude};
+	return glm::dvec2{Place.latitude, Place.longitude};
+}
+
+search::~search()
+{
+	// the thread gives the request up; the future waits for it to end
+	m_stop->store(true);
+}
+
+bool search::available()
+{
+	return editor_http::available();
+}
+
+void search::ask(std::string_view const Query)
+{
+	auto query{trimmed(Query)};
+	if (query.empty() || busy())
+		return;
+	// asked and answered already: nothing new to show. one that wasn't answered may be asked again
+	if (query == m_query && false == m_failed)
+		return;
+	m_query = std::move(query);
+	m_found.clear();
+	m_failed = false;
+	{
+		auto &state{shared()};
+		std::scoped_lock const lock{state.mutex};
+		if (auto const kept{state.kept.find(m_query)}; kept != state.kept.end())
+		{
+			m_found = kept->second;
+			return;
+		}
+	}
+	m_answer = std::async(std::launch::async, fetch, m_query, m_stop);
+}
+
+void search::update()
+{
+	if (false == busy() || m_answer.wait_for(std::chrono::seconds{0}) != std::future_status::ready)
+		return;
+	auto answer{m_answer.get()};
+	m_failed = false == answer.has_value();
+	if (answer.has_value())
+		m_found = std::move(*answer);
 }
 
 } // namespace editor_places
