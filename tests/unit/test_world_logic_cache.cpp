@@ -796,6 +796,43 @@ TEST_CASE("with world.terrain the nodes of the shapes of the cache are left off 
 	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table).empty());
 }
 
+TEST_CASE("with world.terrain the statements the repeated events name are renumbered as the shapes before them are left out") {
+	test::scratch_folder const folder{"logic_split_shapes_repeated"};
+	write_shapes_scenario(folder);
+	auto cached{record_shapes_scenario(folder, "a.scn", true)};
+	// the tokens a statement replays, which are its own wherever its entries begin after the shapes left out
+	auto const tokens_of{[](std::vector<world_logic_cache::segment> const &Segments, world_logic_cache::statement_table const &Table, std::size_t const Index) {
+		auto const &item{Table.statements[Index]};
+		auto const tape{Segments[item.segment].bytes()};
+		auto const next{Index + 1 < Table.statements.size() && Table.statements[Index + 1].segment == item.segment};
+		auto entries{tape_entries(tape, Segments[item.segment].files, static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[Index + 1].offset) : tape.size() - 1, item.start)};
+		std::erase_if(entries, [](std::string const &Entry) { return !Entry.starts_with("0 "); });
+		return entries;
+	}};
+	// the first model of the scenario, two of the map (after one and after two hundred shapes of it), and the model of the scenario
+	// after the template of the shapes and two shapes of the scenario
+	std::vector<std::size_t> const models{0, 1 + 7, 1 + 1999, 1 + 2000 + 1500 + 2};
+	std::vector<std::vector<std::string>> before;
+	for (auto const index : models) {
+		REQUIRE_FALSE(cached.table.statements[index].cachedShapes);
+		before.push_back(tokens_of(whole_tape(cached), cached.table, index));
+		REQUIRE_FALSE(before.back().empty());
+		cached.table.repeated_events.emplace_back(std::format("ev{}", index), index);
+	}
+	std::vector<world_logic_cache::segment> segments;
+	REQUIRE(world_logic_cache::split_tape(cached.tape, cached.files, cached.includes, cached.table, segments).empty());
+	REQUIRE(cached.table.repeated_events.size() == models.size());
+	// the template of the shapes keeps its last one
+	CHECK(cached.table.repeated_events[0].second == 0);
+	CHECK(cached.table.repeated_events[1].second == 1 + 6);
+	CHECK(cached.table.repeated_events[2].second == 1 + 1799);
+	CHECK(cached.table.repeated_events[3].second == 1 + 1800 + 1);
+	for (std::size_t event = 0; event < models.size(); ++event) {
+		CHECK(cached.table.repeated_events[event].first == std::format("ev{}", models[event]));
+		CHECK(tokens_of(segments, cached.table, static_cast<std::size_t>(cached.table.repeated_events[event].second)) == before[event]);
+	}
+}
+
 TEST_CASE("with world.terrain the shapes of a nested template which end a shared run are left off, and the run replays as it was recorded") {
 	test::scratch_folder const folder{"logic_split_shapes_trailing"};
 	// the map ends in the include of a template of shapes only: the statements left out end the run of the map, and the group of

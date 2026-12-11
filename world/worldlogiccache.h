@@ -205,7 +205,8 @@ inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
 // and their start state on its tape. the statements of the shapes of the cache (statement::cachedShapes) are left out: of the table,
 // and of the tapes but for the entries they hold besides their tokens (the groups of the templates opened and closed on the way),
-// which go with the statement after them. a run of them alone keeps its last one, which holds those entries. returns the empty
+// which go with the statement after them. a run of them alone keeps its last one, which holds those entries. the statements the
+// repeated events name (statement_table::repeated_events) are renumbered as those before them are left out. returns the empty
 // string on success, the reason of the failure otherwise
 // Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
 // files ends and another begins, though no statement of the scenario file stands between them
