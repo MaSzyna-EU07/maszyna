@@ -1665,9 +1665,32 @@ void physics::Vehicle::LoadFIZ_FFEDList(std::string const &Input)
 
 void physics::Vehicle::LoadFIZ_WiperList(std::string const &Input)
 {
-	extract_value(WiperListSize, "Size", Input, "");
-	extract_value(WiperAngle, "Angle", Input, "");
-	extract_value(WiperDefaultPos, "Default", Input, "");
+	auto &config{wipers.config};
+	extract_value(config.positions, "Size", Input, "");
+	extract_value(config.angle, "Angle", Input, "");
+	extract_value(config.defaultPosition, "Default", Input, "");
+	// what came with the pneumatic wipers (GE#545); without these keys the wipers are electric, on one switch
+	for (auto wiper{0}; wiper < Wipers::controlCount; ++wiper)
+	{
+		if (double angle{0.0}; extract_value(angle, std::format("Angle{}", wiper + 1), Input, ""))
+		{
+			config.angles[wiper] = angle;
+		}
+	}
+	if (std::string drive; extract_value(drive, "Drive", Input, ""))
+	{
+		config.drive = drive == "Pneumatic" ? WiperDrive::pneumatic : WiperDrive::electric;
+	}
+	if (std::string control; extract_value(control, "Control", Input, ""))
+	{
+		config.control = control == "Single" ? WiperControl::single : WiperControl::common;
+	}
+	extract_value(config.minPressure, "MinPress", Input, "");
+	// a stroke by hand takes some time: without it the arm would jump, or go the wrong way and never come back
+	if (double manualTime{0.0}; extract_value(manualTime, "ManualTime", Input, "") && manualTime > 0.0)
+	{
+		config.manualStrokeTime = manualTime;
+	}
 }
 
 void physics::Vehicle::LoadFIZ_DimmerList(std::string const &Input)

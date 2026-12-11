@@ -92,6 +92,9 @@ public:
             return m_geometry.replace(Vertices, Userdata, Geometry, Offset);
         }
     // adds supplied vertex data at the end of specified chunk
+	    void ClearBank(gfx::geometrybank_handle const &Bank) override {
+            m_geometry.clear(Bank);
+        }
 	    bool Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) override {
             gfx::calculate_tangents(Vertices, gfx::index_array(), Type);
 

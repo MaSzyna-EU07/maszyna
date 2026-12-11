@@ -106,9 +106,16 @@ std::string region_file_name(std::uint64_t Region);
 // the file of a tile of the surroundings in the folder of the package
 std::string surroundings_file_name(std::uint64_t Tile);
 
-// writes the package into its folder: the package file, the text it stands for and the file of each region. returns the empty
-// string on success, the reason of the failure otherwise
-std::string write(std::string const &Folder, package const &Package);
+// what write() did with the files of a package
+struct write_counts {
+	std::size_t written{0}; // new or changed
+	std::size_t kept{0}; // already there with the same bytes, left as they were
+	std::size_t removed{0}; // there, but no longer of the package
+};
+// writes the package into its folder: the package file, the text it stands for and the file of each region. a file which holds
+// its bytes already is left as it is, the others are written through a file beside them renamed over them, and the files of the
+// regions the package no longer has are removed. returns the empty string on success, the reason of the failure otherwise
+std::string write(std::string const &Folder, package const &Package, write_counts *Counts = nullptr);
 // what the package file says of a package: the text it stands for, its files, their stamps and the hash of its sources; false if
 // there's no package of this version
 bool read_header(std::string const &Folder, package &Header);

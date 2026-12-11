@@ -1053,6 +1053,7 @@ void editor_ui::render_()
 	render_tool_options();
 	render_inspector();
 	render_scene();
+	m_modelpanel.update(m_node, m_workspace == workspace::models);
 	// status bar: the outcome of the last operation, and the selected node
 	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags))
 	{
@@ -1150,7 +1151,12 @@ void editor_ui::render_tool_options()
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
-	auto const active{m_workspace == workspace::terrain || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	// a field of work without tool options of its own has the window left out
+	if ((active != workspace::none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
+	{
+		return;
+	}
 	// a change of the mode brings the window forward, in case it shares its dock with another one
 	auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)};
 	if (shown != m_toolmode)
@@ -1189,6 +1195,8 @@ void editor_ui::render_tool_options()
 			name = STR_C("Roads");
 		else if (active == workspace::terrain)
 			name = STR_C("Terrain");
+		else if (active == workspace::models)
+			name = STR_C("Models");
 		if (island)
 			island_heading(STR_C("Tool options"), name);
 		else
@@ -1206,7 +1214,8 @@ void editor_ui::render_tool_options()
 		}
 		else
 			render_mode_options(current);
-		if (ImGui::CollapsingHeader(STR_C("Gizmo")))
+		// the models have a gizmo of their own, over the part picked
+		if (active != workspace::models && ImGui::CollapsingHeader(STR_C("Gizmo")))
 		{
 			if (m_gizmooptions)
 				m_gizmooptions();
@@ -1270,6 +1279,8 @@ void editor_ui::render_inspector()
 			ImGui::End();
 			return;
 		}
+		if (m_editmodel && m_modelpanel.editable(m_node) && ImGui::Button(STR_C("Edit this model (F7)")))
+			m_editmodel();
 		if (ImGui::CollapsingHeader(STR_C("Node properties"), ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			ImGui::Indent();
