@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorFormat.hpp"
 #include "editor/editorIcons.hpp"
 #include "editor/editorSettings.hpp"
+#include "model/AnimModel.h"
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
@@ -385,6 +386,9 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.push_back({icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true});
 		break;
 	}
+	case work_area::models:
+		model_tools(Buttons);
+		break;
 	case work_area::terrain:
 	{
 		// what the left button does on the terrain
@@ -434,6 +438,45 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		break;
 	}
 	}
+}
+
+void editor_mode::model_tools(std::vector<tool_button> &Buttons)
+{
+	using model_tool = eu07m_model_panel::tool;
+	auto &panel{ui()->model_panel()};
+	auto const add = [&Buttons, &panel](icon const Picture, char const *Label, char const *Tooltip, model_tool const Tool) {
+		Buttons.push_back({Picture, Label, nullptr, Tooltip, panel.current_tool() == Tool, [&panel, Tool]() { panel.choose_tool(Tool); }});
+	};
+	add(icon::light, STR_C("Lights"), STR_C("The light sources of the model: change them, add them by a click on the model"), model_tool::lights);
+	if (panel.has_vehicle())
+		add(icon::pantograph, STR_C("Vehicle parts"), STR_C("Pantographs up or down, lamps lit or off, couplers and hoses connected or not"), model_tool::parts);
+	add(icon::parts_tree, STR_C("All parts"), STR_C("All the parts of the model as a tree, with a search by name"), model_tool::elements);
+	auto const turning{panel.turning()};
+	auto const animating{panel.Animating()};
+	auto const pivoting{panel.Pivoting()};
+	// the gizmo of the editor follows them while it moves the whole model
+	Buttons.push_back({icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), (false == turning) && (false == animating) && (false == pivoting), [this, &panel]() {
+		                   panel.set_turning(false);
+		                   m_gizmo_op = gizmo_operation::translate;
+	                   }, true});
+	Buttons.push_back({icon::rotate, STR_C("Turn"), nullptr, STR_C("The rings in the view turn the part picked"), turning, [this, &panel]() {
+		                   panel.set_turning(true);
+		                   m_gizmo_op = gizmo_operation::rotate;
+	                   }});
+	Buttons.push_back({icon::local_space, STR_C("Pivot"), nullptr, STR_C("The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"), pivoting,
+	                   [&panel]() { panel.SetPivoting(); }});
+	Buttons.push_back({icon::animation, STR_C("Animate"), nullptr, STR_C("Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"), animating,
+	                   [&panel]() { panel.SetAnimating(); }});
+	auto const whole{panel.moves_whole()};
+	Buttons.push_back({icon::objects, STR_C("Whole model"), nullptr, STR_C("The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"), whole,
+	                   [this, &panel, whole]() {
+		                   panel.set_whole(false == whole);
+		                   m_gizmo_op = panel.turning() ? gizmo_operation::rotate : gizmo_operation::translate;
+	                   }});
+	Buttons.back().enabled = (dynamic_cast<TAnimModel *>(m_node) != nullptr);
+	auto const marks{panel.marks_shown()};
+	Buttons.push_back({icon::select, STR_C("Light marks"), nullptr, STR_C("The round marks of the light sources in the view; a click on one picks the light"), marks,
+	                   [&panel, marks]() { panel.show_marks(false == marks); }, true});
 }
 
 void editor_mode::render_toolbar_caption(char const *Text)
@@ -748,7 +791,7 @@ void editor_mode::render_viewport_gizmo()
 	// the gizmo moves the models and the tracks; on the terrain the mouse is the brush's
 	// in the tracks the row stays with the gizmo hidden, so it can be brought out with a click
 	auto const tracks{ui()->mode() == nodebank_panel::TRACK};
-	if ((false == tracks && false == m_gizmo_enabled) || current_work_area() == work_area::terrain || (tracks && track_plan_tab()))
+	if ((false == tracks && false == m_gizmo_enabled) || current_work_area() == work_area::terrain || current_work_area() == work_area::models || (tracks && track_plan_tab()))
 		return;
 	auto const tooltip{STR_C("What the handles of the gizmo on the selection do when dragged; Ctrl held snaps the values")};
 	auto const on{gizmo_shown()};

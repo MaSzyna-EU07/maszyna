@@ -19164,6 +19164,366 @@ msgstr "Nie udało się zapisać terenu: %s. Pliki sieci trakcyjnej są już zap
 msgid "Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed"
 msgstr "Pliki terenu lub sieci trakcyjnej mogą być już zapisane, pliki scenerii nie: zapisz ponownie po usunięciu przyczyny"
 
+msgid "The data of the component is cut short"
+msgstr "Dane komponentu są ucięte"
+
+msgid "Role"
+msgstr "Rola"
+
+msgid "End of the vehicle"
+msgstr "Koniec pojazdu"
+
+msgid "front"
+msgstr "przód"
+
+msgid "rear"
+msgstr "tył"
+
+msgid "Index"
+msgstr "Indeks"
+
+msgid "Position"
+msgstr "Położenie"
+
+msgid "hinge"
+msgstr "zawias"
+
+msgid "ball"
+msgstr "kulisty"
+
+msgid "slider"
+msgstr "przesuw"
+
+msgid "screw"
+msgstr "śruba"
+
+msgid "Limited"
+msgstr "Ograniczony"
+
+msgid "Axis"
+msgstr "Oś"
+
+msgid "Minimum"
+msgstr "Minimum"
+
+msgid "Maximum"
+msgstr "Maksimum"
+
+msgid "Rest"
+msgstr "Spoczynek"
+
+msgid "Pitch, m a turn"
+msgstr "Skok, m na obrót"
+
+msgid "Initial value"
+msgstr "Wartość początkowa"
+
+msgid "Bound to"
+msgstr "Powiązany z"
+
+msgid "joint"
+msgstr "joint"
+
+msgid "clip"
+msgstr "klip"
+
+msgid "variants"
+msgstr "warianty"
+
+msgid "light slot"
+msgstr "slot światła"
+
+msgid "Target (component or clip, -1 none)"
+msgstr "Cel (komponent albo klip, -1 brak)"
+
+msgid "Offset"
+msgstr "Przesunięcie"
+
+msgid "point"
+msgstr "punkt"
+
+msgid "spot"
+msgstr "reflektor"
+
+msgid "Lights itself"
+msgstr "Oświetla siebie"
+
+msgid "No shadows"
+msgstr "Bez cieni"
+
+msgid "Soft falloff"
+msgstr "Miękkie wygaszanie"
+
+msgid "Light only"
+msgstr "Tylko oświetlenie"
+
+msgid "Colour"
+msgstr "Kolor"
+
+msgid "Intensity"
+msgstr "Natężenie"
+
+msgid "Slot"
+msgstr "Slot"
+
+msgid "Initial state"
+msgstr "Stan początkowy"
+
+msgid "Colour (negative: of the sources)"
+msgstr "Kolor (ujemny: kolor źródeł)"
+
+msgid "smoke"
+msgstr "dym"
+
+msgid "steam"
+msgstr "para"
+
+msgid "sparks"
+msgstr "iskry"
+
+msgid "Direction"
+msgstr "Kierunek"
+
+msgid "Shape"
+msgstr "Kształt"
+
+msgid "box"
+msgstr "prostopadłościan"
+
+msgid "sphere"
+msgstr "kula"
+
+msgid "capsule"
+msgstr "kapsuła"
+
+msgid "Centre"
+msgstr "Środek"
+
+msgid "Half extents"
+msgstr "Połowy wymiarów"
+
+msgid "Model path"
+msgstr "Ścieżka modelu"
+
+msgid "{} bytes, not edited here"
+msgstr "{} B, nie edytowane tutaj"
+
+msgid "Binding {}"
+msgstr "Powiązanie {}"
+
+msgid "Animation clips"
+msgstr "Klipy animacji"
+
+msgid "Looped"
+msgstr "Zapętlony"
+
+msgid "Plays on its own"
+msgstr "Gra sam"
+
+msgid "Time, s"
+msgstr "Czas, s"
+
+msgid "Stop the clips"
+msgstr "Zatrzymaj klipy"
+
+msgid "Channels"
+msgstr "Kanały"
+
+msgid "The channels and the clips are tried on the instance; the model as the file had it when it was loaded"
+msgstr "Kanały i klipy są próbowane na egzemplarzu, w modelu takim, jaki plik miał przy wczytaniu"
+
+msgid "Not saved: {}"
+msgstr "Nie zapisano: {}"
+
+msgid "Not saved: the file can't be written"
+msgstr "Nie zapisano: nie można zapisać pliku"
+
+msgid "Saved. The game uses the change once it loads the model again"
+msgstr "Zapisano. Gra użyje zmiany, gdy wczyta model ponownie"
+
+msgid "Body"
+msgstr "Pudło"
+
+msgid "Cab"
+msgstr "Kabina"
+
+msgid "Automatic"
+msgstr "Automatycznie"
+
+msgid "Pantograph {}"
+msgstr "Pantograf {}"
+
+msgid "Vehicle parts"
+msgstr "Części pojazdu"
+
+msgid "Properties"
+msgstr "Właściwości"
+
+msgid "Socket"
+msgstr "Gniazdo"
+
+msgid "Joint"
+msgstr "Przegub"
+
+msgid "Spring"
+msgstr "Sprężyna"
+
+msgid "Chain"
+msgstr "Łańcuch"
+
+msgid "Variants"
+msgstr "Warianty"
+
+msgid "Channel"
+msgstr "Kanał"
+
+msgid "Light slot"
+msgstr "Slot światła"
+
+msgid "Light source"
+msgstr "Źródło światła"
+
+msgid "Emitter"
+msgstr "Emiter"
+
+msgid "Attached model"
+msgstr "Dołączony model"
+
+msgid "Collision shape"
+msgstr "Bryła kolizji"
+
+msgid "Animation (E3D)"
+msgstr "Animacja (E3D)"
+
+msgid "Text (E3D)"
+msgstr "Tekst (E3D)"
+
+msgid "Stars (E3D)"
+msgstr "Gwiazdy (E3D)"
+
+msgid "Material (E3D)"
+msgstr "Materiał (E3D)"
+
+msgid "Component"
+msgstr "Komponent"
+
+msgid "Upper headlamp, front"
+msgstr "Reflektor górny, przód"
+
+msgid "Right headlamp, front"
+msgstr "Reflektor prawy, przód"
+
+msgid "Left headlamp, front"
+msgstr "Reflektor lewy, przód"
+
+msgid "Right high beam, front"
+msgstr "Światło drogowe prawe, przód"
+
+msgid "Left high beam, front"
+msgstr "Światło drogowe lewe, przód"
+
+msgid "Right signal lamp, front"
+msgstr "Lampa sygnałowa prawa, przód"
+
+msgid "Left signal lamp, front"
+msgstr "Lampa sygnałowa lewa, przód"
+
+msgid "Upper headlamp, rear"
+msgstr "Reflektor górny, tył"
+
+msgid "Right headlamp, rear"
+msgstr "Reflektor prawy, tył"
+
+msgid "Left headlamp, rear"
+msgstr "Reflektor lewy, tył"
+
+msgid "Right high beam, rear"
+msgstr "Światło drogowe prawe, tył"
+
+msgid "Left high beam, rear"
+msgstr "Światło drogowe lewe, tył"
+
+msgid "Right signal lamp, rear"
+msgstr "Lampa sygnałowa prawa, tył"
+
+msgid "Left signal lamp, rear"
+msgstr "Lampa sygnałowa lewa, tył"
+
+msgid "Coupler hook, front"
+msgstr "Hak sprzęgu, przód"
+
+msgid "Coupler hook, rear"
+msgstr "Hak sprzęgu, tył"
+
+msgid "Brake hose, front"
+msgstr "Wąż hamulcowy, przód"
+
+msgid "Brake hose, front, other side"
+msgstr "Wąż hamulcowy, przód, druga strona"
+
+msgid "Brake hose, rear"
+msgstr "Wąż hamulcowy, tył"
+
+msgid "Brake hose, rear, other side"
+msgstr "Wąż hamulcowy, tył, druga strona"
+
+msgid "Supply hose, front"
+msgstr "Wąż zasilający, przód"
+
+msgid "Supply hose, front, other side"
+msgstr "Wąż zasilający, przód, druga strona"
+
+msgid "Supply hose, rear"
+msgstr "Wąż zasilający, tył"
+
+msgid "Supply hose, rear, other side"
+msgstr "Wąż zasilający, tył, druga strona"
+
+msgid "Disconnected"
+msgstr "Rozłączony"
+
+msgid "Connected"
+msgstr "Połączony"
+
+msgid "Other position"
+msgstr "Inne położenie"
+
+msgid "Pantographs"
+msgstr "Pantografy"
+
+msgid "Front lights"
+msgstr "Światła przednie"
+
+msgid "Rear lights"
+msgstr "Światła tylne"
+
+msgid "Couplers and hoses"
+msgstr "Sprzęgi i węże"
+
+msgid "Position, m"
+msgstr "Położenie, m"
+
+msgid "Rotation, °"
+msgstr "Obrót, °"
+
+msgid "Visible from, m"
+msgstr "Widoczny od, m"
+
+msgid "Visible up to, m (0: no limit)"
+msgstr "Widoczny do, m (0: bez limitu)"
+
+msgid "The model in the game differs from the file: the changes show once the game loads the model again"
+msgstr "Model w grze różni się od pliku: zmiany będą widoczne po ponownym wczytaniu modelu"
+
+msgid "Glowing sphere radius, m"
+msgstr "Promień świecącej kuli, m"
+
+msgid "Cone, half angle in degrees"
+msgstr "Stożek, połowa kąta w stopniach"
+
+msgid "Hotspot, half angle in degrees"
+msgstr "Plama, połowa kąta w stopniach"
+
 # scenery editor: train protection (ATP)
 
 msgid "Train protection"
@@ -19249,6 +19609,573 @@ msgstr "Czym jest punkt w swoim systemie, dla systemów z punktami kilku rodzaj�
 
 msgid "Model"
 msgstr "Model"
+
+msgid "Move"
+msgstr "Przesuwaj"
+
+msgid "Turn"
+msgstr "Obracaj"
+
+msgid "Lit"
+msgstr "Zapalona"
+
+msgid "Dimmed"
+msgstr "Przyciemniona"
+
+msgid "As the vehicle has it"
+msgstr "Jak w pojeździe"
+
+msgid "All on"
+msgstr "Zapal wszystkie"
+
+msgid "Connect all"
+msgstr "Podłącz wszystkie"
+
+msgid "All off"
+msgstr "Zgaś wszystkie"
+
+msgid "Disconnect all"
+msgstr "Odłącz wszystkie"
+
+msgid "As in the vehicle"
+msgstr "Jak w pojeździe"
+
+msgid "The models of the EU07M format are turned off (modelformat in eu07.ini)"
+msgstr "Modele w formacie EU07M są wyłączone (modelformat w eu07.ini)"
+
+msgid "This model has no EU07M file, so it can't be edited here. The command eu07 -eu07m convert makes one of its E3D or T3D file"
+msgstr "Ten model nie ma pliku EU07M, więc nie da się go tu zmieniać. Polecenie eu07 -eu07m convert zrobi go z pliku E3D albo T3D"
+
+msgid "The EU07M file of the model can't be read: {}"
+msgstr "Nie da się odczytać pliku EU07M tego modelu: {}"
+
+msgid "Changes not saved"
+msgstr "Niezapisane zmiany"
+
+msgid "The model {} has changes which aren't saved."
+msgstr "Model {} ma zmiany, które nie są zapisane."
+
+msgid "Discard"
+msgstr "Odrzuć"
+
+msgid "Keep editing"
+msgstr "Edytuj dalej"
+
+msgid "Edited model"
+msgstr "Edytowany model"
+
+msgid "Nothing picked yet."
+msgstr "Jeszcze nic nie wybrano."
+
+msgid "A model of the scenery"
+msgstr "Model ze scenerii"
+
+msgid "Click a model in the view to edit it."
+msgstr "Kliknij model w widoku, żeby go edytować."
+
+msgid "Back to {}"
+msgstr "Wróć do {}"
+
+msgid "Vehicles"
+msgstr "Pojazdy"
+
+msgid "The scenery has no vehicles."
+msgstr "W scenerii nie ma pojazdów."
+
+msgid "A click picks the vehicle and takes the camera to it"
+msgstr "Kliknięcie wybiera pojazd i przenosi do niego kamerę"
+
+msgid "(driven)"
+msgstr "(prowadzony)"
+
+msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list on the left."
+msgstr "Nie ma modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy po lewej."
+
+msgid "Writes the model to its file; until then nothing of it is changed on the disk"
+msgstr "Zapisuje model do jego pliku; do tego czasu nic nie zmienia się na dysku"
+
+msgid "Takes the last change of the model back (Ctrl+Z)"
+msgstr "Cofa ostatnią zmianę modelu (Ctrl+Z)"
+
+msgid "Makes the change taken back again (Ctrl+Y)"
+msgstr "Przywraca cofniętą zmianę (Ctrl+Y)"
+
+msgid "Not saved"
+msgstr "Niezapisane"
+
+msgid "How it works"
+msgstr "Jak to działa"
+
+msgid "1. Pick the model: click it in the scenery, or pick a vehicle in the list on the left."
+msgstr "1. Wybierz model: kliknij go w scenerii albo wybierz pojazd z listy po lewej."
+
+msgid "2. Click a part of the model in the view. Its settings come up in the inspector."
+msgstr "2. Kliknij część modelu w widoku. Jej ustawienia pojawią się w inspektorze."
+
+msgid "3. Drag the arrows in the view to move the part picked, or the rings to turn it: Move and Turn are in the toolbar."
+msgstr "3. Przeciągnij strzałki w widoku, żeby przesunąć wybraną część, albo pierścienie, żeby ją obrócić: Przesuwaj i Obracaj są na pasku narzędzi."
+
+msgid "4. Ctrl+Z takes a change back. Nothing goes into the file until Save the changes."
+msgstr "4. Ctrl+Z cofa zmianę. Nic nie trafia do pliku przed kliknięciem Zapisz zmiany."
+
+msgid "The light sources of the model. Click one to change it in the inspector; its round mark in the view does the same."
+msgstr "Źródła światła modelu. Kliknij jedno, żeby zmienić je w inspektorze; to samo robi kliknięcie jego kółka w widoku."
+
+msgid "Click the model where the light is to be. Esc gives it up."
+msgstr "Kliknij model w miejscu, gdzie ma być światło. Esc rezygnuje."
+
+msgid "+ Bulb"
+msgstr "+ Żarówka"
+
+msgid "A light which shines all around, as a bulb; then a click on the model puts it there"
+msgstr "Światło świecące dookoła, jak żarówka; potem kliknięcie modelu stawia je w tym miejscu"
+
+msgid "+ Spot"
+msgstr "+ Reflektor"
+
+msgid "A light which shines one way, as a headlamp; then a click on the model puts it there, shining towards the camera"
+msgstr "Światło świecące w jedną stronę, jak reflektor; potem kliknięcie modelu stawia je w tym miejscu, świecące w stronę kamery"
+
+msgid "Light marks"
+msgstr "Kółka świateł"
+
+msgid "Lights of the model"
+msgstr "Światła modelu"
+
+msgid "bulb"
+msgstr "żarówka"
+
+msgid "The model has no light sources yet."
+msgstr "Model nie ma jeszcze źródeł światła."
+
+msgid "The parts of a vehicle are held on its body: pick the body on the left."
+msgstr "Części pojazdu ustawia się na nadwoziu: wybierz nadwozie po lewej."
+
+msgid "The vehicle keeps a part as set here until As the vehicle has it is chosen. Nothing of it goes into the file."
+msgstr "Pojazd trzyma część tak, jak ją tu ustawisz, dopóki nie wybierzesz Jak w pojeździe. Nic z tego nie trafia do pliku."
+
+msgid "All the parts of the model, as they hang one on another. A click picks one, a double click takes the camera to it."
+msgstr "Wszystkie części modelu, tak jak jedna wisi na drugiej. Kliknięcie wybiera część, dwuklik przenosi do niej kamerę."
+
+msgid "Search by name"
+msgstr "Szukaj po nazwie"
+
+msgid "The animations are tried on a model of the scenery."
+msgstr "Animacje sprawdza się na modelu ze scenerii."
+
+msgid "The animations of the model, tried on it in the view. Looped and Plays on its own go into the file."
+msgstr "Animacje modelu, sprawdzane na nim w widoku. Zapętlony i Gra sam trafiają do pliku."
+
+msgid "Pick a model first: click it in the view, or pick a vehicle in the list on the left."
+msgstr "Najpierw wybierz model: kliknij go w widoku albo wybierz pojazd z listy po lewej."
+
+msgid "Click a part of the model in the view, or pick one in the tool options, to change it here."
+msgstr "Kliknij część modelu w widoku albo wybierz ją w opcjach narzędzia, żeby ją tu zmienić."
+
+msgid "A light source"
+msgstr "Źródło światła"
+
+msgid "A part of the model"
+msgstr "Część modelu"
+
+msgid "An empty point"
+msgstr "Pusty punkt"
+
+msgid "Remove (Del)"
+msgstr "Usuń (Del)"
+
+msgid "Light"
+msgstr "Światło"
+
+msgid "Bulb"
+msgstr "Żarówka"
+
+msgid "Spot"
+msgstr "Reflektor"
+
+msgid "Brightness"
+msgstr "Jasność"
+
+msgid "How strongly it lights what is around it. Ctrl+click types a value"
+msgstr "Jak mocno oświetla otoczenie. Ctrl+klik pozwala wpisać wartość"
+
+msgid "Glowing spot, m"
+msgstr "Świecąca plamka, m"
+
+msgid "The size of the glowing ball seen where the light is; 0 shows none"
+msgstr "Wielkość świecącej kuli widocznej w miejscu światła; 0 – bez kuli"
+
+msgid "Beam width, °"
+msgstr "Szerokość snopu, °"
+
+msgid "From the axis of the beam to its edge"
+msgstr "Od osi snopu do jego krawędzi"
+
+msgid "Bright middle, °"
+msgstr "Jasny środek, °"
+
+msgid "The middle of the beam lit fully; from there to the edge it fades"
+msgstr "Środek snopu świeci w pełni; dalej do krawędzi światło słabnie"
+
+msgid "Casts shadows"
+msgstr "Rzuca cienie"
+
+msgid "Soft edge"
+msgstr "Miękka krawędź"
+
+msgid "Lights this model too"
+msgstr "Oświetla też ten model"
+
+msgid "This part is placed in a way this window doesn't change"
+msgstr "Ta część jest ustawiona w sposób, którego to okno nie zmienia"
+
+msgid "Arrows move it, rings turn it."
+msgstr "Strzałki przesuwają, pierścienie obracają."
+
+msgid "Seen from"
+msgstr "Widoczność"
+
+msgid "Advanced: the data of the file"
+msgstr "Zaawansowane: dane pliku"
+
+msgid "For those who know the EU07M format"
+msgstr "Dla znających format EU07M"
+
+msgid "Add a light to this part"
+msgstr "Dodaj światło do tej części"
+
+msgid "Click the model where the light is to be"
+msgstr "Kliknij model w miejscu, gdzie ma być światło"
+
+msgid "Added the light {}. Drag the arrows in the view to move it"
+msgstr "Dodano światło {}. Przeciągnij strzałki w widoku, żeby je przesunąć"
+
+msgid "Removed the light {}. Ctrl+Z brings it back"
+msgstr "Usunięto światło {}. Ctrl+Z je przywróci"
+
+msgid "Models"
+msgstr "Modele"
+
+msgid "The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"
+msgstr "Modele pojazdów i scenerii: ich światła, części pojazdu, przesuwanie i obracanie ich części"
+
+msgid "The light sources of the model: change them, add them by a click on the model"
+msgstr "Źródła światła modelu: zmieniaj je i dodawaj kliknięciem w model"
+
+msgid "Pantographs up or down, lamps lit or off, couplers and hoses connected or not"
+msgstr "Pantografy w górze lub w dole, lampy zapalone lub zgaszone, sprzęgi i węże podłączone lub nie"
+
+msgid "All parts"
+msgstr "Wszystkie części"
+
+msgid "All the parts of the model as a tree, with a search by name"
+msgstr "Wszystkie części modelu jako drzewo, z wyszukiwaniem po nazwie"
+
+msgid "Animations"
+msgstr "Animacje"
+
+msgid "The animations of the model, tried in the view"
+msgstr "Animacje modelu, sprawdzane w widoku"
+
+msgid "The arrows in the view move the part picked"
+msgstr "Strzałki w widoku przesuwają wybraną część"
+
+msgid "The rings in the view turn the part picked"
+msgstr "Pierścienie w widoku obracają wybraną część"
+
+msgid "The round marks of the light sources in the view; a click on one picks the light"
+msgstr "Okrągłe znaczniki źródeł światła w widoku; kliknięcie znacznika wybiera światło"
+
+msgid "Edit this model (F7)"
+msgstr "Edytuj ten model (F7)"
+
+msgid "Warm white"
+msgstr "Ciepła biel"
+
+msgid "White"
+msgstr "Biel"
+
+msgid "Cold white"
+msgstr "Zimna biel"
+
+msgid "Red"
+msgstr "Czerwony"
+
+msgid "Yellow"
+msgstr "Żółty"
+
+msgid "Green"
+msgstr "Zielony"
+
+msgid "Blue"
+msgstr "Niebieski"
+
+msgid "This model has no EU07M file yet. Import it to change its lights and parts."
+msgstr "Ten model nie ma jeszcze pliku EU07M. Zaimportuj go, żeby zmieniać jego światła i części."
+
+msgid "Place a vehicle..."
+msgstr "Postaw pojazd..."
+
+msgid "The Trainset tool of the tracks: click a track, pick the vehicle and Place it; F7 brings you back here"
+msgstr "Narzędzie Skład w torach: kliknij tor, wybierz pojazd i postaw go; F7 wraca tutaj"
+
+msgid "Add a model"
+msgstr "Wstaw model"
+
+msgid "Search, e.g. latarnia"
+msgstr "Szukaj, np. latarnia"
+
+msgid "A click puts the model in front of the camera; then Whole model in the toolbar moves it"
+msgstr "Kliknięcie stawia model przed kamerą; potem Cały model na pasku narzędzi pozwala go przestawić"
+
+msgid "Not imported: {}"
+msgstr "Nie zaimportowano: {}"
+
+msgid "Imported to {}. Its lights and parts can be changed now"
+msgstr "Zaimportowano do {}. Teraz można zmieniać jego światła i części"
+
+msgid "Import to EU07M"
+msgstr "Importuj do EU07M"
+
+msgid "Writes an .ng3d file beside the model, made of the model as the game has it. From then on the game loads the model from it, in every scenery"
+msgstr "Zapisuje plik .ng3d obok modelu, zrobiony z modelu wczytanego w grze. Od tej chwili gra wczytuje model z tego pliku, w każdej scenerii"
+
+msgid "Click a track, pick the vehicle and Place it; F7 goes back to the models"
+msgstr "Kliknij tor, wybierz pojazd i postaw go; F7 wraca do modeli"
+
+msgid "The model %s couldn't be put in, the log says why"
+msgstr "Nie udało się wstawić modelu %s, powód jest w logu"
+
+msgid "%s stands in the scenery; Whole model in the toolbar moves it"
+msgstr "%s stoi w scenerii; Cały model na pasku narzędzi pozwala go przestawić"
+
+msgid "Whole model"
+msgstr "Cały model"
+
+msgid "The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"
+msgstr "Uchwyt przesuwa albo obraca cały model w scenerii, a nie jego część; to zmiana scenerii, zapisywana razem z nią"
+
+msgid "Enter the cab"
+msgstr "Do kabiny"
+
+msgid "Loads the cab of the vehicle as the game does when you get in, and puts the camera in the seat of the driver"
+msgstr "Wczytuje kabinę pojazdu tak jak gra, gdy do niego wsiadasz, i stawia kamerę na miejscu maszynisty"
+
+msgid "The vehicle has no cab of its own to get in"
+msgstr "Pojazd nie ma własnej kabiny, do której można wejść"
+
+msgid "The cab of %s couldn't be loaded, the log says why"
+msgstr "Nie udało się wczytać kabiny %s, powód jest w logu"
+
+msgid "In the cab of %s; the editor draws it while the cab is edited"
+msgstr "W kabinie %s; edytor rysuje ją, dopóki edytujesz kabinę"
+
+msgid "Takes it out of the model, with what it draws; Ctrl+Z brings it back"
+msgstr "Usuwa ją z modelu razem z tym, co rysuje; Ctrl+Z ją przywraca"
+
+msgid "This part can't be taken out: it has parts under it, or something else in the model points at it (an animation, a light slot, a skin)"
+msgstr "Tej części nie da się usunąć: ma pod sobą inne części albo coś innego w modelu na nią wskazuje (animacja, slot świateł, skóra)"
+
+msgid "Removed {}. Ctrl+Z brings it back"
+msgstr "Usunięto {}. Ctrl+Z ją przywróci"
+
+msgid "While the .ng3d is there, a later update of the .e3d or .t3d doesn't reach the game: import it again, or delete the .ng3d"
+msgstr "Dopóki jest plik .ng3d, późniejsza aktualizacja pliku .e3d lub .t3d nie dociera do gry: zaimportuj model ponownie albo usuń plik .ng3d"
+
+msgid "The model %s can't be put in: a scenery doesn't take a space in the name of a file"
+msgstr "Nie można wstawić modelu %s: sceneria nie przyjmuje spacji w nazwie pliku"
+
+msgid "A light can't be put on this part: the .t3d can't name it, as it comes from another file or another part has its name. Click another part."
+msgstr "Na tej części nie można postawić światła: plik .t3d nie może jej wskazać, bo pochodzi z innego pliku albo inna część ma tę samą nazwę. Kliknij inną część."
+
+msgid "A light: pick Lights in the toolbar, press + Add a bulb or + Add a spot, and click the model where the light is to be."
+msgstr "Światło: wybierz Światła na pasku narzędzi, naciśnij + Dodaj żarówkę albo + Dodaj reflektor i kliknij model tam, gdzie ma być światło."
+
+msgid "For now only models with a .t3d file can be changed; Save writes into that .t3d."
+msgstr "Na razie można zmieniać tylko modele, które mają plik .t3d; zapis trafia do tego pliku .t3d."
+
+msgid "Not saved: the .t3d was changed on the disk since the model was opened here. Open the model again to see that change."
+msgstr "Nie zapisano: plik .t3d zmienił się na dysku, odkąd model został tu otwarty. Otwórz model ponownie, żeby zobaczyć tę zmianę."
+
+msgid "Nothing to save"
+msgstr "Nie ma nic do zapisania"
+
+msgid "Press + Add a bulb or + Add a spot above, then click the model where the light is to be."
+msgstr "Naciśnij wyżej + Dodaj żarówkę albo + Dodaj reflektor, a potem kliknij model tam, gdzie ma być światło."
+
+msgid "Ready-made:"
+msgstr "Gotowe:"
+
+msgid "Saved into the .t3d. The game shows the change when it loads the model again, the next time the scenery is opened."
+msgstr "Zapisano w pliku .t3d. Gra pokaże zmianę, gdy ponownie wczyta model, czyli przy następnym otwarciu scenerii."
+
+msgid "The .t3d file of the model can't be read: {}"
+msgstr "Nie można odczytać pliku .t3d modelu: {}"
+
+msgid "The game still loads the old {} in its place: delete it, or rename it, to see the change."
+msgstr "Gra nadal wczytuje w jego miejsce stary plik {}: usuń go albo zmień jego nazwę, żeby zobaczyć zmianę."
+
+msgid "The old {0} was renamed to {0}.bak, so that the game loads the .t3d."
+msgstr "Stary plik {0} przemianowano na {0}.bak, żeby gra wczytywała plik .t3d."
+
+msgid "The parts of the model the game has can't be matched with the model. Open the scenery again and try once more."
+msgstr "Nie udało się dopasować części modelu wczytanego przez grę. Otwórz scenerię ponownie i spróbuj jeszcze raz."
+
+msgid "This model has no .t3d file, only a ready-made one (.e3d or .ng3d). For now only models with a .t3d file can be changed here."
+msgstr "Ten model nie ma pliku .t3d, tylko gotowy plik (.e3d lub .ng3d). Na razie można tu zmieniać tylko modele, które mają plik .t3d."
+
+msgid "This part can't be changed here: it comes from another file the .t3d includes, or the .t3d gives its name to another part as well."
+msgstr "Tej części nie można tu zmienić: pochodzi z innego pliku dołączonego do .t3d albo w pliku .t3d inna część ma tę samą nazwę."
+
+msgid "Writes the changes into the .t3d file of the model; until then nothing of it is changed on the disk"
+msgstr "Zapisuje zmiany w pliku .t3d modelu; do tego czasu nic nie zmienia się na dysku"
+
+msgid "a part taken out isn't written in the .t3d itself"
+msgstr "usuniętej części nie ma w samym pliku .t3d"
+
+msgid "the changes overlap in the file"
+msgstr "zmiany nachodzą na siebie w pliku"
+
+msgid "the file can't be opened"
+msgstr "nie można otworzyć pliku"
+
+msgid "the place of {} isn't a number"
+msgstr "położenie części {} nie jest liczbą"
+
+msgid "{} can't be written into the .t3d"
+msgstr "nie można zapisać {} w pliku .t3d"
+
+msgid "{} isn't written in the .t3d itself, so its change can't be saved"
+msgstr "{} nie jest zapisana w samym pliku .t3d, więc jej zmiany nie można zapisać"
+
+msgid "Street lamp"
+msgstr "Latarnia uliczna"
+
+msgid "A warm lamp shining down on the street around it"
+msgstr "Ciepła lampa świecąca w dół na ulicę wokół"
+
+msgid "Headlamp"
+msgstr "Reflektor czołowy"
+
+msgid "A white beam shining far ahead"
+msgstr "Biała wiązka świecąca daleko przed siebie"
+
+msgid "Signal lamp"
+msgstr "Lampa sygnałowa"
+
+msgid "A small red lamp, seen from far, lighting little around it"
+msgstr "Mała czerwona lampa, widoczna z daleka, słabo oświetla otoczenie"
+
+msgid "Lamp inside"
+msgstr "Lampa wewnątrz"
+
+msgid "A dim warm bulb for a room or a cab"
+msgstr "Słaba ciepła żarówka do pomieszczenia albo kabiny"
+
+msgid "Animate"
+msgstr "Animuj"
+
+msgid "Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"
+msgstr "Złap część, która rusza się w grze, i przeciągnij ją w górę albo w dół, żeby zobaczyć, jak się porusza; nic z tego nie trafia do pliku"
+
+msgid "This part doesn't move in the game. Only a part which moves can be dragged with Animate."
+msgstr "Ta część nie rusza się w grze. Narzędziem Animuj można przeciągać tylko części, które się ruszają."
+
+msgid "Movement"
+msgstr "Ruch"
+
+msgid "It moves with {}"
+msgstr "Rusza się razem z: {}"
+
+msgid "This part moves in the game. To see how, pick Animate, grab the part in the view and drag it up or down."
+msgstr "Ta część rusza się w grze. Żeby zobaczyć jak, wybierz Animuj, złap ją w widoku i przeciągnij w górę albo w dół."
+
+msgid "Grab it in the view and drag it up or down; with Shift it goes slowly. Nothing of it goes into the file."
+msgstr "Złap ją w widoku i przeciągnij w górę albo w dół; z Shiftem rusza się wolniej. Nic z tego nie trafia do pliku."
+
+msgid "Slide"
+msgstr "Przesuw"
+
+msgid "As in the game"
+msgstr "Jak w grze"
+
+msgid "Shift, m"
+msgstr "Przesunięcie, m"
+
+msgid "Angle, °"
+msgstr "Kąt, °"
+
+msgid "Reset"
+msgstr "Zeruj"
+
+msgid "Reset all"
+msgstr "Zeruj wszystkie"
+
+msgid "Grab a part which moves and drag it up or down"
+msgstr "Złap ruchomą część i przeciągnij w górę albo w dół"
+
+msgid "Vertical (red)"
+msgstr "Pionowa (czerwona)"
+
+msgid "Vertical (green)"
+msgstr "Pionowa (zielona)"
+
+msgid "Vertical (blue)"
+msgstr "Pionowa (niebieska)"
+
+msgid "Horizontal (red)"
+msgstr "Pozioma (czerwona)"
+
+msgid "Horizontal (green)"
+msgstr "Pozioma (zielona)"
+
+msgid "Horizontal (blue)"
+msgstr "Pozioma (niebieska)"
+
+msgid "Moves in the game"
+msgstr "Rusza się w grze"
+
+msgid "Not saved: {} was changed on the disk since the model was opened here. Open the model again to see that change."
+msgstr "Nie zapisano: plik {} zmienił się na dysku, odkąd model został tu otwarty. Otwórz model ponownie, żeby zobaczyć tę zmianę."
+
+msgid "Not saved: {} can't be written"
+msgstr "Nie zapisano: nie można zapisać pliku {}"
+
+msgid "{} isn't written in the .t3d or the files it includes, so its change can't be saved"
+msgstr "{} nie jest zapisana w pliku .t3d ani w plikach, które on dołącza, więc jej zmiany nie da się zapisać"
+
+msgid "a part taken out isn't written in the .t3d or the files it includes"
+msgstr "usuniętej części nie ma w pliku .t3d ani w plikach, które on dołącza"
+
+msgid "From the file {}, which the .t3d of the model includes. A change of this part is saved into that file."
+msgstr "Z pliku {}, który dołącza plik .t3d modelu. Zmiana tej części zostanie zapisana w tamtym pliku."
+
+msgid "Counting the models which include it: {} of {} files read"
+msgstr "Liczę modele, które go dołączają: przeczytano {} z {} plików"
+
+msgid "The number of .t3d files which include it, directly or through other files: {}. A change saved here changes all of them."
+msgstr "Liczba plików .t3d, które go dołączają, wprost albo przez inne pliki: {}. Zapisana tu zmiana zmieni je wszystkie."
+
+msgid "Which files"
+msgstr "Które pliki"
+
+msgid "Saved. The game shows the change when it loads the model again, the next time the scenery is opened."
+msgstr "Zapisano. Gra pokaże zmianę, gdy ponownie wczyta model, czyli przy następnym otwarciu scenerii."
+
+msgid "Written into {} too, which this many .t3d files include: {}."
+msgstr "Zapisano też w {}; liczba plików .t3d, które go dołączają: {}."
+
+msgid "Written into {} too: every model which includes it changes with it."
+msgstr "Zapisano też w {}: zmienia się każdy model, który go dołącza."
+
+msgid "A model with an .e3d of its own beside its .t3d keeps loading the old version from it, till that .e3d is made anew or moved away."
+msgstr "Model, który ma obok swojego .t3d własny plik .e3d, nadal wczytuje z niego starą wersję, dopóki ten .e3d nie zostanie utworzony na nowo albo przeniesiony."
+
+msgid "Saved in part: {} can't be written, the files before it are: {}"
+msgstr "Zapisano tylko część: nie można zapisać pliku {}, wcześniejsze pliki zapisano: {}"
+
+msgid "This part can't be changed here: another part of the model has the same name, or the file it comes from can't be read."
+msgstr "Tej części nie można tu zmienić: inna część modelu ma tę samą nazwę albo nie da się odczytać pliku, z którego pochodzi."
 
 msgid "Data of the point"
 msgstr "Dane punktu"
@@ -19869,6 +20796,337 @@ msgstr "Punkt kliknięty na mapie to miejsce, gdzie teraz stoi kamera: z tego us
 msgid "The middle the scenery file gives"
 msgstr "Środek zapisany w pliku scenerii"
 
+msgid "{}: only its model is edited here, the node itself isn't selected"
+msgstr "{}: edytowany jest tu tylko jego model, sam węzeł nie zostaje zaznaczony"
+
+msgid "Blinking"
+msgstr "Miga"
+
+msgid "Blinking, the other way"
+msgstr "Miga na zmianę"
+
+msgid "Lit when it's dark"
+msgstr "Świeci po zmroku"
+
+msgid "Lit when it's dark, off late at night"
+msgstr "Świeci po zmroku, w nocy gaśnie"
+
+msgid "Other ({})"
+msgstr "Inny ({})"
+
+msgid "Pivot"
+msgstr "Pivot"
+
+msgid "the vertices of {} can't be read in its file, so its pivot can't be saved"
+msgstr "nie da się odczytać wierzchołków części {} w jej pliku, więc jej pivota nie można zapisać"
+
+msgid "The pivot of this part can't be moved: the game doesn't keep its vertices to change, or the file doesn't write them so that they can be."
+msgstr "Pivota tej części nie da się przesunąć: gra nie trzyma jej wierzchołków do zmiany albo plik nie zapisuje ich tak, żeby się dało."
+
+msgid "The pivot of this part can't be moved here: its vertices aren't written in its file so that they can be changed."
+msgstr "Pivota tej części nie da się tu przesunąć: jej wierzchołki nie są zapisane w pliku tak, żeby można je było zmienić."
+
+msgid "The arrows in the view move the pivot, the point the part turns about in the game; the part stays where it is. Its vertices are written anew on Save."
+msgstr "Strzałki w widoku przesuwają pivot, czyli punkt, wokół którego część obraca się w grze; sama część zostaje na miejscu. Przy zapisie jej wierzchołki zapisują się na nowo."
+
+msgid "Pivot to centre"
+msgstr "Pivot na środek"
+
+msgid "Lamps of the model"
+msgstr "Lampy modelu"
+
+msgid "The parts lit and dark (Light_On## and Light_Off##), as the scenery sets them at the start and the events change them. A state picked here is shown only, till it's made the default of the model in the scenery."
+msgstr "Części zapalone i zgaszone (Light_On## i Light_Off##), tak jak ustawia je sceneria na starcie i zmieniają zdarzenia. Wybrany tu stan jest tylko podglądem, dopóki nie ustawisz go jako domyślnego dla modelu w scenerii."
+
+msgid "Lamp {}"
+msgstr "Lampa {}"
+
+msgid "Keep"
+msgstr "Zostaw"
+
+msgid "The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"
+msgstr "Model zaczyna w scenerii z tymi stanami: zapisują się razem z nim (jego lights), Ctrl+Z to cofa"
+
+msgid "Revert"
+msgstr "Przywróć"
+
+msgid "The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"
+msgstr "Strzałki w widoku przesuwają pivot wybranej części, czyli punkt, wokół którego obraca się w grze; sama część zostaje na miejscu"
+
+msgid "The lamps can't be made the default of this model: it comes from a template or a locked layer of the scenery"
+msgstr "Tych lamp nie można ustawić jako domyślnych dla tego modelu: pochodzi z szablonu albo z zablokowanej warstwy scenerii"
+
+msgid "The model starts with these lamps in the scenery now; Ctrl+Z takes it back"
+msgstr "Model zaczyna teraz w scenerii z tymi lampami; Ctrl+Z to cofa"
+
+msgid "The colour the texture is multiplied by; with no texture the colour of the part (Diffuse)"
+msgstr "Kolor, przez który mnożona jest tekstura; bez tekstury kolor części (Diffuse)"
+
+msgid "Shade colour"
+msgstr "Kolor cienia"
+
+msgid "Shine"
+msgstr "Połysk"
+
+msgid "Glow"
+msgstr "Świecenie"
+
+msgid "Never"
+msgstr "Nigdy"
+
+msgid "Always"
+msgstr "Zawsze"
+
+msgid "In the dark"
+msgstr "Po zmroku"
+
+msgid "Below the light of"
+msgstr "Poniżej jasności"
+
+msgid "The light of the day below which the part glows: 0 the darkest night, 1 the full day"
+msgstr "Jasność dnia, poniżej której część świeci: 0 to najciemniejsza noc, 1 pełny dzień"
+
+msgid "Opaque"
+msgstr "Nieprzezroczysta"
+
+msgid "Glass"
+msgstr "Szyba"
+
+msgid "A glass is drawn after the opaque parts, through the transparent places of its texture"
+msgstr "Szyba rysuje się po częściach nieprzezroczystych, prześwitując w przezroczystych miejscach tekstury"
+
+msgid "No motion"
+msgstr "Brak"
+
+msgid "Hand of the seconds"
+msgstr "Wskazówka sekundowa"
+
+msgid "Hand of the seconds, jumping"
+msgstr "Wskazówka sekundowa, skokowa"
+
+msgid "Hand of the minutes"
+msgstr "Wskazówka minutowa"
+
+msgid "Hand of the minutes, jumping"
+msgstr "Wskazówka minutowa, skokowa"
+
+msgid "Hand of the hours"
+msgstr "Wskazówka godzinowa"
+
+msgid "Hand of the hours, jumping"
+msgstr "Wskazówka godzinowa, skokowa"
+
+msgid "Hand of the hours, once a day"
+msgstr "Wskazówka godzinowa, obrót na dobę"
+
+msgid "Hand of the hours, once a day, jumping"
+msgstr "Wskazówka godzinowa, obrót na dobę, skokowa"
+
+msgid "Turns to the camera"
+msgstr "Obraca się do kamery"
+
+msgid "Sways in the wind"
+msgstr "Kołysze się na wietrze"
+
+msgid "Sky"
+msgstr "Niebo"
+
+msgid "Counter of digits"
+msgstr "Licznik cyfrowy"
+
+msgid "Clock of digits"
+msgstr "Zegar cyfrowy"
+
+msgid "Motion"
+msgstr "Animacja"
+
+msgid "The file has no Anim: line for this part"
+msgstr "Plik nie ma linii Anim: dla tej części"
+
+msgid "One word. The scenery, the .mmd of a vehicle and the events find the part by its name: rename it there too. Enter renames it"
+msgstr "Jedno słowo. Sceneria, .mmd pojazdu i zdarzenia znajdują część po nazwie: zmień ją też tam. Enter zmienia nazwę"
+
+msgid "A name is one word with no spaces, and no other part of the model has it"
+msgstr "Nazwa to jedno słowo bez spacji, której nie ma żadna inna część modelu"
+
+msgid "The texture or the .mat of the part, from the folder of the textures, as the file writes it. Enter puts it on"
+msgstr "Tekstura albo .mat części, z folderu tekstur, tak jak zapisuje ją plik. Enter ją zakłada"
+
+msgid "Skin 1"
+msgstr "Skóra 1"
+
+msgid "Skin 2"
+msgstr "Skóra 2"
+
+msgid "Skin 3"
+msgstr "Skóra 3"
+
+msgid "Skin 4"
+msgstr "Skóra 4"
+
+msgid "The parts of a vehicle are held on its body: pick Body above."
+msgstr "Części pojazdu ustawia się na nadwoziu: wybierz wyżej Pudło."
+
+msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list below."
+msgstr "Brak modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy na dole."
+
+msgid "Preview only"
+msgstr "Tylko podgląd"
+
+msgid "Changes to save"
+msgstr "Zmiany do zapisu"
+
+msgid "Click a part of the model in the view, or pick one in the list above, to change it here."
+msgstr "Kliknij część modelu w widoku albo wybierz ją z listy wyżej, żeby ją tu zmienić."
+
+msgid "Ctrl+click picks another light source too, or no longer; Shift+click in the list picks all from the one picked to the one clicked. What is changed then is changed in all the lights picked."
+msgstr "Ctrl+klik dobiera kolejne źródło światła albo je odznacza; Shift+klik na liście zaznacza wszystkie od wybranego do klikniętego. Każda zmiana trafia wtedy do wszystkich zaznaczonych świateł."
+
+msgid "{} light sources"
+msgstr "Źródła światła: {}"
+
+msgid "Changes go to all of them; the values shown are of the first one"
+msgstr "Zmiany trafiają do wszystkich; widoczne wartości są z pierwszego"
+
+msgid "Lamps marked * are only shown. Keep writes them with the scenery when it's saved."
+msgstr "Lampy z * są tylko pokazane. Zostaw zapisze je razem ze scenerią."
+
+msgid "+ Empty point"
+msgstr "+ Pusty punkt"
+
+msgid "A copy of the part with the parts hung on it, in the same place beside it: move it then"
+msgstr "Kopia części razem z częściami zawieszonymi na niej, w tym samym miejscu obok: potem ją przesuń"
+
+msgid "A part can't hang on itself, nor on a part under it"
+msgstr "Część nie może wisieć na sobie ani na części pod nią"
+
+msgid "A point with nothing to see, where this part is placed: the parts hung on it move with it, as a group"
+msgstr "Punkt bez niczego do pokazania, tam gdzie ta część: części zawieszone na nim ruszają się razem z nim, jak grupa"
+
+msgid "Added the empty point {}. Drag parts onto it in the list to hang them on it"
+msgstr "Dodano pusty punkt {}. Przeciągnij na niego części na liście, żeby je na nim zawiesić"
+
+msgid "Copied as {}, in the same place. Drag the arrows in the view to move it"
+msgstr "Skopiowano jako {}, w tym samym miejscu. Przeciągnij strzałki w widoku, żeby ją przesunąć"
+
+msgid "Drag a part from the list of all the parts onto this button: the pivot moves to the point that part is placed at"
+msgstr "Przeciągnij część z listy wszystkich części na ten przycisk: oś obrotu przejdzie do punktu, w którym ta część stoi"
+
+msgid "Drop a part here"
+msgstr "Upuść tu część"
+
+msgid "Drop it on the part it is to hang on"
+msgstr "Upuść ją na część, na której ma wisieć"
+
+msgid "Hangs on"
+msgstr "Wisi na"
+
+msgid "Tree"
+msgstr "Drzewo"
+
+msgid "It hangs on that part already"
+msgstr "Już wisi na tej części"
+
+msgid "Save first: a part added here, or one whose pivot was moved, can't be copied yet"
+msgstr "Najpierw zapisz: części dodanej tutaj albo z przesuniętą osią nie da się jeszcze skopiować"
+
+msgid "The file can't name that part as the one this part hangs on: another part has its name, or it isn't written in the files read"
+msgstr "Plik nie może wskazać tamtej części jako tej, na której ta wisi: inna część ma jej nazwę albo nie jest zapisana we wczytanych plikach"
+
+msgid "The file can't name the part this one hangs on, so a copy of it can't be written beside it"
+msgstr "Plik nie może wskazać części, na której ta wisi, więc nie da się zapisać obok niej kopii"
+
+msgid "The file can't name this part as the one a new part hangs on: another part has its name, or it isn't written in the files read"
+msgstr "Plik nie może wskazać tej części jako tej, na której wisi nowa część: inna część ma jej nazwę albo nie jest zapisana we wczytanych plikach"
+
+msgid "The file writes the place of this part so that it can't be hung on that part"
+msgstr "Plik zapisuje miejsce tej części tak, że nie da się jej zawiesić na tamtej części"
+
+msgid "The part it hangs on and moves with; it stays where it is in the world. A part dragged in the list of all the parts onto another one hangs on it too"
+msgstr "Część, na której wisi i z którą się rusza; sama zostaje w tym samym miejscu świata. Część przeciągnięta na liście wszystkich części na inną też na niej zawiśnie"
+
+msgid "The parts at the top of the model stay there"
+msgstr "Części na samej górze modelu tam zostają"
+
+msgid "The pivot is at the origin of {} now"
+msgstr "Oś obrotu jest teraz w początku {}"
+
+msgid "The pivot of this part can't be moved there"
+msgstr "Osi obrotu tej części nie da się tam przesunąć"
+
+msgid "This part can't be copied"
+msgstr "Tej części nie da się skopiować"
+
+msgid "This part can't be hung there"
+msgstr "Tej części nie da się tam zawiesić"
+
+msgid "This part, or a part under it, is written in a file the .t3d includes: it can hang only on a part of that file"
+msgstr "Ta część albo część pod nią jest zapisana w pliku dołączanym przez .t3d: może wisieć tylko na części z tego pliku"
+
+msgid "the top of the model"
+msgstr "sama góra modelu"
+
+msgid "{} hangs on {} now, where it was. Ctrl+Z takes it back"
+msgstr "{} wisi teraz na {}, w tym samym miejscu. Ctrl+Z to cofa"
+
+msgid "A part of a file included with parameters can't be copied"
+msgstr "Części z pliku dołączanego z parametrami nie da się skopiować"
+
+msgid "The pivot goes to the origin of the part dropped here"
+msgstr "Pivot przejdzie do początku upuszczonej części"
+
+msgid "Cab light"
+msgstr "Oświetlenie kabiny"
+
+msgid "Desk light"
+msgstr "Oświetlenie pulpitu"
+
+msgid "On"
+msgstr "Wł."
+
+msgid "A light hangs only on a part of the lighting: one the game lights up, as a lamp"
+msgstr "Światło wisi tylko pod częścią oświetlenia: taką, którą gra zapala jak lampę"
+
+msgid "A new light hangs on the lamp clicked, or the nearest one; in the cab on the lamp of the cab. It shines when the game lights the lamp up."
+msgstr "Nowe światło zawiśnie pod klikniętą lampą albo najbliższą, w kabinie pod lampą kabiny. Świeci, gdy gra zapala tę lampę."
+
+msgid "Cab 1"
+msgstr "Kabina 1"
+
+msgid "Cab 2"
+msgstr "Kabina 2"
+
+msgid "Engine room"
+msgstr "Przedział maszynowy"
+
+msgid "That cab couldn't be loaded, the log says why"
+msgstr "Nie udało się wczytać tej kabiny, log mówi dlaczego"
+
+msgid "Save the changes of this cab, or take them back, before going to another one"
+msgstr "Zapisz albo cofnij zmiany tej kabiny, zanim przejdziesz do innej"
+
+msgid "Cab light dimmed"
+msgstr "Przyciemnienie kabiny"
+
+msgid "Instrument light"
+msgstr "Oświetlenie przyrządów"
+
+msgid "Timetable light"
+msgstr "Oświetlenie rozkładu jazdy"
+
+msgid "Compartment lights"
+msgstr "Oświetlenie przedziałów"
+
+msgid "Lamp (in the editor only)"
+msgstr "Lampka (tylko w edytorze)"
+
+msgid "Lamps of the cab ({})"
+msgstr "Lampki kabiny ({})"
+
+msgid "Lit here in the editor only, to see them and to hang a light source on them: it shines when the game lights the lamp up."
+msgstr "Zapalane tylko tu, w edytorze, żeby je zobaczyć i postawić na nich źródło światła: świeci, gdy gra zapala lampkę."
+
+
 msgid "Hang cantilevers"
 msgstr "Wstawiaj zwisy"
 
@@ -19892,6 +21150,8 @@ msgstr "Naprawione zwisy: %d"
 
 msgid "The drops of this gantry, also those which came off it (up to 3 m away), on its beam again: the wires stay by the track, the card and the length of the drop fitted anew, the texture of the gantry"
 msgstr "Zwisy tej bramki, także odklejone (do 3 m), z powrotem na jej dźwigar: druty zostają przy torze, karta i długość zwisu dobrane od nowa, tekstura z bramki"
+
+
 
 msgid "m acknowledged before the border"
 msgstr "m przed granicą potwierdzenie"
@@ -20114,3 +21374,9 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+msgid "The source and the caches of the scenery are made anew"
+msgstr "Źródło i cache scenerii są zrobione na nowo"
+
+msgid "The source of the scenery couldn't be made anew: the compiler ended with %d, its log is in logs/"
+msgstr "Nie udało się zrobić źródła scenerii na nowo: kompilator zakończył się kodem %d, jego log jest w logs/"

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // queueing of buckets, the walks of the submodel trees of the culled groups and the order of the recorded draws
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/swayscope.h"
@@ -418,6 +419,12 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 		m_walkrecords.clear();
 		m_walkrankcutoff = Global.gfx_shadow_rank_cutoff;
 	}
+	// and when a streamed model got its geometry (modelstreaming): a walk made while it hadn't it left its draws out
+	if (auto const adoptions{gfx::geometry_streamer::instance().adoptions()}; adoptions != m_streamadoptions)
+	{
+		m_walkrecords.clear();
+		m_streamadoptions = adoptions;
+	}
 	if (walkcache && ((m_framestamp % 256) == 0))
 	{
 		// the groups not drawn for a while
@@ -488,7 +495,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 					// a model drawn on its own: its lights and animations, the way Render( TAnimModel * ) sets them up
 					group.instance->RaAnimate(m_framestamp);
 				}
-				group.instance->RaPrepare();
+				prepare_group_instance(*this, group.instance, group.key->instance == nullptr, *model);
 				auto const *material{group.instance->Material()};
 				if (material != nullptr)
 				{
@@ -591,6 +598,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				m_cascadecommands.insert(m_cascadecommands.end(), m_indirectcommands.begin() + walkfirst, m_indirectcommands.end());
 			}
 		}
+		end_light_parts();
 	}
 	m_indirectrecording = false;
 	m_walkcounts.walktime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - walkstart).count();
@@ -687,7 +695,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 					{
 						group.instance->RaAnimate(m_framestamp);
 					}
-					group.instance->RaPrepare();
+					prepare_group_instance(Helper, group.instance, group.key->instance == nullptr, *model);
 					auto const *material{group.instance->Material()};
 					if (material != nullptr)
 					{
@@ -761,6 +769,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 				}
 				result.spans.push_back(group_span{static_cast<std::uint32_t>(index), band, static_cast<std::uint32_t>(walkfirst), static_cast<std::uint32_t>(Helper.m_indirectdraws.size() - walkfirst)});
 			}
+			Helper.end_light_parts();
 		}
 		result.draws.swap(Helper.m_indirectdraws);
 		result.commands.swap(Helper.m_indirectcommands);

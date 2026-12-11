@@ -30,10 +30,13 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "world/catenary_dust.h"
 #include "utilities/Globals.h"
+
+#include <algorithm>
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "utilities/color.h"
+#include "rendering/common/skincache.h"
 #include "rendering/common/snowwakeview.h"
 
 #include <chrono>
@@ -916,6 +919,8 @@ bool vulkan14_renderer::Render()
 		++m_instancerecordsversion;
 		m_nodestateversion = scene::node_state_version;
 	}
+	// the skinned submodels worked out by the walks of the last frame go to the geometry, before the walks of this one
+	gfx::skin_cache::instance().flush(m_framestamp);
 	// what the maps of the occlusion of the sky were given, copied to them
 	scene.skyocclusion.flush(m_commands);
 	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
@@ -2235,6 +2240,12 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 	auto &draw{*m_draw};
 	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare || draw.additive)
 	{
+		return;
+	}
+	if ((m_current_instance_count > 0) && (model_ubs.light_part != 0.f))
+	{
+		// a part of a light of the instanced models with lights (gfx.instancedlights): which instances show it the shaders tell, the
+		// rays can't, so the reflections leave the small parts of the lights out
 		return;
 	}
 	if ((Geometry.bank == 0) || (Geometry.bank > m_banks.size()) || (m_banks[Geometry.bank - 1] == nullptr))
@@ -4721,6 +4732,125 @@ void vulkan14_renderer::update_texture_release()
 		}
 	}
 	textures.release_unneeded();
+}
+
+// the streaming of the textures (gfx.textures.streaming): the data of the textures of the models read ahead of their drawing by the
+// workers of the textures, as the opengl renderer has it read (Update_Texture_Prefetch()), and let go of when it isn't drawn
+bool vulkan14_renderer::Prefetches_Textures() const
+{
+	return Global.gfx_texture_streaming && m_context && m_context->textures;
+}
+
+void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin)
+{
+	if (false == Prefetches_Textures())
+	{
+		return;
+	}
+	auto &textures{*m_context->textures};
+	if (Model != nullptr)
+	{
+		for (auto const texture : Model_Textures(Model))
+		{
+			textures.prefetch(texture, Origin);
+			if (m_collectstart)
+			{
+				m_starttextures.push_back(texture);
+			}
+		}
+	}
+	if (Skins == nullptr)
+	{
+		return;
+	}
+	for (auto const skin : Skins->replacable_skins)
+	{
+		Prefetch_Material(skin, Origin);
+	}
+}
+
+namespace
+{
+// a texture of a material read ahead, and kept among those around the start while they are collected
+void prefetch_texture(texture_bank &Textures, texture_handle const Texture, glm::dvec3 const &Origin, bool const Collect,
+	std::vector<texture_handle> &Collected)
+{
+	Textures.prefetch(Texture, Origin);
+	if (Collect && (Texture > 0))
+	{
+		Collected.push_back(Texture);
+	}
+}
+} // namespace
+
+void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
+{
+	if ((Material <= 0) || (static_cast<std::size_t>(Material) >= m_materials.size()) || (false == Prefetches_Textures()))
+	{
+		return;
+	}
+	auto *const bank{m_context->textures.get()};
+	if (bank == nullptr)
+	{
+		return;
+	}
+	auto const &material{m_materials.material(Material)};
+	for (auto const texture : material.textures)
+	{
+		prefetch_texture(*bank, texture, Origin, m_collectstart, m_starttextures);
+	}
+	for (auto const &variant : material.texture_variants)
+	{
+		for (auto const texture : variant)
+		{
+			prefetch_texture(*bank, texture, Origin, m_collectstart, m_starttextures);
+		}
+	}
+}
+
+void vulkan14_renderer::Collect_Start_Textures(bool const Collect)
+{
+	m_collectstart = Collect && Prefetches_Textures();
+	if (m_collectstart)
+	{
+		m_starttextures.clear();
+	}
+	else
+	{
+		// each once
+		std::ranges::sort(m_starttextures);
+		auto const [first, last]{std::ranges::unique(m_starttextures)};
+		m_starttextures.erase(first, last);
+	}
+}
+
+std::size_t vulkan14_renderer::Make_Start_Textures()
+{
+	if (m_starttextures.empty() || (false == Prefetches_Textures()))
+	{
+		return 0;
+	}
+	std::size_t left{0};
+	for (auto const handle : m_starttextures)
+	{
+		auto &texture{static_cast<vk14::vulkan14_texture &>(m_context->textures->texture(handle))};
+		if (texture.made())
+		{
+			continue;
+		}
+		++left;
+		texture.request_background(false);
+	}
+	if (left == 0)
+	{
+		m_starttextures.clear();
+	}
+	return left;
+}
+
+std::size_t vulkan14_renderer::Textures_Being_Read() const
+{
+	return Prefetches_Textures() ? static_cast<std::size_t>(m_context->textures->memory().reading) : 0;
 }
 
 std::vector<texture_handle> const &vulkan14_renderer::Model_Textures(TModel3d *Model)
