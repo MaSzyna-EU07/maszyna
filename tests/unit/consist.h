@@ -43,6 +43,9 @@ public:
 
 	// distance between the couplers of the vehicle and the one behind it [m], negative when the buffers press
 	double gap(std::size_t Index) const;
+	// moves the vehicle along the track by Metres, forward positive, between two steps: what a frame of the game which
+	// let it run on unchecked leaves, or a vehicle put down elsewhere
+	void shift(std::size_t Index, double Metres);
 
 	// whether the trains of the hose exchange are kept from one step to the next, as the game keeps them (the default), or
 	// worked out again in every step

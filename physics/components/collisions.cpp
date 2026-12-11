@@ -421,7 +421,27 @@ void record_hit(TCoupling &Coupler, double const Force, double const Duration)
 	Coupler.hit_duration = std::max(Coupler.hit_duration, Duration);
 }
 
+// how far the ends of the pair go into each other at the stop of their buffers, the crush of both ends with it [m]
+double buffer_stop_of(TCoupling const &First, TCoupling const &Second)
+{
+	return std::max(First.DmaxB + Second.DmaxB, First.physics.buffers.travel + Second.physics.buffers.travel) + First.crush + Second.crush;
+}
+
 } // namespace
+
+void physics::Vehicle::note_meeting(VehicleEnd const End, double const dt)
+{
+	auto &thiscoupler{Couplers[End]};
+	auto *othervehicle{Neighbours[End].vehicle->physics};
+	auto &othercoupler{othervehicle->Couplers[Neighbours[End].FacingEnd()]};
+	auto const closing{std::max(0.0, thiscoupler.closing)};
+	if (-Neighbours[End].distance > buffer_stop_of(thiscoupler, othercoupler) + collision::inside_margin + closing * dt)
+	{
+		return;
+	}
+	thiscoupler.met = othervehicle;
+	othercoupler.met = this;
+}
 
 bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 {
@@ -445,14 +465,18 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 	// put down by the scenery inside each other: pressed past the stop of the buffers and the crush of the ends by more
 	// than a hit takes them in a step. the legacy collision pushes them apart; their springs, the stops at both ends
 	// and the neighbours found at either end there make up any closing velocity, not a hit
-	auto const stop{std::max(thiscoupler.DmaxB + othercoupler.DmaxB, thiscoupler.physics.buffers.travel + othercoupler.physics.buffers.travel) + thiscoupler.crush + othercoupler.crush};
+	auto const stop{buffer_stop_of(thiscoupler, othercoupler)};
 	// ends that crushed in the last second are in a hit, not put down: in the game the distance to the neighbour lags the
 	// movement by the steps of a frame, and at 100 km/h and more it ran past this check right after the override
 	// (Szczekociny on td.scn: the EP09 stopped crushing at 0.37 m and the coaches behind it climbed one another). the
-	// crush left from an earlier hit doesn't count: a vehicle put down against a crushed end later is inside it
+	// crush left from an earlier hit doesn't count: a vehicle put down against a crushed end later is inside it. nor is
+	// a pair that met from outside put down, however far in it went after (note_meeting()): Szczekociny again, a knock
+	// of TLK coach 2 on coach 1 off the rails, left to the legacy collision, took them 0.5 m in in a frame, a second after
+	// their last crush
 	auto const overlap{-static_cast<double>(Neighbours[End].distance)};
 	auto const inhit{thiscoupler.since_crush < collision::hit_window || othercoupler.since_crush < collision::hit_window};
-	if (false == inhit && overlap > stop + collision::inside_margin + closing * dt)
+	auto const met{thiscoupler.met == othervehicle};
+	if (false == inhit && false == met && overlap > stop + collision::inside_margin + closing * dt)
 	{
 		// nor is what their springs took in pressed past the stop and back a hit, for as long as the buffers touch
 		thiscoupler.contact.inside();
@@ -761,6 +785,7 @@ void restore_end(TCoupling &Coupler)
 	Coupler.since_crush = std::numeric_limits<double>::infinity();
 	Coupler.crush_monitored = false;
 	Coupler.inside_reported = false;
+	Coupler.met = nullptr;
 }
 
 // the coupler as good as new, its end with it (the crush that tore the draw gear off), the vehicle without the coupler
