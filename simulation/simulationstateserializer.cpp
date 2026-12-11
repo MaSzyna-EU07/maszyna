@@ -839,7 +839,8 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
             WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
             continue;
         }
-        if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package ) }; false == failure.empty() ) {
+        world_source::write_counts written;
+        if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package, &written ) }; false == failure.empty() ) {
             ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
             State.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", folder, failure ) );
             continue;
@@ -848,7 +849,7 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
         for( auto const &run : package.runs ) {
             if( true == run.surroundings ) { tiles.insert( run.region ); }
         }
-        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles)", folder, package.runs.size(), package.files.size(), tiles.size() ) );
+        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles; its files: {} written, {} as they were, {} removed)", folder, package.runs.size(), package.files.size(), tiles.size(), written.written, written.kept, written.removed ) );
         State.cachefiles.emplace_back( folder );
     }
 }

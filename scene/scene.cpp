@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "utilities/workerpool.h"
 #include "scene/sn_utils.h"
 #include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
@@ -39,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <numeric>
 #include <stdexcept>
 #include <set>
 
@@ -1245,12 +1247,18 @@ namespace {
 
 static_assert( EU07_SECTIONTILELEVEL == 14, "the blocks of the cache of the shapes are kept under the tiles of the sections (scene/shapeblocks.cpp)" );
 
+// the name of the material, as the blocks of the cache of the shapes keep it
+std::string
+materialName( material_handle const Material ) {
+
+    return ( Material != null_handle ? GfxRenderer->Material( Material )->GetName() : std::string {} );
+}
+
 // the name of the material of the shape, as the blocks of the cache of the shapes keep it
 std::string
 shapeMaterial( shape_node const &Shape ) {
 
-    auto const material { Shape.data().material };
-    return ( material != null_handle ? GfxRenderer->Material( material )->GetName() : std::string {} );
+    return materialName( Shape.data().material );
 }
 
 // what the shape is made of, as the blocks of the cache of the shapes keep it (its vertices, their user data and its origin hashed)
@@ -2130,13 +2138,66 @@ struct StoredCounts {
     std::size_t refused { 0 };
 };
 
+// the numbers of the materials of the shapes held whole, by their handles. they're given on one thread in the order the blocks meet
+// the shapes, before the blocks are made on the threads of the pool, so the file is the same made on one thread or on many
+struct MaterialNumbers {
+    MaterialNames names;
+    std::unordered_map<material_handle, std::uint32_t> byHandle;
+
+    void add( material_handle const Material ) {
+        if( false == byHandle.contains( Material ) ) {
+            byHandle.emplace( Material, names.of( materialName( Material ) ) );
+        }
+    }
+};
+
+// whether the block which holds the shapes of a section whole keeps the shapes of its cell: an active one with shapes
+bool
+keptCell( basic_cell const &Cell ) {
+
+    return Cell.m_active && ( ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ) );
+}
+
+// visits the shapes the block which holds the shapes of the section whole keeps, in its order, the order the section makes their
+// geometry (ShapesInOrder()): its own (ShapeNode::sectionLevel), then those of its kept cells (keptCell()), opaque before
+// translucent, each with the index of its cell. the one walk of both the gathering of the materials and the making of the block, so
+// a shape the block takes always has its material numbered
+template <typename Section_, typename Visitor_>
+void
+forEachWholeShape( Section_ &Section, Visitor_ const &Visit ) {
+
+    for( auto &shape : Section.m_shapes ) {
+        Visit( shape, shape_blocks::ShapeNode::sectionLevel );
+    }
+    for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
+        auto &cell { Section.m_cells[ index ] };
+        if( false == keptCell( cell ) ) { continue; }
+        for( auto &shape : cell.m_shapesopaque ) {
+            Visit( shape, static_cast<std::uint32_t>( index ) );
+        }
+        for( auto &shape : cell.m_shapestranslucent ) {
+            Visit( shape, static_cast<std::uint32_t>( index ) );
+        }
+    }
+}
+
+// the materials of the shapes the section holds whole, each once, in the order wholeShapeBlock() meets them
+std::vector<material_handle>
+wholeShapeMaterials( basic_section const &Section ) {
+
+    std::vector<material_handle> materials;
+    forEachWholeShape( Section, [ &materials ]( shape_node const &Shape, std::uint32_t ) {
+        if( std::ranges::find( materials, Shape.data().material ) == materials.end() ) { materials.push_back( Shape.data().material ); } } );
+    return materials;
+}
+
 // adds the shape to the block which holds the shapes of its section whole: its record, its mesh and its node
 void
-addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::SectionBlock &Block, MaterialNames &Names, StoredCounts &Counts ) {
+addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::SectionBlock &Block, MaterialNumbers const &Materials, StoredCounts &Counts ) {
 
     auto const &data { Shape.data() };
     shape_blocks::ShapeRecord record;
-    record.material = Names.of( shapeMaterial( Shape ) );
+    record.material = Materials.byHandle.at( data.material );
     record.sourceVertices = static_cast<std::uint32_t>( data.vertices.size() );
     record.translucent = data.translucent;
     gfx::CompactMesh mesh;
@@ -2163,46 +2224,9 @@ addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::
     Block.nodes.push_back( std::move( node ) );
 }
 
-// whether the block which holds the shapes of a section whole keeps the shapes of its cell: an active one with shapes
-bool
-keptCell( basic_cell const &Cell ) {
-
-    return Cell.m_active && ( ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ) );
-}
-
-// visits the shapes the block which holds the shapes of the section whole keeps, in its order, the order the section makes their
-// geometry (ShapesInOrder()): its own (ShapeNode::sectionLevel), then those of its kept cells (keptCell()), opaque before
-// translucent, each with the index of its cell. the one walk of both the numbering of the materials and the making of the block
-template <typename Section_, typename Visitor_>
-void
-forEachWholeShape( Section_ &Section, Visitor_ const &Visit ) {
-
-    for( auto &shape : Section.m_shapes ) {
-        Visit( shape, shape_blocks::ShapeNode::sectionLevel );
-    }
-    for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
-        auto &cell { Section.m_cells[ index ] };
-        if( false == keptCell( cell ) ) { continue; }
-        for( auto &shape : cell.m_shapesopaque ) {
-            Visit( shape, static_cast<std::uint32_t>( index ) );
-        }
-        for( auto &shape : cell.m_shapestranslucent ) {
-            Visit( shape, static_cast<std::uint32_t>( index ) );
-        }
-    }
-}
-
-// numbers the materials of the shapes of the section as wholeShapeBlock() meets them, so that the names of the file are all known
-// before its blocks are made
-void
-numberMaterials( basic_section const &Section, MaterialNames &Names ) {
-
-    forEachWholeShape( Section, [ &Names ]( shape_node const &Shape, std::uint32_t ) { Names.of( shapeMaterial( Shape ) ); } );
-}
-
 // the block which holds the shapes of the section whole, in the order the section makes their geometry (ShapesInOrder())
 shape_blocks::SectionBlock
-wholeShapeBlock( basic_section &Section, MaterialNames &Names, StoredCounts &Counts ) {
+wholeShapeBlock( basic_section &Section, MaterialNumbers const &Materials, StoredCounts &Counts ) {
 
     shape_blocks::SectionBlock block;
     for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
@@ -2210,22 +2234,102 @@ wholeShapeBlock( basic_section &Section, MaterialNames &Names, StoredCounts &Cou
             block.cells.emplace_back( static_cast<std::uint32_t>( index ), cell.m_area.radius );
         }
     }
-    forEachWholeShape( Section, [ &block, &Names, &Counts ]( shape_node &Shape, std::uint32_t const Cell ) {
+    forEachWholeShape( Section, [ &block, &Materials, &Counts ]( shape_node &Shape, std::uint32_t const Cell ) {
         Shape.radius(); // the radius is worked out when it's first asked for
-        addWholeShape( Shape, Cell, block, Names, Counts ); } );
+        addWholeShape( Shape, Cell, block, Materials, Counts ); } );
     return block;
 }
 
-// makes, encodes and packs the block which holds the shapes of the section whole, kept under its tile. returns: the empty string on
-// success, the reason of the failure otherwise
-std::string
-packWholeBlock( basic_section &Section, world_geometry::tile_id const Tile, MaterialNames &Names, StoredCounts &Counts, world_cache::PackedTile &Packed ) {
+// a section whose shapes go to the cache, and the tile of its block
+struct StoredSection {
+    world_geometry::tile_id tile;
+    basic_section *section;
+};
 
+// the block of a section made and packed, with what it came to
+struct PackedSection {
     shape_blocks::PackedBlock packed;
-    auto failure { shape_blocks::Pack( { Tile, Section.area().radius, shape_blocks::Encode( wholeShapeBlock( Section, Names, Counts ) ) }, packed ) };
-    Packed = std::move( packed.tile );
-    return failure;
+    std::string failure;
+    StoredCounts counts;
+};
+
+// numbers the materials of the sections, in the order of the sections and of their shapes. the materials are gathered on the
+// threads of the pool and numbered on one thread, so the numbers are the same gathered on one thread or on many
+void
+numberWholeShapeMaterials( std::vector<StoredSection> const &Sections, MaterialNumbers &Materials ) {
+
+    std::vector<std::vector<material_handle>> materials( Sections.size() );
+    Workers().run( Sections.size(), worker_pool::capacity(), [ &materials, &Sections ]( std::size_t const Index ) {
+        materials[ Index ] = wholeShapeMaterials( *Sections[ Index ].section ); } );
+    for( auto const &section : materials ) {
+        for( auto const material : section ) { Materials.add( material ); }
+    }
 }
+
+// makes, encodes and packs the block of the section
+PackedSection
+packWholeShapeBlock( StoredSection const &Stored, MaterialNumbers const &Materials ) {
+
+    PackedSection result;
+    shape_blocks::PlacedBlock placed { Stored.tile, Stored.section->area().radius, shape_blocks::Encode( wholeShapeBlock( *Stored.section, Materials, result.counts ) ) };
+    result.failure = shape_blocks::Pack( std::move( placed ), result.packed );
+    return result;
+}
+
+// packs the blocks of the sections for shape_blocks::Write(), which asks for them in the order of their tiles: the next blocks of
+// the file are made and packed a batch at a time on the threads of the pool, each section's shapes being its own, and each is let
+// go of once the file takes it. a large scenery holds one batch of blocks packed, rather than all of them, besides its shapes
+class WholeShapeBlockPacker {
+
+public:
+    WholeShapeBlockPacker( std::vector<StoredSection> const &Sections, MaterialNumbers const &Materials ) :
+        sections { Sections },
+        materials { Materials },
+        fileOrder( Sections.size() ) {
+        std::iota( fileOrder.begin(), fileOrder.end(), std::size_t { 0 } );
+        std::ranges::sort( fileOrder, {}, [ &Sections ]( std::size_t const Index ) { return Sections[ Index ].tile.raw(); } );
+    }
+    // hands over the packed block of the section Index. returns: the empty string on success, the reason of the failure otherwise
+    std::string Pack( std::size_t const Index, world_cache::PackedTile &Packed ) {
+        if( false == packed.contains( Index ) ) { packBatch(); }
+        if( false == packed.contains( Index ) ) { packed.emplace( Index, packWholeShapeBlock( sections[ Index ], materials ) ); }
+        auto node { packed.extract( Index ) };
+        auto &section { node.mapped() };
+        counts.shapes += section.counts.shapes;
+        counts.welded += section.counts.welded;
+        counts.refused += section.counts.refused;
+        Packed = std::move( section.packed.tile );
+        failure = std::move( section.failure );
+        return failure;
+    }
+    StoredCounts const &Counts() const { return counts; }
+    // the failure of the last block handed over
+    std::string const &Failure() const { return failure; }
+
+private:
+    // makes and packs the next batch of the blocks of the file
+    void packBatch() {
+        auto const threads { worker_pool::capacity() };
+        auto const count { std::min( threads * batchPerThread, fileOrder.size() - nextInOrder ) };
+        std::vector<PackedSection> batch( count );
+        Workers().run( count, threads, [ this, &batch ]( std::size_t const Index ) {
+            batch[ Index ] = packWholeShapeBlock( sections[ fileOrder[ nextInOrder + Index ] ], materials ); } );
+        for( std::size_t index = 0; index < count; ++index ) {
+            packed.emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
+        }
+        nextInOrder += count;
+    }
+
+    // the blocks a thread makes in a batch: enough for the threads to share out blocks of different sizes evenly
+    static constexpr std::size_t batchPerThread { 4 };
+    std::vector<StoredSection> const &sections;
+    MaterialNumbers const &materials;
+    std::vector<std::size_t> fileOrder; // the sections in the order of the file, that of their tiles
+    std::size_t nextInOrder { 0 }; // the place in fileOrder of the next batch
+    std::unordered_map<std::size_t, PackedSection> packed; // the blocks of the batch not handed over yet
+    StoredCounts counts;
+    std::string failure;
+};
 
 } // namespace
 
@@ -2240,30 +2344,27 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
             return false;
         }
     }
-    // the sections with shapes and the names of their materials, in the order of the region, all known ahead of the blocks. each
-    // block is made and packed only as the file takes it, and let go of once written: a large scenery holds one block at a time
-    // besides its shapes, which stay with their sections until the file is written and read back
-    std::vector<std::pair<basic_section *, world_geometry::tile_id>> sections;
+    // the sections with shapes and the names of their materials, in the order of the region, all known ahead of the blocks. the
+    // blocks are made and packed a batch at a time as the file takes them, and let go of once written: a large scenery holds one batch
+    // of blocks besides its shapes, which stay with their sections until the file is written and read back
+    std::vector<StoredSection> sections;
     std::vector<std::pair<world_geometry::tile_id, float>> table;
-    MaterialNames names;
     for( auto const &[ key, section ] : m_sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
-        sections.emplace_back( section, *tile );
+        sections.emplace_back( *tile, section );
         table.emplace_back( *tile, section->area().radius );
-        numberMaterials( *section, names );
     }
-    StoredCounts counts;
-    std::string packfailure;
-    auto const pack = [ &sections, &names, &counts, &packfailure ]( std::size_t const Index, world_cache::PackedTile &Packed ) {
-        packfailure = packWholeBlock( *sections[ Index ].first, sections[ Index ].second, names, counts, Packed );
-        return packfailure; };
-    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &names, &pack, Engine, Source ]( std::ostream &Output ) {
-        if( auto const failure { shape_blocks::Write( Output, table, names.names, Engine, Source, pack ) }; false == failure.empty() ) {
+    MaterialNumbers materials;
+    numberWholeShapeMaterials( sections, materials );
+    WholeShapeBlockPacker packer { sections, materials };
+    auto const pack = [ &packer ]( std::size_t const Index, world_cache::PackedTile &Packed ) { return packer.Pack( Index, Packed ); };
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &materials, &pack, Engine, Source ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, table, materials.names.names, Engine, Source, pack ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
         } } ) };
-    if( false == packfailure.empty() ) {
-        ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packfailure ) );
+    if( false == packer.Failure().empty() ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
         return false;
     }
     if( false == error.empty() ) {
@@ -2271,7 +2372,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
         return false;
     }
     WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
-        Filename, sections.size(), counts.shapes, counts.welded, counts.refused,
+        Filename, sections.size(), packer.Counts().shapes, packer.Counts().welded, packer.Counts().refused,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
     return true;
 }

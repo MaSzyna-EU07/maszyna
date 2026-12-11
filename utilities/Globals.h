@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <map>
 #include <optional>
+#include <vector>
 
 #ifdef WITH_UART
 #include "utilities/uart.h"
@@ -132,8 +133,12 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
+        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
+        bool keep_binary_terrain{ false };
     };
     test_settings test;
+    // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
+    std::vector<std::string> ini_files;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan
@@ -241,6 +246,10 @@ struct global_settings {
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
+    // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
+    // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off (the default, as it changes
+    // how AI trains drive; 5000 is the distance measured in the PR). see vehicle_table::update()
+    double physics_lod{ 0.0 };
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
     float debug_perflog{ 0.f }; // every so many seconds the times and the counts of the renderer (its debug panel) go to perf.txt beside the log; 0: never
@@ -533,13 +542,24 @@ struct global_settings {
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
 	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be
-	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
+	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any, but with new and
+	// physics.collisions.road (below)
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
 	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,
 	// meet by their sides (vehicle/flankcontact.h); with monitor they pass through each other and the log tells of it (flank
 	// collision monitor:); no: they pass through each other there, as before, untold
 	bool collisions_flank = true;
+	// physics.collisions.road: with physics.collisions new, the road vehicles meet the trains at the level crossings (and one
+	// another at the junctions, with physics.collisions.road.junctions) by their bodies, and run into the one ahead on a lane
+	// by the same model (vehicle/roadcontact.h);
+	// with monitor they pass through each other and the log tells of it (road collision monitor:); no: they pass through each
+	// other, and the one ahead on a lane is hit by the legacy rule, as before
+	bool collisionsRoad = true;
+	// physics.collisions.road.junctions: with physics.collisions.road, the road vehicles meet one another at the crossings of
+	// roads too. no (the default, as the traffic of the sceneries doesn't give way at the junctions and would wreck there):
+	// they pass through each other there, as before
+	bool collisionsRoadJunctions = false;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the

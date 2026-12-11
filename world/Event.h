@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/comparison.h"
 #include "world/whoismode.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <span>
@@ -728,6 +729,13 @@ private:
 
 basic_event *
 make_event( cParser &Input, scene::scratch_data &Scratchpad );
+
+// the delay [s] for event_manager::AddToQuery() which puts an event added at Now behind one waiting in the queue to run at
+// Launchtime, as AddToQuery() keeps events of an equal time in the order they came: 0 when that one is due already
+inline double
+QueueDelayBehind( double const Launchtime, double const Now ) {
+    return std::max( 0.0, Launchtime - Now );
+}
 
 
 

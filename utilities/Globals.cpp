@@ -827,6 +827,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.lod")
+    {
+        ParseOne(Parser, physics_lod);
+        return true;
+    }
+
     if (token == "physics.pipewake")
     {
         ParseOne(Parser, physics_pipewake);
@@ -1424,6 +1430,18 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "physics.collisions.flank")
     {
         ParseOne(Parser, collisions_flank, 1);
+        return true;
+    }
+
+    if (token == "physics.collisions.road")
+    {
+        ParseOne(Parser, collisionsRoad, 1);
+        return true;
+    }
+
+    if (token == "physics.collisions.road.junctions")
+    {
+        ParseOne(Parser, collisionsRoadJunctions, 1);
         return true;
     }
 
@@ -2995,6 +3013,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
+    export_as_text( Output, "physics.lod", physics_lod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
     export_as_text( Output, "performance.multithreading", performance_multithreading );
     export_as_text( Output, "debug.memorystats", debug_memorystats );
@@ -3070,6 +3089,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
     export_as_text( Output, "physics.collisions.flank", collisions_flank );
+    export_as_text( Output, "physics.collisions.road", collisionsRoad );
+    export_as_text( Output, "physics.collisions.road.junctions", collisionsRoadJunctions );
     export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
