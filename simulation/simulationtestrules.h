@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // the rules of the test mode (eu07 --test, eu07/maszyna#541) which need nothing of the running simulation: the exit
 // codes, the command line, the end conditions and the real time limit. kept apart so the unit tests can check them
@@ -30,6 +31,7 @@ enum class test_result : int {
 	standstill = 13, // the tested trains stood still for test.standstill seconds without a result
 	error = 14, // the run could not start (a bad command line, the scenery failed to load) or the simulator threw
 	derailment = 15, // a vehicle of the tested trains derailed, with test.fail_on_derailment
+	run_again = 16, // --build-caches wrote the binary terrain file (.sbt) of the scenario, the caches are built by another run with it
 };
 
 std::string_view to_string(test_result Result);
@@ -46,6 +48,16 @@ struct test_command_line {
 	std::optional<double> timeout; // --test-timeout <seconds of simulation time>
 	std::optional<double> wall_timeout; // --test-wall-timeout <seconds of real time>
 	bool no_assets{false}; // --test-no-assets: no models, textures nor sounds (eu07/maszyna#507); with --test only
+	// --build-caches <scenario>: a run of the test mode which loads the scenario only to write the caches of the world format
+	// (docs/world-format-eu07.md, section 10), for the release packages, and ends with what became of them
+	std::string build_caches;
+	// --keep-binary-terrain, with --build-caches: a binary terrain file the run found, rather than wrote, stays. the editor asks for it
+	// when it compiles a scenery after a save (docs/world-format-eu07.md, section 10, E2): that file is the player's own, written with
+	// the textures loaded
+	bool keep_binary_terrain{false};
+	// --player-settings, with --build-caches: the player's eu07.ini is read in place of that of the game folder, as a start outside the
+	// test mode reads it, so that the editor's compiler loads with the settings the next game load has (they are in the hash of the caches)
+	bool player_settings{false};
 	std::string error; // what's wrong with them; empty if nothing
 };
 
@@ -117,5 +129,15 @@ std::optional<test_verdict> evaluate_derailment(test_progress &Progress, bool Te
 // the reason the verdict line gives: that of the verdict, and when the test went on after a tested train derailed
 // " [derailed: <the first>]" (", and N more" inside the brackets for more of them) at its end
 std::string verdict_reason(test_verdict const &Verdict, test_progress const &Progress);
+
+// how a run of --build-caches ended: a pass with the files and folders it wrote, and the binary terrain file of the scenery they stand
+// for (Binaryterrain, empty if none), which the package carries with them; an error with what failed, or with nothing written; run
+// again when the run wrote the binary terrain file (Terrainwritten), which leaves the caches to another run, as those recorded
+// without it would be out of date with it there. Terrainkept: the binary terrain file stays (--keep-binary-terrain), not removed
+test_verdict cache_build_verdict(std::span<std::string const> Written, std::span<std::string const> Failures, std::string_view Binaryterrain = {}, bool Terrainwritten = false, bool Terrainkept = false);
+// the arguments of a run of --build-caches for the scenario (after the program), as the editor starts it after a save: the player's
+// eu07.ini in place of that of the game folder (--player-settings), the settings files read on top of it (-ini, in their order), and
+// --keep-binary-terrain when asked for
+std::vector<std::string> cache_build_arguments(std::string_view Scenario, std::span<std::string const> Settingsfiles, bool Keepbinaryterrain);
 
 } // namespace simulation

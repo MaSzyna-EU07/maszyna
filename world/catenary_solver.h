@@ -85,4 +85,11 @@ span_result solve_free_span( network_type const &Type, double Length, double Hei
 // Atend: podwieszenie na końcu przęsła; Neighbour: połowa linki z sąsiedniego przęsła przy tym samym podwieszeniu
 void join_y( network_type const &Type, span_result &Span, double Length, bool Atend, y_half const &Neighbour );
 
+// środek V kotwienia środkowego (metry od podwieszenia środkowego) w przęśle długości Length z wieszakami w Hangers (metry od niego):
+// uchwyty V - dwa uchwyty równoległe na linie nośnej o Arm przed i za środkiem i 6410 na przewodzie w środku - nie siadają na
+// wieszakach (Jan 2026-12-05): co najmniej kVeeHangerGap od każdego, środek najbliżej połowy przęsła, ramię nie bliżej podwieszenia
+// środkowego niż Near i 0,5 m od drugiego. Bez takiego miejsca - tam, gdzie uchwyty najdalej od wieszaków
+inline constexpr double kVeeHangerGap { 0.25 };
+double vee_center( std::vector<double> const &Hangers, double Length, double Arm, double Near );
+
 } // namespace catenary

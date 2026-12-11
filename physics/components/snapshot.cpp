@@ -180,6 +180,7 @@ struct physics::Vehicle::snapshot_members
 		PantographAir::Snapshot pantographAir;
 		AirCompressor::Snapshot compressor;
 		AirSupply::Snapshot air;
+		Wipers::Snapshot wipers;
 		double brakePipePressure{0.0};
 		double mainPipePressure{0.0};
 		int handlePosition{0};
@@ -211,6 +212,7 @@ struct physics::Vehicle::snapshot_members
 		P.pantographAir = V.pantographAir.TakeSnapshot();
 		P.compressor = V.air.compressor.TakeSnapshot();
 		P.air = V.air.TakeSnapshot();
+		P.wipers = V.wipers.TakeSnapshot();
 		P.brakePipePressure = V.brakePipe.Pressure();
 		P.mainPipePressure = V.mainPipe.Pressure();
 		P.handlePosition = V.brakes.HandlePosition();
@@ -241,6 +243,7 @@ struct physics::Vehicle::snapshot_members
 		V.pantographAir.RestoreSnapshot(P.pantographAir);
 		V.air.compressor.RestoreSnapshot(P.compressor);
 		V.air.RestoreSnapshot(P.air);
+		V.wipers.RestoreSnapshot(P.wipers);
 		V.brakePipe.SetPressure(P.brakePipePressure);
 		V.mainPipe.SetPressure(P.mainPipePressure);
 		V.brakes.SetHandlePosition(P.handlePosition);
@@ -330,7 +333,12 @@ struct physics::Vehicle::snapshot_members
 		Visit("caboccupied", V.cabOccupied);
 		Visit("lightspos", V.lightsPos);
 		Visit("compressorlistpos", P.compressor.listPosition);
-		Visit("wiperswitchpos", V.wiperSwitchPos);
+		Visit("wiperswitchpos", P.wipers.selector);
+		// the switches of the wipers that have their own
+		for (auto wiper{0}; wiper < Wipers::controlCount; ++wiper)
+		{
+			Visit(std::format("wiperswitchpos{}", wiper + 1), P.wipers.selectors[wiper]);
+		}
 		Visit("pulseforcecount", V.PulseForceCount);
 		Visit("loadstatus", V.loadStatus);
 		Visit("brakectrl", P.handlePosition);
@@ -407,6 +415,10 @@ struct physics::Vehicle::snapshot_members
 		Visit("compressor", P.compressor.running);
 		Visit("compressorlock", P.compressor.governorLock);
 		Visit("pantcompressor", P.pantographAir.compressorRunning);
+		for (auto wiper{0}; wiper < Wipers::controlCount; ++wiper)
+		{
+			Visit(std::format("wipercutoff{}", wiper + 1), P.wipers.cutOff[wiper]);
+		}
 		Visit("heatingallow", P.heatingAllow);
 		Visit("heating", P.heating);
 		Visit("cabmaster", V.cabMaster);
@@ -499,8 +511,8 @@ struct physics::Vehicle::snapshot_members
 			return {0, std::clamp(V.LightsPosNo, 0, static_cast<int>(std::size(V.Lights[0])))};
 		if (Key == "compressorlistpos")
 			return {0, std::clamp(V.air.compressor.config.listPositions, 0, static_cast<int>(std::size(V.air.compressor.config.list[0])) - 1)};
-		if (Key == "wiperswitchpos")
-			return {0, static_cast<int>(std::size(V.WiperList)) - 1};
+		if (Key.starts_with("wiperswitchpos"))
+			return {0, static_cast<int>(std::size(V.wipers.config.schemes)) - 1};
 		if (Key == "brakectrl")
 			return {-2, std::max(V.brakes.config.handlePositions, 0)};
 		if (Key == "manualbrake")
@@ -1093,10 +1105,10 @@ struct physics::Vehicle::snapshot_members
 		Entry.get("derailmentdistance", V.derailmentDistance);
 		if (auto outcome{0}; Entry.get("derailed", outcome, 0, static_cast<int>(derailment::outcome::overturned)))
 			V.derailOutcome = static_cast<derailment::outcome>(outcome);
-		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::flank_collision)))
+		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::road_collision)))
 			V.derailedBy = static_cast<derailment::reason>(reason);
 		Entry.get("derailvelocity", V.derailVelocity);
-		if (auto cause{0}; Entry.get("derailcause", cause, 0, static_cast<int>(derail_motion::cause::collision)))
+		if (auto cause{0}; Entry.get("derailcause", cause, 0, static_cast<int>(derail_motion::cause::road)))
 			V.derailCause = static_cast<derail_motion::cause>(cause);
 		Entry.get("derailacceleration", V.derailAcceleration);
 		Entry.get("derailside", V.derailSide, -1, 1);

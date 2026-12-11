@@ -445,15 +445,16 @@ bool physics::Vehicle::readWiperList(std::string const &line)
 		return false;
 	}
 	int idx = LISTLINE++;
-	if (idx >= std::size(WiperList))
+	if (idx >= std::ssize(wipers.config.schemes))
 	{
 		WriteLog("Read WiperList: number of entries exceeded capacity of the data table");
 		return false;
 	}
 	// the mask of the wipers is a number: read into an int and clamped, as the parser would take only its first character for a uint8_t
 	int bytesum{0};
-	parser >> bytesum >> WiperList[idx].WiperSpeed >> WiperList[idx].interval >> WiperList[idx].outBackDelay;
-	WiperList[idx].byteSum = static_cast<uint8_t>(std::clamp(bytesum, 0, 255));
+	auto &scheme{wipers.config.schemes[idx]};
+	parser >> bytesum >> scheme.strokeTime >> scheme.interval >> scheme.outBackDelay;
+	scheme.mask = static_cast<uint8_t>(std::clamp(bytesum, 0, 255));
 	return true;
 }
 

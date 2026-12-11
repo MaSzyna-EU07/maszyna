@@ -11,15 +11,19 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "world/worldlogiccache.h"
+#include "world/worldsource.h"
 #include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -28,11 +32,17 @@ namespace simulation {
 
 struct deserializer_state {
 	std::string scenariofile;
+	// the file the tape being recorded goes out to as it's recorded, next to the cache, rather than held in memory: the tape of a
+	// scenery whose geometry is read from its text holds every token of it. none when the file couldn't be made
+	std::filesystem::path tapefile;
+	std::optional<std::ofstream> tapestream;
 	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of
 	// the tape it replays and their reader
 	parser_tape::writer recorder;
 	// the statements of the scenery on the tape being recorded, with their regions
 	world_logic_cache::statement_table statements;
+	// what each of those statements made of the surroundings, for the source of the world format (world/worldsource.h)
+	std::vector<world_source::statement_surroundings> surroundings;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
 	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles and of the
@@ -75,6 +85,20 @@ struct deserializer_state {
 	bool partial { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
+	// the source hash of the logic cache the scenery was replayed from or recorded into, 0 without it; the cache of the shapes goes
+	// with it (scene/shapeblocks.h)
+	std::uint64_t logicsource { 0 };
+	// world.terrain: the cache of the shapes, current with the logic cache replayed; none while the tape is recorded, until the
+	// shapes read with it are written there
+	std::shared_ptr<scene::shape_blocks::Reader> shapes;
+	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
+	// of them failed, for --build-caches
+	std::vector<std::string> cachefiles;
+	std::vector<std::string> cachefailures;
+	// for --build-caches: the binary terrain file (.sbt) of the scenery the caches stand for, which the package doesn't carry. and
+	// whether the load wrote it, which leaves the caches to a load which reads it
+	std::string binaryTerrain;
+	bool binaryTerrainWritten { false };
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;
@@ -87,6 +111,12 @@ struct deserializer_state {
 	// replays the segments of the logic cache instead of reading the files
 	deserializer_state(std::string const &File, std::vector<world_logic_cache::segment> &&Segments)
 	    : scenariofile(File), segments(std::move(Segments)), replaying(true), input(replayer) { }
+	deserializer_state(deserializer_state const &) = delete;
+	deserializer_state &operator=(deserializer_state const &) = delete;
+	deserializer_state(deserializer_state &&) = delete;
+	deserializer_state &operator=(deserializer_state &&) = delete;
+	// the file of the tape of a load that ended before the tape was written into the cache goes
+	~deserializer_state();
 };
 
 class state_serializer {
@@ -147,7 +177,9 @@ private:
     // the hash of this build for the logic cache
     static std::uint64_t logic_cache_engine();
     // the state of a scenery load: from its files, or from the tape of its logic cache (world.binary)
-    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain );
+    // Terrainblocks: the shapes are kept in the cache of the shapes rather than on the tape (world.terrain), so the tape is replayed only
+    // with that cache current
+    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks );
     // the statement the keyword begins
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // replays the statements of the tape in the order of the state
@@ -215,10 +247,17 @@ private:
     TMemCell * deserialize_memorycell( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     TEventLauncher * deserialize_eventlauncher( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	TAnimModel * deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	// the 3d terrain model of the node: imported as shapes of the region, or passed over where its shapes come from elsewhere (the binary
+	// terrain, the cache of the shapes). returns: false when the model couldn't be loaded
+	bool readTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	// imports the 3d terrain model of the node as shapes of the region. returns: false when the model couldn't be loaded
+	bool importTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
 	// makes model instance defined by a scenery file a part of the simulation
 	bool insert_model( TAnimModel *Instance, cParser const &Input, std::size_t Line, scene::source_span const &Span );
+	// what the statement just read made of the surroundings, while the tape is recorded
+	world_source::statement_surroundings made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     sound_source * deserialize_sound( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     void init_time();
@@ -239,6 +278,14 @@ private:
 // members
     // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
     deserializer_state *m_recording { nullptr };
+    // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
+    // surroundings, whether it is a node of geometry, and whether one whose shapes went to the cache of the shapes (world.terrain)
+    struct statement_made {
+        std::size_t models { 0 };
+        std::uint64_t tile { 0 };
+        bool geometry { false };
+        bool cachedShapes { false };
+    } m_statementmade;
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
     struct region_source {

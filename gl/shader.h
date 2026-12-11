@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 #include <functional>
@@ -54,6 +55,15 @@ namespace gl
         // the shader compiled from the source: the shader itself, or for a binary one the same shader compiled from the source
         // (a program can't be linked from binaries and sources together). throws shader_exception
         GLuint source_object() const;
+        // the lines put before the source (the Defines of the constructor)
+        std::string const &defines() const
+        {
+            return m_defines;
+        }
+        bool is_vertex() const
+        {
+            return m_type == GL_VERTEX_SHADER;
+        }
 
     private:
         bool load_binary(gfx::shader_source const &Source);
@@ -90,11 +100,43 @@ namespace gl
             return m_binary;
         }
 
+        // the program bound now (bind()), nullptr when none
+        static program *bound()
+        {
+            return static_cast<program *>(active);
+        }
+        // the program drawing the compact vertex layout of the EU07M models (gfx::opengl46_vaogeometrybank) in place of this one:
+        // this one when its vertex shader reads only what that layout gives, otherwise its variant with COMPACT_VERTEX defined for
+        // the vertex shader, made the first time it's asked for. nullptr with the Reason when the variant can't be made or reads
+        // what the layout doesn't give (a vertex shader without a COMPACT_VERTEX path). the variant belongs to this program
+        program *CompactLayout(std::string &Reason);
+        // the program this one is the compact variant of (CompactLayout()), nullptr for one which isn't
+        program *FullLayout() const
+        {
+            return m_fulllayout;
+        }
+
 	private:
+        // a shader the program was linked from, for its variants
+        struct source_entry
+        {
+            std::string name;
+            std::string defines;
+            bool vertex{false};
+        };
+
         void init();
+        // whether the active inputs of the program are all at locations the compact layout gives
+        bool ReadsCompactLayout() const;
 
         std::vector<shader const *> m_attached;
         bool m_binary{false};
+        std::vector<source_entry> m_sources;
+        // CompactLayout(): asked for already, the program it gave, the variant made for it; of a variant, the program it is of
+        bool m_compacttried{false};
+        program *m_compactlayout{nullptr};
+        std::unique_ptr<program> m_compactvariant;
+        program *m_fulllayout{nullptr};
 	};
 
     // whether the shaders are loaded from the SPIR-V binaries where there are some: gfx.shaders.binaries, an opengl 4.6 driver,

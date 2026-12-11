@@ -256,7 +256,8 @@ enum class reason : std::uint8_t {
 	other = 13, // something else derailed it: a SetDamage command of a scenery
 	run_through = 14, // it ran through a switch set the other way too fast (new, world/switchfork.h)
 	split_switch = 15, // running onto a switch run through before from its points it ran forked on the loose blades (new)
-	flank_collision = 16 // hit on the rails by the side or the corner of a vehicle on another track (physics.collisions new)
+	flank_collision = 16, // hit on the rails by the side or the corner of a vehicle on another track (physics.collisions new)
+	road_collision = 17 // a road vehicle wrecked in a road collision (physics.collisions.road)
 };
 // the name of the cause in the log and the memory cell, e.g. "end_of_track"
 std::string_view reason_name(reason Reason);

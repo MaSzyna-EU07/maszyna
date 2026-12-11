@@ -91,7 +91,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		lightsPos = LightsDefPos;
 
 	// set default wiper switch position
-	wiperSwitchPos = WiperDefaultPos;
+	wipers.SetToDefault();
 
 	air.compressor.ResetListPosition();
 

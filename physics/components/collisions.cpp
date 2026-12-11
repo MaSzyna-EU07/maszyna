@@ -139,6 +139,10 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	// the legacy one, and so do the collisions of the road vehicles (the traffic of a scenery), with the legacy rule
 	auto const rails{TestFlag(CategoryFlag, 1) && TestFlag(othervehicle->CategoryFlag, 1)};
 	auto const crushing{Global.collisions == global_settings::collision_model::physical && rails};
+	// physics.collisions.road: two road vehicles on a lane, one running into the other: a bump keeps the legacy exchange of the
+	// momentum, a hit past the safe speed (the wreck speed of vehicle/roadcontact.h, 15 km/h too) makes wrecks of both
+	auto const roads{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad && false == TestFlag(CategoryFlag, 1) &&
+	                 false == TestFlag(othervehicle->CategoryFlag, 1)};
 	if (crushing && (thiscoupler.hit_handled || crush_hit(End, dt)))
 	{
 		return;
@@ -204,12 +208,18 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 			{
 				WriteLog("Bad driving: " + Name + " and " + othervehicle->Name + " collided with velocity " + to_string(velocitydifference, 0) + " km/h");
 			}
+			if (roads)
+			{
+				auto const why{std::format("{} and {} on a lane at {:.0f} km/h", Name, othervehicle->Name, velocitydifference)};
+				WreckOnRoad(why);
+				othervehicle->WreckOnRoad(why);
+			}
 
-			if (velocitydifference > SafeCollisionVelocity * (totalMass / othervehicle->totalMass))
+			if (false == roads && velocitydifference > SafeCollisionVelocity * (totalMass / othervehicle->totalMass))
 			{
 				Derail(COLLISION);
 			}
-			if (velocitydifference > SafeCollisionVelocity * (othervehicle->totalMass / totalMass))
+			if (false == roads && velocitydifference > SafeCollisionVelocity * (othervehicle->totalMass / totalMass))
 			{
 				othervehicle->Derail(COLLISION);
 			}
@@ -990,10 +1000,15 @@ void physics::Vehicle::noteDerailment(derailment::reason const Reason)
 
 bool physics::Vehicle::leaves_track() const
 {
-	if (Global.derailment != global_settings::derailment_model::physical || false == TestFlag(CategoryFlag, 1) || false == DamageFlag.HasAll(VehicleDamage::derailed) ||
-	    derailOutcome == derailment::outcome::none || OffTrack.active())
+	if (Global.derailment != global_settings::derailment_model::physical || false == DamageFlag.HasAll(VehicleDamage::derailed) || derailOutcome == derailment::outcome::none ||
+	    OffTrack.active())
 	{
 		return false;
+	}
+	// of the road vehicles only the wrecks of the road collisions leave their lanes
+	if (false == TestFlag(CategoryFlag, 1))
+	{
+		return derailCause == derail_motion::cause::road;
 	}
 	// one that climbed onto another one (or got its body torn off its bogie) is carried along the line by the underframe it
 	// rides on for as long as the ends of the pair crush on: it goes its own way once nothing closes in on a crushed end.
@@ -1032,6 +1047,49 @@ void physics::Vehicle::DerailFlank(int const Side, double const Acceleration, st
 	derailment_monitor.reset();
 	pushed_off_monitor.reset();
 	ErrorLog(std::format("Bad driving: {} derailed in a flank collision, {}", Name, Why));
+}
+
+void physics::Vehicle::WreckOnRoad(std::string_view const Why)
+{
+	if (false == DamageFlag.Set(VehicleDamage::derailed))
+	{
+		return;
+	}
+	if (Global.derailment == global_settings::derailment_model::physical)
+	{
+		derailOutcome = derailment::outcome::off_rails;
+		derailCause = derail_motion::cause::road;
+	}
+	derailAcceleration = 0.0;
+	derailSide = 0;
+	noteDerailment(derailment::reason::road_collision);
+	eventFlag = true;
+	MainSwitch(false, range_t::local);
+	derailment_monitor.reset();
+	pushed_off_monitor.reset();
+	ErrorLog(std::format("Bad driving: {} wrecked in a road collision, {}", Name, Why));
+}
+
+bool physics::Vehicle::RoadWreck() const
+{
+	return DamageFlag.HasAll(VehicleDamage::derailed) && derailedBy == derailment::reason::road_collision;
+}
+
+void physics::Vehicle::CrushEnd(VehicleEnd const End, double const Depth, std::string_view const Why)
+{
+	auto &crush{Couplers[End].crush};
+	auto const crushed{std::min(crush + std::max(Depth, 0.0), crush_curve_at(End).limit)};
+	if (crushed <= crush)
+	{
+		return;
+	}
+	crush = crushed;
+	ErrorLog(std::format("Bad driving: the {} end of {} crushed to {:.2f} m in a road collision, {}", End == VehicleEnd::front ? "front" : "rear", Name, crush, Why));
+}
+
+double physics::Vehicle::EndGivesAt(VehicleEnd const End) const
+{
+	return crush_curve_at(End).force(Couplers[End].crush);
 }
 
 void physics::Vehicle::pull_off(int const Side, double const Acceleration, std::string const &Why)
