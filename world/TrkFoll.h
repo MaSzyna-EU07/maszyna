@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "world/Segment.h"
 #include "world/switchfork.h"
+#include "world/pathmove.h"
 
 // oś poruszająca się po torze
 class TTrackFollower {
@@ -25,6 +26,16 @@ public:
 // methods
     TTrack * SetCurrentTrack(TTrack *pTrack, int end);
     bool Move(double fDistance, bool bPrimary);
+    // Move() by the Distance keeps the axle on the path it is on, over a track with no events, with no switch it ran onto from
+    // the points to look at: it changes nothing but the axle then (its place on the path and in the world), whoever moves it
+    bool StaysOnPath( double const Distance ) const;
+    // Move() by the Distance of an axle that StaysOnPath() for it, the same thing done
+    void MoveOnPath( double const Distance );
+    // Move() by the Distance takes the axle off the path it is on, onto the next track, or there is a switch it ran onto from the
+    // points for its vehicle to look at (TakeFacingEntry())
+    bool LeavesPath( double const Distance ) const;
+    // what of the axle and its track the move looks at (world/pathmove.h), the events of the track only with Events
+    path_move::axle PathState( bool const Events ) const;
     inline TTrack * GetTrack() const {
         return pCurrentTrack; };
     // przechyłka policzona przy ustalaniu pozycji

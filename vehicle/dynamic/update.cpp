@@ -499,8 +499,17 @@ void TDynamicObject::moveByPhysics( double const moveLength, double const dt1 )
         begin_off_track();
     }
     m_offtracktime = dt1;
-    glm::dvec3 old_pos = vPosition;
-    Move(moveLength);
+    glm::dvec3 const old_pos { movedAhead ? aheadFrom : vPosition };
+    if( std::exchange( movedAhead, false ) ) {
+        // the axles moved along their paths and the vehicle placed on them already (MoveAhead()): what follows that in Move()
+        watch_fork_entries( moveLength );
+        if( moveLength != 0.0 ) {
+            update_forks();
+        }
+    }
+    else {
+        Move( moveLength );
+    }
     update_off_track( dt1 );
 
     // the movement ahead is for drawing the vehicle between the steps only: the test mode doesn't draw it

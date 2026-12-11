@@ -926,8 +926,9 @@ void opengl46_renderer::SwapBuffers()
                 text += timeline(
                     3,
                     std::format(
-                        "movement on {} of {} threads: {} groups{}, update by kind in cpu time", counts.movementThreads, counts.capacity,
-                        counts.movementGroups, counts.movementSerial ? " one after another (a vehicle coupled with one it doesn't see)" : "" ),
+                        "movement on {} of {} threads: {} groups{}, {} moved along the tracks with it, update by kind in cpu time", counts.movementThreads,
+                        counts.capacity, counts.movementGroups, counts.movementSerial ? " one after another (a vehicle coupled with one it doesn't see)" : "",
+                        counts.movedAhead ),
                     "" );
             }
             char const *const kindnames[] = { "rail, within ", "rail, farther", "road, within ", "road, farther" };
