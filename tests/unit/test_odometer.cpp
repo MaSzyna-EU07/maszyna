@@ -1136,6 +1136,10 @@ TEST_CASE("odometer: the states dropped are logged once, by the save that writes
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK(log.count(dropped) == 0);
+	// the error names the file of the states, not the file aside: its name holds the number of the process, and the error
+	// would differ from run to run
+	CHECK(log.count("Failed to save the odometer states to \"" + path.string() + "\": ") == 2);
+	CHECK(log.count(temporary.filename().string()) == 0);
 	CHECK(read_text(read_file(path)).find("long ago").has_value());
 
 	std::filesystem::remove_all(temporary);
