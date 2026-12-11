@@ -827,6 +827,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.lod")
+    {
+        ParseOne(Parser, physics_lod);
+        return true;
+    }
+
     if (token == "physics.pipewake")
     {
         ParseOne(Parser, physics_pipewake);
@@ -1137,6 +1143,21 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "world.binary")
     {
         ParseOne(Parser, world_binary, 1, false);
+        return true;
+    }
+    if (token == "world.terrain")
+    {
+        ParseOne(Parser, world_terrain, 1, false);
+        return true;
+    }
+    if (token == "world.terrain.heights")
+    {
+        ParseOne(Parser, world_terrain_heights, 1, false);
+        return true;
+    }
+    if (token == "gfx.terrain.far")
+    {
+        ParseOne(Parser, gfx_terrain_far, 1, false);
         return true;
     }
     if (token == "world.source")
@@ -3004,6 +3025,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
+    export_as_text( Output, "physics.lod", physics_lod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
     export_as_text( Output, "performance.multithreading", performance_multithreading );
     export_as_text( Output, "debug.memorystats", debug_memorystats );
@@ -3126,6 +3148,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "convertmodels", iConvertModels );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
+    export_as_text( Output, "world.terrain", world_terrain );
+    export_as_text( Output, "world.terrain.heights", world_terrain_heights );
+    export_as_text( Output, "gfx.terrain.far", gfx_terrain_far );
     export_as_text( Output, "world.source", world_source );
     export_as_text( Output, "world.chunks", world_chunks );
     export_as_text( Output, "world.regions", world_regions );

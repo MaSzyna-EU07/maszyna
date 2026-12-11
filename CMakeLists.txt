@@ -307,6 +307,7 @@ set(SOURCES
 "input/messaging.cpp"
 "scene/scene.cpp"
 "scene/scenenode.cpp"
+"scene/farterrain.cpp"
 "simulation/simulation.cpp"
 "simulation/scenerystations.cpp"
 "simulation/blackboxrecorder.cpp"
@@ -447,7 +448,6 @@ set(SOURCES
 "scene/scenelayers.cpp"
 "scene/scenelayerssave.cpp"
 "scene/sceneterrain.cpp"
-"scene/heightmapterrain.cpp"
 "scene/scenemodelentries.cpp"
 "scene/scenerychunks.cpp"
 "simulation/simulationenvironment.cpp"
@@ -959,6 +959,7 @@ set(CORE_SOURCES
 "vehicle/horn.cpp"
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
+"vehicle/pantographarms.cpp"
 "vehicle/smoke.cpp"
 "vehicle/snowwake.cpp"
 "vehicle/genset.cpp"
@@ -1005,6 +1006,10 @@ set(CORE_SOURCES
 "rendering/compactmesh.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
+# the heightmap terrain: its chunks and packs, which the height layer below is made of too
+"scene/heightmapterrain.cpp"
+# the height layer of the terrain made of the terrain files and the heightmap with them (world.terrain)
+"scene/heightlayer.cpp"
 "model/skinning.cpp"
 "model/clip.cpp"
 # the text of the T3D models as the editor of the models changes it

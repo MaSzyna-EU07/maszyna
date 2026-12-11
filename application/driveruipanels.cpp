@@ -1400,7 +1400,7 @@ debug_panel::update_section_eventqueue( std::vector<text_line> &Output ) {
 	while( queuedevent != nullptr
 	    && Output.size() < 30 ) {
 
-		if( false == queuedevent->m_ignored
+		if( false == queuedevent->Ignored()
 		 && false == queuedevent->m_passive
 		 && ( false == m_eventqueueactivevehicleonly
 		   || queuedevent->m_activator == m_input.vehicle ) ) {

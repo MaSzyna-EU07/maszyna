@@ -1456,6 +1456,13 @@ void vulkan14_renderer::Erase(gfx::geometry_handle const &Geometry)
 	m_geometry.erase(Geometry);
 }
 
+void vulkan14_renderer::ClearBank(gfx::geometrybank_handle const &Bank)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	m_geometry.clear(Bank);
+}
+
 gfx::index_array const &vulkan14_renderer::Indices(gfx::geometry_handle const &Geometry) const
 {
 	return m_geometry.indices(Geometry);

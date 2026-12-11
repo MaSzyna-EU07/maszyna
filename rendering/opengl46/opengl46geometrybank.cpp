@@ -628,6 +628,14 @@ opengl46_vaogeometrybank::release_() {
     delete_buffer();
 }
 
+// clear() subclass details
+void
+opengl46_vaogeometrybank::clear_() {
+
+    m_chunkrecords.clear();
+    delete_buffer();
+}
+
 void
 opengl46_vaogeometrybank::delete_buffer() {
 

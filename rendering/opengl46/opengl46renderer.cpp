@@ -3333,6 +3333,11 @@ void opengl46_renderer::Erase(gfx::geometry_handle const &Geometry)
 	m_geometry.erase(Geometry);
 }
 
+void opengl46_renderer::ClearBank(gfx::geometrybank_handle const &Bank)
+{
+	m_geometry.clear(Bank);
+}
+
 // provides direct access to index data of specfied chunk
 gfx::index_array const & opengl46_renderer::Indices(gfx::geometry_handle const &Geometry) const 
 {

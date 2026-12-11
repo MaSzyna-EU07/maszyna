@@ -172,6 +172,11 @@ public:
     virtual void Erase( gfx::geometry_handle const & /*Geometry*/ ) {
         // a renderer which keeps no chunks of its own has none to empty
     }
+    // lets go of every chunk of specified bank, each of them emptied (Erase()), for the bank to be filled anew: the handles to them are
+    // no longer valid
+    virtual void ClearBank( gfx::geometrybank_handle const & /*Bank*/ ) {
+        // a renderer which keeps no chunks of its own has none to let go of
+    }
     // provides direct access to index data of specfied chunk
     virtual auto Indices( gfx::geometry_handle const &Geometry ) const->gfx::index_array const & = 0;
 	// provides direct access to vertex data of specfied chunk
