@@ -12,12 +12,16 @@ http://mozilla.org/MPL/2.0/.
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "utilities/parsertape.h"
 #include "world/worldcache.h"
+
+class MappedFile;
 
 // the cache of the logic of a scenery on the plane body (docs/world-format-eu07.md, sections 7 and 13, step 2): the tape of what the
 // scenery parser gave the loader (utilities/parsertape.h), kept in a cache file of the logic layer next to the scenery. the loader
@@ -48,6 +52,9 @@ struct statement {
 	// a statement of a trainset (trainset, its vehicles, endtrainset) put into the region of its track, as the consist stands with no
 	// driver: a load by regions makes it with the package, in the order of the tape, when its region is one it starts with
 	bool vehicles{false};
+	// a node of a shape the cache of the shapes holds (world.terrain): its replay makes nothing, so split_tape() leaves it out of the
+	// table and of the tapes of the segments. never in a table written
+	bool cachedShapes{false};
 
 	friend bool operator==(statement const &, statement const &) = default;
 };
@@ -178,18 +185,39 @@ inline constexpr std::size_t tape_part_size{64u * 1024u * 1024u};
 // bytes, so every scenario whose tape has the same run uses the same file; the others are kept in the cache of the scenario
 struct segment {
 	std::string tape;
+	// the file the tape is in instead, when split_tape() wrote it out there (a shared segment of a tape too large to be held whole)
+	std::string file;
+	// the tape mapped from a temporary file instead, when read_split() unpacked it there (a shared segment larger than
+	// mapped_segment_minimum); the file goes with the mapping
+	std::shared_ptr<MappedFile const> mapped;
 	// the names of the files of the tape, in the order of their indices (parser_tape::check gives them)
 	std::vector<std::string> files;
 	// the hash of the bytes of a shared segment, 0 for one of the scenario
 	std::uint64_t shared{0};
+
+	// the bytes of the tape held in memory or mapped
+	std::string_view bytes() const;
 };
+// a shared segment of more bytes than this is read from the cache into a temporary file and mapped, rather than held in memory
+inline constexpr std::size_t mapped_segment_minimum{64u * 1024u * 1024u};
 // a run of statements of the included files smaller than this stays in the cache of the scenario, rather than a file of its own
 inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
-// and their start state on its tape. returns the empty string on success, the reason of the failure otherwise
+// and their start state on its tape. the statements of the shapes of the cache (statement::cachedShapes) are left out: of the table,
+// and of the tapes but for the entries they hold besides their tokens (the groups of the templates opened and closed on the way),
+// which go with the statement after them. a run of them alone keeps its last one, which holds those entries. returns the empty
+// string on success, the reason of the failure otherwise
 // Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
 // files ends and another begins, though no statement of the scenario file stands between them
-std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments);
+// Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
+// index of the segment after it (segment::file), rather than held in memory; for a tape of gigabytes. the caller removes the files
+std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
+// the file the tape of the cache is recorded into as it's recorded (parser_tape::writer::spill), next to the cache: a name of its own,
+// as two games may record the same scenery at once. the Spillfiles of split_tape() are this name with ".segment" after it
+std::string TapeFileName(std::string const &Cachefile);
+// removes the files of the tapes of the cache (TapeFileName()) and of their segments (split_tape()) left next to it by a load the game
+// ended during. on Windows a file another game is still writing is open, and stays
+void RemoveStaleTapeFiles(std::string const &Cachefile);
 // the file of a shared segment, in the folder of the sceneries
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
 
@@ -204,6 +232,14 @@ struct load_settings {
 	bool file_binary_terrain{false};
 	// world.planet: the scenery is placed on a planet, which puts its nodes, and so the regions of its statements, elsewhere
 	bool planet{false};
+	// world.terrain: the shapes are left off the tape, as the cache of the shapes of the scenario holds them
+	bool terrain{false};
+	// the setting which leaves out the fixed trackbeds of the switches (CreateSwitchTrackbeds): with world.terrain the shapes it leaves
+	// in are in the cache of the shapes, so it decides what that cache holds
+	bool switchTrackbeds{false};
+	// world.terrain.heights: with world.terrain the height layer is made only while the tape is recorded, and its sources (the
+	// heightmap packs) are among the files of the tape, so turning it on records the tape anew
+	bool terrain_heights{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };
@@ -232,8 +268,14 @@ inline constexpr std::uint32_t stamps_tag{world_cache::four_cc('S', 'T', 'M', 'P
 // the stamps of the files, in their order; each file is read whole
 std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files);
 // whether the file is as stamped: a size of its own makes it changed without reading it, as the time of the stamp makes it the same;
-// with another time it's read and hashed
+// with another time it's read and hashed, unless the memo of the stamps has the hash of its bytes at this size and time
 bool stamp_current(std::string const &Name, file_stamp const &Stamp);
+// the memo of the stamps, a file of the player's own (user_cache_path): the size, the time and the hash of the bytes of each file
+// stamp_current() had to hash, by its full name, so that the next check of a cache installed with other times than its stamps (by
+// Steam, GOG or an update) takes the hash from it rather than reading the file again. read when a check first needs it, written by
+// sources_current() when a check added to it. one that isn't there or doesn't read whole is as empty; an empty name (the default)
+// keeps no memo
+void use_stamp_memo(std::filesystem::path File);
 // the hash of the sources: each file the parser read (its name, and the size and the hash of the bytes of its stamp; the time not,
 // which a copy doesn't keep) and the settings. names left empty are skipped
 std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings);
@@ -249,11 +291,12 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape);
 // as above, with the statement table of the cache and the names of the files of the tape, both empty when the cache has no table
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape, statement_table &Statements, std::vector<std::string> &Files);
-// writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already), the names
-// of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
+// writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already; the tape
+// of each from memory or from its file, segment::file), the names of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
-// reads the split cache of a scenario with the files of its shared segments, if all are there and current. returns the empty string
-// when the statements can be replayed, the reason why not otherwise
+// reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
+// than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
+// string when the statements can be replayed, the reason why not otherwise
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements);
 
 } // namespace world_logic_cache
