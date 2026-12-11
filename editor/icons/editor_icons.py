@@ -476,12 +476,50 @@ def wires(d):
     line(d, [(4, 48), (60, 48)], W - 4)
 
 
+def work_models(d):
+    # a box seen from a corner: the outline and the three edges meeting in the near corner
+    poly(d, [(32, 4), (58, 18), (58, 46), (32, 60), (6, 46), (6, 18)], outline=True, width=W - 6)
+    line(d, [(6, 18), (32, 32), (58, 18)], W - 6)
+    line(d, [(32, 32), (32, 60)], W - 6)
+
+
+def light(d):
+    # a bulb: the glass, the neck and the cap
+    circle(d, 32, 24, 18)
+    rect(d, 24, 40, 40, 48)
+    rect(d, 27, 51, 37, 58, radius=2)
+
+
+def pantograph(d):
+    # the roof, the crossed arms of the frame and the head on top
+    line(d, [(8, 58), (56, 58)], W - 6)
+    line(d, [(18, 58), (42, 34), (24, 12)], W - 8)
+    line(d, [(46, 58), (22, 34), (40, 12)], W - 8)
+    line(d, [(8, 10), (56, 10)], W - 4)
+
+
+def parts_tree(d):
+    # a part and the parts under it, as a tree
+    rect(d, 6, 6, 24, 20, radius=2)
+    line(d, [(14, 20), (14, 50)], W - 10)
+    line(d, [(14, 32), (30, 32)], W - 10)
+    line(d, [(14, 50), (30, 50)], W - 10)
+    rect(d, 32, 25, 58, 39, radius=2)
+    rect(d, 32, 43, 58, 57, radius=2)
+
+
+def animation(d):
+    # play in a ring
+    circle(d, 32, 32, 26, outline=True, width=W - 6)
+    poly(d, [(25, 19), (25, 45), (47, 32)])
+
+
 ICONS = [select, insert, brush, area_fill, copy_to_bank, translate, rotate, scale,
          local_space, ortho, perspective, sculpt, smooth, chunks, orthophoto, road,
          place, lanes, lay_track, switch, straight, curve, signal, objects,
          vehicle, profile, speed, joints, infra, gauge, turntable, parallel, station, kilometrage, more, work_surroundings,
          work_tracks, work_roads, work_terrain, station_signals, line_block, hole, grass, catenary,
-         work_catenary, gantry, wires]
+         work_catenary, gantry, wires, work_models, light, pantograph, parts_tree, animation]
 
 
 def cutouts(name, d):

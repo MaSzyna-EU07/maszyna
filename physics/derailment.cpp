@@ -301,6 +301,7 @@ std::string_view reason_name(reason const Reason) {
 	case reason::run_through: return "run_through";
 	case reason::split_switch: return "split_switch";
 	case reason::flank_collision: return "flank_collision";
+	case reason::road_collision: return "road_collision";
 	}
 	return "other";
 }
