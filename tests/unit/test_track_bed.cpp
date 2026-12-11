@@ -205,3 +205,11 @@ TEST_CASE("track bed: the line of a track is named without its number")
 	CHECK(track_bed::LineName("L132_t1_00491") == "L132 t1");
 	CHECK(track_bed::LineName("zw0001_lacz_00000") == "zw0001 lacz");
 }
+
+TEST_CASE("track bed: an axis of fewer than two points resamples to nothing")
+{
+	CHECK(track_bed::Resampled({}, 5.0).Size() == 0);
+	std::vector<track_bed::AxisPoint> one;
+	one.emplace_back(glm::dvec2{10.0, 20.0}, 10.0, 3.0);
+	CHECK(track_bed::Resampled(one, 5.0).Size() == 0);
+}

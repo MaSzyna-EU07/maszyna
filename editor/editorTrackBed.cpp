@@ -73,6 +73,8 @@ glm::dvec2 Axis::Aside(std::size_t const k, int const side, double const offset)
 Axis Resampled(std::vector<AxisPoint> const &points, double const step)
 {
 	Axis result;
+	if (points.size() < 2)
+		return result; // no segment to resample (the review of #720)
 	std::vector<double> along{0.0};
 	for (std::size_t i = 1; i < points.size(); ++i)
 		along.push_back(along.back() + glm::distance(points[i].position, points[i - 1].position));
