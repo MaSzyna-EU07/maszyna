@@ -276,6 +276,15 @@ and works with memcells, tracks and vehicles through the table `eu07.events` (`e
 tell which way a vehicle standing within one circuit faces. It gives `nil` at the end of the tracks, on a loop, or past 1000
 pieces of track without another circuit.
 
+A script reads the consist of a vehicle with `eu07.events.dynobj_getcoupler(vehicle, end)`: for the end `0` (front) or `1`
+(rear) it gives the vehicle touching that end, the end of that vehicle facing it, and what the coupling joins, as the bits
+of the couplings of the scenery (`1` coupler, `2` brake pipe, `4` control, `8` high voltage, `16` gangway, `32` main
+reservoir pipe, `64` heating, `128` permanent, `256` 24 V, `512` 110 V, `1024` 3x400 V; `0` for vehicles which only
+touch), or `nil` when nothing touches it. Going from coupler to coupler gives the vehicles of the consist in their order.
+`dynobj_getlength(vehicle)` gives the length of the vehicle in metres, over the buffers with the adapters of its
+couplers, and `dynobj_getenginetype(vehicle)` the kind of its drive by the word of the `.fiz` (`ElectricSeriesMotor`,
+`DieselEngine`... and `None` for a vehicle without one).
+
 Instead of `io`, a scenery script reads and writes files through `eu07`, as the Lua screens read theirs:
 
 | function                         | meaning                                                                                  |
