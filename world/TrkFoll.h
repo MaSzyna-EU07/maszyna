@@ -10,10 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #ifndef TrkFollH
 #define TrkFollH
 
-#include <array>
-#include <bit>
-#include <cstdint>
-
 #include "utilities/Classes.h"
 #include "world/Segment.h"
 #include "world/switchfork.h"
@@ -59,17 +55,6 @@ public:
     // the switch the axle ran onto from its points since the last call, none: the vehicle looks whether the axle ahead
     // of it took the same way (switch_fork::forked())
     TTrack *TakeFacingEntry();
-    // where the axle is, bit for bit, to tell whether it moved: the track, the path, the distance and the way along it, the point
-    // and the angles
-    using place_key = std::array<std::uint64_t, 9>;
-    place_key Where() const {
-        auto const pair = []( float const First, float const Second ) {
-            return ( std::uint64_t { std::bit_cast<std::uint32_t>( First ) } << 32 ) | std::bit_cast<std::uint32_t>( Second ); };
-        return {
-            std::bit_cast<std::uintptr_t>( pCurrentTrack ), std::bit_cast<std::uintptr_t>( pCurrentSegment.get() ),
-            std::bit_cast<std::uint64_t>( fCurrentDistance ), std::bit_cast<std::uint64_t>( fDirection ),
-            std::bit_cast<std::uint64_t>( pPosition.x ), std::bit_cast<std::uint64_t>( pPosition.y ), std::bit_cast<std::uint64_t>( pPosition.z ),
-            pair( vAngles.x, vAngles.y ), pair( vAngles.z, 0.f ) }; }
     // the level direction of the path the axle runs on, with its buckle and its uneven track, over Reach [m] behind and
     // ahead of it, the way the axle goes forwards; none without a path
     glm::dvec3 PathDirection( double const Reach = 1.0 ) const;

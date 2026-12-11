@@ -816,20 +816,20 @@ private:
     bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
     // physics.parallelupdate: the shape of the track under the vehicle (ts) of its stage before the movement, taken ahead of that
     // stage on a thread of vehicle_table::update_staged(). it reads the vehicle's own axles and place and the tracks only, and
-    // writes nothing but what it keeps aside; the stage takes it in place of its own if nothing it was read from changed since,
-    // see updateTrackParameters()
+    // writes nothing but what it keeps aside; the stage of the same update takes it in place of its own when the tracks didn't
+    // change since, see updateTrackParameters()
     void TakeTrackShapeAhead();
 private:
-    // what the shape of the track under the vehicle is read from, bit for bit: its axles, its place and its track, the joins and
-    // the switches of the tracks and the events run since the start
-    using track_shape_key = std::array<std::uint64_t, 2 * std::tuple_size_v<TTrackFollower::place_key> + 3 * 3 + 4>;
-    track_shape_key trackShapeKey() const;
+    // what changed the tracks, the switches and anything the events do: TTrack::layout_stamp(), TTrack::change_stamp(),
+    // basic_event::runs()
+    using tracks_stamp = std::array<std::uint64_t, 3>;
+    static tracks_stamp tracksStamp();
     // the shape of the track under the vehicle, from its axles and its track
     void computeTrackShape( TTrackShape &Shape );
-    // the shape taken by TakeTrackShapeAhead(), with what it was read from, until updateTrackParameters() comes
+    // the shape taken by TakeTrackShapeAhead(), with the stamp of the tracks then, until the next UpdateBeforeMovement() takes it
     struct track_shape_ahead {
         TTrackShape shape;
-        track_shape_key key {};
+        tracks_stamp stamp {};
         bool taken { false };
     };
     track_shape_ahead m_trackahead;
@@ -845,7 +845,8 @@ private:
     // the distance of the movement of the physics, from UpdateMovement() to what follows it
     double stagedMove { 0.0 };
     // the steps of Update() (vehicle/dynamic/update.cpp)
-    void updateTrackParameters();
+    // Ahead: the shape of the track taken ahead in this update, see TakeTrackShapeAhead()
+    void updateTrackParameters( bool Ahead );
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );

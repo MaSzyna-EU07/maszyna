@@ -60,7 +60,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/dynamic/internal.h"
 #include "world/Event.h"
 #include "world/Track.h"
-#include <bit>
+#include <cassert>
+#include <cstring>
 
 
 // physics.derailment new: a stage of the update of a vehicle off the track, timed: its time is added to offTrackTook, which
@@ -113,6 +114,8 @@ void TDynamicObject::reportOffTrackTime( double const frame )
 // what Update() does before the movement of the physics: the track under the vehicle, its couplers, its supply, its driver
 TDynamicObject::UpdateStage TDynamicObject::UpdateBeforeMovement( double const dt1 )
 {
+    // the shape of the track taken ahead counts in this update only, whether the stage comes to it or not
+    auto const ahead { std::exchange( m_trackahead.taken, false ) };
     // off the track the stages are timed from here, see reportOffTrackTime()
     offTrackTimed = ( dt1 != 0.0 ) && physics->OffTrack.active();
     offTrackTook = 0.0;
@@ -139,7 +142,7 @@ TDynamicObject::UpdateStage TDynamicObject::UpdateBeforeMovement( double const d
     if (!bEnabled)
         return UpdateStage::failed; // a normalnie powinny mieć bEnabled==false
 
-    updateTrackParameters();
+    updateTrackParameters( ahead );
     updateCouplingState();
     updateTractionVoltage( dt1 );
     // McZapkie: predkosc w torze przekazac do TrackParam
@@ -330,23 +333,9 @@ void TDynamicObject::computeTrackShape( TTrackShape &Shape )
     Shape.buckle_curvature = 0.5 * ( Axle0.BuckleCurvature( physics->ADist() ) + Axle1.BuckleCurvature( physics->ADist() ) );
 }
 
-TDynamicObject::track_shape_key TDynamicObject::trackShapeKey() const
+TDynamicObject::tracks_stamp TDynamicObject::tracksStamp()
 {
-    track_shape_key key {};
-    auto out { key.begin() };
-    for( auto const *axle : { &Axle0, &Axle1 } ) {
-        out = std::ranges::copy( axle->Where(), out ).out;
-    }
-    for( auto const *vector : { &vPosition, &vFront, &vLeft } ) {
-        for( int axis = 0; axis < 3; ++axis ) {
-            *out++ = std::bit_cast<std::uint64_t>( ( *vector )[ axis ] );
-        }
-    }
-    *out++ = std::bit_cast<std::uintptr_t>( MyTrack );
-    *out++ = static_cast<std::uint64_t>( TTrack::layout_stamp() );
-    *out++ = TTrack::change_stamp();
-    *out = basic_event::runs();
-    return key;
+    return { static_cast<std::uint64_t>( TTrack::layout_stamp() ), TTrack::change_stamp(), basic_event::runs() };
 }
 
 // physics.parallelupdate: see the declaration. only for a vehicle whose stage before the movement comes to updateTrackParameters()
@@ -363,21 +352,28 @@ void TDynamicObject::TakeTrackShapeAhead()
     if( readonly.unsettled() ) {
         return;
     }
-    m_trackahead.key = trackShapeKey();
+    m_trackahead.stamp = tracksStamp();
     m_trackahead.taken = true;
 }
 
-// the shape and the parameters of the track under the vehicle, for its physics. the shape taken ahead by TakeTrackShapeAhead() when
-// nothing it was read from changed since: then it is what computeTrackShape() gives now, bit for bit
-void TDynamicObject::updateTrackParameters()
+// the shape and the parameters of the track under the vehicle, for its physics. the shape taken ahead in this update by
+// TakeTrackShapeAhead() is what computeTrackShape() gives now, bit for bit, as long as the tracks didn't change since: the shape reads
+// the vehicle's axles, its place and its track, which nothing of the stage before the movement moves (the axles move in the stage
+// after it; the drivers move no vehicle), and the tracks, which change in that stage only by the events the drivers set off (instant
+// ones) and the switches the axles run through
+void TDynamicObject::updateTrackParameters( bool const Ahead )
 {
-    if( m_trackahead.taken && m_trackahead.key == trackShapeKey() ) {
+    if( Ahead && m_trackahead.stamp == tracksStamp() ) {
         ts = m_trackahead.shape;
+#ifndef NDEBUG
+        TTrackShape now;
+        computeTrackShape( now );
+        assert( 0 == std::memcmp( &now, &ts, sizeof( TTrackShape ) ) );
+#endif
     }
     else {
         computeTrackShape( ts );
     }
-    m_trackahead.taken = false;
     // TTrackParam tp;
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202

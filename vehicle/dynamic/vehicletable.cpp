@@ -1317,8 +1317,9 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
 
 // the shapes of the track under the vehicles of the stage before the movement of update_staged(), taken ahead of it on the threads of
 // worker_pool, the vehicles in runs of TRACK_SHAPES_PER_JOB (TDynamicObject::TakeTrackShapeAhead()). they read the vehicles' own
-// axles and the tracks and write only what each vehicle keeps aside, so they can go in any order; the stage takes each where nothing
-// it was read from changed since. not in a view of the thread (world_geometry::view_scope), which the threads don't share
+// axles and the tracks and write only what each vehicle keeps aside, so they can go in any order; the stage takes each where the tracks
+// didn't change since (TDynamicObject::updateTrackParameters()). not in a view of the thread (world_geometry::view_scope), which the
+// threads don't share
 void
 vehicle_table::take_track_shapes_ahead() {
 
