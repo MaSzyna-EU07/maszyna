@@ -3741,6 +3741,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float maxgrade{6.0f}; // %
 		float crest{1500.0f}; // m
 		float sag{800.0f}; // m
+		std::optional<std::array<float, 3>> pavedlimits; // the three above as they were before the road was made dirt, to go back to
 		bool ring{false}; // the build tool makes roundabouts
 		float ringradius{15.f}; // of the middle of the road going around
 		std::string island{"none"}; // what the middle of a roundabout is covered with

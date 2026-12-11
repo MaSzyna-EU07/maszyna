@@ -2033,10 +2033,23 @@ void editor_mode::road_surface_type_changed(road_node::state &State)
 	auto &tool{m_roadtool};
 	if (&State != &tool.settings)
 		return;
-	float const looser{dirt ? 3.0f : 1.0f / 3.0f};
-	tool.maxgrade = std::clamp(tool.maxgrade * looser, 0.5f, 20.0f);
-	tool.crest = std::clamp(tool.crest / looser, 50.0f, 50000.0f);
-	tool.sag = std::clamp(tool.sag / looser, 50.0f, 50000.0f);
+	// the limits of a paved road are kept and given back as they were, so going to dirt and back doesn't change them
+	if (dirt)
+	{
+		if (false == tool.pavedlimits.has_value())
+			tool.pavedlimits = std::array{tool.maxgrade, tool.crest, tool.sag};
+		auto const &[grade, crest, sag]{*tool.pavedlimits};
+		tool.maxgrade = std::clamp(grade * 3.0f, 0.5f, 20.0f);
+		tool.crest = std::clamp(crest / 3.0f, 50.0f, 50000.0f);
+		tool.sag = std::clamp(sag / 3.0f, 50.0f, 50000.0f);
+	}
+	else if (tool.pavedlimits.has_value())
+	{
+		tool.maxgrade = (*tool.pavedlimits)[0];
+		tool.crest = (*tool.pavedlimits)[1];
+		tool.sag = (*tool.pavedlimits)[2];
+		tool.pavedlimits.reset();
+	}
 }
 
 // how uneven a road is, shown for a dirt one or one made uneven. returns: true if that was changed
@@ -2137,17 +2150,25 @@ bool render_road_barrier(road_barrier::entry &Barrier, double const Length)
 	item_tooltip("Left and right are told facing along the axis of the piece, as its sides are");
 	if (barrier_number(STR_C("From the edge of the lanes [m]##barrier"), Barrier.offset, "%.2f"))
 		changed = true;
+	// a barrier shorter than the shortest one isn't kept: its start is held back that far from its end, and its end that far past
+	// its start, rather than the barrier gone without a word
+	auto const shortest{static_cast<float>(road_barrier::shortest)};
+	auto const end{Barrier.to < 0.f ? static_cast<float>(Length) : Barrier.to};
 	if (barrier_number(STR_C("Starts at [m]##barrier"), Barrier.from, "%.1f"))
+	{
+		Barrier.from = std::clamp(Barrier.from, 0.f, std::max(0.f, end - shortest));
 		changed = true;
+	}
 	auto whole{Barrier.to < 0.f};
 	if (ImGui::Checkbox(STR_C("Up to the end of the piece##barrier"), &whole))
 	{
-		Barrier.to = (whole ? -1.f : static_cast<float>(Length));
+		// an end this near the end of the piece would be taken for it again: the barrier ends a little before
+		Barrier.to = (whole ? -1.f : std::max(Barrier.from + shortest, static_cast<float>(Length - 2.0 * road_barrier::snap)));
 		changed = true;
 	}
 	if (false == whole && barrier_number(STR_C("Ends at [m]##barrier"), Barrier.to, "%.1f"))
 	{
-		Barrier.to = std::max(0.f, Barrier.to);
+		Barrier.to = std::max(Barrier.from + shortest, Barrier.to);
 		changed = true;
 	}
 	if (barrier_ending(STR_C("Start##barrier"), STR_C("over [m]##barrierstart"), Barrier.endings[0], Barrier.lengths[0]))

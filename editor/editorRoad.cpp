@@ -651,12 +651,12 @@ bool ends_within(road_node const &Left, road_node const &Right, double const Ran
 // to the next, and it's shaped by how far away it ends, so it isn't only the pieces right next to the changed ones
 void add_barrier_dependents(std::vector<road_node *> &Dependents, std::vector<road_node *> const &Roads)
 {
-	auto const range{road_barrier::reach + 60.0};
+	auto const within{road_barrier::reach + 60.0};
 	for (auto *other : simulation::Roads.sequence())
 	{
 		if (other == nullptr || other->m_editorremoved || other->definition().barriers.empty())
 			continue;
-		if (std::ranges::any_of(Roads, [other, range](road_node const *Road) { return ends_within(*Road, *other, range); }))
+		if (std::ranges::any_of(Roads, [other, within](road_node const *Road) { return ends_within(*Road, *other, within); }))
 			add_unique(Dependents, other);
 	}
 }
