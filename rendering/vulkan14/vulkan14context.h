@@ -66,7 +66,8 @@ enum class vertex_kind : std::uint8_t
 	star, // direction with the magnitude and colour with the phase of the twinkling in one stream, the stars
 	particle, // position, colour and texture coordinates in one stream, the smoke
 	position_uv, // position and texture coordinates in two streams, the precipitation
-	particle_instance // three vec4 of gl::particle_draw for each instance, the particles of the gpu
+	particle_instance, // three vec4 of gl::particle_draw for each instance, the particles of the gpu
+	scene_compact // the compact streams of the EU07M models: positions, user data, tangent quaternions with texture coordinates
 };
 
 // the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
@@ -105,6 +106,11 @@ struct scene_program : public gfx::shader_program
 	bool multidraw_tried{false};
 	// its shaders are being compiled by the background threads, the draws it's for are left out till then
 	bool multidraw_pending{false};
+	// the variant for the chunks of the compact layout (COMPACT_VERTEX, vertex_kind::scene_compact), made when it's first needed,
+	// as the one of the multi draws
+	std::shared_ptr<scene_program> compact;
+	bool compact_tried{false};
+	bool compact_pending{false};
 	vertex_kind vertices{vertex_kind::scene};
 	// the pipelines made, by the key of bind_scene_pipeline(), and the ones the background threads are making (M5). guarded by the
 	// mutex, as are the variants above made when they're first needed: the walks of the passes and the background threads ask for
@@ -819,6 +825,7 @@ struct vulkan14_renderer::draw_state
 	VkPipeline pipeline{VK_NULL_HANDLE};
 	VkBuffer vertices{VK_NULL_HANDLE};
 	VkBuffer userdata{VK_NULL_HANDLE};
+	VkBuffer attributes{VK_NULL_HANDLE}; // binding 2, the chunks of the compact layout (vk14::chunk_source::attributes)
 	VkBuffer indices{VK_NULL_HANDLE};
 	VkPrimitiveTopology topology{VK_PRIMITIVE_TOPOLOGY_MAX_ENUM};
 	VkCullModeFlags cull{VK_CULL_MODE_FLAG_BITS_MAX_ENUM};
