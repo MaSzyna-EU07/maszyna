@@ -34,6 +34,9 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneeditor.h"
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
+#include "editor/editorZielsko.hpp"
+#include "editor/editorTreeGenX.hpp"
+#include "world/trees/treeskeleton.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorMinimap.hpp"
@@ -159,6 +162,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			glm::dvec3 position{0.0};
 			glm::vec3 rotation{0.0f};
 			glm::vec3 scale{1.0f};
+			std::optional<scene::layer_handle> layer; // the layer it goes back to, kept as it's taken out; none: the one of the step
 		};
 
 		Action action{Action::Other};
@@ -190,6 +194,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::optional<kilometrage::state> kilometrage; // the kilometrage before the change (Action::Kilometrage)
 		std::vector<float> lamps; // the states the lamps of a model start with in the scenery, before the change (Action::Lamps)
 		std::vector<array_copy> copies; // models an array added to the one it was made of
+		bool copies_removed{false}; // the step took the copies out of the scene instead: undo puts them back, redo takes them out
 		bool joined{false}; // undone and redone together with the change before it
 		std::shared_ptr<terrain_streamer::change const> terrain; // the heightmap terrain from before the change (Action::Terrain)
 		std::uint64_t serial{next_serial()}; // of each step made, for the revision of the history
@@ -762,6 +767,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	}
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();
+	// TreeGenX: the trees of the generator planted on the scenery
+#include "application/editormodetreegenx.h"
 
 	// the fields (editormodefields.cpp): surfaces cut out of the terrain within the outline of the Fill tool, each with a material
 	// of its own, kept in a list to be changed later; painted into the paint of the chunks, or as a mesh of its own over a hole

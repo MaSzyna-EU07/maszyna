@@ -56,6 +56,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
+	# the trees of ZIELSKO: the sheets, the answers of the WMS, the GML and the files of the counties (test_zielsko.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorZielsko.cpp"
 	# the snow lying, as the weather lays it, drifts and melts it
 	"${CMAKE_SOURCE_DIR}/environment/snowcover.cpp"
 	# and the weather made of the climate of a place
@@ -106,6 +108,9 @@ endif()
 target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/scripting/scriptscreens.cpp")
 if (WITH_LUA)
 	target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/scripting/luaprogram.cpp" "${CMAKE_SOURCE_DIR}/scripting/luasandbox.cpp" "${CMAKE_SOURCE_DIR}/stb/stb_image.c")
+else()
+	# the packages of ZIELSKO are unpacked by stb (editorZielsko.cpp)
+	target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/stb/stb_image.c")
 endif()
 if (WITH_WASM)
 	target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/scripting/wasmprogram.cpp")

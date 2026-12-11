@@ -21375,6 +21375,294 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
 
+msgid "Asking which counties lie under the area: %zu of %zu points, %zu counties"
+msgstr "Sprawdzanie, które powiaty leżą pod zasięgiem: %zu z %zu punktów, %zu powiatów"
+
+msgid "Stopped"
+msgstr "Przerwano"
+
+msgid "County %s (%zu of %zu): %.0f of %.0f MB read, %zu sheets, %zu trees"
+msgstr "Powiat %s (%zu z %zu): wczytano %.0f z %.0f MB, %zu arkuszy, %zu drzew"
+
+msgid "County %s (%zu of %zu): %.0f of up to %.0f MB read, %zu sheets passed, %zu wanted still to come"
+msgstr "Powiat %s (%zu z %zu): wczytano %.0f z najwyżej %.0f MB, minęło %zu arkuszy, brakuje jeszcze %zu potrzebnych"
+
+msgid "Stopped; what came is kept"
+msgstr "Przerwano; to, co doszło, zostało zapisane"
+
+msgid "Done: %zu counties under the area, %zu read now"
+msgstr "Gotowe: %zu powiatów pod zasięgiem, teraz wczytano %zu"
+
+msgid "The mixes of the scenery can't be read (%s): the ones of the editor are used"
+msgstr "Nie da się odczytać mieszanek scenerii (%s): użyte są mieszanki edytora"
+
+msgid "The mixes are kept beside the terrain"
+msgstr "Mieszanki zapisane obok terenu"
+
+msgid "The mixes can't be written"
+msgstr "Nie da się zapisać mieszanek"
+
+msgid "No tree of the data in the area: read the trees of the area first"
+msgstr "Brak drzew z danych w obszarze: najpierw wczytaj drzewa obszaru"
+
+msgid "Of %zu trees of the data: %zu too low, %zu outside the area, %zu too far from the tracks, %zu too near them, %zu by a road, %zu in water, %zu too close to another, %zu over the limit; %zu left"
+msgstr "Z %zu drzew z danych: %zu za niskich, %zu poza obszarem, %zu za daleko od torów, %zu za blisko nich, %zu przy drodze, %zu w wodzie, %zu za blisko innego, %zu ponad limit; zostało %zu"
+
+msgid ". No tracks found in the scenery: the distance to the tracks takes every tree out"
+msgstr ". W scenerii nie znaleziono torów: odległość od torów odsiewa każde drzewo"
+
+msgid "%zu trees would be planted"
+msgstr "Zostałoby posadzonych %zu drzew"
+
+msgid "Nothing read yet: read the trees of the area first"
+msgstr "Nic jeszcze nie wczytano: najpierw wczytaj drzewa obszaru"
+
+msgid "No tree passes the sieve"
+msgstr "Żadne drzewo nie przeszło przez sito"
+
+msgid "Planted %zu trees of TreeGenX (%zu planted before within the area taken away); Ctrl+Z takes it all back"
+msgstr "Posadzono %zu drzew TreeGenX (usunięto %zu posadzonych wcześniej w obszarze); Ctrl+Z cofa całość"
+
+msgid ". Not planted: %zu with no terrain under them or outside the scenery"
+msgstr ". Nie posadzono: %zu bez terenu pod spodem albo poza scenerią"
+
+msgid ". The source of the places of the trees: GUGiK, 3D tree models, CC BY 4.0"
+msgstr ". Źródło położenia drzew: GUGiK, modele 3D drzew, CC BY 4.0"
+
+msgid "TreeGenX brush: no tree put (no species of the mix fits the heights, or no terrain there)"
+msgstr "Pędzel TreeGenX: nie postawiono żadnego drzewa (żaden gatunek mieszanki nie pasuje do wysokości albo brak tam terenu)"
+
+msgid "TreeGenX brush: %zu trees put; Ctrl+Z takes them back"
+msgstr "Pędzel TreeGenX: postawiono %zu drzew; Ctrl+Z je cofa"
+
+msgid "TreeGenX window"
+msgstr "Okno TreeGenX"
+
+msgid "The trees of the generator on the scenery: the area, the sieve, the species, the forest data, the brush and the pool"
+msgstr "Drzewa z generatora na scenerii: obszar, sito, gatunki, dane leśne, pędzel i pula"
+
+msgid "Count and show"
+msgstr "Policz i pokaż"
+
+msgid "Plant in the area"
+msgstr "Posadź w obszarze"
+
+msgid "Remove the trees of TreeGenX in the area"
+msgstr "Usuń drzewa TreeGenX w obszarze"
+
+msgid "Taken away: %zu trees of TreeGenX; Ctrl+Z brings them back"
+msgstr "Usunięto %zu drzew TreeGenX; Ctrl+Z je przywraca"
+
+msgid "Within the outline"
+msgstr "W obrysie"
+
+msgid "The whole scenery"
+msgstr "Cała sceneria"
+
+msgid "Around the camera##treegenx"
+msgstr "Wokół kamery##treegenx"
+
+msgid "Within the outline##treegenx"
+msgstr "W obrysie##treegenx"
+
+msgid "The whole scenery##treegenx"
+msgstr "Cała sceneria##treegenx"
+
+msgid "Radius (m)##treegenx"
+msgstr "Promień (m)##treegenx"
+
+msgid "Draw the outline##treegenx"
+msgstr "Rysuj obrys##treegenx"
+
+msgid "Clear##treegenxoutline"
+msgstr "Wyczyść##treegenxoutline"
+
+msgid "LMB adds a point of the outline, Shift+LMB takes the last one back (%zu points)"
+msgstr "LPM dodaje punkt obrysu, Shift+LPM cofa ostatni (%zu punktów)"
+
+msgid "The trees of ZIELSKO's data (GUGiK, from airborne laser scanning, trees over 4 m): where each stands and how tall it is"
+msgstr "Drzewa z danych ZIELSKO (GUGiK, z lotniczego skanowania laserowego, drzewa powyżej 4 m): gdzie każde stoi i jak jest wysokie"
+
+msgid "Nearest to a track (m)##treegenx"
+msgstr "Najbliżej toru (m)##treegenx"
+
+msgid "From the axis of a rail track: the clearance, the poles and the cess stay free"
+msgstr "Od osi toru: skrajnia, słupy i ścieżka służbowa zostają wolne"
+
+msgid "Farthest from a track (m)##treegenx"
+msgstr "Najdalej od toru (m)##treegenx"
+
+msgid "Off the roads (m)##treegenx"
+msgstr "Od dróg (m)##treegenx"
+
+msgid "Lowest tree (m)##treegenx"
+msgstr "Najniższe drzewo (m)##treegenx"
+
+msgid "Spacing (m)##treegenx"
+msgstr "Odstęp (m)##treegenx"
+
+msgid "A wood thinned out: no two trees nearer than this, the taller kept"
+msgstr "Przerzedzony las: żadne dwa drzewa bliżej niż tyle, zostaje wyższe"
+
+msgid "At most##treegenx"
+msgstr "Najwyżej##treegenx"
+
+msgid "The trees nearest to the tracks first"
+msgstr "Najpierw drzewa najbliżej torów"
+
+msgid "The water bodies of the terrain stay free of trees"
+msgstr "Woda terenu zostaje bez drzew"
+
+msgid "Read the trees of the area##treegenx"
+msgstr "Wczytaj drzewa obszaru##treegenx"
+
+msgid "The sheets of the map of the area not read yet are read in the background, as ZIELSKO reads them, and kept beside the terrain. The whole scenery: every county under the terrain read to the end"
+msgstr "Niewczytane arkusze mapy obszaru są wczytywane w tle, tak jak robi to ZIELSKO, i zapisywane obok terenu. Cała sceneria: każdy powiat pod terenem wczytany do końca"
+
+msgid "Each kind of place has its mix of species: a tree gets a species of the mix of its place, drawn by the weights, of those whose heights it fits. In a forest whose dominant species is known, that one as often as set"
+msgstr "Każdy rodzaj miejsca ma swoją mieszankę gatunków: drzewo dostaje gatunek z mieszanki swojego miejsca, losowany według wag, spośród tych, do których wysokości pasuje. W lesie o znanym gatunku panującym ten gatunek tak często, jak ustawiono"
+
+msgid "Dominant species of the stand##treegenx"
+msgstr "Gatunek panujący drzewostanu##treegenx"
+
+msgid "By the water, up to (m)##treegenx"
+msgstr "Przy wodzie, do (m)##treegenx"
+
+msgid "By the tracks, up to (m)##treegenx"
+msgstr "Przy torach, do (m)##treegenx"
+
+msgid "By a road, up to (m)##treegenx"
+msgstr "Przy drodze, do (m)##treegenx"
+
+msgid "Species"
+msgstr "Gatunek"
+
+msgid "Weight"
+msgstr "Waga"
+
+msgid "To (m)"
+msgstr "Do (m)"
+
+msgid "Add a species##treegenx"
+msgstr "Dodaj gatunek##treegenx"
+
+msgid "Keep the mixes##treegenx"
+msgstr "Zapisz mieszanki##treegenx"
+
+msgid "In treegenx/mixes.txt beside the terrain: the scenery's own mixes, read whenever it's edited"
+msgstr "W treegenx/mixes.txt obok terenu: własne mieszanki scenerii, wczytywane przy każdej jej edycji"
+
+msgid "The editor's mixes##treegenx"
+msgstr "Mieszanki edytora##treegenx"
+
+msgid "Use the forest data##treegenx"
+msgstr "Użyj danych leśnych##treegenx"
+
+msgid "BDOT10k: a forest, a thicket, coniferous or broadleaved; the Forest Data Bank: the dominant species and the habitat of the stand. Without them a tree gets its species by where it stands: by water, by the tracks, by a road, in the open"
+msgstr "BDOT10k: las, zadrzewienie, iglasty albo liściasty; Bank Danych o Lasach: gatunek panujący i siedlisko drzewostanu. Bez nich drzewo dostaje gatunek według miejsca: przy wodzie, przy torach, przy drodze, w otwartym terenie"
+
+msgid "Step of the grid (m)##treegenx"
+msgstr "Krok siatki (m)##treegenx"
+
+msgid "The services are asked once a cell of the grid, in the cells with trees to be planted only. A new step counts once the data kept are cleared"
+msgstr "Usługi są pytane raz na komórkę siatki, tylko w komórkach z drzewami do posadzenia. Nowy krok działa dopiero po wyczyszczeniu zapisanych danych"
+
+msgid "Kept: %zu cells (%zu forest, %zu trees and bushes, %zu nothing), every %.0f m"
+msgstr "Zapisane: %zu komórek (%zu las, %zu zadrzewienia i krzewy, %zu nic), co %.0f m"
+
+msgid "Stop asking##treegenx"
+msgstr "Przestań pytać##treegenx"
+
+msgid "Ask the forest data of the area##treegenx"
+msgstr "Pobierz dane leśne obszaru##treegenx"
+
+msgid "Clear the forest data kept##treegenx"
+msgstr "Wyczyść zapisane dane leśne##treegenx"
+
+msgid "Plant with the brush##treegenx"
+msgstr "Sadź pędzlem##treegenx"
+
+msgid "A click of LMB in the view plants trees in the circle, one step of the history: for what the data don't cover, the bushes and the low trees"
+msgstr "Kliknięcie LPM w widoku sadzi drzewa w okręgu, jeden krok historii: na to, czego nie pokrywają dane, krzewy i niskie drzewa"
+
+msgid "Radius of the brush (m)##treegenx"
+msgstr "Promień pędzla (m)##treegenx"
+
+msgid "Trees in 100 m2##treegenx"
+msgstr "Drzew na 100 m2##treegenx"
+
+msgid "Height (m)##treegenx"
+msgstr "Wysokość (m)##treegenx"
+
+msgid "The mix: %s"
+msgstr "Mieszanka: %s"
+
+msgid "A tree is one of the variants of its species, its class of height and its form, scaled to its own height and width and turned. The models of the variants are made by the game the first time they're needed, for the time of the year of the scenery, and kept in models/treegenx"
+msgstr "Drzewo to jeden z wariantów swojego gatunku, klasy wysokości i formy, przeskalowany do własnej wysokości i szerokości i obrócony. Modele wariantów gra robi przy pierwszej potrzebie, dla pory roku scenerii, i trzyma w models/treegenx"
+
+msgid "Variants of each##treegenx"
+msgstr "Wariantów każdego##treegenx"
+
+msgid "Of each species, class of height and form. More: more different trees, and more models to be made the first time"
+msgstr "Każdego gatunku, klasy wysokości i formy. Więcej: więcej różnych drzew i więcej modeli do zrobienia za pierwszym razem"
+
+msgid "Step of the classes of height##treegenx"
+msgstr "Krok klas wysokości##treegenx"
+
+msgid "Each class this much taller than the one before: smaller, fewer trees scaled much, and more models"
+msgstr "O tyle każda klasa jest wyższa od poprzedniej: mniejszy krok to mniej mocno skalowanych drzew i więcej modeli"
+
+msgid "Drawn up to (m)##treegenx"
+msgstr "Rysowane do (m)##treegenx"
+
+msgid "Leaves of a full tree carried: %.0f%% (eu07.ini: treegenx.share)"
+msgstr "Liści pełnego drzewa: %.0f%% (eu07.ini: treegenx.share)"
+
+msgid "Made for the %s, as the scenery is loaded (eu07.ini: treegenx.season)"
+msgstr "Zrobione na %s, przy wczytaniu scenerii (eu07.ini: treegenx.season)"
+
+msgid "auto: by the date the scenery starts at; or spring, summer, autumn, winter. The trees of a scenery loaded change only with the next loading"
+msgstr "auto: według daty startu scenerii; albo spring, summer, autumn, winter. Drzewa wczytanej scenerii zmieniają się dopiero przy następnym wczytaniu"
+
+msgid "Plant##treegenx"
+msgstr "Posadź##treegenx"
+
+msgid "The forest data of the cells not asked yet are asked first, in the background; then the trees of TreeGenX planted before within the area go and the trees through the sieve are planted, one step of the history"
+msgstr "Najpierw w tle pobierane są dane leśne komórek, o które jeszcze nie pytano; potem znikają drzewa TreeGenX posadzone wcześniej w obszarze i sadzone są drzewa przechodzące przez sito, jeden krok historii"
+
+msgid "Count and show##treegenx"
+msgstr "Policz i pokaż##treegenx"
+
+msgid "Remove the trees of TreeGenX in the area##treegenx"
+msgstr "Usuń drzewa TreeGenX w obszarze##treegenx"
+
+msgid "The scenery has no terrain yet. It's made in the Terrain field of work"
+msgstr "Sceneria nie ma jeszcze terenu. Robi się go w dziale Teren"
+
+msgid "Area##treegenxtab"
+msgstr "Obszar##treegenxtab"
+
+msgid "The sieve"
+msgstr "Sito"
+
+msgid "Species##treegenxtab"
+msgstr "Gatunki##treegenxtab"
+
+msgid "Forest data##treegenxtab"
+msgstr "Dane leśne##treegenxtab"
+
+msgid "Brush##treegenxtab"
+msgstr "Pędzel##treegenxtab"
+
+msgid "Pool##treegenxtab"
+msgstr "Pula##treegenxtab"
+
+msgid "Vegetation"
+msgstr "Roślinność"
+
+msgid "The window of TreeGenX: the trees of the generator planted on the scenery where the trees of the data of GUGiK (ZIELSKO) stand, with the species of the forest data and the kinds of place, or by a brush where the data don't reach"
+msgstr "Okno TreeGenX: drzewa generatora sadzone na scenerii tam, gdzie stoją drzewa z danych GUGiK (ZIELSKO), z gatunkami z danych leśnych i rodzajami miejsc, albo pędzlem tam, gdzie dane nie sięgają"
+
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"
 
