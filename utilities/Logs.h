@@ -37,4 +37,5 @@ void WriteLog( const std::string &str, logtype const Type = logtype::generic );
 void CommLog( const char *str );
 void CommLog( const std::string &str );
 
-extern std::deque<std::string> log_scrollback;
+// the last lines of the log, for the log panel; a copy, as the log service adds to them meanwhile
+std::vector<std::string> log_scrollback_lines();

@@ -917,6 +917,8 @@ set(CORE_SOURCES
 "physics/steam/boiler.cpp"
 "physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
+# the lines logged by every thread, queued for the log service
+"utilities/logqueue.cpp"
 "utilities/parser.cpp"
 # the tape a scenery parser records and replays, for the cache of the world format
 "utilities/parsertape.cpp"
