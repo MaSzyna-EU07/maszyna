@@ -574,6 +574,9 @@ struct TCoupling
 	collision::contact_energy contact;
 	// the log told of the vehicle at this end being inside this one already
 	bool inside_reported{false};
+	// the vehicle at this end, once seen no deeper in than the stop of the buffers of the pair and the margin of a hit
+	// (collision::inside_margin): the pair ran into each other, whatever the overlap later. none for one put down inside
+	physics::Vehicle const *met{nullptr};
 
 	int sounds{0}; // sounds emitted by the coupling devices
 	bool Render = false; /*ABu: czy rysowac jak zaczepiony sprzeg*/
@@ -1265,6 +1268,8 @@ class Vehicle
 	// velocities took the hit; the legacy collision takes the rest. physics.collisions monitor: the log tells what the
 	// crush of the whole hit would be, once for a hit, nothing changes, and it returns false
 	bool crush_hit(VehicleEnd End, double dt);
+	// the pair at the end seen in the step no deeper in than its stop and the margin: it meets from outside (TCoupling::met)
+	void note_meeting(VehicleEnd End, double dt);
 	// the force pressing the ends pushes the vehicle off the track (physics.collisions new), the step travelled the
 	// Distance [m]: the flange climbs while the wheels roll on
 	void check_pushed_off(double dt, double Distance);

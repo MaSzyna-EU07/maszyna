@@ -1029,6 +1029,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 			// what the buffers of the pair take in, for the budget of the crush (physics.collisions new and monitor)
 			auto &coupler{Couplers[end]};
 			coupler.contact.update(coupler.Dist < 0.0, coupler.CheckCollision, coupler.closing, compression_at(coupler, end), std::max(0.0, -coupler.Dist), dt);
+			note_meeting(end, dt);
 		}
 		else
 		{

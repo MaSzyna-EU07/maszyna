@@ -1855,3 +1855,34 @@ TEST_CASE("collisions: vehicles put down inside each other at ends crushed in an
 		CHECK_FALSE(derailed(back.physics()));
 	}
 }
+
+TEST_CASE("collisions: vehicles which ran into each other aren't put down inside each other, however far in a frame took them") {
+	// Szczekociny on td.scn: TLK coach 2 met coach 1 at the stop of their buffers; a step that began with the pair parting
+	// left the knock of 38 km/h to the legacy collision, the frame took them 0.5 m further in, and a second after their
+	// last crush the pair 0.73 m past the stop was logged as put down inside each other by the scenery, its buffers
+	// taking in nothing from then on
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	auto const inside = [](consist &Train) {
+		return Train[0]->Couplers[VehicleEnd::rear].inside_reported || Train[1]->Couplers[VehicleEnd::front].inside_reported;
+	};
+	SUBCASE("ran into each other") {
+		consist train;
+		train.add(heated_coach(44.0e3));
+		train.add(heated_coach(44.0e3), 0, Coupling::none, 6.0, 0.2);
+		// the pair seen apart, closing in
+		train.run(0.1);
+		REQUIRE(train.gap(0) > 0.0);
+		// a frame takes the coach behind 1.5 m on, into the one ahead, with no crush to tell of a hit
+		train.shift(1, 1.5);
+		train.run(0.1);
+		CHECK_FALSE(inside(train));
+	}
+	SUBCASE("put down inside each other") {
+		consist train;
+		train.add(heated_coach(44.0e3));
+		train.add(heated_coach(44.0e3), 0, Coupling::none, 3.0, -1.6);
+		train.run(0.1);
+		CHECK(inside(train));
+	}
+}
