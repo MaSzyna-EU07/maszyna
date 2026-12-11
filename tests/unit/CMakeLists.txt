@@ -31,6 +31,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorProfile.cpp"
 	# and the places the brush of the editor puts its models at
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
+	# and the track bed and the slopes cut out along the formation modifiers
+	"${CMAKE_SOURCE_DIR}/editor/editorTrackBed.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"

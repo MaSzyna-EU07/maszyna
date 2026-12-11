@@ -169,6 +169,9 @@ void editor_mode::render_fields_ui()
 	}
 	render_patches_list();
 
+	ImGui::SeparatorText(STR_C("Track bed and slopes"));
+	render_track_bed_options();
+
 	ImGui::SeparatorText(STR_C("Natural slopes"));
 	auto &natural{m_natural};
 	ImGui::TextWrapped("%s", STR_C("The embankments and the cuttings of the formation modifiers not drawn with a ruler: the formation and the edges of the track bed "
