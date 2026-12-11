@@ -37,6 +37,7 @@ class lua
 	static int scriptapi_dynobj_getname(lua_State *L);
 	static int scriptapi_dynobj_putvalues(lua_State *L);
 	static int scriptapi_dynobj_getnextisolated(lua_State *L);
+	static int scriptapi_dynobj_getcabs(lua_State *L);
 	static int scriptapi_spawn_trainset(lua_State *L);
 	static int scriptapi_memcell_find(lua_State *L);
 	static int scriptapi_memcell_read(lua_State *L);

@@ -276,6 +276,10 @@ and works with memcells, tracks and vehicles through the table `eu07.events` (`e
 tell which way a vehicle standing within one circuit faces. It gives `nil` at the end of the tracks, on a loop, or past 1000
 pieces of track without another circuit.
 
+`eu07.events.dynobj_getcabs(vehicle)` tells the driver's cabs of a vehicle, as its `.mmd` defines them
+(`cab1definition:`, `cab2definition:`): whether it has one at its front end and at its rear end, and the end of the cab its
+driver sits in, `0` front or `1` rear, or `nil` for a vehicle without a driver.
+
 Instead of `io`, a scenery script reads and writes files through `eu07`, as the Lua screens read theirs:
 
 | function                         | meaning                                                                                  |
