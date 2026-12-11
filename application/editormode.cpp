@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include <regex>
 #include <optional>
 #include "application/editormode.h"
+#include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
 #include "scene/scenenodegroups.h"
@@ -61,6 +63,9 @@ extern char **environ;
 #include "rendering/renderer.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include "model/MdlMngr.h"
+#include "model/defaultskin.h"
+#include "model/t3dedit.h"
 #include "world/Track.h"
 #include "utilities/Float3d.h"
 #include "scene/scene.h"
@@ -573,6 +578,29 @@ editor_mode::editor_mode() {
 	ui()->set_workspace_options(editor_ui::workspace::roads, [this]() { render_road_tool_options(); }, [this]() { render_road_selection(); });
 	ui()->set_workspace_options(editor_ui::workspace::terrain, [this]() { render_terrain_tool_options(); });
 	ui()->set_workspace_bank(editor_ui::workspace::terrain, [this]() { render_texture_browser(); }, STR("Textures"));
+	// the models have no tool options of their own: the model, its parts and their settings are all in the inspector
+	ui()->set_workspace_options(editor_ui::workspace::models, {}, [this]() { ui()->model_panel().render_selection(); });
+	ui()->set_workspace_bank(editor_ui::workspace::models, [this]() { ui()->model_panel().render_bank(); }, STR("Model"));
+	ui()->set_edit_model([this]() { choose_work_area(work_area::models); });
+	ui()->model_panel().place_model = [this](std::string const &File) { place_model_file(File); };
+	ui()->model_panel().enter_cab = [this](TDynamicObject &Vehicle) { return enter_cab(Vehicle); };
+	ui()->model_panel().take_cab = [this](TDynamicObject &Vehicle, int const Index) { return takeCab(Vehicle, Index); };
+	ui()->model_panel().cab_light_key = [this](int const Light) {
+		if (false == cabKeys.has_value())
+		{
+			cabKeys.emplace();
+			cabKeys->init();
+		}
+		return cabKeys->binding_hint(TTrain::CabLightCommand(static_cast<TTrain::cab_light>(Light)));
+	};
+	ui()->model_panel().set_default_lamps = [this](TAnimModel &Model, std::vector<float> const &Before) { return setDefaultLamps(Model, Before); };
+	ui()->model_panel().place_vehicle = [this]() {
+		// the Trainset tool of the tracks: a click on a track, the vehicle picked, Place
+		choose_work_area(work_area::tracks);
+		show_track_tab(track_tab::lineside);
+		m_vehicle.tab().expand = true;
+		ui()->set_status(STR("Click a track, pick the vehicle and Place it; F7 goes back to the models"));
+	};
 	// a node picked in the scene window is selected as if clicked in the view; a double click flies the camera to it
 	ui()->set_scene_select([this](scene::basic_node *Node, bool const Focus) {
 		if (Focus)
@@ -595,6 +623,7 @@ editor_mode::editor_mode() {
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
 	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
 	ui()->set_memcell_focus([this](scene::basic_node *Node) { start_focus(Node); });
+	ui()->set_model_focus([this](glm::dvec3 const &Point, double const Radius) { focus_sphere(Point, Radius); });
 	ui()->set_edit_menu([this]() { render_edit_menu(); });
 	ui()->set_tools_menu([this]() {
 		render_track_presets_menu();
@@ -765,10 +794,12 @@ void editor_mode::start_focus(scene::basic_node *node, double duration)
     if (!node)
         return;
 
-    glm::dvec3 const center = node->location();
+    focus_sphere(node->location(), std::max(1.0, static_cast<double>(node->radius())), duration);
+}
 
+void editor_mode::focus_sphere(glm::dvec3 const &center, double const radius, double const duration)
+{
     // distance that frames the object's bounding sphere within the vertical FOV, with some margin
-    double const radius = std::max(1.0, static_cast<double>(node->radius()));
     double const fovy = glm::radians(static_cast<double>(Global.FieldOfView) / std::max(0.01, static_cast<double>(Global.ZoomFactor)));
     double distance = radius / std::tan(fovy * 0.5) * 1.6;
     distance = std::clamp(distance, radius * 1.5, static_cast<double>(kMaxPlacementDistance));
@@ -1077,6 +1108,13 @@ void editor_mode::undo_one()
         return;
     }
 
+    if (snap.action == EditorSnapshot::Action::Lamps)
+    {
+        swapLamps(snap);
+        g_redo.push_back(std::move(snap));
+        return;
+    }
+
     if (snap.action == EditorSnapshot::Action::TrackPoints)
     {
         restore_trackpoints(snap, true);
@@ -1265,6 +1303,13 @@ void editor_mode::redo_one()
         return;
     }
 
+    if (snap.action == EditorSnapshot::Action::Lamps)
+    {
+        swapLamps(snap);
+        m_history.push_back(std::move(snap));
+        return;
+    }
+
     if (snap.action == EditorSnapshot::Action::TrackPoints)
     {
         restore_trackpoints(snap, false);
@@ -1411,6 +1456,11 @@ bool editor_mode::update()
     selftest_step();
     steps.step("selftest");
     thumbnails_trim();
+    if (auto const compiled{sourceCompile.Poll()}; compiled.has_value())
+    {
+        ui()->set_status(compiled->text, compiled->failed);
+        WriteLog("Editor: " + compiled->text, logtype::generic);
+    }
     // the drives of the switches go to the tips of their blades once, as the templates of the scenery are known
     if (false == m_drives_checked)
     {
@@ -1742,7 +1792,48 @@ bool editor_mode::update()
     update_road_tool();
     draw_road_overlay();
     // the roads and the terrain are fields of work, their tools are drawn in the tool options window in place of the edit mode ones
-    ui()->set_workspace(m_terrain_open ? editor_ui::workspace::terrain : m_roadtool.window ? editor_ui::workspace::roads : editor_ui::workspace::none);
+    // the cab of the vehicle driven is drawn while it's edited in the field of work of the models, as from the seat of the driver
+    {
+        auto const &panel{ui()->model_panel()};
+        auto const cabview{m_models_open && panel.shows_cab() && simulation::Train != nullptr && simulation::Train->Dynamic() == panel.vehicle()};
+        if (cabview != m_cabview)
+        {
+            // the view from the cab has the vehicle as the owner of the camera (the sounds and the drops on the glass go by it), the
+            // free view none
+            m_cabview = cabview;
+            FreeFlyModeFlag = false == cabview;
+            display_cab(cabview ? panel.vehicle() : nullptr);
+            if (false == cabview)
+            {
+                // the free camera has its angles in the world: the line it looked along in the cab is turned into them
+                if (Camera.m_owner != nullptr)
+                {
+                    auto const ahead{Camera.LookAt - Camera.Pos};
+                    Camera.Angle.y += static_cast<float>(std::atan2(-ahead.x, -ahead.z));
+                }
+                Camera.m_owner = nullptr;
+            }
+            else if (Camera.m_owner != panel.vehicle())
+            {
+                Camera.m_owner = panel.vehicle();
+                Camera.m_owneroffset = simulation::Train->pMechSittingPosition;
+            }
+            Global.pCamera = Camera;
+        }
+        if (m_cabview)
+        {
+            // the train isn't updated here: the lamps and the light of the cab follow their switches all the same
+            simulation::Train->UpdateCabLightsForEditor();
+            ui()->model_panel().ShowLampTests();
+        }
+    }
+    ui()->set_workspace([this]() {
+        if (m_models_open)
+            return editor_ui::workspace::models;
+        if (m_terrain_open)
+            return editor_ui::workspace::terrain;
+        return m_roadtool.window ? editor_ui::workspace::roads : editor_ui::workspace::none;
+    }());
 
     steps.step("roads");
     // --- array: the one made last is kept in line with its settings ---
@@ -3549,6 +3640,8 @@ bool editor_mode::save()
     }
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
+    if (result.success && Global.world_source && false == Global.SceneryFile.empty())
+        sourceCompile.Start(Global.SceneryFile);
     return result.success;
 }
 
@@ -4982,6 +5075,8 @@ void editor_mode::render_open_scenery_popup()
 void editor_mode::terrain_workspace(bool const Open)
 {
     m_terrain_open = Open;
+    if (Open)
+        m_models_open = false;
     if (false == Open)
         m_terrain_tool = terrain_tool::none;
     else if (m_streamer.active())
@@ -5971,8 +6066,9 @@ void editor_mode::render_array()
 
 void editor_mode::choose_edit_mode(nodebank_panel::edit_mode const Mode)
 {
-	// an edit mode is the field of work instead of the tracks, roads or terrain
+	// an edit mode is the field of work instead of the tracks, roads, terrain or models
 	m_track_window_open = false;
+	m_models_open = false;
 	m_roadtool.window = false;
 	terrain_workspace(false);
 	if (Mode != nodebank_panel::MODIFY)
@@ -5980,8 +6076,260 @@ void editor_mode::choose_edit_mode(nodebank_panel::edit_mode const Mode)
 	ui()->set_mode(Mode);
 }
 
+bool editor_mode::enter_cab(TDynamicObject &Vehicle)
+{
+	// the train of the vehicle, made as the simulation makes it when someone gets in: it loads the cab
+	auto *train{simulation::Trains.find(Vehicle.name())};
+	if (train == nullptr)
+	{
+		// a vehicle nobody drives has no cab taken, and the driver would sit in the room between the cabs: the one taken is the front
+		// cab, the one a player gets into
+		if ((Vehicle.Mechanik == nullptr) && (Vehicle.physics->CabOccupied() == 0))
+		{
+			Vehicle.physics->SetCabOccupied(1);
+			m_cabstaken.insert(Vehicle.name());
+		}
+		train = new TTrain();
+		if (false == train->Init(&Vehicle))
+		{
+			delete train;
+			ui()->set_status(format(STR_C("The cab of %s couldn't be loaded, the log says why"), Vehicle.name().c_str()), true);
+			return false;
+		}
+		simulation::Trains.insert(train);
+	}
+	if (false == m_driven_before_cab.has_value())
+		m_driven_before_cab = (simulation::Train != nullptr) ? simulation::Train->Dynamic()->name() : std::string{};
+	simulation::Train = train;
+	if ((Vehicle.mdKabina == nullptr) || (Vehicle.mdKabina == Vehicle.mdModel))
+		return false;
+	// in the seat of the driver, looking ahead from the cab taken: the camera of a vehicle looks at LookAt, and its angles are the
+	// turn of the head from there (TCamera::SetMatrix)
+	Camera.m_owner = &Vehicle;
+	Camera.m_owneroffset = train->pMechSittingPosition;
+	Camera.Angle = glm::vec3(0.0f);
+	aim_cab_camera();
+	Global.pCamera = Camera;
+	ui()->set_status(format(STR_C("In the cab of %s; the editor draws it while the cab is edited"), Vehicle.name().c_str()));
+	return true;
+}
+
+bool editor_mode::takeCab(TDynamicObject &Vehicle, int const Index)
+{
+	auto *train{simulation::Trains.find(Vehicle.name())};
+	if (train == nullptr)
+	{
+		return false;
+	}
+	auto const before{train->CabIndex()};
+	if (false == train->TakeCab(Index))
+	{
+		return false;
+	}
+	// a cab the .mmd defines without a model of its own has nothing to edit: the one before is taken again
+	if ((Vehicle.mdKabina == nullptr) || (Vehicle.mdKabina == Vehicle.mdModel))
+	{
+		WriteLog(std::format("Editor: cab {} of {} has no model of its own, cab {} stays", Index, Vehicle.name(), before));
+		train->TakeCab(before);
+		return false;
+	}
+	cabsBefore.try_emplace(Vehicle.name(), before);
+	// in the seat of the driver of that cab, looking ahead from it
+	Camera.m_owneroffset = train->pMechSittingPosition;
+	Camera.Angle = glm::vec3(0.0f);
+	aim_cab_camera();
+	Global.pCamera = Camera;
+	return true;
+}
+
+bool editor_mode::cabLightKey(int const Key, int const Action, int const Mods)
+{
+    if ((false == m_cabview) || (Action != GLFW_PRESS) || ImGui::GetIO().WantTextInput || (simulation::Train == nullptr))
+    {
+        return false;
+    }
+    if (false == cabKeys.has_value())
+    {
+        cabKeys.emplace();
+        cabKeys->init();
+    }
+    auto code{Key};
+    if ((Mods & GLFW_MOD_SHIFT) != 0)
+    {
+        code |= keyboard_input::keymodifier::shift;
+    }
+    if ((Mods & GLFW_MOD_CONTROL) != 0)
+    {
+        code |= keyboard_input::keymodifier::control;
+    }
+    auto const light{std::ranges::find_if(TTrain::cab_lights, [this, code](TTrain::cab_light const Light) { return cabKeys->binding(TTrain::CabLightCommand(Light)) == code; })};
+    if ((light == TTrain::cab_lights.end()) || (false == simulation::Train->HasCabLight(*light)))
+    {
+        return false;
+    }
+    simulation::Train->ToggleCabLight(*light);
+    return true;
+}
+
+void editor_mode::aim_cab_camera()
+{
+	// as the camera of the driver: at its place in the vehicle, looking ahead of the cab taken, upright with the vehicle
+	// (driver_mode::CabView)
+	auto const *vehicle{Camera.m_owner};
+	// the cab shown, which may be another than the one the vehicle is occupied from (takeCab())
+	auto const *train{simulation::Trains.find(vehicle->name())};
+	auto const rear{(train != nullptr) ? (train->CabIndex() == 2) : (vehicle->OccupiedCab() < 0)};
+	auto const side{rear ? -1.0 : 1.0};
+	Camera.Pos = vehicle->GetWorldPosition(Camera.m_owneroffset);
+	Camera.LookAt = Camera.Pos + vehicle->VectorFront() * 5.0 * side;
+	Camera.vUp = vehicle->VectorUp();
+}
+
+void editor_mode::display_cab(TDynamicObject *Vehicle)
+{
+	// the vehicle whose cab was drawn is as it was
+	if (m_cabdisplayed.has_value())
+	{
+		if (auto *before{simulation::Vehicles.find(m_cabdisplayed->first)}; before != nullptr)
+			before->bDisplayCab = m_cabdisplayed->second;
+		m_cabdisplayed.reset();
+	}
+	if (Vehicle == nullptr)
+		return;
+	// the cab model drawn in place of the low poly inside of the vehicle, as when the driver gets in (driver_mode::InOutKey): the
+	// cab is the model the panel edits
+	m_cabdisplayed.emplace(Vehicle->name(), Vehicle->bDisplayCab);
+	Vehicle->bDisplayCab = true;
+}
+
+namespace
+{
+
+// whether the submodel, one after it or one under it is mapped with a replaceable texture (Map: -1 to -4)
+bool takes_skin(TSubModel *Submodel)
+{
+	for (auto *submodel{Submodel}; submodel != nullptr; submodel = submodel->NextGet())
+	{
+		if (auto const material{submodel->GetMaterial()}; ((material < 0) && (material >= -4)) || takes_skin(submodel->ChildGet()))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// the skin a model put in by the editor wears, so that a model which takes it from the line of the scenery isn't drawn without a
+// texture: one of the textures of its folder (default_skin::Guess()), none for a model which doesn't take one
+std::string skin_to_put(std::string const &File)
+{
+	auto *const model{TModelsManager::GetModel(File, false, true, 0, true)};
+	if ((model == nullptr) || (false == takes_skin(model->GetSMRoot())))
+	{
+		return "none";
+	}
+	std::vector<std::string> textures;
+	std::error_code error;
+	auto const folder{std::filesystem::path{File}.parent_path()};
+	for (std::filesystem::directory_iterator entry{std::filesystem::path{paths::textures} / folder, error}, end; (false == static_cast<bool>(error)) && (entry != end); entry.increment(error))
+	{
+		// a name in a line of the scenery ends at a space: a texture with one couldn't be written there
+		if (auto name{entry->path().filename().string()}; t3d_edit::Writable(name))
+			textures.push_back(std::move(name));
+	}
+	auto skin{default_skin::Guess(File, textures)};
+	return skin.empty() ? std::string{"none"} : skin;
+}
+
+} // namespace
+
+void editor_mode::place_model_file(std::string const &File, std::string const &Parameters)
+{
+	// on the ground some way ahead of the camera, as far as Insert would put it by a click there
+	auto const view{GfxRenderer->Camera_View_Matrix()};
+	glm::dvec3 ahead{-view[0][2], 0.0, -view[2][2]};
+	ahead = glm::length(ahead) > 1e-6 ? glm::normalize(ahead) : glm::dvec3{0.0, 0.0, 1.0};
+	auto const where{placement_on_ground(Camera.Pos + ahead * 12.0)};
+	// a name in a line of the scenery ends at a space: a file with one would be read as another
+	if (File.find_first_of(" \t") != std::string::npos)
+	{
+		ui()->set_status(format(STR_C("The model %s can't be put in: a scenery doesn't take a space in the name of a file"), File.c_str()), true);
+		return;
+	}
+	auto *placed{simulation::State.create_model("node -1 0 none model 0 0 0 0 " + File + " " + skin_to_put(File) + " " + (Parameters.empty() ? std::string{} : Parameters + " ") + "endmodel", "editor_", where)};
+	if (placed == nullptr)
+	{
+		ui()->set_status(format(STR_C("The model %s couldn't be put in, the log says why"), File.c_str()), true);
+		return;
+	}
+	placed->m_name = "editor_" + placed->uuid.to_string();
+	std::string as_text;
+	placed->export_as_text(as_text);
+	push_snapshot(placed, EditorSnapshot::Action::Add, as_text);
+	m_node = placed;
+	ui()->set_node(m_node);
+	ui()->set_status(format(STR_C("%s stands in the scenery; Whole model in the toolbar moves it"), File.c_str()));
+}
+
+bool editor_mode::modelsClick(scene::basic_node *Node)
+{
+	// a part of the model shown or a light put on it; a click on anything else but a model leaves the selection as it is
+	auto &panel{ui()->model_panel()};
+	auto *const instance{dynamic_cast<TAnimModel *>(Node)};
+	if (panel.pick(Node) || (instance == nullptr))
+	{
+		return true;
+	}
+	// a model the surroundings wouldn't select (of a template, of a locked layer, out of the reach of moving) has its model edited
+	// all the same; the node stays as it is and isn't selected
+	auto const outOfReach{glm::distance(Node->location(), glm::dvec3{Global.pCamera.Pos}) > static_cast<double>(kMaxPlacementDistance)};
+	if ((false == Node->from_template()) && scene::Layers.editable(Node) && (false == outOfReach))
+	{
+		return false;
+	}
+	m_node = nullptr;
+	select_include(0);
+	ui()->set_node(nullptr);
+	panel.PickInstance(*instance);
+	auto const name{name_of(*Node)};
+	ui()->set_status(std::vformat(STR("{}: only its model is edited here, the node itself isn't selected"), std::make_format_args(name)));
+	return true;
+}
+
+bool editor_mode::setDefaultLamps(TAnimModel &Model, std::vector<float> const &Before)
+{
+	if (Model.from_template() || (false == scene::Layers.editable(&Model)))
+	{
+		ui()->set_status(STR("The lamps can't be made the default of this model: it comes from a template or a locked layer of the scenery"), true);
+		return false;
+	}
+	push_snapshot(&Model, EditorSnapshot::Action::Lamps);
+	m_history.back().lamps = Before;
+	Model.mark_dirty();
+	ui()->set_status(STR("The model starts with these lamps in the scenery now; Ctrl+Z takes it back"));
+	return true;
+}
+
+void editor_mode::swapLamps(EditorSnapshot &Snapshot)
+{
+	auto *const model{dynamic_cast<TAnimModel *>(find_node_by_any(Snapshot.node_ptr, Snapshot.uuid.to_string(), Snapshot.node_name))};
+	if (model == nullptr)
+	{
+		return;
+	}
+	std::vector<float> const current(model->lsLights.begin(), model->lsLights.begin() + model->iNumLights);
+	for (int idx = 0; (idx < model->iNumLights) && (static_cast<std::size_t>(idx) < Snapshot.lamps.size()); ++idx)
+	{
+		model->LightSet(idx, Snapshot.lamps[static_cast<std::size_t>(idx)]);
+	}
+	model->LightsAtOnce();
+	Snapshot.lamps = current;
+	model->mark_dirty();
+}
+
 editor_mode::work_area editor_mode::current_work_area() const
 {
+	if (m_models_open)
+		return work_area::models;
 	// the terrain is shown over the tracks, see the tool options window
 	if (m_terrain_open)
 		return work_area::terrain;
@@ -6029,6 +6377,7 @@ void editor_mode::choose_work_area(work_area const Area)
 		break;
 	case work_area::roads:
 		m_track_window_open = false;
+		m_models_open = false;
 		terrain_workspace(false);
 		m_roadtool.window = true;
 		break;
@@ -6036,6 +6385,11 @@ void editor_mode::choose_work_area(work_area const Area)
 		m_track_window_open = false;
 		m_roadtool.window = false;
 		terrain_workspace(true);
+		break;
+	case work_area::models:
+		// a model of the scenery or a vehicle; a click on another model selects it, as in the surroundings
+		choose_edit_mode(nodebank_panel::MODIFY);
+		m_models_open = true;
 		break;
 	}
 }
@@ -6055,8 +6409,9 @@ void editor_mode::render_workspaces()
 	    {STR_C("Roads"), work_area::roads, editor_icons::icon::work_roads, STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
 	    {STR_C("Terrain"), work_area::terrain, editor_icons::icon::work_terrain, STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto")},
 	    {STR_C("Catenary"), work_area::catenary, editor_icons::icon::work_catenary, STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
+	    {STR_C("Models"), work_area::models, editor_icons::icon::work_models, STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts")},
 	};
-	char const *const keys[] = {"F2", "F3", "F4", "F5", "F6"};
+	char const *const keys[] = {"F2", "F3", "F4", "F5", "F6", "F7"};
 	auto const current{current_work_area()};
 	auto const &style{ImGui::GetStyle()};
 	auto *list{ImGui::GetWindowDrawList()};
@@ -7113,14 +7468,14 @@ void editor_mode::render_shortcuts_window()
 	      {"F11", "Leave the editor"},
 	      {"Shift+F11", "Leave the editor into the cab of the nearest vehicle"},
 	      {"F10", "Quit the simulator"}}},
-	    {"Fields of work", {{"F2", "Surroundings"}, {"F3", "Tracks"}, {"F4", "Roads"}, {"F5", "Terrain"}, {"F6", "Catenary"}}},
+	    {"Fields of work", {{"F2", "Surroundings"}, {"F3", "Tracks"}, {"F4", "Roads"}, {"F5", "Terrain"}, {"F6", "Catenary"}, {"F7", "Models"}}},
 	    {"Camera",
 	     {{"RMB held, mouse", "Look around"},
 	      {"RMB held, W S A D", "Fly forwards, back, left, right (arrows in the legacy scheme)"},
 	      {"RMB held, E / Q", "Fly up / down (Page Up / Page Down in the legacy scheme)"},
 	      {"F", "Fly to the selected"},
 	      {"O", "Top view, orthographic"},
-	      {"F7", "Wireframe on / off"}}},
+	      {"F8", "Wireframe on / off"}}},
 	    {"Ride along the track",
 	     {{"Y", "Ride along the track under the cursor, the tools working on; Y again leaves"},
 	      {"RMB held, W / S", "Drive; Shift faster, Ctrl+W / Ctrl+Down much faster"},
@@ -7256,6 +7611,9 @@ void editor_mode::render_shortcuts_window()
 
 bool editor_mode::gizmo_shown() const
 {
+	// the models move their parts with a gizmo of their own, the model as a whole only when Whole model is chosen
+	if (m_models_open)
+		return ui()->model_panel().moves_whole();
 	return ui()->mode() == nodebank_panel::TRACK ? m_track_gizmo_on : m_gizmo_enabled;
 }
 
@@ -7333,8 +7691,9 @@ void editor_mode::render_gizmo()
         return;
     }
 
-    // the transform gizmo is suppressed while editing terrain, so the brush/chunk tool owns the mouse
-    if (!gizmo_shown() || terrain_brush() || terrain_clicking())
+    // the transform gizmo is suppressed while editing terrain, so the brush/chunk tool owns the mouse; the window of an EU07M
+    // model shows the gizmo of a node of the model instead
+    if (!gizmo_shown() || terrain_brush() || terrain_clicking() || ui()->model_gizmo_shown())
     {
         m_gizmo_using = false;
         m_track_gizmo_using = false;
@@ -7703,6 +8062,9 @@ void editor_mode::on_scroll(double const Xoffset, double const Yoffset)
 void editor_mode::update_camera(double const Deltatime)
 {
     Camera.Update();
+    // in the cab the camera moves with the vehicle, by its offset in it, as the camera of the driver does
+    if (m_cabview && Camera.m_owner != nullptr)
+        aim_cab_camera();
     if (Global.EditorOrtho)
     {
         Camera.Angle.x = -M_PI_2;
@@ -7796,6 +8158,8 @@ void editor_mode::ride_enter()
 void editor_mode::enter()
 {
     m_statebackup = {Global.pCamera, FreeFlyModeFlag, Global.ControlPicking};
+    Global.editor_open = true;
+    m_cabview = false; // the view from outside to start with, the cab is drawn again once it's edited
     // the editor changes the tracks, their sleepers are worked out as they're needed
     track_sleepers::lay_in_background(false);
     // the editor may remove the tracks and the vehicles the recording refers to: it ends here
@@ -7902,6 +8266,32 @@ void editor_mode::enter()
 
 void editor_mode::exit()
 {
+    Global.editor_open = false;
+    // a pantograph held down by the model panel would cut the power of the vehicle driven next, one held up would rise without air
+    ui()->model_panel().release_holds();
+    // the cab drawn for the editor is drawn as it was before
+    display_cab(nullptr);
+    m_cabview = false;
+    // a cab the editor took in a vehicle nobody drove is free again, as the starts and the tests of the vehicle go by it
+    // the cabs shown in the editor are the ones the vehicles are occupied from again
+    for (auto const &[name, index] : cabsBefore)
+    {
+        if (auto *train{simulation::Trains.find(name)}; train != nullptr)
+            train->TakeCab(index);
+    }
+    cabsBefore.clear();
+    for (auto const &name : m_cabstaken)
+    {
+        if (auto *vehicle{simulation::Vehicles.find(name)}; (vehicle != nullptr) && (vehicle->Mechanik == nullptr))
+            vehicle->physics->SetCabOccupied(0);
+    }
+    m_cabstaken.clear();
+    // the vehicle driven before a cab was entered in the editor is the player's again
+    if (m_driven_before_cab.has_value())
+    {
+        simulation::Train = m_driven_before_cab->empty() ? nullptr : simulation::Trains.find(*m_driven_before_cab);
+        m_driven_before_cab.reset();
+    }
     m_ride.leave();
     track_sleepers::lay_in_background(true);
     // the driver's view has no menu to switch the drawn cursor off: the system one there
@@ -8048,6 +8438,10 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             input::key_alt = false;
     }
 
+    // in the view of the cab the keys of the game switch the lights of the cab
+    if (cabLightKey(Key, Action, Mods))
+        return;
+
     // first give UI a chance to handle the key
     if (!anyModifier && m_userinterface->on_key(Key, Action))
         return;
@@ -8121,8 +8515,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         case GLFW_KEY_F4: choose_work_area(work_area::roads); break;
         case GLFW_KEY_F5: choose_work_area(work_area::terrain); break;
         case GLFW_KEY_F6: choose_work_area(work_area::catenary); break;
+        case GLFW_KEY_F7: choose_work_area(work_area::models); break;
         // the view in wireframe, to see where the surfaces really lie (the ballast against the terrain, say)
-        case GLFW_KEY_F7: Global.bWireFrame = !Global.bWireFrame; break;
+        case GLFW_KEY_F8: Global.bWireFrame = !Global.bWireFrame; break;
         // the edit modes in the order of the toolbar; in the track mode the digits typed as a value were taken already
         case GLFW_KEY_1: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::MODIFY); break;
         case GLFW_KEY_2: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::ADD); break;
@@ -8221,6 +8616,18 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
     // shortcuts: undo/redo. not in the middle of a drag, it would go on from the state which was undone
     if (Global.ctrlState && (Key == GLFW_KEY_Z || Key == GLFW_KEY_Y) && is_press(Action) && (m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active || m_roadtool.lifting))
         return;
+    // in the field of work of the models the changes of the model are taken back first, then those of the scenery (a model put in or
+    // moved as a whole); while the whole model is moved, those of the scenery
+    if (Global.ctrlState && (Key == GLFW_KEY_Z || Key == GLFW_KEY_Y) && is_press(Action) && m_models_open)
+    {
+        auto &panel{ui()->model_panel()};
+        auto const whole{panel.moves_whole()};
+        if (Key == GLFW_KEY_Z && (whole || false == panel.undo()))
+            undo_last();
+        else if (Key == GLFW_KEY_Y && (whole || false == panel.redo()))
+            redo_last();
+        return;
+    }
     if (Global.ctrlState && Key == GLFW_KEY_Z && is_press(Action))
     {
         // in the catenary tool its own changes are taken back first
@@ -8267,6 +8674,8 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         // the chunks of the terrain selected, where the terrain is the field of work; else what's selected in the scenery
         if (is_press(Action) && m_terrain_open && false == m_terrain_selection.empty())
             remove_selected_chunks();
+        else if (is_press(Action) && m_models_open)
+            ui()->model_panel().remove_selected(); // a light of the model; the scenery isn't changed there
         else if (is_press(Action))
             delete_selected();
         break;
@@ -8630,8 +9039,12 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
             auto const additive{mode == nodebank_panel::MODIFY && (Mods & GLFW_MOD_SHIFT) != 0};
             GfxRenderer->Pick_Node_Callback(
                 [this, mode, rotation_mode, fixed_rotation_value, additive](scene::basic_node *node) {
-                    // the press turned out to be meant for the UI
-                    if (!viewport_click())
+                    // the press turned out to be meant for the UI, or for the gizmo or a mark of a light of the model window
+                    if (!viewport_click() || ui()->model_took_press())
+                        return;
+                    // in the field of work of the models a click picks a part of the model shown, or another model; anything else
+                    // leaves the selection as it is
+                    if (m_models_open && modelsClick(node))
                         return;
 
                     auto *const previous{m_node};

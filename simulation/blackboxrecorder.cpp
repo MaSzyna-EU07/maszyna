@@ -571,6 +571,7 @@ std::uint8_t cause_of(derail_motion::cause const Cause) {
 	case derail_motion::cause::pulled_off:
 		return blackbox::derailment_causes::pulled_off;
 	case derail_motion::cause::collision:
+	case derail_motion::cause::road:
 		return blackbox::derailment_causes::collision;
 	default:
 		return blackbox::derailment_causes::flange_climbed;
