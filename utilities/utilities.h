@@ -223,18 +223,19 @@ inline std::string extract_value(std::string const &Key, std::string const &Inpu
 {
 	// NOTE, HACK: the leading space allows to uniformly look for " variable=" substring
 	std::string const input{" " + Input};
-	std::string value;
-	if (auto lookup = input.find(" " + Key + "="); lookup != std::string::npos)
+	auto const lookup{input.find(" " + Key + "=")};
+	if (lookup == std::string::npos)
 	{
-		value = input.substr(input.find_first_not_of(' ', lookup + Key.size() + 2));
-		lookup = value.find(' ');
-		if (lookup != std::string::npos)
-		{
-			// trim everything past the value
-			value.erase(lookup);
-		}
+		return {};
 	}
-	return value;
+	// a key last in the text with nothing but spaces after its equals sign has no value, as if it wasn't given
+	auto const valuestart{input.find_first_not_of(' ', lookup + Key.size() + 2)};
+	if (valuestart == std::string::npos)
+	{
+		return {};
+	}
+	// the value ends at the next space
+	return input.substr(valuestart, input.find(' ', valuestart) - valuestart);
 }
 
 template <typename Type_> bool extract_value(Type_ &Variable, std::string const &Key, std::string const &Input, std::string const &Default)
