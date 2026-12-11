@@ -422,6 +422,7 @@ set(SOURCES
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
 "application/editormodeterrainchunks.cpp"
+"application/editormodegrasspath.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
 "application/editormodesweep.cpp"

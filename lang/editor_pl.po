@@ -21375,6 +21375,69 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
 
+msgid "Under the brush##grasspath"
+msgstr "Pod pędzlem##grasspath"
+
+msgid "Along a path##grasspath"
+msgstr "Wzdłuż ścieżki##grasspath"
+
+msgid "Along a path: LMB clicks its points, Shift+LMB or Backspace takes the last one back. Enter grows the grass in a band along it, Shift+Enter takes the grass away along it, Esc drops the path. Alt+LMB picks the kind of grass under the cursor"
+msgstr "Wzdłuż ścieżki: LPM wskazuje jej punkty, Shift+LPM albo Backspace cofa ostatni. Enter wysiewa trawę pasem wzdłuż niej, Shift+Enter usuwa trawę wzdłuż niej, Esc porzuca ścieżkę. Alt+LPM wybiera rodzaj trawy spod kursora"
+
+msgid "Width each side##grasspath"
+msgstr "Szerokość z każdej strony##grasspath"
+
+msgid "How far to each side of the path the grass grows fully"
+msgstr "Jak daleko w każdą stronę od ścieżki trawa rośnie w pełni"
+
+msgid "Soft edge##grasspath"
+msgstr "Miękka krawędź##grasspath"
+
+msgid "Metres beyond the width over which the grass thins out to nothing; 0: a sharp edge"
+msgstr "Metry za szerokością, na których trawa rzednie do zera; 0: ostra krawędź"
+
+msgid "Fullness##grasspath"
+msgstr "Pełność##grasspath"
+
+msgid "100%: the full density of the kind, the other kinds there giving way; less: part of the way there. With Shift+Enter: how much of the grass is taken away"
+msgstr "100%: pełna gęstość rodzaju, inne rodzaje ustępują; mniej: częściowo. Z Shift+Enter: ile trawy jest usuwane"
+
+msgid "Points of the path: %zu"
+msgstr "Punkty ścieżki: %zu"
+
+msgid "3D grass: a path needs two points at least"
+msgstr "Trawa 3D: ścieżka potrzebuje co najmniej dwóch punktów"
+
+msgid "3D grass: no grass along the path to take away"
+msgstr "Trawa 3D: wzdłuż ścieżki nie ma trawy do usunięcia"
+
+msgid "3D grass: nothing grown, no chunk of the terrain under the path, or no room for another kind of grass"
+msgstr "Trawa 3D: nic nie wyrosło, pod ścieżką nie ma kawałka terenu albo brak miejsca na kolejny rodzaj trawy"
+
+msgid "3D grass taken away along the path; Ctrl+Z puts it back"
+msgstr "Trawa 3D usunięta wzdłuż ścieżki; Ctrl+Z ją przywraca"
+
+msgid "3D grass grown along the path: %s; Ctrl+Z takes it back"
+msgstr "Trawa 3D wysiana wzdłuż ścieżki: %s; Ctrl+Z cofa"
+
+msgid "3D grass: no grass under the cursor to pick"
+msgstr "Trawa 3D: pod kursorem nie ma trawy do wybrania"
+
+msgid "3D grass: picked %s"
+msgstr "Trawa 3D: wybrano %s"
+
+msgid "Ground texture: no terrain under the cursor to pick a material from"
+msgstr "Tekstura gruntu: pod kursorem nie ma terenu, z którego można wybrać materiał"
+
+msgid "Ground texture: picked %s"
+msgstr "Tekstura gruntu: wybrano %s"
+
+msgid "LMB paints the material chosen in the palette, Shift+LMB the first material of the palette, Alt+LMB picks the material under the cursor"
+msgstr "LPM maluje materiałem wybranym w palecie, Shift+LPM pierwszym materiałem palety, Alt+LPM wybiera materiał spod kursora"
+
+msgid "LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. In the tool options the grass can be grown along a path instead"
+msgstr "LPM wysiewa rodzaj trawy wybrany w palecie trawy, Shift+LPM usuwa trawę, Alt+LPM wybiera rodzaj spod kursora. W opcjach narzędzia trawę można zamiast tego wysiać wzdłuż ścieżki"
+
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"
 

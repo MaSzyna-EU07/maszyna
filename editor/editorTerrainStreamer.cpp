@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <functional>
 
 terrain_streamer EditorTerrain;
 
@@ -84,6 +85,16 @@ std::pair<int, int> index_range(double const Origin, double const Step, int cons
 	auto const first{std::max(0, static_cast<int>(std::ceil((Low - Origin) / Step - 1e-9)))};
 	auto const last{std::min(Count - 1, static_cast<int>(std::floor((High - Origin) / Step + 1e-9)))};
 	return {first, last};
+}
+
+// true if Amount gives some grass to any of the samples Xs by Zs of a grid from Low, Step apart
+bool grass_reaches(glm::dvec2 const &Low, double const Step, std::pair<int, int> const &Xs, std::pair<int, int> const &Zs, std::function<double(double X, double Z)> const &Amount)
+{
+	for (int iz = Zs.first; iz <= Zs.second; ++iz)
+		for (int ix = Xs.first; ix <= Xs.second; ++ix)
+			if (Amount(Low.x + ix * Step, Low.y + iz * Step) > 0.0)
+				return true;
+	return false;
 }
 
 double falloff(double const Distance, double const Radius)
@@ -1930,10 +1941,17 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 		data->ensure_grass();
 		auto const samples{data->grass};
 		auto const plane{static_cast<std::size_t>(samples + 1) * (samples + 1)};
+		auto const step{heightmap::chunk_size / samples};
+		auto const low{data->corner()};
+		auto const xs{index_range(low.x, step, samples + 1, Min.x, Max.x)};
+		auto const zs{index_range(low.y, step, samples + 1, Min.y, Max.y)};
 		int slot{-1};
 		if (false == Erase)
 		{
 			slot = data->grass_slot_of(Kind);
+			// a chunk the grass doesn't reach, only its rectangle, takes no slot and isn't told to have no room for one
+			if (slot < 0 && false == grass_reaches(low, step, xs, zs, Amount))
+				continue;
 			if (slot < 0)
 			{
 				data->compact_grass();
@@ -1950,10 +1968,6 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 			}
 		}
 		auto const count{data->grass_count()};
-		auto const step{heightmap::chunk_size / samples};
-		auto const low{data->corner()};
-		auto const xs{index_range(low.x, step, samples + 1, Min.x, Max.x)};
-		auto const zs{index_range(low.y, step, samples + 1, Min.y, Max.y)};
 		bool grown{false};
 		for (int iz = zs.first; iz <= zs.second; ++iz)
 			for (int ix = xs.first; ix <= xs.second; ++ix)
