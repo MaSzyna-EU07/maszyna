@@ -276,7 +276,8 @@ void ui::scenerywizard_panel::render_form()
 		wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
 	else
 		wrapped_disabled(format(STR_C("Map: %s"), credit.c_str()));
-	wrapped_disabled(STR("Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci"));
+	if (false == editor_places::game().empty())
+		wrapped_disabled(STR("Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci by jjbartek, CC BY 3.0, modified"));
 }
 
 void ui::scenerywizard_panel::render_place()
@@ -318,6 +319,10 @@ void ui::scenerywizard_panel::centre_on(glm::dvec2 const &Point)
 
 void ui::scenerywizard_panel::render_town_search()
 {
+	// without the file of the places there's nothing to find them in: the coordinates alone
+	auto const &places{editor_places::game()};
+	if (places.empty())
+		return;
 	ImGui::SetNextItemWidth(-1.f);
 	auto const entered{ImGui::InputTextWithHint("##town", STR_C("or find a town or village by name"), m_town.data(), m_town.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	auto const typing{ImGui::IsItemActive()};
@@ -327,7 +332,7 @@ void ui::scenerywizard_panel::render_town_search()
 	if (std::string_view const query{m_town.data()}; query != m_town_query)
 	{
 		m_town_query = query;
-		m_town_found = editor_places::find(query, most_towns);
+		m_town_found = places.find(query, most_towns);
 		m_town_choice = 0;
 		m_town_listed = true;
 	}
@@ -356,7 +361,7 @@ void ui::scenerywizard_panel::render_town_list()
 	auto const rows{static_cast<float>(std::min(m_town_found.size(), town_rows))};
 	if (false == ImGui::BeginListBox("##towns", ImVec2(-1.f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2.f)))
 		return;
-	auto const places{editor_places::all()};
+	auto const places{editor_places::game().all()};
 	std::optional<std::size_t> clicked;
 	for (std::size_t i = 0; i < m_town_found.size(); ++i)
 	{
@@ -378,7 +383,7 @@ void ui::scenerywizard_panel::render_town_list()
 
 void ui::scenerywizard_panel::go_to_town(std::size_t const Index)
 {
-	auto const places{editor_places::all()};
+	auto const places{editor_places::game().all()};
 	if (Index >= places.size())
 		return;
 	auto const &place{places[Index]};

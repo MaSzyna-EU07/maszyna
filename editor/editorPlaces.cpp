@@ -12,8 +12,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <compare>
+#include <fstream>
 #include <utility>
 
 namespace editor_places
@@ -21,13 +23,6 @@ namespace editor_places
 
 namespace
 {
-
-// the size is that of the file: more entries there don't compile, fewer would leave empty ones at the end, which the assertion
-// below catches
-constexpr std::array<place, 43989> kPlaces{{
-#include "editor/editorPlaces.inc"
-}};
-static_assert(kPlaces.back().name != nullptr && kPlaces.back().where != nullptr, "editor/editorPlaces.inc holds fewer places than kPlaces");
 
 // the box of Poland the degrees of a place must lie in, with a margin; the same as tools/places/make_places.py keeps
 double constexpr kLatitudeLow{48.9};
@@ -46,19 +41,6 @@ bool is_space(char const Letter)
 	return Letter == ' ' || Letter == '\t' || Letter == '\n' || Letter == '\r' || Letter == '-';
 }
 
-// the folded names of every place, in the order of kPlaces, made the first time they're searched
-std::vector<std::string> const &folded_names()
-{
-	static std::vector<std::string> const names{[] {
-		std::vector<std::string> result;
-		result.reserve(kPlaces.size());
-		for (auto const &entry : kPlaces)
-			result.push_back(folded(entry.name));
-		return result;
-	}()};
-	return names;
-}
-
 // how well a name matches the query, the smaller the better
 struct match
 {
@@ -70,9 +52,9 @@ struct match
 	auto operator<=>(match const &) const = default;
 };
 
-std::optional<match> matched(std::string const &Name, std::string const &Query, std::size_t const Index)
+std::optional<match> matched(std::string const &Name, std::string const &Query, bool const Town, std::size_t const Index)
 {
-	auto const at{Name.find(Query)};
+	auto at{Name.find(Query)};
 	if (at == std::string::npos)
 		return std::nullopt;
 	int kind{3};
@@ -80,16 +62,89 @@ std::optional<match> matched(std::string const &Name, std::string const &Query, 
 		kind = 0;
 	else if (at == 0)
 		kind = 1;
-	else if (Name[at - 1] == ' ')
-		kind = 2;
-	return match{kind, kPlaces[Index].town ? 0 : 1, Name.size(), Index};
+	else
+	{
+		// a word of the name the query starts counts, though the query is found inside another word before it ("gor" in
+		// "podgorze gorne")
+		while (at != std::string::npos && Name[at - 1] != ' ')
+			at = Name.find(Query, at + 1);
+		if (at != std::string::npos)
+			kind = 2;
+	}
+	return match{kind, Town ? 0 : 1, Name.size(), Index};
+}
+
+// the fields of a line of the file, apart by tabs
+std::vector<std::string_view> fields(std::string_view Line)
+{
+	std::vector<std::string_view> result;
+	while (true)
+	{
+		auto const tab{Line.find('\t')};
+		result.push_back(Line.substr(0, tab));
+		if (tab == std::string_view::npos)
+			return result;
+		Line.remove_prefix(tab + 1);
+	}
+}
+
+std::optional<std::int32_t> whole(std::string_view const Text)
+{
+	std::int32_t value{0};
+	auto const [end, error]{std::from_chars(Text.data(), Text.data() + Text.size(), value)};
+	if (error != std::errc{} || end != Text.data() + Text.size())
+		return std::nullopt;
+	return value;
+}
+
+// the place of a line, none if it isn't one
+std::optional<place> parsed(std::string_view Line)
+{
+	if (false == Line.empty() && Line.back() == '\r')
+		Line.remove_suffix(1);
+	if (Line.empty() || Line.front() == '#')
+		return std::nullopt;
+	auto const parts{fields(Line)};
+	if (parts.size() != 5 || parts[0].empty() || (parts[4] != "0" && parts[4] != "1"))
+		return std::nullopt;
+	auto const latitude{whole(parts[2])};
+	auto const longitude{whole(parts[3])};
+	if (false == latitude.has_value() || false == longitude.has_value())
+		return std::nullopt;
+	place result{std::string{parts[0]}, std::string{parts[1]}, *latitude, *longitude, parts[4] == "1"};
+	if (false == degrees(result).has_value())
+		return std::nullopt;
+	return result;
 }
 
 } // namespace
 
-std::span<place const> all()
+std::vector<place> read(std::istream &Input)
 {
-	return kPlaces;
+	std::vector<place> result;
+	std::string line;
+	while (std::getline(Input, line))
+	{
+		if (auto entry{parsed(line)})
+			result.push_back(std::move(*entry));
+	}
+	return result;
+}
+
+table::table(std::vector<place> Places) : m_places{std::move(Places)}
+{
+	m_folded.reserve(m_places.size());
+	for (auto const &entry : m_places)
+		m_folded.push_back(folded(entry.name));
+}
+
+table const &game()
+{
+	static table const places{[] {
+		std::ifstream input{std::string{file}, std::ios::binary};
+		return table{input.is_open() ? read(input) : std::vector<place>{}};
+	}()};
+	return places;
 }
 
 std::string folded(std::string_view const Text)
@@ -129,18 +184,17 @@ std::string folded(std::string_view const Text)
 	return result;
 }
 
-std::vector<std::size_t> find(std::string_view const Query, std::size_t const Most)
+std::vector<std::size_t> table::find(std::string_view const Query, std::size_t const Most) const
 {
 	std::vector<std::size_t> result;
 	auto const query{folded(Query)};
 	// a single letter would match most of the country
 	if (Most == 0 || query.size() < 2)
 		return result;
-	auto const &names{folded_names()};
 	std::vector<match> matches;
-	for (std::size_t i = 0; i < names.size(); ++i)
+	for (std::size_t i = 0; i < m_folded.size(); ++i)
 	{
-		if (auto const found{matched(names[i], query, i)})
+		if (auto const found{matched(m_folded[i], query, m_places[i].town, i)})
 			matches.push_back(*found);
 	}
 	auto const kept{std::min(Most, matches.size())};

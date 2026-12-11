@@ -44,7 +44,7 @@ class scenerywizard_panel : public ui_panel
 	void render_town_search();
 	// the list of the places found, the one chosen with the arrows lit
 	void render_town_list();
-	// the centre put on the place of the list Index of editor_places::all(), unless its position can't be used
+	// the centre put on the place of the list Index of editor_places::game().all(), unless its position can't be used
 	void go_to_town(std::size_t Index);
 	// the centre put on Point, PUWG (east, north), and the map taken there
 	void centre_on(glm::dvec2 const &Point);
@@ -68,7 +68,7 @@ class scenerywizard_panel : public ui_panel
 	char m_place[64]{};
 	std::array<char, 64> m_town{};          // the name typed in the search
 	std::string m_town_query;               // the name the list below was found for
-	std::vector<std::size_t> m_town_found;  // the places found, indices of editor_places::all()
+	std::vector<std::size_t> m_town_found;  // the places found, indices of editor_places::game().all()
 	std::size_t m_town_choice{0};           // the one Enter goes to
 	bool m_town_listed{false};              // the list is shown: from a change of the name until a place is gone to
 	std::string m_status;

@@ -20135,5 +20135,5 @@ msgstr "%.4f N, %.4f E"
 msgid "The position of this place can't be used"
 msgstr "Położenia tej miejscowości nie da się użyć"
 
-msgid "Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci"
-msgstr "Miasta i wsie: Państwowy Rejestr Nazw Geograficznych (PRNG), przez polskie-miejscowosci"
+msgid "Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci by jjbartek, CC BY 3.0, modified"
+msgstr "Miasta i wsie: Państwowy Rejestr Nazw Geograficznych (PRNG), przez polskie-miejscowosci autorstwa jjbartek, CC BY 3.0, zmienione"
