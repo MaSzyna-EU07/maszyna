@@ -8,6 +8,8 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/debugwindows.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/nullrenderer.h"
 #include "application/application.h"
@@ -1062,6 +1064,8 @@ void vulkan14_renderer::Shutdown()
 		// a walker has nothing of its own to let go of
 		return;
 	}
+	// the loads of the streamed geometry end before the banks they're for go
+	gfx::geometry_streamer::instance().stop();
 	if (m_context)
 	{
 		join_walks();
@@ -1258,6 +1262,12 @@ void vulkan14_renderer::Update(double const Deltatime)
 	{
 		update_texture_release();
 	}
+	if (Prefetches_Textures() && (true == simulation::is_ready) && (m_colorpass.draw_range > 0.f))
+	{
+		// the data read ahead for textures nothing drew since, or ahead of the camera which went far from there, let go of
+		auto const range{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + 500.0};
+		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * range);
+	}
 	save_pipeline_cache();
 	update_info();
 }
@@ -1377,8 +1387,9 @@ bool vulkan14_renderer::Debug_Ui_State(std::optional<bool> State)
 {
 	if (State)
 	{
-		m_debug_ui_active = *State;
+		gfx::debug_windows_all(*State);
 	}
+	m_debug_ui_active = gfx::debug_windows_any();
 	return m_debug_ui_active;
 }
 

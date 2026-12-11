@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
+#include "world/catenary_scene.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"
 #include "vehicle/DynObj.h"
@@ -1670,6 +1671,10 @@ animation_event::init() {
     // animacja modelu
     init_targets( simulation::Instances, "model instance" );
     // custom target initialization code
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        // clips and channels go by the model, not by its submodels
+        return;
+    }
     if( m_animationtype == 4 ) {
         // vmd animations target whole model
         return;
@@ -1751,6 +1756,35 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             >> m_animationparams[ 2 ]
             >> m_animationparams[ 3 ];
     }
+    else if( token == "clip" ) {
+        // an animation clip of the model (EU07M): its name, as written (the parser would lowercase it), and pace; a pace of 0
+        // stops the clips playing
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = clip_animation;
+        Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no pace: the clip plays at its own, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 1.0;
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") gives no pace for clip \"" + m_animationsubmodel + "\", it plays at its own" );
+            return;
+        }
+        Input >> m_animationparams[ 0 ];
+    }
+    else if( token == "channel" ) {
+        // a channel of the model (EU07M): its name, as written (the parser would lowercase it), and value
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = channel_animation;
+        Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no value: the channel is set to 0, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 0.0;
+            ErrorLog( std::format( "Bad event: \"{}\" (type: {}) gives no value for channel \"{}\", it's set to 0", m_name, type(), m_animationsubmodel ) );
+            return;
+        }
+        Input >> m_animationparams[ 0 ];
+    }
     else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej
     { // animacja z pliku VMD
         {
@@ -1786,6 +1820,10 @@ void
 animation_event::run_() {
 
     WriteLog( "Type: Animation" );
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        run_clips();
+        return;
+    }
 	// animation modes target specific submodels
 	m_animationcontainers.remove_if([this](std::weak_ptr<TAnimContainer> ptr)
 	{
@@ -1816,6 +1854,27 @@ animation_event::run_() {
 }
 
 void
+animation_event::run_clips() const {
+
+    for( auto const &target : m_targets ) {
+        auto *model { static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) ) };
+        if( model == nullptr ) { continue; }
+        if( m_animationtype == channel_animation ) {
+            if( false == model->set_channel( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+                ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find channel " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+            }
+            continue;
+        }
+        if( m_animationparams[ 0 ] <= 0.0 ) {
+            model->stop_clips();
+        }
+        else if( false == model->play_clip( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find clip " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+        }
+    }
+}
+
+void
 animation_event::finish() const {
 
     for (auto const &container : m_animationcontainers) {
@@ -1829,6 +1888,10 @@ animation_event::finish() const {
 void
 animation_event::export_as_text_( std::ostream &Output ) const {
 
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        Output << ( m_animationtype == clip_animation ? "clip " : "channel " ) << m_animationsubmodel << ' ' << m_animationparams[ 0 ] << ' ';
+        return;
+    }
     // animation type
     Output << (
         m_animationtype == 1 ? "rotate" :
@@ -2076,6 +2139,53 @@ void
 track_event::export_as_text_( std::ostream &Output ) const {
 
     Output << m_velocity << ' ';
+}
+
+
+
+// prepares event for use
+void
+disconnector_event::init() {
+    // odłączniki to nie węzły scenerii: szukane po nazwie przy wykonaniu
+}
+
+// event type string
+std::string
+disconnector_event::type() const {
+
+    return "disconnector";
+}
+
+// deserialize() subclass details
+void
+disconnector_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
+    Input.getTokens();
+    std::string state;
+    Input >> state;
+    m_state = ( state == "open" ? 1 : state == "earthed" ? 2 : 0 );
+    if( state != "open" && state != "earthed" && state != "closed" ) {
+        ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) has state \"" + state + "\", should be closed, open or earthed" );
+    }
+    // preload next token
+    Input.getTokens();
+}
+
+// run() subclass details
+void
+disconnector_event::run_() {
+    WriteLog( std::string( "Type: Disconnector [" ) + catenary::disconnector_state_name( m_state ) + "]" );
+    for( auto const &target : m_targets ) {
+        if( false == catenary_disconnector_switch( std::get<std::string>( target ), m_state ) ) {
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) can't find disconnector \"" + std::get<std::string>( target ) + "\"" );
+        }
+    }
+}
+
+// export_as_text() subclass details
+void
+disconnector_event::export_as_text_( std::ostream &Output ) const {
+
+    Output << catenary::disconnector_state_name( m_state ) << ' ';
 }
 
 
@@ -2400,6 +2510,7 @@ make_event( cParser &Input, scene::scratch_data &Scratchpad ) {
     else if( type == "switch" )       { event = new switch_event(); }
     else if( type == "trackvel" )     { event = new track_event(); }
     else if( type == "trackbuckle" )  { event = new buckle_event(); }
+    else if( type == "disconnector" ) { event = new disconnector_event(); }
     else if( type == "sound" )        { event = new sound_event(); }
     else if( type == "texture" )      { event = new texture_event(); }
     else if( type == "animation" )    { event = new animation_event(); }
