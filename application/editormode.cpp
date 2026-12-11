@@ -5119,6 +5119,7 @@ void editor_mode::finish_area_fill()
     std::optional<fill_store::area> before;
     if (auto const *stored{m_fill_editing.empty() ? nullptr : fill_store::find(m_fill_editing)}; stored != nullptr)
         before = *stored;
+    std::vector<EditorSnapshot::fill_model> models;
     if (before.has_value())
     {
         area.id = before->id;
@@ -5127,6 +5128,7 @@ void editor_mode::finish_area_fill()
         if (false == area.random_rotation && false == before->random_rotation && static_cast<int>(ui()->rot_mode()) == m_fill_editing_panel_mode &&
             ui()->rot_val() == m_fill_editing_panel_value)
             area.rotation = m_fill_editing_rotation;
+        models = fill_models_now(area.id);
         erase_fill_area_models(area.id);
     }
     else
@@ -5142,7 +5144,7 @@ void editor_mode::finish_area_fill()
     std::size_t unsupported{0};
     area.objects = place_fill_area(area, target, unsupported);
     fill_store::put(area);
-    push_fill_step(area.id, std::move(before), area);
+    push_fill_step(area.id, std::move(before), area, std::move(models));
     m_fill_points.clear();
     m_fill_editing.clear();
 
@@ -5212,10 +5214,11 @@ void editor_mode::remove_fill_area(std::string const &Id)
         m_fill_points.clear();
     }
     auto before{*area};
+    auto models{fill_models_now(Id)};
     auto const removed{erase_fill_area_models(Id)};
     m_fill_status = format(STR_C("%s removed with its %zu objects"), before.label.c_str(), removed);
     fill_store::forget(Id);
-    push_fill_step(Id, std::move(before), std::nullopt);
+    push_fill_step(Id, std::move(before), std::nullopt, std::move(models));
 }
 
 void editor_mode::show_fill_area(std::string const &Id)
@@ -5242,19 +5245,18 @@ void editor_mode::show_fill_area(std::string const &Id)
     Global.pCamera = Camera;
 }
 
-void editor_mode::push_fill_step(std::string const &Id, std::optional<fill_store::area> Before, std::optional<fill_store::area> After)
+void editor_mode::push_fill_step(std::string const &Id, std::optional<fill_store::area> Before, std::optional<fill_store::area> After, std::vector<EditorSnapshot::fill_model> Models)
 {
     trim_history();
     EditorSnapshot step;
     step.action = EditorSnapshot::Action::Fill;
-    auto const &shown{After.has_value() ? After : Before};
-    if (shown.has_value())
+    if (auto const &shown{After.has_value() ? After : Before}; shown.has_value())
     {
         step.node_name = shown->label;
         if (false == shown->outline.empty())
             step.position = shown->outline.front();
     }
-    step.fill = EditorSnapshot::fill_change{Id, std::move(Before), std::move(After)};
+    step.fill = EditorSnapshot::fill_change{Id, std::move(Before), std::move(After), std::move(Models)};
     m_history.push_back(std::move(step));
     g_redo.clear();
 }
@@ -5287,8 +5289,60 @@ void editor_mode::restore_fill(EditorSnapshot const &Snapshot, bool const Back)
     std::size_t unsupported{0};
     auto area{*wanted};
     area.objects = place_fill_area(area, target, unsupported);
+    // taken back, the area is as it was just before the step, not as it was filled: the models removed or moved since are so again,
+    // or the steps which removed or moved them would be taken back onto models which aren't as they left them
+    if (Back)
+        area.objects = keep_fill_models(change.id, change.models);
     fill_store::put(area);
     m_fill_status = format(STR_C("%s back as it was, %zu objects"), area.label.c_str(), area.objects);
+}
+
+std::vector<editor_mode::EditorSnapshot::fill_model> editor_mode::fill_models_now(std::string const &Id) const
+{
+    std::vector<EditorSnapshot::fill_model> models;
+    for (auto const *model : fill_area_models(Id))
+        models.emplace_back(model->name(), model->location(), model->Angles(), model->Scale());
+    return models;
+}
+
+std::size_t editor_mode::keep_fill_models(std::string const &Id, std::vector<EditorSnapshot::fill_model> const &Models)
+{
+    std::size_t kept{0};
+    for (auto *model : fill_area_models(Id))
+    {
+        auto const stood{std::ranges::find(Models, model->name(), &EditorSnapshot::fill_model::name)};
+        if (stood == Models.end())
+        {
+            if (m_node == model)
+            {
+                m_node = nullptr;
+                ui()->set_node(nullptr);
+            }
+            erase_model(model);
+            continue;
+        }
+        ++kept;
+        if (model->location() != stood->position)
+            model->location(stood->position);
+        if (model->Angles() != stood->rotation)
+            m_editor.rotate(model, stood->rotation - model->Angles(), 0);
+        model->Scale(stood->scale);
+    }
+    return kept;
+}
+
+void editor_mode::relabel_fill_steps(std::string const &Id, std::string const &Label)
+{
+    auto const relabel = [&Id, &Label](EditorSnapshot &Step) {
+        if (false == Step.fill.has_value() || Step.fill->id != Id)
+            return;
+        for (auto *area : {&Step.fill->before, &Step.fill->after})
+            if (area->has_value())
+                (*area)->label = Label;
+        Step.node_name = Label;
+    };
+    std::ranges::for_each(m_history, relabel);
+    std::ranges::for_each(g_redo, relabel);
 }
 
 std::optional<std::size_t> editor_mode::last_fill_step() const
@@ -5304,16 +5358,15 @@ void editor_mode::undo_last_area_fill()
     auto const step{last_fill_step()};
     if (false == step.has_value())
         return;
-    // the last thing done: the same as Ctrl+Z, and Ctrl+Y makes the fill again
-    if (*step + 1 == m_history.size())
+    // the steps done since are taken back first, as Ctrl+Z would: left in the history they would point at models of the area which
+    // aren't there any more. Ctrl+Y makes them all again
+    while (m_history.size() > *step)
     {
+        auto const steps{m_history.size()};
         undo_last();
-        return;
+        if (m_history.size() == steps)
+            break;
     }
-    // other things were done since: they stay, the fill alone is taken back and its step leaves the history
-    auto const fill{std::move(m_history[*step])};
-    m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(*step));
-    restore_fill(fill, true);
 }
 
 void editor_mode::draw_area_fill_outline() const
@@ -5432,7 +5485,7 @@ void editor_mode::render_area_fill()
         if (ImGui::Button(STR_C("Undo last fill")))
             undo_last_area_fill();
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Takes back the last fill, change or removal of an area. Ctrl+Z does the same, in the order things were done, and Ctrl+Y makes it again"));
+            ImGui::SetTooltip("%s", STR_C("Takes back the last fill, change or removal of an area, together with everything done after it. Ctrl+Y makes it all again"));
     }
     else
         ImGui::TextDisabled("%s", STR_C("Undo last fill"));
@@ -5482,6 +5535,7 @@ void editor_mode::render_fill_area_list()
             {
                 auto changed{area};
                 changed.label = name.data();
+                relabel_fill_steps(changed.id, changed.label);
                 fill_store::put(std::move(changed));
                 ImGui::PopID();
                 break; // the list changed under the loop
@@ -8718,6 +8772,26 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
     m_input.mouse.button(Button, Action);
 }
 
+char const *editor_mode::history_tag(EditorSnapshot::Action const Action)
+{
+    using enum EditorSnapshot::Action;
+    switch (Action)
+    {
+    case Add: return "ADD";
+    case Delete: return "DEL";
+    case Move: return "MOV";
+    case Rotate: return "ROT";
+    case Scale: return "SCA";
+    case TrackEdit: return "TRK";
+    case RoadEdit: return "ROAD";
+    case Array: return "ARR";
+    case Terrain: return "TER";
+    case Kilometrage: return "KM";
+    case Fill: return "FILL";
+    default: return "OTH";
+    }
+}
+
 void editor_mode::render_change_history(){
 
 
@@ -8752,18 +8826,7 @@ void editor_mode::render_change_history(){
     {
         auto &s = m_history[i];
         char buf[256];
-        std::snprintf(buf, sizeof(buf), "%3d: %s %s pos=(%.1f,%.1f,%.1f)", i,
-                        s.action == EditorSnapshot::Action::Add ? "ADD" :
-                        s.action == EditorSnapshot::Action::Delete ? "DEL" :
-                        s.action == EditorSnapshot::Action::Move ? "MOV" :
-                        s.action == EditorSnapshot::Action::Rotate ? "ROT" :
-                        s.action == EditorSnapshot::Action::Scale ? "SCA" :
-                        s.action == EditorSnapshot::Action::TrackEdit ? "TRK" :
-                        s.action == EditorSnapshot::Action::RoadEdit ? "ROAD" :
-                        s.action == EditorSnapshot::Action::Array ? "ARR" :
-                        s.action == EditorSnapshot::Action::Terrain ? "TER" :
-                        s.action == EditorSnapshot::Action::Kilometrage ? "KM" :
-                        s.action == EditorSnapshot::Action::Fill ? "FILL" : "OTH",
+        std::snprintf(buf, sizeof(buf), "%3d: %s %s pos=(%.1f,%.1f,%.1f)", i, history_tag(s.action),
                         s.node_name.empty() ? STR_C("(no name)") : s.node_name.c_str(),
                         s.position.x, s.position.y, s.position.z);
 
