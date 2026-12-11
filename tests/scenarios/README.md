@@ -36,8 +36,11 @@ With `--test` the simulator:
   stays as it is,
 - keeps all of the above whatever the `config` block of the scenery says: the settings of the
   test mode are applied again after it,
-- runs the simulation as fast as it can in fixed steps of 0.03 s of simulation time per
-  frame (three 10 ms physics steps), whatever the real time, the time speed or the machine,
+- runs the simulation as fast as it can in drawn frames of 0.03 s of simulation time,
+  whatever the real time, the time speed or the machine. With `physics.fixedstep` (the default)
+  the simulation runs in frames of its own of 20 ms (two 10 ms physics steps), one or two of
+  them in each drawn frame in turn; with `physics.fixedstep no` each drawn frame is one frame
+  of the simulation of three 10 ms physics steps,
 - seeds its random numbers with a fixed seed unless `-seed` or `randomseed` gives one, so,
   with the fixed step above, two runs of a scenery come out the same (the physicslogs of two
   runs are byte for byte equal; a seed without the fixed step isn't enough, see
@@ -419,8 +422,10 @@ the speeds, the pressures and the moments the AI decides things. Two runs of one
 one seed then drift apart, the more so on a busy machine.
 
 - The test mode (`--test`, what `run.py` runs by default) sets a fixed step itself: 0.03 s of
-  simulation time per frame, three 10 ms steps, whatever the wall clock
-  (`Timer::set_fixed_step()` in `driver_mode::enter()`). A case run twice with the same
+  simulation time per drawn frame, whatever the wall clock (`Timer::set_fixed_step()` in
+  `driver_mode::enter()`). With `physics.fixedstep` (the default) the simulation runs it in its
+  own frames of 20 ms (two 10 ms steps), and the time a drawn frame leaves over goes to the next
+  one; with `physics.fixedstep no`, in three 10 ms steps. A case run twice with the same
   `--seed`, or with none, comes out the same. This is the way to repeat a run.
 - `--watch` doesn't use the test mode: it runs on the wall clock, so a watched run isn't
   repeatable, seed or not. Use it to look at a case, not to repeat one.
