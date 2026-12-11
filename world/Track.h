@@ -482,6 +482,26 @@ public:
     double rail_phase( double const Distance );
     // whether the rail joints are elsewhere than the geometry of the track has them
     bool rail_joints_moved();
+    // a reading of the tracks on a thread of its own (the shape of the track under the vehicles taken ahead, see
+    // TDynamicObject::TakeTrackShapeAhead()): while one is on in the thread, a lazy value of the tracks found unsettled (the paths
+    // of a switch group, the run of the rail joints) is left as it is, read as it is and told by unsettled(), so that the reading
+    // writes nothing and the value is settled where the serial update settles it. one at a time in a thread
+    class read_only_scope {
+    public:
+        read_only_scope();
+        ~read_only_scope();
+        read_only_scope( read_only_scope const & ) = delete;
+        read_only_scope &operator=( read_only_scope const & ) = delete;
+        // a lazy value was found unsettled since the scope began
+        bool unsettled() const;
+    };
+    // what changed the tracks since the start, for what is read of them ahead: the joins and the geometry (s_layoutstamp), and
+    // the switches run through by the axles (SwitchForced()). the events, which throw the switches and the turntables otherwise,
+    // are counted by basic_event::runs()
+    static int layout_stamp() {
+        return s_layoutstamp; }
+    static std::uint64_t change_stamp() {
+        return s_changestamp; }
     // the uneven tracks whose values go by the switches among the given: all the switches joined to those, and the tracks they meet
     static std::vector<TTrack *> switch_followers( std::vector<TTrack *> const &Tracks );
     void ConnectionsLog();
@@ -561,6 +581,9 @@ private:
     // the value of a switch where a track joined to it meets it
     track_uneven::amounts switch_uneven_at( glm::dvec3 const &Point );
     static int s_layoutstamp; // bumped when tracks are joined or changed, invalidates the two above. Once per change: a run is walked again after each
+    static std::uint64_t s_changestamp; // bumped when an axle runs through a switch (SwitchForced()), see change_stamp()
+    // in a read_only_scope: the lazy value isn't settled, the scope is told. false out of one
+    static bool left_unsettled();
     void create_road_profile( gfx::vertex_array &Output, bool const Forcetransition = false );
     void create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const &Road, bool const Forcetransition = false );
     /// <summary>

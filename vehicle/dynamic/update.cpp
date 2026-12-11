@@ -58,6 +58,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/Event.h"
+#include "world/Track.h"
+#include <bit>
 
 
 // physics.derailment new: a stage of the update of a vehicle off the track, timed: its time is added to offTrackTook, which
@@ -281,50 +284,100 @@ double radius_on_body( TTrackFollower const &Front, TTrackFollower const &Rear, 
 
 } // namespace
 
-// the shape and the parameters of the track under the vehicle, for its physics
-void TDynamicObject::updateTrackParameters()
+// the shape of the track under the vehicle, for its physics: all of TTrackShape
+void TDynamicObject::computeTrackShape( TTrackShape &Shape )
 {
     // McZapkie: parametry powinny byc pobierane z toru
     if( world_geometry::current_body().curved() ) {
-        ts.R = radius_on_body( Axle0, Axle1, vPosition, physics->BDist() );
+        Shape.R = radius_on_body( Axle0, Axle1, vPosition, physics->BDist() );
     }
     else if (Axle0.vAngles.z != Axle1.vAngles.z)
     { // wyliczenie promienia z obrotów osi - modyfikację zgłosił youBy
-        ts.R = Axle0.vAngles.z - Axle1.vAngles.z; // różnica może dawać stałą ±M_2PI
-        if( ts.R > 15000.0 || ts.R < -15000.0 ) {
+        Shape.R = Axle0.vAngles.z - Axle1.vAngles.z; // różnica może dawać stałą ±M_2PI
+        if( Shape.R > 15000.0 || Shape.R < -15000.0 ) {
             // szkoda czasu na zbyt duże promienie, 4km to promień nie wymagający przechyłki
-            ts.R = 0.0;
+            Shape.R = 0.0;
         }
         else {
             // normalizacja
-                 if( ts.R >  M_PI ) { ts.R -= M_2PI; }
-            else if( ts.R < -M_PI ) { ts.R += M_2PI; }
+                 if( Shape.R >  M_PI ) { Shape.R -= M_2PI; }
+            else if( Shape.R < -M_PI ) { Shape.R += M_2PI; }
 
-            if( ts.R != 0.0 ) {
+            if( Shape.R != 0.0 ) {
                 // sin(0) results in division by zero
-                ts.R = -0.5 * physics->BDist() / sin( ts.R * 0.5 );
+                Shape.R = -0.5 * physics->BDist() / sin( Shape.R * 0.5 );
             }
         }
     }
     else
-        ts.R = 0.0;
+        Shape.R = 0.0;
     // ts.R=ComputeRadius(Axle1.pPosition,Axle2.pPosition,Axle3.pPosition,Axle0.pPosition);
     // Ra: składową pochylenia wzdłużnego mamy policzoną w jednostkowym wektorze
     // vFront
-    ts.Len = 1.0; // std::max(physics->BDist(),physics->ADist());
+    Shape.Len = 1.0; // std::max(physics->BDist(),physics->ADist());
     // the gradient against the vertical at the vehicle: on the plane body -vFront.y, as always (world/worldgeometry.h). vPosition is in
     // the body's own system, centred on it: on a curved body the simulation keeps its positions in metres of the body (ECEF for the
     // Earth), and only what is drawn goes into the views of the image and of the tiles. a position kept against a local origin would
     // need that origin added here, or the vertical of its tile passed in
-    ts.dHtrack = world_geometry::track_gradient( world_geometry::current_body(), vFront, vPosition ); // Axle1.pPosition.y-Axle0.pPosition.y; //wektor
+    Shape.dHtrack = world_geometry::track_gradient( world_geometry::current_body(), vFront, vPosition ); // Axle1.pPosition.y-Axle0.pPosition.y; //wektor
     // między skrajnymi osiami
     // (!!!odwrotny)
-    ts.dHrail = (Axle1.GetRoll() + Axle0.GetRoll()) * 0.5; //średnia przechyłka pudła
+    Shape.dHrail = (Axle1.GetRoll() + Axle0.GetRoll()) * 0.5; //średnia przechyłka pudła
     // the uneven track under the outer axles, for the criteria of derailment: its lateral curvature, and its cross level
-    ts.uneven_curvature = glm::dot( 0.5 * ( Axle0.UnevenBend() + Axle1.UnevenBend() ), vLeft );
-    ts.uneven_cross = MyTrack->uneven_underway().cross;
+    Shape.uneven_curvature = glm::dot( 0.5 * ( Axle0.UnevenBend() + Axle1.UnevenBend() ), vLeft );
+    Shape.uneven_cross = MyTrack->uneven_underway().cross;
     // a buckle of the track under the body: the mean of the curvatures at the outer axles, each over the wheelbase of its bogie
-    ts.buckle_curvature = 0.5 * ( Axle0.BuckleCurvature( physics->ADist() ) + Axle1.BuckleCurvature( physics->ADist() ) );
+    Shape.buckle_curvature = 0.5 * ( Axle0.BuckleCurvature( physics->ADist() ) + Axle1.BuckleCurvature( physics->ADist() ) );
+}
+
+TDynamicObject::track_shape_key TDynamicObject::trackShapeKey() const
+{
+    track_shape_key key {};
+    auto out { key.begin() };
+    for( auto const *axle : { &Axle0, &Axle1 } ) {
+        out = std::ranges::copy( axle->Where(), out ).out;
+    }
+    for( auto const *vector : { &vPosition, &vFront, &vLeft } ) {
+        for( int axis = 0; axis < 3; ++axis ) {
+            *out++ = std::bit_cast<std::uint64_t>( ( *vector )[ axis ] );
+        }
+    }
+    *out++ = std::bit_cast<std::uintptr_t>( MyTrack );
+    *out++ = static_cast<std::uint64_t>( TTrack::layout_stamp() );
+    *out++ = TTrack::change_stamp();
+    *out = basic_event::runs();
+    return key;
+}
+
+// physics.parallelupdate: see the declaration. only for a vehicle whose stage before the movement comes to updateTrackParameters()
+// as things are; one whose shape reads a lazy value of the tracks not settled yet leaves it to the stage, which settles it in the
+// serial order
+void TDynamicObject::TakeTrackShapeAhead()
+{
+    m_trackahead.taken = false;
+    if( ( false == physics->PhysicActivation() && false == MechInside ) || MyTrack == nullptr || false == bEnabled ) {
+        return;
+    }
+    TTrack::read_only_scope const readonly;
+    computeTrackShape( m_trackahead.shape );
+    if( readonly.unsettled() ) {
+        return;
+    }
+    m_trackahead.key = trackShapeKey();
+    m_trackahead.taken = true;
+}
+
+// the shape and the parameters of the track under the vehicle, for its physics. the shape taken ahead by TakeTrackShapeAhead() when
+// nothing it was read from changed since: then it is what computeTrackShape() gives now, bit for bit
+void TDynamicObject::updateTrackParameters()
+{
+    if( m_trackahead.taken && m_trackahead.key == trackShapeKey() ) {
+        ts = m_trackahead.shape;
+    }
+    else {
+        computeTrackShape( ts );
+    }
+    m_trackahead.taken = false;
     // TTrackParam tp;
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202

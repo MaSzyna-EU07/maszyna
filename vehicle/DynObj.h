@@ -814,7 +814,25 @@ private:
     UpdateStage UpdateBeforeMovement( double dt1 );
     void UpdateMovement( double dt, double dt1 );
     bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
+    // physics.parallelupdate: the shape of the track under the vehicle (ts) of its stage before the movement, taken ahead of that
+    // stage on a thread of vehicle_table::update_staged(). it reads the vehicle's own axles and place and the tracks only, and
+    // writes nothing but what it keeps aside; the stage takes it in place of its own if nothing it was read from changed since,
+    // see updateTrackParameters()
+    void TakeTrackShapeAhead();
 private:
+    // what the shape of the track under the vehicle is read from, bit for bit: its axles, its place and its track, the joins and
+    // the switches of the tracks and the events run since the start
+    using track_shape_key = std::array<std::uint64_t, 2 * std::tuple_size_v<TTrackFollower::place_key> + 3 * 3 + 4>;
+    track_shape_key trackShapeKey() const;
+    // the shape of the track under the vehicle, from its axles and its track
+    void computeTrackShape( TTrackShape &Shape );
+    // the shape taken by TakeTrackShapeAhead(), with what it was read from, until updateTrackParameters() comes
+    struct track_shape_ahead {
+        TTrackShape shape;
+        track_shape_key key {};
+        bool taken { false };
+    };
+    track_shape_ahead m_trackahead;
     // a stage of the update of a vehicle off the track, timed: its time added to offTrackTook (vehicle/dynamic/update.cpp)
     class off_track_watch;
     // the stages of the update of the vehicle are timed, off the track at UpdateBeforeMovement(), and the time of them all
@@ -1263,6 +1281,9 @@ private:
     // the groups of the vehicles which act on nothing outside them, from vehicle_facts. false: they can't be made, see the definition
     bool
         make_groups();
+    // the shapes of the track under the vehicles of update_staged(), taken ahead of its stage before the movement on the threads
+    void
+        take_track_shapes_ahead();
     // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
     void
         update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );

@@ -1290,6 +1290,9 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
         engine.seed[ 1 ] = vehicle_draw_key( Vehicle );
         set_thread_lazy_random_engine( &engine ); };
 
+    if( Totaltime != 0.0 ) {
+        take_track_shapes_ahead();
+    }
     for( std::size_t index = 0; index < itemcount; ++index ) {
         owndraws( *m_items[ index ], 2 );
         timed( update_time( index ), [ this, index, Totaltime ]() {
@@ -1310,6 +1313,28 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
         collect_brake_pipes( vehicle );
     }
     set_thread_lazy_random_engine( mainengine );
+}
+
+// the shapes of the track under the vehicles of the stage before the movement of update_staged(), taken ahead of it on the threads of
+// worker_pool, the vehicles in runs of TRACK_SHAPES_PER_JOB (TDynamicObject::TakeTrackShapeAhead()). they read the vehicles' own
+// axles and the tracks and write only what each vehicle keeps aside, so they can go in any order; the stage takes each where nothing
+// it was read from changed since. not in a view of the thread (world_geometry::view_scope), which the threads don't share
+void
+vehicle_table::take_track_shapes_ahead() {
+
+    auto const itemcount { m_items.size() };
+    std::size_t constexpr TRACK_SHAPES_PER_JOB { 16 };
+    auto const jobs { ( itemcount + TRACK_SHAPES_PER_JOB - 1 ) / TRACK_SHAPES_PER_JOB };
+    // with fewer than two jobs a thread for them takes longer to wake than the work
+    auto const threads { std::min( worker_pool::capacity(), jobs ) };
+    if( threads < 2 || world_geometry::current_view() != nullptr ) {
+        return;
+    }
+    Workers().run( jobs, threads, [ this, itemcount ]( std::size_t const Job ) {
+        auto const end { std::min( itemcount, ( Job + 1 ) * TRACK_SHAPES_PER_JOB ) };
+        for( auto index { Job * TRACK_SHAPES_PER_JOB }; index < end; ++index ) {
+            m_items[ index ]->TakeTrackShapeAhead();
+        } } );
 }
 
 // the time of the update of the vehicle at Index in update_staged(), when it is timed
