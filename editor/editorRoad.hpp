@@ -170,8 +170,9 @@ class editor_road
 	// Type: what the road is made of, which sets how tight it can bend and how short it can be; Halfwidth: of the road on each side
 	// of its axis, which no bend is tighter than (with some room).
 	// returns: the axes in order, or nothing if there's no reasonable road to make, with the reason in Error
+	// Exact: a road off the start a little to the side of straight ahead stays a gentle arc (otherwise under 2% of the span it's made straight)
 	static std::vector<segment_data> plan(glm::dvec3 const &Start, glm::dvec2 const *Direction, glm::dvec3 const &Target, glm::dvec2 const *Enddirection, bool const Straight,
-	                                      road_surface_type const Type, double const Halfwidth, std::string &Error);
+	                                      road_surface_type const Type, double const Halfwidth, std::string &Error, bool const Exact = false);
 	// cuts the pieces so none is longer than specified
 	static std::vector<segment_data> refine(std::vector<segment_data> const &Pieces, double const Length);
 	// gives a string of pieces a smooth profile running through provided heights.

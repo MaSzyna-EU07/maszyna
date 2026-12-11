@@ -3063,6 +3063,18 @@ msgstr "Zapisuje zmienione obiekty i warstwy do plików scenerii (Ctrl+S)"
 msgid "visible, locked, active, layer file"
 msgstr "widoczna, zablokowana, aktywna, plik warstwy"
 
+msgid "[new catenary goes here]"
+msgstr "[tu idzie nowa sieć]"
+
+msgid "catenary:"
+msgstr "sieć:"
+
+msgid "New catenary goes into \"%s\""
+msgstr "Nowa sieć idzie do \"%s\""
+
+msgid "Catenary file included by this layer (* - changes to save). Click: the catenary editor puts new poles into it"
+msgstr "Plik sieci dołączany przez tę warstwę (* – zmiany do zapisania). Klik: edytor sieci wstawia do niego nowe słupy"
+
 msgid "Active layer: nodes created in the editor are placed in it"
 msgstr "Aktywna warstwa: tu trafiają obiekty tworzone w edytorze"
 
@@ -3701,9 +3713,6 @@ msgstr "LPM: zaznacz sygnalizator %s, przeciągnij: przesuń go wzdłuż toru"
 
 msgid "Click: place it by a track, the signalling of the station places its signals of this kind with it too"
 msgstr "Klik: stawiaj go przy torze; SRK stacji stawia nim też swoje sygnalizatory tego rodzaju"
-
-msgid "Stop placing (Esc)"
-msgstr "Zakończ stawianie (Esc)"
 
 msgid "Place by a track"
 msgstr "Stawiaj przy torze"
@@ -4516,6 +4525,63 @@ msgstr "Co robią uchwyty gizma na zaznaczeniu przy przeciąganiu; z Ctrl warto�
 
 msgid "View"
 msgstr "Widok"
+
+msgid "Spans"
+msgstr "Przęsła"
+
+msgid "Span colours by the catalogue"
+msgstr "Kolory przęseł wg katalogu"
+
+msgid "Span lengths"
+msgstr "Długości przęseł"
+
+msgid "Iet-107 remarks"
+msgstr "Uwagi Iet-107"
+
+msgid "Placing: track axis and span counter"
+msgstr "Wstawianie: oś toru i licznik przęsła"
+
+msgid "Earthing sections"
+msgstr "Sekcje uszynienia"
+
+msgid "The sections of the group earthing along their poles, each in its own colour, with the name and the length; red over 3.5 km"
+msgstr "Sekcje uszynienia grupowego wzdłuż ich słupów, każda w innym kolorze, z nazwą i długością; czerwone ponad 3,5 km"
+
+msgid "%s: %.2f km"
+msgstr "%s: %.2f km"
+
+msgid "Show all"
+msgstr "Pokaż wszystko"
+
+msgid "Hide all"
+msgstr "Ukryj wszystko"
+
+msgid "The marks of the poles; the selected and the hovered one are drawn always"
+msgstr "Znaczniki słupów; zaznaczony i wskazany rysują się zawsze"
+
+msgid "The masts and the bottom of the beam of the gantries, with the length of the beam"
+msgstr "Maszty i spód dźwigara bramek, z długością dźwigara"
+
+msgid "The tensioning devices: from the pole to the pulley and the weights"
+msgstr "Urządzenia naprężające: od słupa do rolki i ciężary"
+
+msgid "The spans as lines between the poles; the selected chain is drawn always"
+msgstr "Przęsła jako linie między słupami; zaznaczony łańcuch rysuje się zawsze"
+
+msgid "Red over the limit of the catalogue (with the checks on), green within it; off: all of one colour"
+msgstr "Czerwone ponad granicą z katalogu (przy włączonym sprawdzaniu), zielone w granicy; wyłączone: wszystkie w jednym kolorze"
+
+msgid "The length of each span with its limit and the radius, at its middle"
+msgstr "Długość każdego przęsła z granicą i promieniem, w jego połowie"
+
+msgid "The poles of the selected chain with remarks of Iet-107 ringed"
+msgstr "Słupy zaznaczonego łańcucha z uwagami Iet-107 w kółkach"
+
+msgid "The staggers written at the poles of the selected chain"
+msgstr "Odsuwy wypisane przy słupach zaznaczonego łańcucha"
+
+msgid "Where a click puts a pole: the axis of the track it goes by and the length of the span from the last pole"
+msgstr "Gdzie klik wstawi słup: oś toru, przy którym stanie, i długość przęsła od ostatniego słupa"
 
 msgid "Weather and time"
 msgstr "Pogoda i czas"
@@ -6473,8 +6539,62 @@ msgstr "Niweleta złożona z %zu niwelet zapisanych dla tras wzdłuż tej, najwi
 msgid "Signs"
 msgstr "Wskaźniki i znaki"
 
-msgid "Poles and gantries"
-msgstr "Słupy i bramki"
+msgid "Multi-track pull-off: the rope goes on from %s"
+msgstr "Odciąg wielotorowy: lina idzie dalej od %s"
+
+msgid "Goes on to the next track: %s"
+msgstr "Idzie dalej na następny tor: %s"
+
+msgid "Pull-off on to the next track"
+msgstr "Odciąg dalej na sąsiedni tor"
+
+msgid "LMB by the next track: the pull-off goes on there (Esc cancels)"
+msgstr "LPM przy następnym torze: odciąg idzie tam dalej (Esc anuluje)"
+
+msgid "A multi-track pull-off (cards 0315/0316, 0325/0326): this one becomes the intermediate one, the next one stands without a pole, square across from it on the clicked track, its rope going on from this one (with insulation: an insulator between the tracks). Click the track in a span of its chain to put it into the chain"
+msgstr "Odciąg wielotorowy (karty 0315/0316, 0325/0326): ten staje się pośrednim, następny staje bez słupa, na wprost niego przy klikniętym torze, a jego lina idzie dalej od tego (z izolacją: izolator między torami). Kliknij tor w przęśle jego łańcucha, żeby trafił do łańcucha"
+
+msgid "That's the track of the pull-off itself (or too close to it): click the next track"
+msgstr "To tor samego odciągu (albo za blisko niego): kliknij następny tor"
+
+msgid "Pull-off %s goes on to the next track (%s, card %04d)"
+msgstr "Odciąg %s idzie dalej na następny tor (%s, karta %04d)"
+
+msgid "Move to another file"
+msgstr "Przenieś do innego pliku"
+
+msgid "(a file)"
+msgstr "(plik)"
+
+msgid "Target file"
+msgstr "Plik docelowy"
+
+msgid "Move the chain to this file"
+msgstr "Przenieś ciąg do tego pliku"
+
+msgid "Moved to %s: poles %d, chains %d, anchors %d, gantries %d, earthing %d; renamed %d (Ctrl+Z doesn't take it back, move them back instead)"
+msgstr "Przeniesione do %s: słupów %d, łańcuchów %d, kotwień %d, bramek %d, uszynień %d; nowych nazw %d (Ctrl+Z tego nie cofa – przenieś z powrotem)"
+
+msgid "Give another file than the one of the pole"
+msgstr "Podaj inny plik niż plik słupa"
+
+msgid "Goes along: poles %d, chains %d, anchors %d, gantries %d, earthing %d (all tied to the pole by names in its file). Names taken in the target file get a suffix (%d). Ctrl+Z doesn't take it back"
+msgstr "Idą razem: słupów %d, łańcuchów %d, kotwień %d, bramek %d, uszynień %d (wszystko powiązane ze słupem nazwami w jego pliku). Nazwy zajęte w pliku docelowym dostają dopisek (%d). Ctrl+Z tego nie cofa"
+
+msgid "usual"
+msgstr "zwykłe"
+
+msgid "25 kV"
+msgstr "25 kV"
+
+msgid "composite"
+msgstr "z tworzywa"
+
+msgid "Insulators##cantilever"
+msgstr "Izolatory##cantilever"
+
+msgid "The insulators of the cantilever: the usual ones or another set where the catalogue has its parts (NNNN-25: 25 kV, NNNN-cro: composite). A part without its version in the set stays as it is (the log says which); the tees have their own 7110/7120"
+msgstr "Izolatory wysięgnika: zwykłe albo inny zestaw, jeśli katalog ma jego części (NNNN-25: 25 kV, NNNN-cro: z tworzywa). Część bez wersji w zestawie zostaje taka, jaka jest (log mówi która); teowniki mają swoje 7110/7120"
 
 msgid "Catenary"
 msgstr "Sieć trakcyjna"
@@ -6766,9 +6886,6 @@ msgstr "Rozmiar tekstury (m)"
 
 msgid "Metres the textures of the chosen material repeat at; 0: as the material gives it, or 8 m"
 msgstr "Co ile metrów powtarzają się tekstury wybranego materiału; 0: tak jak podaje materiał, albo 8 m"
-
-msgid "Angle the textures of the chosen material are turned by, on every chunk painted with it.\nCtrl+click to type it. To have the material turned in one place only, fill it there with an angle of its own."
-msgstr "Kąt obrotu tekstur wybranego materiału na każdym kaflu nim malowanym.\nCtrl+klik, żeby wpisać. Żeby obrócić materiał tylko w jednym miejscu, wypełnij je materiałem z własnym kątem."
 
 msgid "Material"
 msgstr "Materiał"
@@ -11014,9 +11131,6 @@ msgstr "Odczytuje słupki hektometrowe stojące wzdłuż linii przez kliknięty 
 msgid "The points of the lines"
 msgstr "Punkty linii"
 
-msgid "None yet"
-msgstr "Jeszcze żadnych"
-
 msgid "No track by the points of the line"
 msgstr "Przy punktach linii nie ma toru"
 
@@ -12068,9 +12182,6 @@ msgstr "Dodaj do wartości"
 
 msgid "Read again"
 msgstr "Odczytaj ponownie"
-
-msgid "Pick a memory cell from the list to set what's in it"
-msgstr "Wybierz komórkę pamięci z listy, aby ustawić jej zawartość"
 
 msgid "Timbers of all the switches"
 msgstr "Podrozjazdnice wszystkich rozjazdów"
@@ -14763,9 +14874,11 @@ msgstr "W pliku zapisywanym przez edytor"
 msgid "The name can hold ASCII only: no Polish letters or other characters outside of it"
 msgstr "Nazwa może mieć tylko znaki ASCII: bez polskich liter i innych znaków spoza niego"
 
-
 msgid "Draws the imagery as part of the scene, so tracks, models and terrain in front of it hide it.\nIt is lit like the scene. Fully opaque, mouse placement lands on it as on any surface;\ntranslucent, it doesn't catch the mouse."
 msgstr "Rysuje zdjęcia jako część sceny, więc tory, modele i teren przed nimi je zasłaniają.\nJest oświetlone jak scena. W pełni kryjące łapie mysz przy wstawianiu jak każda powierzchnia;\nprzezroczyste nie łapie myszy."
+
+msgid "Poles and gantries"
+msgstr "Słupy i bramki"
 
 msgid "No pole: the catalogue (data/traction_cantilevers.txt, data/traction_supports.txt) isn't loaded or has no poles"
 msgstr "Brak słupa: katalog (data/traction_cantilevers.txt, data/traction_supports.txt) nie jest wczytany albo nie ma w nim słupów"
@@ -14908,6 +15021,9 @@ msgstr "4 - sieć jednodrutowa, ramiona ciężkie, hk 1,30"
 msgid "5 - one contact wire, light arms, hk 1.70"
 msgstr "5 - sieć jednodrutowa, ramiona lekkie, hk 1,70"
 
+msgid "Angle the textures of the chosen material are turned by, on every chunk painted with it.\nCtrl+click to type it. To have the material turned in one place only, fill it there with an angle of its own."
+msgstr "Kąt obrotu tekstur wybranego materiału na każdym kaflu nim malowanym.\nCtrl+klik, żeby wpisać. Żeby obrócić materiał tylko w jednym miejscu, wypełnij je materiałem z własnym kątem."
+
 msgid "Poles with cantilevers by the track, the card chosen from the catalogue by the distance of the pole; the spans checked against the catalogue"
 msgstr "Słupy z wysięgnikami przy torze, karta z katalogu dobierana z odległości słupa; przęsła sprawdzane z tablicami katalogu"
 
@@ -14952,6 +15068,39 @@ msgstr "Łańcuch %s: słupy %zu, przęsła %zu; zmiany od razu na całym łańc
 
 msgid "Network type"
 msgstr "Typ sieci"
+
+msgid "Line %s, km %s, by PKP PLK:"
+msgstr "Linia %s, km %s, wg PKP PLK:"
+
+msgid "odd track (1)"
+msgstr "tor nieparzysty (1)"
+
+msgid "even track (2)"
+msgstr "tor parzysty (2)"
+
+msgid "not electrified"
+msgstr "bez sieci"
+
+msgid "(set)"
+msgstr "(ustawiony)"
+
+msgid "Use##network"
+msgstr "Użyj##network"
+
+msgid "not on the list"
+msgstr "nie ma w wykazie"
+
+msgid "Network types of the lines (PKP PLK)"
+msgstr "Typy sieci na liniach (PKP PLK)"
+
+msgid "Line number##plk"
+msgstr "Numer linii##plk"
+
+msgid "Grade lines: %zu fitted, %zu track left"
+msgid_plural "Grade lines: %zu fitted, %zu tracks left"
+msgstr[0] "Niwelety: dopasowano %zu, został %zu tor"
+msgstr[1] "Niwelety: dopasowano %zu, zostały %zu tory"
+msgstr[2] "Niwelety: dopasowano %zu, zostało %zu torów"
 
 msgid "Wires"
 msgstr "Druty"
@@ -15202,8 +15351,14 @@ msgstr "wczytany"
 msgid "changed, not saved"
 msgstr "zmieniony, niezapisany"
 
+msgid "Pick a memory cell from the list to set what's in it"
+msgstr "Wybierz komórkę pamięci z listy, aby ustawić jej zawartość"
+
 msgid "worn"
 msgstr "przejściowe"
+
+msgid "black"
+msgstr "czarne"
 
 msgid "tarnished"
 msgstr "zaśniedziałe"
@@ -15325,6 +15480,9 @@ msgstr "Brak toru przy bramce"
 msgid "Gantry %s: beam %s, masts %.3f m apart"
 msgstr "Bramka %s: dźwigar %s, słupy %.3f m od siebie"
 
+msgid "Cantilevers on the masts with no card for the new distance from the track, left where they were: %d"
+msgstr "Wysięgniki na nogach bez karty dla nowej odległości od toru, zostawione na miejscu: %d"
+
 msgid "Takes back the last change of the catenary (also Ctrl+Z while this tool is open)"
 msgstr "Cofa ostatnią zmianę sieci (także Ctrl+Z przy otwartym tym narzędziu)"
 
@@ -15390,6 +15548,90 @@ msgstr "wykonanie %d"
 
 msgid "Execution: from the distance A (the band of the card)"
 msgstr "Wykonanie: z odległości A (pasmo karty)"
+
+msgid "Pole and card"
+msgstr "Słup i karta"
+
+msgid "New pole"
+msgstr "Nowy słup"
+
+msgid "Stagger and side"
+msgstr "Odsuw i strona"
+
+msgid "Zigzag"
+msgstr "Zygzak"
+
+msgid "File and chain"
+msgstr "Plik i łańcuch"
+
+msgid "Chain"
+msgstr "Łańcuch"
+
+msgid "Second cantilever: spread###second"
+msgstr "Drugi wysięgnik: rozstawione###second"
+
+msgid "Second cantilever: umbrella###second"
+msgstr "Drugi wysięgnik: parasol###second"
+
+msgid "Second cantilever###second"
+msgstr "Drugi wysięgnik###second"
+
+msgid "Adjustments (set)###adjustments"
+msgstr "Regulacje (ustawione)###adjustments"
+
+msgid "Adjustments###adjustments"
+msgstr "Regulacje###adjustments"
+
+msgid "Insulators and skins"
+msgstr "Izolatory i tekstury"
+
+msgid "Only the executions for one contact wire: the network has one"
+msgstr "Tylko wykonania na jeden przewód jezdny: sieć ma jeden"
+
+msgid "Only the executions for two contact wires: the network has two"
+msgstr "Tylko wykonania na dwa przewody jezdne: sieć ma dwa"
+
+msgid "arms for one contact wire, the network has two"
+msgstr "ramiona na jeden przewód jezdny, sieć ma dwa"
+
+msgid "arms for two contact wires, the network has one"
+msgstr "ramiona na dwa przewody jezdne, sieć ma jeden"
+
+msgid "Execution with arms for one contact wire, the network of the chain has two"
+msgstr "Wykonanie z ramionami na jeden przewód jezdny, sieć łańcucha ma dwa"
+
+msgid "Execution with arms for two contact wires, the network of the chain has one"
+msgstr "Wykonanie z ramionami na dwa przewody jezdne, sieć łańcucha ma jeden"
+
+msgid "Execution %d"
+msgstr "Wykonanie %d"
+
+msgid "The same card in the execution whose arms hold as many contact wires as the network has"
+msgstr "Ta sama karta w wykonaniu, którego ramiona trzymają tyle przewodów jezdnych, ile ma sieć"
+
+msgid "The card has no execution for that many contact wires"
+msgstr "Karta nie ma wykonania na tyle przewodów jezdnych"
+
+msgid "%zu poles with arms for two contact wires, the network has one"
+msgstr "%zu słupów z ramionami na dwa przewody jezdne, sieć ma jeden"
+
+msgid "%zu poles with arms for one contact wire, the network has two"
+msgstr "%zu słupów z ramionami na jeden przewód jezdny, sieć ma dwa"
+
+msgid "Executions of the chain to its network"
+msgstr "Wykonania łańcucha pod jego sieć"
+
+msgid "Every pole of the chain whose arms hold another count of contact wires than the network gets the same card in the execution which fits (the same arm set and hk first); poles whose card has none stay with the remark"
+msgstr "Każdy słup łańcucha, którego ramiona trzymają inną liczbę przewodów jezdnych niż sieć, dostaje tę samą kartę w pasującym wykonaniu (najpierw ten sam zestaw ramion i hk); słupy, których karta takiego nie ma, zostają z uwagą"
+
+msgid "%zu poles got the execution for the contact wires of the network (Ctrl+Z takes it back)"
+msgstr "%zu słupów dostało wykonanie pod przewody jezdne sieci (Ctrl+Z cofa)"
+
+msgid "No execution of the card with arms for one contact wire (the network of the chain has one): take another group or network"
+msgstr "Karta nie ma wykonania z ramionami na jeden przewód jezdny (sieć łańcucha ma jeden): weź inną grupę albo sieć"
+
+msgid "No execution of the card with arms for two contact wires (the network of the chain has two): take another group or network"
+msgstr "Karta nie ma wykonania z ramionami na dwa przewody jezdne (sieć łańcucha ma dwa): weź inną grupę albo sieć"
 
 msgid ", on piles"
 msgstr ", na palach"
@@ -15652,6 +15894,9 @@ msgstr "Urządzenie naprężające na słupie, który już stoi (z wysięgnikiem
 msgid "On the pole of %s"
 msgstr "Na słupie %s"
 
+msgid "On leg %d of gantry %s"
+msgstr "Na nodze %d bramki %s"
+
 msgid "This pole can't carry the anchor: it has to be a pole (not a drop or a point) from the file of the chain"
 msgstr "Na tym słupie nie da się zakotwić: musi to być słup (nie zwis ani punkt) z pliku łańcucha"
 
@@ -15696,6 +15941,21 @@ msgstr "zaznacza kotwienie i jego łańcuch"
 
 msgid "removes the selected anchor"
 msgstr "usuwa zaznaczone kotwienie"
+
+msgid "anchors the end of the chain to a pole standing (LMB on it)"
+msgstr "kotwi koniec łańcucha do stojącego słupa (LPM na niego)"
+
+msgid "the first or last pole of a chain: its end anchored to a pole standing (LMB on it)"
+msgstr "pierwszy albo ostatni słup łańcucha: jego koniec kotwiony do stojącego słupa (LPM na niego)"
+
+msgid "Shift+A anchors an end of a chain: build the chain, or select its first or last pole"
+msgstr "Shift+A kotwi koniec łańcucha: ciągnij łańcuch albo zaznacz jego pierwszy lub ostatni słup"
+
+msgid "This end of the chain is anchored already"
+msgstr "Ten koniec łańcucha jest już zakotwiony"
+
+msgid "Shift+A: LMB on the pole the tensioning device goes on (Esc cancels)"
+msgstr "Shift+A: LPM na słup, na który idzie urządzenie naprężające (Esc anuluje)"
 
 msgid "The chain is ended: the next pole starts a new one"
 msgstr "Łańcuch zakończony: następny słup zaczyna nowy"
@@ -15991,6 +16251,14 @@ msgstr "Przewody łańcucha idą prosto od %s do %s, lina nośna przez %s"
 msgid "This cantilever holds only the messenger: it leaves the chain, the contact wires go straight between the two cantilevers of the pole next to it in the chain, the messenger goes through this one and their cords hang from it"
 msgstr "Ten wysięgnik trzyma tylko linę nośną: wypada z listy łańcucha, przewody jezdne idą prosto między dwoma wysięgnikami tego słupa obok niego w łańcuchu, lina nośna przez niego, a ich linki wiszą na niej"
 
+# scenery editor: catenary - the zigzag of Iet-107, the counter and the step of the span, the swaps of the cantilevers
+
+msgid "Pantograph"
+msgstr "Pantograf"
+
+msgid "Over the tracks around the camera the pantograph head as it goes: at the height of the contact wire above it, tilted with the cant. The working range of the head in blue, the whole head (with the horns) grey; where the wire runs out of the working range red"
+msgstr "Nad torami wokół kamery ślizg pantografu tak, jak jedzie: na wysokości przewodu jezdnego nad nim, przechylony z przechyłką. Pole pracy ślizgu na niebiesko, cały ślizg (z nabieżnikami) na szaro; gdzie przewód wychodzi poza pole pracy – na czerwono"
+
 msgid "Zigzag by Iet-107 (PKP PLK)"
 msgstr "Zygzak wg Iet-107 (PKP PLK)"
 
@@ -16009,14 +16277,14 @@ msgstr "Ponad 160 km/h: odsuw na prostej do 0,20 m, przęsło normalne 62 ±4 m,
 msgid "Stagger on a straight, either side (m)"
 msgstr "Odsuw na prostej, na przemian (m)"
 
-msgid "From the track axis, in turn to its two sides: up to 0.30 m, over 160 km/h up to 0.20 m (Iet-107 3.4.4.3, 7.4.2.1)"
-msgstr "Od osi toru, na przemian w obie strony: do 0,30 m, ponad 160 km/h do 0,20 m (Iet-107 3.4.4.3, 7.4.2.1)"
+msgid "From the track axis, in turn to its two sides: up to 0.30 m, over 160 km/h up to 0.20 m (Iet-107 3.3.4.3, 7.4.2.1)"
+msgstr "Od osi toru, na przemian w obie strony: do 0,30 m, ponad 160 km/h do 0,20 m (Iet-107 3.3.4.3, 7.4.2.1)"
 
 msgid "Stagger on a curve, outwards (m)"
 msgstr "Odsuw na łuku, na zewnątrz (m)"
 
-msgid "To the outside of the curve at every pole, up to 0.30 m (Iet-107 7.4.2.1); the span on the curve no longer than lets the wires be tangent to the track axis in its middle: 2 sqrt(2 R z)"
-msgstr "Na zewnątrz łuku przy każdym słupie, do 0,30 m (Iet-107 7.4.2.1); przęsło na łuku nie dłuższe, niż pozwala na przebieg przewodów po stycznej do osi toru w jego środku: 2 √(2 R z)"
+msgid "To the outside of the curve at every pole, up to 0.40 m (card 0008), over 160 km/h up to 0.30 m (Iet-107 7.4.2.1); the longest span on the curve goes by the largest stagger: 2 sqrt(2 R z)"
+msgstr "Na zewnątrz łuku przy każdym słupie, do 0,40 m (karta 0008), powyżej 160 km/h do 0,30 m (Iet-107 7.4.2.1); najdłuższe przęsło na łuku wynika z największego odsuwu: 2 √(2 R z)"
 
 msgid "Next pole: the wires on the other side of the track than at %s"
 msgstr "Następny słup: przewody po drugiej stronie toru niż przy %s"
@@ -16066,14 +16334,26 @@ msgstr "Wpisane cyfry: przęsło następnego słupa (np. 62, potem LPM przy torz
 msgid "type the span from the last pole, LMB by the track places the pole there"
 msgstr "wpisz przęsło od ostatniego słupa, LPM przy torze stawia tam słup"
 
-msgid "Iet-107 allows up to %.2f m here"
-msgstr "Iet-107 dopuszcza tu najwyżej %.2f m"
+msgid "Up to %.2f m is allowed here"
+msgstr "Dopuszczalne jest tu najwyżej %.2f m"
 
 msgid "Towards the pole: a short cantilever; away from it: a long one. On a straight the wires zigzag, on a curve they go to its outside"
 msgstr "Do słupa: wysięgnik krótki; od słupa: długi. Na prostej przewody idą zygzakiem, na łuku na zewnątrz łuku"
 
 msgid "Swap short / long (X)"
 msgstr "Przełóż krótki / długi (X)"
+
+msgid "Over to another track"
+msgstr "Przepnij na inny tor"
+
+msgid "LMB by the track the cantilever is for (Esc cancels)"
+msgstr "LPM przy torze, dla którego jest wysięgnik (Esc anuluje)"
+
+msgid "The cantilever goes by another track, e.g. at a turnout from the diverging track to the main one: the pole stays, the card, the stagger and the dragging along go by the clicked track"
+msgstr "Wysięgnik przechodzi na inny tor, np. na rozjeździe ze zwrotnego na zasadniczy: słup zostaje, karta, odsuw i przeciąganie idą wg klikniętego toru"
+
+msgid "Cantilever by the clicked track now: card %d, A = %.2f m"
+msgstr "Wysięgnik teraz wg klikniętego toru: karta %d, A = %.2f m"
 
 msgid "The wires of this pole to the other side of the track axis: the short cantilever becomes a long one or the other way round; the pole stays where it stands"
 msgstr "Przewody tego słupa na drugą stronę osi toru: wysięgnik krótki staje się długim albo odwrotnie; słup zostaje na miejscu"
@@ -16126,14 +16406,29 @@ msgstr "Bez uwag"
 msgid "Click: select the pole and fly to it"
 msgstr "Kliknij: zaznacz słup i przeleć do niego"
 
-msgid "%s: stagger %.2f m, more than the %.2f m allowed (Iet-107 %s)"
-msgstr "%s: odsuw %.2f m, więcej niż dopuszczalne %.2f m (Iet-107 %s)"
+msgid "%s: stagger %.2f m, more than the %.2f m allowed (%s)"
+msgstr "%s: odsuw %.2f m, więcej niż dopuszczalne %.2f m (%s)"
 
-msgid "%s: on a curve the wires go to its outside (Iet-107 3.4.4.4)"
-msgstr "%s: na łuku przewody idą na zewnątrz łuku (Iet-107 3.4.4.4)"
+msgid "%s: on a curve the wires go to its outside (Iet-107 3.3.4.4)"
+msgstr "%s: na łuku przewody idą na zewnątrz łuku (Iet-107 3.3.4.4)"
 
 msgid "Span %s - %s: %.1f m, longer than the %.1f m allowed there"
 msgstr "Przęsło %s - %s: %.1f m, dłuższe niż dopuszczalne tam %.1f m"
+
+msgid "the largest (both staggers 0, B 4: the last resort)"
+msgstr "maksymalne (oba odsuwy 0, B 4: ostateczność)"
+
+msgid "limited (staggers 0 / 0.30, B 2.68)"
+msgstr "ograniczone (odsuwy 0 / 0,30, B 2,68)"
+
+msgid "conditionally allowed (staggers 0.30 alternately, B 3.6)"
+msgstr "warunkowo dopuszczalne (odsuwy 0,30 przemiennie, B 3,6)"
+
+msgid "Span %s - %s: %.1f m, longer than the %.1f m a span %s allows (Glowacki 15.2)"
+msgstr "Przęsło %s - %s: %.1f m, dłuższe niż %.1f m, na które pozwala przęsło %s (Głowacki 15.2)"
+
+msgid "Span %s - %s: %.1f m, over the normal %.1f m - only as a span %s (Glowacki 15.2)"
+msgstr "Przęsło %s - %s: %.1f m, ponad normalne %.1f m - tylko jako przęsło %s (Głowacki 15.2)"
 
 msgid "Span %s - %s: %.1f m, outside 62 +-4 m (Iet-107 7.4.3.1)"
 msgstr "Przęsło %s - %s: %.1f m, poza 62 ±4 m (Iet-107 7.4.3.1)"
@@ -16141,8 +16436,8 @@ msgstr "Przęsło %s - %s: %.1f m, poza 62 ±4 m (Iet-107 7.4.3.1)"
 msgid "Span %s - %s: no zigzag, the wires on the same side of the track axis at both poles (Iet-107 4.6.4.3)"
 msgstr "Przęsło %s - %s: brak zygzaka, przewody przy obu słupach po tej samej stronie osi toru (Iet-107 4.6.4.3)"
 
-msgid "Span %s - %s: in its middle the wires are %.2f m inside the track axis of the curve, the span is too long for the stagger (Iet-107 3.4.4.4)"
-msgstr "Przęsło %s - %s: w jego środku przewody są %.2f m po wewnętrznej stronie osi toru na łuku, przęsło za długie na ten odsuw (Iet-107 3.4.4.4)"
+msgid "Span %s - %s: in its middle the wires are %.2f m inside the track axis of the curve, the span is too long for the stagger (Iet-107 3.3.4.4)"
+msgstr "Przęsło %s - %s: w jego środku przewody są %.2f m po wewnętrznej stronie osi toru na łuku, przęsło za długie na ten odsuw (Iet-107 3.3.4.4)"
 
 msgid "%s: the spans %.1f and %.1f m on both sides differ by %.0f %% (Iet-107 4.6.1.2: up to 10 %%)"
 msgstr "%s: przęsła %.1f i %.1f m po obu stronach różnią się o %.0f %% (Iet-107 4.6.1.2: najwyżej 10 %%)"
@@ -16153,8 +16448,8 @@ msgstr "Kotwienie środkowe przy %s: przęsła po obu stronach %.1f i %.1f m, r�
 msgid "Tension section %.0f m, longer than %.0f m (Iet-107 %s)"
 msgstr "Odcinek naprężenia %.0f m, dłuższy niż %.0f m (Iet-107 %s)"
 
-msgid "Weight anchors at both ends and no middle anchor (Iet-107 3.4.6.1, 4.6.3.2)"
-msgstr "Kotwienia ciężarowe na obu końcach bez kotwienia środkowego (Iet-107 3.4.6.1, 4.6.3.2)"
+msgid "Weight anchors at both ends and no middle anchor (Iet-107 3.3.6.1, 4.6.3.2)"
+msgstr "Kotwienia ciężarowe na obu końcach bez kotwienia środkowego (Iet-107 3.3.6.1, 4.6.3.2)"
 
 msgid "Zigzag of Iet-107: %zu poles changed, the others had it already"
 msgstr "Zygzak wg Iet-107: zmienione słupy: %zu, pozostałe już go miały"
@@ -16168,8 +16463,8 @@ msgstr "Przełożone: odsuw %.2f m do słupa (wysięgnik krótki)"
 msgid "Swapped: stagger %.2f m away from the pole (long cantilever)"
 msgstr "Przełożone: odsuw %.2f m od słupa (wysięgnik długi)"
 
-msgid "- on a curve the wires go to its outside (Iet-107 3.4.4.4)"
-msgstr "- na łuku przewody idą na zewnątrz łuku (Iet-107 3.4.4.4)"
+msgid "- on a curve the wires go to its outside (Iet-107 3.3.4.4)"
+msgstr "- na łuku przewody idą na zewnątrz łuku (Iet-107 3.3.4.4)"
 
 msgid "No card of the catalogue for the cantilever swapped: it stays as it was"
 msgstr "Brak w katalogu karty dla przełożonego wysięgnika: zostaje tak jak był"
@@ -16270,8 +16565,8 @@ msgstr "przesuwa słup kotwowy wzdłuż toru"
 msgid "Anchor pole from the track axis (m)"
 msgstr "Słup kotwowy od osi toru (m)"
 
-msgid "From the axis of the nearest track to the axis of the anchor pole: it moves square to the track, away from it or towards it; the tensioning device turns after the wires. Drag or Ctrl+click to type"
-msgstr "Od osi najbliższego toru do osi słupa kotwowego: słup przesuwa się prostopadle do toru, od niego albo do niego; urządzenie naprężające obraca się za drutami. Przeciągnij albo Ctrl+klik, żeby wpisać"
+msgid "From the axis of the track the chain ends over to the axis of the anchor pole, -30 to +30 m: + on the side of the last pole, - across the track, 0 on its axis. It moves square to the track; the tensioning device turns after the wires. Drag or Ctrl+click to type"
+msgstr "Od osi toru, nad którym kończy się łańcuch, do osi słupa kotwowego, od -30 do +30 m: + po stronie ostatniego słupa, - po drugiej stronie toru, 0 w osi toru. Słup przesuwa się prostopadle do toru; urządzenie naprężające obraca się za drutami. Przeciągnij albo Ctrl+klik, żeby wpisać"
 
 msgid "Stop placing the cantilever"
 msgstr "Przerwij stawianie wysięgnika"
@@ -16356,356 +16651,2082 @@ msgstr "nie jest w pliku scenerii, który edytor może przepisać (szablon inclu
 msgid "The catenary in \"%s\" couldn't be saved: %s"
 msgstr "Nie udało się zapisać sieci trakcyjnej w \"%s\": %s"
 
-msgid "Edge"
-msgstr "Krawędź"
+msgid "From the track axis: + towards the pole, - away from it. Ctrl+click types a value"
+msgstr "Od osi toru: + do słupa, - od słupa. Ctrl+klik i wpisz"
 
-msgid "How far the edge wanders in and out of the outline, so it isn't drawn with a ruler"
-msgstr "Na ile krawędź wchodzi w obrys i z niego wychodzi, żeby nie była od linijki"
+msgid "From the track axis: + towards the pole, - away from it. The cantilever stays short or long as it is - swap it with \"Wires towards the pole\" or X. Ctrl+click types a value"
+msgstr "Od osi toru: + w stronę słupa, - od słupa. Wysięgnik zostaje krótki albo długi, jaki jest - zamienia się go „Przewody do słupa” albo X. Ctrl+klik wpisuje wartość"
 
-msgid "About how long the waves of the edge are: small - frayed, large - gently wavy"
-msgstr "Mniej więcej długość fal krawędzi: małe - poszarpana, duże - łagodnie falista"
+msgid "+-0.5"
+msgstr "±0,5"
 
-msgid "Natural slopes"
-msgstr "Naturalne skarpy"
+msgid "Stagger from -0.50 to +0.50 m across the track axis, for tuning at turnouts; not allowed on a line"
+msgstr "Odsuw od -0,50 do +0,50 m w poprzek osi toru, do strojenia na rozjazdach; na szlaku niedozwolony"
 
-msgid "Foot wanders by (m)"
-msgstr "Falowanie podnóża (m)"
+msgid "No messenger only cantilever (129x, 1002-1015) in the catalogue"
+msgstr "W katalogu nie ma wysięgnika samej liny (129x, 1002-1015)"
 
-msgid "Waves along the line (m)"
-msgstr "Fale wzdłuż linii (m)"
+msgid "Messenger holder %s (card %d execution %d) %.2f m higher on pole %s: the messenger of the chain goes through it; the mounts may stand above the top of the pole"
+msgstr "Uchwyt liny %s (karta %d wykonanie %d) %.2f m wyżej na słupie %s: lina nośna łańcucha idzie przez niego; mocowania mogą wystawać ponad słup"
 
-msgid "About how long the waves of the foot are along the line"
-msgstr "Mniej więcej długość fal podnóża wzdłuż linii"
+msgid "Messenger holder higher"
+msgstr "Uchwyt liny wyżej"
 
-msgid "Gentler by up to"
-msgstr "Łagodniejsze o najwyżej"
+msgid "A messenger only cantilever (129x, 1002-1015) on this pole, that much higher than the messenger here: the messenger of this chain goes through it (also where this one held it for others), this one can hold another chain. The poles are too short for it: its mounts may stand above the top of the pole"
+msgstr "Wysięgnik samej liny (129x, 1002-1015) na tym słupie, o tyle wyżej niż lina tutaj: lina nośna tego łańcucha idzie przez niego (także tam, gdzie ten trzymał ją dla innych), a ten może trzymać inny łańcuch. Słupy są na to za niskie: jego mocowania mogą wystawać ponad słup"
 
-msgid "0.2: the slope 1:1.5 gets as gentle as 1:1.8 here and there, never steeper than designed"
-msgstr "0,2: skarpa 1:1,5 miejscami łagodnieje do 1:1,8, nigdy nie jest bardziej stroma niż w projekcie"
+# scenery editor: catenary - remarks of 26.10, semi-gantries, tension overlaps, section insulators, group earthing
 
-msgid "Soft foot (m/m)"
-msgstr "Miękkie podnóże (m/m)"
+msgid "by a switch: the face of the pole %.2f m from the track axis (%.2f m here)"
+msgstr "przy rozjeździe: lico słupa %.2f m od osi toru (tu %.2f m)"
 
-msgid "Metres the foot is rounded off over, for a metre of the height of the slope: high embankments meet the ground softer"
-msgstr "Na ilu metrach podnóże się zaokrągla, na metr wysokości skarpy: wysokie nasypy łagodniej wchodzą w teren"
+msgid "Not a drop on a gantry by a track: nothing to move over"
+msgstr "To nie zwis na bramce przy torze: nie ma czego przekładać"
 
-msgid "Bumps on the face (m)"
-msgstr "Nierówności skarpy (m)"
+msgid "An umbrella hangs on this drop: break it up first"
+msgstr "Na tym zwisie wisi parasol: najpierw go rozdziel"
 
-msgid "Metres the face of the slope is uneven by, as earth settled for years"
-msgstr "O ile metrów powierzchnia skarpy jest nierówna, jak ziemia ułożona przez lata"
+msgid "On the other side of the track the drop would be off the beam of the gantry"
+msgstr "Po drugiej stronie toru zwis wypadłby poza dźwigar bramki"
 
-msgid "Make the slopes natural"
-msgstr "Zrób naturalne skarpy"
+msgid "No card for the cantilever on the other side (A = %.2f m): the drop stays"
+msgstr "Brak karty dla wysięgnika po drugiej stronie (A = %.2f m): zwis zostaje"
 
-msgid "Back to the slopes as designed"
-msgstr "Z powrotem skarpy według projektu"
+msgid "Drop moved to the other side of the track: card %04d, %s, A = %.2f m"
+msgstr "Zwis przełożony na drugą stronę toru: karta %04d, %s, A = %.2f m"
 
-msgid "Cut out as %s with %s, Ctrl+Z puts it back"
-msgstr "Wycięto jako %s z %s, Ctrl+Z przywraca"
+msgid "short cantilever"
+msgstr "krótki wysięg"
 
-msgid "Waves of the ground"
-msgstr "Falowanie terenu"
+msgid "long cantilever"
+msgstr "długi wysięg"
 
-msgid "Make the ground under the surface wavy"
-msgstr "Pofałduj teren pod powierzchnią"
+msgid "Pole %s carries no earthing holder (6120): concrete poles have none"
+msgstr "Słup %s nie ma uchwytu uszynienia (6120): betonowe go nie mają"
 
-msgid "The heights of the terrain within the outline get the waves chosen below, fading in from the edge: a field ploughed into furrows, a meadow of gentle hills, a hollow. Ctrl+Z takes them back with the surface"
-msgstr "Wysokości terenu w obrysie dostają wybrane niżej fale, narastające od krawędzi: pole zaorane w bruzdy, łąka z łagodnymi pagórkami, niecka. Ctrl+Z cofa je razem z powierzchnią"
+msgid "The earthing goes over the poles of one catenary file"
+msgstr "Uszynienie idzie po słupach jednego pliku sieci"
 
-msgid "Rolling hills"
-msgstr "Łagodne pagórki"
+msgid "%s is on the earthing already"
+msgstr "%s już jest w uszynieniu"
 
-msgid "Furrows of a field"
-msgstr "Bruzdy na polu"
+msgid "Earthing: %zu poles (LMB the next pole, Esc or the button finishes)"
+msgstr "Uszynienie: %zu słupów (LPM kolejny słup, Esc albo przycisk kończy)"
 
-msgid "Bumps and molehills"
-msgstr "Garby i kretowiska"
+msgid "Earthing %s over %zu poles"
+msgstr "Uszynienie %s po %zu słupach"
 
-msgid "Long waves"
-msgstr "Długie fale"
+msgid "An earthing needs at least two poles: nothing made"
+msgstr "Uszynienie potrzebuje co najmniej dwóch słupów: nic nie powstało"
 
-msgid "A hollow or a mound"
-msgstr "Niecka albo kopiec"
+msgid "Group earthing: the rope over the tops of the poles, on holders 6120. The poles one after another; the rope is drawn by the spans of the chains between them"
+msgstr "Uszynienie grupowe: lina po szczytach słupów, na uchwytach 6120. Słupy po kolei; linę rysują przęsła łańcuchów między nimi"
 
-msgid "A grid of hummocks"
-msgstr "Kratka garbów"
+msgid "Finish the earthing (Esc)"
+msgstr "Zakończ uszynienie (Esc)"
 
-msgid "Strips of fields"
-msgstr "Pasy pól"
+msgid "New earthing: click the poles"
+msgstr "Nowe uszynienie: klikaj słupy"
 
-msgid "Gentle hills of all sizes, as a meadow or a pasture has them"
-msgstr "Łagodne pagórki różnej wielkości, jak na łące albo pastwisku"
+msgid "LMB the poles of the earthing one after another; Esc finishes"
+msgstr "LPM kolejne słupy uszynienia; Esc kończy"
 
-msgid "Ridges and furrows side by side, along the angle below, as a ploughed field or the beds of a garden"
-msgstr "Grzbiety i bruzdy obok siebie, w kierunku podanym niżej, jak na zaoranym polu albo grządkach"
+msgid "Along chain %s"
+msgstr "Wzdłuż łańcucha %s"
 
-msgid "Small mounds scattered about, as molehills or tussocks"
-msgstr "Rozrzucone małe garby, jak kretowiska albo kępy"
+msgid "The chain has fewer than two poles with earthing holders"
+msgstr "Łańcuch ma mniej niż dwa słupy z uchwytami uszynienia"
 
-msgid "Long even waves across the angle below, as a field rolling over a hill or dunes"
-msgstr "Długie równe fale w poprzek kierunku podanego niżej, jak pole na zboczu albo wydmy"
+msgid "%s: %zu poles, %zu holders (%s)"
+msgstr "%s: %zu słupów, %zu uchwytów (%s)"
 
-msgid "The middle lowered (a negative height raises it): a hollow by a pond, a dip in a field, or a mound"
-msgstr "Obniżony środek (ujemna wysokość go podnosi): niecka przy stawie, zagłębienie w polu albo kopiec"
+msgid "No power sources in the scenery (node ... tractionpowersource)"
+msgstr "W scenerii nie ma zasilaczy (node ... tractionpowersource)"
 
-msgid "Waves along the angle and across it at once: hummocks in rows, as a drained meadow or an orchard on ridges"
-msgstr "Fale wzdłuż kąta i w poprzek naraz: garby w rzędach, jak meliorowana łąka albo sad na zagonach"
+msgid "The power sources (substations, section cabins) of the scenery"
+msgstr "Zasilacze scenerii (podstacje, kabiny sekcyjne)"
 
-msgid "Long strips along the angle, each a little higher or lower than the next, with banks between them: the fields of a village cut up between farms"
-msgstr "Długie pasy wzdłuż kąta, każdy trochę wyżej lub niżej od sąsiada, z miedzami między nimi: wiejskie pola podzielone między gospodarstwa"
+msgid "Tension overlap with %s: %zu shared spans, connected (the same power source)"
+msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, zwarte (ten sam zasilacz)"
 
-msgid "Kind##waves"
-msgstr "Rodzaj##waves"
+msgid "Tension overlap with %s: %zu shared spans, insulated (other power sources)"
+msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, izolowane (różne zasilacze)"
 
-msgid "Height (m)##waves"
-msgstr "Wysokość (m)##waves"
+msgid "crossing poles: %s"
+msgstr "słupy krzyżowe: %s"
 
-msgid "From the bottom of a wave to its top; for the hollow how deep its middle goes, negative: a mound"
-msgstr "Od dołu fali do jej szczytu; dla niecki głębokość środka, ujemna: kopiec"
+msgid "The shared spans take the running line of both chains (parallel). A connected overlap gets connectors 33-0640 at its crossing poles (procedural cords, placeholder clamps)"
+msgstr "Wspólne przęsła dostają bieżnię wspólną obu łańcuchów (parallel). Przęsło zwarte ma łączniki 33-0640 przy słupach krzyżowych (linki proceduralne, zaciski bryłami zastępczymi)"
 
-msgid "Length of a wave (m)##waves"
-msgstr "Długość fali (m)##waves"
+msgid "Lift the wire leaving to the anchor at %s by %.2f m"
+msgstr "Podnieś przewód odchodzący do kotwienia przy %s o %.2f m"
 
-msgid "From one top to the next: furrows 0.7-2 m, the beds of a garden 1.5-3 m, hills 20-100 m"
-msgstr "Od jednego szczytu do następnego: bruzdy 0,7-2 m, grządki 1,5-3 m, pagórki 20-100 m"
+msgid "The wire of %s at %s %.2f m higher (Ctrl+Z takes it back)"
+msgstr "Przewód %s przy %s o %.2f m wyżej (Ctrl+Z cofa)"
 
-msgid "Direction (deg)##waves"
-msgstr "Kierunek (°)##waves"
+msgid "ASSUMPTION: at the last pole of the overlap the wire going off to its anchor is lifted 0.30 m over the working height (with its messenger), so the pantograph leaves it; the cantilever is composed for it"
+msgstr "ZAŁOŻENIE: na ostatnim słupie przęsła naprężenia przewód odchodzący do kotwienia jest poderwany o 0,30 m nad wysokość roboczą (razem z liną nośną), żeby pantograf z niego zszedł; wysięgnik składa się pod to"
 
-msgid "Which way the furrows or the ridges of the waves run, counterclockwise from the x axis of the scenery; the texture turned by the same angle lies along them"
-msgstr "Kierunek bruzd albo grzbietów fal, przeciwnie do zegara od osi x scenerii; tekstura obrócona o ten sam kąt leży wzdłuż nich"
+msgid "m##span"
+msgstr "m##span"
 
-msgid "as the texture"
-msgstr "jak tekstura"
+msgid "line 2.50"
+msgstr "szlak 2,50"
 
-msgid "Rounded"
-msgstr "Zaokrąglony"
+msgid "station 2.20"
+msgstr "stacja 2,20"
 
-msgid "Sharp ridges"
-msgstr "Ostre grzbiety"
+msgid "switch 4.00"
+msgstr "rozjazd 4,00"
 
-msgid "Sharp valleys"
-msgstr "Ostre doliny"
+msgid "The face of the pole from the track axis: 2.50 m on a line, 2.20 m in a station, 4.00 m by a switch"
+msgstr "Lico słupa od osi toru: 2,50 m na szlaku, 2,20 m na stacji, 4,00 m przy rozjeździe"
 
-msgid "Terraces"
-msgstr "Tarasy"
+msgid "4.00 m by a switch by itself"
+msgstr "4,00 m przy rozjeździe samo"
 
-msgid "Flat tops"
-msgstr "Płaskie wierzchy"
+msgid "A new pole by a switch (by the track of a switch or close to it) gets the face 4.00 m from the track axis whatever is set above; elsewhere the face set above"
+msgstr "Nowy słup przy rozjeździe (przy torze rozjazdu albo blisko niego) dostaje lico 4,00 m od osi toru niezależnie od ustawienia wyżej; gdzie indziej – lico ustawione wyżej"
 
-msgid "Every wave a gentle curve, as before"
-msgstr "Każda fala łagodnym łukiem, jak dotąd"
+msgid "Drop to the other side of the track"
+msgstr "Zwis na drugą stronę toru"
 
-msgid "Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"
-msgstr "Szczyty ostre, zbocza proste: zagony po orce, grzbiet wydmy, miedza"
+msgid "The drop goes over to the other side of the track axis at the same distance from it, along the beam; the wires stay where they are, so the cantilever goes from short to long or back and the card is chosen anew"
+msgstr "Zwis przechodzi po dźwigarze na drugą stronę osi toru w tej samej odległości od niej; druty zostają na miejscu, więc wysięgnik zmienia się z krótkiego na długi albo odwrotnie i karta jest dobierana od nowa"
 
-msgid "Bottoms pointed: drainage ditches, gullies cut by water, the furrow left by a plough"
-msgstr "Dna ostre: rowy melioracyjne, żleby wymyte przez wodę, bruzda po pługu"
+msgid "Top mount moved"
+msgstr "Górne mocowanie przesunięte"
 
-msgid "The slopes broken into flat steps: terraced fields on a hillside, a quarry, the shelves of a vineyard"
-msgstr "Zbocza połamane na płaskie stopnie: pola tarasowe na stoku, kamieniołom, półki winnicy"
+msgid "Insulators of this cantilever"
+msgstr "Izolatory tego wysięgnika"
 
-msgid "Tops and bottoms cut flat with steep sides between: beds of a garden, fields on raised strips, plateaus"
-msgstr "Wierzchy i dna ścięte płasko, strome boki między nimi: grządki, pola na wyniesionych pasach, płaskowyże"
+msgid "%s (card)"
+msgstr "%s (z karty)"
 
-msgid "Profile##waves"
-msgstr "Profil##waves"
+msgid "An insulator which fits in place of the one of the card: on the tees 7010 <-> 7110 and 7020 <-> 7120, also -cro (composite) or the resin 7610 / 7620; on the tubular cantilevers 7100 / 7010 / 7020 in the execution -01 (porcelain), -cro (composite) or -25 (25 kV), or the resin 7600 / 7610 / 7620 in their place, if the catalogue has it; the tube or rod it sits on is taken shorter or longer to fit, as with an insulator set"
+msgstr "Izolator, który pasuje w miejsce tego z karty: na teownikach 7010 <-> 7110 i 7020 <-> 7120, do tego -cro (tworzywo) albo żywiczne 7610 / 7620; na wysięgnikach rurowych 7100 / 7010 / 7020 w wykonaniu -01 (porcelana), -cro (tworzywo) albo -25 (25 kV) albo w ich miejsce żywiczne 7600 / 7610 / 7620, o ile są w katalogu; rura albo pręt, na którym siedzi, dobierany krótszy albo dłuższy, jak przy zestawie izolatorów"
 
-msgid "The cross-section of a wave; the rounded one makes the fields look soft, the others give them edges"
-msgstr "Przekrój fali; zaokrąglony daje miękkie, obłe pola, pozostałe nadają im krawędzie"
+msgid "%s (doesn't fit here)"
+msgstr "%s (tu nie pasuje)"
 
-msgid "Sharpness##waves"
-msgstr "Ostrość##waves"
+msgid "Brace 6506 (as on 102x)"
+msgstr "Zastrzał 6506 (jak w 102x)"
 
-msgid "0: the profile barely changed from the rounded one; 1: its edges and corners as sharp as they get"
-msgstr "0: profil prawie jak zaokrąglony; 1: krawędzie i narożniki najostrzejsze, jak się da"
+msgid "Brace 6506 added"
+msgstr "Zastrzał 6506 dołożony"
 
-msgid "Steps##waves"
-msgstr "Stopnie##waves"
+msgid "Brace 6506 taken off"
+msgstr "Zastrzał 6506 zdjęty"
 
-msgid "How many flat steps a slope is broken into, from the bottom of a wave to its top"
-msgstr "Na ile płaskich stopni dzieli się zbocze, od dna fali do jej szczytu"
+msgid "The brace 6506 doesn't fit on this cantilever (the strut doesn't come within 0.24 m of the steady arm along its length): the entry keeps it, the cantilever goes without it"
+msgstr "Zastrzał 6506 nie wchodzi w ten wysięgnik (ukośnik nigdzie nie zbliża się do wysięgu pomocniczego na 0,24 m): wpis go zachowuje, wysięgnik składa się bez niego"
 
-msgid "Roughness##waves"
-msgstr "Chropowatość##waves"
+msgid "The flat bar 6506 from the clamp 4210 on the steady arm up to the clamp 4760 on the strut, as on the cantilevers 102x; it goes where the gap between them fits. It doesn't fit on 70x, 73x, 74x, 77x, 78x, 1110, 1120, 1130, 1140, 1210-1240, 1260, 1280 (the strut doesn't come close enough to the steady arm)"
+msgstr "Płaskownik 6506 od obejmy 4210 na wysięgu pomocniczym do uchwytu 4760 na ukośniku, jak w wysięgnikach 102x; staje tam, gdzie odstęp między nimi pasuje. Nie wchodzi w 70x, 73x, 74x, 77x, 78x, 1110, 1120, 1130, 1140, 1210–1240, 1260, 1280 (ukośnik nie zbliża się dość do wysięgu pomocniczego)"
 
-msgid "Clods and hummocks of about 3 m over the whole surface, up to 20 cm high: a ploughed field, a trodden pasture.\nThe terrain under the surface gets a point every metre for them (and for waves shorter than 15 m), the files grow"
-msgstr "Grudy i kępy wielkości około 3 m na całej powierzchni, do 20 cm wysokości: zaorane pole, wydeptane pastwisko.\nTeren pod powierzchnią dostaje dla nich punkt co metr (także dla fal krótszych niż 15 m), pliki rosną"
+msgid "The top (stay) mount up or down from the card by up to 2.5 m, e.g. where something is in the way on the pole; the stay tube or rod is taken shorter or longer to fit"
+msgstr "Górne mocowanie (odciągu) wyżej albo niżej niż w karcie, do 2,5 m, np. gdy coś na słupie przeszkadza; rura albo pręt odciągu dobierane krótsze lub dłuższe"
 
-msgid "Differences between them##waves"
-msgstr "Zróżnicowanie##waves"
+msgid "m##stayshift"
+msgstr "m##stayshift"
 
-msgid "0: every wave alike, as drawn; 1: waves of quite different heights and places, as nature has them"
-msgstr "0: wszystkie fale jednakowe, jak od linijki; 1: fale o bardzo różnej wysokości i położeniu, jak w naturze"
+msgid "Bottom mount moved"
+msgstr "Dolne mocowanie przesunięte"
 
-msgid "Fading in from the edge (m)##waves"
-msgstr "Narastanie od krawędzi (m)##waves"
+msgid "The bottom (strut) mount up or down from the card by up to 2.5 m, e.g. where something is in the way on the pole; the strut tube is taken shorter or longer to fit"
+msgstr "Dolne mocowanie (ukośnika) w górę lub w dół względem karty, do 2,5 m, np. gdy na słupie coś przeszkadza; rura ukośnika dobierana krótsza albo dłuższa"
 
-msgid "Metres inside the outline over which the waves grow from nothing, so the ground around meets the surface without a step"
-msgstr "Ile metrów w głąb obrysu fale narastają od zera, żeby teren dookoła łączył się z powierzchnią bez progu"
+msgid "m##strutshift"
+msgstr "m##strutshift"
 
-msgid "left as it grows"
-msgstr "zostaje, jak rośnie"
+msgid "Turned by hand"
+msgstr "Obrót ręczny"
 
-msgid "taken away"
-msgstr "usunięta"
+msgid "The cantilever turned on its hinge about the vertical by hand, e.g. as it hangs on the ground; added to the turn from the temperature (by the middle anchor). Now in all: %.1f deg"
+msgstr "Wysięgnik obrócony ręcznie na zawiasie wokół pionu, np. tak jak wisi w terenie; dodawany do obrotu od temperatury (względem kotwienia środkowego). Teraz razem: %.1f°"
 
-msgid "grown: %s"
-msgstr "posadzona: %s"
+msgid "deg##turnbyhand"
+msgstr "°##turnbyhand"
 
-msgid "The 3D grass under the surface: left as it grows, taken away (gravel, a yard), or another kind of the grass palette grown there instead"
-msgstr "Trawa 3D pod powierzchnią: zostaje, jak rośnie, jest usuwana (żwir, plac) albo w jej miejsce sadzony jest inny rodzaj z palety trawy"
+msgid "Span from the anchor %s"
+msgstr "Przęsło od kotwienia %s"
 
-msgid "Filter by name, words apart by spaces..."
-msgstr "Filtr po nazwie, słowa oddzielone spacjami..."
+msgid "Span to %s"
+msgstr "Przęsło do %s"
 
-msgid "%zu shown"
-msgstr "pokazanych: %zu"
+msgid "Span to the anchor %s"
+msgstr "Przęsło do kotwienia %s"
 
-msgid "Material of the palette to all shown"
-msgstr "Materiał z palety dla wszystkich pokazanych"
+msgid "always"
+msgstr "zawsze"
 
-msgid "%s given to %zu surfaces, Ctrl+Z takes it back"
-msgstr "%s nadany %zu powierzchniom, Ctrl+Z cofa"
+msgid "never"
+msgstr "nigdy"
 
-msgid "The material chosen in the palette, with its repeat and rotation, to all the surfaces the filter shows"
-msgstr "Materiał wybrany w palecie, z jego powtarzaniem i obrotem, dla wszystkich powierzchni pokazanych przez filtr"
+msgid "Shared running line: %s"
+msgstr "Bieżnia wspólna: %s"
 
-msgid "%s, %zu points, %s"
-msgstr "%s, %zu punktów, %s"
+msgid "The span shares the running line with the wires next to it (parallel): the pantograph looks for the lowest wire above it all the time. Automatic: in tension overlaps and where another chain's wire comes within reach of the pantograph head (switches, crossings), also in the spans to the anchors. Always: e.g. a switch the automatic doesn't catch. Never: the pantograph keeps to this wire"
+msgstr "Przęsło ma bieżnię wspólną z przewodami obok (parallel): pantograf cały czas szuka najniższego przewodu nad sobą. Samo: w przęsłach naprężenia i tam, gdzie przewód innego łańcucha wchodzi w zasięg ślizgu (rozjazdy, skrzyżowania), także w przęsłach do kotwień. Zawsze: np. rozjazd, którego automat nie złapał. Nigdy: pantograf trzyma się tego przewodu"
 
-msgid "Material##patch"
-msgstr "Materiał##patch"
+msgid "Section insulator in the span to %s"
+msgstr "Izolator sekcyjny w przęśle do %s"
 
-msgid "From the palette##patch"
-msgstr "Z palety##patch"
+msgid "A section insulator in the middle of the span after this pole: the spans after it can take another power source (another section). Placeholder shapes until the models are made"
+msgstr "Izolator sekcyjny w połowie przęsła za tym słupem: przęsła za nim mogą mieć inny zasilacz (inna sekcja). Bryły zastępcze do czasu modeli"
 
-msgid "Repeat (m)##patch"
-msgstr "Powtarzanie (m)##patch"
+msgid "resin"
+msgstr "żywiczny"
 
-msgid "of the material"
-msgstr "wg materiału"
+msgid "ceramic"
+msgstr "ceramiczny"
 
-msgid "Turned by (deg)##patch"
-msgstr "Obrót (st.)##patch"
+msgid "Power source after it"
+msgstr "Zasilacz za nim"
 
-msgid "Transition (m)##patch"
-msgstr "Szerokość przejścia (m)##patch"
+msgid "Expert mode"
+msgstr "Tryb ekspert"
 
-msgid "Noise of the edge (m)##patch"
-msgstr "Szum krawędzi (m)##patch"
+msgid "Shows the advanced settings: the card picked by hand, stagger +-0.5 m, own system height, the top mount moved, spread cantilevers, the messenger held by another cantilever, single beam elements and turning a gantry. What a pole already has set is shown anyway"
+msgstr "Pokazuje ustawienia zaawansowane: karta wybierana ręcznie, odsuw ±0,5 m, własną wysokość konstrukcyjną, przesunięte górne mocowanie, wysięgniki rozstawione, linę trzymaną przez inny wysięgnik, pojedyncze elementy dźwigara i obrót bramki. To, co słup już ma ustawione, jest widoczne i tak"
 
-msgid "Waves of the noise (m)##patch"
-msgstr "Fale szumu (m)##patch"
+msgid " (T gantry)"
+msgstr " (bramka T)"
 
-msgid "3D grass under it##patch"
-msgstr "Trawa 3D pod spodem##patch"
+msgid " (semi-gantry)"
+msgstr " (półbramka)"
 
-msgid "Lift (m)##patch"
-msgstr "Uniesienie (m)##patch"
+msgid " (through)"
+msgstr " (przelotowy)"
 
-msgid "Metres the surface lies over the heights taken from the terrain"
-msgstr "Ile metrów powierzchnia leży nad wysokościami wziętymi z terenu"
+msgid "No card for A = %.2f m here: the drop stays where it was"
+msgstr "Brak karty dla A = %.2f m w tym miejscu: zwis zostaje, gdzie był"
 
-msgid "Outline it again##patch"
-msgstr "Obrysuj ponownie##patch"
+msgid "Another pole stands there (%s): the pole stays where it was"
+msgstr "Tam stoi inny słup (%s): słup zostaje, gdzie był"
 
-msgid "Give back to the terrain##patch"
-msgstr "Oddaj terenowi##patch"
+msgid "Click: the earthing goes over this pole"
+msgstr "Kliknij: uszynienie przez ten słup"
 
-msgid "Surface removed, the ground under it has the first material of the palette again"
-msgstr "Powierzchnia usunięta, teren pod nią ma z powrotem pierwszy materiał palety"
+msgid "Earthing"
+msgstr "Uszynienie"
 
-msgid "Surface removed, the hole under it closed"
-msgstr "Powierzchnię usunięto, dziura pod nią zamknięta"
+msgid "Group earthing: the earthing rope over the tops of the poles (holders 6120, card 0805)"
+msgstr "Uszynienie grupowe: lina uszynienia po szczytach słupów (uchwyty 6120, karta 0805)"
 
-msgid "No formation modifier there"
-msgstr "Brak tam modyfikatora torowiska"
+msgid "Lean of the pole towards the track (deg)"
+msgstr "Przechył słupa w stronę toru (°)"
 
-msgid "The slopes of %zu modifiers made natural, the terrain shaped anew. Ctrl+Z takes it back"
-msgstr "Naturalne skarpy dla %zu modyfikatorów, teren ukształtowany od nowa. Ctrl+Z cofa"
+msgid "A pole is seldom quite upright: it leans a little, the mounts with it, the cantilever is assembled to them. + towards the track. Ctrl+click types a value"
+msgstr "Słup rzadko stoi idealnie pionowo: jest lekko pochylony, mocowania razem z nim, wysięgnik składa się do nich. + w stronę toru. Ctrl+klik i wpisz"
 
-msgid "The slopes of %zu modifiers as designed again. Ctrl+Z takes it back"
-msgstr "Skarpy %zu modyfikatorów znów według projektu. Ctrl+Z cofa"
+msgid "default (%s)"
+msgstr "domyślna (%s)"
 
-msgid "LMB adds a point of the outline, Shift+LMB takes the last one back. The field gets the material chosen in the palette and is kept in the list below, where its material can be changed later"
-msgstr "LPM dodaje punkt obrysu, Shift+LPM cofa ostatni. Pole dostaje materiał wybrany w palecie i trafia na listę poniżej, gdzie jego materiał można później zmienić"
+msgid "Cantilever skin"
+msgstr "Tekstura wysięgnika"
 
-msgid "Painted into the terrain##fields"
-msgstr "Wmalowane w teren##fields"
+msgid "All the parts of the cantilever, the mounts and the insulators take this one texture (textures/siec_trakcyjna/siec*)"
+msgstr "Wszystkie części wysięgnika, zamocowania i izolatory biorą tę jedną teksturę (textures/siec_trakcyjna/siec*)"
 
-msgid "The material goes into the paint of the chunks: no seam, the edge blends into the ground around; a chunk holds up to 8 materials"
-msgstr "Materiał trafia do malowania chunków: bez szwu, krawędź przechodzi w otoczenie; chunk mieści do 8 materiałów"
+msgid "Pole skin"
+msgstr "Tekstura słupa"
 
-msgid "A surface of its own##fields"
-msgstr "Osobna powierzchnia##fields"
+msgid "Drop skin"
+msgstr "Tekstura zwisu"
 
-msgid "The ground is cut away within the outline and the field drawn over the hole as a mesh of its own, following the heights of the terrain:\nit doesn't take one of the 8 materials of a chunk, but its edge is sharp and the seam can show"
-msgstr "Grunt w obrysie zostaje wycięty, a pole rysowane nad dziurą jako osobna siatka po wysokościach terenu:\nnie zajmuje żadnego z 8 materiałów chunka, ale krawędź jest ostra i może być widać szew"
+msgid "like the gantry"
+msgstr "jak bramka"
 
-msgid "Transition (m)##fields"
-msgstr "Przejście (m)##fields"
+msgid "These skins on the whole chain"
+msgstr "Te tekstury na całym ciągu"
 
-msgid "Metres across the edge the material passes into the one around over, half of them inside the field.\nThe paint of the terrain is kept every metre (every 0.5 m in the chunks converted to 0.5 m), narrower comes out in steps"
-msgstr "Na ilu metrach w poprzek krawędzi materiał przechodzi w otoczenie, połowa z nich w środku pola.\nMalowanie terenu jest zapisywane co metr (co 0,5 m w chunkach przerobionych na 0,5 m), węższe wychodzi schodkami"
+msgid "Skins of %d poles of the chain changed (Ctrl+Z takes it back)"
+msgstr "Zmieniono tekstury %d słupów ciągu (Ctrl+Z cofa)"
 
-msgid "Noise of the edge (m)##fields"
-msgstr "Szum krawędzi (m)##fields"
+msgid "Poles of the chain leaning a little (random 0.1-0.5 deg)"
+msgstr "Lekki przechył słupów łańcucha (losowo 0,1–0,5°)"
 
-msgid "Waves of the noise (m)##fields"
-msgstr "Fale szumu (m)##fields"
+msgid "%zu poles of the chain lean a little towards the track (Ctrl+Z takes it back)"
+msgstr "%zu słupów łańcucha lekko pochylonych w stronę toru (Ctrl+Z cofa)"
 
-msgid "3D grass under it##fields"
-msgstr "Trawa 3D pod spodem##fields"
+msgid "Placing poles"
+msgstr "Wstawianie słupów"
 
-msgid "Texture turned by (deg)##fields"
-msgstr "Obrót tekstury (st.)##fields"
+msgid "LMB by a track places a new pole, LMB on a pole selects it (Ins switches)"
+msgstr "LPM przy torze wstawia nowy słup, LPM na słupie go wybiera (Ins przełącza)"
 
-msgid "Cut out the field"
-msgstr "Wytnij pole"
+msgid "Editing only"
+msgstr "Tylko edycja"
 
-msgid "Clear the outline##fields"
-msgstr "Wyczyść obrys##fields"
+msgid "LMB only selects the poles standing, a drag moves them; no new pole by a track (Ins switches)"
+msgstr "LPM tylko wybiera stojące słupy, przeciąganie je przesuwa; przy torze nic nowego się nie wstawia (Ins przełącza)"
 
-msgid "The embankments and the cuttings of the formation modifiers not drawn with a ruler: the formation and the edges of the track bed stay as designed, the slopes and their foot wander, get gentler here and there and meet the ground softly"
-msgstr "Nasypy i przekopy modyfikatorów torowiska nie jak spod linijki: korona i krawędzie torowiska zostają według projektu, a skarpy i ich podnóże falują, miejscami łagodnieją i miękko schodzą w teren"
+msgid "Placing poles: LMB by a track places a new pole"
+msgstr "Wstawianie słupów: LPM przy torze wstawia nowy słup"
 
-msgid "How far the foot of the slope goes in and out of the line of the slope"
-msgstr "Jak daleko podnóże skarpy wychodzi przed linię skarpy i cofa się za nią"
+msgid "Editing only: LMB selects the poles standing, no new ones"
+msgstr "Tylko edycja: LPM wybiera stojące słupy, nowych nie wstawia"
 
-msgid "Around the camera##natural"
-msgstr "Wokół kamery##natural"
+msgid "Catenary, editing only: LMB on a pole selects it, a drag moves it; Ins - placing"
+msgstr "Sieć, tylko edycja: LPM na słupie go wybiera, przeciąganie przesuwa; Ins – wstawianie"
 
-msgid "The whole scenery##natural"
-msgstr "Cała sceneria##natural"
+msgid "editing only: no new poles by a click"
+msgstr "tylko edycja: kliknięcie nie wstawia słupów"
 
-msgid "m##natural"
-msgstr "m##natural"
+msgid "placing new poles by the tracks"
+msgstr "wstawianie nowych słupów przy torach"
 
-msgid "The terrain under the modifiers is shaped anew; Ctrl+Z takes it back"
-msgstr "Teren pod modyfikatorami zostaje ukształtowany od nowa; Ctrl+Z cofa"
+msgid "Tension overlaps: none"
+msgstr "Przęsła naprężenia: brak"
 
-msgid "field %d"
-msgstr "pole %d"
+msgid "A span of another chain is shared when both ends of its wire are within 0.8 m across and 1 m in height of this one's, and they run side by side on at least 50% of the shorter span"
+msgstr "Przęsło innego łańcucha jest wspólne, gdy oba końce jego przewodu są do 0,8 m w poprzek i do 1 m w pionie od przewodu tego, a biegną obok siebie na co najmniej 50% krótszego przęsła"
 
-msgid "Fields: %zu"
-msgstr "Pola: %zu"
+msgid "nearest: %s by span %zu, %.2f m across (up to 0.80), %.2f m in height (up to 1.00), side by side %.0f%% (at least 70)"
+msgstr "najbliżej: %s przy przęśle %zu, %.2f m w poprzek (do 0,80), %.2f m w pionie (do 1,00), obok siebie %.0f%% (co najmniej 70)"
 
-msgid "Puts the outline of the field back as the outline being drawn"
-msgstr "Przywraca obrys pola jako rysowany obrys"
+msgid "Staggers of Iet-107: %zu poles changed, %zu by switches or in tension overlaps left as they are"
+msgstr "Odsuwy wg Iet-107: zmienionych słupów %zu, przy rozjazdach i w przęsłach naprężenia pozostawionych %zu"
 
-msgid "Fields"
-msgstr "Pola"
+msgid "%zu couldn't take it (no card for their A or not by a track)"
+msgstr "%zu się nie dało (brak karty dla ich A albo nie przy torze)"
 
-msgid "LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; Shift+LMB takes the last one back"
-msgstr "LPM dodaje punkt obrysu pola: powierzchni wyciętej z terenu z własnym materiałem, z pofalowanym gruntem, jeśli chcesz; Shift+LPM cofa ostatni"
+msgid "Even the staggers of the chain by Iet-107"
+msgstr "Wyrównaj odsuwy łańcucha wg Iet-107"
 
-msgid "%s outlined again, Ctrl+Z puts it back"
-msgstr "%s obrysowane na nowo, Ctrl+Z cofa"
+msgid "Every pole keeps its side of the track (its short or long cantilever), only the stagger is set as for the zigzag on the Poles page; the poles by switches and in tension overlaps stay as they are. The poles stay where they stand, the cards follow the distance A"
+msgstr "Każdy słup zostaje po swojej stronie toru (krótki albo długi wysięgnik), zmienia się tylko odsuw – jak ustawiony dla zygzaka w zakładce Słupy; słupy przy rozjazdach i w przęsłach naprężenia zostają bez zmian. Słupy stoją, gdzie stały, karty idą za odległością A"
+
+msgid "From this pole on the staggers as set for the zigzag; every pole keeps its side of the track, by switches and in tension overlaps nothing changes"
+msgstr "Od tego słupa odsuwy jak dla zygzaka; każdy słup zostaje po swojej stronie toru, przy rozjazdach i w przęsłach naprężenia nic się nie zmienia"
+
+msgid "swap this pole"
+msgstr "zamień ten słup"
+
+msgid "This pole goes to the other side of the track (short <-> long cantilever), with the stagger of the zigzag; the others stay as they are"
+msgstr "Ten słup przechodzi na drugą stronę toru (krótki <-> długi wysięgnik), z odsuwem zygzaka; pozostałe bez zmian"
+
+msgid "The staggers of the whole chain as set for the zigzag; every pole keeps its side, by switches and in tension overlaps nothing changes"
+msgstr "Odsuwy całego łańcucha jak dla zygzaka; każdy słup zostaje po swojej stronie, przy rozjazdach i w przęsłach naprężenia nic się nie zmienia"
+
+msgid "Only the nominal span: the recommended distance of the next pole and the limit in the remarks of Iet-107 (traction_layout.txt)"
+msgstr "Tylko rozpiętość nominalna: zalecana odległość następnego słupa i limit w uwagach Iet-107 (traction_layout.txt)"
+
+msgid "Placing"
+msgstr "Wstawianie"
+
+msgid "Selected gantry"
+msgstr "Wybrana bramka"
+
+msgid "Selected semi-gantry"
+msgstr "Wybrana półbramka"
+
+msgid "Cancel the semi-gantry"
+msgstr "Anuluj półbramkę"
+
+msgid "Place a semi-gantry"
+msgstr "Postaw półbramkę"
+
+msgid "LMB the mast, LMB where the beam points (a T gantry: both ways)"
+msgstr "LPM słup, LPM w stronę, w którą idzie dźwigar (bramka T: w obie strony)"
+
+msgid "Semi-gantry"
+msgstr "Półbramka"
+
+msgid " (T, %.1f m both ways)"
+msgstr " (T, %.1f m w obie strony)"
+
+msgid " (%.1f m)"
+msgstr " (%.1f m)"
+
+msgid "The beam goes square to the track the mast is put by"
+msgstr "Dźwigar prostopadle do toru, przy którym stawiany jest słup"
+
+msgid "Mast from the track"
+msgstr "Słup od toru"
+
+msgid "The mast goes with its face at this distance from the axis of the track under the cursor, on the side of the cursor"
+msgstr "Słup staje licem w tej odległości od osi toru pod kursorem, po stronie kursora"
+
+msgid "Face from the track axis (m)##semi"
+msgstr "Lico od osi toru (m)##semi"
+
+msgid "No semi-gantries in the catalogue (traction_supports.txt: a mast with \"semi\")"
+msgstr "Brak półbramek w katalogu (traction_supports.txt: słup z \"semi\")"
+
+msgid "LMB on a span selects its chain, LMB on a tensioning device its anchor"
+msgstr "LPM na przęśle wybiera jego łańcuch, LPM na urządzeniu naprężającym jego kotwienie"
+
+msgid "Chain %s"
+msgstr "Łańcuch %s"
+
+msgid "End anchors"
+msgstr "Kotwienia końcowe"
+
+msgid "The anchors of the chain (end and middle): the Anchors page"
+msgstr "Kotwienia łańcucha (końcowe i środkowe): zakładka Kotwienia"
+
+msgid "Semi-gantries"
+msgstr "Półbramki"
+
+msgid "Semi-gantries: the mast with its beam in one model (1901), T gantries; the cantilevers on their drops"
+msgstr "Półbramki: słup z dźwigarem w jednym modelu (1901), bramki T; wysięgniki na ich zwisach"
+
+msgid "The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"
+msgstr "Kotwienia wybranego łańcucha: na końcach (urządzenia naprężające, stałe) i kotwienie środkowe"
+
+msgid "Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"
+msgstr "Słupy z wysięgnikami: LPM przy torze stawia słup (Ins: tylko edycja), LPM na słupie go wybiera"
+
+msgid "Anchors: LMB on the pole the tensioning device goes on"
+msgstr "Kotwienia: LPM na słupie, na który idzie urządzenie naprężające"
+
+msgid "Anchors: LMB on a span selects its chain, LMB on a tensioning device selects the anchor"
+msgstr "Kotwienia: LPM na przęśle wybiera łańcuch, LPM na urządzeniu naprężającym wybiera kotwienie"
+
+msgid "Semi-gantries: LMB where the beam points"
+msgstr "Półbramki: LPM w stronę, w którą idzie dźwigar"
+
+msgid "Semi-gantries: LMB the mast"
+msgstr "Półbramki: LPM słup"
+
+msgid "Semi-gantries: LMB by a track puts a cantilever on the selected one, drag it to move it"
+msgstr "Półbramki: LPM przy torze wiesza wysięgnik na wybranej, przeciąganie ją przesuwa"
+
+msgid "Semi-gantries: LMB on one selects it, or place a new one"
+msgstr "Półbramki: LPM na półbramce ją wybiera, albo postaw nową"
+
+msgid "no image (eu07 -generate-nodebank-previews -catenary)"
+msgstr "brak obrazka (eu07 -generate-nodebank-previews -catenary)"
+
+msgid "From %s (m)"
+msgstr "Od %s (m)"
+
+msgid "Where the section insulator is in the span, from this pole along the wires. Ctrl+click types a value"
+msgstr "Miejsce izolatora sekcyjnego w przęśle, od tego słupa wzdłuż przewodów. Ctrl+klik – wpisanie wartości"
+
+msgid "in the middle"
+msgstr "w połowie"
+
+msgid "A section insulator in the span after this pole, in its middle or where set below: the spans after it can take another power source (another section). Placeholder shapes until the models are made"
+msgstr "Izolator sekcyjny w przęśle za tym słupem, w połowie albo tam, gdzie ustawiono niżej: przęsła za nim mogą mieć inny zasilacz (inną sekcję). Bryły zastępcze do czasu modeli"
+
+msgid "%.2f m"
+msgstr "%.2f m"
+
+msgid "Clouds, fog and weather report"
+msgstr "Chmury, mgła i komunikat pogodowy"
+
+msgid "Type: %s"
+msgstr "Typ: %s"
+
+msgid "The remarks of Iet-107 to the chains and the spans over their limit in red. Off: nothing is checked (unusual layouts, poles placed by the orthophoto)"
+msgstr "Uwagi Iet-107 do łańcuchów i przęsła ponad limit na czerwono. Wyłączona: nic nie jest sprawdzane (nietypowe układy, słupy stawiane z ortofotomapy)"
+
+msgid "On the second network of the cantilever"
+msgstr "Na drugiej sieci wysięgnika"
+
+msgid "Another chain is on the second network of this cantilever already"
+msgstr "Drugą sieć tego wysięgnika ma już inny łańcuch"
+
+msgid "This chain goes through the second contact wire clamp and the second messenger clamp of the cantilever (another chain has its first network)"
+msgstr "Ten łańcuch idzie przez drugi uchwyt przewodu i drugi uchwyt liny wysięgnika (pierwszą sieć ma inny łańcuch)"
+
+msgid "This chain goes through the second contact wire clamp of the cantilever; its messenger: from a messenger only cantilever on this pole, otherwise freely past it"
+msgstr "Ten łańcuch idzie przez drugi uchwyt przewodu wysięgnika; jego lina nośna: z wysięgnika samej liny na tym słupie, a bez niego swobodnie obok"
+
+msgid "A pole placed by the track between two poles of a chain (not at them) goes into that chain between the two, on a gantry too; not while a chain is being built (the pole goes on with it)"
+msgstr "Słup postawiony przy torze między dwoma słupami łańcucha (nie przy samych słupach) wchodzi do tego łańcucha między nie, na bramce też; nie w czasie budowania łańcucha (wtedy słup idzie dalej w nim)"
+
+msgid "Span %s - %s"
+msgstr "Przęsło %s - %s"
+
+msgid "Remove the wires of the span"
+msgstr "Usuń druty przęsła"
+
+msgid "The wires between these two poles go, the poles stay: the chain splits in two (a part with one pole only stops being a chain). Ctrl+Z takes it back"
+msgstr "Druty między tymi dwoma słupami znikają, słupy zostają: łańcuch dzieli się na dwa (część z jednym słupem przestaje być łańcuchem). Ctrl+Z cofa"
+
+msgid "The wires between %s and %s removed, the poles stay (Ctrl+Z takes it back)"
+msgstr "Druty między %s a %s usunięte, słupy zostają (Ctrl+Z cofa)"
+
+msgid "Messenger B through a messenger only cantilever"
+msgstr "Lina B przez wysięgnik samej liny"
+
+msgid "The cantilever has no clamp for the messenger of this network: a messenger only cantilever (129x, 1002-1015) on this pole, that much higher than the messenger here, holds it (messenger_from)"
+msgstr "Wysięgnik nie ma uchwytu liny tej sieci: trzyma ją wysięgnik samej liny (129x, 1002-1015) na tym słupie, o tyle wyżej od liny tutaj (messenger_from)"
+
+msgid "Pick a tension overlap card first"
+msgstr "Najpierw wybierz kartę przęsła naprężenia"
+
+msgid "Pole %s of %s doesn't fit on the track (%.1f m from the click)"
+msgstr "Słup %s karty %s nie mieści się na torze (%.1f m od kliknięcia)"
+
+msgid "Pole %s of %s: %s"
+msgstr "Słup %s karty %s: %s"
+
+msgid "Tension overlap %s placed: %zu poles over %.1f m, %s; the chain goes on from its last pole"
+msgstr "Przęsło naprężenia %s wstawione: %zu słupów na %.1f m, %s; łańcuch ciągnie się dalej od jego ostatniego słupa"
+
+msgid "insulated"
+msgstr "izolowane"
+
+msgid "connected"
+msgstr "zwarte"
+
+msgid "Insulated overlap: insulators by the crossing poles, %s fed from %s"
+msgstr "Przęsło izolowane: izolatory przy słupach krzyżowych, %s zasilany z %s"
+
+msgid "Connected overlap: one power source, connectors 33-0640 at the crossing poles"
+msgstr "Przęsło zwarte: jeden zasilacz, łączniki 33-0640 przy słupach krzyżowych"
+
+msgid "Tension overlap from a template"
+msgstr "Przęsło naprężenia z szablonu"
+
+msgid "no card for this network type"
+msgstr "brak karty dla tego typu sieci"
+
+msgid "all cards"
+msgstr "wszystkie karty"
+
+msgid "Off: only the cards of the network type %s"
+msgstr "Wyłączone: tylko karty typu sieci %s"
+
+msgid "L %.1f m, z %.2f m, lift %.2f m, common run %.1f m, hk %.2f m, anchors %.2f / %.2f m"
+msgstr "L %.1f m, z %.2f m, poderwanie %.2f m, wspólna bieżnia %.1f m, hk %.2f m, kotwienia %.2f / %.2f m"
+
+msgid "Insulators in the wires and the messenger leaving to the anchors by the crossing poles, the outgoing chain from another power source. Can be changed after it's placed (the chain panel, tension overlaps)"
+msgstr "Izolatory w przewodach i linie schodzących do kotwień przy słupach krzyżowych, łańcuch wychodzący z innego zasilacza. Można zmienić po wstawieniu (panel łańcucha, przęsła naprężenia)"
+
+msgid "swap the networks"
+msgstr "zamień sieci"
+
+msgid "Off: on the crossing poles the wire going on to its anchor by the pole, the working one by the track (on the middle pole with both working the incoming network by the pole); on: the other way round"
+msgstr "Wyłączone: na słupach krzyżowych przewód idący dalej do swojego kotwienia od strony słupa, pracujący od strony toru (na słupie środkowym, gdzie pracują oba, sieć dochodząca od strony słupa); włączone: na odwrót"
+
+msgid "the other way"
+msgstr "w drugą stronę"
+
+msgid "The overlap goes the other way along the track than from the last pole of the chain"
+msgstr "Przęsło idzie wzdłuż toru w drugą stronę niż od ostatniego słupa łańcucha"
+
+msgid "Cancel placing the overlap"
+msgstr "Anuluj wstawianie przęsła"
+
+msgid "Place the overlap (LMB at the first crossing pole)"
+msgstr "Wstaw przęsło (LPM w miejscu pierwszego słupa krzyżowego)"
+
+msgid "LMB by the track where the first crossing pole (K1, P1) stands, on the side of the poles; Esc cancels"
+msgstr "LPM przy torze w miejscu pierwszego słupa krzyżowego (K1, P1), po stronie słupów; Esc anuluje"
+
+msgid "All the poles of the card at its distances along the track, the cantilevers of both networks (117x/118x with the lifted wire, 102x where both work), the messenger of the lifted network on a messenger only cantilever, the anchors at both ends; the chain being built comes in and ends at the far anchor, a new chain starts at the near anchor and goes on"
+msgstr "Wszystkie słupy karty w jej odległościach wzdłuż toru, wysięgniki obu sieci (117x/118x z poderwanym przewodem, 102x gdzie obie pracują), lina sieci poderwanej na wysięgniku samej liny, kotwienia na obu końcach; ciągnięty łańcuch wchodzi i kończy się na dalszym kotwieniu, nowy zaczyna się na bliższym i ciągnie się dalej"
+
+msgid "insulated overlap"
+msgstr "przęsło izolowane"
+
+msgid "Insulators of %s from the crossing pole (m)"
+msgstr "Izolatory %s od słupa krzyżowego (m)"
+
+msgid "Where the insulators of this chain are, from the crossing pole along the span to the anchor (at least 0.5 m from its ends). Ctrl+click types a value"
+msgstr "Gdzie są izolatory tego łańcucha: od słupa krzyżowego wzdłuż przęsła do kotwienia (co najmniej 0,5 m od jego końców). Ctrl+klik wpisuje wartość"
+
+msgid "2 m"
+msgstr "2 m"
+
+msgid "Back to the default: 2 m from the crossing pole"
+msgstr "Z powrotem domyślnie: 2 m od słupa krzyżowego"
+
+msgid "Insulators in the wires and the messenger leaving to the anchors by the crossing poles (placeholder shapes), the outgoing chain from another power source; off: connected, one power source and connectors 33-0640"
+msgstr "Izolatory w przewodach i linie schodzących do kotwień przy słupach krzyżowych (bryły zastępcze), łańcuch wychodzący z innego zasilacza; wyłączone: zwarte, jeden zasilacz i łączniki 33-0640"
+
+msgid "Click: tension overlap %s, its first crossing pole here (Esc cancels)"
+msgstr "Klik: przęsło naprężenia %s, pierwszy słup krzyżowy tutaj (Esc anuluje)"
+
+msgid "Tension overlap: LMB by the track at the first crossing pole, Esc cancels"
+msgstr "Przęsło naprężenia: LPM przy torze w miejscu pierwszego słupa krzyżowego, Esc anuluje"
+
+msgid "Anchor %s is on the pole of %s now; its own pole is gone (Ctrl+Z takes it back)"
+msgstr "Kotwienie %s jest teraz na słupie %s; jego własny słup zniknął (Ctrl+Z cofa)"
+
+msgid "This gantry can't carry the anchor: it has to be in the file of the chain"
+msgstr "Ta bramka nie utrzyma kotwienia: musi być w pliku łańcucha"
+
+msgid "Anchor %s is on leg %d of gantry %s now; its own pole is gone (Ctrl+Z takes it back)"
+msgstr "Kotwienie %s jest teraz na nodze %d bramki %s; jego własny słup zniknął (Ctrl+Z cofa)"
+
+msgid "Click: the tensioning device on the leg of this gantry nearer to it"
+msgstr "Klik: urządzenie naprężające na bliższej nodze tej bramki"
+
+msgid "Move onto an existing pole"
+msgstr "Przepnij na istniejący słup"
+
+msgid "The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever)"
+msgstr "Urządzenie naprężające schodzi z własnego słupa na słup kliknięty (już stojący, z wysięgnikiem)"
+
+msgid "The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever), or on the leg of the gantry clicked (the one nearer to the device)"
+msgstr "Urządzenie naprężające schodzi ze swojego słupa na kliknięty słup (już stojący, z wysięgnikiem) albo na nogę klikniętej bramki (bliższą urządzeniu)"
+
+msgid "All the poles of the card at its distances along the track: on a crossing pole one cantilever \"z\" (120x) for the network working there, the lifted one goes past it freely; the anchors at both ends; the chain being built comes in and ends at the far anchor, a new chain starts at the near anchor and goes on"
+msgstr "Wszystkie słupy karty w jej odległościach wzdłuż toru: na słupie krzyżowym jeden wysięgnik „z” (120x) sieci, która tam pracuje, poderwana przechodzi obok swobodnie; kotwienia na obu końcach; ciągnięty łańcuch wchodzi i kończy się na dalszym kotwieniu, nowy zaczyna się na bliższym i ciągnie się dalej"
+
+msgid "a gentle arc as it is, not straightened"
+msgstr "łagodny łuk zostaje łukiem, bez prostowania"
+
+msgid "LMB: build up to the cursor   Ctrl: straight ahead   Alt: a gentle arc, not straightened   Esc: finish   Ctrl+Z: undo the last piece"
+msgstr "LPM: buduj do kursora   Ctrl: prosto przed siebie   Alt: łagodny łuk bez prostowania   Esc: zakończ   Ctrl+Z: cofnij ostatni odcinek"
+
+msgid "An arm of a junction can't be dragged, move the junction instead"
+msgstr "Ramienia skrzyżowania nie da się przeciągnąć, przesuń całe skrzyżowanie"
+
+msgid "The point stays where it was, the cursor isn't over anything near enough"
+msgstr "Punkt zostaje na miejscu, kursor nie wskazuje niczego wystarczająco blisko"
+
+msgid "Let go of LMB to put the point here, the pieces keep leaving it in their directions"
+msgstr "Puść LPM, żeby postawić tu punkt; odcinki wychodzą z niego w swoich dotychczasowych kierunkach"
+
+msgid "LMB: select a point, drag it to move it   Shift+LMB: add a point or take it out   Del: delete the points   Ctrl+Z: undo"
+msgstr "LPM: zaznacz punkt, przeciągnij, żeby go przesunąć   Shift+LPM: dodaj punkt albo go odznacz   Del: usuń punkty   Ctrl+Z: cofnij"
+
+msgid "LMB: select a piece, a junction, a point (white dot) or a marker; drag a point to move it"
+msgstr "LPM: zaznacz odcinek, skrzyżowanie, punkt (biała kropka) albo znacznik; przeciągnij punkt, żeby go przesunąć"
+
+msgid "Make the terrain under the tracks anew around the camera"
+msgstr "Zrób od nowa teren pod torami wokół kamery"
+
+msgid "Only the chunks around the camera (%d along a side, as set on the Chunks page) are made anew from the model and drawn to the tracks, their painting too; the rest of the terrain stays as it is.\nPlaces where a track lies more than 10 m over or under the model, as a track left at height zero, don't pull the terrain"
+msgstr "Od nowa z modelu i dociągnięte do torów są tylko kafle wokół kamery (%d na bok, jak ustawione w sekcji Kafle), razem z malowaniem; reszta terenu zostaje jak jest.\nMiejsca, gdzie tor leży ponad 10 m nad albo pod modelem, jak tor zostawiony na wysokości zero, nie ciągną terenu"
+
+msgid "The folder isn't there"
+msgstr "Nie ma takiego folderu"
+
+msgid "Sheets"
+msgstr "Arkusze"
+
+msgid "skipped"
+msgstr "pominięte"
+
+msgid "Terrain from the sheets in a folder"
+msgstr "Teren z arkuszy z folderu"
+
+msgid "The terrain model is taken from the sheets downloaded by hand from geoportal.gov.pl (ESRI ASCII grid, .asc), as the older ones of before the land was dug over;\nwhere they don't reach it's fetched from the service as usual. PUWG 1992 and PUWG 2000 are both read, told apart by themselves.\nWhere sheets overlap, the one first by the name of the file is taken. Kept for this scenery.\nThe terrain already made doesn't change until it's made anew"
+msgstr "Model terenu jest brany z arkuszy pobranych ręcznie z geoportal.gov.pl (siatka ESRI ASCII, .asc), np. starszych, sprzed przekopania terenu;\ntam, gdzie nie sięgają, pobiera się jak zwykle z usługi. Czytane są PUWG 1992 i PUWG 2000, rozpoznawane samoczynnie.\nGdzie arkusze na siebie zachodzą, brany jest pierwszy wg nazwy pliku. Zapamiętywane dla tej scenerii.\nTeren już zrobiony nie zmienia się, dopóki nie zrobi się go od nowa"
+
+msgid "Folder with the sheets, e.g. G:\\NMT\\2011"
+msgstr "Folder z arkuszami, np. G:\\NMT\\2011"
+
+msgid "Height correction (m)"
+msgstr "Poprawka wysokości (m)"
+
+msgid "Added to the heights of the sheets, as between Kronsztadt 86 of the older ones and EVRF2007 of the service (some 0.1-0.2 m).\nOnly the edges where the sheets meet the terrain from the service show it: the terrain is fitted to the tracks anyway"
+msgstr "Dodawana do wysokości z arkuszy, np. różnica między Kronsztadtem 86 starszych a EVRF2007 usługi (ok. 0,1–0,2 m).\nWidać ją tylko na styku arkuszy z terenem z usługi: teren i tak jest dopasowywany do torów"
+
+msgid "Wireframe on / off"
+msgstr "Siatka (wireframe) włącz / wyłącz"
+
+msgid "Formation shallower by (m)"
+msgstr "Koryto płycej o (m)"
+
+msgid "The terrain under the tracks is dug this much less deep than the foot of their ballast: where the texture of the ballast doesn't reach down to its foot, the terrain covers the part of it left bare"
+msgstr "Teren pod torami jest wykopany o tyle płycej niż spód ich podsypki: gdzie tekstura podsypki nie sięga do jej spodu, teren przykrywa gołą część"
+
+msgid "Shape the formation anew"
+msgstr "Ukształtuj torowisko od nowa"
+
+msgid "The formation of %zu path shaped"
+msgid_plural "The formation of %zu paths shaped"
+msgstr[0] "Torowisko %zu toru ukształtowane"
+msgstr[1] "Torowisko %zu torów ukształtowane"
+msgstr[2] "Torowisko %zu torów ukształtowane"
+
+msgid "The formation and the slopes of all the tracks made anew with the settings above, over the terrain there is; the chunks aren't made anew"
+msgstr "Torowisko i skarpy wszystkich torów zrobione od nowa z powyższymi ustawieniami, na istniejącym terenie; kafli nie robi od nowa"
+
+msgid "Drag the points"
+msgstr "Przeciąganie punktów"
+
+msgid "On: a point where the pieces meet or end is moved by dragging it with LMB.\nOff: a click only selects, so the settings of the road can be clicked through without moving anything by chance"
+msgstr "Włączone: punkt, w którym schodzą się albo kończą odcinki, przesuwa się, przeciągając go LPM.\nWyłączone: kliknięcie tylko zaznacza, więc można przeklikać ustawienia drogi bez przypadkowego przesuwania"
+
+msgid "Roll [%]"
+msgstr "Przechyłka [%]"
+
+msgid "How much the road leans across at the point, in % of its width: positive lowers the inside of the bend,\nnegative the outside; on a straight positive lowers the right side going the way the first piece there goes.\nThe pieces lean over from the roll at one of their ends to the one at the other; a junction stays level"
+msgstr "Pochylenie poprzeczne drogi w punkcie, w % szerokości: dodatnia obniża wewnętrzną stronę łuku,\nujemna zewnętrzną; na prostej dodatnia obniża prawą stronę patrząc w kierunku pierwszego odcinka w tym punkcie.\nOdcinki przechodzą od przechyłki na jednym końcu do tej na drugim; skrzyżowanie zostaje poziome"
+
+msgid "By the bend"
+msgstr "Według łuku"
+
+msgid "The roll the bend at each selected point calls for at the speed limit of the road (60 km/h where it has none):\nv² / 127 R less what the tyres hold, at least 2 % on a bend and at most 7 %; none on a straight"
+msgstr "Przechyłka, jakiej wymaga łuk w każdym zaznaczonym punkcie przy dozwolonej prędkości drogi (60 km/h, gdy jej nie ma):\nv² / 127 R minus przyczepność opon, na łuku co najmniej 2 %, najwyżej 7 %; na prostej zero"
+
+msgid "A road is led into a junction level across: there's no roll where it meets one"
+msgstr "Droga wchodzi na skrzyżowanie poziomo: tam, gdzie się z nim łączy, nie ma przechyłki"
+
+msgid "[ and ]: smaller and larger. Each tool keeps a brush of its own"
+msgstr "[ i ]: mniejszy i większy. Każde narzędzie ma swój własny pędzel"
+
+msgid "Sculpting: metres per second at the middle of the brush; smoothing, levelling, painting and restoring: how fast they work.\nShift+[ and Shift+]: weaker and stronger. Each tool keeps a brush of its own"
+msgstr "Rzeźbienie: metry na sekundę w środku pędzla; wygładzanie, poziomowanie, malowanie i przywracanie: jak szybko działają.\nShift+[ i Shift+]: słabszy i mocniejszy. Każde narzędzie ma swój własny pędzel"
+
+msgid "Brush: radius %.1f m, strength %.2f"
+msgstr "Pędzel: promień %.1f m, siła %.2f"
+
+msgid "Holders on the poles"
+msgstr "Uchwyty na słupach"
+
+msgid "Holder 6120"
+msgstr "Uchwyt 6120"
+
+msgid "Earthing arm 6130"
+msgstr "Wysięgnik 6130"
+
+msgid "Away from the track"
+msgstr "Od toru"
+
+msgid "Default"
+msgstr "Domyślnie"
+
+msgid "Earthing from %s: LMB the last pole of the run"
+msgstr "Uszynienie od %s: LPM ostatni słup odcinka"
+
+msgid "No way along the chains from %s to %s"
+msgstr "Brak drogi po łańcuchach od %s do %s"
+
+msgid "The way: %zu poles, %.2f km - set the sections and make them"
+msgstr "Trasa: %zu słupów, %.2f km – ustaw sekcje i utwórz je"
+
+msgid "%zu earthing sections over %.2f km"
+msgstr "%zu sekcji uszynienia na %.2f km"
+
+msgid "Group earthing: the rope over the tops of the poles in sections of about 3 km. Click the first and the last pole of the run, the way goes along the chains and is cut into sections"
+msgstr "Uszynienie grupowe: lina po wierzchach słupów w sekcjach po ok. 3 km. Kliknij pierwszy i ostatni słup odcinka – trasa idzie po łańcuchach i jest dzielona na sekcje"
+
+msgid "Give up (Esc)"
+msgstr "Porzuć (Esc)"
+
+msgid "Earthing along the line: click the first and the last pole"
+msgstr "Uszynienie wzdłuż szlaku: kliknij pierwszy i ostatni słup"
+
+msgid "LMB the first pole of the run"
+msgstr "LPM pierwszy słup odcinka"
+
+msgid "Anchoring 13-0492 (no insulation)"
+msgstr "Kotwienie 13-0492 (bez izolacji)"
+
+msgid "Anchoring 13-0491 (with insulation)"
+msgstr "Kotwienie 13-0491 (z izolacją)"
+
+msgid "Insulating point 13-0493 in the span"
+msgstr "Punkt izolujący 13-0493 w przęśle"
+
+msgid "Anchorings 13-0491 on both poles"
+msgstr "Kotwienia 13-0491 na obu słupach"
+
+msgid "%s - %s: %zu poles, %.2f km"
+msgstr "%s – %s: %zu słupów, %.2f km"
+
+msgid "Section length"
+msgstr "Długość sekcji"
+
+msgid "Ends of the run"
+msgstr "Końce odcinka"
+
+msgid "Between sections"
+msgstr "Między sekcjami"
+
+msgid "Make %ld sections"
+msgstr "Utwórz sekcje: %ld"
+
+msgid "Pole %s: no earthing goes over it"
+msgstr "Słup %s: nie idzie przez niego żadne uszynienie"
+
+msgid "Pole %s in section %s: %s"
+msgstr "Słup %s w sekcji %s: %s"
+
+msgid "LMB a pole: its section and the holder on it"
+msgstr "LPM słup: jego sekcja i uchwyt na nim"
+
+msgid "%s: %zu poles, %.2f km, %zu parts (%s)"
+msgstr "%s: %zu słupów, %.2f km, części %zu (%s)"
+
+msgid "longer than 3.5 km"
+msgstr "dłuższa niż 3,5 km"
+
+msgid "Boundary <"
+msgstr "Granica <"
+
+msgid "Boundary >"
+msgstr "Granica >"
+
+msgid "Join with the next"
+msgstr "Połącz z następną"
+
+msgid "Split in half"
+msgstr "Podziel na pół"
+
+msgid "Click: the first or the last pole of the earthing run"
+msgstr "Klik: pierwszy albo ostatni słup odcinka uszynienia"
+
+msgid "Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"
+msgstr "Uszynienie grupowe: lina po wierzchach słupów w sekcjach po ok. 3 km (karty 0805–0807)"
+
+msgid "Along the beam"
+msgstr "Wzdłuż dźwigara"
+
+msgid "By the previous pole"
+msgstr "Wg poprzedniego słupu"
+
+msgid "Connection 13-0885"
+msgstr "Przyłącze 13-0885"
+
+msgid "Reload other sources"
+msgstr "Wczytaj ponownie inne źródła"
+
+msgid "Reads the list of the sources beyond geoportal.gov.pl again (the services of other countries and the world-wide imagery and terrain): %s\n%s"
+msgstr "Wczytuje ponownie listę źródeł spoza geoportal.gov.pl (usługi innych krajów oraz ogólnoświatowe zdjęcia i teren): %s\n%s"
+
+msgid "Outside Poland: %s"
+msgstr "Poza Polską: %s"
+
+msgid "Outside Poland:"
+msgstr "Poza Polską:"
+
+msgid "Layer"
+msgstr "Warstwa"
+
+msgid "Orthophoto (geoportal.gov.pl)"
+msgstr "Ortofoto (geoportal.gov.pl)"
+
+
+
+msgid "Map: %s"
+msgstr "Mapa: %s"
+
+msgid "The orthophoto of geoportal.gov.pl (and of the other countries where it has none), or instead of it a map or the world-wide imagery,\nwhich come much quicker: to find the way around, then back to the orthophoto for the work. The list: editor/foreign_sources.txt, map lines"
+msgstr "Ortofoto z geoportal.gov.pl (a tam, gdzie go nie ma, z innych krajów) albo zamiast niego mapa lub zdjęcia ogólnoświatowe,\nktóre przychodzą dużo szybciej: do poruszania się po okolicy, potem z powrotem ortofoto do pracy. Lista: editor/foreign_sources.txt, linie map"
+
+
+
+msgid "Minimap"
+msgstr "Minimapa"
+
+msgid "A map around the camera (the map layers of editor/foreign_sources.txt): drag and zoom it, a double click takes the camera there"
+msgstr "Mapa wokół kamery (warstwy map z editor/foreign_sources.txt): przeciągaj i przybliżaj, dwuklik przenosi tam kamerę"
+
+msgid "Follow the camera"
+msgstr "Za kamerą"
+
+msgid "No map layers: the map comes from the map lines of editor/foreign_sources.txt (OpenStreetMap, topographic maps). Put the file in the folder of the simulator and reload the sources in the orthophoto settings."
+msgstr "Brak warstw map: mapa pochodzi z linii map w editor/foreign_sources.txt (OpenStreetMap, mapy topograficzne). Wrzuć plik do folderu symulatora i wczytaj ponownie źródła w ustawieniach ortofoto."
+
+msgid "The scenery has no place on the map: set its origin in PUWG 1992 in the orthophoto settings."
+msgstr "Sceneria nie ma miejsca na mapie: ustaw jej punkt odniesienia w PUWG 1992 w ustawieniach ortofoto."
+
+msgid "Map underneath"
+msgstr "Mapa pod spodem"
+
+msgid "A map under the tracks: the map layers of editor/foreign_sources.txt (OpenStreetMap, topographic maps), north up.\nOff, the minimap is the plan of the tracks alone"
+msgstr "Mapa pod torami: warstwy map z editor/foreign_sources.txt (OpenStreetMap, mapy topograficzne), północą do góry.\nWyłączone – minimapa to sam plan torów"
+
+msgid "Drag: move the map. Wheel: zoom. Double click: the camera goes there"
+msgstr "Przeciągnij: przesuń mapę. Kółko: przybliż. Dwuklik: kamera idzie tam"
+
+msgid "Loading: %d"
+msgstr "Wczytywanie: %d"
+
+msgid "The terrain there is %.0f km from the point (0,0,0) of the scenery, it can be at most %.0f km: set the origin of the scenery nearer (orthophoto window, PUWG 1992)"
+msgstr "Teren tam jest %.0f km od punktu (0,0,0) scenerii, a może być najwyżej %.0f km: ustaw punkt odniesienia scenerii bliżej (okno ortofoto, PUWG 1992)"
+
+msgid "Long (6131)"
+msgstr "Długi (6131)"
+
+msgid "Earthing arm 6132"
+msgstr "Wysięgnik 6132"
+
+msgid "Group earthing and reinforcing feeders: the rope over the poles in sections (earthing about 3 km). Pick the rope, click the first and the last pole of the run, the way goes along the chains and is cut into sections"
+msgstr "Uszynienie grupowe i przewody wzmacniające: przewód po słupach w sekcjach (uszynienie po ok. 3 km). Wybierz przewód, kliknij pierwszy i ostatni słup odcinka – trasa idzie po łańcuchach i jest dzielona na sekcje"
+
+msgid "Group earthing"
+msgstr "Uszynienie grupowe"
+
+msgid "Rope"
+msgstr "Przewód"
+
+msgid "The rope ends on the arm"
+msgstr "Przewód kończy się na wysięgniku"
+
+msgid "Anchoring 23-0419"
+msgstr "Kotwienie 23-0419"
+
+msgid "The ropes end on the arms"
+msgstr "Przewody kończą się na wysięgnikach"
+
+msgid "Anchorings 23-0419 on both poles"
+msgstr "Kotwienia 23-0419 na obu słupach"
+
+msgid "%zu feeder sections over %.2f km"
+msgstr "%zu sekcji przewodu wzmacniającego na %.2f km"
+
+msgid "Arm"
+msgstr "Wysięgnik"
+
+msgid "New insulator"
+msgstr "Nowy izolator"
+
+msgid "Toward the track"
+msgstr "Do toru"
+
+msgid "feeder %s"
+msgstr "wzmacniający %s"
+
+msgid "Nested cantilevers: one of them doesn't assemble or has no stay and strut mounts, see the log"
+msgstr "Wysięgniki zagnieżdżone: któryś się nie składa albo nie ma mocowań odciągu i ukośnika, zobacz log"
+
+msgid "the wires of the inner cantilever aren't closer to the pole than those of the outer one"
+msgstr "przewody wewnętrznego wysięgnika nie są bliżej słupa niż przewody zewnętrznego"
+
+msgid "the top mount of the inner one is %.2f m too high"
+msgstr "górne mocowanie wewnętrznego jest o %.2f m za wysoko"
+
+msgid "the bottom mount of the inner one is %.2f m too low"
+msgstr "dolne mocowanie wewnętrznego jest o %.2f m za nisko"
+
+msgid "the mounts of the inner one meet each other"
+msgstr "mocowania wewnętrznego wchodzą na siebie"
+
+msgid "Nested cantilever %s inside %s (card %d execution %d): hang it in its own chain; the stagger of the panel moves its wires, \"Fit inside\" puts its mounts between those of the outer one again"
+msgstr "Wysięgnik zagnieżdżony %s wewnątrz %s (karta %d, wykonanie %d): podepnij go do jego własnego łańcucha; odsuw z panelu przesuwa jego przewody, „Wpasuj do środka” znowu wstawia jego mocowania między mocowania zewnętrznego"
+
+msgid "Nested cantilevers: %s - pick a shorter card for the inner one, move its wires or move the mounts by hand"
+msgstr "Wysięgniki zagnieżdżone: %s – wybierz krótszą kartę dla wewnętrznego, przesuń jego przewody albo przesuń mocowania ręcznie"
+
+msgid "Nested cantilevers: the inner one fits inside the outer one"
+msgstr "Wysięgniki zagnieżdżone: wewnętrzny mieści się w zewnętrznym"
+
+msgid "Nested cantilevers: %s inside %s"
+msgstr "Wysięgniki zagnieżdżone: %s wewnątrz %s"
+
+msgid "The inner one fits inside the outer one"
+msgstr "Wewnętrzny mieści się w zewnętrznym"
+
+msgid "Fit inside"
+msgstr "Wpasuj do środka"
+
+msgid "The top and bottom mounts of the inner cantilever go between those of the outer one (shifts of the mounts, up to 2.5 m)"
+msgstr "Górne i dolne mocowanie wewnętrznego wysięgnika idą między mocowania zewnętrznego (przesunięcie mocowań, do 2,5 m)"
+
+msgid "Nested cantilever"
+msgstr "Wysięgnik zagnieżdżony"
+
+msgid "Rare (one known: a drop at Wroclaw Brochow): a second cantilever to this track inside this one, on the same pole or drop, for another chain (a tension overlap, by a turnout); its mounts go between the mounts of this one"
+msgstr "Rzadkie (znane jedno: zwis na Wrocławiu Brochowie): drugi wysięgnik do tego toru wewnątrz tego, na tym samym słupie albo zwisie, dla innego łańcucha (przęsło naprężenia, przy rozjeździe); jego mocowania idą między mocowania tego"
+
+msgid "Section insulators"
+msgstr "Izolatory sekcyjne"
+
+msgid "The section insulators in the spans, with the power sources before and after them; LMB on the insulator selects it"
+msgstr "Izolatory sekcyjne w przęsłach, z zasilaczami przed nimi i za nimi; LPM na izolatorze go zaznacza"
+
+msgid "A part of the earthing: its pole is selected on the Earthing page, the holder on it below"
+msgstr "Część uszynienia: jej słup jest zaznaczony na stronie Uszynienie, uchwyt na nim niżej"
+
+msgid "A section insulator: the pole before it is selected, the insulator and its power source are in its chain settings"
+msgstr "Izolator sekcyjny: zaznaczony jest słup przed nim, izolator i jego zasilacz są w ustawieniach łańcucha"
+
+msgid "To the other end"
+msgstr "Na drugi koniec"
+
+msgid "The holder goes 1 m from the other end of the beam; an arm (6132, 4950) is turned around with it"
+msgstr "Uchwyt idzie 1 m od drugiego końca dźwigara; wysięgnik (6132, 4950) obraca się razem z nim"
+
+msgid "Select the outer one"
+msgstr "Zaznacz zewnętrzny"
+
+msgid "Select the inner one"
+msgstr "Zaznacz wewnętrzny"
+
+msgid "The other cantilever of the pair gets selected: its card, stagger, mounts and chain are set in the panel then"
+msgstr "Zaznacza drugi wysięgnik pary: jego kartę, odsuw, mocowania i łańcuch ustawia się wtedy w panelu"
+
+msgid "(the inner one selected)"
+msgstr "(zaznaczony wewnętrzny)"
+
+msgid "(the outer one selected)"
+msgstr "(zaznaczony zewnętrzny)"
+
+msgid "Power source %s moved"
+msgstr "Zasilacz %s przesunięty"
+
+msgid "The power source needs a name without spaces"
+msgstr "Zasilacz musi mieć nazwę bez spacji"
+
+msgid "A power source named %s is in the scenery already"
+msgstr "Zasilacz o nazwie %s już jest w scenerii"
+
+msgid "The scenery wasn't opened for editing: the power source would have nowhere to be written"
+msgstr "Sceneria nie jest otwarta do edycji: zasilacza nie byłoby gdzie zapisać"
+
+msgid "Power source %s (made up by the simulator so far) placed here: it's written with the scenery now"
+msgstr "Zasilacz %s (dotąd dorabiany przez symulator) postawiony tutaj: teraz zapisuje się razem ze scenerią"
+
+msgid "Power source %s placed: chains and section insulators can take it now; it's written with the scenery"
+msgstr "Zasilacz %s postawiony: łańcuchy i izolatory sekcyjne mogą go już brać; zapisuje się razem ze scenerią"
+
+msgid "Power sources of the scenery (tractionpowersource): substations and section cabins, placed where the map shows them. The chains take one as their power source, a section insulator another one after it"
+msgstr "Zasilacze scenerii (tractionpowersource): podstacje i kabiny sekcyjne, stawiane tam, gdzie pokazuje je mapa. Łańcuch bierze jeden jako swój zasilacz, izolator sekcyjny – inny za sobą"
+
+msgid "New power source"
+msgstr "Nowy zasilacz"
+
+msgid "Internal resistance (ohm)"
+msgstr "Rezystancja wewnętrzna (Ω)"
+
+msgid "Maximum current (A)"
+msgstr "Prąd maksymalny (A)"
+
+msgid "Fast fuse time (s)"
+msgstr "Czas szybkiego wyłącznika (s)"
+
+msgid "Fast fuse repetitions"
+msgstr "Powtórzenia szybkiego wyłącznika"
+
+msgid "Slow fuse time (s)"
+msgstr "Czas wolnego wyłącznika (s)"
+
+msgid "Recuperation"
+msgstr "Rekuperacja"
+
+msgid "Section cabin (no source)"
+msgstr "Kabina sekcyjna (nie zasila)"
+
+msgid "\"section\": not a source of power, it only tells the current at which the section is cut off"
+msgstr "„section”: nie jest źródłem zasilania, podaje tylko prąd, przy którym sekcja jest odłączana"
+
+msgid "Stop placing (Esc)"
+msgstr "Przerwij wstawianie (Esc)"
+
+msgid "Place: LMB on the map"
+msgstr "Wstaw: LPM na mapie"
+
+msgid "LMB where the substation stands: the power source goes there"
+msgstr "LPM tam, gdzie stoi podstacja: tam pójdzie zasilacz"
+
+msgid "Power sources in the scenery"
+msgstr "Zasilacze w scenerii"
+
+msgid "%s  %.0f V  - made up by the simulator for the traction, not in the scenery: place it under this name"
+msgstr "%s  %.0f V  – dorobiony przez symulator dla sieci, nie ma go w scenerii: wstaw go pod tą nazwą"
+
+msgid "%s  %.0f V  %.1f km away%s"
+msgstr "%s  %.0f V  %.1f km stąd%s"
+
+msgid " (template)"
+msgstr " (szablon)"
+
+msgid "Its name is in \"New power source\": place it on the map"
+msgstr "Jego nazwa jest w „Nowy zasilacz”: wstaw go na mapie"
+
+msgid "None yet"
+msgstr "Jeszcze żadnego"
+
+msgid "Power source %s"
+msgstr "Zasilacz %s"
+
+msgid "Defined by an include template: changed there, not here"
+msgstr "Zdefiniowany w szablonie include: zmienia się go tam, nie tutaj"
+
+msgid "Voltage (V)##selected"
+msgstr "Napięcie (V)##selected"
+
+msgid "Internal resistance (ohm)##selected"
+msgstr "Rezystancja wewnętrzna (Ω)##selected"
+
+msgid "Maximum current (A)##selected"
+msgstr "Prąd maksymalny (A)##selected"
+
+msgid "Fast fuse time (s)##selected"
+msgstr "Czas szybkiego wyłącznika (s)##selected"
+
+msgid "Fast fuse repetitions##selected"
+msgstr "Powtórzenia szybkiego wyłącznika##selected"
+
+msgid "Slow fuse time (s)##selected"
+msgstr "Czas wolnego wyłącznika (s)##selected"
+
+msgid "Recuperation##selected"
+msgstr "Rekuperacja##selected"
+
+msgid "Section cabin (no source)##selected"
+msgstr "Kabina sekcyjna (nie zasila)##selected"
+
+msgid "Stop moving"
+msgstr "Przerwij przesuwanie"
+
+msgid "Move: LMB on the map"
+msgstr "Przesuń: LPM na mapie"
+
+msgid "Power source %s removed: the chains which take it keep its name until they get another one"
+msgstr "Zasilacz %s usunięty: łańcuchy, które go biorą, zostają z jego nazwą, dopóki nie dostaną innego"
+
+msgid "%s, after %s (%s)"
+msgstr "%s, za %s (%s)"
+
+msgid "Before"
+msgstr "Przed"
+
+msgid "Before: %s"
+msgstr "Przed: %s"
+
+msgid "After"
+msgstr "Za"
+
+msgid "No section insulators yet (set on the poles page, in the chain of the pole before it)"
+msgstr "Jeszcze żadnego izolatora sekcyjnego (ustawia się na stronie słupów, w łańcuchu słupa przed nim)"
+
+msgid "Click: the power source goes here"
+msgstr "Klik: zasilacz idzie tutaj"
+
+msgid "Click: a new power source here (Esc cancels)"
+msgstr "Klik: nowy zasilacz tutaj (Esc przerywa)"
+
+msgid "Power"
+msgstr "Zasilanie"
+
+msgid "Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"
+msgstr "Zasilacze (podstacje, kabiny sekcyjne) stawiane na mapie, izolatory sekcyjne z zasilaczami przed nimi i za nimi"
+
+msgid "Corrections from the ground"
+msgstr "Korekty z terenu"
+
+msgid "Tube: %s"
+msgstr "Rura: %s"
+
+msgid "Another execution (length) of this tube than the card has, as found on the ground; the solver assembles the cantilever with it and warns if it doesn't reach"
+msgstr "Inne wykonanie (długość) tej rury niż na karcie, tak jak w terenie; solver składa z nią wysięgnik i ostrzega, jeśli nie sięga"
+
+msgid "Stay clamp 4070 along the strut"
+msgstr "Uchwyt odciągu 4070 po ukośniku"
+
+msgid "The stay clamp from the head clamp along the strut, set by hand instead of the 0.10-0.30 m of the cards"
+msgstr "Odstęp uchwytu odciągu od uchwytu głównego wzdłuż ukośnika, ustawiony ręcznie zamiast 0,10–0,30 m z kart"
+
+msgid "Spacing of the arms (half)"
+msgstr "Rozstaw łapek (połowa)"
+
+msgid "The arms of the set further apart or closer along the track: half of their spacing (from the middle to each of them)"
+msgstr "Łapki zestawu dalej od siebie albo bliżej wzdłuż toru: połowa rozstawu (od środka do każdej z nich)"
+
+msgid "Messenger along the cantilever"
+msgstr "Lina nośna wzdłuż wysięgnika"
+
+msgid "The messenger (and its clamp on the tube) moved across the track along the cantilever, towards the pole (+) or away from it (-)"
+msgstr "Lina nośna (i jej uchwyt na rurze) przesunięta w poprzek toru wzdłuż wysięgnika, w stronę słupa (+) albo od niego (-)"
+
+msgid "Cord clamp along the steady arm"
+msgstr "Obejma linki na wysięgu pomocniczym"
+
+msgid "The clamp of the cord on the steady arm tube 6011 / 6111 moved along it, towards the pole (+) or away from it (-)"
+msgstr "Obejma linki na rurze wysięgu pomocniczego 6011 / 6111 przesunięta po niej, w stronę słupa (+) albo od niego (-)"
+
+msgid "Cantilevers on this pole: %zu###second"
+msgstr "Wysięgniki na tym słupie: %zu###second"
+
+msgid "More cantilevers on this pole###second"
+msgstr "Więcej wysięgników na tym słupie###second"
+
+msgid "%s  %04d-%d  %s, %s, A %.2f m"
+msgstr "%s  %04d-%d  %s, %s, A %.2f m"
+
+msgid "this side"
+msgstr "ta strona"
+
+msgid "other side"
+msgstr "druga strona"
+
+msgid "on the console"
+msgstr "na konsoli"
+
+msgid "in the axis"
+msgstr "w osi słupa"
+
+msgid "A cantilever on this pole or drop to a track on its other side; on adjustable mounts (band round the pole) the cantilevers in the axis on both sides share the double mounts 4640-4670 at one height"
+msgstr "Wysięgnik na tym słupie albo zwisie do toru po jego drugiej stronie; na mocowaniach regulowanych (opaska na słupie) wysięgniki w osi po obu stronach dzielą mocowania dwustronne 4640–4670 na jednej wysokości"
+
+msgid "A cantilever to this track on the same pole, in its axis on the usual mounts (move them apart from the consoles by hand if they meet); the pole stays one"
+msgstr "Wysięgnik do tego toru na tym samym słupie, w jego osi na zwykłych mocowaniach (odsuń je ręcznie od konsoli, jeśli na siebie wchodzą); słup zostaje jeden"
+
+msgid "Umbrella: the cantilever (card %d execution %d, A = %.2f m) on pole %s of %s; hang its wires with the button below or C"
+msgstr "Parasol: wysięgnik (karta %d, wykonanie %d, A = %.2f m) na słupie %s wpisu %s; podwieś jego przewody przyciskiem niżej albo C"
+
+msgid "automatic (card %s)"
+msgstr "automatycznie (karta %s)"
+
+msgid "  (card)"
+msgstr "  (karta)"
+
+msgid "The tube of this execution (length) forced, as found on the ground, the card's one too; automatic - the card's one or the one the moved mounts take. The solver warns if it doesn't reach"
+msgstr "Rura tego wykonania (długości) wymuszona, tak jak w terenie, także ta z karty; automatycznie – z karty albo ta, którą dobierają przesunięte mocowania. Solver ostrzega, gdy nie sięga"
+
+msgid "Cord to a band on the strut"
+msgstr "Linka na opaskę na ukośniku"
+
+msgid "The cord from the steady arm goes up to a band on the strut, not to the messenger clamp; the band and its place along the strut from the head clamp are set here"
+msgstr "Linka z wysięgu pomocniczego idzie do opaski na ukośniku, a nie do uchwytu liny nośnej; opaskę i jej miejsce na ukośniku (od uchwytu głównego) ustawia się tutaj"
+
+msgid "m from the head clamp"
+msgstr "m od uchwytu głównego"
+
+msgid "hole %d"
+msgstr "otwór %d"
+
+msgid "automatic (hole %d)"
+msgstr "automatycznie (otwór %d)"
+
+msgid "Pin of %s"
+msgstr "Sworzeń w %s"
+
+msgid "hole %d  (%.3f m from the eye)"
+msgstr "otwór %d  (%.3f m od ucha)"
+
+msgid "The hole of the stay end the pin goes through, from the eye: automatic - the one which puts the stay clamp nearest to the cards; a forced one moves the stay clamp along the strut"
+msgstr "Otwór końcówki odciągu, w który wchodzi sworzeń, licząc od ucha: automatycznie – ten, który stawia uchwyt odciągu najbliżej kart; wymuszony przesuwa uchwyt odciągu po ukośniku"
+
+msgid "tube 5070"
+msgstr "rurowa 5070"
+
+msgid "old 0454 (rings and rods)"
+msgstr "stara 0454 (pierścienie i pręty)"
+
+msgid "Weight guide"
+msgstr "Prowadnica ciężarów"
+
+msgid "Old assemblies (card 0454): the stack goes through two fixed rings on brackets, each with four flat rods; only on structures with the brackets (gantry legs, space masts), otherwise the tube stays. The Ø400 weights don't fit through"
+msgstr "Stare złożenia (karta 0454): stos przechodzi przez dwa nieruchome pierścienie na wspornikach, w każdym cztery pręty z płaskownika; tylko na konstrukcjach z wspornikami (nogi bramek, słupy przestrzenne), na innych zostaje rura. Ciężary Ø400 się nie mieszczą"
+
+msgid "Lightning arrester 7310"
+msgstr "Odgromnik 7310"
+
+msgid "Lightning arrester put on the pole"
+msgstr "Odgromnik założony na słup"
+
+msgid "Lightning arrester taken off"
+msgstr "Odgromnik zdjęty"
+
+msgid "A horn lightning arrester at the top of the pole, on the side of the track, its lead goes to the messenger. Only a model, the current doesn't see it"
+msgstr "Odgromnik rożkowy przy szczycie słupa, od strony toru, linka łukiem do liny nośnej. Sam model, prąd go nie widzi"
+
+msgid "Arrester lower by (m)"
+msgstr "Odgromnik niżej o (m)"
+
+msgid "Click: select the pole before this section insulator"
+msgstr "Klik: zaznacz słup przed tym izolatorem sekcyjnym"
+
+msgid "Disconnectors"
+msgstr "Odłączniki"
+
+msgid "Disconnector"
+msgstr "Odłącznik"
+
+msgid "The disconnectors with their numbers: green closed, grey open, red earthed. They're set on the Power page"
+msgstr "Odłączniki z numerami: zielony zamknięty, szary otwarty, czerwony uszyniony. Ustawia się je na stronie Zasilanie"
+
+msgid "Click: select the disconnector (Power page)"
+msgstr "Klik: zaznacz odłącznik (strona Zasilanie)"
+
+msgid "Disconnector %s selected: its state and number are on the Power page"
+msgstr "Zaznaczony odłącznik %s: stan i numer na stronie Zasilanie"
+
+msgid "closed"
+msgstr "zamknięty"
+
+msgid "open"
+msgstr "otwarty"
+
+msgid "earthed"
+msgstr "uszyniony"
+
+msgid "No."
+msgstr "Nr"
+
+msgid "The number from the sectioning plan (Glowacki: 10/20/30/40 feeder, 101/102 at the supply limits, 6, 16... with an earthing contact). Enter takes it"
+msgstr "Numer z planu sekcjonowania (Głowacki: 10/20/30/40 zasilaczowe, 101/102 na granicach zasilania, 6, 16... ze stykiem uszyniającym). Enter zatwierdza"
+
+msgid "Closed: both sides connected. Open: a break. Earthed: a break and the side \"to\" shorted to the rails - on a live section the breakers of its power source trip"
+msgstr "Zamknięty: obie strony połączone. Otwarty: przerwa. Uszyniony: przerwa, a strona \"to\" zwarta z szynami - na sekcji pod napięciem wybija wyłącznik jej zasilacza"
+
+msgid "Disconnector %s %s: the circuit is made anew"
+msgstr "Odłącznik %s %s: obwód liczony od nowa"
+
+msgid "No disconnectors yet: \"Disconnector\" at a section insulator above adds one across it. Between two chains (a supply limit) - in the catenary file for now"
+msgstr "Nie ma jeszcze odłączników: \"Odłącznik\" przy izolatorze sekcyjnym wyżej dodaje go przez izolator. Między dwoma łańcuchami (granica zasilania) - na razie w pliku sieci"
+
+msgid "Disconnector %s across the insulator after %s, closed: the section after it now takes power only through it"
+msgstr "Odłącznik %s przez izolator za %s, zamknięty: sekcja za izolatorem bierze teraz prąd tylko przez niego"
+
+msgid "A disconnector across this insulator (no model yet): closed - both sides connected, open - the section after it without power even with the same power source"
+msgstr "Odłącznik przez ten izolator (jeszcze bez modelu): zamknięty - obie strony połączone, otwarty - sekcja za izolatorem bez prądu, nawet z tym samym zasilaczem"
+
+msgid "Anchoring 13-0491 on one pole (both sides of one mount)"
+msgstr "Kotwienie 13-0491 na jednym słupie (obie strony jednego mocowania)"
+
+msgid "Anchoring 23-0419 on one pole (both sides of one mount)"
+msgstr "Kotwienie 23-0419 na jednym słupie (obie strony jednego mocowania)"
+
+msgid "By hand: %zu poles"
+msgstr "Ręcznie: %zu słupów"
+
+msgid "Click: the next pole of the earthing"
+msgstr "Klik: kolejny słup uszynienia"
+
+msgid "Earthing %s by hand over %zu poles"
+msgstr "Uszynienie %s ręcznie po %zu słupach"
+
+msgid "Earthing by hand: %zu poles (LMB the next pole, Enter or the button makes it, Backspace takes the last one off, Esc gives up)"
+msgstr "Uszynienie ręczne: %zu słupów (LPM kolejny słup, Enter lub przycisk je tworzy, Backspace zdejmuje ostatni, Esc porzuca)"
+
+msgid "Earthing by hand: LMB the poles one after another"
+msgstr "Uszynienie ręczne: LPM kolejne słupy"
+
+msgid "Earthing by hand: click the poles one after another"
+msgstr "Uszynienie ręcznie: klikaj słupy po kolei"
+
+msgid "Give up (Esc)##manual"
+msgstr "Porzuć (Esc)##manual"
+
+msgid "Make the earthing (Enter)"
+msgstr "Utwórz uszynienie (Enter)"
+
+msgid "Take the last pole off (Backspace)"
+msgstr "Zdejmij ostatni słup (Backspace)"
+
+msgid "The poles in the order clicked, the rope straight from pole to pole - also over the gantries and between the chains, where the way along the chains isn't found. Written as a list of poles; a pole put into a chain later doesn't come in by itself"
+msgstr "Słupy w kolejności klikania, linka prosto od słupa do słupa - także przez bramki i między łańcuchami, gdzie droga po łańcuchach się nie znajduje. Zapisane jako lista słupów; słup wstawiony później w łańcuch nie wejdzie sam"
+
+msgid "%s with %s, past %s"
+msgstr "%s z %s, za %s"
+
+msgid "0641/0643 through a disconnector"
+msgstr "0641/0643 przez odłącznik"
+
+msgid "0642 parallel (track with station)"
+msgstr "0642 równoległe (szlak ze stacją)"
+
+msgid "0648 at a switch"
+msgstr "0648 rozjazdowe"
+
+msgid "0650 to the 3 kV line, intermediate"
+msgstr "0650 z przewodem rozdzielczym 3 kV, pośrednie"
+
+msgid "0651/0653 to the 3 kV line through a disconnector"
+msgstr "0651/0653 z przewodem rozdzielczym 3 kV przez odłącznik"
+
+msgid "0652 to the 3 kV line, at its end"
+msgstr "0652 z przewodem rozdzielczym 3 kV, końcowe"
+
+msgid "3 kV line"
+msgstr "Przewód 3 kV"
+
+msgid "Add a connection: LMB the other chain"
+msgstr "Dodaj połączenie: LPM drugi łańcuch"
+
+msgid "Add at the span selected in the view"
+msgstr "Dodaj w przęśle zaznaczonym w widoku"
+
+msgid "Card of a new one"
+msgstr "Karta nowego"
+
+msgid "Cards 0655/0656 (old 0617): the side \"to\" is the cable of the feeder, down the pole"
+msgstr "Karty 0655/0656 (stara 0617): strona „do” to kabel zasilacza, w dół słupa"
+
+msgid "Cards 33-0642 and 33-0648: the cable from the contact wire of this chain up to its messenger, an arc over to the messenger of the other chain and down to its contact wire; 0642 with the joint 9861-1 at the top. It goes where the click on the other chain is, in the span of this chain passing that place"
+msgstr "Karty 33-0642 i 33-0648: linka z przewodu jezdnego tego łańcucha w górę na jego linę nośną, łukiem na linę drugiego łańcucha i w dół do jego przewodu; 0642 z łącznikiem 9861-1 w szczycie. Staje tam, gdzie kliknięto drugi łańcuch, w przęśle tego łańcucha, które przechodzi przez to miejsce"
+
+msgid "Chain %s doesn't go by this place: the connection goes where both chains are"
+msgstr "Łańcuch %s nie przechodzi przez to miejsce: połączenie idzie tam, gdzie są oba łańcuchy"
+
+msgid "Click: the electrical connection with this chain here"
+msgstr "Klik: połączenie elektryczne z tym łańcuchem tutaj"
+
+msgid "Connection %s with chain %s, %.2f m past %s (Ctrl+Z takes it back)"
+msgstr "Połączenie %s z łańcuchem %s, %.2f m za %s (Ctrl+Z cofa)"
+
+msgid "Connection %s with the line %s past %s (Ctrl+Z takes it back)"
+msgstr "Połączenie %s z przewodem %s za %s (Ctrl+Z cofa)"
+
+msgid "Disconnector %s from %s.%s to %s.%s; its card and state are on the Power page"
+msgstr "Odłącznik %s od %s.%s do %s.%s; karta i stan na stronie Zasilanie"
+
+msgid "Disconnector %s from %s.%s to the line %s; its card and state are on the Power page"
+msgstr "Odłącznik %s od %s.%s do przewodu %s; karta i stan na stronie Zasilanie"
+
+msgid "Electrical connections with other chains (%zu)###connections"
+msgstr "Połączenia elektryczne z innymi łańcuchami (%zu)###connections"
+
+msgid "Feeder cable"
+msgstr "Kabel zasilacza"
+
+msgid "Give up (Esc)##connection"
+msgstr "Porzuć (Esc)##connection"
+
+msgid "LMB the span of the other chain where the connection goes (Esc gives up)"
+msgstr "LPM przęsło drugiego łańcucha w miejscu połączenia (Esc porzuca)"
+
+msgid "On pole"
+msgstr "Na słupie"
+
+msgid "Pick the 3 kV line and LMB the span of this chain where the connection goes"
+msgstr "Wybierz przewód 3 kV i kliknij LPM przęsło tego łańcucha w miejscu połączenia"
+
+msgid "The connection joins chains of one catenary file"
+msgstr "Połączenie łączy łańcuchy z jednego pliku sieci"
+
+msgid "The disconnector assembly on the pole: 0661/0662 section, 0663/0664 with an earthing contact, 0667 single feed point (hand drive); 0671/0672/0677 with a motor drive. Odd - across the track, even - along it. Drawn with placeholders until the models come; the cables go to both chains (on a gantry along its beam). \"-\" - only the mark, as before"
+msgstr "Zespół odłącznika na słupie: 0661/0662 sekcyjny, 0663/0664 ze stykiem uszyniającym, 0667 pojedynczego punktu zasilania (napęd ręczny); 0671/0672/0677 z napędem silnikowym. Nieparzysta - prostopadle do toru, parzysta - równolegle. Rysowany zaślepkami, dopóki nie ma modeli; linki idą do obu łańcuchów (na bramce po dźwigarze). „-” - sam znak, jak dotąd"
+
+msgid "The distribution line 3 kV (card 0639) is an earthing run on the Earthing page with a line like L185 (also by hand over poles and gantries)"
+msgstr "Przewód rozdzielczy 3 kV (karta 0639) to sekcja na stronie Uszynienie z przewodem typu L185 (także ręcznie po słupach i bramkach)"
+
+msgid "The suspension on whose pole the disconnector stands (empty - the pole of the side \"from\"; a drop of a gantry - on its nearer leg). Enter takes it"
+msgstr "Podwieszenie, na którego słupie stoi odłącznik (puste - słup strony „od”; zwis bramki - na bliższej nodze). Enter zatwierdza"
+
+msgid "Arrester to the track side"
+msgstr "Odgromnik na stronę toru"
+
+msgid "Arrester to the other side of the pole"
+msgstr "Odgromnik na drugą stronę słupa"
+
+msgid "The arrester with its lead turned round the axis of the pole: on the back wall, away from the track (or back to the track)"
+msgstr "Odgromnik z linką obrócony wokół osi słupa: na tylnej ścianie, od toru (albo z powrotem do toru)"
+
+msgid "intact"
+msgstr "kompletna"
+
+msgid "without wires"
+msgstr "bez drutów"
+
+msgid "looted"
+msgstr "rozkradziona"
+
+msgid "the poles only"
+msgstr "same słupy"
+
+msgid "as the chain"
+msgstr "jak łańcuch"
+
+msgid "Dismantled"
+msgstr "Rozbiórka"
+
+msgid "Dismantled here"
+msgstr "Rozbiórka tu"
+
+msgid "A line with its catenary taken down. Without wires: no spans (no wires, no pantograph contact, no current, no anchors), the cantilevers stay without the holders of the wires, the steady arm hangs down, a swinging cantilever stands turned loose on its hinges. Looted: also without the steady arm here and there or without the whole cantilever. The poles only: the poles with their mounts. A pole can have its own exception"
+msgstr "Linia z rozebraną siecią. Bez drutów: bez przęseł (bez drutów, styku z pantografem, prądu i kotwień), wysięgniki zostają bez uchwytów drutów, odciąg pomocniczy zwisa, wysięgnik przechylny stoi obrócony luźno na zawiasach. Rozkradziona: do tego miejscami bez odciągu pomocniczego albo bez całego wysięgnika. Same słupy: słupy z mocowaniami. Słup może mieć swój wyjątek"
+
+msgid "This pole otherwise than its chain: e.g. one cantilever left on a looted line, or one pole stripped. The wires go by the chain"
+msgstr "Ten słup inaczej niż jego łańcuch: np. jeden ocalały wysięgnik na rozkradzionej linii albo jeden ogołocony słup. Druty idą wg łańcucha"
+
+msgid "as it comes"
+msgstr "jak wypadnie"
+
+msgid "hangs down"
+msgstr "zwisa"
+
+msgid "taken off"
+msgstr "zdjęty"
+
+msgid "Steady arm"
+msgstr "Odciąg pomocniczy"
+
+msgid "As it comes: it hangs down, on a looted line it's gone here and there"
+msgstr "Jak wypadnie: zwisa, a na rozkradzionej linii miejscami go nie ma"
+
+msgid "of the strut"
+msgstr "ukośnika"
+
+msgid "of the stay"
+msgstr "odciągu"
+
+msgid "Insulators left on the mounts"
+msgstr "Izolatory na mocowaniach"
+
+msgid "Where the cantilever is gone (the poles only, or a looted pole without it): the insulator of the strut hangs down from the hinge, the one of the stay from its shackle"
+msgstr "Tam, gdzie wysięgnika nie ma (same słupy albo rozkradziony słup bez niego): izolator ukośnika zwisa z zawiasu, izolator odciągu ze strzemienia"
+
+msgid "Turn by hand"
+msgstr "Obrót ręcznie"
+
+msgid "A swinging cantilever without the wire stands turned loose on its hinges; without this - by chance, each pole otherwise"
+msgstr "Wysięgnik przechylny bez drutu stoi obrócony luźno na zawiasach; bez tego - losowo, każdy słup inaczej"
+
+msgid "Turn on the hinges"
+msgstr "Obrót na zawiasach"
+
+msgid "Tilt of the strut insulator"
+msgstr "Odchylenie izolatora ukośnika"
+
+msgid "From the vertical on its hinge: + away from the pole, towards the track"
+msgstr "Od pionu, na zawiasie: + od słupa, w stronę toru"
+
+msgid "under construction"
+msgstr "w budowie"
+
+msgid "A line with its catenary taken down, or not strung yet. Without wires: no spans (no wires, no pantograph contact, no current), the anchors what is left of them (on the anchor panel), the cantilevers stay without the holders of the wires, the steady arm hangs down, a swinging cantilever stands turned loose on its hinges. Looted: also without the steady arm here and there or without the whole cantilever. The poles only: the poles with their mounts. Under construction: no wires yet, the cantilevers complete, the steady arm with its arms tied up under the strut. A pole can have its own exception"
+msgstr "Linia z rozebraną albo jeszcze niezawieszoną siecią. Bez drutów: bez przęseł (bez drutów, styku z pantografem i prądu), z kotwień to, co zostało (w panelu kotwienia), wysięgniki zostają bez uchwytów drutów, odciąg pomocniczy zwisa, wysięgnik przechylny stoi obrócony luźno na zawiasach. Rozkradziona: do tego miejscami bez odciągu pomocniczego albo bez całego wysięgnika. Same słupy: słupy z mocowaniami. W budowie: drutów jeszcze nie ma, wysięgniki kompletne, odciąg pomocniczy z łapkami podwiązany pod ukośnikiem. Słup może mieć swój wyjątek"
+
+msgid "whole, the wires cut off"
+msgstr "całe, druty ucięte"
+
+msgid "cut, the weights on the ground"
+msgstr "ucięte, ciężary na ziemi"
+
+msgid "looted: the brackets only"
+msgstr "rozkradzione: same uchwyty"
+
+msgid "being built: no weights"
+msgstr "w budowie: bez ciężarów"
+
+msgid "Anchor left"
+msgstr "Z kotwienia zostało"
+
+msgid "As the chain: wires taken - whole or cut at random, looted - the brackets bolted to the pole only, poles taken - nothing, being built - no weights and no links to the wires"
+msgstr "Jak łańcuch: bez drutów - całe albo ucięte (losowo), rozkradziona - tylko uchwyty przykręcone wprost do słupa, same słupy - nic, w budowie - bez ciężarów i bez łańcuchów do drutów"
+
+msgid "slid down the guide"
+msgstr "zsunięte po prowadnicy"
+
+msgid "scattered by the pole"
+msgstr "rozsypane przy słupie"
+
+msgid "Fallen weights"
+msgstr "Spadnięte ciężary"
+
+msgid "nothing"
+msgstr "nic"
+
+msgid "the rope left, hanging and on the ground"
+msgstr "lina została, zwisa i leży na ziemi"
+
+msgid "the rope cut at the device"
+msgstr "lina ucięta przy urządzeniu"
+
+msgid "being built: the devices only"
+msgstr "w budowie: same urządzenia"
+
+msgid "Middle anchor left"
+msgstr "Z kotwienia środkowego zostało"
+
+msgid "As the chain: wires taken - the rope left or cut at random, looted - the brackets bolted to the poles only, poles taken - nothing, being built - the devices without the rope"
+msgstr "Jak łańcuch: bez drutów - lina została albo ucięta (losowo), rozkradziona - tylko uchwyty przykręcone wprost do słupów, same słupy - nic, w budowie - urządzenia bez liny"
+
+msgid "Weights on the ground"
+msgstr "Ciężary na grunt"
+
+msgid "Puts the fallen weights on the ground of the scenery under the stack (the ground entry of the anchor, over the rail heads)"
+msgstr "Kładzie spadnięte ciężary na grunt scenerii pod stosem (wpis ground kotwienia, względem główki szyny)"
+
+msgid "Anchor skin"
+msgstr "Tekstura kotwienia"
+
+msgid "All the parts of the anchor device take this one texture (textures/siec_trakcyjna/siec*); the pole keeps its own"
+msgstr "Wszystkie części urządzenia kotwienia biorą tę jedną teksturę (textures/siec_trakcyjna/siec*); słup ma swoją"
+
+msgid "Middle anchor skin"
+msgstr "Tekstura kotwienia środkowego"
+
+msgid "The devices of the middle anchor on the poles next to it take this one texture (textures/siec_trakcyjna/siec*)"
+msgstr "Urządzenia kotwienia środkowego na sąsiednich słupach biorą tę jedną teksturę (textures/siec_trakcyjna/siec*)"
+
+msgid "scattered, the steel taken for scrap"
+msgstr "rozsypane, stal poszła na złom"
+
+msgid "Slid down: the stack rests at the bottom of the guide (the ring at its end), without a guide on the ground. Scattered: on the ground by the pole. The steel taken for scrap: the weights and the brackets bolted to the pole only"
+msgstr "Zsunięte: stos opiera się na dole prowadnicy (pierścień na jej końcu), bez prowadnicy na ziemi. Rozsypane: na ziemi przy słupie. Stal na złomie: zostają tylko ciężary i uchwyty przykręcone do słupa"
+
+msgid "Weights up / down (m)"
+msgstr "Ciężary wyżej / niżej (m)"
+
+msgid "Moves the scattered weights up or down from the ground: down where on a slope of an embankment some of them stick out, up onto a platform or another model the editor doesn't take for the ground. Drag or Ctrl+click to type"
+msgstr "Przesuwa rozsypane ciężary w górę albo w dół od gruntu: w dół, gdy na skarpie nasypu część z nich wystaje, w górę na peron albo inny model, którego edytor nie bierze za grunt. Przeciągnij albo Ctrl+klik, żeby wpisać"
+
+msgid "default LPN"
+msgstr "domyślny LPN"
+
+msgid "LPN"
+msgstr "LPN"
+
+msgid "The LPN on this pole: by default a through one, and a strain one (double insulators) at the ends of the section; lpn-<layout><arm>-<function>-<height>[o]-<number>: v vertical, h horizontal; p straight, w swinging; p through, o strain, k cross / anchoring; n low, w high; o with a lightning arrester"
+msgstr "LPN na tym słupie: domyślnie przelotowy, a na końcach sekcji odporowy (podwójne izolatory); lpn-<układ><ramię>-<funkcja>-<wysokość>[o]-<nr>: v pionowy, h poziomy; p proste, w wychylne; p przelot, o odporowy, k krzyżowy / kotwowy; n niski, w wysoki; o z odgromnikiem"
+
+msgid "Height##lpn"
+msgstr "Wysokość##lpn"
+
+msgid "The zero of the LPN against the top of the pole (by default on the top)"
+msgstr "Zero LPN względem czubka słupa (domyślnie na czubku)"
+
+msgid "Skin##holder"
+msgstr "Tekstura##holder"
+
+msgid "The texture of the parts of the earthing on this pole; by default the one of the cantilever on the pole"
+msgstr "Tekstura części uszynienia na tym słupie; domyślnie ta, którą ma wysięgnik na słupie"
+
+msgid "The LPN to the other side: turned around the axis of the pole (on a gantry - to the other side of the beam); the swinging ones stand away from the track by default"
+msgstr "LPN na drugą stronę: obrócony wokół osi słupa (na bramce – na drugą stronę dźwigara); wysięgowe domyślnie stoją od toru"
+
+msgid "default##wires"
+msgstr "domyślne##wires"
+
+msgid "The state of the ropes of the whole section (the earthing, the feeder, the cables of the LPN), coloured as aluminium wires of the catenary in that state"
+msgstr "Stan lin całej sekcji (uszynienia, przewodu wzmacniającego, kabli LPN), w kolorze aluminiowych drutów sieci w tym stanie"
+
+msgid "Disconnector {} ({}): {} - LMB: {}"
+msgstr "Odłącznik {} ({}): {} - LPM: {}"
+
+msgid "Drive the nearest vehicle"
+msgstr "Jedź najbliższym pojazdem"
+
+msgid "Leaves the editor straight into the cab of the vehicle nearest to the camera, within 50 m"
+msgstr "Wychodzi z edytora prosto do kabiny pojazdu najbliższego kamerze, do 50 m"
+
+msgid "No vehicle within 50 m of the camera"
+msgstr "Brak pojazdu w promieniu 50 m od kamery"
+
+msgid "Leave the editor into the cab of the nearest vehicle"
+msgstr "Wyjście z edytora do kabiny najbliższego pojazdu"
+
+msgid "Span colours by sections"
+msgstr "Kolory przęseł wg odcinków"
+
+msgid "Each run of spans from an anchor or a section insulator to the next one in its own colour"
+msgstr "Każdy odcinek przęseł od kotwienia albo izolatora sekcyjnego do następnego w swoim kolorze"
+
+msgid "Span colours by the circuit"
+msgstr "Kolory przęseł wg obwodu"
+
+msgid "The spans connected with each other in the circuit (connections, disconnectors closed) with power in one colour; without power grey, earthed dark red"
+msgstr "Przęsła połączone ze sobą w obwodzie (łączniki, zamknięte odłączniki) pod napięciem w jednym kolorze; bez napięcia szare, uszynione ciemnoczerwone"
+
+msgid "Without a holder"
+msgstr "Bez uchwytu"
+
+msgid "No holder on this pole: the rope goes from the holder of the pole before to the next one, to this pole only the connection 13-0885. Not at the ends of the section"
+msgstr "Bez uchwytu na tym słupie: lina idzie od uchwytu poprzedniego słupu do następnego, do tego słupa tylko przyłącze 13-0885. Nie na końcach sekcji"
+
+msgid "The number of the feeder (Glowacki: 10/30 odd track, 20/40 even, 60-90 station groups); Enter takes it"
+msgstr "Numer zasilacza (Głowacki: 10/30 tor nieparzysty, 20/40 parzysty, 60–90 grupy stacyjne); Enter zatwierdza"
+
+msgid "(nearest span)"
+msgstr "(najbliższe przęsło)"
+
+msgid "The disconnector with the feeder cable through which this feeder goes into the catenary; none - one cable to the nearest span of the substation"
+msgstr "Odłącznik z kablem zasilacza, przez który ten odpływ wchodzi w sieć; brak – jeden kabel do najbliższego przęsła podstacji"
+
+msgid "The setting of the high-speed breaker: 3000 A in a substation, 20% less in a section cabin (Glowacki p. 211)"
+msgstr "Nastawa wyłącznika szybkiego: 3000 A w podstacji, w kabinie sekcyjnej o 20% mniej (Głowacki s. 211)"
+
+msgid "partner"
+msgstr "współpracujący"
+
+msgid "The breaker working together with this one, \"substation.feeder\": when one trips, so does the other (Glowacki p. 211); Enter takes it"
+msgstr "Wyłącznik współpracujący z tym, \"podstacja.odpływ\": gdy jeden wybije, drugi też (Głowacki s. 211); Enter zatwierdza"
+
+msgid "tripped"
+msgstr "wybity"
+
+msgid "locked"
+msgstr "blokada"
+
+msgid "short, retrying"
+msgstr "zwarcie, ponawia"
+
+msgid "Section cabin %s"
+msgstr "Kabina sekcyjna %s"
+
+msgid "Substation %s"
+msgstr "Podstacja %s"
+
+msgid "Voltage (V)##station"
+msgstr "Napięcie (V)##station"
+
+msgid "Internal resistance (ohm)##station"
+msgstr "Opór wewnętrzny (Ω)##station"
+
+msgid "Recuperation##station"
+msgstr "Rekuperacja##station"
+
+msgid "Move to the camera"
+msgstr "Przenieś do kamery"
+
+msgid "Where the substation stands: the cable of a feeder without a disconnector goes to the span nearest to it"
+msgstr "Miejsce podstacji: kabel odpływu bez odłącznika idzie do najbliższego jej przęsła"
+
+msgid "Remove##station"
+msgstr "Usuń##station"
+
+msgid "Add a feeder"
+msgstr "Dodaj odpływ"
+
+msgid "%s removed: the chains which take it keep its name"
+msgstr "%s usunięta: łańcuchy, które ją biorą, zostają z jej nazwą"
+
+msgid "Substations and section cabins of the catenary"
+msgstr "Podstacje i kabiny sekcyjne sieci"
+
+msgid "New sceneries: the chains take the name of a substation as their power source; each feeder goes into the catenary through a disconnector with the feeder cable and has its own high-speed breaker"
+msgstr "Nowe scenerie: łańcuchy biorą nazwę podstacji jako zasilacz; każdy odpływ wchodzi w sieć przez odłącznik z kablem zasilacza i ma własny wyłącznik szybki"
+
+msgid "New section cabin at the camera"
+msgstr "Nowa kabina sekcyjna przy kamerze"
+
+msgid "New substation at the camera"
+msgstr "Nowa podstacja przy kamerze"
+
+msgid "%s in %s: give its name to the chains as the power source, and its feeders a disconnector with the feeder cable"
+msgstr "%s w %s: daj jej nazwę łańcuchom jako zasilacz, a odpływom odłącznik z kablem zasilacza"
+
+msgid "Catenary indicator"
+msgstr "Wskaźnik sieci trakcyjnej"
+
+msgid "A We indicator hung on the cantilever (card 13-2100): between the strut and the steady arm, where the gap between them fits the plate. Where it doesn't fit, the cantilever goes without it and the log says why"
+msgstr "Wskaźnik We zawieszony na wysięgniku (karta 13-2100): między ukośnikiem a wysięgiem pomocniczym, tam gdzie odstęp między nimi pasuje do tablicy. Gdzie się nie mieści, wysięgnik zostaje bez niego, a log mówi dlaczego"
+
+msgid "Indicator wear"
+msgstr "Zużycie wskaźnika"
+
+msgid "The texture variant of the plate: 1 is new, the next ones older"
+msgstr "Wariant tekstury tablicy: 1 to nowa, kolejne starsze"
+
+msgid "Indicator facing the other way"
+msgstr "Wskaźnik licem w drugą stronę"
+
+msgid "Indicator above the strut"
+msgstr "Wskaźnik nad ukośnikiem"
+
+msgid "Between the strut and its stay: in a clamp on a tube stay, hooked over a rod stay. Off: as on the card, between the steady arm and the strut"
+msgstr "Między ukośnikiem a jego odciągiem: na rurze w uchwycie, na pręcie płaskownik zagięty w hak. Wyłączone: jak na karcie, między wysięgiem pomocniczym a ukośnikiem"
+
+msgid "%s (old power source)"
+msgstr "%s (stary zasilacz)"
+
+msgid "%s (section cabin)"
+msgstr "%s (kabina sekcyjna)"
+
+msgid "%s is %s now, with the chains which take it and the breakers working with it"
+msgstr "%s to teraz %s, razem z łańcuchami, które ją biorą, i współpracującymi wyłącznikami"
+
+msgid "%s moved"
+msgstr "%s przesunięta"
+
+msgid "A disconnector from the chain of this pole to the feeder cable down the pole, closed (cards 0655/0656); a feeder of a substation takes it on the Power page"
+msgstr "Odłącznik od łańcucha tego słupa do kabla zasilacza w dół słupa, zamknięty (karty 0655/0656); odpływ podstacji wybiera go na stronie Zasilanie"
+
+msgid "A disconnector with the feeder cable on the pole selected on the Poles page (from its chain to the cable), for this feeder"
+msgstr "Odłącznik z kablem zasilacza na słupie wybranym na stronie Słupy (od jego łańcucha do kabla), dla tego odpływu"
+
+msgid "Click: a new substation here (Esc cancels)"
+msgstr "Klik: nowa podstacja tutaj (Esc przerywa)"
+
+msgid "Click: the substation goes here"
+msgstr "Klik: podstacja idzie tutaj"
+
+msgid "Disconnector %s with the feeder cable on pole %s of chain %s, closed; its card and number are on the Power page"
+msgstr "Odłącznik %s z kablem zasilacza na słupie %s łańcucha %s, zamknięty; karta i numer na stronie Zasilanie"
+
+msgid "Disconnector %s with the feeder cable stands on this pole already"
+msgstr "Odłącznik %s z kablem zasilacza już stoi na tym słupie"
+
+msgid "Enter takes it: the chains with it as their power source and the \"partner\" breakers of other substations get the new name too"
+msgstr "Enter zatwierdza: łańcuchy z nią jako zasilaczem i wyłączniki „partner” innych podstacji też dostają nową nazwę"
+
+msgid "Feeder disconnector on this pole"
+msgstr "Odłącznik zasilający na tym słupie"
+
+msgid "LMB on the map: the substation goes there"
+msgstr "LPM na mapie: podstacja idzie tam"
+
+msgid "LMB where it stands: it goes there with feeders 10, 20, 30, 40"
+msgstr "LPM tam, gdzie stoi: stawiana z odpływami 10, 20, 30, 40"
+
+msgid "Name##station"
+msgstr "Nazwa##station"
+
+msgid "New section cabin: LMB on the map"
+msgstr "Nowa kabina sekcyjna: LPM na mapie"
+
+msgid "New substation: LMB on the map"
+msgstr "Nowa podstacja: LPM na mapie"
+
+msgid "No catenary file: the substation would have nowhere to be written"
+msgstr "Brak pliku sieci: podstacja nie miałaby gdzie być zapisana"
+
+msgid "No substations yet: they're made on the Power page"
+msgstr "Jeszcze nie ma podstacji: robi się je na stronie Zasilanie"
+
+msgid "On the selected pole"
+msgstr "Na wybranym słupie"
+
+msgid "The name is empty, has a space or another substation has it"
+msgstr "Nazwa pusta, ze spacją albo ma ją już inna podstacja"
+
+msgid "The pole has to be in a chain: the disconnector goes from its chain to the feeder cable"
+msgstr "Słup musi być w łańcuchu: odłącznik idzie od jego łańcucha do kabla zasilacza"
+
+msgid "The substations and section cabins of the catenary (the Power page), and the power sources of old sceneries"
+msgstr "Podstacje i kabiny sekcyjne sieci (strona Zasilanie) oraz zasilacze starych scenerii"
+
+msgid "The spans connected with each other in the circuit (connections, disconnectors closed) with power in one colour; without power grey, earthed dark red. Chains without a substation: amber, the nominal voltage of the chain with no circuit (0 V - grey)"
+msgstr "Przęsła połączone ze sobą w obwodzie (łączniki, zamknięte odłączniki) pod napięciem w jednym kolorze; bez zasilania szare, uszynione ciemnoczerwone. Łańcuchy bez podstacji: bursztynowe, napięcie nominalne łańcucha bez obwodu (0 V - szare)"
+
+msgid "Pole up / down against the rail heads (m)"
+msgstr "Słup wyżej / niżej względem główki szyny (m)"
+
+msgid "The pole stands higher (+) or lower (-) than the rail heads, e.g. on an embankment or in a cutting: the pole, its foundation, its top and the highest mount go with it, the cantilever stays at the height of the wires. The foundations of its guys follow it. Drag or Ctrl+click to type"
+msgstr "Słup stoi wyżej (+) albo niżej (-) niż główka szyny, np. na nasypie albo w wykopie: słup, jego fundament, wierzch i najwyższe mocowanie idą z nim, wysięgnik zostaje na wysokości drutów. Fundamenty jego odciągów idą za nim. Przeciągnij albo Ctrl+klik, żeby wpisać"
+
+msgid "Guy %d"
+msgstr "Odciąg %d"
+
+msgid "Direction (deg)"
+msgstr "Kierunek (°)"
+
+msgid "Where the guy goes in the plan from the pole: 0 along +X of the scenery, 90 along +Z. Drag or Ctrl+click to type"
+msgstr "Dokąd idzie odciąg w planie od słupa: 0 wzdłuż +X scenerii, 90 wzdłuż +Z. Przeciągnij albo Ctrl+klik, żeby wpisać"
+
+msgid "Away"
+msgstr "Od drutów"
+
+msgid "Straight away from the wires: by an anchor pole in line with the anchoring"
+msgstr "Prosto od drutów: przy słupie kotwowym w przedłużeniu kotwienia"
+
+msgid "Foundation from the pole eye (m)"
+msgstr "Fundament od ucha na słupie (m)"
+
+msgid "Horizontal distance from the eye on the pole to the eye on the guy foundation. Cards: 8.10 m (1550, 35 kN), 4.40 m (1540, shortened), 5.40 m (1560, 22 kN), each +-0.20 on the turnbuckle; past that the log says so. Drag or Ctrl+click to type"
+msgstr "Odległość w poziomie od ucha na słupie do ucha na głowicy fundamentu. Karty: 8,10 m (1550, 35 kN), 4,40 m (1540, skrócony), 5,40 m (1560, 22 kN), każda ±0,20 na nakrętce rzymskiej; poza tym uwaga w logu. Przeciągnij albo Ctrl+klik, żeby wpisać"
+
+msgid "Foundation up / down (m)"
+msgstr "Fundament wyżej / niżej (m)"
+
+msgid "The head of the foundation is at the rail heads plus the lift of the pole; this moves it apart from the pole (a slope, a ditch). The clamp on the pole goes 7.10 m above it. Drag or Ctrl+click to type"
+msgstr "Głowica fundamentu jest na wysokości główki szyny plus podniesienie słupa; to przesuwa ją niezależnie od słupa (skarpa, rów). Obejma na słupie idzie 7,10 m nad nią. Przeciągnij albo Ctrl+klik, żeby wpisać"
+
+msgid "Load of the guy"
+msgstr "Nośność odciągu"
+
+msgid "Insulated (1570 / 1580)"
+msgstr "Z izolacją (1570 / 1580)"
+
+msgid "Insulating sleeves at the pole end of the guy"
+msgstr "Tuleje izolacyjne przy słupie"
+
+msgid "Hole in the pole"
+msgstr "Otwór w słupie"
+
+msgid "best facing"
+msgstr "najlepiej skierowany"
+
+msgid "Steel poles have holes for the guys: the eye goes on a pin in one of them. 0 picks the one facing the guy best"
+msgstr "Słupy stalowe mają otwory pod odciągi: ucho idzie na sworzeń w jednym z nich. 0 wybiera ten najlepiej skierowany w stronę odciągu"
+
+msgid "Remove the guy"
+msgstr "Usuń odciąg"
+
+msgid "Add a guy to the ground"
+msgstr "Dodaj odciąg do ziemi"
+
+msgid "A rod guy to the ground (up to 4 on a pole): two rods with a turnbuckle, on a steel pole the eye goes in a hole of the pole, otherwise on the clamp 1550. Stand-in solids until the models come"
+msgstr "Odciąg prętowy do ziemi (do 4 na słupie): dwa pręty z nakrętką rzymską, na słupie stalowym ucho w otworze słupa, na innych na obejmie 1550. Bryły zastępcze do czasu modeli"
+
+msgid "As the pole has it"
+msgstr "Jak w danych słupa"
+
+msgid "01 line"
+msgstr "01 szlak"
+
+msgid "02 between tracks"
+msgstr "02 międzytorze"
+
+msgid "03 low platform"
+msgstr "03 peron niski"
+
+msgid "04 high platform"
+msgstr "04 peron wysoki"
+
+msgid "Foundation execution"
+msgstr "Wykonanie fundamentu"
+
+msgid "The model of the cast foundation: its head differs by where the pole stands"
+msgstr "Model fundamentu wylewanego: głowica różni się zależnie od tego, gdzie stoi słup"
+
+msgid "Texture %d"
+msgstr "Tekstura %d"
+
+msgid "Foundation texture"
+msgstr "Tekstura fundamentu"
+
+msgid "Which of the foundation textures (wear, colour) this pole gets, apart from its execution"
+msgstr "Którą z tekstur fundamentu (zużycie, kolor) dostaje ten słup, niezależnie od wykonania"
+
+msgid "By the state of the wires"
+msgstr "Wg stanu drutów"
+
+msgid "Used"
+msgstr "Używany"
+
+msgid "Old"
+msgstr "Stary"
+
+msgid "Extreme"
+msgstr "Skrajnie zużyty"
+
+msgid "Insulator texture"
+msgstr "Tekstura izolatora"
+
+msgid "By default the section insulator wears like the wires of its chain (new, used, tarnished); set it by hand where it was replaced or differs"
+msgstr "Domyślnie izolator sekcyjny zużywa się jak druty jego łańcucha (nowe, przejściowe, zaśniedziałe); ustaw ręcznie, gdzie go wymieniono albo jest inny"
+
+msgid "Guys of the masts to the ground"
+msgstr "Odciągi nóg do ziemi"
+
+msgid "Drawn once a cantilever on this gantry is in a chain"
+msgstr "Rysują się, gdy wysięgnik na tej bramce jest w łańcuchu"
+
+msgid "Middle anchor rope on the ground"
+msgstr "Lina kotwienia środkowego na grunt"
+
+msgid "The rope left lying takes the ground of the scenery every 4 m from the pole next to the middle one to where its end lies; without it 0.50 m under the rail heads"
+msgstr "Leżąca lina bierze grunt scenerii co 4 m od słupa obok środkowego aż do miejsca, gdzie leży jej koniec; bez tego 0,50 m pod główką szyny"
+
+msgid "Mast %d"
+msgstr "Słup %d"
+
+msgid "Along the rope##jumper"
+msgstr "Wzdłuż liny##jumper"
+
+msgid "Moves the clamp of the connection 13-0885 along the rope, e.g. away from the earthing arm"
+msgstr "Przesuwa zacisk przyłącza 13-0885 wzdłuż liny, np. dalej od wysięgnika uszynienia"
+
+msgid "No limiter"
+msgstr "Bez zwiernika"
+
+msgid "Limiter to the nearer rail"
+msgstr "Zwiernik do bliższego toku"
+
+msgid "Limiter to the farther rail"
+msgstr "Zwiernik do dalszego toku"
+
+msgid "Low-voltage limiter on the pole of a section end with an anchoring, its cable down the pole to the rail (cards 23-0891 / 0892)"
+msgstr "Zwiernik (ogranicznik niskonapięciowy) na słupie końca sekcji z kotwieniem, przewód po słupie do szyny (karty 23-0891 / 0892)"
+
+msgid "Join with it"
+msgstr "Scal z nim"
+
+msgid "Joins this one with the chosen run of the same line (earthing, LPN, feeder): the nearest ends meet, the poles between them on the way through the chains, otherwise straight"
+msgstr "Scala ten odcinek z wybranym odcinkiem tej samej linii (uszynienie, LPN, przewód wzmacniający): łączą się najbliższe końce, słupy między nimi po drodze przez łańcuchy, a bez niej wprost"
+
+msgid "Recompute the chain"
+msgstr "Przelicz łańcuch"
+
+msgid "The chain recomputed"
+msgstr "Łańcuch przeliczony"
+
+msgid "Cantilevers of its poles, anchors, spans and parts at them, earthings of the file - all from scratch"
+msgstr "Wysięgniki jego słupów, kotwienia, przęsła z częściami, uszynienia pliku - wszystko od nowa"
+
+msgid "Recompute the whole catenary"
+msgstr "Przelicz całą sieć"
+
+msgid "The whole catenary recomputed"
+msgstr "Cała sieć przeliczona"
+
+msgid "Every cantilever, gantry, chain, anchor and earthing of the scenery from scratch; on a long line it can take a while (the editor stands still meanwhile)"
+msgstr "Wszystkie wysięgniki, bramki, łańcuchy, kotwienia i uszynienia scenerii od nowa; na długiej linii może to chwilę potrwać (edytor w tym czasie stoi)"
+
+msgid "Brace 6506"
+msgstr "Zastrzał 6506"
+
+msgid "New tubular cantilevers (07xx, 10xx-12xx) get the flat bar 6506 from the steady arm up to the strut, as on 102x; it goes where it fits"
+msgstr "Nowe wysięgniki rurowe (07xx, 10xx-12xx) dostają płaskownik 6506 od ramienia do ukośnika, jak w 102x; stawiany tam, gdzie się mieści"
+
+msgid "Arrester earth clamp from the pole (m)"
+msgstr "Zacisk linki odgromnika na uszynieniu od słupa (m)"
+
+msgid "Where the lead from the arrester is clamped on the earthing rope, along the rope from the pole. Only when the pole is in an earthing section"
+msgstr "Gdzie linka od odgromnika jest zaciśnięta na linie uszynienia, wzdłuż liny od słupa. Tylko gdy słup jest w sekcji uszynienia"
+
+msgid "Arrester lead to the earthing rope"
+msgstr "Linka odgromnika do liny uszynienia"
+
+msgid "A lead from the arrester to the group earthing rope, clamped on the rope. Not on the catalogue cards, an option for poles whose construction may allow it"
+msgstr "Linka od odgromnika do liny uszynienia grupowego, zaciśnięta na linie. Nie ma jej na kartach katalogowych, opcja dla słupów, których konstrukcja może ją przewidywać"
+
+msgid "Renderer settings"
+msgstr "Ustawienia renderera"
+
+msgid "The windows of the renderer settings that used to open together with the headlight configuration, each on its own"
+msgstr "Okna ustawień renderera, które kiedyś otwierały się razem z konfiguracją reflektorów, każde osobno"
+
+msgid "Gantry removed"
+msgstr "Bramka usunięta"
+
+msgid "Remove the whole chain"
+msgstr "Usuń cały łańcuch"
+
+msgid "The chain with all of its poles (those no other chain has) and anchors, at once; Ctrl+Z brings it all back"
+msgstr "Łańcuch ze wszystkimi słupami (tymi, których nie ma inny łańcuch) i kotwieniami naraz; Ctrl+Z przywraca całość"
+
+msgid "Chain %s removed with %zu poles and its anchors (Ctrl+Z takes it back)"
+msgstr "Łańcuch %s usunięty razem z %zu słupami i kotwieniami (Ctrl+Z przywraca)"
+
+msgid "Arrester clamp on the messenger from the pole (m)"
+msgstr "Uchwyt odgromnika na linie nośnej od słupa (m)"
+
+msgid "Where the lead from the arrester is clamped on the messenger, in plan from the pole; below zero in the span on the other side of the pole (e.g. to keep the lead off something on this side). Ctrl+click types a value"
+msgstr "Gdzie linka odgromnika jest zaciśnięta na linie nośnej, w planie od słupa; poniżej zera w przęśle po drugiej stronie słupa (np. żeby linka ominęła coś po tej stronie). Ctrl+klik - wpisanie wartości"
+
+msgid "the messenger only"
+msgstr "sama lina nośna"
+
+msgid "Hangers on the messenger"
+msgstr "Wieszaki na linie nośnej"
+
+msgid "The messenger only (anchored, no contact wires, the cantilevers as under construction): the hangers already hang on it without the wire, or not yet. The anchors without the weights; with the weights on separate tensioners - \"working\" on the anchor panel"
+msgstr "Sama lina nośna (zakotwiona, bez przewodów jezdnych, wysięgniki jak w budowie): wieszaki już na niej wiszą bez przewodu albo jeszcze nie. Kotwienia bez ciężarów; z ciężarami na osobnych naprężaczach - „pracujące, z ciężarami” w panelu kotwienia"
+
+msgid "Steady arm not on yet"
+msgstr "Odciągu pomocniczego jeszcze nie ma"
+
+msgid "working, with the weights"
+msgstr "pracujące, z ciężarami"
+
+msgid "A of the cantilever on the drop (m)"
+msgstr "A wysięgnika na zwisie (m)"
+
+msgid "From the face of the drop to the track axis: the drop is moved along the beam to it and the card goes by it. Ctrl+click types a value"
+msgstr "Od lica zwisu do osi toru: zwis staje na dźwigarze w tej odległości i według niej idzie karta. Ctrl+klik - wpisanie wartości"
+
+msgid "No pole selected"
+msgstr "Żaden słup nie jest zaznaczony"
+
+msgid "Selected pole: %s"
+msgstr "Zaznaczony słup: %s"
+
+msgid "Remove the middle anchor"
+msgstr "Usuń kotwienie środkowe"
+
+msgid "Middle anchor on this pole"
+msgstr "Kotwienie środkowe na tym słupie"
+
+msgid "The other way"
+msgstr "Na drugą stronę"
+
+msgid "The guy on the opposite side of the pole"
+msgstr "Odciąg po przeciwnej stronie słupa"
 
 msgid "Puts the outline of the field back as the outline being drawn; cut out again, it changes this field"
 msgstr "Wstawia obrys pola z powrotem jako rysowany obrys; wycięcie go zmienia to pole"
+
 msgid "Camera speed"
 msgstr "Prędkość kamery"
 
@@ -17143,6 +19164,366 @@ msgstr "Nie udało się zapisać terenu: %s. Pliki sieci trakcyjnej są już zap
 msgid "Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed"
 msgstr "Pliki terenu lub sieci trakcyjnej mogą być już zapisane, pliki scenerii nie: zapisz ponownie po usunięciu przyczyny"
 
+msgid "The data of the component is cut short"
+msgstr "Dane komponentu są ucięte"
+
+msgid "Role"
+msgstr "Rola"
+
+msgid "End of the vehicle"
+msgstr "Koniec pojazdu"
+
+msgid "front"
+msgstr "przód"
+
+msgid "rear"
+msgstr "tył"
+
+msgid "Index"
+msgstr "Indeks"
+
+msgid "Position"
+msgstr "Położenie"
+
+msgid "hinge"
+msgstr "zawias"
+
+msgid "ball"
+msgstr "kulisty"
+
+msgid "slider"
+msgstr "przesuw"
+
+msgid "screw"
+msgstr "śruba"
+
+msgid "Limited"
+msgstr "Ograniczony"
+
+msgid "Axis"
+msgstr "Oś"
+
+msgid "Minimum"
+msgstr "Minimum"
+
+msgid "Maximum"
+msgstr "Maksimum"
+
+msgid "Rest"
+msgstr "Spoczynek"
+
+msgid "Pitch, m a turn"
+msgstr "Skok, m na obrót"
+
+msgid "Initial value"
+msgstr "Wartość początkowa"
+
+msgid "Bound to"
+msgstr "Powiązany z"
+
+msgid "joint"
+msgstr "joint"
+
+msgid "clip"
+msgstr "klip"
+
+msgid "variants"
+msgstr "warianty"
+
+msgid "light slot"
+msgstr "slot światła"
+
+msgid "Target (component or clip, -1 none)"
+msgstr "Cel (komponent albo klip, -1 brak)"
+
+msgid "Offset"
+msgstr "Przesunięcie"
+
+msgid "point"
+msgstr "punkt"
+
+msgid "spot"
+msgstr "reflektor"
+
+msgid "Lights itself"
+msgstr "Oświetla siebie"
+
+msgid "No shadows"
+msgstr "Bez cieni"
+
+msgid "Soft falloff"
+msgstr "Miękkie wygaszanie"
+
+msgid "Light only"
+msgstr "Tylko oświetlenie"
+
+msgid "Colour"
+msgstr "Kolor"
+
+msgid "Intensity"
+msgstr "Natężenie"
+
+msgid "Slot"
+msgstr "Slot"
+
+msgid "Initial state"
+msgstr "Stan początkowy"
+
+msgid "Colour (negative: of the sources)"
+msgstr "Kolor (ujemny: kolor źródeł)"
+
+msgid "smoke"
+msgstr "dym"
+
+msgid "steam"
+msgstr "para"
+
+msgid "sparks"
+msgstr "iskry"
+
+msgid "Direction"
+msgstr "Kierunek"
+
+msgid "Shape"
+msgstr "Kształt"
+
+msgid "box"
+msgstr "prostopadłościan"
+
+msgid "sphere"
+msgstr "kula"
+
+msgid "capsule"
+msgstr "kapsuła"
+
+msgid "Centre"
+msgstr "Środek"
+
+msgid "Half extents"
+msgstr "Połowy wymiarów"
+
+msgid "Model path"
+msgstr "Ścieżka modelu"
+
+msgid "{} bytes, not edited here"
+msgstr "{} B, nie edytowane tutaj"
+
+msgid "Binding {}"
+msgstr "Powiązanie {}"
+
+msgid "Animation clips"
+msgstr "Klipy animacji"
+
+msgid "Looped"
+msgstr "Zapętlony"
+
+msgid "Plays on its own"
+msgstr "Gra sam"
+
+msgid "Time, s"
+msgstr "Czas, s"
+
+msgid "Stop the clips"
+msgstr "Zatrzymaj klipy"
+
+msgid "Channels"
+msgstr "Kanały"
+
+msgid "The channels and the clips are tried on the instance; the model as the file had it when it was loaded"
+msgstr "Kanały i klipy są próbowane na egzemplarzu, w modelu takim, jaki plik miał przy wczytaniu"
+
+msgid "Not saved: {}"
+msgstr "Nie zapisano: {}"
+
+msgid "Not saved: the file can't be written"
+msgstr "Nie zapisano: nie można zapisać pliku"
+
+msgid "Saved. The game uses the change once it loads the model again"
+msgstr "Zapisano. Gra użyje zmiany, gdy wczyta model ponownie"
+
+msgid "Body"
+msgstr "Pudło"
+
+msgid "Cab"
+msgstr "Kabina"
+
+msgid "Automatic"
+msgstr "Automatycznie"
+
+msgid "Pantograph {}"
+msgstr "Pantograf {}"
+
+msgid "Vehicle parts"
+msgstr "Części pojazdu"
+
+msgid "Properties"
+msgstr "Właściwości"
+
+msgid "Socket"
+msgstr "Gniazdo"
+
+msgid "Joint"
+msgstr "Przegub"
+
+msgid "Spring"
+msgstr "Sprężyna"
+
+msgid "Chain"
+msgstr "Łańcuch"
+
+msgid "Variants"
+msgstr "Warianty"
+
+msgid "Channel"
+msgstr "Kanał"
+
+msgid "Light slot"
+msgstr "Slot światła"
+
+msgid "Light source"
+msgstr "Źródło światła"
+
+msgid "Emitter"
+msgstr "Emiter"
+
+msgid "Attached model"
+msgstr "Dołączony model"
+
+msgid "Collision shape"
+msgstr "Bryła kolizji"
+
+msgid "Animation (E3D)"
+msgstr "Animacja (E3D)"
+
+msgid "Text (E3D)"
+msgstr "Tekst (E3D)"
+
+msgid "Stars (E3D)"
+msgstr "Gwiazdy (E3D)"
+
+msgid "Material (E3D)"
+msgstr "Materiał (E3D)"
+
+msgid "Component"
+msgstr "Komponent"
+
+msgid "Upper headlamp, front"
+msgstr "Reflektor górny, przód"
+
+msgid "Right headlamp, front"
+msgstr "Reflektor prawy, przód"
+
+msgid "Left headlamp, front"
+msgstr "Reflektor lewy, przód"
+
+msgid "Right high beam, front"
+msgstr "Światło drogowe prawe, przód"
+
+msgid "Left high beam, front"
+msgstr "Światło drogowe lewe, przód"
+
+msgid "Right signal lamp, front"
+msgstr "Lampa sygnałowa prawa, przód"
+
+msgid "Left signal lamp, front"
+msgstr "Lampa sygnałowa lewa, przód"
+
+msgid "Upper headlamp, rear"
+msgstr "Reflektor górny, tył"
+
+msgid "Right headlamp, rear"
+msgstr "Reflektor prawy, tył"
+
+msgid "Left headlamp, rear"
+msgstr "Reflektor lewy, tył"
+
+msgid "Right high beam, rear"
+msgstr "Światło drogowe prawe, tył"
+
+msgid "Left high beam, rear"
+msgstr "Światło drogowe lewe, tył"
+
+msgid "Right signal lamp, rear"
+msgstr "Lampa sygnałowa prawa, tył"
+
+msgid "Left signal lamp, rear"
+msgstr "Lampa sygnałowa lewa, tył"
+
+msgid "Coupler hook, front"
+msgstr "Hak sprzęgu, przód"
+
+msgid "Coupler hook, rear"
+msgstr "Hak sprzęgu, tył"
+
+msgid "Brake hose, front"
+msgstr "Wąż hamulcowy, przód"
+
+msgid "Brake hose, front, other side"
+msgstr "Wąż hamulcowy, przód, druga strona"
+
+msgid "Brake hose, rear"
+msgstr "Wąż hamulcowy, tył"
+
+msgid "Brake hose, rear, other side"
+msgstr "Wąż hamulcowy, tył, druga strona"
+
+msgid "Supply hose, front"
+msgstr "Wąż zasilający, przód"
+
+msgid "Supply hose, front, other side"
+msgstr "Wąż zasilający, przód, druga strona"
+
+msgid "Supply hose, rear"
+msgstr "Wąż zasilający, tył"
+
+msgid "Supply hose, rear, other side"
+msgstr "Wąż zasilający, tył, druga strona"
+
+msgid "Disconnected"
+msgstr "Rozłączony"
+
+msgid "Connected"
+msgstr "Połączony"
+
+msgid "Other position"
+msgstr "Inne położenie"
+
+msgid "Pantographs"
+msgstr "Pantografy"
+
+msgid "Front lights"
+msgstr "Światła przednie"
+
+msgid "Rear lights"
+msgstr "Światła tylne"
+
+msgid "Couplers and hoses"
+msgstr "Sprzęgi i węże"
+
+msgid "Position, m"
+msgstr "Położenie, m"
+
+msgid "Rotation, °"
+msgstr "Obrót, °"
+
+msgid "Visible from, m"
+msgstr "Widoczny od, m"
+
+msgid "Visible up to, m (0: no limit)"
+msgstr "Widoczny do, m (0: bez limitu)"
+
+msgid "The model in the game differs from the file: the changes show once the game loads the model again"
+msgstr "Model w grze różni się od pliku: zmiany będą widoczne po ponownym wczytaniu modelu"
+
+msgid "Glowing sphere radius, m"
+msgstr "Promień świecącej kuli, m"
+
+msgid "Cone, half angle in degrees"
+msgstr "Stożek, połowa kąta w stopniach"
+
+msgid "Hotspot, half angle in degrees"
+msgstr "Plama, połowa kąta w stopniach"
+
 # scenery editor: train protection (ATP)
 
 msgid "Train protection"
@@ -17228,6 +19609,573 @@ msgstr "Czym jest punkt w swoim systemie, dla systemów z punktami kilku rodzaj�
 
 msgid "Model"
 msgstr "Model"
+
+msgid "Move"
+msgstr "Przesuwaj"
+
+msgid "Turn"
+msgstr "Obracaj"
+
+msgid "Lit"
+msgstr "Zapalona"
+
+msgid "Dimmed"
+msgstr "Przyciemniona"
+
+msgid "As the vehicle has it"
+msgstr "Jak w pojeździe"
+
+msgid "All on"
+msgstr "Zapal wszystkie"
+
+msgid "Connect all"
+msgstr "Podłącz wszystkie"
+
+msgid "All off"
+msgstr "Zgaś wszystkie"
+
+msgid "Disconnect all"
+msgstr "Odłącz wszystkie"
+
+msgid "As in the vehicle"
+msgstr "Jak w pojeździe"
+
+msgid "The models of the EU07M format are turned off (modelformat in eu07.ini)"
+msgstr "Modele w formacie EU07M są wyłączone (modelformat w eu07.ini)"
+
+msgid "This model has no EU07M file, so it can't be edited here. The command eu07 -eu07m convert makes one of its E3D or T3D file"
+msgstr "Ten model nie ma pliku EU07M, więc nie da się go tu zmieniać. Polecenie eu07 -eu07m convert zrobi go z pliku E3D albo T3D"
+
+msgid "The EU07M file of the model can't be read: {}"
+msgstr "Nie da się odczytać pliku EU07M tego modelu: {}"
+
+msgid "Changes not saved"
+msgstr "Niezapisane zmiany"
+
+msgid "The model {} has changes which aren't saved."
+msgstr "Model {} ma zmiany, które nie są zapisane."
+
+msgid "Discard"
+msgstr "Odrzuć"
+
+msgid "Keep editing"
+msgstr "Edytuj dalej"
+
+msgid "Edited model"
+msgstr "Edytowany model"
+
+msgid "Nothing picked yet."
+msgstr "Jeszcze nic nie wybrano."
+
+msgid "A model of the scenery"
+msgstr "Model ze scenerii"
+
+msgid "Click a model in the view to edit it."
+msgstr "Kliknij model w widoku, żeby go edytować."
+
+msgid "Back to {}"
+msgstr "Wróć do {}"
+
+msgid "Vehicles"
+msgstr "Pojazdy"
+
+msgid "The scenery has no vehicles."
+msgstr "W scenerii nie ma pojazdów."
+
+msgid "A click picks the vehicle and takes the camera to it"
+msgstr "Kliknięcie wybiera pojazd i przenosi do niego kamerę"
+
+msgid "(driven)"
+msgstr "(prowadzony)"
+
+msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list on the left."
+msgstr "Nie ma modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy po lewej."
+
+msgid "Writes the model to its file; until then nothing of it is changed on the disk"
+msgstr "Zapisuje model do jego pliku; do tego czasu nic nie zmienia się na dysku"
+
+msgid "Takes the last change of the model back (Ctrl+Z)"
+msgstr "Cofa ostatnią zmianę modelu (Ctrl+Z)"
+
+msgid "Makes the change taken back again (Ctrl+Y)"
+msgstr "Przywraca cofniętą zmianę (Ctrl+Y)"
+
+msgid "Not saved"
+msgstr "Niezapisane"
+
+msgid "How it works"
+msgstr "Jak to działa"
+
+msgid "1. Pick the model: click it in the scenery, or pick a vehicle in the list on the left."
+msgstr "1. Wybierz model: kliknij go w scenerii albo wybierz pojazd z listy po lewej."
+
+msgid "2. Click a part of the model in the view. Its settings come up in the inspector."
+msgstr "2. Kliknij część modelu w widoku. Jej ustawienia pojawią się w inspektorze."
+
+msgid "3. Drag the arrows in the view to move the part picked, or the rings to turn it: Move and Turn are in the toolbar."
+msgstr "3. Przeciągnij strzałki w widoku, żeby przesunąć wybraną część, albo pierścienie, żeby ją obrócić: Przesuwaj i Obracaj są na pasku narzędzi."
+
+msgid "4. Ctrl+Z takes a change back. Nothing goes into the file until Save the changes."
+msgstr "4. Ctrl+Z cofa zmianę. Nic nie trafia do pliku przed kliknięciem Zapisz zmiany."
+
+msgid "The light sources of the model. Click one to change it in the inspector; its round mark in the view does the same."
+msgstr "Źródła światła modelu. Kliknij jedno, żeby zmienić je w inspektorze; to samo robi kliknięcie jego kółka w widoku."
+
+msgid "Click the model where the light is to be. Esc gives it up."
+msgstr "Kliknij model w miejscu, gdzie ma być światło. Esc rezygnuje."
+
+msgid "+ Bulb"
+msgstr "+ Żarówka"
+
+msgid "A light which shines all around, as a bulb; then a click on the model puts it there"
+msgstr "Światło świecące dookoła, jak żarówka; potem kliknięcie modelu stawia je w tym miejscu"
+
+msgid "+ Spot"
+msgstr "+ Reflektor"
+
+msgid "A light which shines one way, as a headlamp; then a click on the model puts it there, shining towards the camera"
+msgstr "Światło świecące w jedną stronę, jak reflektor; potem kliknięcie modelu stawia je w tym miejscu, świecące w stronę kamery"
+
+msgid "Light marks"
+msgstr "Kółka świateł"
+
+msgid "Lights of the model"
+msgstr "Światła modelu"
+
+msgid "bulb"
+msgstr "żarówka"
+
+msgid "The model has no light sources yet."
+msgstr "Model nie ma jeszcze źródeł światła."
+
+msgid "The parts of a vehicle are held on its body: pick the body on the left."
+msgstr "Części pojazdu ustawia się na nadwoziu: wybierz nadwozie po lewej."
+
+msgid "The vehicle keeps a part as set here until As the vehicle has it is chosen. Nothing of it goes into the file."
+msgstr "Pojazd trzyma część tak, jak ją tu ustawisz, dopóki nie wybierzesz Jak w pojeździe. Nic z tego nie trafia do pliku."
+
+msgid "All the parts of the model, as they hang one on another. A click picks one, a double click takes the camera to it."
+msgstr "Wszystkie części modelu, tak jak jedna wisi na drugiej. Kliknięcie wybiera część, dwuklik przenosi do niej kamerę."
+
+msgid "Search by name"
+msgstr "Szukaj po nazwie"
+
+msgid "The animations are tried on a model of the scenery."
+msgstr "Animacje sprawdza się na modelu ze scenerii."
+
+msgid "The animations of the model, tried on it in the view. Looped and Plays on its own go into the file."
+msgstr "Animacje modelu, sprawdzane na nim w widoku. Zapętlony i Gra sam trafiają do pliku."
+
+msgid "Pick a model first: click it in the view, or pick a vehicle in the list on the left."
+msgstr "Najpierw wybierz model: kliknij go w widoku albo wybierz pojazd z listy po lewej."
+
+msgid "Click a part of the model in the view, or pick one in the tool options, to change it here."
+msgstr "Kliknij część modelu w widoku albo wybierz ją w opcjach narzędzia, żeby ją tu zmienić."
+
+msgid "A light source"
+msgstr "Źródło światła"
+
+msgid "A part of the model"
+msgstr "Część modelu"
+
+msgid "An empty point"
+msgstr "Pusty punkt"
+
+msgid "Remove (Del)"
+msgstr "Usuń (Del)"
+
+msgid "Light"
+msgstr "Światło"
+
+msgid "Bulb"
+msgstr "Żarówka"
+
+msgid "Spot"
+msgstr "Reflektor"
+
+msgid "Brightness"
+msgstr "Jasność"
+
+msgid "How strongly it lights what is around it. Ctrl+click types a value"
+msgstr "Jak mocno oświetla otoczenie. Ctrl+klik pozwala wpisać wartość"
+
+msgid "Glowing spot, m"
+msgstr "Świecąca plamka, m"
+
+msgid "The size of the glowing ball seen where the light is; 0 shows none"
+msgstr "Wielkość świecącej kuli widocznej w miejscu światła; 0 – bez kuli"
+
+msgid "Beam width, °"
+msgstr "Szerokość snopu, °"
+
+msgid "From the axis of the beam to its edge"
+msgstr "Od osi snopu do jego krawędzi"
+
+msgid "Bright middle, °"
+msgstr "Jasny środek, °"
+
+msgid "The middle of the beam lit fully; from there to the edge it fades"
+msgstr "Środek snopu świeci w pełni; dalej do krawędzi światło słabnie"
+
+msgid "Casts shadows"
+msgstr "Rzuca cienie"
+
+msgid "Soft edge"
+msgstr "Miękka krawędź"
+
+msgid "Lights this model too"
+msgstr "Oświetla też ten model"
+
+msgid "This part is placed in a way this window doesn't change"
+msgstr "Ta część jest ustawiona w sposób, którego to okno nie zmienia"
+
+msgid "Arrows move it, rings turn it."
+msgstr "Strzałki przesuwają, pierścienie obracają."
+
+msgid "Seen from"
+msgstr "Widoczność"
+
+msgid "Advanced: the data of the file"
+msgstr "Zaawansowane: dane pliku"
+
+msgid "For those who know the EU07M format"
+msgstr "Dla znających format EU07M"
+
+msgid "Add a light to this part"
+msgstr "Dodaj światło do tej części"
+
+msgid "Click the model where the light is to be"
+msgstr "Kliknij model w miejscu, gdzie ma być światło"
+
+msgid "Added the light {}. Drag the arrows in the view to move it"
+msgstr "Dodano światło {}. Przeciągnij strzałki w widoku, żeby je przesunąć"
+
+msgid "Removed the light {}. Ctrl+Z brings it back"
+msgstr "Usunięto światło {}. Ctrl+Z je przywróci"
+
+msgid "Models"
+msgstr "Modele"
+
+msgid "The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"
+msgstr "Modele pojazdów i scenerii: ich światła, części pojazdu, przesuwanie i obracanie ich części"
+
+msgid "The light sources of the model: change them, add them by a click on the model"
+msgstr "Źródła światła modelu: zmieniaj je i dodawaj kliknięciem w model"
+
+msgid "Pantographs up or down, lamps lit or off, couplers and hoses connected or not"
+msgstr "Pantografy w górze lub w dole, lampy zapalone lub zgaszone, sprzęgi i węże podłączone lub nie"
+
+msgid "All parts"
+msgstr "Wszystkie części"
+
+msgid "All the parts of the model as a tree, with a search by name"
+msgstr "Wszystkie części modelu jako drzewo, z wyszukiwaniem po nazwie"
+
+msgid "Animations"
+msgstr "Animacje"
+
+msgid "The animations of the model, tried in the view"
+msgstr "Animacje modelu, sprawdzane w widoku"
+
+msgid "The arrows in the view move the part picked"
+msgstr "Strzałki w widoku przesuwają wybraną część"
+
+msgid "The rings in the view turn the part picked"
+msgstr "Pierścienie w widoku obracają wybraną część"
+
+msgid "The round marks of the light sources in the view; a click on one picks the light"
+msgstr "Okrągłe znaczniki źródeł światła w widoku; kliknięcie znacznika wybiera światło"
+
+msgid "Edit this model (F7)"
+msgstr "Edytuj ten model (F7)"
+
+msgid "Warm white"
+msgstr "Ciepła biel"
+
+msgid "White"
+msgstr "Biel"
+
+msgid "Cold white"
+msgstr "Zimna biel"
+
+msgid "Red"
+msgstr "Czerwony"
+
+msgid "Yellow"
+msgstr "Żółty"
+
+msgid "Green"
+msgstr "Zielony"
+
+msgid "Blue"
+msgstr "Niebieski"
+
+msgid "This model has no EU07M file yet. Import it to change its lights and parts."
+msgstr "Ten model nie ma jeszcze pliku EU07M. Zaimportuj go, żeby zmieniać jego światła i części."
+
+msgid "Place a vehicle..."
+msgstr "Postaw pojazd..."
+
+msgid "The Trainset tool of the tracks: click a track, pick the vehicle and Place it; F7 brings you back here"
+msgstr "Narzędzie Skład w torach: kliknij tor, wybierz pojazd i postaw go; F7 wraca tutaj"
+
+msgid "Add a model"
+msgstr "Wstaw model"
+
+msgid "Search, e.g. latarnia"
+msgstr "Szukaj, np. latarnia"
+
+msgid "A click puts the model in front of the camera; then Whole model in the toolbar moves it"
+msgstr "Kliknięcie stawia model przed kamerą; potem Cały model na pasku narzędzi pozwala go przestawić"
+
+msgid "Not imported: {}"
+msgstr "Nie zaimportowano: {}"
+
+msgid "Imported to {}. Its lights and parts can be changed now"
+msgstr "Zaimportowano do {}. Teraz można zmieniać jego światła i części"
+
+msgid "Import to EU07M"
+msgstr "Importuj do EU07M"
+
+msgid "Writes an .ng3d file beside the model, made of the model as the game has it. From then on the game loads the model from it, in every scenery"
+msgstr "Zapisuje plik .ng3d obok modelu, zrobiony z modelu wczytanego w grze. Od tej chwili gra wczytuje model z tego pliku, w każdej scenerii"
+
+msgid "Click a track, pick the vehicle and Place it; F7 goes back to the models"
+msgstr "Kliknij tor, wybierz pojazd i postaw go; F7 wraca do modeli"
+
+msgid "The model %s couldn't be put in, the log says why"
+msgstr "Nie udało się wstawić modelu %s, powód jest w logu"
+
+msgid "%s stands in the scenery; Whole model in the toolbar moves it"
+msgstr "%s stoi w scenerii; Cały model na pasku narzędzi pozwala go przestawić"
+
+msgid "Whole model"
+msgstr "Cały model"
+
+msgid "The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"
+msgstr "Uchwyt przesuwa albo obraca cały model w scenerii, a nie jego część; to zmiana scenerii, zapisywana razem z nią"
+
+msgid "Enter the cab"
+msgstr "Do kabiny"
+
+msgid "Loads the cab of the vehicle as the game does when you get in, and puts the camera in the seat of the driver"
+msgstr "Wczytuje kabinę pojazdu tak jak gra, gdy do niego wsiadasz, i stawia kamerę na miejscu maszynisty"
+
+msgid "The vehicle has no cab of its own to get in"
+msgstr "Pojazd nie ma własnej kabiny, do której można wejść"
+
+msgid "The cab of %s couldn't be loaded, the log says why"
+msgstr "Nie udało się wczytać kabiny %s, powód jest w logu"
+
+msgid "In the cab of %s; the editor draws it while the cab is edited"
+msgstr "W kabinie %s; edytor rysuje ją, dopóki edytujesz kabinę"
+
+msgid "Takes it out of the model, with what it draws; Ctrl+Z brings it back"
+msgstr "Usuwa ją z modelu razem z tym, co rysuje; Ctrl+Z ją przywraca"
+
+msgid "This part can't be taken out: it has parts under it, or something else in the model points at it (an animation, a light slot, a skin)"
+msgstr "Tej części nie da się usunąć: ma pod sobą inne części albo coś innego w modelu na nią wskazuje (animacja, slot świateł, skóra)"
+
+msgid "Removed {}. Ctrl+Z brings it back"
+msgstr "Usunięto {}. Ctrl+Z ją przywróci"
+
+msgid "While the .ng3d is there, a later update of the .e3d or .t3d doesn't reach the game: import it again, or delete the .ng3d"
+msgstr "Dopóki jest plik .ng3d, późniejsza aktualizacja pliku .e3d lub .t3d nie dociera do gry: zaimportuj model ponownie albo usuń plik .ng3d"
+
+msgid "The model %s can't be put in: a scenery doesn't take a space in the name of a file"
+msgstr "Nie można wstawić modelu %s: sceneria nie przyjmuje spacji w nazwie pliku"
+
+msgid "A light can't be put on this part: the .t3d can't name it, as it comes from another file or another part has its name. Click another part."
+msgstr "Na tej części nie można postawić światła: plik .t3d nie może jej wskazać, bo pochodzi z innego pliku albo inna część ma tę samą nazwę. Kliknij inną część."
+
+msgid "A light: pick Lights in the toolbar, press + Add a bulb or + Add a spot, and click the model where the light is to be."
+msgstr "Światło: wybierz Światła na pasku narzędzi, naciśnij + Dodaj żarówkę albo + Dodaj reflektor i kliknij model tam, gdzie ma być światło."
+
+msgid "For now only models with a .t3d file can be changed; Save writes into that .t3d."
+msgstr "Na razie można zmieniać tylko modele, które mają plik .t3d; zapis trafia do tego pliku .t3d."
+
+msgid "Not saved: the .t3d was changed on the disk since the model was opened here. Open the model again to see that change."
+msgstr "Nie zapisano: plik .t3d zmienił się na dysku, odkąd model został tu otwarty. Otwórz model ponownie, żeby zobaczyć tę zmianę."
+
+msgid "Nothing to save"
+msgstr "Nie ma nic do zapisania"
+
+msgid "Press + Add a bulb or + Add a spot above, then click the model where the light is to be."
+msgstr "Naciśnij wyżej + Dodaj żarówkę albo + Dodaj reflektor, a potem kliknij model tam, gdzie ma być światło."
+
+msgid "Ready-made:"
+msgstr "Gotowe:"
+
+msgid "Saved into the .t3d. The game shows the change when it loads the model again, the next time the scenery is opened."
+msgstr "Zapisano w pliku .t3d. Gra pokaże zmianę, gdy ponownie wczyta model, czyli przy następnym otwarciu scenerii."
+
+msgid "The .t3d file of the model can't be read: {}"
+msgstr "Nie można odczytać pliku .t3d modelu: {}"
+
+msgid "The game still loads the old {} in its place: delete it, or rename it, to see the change."
+msgstr "Gra nadal wczytuje w jego miejsce stary plik {}: usuń go albo zmień jego nazwę, żeby zobaczyć zmianę."
+
+msgid "The old {0} was renamed to {0}.bak, so that the game loads the .t3d."
+msgstr "Stary plik {0} przemianowano na {0}.bak, żeby gra wczytywała plik .t3d."
+
+msgid "The parts of the model the game has can't be matched with the model. Open the scenery again and try once more."
+msgstr "Nie udało się dopasować części modelu wczytanego przez grę. Otwórz scenerię ponownie i spróbuj jeszcze raz."
+
+msgid "This model has no .t3d file, only a ready-made one (.e3d or .ng3d). For now only models with a .t3d file can be changed here."
+msgstr "Ten model nie ma pliku .t3d, tylko gotowy plik (.e3d lub .ng3d). Na razie można tu zmieniać tylko modele, które mają plik .t3d."
+
+msgid "This part can't be changed here: it comes from another file the .t3d includes, or the .t3d gives its name to another part as well."
+msgstr "Tej części nie można tu zmienić: pochodzi z innego pliku dołączonego do .t3d albo w pliku .t3d inna część ma tę samą nazwę."
+
+msgid "Writes the changes into the .t3d file of the model; until then nothing of it is changed on the disk"
+msgstr "Zapisuje zmiany w pliku .t3d modelu; do tego czasu nic nie zmienia się na dysku"
+
+msgid "a part taken out isn't written in the .t3d itself"
+msgstr "usuniętej części nie ma w samym pliku .t3d"
+
+msgid "the changes overlap in the file"
+msgstr "zmiany nachodzą na siebie w pliku"
+
+msgid "the file can't be opened"
+msgstr "nie można otworzyć pliku"
+
+msgid "the place of {} isn't a number"
+msgstr "położenie części {} nie jest liczbą"
+
+msgid "{} can't be written into the .t3d"
+msgstr "nie można zapisać {} w pliku .t3d"
+
+msgid "{} isn't written in the .t3d itself, so its change can't be saved"
+msgstr "{} nie jest zapisana w samym pliku .t3d, więc jej zmiany nie można zapisać"
+
+msgid "Street lamp"
+msgstr "Latarnia uliczna"
+
+msgid "A warm lamp shining down on the street around it"
+msgstr "Ciepła lampa świecąca w dół na ulicę wokół"
+
+msgid "Headlamp"
+msgstr "Reflektor czołowy"
+
+msgid "A white beam shining far ahead"
+msgstr "Biała wiązka świecąca daleko przed siebie"
+
+msgid "Signal lamp"
+msgstr "Lampa sygnałowa"
+
+msgid "A small red lamp, seen from far, lighting little around it"
+msgstr "Mała czerwona lampa, widoczna z daleka, słabo oświetla otoczenie"
+
+msgid "Lamp inside"
+msgstr "Lampa wewnątrz"
+
+msgid "A dim warm bulb for a room or a cab"
+msgstr "Słaba ciepła żarówka do pomieszczenia albo kabiny"
+
+msgid "Animate"
+msgstr "Animuj"
+
+msgid "Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"
+msgstr "Złap część, która rusza się w grze, i przeciągnij ją w górę albo w dół, żeby zobaczyć, jak się porusza; nic z tego nie trafia do pliku"
+
+msgid "This part doesn't move in the game. Only a part which moves can be dragged with Animate."
+msgstr "Ta część nie rusza się w grze. Narzędziem Animuj można przeciągać tylko części, które się ruszają."
+
+msgid "Movement"
+msgstr "Ruch"
+
+msgid "It moves with {}"
+msgstr "Rusza się razem z: {}"
+
+msgid "This part moves in the game. To see how, pick Animate, grab the part in the view and drag it up or down."
+msgstr "Ta część rusza się w grze. Żeby zobaczyć jak, wybierz Animuj, złap ją w widoku i przeciągnij w górę albo w dół."
+
+msgid "Grab it in the view and drag it up or down; with Shift it goes slowly. Nothing of it goes into the file."
+msgstr "Złap ją w widoku i przeciągnij w górę albo w dół; z Shiftem rusza się wolniej. Nic z tego nie trafia do pliku."
+
+msgid "Slide"
+msgstr "Przesuw"
+
+msgid "As in the game"
+msgstr "Jak w grze"
+
+msgid "Shift, m"
+msgstr "Przesunięcie, m"
+
+msgid "Angle, °"
+msgstr "Kąt, °"
+
+msgid "Reset"
+msgstr "Zeruj"
+
+msgid "Reset all"
+msgstr "Zeruj wszystkie"
+
+msgid "Grab a part which moves and drag it up or down"
+msgstr "Złap ruchomą część i przeciągnij w górę albo w dół"
+
+msgid "Vertical (red)"
+msgstr "Pionowa (czerwona)"
+
+msgid "Vertical (green)"
+msgstr "Pionowa (zielona)"
+
+msgid "Vertical (blue)"
+msgstr "Pionowa (niebieska)"
+
+msgid "Horizontal (red)"
+msgstr "Pozioma (czerwona)"
+
+msgid "Horizontal (green)"
+msgstr "Pozioma (zielona)"
+
+msgid "Horizontal (blue)"
+msgstr "Pozioma (niebieska)"
+
+msgid "Moves in the game"
+msgstr "Rusza się w grze"
+
+msgid "Not saved: {} was changed on the disk since the model was opened here. Open the model again to see that change."
+msgstr "Nie zapisano: plik {} zmienił się na dysku, odkąd model został tu otwarty. Otwórz model ponownie, żeby zobaczyć tę zmianę."
+
+msgid "Not saved: {} can't be written"
+msgstr "Nie zapisano: nie można zapisać pliku {}"
+
+msgid "{} isn't written in the .t3d or the files it includes, so its change can't be saved"
+msgstr "{} nie jest zapisana w pliku .t3d ani w plikach, które on dołącza, więc jej zmiany nie da się zapisać"
+
+msgid "a part taken out isn't written in the .t3d or the files it includes"
+msgstr "usuniętej części nie ma w pliku .t3d ani w plikach, które on dołącza"
+
+msgid "From the file {}, which the .t3d of the model includes. A change of this part is saved into that file."
+msgstr "Z pliku {}, który dołącza plik .t3d modelu. Zmiana tej części zostanie zapisana w tamtym pliku."
+
+msgid "Counting the models which include it: {} of {} files read"
+msgstr "Liczę modele, które go dołączają: przeczytano {} z {} plików"
+
+msgid "The number of .t3d files which include it, directly or through other files: {}. A change saved here changes all of them."
+msgstr "Liczba plików .t3d, które go dołączają, wprost albo przez inne pliki: {}. Zapisana tu zmiana zmieni je wszystkie."
+
+msgid "Which files"
+msgstr "Które pliki"
+
+msgid "Saved. The game shows the change when it loads the model again, the next time the scenery is opened."
+msgstr "Zapisano. Gra pokaże zmianę, gdy ponownie wczyta model, czyli przy następnym otwarciu scenerii."
+
+msgid "Written into {} too, which this many .t3d files include: {}."
+msgstr "Zapisano też w {}; liczba plików .t3d, które go dołączają: {}."
+
+msgid "Written into {} too: every model which includes it changes with it."
+msgstr "Zapisano też w {}: zmienia się każdy model, który go dołącza."
+
+msgid "A model with an .e3d of its own beside its .t3d keeps loading the old version from it, till that .e3d is made anew or moved away."
+msgstr "Model, który ma obok swojego .t3d własny plik .e3d, nadal wczytuje z niego starą wersję, dopóki ten .e3d nie zostanie utworzony na nowo albo przeniesiony."
+
+msgid "Saved in part: {} can't be written, the files before it are: {}"
+msgstr "Zapisano tylko część: nie można zapisać pliku {}, wcześniejsze pliki zapisano: {}"
+
+msgid "This part can't be changed here: another part of the model has the same name, or the file it comes from can't be read."
+msgstr "Tej części nie można tu zmienić: inna część modelu ma tę samą nazwę albo nie da się odczytać pliku, z którego pochodzi."
 
 msgid "Data of the point"
 msgstr "Dane punktu"
@@ -17848,6 +20796,363 @@ msgstr "Punkt kliknięty na mapie to miejsce, gdzie teraz stoi kamera: z tego us
 msgid "The middle the scenery file gives"
 msgstr "Środek zapisany w pliku scenerii"
 
+msgid "{}: only its model is edited here, the node itself isn't selected"
+msgstr "{}: edytowany jest tu tylko jego model, sam węzeł nie zostaje zaznaczony"
+
+msgid "Blinking"
+msgstr "Miga"
+
+msgid "Blinking, the other way"
+msgstr "Miga na zmianę"
+
+msgid "Lit when it's dark"
+msgstr "Świeci po zmroku"
+
+msgid "Lit when it's dark, off late at night"
+msgstr "Świeci po zmroku, w nocy gaśnie"
+
+msgid "Other ({})"
+msgstr "Inny ({})"
+
+msgid "Pivot"
+msgstr "Pivot"
+
+msgid "the vertices of {} can't be read in its file, so its pivot can't be saved"
+msgstr "nie da się odczytać wierzchołków części {} w jej pliku, więc jej pivota nie można zapisać"
+
+msgid "The pivot of this part can't be moved: the game doesn't keep its vertices to change, or the file doesn't write them so that they can be."
+msgstr "Pivota tej części nie da się przesunąć: gra nie trzyma jej wierzchołków do zmiany albo plik nie zapisuje ich tak, żeby się dało."
+
+msgid "The pivot of this part can't be moved here: its vertices aren't written in its file so that they can be changed."
+msgstr "Pivota tej części nie da się tu przesunąć: jej wierzchołki nie są zapisane w pliku tak, żeby można je było zmienić."
+
+msgid "The arrows in the view move the pivot, the point the part turns about in the game; the part stays where it is. Its vertices are written anew on Save."
+msgstr "Strzałki w widoku przesuwają pivot, czyli punkt, wokół którego część obraca się w grze; sama część zostaje na miejscu. Przy zapisie jej wierzchołki zapisują się na nowo."
+
+msgid "Pivot to centre"
+msgstr "Pivot na środek"
+
+msgid "Lamps of the model"
+msgstr "Lampy modelu"
+
+msgid "The parts lit and dark (Light_On## and Light_Off##), as the scenery sets them at the start and the events change them. A state picked here is shown only, till it's made the default of the model in the scenery."
+msgstr "Części zapalone i zgaszone (Light_On## i Light_Off##), tak jak ustawia je sceneria na starcie i zmieniają zdarzenia. Wybrany tu stan jest tylko podglądem, dopóki nie ustawisz go jako domyślnego dla modelu w scenerii."
+
+msgid "Lamp {}"
+msgstr "Lampa {}"
+
+msgid "Keep"
+msgstr "Zostaw"
+
+msgid "The model starts with these states in the scenery: they're saved with it (its lights), Ctrl+Z takes it back"
+msgstr "Model zaczyna w scenerii z tymi stanami: zapisują się razem z nim (jego lights), Ctrl+Z to cofa"
+
+msgid "Revert"
+msgstr "Przywróć"
+
+msgid "The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"
+msgstr "Strzałki w widoku przesuwają pivot wybranej części, czyli punkt, wokół którego obraca się w grze; sama część zostaje na miejscu"
+
+msgid "The lamps can't be made the default of this model: it comes from a template or a locked layer of the scenery"
+msgstr "Tych lamp nie można ustawić jako domyślnych dla tego modelu: pochodzi z szablonu albo z zablokowanej warstwy scenerii"
+
+msgid "The model starts with these lamps in the scenery now; Ctrl+Z takes it back"
+msgstr "Model zaczyna teraz w scenerii z tymi lampami; Ctrl+Z to cofa"
+
+msgid "The colour the texture is multiplied by; with no texture the colour of the part (Diffuse)"
+msgstr "Kolor, przez który mnożona jest tekstura; bez tekstury kolor części (Diffuse)"
+
+msgid "Shade colour"
+msgstr "Kolor cienia"
+
+msgid "Shine"
+msgstr "Połysk"
+
+msgid "Glow"
+msgstr "Świecenie"
+
+msgid "Never"
+msgstr "Nigdy"
+
+msgid "Always"
+msgstr "Zawsze"
+
+msgid "In the dark"
+msgstr "Po zmroku"
+
+msgid "Below the light of"
+msgstr "Poniżej jasności"
+
+msgid "The light of the day below which the part glows: 0 the darkest night, 1 the full day"
+msgstr "Jasność dnia, poniżej której część świeci: 0 to najciemniejsza noc, 1 pełny dzień"
+
+msgid "Opaque"
+msgstr "Nieprzezroczysta"
+
+msgid "Glass"
+msgstr "Szyba"
+
+msgid "A glass is drawn after the opaque parts, through the transparent places of its texture"
+msgstr "Szyba rysuje się po częściach nieprzezroczystych, prześwitując w przezroczystych miejscach tekstury"
+
+msgid "No motion"
+msgstr "Brak"
+
+msgid "Hand of the seconds"
+msgstr "Wskazówka sekundowa"
+
+msgid "Hand of the seconds, jumping"
+msgstr "Wskazówka sekundowa, skokowa"
+
+msgid "Hand of the minutes"
+msgstr "Wskazówka minutowa"
+
+msgid "Hand of the minutes, jumping"
+msgstr "Wskazówka minutowa, skokowa"
+
+msgid "Hand of the hours"
+msgstr "Wskazówka godzinowa"
+
+msgid "Hand of the hours, jumping"
+msgstr "Wskazówka godzinowa, skokowa"
+
+msgid "Hand of the hours, once a day"
+msgstr "Wskazówka godzinowa, obrót na dobę"
+
+msgid "Hand of the hours, once a day, jumping"
+msgstr "Wskazówka godzinowa, obrót na dobę, skokowa"
+
+msgid "Turns to the camera"
+msgstr "Obraca się do kamery"
+
+msgid "Sways in the wind"
+msgstr "Kołysze się na wietrze"
+
+msgid "Sky"
+msgstr "Niebo"
+
+msgid "Counter of digits"
+msgstr "Licznik cyfrowy"
+
+msgid "Clock of digits"
+msgstr "Zegar cyfrowy"
+
+msgid "Motion"
+msgstr "Animacja"
+
+msgid "The file has no Anim: line for this part"
+msgstr "Plik nie ma linii Anim: dla tej części"
+
+msgid "One word. The scenery, the .mmd of a vehicle and the events find the part by its name: rename it there too. Enter renames it"
+msgstr "Jedno słowo. Sceneria, .mmd pojazdu i zdarzenia znajdują część po nazwie: zmień ją też tam. Enter zmienia nazwę"
+
+msgid "A name is one word with no spaces, and no other part of the model has it"
+msgstr "Nazwa to jedno słowo bez spacji, której nie ma żadna inna część modelu"
+
+msgid "The texture or the .mat of the part, from the folder of the textures, as the file writes it. Enter puts it on"
+msgstr "Tekstura albo .mat części, z folderu tekstur, tak jak zapisuje ją plik. Enter ją zakłada"
+
+msgid "Skin 1"
+msgstr "Skóra 1"
+
+msgid "Skin 2"
+msgstr "Skóra 2"
+
+msgid "Skin 3"
+msgstr "Skóra 3"
+
+msgid "Skin 4"
+msgstr "Skóra 4"
+
+msgid "The parts of a vehicle are held on its body: pick Body above."
+msgstr "Części pojazdu ustawia się na nadwoziu: wybierz wyżej Pudło."
+
+msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list below."
+msgstr "Brak modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy na dole."
+
+msgid "Preview only"
+msgstr "Tylko podgląd"
+
+msgid "Changes to save"
+msgstr "Zmiany do zapisu"
+
+msgid "Click a part of the model in the view, or pick one in the list above, to change it here."
+msgstr "Kliknij część modelu w widoku albo wybierz ją z listy wyżej, żeby ją tu zmienić."
+
+msgid "Ctrl+click picks another light source too, or no longer; Shift+click in the list picks all from the one picked to the one clicked. What is changed then is changed in all the lights picked."
+msgstr "Ctrl+klik dobiera kolejne źródło światła albo je odznacza; Shift+klik na liście zaznacza wszystkie od wybranego do klikniętego. Każda zmiana trafia wtedy do wszystkich zaznaczonych świateł."
+
+msgid "{} light sources"
+msgstr "Źródła światła: {}"
+
+msgid "Changes go to all of them; the values shown are of the first one"
+msgstr "Zmiany trafiają do wszystkich; widoczne wartości są z pierwszego"
+
+msgid "Lamps marked * are only shown. Keep writes them with the scenery when it's saved."
+msgstr "Lampy z * są tylko pokazane. Zostaw zapisze je razem ze scenerią."
+
+msgid "+ Empty point"
+msgstr "+ Pusty punkt"
+
+msgid "A copy of the part with the parts hung on it, in the same place beside it: move it then"
+msgstr "Kopia części razem z częściami zawieszonymi na niej, w tym samym miejscu obok: potem ją przesuń"
+
+msgid "A part can't hang on itself, nor on a part under it"
+msgstr "Część nie może wisieć na sobie ani na części pod nią"
+
+msgid "A point with nothing to see, where this part is placed: the parts hung on it move with it, as a group"
+msgstr "Punkt bez niczego do pokazania, tam gdzie ta część: części zawieszone na nim ruszają się razem z nim, jak grupa"
+
+msgid "Added the empty point {}. Drag parts onto it in the list to hang them on it"
+msgstr "Dodano pusty punkt {}. Przeciągnij na niego części na liście, żeby je na nim zawiesić"
+
+msgid "Copied as {}, in the same place. Drag the arrows in the view to move it"
+msgstr "Skopiowano jako {}, w tym samym miejscu. Przeciągnij strzałki w widoku, żeby ją przesunąć"
+
+msgid "Drag a part from the list of all the parts onto this button: the pivot moves to the point that part is placed at"
+msgstr "Przeciągnij część z listy wszystkich części na ten przycisk: oś obrotu przejdzie do punktu, w którym ta część stoi"
+
+msgid "Drop a part here"
+msgstr "Upuść tu część"
+
+msgid "Drop it on the part it is to hang on"
+msgstr "Upuść ją na część, na której ma wisieć"
+
+msgid "Hangs on"
+msgstr "Wisi na"
+
+msgid "Tree"
+msgstr "Drzewo"
+
+msgid "It hangs on that part already"
+msgstr "Już wisi na tej części"
+
+msgid "Save first: a part added here, or one whose pivot was moved, can't be copied yet"
+msgstr "Najpierw zapisz: części dodanej tutaj albo z przesuniętą osią nie da się jeszcze skopiować"
+
+msgid "The file can't name that part as the one this part hangs on: another part has its name, or it isn't written in the files read"
+msgstr "Plik nie może wskazać tamtej części jako tej, na której ta wisi: inna część ma jej nazwę albo nie jest zapisana we wczytanych plikach"
+
+msgid "The file can't name the part this one hangs on, so a copy of it can't be written beside it"
+msgstr "Plik nie może wskazać części, na której ta wisi, więc nie da się zapisać obok niej kopii"
+
+msgid "The file can't name this part as the one a new part hangs on: another part has its name, or it isn't written in the files read"
+msgstr "Plik nie może wskazać tej części jako tej, na której wisi nowa część: inna część ma jej nazwę albo nie jest zapisana we wczytanych plikach"
+
+msgid "The file writes the place of this part so that it can't be hung on that part"
+msgstr "Plik zapisuje miejsce tej części tak, że nie da się jej zawiesić na tamtej części"
+
+msgid "The part it hangs on and moves with; it stays where it is in the world. A part dragged in the list of all the parts onto another one hangs on it too"
+msgstr "Część, na której wisi i z którą się rusza; sama zostaje w tym samym miejscu świata. Część przeciągnięta na liście wszystkich części na inną też na niej zawiśnie"
+
+msgid "The parts at the top of the model stay there"
+msgstr "Części na samej górze modelu tam zostają"
+
+msgid "The pivot is at the origin of {} now"
+msgstr "Oś obrotu jest teraz w początku {}"
+
+msgid "The pivot of this part can't be moved there"
+msgstr "Osi obrotu tej części nie da się tam przesunąć"
+
+msgid "This part can't be copied"
+msgstr "Tej części nie da się skopiować"
+
+msgid "This part can't be hung there"
+msgstr "Tej części nie da się tam zawiesić"
+
+msgid "This part, or a part under it, is written in a file the .t3d includes: it can hang only on a part of that file"
+msgstr "Ta część albo część pod nią jest zapisana w pliku dołączanym przez .t3d: może wisieć tylko na części z tego pliku"
+
+msgid "the top of the model"
+msgstr "sama góra modelu"
+
+msgid "{} hangs on {} now, where it was. Ctrl+Z takes it back"
+msgstr "{} wisi teraz na {}, w tym samym miejscu. Ctrl+Z to cofa"
+
+msgid "A part of a file included with parameters can't be copied"
+msgstr "Części z pliku dołączanego z parametrami nie da się skopiować"
+
+msgid "The pivot goes to the origin of the part dropped here"
+msgstr "Pivot przejdzie do początku upuszczonej części"
+
+msgid "Cab light"
+msgstr "Oświetlenie kabiny"
+
+msgid "Desk light"
+msgstr "Oświetlenie pulpitu"
+
+msgid "On"
+msgstr "Wł."
+
+msgid "A light hangs only on a part of the lighting: one the game lights up, as a lamp"
+msgstr "Światło wisi tylko pod częścią oświetlenia: taką, którą gra zapala jak lampę"
+
+msgid "A new light hangs on the lamp clicked, or the nearest one; in the cab on the lamp of the cab. It shines when the game lights the lamp up."
+msgstr "Nowe światło zawiśnie pod klikniętą lampą albo najbliższą, w kabinie pod lampą kabiny. Świeci, gdy gra zapala tę lampę."
+
+msgid "Cab 1"
+msgstr "Kabina 1"
+
+msgid "Cab 2"
+msgstr "Kabina 2"
+
+msgid "Engine room"
+msgstr "Przedział maszynowy"
+
+msgid "That cab couldn't be loaded, the log says why"
+msgstr "Nie udało się wczytać tej kabiny, log mówi dlaczego"
+
+msgid "Save the changes of this cab, or take them back, before going to another one"
+msgstr "Zapisz albo cofnij zmiany tej kabiny, zanim przejdziesz do innej"
+
+msgid "Cab light dimmed"
+msgstr "Przyciemnienie kabiny"
+
+msgid "Instrument light"
+msgstr "Oświetlenie przyrządów"
+
+msgid "Timetable light"
+msgstr "Oświetlenie rozkładu jazdy"
+
+msgid "Compartment lights"
+msgstr "Oświetlenie przedziałów"
+
+msgid "Lamp (in the editor only)"
+msgstr "Lampka (tylko w edytorze)"
+
+msgid "Lamps of the cab ({})"
+msgstr "Lampki kabiny ({})"
+
+msgid "Lit here in the editor only, to see them and to hang a light source on them: it shines when the game lights the lamp up."
+msgstr "Zapalane tylko tu, w edytorze, żeby je zobaczyć i postawić na nich źródło światła: świeci, gdy gra zapala lampkę."
+
+
+msgid "Hang cantilevers"
+msgstr "Wstawiaj zwisy"
+
+msgid "On: a gantry placed or selected gets drops and cantilevers, LMB by a track. Off: gantries only, one after another (Esc ends); no drops by a click"
+msgstr "Włączone: na postawioną albo zaznaczoną bramkę idą zwisy z wysięgnikami, LPM przy torze. Wyłączone: same bramki, jedna po drugiej (Esc kończy); klik nie wstawia zwisów"
+
+msgid "Gantry %s with beam %s placed"
+msgstr "Bramka %s z dźwigarem %s postawiona"
+
+msgid "A = %.2f m, card %04d"
+msgstr "A = %.2f m, karta %04d"
+
+msgid "Drops the beam isn't over any more, left where they were: %d"
+msgstr "Zwisy, nad którymi nie ma już dźwigara, zostały na miejscu: %d"
+
+msgid "Repair the drops"
+msgstr "Napraw zwisy"
+
+msgid "Drops repaired: %d"
+msgstr "Naprawione zwisy: %d"
+
+msgid "The drops of this gantry, also those which came off it (up to 3 m away), on its beam again: the wires stay by the track, the card and the length of the drop fitted anew, the texture of the gantry"
+msgstr "Zwisy tej bramki, także odklejone (do 3 m), z powrotem na jej dźwigar: druty zostają przy torze, karta i długość zwisu dobrane od nowa, tekstura z bramki"
+
+
+
 msgid "m acknowledged before the border"
 msgstr "m przed granicą potwierdzenie"
 
@@ -18159,3 +21464,9 @@ msgstr "Stalowa prowadnica na słupkach wzdłuż całego odcinka. Gdzie bariery 
 
 msgid "Barriers changed, Ctrl+Z takes it back"
 msgstr "Bariery zmienione, Ctrl+Z cofa"
+
+msgid "The source and the caches of the scenery are made anew"
+msgstr "Źródło i cache scenerii są zrobione na nowo"
+
+msgid "The source of the scenery couldn't be made anew: the compiler ended with %d, its log is in logs/"
+msgstr "Nie udało się zrobić źródła scenerii na nowo: kompilator zakończył się kodem %d, jego log jest w logs/"

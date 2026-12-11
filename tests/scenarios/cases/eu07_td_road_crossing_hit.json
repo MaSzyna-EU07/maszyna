@@ -1,0 +1,50 @@
+{
+  "description": "Road collision at a level crossing (physics.collisions new, physics.collisions.road yes, physics.derailment new): a Golf (1000 kg) stands on the level crossing przej1 of td.scn, across track t1 of the line at z 943.1. An EU07 with no driver runs along the line from 50 m past point 1 of tdo_n585 (z 786) at 60 km/h into it. The car is a wreck: it leaves its lane thrown ahead of the train on its tyres, is tripped over by the soil of the field past the road and comes to rest off the road on its side; the train keeps to its rails, slowed by little.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none tdo_n585 50.0 60.0",
+      "node -1 0 {{vehicle}}_train dynamic pkp\\4e_v1 4e-004 4e 0 nobody 0 0 enddynamic",
+      "endtrainset",
+      "trainset none przej1 1.5 0.0",
+      "node -1 0 {{vehicle}}_car dynamic road\\golf none golf 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.collisions new",
+    "physics.derailment new"
+  ],
+  "expect": "timeout",
+  "duration": 90,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "road collision: autotest_\\S+_train hit autotest_\\S+_car at \\d+ km/h"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bad driving: autotest_\\S+_car wrecked in a road collision"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_car leaves the track"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_car came to rest [\\d.]+ m from where it left the rails, -?([4-9]|\\d\\d+)\\.\\d m from the axis of the track"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment: autotest_\\S+_train|Bad driving: autotest_\\S+_train"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_car came to rest .* tipped -?90 deg"
+    }
+  ]
+}

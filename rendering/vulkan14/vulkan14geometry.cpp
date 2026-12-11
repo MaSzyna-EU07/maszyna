@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14texture.h"
 
 #include <atomic>
+#include <format>
 
 namespace vk14
 {
@@ -25,7 +26,23 @@ gfx::vertex_userdata const no_userdata{glm::vec4{0.f, 0.f, 0.f, 1.f}};
 // the numbers the data of the banks get, unique across the banks (a bank made where another one was gets a new one)
 std::atomic<std::uint64_t> g_generation{0};
 
+// set when a variant of a program for the compact layout didn't compile (compact_layout_failed())
+std::atomic<bool> g_compactfailed{false};
+
 } // namespace
+
+void compact_layout_failed(std::string_view const Program, std::string_view const Reason)
+{
+	if (false == g_compactfailed.exchange(true))
+	{
+		log_error(std::format("the compact vertex variant of \"{}\" {}; EU07M models are drawn from basic_vertex from now on", Program, Reason));
+	}
+}
+
+bool compact_layout_usable()
+{
+	return false == g_compactfailed.load();
+}
 
 VkPrimitiveTopology topology_of(unsigned int const Type)
 {
@@ -61,8 +78,11 @@ void vulkan14_geometrybank::create_(gfx::geometry_handle const &Geometry)
 
 void vulkan14_geometrybank::replace_(gfx::geometry_handle const &Geometry)
 {
-	if (m_layoutdirty)
+	// a chunk of the compact layout is changed as basic_vertex (geometry_bank::make_plain()): the bank isn't of the compact layout
+	// any more, its buffers are made anew
+	if (m_layoutdirty || m_compact)
 	{
+		m_layoutdirty = true;
 		return;
 	}
 	auto const index{Geometry.chunk - 1};
@@ -89,12 +109,14 @@ void vulkan14_geometrybank::replace_(gfx::geometry_handle const &Geometry)
 void vulkan14_geometrybank::release_()
 {
 	auto *deletions{m_resources.deletions};
-	if ((deletions != nullptr) && (m_resources.uploads != nullptr) && (m_vertices || m_userdata || m_indices))
+	if ((deletions != nullptr) && (m_resources.uploads != nullptr) && (m_vertices || m_userdata || m_attributes || m_indices))
 	{
-		deletions->push(m_resources.uploads->current_value(), [vertices = std::move(m_vertices), userdata = std::move(m_userdata), indices = std::move(m_indices)]() {});
+		deletions->push(m_resources.uploads->current_value(),
+		                [vertices = std::move(m_vertices), userdata = std::move(m_userdata), attributes = std::move(m_attributes), indices = std::move(m_indices)]() {});
 	}
 	m_vertices.reset();
 	m_userdata.reset();
+	m_attributes.reset();
 	m_indices.reset();
 	m_places.clear();
 	m_bytes = 0;
@@ -102,22 +124,35 @@ void vulkan14_geometrybank::release_()
 	m_chunksdirty = false;
 }
 
+void vulkan14_geometrybank::gpu_userdata(geometry_chunk const &Chunk, std::size_t const Count, std::vector<gfx::vertex_userdata> &Userdata)
+{
+	auto const target{Userdata.size() + Count};
+	Userdata.insert(Userdata.end(), Chunk.userdata.begin(), Chunk.userdata.begin() + std::min(Count, Chunk.userdata.size()));
+	Userdata.resize(target, no_userdata);
+}
+
 void vulkan14_geometrybank::gpu_vertices(geometry_chunk const &Chunk, std::vector<gfx::basic_vertex> &Vertices, std::vector<gfx::vertex_userdata> &Userdata) const
 {
 	Vertices.insert(Vertices.end(), Chunk.vertices.begin(), Chunk.vertices.end());
-	if (Chunk.userdata.size() >= Chunk.vertices.size())
-	{
-		Userdata.insert(Userdata.end(), Chunk.userdata.begin(), Chunk.userdata.begin() + Chunk.vertices.size());
-	}
-	else
-	{
-		Userdata.insert(Userdata.end(), Chunk.userdata.begin(), Chunk.userdata.end());
-		Userdata.resize(Vertices.size(), no_userdata);
-	}
+	gpu_userdata(Chunk, Chunk.vertices.size(), Userdata);
 	if ((Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty() && (false == Chunk.vertices.empty()))
 	{
 		// back to the first vertex
 		Vertices.push_back(Chunk.vertices.front());
+		Userdata.push_back(Chunk.userdata.empty() ? no_userdata : Chunk.userdata.front());
+	}
+}
+
+void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata)
+{
+	Positions.insert(Positions.end(), Chunk.positions.begin(), Chunk.positions.end());
+	Attributes.insert(Attributes.end(), Chunk.attributes.begin(), Chunk.attributes.end());
+	gpu_userdata(Chunk, Chunk.positions.size(), Userdata);
+	if ((Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty())
+	{
+		// back to the first vertex
+		Positions.push_back(Chunk.positions.front());
+		Attributes.push_back(Chunk.attributes.front());
 		Userdata.push_back(Chunk.userdata.empty() ? no_userdata : Chunk.userdata.front());
 	}
 }
@@ -131,7 +166,18 @@ bool vulkan14_geometrybank::build()
 	}
 	release_();
 
+	// the compact layout when every chunk of the bank is of it (an EU07M model); otherwise its chunks go as basic_vertex
+	m_compact = compact_layout_usable() && (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact(); });
+	if (false == m_compact)
+	{
+		for (auto &chunk : m_chunks)
+		{
+			make_plain(chunk);
+		}
+	}
 	std::vector<gfx::basic_vertex> vertices;
+	gfx::position_array positions;
+	gfx::compact_array attributes;
 	std::vector<gfx::vertex_userdata> userdata;
 	std::vector<gfx::basic_index> indices;
 	m_places.resize(m_chunks.size());
@@ -139,10 +185,17 @@ bool vulkan14_geometrybank::build()
 	{
 		auto const &chunk{m_chunks[i]};
 		auto &place{m_places[i]};
-		place.vertexfirst = static_cast<std::uint32_t>(vertices.size());
+		place.vertexfirst = static_cast<std::uint32_t>(userdata.size());
 		place.indexfirst = static_cast<std::uint32_t>(indices.size());
-		gpu_vertices(chunk, vertices, userdata);
-		place.vertexcount = static_cast<std::uint32_t>(vertices.size()) - place.vertexfirst;
+		if (m_compact)
+		{
+			gpu_compact(chunk, positions, attributes, userdata);
+		}
+		else
+		{
+			gpu_vertices(chunk, vertices, userdata);
+		}
+		place.vertexcount = static_cast<std::uint32_t>(userdata.size()) - place.vertexfirst;
 		indices.insert(indices.end(), chunk.indices.begin(), chunk.indices.end());
 		if ((chunk.type == GL_LINE_LOOP) && (false == chunk.indices.empty()))
 		{
@@ -154,36 +207,17 @@ bool vulkan14_geometrybank::build()
 	}
 	m_layoutdirty = false;
 	m_chunksdirty = false;
-	if (vertices.empty())
+	if (userdata.empty())
 	{
 		return false;
 	}
-
-	auto const &memory{*m_resources.memory};
-	auto &uploads{*m_resources.uploads};
-	// with the ray tracing the vertices and the indices are built into acceleration structures, and the shading reads them
-	auto const raytracing{m_resources.raytracing ? (VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR) : 0};
-	auto const make = [&](std::shared_ptr<buffer> &Buffer, void const *Data, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) {
-		Buffer = std::make_shared<buffer>();
-		if ((false == Buffer->create(memory, Size, Usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT | raytracing, memory_kind::device, Name)) || (false == uploads.upload_buffer(Buffer, Data, Size)))
-		{
-			Buffer.reset();
-			return false;
-		}
-		m_bytes += Size;
-		return true;
-	};
-	auto ok{make(m_vertices, vertices.data(), vertices.size() * sizeof(gfx::basic_vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry vertices") &&
-	        make(m_userdata, userdata.data(), userdata.size() * sizeof(gfx::vertex_userdata), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry user data")};
-	if (ok && (false == indices.empty()))
-	{
-		ok = make(m_indices, indices.data(), indices.size() * sizeof(gfx::basic_index), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, "geometry indices");
-	}
-	if (false == ok)
+	auto const made{m_compact ? make_buffers(positions.data(), positions.size() * sizeof(glm::vec3), userdata, &attributes, indices)
+	                          : make_buffers(vertices.data(), vertices.size() * sizeof(gfx::basic_vertex), userdata, nullptr, indices)};
+	if (false == made)
 	{
 		if (false == m_failed)
 		{
-			log_error("no memory for the geometry of a bank of " + std::to_string(vertices.size()) + " vertices, trying again every second");
+			log_error("no memory for the geometry of a bank of " + std::to_string(userdata.size()) + " vertices, trying again every second");
 		}
 		release_();
 		// tried again when it's drawn after a while
@@ -196,10 +230,48 @@ bool vulkan14_geometrybank::build()
 	return true;
 }
 
+bool vulkan14_geometrybank::make_buffers(void const *Vertices, VkDeviceSize const VertexBytes, std::vector<gfx::vertex_userdata> const &Userdata, gfx::compact_array const *Attributes,
+                                         std::vector<gfx::basic_index> const &Indices)
+{
+	auto const &memory{*m_resources.memory};
+	auto &uploads{*m_resources.uploads};
+	// with the ray tracing the vertices and the indices are built into acceleration structures, and the shading reads them
+	auto const raytracing{m_resources.raytracing ? (VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR) : 0};
+	auto const make = [this, &memory, &uploads, raytracing](std::shared_ptr<buffer> &Buffer, void const *Data, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) {
+		Buffer = std::make_shared<buffer>();
+		if ((false == Buffer->create(memory, Size, Usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT | raytracing, memory_kind::device, Name)) || (false == uploads.upload_buffer(Buffer, Data, Size)))
+		{
+			Buffer.reset();
+			return false;
+		}
+		m_bytes += Size;
+		return true;
+	};
+	// the vertices of the plain layout of the bank of the skinned geometry are written by the skinning in a compute shader
+	// (vulkan14skinning.cpp)
+	VkBufferUsageFlags vertexusage{VK_BUFFER_USAGE_VERTEX_BUFFER_BIT};
+	if (m_skinned && (Attributes == nullptr))
+	{
+		vertexusage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+	}
+	auto ok{make(m_vertices, Vertices, VertexBytes, vertexusage, Attributes != nullptr ? "geometry positions" : "geometry vertices") &&
+	        make(m_userdata, Userdata.data(), Userdata.size() * sizeof(gfx::vertex_userdata), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry user data")};
+	if (ok && (Attributes != nullptr))
+	{
+		ok = make(m_attributes, Attributes->data(), Attributes->size() * sizeof(gfx::compact_attributes), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry attributes");
+	}
+	if (ok && (false == Indices.empty()))
+	{
+		ok = make(m_indices, Indices.data(), Indices.size() * sizeof(gfx::basic_index), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, "geometry indices");
+	}
+	return ok;
+}
+
 void vulkan14_geometrybank::update()
 {
 	m_chunksdirty = false;
-	if ((false == bool(m_vertices)) || (false == bool(m_userdata)))
+	// a bank of the compact layout is made anew when a chunk changes (replace_())
+	if ((false == bool(m_vertices)) || (false == bool(m_userdata)) || m_compact)
 	{
 		return;
 	}
@@ -250,8 +322,14 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	{
 		return false;
 	}
-	std::scoped_lock lock(m_mutex);
-	if (m_layoutdirty)
+	// a streamed bank without its data draws nothing meanwhile; it's asked of the streamer
+	if (false == ready())
+	{
+		return false;
+	}
+	std::scoped_lock lock(build_mutex());
+	// a bank of the compact layout whose programs can't be had is made anew of basic_vertex
+	if (m_layoutdirty || (m_compact && (false == compact_layout_usable())))
 	{
 		build();
 	}
@@ -267,6 +345,8 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	auto const &place{m_places[index]};
 	Source.vertices = m_vertices->handle();
 	Source.userdata = m_userdata->handle();
+	Source.compact = m_compact && m_attributes;
+	Source.attributes = Source.compact ? m_attributes->handle() : VK_NULL_HANDLE;
 	Source.topology = topology_of(m_chunks[index].type);
 	Source.vertexfirst = place.vertexfirst;
 	Source.vertexcount = place.vertexcount;
@@ -274,6 +354,7 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	if (m_resources.raytracing)
 	{
 		Source.vertex_address = m_vertices->address();
+		Source.attribute_address = (Source.compact ? m_attributes->address() : 0);
 		Source.index_address = (m_indices ? m_indices->address() : 0);
 	}
 	if (place.indexcount > 0)

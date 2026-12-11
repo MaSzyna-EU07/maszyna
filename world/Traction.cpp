@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
 #include "world/TractionPower.h"
+#include "world/catenary_power_scene.h"
 #include "utilities/Logs.h"
 
 #include <ranges>
@@ -163,7 +164,8 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     m_tail = tail;
 
     Init(); // przeliczenie parametrów
-    catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ], tail.rope2.data(), tail.rope2set.data() );
+    catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ], tail.rope2.data(), tail.rope2set.data(), tail.spread.data(), tail.pulled ? tail.pull.data() : nullptr );
+    catenary_span_gaps( *this, tail.gapped[ 0 ] ? tail.gap[ 0 ].data() : nullptr, tail.gapped[ 1 ] ? tail.gap[ 1 ].data() : nullptr );
 
     // calculate traction location
     location( glm::mix( pPoint2, pPoint1, 0.5 ) );
@@ -455,7 +457,9 @@ glm::dvec3 TTraction::sway_axis() const {
 double TTraction::sway() const {
 
     auto const &settings { Global.physics_weather };
-    if( ( false == settings.enabled ) || ( false == settings.wire_wind ) || EditorModeFlag ) { return 0.0; }
+    // the spans of a catenary type stand still: their solids are drawn by a material which doesn't move them, and a straight contact
+    // wire has no points between the supports to bend at
+    if( ( false == settings.enabled ) || ( false == settings.wire_wind ) || EditorModeFlag || m_catenaryspan ) { return 0.0; }
     auto const axis { sway_axis() };
     auto const wind { simulation::Environment.wind() };
     auto const across { wind.x * axis.x + wind.z * axis.z };
@@ -476,7 +480,7 @@ glm::dvec3 TTraction::sway_at( double const Parameter ) const {
 void TTraction::sway_vertices( gfx::vertex_array &Vertices, bool const Lines ) const {
 
     // without the wind on the wires nothing is blown aside: the vertices stay as they were made
-    traction_sway_vertices( Vertices, Lines, sway_cut(), m_origin, pPoint1, pPoint2 );
+    traction_sway_vertices( Vertices, Lines, sway_cut() && false == static_cast<bool>( m_catenaryspan ), m_origin, pPoint1, pPoint2 );
 }
 
 int TTraction::TestPoint(glm::dvec3 const &Point) const
@@ -602,8 +606,13 @@ void TTraction::PowerSet(TTractionPowerSource *ps)
     }
 };
 
-double TTraction::VoltageGet(double u, double i)
+double TTraction::VoltageGet(double u, double i, double Along)
 { // pobranie napięcia na przęśle po podłączeniu do niego rezystancji (res) - na razie jest to prąd
+    // przęsło nowej sieci (łańcuch) w obwodzie prądu stałego: napięcie z obwodu, pobór liczony w następnym kroku
+    if( m_catenary ) {
+        double voltage;
+        if( catenary_power_voltage( *this, i, Along, voltage ) ) { return voltage; }
+    }
     if (!psSection && !psPowered)
         return NominalVoltage; // jak nie ma zasilacza, to napięcie podane w przęśle
     // na początek można założyć, że wszystkie podstacje mają to samo napięcie i nie płynie prąd
@@ -698,16 +707,18 @@ TTraction::wire_color() const {
             }
             default: {break; }
         }
-        if( TestFlag( DamageFlag, 2 ) && false == TestFlag( DamageFlag, 1 ) ) {
+        if( TestFlag( DamageFlag, 4 ) && false == TestFlag( DamageFlag, 1 ) ) {
+            // czarna (Jan 2026-11-01): matowa, prawie czarna - między przejściową a zaśniedziałą
+            color = glm::vec3 { 0.06f, 0.055f, 0.05f };
+        }
+        else if( TestFlag( DamageFlag, 2 ) && false == TestFlag( DamageFlag, 1 ) ) {
             // stan przejściowy między nową a zaśniedziałą: ciemniejsza
             color *= 0.75f;
         }
-		color *= 0.2;
-        // w zaleźności od koloru swiatła
-        color.r *= Global.DayLight.ambient[ 0 ];
-        color.g *= Global.DayLight.ambient[ 1 ];
-        color.b *= Global.DayLight.ambient[ 2 ];
-        color *= 0.35f;
+        // w zaleźności od koloru swiatła. Renderer 4.6 (shader traction) bierze kolor jak sRGB (pow 2.2) i nie mnoży go przez nic;
+        // dawne mnożniki 0,2 i 0,35 (pod stary renderer) dawały tam czarne druty (Jan 2026-10-30)
+        // światło: otoczenie i połowa słońca (drut cienki, oświetlony z różnych stron)
+        color *= glm::vec3( Global.DayLight.ambient ) + 0.5f * glm::vec3( Global.DayLight.diffuse );
     }
     else {
         // tymczasowo pokazanie zasilanych odcinków
@@ -849,8 +860,11 @@ traction_table::InitTraction( std::size_t const First ) {
             traction->PowerSet( powersource );
         }
         else {
+            // przęsło nowej sieci bez zasilacza: podstacja z pliku sieci albo tryb uproszczony (napięcie nominalne łańcucha) - prąd
+            // liczy catenary_power_scene, bez błędu i bez dorobionego zasilacza
             if( traction->asPowerSupplyName != "*" // gwiazdka dla przęsła z izolatorem
-             && traction->asPowerSupplyName != "none" ) { // dopuszczamy na razie brak podłączenia?
+             && traction->asPowerSupplyName != "none" // dopuszczamy na razie brak podłączenia?
+             && false == traction->m_catenary ) {
                 // logowanie błędu i utworzenie zasilacza o domyślnej zawartości
                 ErrorLog( "Bad scenario: traction piece connected to nonexistent power source \"" + traction->asPowerSupplyName + "\"" );
                 scene::node_data nodedata;
