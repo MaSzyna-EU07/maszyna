@@ -84,6 +84,10 @@ void add_triangle( glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C
 // motion off the track goes on in the plan (world_geometry::plan_point): the world itself on the plane, the tangent plane at
 // the zero of the scenery on a curved body; the geometry is taken into it
 void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
+    if( Shape.Restored() ) {
+        // made of the cache of the shapes, whose ground of the logic stands for it (addGround())
+        return;
+    }
     auto const &data { Shape.data() };
     if( data.area.radius >= 0.f && outside( world_geometry::plan_point( glm::dvec3 { data.area.center } ), data.area.radius, Min, Max ) ) {
         return;
@@ -116,8 +120,22 @@ void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec
     }
 }
 
+// the same of a shape of the ground of the logic of a section (world.terrain): the triangles in the numbers of an uploaded shape, its
+// origin and the floats of the offsets, whatever was drawn. the translucent ones, of water, aren't ground to the vehicles
+void addGround( scene::shape_blocks::GroundShape const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
+    auto const centre { Shape.origin + glm::dvec3 { 0.5f * ( Shape.lowest + Shape.highest ) } };
+    if( Shape.translucent || outside( world_geometry::plan_point( centre ), 0.5 * glm::length( glm::dvec3 { Shape.highest - Shape.lowest } ) + 1.0, Min, Max ) ) {
+        return;
+    }
+    auto const point = [ &Shape ]( gfx::basic_index const Index ) { return world_geometry::plan_point( Shape.Point( Index ) ); };
+    for( std::size_t i = 0; i + 2 < Shape.indices.size(); i += 3 ) {
+        add_triangle( point( Shape.indices[ i ] ), point( Shape.indices[ i + 1 ] ), point( Shape.indices[ i + 2 ] ), Min, Max, Out );
+    }
+}
+
 // the ground of the scenery within the rectangle (x, z) of the plan: its terrain and the other opaque geometry of its
-// sections, and the heightmap terrain where it is loaded, in the plan. the models aren't ground
+// sections, and the heightmap terrain where it is loaded, in the plan. the models aren't ground. with world.terrain the
+// geometry of the sections is their ground of the logic, and the heightmap chunks there are read, whatever was drawn
 ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) {
     ground_triangles triangles;
     if( simulation::Region == nullptr ) {
@@ -129,6 +147,11 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
     for( auto *section : sections ) {
         // the geometry the region file keeps for the section, if it waits there, so the ground doesn't depend on what was drawn
         section->load_region_blocks();
+        if( auto const *ground { section->StoredGround() }; ground != nullptr ) {
+            for( auto const &shape : *ground ) {
+                addGround( shape, Min, Max, triangles );
+            }
+        }
         for( auto const &shape : section->m_shapes ) {
             add_shape( shape, Min, Max, triangles );
         }
@@ -142,6 +165,10 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
         }
     }
     if( EditorTerrain.active() ) {
+        if( simulation::Region->StoresGround() ) {
+            // world.terrain: the chunks there, whatever the camera loaded
+            EditorTerrain.LoadPlanChunks( Min, Max );
+        }
         EditorTerrain.gather_plan_triangles( Min, Max, triangles );
     }
     return triangles;
@@ -287,6 +314,16 @@ derail_motion::formation TDynamicObject::track_bed() const {
         // the ballast out of the rails, as wide as the track draws it
         bed.half_width = std::clamp( 0.5 * std::abs( track->fTrackWidth ) + std::abs( track->fTexWidth ), 1.2, 3.5 );
     }
+    if( false == TestFlag( physics->CategoryFlag, 1 ) ) {
+        // a road: its surface is where the wheels are, no ballast under them, as wide as the road and its sides, and past
+        // them a slope of 1:3, the gentlest of the usual 1:1.5 to 1:3 of the embankments of roads: a car sliding across 1:1.5
+        // at the friction of its tyres would trip over
+        bed.depth = 0.0;
+        bed.slope = 3.0;
+        if( auto const *track { RaTrackGet() }; track != nullptr ) {
+            bed.half_width = std::max( 0.5 * std::abs( track->fTrackWidth ) + std::abs( track->fTexWidth ), 1.2 );
+        }
+    }
     return bed;
 }
 
@@ -397,6 +434,18 @@ void TDynamicObject::begin_off_track() {
     shape.height = physics->Dim.H > 2.0 ? physics->Dim.H : 4.0;
     shape.centre_of_gravity = physics->centre_of_gravity();
     shape.contact_spacing = derailment::contact_spacing( physics->TrackW );
+    if( false == TestFlag( physics->CategoryFlag, 1 ) ) {
+        // a road vehicle (a wreck of a road collision): no buffers, which the footprint takes off the length, and its own
+        // height, of a car under 2 m
+        shape.length = physics->Dim.L + 2.0 * derail_motion::buffer_length;
+        shape.width = physics->Dim.W > 0.5 ? physics->Dim.W : 1.8;
+        shape.height = physics->Dim.H > 0.5 ? physics->Dim.H : 1.5;
+        // the wheels some 0.85 of its width apart, the centre of gravity at some 0.38 of its height: the static stability
+        // factor (half the track over the height of the centre of gravity) of a car of 1.45 m comes to some 1.3, of the
+        // 1.1 to 1.5 of the cars of the rollover ratings of NHTSA. estimates, not a measurement of a vehicle
+        shape.contact_spacing = 0.85 * shape.width;
+        shape.centre_of_gravity = 0.38 * shape.height;
+    }
     shape.base = std::max( static_cast<double>( fAxleDist ), 1.0 );
     shape.mass = physics->TotalMass();
 
@@ -415,7 +464,11 @@ void TDynamicObject::begin_off_track() {
     gather_off_track_terrain();
     m_offtracksite = derail_motion::site { m_offtrackterrain.get(), track_bed() };
     // each vehicle its own way of going off, from the seed of the run (the same seed, the same way)
-    auto const scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, physics->Name ) ) };
+    auto scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, physics->Name ) ) };
+    if( false == TestFlag( physics->CategoryFlag, 1 ) ) {
+        // the wheels of a road vehicle roll on the asphalt, nothing to dig into
+        scatter.dig_in = -1.0;
+    }
     physics->OffTrack.begin( start, shape, m_offtracksite, scatter );
     // its ends as crushed in the collision that derailed it, if one did
     physics->OffTrack.crushed( physics->Couplers[ VehicleEnd::front ].crush, physics->Couplers[ VehicleEnd::rear ].crush );
