@@ -100,7 +100,7 @@ void tripConverterOverload(physics::Vehicle *controlled)
 {
 	controlled->converter.Overload();
 	if (controlled->TrainType() != train_type::emu)
-		controlled->MainSwitch(false, controlled->TrainType() == train_type::emu ? range_t::unit : range_t::local);
+		controlled->MainSwitch(false, range_t::local);
 }
 
 // the voltage across the motors shown by its gauge
@@ -192,7 +192,7 @@ void updateBrakingStageLamp(TTrain &train)
 		{
 			train.btLampkaHamowanie1zes.Turn(true);
 		}
-		if (controlled->brakes.cylinderPressure < 0.75f)
+		if (occupied->brakes.cylinderPressure < 0.75f)
 		{
 			train.btLampkaHamowanie1zes.Turn(false);
 		}
@@ -348,6 +348,26 @@ bool instrumentLightActive(TTrain const &train)
 	       type == 4 ? occupied->LitLights()[VehicleEnd::front] != 0 || occupied->LitLights()[VehicleEnd::rear] != 0 :
 	                   train.InstrumentLightActive;
 }
+
+#ifdef _WIN32
+// the position of the driver's brake valve handle the first analog input of the console (PoKeys) sets
+double brakeHandleFromConsole(physics::Vehicle const &occupied)
+{
+	double b = Console::AnalogCalibrateGet(0);
+	if (occupied.brakes.config.driverValveType == TBrakeHandle::FV4a)
+	{
+		b = b * 8.0 - 2.0;
+		return safe_clamp(b, -2.0, (double)occupied.brakes.config.handlePositions); // przycięcie zmiennej do granic
+	}
+	if (occupied.brakes.config.driverValveType == TBrakeHandle::FVel6) // może można usunąć ograniczenie do FV4a i FVel6?
+	{
+		b = b * 7.0 - 1.0;
+		return safe_clamp(b, -1.0, (double)occupied.brakes.config.handlePositions); // przycięcie zmiennej do granic
+	}
+	b = b * (occupied.brakes.driverValve->GetPos(bh_MAX) - occupied.brakes.driverValve->GetPos(bh_MIN)) + occupied.brakes.driverValve->GetPos(bh_MIN);
+	return safe_clamp(b, occupied.brakes.driverValve->GetPos(bh_MIN), occupied.brakes.driverValve->GetPos(bh_MAX)); // przycięcie zmiennej do granic
+}
+#endif
 
 } // namespace
 
@@ -1397,34 +1417,13 @@ void TTrain::updateBrakeControllers()
 	if (ggBrakeCtrl.SubModel != nullptr)
 	{
 #ifdef _WIN32
-		if (DynamicObject->Mechanik ? (DynamicObject->Mechanik->AIControllFlag() ? false : Global.iFeedbackMode == 4 /*|| (Global.bMWDmasterEnable && Global.bMWDBreakEnable)*/) :
-		                              false && Global.fCalibrateIn[0][1] != 0.0) // nie blokujemy AI
+		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() // nie blokujemy AI
+		    && Global.iFeedbackMode == 4 /*|| (Global.bMWDmasterEnable && Global.bMWDBreakEnable)*/ && Global.fCalibrateIn[0][1] != 0.0)
 		{ // Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console
-			if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
-			{
-				double b = Console::AnalogCalibrateGet(0);
-				b = b * 8.0 - 2.0;
-				b = safe_clamp(b, -2.0, (double)occupied->brakes.config.handlePositions); // przycięcie zmiennej do granic
-				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
-				occupied->BrakeLevelSet(b);
-			}
-			else if (occupied->brakes.config.driverValveType == TBrakeHandle::FVel6) // może można usunąć ograniczenie do FV4a i FVel6?
-			{
-				double b = Console::AnalogCalibrateGet(0);
-				b = b * 7.0 - 1.0;
-				b = safe_clamp(b, -1.0, (double)occupied->brakes.config.handlePositions); // przycięcie zmiennej do granic
-				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
-				occupied->BrakeLevelSet(b);
-			}
-			else
-			{
-				double b = Console::AnalogCalibrateGet(0);
-				b = b * (occupied->brakes.driverValve->GetPos(bh_MAX) - occupied->brakes.driverValve->GetPos(bh_MIN)) + occupied->brakes.driverValve->GetPos(bh_MIN);
-				b = safe_clamp(b, occupied->brakes.driverValve->GetPos(bh_MIN), occupied->brakes.driverValve->GetPos(bh_MAX)); // przycięcie zmiennej do granic
-				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
-				occupied->BrakeLevelSet(b);
-			}
+			auto const b{brakeHandleFromConsole(*occupied)};
+			ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
+			occupied->BrakeLevelSet(b);
 		}
 		else
 #endif
