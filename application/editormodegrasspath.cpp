@@ -7,9 +7,6 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the list of the chunks of the heightmap terrain: the pack files they're kept in, their grids and triangles, and the camera
-// taken to the chunk double clicked
-
 // the 3D grass grown in a band along a path clicked on the ground, and the material or the kind of grass picked under the cursor
 
 #include "stdafx.h"
@@ -24,6 +21,14 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <ranges>
+
+namespace
+{
+
+// m, the longest part of a piece of the path of the grass grown at once: half of a chunk of the terrain
+double constexpr longest_grass_part{heightmap::chunk_size / 2.0};
+
+} // namespace
 
 void editor_mode::render_grass_path_ui()
 {
@@ -60,6 +65,8 @@ void editor_mode::grow_grass_along(bool const Erase)
 		ui()->set_status(STR_C("3D grass: a path needs two points at least"));
 		return;
 	}
+	// the whole path one step of the history, the kind of grass added to the palette for it with it
+	terrain_history_step();
 	if (m_streamer.grass_kinds().empty() && false == Erase)
 	{
 		// the first kind of the presets, as the brush of the grass does
@@ -69,18 +76,18 @@ void editor_mode::grow_grass_along(bool const Erase)
 	m_grass_kind = std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(m_streamer.grass_kinds().size()) - 1));
 	auto const kind{static_cast<std::uint16_t>(m_grass_kind)};
 	auto const &band{m_grass_band};
-	// the whole path one step of the history
-	terrain_history_step();
 	bool changed{false};
-	// piece by piece, each place grown by the piece nearest to it alone, so where the pieces meet it isn't grown twice
+	// piece by piece, and a long piece part by part, each with a rectangle of its own, so the chunks loaded and the places looked
+	// at go with the length of the path, not with the rectangle around a long piece. each place is grown by one part of the piece
+	// nearest to it alone, so where the pieces and the parts meet it isn't grown twice
 	for (std::size_t piece = 0; piece + 1 < line.size(); ++piece)
 	{
-		auto const [low, high]{scatter::piece_bounds(line, piece, band)};
-		if (m_streamer.grass_where(low, high, kind, Erase, [&line, &band, piece](double const X, double const Z) {
-			    auto const [nearest, distance]{scatter::nearest_piece(line, {X, Z})};
-			    return nearest == piece ? scatter::band_amount(band, distance) : 0.0;
-		    }))
-			changed = true;
+		for (auto const &part : scatter::piece_parts(line, piece, band, longest_grass_part))
+		{
+			changed |= m_streamer.grass_where(part.low, part.high, kind, Erase, [&line, &band, &part, piece](double const X, double const Z) {
+				return scatter::part_amount(line, piece, part, band, {X, Z});
+			});
+		}
 	}
 	terrain_history_step();
 	line.clear();

@@ -590,12 +590,61 @@ TEST_CASE("scatter: the nearest piece of a path, and the rectangles of its piece
 	CHECK(scatter::nearest_piece(path, {11.0, -1.0}).first == 0);
 	CHECK(scatter::nearest_piece({{3.0, 0.0, 4.0}}, {0.0, 0.0}).first == 0);
 	scatter::band_settings const band{1.0, 0.5, 1.0};
-	auto const [low, high]{scatter::piece_bounds(path, 1, band)};
-	CHECK(low.x == doctest::Approx(8.5));
-	CHECK(low.y == doctest::Approx(-1.5));
-	CHECK(high.x == doctest::Approx(11.5));
-	CHECK(high.y == doctest::Approx(11.5));
-	// a piece past the end reaches nowhere
-	auto const [nolow, nohigh]{scatter::piece_bounds(path, 5, band)};
-	CHECK(nolow.x > nohigh.x);
+	auto const parts{scatter::piece_parts(path, 1, band, 125.0)};
+	REQUIRE(parts.size() == 1);
+	CHECK(parts.front().low.x == doctest::Approx(8.5));
+	CHECK(parts.front().low.y == doctest::Approx(-1.5));
+	CHECK(parts.front().high.x == doctest::Approx(11.5));
+	CHECK(parts.front().high.y == doctest::Approx(11.5));
+	CHECK(parts.front().from == 0.0);
+	CHECK(parts.front().to == 1.0);
+	// a piece past the end has none
+	CHECK(scatter::piece_parts(path, 5, band, 125.0).empty());
+}
+
+TEST_CASE("scatter: a long piece of a path is split into parts with rectangles of their own, each place painted by one of them")
+{
+	// 3 km across the plan: the rectangle of the whole piece would be 9 km2, the parts of 125 m keep to the band
+	std::vector<glm::dvec3> const path{{0.0, 0.0, 0.0}, {2121.32, 0.0, 2121.32}, {2121.32, 0.0, 2300.0}};
+	scatter::band_settings const band{3.0, 2.0, 0.6};
+	auto const parts{scatter::piece_parts(path, 0, band, 125.0)};
+	REQUIRE(parts.size() == 24);
+	double area{0.0};
+	for (auto const &part : parts)
+	{
+		area += (part.high.x - part.low.x) * (part.high.y - part.low.y);
+		CHECK(part.high.x - part.low.x < 125.0);
+		CHECK(part.high.y - part.low.y < 125.0);
+	}
+	CHECK(area < 0.3e6);
+	CHECK(parts.front().from == 0.0);
+	CHECK(parts.back().to == 1.0);
+	for (std::size_t i = 1; i < parts.size(); ++i)
+		CHECK(parts[i].from == parts[i - 1].to);
+	// every place near the path, at the ends of the parts and at the corner among them, gets the band once: from one part of one
+	// piece alone
+	auto const second{scatter::piece_parts(path, 1, band, 125.0)};
+	for (auto const &at : {glm::dvec2{0.0, 0.0}, glm::dvec2{88.388, 88.388}, glm::dvec2{90.0, 85.0}, glm::dvec2{1000.0, 1003.5}, glm::dvec2{2121.32, 2121.32},
+	                       glm::dvec2{2124.0, 2119.0}, glm::dvec2{2119.0, 2200.0}, glm::dvec2{2121.32, 2304.0}, glm::dvec2{500.0, 520.0}})
+	{
+		CAPTURE(at.x);
+		CAPTURE(at.y);
+		double total{0.0};
+		int painting{0};
+		for (auto const &part : parts)
+		{
+			auto const amount{scatter::part_amount(path, 0, part, band, at)};
+			total += amount;
+			painting += (amount > 0.0 ? 1 : 0);
+		}
+		for (auto const &part : second)
+		{
+			auto const amount{scatter::part_amount(path, 1, part, band, at)};
+			total += amount;
+			painting += (amount > 0.0 ? 1 : 0);
+		}
+		auto const expected{scatter::band_amount(band, scatter::distance_to_path(path, at))};
+		CHECK(total == doctest::Approx(expected));
+		CHECK(painting == (expected > 0.0 ? 1 : 0));
+	}
 }

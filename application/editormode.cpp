@@ -8152,8 +8152,8 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             m_brush_line.clear();
             break;
         }
-        // the path of the 3D grass being clicked given up
-        if (is_press(Action) && grass_on_path() && false == m_grass_path_points.empty())
+        // the path of the 3D grass being clicked given up, unless a field of text is being typed in
+        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
         {
             m_grass_path_points.clear();
             break;
@@ -8260,8 +8260,8 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         // the line of the brush: the last point taken back
         if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
             m_brush_line.pop_back();
-        // the path of the 3D grass: the last point taken back
-        if (is_press(Action) && grass_on_path() && false == m_grass_path_points.empty())
+        // the path of the 3D grass: the last point taken back, unless a field of text is being typed in
+        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
             m_grass_path_points.pop_back();
         if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK && m_lay.active && !m_lay.points.empty())
             lay_back();

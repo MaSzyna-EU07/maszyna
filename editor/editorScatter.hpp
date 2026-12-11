@@ -124,8 +124,24 @@ double band_amount(band_settings const &Settings, double Distance);
 // the rectangle (x, z) the band of the path reaches: low and high corners
 std::pair<glm::dvec2, glm::dvec2> band_bounds(std::vector<glm::dvec3> const &Points, band_settings const &Settings);
 
-// the rectangle (x, z) the band of the piece Piece of the path reaches (the piece from point Piece to the next one)
-std::pair<glm::dvec2, glm::dvec2> piece_bounds(std::vector<glm::dvec3> const &Points, std::size_t Piece, band_settings const &Settings);
+// a part of a piece of the path, so the work along a long piece goes with its length, not with the rectangle around it: the
+// rectangle (x, z) the band of the part reaches, low and high corners, and the shares of the piece it takes, From to To (0 to 1)
+struct piece_part
+{
+	glm::dvec2 low{0.0};
+	glm::dvec2 high{0.0};
+	double from{0.0};
+	double to{1.0};
+};
+
+// the piece Piece of the path (from point Piece to the next one) split into parts alike no longer than Longest metres, in order;
+// none for a piece past the end
+std::vector<piece_part> piece_parts(std::vector<glm::dvec3> const &Points, std::size_t Piece, band_settings const &Settings, double Longest);
+
+// how much of the way the place At gets painted by the part Part of the piece Piece of the path: by the band, if the piece is the
+// nearest to it and the foot of the perpendicular from it falls within the part; 0 otherwise. so each place is painted by one part
+// of one piece alone, though the rectangles of the parts overlap
+double part_amount(std::vector<glm::dvec3> const &Points, std::size_t Piece, piece_part const &Part, band_settings const &Settings, glm::dvec2 const &At);
 
 // a setting the same for every model, or drawn for each from a range
 enum class vary

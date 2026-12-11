@@ -445,13 +445,47 @@ std::pair<glm::dvec2, glm::dvec2> band_bounds(std::vector<glm::dvec3> const &Poi
 	return {low - glm::dvec2{reach}, high + glm::dvec2{reach}};
 }
 
-std::pair<glm::dvec2, glm::dvec2> piece_bounds(std::vector<glm::dvec3> const &Points, std::size_t const Piece, band_settings const &Settings)
+std::vector<piece_part> piece_parts(std::vector<glm::dvec3> const &Points, std::size_t const Piece, band_settings const &Settings, double const Longest)
+{
+	std::vector<piece_part> parts;
+	if (Piece >= Points.size())
+		return parts;
+	auto const last{std::min(Piece + 1, Points.size() - 1)};
+	glm::dvec2 const start{Points[Piece].x, Points[Piece].z};
+	glm::dvec2 const end{Points[last].x, Points[last].z};
+	glm::dvec2 const reach{std::max(0.0, Settings.width) + std::max(0.0, Settings.feather)};
+	auto const length{glm::distance(start, end)};
+	auto count{1};
+	if (std::isfinite(length))
+		count = std::max(1, static_cast<int>(std::ceil(length / std::max(1.0, Longest))));
+	for (int part = 0; part < count; ++part)
+	{
+		auto const from{static_cast<double>(part) / count};
+		auto const to{static_cast<double>(part + 1) / count};
+		auto const first{glm::mix(start, end, from)};
+		auto const second{glm::mix(start, end, to)};
+		parts.emplace_back(glm::min(first, second) - reach, glm::max(first, second) + reach, from, to);
+	}
+	return parts;
+}
+
+double part_amount(std::vector<glm::dvec3> const &Points, std::size_t const Piece, piece_part const &Part, band_settings const &Settings, glm::dvec2 const &At)
 {
 	if (Piece >= Points.size())
-		return band_bounds({}, Settings);
+		return 0.0;
 	auto const last{std::min(Piece + 1, Points.size() - 1)};
-	auto const first{Points.begin() + static_cast<std::ptrdiff_t>(Piece)};
-	return band_bounds(std::vector<glm::dvec3>(first, Points.begin() + static_cast<std::ptrdiff_t>(last) + 1), Settings);
+	glm::dvec2 const start{Points[Piece].x, Points[Piece].z};
+	glm::dvec2 const run{glm::dvec2{Points[last].x, Points[last].z} - start};
+	auto const length2{glm::dot(run, run)};
+	auto const share{length2 > 0.0 ? std::clamp(glm::dot(At - start, run) / length2, 0.0, 1.0) : 0.0};
+	// the foot of the perpendicular decides the part; the end of the piece goes with the last one
+	if (share < Part.from || (share >= Part.to && Part.to < 1.0))
+		return 0.0;
+	// most of a rectangle is beyond the band: told so before the nearest piece is looked for among all of them
+	if (band_amount(Settings, glm::distance(At, start + run * share)) <= 0.0)
+		return 0.0;
+	auto const [nearest, distance]{nearest_piece(Points, At)};
+	return nearest == Piece ? band_amount(Settings, distance) : 0.0;
 }
 
 float side_scale(line_settings const &Settings, double const Side)
