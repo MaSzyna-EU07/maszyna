@@ -69,15 +69,16 @@ TEST_CASE("definition: lines the loader skips or trims: comments, a hash anywher
 TEST_CASE("definition: a compressor list, whose positions allow the compressor and scale its speed and limits") {
 	// none of the game's vehicles has one. its rows are the positions after the 0th, which changes nothing: whether
 	// the compressor may run (2 yes, 1 no, 0 as the switch says), its speed, and its lower and upper limits. the
-	// table holds whole numbers (int CompressorList[4][9]), so a factor of 0.9 is read as 0, and both limits
-	// drop to nothing
+	// factors are kept as the fractions they are: 0.9 stays 0.9 (the table used to hold whole numbers, which read it
+	// as 0 and dropped both limits to nothing)
 	auto eu07{definition::fiz("4e_v1/4e")
 	              .set("CompressorList", "Size", 3)
 	              .set("CompressorList", "Default", 1)
 	              .set("CompressorList", "rows", {{2, 2, 1, 1}, {1, 1, 1, 1}, {2, 1, 0.9, 0.9}})};
 	vehicle real{eu07, 0.0, "test", 1};
 	CHECK(real->air.compressor.config.listPositions == 3);
-	CHECK(real->air.compressor.config.list[3][3] == 0);
+	CHECK(real->air.compressor.config.list[2][3] == doctest::Approx(0.9));
+	CHECK(real->air.compressor.config.list[3][3] == doctest::Approx(0.9));
 	auto driven{test::driving(real)};
 	test::track const line{0.15, 0.0, test::catenary_3kv};
 	REQUIRE(test::start_up(driven, line));
@@ -91,14 +92,15 @@ TEST_CASE("definition: a compressor list, whose positions allow the compressor a
 	test::drive(driven, line, 2.0);
 	CHECK_FALSE(real->air.compressor.IsAllowed());
 	CHECK_FALSE(real->air.compressor.IsRunning());
-	// the third lets it, under limits of nothing: with no span between them for the governor, the reservoir over
-	// the upper limit gets vented while the compressor runs on
+	// the third lets it, under 0.9 of both limits: the reservoir filled above the lowered upper limit holds the
+	// governor, so the compressor stays off and nothing is vented
 	CHECK(real->ChangeCompressorPreset(3));
 	auto const full{real->air.MainReservoirPressure()};
+	REQUIRE(full > 0.9 * real->air.compressor.config.maxPressure);
 	test::drive(driven, line, 10.0);
 	CHECK(real->air.compressor.IsAllowed());
-	CHECK(real->air.compressor.IsRunning());
-	CHECK(real->air.MainReservoirPressure() < full - 1.0);
+	CHECK_FALSE(real->air.compressor.IsRunning());
+	CHECK(real->air.MainReservoirPressure() > full - 0.1);
 	// no further than the last position
 	CHECK_FALSE(real->ChangeCompressorPreset(5));
 	CHECK(real->air.compressor.ListPosition() == 3);

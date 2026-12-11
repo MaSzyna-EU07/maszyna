@@ -94,7 +94,7 @@ class AirCompressor
 		bool tankValve{false}; // CompressorTankValve: the pressure over the top is let out of its tank at once
 		start_t start{start_t::manual}; // CompressorStart: whether it is started by hand, or another way
 		// the programmer of the compressors of a unit (the CompressorList section), indexed by the cl_* rows
-		std::array<std::array<int, 9>, 4> list{};
+		std::array<std::array<double, 9>, 4> list{}; // factors, fractions as given
 		int listPositions{0}; // Size: the positions of its switch
 		int listDefaultPosition{1}; // Default
 		bool listWraps{false}; // Wrap
