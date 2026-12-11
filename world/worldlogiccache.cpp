@@ -685,6 +685,13 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<fil
 	hash = mix(hash, Settings.binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.file_binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.planet ? 1 : 0);
+	// mixed in only when on, so that the caches made without it stay current
+	if (Settings.terrain)
+		hash = mix(hash, 1);
+	if (Settings.terrain && Settings.switchTrackbeds)
+		hash = mix(hash, 2);
+	if (Settings.terrain && Settings.terrain_heights)
+		hash = mix(hash, 3);
 	hash = mix(fnv1a(Settings.prepend, hash), Settings.prepend.size());
 	hash = mix(fnv1a(Settings.trainset_overrides, hash), Settings.trainset_overrides.size());
 	return hash;
@@ -883,6 +890,32 @@ void copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool
 			Writer.side_effect(kind);
 		Reader.pop();
 	}
+}
+
+// copies the statement the reader is moved to onto the tape of the segment of the index, and moves it there. one of the shapes of
+// the cache leaves only the entries it holds besides its tokens and texts; Leftout is where the first of those left out since the
+// last statement copied began, which the next statement copied begins at, so that it holds what they did on the way
+void copy_statement(parser_tape::reader &Reader, parser_tape::writer &Writer, statement &Item, std::uint32_t const Segment, std::optional<std::size_t> &Leftout) {
+	if (Item.cachedShapes) {
+		if (!Leftout.has_value())
+			Leftout = Writer.position();
+		for (; Reader.next_kind() != parser_tape::entry_kind::end; Reader.pop()) {
+			if (auto const kind{Reader.next_kind()}; kind != parser_tape::entry_kind::token && kind != parser_tape::entry_kind::text)
+				Writer.side_effect(kind);
+		}
+		return;
+	}
+	Item.offset = Leftout.value_or(Writer.position());
+	Item.start = Writer.last_state();
+	Item.segment = Segment;
+	Leftout.reset();
+	copy_entries(Reader, Writer);
+}
+
+// a run of statements of the shapes of the cache alone keeps its last one, which holds what they did on the way
+void keep_last_of_shapes(std::span<statement> const Run) {
+	if (!Run.empty() && std::ranges::all_of(Run, &statement::cachedShapes))
+		Run.back().cachedShapes = false;
 }
 
 void put_blocks(world_cache::file_contents &Contents, std::uint32_t const Tag, std::string_view const Bytes) {
@@ -1143,16 +1176,15 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		spilled_segment spilled;
 		if (auto const error{(shared && !Spillfiles.empty()) ? start_spill(std::format("{}{}", Spillfiles, Segments.size()), writer, spilled) : std::string{}}; !error.empty())
 			return error;
+		keep_last_of_shapes(std::span{statements}.subspan(first, last - first));
+		std::optional<std::size_t> leftout;
 		for (auto index{first}; index < last; ++index) {
 			auto &item{statements[index]};
 			auto const begin{(index == first && from.has_value()) ? *from : static_cast<std::size_t>(item.offset)};
 			reader.seek(begin, statement_end(Table, index, Tape.size()), item.start, Files);
-			item.offset = writer.position();
-			item.start = writer.last_state();
-			item.segment = static_cast<std::uint32_t>(Segments.size());
 			if (index == first && skipleading)
 				skip_leading(reader);
-			copy_entries(reader, writer);
+			copy_statement(reader, writer, item, static_cast<std::uint32_t>(Segments.size()), leftout);
 		}
 		from.reset();
 		skipleading = false;
@@ -1175,6 +1207,9 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		Segments.push_back(std::move(part));
 		first = last;
 	}
+	// the table of a tape of millions of statements gives back the memory of those left out
+	if (std::erase_if(statements, [](statement const &Item) { return Item.cachedShapes; }) > 0)
+		statements.shrink_to_fit();
 	return {};
 }
 

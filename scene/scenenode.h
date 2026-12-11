@@ -18,6 +18,10 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrybank.h"
 #include "../utilities/uuid.hpp"
 
+namespace gfx {
+struct CompactMesh;
+}
+
 struct lighting_data {
 
     glm::vec4 diffuse  { 0.8f, 0.8f, 0.8f, 1.0f };
@@ -108,6 +112,9 @@ public:
         // drawn pulled towards the camera in the depth buffer, over the surface it lies on: the photos of the editor laid on the
         // terrain. not kept by serialize()
         bool decal { false };
+        // the shape comes from a terrain file (_ter.scm, .txtf), whose shapes the height layer is made of (world.terrain, while the
+        // tape is recorded). not kept by serialize()
+        bool terrain { false };
     // methods:
         // sends content of the struct to provided stream
         void
@@ -140,9 +147,23 @@ public:
     // adds content of provided node to already enclosed geometry. returns: true if merge could be performed
     bool
         merge( shape_node &Shape );
-    // generates renderable version of held non-instanced geometry in specified geometry bank
+    // generates renderable version of held non-instanced geometry in specified geometry bank. nothing for a shape made already
+    // (CreateGeometry())
     void
         create_geometry( gfx::geometrybank_handle const &Bank );
+    // the welded compact mesh of the triangles of the shape, as create_geometry() makes it in the compact layout. returns: false
+    // when they can't be made so (rendering/compactmesh.h)
+    bool
+        MakeCompactMesh( gfx::CompactMesh &Mesh ) const;
+    // generates the renderable geometry from the compact mesh of the shape (MakeCompactMesh(), or the block of the cache of the
+    // shapes that kept it, scene/shapeblocks.h) and lets go of the vertices
+    void
+        CreateGeometry( gfx::geometrybank_handle const &Bank, gfx::CompactMesh &Mesh );
+    // whether the shapes go to the renderer in the compact layout (gfx.geometry.compact, a renderer which keeps it): in banks of their
+    // own then, as a bank is drawn in the compact layout only when all its chunks are of it
+    static
+    bool
+        CompactGeometry();
     // calculates shape's bounding radius
     void
 	    compute_radius();
@@ -171,6 +192,20 @@ public:
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
+    // notes whether the shape comes from a terrain file the height layer is made of
+    void
+        terrain( bool const Terrain ) { m_data.terrain = Terrain; }
+    // the shape as the cache of the shapes keeps it when that holds the shapes of a section whole (world.terrain): its name and its
+    // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
+    shape_node &
+        Restore( std::string Name, shapenode_data Data );
+    // whether the shape was made by Restore(): its ground is the section's ground of the logic then (basic_section::StoredGround())
+    bool
+        Restored() const {
+            return restored; }
+    std::string const &
+        Name() const {
+            return m_name; }
     // data access
     shapenode_data const &
         data() const;
@@ -182,6 +217,7 @@ private:
 // members
     std::string m_name;
     shapenode_data m_data;
+    bool restored { false }; // see Restored()
 };
 
 // set visibility

@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
 #include <utility>
 
 #include "rendering/geometrybank.h"
@@ -21,6 +23,11 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 struct lighting_data;
+
+namespace skinning
+{
+struct skinned_geometry;
+}
 
 namespace gfx
 {
@@ -107,10 +114,49 @@ public:
     // NOTE: hands-on geometry management is exposed as a temporary measure; ultimately all visualization data should be generated/handled automatically by the renderer itself
     // creates a new geometry bank. returns: handle to the bank or NULL
     virtual auto Create_Bank() -> gfx::geometrybank_handle = 0;
+    // creates a new geometry bank whose vertices the gpu may write over (Skin_Geometry()); a renderer which doesn't skin on the gpu
+    // makes a plain one. returns: handle to the bank or NULL
+    virtual auto Create_Skinning_Bank() -> gfx::geometrybank_handle { return Create_Bank(); }
     // creates a new indexed geometry chunk of specified type from supplied data, in specified bank. returns: handle to the chunk or NULL
     virtual auto Insert(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) -> gfx::geometry_handle = 0;
     // creates a new geometry chunk of specified type from supplied data, in specified bank. returns: handle to the chunk or NULL
     virtual auto Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) -> gfx::geometry_handle = 0;
+    // creates a new chunk from the compact streams of an EU07M model (positions, tangent frames as quaternions and texture
+    // coordinates), with indices or without, in specified bank. a renderer which draws basic_vertex only gets them as such
+    virtual auto Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) -> gfx::geometry_handle {
+        auto vertices { gfx::decode_compact( Positions, Attributes ) };
+        gfx::position_array().swap( Positions );
+        gfx::compact_array().swap( Attributes );
+        return Indices.empty() ? Insert( vertices, Userdata, Geometry, Type ) : Insert( Indices, vertices, Userdata, Geometry, Type ); }
+    // whether Insert_Compact() keeps the compact streams on the card as they are, rather than getting them as basic_vertex
+    virtual auto Keeps_Compact() const -> bool { return false; }
+    // what the process and its parts keep in memory, in lines of text (rendering/common/memoryreport.h), for the self-test
+    virtual auto Memory_Lines() -> std::vector<std::string> { return {}; }
+    // the streaming of the geometry of the scenery models (modelstreaming, rendering/geometrystreamer.h). whether the renderer streams
+    virtual auto Streams_Geometry() const -> bool { return false; }
+    // the chunks of the bank take their data from Source when they're drawn or read, and let go of it when unused for a while. made
+    // before the chunks of the bank (Insert_Streamed())
+    virtual void Stream_Bank( gfx::geometrybank_handle const & /*Bank*/, std::shared_ptr<gfx::geometry_source const> /*Source*/ ) {}
+    // an empty chunk of a streamed bank, filled with the data of the bank. returns: handle to the chunk or NULL
+    virtual auto Insert_Streamed( gfx::geometrybank_handle const & /*Bank*/, int const /*Type*/ ) -> gfx::geometry_handle { return {}; }
+    // the data of a streamed bank loaded now and kept for good (a model of a vehicle which was streamed for the scenery)
+    virtual void Pin_Bank( gfx::geometrybank_handle const & /*Bank*/ ) {}
+    // a streamed bank asked for ahead of its drawing (the prefetch), and kept meanwhile; the lower the Priority, the sooner
+    virtual void Touch_Bank( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) {}
+    // the streaming of the textures (gfx.textures.streaming): whether the renderer reads the textures of the models ahead through
+    // Prefetch_Textures(), which the prefetch of the models calls (rendering/common/modelprefetch.h). the opengl renderer goes through
+    // the cells for them itself
+    virtual auto Prefetches_Textures() const -> bool { return false; }
+    // the data of the textures of the model and of the replaceable skins read ahead of their drawing, by the workers of the textures
+    virtual void Prefetch_Textures( TModel3d * /*Model*/, material_data const * /*Skins*/, glm::dvec3 const & /*Origin*/ ) {}
+    // the data of the textures of the material read ahead of its drawing (the shapes and the tracks of the scenery)
+    virtual void Prefetch_Material( material_handle const /*Material*/, glm::dvec3 const & /*Origin*/ ) {}
+    // the textures whose data the workers are reading now (gfx.textures.streaming), for the loading screen
+    virtual auto Textures_Being_Read() const -> std::size_t { return 0; }
+    // the textures read ahead around the start made on the gpu before the simulation starts (the loading screen): Collect, while the
+    // prefetch goes through the area, gathers them; Make_Start_Textures() has them made and returns how many aren't made yet
+    virtual void Collect_Start_Textures( bool const /*Collect*/ ) {}
+    virtual auto Make_Start_Textures() -> std::size_t { return 0; }
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
     virtual auto Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset = 0) -> bool = 0;
     // replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts.
@@ -118,14 +164,32 @@ public:
     virtual auto Replace_Indexed( gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry ) -> bool { return false; }
     // adds supplied vertex data at the end of specified chunk
     virtual auto Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) -> bool = 0;
+    // moves the vertices of the chunk Geometry, made from the bind pose of Source, by Palette (skinning::palette()) on the gpu, with the
+    // commands of the frame being made. returns: false when the renderer doesn't (the caller moves them on the cpu)
+    virtual auto Skin_Geometry( gfx::geometry_handle const & /*Geometry*/, std::shared_ptr<skinning::skinned_geometry const> const & /*Source*/, std::span<glm::mat4 const> /*Palette*/ ) -> bool {
+        return false; }
     // empties specified chunk, its handle stays valid to be filled again
     virtual void Erase( gfx::geometry_handle const & /*Geometry*/ ) {
         // a renderer which keeps no chunks of its own has none to empty
+    }
+    // lets go of every chunk of specified bank, each of them emptied (Erase()), for the bank to be filled anew: the handles to them are
+    // no longer valid
+    virtual void ClearBank( gfx::geometrybank_handle const & /*Bank*/ ) {
+        // a renderer which keeps no chunks of its own has none to let go of
     }
     // provides direct access to index data of specfied chunk
     virtual auto Indices( gfx::geometry_handle const &Geometry ) const->gfx::index_array const & = 0;
 	// provides direct access to vertex data of specfied chunk
 	virtual auto Vertices( gfx::geometry_handle const &Geometry ) const ->gfx::vertex_array const & = 0;
+	// the positions of the vertices of specified chunk, for what needs no more of them (the bounds of a model as it loads): a renderer
+	// keeping the compact streams of an EU07M model gives them without making and keeping the basic_vertex Vertices() would
+	virtual auto Positions( gfx::geometry_handle const &Geometry ) const -> gfx::position_array {
+		auto const &vertices { Vertices( Geometry ) };
+		gfx::position_array positions;
+		positions.reserve( vertices.size() );
+		for( auto const &vertex : vertices ) {
+			positions.push_back( vertex.position ); }
+		return positions; }
 	// provides direct access to vertex user data of specfied chunk
 	virtual auto UserData( gfx::geometry_handle const &Geometry ) const ->gfx::userdata_array const & = 0;
 	// kind of geometry of specified chunk, -1 when the renderer doesn't tell

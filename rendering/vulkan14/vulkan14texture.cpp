@@ -842,7 +842,7 @@ bool vulkan14_texture::create(bool const Static)
 	return ready;
 }
 
-bool vulkan14_texture::request_background()
+bool vulkan14_texture::request_background(bool const Draw)
 {
 	if (m_made)
 	{
@@ -862,7 +862,7 @@ bool vulkan14_texture::request_background()
 	if (state != job_none)
 	{
 		// being made, or made and waiting for the thread of the renderer
-		if (m_resources.pending != nullptr)
+		if (Draw && (m_resources.pending != nullptr))
 		{
 			++m_resources.pending->late_count;
 		}
@@ -875,10 +875,16 @@ bool vulkan14_texture::request_background()
 	// asked for by one of the threads walking the passes at a time
 	if (false == m_job.compare_exchange_strong(state, job_running))
 	{
-		++m_resources.pending->late_count;
+		if (Draw)
+		{
+			++m_resources.pending->late_count;
+		}
 		return false;
 	}
-	++m_resources.pending->late_count;
+	if (Draw)
+	{
+		++m_resources.pending->late_count;
+	}
 	// the texture outlives the job: its destruction waits for it (the background threads are stopped before the bank goes, too). a job
 	// the threads let go of without running it (they were stopped with it in their queue) leaves the texture as it was before it
 	auto const ticket{std::make_shared<job_ticket>(m_job, job_none)};

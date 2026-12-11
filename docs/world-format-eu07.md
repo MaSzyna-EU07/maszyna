@@ -830,8 +830,25 @@ files of an older major version of the format, so `.scn` still ships in the pack
 - The source format comes from the region in memory, not from patching. Only the changed regions are written, and only the changed
   tiles of the cache are rebuilt; unchanged blocks are copied from the previous file. The save is atomic: a temporary file, then a rename.
 - After a save, the source hash in the cache matches the freshly saved sources, so the game doesn't compile them again.
+- **The first slice (10.12.2026).** With the source in the syntax of `.scn` copied from the bytes of the files (section 13), the
+  source after a save is what the compiler makes of the saved files, not something written from the region in memory. So with
+  `world.source` on, the editor starts the compiler, `eu07 --build-caches <scenario>`, in a process of its own at a low priority
+  after each save, and says in its status bar when the packages and the caches are made anew, or that the compiler failed and its
+  log is in `logs/`. The run reads the player's `eu07.ini` in place of that of the game folder (`--player-settings`), as the game
+  does, and the files given to the editor with `-ini` on top, as the settings of the load are in the hash of the caches, and writes its
+  own log files. It keeps the player's binary terrain file (`--keep-binary-terrain`); when it had
+  to write one, with no textures loaded, the next run builds the caches with it and removes it, as for the release packages. A save
+  made while a run goes on gets a run of its own after it. The whole scenario is compiled again, not the changed regions alone, and
+  loaded a second time next to the editor: the memory of a load with the null renderer comes on top of the editor's while it runs (on
+  td 0.3 GB next to the editor's 2.5 GB; on the largest sceneries a few gigabytes).
 - The editor works in the local frame of the camera or of the tile, in millimetres. Saving rounds to 1 µm, so repeated edits don't
   move objects.
+- **Only the changed files of a package (10.12.2026).** The compiler writes a package anew whenever its sources or settings change,
+  but now only the files whose bytes changed: a file that already holds its new bytes is left as it is, with its time, and the others
+  are written to a file beside them and renamed over them. The files of regions the package no longer has, and those of writes cut
+  short, are removed. The package file is still removed first and written last. An edit of one node therefore writes one region file
+  and the package file. The log line `World source written` counts the files written, kept and removed. The logic cache already
+  works this way: its shared segments are named by the hash of their bytes, so an unchanged one isn't written again.
 
 **E3: the source format as the source.**
 
@@ -1037,7 +1054,8 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default. Done in #696: the
    packages of the maps in the syntax of `.scn` (below) and the entry of the compiler, `eu07 --build-caches <scenario>`, which loads
    one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
-   failed. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
+   failed. It records them without `world.terrain`, whose tape goes only with a cache of the shapes, and that follows the textures
+   the run doesn't load. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
    caches for a load with it, then removes it, as an `.sbt` of the null renderer has no textures; a player's first start writes its
    own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
@@ -1051,7 +1069,8 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    compact vertex, behind `gfx.geometry.compact` (Vulkan), 48 % less of their geometry on the card on Wrzosy. Next the GPU blocks of
    the cache holding those streams, then the import of the terrain files into the terrain layers: surveyed on pctga and designed in
    section 8, "The terrain import", as five PRs T1–T5, each with its check.
-3. **E2, the double save** of the editor (section 10).
+3. **E2, the double save** of the editor (section 10). The first slice: the editor starts the compiler after a save, with
+   `world.source` on (section 10). Writing only the changed regions and tiles is left for later.
 4. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
    follows the reader of the source format.
 

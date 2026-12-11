@@ -1073,7 +1073,7 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 		if (true == Section.m_geometrycreated)
 		{
 			// the section was put to use already, it won't prepare the geometry on its own
-			Shape.create_geometry(Section.m_geometrybank);
+			Shape.create_geometry(Section.ShapeBank());
 		}
 		Shapes.emplace_back(std::move(Shape));
 	};

@@ -3,7 +3,9 @@
 #define STAGE_VERTEX 1
 #include "common.glsl"
 layout(location = 0) in vec3 v_vert;
+#ifndef COMPACT_VERTEX
 layout(location = 1) in vec3 v_normal;
+#endif
 layout(location = 2) in vec2 v_coord;
 
 layout(location = 2) out vec2 f_coord;
@@ -13,7 +15,15 @@ layout(location = 2) out vec2 f_coord;
 
 void main()
 {
-	gl_Position = (projection * effective_modelview()) * vec4(wire_sway(v_vert, v_normal, v_coord), 1.0f);
+#ifdef COMPACT_VERTEX
+	// the compact layout has its normal in the tangent frame
+	vec3 vertex_normal;
+	vec4 vertex_tangent;
+	compact_frame(vertex_normal, vertex_tangent);
+#else
+	vec3 vertex_normal = v_normal;
+#endif
+	gl_Position = (projection * effective_modelview()) * vec4(wire_sway(v_vert, vertex_normal, v_coord), 1.0f);
 	f_coord = v_coord;
 #ifdef MODEL_DRAWS
 	// which block of the multi draw the fragments read (common.glsl)

@@ -622,6 +622,9 @@ void TTrain::clear_cab_controls()
 	ggBrakeProfileR.Clear();
 	ggBrakeOperationModeCtrl.Clear();
 	ggWiperSw.Clear();
+	std::ranges::for_each(wiperSwitchGauges, [](TGauge &gauge) { gauge.Clear(); });
+	std::ranges::for_each(wiperCutOffGauges, [](TGauge &gauge) { gauge.Clear(); });
+	std::ranges::for_each(wiperDriveGauges, [](TGauge &gauge) { gauge.Clear(); });
 	ggMaxCurrentCtrl.Clear();
 	ggAutoRelayButton.Clear();
 	ggMainOffButton.Clear();
@@ -1103,7 +1106,12 @@ void TTrain::set_cab_controls(int const Cab)
 
 	if (ggWiperSw.SubModel != nullptr)
 	{
-		ggWiperSw.PutValue(static_cast<float>(occupied->WiperSwitchPos()));
+		ggWiperSw.PutValue(static_cast<float>(occupied->wipers.SelectorPosition()));
+	}
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperSwitchGauges[wiper].PutValue(static_cast<float>(occupied->wipers.SelectorPosition(wiper)));
+		wiperCutOffGauges[wiper].PutValue(occupied->wipers.IsCutOff(wiper) ? 1.f : 0.f);
 	}
 
 	if (ggBrakeOperationModeCtrl.SubModel != nullptr)
@@ -1613,7 +1621,19 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"invertertoggle12_bt:", ggInverterToggleButtons[11]},
 	                                                          {"pantvalvesupdate_bt:", ggPantValvesUpdate},
 	                                                          {"pantvalvesoff_bt:", ggPantValvesOff},
-	                                                          {"wipers_sw:", ggWiperSw}};
+	                                                          {"wipers_sw:", ggWiperSw},
+	                                                          {"wiper1_sw:", wiperSwitchGauges[0]},
+	                                                          {"wiper2_sw:", wiperSwitchGauges[1]},
+	                                                          {"wiper3_sw:", wiperSwitchGauges[2]},
+	                                                          {"wiper4_sw:", wiperSwitchGauges[3]},
+	                                                          {"wiper1cutoff_sw:", wiperCutOffGauges[0]},
+	                                                          {"wiper2cutoff_sw:", wiperCutOffGauges[1]},
+	                                                          {"wiper3cutoff_sw:", wiperCutOffGauges[2]},
+	                                                          {"wiper4cutoff_sw:", wiperCutOffGauges[3]},
+	                                                          {"wiper1drive:", wiperDriveGauges[0]},
+	                                                          {"wiper2drive:", wiperDriveGauges[1]},
+	                                                          {"wiper3drive:", wiperDriveGauges[2]},
+	                                                          {"wiper4drive:", wiperDriveGauges[3]}};
 	{
 		auto const lookup{gauges.find(Label)};
 		if (lookup != gauges.end())

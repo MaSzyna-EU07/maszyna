@@ -17,6 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <limits>
 
+#include <algorithm>
+#include <cctype>
+
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
 #include "model/TreeGenXModels.h"
@@ -316,7 +319,8 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
 // TODO: redo the random timer initialization
 //    fBlinkTimer = Random() * ( fOnTime + fOffTime );
 
-    pModel = TModelsManager::GetModel( asName );
+    // the geometry of a scenery model may be streamed (modelstreaming)
+    pModel = TModelsManager::GetModel( asName, false, true, 0, true );
     return pModel != nullptr;
 }
 
@@ -565,7 +569,10 @@ bool submodel_tree_blocks_instancing( TSubModel const *Sub ) {
     // a text display shows the text of its instance, a tree shared by all instances can't do that
     if( Sub->eType == TP_TEXT ) { return true; }
     if( anim_type_unsafe_for_instancing( Sub->b_Anim ) ) { return true; }
-    if( ( ( Sub->iFlags & 0x4000 ) != 0 ) && ( false == anim_type_shared_by_instances( Sub->b_Anim ) ) ) { return true; }
+    // a light point gets the flag at load for its glare, not for an animation of its own. it's drawn only in the translucent pass,
+    // by each instance on its own (Render_Alpha()), so with the instanced lights (gfx.instancedlights) it doesn't keep the model out
+    auto const lightpoint { ( Sub->eType == TP_FREESPOTLIGHT ) && Global.gfx_instancedlights && ( Sub->b_Anim == TAnimType::at_None ) };
+    if( ( ( Sub->iFlags & 0x4000 ) != 0 ) && ( false == anim_type_shared_by_instances( Sub->b_Anim ) ) && ( false == lightpoint ) ) { return true; }
     if( submodel_tree_blocks_instancing( Sub->Child ) ) { return true; }
     if( submodel_tree_blocks_instancing( Sub->Next ) ) { return true; }
     return false;
@@ -603,7 +610,12 @@ void TAnimModel::update_instanceable_flag() {
     m_cameraindependent = ( pModel != nullptr ) && ( false == submodel_tree_faces_camera( pModel->Root ) );
     ++s_classified_total;
     if( pModel == nullptr ) { ++s_rejected_no_pmodel; return; }
-    if( iNumLights != 0 ) { ++s_rejected_lights; return; }
+    // gfx.instancedlights: the lights go with the matrix of each instance (instance_light_bits()), and the instanced walk
+    // animates each instance (RaAnimate) and prepares the model with all the parts of the lights shown (RaPrepareInstanced)
+    if( ( iNumLights != 0 ) && ( false == Global.gfx_instancedlights ) ) { ++s_rejected_lights; return; }
+    // light colours of its own (lightcolors of the node) go onto the shared submodels as the instance is prepared (RaPrepare),
+    // which the instances of a bucket don't each get: such an instance is drawn on its own
+    if( std::ranges::any_of( m_lightcolors, []( glm::vec3 const &Colour ) { return Colour.r >= 0.f; } ) ) { ++s_rejected_lights; return; }
     if( !m_animlist.empty() ) { ++s_rejected_animlist; return; }
     if( submodel_tree_blocks_instancing( pModel->Root ) ) { ++s_rejected_animated_submodel; return; }
     m_instanceable = true;
@@ -662,7 +674,8 @@ void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     
     if( Framestamp == m_framestamp ) { return; }
 
-    auto const timedelta { Timer::GetDeltaTime() };
+    // in the editor the time of the simulation stands still: the lamps blink and fade by the time of the frames drawn
+    auto const timedelta { Global.editor_open ? Timer::GetDeltaRenderTime() : Timer::GetDeltaTime() };
     // the opacities change step by step from where they are, and they start at 1. the first time the instance is
     // drawn its lights take their current state at once, whether it came from the definition or from an event since:
     // a fade from 1 showed a light that is off as lit for a moment, the first time it came into view
@@ -738,7 +751,7 @@ void TAnimModel::on_season_update() {
 
 void TAnimModel::RaPrepare()
 { // ustawia światła i animacje we wzorcu modelu przed renderowaniem egzemplarza
-	if ((pModel != nullptr) && ((iNumLights > 0) || (false == m_animlist.empty())))
+	if ((pModel != nullptr) && ((iNumLights > 0) || (false == m_animlist.empty()) || (false == editorPoses.Empty())))
 	{
 		// the lights and animations of this instance are set in the submodels the other instances share
 		pModel->state_changed();
@@ -804,9 +817,191 @@ void TAnimModel::RaPrepare()
     TSubModel::iVariantSeed = 0;
     TSubModel::pasText = &asText; // przekazanie tekstu do wyświetlacza (!!!! do przemyślenia)
 
+	// the clips first, then the channels, as they may set the same nodes; an animation event of the scenery on a node (rotate,
+	// translate...) takes over from both, a clip which ended or was stopped included, as the later one set on the submodel counts
+	apply_clips();
+	if( ( pModel != nullptr ) && ( false == pModel->channels().empty() ) ) {
+		apply_channels();
+	}
 	for (auto entry : m_animlist) {
 		entry->PrepareModel();
 	}
+	// the parts the editor shows moving, over what animates them
+	editorPoses.Apply();
+}
+
+// the state of the lit and the dark part of a numbered light, as RaPrepare() shows them
+void TAnimModel::light_parts_shown( int const Light, bool &Lit, bool &Dark ) const {
+
+    auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) };
+    switch( lightmode ) {
+        case ls_On:
+        case ls_Off:
+        case ls_Blink: {
+            // RaPrepare() fades the lit part in over the dark one; an instance shows one part or the other, whole, so the two
+            // switch over at half the fade. both opaque at once, the order of the draws would pick the one seen
+            Lit = m_lightopacities[ Light ] >= 0.5f;
+            Dark = false == Lit;
+            return;
+        }
+        case ls_Dark:
+        case ls_Home: {
+            auto const base { static_cast<float>( lightmode ) };
+            auto state {
+                Global.fLuminance - std::max( 0.f, Global.Overcast - 1.f ) <= ( lsLights[ Light ] == base ? DefaultDarkThresholdLevel : lsLights[ Light ] - base ) };
+            if( lightmode == ls_Home ) {
+                // like ls_dark but off late at night
+                auto const simulationhour { simulation::Time.data().wHour };
+                state = state && ( simulationhour < 1 || simulationhour >= 5 );
+            }
+            Lit = state;
+            Dark = false == state;
+            return;
+        }
+        default: {
+            // the modes past home leave the light dark (RaPrepare())
+            Lit = false;
+            Dark = true;
+            return;
+        }
+    }
+}
+
+bool TAnimModel::play_clip( std::string_view const Name, float const Speed, float const From ) {
+
+    if( pModel == nullptr ) { return false; }
+    auto const &clips { pModel->clips() };
+    // the name regardless of case, as the submodels are found by theirs
+    auto const same { [ Name ]( animation::clip const &Clip ) {
+        return std::ranges::equal( Clip.name, Name, []( char const Left, char const Right ) {
+            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ); } };
+    auto const found { std::ranges::find_if( clips, same ) };
+    if( found == clips.end() ) { return false; }
+    auto const index { static_cast<std::size_t>( std::distance( clips.begin(), found ) ) };
+    std::erase_if( m_clips, [ index ]( clip_playing const &Playing ) { return Playing.clip == index; } );
+    // started as long before now as From takes at the pace; a pace of 0 holds the clip at its start and a negative one runs it
+    // backwards, as before, From counted only for a clip going forwards
+    auto const ahead { Speed > 0.f ? static_cast<double>( From / Speed ) : 0.0 };
+    m_clips.push_back( { index, Timer::GetTime() - ahead, Speed } );
+    m_autoplaystarted = true;
+    return true;
+}
+
+void TAnimModel::stop_clips() {
+
+    // the clips are held where they are, not dropped: the pose lives in the submodels the instances of the model share, so the
+    // nodes of this instance are set again for each of its draws (apply_clips()), or another instance playing a clip would leave
+    // them at rest
+    auto const now { Timer::GetTime() };
+    for( auto &playing : m_clips ) {
+        if( false == playing.held.has_value() ) {
+            playing.held = ( now - playing.start ) * playing.speed;
+        }
+    }
+    m_autoplaystarted = true;
+}
+
+bool TAnimModel::set_channel( std::string_view const Name, float const Value ) {
+
+    if( pModel == nullptr ) { return false; }
+    auto const &channels { pModel->channels() };
+    // the name regardless of case, as the submodels are found by theirs
+    auto const same { [ Name ]( animation::channel const &Channel ) {
+        return std::ranges::equal( Channel.name, Name, []( char const Left, char const Right ) {
+            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ); } };
+    auto const found { std::ranges::find_if( channels, same ) };
+    if( found == channels.end() ) { return false; }
+    if( m_channels.size() != channels.size() ) {
+        m_channels.resize( channels.size() );
+        std::ranges::transform( channels, m_channels.begin(), &animation::channel::initial );
+    }
+    auto const index { static_cast<std::size_t>( std::distance( channels.begin(), found ) ) };
+    m_channels[ index ] = animation::channel_value( *found, Value );
+    return true;
+}
+
+void TAnimModel::apply_channels() {
+
+    auto const &channels { pModel->channels() };
+    auto const &clips { pModel->clips() };
+    auto *root { pModel->GetSMRoot() };
+    auto const count { pModel->submodel_count() };
+    for( std::size_t idx = 0; idx < channels.size(); ++idx ) {
+        auto const &channel { channels[ idx ] };
+        auto const value { idx < m_channels.size() ? m_channels[ idx ] : channel.initial };
+        for( auto const &binding : channel.bindings ) {
+            auto const target { value * binding.scale + binding.offset };
+            if( binding.target == animation::binding_target::joint ) {
+                if( ( binding.joint.node >= 0 ) && ( binding.joint.node < count ) ) {
+                    root[ binding.joint.node ].SetClipTransform( animation::joint_transform( binding.joint, target ) );
+                }
+                continue;
+            }
+            if( binding.clip >= clips.size() ) { continue; }
+            // the share of the duration of the clip
+            auto const &clip { clips[ binding.clip ] };
+            auto const time { std::clamp( target, 0.f, 1.f ) * clip.duration };
+            for( auto const &node : clip.nodes ) {
+                if( ( node.node >= 0 ) && ( node.node < count ) ) {
+                    root[ node.node ].SetClipTransform( animation::local_transform( clip, node, time ) );
+                }
+            }
+        }
+    }
+}
+
+void TAnimModel::apply_clips() {
+
+    if( ( pModel == nullptr ) || pModel->clips().empty() ) { return; }
+    auto const &clips { pModel->clips() };
+    auto const now { Timer::GetTime() };
+    if( false == m_autoplaystarted ) {
+        // the clips to play on their own start with the first time the instance is drawn, all at the same time
+        m_autoplaystarted = true;
+        for( std::size_t idx = 0; idx < clips.size(); ++idx ) {
+            if( clips[ idx ].autoplay ) {
+                m_clips.push_back( { idx, now, 1.f } );
+            }
+        }
+    }
+    auto *root { pModel->GetSMRoot() };
+    auto const count { pModel->submodel_count() };
+    for( auto const &playing : m_clips ) {
+        auto const &clip { clips[ playing.clip ] };
+        auto const time { animation::clip_time( clip, playing.held.value_or( ( now - playing.start ) * playing.speed ) ) };
+        for( auto const &node : clip.nodes ) {
+            if( ( node.node < 0 ) || ( node.node >= count ) ) { continue; }
+            root[ node.node ].SetClipTransform( animation::local_transform( clip, node, time ) );
+        }
+    }
+}
+
+std::uint32_t TAnimModel::instance_light_bits() const {
+
+    if( iNumLights == 0 ) { return 0; }
+    // bits 0-7 the lit parts shown, bits 8-15 the dark parts, in the mantissa of a float of exponent 128 (0x40000000, a value
+    // between 2 and 4): a normal number, which the culling of the gpu carries through its matrix products whole, where one of
+    // these bits alone would be a denormal it may flush to zero (shaders, instance_hides_part())
+    std::uint32_t bits { 0x40000000u };
+    for( int idx = 0; idx < std::min( iNumLights, iMaxNumLights ); ++idx ) {
+        bool lit { false };
+        bool dark { false };
+        light_parts_shown( idx, lit, dark );
+        bits |= ( lit ? 1u << idx : 0u ) | ( dark ? 1u << ( 8 + idx ) : 0u );
+    }
+    return bits;
+}
+
+void TAnimModel::RaPrepareInstanced() {
+    // as RaPrepare(), with both parts of every light shown and opaque: the shaders hide the ones each instance doesn't show
+    RaPrepare();
+    for( int idx = 0; idx < iNumLights; ++idx ) {
+        for( auto *part : { LightsOn[ idx ], LightsOff[ idx ] } ) {
+            if( part == nullptr ) { continue; }
+            part->iVisible = 1;
+            part->SetVisibilityLevel( 1.f, true, false );
+        }
+    }
 }
 
 glm::mat4 const &TAnimModel::rotation_scale() {
@@ -854,6 +1049,14 @@ void TAnimModel::LightSet(int const n, float const v)
         return; // przekroczony zakres
     }
     lsLights[ n ] = v;
+}
+
+void TAnimModel::LampParts( std::vector<TSubModel const *> &Parts ) const {
+    for( int idx = 0; idx < iNumLights; ++idx ) {
+        if( LightsOn[ idx ] != nullptr ) {
+            Parts.emplace_back( LightsOn[ idx ] );
+        }
+    }
 }
 
 std::optional<std::tuple<float, float, std::optional<glm::vec3>> > TAnimModel::LightGet(const int n)

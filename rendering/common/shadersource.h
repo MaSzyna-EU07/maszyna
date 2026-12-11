@@ -176,6 +176,10 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 
 // the ids of the specialization constants of a SPIR-V module (OpDecorate ... SpecId)
 std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> const &Words);
+// the locations of the input variables of a SPIR-V module (storage class Input with a Location decoration), sorted, each once; the
+// built-in inputs have none. a variable of several locations (a matrix, an array) gives its first. the vulkan renderer tells by them
+// a compact vertex variant made of a shader older than the compact layout, which reads the normal and the tangent of basic_vertex
+std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const &Words);
 
 // the #define lines of a source, NAME -> value as written, for the checks of the constants the binaries were compiled with
 std::unordered_map<std::string, std::string> shader_file_defines(shader_api Api, std::string const &Name, std::string const &Basedir = {});

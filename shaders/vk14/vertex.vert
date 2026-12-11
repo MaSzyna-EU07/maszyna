@@ -2,9 +2,11 @@
 #define STAGE_VERTEX 1
 #include "common.glsl"
 layout(location = 0) in vec3 v_vert;
+#ifndef COMPACT_VERTEX
 layout(location = 1) in vec3 v_normal;
-layout(location = 2) in vec2 v_coord;
 layout(location = 3) in vec4 v_tangent;
+#endif
+layout(location = 2) in vec2 v_coord;
 layout(location = 4) in vec4 v_userdata;
 
 
@@ -32,8 +34,16 @@ void main()
 	mat4 mv = effective_modelview();
 	mat3 mvn = effective_modelviewnormal();
 
-	f_normal = normalize(mvn * v_normal);
-	f_normal_raw = v_normal;
+#ifdef COMPACT_VERTEX
+	vec3 vertex_normal;
+	vec4 vertex_tangent;
+	compact_frame(vertex_normal, vertex_tangent);
+#else
+	vec3 vertex_normal = v_normal;
+	vec4 vertex_tangent = v_tangent;
+#endif
+	f_normal = normalize(mvn * vertex_normal);
+	f_normal_raw = vertex_normal;
 	f_coord = v_coord;
 	f_pos = mv * vec4(v_vert, 1.0);
 	f_clip_pos = projection * f_pos;
@@ -43,10 +53,10 @@ void main()
 	gl_PointSize = param[1].x;
 
 	vec3 N = f_normal;
-	vec3 T = mvn * v_tangent.xyz;
+	vec3 T = mvn * vertex_tangent.xyz;
 	T = normalize(T - N * dot(N, T));
 	// w is -1 where the texture is mirrored (calculate_tangents()), the bitangent turns with it
-	vec3 B = cross(N, T) * (v_tangent.w < 0.0 ? -1.0 : 1.0);
+	vec3 B = cross(N, T) * (vertex_tangent.w < 0.0 ? -1.0 : 1.0);
 	f_tbn = mat3(T, B, N);
 
 	mat3 TBN = transpose(f_tbn);

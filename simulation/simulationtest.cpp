@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/physicslog.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
+#include "vehicle/Driver.h"
+#include "physics/vehicle.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #ifdef _WIN32
@@ -35,6 +37,9 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 
 namespace {
+
+// [s] of the test between the lines of test_manager::logTrainSamples()
+constexpr double trainSampleInterval { 30.0 };
 
 bool is_moving(TDynamicObject const *Vehicle)
 {
@@ -108,6 +113,11 @@ void apply_test_mode_settings()
 		Global.world_binary = true;
 		Global.world_source = false;
 		Global.test.no_assets = false;
+		// nor with world.terrain: its tape is replayed only with its cache of the shapes, which follows the textures (the translucency
+		// of a shape, the clamping of its texture coordinates) and so goes with the renderer. this run loads no textures (null), so a
+		// player's game would take neither cache and record both again. the package carries the caches of a load without it, which
+		// a player's game with it records on its first start, as it does without a package
+		Global.world_terrain = false;
 	}
 	// nor the weather model: the eu07.ini of whoever runs the test mustn't decide its result (the live weather would put the date
 	// and the clock of the system in place of the scenario's, the weather in the physics would change the braking the test checks).
@@ -204,11 +214,18 @@ void test_manager::update(double const Deltatime)
 	auto const limits { current_limits() };
 	std::optional<test_verdict> verdict;
 	auto passrequested { false };
+	double time { 0.0 };
 	{
 		std::scoped_lock lock { m_lock };
 		auto const requestedbefore { m_progress.passrequested };
 		verdict = evaluate_frame(m_progress, frame, limits);
 		passrequested = m_progress.passrequested && false == requestedbefore;
+		time = m_progress.time;
+	}
+	if (time >= m_nextsample)
+	{
+		logTrainSamples(time);
+		m_nextsample += trainSampleInterval;
 	}
 	if (verdict.has_value())
 	{
@@ -283,12 +300,40 @@ void test_manager::signal_passed_at_danger(std::string_view const Vehicle, std::
 
 void test_manager::finish(test_result const Result, std::string_view const Reason)
 {
+	// on the main thread, where the vehicles can be looked at: what each train got to, for comparing runs (physics.lod on and off)
+	if (false == m_finished && Global.test.enabled)
+		logTrains();
 	if (false == conclude(Result, Reason))
 		return;
 	// with debug.memorystats: what the run keeps in memory at its end, against what it kept once loaded. here on the main thread, out
 	// of the lock: the report walks the sections and the tables, which the watchdog of the wall clock mustn't do while they're filled
 	log_memory_report("at the end of the test");
 	Application.queue_quit(true);
+}
+
+void test_manager::logTrains() const
+{
+	for (auto const *vehicle : simulation::Vehicles.sequence())
+	{
+		auto const *controller { vehicle->Mechanik };
+		if (controller == nullptr || false == controller->primary())
+			continue;
+		auto const &physics { *vehicle->physics };
+		WriteLog(std::format("test: train {} ({}), station {} of {}, {:.3f} km run, {:.1f} km/h", controller->TrainName(), physics.Name, controller->StationIndex(), controller->StationCount(),
+		                     physics.DistCounter(), physics.Vel));
+	}
+}
+
+void test_manager::logTrainSamples(double const Time) const
+{
+	for (auto const *vehicle : simulation::Vehicles.sequence())
+	{
+		auto const *controller { vehicle->Mechanik };
+		if (controller == nullptr || false == controller->primary())
+			continue;
+		auto const &physics { *vehicle->physics };
+		WriteLog(std::format("test: sample at {:.0f} s, {}, station {}, {:.3f} km run, {:.1f} km/h", Time, physics.Name, controller->StationIndex(), physics.DistCounter(), physics.Vel));
+	}
 }
 
 bool test_manager::conclude(test_result const Result, std::string_view const Reason)

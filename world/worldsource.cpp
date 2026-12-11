@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <set>
+#include <system_error>
+#include <vector>
 
 #include "utilities/Logs.h"
 #include "utilities/parsertape.h"
@@ -513,6 +515,78 @@ bool write_file(std::filesystem::path const &Path, std::string_view const Bytes)
 	return false == file.fail();
 }
 
+// whether the file holds these bytes already
+bool holds(std::filesystem::path const &Path, std::string_view const Bytes) {
+	std::error_code error;
+	if (auto const size{std::filesystem::file_size(Path, error)}; error || size != Bytes.size())
+		return false;
+	std::string existing;
+	return read_file(Path, existing) && existing == Bytes;
+}
+
+// writes the bytes into a file beside the one of the path, then renames it over that: a write cut short leaves the file as it was
+bool replace_file(std::filesystem::path const &Path, std::string_view const Bytes) {
+	auto temporary{Path};
+	temporary += ".tmp";
+	std::error_code error;
+	if (write_file(temporary, Bytes))
+		std::filesystem::rename(temporary, Path, error);
+	else
+		error = std::make_error_code(std::errc::io_error);
+	if (error) {
+		std::filesystem::remove(temporary, error);
+		return false;
+	}
+	return true;
+}
+
+// a file of a package: left as it is when it holds its bytes already, so only the regions an edit changed are written anew. its path
+// goes into Files, the files the package has
+bool put_file(std::filesystem::path const &Path, std::string_view const Bytes, std::set<std::filesystem::path> &Files, write_counts &Counts) {
+	auto const path{Path.lexically_normal()};
+	Files.insert(path);
+	if (holds(path, Bytes)) {
+		++Counts.kept;
+		return true;
+	}
+	++Counts.written;
+	return replace_file(path, Bytes);
+}
+
+// removes what the folders of the regions of a package hold but the files of the package (Files), the folder of the surroundings
+// once empty, and the files of writes of the package file and of stands_for.scm cut short (replace_file()). returns the empty
+// string on success, the reason of the failure otherwise
+std::string remove_others(std::filesystem::path const &Folder, std::set<std::filesystem::path> const &Files, std::size_t &Removed) {
+	for (std::string_view const name : {package_file, stands_for_file}) {
+		auto temporary{Folder / name};
+		temporary += ".tmp";
+		std::error_code error;
+		if (std::filesystem::remove(temporary, error))
+			++Removed;
+		else if (error)
+			return std::format("the file \"{}\" can't be removed: {}", temporary.string(), error.message());
+	}
+	for (std::string_view const part : {"logic", "surroundings"}) {
+		std::error_code error;
+		std::vector<std::filesystem::path> others;
+		for (std::filesystem::directory_iterator entry{Folder / part, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
+			if (false == Files.contains(entry->path().lexically_normal()))
+				others.push_back(entry->path());
+		}
+		if (error && error != std::errc::no_such_file_or_directory)
+			return std::format("the folder \"{}\" can't be read: {}", (Folder / part).string(), error.message());
+		for (auto const &other : others) {
+			std::filesystem::remove_all(other, error);
+			if (error)
+				return std::format("the file \"{}\" can't be removed: {}", other.string(), error.message());
+			++Removed;
+		}
+		if (part == "surroundings" && std::filesystem::is_empty(Folder / part, error) && false == static_cast<bool>(error))
+			std::filesystem::remove(Folder / part, error);
+	}
+	return {};
+}
+
 // the lines of the package file
 struct package_lines {
 	int version{0};
@@ -688,23 +762,21 @@ std::string join_regions(std::vector<std::string> const &Regiontexts, std::strin
 	return {};
 }
 
-std::string write(std::string const &Folder, package const &Package) {
+std::string write(std::string const &Folder, package const &Package, write_counts *Counts) {
 	std::error_code error;
 	std::filesystem::path const folder{Folder};
-	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over the
-	// new files. then its regions, so none of them is left to be read with the new ones
+	write_counts counts;
+	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
+	// of the old and the new files
 	if (std::filesystem::remove(folder / package_file, error); error)
 		return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
-	for (std::string_view const part : {"logic", "surroundings"}) {
-		if (std::filesystem::remove_all(folder / part, error); error)
-			return std::format("the folder \"{}\" can't be removed: {}", (folder / part).string(), error.message());
-	}
 	std::filesystem::create_directories(folder / "logic", error);
 	if (false == static_cast<bool>(error) && std::ranges::any_of(Package.runs, [](run const &Run) { return Run.surroundings; }))
 		std::filesystem::create_directories(folder / "surroundings", error);
 	if (error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
-	if (false == write_file(folder / stands_for_file, Package.stands_for))
+	std::set<std::filesystem::path> files;
+	if (false == put_file(folder / stands_for_file, Package.stands_for, files, counts))
 		return std::format("the file \"{}\" can't be written", (folder / stands_for_file).string());
 	// the files of the logic first, then those of the surroundings, each by its region
 	std::set<std::pair<bool, std::uint64_t>> regions;
@@ -719,16 +791,21 @@ std::string write(std::string const &Folder, package const &Package) {
 		text += std::format("file {}\n", file);
 	for (auto const &[surroundings, region] : regions) {
 		auto const name{surroundings ? surroundings_file_name(region) : region_file_name(region)};
-		if (false == write_file(folder / name, region_text(Package, region, surroundings)))
+		if (false == put_file(folder / name, region_text(Package, region, surroundings), files, counts))
 			return std::format("the file \"{}\" can't be written", (folder / name).string());
 		text += std::format("region {}\n", name);
 	}
+	// the files of the regions the package no longer has, and of writes cut short, so none of them is left to be read with the others
+	if (auto const failure{remove_others(folder, files, counts.removed)}; false == failure.empty())
+		return failure;
 	// the stamps of the files, in their order: the size, the time and the hash of the bytes
 	for (auto const &stamp : Package.stamps)
 		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	// the package file last, so a package cut short has none and isn't read
-	if (false == write_file(folder / package_file, text))
+	if (false == replace_file(folder / package_file, text))
 		return std::format("the file \"{}\" can't be written", (folder / package_file).string());
+	if (Counts != nullptr)
+		*Counts = counts;
 	return {};
 }
 

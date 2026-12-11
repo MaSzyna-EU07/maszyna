@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
+#include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
 class TractionDrive;
@@ -359,15 +360,6 @@ struct TFFScheme
 	double freq = 0.0; // wyjscie: czestotliwosc falownika
 };
 using TFFSchemeTable = TFFScheme[33];
-
-struct TWiperScheme
-{
-	uint8_t byteSum = 0; // suma bitowa pracujacych wycieraczek
-	double WiperSpeed = 0.0; // predkosc wycieraczki
-	double interval = 0.0; // interwal pracy wycieraczki
-	double outBackDelay = 0.0; // czas po jakim wycieraczka zacznie wracac z konca do poczatku
-};
-using TWiperSchemeTable = TWiperScheme[16];
 
 struct TShuntScheme
 {
@@ -701,9 +693,7 @@ class Vehicle
 	double const &Rmin() const { return rMin; } // the tightest curve the vehicle runs through [m] (Wheels: Rmin), 0 when the definition gives none
 	int SandCapacity = 0; /*zasobnik piasku [kg]*/
 
-	int const &WiperSwitchPos() const { return wiperSwitchPos; } // pozycja przelacznika wycieraczek
-	void SetWiperSwitchPos(int const Value) { wiperSwitchPos = Value; }
-	double WiperAngle = {45.0}; // kat pracy wycieraczek
+	Wipers wipers; // the windscreen wipers (physics/components/wipers.h)
 
 	LowVoltageSupply lowVoltage; // the battery and the low voltage circuits (physics/components/lowvoltage.h)
 	TrainHeating trainHeating;
@@ -833,8 +823,6 @@ class Vehicle
 	bool ShuntModeAllow = false;
 
 	TDESchemeTable DElist;
-	TWiperSchemeTable WiperList;
-	int WiperListSize;
 
 	double Vadd = 1.0;
 	int RelayType = 0;
@@ -1253,6 +1241,15 @@ class Vehicle
 	// wheels climbed the rail: it leaves the rails upright, with physics.derailment new sideways to the Side (1 the left of
 	// its front, -1 the right) with the lateral acceleration [m/s2] of the push, the reason told in the log
 	void DerailFlank(int Side, double Acceleration, std::string const &Why);
+	// physics.collisions.road: a road vehicle wrecked in a road collision (vehicle/roadcontact.h), the reason told in the log.
+	// with physics.derailment new it leaves its lane and slides on its tyres, otherwise it stops where it is
+	void WreckOnRoad(std::string_view Why);
+	// whether the vehicle is such a wreck: its driver doesn't drive it any more
+	bool RoadWreck() const;
+	// physics.collisions.road: the end crushed by a road vehicle by the Depth [m] more, as far as it can be, told in the log
+	void CrushEnd(VehicleEnd End, double Depth, std::string_view Why);
+	// the force the end gives at as it is crushed now [N], by its crush curve
+	double EndGivesAt(VehicleEnd End) const;
 	// physics.collisions new: what the vehicle is for the defaults of its crush and its buffers, the crush curve and the
 	// height of the buffers of an end, and how long the push of its ends held its wheels over the climbing limit
 	collision::vehicle_kind collision_kind() const;
@@ -1308,6 +1305,17 @@ class Vehicle
 	double ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc,
 	                       TRotation const &NewRot); // oblicza przesuniecie pojazdu
 	double FastComputeMovement(double dt, const TTrackShape &Shape, TTrackParam &Track, TLocation const &NewLoc, TRotation const &NewRot); // oblicza przesuniecie pojazdu - wersja zoptymalizowana
+	// physics.lod: the consist of this vehicle going kinematically, far from everyone (vehicle_table::update()). its speed and
+	// acceleration along the axis of this vehicle [m/s, m/s2] are given to each coupled vehicle along its own axis
+	void SetConsistMotionKinematic(double Speed, double Acceleration);
+	// the step of a vehicle going kinematically, at the speed SetConsistMotionKinematic() gave it: the distance, the commands
+	// and the doors, without the forces, the brakes and the circuits. TrackVelmax is the speed limit of the track under it [km/h],
+	// which its driver reads from RunningTrack. returns the distance, as ComputeMovement() does
+	double KinematicMovement(double Deltatime, double TrackVelmax);
+	// physics.lod: the air of the brakes of the consist of this vehicle, the driver's one, stepped with the consist standing till it
+	// settles. a consist which stood kinematically with its driver's valve braking goes by its forces again with its brakes applied
+	// as the valve asks, not released as the kinematic steps, which step no air, left them
+	void SettleConsistBrakes();
 	void compute_movement_(double const Deltatime);
 	double ShowEngineRotation(int VehN) const;
 
@@ -1484,6 +1492,8 @@ class Vehicle
 	void PantPressureSwitchTrip();
 	// what the air of the pantographs needs to know in the step
 	PantographAirSupply PantographAirSupplyNow() const;
+	// what the wipers need in the step
+	WiperSupply WiperSupplyNow() const;
 	void UpdateScndPipePressure(double dt);
 	void UpdateSpringBrake(double dt);
 	double GetDVc(double dt);
@@ -1935,7 +1945,6 @@ class Vehicle
 	int FFListSize = 0;
 	TFFSchemeTable FFEDlist;
 	int FFEDListSize = 0;
-	int WiperDefaultPos{0};
 	int modernWpierListSize;
 	TMPTRelayTable MPTRelay;
 	TShuntSchemeTable SST;
@@ -2066,7 +2075,6 @@ class Vehicle
 	bool signalling = false;
 	bool radio = false;
 	bool radioFuse = true;
-	int wiperSwitchPos = 0;
 	bool rventForceOn{false};
 	double anPos = 0.0;
 	bool mirrorForbidden{false};

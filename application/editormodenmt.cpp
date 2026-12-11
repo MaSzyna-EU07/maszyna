@@ -2384,6 +2384,9 @@ void editor_mode::render_empty_scenery_hint()
 	auto const &tracks{simulation::Paths.sequence()};
 	if (std::any_of(tracks.begin(), tracks.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved && rail(*Track); }))
 		return;
+	// a scenery of models alone, such as one put up to look at a model, isn't empty either
+	if (std::ranges::any_of(simulation::Instances.sequence(), [](TAnimModel const *Instance) { return Instance != nullptr; }))
+		return;
 	auto const low{editor_ui::view_min()};
 	auto const high{editor_ui::view_max()};
 	auto *list{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};

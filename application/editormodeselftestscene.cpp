@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
+#include "simulation/simulationenvironment.h"
+#include "vehicle/Train.h"
 #include "scene/scenelayers.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -28,12 +30,15 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/modelprefetch.h"
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <format>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
@@ -62,6 +67,18 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		Camera.Angle = glm::vec3(static_cast<float>(std::asin(std::clamp(look.y, -1.0, 1.0))), static_cast<float>(std::atan2(-look.x, -look.z)), 0.0f);
 		Global.pCamera = Camera;
 		m_focus_active = false;
+		return selftest_result::handled;
+	}
+	if (command == "cameraturn")
+	{
+		// the camera turned up or down and to the side, degrees: in a cab the turn of the head from ahead of the cab
+		float pitch{0.f};
+		float yaw{0.f};
+		words >> pitch >> yaw;
+		Camera.Angle.x = glm::radians(pitch);
+		Camera.Angle.y = glm::radians(yaw);
+		Global.pCamera = Camera;
+		WriteLog(format("SELFTEST cameraturn %.1f %.1f", pitch, yaw));
 		return selftest_result::handled;
 	}
 	if (command == "zoom")
@@ -327,6 +344,14 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		save();
 		return selftest_result::handled;
 	}
+	if (command == "sourcecompilewait")
+	{
+		// the compiler the save started with world.source (and the runs after it) ends before the script goes on
+		if (sourceCompile.Running())
+			return selftest_result::again;
+		WriteLog("SELFTEST sourcecompilewait: done");
+		return selftest_result::handled;
+	}
 	if (command == "layermerge")
 	{
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
@@ -383,6 +408,272 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST mapstate tiles on the ground %zu, at guessed heights %zu", grounded, guessed));
 		return selftest_result::handled;
 	}
+	if (command == "modelmode")
+	{
+		// the field of work of the models
+		choose_work_area(work_area::models);
+		WriteLog("SELFTEST modelmode");
+		return selftest_result::handled;
+	}
+	if (command == "modeltool")
+	{
+		// lights, parts or elements
+		std::string name;
+		words >> name;
+		using model_tool = eu07m_model_panel::tool;
+		auto tool{model_tool::lights};
+		if (name == "parts")
+			tool = model_tool::parts;
+		else if (name == "elements")
+			tool = model_tool::elements;
+		ui()->model_panel().choose_tool(tool);
+		WriteLog("SELFTEST modeltool " + name);
+		return selftest_result::handled;
+	}
+	if (command == "modelplace")
+	{
+		// a model of the folder of the models put in front of the camera, with the parameters of the node after its skin
+		std::string file;
+		words >> file;
+		std::string parameters;
+		std::getline(words >> std::ws, parameters);
+		place_model_file(file, parameters);
+		WriteLog("SELFTEST modelplace " + file + (m_node != nullptr ? "" : ": not placed"));
+		return selftest_result::handled;
+	}
+	if (command == "modelvehicle")
+	{
+		// a vehicle of the name, its body or its cab ("cab")
+		std::string name;
+		std::string part;
+		words >> name >> part;
+		auto const picked{ui()->model_panel().pick_vehicle(name, part == "cab" ? 1 : 0)};
+		WriteLog("SELFTEST modelvehicle " + name + " " + part + (picked ? "" : ": no such vehicle"));
+		return selftest_result::handled;
+	}
+	if (command == "modelsave")
+	{
+		auto const saved{ui()->model_panel().save_model()};
+		WriteLog(std::string{"SELFTEST modelsave"} + (saved ? "" : ": not saved"));
+		return selftest_result::handled;
+	}
+	if (command == "modelbrightness")
+	{
+		float brightness{1.f};
+		words >> brightness;
+		auto const set{ui()->model_panel().set_brightness(brightness)};
+		WriteLog("SELFTEST modelbrightness " + std::to_string(brightness) + (set ? ": " + ui()->model_panel().LightsPickedForTest() : ": no light picked"));
+		return selftest_result::handled;
+	}
+	if (command == "modelimport")
+	{
+		// the models are edited in their .t3d for now: nothing is imported
+		WriteLog("SELFTEST modelimport: not imported");
+		return selftest_result::handled;
+	}
+	if (command == "modeladdlight")
+	{
+		// a light added in the middle of the part picked: spot or point; the log has the tree with the part it hangs on
+		std::string kind;
+		words >> kind;
+		auto &panel{ui()->model_panel()};
+		auto const added{panel.add_test_light(kind == "spot")};
+		WriteLog("SELFTEST modeladdlight " + kind + (added ? " | " + panel.TreeForTest() : ": not added"));
+		return selftest_result::handled;
+	}
+	if (command == "modellamptest")
+	{
+		// the lamp of the cab of the name, a part ..._on, lit to be looked at (1) or no longer (0)
+		std::string name;
+		int lit{0};
+		words >> name >> lit;
+		auto const done{ui()->model_panel().LampTestForTest(name, lit != 0)};
+		WriteLog("SELFTEST modellamptest " + name + " " + std::to_string(lit) + (done ? "" : ": no such part"));
+		return selftest_result::handled;
+	}
+	if (command == "modelclick")
+	{
+		// the part a click at the point of the window, x y in pixels, would pick in the model shown
+		glm::vec2 point{0.f};
+		words >> point.x >> point.y;
+		WriteLog(std::format("SELFTEST modelclick {} {}: {}", point.x, point.y, ui()->model_panel().ClickForTest(point)));
+		return selftest_result::handled;
+	}
+	if (command == "modelcab")
+	{
+		// another cab of the vehicle driven taken, by its index: 0 the engine room, 1 the front cab, 2 the rear one
+		int index{1};
+		words >> index;
+		auto const taken{(simulation::Train != nullptr) && takeCab(*simulation::Train->Dynamic(), index) && (simulation::Train->Dynamic()->mdKabina != nullptr)};
+		WriteLog("SELFTEST modelcab " + std::to_string(index) + (taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
+		return selftest_result::handled;
+	}
+	if (command == "modelcablight")
+	{
+		// a light of the cab of the vehicle driven switched as its switch switches it: 1 on, 0 off; then which, as TTrain::cab_lights
+		// lists them, the lamp of the cab when it isn't given
+		int on{0};
+		std::size_t which{0};
+		words >> on >> which;
+		auto const light{TTrain::cab_lights[std::min(which, TTrain::cab_lights.size() - 1)]};
+		auto *train{simulation::Train};
+		if ((train != nullptr) && (train->CabLightOn(light) != (on != 0)))
+		{
+			train->ToggleCabLight(light);
+		}
+		WriteLog("SELFTEST modelcablight " + std::to_string(on) + " " + std::to_string(which) + (train != nullptr ? (train->CabLightOn(light) ? ": on" : ": off") : ": no train"));
+		return selftest_result::handled;
+	}
+	if (command == "modelundo" || command == "modelredo" || command == "modelremove")
+	{
+		auto &panel{ui()->model_panel()};
+		auto done{false};
+		if (command == "modelundo")
+			done = panel.undo();
+		else if (command == "modelredo")
+			done = panel.redo();
+		else
+			done = panel.remove_selected();
+		WriteLog("SELFTEST " + command + (done ? "" : ": nothing done"));
+		return selftest_result::handled;
+	}
+	if (command == "modelmove")
+	{
+		// the part picked in the model shown moved by an offset in the world, x y z in metres, and turned about the vertical, degrees
+		glm::dvec3 offset{0.0};
+		double turn{0.0};
+		words >> offset.x >> offset.y >> offset.z >> turn;
+		auto const done{ui()->model_panel().MoveSelectedForTest(offset, turn)};
+		WriteLog(format("SELFTEST modelmove %.3f %.3f %.3f turn %.1f", offset.x, offset.y, offset.z, turn) + (done ? "" : ": not moved"));
+		return selftest_result::handled;
+	}
+	if (command == "modelanimate")
+	{
+		// Animate chosen in the toolbar: a part which moves is grabbed in the view and dragged up or down
+		ui()->model_panel().SetAnimating();
+		WriteLog("SELFTEST modelanimate");
+		return selftest_result::handled;
+	}
+	if (command == "modelpose")
+	{
+		// the part picked in the model shown, or the one above it which moves in the game, shown moved by a value: degrees, or
+		// metres when it slides, as Animate and a drag in the view move it
+		float value{0.f};
+		words >> value;
+		auto const moved{ui()->model_panel().PoseSelectedForTest(value)};
+		WriteLog(format("SELFTEST modelpose %.2f", value) + (moved.has_value() ? " " + *moved : ": the part doesn't move in the game"));
+		return selftest_result::handled;
+	}
+	if (command == "daytime")
+	{
+		// the time of the day, minutes from midnight, as the window of the weather and the time sets it
+		int minute{0};
+		words >> minute;
+		simulation::Time.set_time(simulation::Time.year_day(), minute);
+		simulation::Environment.update_moon();
+		WriteLog(format("SELFTEST daytime %d", minute));
+		return selftest_result::handled;
+	}
+	if (command == "fog")
+	{
+		// the visibility, metres, as the window of the weather and the time sets it
+		float visibility{0.f};
+		words >> visibility;
+		Global.fFogEnd = std::clamp(visibility, 10.0f, 50000.0f);
+		WriteLog(format("SELFTEST fog %.0f", Global.fFogEnd));
+		return selftest_result::handled;
+	}
+	if (command == "modellamp")
+	{
+		// a state of a lamp of the scenery model shown picked, as in the list of its lamps
+		int lamp{0};
+		float state{0.f};
+		words >> lamp >> state;
+		auto const set{ui()->model_panel().SetLampForTest(lamp, state)};
+		WriteLog(format("SELFTEST modellamp %d %.2f", lamp, state) + (set ? std::string{} : ": no such lamp"));
+		return selftest_result::handled;
+	}
+	if (command == "modellamps")
+	{
+		// the states of the lamps of the scenery model shown, and how bright they're drawn
+		WriteLog("SELFTEST modellamps " + ui()->model_panel().LampsForTest());
+		return selftest_result::handled;
+	}
+	if (command == "modelwhere")
+	{
+		// where in the world the part picked in the model shown is
+		if (auto const place{ui()->model_panel().SelectedPlaceForTest()}; place.has_value())
+			WriteLog(format("SELFTEST modelwhere %.4f %.4f %.4f facing %.4f %.4f %.4f x %.4f %.4f %.4f", (*place)[0].x, (*place)[0].y, (*place)[0].z, (*place)[1].x, (*place)[1].y, (*place)[1].z, (*place)[2].x, (*place)[2].y, (*place)[2].z));
+		else
+			WriteLog("SELFTEST modelwhere: nothing picked");
+		return selftest_result::handled;
+	}
+	if ((command == "modelempty") || (command == "modelcopy"))
+	{
+		// an empty point added under the part picked in the window of the model, or the part copied
+		auto &panel{ui()->model_panel()};
+		auto const made{command == "modelempty" ? panel.EmptyForTest() : panel.CopyForTest()};
+		WriteLog("SELFTEST " + command + ": " + made.value_or("not made: " + panel.MessageForTest()) + " | " + panel.TreeForTest());
+		return selftest_result::handled;
+	}
+	if ((command == "modelparent") || (command == "modelpivotto"))
+	{
+		// the part picked hung on the part of the name, or its pivot put at the origin of that part
+		std::string name;
+		words >> name;
+		auto &panel{ui()->model_panel()};
+		auto const done{command == "modelparent" ? panel.ParentForTest(name) : panel.PivotToForTest(name)};
+		WriteLog("SELFTEST " + command + " " + name + (done ? ": " : ": not done: ") + panel.MessageForTest() + " | " + panel.TreeForTest());
+		return selftest_result::handled;
+	}
+	if (command == "modeltext")
+	{
+		// the texts Save would write, written into the folder of the path instead, each named after its file
+		std::string folder;
+		std::getline(words >> std::ws, folder);
+		auto &panel{ui()->model_panel()};
+		auto const texts{panel.SavedTextsForTest()};
+		std::string names;
+		for (auto const &[name, text] : texts.value_or(std::vector<std::pair<std::string, std::string>>{}))
+		{
+			auto flat{name};
+			std::ranges::replace(flat, '/', '#');
+			std::ofstream file{folder + "/" + flat, std::ios::binary};
+			file << text;
+			names += " " + flat;
+		}
+		WriteLog("SELFTEST modeltext " + folder + (texts.has_value() ? ":" + names : ": none: " + panel.MessageForTest()));
+		return selftest_result::handled;
+	}
+	if (command == "modelnodetoo")
+	{
+		// a light source picked too in the window of the model, as a Ctrl+click picks it
+		std::string name;
+		words >> name;
+		auto const found{ui()->model_panel().PickTooForTest(name)};
+		WriteLog("SELFTEST modelnodetoo " + name + (found ? ": " + ui()->model_panel().LightsPickedForTest() : ": not picked"));
+		return selftest_result::handled;
+	}
+	if (command == "modellook")
+	{
+		// the look of the part picked in the window of the model changed: map, diffuse r g b, glow, opacity, anim or name
+		std::string field;
+		words >> field;
+		std::string value;
+		std::getline(words >> std::ws, value);
+		auto const look{ui()->model_panel().LookSelectedForTest(field, value)};
+		WriteLog("SELFTEST modellook " + field + " " + value + ": " + look.value_or("no look to change"));
+		return selftest_result::handled;
+	}
+	if (command == "modelnode")
+	{
+		// a node picked in the window of the EU07M model shown
+		std::string name;
+		words >> name;
+		auto const found{ui()->select_model_node(name)};
+		WriteLog("SELFTEST modelnode " + name + (found ? "" : ": no such node"));
+		return selftest_result::handled;
+	}
 	if (command == "selectmodel")
 	{
 		glm::dvec3 point{0.0};
@@ -400,9 +691,13 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 				nearest = model;
 			}
 		}
-		m_node = nearest;
-		select_include(0);
-		ui()->set_node(m_node);
+		// as a click picks it: a model of a template or of a locked layer has only its model edited
+		if ((nearest == nullptr) || (false == modelsClick(nearest)))
+		{
+			m_node = nearest;
+			select_include(0);
+			ui()->set_node(m_node);
+		}
 		WriteLog("SELFTEST selectmodel: " + (nearest != nullptr ? format("%s at %.2f %.2f %.2f", nearest->name().c_str(), nearest->location().x, nearest->location().y, nearest->location().z) : std::string{"none"}));
 		return selftest_result::handled;
 	}
@@ -586,6 +881,88 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		if (event != nullptr)
 			simulation::Events.AddToQuery(event, nullptr);
 		WriteLog("SELFTEST event " + name + (event != nullptr ? " queued" : ": no such event"));
+		return selftest_result::handled;
+	}
+	if (command == "eventrun")
+	{
+		std::string name;
+		words >> name;
+		auto *event{simulation::Events.FindEvent(name)};
+		if (event != nullptr)
+		{
+			event->init();
+			event->run();
+		}
+		WriteLog("SELFTEST eventrun " + name + (event != nullptr ? " run" : ": no such event"));
+		return selftest_result::handled;
+	}
+	if (command == "channel")
+	{
+		std::string node;
+		std::string name;
+		float value{0.f};
+		words >> node >> name >> value;
+		auto *model{simulation::Instances.find(node)};
+		auto const set{(model != nullptr) && model->set_channel(name, value)};
+		WriteLog(format("SELFTEST channel %s %s %.3f: %s", node.c_str(), name.c_str(), value, set ? "set" : "no such channel"));
+		return selftest_result::handled;
+	}
+	if (command == "clip")
+	{
+		std::string node;
+		std::string name;
+		float speed{1.f};
+		words >> node >> name;
+		words >> speed;
+		if (words.fail())
+			speed = 1.f;
+		auto *model{simulation::Instances.find(node)};
+		auto const started{(model != nullptr) && model->play_clip(name, speed)};
+		WriteLog(format("SELFTEST clip %s %s: %s", node.c_str(), name.c_str(), started ? "playing" : "no such clip"));
+		return selftest_result::handled;
+	}
+	if (command == "memory")
+	{
+		// what the process and its parts keep in memory (rendering/common/memoryreport.h), a line of the log for each part
+		std::string label;
+		words >> label;
+		for (auto const &line : GfxRenderer->Memory_Lines())
+			WriteLog(std::format("SELFTEST memory {}: {}", label, line));
+		return selftest_result::handled;
+	}
+	if (command == "modelstream")
+	{
+		// the streaming of the geometry (modelstreaming): evict lets go of the geometry of every streamed model which isn't kept for
+		// good, as if they were unused for long, wait hands over the loads asked for, stats tells what the streamer holds
+		std::string action;
+		words >> action;
+		auto &streamer{gfx::geometry_streamer::instance()};
+		if (action == "evict")
+			WriteLog(std::format("SELFTEST modelstream evict: {} banks let go of", streamer.evict_all()));
+		else if (action == "wait")
+			WriteLog(std::format("SELFTEST modelstream wait: {} loads left", streamer.finish(std::chrono::seconds{30})));
+		auto const prefetch{gfx::model_prefetch::instance().take_timing()};
+		WriteLog(std::format("SELFTEST modelstream {}: prefetch {} passes, {:.1f} ms in all, the longest {:.2f} ms, textures asked for {} instances", action, prefetch.passes,
+		                     prefetch.total, prefetch.longest, prefetch.textures));
+		auto const stats{streamer.stats()};
+		WriteLog(std::format("SELFTEST modelstream {}: {} banks with {} bytes, {} pending, {} loaded, {} let go of, {} failed", action, stats.resident, stats.bytes, stats.pending, stats.loaded,
+		                     stats.evicted, stats.failed));
+		return selftest_result::handled;
+	}
+	if (command == "animate")
+	{
+		std::string node;
+		std::string submodel;
+		glm::vec3 angles{0.f};
+		words >> node >> submodel >> angles.x >> angles.y >> angles.z;
+		auto *model{simulation::Instances.find(node)};
+		auto container{model != nullptr ? model->GetContainer(submodel) : nullptr};
+		if (container != nullptr)
+		{
+			container->WillBeAnimated();
+			container->SetRotateAnim(angles, 1000.0);
+		}
+		WriteLog(format("SELFTEST animate %s %s: %s", node.c_str(), submodel.c_str(), container != nullptr ? "turning" : "no such submodel"));
 		return selftest_result::handled;
 	}
 	if (command == "memcell")

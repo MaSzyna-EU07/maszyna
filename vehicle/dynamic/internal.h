@@ -86,5 +86,12 @@ void measure_off_track( neighbour_data &Neighbour, TDynamicObject const &Self, V
 // the two axles run on one way: the same track, and on a switch the same way of it
 bool same_way( TTrackFollower const &One, TTrackFollower const &Other );
 
+// physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_table::update_off_track_contacts()):
+// whether the other one meets it by the rules of the road collisions (vehicle/roadcontact.h), a road vehicle on its lane with the
+// road collisions acting (physics.collisions new, physics.collisions.road, crashdamage)
+bool RoadWreckMeets( TDynamicObject const &other );
+// such a road vehicle on its lane in the plan, as long as it is: it has no buffers
+derail_motion::footprint RoadPrintOf( TDynamicObject const &car );
+
 } // namespace vehicle_dynamic
 

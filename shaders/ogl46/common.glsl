@@ -289,6 +289,8 @@ struct model_draw_s
         float shadow_tone;
         // 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
         float cab_interior;
+        // the part of a numbered light the draw is of (gl::model_ubs::light_part)
+        float light_part;
         // 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
         float swaying;
 };
@@ -318,6 +320,7 @@ layout(location = 11) flat in uint f_model_draw;
 #define alpha_mult model_draws[MODEL_DRAW].alpha_mult
 #define shadow_tone model_draws[MODEL_DRAW].shadow_tone
 #define cab_interior model_draws[MODEL_DRAW].cab_interior
+#define light_part model_draws[MODEL_DRAW].light_part
 #define swaying model_draws[MODEL_DRAW].swaying
 #else
 layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
@@ -334,6 +337,8 @@ layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
         float shadow_tone;
         // 1 for the parts of the occupied cab, 2 for the low poly interiors, see gl::model_ubs
         float cab_interior;
+        // the part of a numbered light the draw is of (gl::model_ubs::light_part)
+        float light_part;
         // 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
         float swaying;
 };
@@ -430,18 +435,34 @@ layout(std430, binding = INSTANCE_SSBO_BINDING) readonly buffer instance_ssbo
     mat4 instance_modelview[];
 };
 
-// the bottom row of the matrix of an instance carries the rails of the pole of a part of the catenary, for the dust
-// (world/catenary_dust.h, scene_walk::Render_Instanced(), instance_cull.comp): x their height relative to the camera, world
-// space, y 1 when they're known. the matrix is used without them
+// the light state of an instance of a model with numbered lights (gfx.instancedlights) goes in the element [0][3] of its matrix,
+// as the fourth row of an affine matrix is (0, 0, 0, 1): a float of exponent 128 (0x40000000) says there is one, bits 0-7 show the lit parts of the slots
+// 0-7, bits 8-15 their dark parts (TAnimModel::instance_light_bits()). a part of a light the instance doesn't show is hidden
+bool instance_hides_part(mat4 Instance) {
+    uint part = uint(light_part + 0.5);
+    uint lights = floatBitsToUint(Instance[0][3]);
+    if ((part == 0u) || ((lights & 0xFF800000u) != 0x40000000u))
+        return false;
+    part -= 1u;
+    uint bit = (part & 7u) + (part >= 8u ? 8u : 0u);
+    return ((lights >> bit) & 1u) == 0u;
+}
+
+// the rest of the bottom row carries the rails of the pole of a part of the catenary, for the dust (world/catenary_dust.h,
+// scene_walk::Render_Instanced(), instance_cull.comp): [1][3] 1 when they're known, [2][3] their height relative to the camera,
+// world space. the matrix is used without them
 mat4 effective_modelview() {
     mat4 instance = instance_modelview[gl_BaseInstance + gl_InstanceID];
+    bool hidden = instance_hides_part(instance);
     instance[0][3] = 0.0;
     instance[1][3] = 0.0;
-    return instance * modelview;
+    instance[2][3] = 0.0;
+    // a hidden part collapses into a point outside the view (w = 0), its triangles are left out
+    return hidden ? mat4(0.0) : instance * modelview;
 }
 vec2 instance_dust_rail() {
     mat4 instance = instance_modelview[gl_BaseInstance + gl_InstanceID];
-    return vec2(instance[0][3], instance[1][3]);
+    return vec2(instance[2][3], instance[1][3]);
 }
 mat3 effective_modelviewnormal() {
     // instance_modelview can include per-instance scale (uniform or per-axis),
@@ -453,6 +474,22 @@ mat3 effective_modelviewnormal() {
     mat3 instance_normal = transpose(inverse(instance_mv3));
     return instance_normal * modelviewnormal;
 }
+
+#ifdef COMPACT_VERTEX
+// the vertex of the compact layout of the EU07M models (gfx::compact_attributes, opengl46_vaogeometrybank): the tangent frame as a
+// quaternion (x, y, z, w), read as normalised shorts at location 5; its w is negative where the bitangent is flipped. the normal is
+// the third column of its rotation matrix and the tangent the first, made unit by 2 / |q|^2 (gfx::decode_compact())
+layout(location = 5) in vec4 v_qtangent;
+
+void compact_frame(out vec3 Normal, out vec4 Tangent) {
+    vec4 q = v_qtangent;
+    float norm = dot(q, q);
+    float s = norm > 1e-12 ? 2.0 / norm : 0.0;
+    Normal = norm > 1e-12 ? vec3(s * (q.x * q.z + q.w * q.y), s * (q.y * q.z - q.w * q.x), 1.0 - s * (q.x * q.x + q.y * q.y)) : vec3(0.0, 0.0, 1.0);
+    vec3 tangent = norm > 1e-12 ? vec3(1.0 - s * (q.y * q.y + q.z * q.z), s * (q.x * q.y + q.w * q.z), s * (q.x * q.z - q.w * q.y)) : vec3(1.0, 0.0, 0.0);
+    Tangent = vec4(tangent, q.w < 0.0 ? -1.0 : 1.0);
+}
+#endif
 #endif
 
 #endif

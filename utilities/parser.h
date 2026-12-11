@@ -157,9 +157,24 @@ class cParser //: public std::stringstream
 	// last token: for a span the loader passes over whatever it holds (the geometry the binary terrain file stands in for), so that
 	// its replay passes over it in one read
 	void SkipUntil( std::string_view Endmark );
+	// lets Read take the tokens of a span up to its end mark Endmark, Read's last token, as the readers do; a tape being recorded
+	// gets only the end mark, as from SkipUntil(): for the geometry the loader reads while recording and keeps in a cache of its own
+	// rather than on the tape (world.terrain), so that its replay passes over it with SkipUntil()
+	template <typename Reader_>
+	void ReadUnrecorded( std::string_view const Endmark, Reader_ const &Read ) {
+		auto const recording { m_recorder != nullptr && m_recordDepth == 0 };
+		if( recording ) { ++m_recordDepth; }
+		Read();
+		if( recording ) {
+			--m_recordDepth;
+			recordToken( std::string { Endmark } );
+		} }
 	// the parser records or replays a tape: its readers take every token from it, none straight from the text
 	bool taped() const {
 		return m_recorder != nullptr || m_replay != nullptr; }
+	// the parser replays a tape
+	bool replaying() const {
+		return m_replay != nullptr; }
 	// the beginning of the text which follows the most recently read token, as far as it holds the given number of words
 	// (separated as the default token breaks separate them); as remainingText(), and recorded and replayed as a tape entry
 	std::string_view headerText( std::size_t Words );

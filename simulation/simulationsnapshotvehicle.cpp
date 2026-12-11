@@ -343,7 +343,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	Entry.get("headlightsboff", HeadlightsBoff);
 	brakeBlending.RestoreLastElectrodynamicDemand(Entry.value("medoldfed", 0.0, -1e9, 1e9));
 	m_derailment.reset();
-	if (auto why{0}; Entry.get("derailtold", why, 1, static_cast<int>(derailment::reason::flank_collision)))
+	if (auto why{0}; Entry.get("derailtold", why, 1, static_cast<int>(derailment::reason::road_collision)))
 	{
 		std::string track;
 		Entry.get("derailtoldtrack", track);

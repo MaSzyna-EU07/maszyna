@@ -334,6 +334,8 @@ public:
     int Helper() const { return HelperState; }
     // what the driver goes by on the route, for the screens of the cab and the events
     double DesiredVelocity() const { return VelDesired; }
+    // the resultant acceleration the driver wants, gravity included, as it compares it with AbsAccS [m/s2]
+    double DesiredAcceleration() const { return AccDesired + fAccDesiredGravity; }
     double RoadVelocity() const { return VelRoad; }
     double LastLimitVelocity() const { return VelLimitLast; }
     double LastSignalVelocity() const { return VelSignalLast; }
