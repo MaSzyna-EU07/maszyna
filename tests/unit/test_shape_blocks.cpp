@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -660,4 +661,121 @@ TEST_CASE("shape blocks: a block goes with the shapes it was made of, in their o
 	changed = shapes;
 	changed[0].source ^= 1;
 	CHECK(differs(changed));
+}
+
+TEST_CASE("shape blocks: the blocks of the sections packed one at a time as the file takes them give the file of the blocks packed ahead") {
+	// three sections, the table of the sections not in the order of their tiles, each block its own
+	std::vector<std::pair<world_geometry::tile_id, float>> const sections{
+	    {*scene::shape_blocks::SectionTile(6, 1251, 250), 707.f}, {*scene::shape_blocks::SectionTile(6, 1250, 250), 790.25f}, {*scene::shape_blocks::SectionTile(6, 1250, 251), 600.5f}};
+	auto const blockOf = [](std::size_t const Index) {
+		auto block{wholeSection()};
+		block.nodes[1].name = "pole " + std::to_string(Index);
+		return scene::shape_blocks::Encode(block);
+	};
+	std::vector<scene::shape_blocks::PlacedBlock> placed;
+	for (std::size_t index = 0; index < sections.size(); ++index)
+		placed.emplace_back(sections[index].first, sections[index].second, blockOf(index));
+	std::ostringstream ahead{std::ios::binary};
+	REQUIRE(scene::shape_blocks::Write(ahead, std::move(placed), {"grass", "water@"}, engine, source).empty());
+
+	std::vector<std::size_t> asked;
+	auto const pack = [&sections, &blockOf, &asked](std::size_t const Index, world_cache::PackedTile &Packed) {
+		asked.push_back(Index);
+		scene::shape_blocks::PackedBlock packed;
+		auto failure{scene::shape_blocks::Pack({sections[Index].first, sections[Index].second, blockOf(Index)}, packed)};
+		Packed = std::move(packed.tile);
+		return failure;
+	};
+	auto const order{scene::shape_blocks::FileOrder(sections)};
+	std::ostringstream streamed{std::ios::binary};
+	REQUIRE(scene::shape_blocks::Write(streamed, sections, order, {"grass", "water@"}, engine, source, pack).empty());
+	CHECK(streamed.str() == ahead.str());
+	// each block asked for once, in the order given, that of the tiles, the order of the file
+	CHECK(asked == order);
+	REQUIRE(asked.size() == sections.size());
+	CHECK(std::ranges::is_sorted(asked, {}, [&sections](std::size_t const Index) { return sections[Index].first.raw(); }));
+	CHECK(asked.front() != 0);
+
+	// a block that can't be packed ends the file with its reason, and a section given twice is refused
+	std::ostringstream failed{std::ios::binary};
+	CHECK(scene::shape_blocks::Write(failed, sections, order, {"grass"}, engine, source, [](std::size_t, world_cache::PackedTile &) { return std::string{"too large"}; }) == "too large");
+	auto twice{sections};
+	twice.push_back(sections[0]);
+	std::ostringstream repeated{std::ios::binary};
+	CHECK(scene::shape_blocks::Write(repeated, twice, scene::shape_blocks::FileOrder(twice), {"grass", "water@"}, engine, source, [&pack](std::size_t const Index, world_cache::PackedTile &Packed) { return pack(Index % 3, Packed); }) == "a tile repeated in the same level of detail");
+}
+
+// the round trip of world.terrain: basic_region::StoreShapes() writes the blocks of the sections one at a time as the file takes them,
+// the load reads the file back (openShapeCache()), AttachStoredShapes() gives each section of its table its radius and its block, and
+// RestoreShapes() and StoredGround() make the section of its block. the scene isn't linked into the unit tests, so this goes through
+// the same calls of shape_blocks those make
+namespace {
+
+// a section held whole, made its own by the name of a node and the radius of a cell
+scene::shape_blocks::SectionBlock storedSection(std::size_t const Index) {
+	auto block{wholeSection()};
+	block.nodes[1].name = "pole " + std::to_string(Index);
+	block.cells[0].radius += static_cast<float>(Index);
+	return block;
+}
+
+void checkSameBlock(scene::shape_blocks::SectionBlock const &Read, scene::shape_blocks::SectionBlock const &Stored) {
+	CHECK(Read.shapes == Stored.shapes);
+	CHECK(Read.nodes == Stored.nodes);
+	CHECK(Read.cells == Stored.cells);
+	CHECK(Read.positions == Stored.positions);
+	CHECK(Read.indices == Stored.indices);
+	CHECK(Read.userdata.size() == Stored.userdata.size());
+	REQUIRE(Read.shapes.size() == Stored.shapes.size());
+	for (std::size_t shape = 0; shape < Stored.shapes.size(); ++shape)
+		CHECK(same(Read.Mesh(shape), Stored.Mesh(shape)));
+}
+
+} // namespace
+
+TEST_CASE("shape blocks: the sections stored one block at a time are attached with their radii and restored as they were stored") {
+	// the sections in the order of the region, which isn't that of their tiles
+	std::vector<std::pair<world_geometry::tile_id, float>> const table{
+	    {*scene::shape_blocks::SectionTile(6, 1251, 250), 707.f}, {*scene::shape_blocks::SectionTile(6, 1250, 250), 790.25f}, {*scene::shape_blocks::SectionTile(6, 1250, 252), 600.5f}};
+	std::vector<std::string> const names{"grass", "water@"};
+	test::scratch_folder folder{"shape_blocks_store_attach_restore"};
+	auto const path{folder.path() + "l107.shapes.eu07"};
+	{
+		std::ofstream output{path, std::ios::binary};
+		auto const pack = [&table](std::size_t const Index, world_cache::PackedTile &Packed) {
+			scene::shape_blocks::PackedBlock packed;
+			auto failure{scene::shape_blocks::Pack({table[Index].first, table[Index].second, scene::shape_blocks::Encode(storedSection(Index))}, packed)};
+			Packed = std::move(packed.tile);
+			return failure;
+		};
+		REQUIRE(scene::shape_blocks::Write(output, table, scene::shape_blocks::FileOrder(table), names, engine, source, pack).empty());
+	}
+	// read back, the table of the sections as it was given, each with its radius, before any block is read
+	auto reader{std::make_shared<scene::shape_blocks::Reader>()};
+	REQUIRE(reader->Open(path, engine, source).empty());
+	CHECK(reader->Sections() == table);
+	for (std::size_t index = 0; index < table.size(); ++index) {
+		auto const tile{table[index].first};
+		REQUIRE(reader->HasBlock(tile));
+		auto const stored{storedSection(index)};
+		// the shapes of the section with their meshes, what places them and its cells
+		scene::shape_blocks::SectionBlock restored;
+		std::string reason;
+		REQUIRE(reader->Read(tile, restored, reason));
+		checkSameBlock(restored, stored);
+		for (auto const &shape : restored.shapes)
+			CHECK(reader->Name(shape.material) == names[shape.material]);
+		// the ground of the logic of the section, the very numbers of the meshes stored
+		std::vector<scene::shape_blocks::GroundShape> ground;
+		REQUIRE(reader->ReadGround(tile, ground, reason));
+		auto const expected{scene::shape_blocks::BlockGround(stored, names)};
+		REQUIRE(ground.size() == expected.size());
+		for (std::size_t shape = 0; shape < ground.size(); ++shape) {
+			CHECK(ground[shape].origin == expected[shape].origin);
+			CHECK(ground[shape].water == expected[shape].water);
+			CHECK(ground[shape].positions == expected[shape].positions);
+			CHECK(ground[shape].indices == expected[shape].indices);
+		}
+	}
+	CHECK_FALSE(reader->HasBlock(*scene::shape_blocks::SectionTile(6, 1250, 251)));
 }

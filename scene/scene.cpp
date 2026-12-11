@@ -2252,34 +2252,80 @@ struct PackedSection {
     StoredCounts counts;
 };
 
-// numbers the materials of the sections and packs their blocks, in the order of the sections. the materials are gathered and the
-// blocks made and packed on the threads of the pool, each section's shapes being its own; a block waits for the file only packed
-std::string
-packWholeShapeBlocks( std::vector<StoredSection> const &Sections, MaterialNumbers &Materials, std::vector<shape_blocks::PackedBlock> &Blocks, StoredCounts &Counts ) {
+// numbers the materials of the sections, in the order of the sections and of their shapes. the materials are gathered on the
+// threads of the pool and numbered on one thread, so the numbers are the same gathered on one thread or on many
+void
+numberWholeShapeMaterials( std::vector<StoredSection> const &Sections, MaterialNumbers &Materials ) {
 
-    auto const threads { worker_pool::capacity() };
     std::vector<std::vector<material_handle>> materials( Sections.size() );
-    Workers().run( Sections.size(), threads, [ &materials, &Sections ]( std::size_t const Index ) {
+    Workers().run( Sections.size(), worker_pool::capacity(), [ &materials, &Sections ]( std::size_t const Index ) {
         materials[ Index ] = wholeShapeMaterials( *Sections[ Index ].section ); } );
     for( auto const &section : materials ) {
         for( auto const material : section ) { Materials.add( material ); }
     }
-    std::vector<PackedSection> made( Sections.size() );
-    Workers().run( made.size(), threads, [ &made, &Sections, &Materials ]( std::size_t const Index ) {
-        auto &result { made[ Index ] };
-        auto const &stored { Sections[ Index ] };
-        shape_blocks::PlacedBlock placed { stored.tile, stored.section->area().radius, shape_blocks::Encode( wholeShapeBlock( *stored.section, Materials, result.counts ) ) };
-        result.failure = shape_blocks::Pack( std::move( placed ), result.packed ); } );
-    Blocks.reserve( made.size() );
-    for( auto &section : made ) {
-        if( false == section.failure.empty() ) { return section.failure; }
-        Counts.shapes += section.counts.shapes;
-        Counts.welded += section.counts.welded;
-        Counts.refused += section.counts.refused;
-        Blocks.push_back( std::move( section.packed ) );
-    }
-    return {};
 }
+
+// makes, encodes and packs the block of the section
+PackedSection
+packWholeShapeBlock( StoredSection const &Stored, MaterialNumbers const &Materials ) {
+
+    PackedSection result;
+    shape_blocks::PlacedBlock placed { Stored.tile, Stored.section->area().radius, shape_blocks::Encode( wholeShapeBlock( *Stored.section, Materials, result.counts ) ) };
+    result.failure = shape_blocks::Pack( std::move( placed ), result.packed );
+    return result;
+}
+
+// packs the blocks of the sections for shape_blocks::Write(), which asks for them in the order given to both: the next blocks of
+// the file are made and packed a batch at a time on the threads of the pool, each section's shapes being its own, and each is let
+// go of once the file takes it. a large scenery holds one batch of blocks packed, rather than all of them, besides its shapes
+class WholeShapeBlockPacker {
+
+public:
+    WholeShapeBlockPacker( std::vector<StoredSection> const &Sections, std::vector<std::size_t> const &Order, MaterialNumbers const &Materials ) :
+        sections { Sections },
+        materials { Materials },
+        fileOrder { Order } {}
+    // hands over the packed block of the section Index. returns: the empty string on success, the reason of the failure otherwise
+    std::string Pack( std::size_t const Index, world_cache::PackedTile &Packed ) {
+        if( false == packed.contains( Index ) ) { packBatch(); }
+        if( false == packed.contains( Index ) ) { packed.emplace( Index, packWholeShapeBlock( sections[ Index ], materials ) ); }
+        auto node { packed.extract( Index ) };
+        auto &section { node.mapped() };
+        counts.shapes += section.counts.shapes;
+        counts.welded += section.counts.welded;
+        counts.refused += section.counts.refused;
+        Packed = std::move( section.packed.tile );
+        failure = std::move( section.failure );
+        return failure;
+    }
+    StoredCounts const &Counts() const { return counts; }
+    // the failure of the last block handed over
+    std::string const &Failure() const { return failure; }
+
+private:
+    // makes and packs the next batch of the blocks of the file
+    void packBatch() {
+        auto const threads { worker_pool::capacity() };
+        auto const count { std::min( threads * batchPerThread, fileOrder.size() - nextInOrder ) };
+        std::vector<PackedSection> batch( count );
+        Workers().run( count, threads, [ this, &batch ]( std::size_t const Index ) {
+            batch[ Index ] = packWholeShapeBlock( sections[ fileOrder[ nextInOrder + Index ] ], materials ); } );
+        for( std::size_t index = 0; index < count; ++index ) {
+            packed.emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
+        }
+        nextInOrder += count;
+    }
+
+    // the blocks a thread makes in a batch: enough for the threads to share out blocks of different sizes evenly
+    static constexpr std::size_t batchPerThread { 4 };
+    std::vector<StoredSection> const &sections;
+    MaterialNumbers const &materials;
+    std::vector<std::size_t> const &fileOrder; // the sections in the order of the file (shape_blocks::FileOrder())
+    std::size_t nextInOrder { 0 }; // the place in fileOrder of the next batch
+    std::unordered_map<std::size_t, PackedSection> packed; // the blocks of the batch not handed over yet
+    StoredCounts counts;
+    std::string failure;
+};
 
 } // namespace
 
@@ -2294,30 +2340,36 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
             return false;
         }
     }
+    // the sections with shapes and the names of their materials, in the order of the region, all known ahead of the blocks. the
+    // blocks are made and packed a batch at a time as the file takes them, and let go of once written: a large scenery holds one batch
+    // of blocks besides its shapes, which stay with their sections until the file is written and read back
     std::vector<StoredSection> sections;
-    MaterialNumbers materials;
+    std::vector<std::pair<world_geometry::tile_id, float>> table;
     for( auto const &[ key, section ] : m_sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
         sections.emplace_back( *tile, section );
+        table.emplace_back( *tile, section->area().radius );
     }
-    std::vector<shape_blocks::PackedBlock> blocks;
-    StoredCounts counts;
-    if( auto const failure { packWholeShapeBlocks( sections, materials, blocks, counts ) }; false == failure.empty() ) {
-        ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, failure ) );
-        return false;
-    }
-    auto const sectioncount { blocks.size() };
-    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &materials, Engine, Source ]( std::ostream &Output ) {
-        if( auto const failure { shape_blocks::Write( Output, std::move( blocks ), materials.names.names, Engine, Source ) }; false == failure.empty() ) {
+    MaterialNumbers materials;
+    numberWholeShapeMaterials( sections, materials );
+    auto const order { shape_blocks::FileOrder( table ) };
+    WholeShapeBlockPacker packer { sections, order, materials };
+    auto const pack = [ &packer ]( std::size_t const Index, world_cache::PackedTile &Packed ) { return packer.Pack( Index, Packed ); };
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &order, &materials, &pack, Engine, Source ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, table, order, materials.names.names, Engine, Source, pack ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
         } } ) };
+    if( false == packer.Failure().empty() ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
+        return false;
+    }
     if( false == error.empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, error ) );
         return false;
     }
     WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
-        Filename, sectioncount, counts.shapes, counts.welded, counts.refused,
+        Filename, sections.size(), packer.Counts().shapes, packer.Counts().welded, packer.Counts().refused,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
     return true;
 }
