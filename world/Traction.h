@@ -50,7 +50,7 @@ class TTraction : public scene::basic_node
     float fResistivity { 0.0f }; //[om/m], przeliczone z [om/km]
     unsigned int Material { 0 }; // 1: Cu, 2: Al
     float WireThickness { 0.0f };
-    unsigned int DamageFlag { 0 }; // 1: zasniedziale, 128: zerwana
+    unsigned int DamageFlag { 0 }; // 1: zasniedziale, 2: przejsciowe, 4: czarne, 128: zerwana
     int Wires { 2 };
     float WireOffset { 0.0f };
     std::string asPowerSupplyName; // McZapkie: nazwa podstacji trakcyjnej
@@ -103,7 +103,8 @@ class TTraction : public scene::basic_node
     bool WhereIs();
     void ResistanceCalc(int d = -1, double r = 0, TTractionPowerSource *ps = nullptr);
     void PowerSet(TTractionPowerSource *ps);
-    double VoltageGet(double u, double i);
+    // Along: miejsce pantografu na przęśle (0 - pPoint1, 1 - pPoint2), dla nowej sieci (izolator sekcyjny w środku przęsła); <0 - nieznane
+    double VoltageGet(double u, double i, double Along = -1.0);
 
 private:
 // methods
