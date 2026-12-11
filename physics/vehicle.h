@@ -1902,7 +1902,7 @@ class Vehicle
 	double dizel_MomentumRetarder(double n, double dt); // moment hamowania retardera
 	void dizel_HeatSet(float const Value);
 	void dizel_Heat(double const dt);
-	double dizel_FuelRate(double Powerfactor) const;
+	double DieselFuelRate(double Powerfactor) const;
 	void DieselElectricFuel(double dt);
 	bool dizel_StartupCheck();
 	bool dizel_Update(double dt);

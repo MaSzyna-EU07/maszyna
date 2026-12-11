@@ -553,6 +553,9 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	auto const positionRpm{DElist[mainCtrlPos].RPM};
 	auto const engineRpm{60.0 * enrot};
 	auto const circuitClosed{lineContactors.IsClosed() && false == FuseFlag};
+	// the speed of the motors in the direction they drive in: rolling back against the reverser, as starting a heavy train on a
+	// grade, their electromotive force adds to the voltage of the generator rather than taking from it (the review of #711)
+	auto const motorRevolutions{DirAbsolute != 0 ? nrotValue * DirAbsolute : std::abs(nrotValue)};
 	DieselGenerator::Inputs const inputs{
 	    .position = GeneratorPosition(),
 	    .circuitClosed = circuitClosed,
@@ -570,7 +573,7 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	    .motors = nPoweredAxles,
 	    .motorResistance = dieselGenerator.MotorResistance(nPoweredAxles),
 	    .efficiency = Transmision.Efficiency,
-	    .motorOmega = std::abs(nrotValue) * Pirazy2 * Transmision.Ratio,
+	    .motorOmega = motorRevolutions * Pirazy2 * Transmision.Ratio,
 	    .dt = dt,
 	};
 	auto const result{dieselGenerator.Update(inputs)};
@@ -1610,20 +1613,20 @@ void physics::Vehicle::dizel_HeatSet(float const Value)
 // NOTE: originally executed twice per second
 // the fuel the running engine burns [kg/s]: FuelSFC of the power it gives, times Powerfactor, and FuelIdle besides. the
 // heat model scales the power by the size of its cooling (powerfactor, NominalCoolingPower), the fuel itself doesn't
-double physics::Vehicle::dizel_FuelRate(double const Powerfactor) const
+double physics::Vehicle::DieselFuelRate(double const Powerfactor) const
 {
 	auto const engineon{(lineBreaker.IsClosed() ? 1 : 0)};
 	return engineon * (diesel.specificFuelConsumption / 1000.0 * Powerfactor * EnginePower + diesel.idleFuelConsumption) / 3600;
 }
 
-// the fuel of a diesel-electric, by the power its generator gives (dizel_FuelRate()), into the counters of the diesel
+// the fuel of a diesel-electric, by the power its generator gives (DieselFuelRate()), into the counters of the diesel
 // engine [l/h], [l]
 void physics::Vehicle::DieselElectricFuel(double const dt)
 {
 	// with DieselTorqueModel the engine's own power is known: FuelSFC of it, FuelIdle the least it burns running
 	auto const rate{(dieselGovernor.IsEngaged() && lineBreaker.IsClosed() ?
 	                     std::max(diesel.specificFuelConsumption / 1000.0 * dieselGovernor.ShaftPower(), diesel.idleFuelConsumption) / 3600.0 :
-	                     dizel_FuelRate(1.0)) /
+	                     DieselFuelRate(1.0)) /
 	                DieselEngine::fuelDensity};
 	diesel.fuelConsumptionActual = rate * 3600.0;
 	diesel.fuelConsumedTotal += rate * dt;
@@ -1656,7 +1659,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	updateTemperatureFlags(diesel.heat, lineBreaker.IsClosed());
 
 	// engine heat transfers
-	auto const Ge{dizel_FuelRate(diesel.heat.powerfactor)};
+	auto const Ge{DieselFuelRate(diesel.heat.powerfactor)};
 	// TODO: replace fixed heating power cost with more accurate calculation
 	auto const obciazenie{engineon * (diesel.heat.powerfactor * EnginePower / 950 + (trainHeating.IsOn() ? trainHeating.config.power : 0) + 70)};
 	auto const Qd{qs * Ge - obciazenie};

@@ -55,7 +55,7 @@ struct BalanceInput
 	double motorResistance{0.0}; // of the circuit of one motor [ohm]
 	double brushDrop{2.0}; // [V]
 	double efficiency{1.0}; // of the transmission, which the moments of MotorParamTable include
-	double motorOmega{0.0}; // the angular speed of the motors [rad/s], not negative
+	double motorOmega{0.0}; // the angular speed of the motors [rad/s], negative when they turn against the direction they drive in
 };
 
 struct BalanceResult
@@ -143,7 +143,7 @@ class DieselGenerator
 		int motors{1};
 		double motorResistance{0.0}; // of the circuit of one motor [ohm]
 		double efficiency{1.0};
-		double motorOmega{0.0}; // [rad/s], not negative
+		double motorOmega{0.0}; // [rad/s], negative when the motors turn against the direction they drive in
 		double dt{0.0}; // [s]
 	};
 	// a step: the current, the voltage and the moment of a motor

@@ -433,6 +433,29 @@ TEST_CASE("sm31 generator: the balance of the circuit gives the force of the mod
 	CHECK(rows == 220);
 }
 
+TEST_CASE("sm31 generator: rolling back against the reverser the motors take more current than standing, not less") {
+	// starting a heavy train on a grade it can roll back: the electromotive force of the motors then adds to the voltage of the
+	// generator (the review of #711)
+	auto const table{generator_table(6)};
+	auto const balance{[&table](double const omega) {
+		physics::dieselelectric::BalanceInput const input{
+		    .table = table,
+		    .motor = sm31_motor[0],
+		    .motors = 6,
+		    .motorResistance = 0.0275 * 6,
+		    .efficiency = 0.975,
+		    .motorOmega = omega,
+		};
+		return physics::dieselelectric::BalanceCurrent(input).current;
+	}};
+	auto const omega{5.0 / 3.6 / (sm31_wheel / 2.0) * sm31_ratio};
+	auto const forward{balance(omega)};
+	auto const standing{balance(0.0)};
+	auto const back{balance(-omega)};
+	CHECK(forward < standing);
+	CHECK(standing <= back);
+}
+
 TEST_CASE("sm31 generator: the table reads as written, each position's voltage at no current that of WWList") {
 	vehicle loco{sm31_generator(), 0.0, "sm31", 1};
 	auto const &tables{loco->Generator().config.tables};

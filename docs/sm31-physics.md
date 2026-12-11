@@ -202,8 +202,8 @@ Nothing in the code needs the SVN: without the new keys every vehicle, the prese
 Against the physics model the file still differs (tests `sm31 model:`): the engine started overshoots to 535 rpm
 (model 520) and, notched up standing, to 1041 rpm (model 1018); notched down from 11 to 6 at 40 km/h the power
 falls to 80 kW (model 135 kW) and settles in 19 s (model 16 s).
-- K6: there is no reaction of the motor noses. `LeavesMu0` isn't read, since the rail state comes from the friction
-  of the track.
+- K6: there is no reaction of the motor noses. The model's `LeavesMu0` isn't read, and isn't in the file, since the rail
+  state comes from the friction of the track.
 - K7: the device still counts only over `AwareMinSpeed`, so standing in forward it never alarms either.
   `StandAwareDelay` without `StandMaxSpeed`, and `ShuntCurrentBlock` without `ShuntCurrentRelease`, do nothing; the log
   says so when the vehicle is loaded. Governor keys the physics divides by (`EngineInertia`, `GovernorTi`,
