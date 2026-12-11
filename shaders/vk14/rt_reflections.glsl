@@ -43,7 +43,33 @@ const uint RT_FLAG_ALPHA = 1U;
 // a chunk of the heightmap terrain: texindex its first weights, the bits of cutoff its second weights, the bits of glow the table
 // of its layers, colour its placement (param[2] of its material)
 const uint RT_FLAG_TERRAIN = 2U;
+// the vertices of the record are the attributes of the compact layout of the EU07M models (gfx::compact_attributes, 4 words: the tangent
+// quaternion as snorm16 x 4, then the texture coordinates)
+const uint RT_FLAG_COMPACT = 4U;
 const uint RT_VERTEX_FLOATS = 12U;
+const uint RT_COMPACT_WORDS = 4U;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer rt_compact_data
+{
+	uint rt_compact[];
+};
+
+// the texture coordinates of a vertex of the compact layout
+vec2 rt_compact_coords(rt_compact_data Vertices, uint Vertex)
+{
+	return vec2(uintBitsToFloat(Vertices.rt_compact[Vertex * RT_COMPACT_WORDS + 2U]), uintBitsToFloat(Vertices.rt_compact[Vertex * RT_COMPACT_WORDS + 3U]));
+}
+
+// the normal of a vertex of the compact layout: the third column of the rotation of its quaternion (gfx::decode_compact())
+vec3 rt_compact_normal(rt_compact_data Vertices, uint Vertex)
+{
+	vec4 q = vec4(unpackSnorm2x16(Vertices.rt_compact[Vertex * RT_COMPACT_WORDS]), unpackSnorm2x16(Vertices.rt_compact[Vertex * RT_COMPACT_WORDS + 1U]));
+	float norm = dot(q, q);
+	if (norm <= 1e-12)
+		return vec3(0.0, 0.0, 1.0);
+	float s = 2.0 / norm;
+	return vec3(s * (q.x * q.z + q.w * q.y), s * (q.y * q.z - q.w * q.x), 1.0 - s * (q.x * q.x + q.y * q.y));
+}
 // the masks of the instances (vk14::ray_tracing): the opaque ones, the alpha tested ones (the foliage). the shadow rays take the
 // opaque ones only, and the reflections leave out the alpha tested ones when the renderer says so (env_params.y, 1)
 const uint RT_MASK_OPAQUE = 1U;
@@ -63,6 +89,11 @@ uvec3 rt_triangle(rt_record record, uint primitive)
 // the texture coordinates of a point of a triangle, its barycentric coordinates Weights
 vec2 rt_coords(rt_record record, uvec3 triangle, vec2 weights)
 {
+	if ((record.flags & RT_FLAG_COMPACT) != 0U)
+	{
+		rt_compact_data compact = rt_compact_data(record.vertices);
+		return rt_compact_coords(compact, triangle.x) * (1.0 - weights.x - weights.y) + rt_compact_coords(compact, triangle.y) * weights.x + rt_compact_coords(compact, triangle.z) * weights.y;
+	}
 	rt_vertex_data vertices = rt_vertex_data(record.vertices);
 	vec2 a = vec2(vertices.rt_vertex[triangle.x * RT_VERTEX_FLOATS + 6U], vertices.rt_vertex[triangle.x * RT_VERTEX_FLOATS + 7U]);
 	vec2 b = vec2(vertices.rt_vertex[triangle.y * RT_VERTEX_FLOATS + 6U], vertices.rt_vertex[triangle.y * RT_VERTEX_FLOATS + 7U]);
@@ -72,6 +103,11 @@ vec2 rt_coords(rt_record record, uvec3 triangle, vec2 weights)
 
 vec3 rt_normal(rt_record record, uvec3 triangle, vec2 weights)
 {
+	if ((record.flags & RT_FLAG_COMPACT) != 0U)
+	{
+		rt_compact_data compact = rt_compact_data(record.vertices);
+		return rt_compact_normal(compact, triangle.x) * (1.0 - weights.x - weights.y) + rt_compact_normal(compact, triangle.y) * weights.x + rt_compact_normal(compact, triangle.z) * weights.y;
+	}
 	rt_vertex_data vertices = rt_vertex_data(record.vertices);
 	vec3 a = vec3(vertices.rt_vertex[triangle.x * RT_VERTEX_FLOATS + 3U], vertices.rt_vertex[triangle.x * RT_VERTEX_FLOATS + 4U], vertices.rt_vertex[triangle.x * RT_VERTEX_FLOATS + 5U]);
 	vec3 b = vec3(vertices.rt_vertex[triangle.y * RT_VERTEX_FLOATS + 3U], vertices.rt_vertex[triangle.y * RT_VERTEX_FLOATS + 4U], vertices.rt_vertex[triangle.y * RT_VERTEX_FLOATS + 5U]);

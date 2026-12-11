@@ -190,8 +190,8 @@ bool TDynamicObject::wire_ice_break( TAnimPant &Pantograph, int const Index, int
     Pantograph.contact_break = weather_physics::break_length( settings, ice, Random() );
     Pantograph.contact_broken = true;
     ++contact_breaks;
-    // a break under a current strikes an arc
-    Pantograph.arc = ( settings.arcs ? static_cast<float>( weather_physics::arc_strength( Current ) ) : 0.f );
+    // a break under a current strikes an arc; with catenary.arcing it is struck by pantograph_arcing()
+    Pantograph.arc = ( settings.arcs && ( false == Global.CatenaryArcing ) ? static_cast<float>( weather_physics::arc_strength( Current ) ) : 0.f );
     if( Pantograph.arc > 0.f ) {
         Pantograph.arc_position = pantograph_head( Pantograph );
         if( Index < static_cast<int>( m_pantographsounds.size() ) ) {
