@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
+#include "scene/farterrain.h"
 #include "scene/scenemodelentries.h"
 #include "rendering/particles.h"
 #include "world/Event.h"
@@ -58,6 +59,7 @@ http://mozilla.org/MPL/2.0/.
 #endif
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
+#include "scene/heightlayer.h"
 #include "physics/vehicle.h"
 #include "utilities/mappedfile.h"
 #include "simulation/logicregions.h"
@@ -657,6 +659,111 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
 }
 
+// the source hash of the logic cache in the file, current as it was just read; 0 when it can't be had
+std::uint64_t
+logicSource( std::string const &Cachefile ) {
+
+    std::ifstream input( Cachefile, std::ios::binary );
+    world_cache::reader cache;
+    if( ( false == input.is_open() ) || ( false == cache.open( input ).empty() ) ) { return 0; }
+    return cache.header().source_hash;
+}
+
+// the engine hash of the cache of the shapes which holds them whole (world.terrain): of the build, and of whether the renderer loads the
+// textures, as the translucency of a shape and the clamping of its texture coordinates follow its texture (the null renderer loads none)
+std::uint64_t
+shapeCacheEngine( std::uint64_t const Logicengine ) {
+
+    return world_logic_cache::fnv1a( Global.GfxRenderer == "null" ? "no textures" : "textures", scene::shape_blocks::EngineHash( Logicengine ) );
+}
+
+// opens the cache of the shapes of the scenario if it's current. returns: the empty string when it is, the reason why not otherwise
+std::string
+openShapeCache( std::string const &Scenariofile, std::uint64_t const Engine, std::uint64_t const Source, std::shared_ptr<scene::shape_blocks::Reader> &Reader ) {
+
+    auto reader { std::make_shared<scene::shape_blocks::Reader>() };
+    if( auto const reason { reader->Open( FileOnDisk( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile ) ), Engine, Source ) }; false == reason.empty() ) {
+        return reason;
+    }
+    Reader = std::move( reader );
+    return {};
+}
+
+// the pack files of the heightmap terrain of the scenery, those named after the packs they hold
+std::vector<std::string>
+heightmapPacks() {
+
+    std::vector<std::string> packs;
+    if( false == EditorTerrain.active() ) { return packs; }
+    std::error_code error;
+    for( std::filesystem::directory_iterator item { EditorTerrain.directory(), error }; ( false == static_cast<bool>( error ) ) && ( item != std::filesystem::directory_iterator {} ); item.increment( error ) ) {
+        if( item->path().extension() == ".tch" ) {
+            packs.push_back( EditorTerrain.directory() + item->path().filename().string() );
+        }
+    }
+    std::ranges::sort( packs );
+    return packs;
+}
+
+// the height layer is made with the cache of the shapes: asked for (world.terrain.heights), or to be drawn (gfx.terrain.far)
+bool
+heightLayerWanted() {
+    return Global.world_terrain_heights || Global.gfx_terrain_far;
+}
+
+// the heightmap terrain of the scenery, its chunks read from their packs, for the height layer
+scene::height_layer::Heightmap
+heightLayerTerrain() {
+
+    scene::height_layer::Heightmap terrain;
+    auto files { std::make_shared<std::map<heightmap::pack_key, heightmap::pack_file>>() };
+    for( auto const &path : heightmapPacks() ) {
+        heightmap::pack_file file;
+        std::string error;
+        if( false == file.open( path, &error ) ) {
+            ErrorLog( "Bad file: " + error, logtype::file );
+            continue;
+        }
+        // the terrain reads a pack only from the file named after it
+        auto const key { file.key() };
+        if( std::filesystem::path( path ).filename().string() != heightmap::pack_file_name( key ) ) { continue; }
+        auto const chunks { file.chunks() };
+        terrain.chunks.insert( terrain.chunks.end(), chunks.begin(), chunks.end() );
+        files->emplace( key, std::move( file ) );
+    }
+    terrain.read = [ files ]( heightmap::chunk_key const &Key ) -> std::shared_ptr<heightmap::chunk_data const> {
+        auto const file { files->find( heightmap::pack_of( Key ) ) };
+        return ( file != files->end() ? file->second.read( Key ) : nullptr );
+    };
+    for( auto const &layer : EditorTerrain.manifest().layers ) {
+        terrain.layers.push_back( layer.material );
+    }
+    return terrain;
+}
+
+// world.terrain: the shapes read while the tape was recorded go to the cache of the shapes, and the sections of the cache get their
+// shapes from it. without a tape recorded, or a cache of the shapes written and read back, the shapes stay with their sections, made
+// as always. with world.terrain.heights the height layer is made of them once that cache is there, before they're let go of
+void
+attachShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uint64_t const Heightsengine ) {
+
+    if( ( nullptr == State.shapes ) && ( State.logicsource != 0 ) ) {
+        auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
+        if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
+        if( auto const reason { openShapeCache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
+            ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
+            return;
+        }
+        if( true == State.scratchpad.binary.terrain_heights ) {
+            Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, heightLayerTerrain() );
+        }
+        Region->ReleaseStoredShapes();
+    }
+    if( nullptr != State.shapes ) {
+        Region->AttachStoredShapes( State.shapes );
+    }
+}
+
 // the settings of the load which decide the tokens the scenery gives besides its files, for the hash of its sources
 world_logic_cache::load_settings
 current_load_settings( bool const Binaryterrain ) {
@@ -732,7 +839,8 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
             WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
             continue;
         }
-        if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package ) }; false == failure.empty() ) {
+        world_source::write_counts written;
+        if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package, &written ) }; false == failure.empty() ) {
             ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
             State.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", folder, failure ) );
             continue;
@@ -741,7 +849,7 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
         for( auto const &run : package.runs ) {
             if( true == run.surroundings ) { tiles.insert( run.region ); }
         }
-        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles)", folder, package.runs.size(), package.files.size(), tiles.size() ) );
+        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles; its files: {} written, {} as they were, {} removed)", folder, package.runs.size(), package.files.size(), tiles.size(), written.written, written.kept, written.removed ) );
         State.cachefiles.emplace_back( folder );
     }
 }
@@ -842,7 +950,7 @@ state_serializer::logic_cache_engine() {
 // the state of a scenery load: from the files, or with world.binary from the tape of the logic cache while it's current, recording
 // the tape anew when it isn't. not in the editor, which keeps track of the files of the nodes, nor for a Rainsted override
 std::shared_ptr<deserializer_state>
-state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain ) {
+state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks ) {
 
     // the caches installed with other times than their stamps are checked by the bytes of their files once, then by the memo
     world_logic_cache::use_stamp_memo( user_cache_path( "file_stamps.txt" ) );
@@ -859,19 +967,35 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
     }
     auto settings { current_load_settings( Binaryterrain ) };
+    settings.terrain = Terrainblocks;
+    settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
+    settings.terrain_heights = heightLayerWanted();
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, false == settings.trainset_overrides.empty() ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
+    std::shared_ptr<scene::shape_blocks::Reader> shapes;
+    std::string reason;
     // the check of the files may read them: the cache shipped in a package carries the times of another machine
     auto const checkstart { std::chrono::steady_clock::now() };
     if( true == Global.test.build_caches ) {
         // the caches are written anew, whatever is there
         WriteLog( "Logic cache built: the scenery is read from its files and recorded (--build-caches)" );
     }
-    else if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
+    else {
+        reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table );
+        if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
+            // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
+            if( auto const shapesreason { openShapeCache( Scenariofile, shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
+                reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
+            }
+        }
+    }
+    if( false == Global.test.build_caches && true == reason.empty() ) {
         WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({}); read and checked in {:.2f} s", cachefile, segments_text( segments ),
             std::chrono::duration<double>( std::chrono::steady_clock::now() - checkstart ).count() ) );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
+        state->logicsource = logicSource( cachefile );
+        state->shapes = std::move( shapes );
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );
         if( false == state->order.empty() ) {
@@ -906,8 +1030,8 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         state->replaytable = std::move( table );
         return state;
     }
-    else {
-        WriteLog( "Logic cache not used (" + reason + "), the scenery is read from its files and recorded" );
+    if( false == Global.test.build_caches ) {
+        WriteLog( std::format( "Logic cache not used ({}), the scenery is read from its files and recorded", reason ) );
     }
     auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
     state->cachesettings = std::move( settings );
@@ -965,6 +1089,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // drop any streamed editor terrain from a previously loaded scenery before the old region (and
     // its sections, which those chunks referenced) is destroyed below
     EditorTerrain.reset();
+    scene::FarTerrain.Close();
     scene::terrain_file::references().clear();
 
     // podwieszenia sieci trakcyjnej poprzedniej scenerii
@@ -989,11 +1114,19 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
     // compilation to binary file isn't supported for rainsted-created overrides
     // NOTE: we postpone actual loading of the scene until we process time, season and weather data
-    auto const binaryterrain { true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    // world.terrain: the shapes are kept in the cache of the shapes beside the logic cache, so not where there's no logic cache (nor with
+    // world.source, which reads none), nor on the planet, nor in a test run without the assets, which has no shapes. the binary terrain
+    // files are neither read nor written then
+    auto const terrainblocks {
+        true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && false == onplanet && Scenariofile != "$.scn"
+        && false == Global.test.skip_assets() };
+    auto const binaryterrain { false == terrainblocks && true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
 
-	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain ) };
+	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks ) };
 
 	state->scratchpad.name = Scenariofile;
+	state->scratchpad.binary.terrainBlocks = terrainblocks;
+	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {
 		state->scratchpad.binary.terrain = binaryterrain;
@@ -1750,6 +1883,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	if( true == Global.file_binary_terrain
      && false == state->partial
      && false == state->scratchpad.binary.terrain
+     && false == state->scratchpad.binary.terrainBlocks
      && true == state->scratchpad.binary.terrain_textfiles.empty()
 	 && false == world_geometry::current_body().curved()
 	 && state->scenariofile != "$.scn"
@@ -1827,6 +1961,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             state->cachefailures.emplace_back( std::format( "{} couldn't be written: {}", cachefile, error ) );
         }
         else {
+            // the source hash of the cache as it was written, which the cache of the shapes goes with
+            state->logicsource = logicSource( cachefile );
             state->cachefiles.emplace_back( cachefile );
             for( auto const &part : segments ) {
                 if( part.shared != 0 ) {
@@ -1852,6 +1988,16 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	scene::Groups.update_map();
 	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
 
+	if( true == state->scratchpad.binary.terrainBlocks ) {
+		// world.terrain: where the binary file of the scenery would be, before the roads and the sweeps make their shapes each load
+		attachShapeCache( *state, shapeCacheEngine( logic_cache_engine() ), scene::height_layer::EngineHash( logic_cache_engine() ) );
+		if( true == Global.gfx_terrain_far ) {
+			// the height layer made with the cache of the shapes, now or before, drawn beyond the sections
+			scene::FarTerrain.Open(
+				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
+		}
+	}
+
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
     finish_chunks( FileOnDiskToWrite( scene::surroundings_file_name( Global.asCurrentSceneryPath, state->scenariofile ) ) );
@@ -1864,6 +2010,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::TrackPoints.CreateModels();
 	simulation::PowerLines.CreateGeometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
+
+	// the shapes of the sections from the blocks of their cache (gfx.geometry.compact.cache), made now when it isn't current: with the
+	// logic cache, once all the shapes are in place
+	if( Global.gfx_geometry_compact_cache && ( state->logicsource != 0 ) && scene::shape_node::CompactGeometry() && ( false == state->scratchpad.binary.terrainBlocks ) ) {
+		Region->AttachShapeBlocks(
+			scene::shape_blocks::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::shape_blocks::EngineHash( logic_cache_engine() ), state->logicsource );
+	}
 
 	keep_regions( state );
 	load_cache::enable(false);
@@ -2284,6 +2437,56 @@ bool skip_text_until( cParser &Input, std::string_view const Token ) {
     return false;
 }
 
+// the files a model is loaded from (TModel3d::LoadFromFile()) into the list of the files of the tape being recorded: the triangles of a
+// 3d terrain model go into the cache of the shapes (world.terrain), so the cache follows the changes of its files as it follows the
+// terrain files
+void
+recordModelFiles( cParser &Input, std::string const &Model ) {
+
+    for( auto const *extension : { ".t3d", ".e3d", ".ng3d" } ) {
+        auto const file { Model + extension };
+        auto const cased { FileCased( file ) };
+        Input.recordFile( cased.empty() ? file : cased );
+    }
+}
+
+// reads the shape of the node and puts it in the region
+void
+importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
+
+    ++Scratchpad.binary.geometry_imported;
+    auto shape { scene::shape_node().import_from( Input, Nodedata ) };
+    Material = shape.data().material;
+    if( true == Global.editor_session ) {
+        shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
+    }
+    if( true == Scratchpad.binary.terrain_heights ) {
+        // the height layer is made of the shapes of the terrain files (world.terrain.heights)
+        shape.terrain( scene::height_layer::TerrainFile( Input.Name() ) );
+    }
+    simulation::Region->insert(
+        std::move( shape ),
+        Scratchpad,
+        true );
+}
+
+// reads the shape of the node and puts it in the region. with world.terrain it goes from there into the cache of the shapes, and the
+// tape being recorded gets only the end of the node; the replay of that tape passes over it, as the shape comes from the cache
+void
+readTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
+
+    if( ( true == Scratchpad.binary.terrainBlocks ) && Input.replaying() ) {
+        Input.SkipUntil( "endtri" );
+        return;
+    }
+    if( true == Scratchpad.binary.terrainBlocks ) {
+        Input.ReadUnrecorded( "endtri", [ &Input, &Scratchpad, &Nodedata, &Material ]() { importTriangleShape( Input, Scratchpad, Nodedata, Material ); } );
+    }
+    else {
+        importTriangleShape( Input, Scratchpad, Nodedata, Material );
+    }
+}
+
 } // namespace
 
 void
@@ -2566,39 +2769,8 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     else if( nodedata.type == "model" ) {
 
         if( nodedata.range_min < 0.0 ) {
-            // 3d terrain
-            if( false == Scratchpad.binary.terrain ) {
-                // if we're loading data from text .scn file convert and import
-                ++Scratchpad.binary.geometry_imported;
-                auto *instance = deserialize_model( Input, Scratchpad, nodedata );
-                // model import can potentially fail
-                if( instance == nullptr ) { return; }
-                // go through submodels, and import them as shapes
-                auto const cellcount = instance->TerrainCount() + 1; // zliczenie submodeli
-                for( auto i = 1; i < cellcount; ++i ) {
-                    auto *submodel = instance->TerrainSquare( i - 1 );
-                    simulation::Region->insert(
-                        scene::shape_node().convert( submodel ),
-                        Scratchpad,
-                        false );
-                    // if there's more than one group of triangles in the cell they're held as children of the primary submodel
-                    submodel = submodel->ChildGet();
-                    while( submodel != nullptr ) {
-                        simulation::Region->insert(
-                            scene::shape_node().convert( submodel ),
-                            Scratchpad,
-                            false );
-                        submodel = submodel->NextGet();
-                    }
-                }
-                // with the import done we can get rid of the source model
-                delete instance;
-            }
-            else {
-                // if binary terrain file was present, we already have this data
-                ++Scratchpad.binary.geometry_skipped;
-                Input.SkipUntil( "endmodel" );
-            }
+            // 3d terrain. model import can potentially fail
+            if( false == readTerrainModel( Input, Scratchpad, nodedata ) ) { return; }
         }
         else if( true == nodedata.name.empty() && true == Global.test.skip_assets() ) {
             // decoration, which a test run without the assets (test.noassets) leaves out, see deserialize_models()
@@ -2647,17 +2819,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
         material_handle material { null_handle };
         if( false == skip ) {
-
-            ++Scratchpad.binary.geometry_imported;
-            auto shape { scene::shape_node().import_from( Input, nodedata ) };
-            material = shape.data().material;
-            if( true == Global.editor_session ) {
-                shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
-            }
-            simulation::Region->insert(
-                std::move( shape ),
-                Scratchpad,
-                true );
+            readTriangleShape( Input, Scratchpad, nodedata, material );
         }
         else {
             if( true == Scratchpad.binary.terrain ) {
@@ -3096,6 +3258,11 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad ) {
         WriteLog( "Included SBT file: " + File + " ignored, the scenery goes onto the planet (world.planet)" );
         return;
     }
+    if( true == binary.terrainBlocks ) {
+        // the shapes are read from the text into the cache of the shapes, the file would bring them in twice
+        WriteLog( std::format( "Included SBT file: {} ignored, the shapes come from the cache of the shapes (world.terrain)", File ) );
+        return;
+    }
     if( false == binary.terrain_textfiles.empty() ) {
         // the scenery keeps its terrain in files of the current format, which don't mix with a file holding all of its geometry
         WriteLog( "Included SBT file: " + File + " ignored, the scenery uses terrain files" );
@@ -3204,9 +3371,9 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
         }
     }
     else if( ( false == textpresent )
-          || ( ( false == Global.editor_session ) && ( true == Global.file_binary_terrain ) ) ) {
+          || ( ( false == Global.editor_session ) && ( true == Global.file_binary_terrain ) && ( false == binary.terrainBlocks ) ) ) {
         // NOTE: scenery opened for editing works on its text files, the text is left as is also if binary terrain is turned off.
-        // a binary file which is all there is gets loaded regardless
+        // a binary file which is all there is gets loaded regardless. with world.terrain the text goes into the cache of the shapes
         state = scene::terrain_file::prepare( textfile, binaryfile );
     }
 
@@ -3347,6 +3514,13 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 	}
 	else if( false == name.empty() ) {
 		EditorTerrain.open( name );
+		if( true == Scratchpad.binary.terrain_heights ) {
+			// the height layer is made of the packs too (world.terrain.heights), so a recorded tape follows their changes
+			Input.recordFile( EditorTerrain.directory() + "terrain.yaml" );
+			for( auto const &pack : heightmapPacks() ) {
+				Input.recordFile( pack );
+			}
+		}
 	}
 }
 
@@ -3564,6 +3738,64 @@ state_serializer::deserialize_model( cParser &Input, scene::scratch_data &Scratc
     }
 
     return instance;
+}
+
+bool
+state_serializer::readTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
+
+    if( true == Scratchpad.binary.terrainBlocks ) {
+        if( Input.replaying() ) {
+            // its shapes come from the cache of the shapes (world.terrain), the tape holds only the end of the node
+            Input.SkipUntil( "endmodel" );
+        }
+        else {
+            // its shapes go to the cache of the shapes, not onto the tape. a model that can't be loaded leaves nothing out of the tape
+            // that the replay would read
+            Input.ReadUnrecorded( "endmodel", [ this, &Input, &Scratchpad, &Nodedata ]() { static_cast<void>( importTerrainModel( Input, Scratchpad, Nodedata ) ); } );
+        }
+        return true;
+    }
+    if( true == Scratchpad.binary.terrain ) {
+        // if binary terrain file was present, we already have this data
+        ++Scratchpad.binary.geometry_skipped;
+        Input.SkipUntil( "endmodel" );
+        return true;
+    }
+    // if we're loading data from text .scn file convert and import
+    return importTerrainModel( Input, Scratchpad, Nodedata );
+}
+
+bool
+state_serializer::importTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
+
+    ++Scratchpad.binary.geometry_imported;
+    auto *instance = deserialize_model( Input, Scratchpad, Nodedata );
+    // model import can potentially fail
+    if( instance == nullptr ) { return false; }
+    if( ( true == Scratchpad.binary.terrainBlocks ) && ( instance->Model() != nullptr ) ) {
+        recordModelFiles( Input, instance->Model()->NameGet() );
+    }
+    // go through submodels, and import them as shapes
+    auto const cellcount = instance->TerrainCount() + 1; // zliczenie submodeli
+    for( auto i = 1; i < cellcount; ++i ) {
+        auto *submodel = instance->TerrainSquare( i - 1 );
+        simulation::Region->insert(
+            scene::shape_node().convert( submodel ),
+            Scratchpad,
+            false );
+        // if there's more than one group of triangles in the cell they're held as children of the primary submodel
+        submodel = submodel->ChildGet();
+        while( submodel != nullptr ) {
+            simulation::Region->insert(
+                scene::shape_node().convert( submodel ),
+                Scratchpad,
+                false );
+            submodel = submodel->NextGet();
+        }
+    }
+    // with the import done we can get rid of the source model
+    delete instance;
+    return true;
 }
 
 TDynamicObject *

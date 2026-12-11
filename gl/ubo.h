@@ -371,10 +371,13 @@ namespace gl
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
         // low poly interiors of the vehicles (gl::scene_ubs::env_params)
         float cab_interior{0.f};
+        // the part of a numbered light the draw is of, for the instanced draws of the models with lights (gfx.instancedlights):
+        // 0 none, 1 + slot for the part lit (Light_On##), 9 + slot for the part dark (Light_Off##). the shaders hide it for the
+        // instances whose light state (the word in their matrix) doesn't show it
+        float light_part{0.f};
         // 1 while a tree of TreeGenX is drawn (TModel3d::sways()): its vertices sway in the wind by their userdata (tree_sway.glsl).
         // a flag of the draw, not a mark in the vertices: the userdata of other geometry (the blending of the tracks) holds anything
         float swaying{0.f};
-        UBS_PAD(4);
 
         void set_modelview(const glm::mat4 &mv)
         {

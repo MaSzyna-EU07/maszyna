@@ -235,6 +235,83 @@ TEST_CASE("a span passed over with SkipUntil() leaves only its end mark on the t
 	CHECK(replayed == plain);
 }
 
+namespace {
+
+// a reader that reads the shapes while the tape is recorded and passes over them on its replay, as the loader does with world.terrain
+// (cParser::ReadUnrecorded); it writes down the state of the parser after each node, and the tokens of the shapes into Shapes
+std::vector<std::string> readTerrain(cParser &Input, std::vector<std::string> &Shapes) {
+	std::vector<std::string> transcript;
+	while (true) {
+		auto const keyword{Input.getToken<std::string>()};
+		if (keyword.empty())
+			break;
+		Input.getTokens(4);
+		std::string name;
+		std::string type;
+		double rangeMax{0.0};
+		double rangeMin{0.0};
+		Input >> rangeMax >> rangeMin >> name >> type;
+		if (type != "triangles")
+			Input.SkipUntil("endmodel");
+		else if (Input.replaying())
+			Input.SkipUntil("endtri");
+		else
+			Input.ReadUnrecorded("endtri", [&Input, &Shapes] {
+				for (auto token{Input.getToken<std::string>()}; !token.empty() && token != "endtri"; token = Input.getToken<std::string>())
+					Shapes.push_back(token);
+			});
+		transcript.push_back(std::format("{} {} {} | {} {} {} {} {} {}", keyword, name, type, Input.Name(), Input.Line(), Input.LineMain(), Input.TokenBegin(), Input.TokenEnd(), Input.InLayerFile()));
+	}
+	return transcript;
+}
+
+} // namespace
+
+TEST_CASE("a span read with ReadUnrecorded() leaves only its end mark on the tape, and its replay passed over it gets to the same state") {
+	test::scratch_folder const folder{"parser_tape_unrecorded"};
+	folder.write("main.scn",
+		"node 1 0 First triangles Mat 1 2 3\n4 5 6 7 8 9 EndTri\n"
+		"node 1 0 Second triangles include tpl/part.inc end 4 5 6 endtri\n"
+		"node 2 0 After model 0 0 0 none 1 endmodel\n");
+	folder.write("tpl/part.inc", "1 2 3\n");
+	std::vector<std::string> plainshapes;
+	std::vector<std::string> plain;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		plain = readTerrain(input, plainshapes);
+	}
+	CHECK(plainshapes == std::vector<std::string>{"mat", "1", "2", "3", "4", "5", "6", "7", "8", "9", "1", "2", "3", "4", "5", "6"});
+	parser_tape::writer tape;
+	std::vector<std::string> recordedshapes;
+	std::vector<std::string> recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(tape);
+		recorded = readTerrain(input, recordedshapes);
+	}
+	// the reader got the shapes whole while the tape was recorded
+	CHECK(recorded == plain);
+	CHECK(recordedshapes == plainshapes);
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	CHECK(std::ranges::find(files, folder.path() + "tpl/part.inc") != files.end());
+	std::vector<std::string> tokens;
+	for (parser_tape::reader reader{bytes}; reader.next_kind() != parser_tape::entry_kind::end; reader.pop()) {
+		if (reader.next_kind() == parser_tape::entry_kind::token)
+			tokens.emplace_back(reader.next_text());
+	}
+	CHECK(tokens == std::vector<std::string>{"node", "1", "0", "first", "triangles", "endtri", "node", "1", "0", "second", "triangles", "endtri", "node", "2", "0", "after", "model", "endmodel"});
+	std::vector<std::string> replayedshapes;
+	std::vector<std::string> replayed;
+	{
+		parser_tape::reader reader{bytes};
+		cParser input{reader};
+		replayed = readTerrain(input, replayedshapes);
+	}
+	CHECK(replayed == plain);
+	CHECK(replayedshapes.empty());
+}
+
 TEST_CASE("the statements of a tape replayed one by one through seek() give what the tape gives played through") {
 	test::scratch_folder const folder{"parser_tape_seek"};
 	folder.write("main.scn",

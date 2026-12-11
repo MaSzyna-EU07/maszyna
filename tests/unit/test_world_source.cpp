@@ -475,6 +475,56 @@ TEST_CASE("a package written anew and cut short leaves no package file over its 
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
 }
 
+TEST_CASE("a package written anew writes only the files whose bytes changed, and removes those of the regions it no longer has") {
+	test::scratch_folder const folder{"world_source_changed"};
+	auto const packagefolder{folder.path() + "source/map/a.eu07"};
+	std::filesystem::path const root{packagefolder};
+	world_source::package package;
+	package.file = folder.path() + "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(1, "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+	package.runs.emplace_back(2, "node 900 0 B1 model 1 2 3 none 3 endmodel\n");
+	package.runs.emplace_back(3, "node 900 0 C1 model 1 2 3 none 3 endmodel\n");
+	world_source::write_counts counts;
+	REQUIRE(world_source::write(packagefolder, package, &counts).empty());
+	CHECK(counts.written == 4);
+	CHECK(counts.kept == 0);
+	CHECK(counts.removed == 0);
+	auto const one{root / world_source::region_file_name(1)};
+	auto const two{root / world_source::region_file_name(2)};
+	auto const three{root / world_source::region_file_name(3)};
+	// the times of the files put back, so a file written again would be seen by its time whatever the resolution of the clock
+	auto const old{std::filesystem::last_write_time(one) - std::chrono::hours{1}};
+	for (auto const &path : {one, two, root / "stands_for.scm"})
+		std::filesystem::last_write_time(path, old);
+	// writes cut short earlier left their files beside them, in the folder of the regions and in the package folder
+	folder.write("source/map/a.eu07/logic/stale.scm.tmp", "node");
+	folder.write("source/map/a.eu07/package.eu07.tmp", "version");
+	folder.write("source/map/a.eu07/stands_for.scm.tmp", "include");
+
+	// an edit changed the region 2 and took everything out of the region 3
+	package.runs[1].text = "node 900 0 B1 model 4 5 6 none 3 endmodel\n";
+	package.runs.pop_back();
+	REQUIRE(world_source::write(packagefolder, package, &counts).empty());
+	CHECK(counts.written == 1);
+	CHECK(counts.kept == 2);
+	CHECK(counts.removed == 4);
+	CHECK(std::filesystem::last_write_time(one) == old);
+	CHECK(std::filesystem::last_write_time(root / "stands_for.scm") == old);
+	CHECK(std::filesystem::last_write_time(two) != old);
+	CHECK_FALSE(std::filesystem::exists(three));
+	CHECK_FALSE(std::filesystem::exists(root / "logic/stale.scm.tmp"));
+	CHECK_FALSE(std::filesystem::exists(root / "package.eu07.tmp"));
+	CHECK_FALSE(std::filesystem::exists(root / "stands_for.scm.tmp"));
+	// read back: the region kept and the one written anew, in their order
+	std::string text;
+	REQUIRE(world_source::read(packagefolder, text).empty());
+	CHECK(text == "node 900 0 A1 model 1 2 3 none 3 endmodel\nnode 900 0 B1 model 4 5 6 none 3 endmodel\n");
+	// nothing of the writes left beside the files
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{root})
+		CHECK_FALSE(entry.path().extension() == ".tmp");
+}
+
 TEST_CASE("a package stands for its includes only with the rotation it was made with ahead of them") {
 	// the rotation of the scenario ahead of the include goes into the package: its runs open with the rotations whole, and another
 	// rotation ahead of the same include (which the statements of the map would take from it) doesn't add to them
