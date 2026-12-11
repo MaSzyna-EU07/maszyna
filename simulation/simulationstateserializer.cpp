@@ -679,10 +679,10 @@ shapeCacheEngine( std::uint64_t const Logicengine ) {
 
 // opens the cache of the shapes of the scenario if it's current. returns: the empty string when it is, the reason why not otherwise
 std::string
-openShapeCache( std::string const &Scenariofile, std::uint64_t const Engine, std::uint64_t const Source, std::shared_ptr<scene::shape_blocks::Reader> &Reader ) {
+openShapeCache( std::string const &Scenariofile, bool const Chosentrainsets, std::uint64_t const Engine, std::uint64_t const Source, std::shared_ptr<scene::shape_blocks::Reader> &Reader ) {
 
     auto reader { std::make_shared<scene::shape_blocks::Reader>() };
-    if( auto const reason { reader->Open( FileOnDisk( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile ) ), Engine, Source ) }; false == reason.empty() ) {
+    if( auto const reason { reader->Open( FileOnDisk( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile, Chosentrainsets ) ), Engine, Source ) }; false == reason.empty() ) {
         return reason;
     }
     Reader = std::move( reader );
@@ -748,14 +748,15 @@ void
 attachShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uint64_t const Heightsengine ) {
 
     if( ( nullptr == State.shapes ) && ( State.logicsource != 0 ) ) {
-        auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
+        auto const chosentrainsets { false == State.cachesettings.trainset_overrides.empty() };
+        auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ) };
         if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
-        if( auto const reason { openShapeCache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
+        if( auto const reason { openShapeCache( State.scenariofile, chosentrainsets, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
             ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
             return;
         }
         if( true == State.scratchpad.binary.terrain_heights ) {
-            Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, heightLayerTerrain() );
+            Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ), Heightsengine, State.logicsource, heightLayerTerrain() );
         }
         Region->ReleaseStoredShapes();
     }
@@ -985,7 +986,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table );
         if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
             // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
-            if( auto const shapesreason { openShapeCache( Scenariofile, shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
+            if( auto const shapesreason { openShapeCache( Scenariofile, false == settings.trainset_overrides.empty(), shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
                 reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
             }
         }
@@ -1994,7 +1995,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		if( true == Global.gfx_terrain_far ) {
 			// the height layer made with the cache of the shapes, now or before, drawn beyond the sections
 			scene::FarTerrain.Open(
-				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
+				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
 		}
 	}
 
@@ -2015,7 +2016,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	// logic cache, once all the shapes are in place
 	if( Global.gfx_geometry_compact_cache && ( state->logicsource != 0 ) && scene::shape_node::CompactGeometry() && ( false == state->scratchpad.binary.terrainBlocks ) ) {
 		Region->AttachShapeBlocks(
-			scene::shape_blocks::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::shape_blocks::EngineHash( logic_cache_engine() ), state->logicsource );
+			scene::shape_blocks::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::shape_blocks::EngineHash( logic_cache_engine() ), state->logicsource );
 	}
 
 	keep_regions( state );

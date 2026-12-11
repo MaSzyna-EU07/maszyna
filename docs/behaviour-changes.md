@@ -255,6 +255,9 @@ existing data.
     0.8 GB instead of 2.2 GB). StarterNG starts `$<scenery>.scn`, which has a cache of its own: a start with other
     consists, time or weather than the last one (a random overcast too) records it again. The trainsets chosen in the
     built-in launcher go into `<scenery>.trainsets.logic.eu07`, which leaves the cache of the scenario as it comes.
+    With `world.terrain yes` (or `gfx.geometry.compact.cache yes`) the caches of the shapes and of the heights are named
+    the same way (`$<scenery>.shapes.eu07`, `<scenery>.trainsets.shapes.eu07`, `.heights.eu07` alike), one for each
+    cache of the logic, instead of one per scenery shared by all of them, which every other start wrote over.
   - While the cache is replayed, the table of its statements and the parts of its tape under 64 MB are held until the
     load ends: calkowo_v2 (2.8 million statements, about 0.3 GB of table) peaks about 0.4 GB higher than without it.
   - The geometry files get names of their own: `<scenery>.unbounded.sbt` and `<terrain file>.unbounded.btf`. A

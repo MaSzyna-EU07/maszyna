@@ -110,8 +110,8 @@ std::string Write( std::ostream &Output, std::vector<Surface> const &Surfaces, H
 // the hash of the layout of the file in this build
 std::uint64_t EngineHash( std::uint64_t Build );
 
-// the file of the scenario: scenery/<name>.heights.eu07, next to its cache of the shapes
-std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile );
+// the file of the scenario: scenery/<name>.heights.eu07, next to its cache of the shapes and named as it is
+std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets );
 
 // the side of the tiles of a level, in metres
 double Side( int Level );

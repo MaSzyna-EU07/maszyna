@@ -3,6 +3,7 @@
 #include "scratch.h"
 
 #include "model/vertex.h"
+#include "scene/heightlayer.h"
 #include "scene/shapeblocks.h"
 #include "vehicle/derailmotion.h"
 #include "world/worldlogiccache.h"
@@ -65,14 +66,19 @@ bool same(gfx::CompactMesh const &Left, gfx::CompactMesh const &Right) {
 std::uint64_t const engine{0x1234'5678'9ABC'DEF0ull};
 std::uint64_t const source{0x0FED'CBA9'8765'4321ull};
 
-// the file of two sections in the scratch folder
-std::string writeFile(test::scratch_folder const &Folder) {
+// the file of two sections, made from the sources of the hash
+void writeFile(std::string const &Path, std::uint64_t const Source) {
 	std::vector<std::pair<world_geometry::tile_id, scene::shape_blocks::SectionBlock>> blocks;
 	blocks.emplace_back(*scene::shape_blocks::SectionTile(6, 250, 250), section());
 	blocks.emplace_back(*scene::shape_blocks::SectionTile(6, 251, 249), section());
+	std::ofstream output{Path, std::ios::binary};
+	REQUIRE(scene::shape_blocks::Write(output, blocks, {"grass", "water"}, engine, Source).empty());
+}
+
+// the file of two sections in the scratch folder
+std::string writeFile(test::scratch_folder const &Folder) {
 	auto const path{Folder.path("td.shapes.eu07")};
-	std::ofstream output{path, std::ios::binary};
-	REQUIRE(scene::shape_blocks::Write(output, blocks, {"grass", "water"}, engine, source).empty());
+	writeFile(path, source);
 	return path;
 }
 
@@ -117,6 +123,31 @@ TEST_CASE("shape blocks: a file of another build or of other sources isn't used,
 	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, source + 1).empty());
 	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(folder.path("none.shapes.eu07"), engine, source).empty());
 	CHECK(scene::shape_blocks::EngineHash(1) != scene::shape_blocks::EngineHash(2));
+}
+
+TEST_CASE("shape blocks: the caches of the shapes and of the heights are named as the cache of the logic they're made with") {
+	CHECK(scene::shape_blocks::FileName("scenery/", "linia053_wrzosy.scn", false) == "scenery/linia053_wrzosy.shapes.eu07");
+	CHECK(scene::height_layer::FileName("scenery/", "linia053_wrzosy.scn", false) == "scenery/linia053_wrzosy.heights.eu07");
+	// the scenario the starter writes, and the trainsets chosen in the launcher, have caches of their own, as their logic has
+	CHECK(scene::shape_blocks::FileName("scenery/", "$$wrzosy.scn", false) == "scenery/$$wrzosy.shapes.eu07");
+	CHECK(scene::height_layer::FileName("scenery/", "$$wrzosy.scn", false) == "scenery/$$wrzosy.heights.eu07");
+	CHECK(scene::shape_blocks::FileName("scenery/", "linia053_wrzosy.scn", true) == "scenery/linia053_wrzosy.trainsets.shapes.eu07");
+	CHECK(scene::height_layer::FileName("scenery/", "linia053_wrzosy.scn", true) == "scenery/linia053_wrzosy.trainsets.heights.eu07");
+	CHECK(scene::shape_blocks::FileName("scenery/", "noextension", false) == "scenery/noextension.shapes.eu07");
+}
+
+TEST_CASE("shape blocks: the starts of a scenario with and without the launcher's trainsets or the starter's marks keep their caches") {
+	// each start writes the cache of its shapes from the sources of its cache of the logic, and finds the others' still current
+	test::scratch_folder folder{"shape_blocks_per_logic_cache"};
+	auto const plain{scene::shape_blocks::FileName(folder.path(), "td.scn", false)};
+	auto const chosen{scene::shape_blocks::FileName(folder.path(), "td.scn", true)};
+	auto const starter{scene::shape_blocks::FileName(folder.path(), "$td.scn", false)};
+	writeFile(plain, source);
+	writeFile(chosen, source + 1);
+	writeFile(starter, source + 2);
+	CHECK(scene::shape_blocks::Reader{}.Open(plain, engine, source).empty());
+	CHECK(scene::shape_blocks::Reader{}.Open(chosen, engine, source + 1).empty());
+	CHECK(scene::shape_blocks::Reader{}.Open(starter, engine, source + 2).empty());
 }
 
 TEST_CASE("shape blocks: a file cut short or with a broken block is refused") {
