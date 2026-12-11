@@ -10,6 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/timetablereader.h"
 
+#include <charconv>
+#include <string_view>
+#include <system_error>
+
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/stationnames.h"
@@ -19,6 +23,18 @@ namespace Mtable {
 namespace {
 
 char const *const hrsd = ".";
+
+// the radio channel an entry of the station ware gives: R and the number of the channel, 1 to 10, whatever follows the
+// number (the words of the ware are read glued together, "R2 H" is "R2H"). -1 for an entry which isn't a channel: an
+// empty one, R alone, R0, a negative number, one too large for an int
+int radio_channel_of(std::string_view const entry) {
+	if (false == entry.starts_with('R')) {
+		return -1;
+	}
+	auto channel{0};
+	auto const result{std::from_chars(entry.data() + 1, entry.data() + entry.size(), channel)};
+	return (result.ec == std::errc{} && channel >= 1 && channel <= 10) ? channel : -1;
+}
 
 // the rest of the row "Flagi" of the header after its label: flag entries up to the closing bracket. returns true when
 // a row with no closing bracket ran into the line under the box
@@ -231,20 +247,13 @@ class TimetableReader {
 
 	// the radio channel of a station, of the channels its station ware lists
 	void readRadioChannel(TMTableEntry &record) {
-		auto const stationware{Split(record.StationWare, ',')};
-		for (auto const &entry : stationware) {
-			if (entry.front() != 'R') {
-				continue;
-			}
-			auto const [entrytype, entrynumber]{split_string_and_number(entry)};
-			if (entrytype == "R" && entrynumber <= 10) {
-				auto const radiochannel{entrynumber};
-				if (record.radio_channel == -1 || radiochannel != activeRadioChannel) {
-					// if the station has more than one radiochannel listed,
-					// it generally means we should switch to the one we weren't using so far
-					// TODO: reverse this behaviour (keep the channel used so far) once W28 signs are included in the system
-					record.radio_channel = radiochannel;
-				}
+		for (auto const &entry : Split(record.StationWare, ',')) {
+			auto const radiochannel{radio_channel_of(entry)};
+			if (radiochannel != -1 && (record.radio_channel == -1 || radiochannel != activeRadioChannel)) {
+				// if the station has more than one radiochannel listed,
+				// it generally means we should switch to the one we weren't using so far
+				// TODO: reverse this behaviour (keep the channel used so far) once W28 signs are included in the system
+				record.radio_channel = radiochannel;
 			}
 		}
 		if (record.radio_channel != -1) {
@@ -260,11 +269,11 @@ class TimetableReader {
 			record.StationWare += s;
 			fin >> s;
 		}
-		// cache relevant station data
-		record.is_maintenance = contains(s, "pt");
 		// service flags (eu07/maszyna#95): the ones of the station before, changed by the ones given here
 		record.flags = previous.flags;
 		record.StationWare = timetable::extract_flags(record.StationWare, record.flags);
+		// pt in the station ware: a maintenance (technical) stop, no passenger exchange there
+		record.is_maintenance = contains(record.StationWare, "pt");
 		readRadioChannel(record);
 	}
 
@@ -316,6 +325,11 @@ class TimetableReader {
 			endTable = true;
 	}
 
+	// whether there's nothing but white space left to read
+	bool nothingLeft() {
+		return (fin >> std::ws).peek() == std::istream::traits_type::eof();
+	}
+
 	// the stations of the table, down to its bottom line
 	void readStations() {
 		// the header's flags hold from the start, entry 0 keeps them for the stations to inherit
@@ -324,7 +338,11 @@ class TimetableReader {
 		while (!fin.fail() && !endTable) {
 			// both bounds, so TimeTable[StationCount] and TimeTable[StationCount - 1] below stay in the table
 			if (data.StationCount < 0 || data.StationCount >= MaxTTableSize) {
-				conversionError = timetable_too_long;
+				// a full table with more to read is too long; one with the end of the file where its bottom line
+				// should be is cut short (below)
+				if (false == nothingLeft()) {
+					conversionError = timetable_too_long;
+				}
 				break;
 			}
 			++data.StationCount;
