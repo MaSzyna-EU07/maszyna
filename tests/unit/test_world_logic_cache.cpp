@@ -15,6 +15,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -602,6 +603,239 @@ TEST_CASE("a split whose files can't be written, or are gone before the cache is
 	CHECK(error == std::format("can't read file \"{}\"", segments[1].file));
 	CHECK_FALSE(std::filesystem::exists(folder.path("a.logic.eu07")));
 }
+
+namespace {
+
+// a node of a shape of the terrain, as a scenery has it
+std::string triangles_node() {
+	return "node -1 0 none triangles grass 0 0 0 0 1 0 0 0 1 0 0 0 1 0 1 0 0 1 0 1 0 1 0 0 endtri\n";
+}
+
+// a scenario with models and the shapes of the terrain: a map of both, a template of shapes only, and both in the scenario file
+void write_shapes_scenario(test::scratch_folder const &Folder) {
+	std::string map;
+	for (int index = 0; index < 2000; ++index)
+		map += (index % 10 == 5) ? triangles_node() : std::format("node {} 0 m{} model {} 0 0 none {} endmodel\n", index, index, index * 10, index);
+	Folder.write("part.inc", map);
+	std::string terrain;
+	for (int index = 0; index < 1500; ++index)
+		terrain += triangles_node();
+	Folder.write("terrain.inc", terrain);
+	Folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude terrain.inc end\n" + triangles_node() + triangles_node()
+	                          + "node 3 0 c model 0 0 0 none 3 endmodel\n" + triangles_node());
+}
+
+// records the scenario as the loader does, the header of a node through headerText(); with Cached (world.terrain) the shapes are
+// read unrecorded, as the cache of the shapes holds them, and their statements are marked so
+recorded_scenario record_shapes_scenario(test::scratch_folder const &Folder, std::string const &File, bool const Cached) {
+	recorded_scenario result;
+	parser_tape::writer recorder;
+	{
+		cParser input{File, cParser::buffer_FILE, Folder.path()};
+		input.startRecording(recorder);
+		while (true) {
+			auto const position{recorder.position()};
+			auto const state{recorder.last_state()};
+			if (input.getToken<std::string>().empty())
+				break;
+			world_logic_cache::statement item;
+			item.offset = position;
+			item.start = state;
+			item.context = result.table.context_index({});
+			static_cast<void>(input.headerText(4));
+			std::string type;
+			for (int word = 0; word < 4; ++word)
+				type = input.getToken<std::string>();
+			auto const end{type == "triangles" ? "endtri" : "endmodel"};
+			auto const read{[&input, end] {
+				auto token{input.getToken<std::string>()};
+				while (!token.empty() && token != end)
+					token = input.getToken<std::string>();
+			}};
+			item.cachedShapes = Cached && type == "triangles";
+			if (item.cachedShapes)
+				input.ReadUnrecorded(end, read);
+			else
+				read();
+			result.table.statements.push_back(item);
+		}
+	}
+	result.files = recorder.files();
+	result.includes = recorder.includes();
+	result.tape = recorder.finish();
+	return result;
+}
+
+// the entries the reader gives up to its end, as text: their kinds and texts, and the states of the tokens
+std::vector<std::string> entries_of(parser_tape::reader &Reader) {
+	std::vector<std::string> result;
+	while (Reader.next_kind() != parser_tape::entry_kind::end) {
+		auto const kind{Reader.next_kind()};
+		auto entry{std::format("{} {}", static_cast<int>(kind), Reader.next_text())};
+		Reader.pop();
+		if (kind == parser_tape::entry_kind::token) {
+			auto const &state{Reader.current()};
+			entry += std::format(" {} {} {} {} {} {}", Reader.file_name(state.file), state.line, state.line_main, state.begin, state.end, state.layer_file);
+		}
+		result.push_back(std::move(entry));
+	}
+	return result;
+}
+
+// the entries of the tape from Begin to End, as entries_of() gives them
+std::vector<std::string> tape_entries(std::string_view const Tape, std::vector<std::string> const &Files, std::size_t const Begin, std::size_t const End, parser_tape::state const &Start) {
+	parser_tape::reader reader{Tape};
+	reader.seek(Begin, End, Start, Files);
+	return entries_of(reader);
+}
+
+// the entries of the statements of the table one after another, as they replay; of a node of a shape only what isn't a token nor a
+// text, which is all a statement left out of the tape keeps
+std::vector<std::string> replayed_entries(std::vector<world_logic_cache::segment> const &Segments, world_logic_cache::statement_table const &Table) {
+	std::vector<std::string> result;
+	for (std::size_t index = 0; index < Table.statements.size(); ++index) {
+		auto const &item{Table.statements[index]};
+		auto const tape{Segments[item.segment].bytes()};
+		auto const next{index + 1 < Table.statements.size() && Table.statements[index + 1].segment == item.segment};
+		auto const entries{tape_entries(tape, Segments[item.segment].files, static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[index + 1].offset) : tape.size() - 1, item.start)};
+		auto const shape{std::ranges::any_of(entries, [](std::string const &Entry) { return Entry.starts_with("0 triangles "); })};
+		std::ranges::copy_if(entries, std::back_inserter(result), [shape](std::string const &Entry) { return !shape || !(Entry.starts_with("0 ") || Entry.starts_with("4 ")); });
+	}
+	return result;
+}
+
+// the tape recorded whole as one segment of the scenario, for replayed_entries()
+std::vector<world_logic_cache::segment> whole_tape(recorded_scenario const &Recorded) {
+	std::vector<world_logic_cache::segment> result(1);
+	result[0].tape = Recorded.tape;
+	result[0].files = Recorded.files;
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("a tape with no statement of the shapes of the cache splits as before") {
+	test::scratch_folder const folder{"logic_split_unchanged"};
+	// a tape of the scenario file alone is its one segment, byte for byte
+	folder.write("alone.scn", "node 1 0 a model 0 0 0 none 1 endmodel\n" + triangles_node() + "node 3 0 c model 0 0 0 none 3 endmodel\n");
+	auto alone{record_shapes_scenario(folder, "alone.scn", false)};
+	auto const alonetable{alone.table};
+	std::vector<world_logic_cache::segment> segments;
+	REQUIRE(world_logic_cache::split_tape(alone.tape, alone.files, alone.includes, alone.table, segments).empty());
+	REQUIRE(segments.size() == 1);
+	CHECK(segments[0].tape == alone.tape);
+	CHECK(alone.table == alonetable);
+	// with the includes: every statement stays, and replays as it was recorded, the shapes too
+	write_shapes_scenario(folder);
+	auto recorded{record_shapes_scenario(folder, "a.scn", false)};
+	REQUIRE(recorded.table.statements.size() == 1 + 2000 + 1500 + 4);
+	auto const before{replayed_entries(whole_tape(recorded), recorded.table)};
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, recorded.table, segments).empty());
+	REQUIRE(segments.size() == 4);
+	CHECK(recorded.table.statements.size() == 1 + 2000 + 1500 + 4);
+	CHECK(std::ranges::none_of(recorded.table.statements, &world_logic_cache::statement::cachedShapes));
+	CHECK(replayed_entries(segments, recorded.table) == before);
+}
+
+TEST_CASE("with world.terrain the nodes of the shapes of the cache are left off the tapes of the segments, and the rest replays as it was recorded") {
+	test::scratch_folder const folder{"logic_split_shapes"};
+	write_shapes_scenario(folder);
+	auto full{record_shapes_scenario(folder, "a.scn", false)};
+	auto cached{record_shapes_scenario(folder, "a.scn", true)};
+	// recorded with the shapes unrecorded, the tape holds their headers and end marks, as the loader leaves them
+	REQUIRE(cached.table.statements.size() == 1 + 2000 + 1500 + 4);
+	REQUIRE(cached.tape.size() < full.tape.size());
+	auto const before{replayed_entries(whole_tape(cached), cached.table)};
+	std::vector<world_logic_cache::segment> fullsegments;
+	std::vector<world_logic_cache::segment> segments;
+	REQUIRE(world_logic_cache::split_tape(full.tape, full.files, full.includes, full.table, fullsegments).empty());
+	REQUIRE(world_logic_cache::split_tape(cached.tape, cached.files, cached.includes, cached.table, segments).empty());
+	// the runs are those of the tape with the shapes: the scenario, the map, the template of the shapes alone, the scenario
+	REQUIRE(segments.size() == 4);
+	// the models stay, and of the shapes only the last of the template, which holds alone what the template did on the way (the
+	// group it opened and closed)
+	CHECK(cached.table.statements.size() == 1 + 1800 + 1 + 1);
+	CHECK(std::ranges::none_of(cached.table.statements, &world_logic_cache::statement::cachedShapes));
+	CHECK(replayed_entries(segments, cached.table) == before);
+	std::size_t headers{0};
+	std::size_t groups{0};
+	for (auto const &part : segments) {
+		parser_tape::reader reader{part.bytes()};
+		auto const entries{entries_of(reader)};
+		headers += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("0 triangles "); }));
+		groups += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
+	}
+	CHECK(headers == 1);
+	// the groups of the two templates, opened and closed
+	CHECK(groups == 4);
+	// the map is smaller, still shared; the template of the shapes is too small to be shared now
+	CHECK(segments[1].shared != 0);
+	CHECK(segments[1].shared != fullsegments[1].shared);
+	CHECK(segments[1].tape.size() < fullsegments[1].tape.size());
+	CHECK(segments[2].shared == 0);
+	CHECK(segments[2].tape.size() < world_logic_cache::shared_segment_minimum);
+	CHECK(segments[3].tape.size() < fullsegments[3].tape.size());
+
+	// written and read back, with no statement of the shapes in the table
+	world_logic_cache::load_settings settings;
+	settings.terrain = true;
+	constexpr std::uint64_t engine{0x5678};
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, cached.files, engine, settings, cached.table).empty());
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table table;
+	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table)};
+	INFO(reason);
+	REQUIRE(reason.empty());
+	CHECK(table == cached.table);
+	CHECK(replayed_entries(back, table) == before);
+	// the files of the shapes left out are still those of the cache: a change of the template makes it out of date
+	CHECK(std::ranges::find(cached.files, folder.path("terrain.inc")) != cached.files.end());
+	folder.write("terrain.inc", triangles_node());
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table).empty());
+}
+
+TEST_CASE("with world.terrain the shapes of a nested template which end a shared run are left off, and the run replays as it was recorded") {
+	test::scratch_folder const folder{"logic_split_shapes_trailing"};
+	// the map ends in the include of a template of shapes only: the statements left out end the run of the map, and the group of
+	// the template closes on the tape ahead of the first token of the scenario file after it
+	std::string map;
+	for (int index = 0; index < 2000; ++index)
+		map += (index % 10 == 5) ? triangles_node() : std::format("node {} 0 m{} model {} 0 0 none {} endmodel\n", index, index, index * 10, index);
+	folder.write("part.inc", map + "include tail.inc end\n");
+	std::string tail;
+	for (int index = 0; index < 30; ++index)
+		tail += triangles_node();
+	folder.write("tail.inc", tail);
+	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+	auto full{record_shapes_scenario(folder, "a.scn", false)};
+	auto cached{record_shapes_scenario(folder, "a.scn", true)};
+	REQUIRE(cached.table.statements.size() == 1 + 2000 + 30 + 1);
+	auto const before{replayed_entries(whole_tape(cached), cached.table)};
+	std::vector<world_logic_cache::segment> fullsegments;
+	std::vector<world_logic_cache::segment> segments;
+	REQUIRE(world_logic_cache::split_tape(full.tape, full.files, full.includes, full.table, fullsegments).empty());
+	REQUIRE(world_logic_cache::split_tape(cached.tape, cached.files, cached.includes, cached.table, segments).empty());
+	// the scenario, the map with its nested template, the scenario
+	REQUIRE(segments.size() == 3);
+	CHECK(segments[1].shared != 0);
+	// the models stay; the shapes of the map and all those of the template go, as the run isn't of shapes alone
+	CHECK(cached.table.statements.size() == 1 + 1800 + 1);
+	CHECK(std::ranges::none_of(cached.table.statements, &world_logic_cache::statement::cachedShapes));
+	CHECK(replayed_entries(segments, cached.table) == before);
+	auto const groups{[](std::vector<world_logic_cache::segment> const &Segments) {
+		std::size_t result{0};
+		for (auto const &part : Segments) {
+			parser_tape::reader reader{part.bytes()};
+			auto const entries{entries_of(reader)};
+			result += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
+		}
+		return result;
+	}};
+	// the groups of the two templates, opened and closed, as on the tapes with the shapes
+	CHECK(groups(segments) == 4);
+	CHECK(groups(segments) == groups(fullsegments));
+}
+
 
 TEST_CASE("the files of the tapes a load the game ended during left go as the next one records, and no others") {
 	// a tape of gigabytes recorded into a file of a name of its own each time: nothing else would ever remove it

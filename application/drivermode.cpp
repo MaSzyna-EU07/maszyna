@@ -794,7 +794,11 @@ void driver_mode::update_simulation_fixed(double const Deltatime)
 	{
 		auto const last{frame + 1 == plan.frames};
 		if (last)
+		{
+			Timer::subsystem.sim_poses.start();
 			simulation::RenderPoses().before_frame();
+			Timer::subsystem.sim_poses.stop();
+		}
 		Timer::begin_simulation_frame(simulation::fixed_step::frame);
 		update_simulation(simulation::fixed_step::frame);
 		Timer::end_simulation_frame();

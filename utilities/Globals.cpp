@@ -827,6 +827,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.lod")
+    {
+        ParseOne(Parser, physics_lod);
+        return true;
+    }
+
     if (token == "physics.pipewake")
     {
         ParseOne(Parser, physics_pipewake);
@@ -1139,6 +1145,21 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         ParseOne(Parser, world_binary, 1, false);
         return true;
     }
+    if (token == "world.terrain")
+    {
+        ParseOne(Parser, world_terrain, 1, false);
+        return true;
+    }
+    if (token == "world.terrain.heights")
+    {
+        ParseOne(Parser, world_terrain_heights, 1, false);
+        return true;
+    }
+    if (token == "gfx.terrain.far")
+    {
+        ParseOne(Parser, gfx_terrain_far, 1, false);
+        return true;
+    }
     if (token == "world.source")
     {
         ParseOne(Parser, world_source, 1, false);
@@ -1279,6 +1300,40 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "modelformat")
+    {
+        // ng3d: a model with an .ng3d file beside its .e3d / .t3d is loaded from it; legacy: the .ng3d files are left alone
+        std::string value;
+        ParseOne(Parser, value, 1);
+        modelformat_eu07m = value == "ng3d";
+        return true;
+    }
+
+    if (token == "modelstreaming")
+    {
+        // yes: the geometry of the larger scenery models of .ng3d files is read when they're about to be drawn
+        ParseOne(Parser, modelstreaming);
+        return true;
+    }
+
+    if (token == "modelstreaming.minsize")
+    {
+        ParseOneClamped(Parser, modelstreaming_minsize, 0, 1 << 20);
+        return true;
+    }
+
+    if (token == "modelstreaming.evictafter")
+    {
+        ParseOneClamped(Parser, modelstreaming_evictafter, 1.f, 3600.f);
+        return true;
+    }
+
+    if (token == "modelstreaming.budget")
+    {
+        ParseOneClamped(Parser, modelstreaming_budget, 0, 1 << 20);
+        return true;
+    }
+
     if (token == "fpslimit")
     {
         float fpslimit = 0.f;
@@ -1375,6 +1430,18 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "physics.collisions.flank")
     {
         ParseOne(Parser, collisions_flank, 1);
+        return true;
+    }
+
+    if (token == "physics.collisions.road")
+    {
+        ParseOne(Parser, collisionsRoad, 1);
+        return true;
+    }
+
+    if (token == "physics.collisions.road.junctions")
+    {
+        ParseOne(Parser, collisionsRoadJunctions, 1);
         return true;
     }
 
@@ -2105,6 +2172,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens();
         Parser >> gfx_texture_streaming;
+        gfx_texture_streaming_set = true;
     }
     else if (Token == "gfx.textures.releasedistance")
     {
@@ -2226,6 +2294,16 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_gpucull_models;
     }
+    else if (Token == "gfx.instancedlights")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_instancedlights;
+    }
+    else if (Token == "gfx.skinning.gpu")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_skinning_gpu;
+    }
     else if (Token == "treegenx.share")
     {
         Parser.getTokens(1);
@@ -2260,6 +2338,16 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_geometry_shared;
+    }
+    else if (Token == "gfx.geometry.compact")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_geometry_compact;
+    }
+    else if (Token == "gfx.geometry.compact.cache")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_geometry_compact_cache;
     }
     else if (Token == "gfx.depthprepass.scene")
     {
@@ -2931,6 +3019,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
+    export_as_text( Output, "physics.lod", physics_lod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
     export_as_text( Output, "performance.multithreading", performance_multithreading );
     export_as_text( Output, "debug.memorystats", debug_memorystats );
@@ -3006,6 +3095,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
     export_as_text( Output, "physics.collisions.flank", collisions_flank );
+    export_as_text( Output, "physics.collisions.road", collisionsRoad );
+    export_as_text( Output, "physics.collisions.road.junctions", collisionsRoadJunctions );
     export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
@@ -3051,6 +3142,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "convertmodels", iConvertModels );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
+    export_as_text( Output, "world.terrain", world_terrain );
+    export_as_text( Output, "world.terrain.heights", world_terrain_heights );
+    export_as_text( Output, "gfx.terrain.far", gfx_terrain_far );
     export_as_text( Output, "world.source", world_source );
     export_as_text( Output, "world.chunks", world_chunks );
     export_as_text( Output, "world.regions", world_regions );
@@ -3109,6 +3203,11 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "hiddenevents", iHiddenEvents );
     export_as_text( Output, "pause", ( iPause & 1 ) != 0 );
 	export_as_text(Output, "priorityLoadText3D", priorityLoadText3D);
+	export_as_text(Output, "modelformat", std::string{modelformat_eu07m ? "ng3d" : "legacy"});
+	export_as_text(Output, "modelstreaming", modelstreaming);
+	export_as_text(Output, "modelstreaming.minsize", modelstreaming_minsize);
+	export_as_text(Output, "modelstreaming.evictafter", modelstreaming_evictafter);
+	export_as_text(Output, "modelstreaming.budget", modelstreaming_budget);
     export_as_text( Output, "lang", asLang );
     export_as_text( Output, "python.updatetime", PythonScreenUpdateRate );
     Output
@@ -3210,6 +3309,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.shadows.lamps", gfx_gpucull_shadows_lamps );
     export_as_text( Output, "gfx.gpucull.sleepers", gfx_gpucull_sleepers );
     export_as_text( Output, "gfx.gpucull.models", gfx_gpucull_models );
+    export_as_text( Output, "gfx.instancedlights", gfx_instancedlights );
+    export_as_text( Output, "gfx.skinning.gpu", gfx_skinning_gpu );
     export_as_text( Output, "treegenx.share", treegenx_share );
     export_as_text( Output, "treegenx.wind", treegenx_wind );
     export_as_text( Output, "treegenx.season", treegenx_season );
@@ -3217,6 +3318,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
+    export_as_text( Output, "gfx.geometry.compact", gfx_geometry_compact );
+    export_as_text( Output, "gfx.geometry.compact.cache", gfx_geometry_compact_cache );
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );

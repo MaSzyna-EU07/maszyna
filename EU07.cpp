@@ -50,7 +50,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 
 int export_e3d_standalone(std::string in, std::string out, int flags, bool dynamic);
 int export_btf_standalone(std::string in, std::string out);
-namespace e4d {
+namespace eu07m {
 int run_command_line(int Argc, char *Argv[]);
 }
 int generate_nodebank_previews(int Argc, char *Argv[]);
@@ -149,10 +149,10 @@ int main(int argc, char *argv[])
 		int dynamic = std::stoi(std::string(argv[5]));
 		exitcode = export_e3d_standalone(in, out, flags, dynamic);
 	}
-	// standalone conversion, listing and checking of E4D models: -e4d convert|dump|validate ...
-	else if (argc >= 2 && std::string(argv[1]) == "-e4d")
+	// standalone conversion, listing and checking of EU07M models: -eu07m convert|dump|validate ...
+	else if (argc >= 2 && std::string(argv[1]) == "-eu07m")
 	{
-		auto const result{e4d::run_command_line(argc, argv)};
+		auto const result{eu07m::run_command_line(argc, argv)};
 		fflush(stdout);
 		fflush(stderr);
 		std::_Exit(result);
@@ -218,7 +218,9 @@ int main(int argc, char *argv[])
 			ErrorLog("Critical error: " + std::string(Error.what()));
 			std::string msg = "Simulator crash occured :(\n";
 			msg += Error.what();
-			MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+			// a test run has nobody to close it, as the crash report knows (utilities/crashdump.cpp)
+			if (false == Global.test.enabled)
+				MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
 			exitcode = 1;
 		}
 #else
