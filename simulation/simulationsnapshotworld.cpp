@@ -58,6 +58,19 @@ constexpr double big_velocity{1e6};
 constexpr int most_siblings{100000};
 constexpr double longest_wait{1e9};
 
+// with physics.fixedstep: the frames of the simulation and the drawn frames, for the snapshots (hold(), frame_leftover_now())
+struct frames {
+	bool held{false}; // between the frames of the simulation of one drawn frame
+	double leftover{0.0}; // at the end of the drawn frame just run
+	std::optional<double> loaded; // of the snapshot loaded at the start, not yet taken by the first drawn frame
+};
+
+frames &framing()
+{
+	static frames instance;
+	return instance;
+}
+
 // the place of each thing of a table, to name the ones without a name of their own
 template <typename Item_> class table_index {
 
@@ -227,6 +240,7 @@ void capture_header(document &Document)
 	header.set("scenery", Global.SceneryFile);
 	header.set("seed", Global.random_seed);
 	header.set("timer", Timer::GetTime());
+	set_frame_leftover(header, framing().leftover);
 	capture_fingerprint(header);
 	// with world.regions: the regions loaded after the start, which a session putting the snapshot over its scenery loads first
 	if (auto const &late{State.late_regions()}; late.has_value())
@@ -1521,6 +1535,10 @@ apply_summary apply(document const &Document, bool const Force)
 
 	if (auto timer{0.0}; header->get("timer", timer, 0.0, longest_wait))
 		Timer::set_time(timer);
+	// with physics.fixedstep the first drawn frame runs the frames of the simulation from where the snapshot's run left them;
+	// until then it's the leftover of the simulation, for a snapshot taken right away
+	framing().leftover = frame_leftover(*header);
+	framing().loaded = framing().leftover;
 	apply_each(Document, "time", summary, apply_time);
 	apply_each(Document, "weather", summary, [](record const &Entry) {
 		apply_weather(Entry);
@@ -1723,6 +1741,8 @@ void start()
 
 void update()
 {
+	if (framing().held)
+		return;
 	auto &schedule{requested()};
 	auto const &saves{schedule.requests.saves};
 	// a frame is never short of the time asked for by the rounding of its steps alone
@@ -1732,6 +1752,21 @@ void update()
 		save(saves[schedule.written].file);
 		++schedule.written;
 	}
+}
+
+void hold(bool const Hold)
+{
+	framing().held = Hold;
+}
+
+void frame_leftover_now(double const Leftover)
+{
+	framing().leftover = Leftover;
+}
+
+std::optional<double> take_loaded_frame_leftover()
+{
+	return std::exchange(framing().loaded, std::nullopt);
 }
 
 } // namespace simulation::snapshot

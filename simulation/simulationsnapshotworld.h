@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationsnapshot.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -69,6 +70,13 @@ std::vector<std::vector<std::uint64_t>> requested_region_groups();
 void start();
 // called at the end of each frame of the simulation: writes the snapshots due
 void update();
+// with physics.fixedstep: while held, update() writes nothing, for the frames of the simulation of a drawn frame but its end
+void hold(bool Hold);
+// with physics.fixedstep: the time of the drawn frames not yet run in frames of the simulation at the end of the drawn frame just
+// run, which the snapshots taken now keep (frame_leftover())
+void frame_leftover_now(double Leftover);
+// the leftover the snapshot loaded at the start kept, once, for the first drawn frame after it; none without one
+std::optional<double> take_loaded_frame_leftover();
 
 // names of the things of the scenery, as the entries of a snapshot give them (reference())
 std::string track_reference(TTrack const *Track);

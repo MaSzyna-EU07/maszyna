@@ -739,6 +739,18 @@ std::string fingerprint_changes(record const &Saved, record const &Now)
 	return changed;
 }
 
+void set_frame_leftover(record &Header, double const Leftover)
+{
+	Header.set("frameleftover", Leftover);
+}
+
+double frame_leftover(record const &Header)
+{
+	auto leftover{0.0};
+	Header.get("frameleftover", leftover, 0.0, longest_frame_leftover);
+	return leftover;
+}
+
 namespace {
 
 // the regions of a group of the header, in hexadecimal parted by ",". returns: nullopt where it isn't one, or holds none

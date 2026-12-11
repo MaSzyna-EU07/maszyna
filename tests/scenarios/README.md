@@ -321,7 +321,11 @@ eu07 -s <scenery.scn> [--snapshot-at <seconds> <file>]... [--load-snapshot <file
 - `--snapshot-at <seconds> <file>` writes a snapshot once the simulation has run that long and goes on. The
   time is the simulation time since the scenery started, which a run loaded from a snapshot carries on with
   (a snapshot taken at 600 s and loaded starts at 600 s, so `--snapshot-at 900` is written 300 s later). The
-  switch can be given several times.
+  switch can be given several times. With `physics.fixedstep` (the default) it's written at the end of a drawn
+  frame, once that frame has run all its frames of the simulation, not between them: the first such end at that
+  time or later. The snapshot keeps the time the drawn frames gave which the simulation hadn't yet run in its
+  frames (`frameleftover` of its header), and a run loaded from it starts its frames from there, so they fall
+  between its drawn frames where they fell in the run it was taken in.
 - `--load-snapshot <file>` puts the snapshot over the scenery given with `-s` once it has loaded. Without
   `-seed` the random seed is taken from the snapshot, so the scenery loads the way it did then; without
   `-v` the player starts in the vehicle they were in. A file the reader finds damaged (an entry cut short, or

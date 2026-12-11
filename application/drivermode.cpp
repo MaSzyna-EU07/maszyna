@@ -788,8 +788,15 @@ void driver_mode::update_simulation(double const deltatime)
 // are kept, for the vehicles to be drawn between them and the poses after it
 void driver_mode::update_simulation_fixed(double const Deltatime)
 {
+	// a run loaded from a snapshot goes on with the time the run it was taken in hadn't yet run in frames of the simulation
+	if (auto const loaded{simulation::snapshot::take_loaded_frame_leftover()}; loaded.has_value())
+		m_fixedstepaccumulator = *loaded;
 	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime, Global.fTimeSpeed)};
 	m_fixedstepaccumulator = plan.leftover;
+	// the snapshots due are taken once the drawn frame has run all its frames of the simulation, not between them: a run loaded
+	// from one starts with a drawn frame of its own, which would do once more what a drawn frame does once (the weather, the
+	// number drawn for the sync of the network), and would run its frames at other times of the drawn frames
+	simulation::snapshot::hold(true);
 	for (int frame = 0; frame < plan.frames; ++frame)
 	{
 		auto const last{frame + 1 == plan.frames};
@@ -805,6 +812,9 @@ void driver_mode::update_simulation_fixed(double const Deltatime)
 		if (last)
 			simulation::RenderPoses().after_frame();
 	}
+	simulation::snapshot::hold(false);
+	simulation::snapshot::frame_leftover_now(m_fixedstepaccumulator);
+	simulation::snapshot::update();
 }
 
 // with physics.fixedstep: not in a network session, whose machines would step the same time in different ways when only some of them
