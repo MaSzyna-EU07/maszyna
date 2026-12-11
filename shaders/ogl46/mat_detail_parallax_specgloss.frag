@@ -54,7 +54,7 @@ void main()
 	
 	vec4 normal_map = texture(normalmap, f_coord_p);
 	vec4 detailnormal_map = texture(detailnormalmap,  f_coord_p * param[2].x);
-	vec4 tex_color = texture(diffuse, f_coord_p);
+	vec4 tex_color = surface_texture(diffuse, f_coord_p);
 	vec4 specgloss_map = texture(specgloss,  f_coord_p);
 	
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );

@@ -1332,8 +1332,7 @@ void vulkan14_texture::upload_rgba(std::uint8_t const *Data, std::size_t Width, 
 	}
 	if (fresh)
 	{
-		// the image of a script, text mostly: mipmaps sharper than those of the scene, so it stays legible from the seat
-		auto const sampler{m_scriptimage ? m_resources.sampling->screen : m_resources.sampling->repeat_aniso};
+		auto const sampler{m_resources.sampling->repeat_aniso};
 		if (m_id != 0)
 		{
 			// the old image goes once the frames which drew it are done

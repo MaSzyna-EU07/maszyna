@@ -64,7 +64,7 @@ void main()
 	coord = parallax_coord(f_coord, normalize(-TangentFragPos));
 #endif
 
-	vec4 tex_color = texture(diffuse, coord);
+	vec4 tex_color = surface_texture(diffuse, coord);
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)

@@ -149,7 +149,6 @@ public:
     bool is_static = false; // is excluded from garbage collection
     bool is_rendertarget = false; // is used as postfx rendertarget, without loaded data
     bool is_texstub = false; // for make_from_memory internal_src: functionality
-    bool scriptImage = false; // a script draws its image (mark_script_image())
     std::vector<unsigned char> data; // texture data (stored GL-style, bottom-left origin)
     // whether every texel of the data passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()), when the worker
     // thread which read it checked that; unknown otherwise
@@ -214,10 +213,6 @@ struct opengl_texture : public texture_source {
 	// the image goes into a texture of its own, and the drawing thread swaps it in after the gpu has it (commit_thread_upload).
 	// the texture drawn from is never written by the uploading thread
 	void upload_from_thread(size_t width, size_t height, const uint8_t *data) override;
-	void mark_script_image() override
-	{
-		scriptImage = true;
-	}
 	bool commit_thread_upload() override;
     bool
         resident() const override {

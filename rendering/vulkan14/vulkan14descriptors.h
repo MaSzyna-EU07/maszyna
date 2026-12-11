@@ -27,7 +27,6 @@ struct samplers
 	VkSampler clamp_aniso{VK_NULL_HANDLE}; // the same clamped on both axes (textures with the s and t traits)
 	VkSampler clamp_s_aniso{VK_NULL_HANDLE}; // clamped along u only, repeated along v (the s trait alone)
 	VkSampler clamp_t_aniso{VK_NULL_HANDLE}; // repeated along u, clamped along v only (the t trait alone)
-	VkSampler screen{VK_NULL_HANDLE}; // the images the scripts draw: as repeat_aniso, with their mipmaps sharper (screens.lodbias)
 	VkSampler clamp_linear{VK_NULL_HANDLE}; // images of the user interface, post-processing
 	VkSampler clamp_nearest{VK_NULL_HANDLE};
 	VkSampler shadow{VK_NULL_HANDLE}; // depth compared (shadow maps, reverse z)
@@ -38,9 +37,8 @@ struct samplers
 	// the device filters the depth format, the border the farthest depth (0)
 	VkSampler depth{VK_NULL_HANDLE};
 
-	// LodBias: the bias of the mipmaps of the textures of the scene (the anisotropic ones), for dlss; ScreenBias: added to it for the
-	// images the scripts draw
-	bool create(device const &Device, float Anisotropy, std::string &Reason, float LodBias = 0.f, float ScreenBias = 0.f);
+	// LodBias: the bias of the mipmaps of the textures of the scene (the anisotropic ones), for dlss
+	bool create(device const &Device, float Anisotropy, std::string &Reason, float LodBias = 0.f);
 	void destroy(VkDevice Device);
 };
 

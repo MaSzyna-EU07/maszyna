@@ -245,10 +245,6 @@ struct vulkan14_texture : public texture_source
 		return (m_made ? static_cast<size_t>(m_id) : std::numeric_limits<size_t>::max());
 	}
 	void update_from_memory(size_t width, size_t height, const uint8_t *data) override;
-	void mark_script_image() override
-	{
-		m_scriptimage = true;
-	}
 	bool resident() const override
 	{
 		return m_made;
@@ -280,8 +276,6 @@ struct vulkan14_texture : public texture_source
 	void on_failed() override;
 
   private:
-	// a script draws its image (mark_script_image()): sampled with sampling->screen
-	bool m_scriptimage{false};
 	void upload_rgba(std::uint8_t const *Data, std::size_t Width, std::size_t Height);
 	// the data of the texture made into an image (Background: by a background thread, which leaves the images table and the uploads
 	// of the frames to the thread of the renderer): no data yet, made now, failed now, made (or failed) before
