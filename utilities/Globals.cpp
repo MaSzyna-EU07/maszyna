@@ -827,6 +827,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.lod")
+    {
+        ParseOne(Parser, physics_lod);
+        return true;
+    }
+
     if (token == "physics.pipewake")
     {
         ParseOne(Parser, physics_pipewake);
@@ -2992,6 +2998,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
+    export_as_text( Output, "physics.lod", physics_lod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
     export_as_text( Output, "performance.multithreading", performance_multithreading );
     export_as_text( Output, "debug.memorystats", debug_memorystats );

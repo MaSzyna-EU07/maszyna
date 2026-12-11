@@ -206,8 +206,13 @@ void TIsolated::Modify(int i, TDynamicObject *o)
         iAxles += i;
         if (!iAxles)
         { // jeśli po zmianie nie ma żadnej osi na odcinku izolowanym
-            if (evFree)
-                simulation::Events.AddToQuery(evFree, o); // dodanie zwolnienia do kolejki
+            if( evFree != nullptr ) {
+                // a section left in the step it was entered in (a fast train, a consist going kinematically with physics.lod):
+                // its busy event, which may have a delay, still waits in the queue. the free one goes behind it, so that a script
+                // sees the section taken and then freed, not freed and then taken for good
+                auto const queued { ( evBusy != nullptr ) && ( evBusy->m_inqueue > 0 ) };
+                simulation::Events.AddToQuery( evFree, o, queued ? QueueDelayBehind( evBusy->m_launchtime, Timer::GetTime() ) : 0.0 ); // dodanie zwolnienia do kolejki
+            }
 			if (Global.iMultiplayer) // jeśli multiplayer
 				multiplayer::WyslijString(asName, 10); // wysłanie pakietu o zwolnieniu
             if (pMemCell) // w powiązanej komórce

@@ -1305,6 +1305,17 @@ class Vehicle
 	double ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc,
 	                       TRotation const &NewRot); // oblicza przesuniecie pojazdu
 	double FastComputeMovement(double dt, const TTrackShape &Shape, TTrackParam &Track, TLocation const &NewLoc, TRotation const &NewRot); // oblicza przesuniecie pojazdu - wersja zoptymalizowana
+	// physics.lod: the consist of this vehicle going kinematically, far from everyone (vehicle_table::update()). its speed and
+	// acceleration along the axis of this vehicle [m/s, m/s2] are given to each coupled vehicle along its own axis
+	void SetConsistMotionKinematic(double Speed, double Acceleration);
+	// the step of a vehicle going kinematically, at the speed SetConsistMotionKinematic() gave it: the distance, the commands
+	// and the doors, without the forces, the brakes and the circuits. TrackVelmax is the speed limit of the track under it [km/h],
+	// which its driver reads from RunningTrack. returns the distance, as ComputeMovement() does
+	double KinematicMovement(double Deltatime, double TrackVelmax);
+	// physics.lod: the air of the brakes of the consist of this vehicle, the driver's one, stepped with the consist standing till it
+	// settles. a consist which stood kinematically with its driver's valve braking goes by its forces again with its brakes applied
+	// as the valve asks, not released as the kinematic steps, which step no air, left them
+	void SettleConsistBrakes();
 	void compute_movement_(double const Deltatime);
 	double ShowEngineRotation(int VehN) const;
 
