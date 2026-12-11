@@ -160,6 +160,9 @@ class TSpeedPos
 	bool bMoved{ false }; // czy przesunięty (dotyczy punktu zatrzymania w peronie)
 	double fMoved{ 0.0 }; // ile przesunięty (dotyczy punktu zatrzymania w peronie) 
     bool bSeenAhead{ false }; // the head of the train had it ahead once: only such a point can be passed by the train
+    // physics.derailment new: the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its
+    // own (TController::curveSpeedLimit()), negative for none
+    double curveLimit{ -1.0 };
     glm::dvec3 vPos; // współrzędne XYZ do liczenia odległości
     struct
     {
@@ -189,6 +192,8 @@ class TSpeedPos
     // Standing: the train stands, so an event found behind its head wasn't passed by it
     bool Set(basic_event *e, double d, double length, DriverOrders order = DriverOrder::waitForOrders, bool Standing = false);
     void Set(TTrack *t, double d, SpeedPointFlags f);
+    // the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its own, negative for none
+    void LimitCurve( double Limit );
     std::string TableText() const;
     std::string GetName() const;
     bool IsProperSemaphor(DriverOrders order = DriverOrder::waitForOrders);
@@ -720,6 +725,12 @@ private:
     void traceRouteEvents( RouteTraceState &state );
     void traceRouteCrossing( RouteTraceState &state );
     void traceRouteNewTrack( RouteTraceState &state );
+    // physics.derailment new: the speed limit [km/h] the AI keeps to on the curve of a rail track without a limit of its
+    // own, the lowest the vehicles of the consist take there (derailment::curve_limit()); negative for none: a human
+    // driver, another model of the derailment, a track with a limit, a straight one, a switch or a road
+    double curveSpeedLimit( TTrack const &Track ) const;
+    // sets the limits of curveSpeedLimit() on the track points of the speed table anew, for the consist and driver it has now
+    void limitCurves();
     void traceRouteNextTrack( RouteTraceState &state );
     void traceRouteEnd( RouteTraceState const &state );
     void tableRescanFrom( int const index, double const scanDistance );

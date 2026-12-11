@@ -463,6 +463,8 @@ bool TController::snapshot_load_table(simulation::snapshot::record const &Entry)
 	    (false == nextstop.has_value() && Entry.has("semnextstop")))
 		return false;
 	sSpeedTable = std::move(table);
+	// the limits the AI keeps to on the curves without one aren't written, it works them out again
+	limitCurves();
 	iLast = last;
 	Entry.get("tabledirection", iTableDirection, -1, 1);
 	Entry.get("tablelastvel", fLastVel);
