@@ -39,6 +39,7 @@ public:
 		alive.push_back(added);
 		if (first == nullptr) {
 			first = added;
+			added->LeadRepeatedName(names.LeadsAlone(*added, joined));
 		}
 		else if (names.Link(*first, *added, joined)) {
 			first = added;
@@ -162,6 +163,41 @@ TEST_CASE("events of a repeated name loading for the first time before the first
 	CHECK(first->leads);
 	CHECK_FALSE(middle->leads);
 	CHECK_FALSE(later->leads);
+}
+
+TEST_CASE("the first event of a repeated name the logic cache knows leads it while it is loaded alone, as a whole load ignores it") {
+	events_of_name events;
+	events.first_in_file(5);
+	auto *first{events.insert(5)};
+	CHECK(events.chain() == std::vector<event *>{first});
+	CHECK(first->leads);
+	CHECK(first->m_passive);
+	auto *later{events.insert(12)};
+	CHECK(events.chain() == std::vector<event *>{first, later});
+	CHECK(first->leads);
+	CHECK_FALSE(later->leads);
+	// let go of with the others and loaded again alone, it leads again
+	events.take_out({first, later});
+	auto *back{events.insert(5)};
+	CHECK(events.chain() == std::vector<event *>{back});
+	CHECK(back->leads);
+}
+
+TEST_CASE("an event loaded alone doesn't lead its name unless the logic cache knows it as the first of a repeated name") {
+	// without the cache the first of the name isn't known
+	events_of_name unknown;
+	auto *alone{unknown.insert(5)};
+	CHECK_FALSE(alone->leads);
+	// a later event of a repeated name runs while it is alone
+	events_of_name known;
+	known.first_in_file(5);
+	auto *later{known.insert(12)};
+	CHECK_FALSE(later->leads);
+	// and joined events don't lead at all
+	events_of_name joined{true};
+	joined.first_in_file(5);
+	auto *first{joined.insert(5)};
+	CHECK_FALSE(first->leads);
 }
 
 TEST_CASE("an event taken out of the middle of the events of its name leaves the rest linked in their order") {

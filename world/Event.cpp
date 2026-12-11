@@ -2589,6 +2589,9 @@ event_manager::insert( basic_event *Event ) {
             // event uruchamiany automatycznie po starcie
             AddToQuery( Event, nullptr );
         }
+        // the first of a repeated name leads it also while the events after it aren't loaded, as a whole load ignores it. given after
+        // the start queue, as a whole load queues it there before the next event of the name comes in
+        Event->LeadRepeatedName( repeatedNames.LeadsAlone( *Event, Global.bJoinEvents ) );
     }
 
     return true;

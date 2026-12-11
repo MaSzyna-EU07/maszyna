@@ -26,7 +26,17 @@ public:
     // the statement of the first event of the name in the file, as the statement table of the logic cache gives it, before any loads
     void
         FirstInFile( std::string const &Name, std::uint64_t const Order ) {
+            fileFirsts.insert_or_assign( Name, Order );
             noteFirst( Name, Order ); }
+    // returns: true if Event, the only event of its name loaded, leads the name: it is the first of the name in the file as the logic
+    // cache gives it, so a whole load ignores it as it does when the events after it are in. without the cache the first isn't known
+    bool
+        LeadsAlone( Event_ const &Event, bool const Joined ) const {
+            if( Joined ) {
+                return false;
+            }
+            auto const first { fileFirsts.find( Event.m_name ) };
+            return first != fileFirsts.end() && first->second == Event.StatementOrder(); }
     // puts Event among the events of its name, Lead the first of them loaded. returns: true if Event comes first
     bool
         Link( Event_ &Lead, Event_ &Event, bool const Joined ) {
@@ -72,4 +82,6 @@ private:
 
     // the earliest statement of each repeated name, of those loaded or the first in the file
     std::unordered_map<std::string, std::uint64_t> firsts;
+    // the first statement of each repeated name in the file, from the logic cache (FirstInFile())
+    std::unordered_map<std::string, std::uint64_t> fileFirsts;
 };
