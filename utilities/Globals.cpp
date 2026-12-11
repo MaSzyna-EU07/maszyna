@@ -2382,6 +2382,12 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> gfx_grass_density;
         gfx_grass_density = std::clamp(gfx_grass_density, 0.f, 4.f);
     }
+    else if (Token == "gfx.grass.crops")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_crops;
+        gfx_grass_crops = std::clamp(gfx_grass_crops, 0.f, 4.f);
+    }
     else if (Token == "catenary.arcing")
     {
         Parser.getTokens(1);
@@ -3320,6 +3326,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
+    export_as_text( Output, "gfx.grass.crops", gfx_grass_crops );
     export_as_text( Output, "catenary.arcing", CatenaryArcing );
     export_as_text( Output, "catenary.arcing.scale", CatenaryArcingScale );
     export_as_text( Output, "gfx.smoke.gpu", gfx_smoke_gpu );

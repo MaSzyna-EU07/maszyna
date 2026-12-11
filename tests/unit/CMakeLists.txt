@@ -82,6 +82,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_network.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
+	# and the cadastral parcels of ULDK read and joined
+	"${CMAKE_SOURCE_DIR}/editor/editorParcel.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along

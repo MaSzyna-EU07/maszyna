@@ -119,25 +119,42 @@ grass_field::chunk_images const *grass_field::images(chunk_draw const &Draw)
 			return nullptr;
 		}
 	}
-	// the kinds of the chunk, by columns: base, tip, shape, dry; the share and the chunk in the last row
-	std::array<glm::vec4, 20> table{};
+	// the kinds of the chunk, by columns: base, tip, shape, dry; the share and the chunk in the fifth row; then the plants: head,
+	// headshape, light, lods
+	std::array<glm::vec4, 36> table{};
 	for (std::size_t i = 0; i < 4; ++i)
 	{
 		table[0 * 4 + i] = Draw.base[i];
 		table[1 * 4 + i] = Draw.tip[i];
 		table[2 * 4 + i] = Draw.shape[i];
 		table[3 * 4 + i] = Draw.dry[i];
+		table[5 * 4 + i] = Draw.head[i];
+		table[6 * 4 + i] = Draw.headshape[i];
+		table[7 * 4 + i] = Draw.light[i];
+		table[8 * 4 + i] = Draw.lods[i];
 	}
 	table[4 * 4 + 0] = Draw.share;
 	table[4 * 4 + 1] = Draw.chunk;
+	// the farthest of the distances of the kinds, and whether any of them is more than plain grass (a plant, or distances of its
+	// own: kind_lod() gives the grass the power 0.5): a chunk of plain grass is drawn reading no more of the table than before
+	glm::vec4 bound{0.f};
+	for (std::size_t i = 0; i < 4; ++i)
+	{
+		bound.x = std::max(bound.x, Draw.lods[i].x);
+		bound.y = std::max(bound.y, Draw.lods[i].y);
+		bound.z = std::max(bound.z, Draw.lods[i].z);
+		if (Draw.share[static_cast<glm::length_t>(i)] > 0.f && (Draw.head[i].a != 0.f || Draw.lods[i].w != 0.5f))
+			bound.w = 1.f;
+	}
+	table[4 * 4 + 2] = bound;
 	if ((false == chunk.table_made) || (table != chunk.table) || (chunk.images[3] == nullptr))
 	{
 		auto map{chunk.images[3]};
 		if (map == nullptr)
 		{
-			map = make_image(VK_FORMAT_R32G32B32A32_SFLOAT, 4, 5, table.data(), sizeof(table), "grass kinds");
+			map = make_image(VK_FORMAT_R32G32B32A32_SFLOAT, 4, 9, table.data(), sizeof(table), "grass kinds");
 		}
-		else if (false == m_resources->uploads->upload(map, table.data(), sizeof(table), {{0, {4, 5, 1}}}, false))
+		else if (false == m_resources->uploads->upload(map, table.data(), sizeof(table), {{0, {4, 9, 1}}}, false))
 		{
 			map.reset();
 		}

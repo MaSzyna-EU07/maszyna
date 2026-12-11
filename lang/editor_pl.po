@@ -21375,6 +21375,201 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
 
+msgid "Stalks sown (per m2)##fields"
+msgstr "Obsada (źdźbeł/m²)##fields"
+
+msgid "How dense the crop stands in this field, up to the most its kind of the grass palette can have. A poor soil or the edge of a field: fewer"
+msgstr "Jak gęsto stoi uprawa na tym polu, najwyżej tyle, ile może mieć jej rodzaj w palecie traw. Słaba gleba albo brzeg pola: mniej"
+
+msgid "Update the crops of the grass palette##fields"
+msgstr "Odśwież uprawy w palecie traw##fields"
+
+msgid "The kinds of the grass palette named as the crops take the plants of the crops as they are now: the ear, the colours, the light of the canopy, the reach. The fields sown with them change with them"
+msgstr "Rodzaje palety traw nazwane jak uprawy dostają obecne rośliny upraw: kłos, kolory, światło w łanie, zasięg. Pola obsiane nimi zmieniają się razem z nimi"
+
+msgid "A cereal grown up but still green, May and June: dense knee-high stalks"
+msgstr "Zboże wyrośnięte, ale jeszcze zielone, maj i czerwiec: gęste źdźbła do kolan"
+
+msgid "A cultivated field"
+msgstr "Pole uprawne"
+
+msgid "A field as it's worked: the rows never quite straight, the lands with a crown and dead furrows, the headland along the edge with the rows going round, the ruts of the tramlines; the direction along the longest side"
+msgstr "Pole tak, jak się je uprawia: rzędy nigdy całkiem proste, zagony z grzbietem i bruzdami rozorywkowymi, uwrocia wzdłuż brzegu z rzędami dookoła, koleiny ścieżek technologicznych; kierunek wzdłuż najdłuższego boku"
+
+msgid "After the harvest: short straw in rows over the soil, the tramlines still there"
+msgstr "Po żniwach: krótka słoma w rzędach na ziemi, ścieżki technologiczne wciąż widać"
+
+msgid "Barley, ripe"
+msgstr "Jęczmień, dojrzały"
+
+msgid "Brown pods on dry stalks: July before the harvest"
+msgstr "Brązowe łuszczyny na suchych łodygach: lipiec przed żniwami"
+
+msgid "Cereal, green"
+msgstr "Zboże, zielone"
+
+msgid "Cereal, heading"
+msgstr "Zboże, kłoszenie"
+
+msgid "Crop##fields"
+msgstr "Uprawa##fields"
+
+msgid "Crown of a land (m)##waves"
+msgstr "Grzbiet zagonu (m)##waves"
+
+msgid "Ears out, the green going yellow: the end of June"
+msgstr "Kłosy wyszły, zieleń żółknie: koniec czerwca"
+
+msgid "Fallow"
+msgstr "Ugór"
+
+msgid "Golden, waist-high, ears upright: July and August till the harvest"
+msgstr "Złota, do pasa, kłosy prosto: lipiec i sierpień do żniw"
+
+msgid "Grazed or mown often: short dense grass, tussocks and trodden places"
+msgstr "Wypasana albo często koszona: krótka gęsta trawa, kępy i wydeptane miejsca"
+
+msgid "Harrowed and sown"
+msgstr "Zbronowane i obsiane"
+
+msgid "Headland (m)##waves"
+msgstr "Uwrocie (m)##waves"
+
+msgid "High meadow"
+msgstr "Łąka wysoka"
+
+msgid "How deep the ruts go into the ground; the terrain gets a point every metre under the field for them, so they come out as shallow wide dips; the paint does the rest. 0: painted only"
+msgstr "Jak głęboko koleiny wchodzą w ziemię; teren dostaje pod polem punkt co metr, więc wychodzą jako płytkie szerokie zagłębienia; resztę robi malowanie. 0: tylko namalowane"
+
+msgid "How far the rows bend sideways over a hundred metres or so: nothing in a field is drawn with a ruler. 0.5-1 m looks driven by hand"
+msgstr "Jak daleko rzędy uciekają na boki na mniej więcej stu metrach: nic na polu nie jest od linijki. 0,5-1 m wygląda jak jechane ręcznie"
+
+msgid "Lands (m)##waves"
+msgstr "Zagony (m)##waves"
+
+msgid "Left unsown: grass, weeds and dry stalks of last year, tussocks"
+msgstr "Nieobsiany: trawa, chwasty i suche zeszłoroczne łodygi, kępy"
+
+msgid "Light, loose panicles instead of ears, a greenish straw"
+msgstr "Lekkie, luźne wiechy zamiast kłosów, zielonkawa słoma"
+
+msgid "Low meadow, pasture"
+msgstr "Łąka niska, pastwisko"
+
+msgid "Mown once or twice a year, the grass and the herbs up to the knees, the ground gently uneven"
+msgstr "Koszona raz czy dwa razy w roku, trawa i zioła do kolan, ziemia lekko nierówna"
+
+msgid "Oats, ripe"
+msgstr "Owies, dojrzały"
+
+msgid "Paler than wheat, lower, the ears bowed: ripe from the start of July"
+msgstr "Jaśniejszy od pszenicy, niższy, kłosy pochylone: dojrzały od początku lipca"
+
+msgid "Ploughed"
+msgstr "Zaorane"
+
+msgid "Rape in flower"
+msgstr "Rzepak kwitnący"
+
+msgid "Rape, ripe"
+msgstr "Rzepak, dojrzały"
+
+msgid "Rows along the longest side##waves"
+msgstr "Rzędy wzdłuż najdłuższego boku##waves"
+
+msgid "Rows wander (m)##waves"
+msgstr "Rzędy falują (m)##waves"
+
+msgid "Ruts deep (m)##waves"
+msgstr "Głębokość kolein (m)##waves"
+
+msgid "Rye, ripe"
+msgstr "Żyto, dojrzałe"
+
+msgid "Smooth, crumbly soil just sown, the tramlines already driven"
+msgstr "Gładka, gruzełkowata ziemia tuż po siewie, ścieżki technologiczne już przejechane"
+
+msgid "Sown with##fields"
+msgstr "Obsiane##fields"
+
+msgid "Stubble"
+msgstr "Ściernisko"
+
+msgid "The direction of the rows taken from the outline when it's cut out, as a farmer drives along the longest side; off: the direction below"
+msgstr "Kierunek rzędów wzięty z obrysu przy wycinaniu, tak jak rolnik jeździ wzdłuż najdłuższego boku; wyłączone: kierunek poniżej"
+
+msgid "The field gets the texture of the crop instead of the material of the palette, its 3D grass (added to the grass palette the first time) and the shape of the ground below; the texture lies along the rows. Each of them can be changed below before cutting out"
+msgstr "Pole dostaje teksturę uprawy zamiast materiału z palety, jej trawę 3D (dodaną do palety traw za pierwszym razem) i kształt ziemi poniżej; tekstura leży wzdłuż rzędów. Każde z nich można zmienić niżej przed wycięciem"
+
+msgid "The strip along the edge where the tractor turns: its rows go round the field, its inner side ragged where the rows end. 12-24 m; 0: none"
+msgstr "Pas wzdłuż brzegu, na którym zawraca ciągnik: jego rzędy idą dookoła pola, wewnętrzna krawędź poszarpana tam, gdzie kończą się rzędy. 12-24 m; 0: brak"
+
+msgid "The tallest of them, greyish straw: a man's height, the poorer sandy soils"
+msgstr "Najwyższe z nich, szarawa słoma: na wysokość człowieka, słabsze piaszczyste gleby"
+
+msgid "The width of a land: ploughed towards its middle for years it has a crown, the dead furrows lie between them. 20-40 m; 0: none"
+msgstr "Szerokość zagonu: orany latami do środka ma grzbiet, między zagonami leżą bruzdy rozorywkowe. 20-40 m; 0: brak"
+
+msgid "Tramlines every (m)##waves"
+msgstr "Ścieżki technologiczne co (m)##waves"
+
+msgid "Turned over in autumn or before sowing: dark furrows of soil, clods, the lands with their dead furrows; no grass"
+msgstr "Odwrócone jesienią albo przed siewem: ciemne skiby ziemi, grudy, zagony z bruzdami rozorywkowymi; bez trawy"
+
+msgid "Wheat, ripe"
+msgstr "Pszenica, dojrzała"
+
+msgid "Wheat, rye or barley sown in autumn: a low green carpet in rows over the soil, from October till April"
+msgstr "Pszenica, żyto albo jęczmień siane jesienią: niski zielony dywanik w rzędach na ziemi, od października do kwietnia"
+
+msgid "Winter crop, young"
+msgstr "Ozimina, młoda"
+
+msgid "With a crop: turned from along the rows by this much (0: the rows of the texture along the rows of the field)"
+msgstr "Z uprawą: obrót względem rzędów o tyle (0: rzędy tekstury wzdłuż rzędów pola)"
+
+msgid "Yellow over the whole field, high: the end of April and May"
+msgstr "Żółto na całym polu, wysoki: koniec kwietnia i maj"
+
+msgid "none: the material of the palette"
+msgstr "brak: materiał z palety"
+
+msgid "Texture %s not in the game: the material of the palette"
+msgstr "Tekstury %s nie ma w grze: materiał z palety"
+
+msgid "The two ruts of the sprayer, 1.8 m apart, across the field every 18, 24 or 36 m and round it in the middle of the headland: the soil painted in them, the grass thinned. 0: none"
+msgstr "Dwie koleiny opryskiwacza, 1,8 m od siebie, przez pole co 18, 24 albo 36 m i dookoła niego środkiem uwrocia: ziemia namalowana w nich, trawa przerzedzona. 0: brak"
+
+msgid "%s doesn't touch the parcels taken before along a side: not added"
+msgstr "%s nie styka się bokiem z wziętymi wcześniej działkami: nie dodana"
+
+msgid "%zu parcels, %zu points"
+msgstr "Działek: %zu, punktów: %zu"
+
+msgid "Fetch by the number##parcel"
+msgstr "Pobierz po numerze##parcel"
+
+msgid "No parcel: %s"
+msgstr "Brak działki: %s"
+
+msgid "The full number of the parcel: the district (TERYT), the precinct and the parcel; with Shift held it's added"
+msgstr "Pełny numer działki: jednostka (TERYT), obręb i numer; z wciśniętym Shift jest dokładana"
+
+msgid "From data##fields"
+msgstr "Z danych##fields"
+
+msgid "A click on the ground takes the outline of the parcel there from the cadastre (ULDK of GUGiK), Shift+click adds the parcel next to it or takes one away. Needs the scenery laid on the map (its origin in PUWG 1992)"
+msgstr "Kliknięcie na gruncie pobiera obrys działki z katastru (ULDK GUGiK), Shift+kliknięcie dodaje sąsiednią działkę albo ją odejmuje. Sceneria musi być położona na mapie (origin w PUWG 1992)"
+
+msgid "The scenery isn't laid on the map (no origin in PUWG 1992): set its origin first"
+msgstr "Sceneria nie jest położona na mapie (brak originu w PUWG 1992): najpierw ustaw jej origin"
+
+msgid "A cadastral parcel (click it)##parcel"
+msgstr "Działka z katastru (kliknij ją)##parcel"
+
+msgid "Asking for the parcel..."
+msgstr "Pytam o działkę..."
+
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"
 

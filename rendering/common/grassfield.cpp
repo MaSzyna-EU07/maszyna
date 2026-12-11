@@ -26,7 +26,8 @@ namespace gfx
 namespace
 {
 
-int constexpr max_blades{65536}; // drawn in a tile at most
+int constexpr max_blades{65536}; // drawn in a tile of grass at most, as before the crops
+int constexpr max_plants{262144}; // and in a tile a crop grows in (a tile of 15.6 m of a crop of 1000 stalks/m2)
 float constexpr blade_reach{1.5f}; // metres the bounds of a tile reach above its ground, for the blades
 
 // the share of the blades drawn at specified distance: fewer further away, for speed (from Thinning), and fewer and fewer from
@@ -62,6 +63,129 @@ glm::vec3 grass_season(int const Yearday)
 	return year[std::size(year) - 1].value;
 }
 
+// the distances of a kind (as frame_draw::lod: where it thins out, where it fades, where it ends) and how much wider its blades
+// grow as fewer of them are drawn (the power of the share); the grass has those of the frame, a crop with a reach of its own
+// thins out later and keeps the field covered
+glm::vec4 kind_lod(gfx::grass_kind const &Kind, glm::vec4 const &Frame)
+{
+	auto const reach{Kind.reach * std::max(0.f, Global.gfx_grass_crops)};
+	if (reach <= 0.f)
+		return glm::vec4{Frame.x, Frame.y, Frame.z, 0.5f};
+	auto const end{std::max(reach, 10.f)};
+	return glm::vec4{std::max(3.f, end * 0.27f), end - std::max(15.f, end * 0.1f), end, 0.9f};
+}
+
+// a kind which is a crop: a plant, or a kind with a reach of its own. With gfx.grass.crops 0 the crops aren't drawn at all
+bool is_crop(gfx::grass_kind const &Kind)
+{
+	return Kind.archetype != 0 || Kind.reach > 0.f;
+}
+
+bool drawn(gfx::grass_kind const &Kind)
+{
+	return Global.gfx_grass_crops > 0.f || false == is_crop(Kind);
+}
+
+// what of the kinds of a chunk is the same in every tile: the table of the kinds (chunk_draw) and the shares of their blades
+struct chunk_kinds
+{
+	std::array<glm::vec4, 4> base{};
+	std::array<glm::vec4, 4> tip{};
+	std::array<glm::vec4, 4> shape{};
+	std::array<glm::vec4, 4> dry{};
+	std::array<glm::vec4, 4> head{};
+	std::array<glm::vec4, 4> headshape{};
+	std::array<glm::vec4, 4> light{};
+	std::array<glm::vec4, 4> lods{};
+	std::array<int, 4> archetype{};
+	std::array<bool, 4> crop{};
+	glm::vec4 share{0.f};
+	float densest{0.f};
+	float tallest{0.f};
+
+	// the table of the kinds, as a chunk is drawn with it
+	void into(grass_field::chunk_draw &Draw) const
+	{
+		Draw.base = base;
+		Draw.tip = tip;
+		Draw.shape = shape;
+		Draw.share = share;
+		Draw.dry = dry;
+		Draw.head = head;
+		Draw.headshape = headshape;
+		Draw.light = light;
+		Draw.lods = lods;
+	}
+
+	chunk_kinds(std::vector<gfx::grass_kind> const &Kinds, std::array<int, 4> const &Indices, glm::vec4 const &Frame)
+	{
+		for (auto const index : Indices)
+			if (index >= 0 && index < static_cast<int>(Kinds.size()) && drawn(Kinds[index]))
+				densest = std::max(densest, Kinds[index].density);
+		if (densest <= 0.f)
+			return;
+		for (std::size_t i = 0; i < Indices.size(); ++i)
+		{
+			if (Indices[i] < 0 || Indices[i] >= static_cast<int>(Kinds.size()))
+				continue;
+			auto const &kind{Kinds[Indices[i]]};
+			if (false == drawn(kind))
+				continue;
+			crop[i] = is_crop(kind);
+			base[i] = glm::vec4{kind.base, 0.f};
+			tip[i] = glm::vec4{kind.tip, 0.f};
+			shape[i] = glm::vec4{kind.height, kind.variation, kind.width, kind.bend};
+			dry[i] = glm::vec4{kind.dry, kind.seasonal};
+			head[i] = glm::vec4{kind.head, static_cast<float>(kind.archetype)};
+			headshape[i] = glm::vec4{kind.head_length, kind.head_width, kind.head_droop, kind.awns};
+			light[i] = glm::vec4{kind.translucency, kind.sheen, 0.f, 0.f};
+			lods[i] = kind_lod(kind, Frame);
+			archetype[i] = kind.archetype;
+			share[i] = kind.density / densest;
+			// the awns and a hanging ear reach above the height too
+			tallest = std::max(tallest, (kind.height + kind.awns) * 1.5f);
+		}
+	}
+};
+
+// how a tile at a distance is drawn: the share of the blades of the kinds which grow in it drawn there (the most of them), its
+// segments and the vertices of its plants
+struct tile_plan
+{
+	float share{0.f};
+	int segments{1};
+	int vertices{0};
+	bool crop{false}; // a crop grows in it: more plants may be drawn in it than blades of grass
+
+	tile_plan(chunk_kinds const &Kinds, std::array<float, 4> const &Most, float const Distance)
+	{
+		glm::vec4 farthest{0.f};
+		for (std::size_t i = 0; i < Most.size(); ++i)
+		{
+			if (Most[i] <= 0.f || Kinds.share[i] <= 0.f)
+				continue;
+			auto const &lod{Kinds.lods[i]};
+			if (Distance <= lod.z)
+				share = std::max(share, lod_share(Distance, lod.x, lod.y, lod.z));
+			if (lod.z > farthest.z)
+				farthest = lod;
+		}
+		if (share <= 0.f)
+			return;
+		// fewer segments further away
+		if (Distance < farthest.x * 1.5f)
+			segments = 3;
+		else if (Distance < farthest.y * 0.5f)
+			segments = 2;
+		for (std::size_t i = 0; i < Most.size(); ++i)
+			if (Most[i] > 0.f && Kinds.share[i] > 0.f)
+			{
+				vertices = std::max(vertices, grass_field::plant_vertices(Kinds.archetype[i], segments));
+				crop = crop || Kinds.crop[i];
+			}
+	}
+};
+
 // the lowest and the highest ground of the cells X0..X1, Z0..Z1 of a chunk, into Low and High
 void groundRange(grass_chunk const &Source, int const X0, int const X1, int const Z0, int const Z1, float &Low, float &High)
 {
@@ -88,6 +212,26 @@ std::uint8_t densestSample(grass_chunk const &Source, std::size_t const Kind, in
 }
 
 } // namespace
+
+int grass_field::plant_vertices(int const Archetype, int const Segments)
+{
+	auto const stalk{2 * (Segments + 1)};
+	switch (Archetype)
+	{
+	case 1: // cereal: the stalk, the ear in Segments pairs and its tip
+		return stalk + 2 * Segments + 1;
+	case 2: // awned: and a pair at the top of the ear the awns go up from
+		return stalk + 2 * Segments + 3;
+	case 3: // panicle
+	case 4: // rape: the stalk with its last vertex repeated and Segments + 2 cards, each its first and last corner repeated
+		return stalk + 1 + 6 * (Segments + 2);
+	case 5: // stubble
+	case 6: // straw: the stalk as wide at its top as at its root
+		return stalk;
+	default: // the blade of grass, to its tip
+		return 2 * Segments + 1;
+	}
+}
 
 void grass_field::release(std::uint64_t const Id, chunk &Chunk)
 {
@@ -226,91 +370,76 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 	for (auto &entry : m_chunks)
 	{
 		auto &chunk{entry.second};
-		// the kinds of the chunk, and the share of the blades of each against its densest
-		std::array<glm::vec4, 4> base{};
-		std::array<glm::vec4, 4> tip{};
-		std::array<glm::vec4, 4> shape{};
-		std::array<glm::vec4, 4> dry{};
-		glm::vec4 share{0.f};
-		float densest{0.f};
-		for (std::size_t i = 0; i < chunk.kinds.size(); ++i)
-			if (chunk.kinds[i] >= 0 && chunk.kinds[i] < static_cast<int>(m_kinds.size()))
-				densest = std::max(densest, m_kinds[chunk.kinds[i]].density);
-		if (densest <= 0.f)
+		// the kinds of the chunk, the share of the blades of each against its densest, and the plants and the distances of each
+		chunk_kinds const kinds(m_kinds, chunk.kinds, m_frame.lod);
+		if (kinds.densest <= 0.f)
 			continue;
-		for (std::size_t i = 0; i < chunk.kinds.size(); ++i)
-		{
-			if (chunk.kinds[i] < 0 || chunk.kinds[i] >= static_cast<int>(m_kinds.size()))
-				continue;
-			auto const &kind{m_kinds[chunk.kinds[i]]};
-			base[i] = glm::vec4{kind.base, 0.f};
-			tip[i] = glm::vec4{kind.tip, 0.f};
-			shape[i] = glm::vec4{kind.height, kind.variation, kind.width, kind.bend};
-			dry[i] = glm::vec4{kind.dry, kind.seasonal};
-			share[static_cast<glm::length_t>(i)] = kind.density / densest;
-		}
-		auto const tallest{std::max({shape[0].x, shape[1].x, shape[2].x, shape[3].x}) * 1.5f + blade_reach};
+		auto const tallest{kinds.tallest + blade_reach};
+		auto farthest{reach};
+		for (auto const &lod : kinds.lods)
+			farthest = std::max(farthest, lod.z);
 		// the distances and the draws in the axes of the chunk
 		auto const camera{chunk.to_chunk(Camera)};
 
 		auto const tilesize{chunk.size / tiles};
 		bool set{false};
-		for (int tz = 0; tz < tiles; ++tz)
-			for (int tx = 0; tx < tiles; ++tx)
+		for (int tile = 0; tile < tiles * tiles; ++tile)
+		{
+			auto const tz{tile / tiles};
+			auto const tx{tile % tiles};
+			auto const &part{chunk.parts[static_cast<std::size_t>(tz) * tiles + tx]};
+			auto const fill{std::min(1.f, glm::dot(glm::vec4{part.most[0], part.most[1], part.most[2], part.most[3]}, kinds.share))};
+			if (fill <= 0.f)
+				continue;
+			// distance to the box of the tile
+			glm::dvec3 const low{chunk.corner.x + static_cast<float>(tx) * tilesize, part.low, chunk.corner.y + static_cast<float>(tz) * tilesize};
+			glm::dvec3 const high{low.x + tilesize, part.high + tallest, low.z + tilesize};
+			auto const nearest{glm::clamp(camera, low, high)};
+			auto const distance{static_cast<float>(glm::length(nearest - camera))};
+			if (distance > farthest)
+				continue;
+			// how much of the kinds growing in the tile is drawn at its distance, with how many segments and vertices
+			tile_plan const plan(kinds, part.most, distance);
+			if (plan.share <= 0.f)
+				continue;
+			if (false == Visible(scene::bounding_area{chunk.to_world((low + high) * 0.5), static_cast<float>(glm::length(high - low) * 0.5)}))
+				continue;
+			auto const full{tilesize * tilesize * kinds.densest * multiplier * fill};
+			auto const count{std::min(plan.crop ? max_plants : max_blades, static_cast<int>(std::ceil(full * plan.share)))};
+			if (count <= 0)
+				continue;
+			if (false == set)
 			{
-				auto const &part{chunk.parts[static_cast<std::size_t>(tz) * tiles + tx]};
-				auto const fill{std::min(1.f, glm::dot(glm::vec4{part.most[0], part.most[1], part.most[2], part.most[3]}, share))};
-				if (fill <= 0.f)
-					continue;
-				// distance to the box of the tile
-				glm::dvec3 const low{chunk.corner.x + static_cast<float>(tx) * tilesize, part.low, chunk.corner.y + static_cast<float>(tz) * tilesize};
-				glm::dvec3 const high{low.x + tilesize, part.high + tallest, low.z + tilesize};
-				auto const nearest{glm::clamp(camera, low, high)};
-				auto const distance{static_cast<float>(glm::length(nearest - camera))};
-				if (distance > reach)
-					continue;
-				if (false == Visible(scene::bounding_area{chunk.to_world((low + high) * 0.5), static_cast<float>(glm::length(high - low) * 0.5)}))
-					continue;
-				auto const full{tilesize * tilesize * densest * multiplier * fill};
-				auto const count{std::min(max_blades, static_cast<int>(std::ceil(full * lod_share(distance, thinning, fade, reach))))};
-				if (count <= 0)
-					continue;
-				if (false == set)
-				{
-					// the chunk is drawn relative to its corner, the heights as they are
-					set = true;
-					chunk_draw draw;
-					draw.id = entry.first;
-					draw.offset = chunk.placed ? chunk.origin - Camera : glm::dvec3{chunk.corner.x - camera.x, -camera.y, chunk.corner.y - camera.z};
-					draw.placed = chunk.placed;
-					draw.turn = glm::mat4{glm::mat3{chunk.frame}};
-					draw.chunk = glm::vec4{chunk.size, static_cast<float>(chunk.cells), static_cast<float>(chunk.samples), 0.f};
-					draw.camera = glm::vec4{static_cast<float>(camera.x - chunk.corner.x), static_cast<float>(camera.y), static_cast<float>(camera.z - chunk.corner.y), 0.f};
-					draw.base = base;
-					draw.tip = tip;
-					draw.shape = shape;
-					draw.share = share;
-					draw.dry = dry;
-					draw.first = m_tiledraws.size();
-					draw.nearest = distance;
-					m_chunkdraws.push_back(draw);
-				}
-				// fewer segments further away
-				auto const segments{distance < thinning * 1.5f ? 3 : distance < fade * 0.5f ? 2 : 1};
-				// the number of the tile in the world, the seed of its blades
-				auto const seedx{static_cast<float>(std::floor(chunk.corner.x / tilesize + 0.5) + tx)};
-				auto const seedz{static_cast<float>(std::floor(chunk.corner.y / tilesize + 0.5) + tz)};
-				tile_draw draw;
-				draw.tile = glm::vec4{static_cast<float>(tx) * tilesize, static_cast<float>(tz) * tilesize, tilesize, std::max(1.f, full)};
-				draw.part = glm::vec4{fill, static_cast<float>(segments), seedx, seedz};
-				draw.count = count;
-				draw.segments = segments;
-				draw.distance = distance;
-				m_tiledraws.push_back(draw);
-				++m_chunkdraws.back().count;
-				m_chunkdraws.back().nearest = std::min(m_chunkdraws.back().nearest, distance);
-				m_triangles += static_cast<std::size_t>(count) * (segments * 2 - 1);
+				// the chunk is drawn relative to its corner, the heights as they are
+				set = true;
+				chunk_draw draw;
+				draw.id = entry.first;
+				draw.offset = chunk.placed ? chunk.origin - Camera : glm::dvec3{chunk.corner.x - camera.x, -camera.y, chunk.corner.y - camera.z};
+				draw.placed = chunk.placed;
+				draw.turn = glm::mat4{glm::mat3{chunk.frame}};
+				draw.chunk = glm::vec4{chunk.size, static_cast<float>(chunk.cells), static_cast<float>(chunk.samples), 0.f};
+				draw.camera = glm::vec4{static_cast<float>(camera.x - chunk.corner.x), static_cast<float>(camera.y), static_cast<float>(camera.z - chunk.corner.y), 0.f};
+				kinds.into(draw);
+				draw.first = m_tiledraws.size();
+				draw.nearest = distance;
+				m_chunkdraws.push_back(draw);
 			}
+			auto const segments{plan.segments};
+			// the number of the tile in the world, the seed of its blades
+			auto const seedx{static_cast<float>(std::floor(chunk.corner.x / tilesize + 0.5) + tx)};
+			auto const seedz{static_cast<float>(std::floor(chunk.corner.y / tilesize + 0.5) + tz)};
+			tile_draw draw;
+			draw.tile = glm::vec4{static_cast<float>(tx) * tilesize, static_cast<float>(tz) * tilesize, tilesize, std::max(1.f, full)};
+			draw.part = glm::vec4{fill, static_cast<float>(segments), seedx, seedz};
+			draw.count = count;
+			draw.segments = segments;
+			draw.vertices = plan.vertices;
+			draw.distance = distance;
+			m_tiledraws.push_back(draw);
+			++m_chunkdraws.back().count;
+			m_chunkdraws.back().nearest = std::min(m_chunkdraws.back().nearest, distance);
+			m_triangles += static_cast<std::size_t>(count) * static_cast<std::size_t>(std::max(0, plan.vertices - 2));
+		}
 	}
 	// from the nearest: the blades in front are drawn first, and those they hide fail the depth test before they're shaded
 	for (auto const &chunk : m_chunkdraws)
