@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "audio/sound.h"
 #include "utilities/parser.h"
+#include "utilities/datanumber.h"
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
@@ -195,7 +196,7 @@ sound_source::deserialize_mapping( cParser &Input ) {
                     // sound data
                     { audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) ), 0 },
                     // chunk data
-                    { std::stoi( key.substr( indexstart, indexend - indexstart ) ), 0, 0, 1.f } } );
+                    { data_number::read_from<int>( key.substr( indexstart, indexend - indexstart ), 0, "the number of the sound key", Input, logtype::sound ), 0, 0, 1.f } } );
         }
     }
     else if( key == "pitchvariation:" ) {
@@ -217,7 +218,7 @@ sound_source::deserialize_mapping( cParser &Input ) {
         auto const indexstart { key.find_first_of( "-1234567890" ) };
         auto const indexend { key.find_first_not_of( "-1234567890", indexstart ) };
         if( indexstart != std::string::npos ) {
-            auto const index { std::stoi( key.substr( indexstart, indexend - indexstart ) ) };
+            auto const index { data_number::read_from<int>( key.substr( indexstart, indexend - indexstart ), 0, "the number of the pitch key", Input, logtype::sound ) };
             auto const pitch { Input.getToken<float>( false, "\n\r\t ,;" ) };
             for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
                 if( chunkdata.threshold == index ) {

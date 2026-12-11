@@ -1,0 +1,15 @@
+{
+  "description": "A numbered key of the pitch of a sound without its number (pitch-: in place of pitch1: of a combined sound of the EU07 .mmd): the vehicle loads, the key is logged and taken as 0, rather than std::stoi ending the simulator.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bad_number.scn",
+  "vehicle_variants": [ { "name": "p", "from": "pkp/4e_v1/4e", "mmd_replace": [[" sound1: 697_eu07-stukot-30a.wav pitch1: 1", " sound1: 697_eu07-stukot-30a.wav pitch-: 1"]] } ],
+  "vars": { "extra": "", "type": "{{variant_p}}" },
+  "ini": ["gfxrenderer null"],
+  "expect": "timeout",
+  "duration": 5,
+  "timeout": 600,
+  "checks": [
+    { "type": "log_contains", "pattern": "Bad data: the number of the pitch key \"-\" in file" }
+  ]
+}

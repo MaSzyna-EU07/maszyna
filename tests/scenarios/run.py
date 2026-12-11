@@ -218,6 +218,43 @@ def remove_vehicle_variants(case: dict, game_dir: Path, case_name: str) -> None:
             path.unlink(missing_ok=True)
 
 
+def file_variant_path(game_dir: Path, case_name: str, variant: dict) -> Path:
+    """A file variant of the case, beside the game's file it is made from, with that file's extension."""
+    source = game_dir / variant["from"]
+    return source.with_name(f"{variant_name(case_name, variant['name'])}{source.suffix}")
+
+
+def file_variant_vars(case: dict, case_name: str) -> dict:
+    """{{file_<name>}}: the file variant as the scenery names it, without the top folder of the game (models/...)."""
+    return {f"file_{v['name']}": str(Path(*Path(v["from"]).parts[1:]).with_name(
+                f"{variant_name(case_name, v['name'])}{Path(v['from']).suffix}")).replace("/", "\\")
+            for v in case.get("file_variants", [])}
+
+
+def write_file_variants(case: dict, game_dir: Path, case_name: str) -> None:
+    """Writes the case's file variants into the game dir: a copy of a file of the game (a text model, say) with the
+    case's literal replacements, e.g. a typo in a model the shipped data doesn't have, beside the file it is made from."""
+    files = {}
+    for variant in case.get("file_variants", []):
+        # latin-1 round-trips every byte of the cp1250 data
+        text = (game_dir / variant["from"]).read_bytes().decode("latin-1")
+        for old, new in variant.get("replace", []):
+            if old not in text:
+                sys.exit(f"file_variants: {variant['from']} has no {old!r}")
+            text = text.replace(old, new)
+        files[file_variant_path(game_dir, case_name, variant)] = text
+    for path, text in files.items():
+        path.write_bytes(text.encode("latin-1"))
+
+
+def remove_file_variants(case: dict, game_dir: Path, case_name: str) -> None:
+    for variant in case.get("file_variants", []):
+        path = file_variant_path(game_dir, case_name, variant)
+        # with whatever the simulator made of it beside it (a model converted to .e3d)
+        for made in path.parent.glob(f"{path.stem}.*"):
+            made.unlink(missing_ok=True)
+
+
 def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> str:
     """Writes the case scenery into the game's scenery dir and returns its file name."""
     scenery_dir = game_dir / "scenery"
@@ -239,6 +276,7 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
     fragment = (CASES_DIR / case["fragment"]).read_bytes().decode("latin-1") if "fragment" in case else ""
     # vars first: {{vehicle}} and {{timetable}} inside a var's value get filled in the second pass
     variants = {f"variant_{v['name']}": variant_name(case_name, v["name"]) for v in case.get("vehicle_variants", [])}
+    variants.update(file_variant_vars(case, case_name))
     fragment = fill_vars(fragment, case.get("vars", {}), keep={"vehicle", "timetable", *variants})
     fragment = fill_vars(fragment, {"vehicle": vehicle, "timetable": timetable_name(case_name), **variants})
     # FirstInit binds event launchers to their events and links the tracks. so launchers and
@@ -258,6 +296,7 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
     text += header + trainsets + "\n"
     # vehicles of the case's own, made from those of the game
     write_vehicle_variants(case, game_dir, case_name)
+    write_file_variants(case, game_dir, case_name)
     name = f"autotest_{case_name}.scn"
     (scenery_dir / name).write_bytes(text.encode("latin-1"))
     # a timetable of the case's own, for a train whose timetable the sceneries of the game have none like
@@ -1602,6 +1641,7 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
         # the case's own files go from the game dir also when the run is broken off (ctrl+c)
         timetable_path(game_dir, name).unlink(missing_ok=True)
         remove_vehicle_variants(case, game_dir, name)
+        remove_file_variants(case, game_dir, name)
     # a case that asked for no geometry cache (file.binary.terrain no) leaves none of an earlier run behind
     if any(line.split()[:2] == ["file.binary.terrain", "no"] for line in case.get("ini", [])):
         scenery_cache(game_dir, name).unlink(missing_ok=True)
