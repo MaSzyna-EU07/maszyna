@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <unordered_set>
 
+#include <format>
+
 lua::lua()
 {
     state = luaL_newstate();
@@ -44,6 +46,7 @@ lua::lua()
 		{"train_getname", scriptapi_train_getname},
 		{"dynobj_getname", scriptapi_dynobj_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
+		{"dynobj_settimetable", scriptapi_dynobj_settimetable},
 		{"dynobj_getnextisolated", scriptapi_dynobj_getnextisolated},
 		{"spawn_trainset", scriptapi_spawn_trainset},
 		{"memcell_find", scriptapi_memcell_find},
@@ -379,6 +382,38 @@ int lua::scriptapi_spawn_trainset(lua_State *L)
 {
 	simulation::State.queue_trainsets(luaL_checkstring(L, 1));
 	return 0;
+}
+
+// a new timetable for the driver of the vehicle, read from its text, as the command Timetable sent with dynobj_putvalues
+// gives one from a file next to the scenery: dynobj_settimetable(vehicle, text[, speed[, shift]]), speed and shift being
+// the two values of the command. returns true, or nil and why not
+int lua::scriptapi_dynobj_settimetable(lua_State *L)
+{
+	auto *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	std::size_t length{0};
+	auto const *text{luaL_checklstring(L, 2, &length)};
+	auto const speed{luaL_optnumber(L, 3, 0.0)};
+	auto const shift{luaL_optnumber(L, 4, 0.0)};
+	std::string reason;
+	if (!dyn)
+		reason = "no vehicle";
+	else if (!dyn->Mechanik)
+		reason = "the vehicle has no driver";
+	else
+	{
+		// the place dynobj_putvalues gives its commands from (TController::PutCommand() of an empty TLocation)
+		glm::dvec3 const location{0.0};
+		auto const conversionError{dyn->Mechanik->PutTimetableText(std::string_view{text, length}, speed, shift, &location)};
+		if (conversionError == 0)
+		{
+			lua_pushboolean(L, 1);
+			return 1;
+		}
+		reason = std::format("the timetable can't be read: error {} in position {}", conversionError, dyn->Mechanik->StationCount());
+	}
+	lua_pushnil(L);
+	lua_pushlstring(L, reason.data(), reason.size());
+	return 2;
 }
 
 namespace

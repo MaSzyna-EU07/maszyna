@@ -44,6 +44,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/keyboardinput.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
@@ -237,9 +238,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     WriteLog("New timetable for " + pVehicle->asName + ": " + newCommand); // informacja
 #endif
     TrainParams = TTrainParameters(newCommand); // rozkład jazdy
-    tsGuardSignal = sound_source { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // wywalenie kierownika
-    m_lastexchangestop.clear();
-    m_stopflags = {};
+    clearTimetableState();
     if (newCommand != "none")
     {
         if (false == TrainParams.LoadTTfile(
@@ -256,19 +255,55 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
             startTimetable( newCommand );
         }
         // jeszcze poustawiać tekstury na wyświetlaczach
-        TDynamicObject *p = pVehicles[VehicleEnd::front];
-        while (p)
-        {
-            p->DestinationSet(newCommand, TrainParams.TrainName); // relacja docelowa
-            p = p->Next(); // pojazd podłączony od tyłu (licząc od czoła)
-        }
+        setDestinationSigns(newCommand);
     }
-    if (newLocation) // jeśli podane współrzędne eventu/komórki ustawiającej rozkład (trainset
+    takeTimetableOrders(newValue1, newLocation);
+}
+
+int TController::PutTimetableText( std::string_view const Text, double const Speed, double const Shift, glm::dvec3 const *Location ) {
+    TrainParams = TTrainParameters( "" );
+    clearTimetableState();
+    auto const conversionError { TrainParams.LoadTTtext( Text, static_cast<int>( std::floor( Shift + 0.5 ) ) ) };
+    // the name the departure sound of the train is looked for by, as by the name of the file of the timetable; the
+    // destination of the timetable after startTimetable()
+    std::string destination;
+    if( conversionError == 0 ) {
+        destination = TrainParams.TrainName;
+        startTimetable( destination );
+    }
+    else {
+        WriteLog( std::format( "Cannot load timetable text for {}\r\nError {} in position {}", OwnerName(), conversionError, TrainParams.StationCount ) );
+    }
+    setDestinationSigns( destination );
+    takeTimetableOrders( Speed, Location );
+    return conversionError;
+}
+
+// the guard and the stops of the timetable being replaced
+void TController::clearTimetableState() {
+    tsGuardSignal = sound_source { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // wywalenie kierownika
+    m_lastexchangestop.clear();
+    m_stopflags = {};
+}
+
+// the destination of the timetable on the signs of the vehicles of the train
+void TController::setDestinationSigns( std::string const &destination ) {
+    TDynamicObject *p = pVehicles[VehicleEnd::front];
+    while (p)
+    {
+        p->DestinationSet(destination, TrainParams.TrainName); // relacja docelowa
+        p = p->Next(); // pojazd podłączony od tyłu (licząc od czoła)
+    }
+}
+
+// the direction to the place which gave the timetable, and the orders by the timetable
+void TController::takeTimetableOrders( double const speed, glm::dvec3 const *location ) {
+    if (location) // jeśli podane współrzędne eventu/komórki ustawiającej rozkład (trainset
     // nie podaje)
     {
-        auto v = *newLocation - pVehicle->GetPosition(); // wektor do punktu sterującego
+        auto v = *location - pVehicle->GetPosition(); // wektor do punktu sterującego
         auto d = pVehicle->VectorFront(); // wektor wskazujący przód
-        iDirectionOrder = (v.x * d.x + v.z * d.z) * newValue1 > 0 ?
+        iDirectionOrder = (v.x * d.x + v.z * d.z) * speed > 0 ?
                               1 :
                               -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
         if (aiControlled) // jeśli prowadzi komputer
@@ -283,7 +318,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     // CheckVehicles(); //sprawdzenie składu, AI zapali światła
     TableClear(); // wyczyszczenie tabelki prędkości, bo na nowo trzeba określić kierunek i
     // sprawdzić przystanki
-    OrdersInit(fabs(newValue1)); // ustalenie tabelki komend wg rozkładu oraz prędkości początkowej
+    OrdersInit(fabs(speed)); // ustalenie tabelki komend wg rozkładu oraz prędkości początkowej
     // if (NewValue1!=0.0) if (!AIControllFlag) DirectionForward(NewValue1>0.0); //ustawienie
     // nawrotnika użytkownikowi (propaguje się do członów)
     // if (NewValue1>0)
