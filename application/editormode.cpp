@@ -5931,9 +5931,11 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
 {
     // either way the array is done with following the settings
     m_array.base = nullptr;
+    // a step which took the copies out is taken back by putting them in
+    auto const take_out{Undo != Snapshot.copies_removed};
     for (auto &copy : Snapshot.copies)
     {
-        if (Undo)
+        if (take_out)
         {
             // NOTE: a copy which was deleted and brought back is another model by now, found by its uuid
             auto *model = dynamic_cast<TAnimModel *>(find_node_by_any(copy.model, copy.uuid.to_string(), std::string{}));

@@ -1258,6 +1258,9 @@ void editor_mode::render_road_profile_window()
 	item_tooltip("The heights of the whole road: grades no steeper and curves no sharper than set, as near the heights it had as that lets;\n"
 	             "its two ends stay where they are, so it keeps meeting the junctions. Ctrl+Z takes it back");
 
+	// the terrain and the structures work on the road shown
+	render_road_terrain_options(view.road);
+	render_road_structure_options(view.road);
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
 	ImGui::End();
