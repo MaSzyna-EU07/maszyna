@@ -406,7 +406,7 @@ void TDynamicObject::gather_off_track_terrain() {
     m_offtracksite.terrain( m_offtrackterrain.get() );
     auto const took { vehicle_dynamic::seconds_since( started ) };
     if( took > off_track_slow ) {
-        ErrorLog( std::format( "derailment: warning: gathering the terrain of {:.0f} m around {} took {:.0f} ms ({} triangles)", reach, physics->Name, took * 1000.0, triangles.size() ) );
+        WriteLog( std::format( "derailment: warning: gathering the terrain of {:.0f} m around {} took {:.0f} ms ({} triangles)", reach, physics->Name, took * 1000.0, triangles.size() ) );
     }
 }
 
@@ -553,7 +553,7 @@ void TDynamicObject::move_off_track( double const Distance ) {
     m_offtrackslowdue -= time;
     if( took > off_track_slow && m_offtrackslowdue <= 0.0 ) {
         m_offtrackslowdue = 1.0;
-        ErrorLog( std::format( "derailment: warning: moving {} off the track took {:.0f} ms in a frame of {:.3f} s", physics->Name, took * 1000.0, time ) );
+        WriteLog( std::format( "derailment: warning: moving {} off the track took {:.0f} ms in a frame of {:.3f} s", physics->Name, took * 1000.0, time ) );
     }
 }
 
