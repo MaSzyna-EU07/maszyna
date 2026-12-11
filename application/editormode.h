@@ -563,6 +563,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_map m_goto_map;
 	std::array<char, 64> m_goto_query{};
 	std::size_t m_goto_found{0}; // of the places found, the one chosen
+	std::string m_goto_searched; // the name the places below were found for
+	std::vector<std::size_t> m_goto_results; // the places found, indices of editor_places::game().all()
 	std::vector<camera_place> m_camera_places;
 	std::string m_camera_places_of; // the scenery they were read for
 	std::array<char, 64> m_camera_place_name{};
@@ -571,6 +573,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void write_camera_places() const;
 	void render_go_to_map(std::optional<glm::dvec2> const &Origin);
 	void render_go_to_towns(std::optional<glm::dvec2> const &Origin);
+	// the list of the places found; a click shows one on the map, a double click goes there
+	void render_go_to_found(std::optional<glm::dvec2> const &Origin);
 	void render_camera_places();
 	void render_go_to_window();
 	std::vector<nmt_place> nmt_track_places(double const Step) const override;

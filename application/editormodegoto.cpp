@@ -7,20 +7,21 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Map, Go to: the map with the camera on it, a search of the towns and villages of the area of the IRT network, and the places
-// of the camera kept next to the scenery (<scenery>.kamery)
+// Map, Go to: the map with the camera on it, a search of the towns and villages of Poland (editor_places, the file of the game
+// data), and the places of the camera kept next to the scenery (<scenery>.kamery)
 
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/editormodeshared.h"
+#include "editor/editorFormat.hpp"
+#include "editor/editorGeoMap.hpp"
+#include "editor/editorPlaces.hpp"
 #include "environment/georeference.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 
 #include <algorithm>
-#include <array>
-#include <cctype>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -33,71 +34,35 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
-// a town or a village of the area of the IRT network (Lower Silesia)
-struct place
-{
-	char const *name;
-	char const *where;
-	int east; // EPSG:2180
-	int north;
-	int city;
-};
-constexpr auto places = std::to_array<place>({
-#include "application/editorplaces.inc"
-});
-
 std::size_t constexpr kMostFound{40};
 
-// a name for the search: lower case, the Polish letters without their marks, so "zabkowice" finds "Ząbkowice"
-std::string folded(std::string_view const Text)
+// a place of the search as east and north of PUWG 1992; none where its position can't be used, so it never moves the camera
+std::optional<glm::dvec2> eastNorth(editor_places::place const &Place)
 {
-	static std::array<std::pair<std::string_view, char>, 18> const marked{{{"ą", 'a'}, {"ć", 'c'}, {"ę", 'e'}, {"ł", 'l'}, {"ń", 'n'}, {"ó", 'o'},
-	                                                                         {"ś", 's'}, {"ź", 'z'}, {"ż", 'z'}, {"Ą", 'a'}, {"Ć", 'c'}, {"Ę", 'e'},
-	                                                                         {"Ł", 'l'}, {"Ń", 'n'}, {"Ó", 'o'}, {"Ś", 's'}, {"Ź", 'z'}, {"Ż", 'z'}}};
-	std::string result;
-	std::size_t at{0};
-	while (at < Text.size())
-	{
-		auto const letter{static_cast<unsigned char>(Text[at])};
-		if (letter < 0x80)
-		{
-			result += static_cast<char>(std::tolower(letter));
-			++at;
-			continue;
-		}
-		auto const found{std::ranges::find_if(marked, [&Text, at](auto const &Pair) { return Text.substr(at).starts_with(Pair.first); })};
-		if (found == marked.end())
-		{
-			result += Text[at];
-			++at;
-			continue;
-		}
-		result += found->second;
-		at += found->first.size();
-	}
-	return result;
+	auto const degrees{editor_places::degrees(Place)};
+	if (false == degrees.has_value())
+		return std::nullopt;
+	auto const point{editor_geo::to_puwg(degrees->x, degrees->y)};
+	if (false == std::isfinite(point.x) || false == std::isfinite(point.y) || false == editor_geo::in_poland(point))
+		return std::nullopt;
+	return point;
 }
 
-// the places whose names start so first, then the ones holding it; the towns before the villages
-std::vector<std::size_t> placesFound(std::string const &Query)
+// a line of small print under a part of the window, whose source it names
+void credit_line(std::string_view const Text)
 {
-	std::vector<std::size_t> found;
-	if (Query.size() < 2)
-		return found;
-	for (int pass = 0; pass < 2; ++pass)
-		for (std::size_t i = 0; i < places.size() && found.size() < kMostFound; ++i)
-		{
-			auto const at{folded(places[i].name).find(Query)};
-			if (at != std::string::npos && (pass == 0) == (at == 0))
-				found.push_back(i);
-		}
-	std::ranges::stable_sort(found, [](std::size_t const A, std::size_t const B) { return places[A].city > places[B].city; });
-	return found;
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	ImGui::TextWrapped("%.*s", static_cast<int>(Text.size()), Text.data());
+	ImGui::PopStyleColor();
 }
 
-glm::dvec2 eastNorth(place const &Place)
+// the credit of the tiles under the map: they're shown only with it, as in the new scenery wizard
+void map_credit()
 {
-	return {static_cast<double>(Place.east), static_cast<double>(Place.north)};
+	if (auto const credit{editor_map::credit()}; credit.empty())
+		credit_line(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
+	else
+		credit_line(format(STR_C("Map: %s"), credit.c_str()));
 }
 
 // the origin of the scenery in PUWG 1992 as east and north; none if it isn't known
@@ -194,6 +159,7 @@ void editor_mode::render_go_to_map(std::optional<glm::dvec2> const &Origin)
 	ImGui::BeginChild("##gotomap", ImVec2(width, height), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	m_goto_map.render({width, height});
 	ImGui::EndChild();
+	map_credit();
 	if (false == Origin.has_value())
 		return;
 	glm::dvec2 const camera{Origin->x - Camera.Pos.x, Origin->y + Camera.Pos.z};
@@ -214,38 +180,60 @@ void editor_mode::render_go_to_map(std::optional<glm::dvec2> const &Origin)
 
 void editor_mode::render_go_to_towns(std::optional<glm::dvec2> const &Origin)
 {
+	auto const &places{editor_places::game()};
+	if (places.empty())
+	{
+		ImGui::TextWrapped("%s", STR_C("No towns and villages to find: editor/places.txt of the game data isn't there"));
+		return;
+	}
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	auto const entered{ImGui::InputTextWithHint("##gotosearch", STR_C("Find a town or village..."), m_goto_query.data(), m_goto_query.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
-	auto const query{folded(m_goto_query.data())};
-	auto const found{placesFound(query)};
-	if (std::ranges::find(found, m_goto_found) == found.end())
-		m_goto_found = found.empty() ? places.size() : found.front();
-	auto const rows{std::min(6.0f, static_cast<float>(found.size()) + 0.4f)};
-	if (false == found.empty() && ImGui::BeginListBox("##gotofound", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing())))
+	// searched again only when the name changes, not each frame
+	if (std::string_view const query{m_goto_query.data()}; query != m_goto_searched)
 	{
-		for (auto const i : found)
-		{
-			auto const &entry{places[i]};
-			auto const label{std::format("{}{}, {}##{}", entry.name, entry.city ? STR(" - town") : std::string{}, entry.where, i)};
-			if (ImGui::Selectable(label.c_str(), i == m_goto_found))
-			{
-				m_goto_found = i;
-				m_goto_map.pick(eastNorth(entry));
-				m_goto_map.show(eastNorth(entry), 8.0);
-			}
-			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) && Origin.has_value())
-				go_to_plan(planOf(*Origin, eastNorth(entry)));
-		}
+		m_goto_searched = query;
+		m_goto_results = places.find(query, kMostFound);
+		m_goto_found = m_goto_results.empty() ? places.all().size() : m_goto_results.front();
+	}
+	auto const rows{std::min(6.0f, static_cast<float>(m_goto_results.size()) + 0.4f)};
+	if (false == m_goto_results.empty() && ImGui::BeginListBox("##gotofound", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing())))
+	{
+		render_go_to_found(Origin);
 		ImGui::EndListBox();
 	}
-	else if (query.size() >= 2)
-		ImGui::TextDisabled("%s", STR_C("Nothing found in the area of the network"));
-	auto const chosen{m_goto_found < places.size() && Origin.has_value()};
+	else if (editor_places::folded(m_goto_searched).size() >= 2)
+		ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
+	std::optional<glm::dvec2> point;
+	if (m_goto_found < places.all().size())
+		point = eastNorth(places.all()[m_goto_found]);
+	auto const chosen{point.has_value() && Origin.has_value()};
 	ImGui::BeginDisabled(false == chosen);
 	if ((main_button(STR_C("Go to the place found"), ImVec2(-FLT_MIN, tall_button_height())) || entered) && chosen)
-		go_to_plan(planOf(*Origin, eastNorth(places[m_goto_found])));
+		go_to_plan(planOf(*Origin, *point));
 	ImGui::EndDisabled();
-	ImGui::TextDisabled("%s", STR_C("The towns and villages of the area of the IRT network (Lower Silesia), PRNG 2021"));
+	credit_line(STR("Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci by jjbartek, CC BY 3.0, modified"));
+}
+
+void editor_mode::render_go_to_found(std::optional<glm::dvec2> const &Origin)
+{
+	auto const places{editor_places::game().all()};
+	for (auto const i : m_goto_results)
+	{
+		auto const &entry{places[i]};
+		auto const label{std::format("{}{}, {}##{}", entry.name, entry.town ? STR(" (town)") : std::string{}, entry.where, i)};
+		auto const point{eastNorth(entry)};
+		if (ImGui::Selectable(label.c_str(), i == m_goto_found))
+		{
+			m_goto_found = i;
+			if (point.has_value())
+			{
+				m_goto_map.pick(*point);
+				m_goto_map.show(*point, 8.0);
+			}
+		}
+		if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) && Origin.has_value() && point.has_value())
+			go_to_plan(planOf(*Origin, *point));
+	}
 }
 
 void editor_mode::render_camera_places()
