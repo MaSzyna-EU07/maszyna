@@ -298,7 +298,8 @@ namespace
 {
 
 // the trees of the data the sieve keeps, all the counties read; a tree of a sheet across a border, given by both, once. The ones
-// it doesn't keep are let go as they're read, not gathered first
+// it doesn't keep are let go as they're read, not gathered first. A tree given twice goes to the sieve once, so its counts
+// count it once, as when the duplicates were taken out before the sieve
 std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, std::function<bool(zielsko::tree const &)> const &Keep)
 {
 	std::vector<zielsko::tree> data;
@@ -312,7 +313,7 @@ std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, std::functio
 		if (false == zielsko::read_cache(entry.path().string(), cache))
 			continue;
 		for (auto const &tree : cache.trees)
-			if (Keep(tree) && seen.insert(zielsko::metre_of(tree.east, tree.north)).second)
+			if (seen.insert(zielsko::metre_of(tree.east, tree.north)).second && Keep(tree))
 				data.push_back(tree);
 	}
 	return data;
