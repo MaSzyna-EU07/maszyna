@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -39,6 +40,13 @@ class worker_pool
 
 	// threads a job can get, the calling one included: all the logical cores with Global.performance_multithreading, otherwise one
 	static std::size_t capacity();
+	// threads Work parts are worth, one for each PerThread of them, rounded, one at least: what the work alone asks for, whatever
+	// the machine gives (capacity()). a job whose results depend on how it is split must go by this, not by capacity(), which
+	// differs from machine to machine and with performance.multithreading; run() takes no more threads than there are anyway
+	static constexpr std::size_t worth(std::size_t const Work, std::size_t const PerThread)
+	{
+		return std::max<std::size_t>(1, (Work + PerThread / 2) / PerThread);
+	}
 	// calls Work(index) once for each index below Count, on at most Threads threads (the calling one included, at most capacity()),
 	// and returns when all the calls are done. the calls follow no order. not reentrant: Work can't call run(). an exception
 	// thrown by Work is passed on, once the other calls are done

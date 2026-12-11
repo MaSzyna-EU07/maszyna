@@ -975,7 +975,10 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     // the steps of the physics on many threads (Global.performance_multithreading), as many as the work is worth: a thread for each
     // STEPS_PER_THREAD steps of vehicles with the physics on, up to all the cores. not in a network session (network.server,
     // .client), which keeps the draws of Random() in step across the machines: the threads have engines of their own. the messages
-    // to external programs (Global.iMultiplayer) don't mind
+    // to external programs (Global.iMultiplayer) don't mind. the groups of update_steps_parallel() draw from engines of their own,
+    // the steps one after another from the run's engine, which the events draw from as well: so the work alone decides between the
+    // two (worker_pool::worth()), and a scenery worth the threads makes its groups on one thread when the machine gives no more
+    // (performance.multithreading off, one core), as worker_pool::run() takes no more threads than there are
     auto constexpr STEPS_PER_THREAD { 128 };
     std::size_t work { 0 };
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
@@ -991,7 +994,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     auto const threads { (
         network ?
             1 :
-            std::min( worker_pool::capacity(), std::max<std::size_t>( 1, ( work + STEPS_PER_THREAD / 2 ) / STEPS_PER_THREAD ) ) ) };
+            worker_pool::worth( work, STEPS_PER_THREAD ) ) };
     // what keeps them in one thread, for the debug panel
     counts.capacity = static_cast<unsigned int>( worker_pool::capacity() );
     counts.singlethread = (
@@ -1003,7 +1006,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     // with the engines of their own the groups are made with one thread too: the draws are the same whether it is one or more
     auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };
     if( parallel ) {
-        counts.threads = static_cast<unsigned int>( threads );
+        counts.threads = static_cast<unsigned int>( std::min( threads, worker_pool::capacity() ) );
     }
     else {
     if( threads > 1 ) {
