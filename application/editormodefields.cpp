@@ -510,16 +510,23 @@ void editor_mode::cut_out_field()
 		auto outline{std::move(patch.outline)};
 		patch = old;
 		patch.outline = std::move(outline);
-		// the field keeps its crop and its ruts, so the rows of the ground run the way its painted ruts do: at the angle of its
-		// ruts where it has some, else the way a new field would get them; the angle of the waves set in the panel is left as it was
-		auto const rows{m_waves.angle};
+		// the field keeps its crop and its ruts, so the rows of the ground and the ruts pressed into it run as its painted ruts do:
+		// the angle, the drift, the headland and the spacing of the tramlines of the field where it has them, else the way a new
+		// field would get them; the waves set in the panel are left as they were
+		auto const panel{m_waves};
 		if (false == old.field.empty())
-			m_waves.angle = static_cast<float>(read_field(old.field).angle);
+		{
+			auto const spec{read_field(old.field)};
+			m_waves.angle = static_cast<float>(spec.angle);
+			m_waves.drift = static_cast<float>(spec.drift);
+			m_waves.headland = static_cast<float>(spec.headland);
+			m_waves.tramlines = static_cast<float>(spec.tramlines);
+		}
 		else if (m_waves.kind == terrain_waves::field && m_waves.auto_direction)
 			m_waves.angle = longestSide(patch.outline);
 		if (m_waves.on && apply_waves(patch.outline))
 			forget_ground();
-		m_waves.angle = rows;
+		m_waves = panel;
 		auto const name{patch.name};
 		patches[index] = patch;
 		if (false == patch.paint)
