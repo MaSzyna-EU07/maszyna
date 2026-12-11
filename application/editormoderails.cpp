@@ -117,10 +117,65 @@ bool lies_at(TTrack const &Track, glm::dvec2 const &Start, glm::dvec2 const &End
 	});
 }
 
-bool laid_in(scene::basic_section const &Section, glm::dvec2 const &Start, glm::dvec2 const &End)
+// whether the place lies on the chord From, From + Run within kAcross, the chord running along the heading
+bool near_chord(glm::dvec2 const &From, glm::dvec2 const &Run, glm::dvec2 const &At, glm::dvec2 const &Heading)
 {
-	return std::ranges::any_of(Section.m_cells, [&Start, &End](scene::basic_cell const &Cell) {
-		return std::ranges::any_of(Cell.m_directories.paths, [&Start, &End](TTrack const *Track) { return lies_at(*Track, Start, End); });
+	auto const length2{glm::dot(Run, Run)};
+	if (length2 < 1e-12)
+		return false;
+	auto const share{std::clamp(glm::dot(At - From, Run) / length2, 0.0, 1.0)};
+	return glm::distance(At, From + Run * share) < kAcross && std::abs(glm::dot(Run, Heading)) > kAlong * std::sqrt(length2);
+}
+
+// whether the path runs under the place in the plan, along the heading, as rails_missed() tells a track of the line
+bool path_under(segment_data const &Path, glm::dvec2 const &At, glm::dvec2 const &Heading)
+{
+	auto const start{plan_of(Path.points[segment_data::point::start])};
+	auto const end{plan_of(Path.points[segment_data::point::end])};
+	auto const first{start + plan_of(Path.points[segment_data::point::control1])};
+	auto const second{end + plan_of(Path.points[segment_data::point::control2])};
+	// most paths are nowhere near: the box of the ends and the controls, which holds the curve, tells so
+	auto const low{glm::min(glm::min(start, end), glm::min(first, second)) - glm::dvec2{kAcross}};
+	auto const high{glm::max(glm::max(start, end), glm::max(first, second)) + glm::dvec2{kAcross}};
+	if (false == within(At, low, high))
+		return false;
+	// the curve as chords of half a metre at most: the line through the controls is no shorter than it
+	auto const length{glm::distance(start, first) + glm::distance(first, second) + glm::distance(second, end)};
+	auto const steps{std::clamp(static_cast<int>(std::ceil(length / 0.5)), 1, 4096)};
+	auto previous{start};
+	for (int step = 1; step <= steps; ++step)
+	{
+		auto const next{point_on(Path, static_cast<double>(step) / steps)};
+		if (near_chord(previous, next - previous, At, Heading))
+			return true;
+		previous = next;
+	}
+	return false;
+}
+
+// whether a path of the rails runs under the place along the heading: a track laid before with the line divided otherwise, its
+// ends not at the ends of the piece
+bool runs_under(TTrack const &Track, glm::dvec2 const &At, glm::dvec2 const &Heading)
+{
+	if (Track.m_editorremoved || (Track.iCategoryFlag & 15) != ::track_mode::kRailCategory)
+		return false;
+	return std::ranges::any_of(Track.m_paths, [&At, &Heading](segment_data const &Path) { return path_under(Path, At, Heading); });
+}
+
+// a piece of a plan looked for among the tracks laid: its ends, and its middle with the heading there
+struct piece_place
+{
+	glm::dvec2 start;
+	glm::dvec2 end;
+	glm::dvec2 middle;
+	glm::dvec2 heading;
+};
+
+bool laid_in(scene::basic_section const &Section, piece_place const &Piece)
+{
+	return std::ranges::any_of(Section.m_cells, [&Piece](scene::basic_cell const &Cell) {
+		return std::ranges::any_of(Cell.m_directories.paths,
+		                           [&Piece](TTrack const *Track) { return lies_at(*Track, Piece.start, Piece.end) || runs_under(*Track, Piece.middle, Piece.heading); });
 	});
 }
 
@@ -275,18 +330,23 @@ void editor_mode::rails_design()
 	WriteLog("Editor: " + m_rails_status);
 }
 
-// whether the piece is laid: a path of the rails lies with its ends at the ends of the piece, in the plan. Not by the name of the
-// piece, which is its number in a division the next session can make otherwise
+// whether the piece is laid: a path of the rails lies with its ends at the ends of the piece, or runs under its middle along it, in
+// the plan. Not by the name of the piece, which is its number in a division the next session can make otherwise; and a track
+// laid before with other pieces, other stretches or other settings isn't laid again over it: the run ends where it ends, and that
+// end meets it or is counted as missed
 bool editor_mode::rails_laid(segment_data const &Piece) const
 {
 	auto const start{plan_of(Piece.points[segment_data::point::start])};
 	auto const end{plan_of(Piece.points[segment_data::point::end])};
+	// the heading in the middle, along a curve too
+	auto const along{point_on(Piece, 0.51) - point_on(Piece, 0.49)};
+	piece_place const place{start, end, point_on(Piece, 0.5), glm::length(along) > 1e-9 ? glm::normalize(along) : heading_at(Piece, false)};
 	auto const middle{0.5 * (start + end)};
 	double ground{Camera.Pos.y};
 	m_streamer.height_at(middle.x, middle.y, ground);
 	auto const reach{0.5 * glm::distance(start, end) + kJointSearch};
 	return std::ranges::any_of(simulation::Region->sections({middle.x, ground, middle.y}, static_cast<float>(reach)),
-	                           [&start, &end](scene::basic_section const *Section) { return laid_in(*Section, start, end); });
+	                           [&place](scene::basic_section const *Section) { return laid_in(*Section, place); });
 }
 
 // the pieces of the plan lying in the area and not laid yet, as runs of ones following one another: first and last
@@ -295,9 +355,12 @@ std::vector<std::pair<std::size_t, std::size_t>> editor_mode::rails_runs(rails_p
 	glm::dvec2 low;
 	glm::dvec2 high;
 	rails_area(low, high);
+	std::vector<std::pair<std::size_t, std::size_t>> runs;
+	// a stretch which couldn't be designed has no tracks
+	if (Plan.tracks.empty() || Plan.tracks.front().size() < Plan.axis.size())
+		return runs;
 	// of a double line the left track is the one looked for: the axis has no track of its own
 	auto const &laid{Plan.tracks.front()};
-	std::vector<std::pair<std::size_t, std::size_t>> runs;
 	std::optional<std::size_t> open;
 	for (std::size_t i = 0; i < Plan.axis.size(); ++i)
 	{
