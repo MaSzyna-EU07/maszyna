@@ -546,6 +546,15 @@ the td/rozklad train, an EU07 with three coaches, with its head 80 m past the W4
 under the consist, behind the head, and the driver still counts Stacja1 and leaves at 10:35, since the scan of the
 route begins at the last vehicle and keeps a W4 behind the head.
 
+`td_loop_red_signal_moving.scn` puts the train on td's loop back towards Stacja1, its head 10 m past point 1 of
+`tdo_n240`, running at `vars.velocity` km/h towards the entry signal `stacja1_p` at stop, about 763 m ahead (the trainset
+is `reversed`, so its velocity is negative; placed with a velocity below 1 the locomotives start with the independent
+brake full on, which the AI wants there anyway). `eu07x2_td_control_coupled_red_signal` runs two EU07 coupled by
+control (flag 7) from 90 km/h, `eu07_td_loop_red_signal_moving` one EU07. The AI used to brake the two with the
+independent brake of the occupied one, which leaves the other unbraked (eu07/maszyna#733): with 4 bar in the cylinders
+they slowed at 0.33-0.37 m/s2 against 0.62 of one EU07 and passed the signal at 31 km/h. With the train brake they
+stop after 756 m, one EU07 after 758 m.
+
 `eu07_coaches_td_timetable` is the timetable case with the EU07 and three coaches, a train that brakes with the train
 brake, beside the light EU07 and the SN61 alone, which brake with the independent brake. The `*_td_downgrade_w4_signal`
 cases (fragment `td_downgrade_w4_signal.scn`, timetable `td_downgrade.txt`) run on a line the fragment adds beside the

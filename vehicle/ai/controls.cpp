@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakingcurve.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
+#include "vehicle/lightenginebrake.h"
 #include "vehicle/signalpassing.h"
 #include "vehicle/timetableservice.h"
 #include "world/mtable.h"
@@ -112,6 +113,51 @@ TController::increase_train_brake() {
     return false;
 }
 
+// whether the AI brakes the consist as a light engine, with the independent brake of the occupied vehicle, rather than with
+// the train brake (IncBrake())
+bool TController::brakes_as_light_engine() const
+{
+    using enum VehicleEnd;
+    if( occupied->TrainType() == train_type::et41
+     || occupied->TrainType() == train_type::et42 ) {
+        // NOTE: we're doing simplified checks full of presuptions here.
+        // they'll break if someone does strange thing like turning around the second unit
+        auto const unitcoupled { [ this ]( VehicleEnd const End ) {
+            return ( occupied->Couplers[ End ].CouplingFlag & Coupling::permanent )
+                && occupied->Couplers[ End ].Connected->Couplers[ End ].Connected != nullptr; } };
+        return ( false == unitcoupled( rear ) ) && ( false == unitcoupled( front ) );
+    }
+    if( is_dmu() ) {
+        // enforce use of train brake for DMUs
+        return false;
+    }
+    if( OrderCurrentGet().HasAny( DriverOrder::looseShunt )
+     && occupied->Vel - VelDesired < fVelPlus + fVelMinus ) {
+        // try to reduce train brake use in loose shunting mode
+        return true;
+    }
+    if( pVehicles[ front ] == pVehicles[ rear ] ) {
+        // NOTE: can't perform just test whether connected vehicle == nullptr, due to virtual couplers formed with nearby vehicles
+        return true;
+    }
+    // the vehicles coupled by control count as a part of the light engine only where the brake of the occupied vehicle
+    // reaches them: behind a vehicle with induction motors, which blends its braking over them (eu07/maszyna#733)
+    auto const blended { occupied->EngineType == TEngineType::ElectricInductionMotor };
+    auto const side { []( auto const &Coupler ) {
+        return light_engine_brake::neighbour {
+            Coupler.Connected != nullptr,
+            Coupler.CouplingFlag.HasAny( Coupling::control ),
+            Coupler.Connected != nullptr && Coupler.Connected->Power > 1 }; } };
+    for( auto const *vehicle = pVehicles[ front ]; vehicle != nullptr; vehicle = vehicle->Next() ) {
+        // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
+        if( ( false == light_engine_brake::reaches( side( vehicle->physics->Couplers[ front ] ), blended ) )
+         || ( false == light_engine_brake::reaches( side( vehicle->physics->Couplers[ rear ] ), blended ) ) ) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool TController::IncBrake()
 { // zwiększenie hamowania
     auto OK { false };
@@ -138,47 +184,7 @@ bool TController::IncBrake()
 					occupied->brakes.operatingMode >>= 1;
 				}
 			}
-            // NOTE: can't perform just test whether connected vehicle == nullptr, due to virtual couplers formed with nearby vehicles
-            auto standalone { true };
-            if( occupied->TrainType() == train_type::et41
-             || occupied->TrainType() == train_type::et42 ) {
-                // NOTE: we're doing simplified checks full of presuptions here.
-                // they'll break if someone does strange thing like turning around the second unit
-                if( occupied->Couplers[rear].CouplingFlag & Coupling::permanent
-                 && occupied->Couplers[rear].Connected->Couplers[rear].Connected != nullptr ) {
-                    standalone = false;
-                }
-                if( occupied->Couplers[front].CouplingFlag & Coupling::permanent
-                 && occupied->Couplers[front].Connected->Couplers[front].Connected != nullptr ) {
-                    standalone = false;
-                }
-            }
-            else if( is_dmu() ) {
-                // enforce use of train brake for DMUs
-                standalone = false;
-            }
-            else if( OrderCurrentGet().HasAny(DriverOrder::looseShunt)
-                  && occupied->Vel - VelDesired < fVelPlus + fVelMinus ) {
-                // try to reduce train brake use in loose shunting mode
-                standalone = true;
-            }
-            else {
-                if( pVehicles[ front ] != pVehicles[ rear ] ) {
-                    // more detailed version, will use manual braking also for coupled sets of controlled vehicles
-                    auto *vehicle = pVehicles[ front ]; // start from first
-                    while( true == standalone
-                        && vehicle != nullptr ) {
-                        // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
-                        // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
-                        standalone =
-                            (vehicle->physics->Couplers[front].Connected == nullptr ||
-					                  (vehicle->physics->Couplers[front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[front].Connected->Power > 1)) &&
-					                 (vehicle->physics->Couplers[rear].Connected == nullptr ||
-					                  (vehicle->physics->Couplers[rear].CouplingFlag & Coupling::control && vehicle->physics->Couplers[rear].Connected->Power > 1));
-                        vehicle = vehicle->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
-                    }
-                }
-            }
+            auto const standalone { brakes_as_light_engine() };
 
             if( true == standalone && false == ForcePNBrake ) {
                 if( mvControlling->EIMCtrlType > 0 ) {
