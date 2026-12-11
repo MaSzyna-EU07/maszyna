@@ -843,6 +843,12 @@ files of an older major version of the format, so `.scn` still ships in the pack
   td 0.3 GB next to the editor's 2.5 GB; on the largest sceneries a few gigabytes).
 - The editor works in the local frame of the camera or of the tile, in millimetres. Saving rounds to 1 µm, so repeated edits don't
   move objects.
+- **Only the changed files of a package (10.12.2026).** The compiler writes a package anew whenever its sources or settings change,
+  but now only the files whose bytes changed: a file that already holds its new bytes is left as it is, with its time, and the others
+  are written to a file beside them and renamed over them. The files of regions the package no longer has, and those of writes cut
+  short, are removed. The package file is still removed first and written last. An edit of one node therefore writes one region file
+  and the package file. The log line `World source written` counts the files written, kept and removed. The logic cache already
+  works this way: its shared segments are named by the hash of their bytes, so an unchanged one isn't written again.
 
 **E3: the source format as the source.**
 
