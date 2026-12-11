@@ -1889,9 +1889,11 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	road_axis const axis{road.axis};
 	auto const length{axis.length()};
 	auto const step{axis.step()};
-	// an uneven road is made finer, along and across, so its surface, its sides and its markings follow its waves alike: no point of
-	// one lies off the other by more than about a sixteenth of the height of the waves, less than the lift of the markings
-	auto const roughstep{road.rough > 0.f ? std::max(0.25, rough_wave(road) / 8.0) : 0.0};
+	// an uneven road is made finer, along and across, so its surface, its sides and its markings follow its waves alike. with
+	// markings no point of one lies off the other by more than about a sixteenth of the height of the waves, less than the lift of
+	// the markings; without them a step twice as long is enough, at a quarter of the vertices (most dirt roads have no markings)
+	auto const roughdivisions{road.markings != marking_colour::none ? 8.0 : 4.0};
+	auto const roughstep{road.rough > 0.f ? std::max(0.25, rough_wave(road) / roughdivisions) : 0.0};
 	auto const finer = [roughstep](double const Step) { return roughstep > 0.0 ? std::min(Step, roughstep) : Step; };
 	auto const halfwidth{0.5 * road.width()};
 	double const texturelength{road.texturelength};
