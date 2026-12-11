@@ -1847,6 +1847,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 item.region = world_logic_cache::statement_region( location->x, location->z );
             }
             item.context = state->statements.context_index( context );
+            item.cachedShapes = m_statementmade.cachedShapes;
             state->statements.statements.push_back( item );
             state->surroundings.push_back( made_surroundings( token, location, context ) );
             statementstart = state->recorder.position();
@@ -1937,6 +1938,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             // ahead of the split, which moves the statements of the table onto the tapes of the segments
             write_world_source( *state, tape, files );
         }
+        // the split leaves out the statements of the shapes of the cache of the shapes (world.terrain)
+        auto const recordedstatements { state->statements.statements.size() };
         if( true == error.empty() ) {
             error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} );
         }
@@ -1979,6 +1982,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
                 + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names, events and references, in " + groups_text( world_logic_cache::bound_regions( state->statements ) ) + "; " + std::to_string( placedevents ) + " events placed in the regions of their targets; " + std::to_string( placedtrainsets ) + " consists standing with no driver placed in the regions of their tracks; " + std::to_string( placedisolated ) + " isolated sections placed in the regions of their tracks" );
             WriteLog( "Logic cache: " + bindings_text( state->bindingsources ) );
+            if( auto const leftout { recordedstatements - state->statements.statements.size() }; leftout > 0 ) {
+                WriteLog( std::format( "Logic cache: {} statements of the shapes of the cache of the shapes left off its tapes (world.terrain)", leftout ) );
+            }
         }
         state->recording = false;
     }
@@ -2469,7 +2475,8 @@ importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::nod
 }
 
 // reads the shape of the node and puts it in the region. with world.terrain it goes from there into the cache of the shapes, and the
-// tape being recorded gets only the end of the node; the replay of that tape passes over it, as the shape comes from the cache
+// tape being recorded gets only the end of the node; the replay of that tape passes over it, as the shape comes from the cache. the
+// logic cache leaves the statement out altogether (world_logic_cache::split_tape)
 void
 readTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
 
@@ -2818,6 +2825,8 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         material_handle material { null_handle };
         if( false == skip ) {
             readTriangleShape( Input, Scratchpad, nodedata, material );
+            // with world.terrain the shape went to the cache of the shapes: the statement is left off the logic cache
+            m_statementmade.cachedShapes = ( m_recording != nullptr ) && Scratchpad.binary.terrainBlocks;
         }
         else {
             if( true == Scratchpad.binary.terrain ) {
@@ -3748,8 +3757,9 @@ state_serializer::readTerrainModel( cParser &Input, scene::scratch_data &Scratch
         }
         else {
             // its shapes go to the cache of the shapes, not onto the tape. a model that can't be loaded leaves nothing out of the tape
-            // that the replay would read
+            // that the replay would read. the statement is left off the logic cache (world_logic_cache::split_tape)
             Input.ReadUnrecorded( "endmodel", [ this, &Input, &Scratchpad, &Nodedata ]() { static_cast<void>( importTerrainModel( Input, Scratchpad, Nodedata ) ); } );
+            m_statementmade.cachedShapes = ( m_recording != nullptr );
         }
         return true;
     }
