@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationstateserializer.h"
 
 #include "utilities/Globals.h"
+#include "utilities/datanumber.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationsounds.h"
@@ -1974,7 +1975,7 @@ state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data &Scratch
     std::string token { Input.getToken<std::string>() };
     if( token != "endatmo" ) {
         // optional overcast parameter
-        Global.Overcast = std::stof( token );
+        Global.Overcast = data_number::read_from<float>( token, Global.Overcast, "the overcast of atmo", Input, logtype::file );
         if( Global.Overcast < 0.f ) {
             // negative overcast means random value in range 0-abs(specified range)
             Global.Overcast =

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/datanumber.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
@@ -105,6 +106,15 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 	}
 }
 
+namespace
+{
+// where a number of a .fiz was read, for the error log
+std::string fiz_of(std::string const &Type)
+{
+	return std::format("the .fiz of {}", Type);
+}
+} // namespace
+
 void physics::Vehicle::LoadFIZ_Load(std::string const &line)
 {
 
@@ -124,7 +134,7 @@ void physics::Vehicle::LoadFIZ_Load(std::string const &line)
 	{
 		if (minoffsetsiterator != std::end(minoffsets))
 		{
-			minoffset = std::stof(*minoffsetsiterator);
+			minoffset = data_number::read_or<float>(*minoffsetsiterator, minoffset, "LoadMinOffset", fiz_of(TypeName), logtype::file);
 			++minoffsetsiterator;
 		}
 		LoadAttributes.emplace_back(ToLower(load), minoffset);
@@ -391,7 +401,7 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 		auto permitpresets = Split(extract_value("DoorPermitList", line), '|');
 		for (auto const &permit : permitpresets)
 		{
-			Doors.permit_presets.emplace_back(std::stoi(permit));
+			Doors.permit_presets.emplace_back(data_number::read_or<int>(permit, 0, "DoorPermitList", fiz_of(TypeName), logtype::file));
 		}
 		if (false == Doors.permit_presets.empty())
 		{
@@ -1173,7 +1183,8 @@ void physics::Vehicle::LoadFIZ_SpeedControl(std::string const &Line)
 	int speed_no = 0;
 	for (auto const &speed : speedpresets)
 	{
-		SpeedCtrlButtons[speed_no++] = std::stod(speed);
+		SpeedCtrlButtons[speed_no] = data_number::read_or<double>(speed, SpeedCtrlButtons[speed_no], "SpeedButtons", fiz_of(TypeName), logtype::file);
+		++speed_no;
 		if (speed_no > 9)
 			break;
 	}

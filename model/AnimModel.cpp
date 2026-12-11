@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "world/Event.h"
+#include "utilities/datanumber.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
@@ -389,6 +390,24 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
             iNumLights = i + 1;
 }
 
+namespace {
+
+// the colour of a light of lightcolors, written as hex digits RRGGBB; a word which isn't one is logged and the light
+// keeps the Colour it had
+glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, cParser const &Input ) {
+    auto const colour { data_number::to_int( Token, 16 ) };
+    if( false == colour.has_value() ) {
+        ErrorLog( std::format( R"(Bad data: the colour of a light "{}" in {} isn't a number, the light keeps its colour)", Token, data_number::where( Input ) ), logtype::model );
+        return Colour;
+    }
+    return {
+        ( *colour >> 16 & 0xff ) / 255.f,
+        ( *colour >> 8  & 0xff ) / 255.f,
+        ( *colour       & 0xff ) / 255.f };
+}
+
+} // namespace
+
 bool TAnimModel::Load(cParser *parser, bool ter)
 { // rozpoznanie wpisu modelu i ustawienie świateł
 	std::string name = parser->getToken<std::string>();
@@ -408,7 +427,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
 
                 if( i < iNumLights ) {
                     // stan światła jest liczbą z ułamkiem
-                    LightSet( i, std::stof( token ) );
+                    LightSet( i, data_number::read_from<float>( token, lsLights[ i ], "the state of a light", *parser, logtype::model ) );
                 }
                 ++i;
             }
@@ -421,11 +440,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
 
                 if( i < iNumLights
                  && token != "-1" ) { // -1 leaves the default color intact
-                    auto const lightcolor { std::stoi( token, 0, 16 ) };
-                    m_lightcolors[i] = {
-                        ( lightcolor >> 16 & 0xff ) / 255.f,
-                        ( lightcolor >> 8  & 0xff ) / 255.f,
-                        ( lightcolor       & 0xff ) / 255.f };
+                    m_lightcolors[i] = light_colour( token, m_lightcolors[ i ], *parser );
                 }
                 ++i;
             }

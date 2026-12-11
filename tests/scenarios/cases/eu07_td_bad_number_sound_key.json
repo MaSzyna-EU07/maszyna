@@ -1,0 +1,15 @@
+{
+  "description": "A numbered key of a sound without its number (sound-: in place of sound1: of a combined sound of the EU07 .mmd): the vehicle loads, the key is logged and taken as 0, rather than std::stoi ending the simulator. The test mode has no sound, but it loads them.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bad_number.scn",
+  "vehicle_variants": [ { "name": "s", "from": "pkp/4e_v1/4e", "mmd_replace": [[" sound1: 697_eu07-stukot-30a.wav pitch1: 1", " sound-: 697_eu07-stukot-30a.wav pitch1: 1"]] } ],
+  "vars": { "extra": "", "type": "{{variant_s}}" },
+  "ini": ["gfxrenderer null"],
+  "expect": "timeout",
+  "duration": 5,
+  "timeout": 600,
+  "checks": [
+    { "type": "log_contains", "pattern": "Bad data: the number of the sound key \"-\" in file" }
+  ]
+}

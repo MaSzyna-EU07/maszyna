@@ -19,6 +19,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/datanumber.h"
 #include "utilities/utilities.h"
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
@@ -342,7 +343,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else if (light == "false")
 			fLight = -1.0; // zawsze ciemy
 		else
-			fLight = std::stod(light);
+			fLight = static_cast<float>(data_number::read_from<double>(light, fLight, "SelfIllum", parser, logtype::model));
 	};
 	if (eType == TP_FREESPOTLIGHT)
 	{
