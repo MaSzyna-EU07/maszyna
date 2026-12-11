@@ -95,6 +95,43 @@ TEST_CASE("utilities: a time is taken apart the same way in every thread") {
 	CHECK(std::mktime(&local) == time);
 }
 
+namespace {
+
+std::tm reading(int const Year, int const Month, int const Day, int const Hour, int const Minute)
+{
+	std::tm tm{};
+	tm.tm_year = Year - 1900;
+	tm.tm_mon = Month - 1;
+	tm.tm_mday = Day;
+	tm.tm_hour = Hour;
+	tm.tm_min = Minute;
+	return tm;
+}
+
+} // namespace
+
+TEST_CASE("utilities: the offset of the local clock counts the date, also around midnight") {
+	// Warsaw in winter, an hour ahead: in the afternoon both clocks show the same day
+	CHECK(clock_offset(reading(2026, 12, 10, 15, 30), reading(2026, 12, 10, 14, 30)) == 3600);
+	// half past midnight in Warsaw is still the day before in UTC: the hour stays ahead, not 23 behind
+	CHECK(clock_offset(reading(2026, 12, 11, 0, 30), reading(2026, 12, 10, 23, 30)) == 3600);
+	// over the end of a month and of a year
+	CHECK(clock_offset(reading(2026, 3, 1, 1, 0), reading(2026, 2, 28, 23, 0)) == 7200);
+	CHECK(clock_offset(reading(2027, 1, 1, 0, 15), reading(2026, 12, 31, 23, 15)) == 3600);
+	// west of Greenwich in the evening, UTC is a day ahead
+	CHECK(clock_offset(reading(2026, 12, 10, 19, 0), reading(2026, 12, 11, 1, 0)) == -6 * 3600);
+	// half an hour zones
+	CHECK(clock_offset(reading(2026, 12, 11, 4, 0), reading(2026, 12, 10, 22, 30)) == 5 * 3600 + 1800);
+	CHECK(clock_offset(reading(2026, 12, 10, 12, 0), reading(2026, 12, 10, 12, 0)) == 0);
+	// the local reading taken as UTC gives back the local date and hour, as the simulation's clock is started from it
+	std::time_t const now{1796945400}; // 2026-12-10 23:30 UTC, 00:30 of the 11th an hour east
+	auto const shifted{utc_tm(now + clock_offset(reading(2026, 12, 11, 0, 30), utc_tm(now)))};
+	CHECK(shifted.tm_mday == 11);
+	CHECK(shifted.tm_hour == 0);
+	CHECK(shifted.tm_min == 30);
+	CHECK(shifted.tm_wday == 5); // a Friday
+}
+
 // flags ---------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("utilities: setting a flag tells whether it changed anything, a negative value clears") {

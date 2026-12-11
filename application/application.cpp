@@ -1932,13 +1932,9 @@ bool eu07_application::init_network()
 		// we're simulation master
 		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
-
-		std::tm const tm_local = local_tm(utc_now);
-		std::tm const tm_utc = utc_tm(utc_now);
-
-		int64_t offset = tm_local.tm_hour * 3600 + tm_local.tm_min * 60 + tm_local.tm_sec - (tm_utc.tm_hour * 3600 + tm_utc.tm_min * 60 + tm_utc.tm_sec);
-
-		Global.starting_timestamp = utc_now + offset;
+		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
+		// clock, which around midnight isn't the one of UTC
+		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}
 

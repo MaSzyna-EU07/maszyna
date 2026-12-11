@@ -16,6 +16,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 //#include <sys/types.h>
 //#include <sys/stat.h>
 #include <charconv>
+#include <chrono>
 #include <mutex>
 #include <ranges>
 #include <format>
@@ -1161,6 +1162,16 @@ std::tm utc_tm(std::time_t Time)
 	gmtime_r(&Time, &tm);
 #endif
 	return tm;
+}
+
+std::int64_t clock_offset(std::tm const &Local, std::tm const &Utc)
+{
+	auto const seconds = [](std::tm const &Time) {
+		using namespace std::chrono;
+		auto const date{year{Time.tm_year + 1900} / month{static_cast<unsigned>(Time.tm_mon + 1)} / day{static_cast<unsigned>(Time.tm_mday)}};
+		return std::int64_t{sys_days{date}.time_since_epoch().count()} * 86400 + Time.tm_hour * 3600 + Time.tm_min * 60 + Time.tm_sec;
+	};
+	return seconds(Local) - seconds(Utc);
 }
 
 // potentially erases file extension from provided file name. returns: true if extension was removed, false otherwise

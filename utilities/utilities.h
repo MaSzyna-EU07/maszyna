@@ -307,6 +307,9 @@ std::time_t last_modified(std::string const &Filename);
 // thread-safe replacements for std::localtime and std::gmtime, which hand out a pointer to shared static storage
 std::tm local_tm(std::time_t Time);
 std::tm utc_tm(std::time_t Time);
+// how many seconds the local clock is ahead of UTC (negative west of Greenwich), from the two readings of one moment.
+// the dates count too: in the hours around midnight the two clocks show different days
+std::int64_t clock_offset(std::tm const &Local, std::tm const &Utc);
 
 // potentially erases file extension from provided file name. returns: true if extension was removed, false otherwise
 bool erase_extension(std::string &Filename);
