@@ -569,7 +569,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_goto_open{false};
 	editor_map m_goto_map;
 	std::array<char, 64> m_goto_query{};
-	std::size_t m_goto_found{0}; // of the places found, the one chosen
+	std::size_t m_goto_found{std::numeric_limits<std::size_t>::max()}; // of the places found, the one chosen: none before a search
 	std::string m_goto_searched; // the name the places below were found for
 	std::vector<std::size_t> m_goto_results; // the places found, indices of editor_places::game().all()
 	std::vector<camera_place> m_camera_places;
