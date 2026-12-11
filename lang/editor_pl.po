@@ -21380,8 +21380,17 @@ msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam
 msgid "or find a town or village by name"
 msgstr "albo znajdź miasto lub wieś po nazwie"
 
-msgid "The towns and villages of the State Register of Geographical Names; the Polish letters can be typed without their marks"
-msgstr "Miasta i wsie z Państwowego Rejestru Nazw Geograficznych; polskie litery można pisać bez ogonków"
+msgid "Search##town"
+msgstr "Szukaj##town"
+
+msgid "Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"
+msgstr "Szukane w OpenStreetMap po Enterze albo przyciskiem, jak chcą jego zasady: nie w trakcie pisania"
+
+msgid "Searching..."
+msgstr "Szukam..."
+
+msgid "The search isn't available now: OpenStreetMap didn't answer. The coordinates can be typed as before"
+msgstr "Wyszukiwanie jest teraz niedostępne: OpenStreetMap nie odpowiada. Współrzędne można wpisać jak dotąd"
 
 msgid "No town or village of that name"
 msgstr "Nie ma miasta ani wsi o takiej nazwie"
@@ -21395,8 +21404,8 @@ msgstr "%.4f N, %.4f E"
 msgid "The position of this place can't be used"
 msgstr "Położenia tej miejscowości nie da się użyć"
 
-msgid "Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci by jjbartek, CC BY 3.0, modified"
-msgstr "Miasta i wsie: Państwowy Rejestr Nazw Geograficznych (PRNG), przez polskie-miejscowosci autorstwa jjbartek, CC BY 3.0, zmienione"
+msgid "Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"
+msgstr "Miasta i wsie: (c) współtwórcy OpenStreetMap, ODbL, wyszukiwane przez Nominatim"
 
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"

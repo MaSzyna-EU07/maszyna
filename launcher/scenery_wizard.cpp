@@ -31,7 +31,6 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <optional>
-#include <string_view>
 
 namespace
 {
@@ -47,8 +46,7 @@ std::array<int, 4> constexpr sides{1, 2, 5, 10};
 double constexpr large_range{50.0};
 // m a pixel: zoomed out more than this the centre clicked may be off by hundreds of metres
 double constexpr coarse_scale{60.0};
-// the most places the search of a town lists, and the rows of the list seen at once
-std::size_t constexpr most_towns{50};
+// the rows of the list of the places found seen at once
 std::size_t constexpr town_rows{8};
 
 ImVec4 const warning_colour{1.f, 0.78f, 0.3f, 1.f};
@@ -276,8 +274,6 @@ void ui::scenerywizard_panel::render_form()
 		wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
 	else
 		wrapped_disabled(format(STR_C("Map: %s"), credit.c_str()));
-	if (false == editor_places::game().empty())
-		wrapped_disabled(STR("Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci by jjbartek, CC BY 3.0, modified"));
 }
 
 void ui::scenerywizard_panel::render_place()
@@ -319,75 +315,63 @@ void ui::scenerywizard_panel::centre_on(glm::dvec2 const &Point)
 
 void ui::scenerywizard_panel::render_town_search()
 {
-	// without the file of the places there's nothing to find them in: the coordinates alone
-	auto const &places{editor_places::game()};
-	if (places.empty())
+	// a build which can't ask a server has the coordinates alone
+	if (false == editor_places::search::available())
 		return;
-	ImGui::SetNextItemWidth(-1.f);
+	m_towns.update();
+	auto const button{STR("Search##town")};
+	ImGui::SetNextItemWidth(std::max(80.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(button.c_str(), nullptr, true).x - ImGui::GetStyle().FramePadding.x * 2.f - ImGui::GetStyle().ItemSpacing.x));
 	auto const entered{ImGui::InputTextWithHint("##town", STR_C("or find a town or village by name"), m_town.data(), m_town.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
-	auto const typing{ImGui::IsItemActive()};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("The towns and villages of the State Register of Geographical Names; the Polish letters can be typed without their marks"));
-	// the list follows the name as it's typed
-	if (std::string_view const query{m_town.data()}; query != m_town_query)
+		ImGui::SetTooltip("%s", STR_C("Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"));
+	ImGui::SameLine();
+	ImGui::BeginDisabled(m_towns.busy());
+	if (ImGui::Button(button.c_str()) || entered)
 	{
-		m_town_query = query;
-		m_town_found = places.find(query, most_towns);
-		m_town_choice = 0;
+		m_towns.ask(m_town.data());
 		m_town_listed = true;
 	}
+	ImGui::EndDisabled();
 	if (false == m_town_listed)
 		return;
-	if (m_town_found.empty())
-	{
-		if (editor_places::folded(m_town_query).size() >= 2)
-			ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
-		return;
-	}
-	if (typing && ImGui::IsKeyPressed(ImGuiKey_DownArrow) && m_town_choice + 1 < m_town_found.size())
-		++m_town_choice;
-	if (typing && ImGui::IsKeyPressed(ImGuiKey_UpArrow) && m_town_choice > 0)
-		--m_town_choice;
-	if (entered)
-	{
-		go_to_town(m_town_found[std::min(m_town_choice, m_town_found.size() - 1)]);
-		return;
-	}
-	render_town_list();
+	if (m_towns.busy())
+		ImGui::TextDisabled("%s", STR_C("Searching..."));
+	else if (m_towns.failed())
+		wrapped(warning_colour, STR("The search isn't available now: OpenStreetMap didn't answer. The coordinates can be typed as before"));
+	else if (m_towns.found().empty() && false == m_towns.query().empty())
+		ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
+	else
+		render_town_list();
+	wrapped_disabled(STR("Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"));
 }
 
 void ui::scenerywizard_panel::render_town_list()
 {
-	auto const rows{static_cast<float>(std::min(m_town_found.size(), town_rows))};
+	auto const &found{m_towns.found()};
+	if (found.empty())
+		return;
+	auto const rows{static_cast<float>(std::min(found.size(), town_rows))};
 	if (false == ImGui::BeginListBox("##towns", ImVec2(-1.f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2.f)))
 		return;
-	auto const places{editor_places::game().all()};
 	std::optional<std::size_t> clicked;
-	for (std::size_t i = 0; i < m_town_found.size(); ++i)
+	for (std::size_t i = 0; i < found.size(); ++i)
 	{
-		auto const &place{places[m_town_found[i]]};
+		auto const &place{found[i]};
 		auto const label{std::format("{}{}  {}##town{}", place.name, place.town ? STR(" (town)") : std::string{}, place.where, i)};
-		auto const chosen{i == m_town_choice};
-		if (ImGui::Selectable(label.c_str(), chosen))
-			clicked = m_town_found[i];
-		if (chosen && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
-			ImGui::SetScrollHereY();
+		if (ImGui::Selectable(label.c_str(), false))
+			clicked = i;
 		// where it is, as the centre will be put
 		if (auto const degrees{editor_places::degrees(place)}; degrees && ImGui::IsItemHovered())
 			ImGui::SetTooltip(STR_C("%.4f N, %.4f E"), degrees->x, degrees->y);
 	}
 	ImGui::EndListBox();
 	if (clicked)
-		go_to_town(*clicked);
+		go_to_town(found[*clicked]);
 }
 
-void ui::scenerywizard_panel::go_to_town(std::size_t const Index)
+void ui::scenerywizard_panel::go_to_town(editor_places::place const &Place)
 {
-	auto const places{editor_places::game().all()};
-	if (Index >= places.size())
-		return;
-	auto const &place{places[Index]};
-	auto const degrees{editor_places::degrees(place)};
+	auto const degrees{editor_places::degrees(Place)};
 	glm::dvec2 point{0.0};
 	if (degrees)
 		point = editor_geo::to_puwg(degrees->x, degrees->y);
@@ -400,10 +384,9 @@ void ui::scenerywizard_panel::go_to_town(std::size_t const Index)
 	centre_on(point);
 	auto const typed{std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees->x, degrees->y)};
 	*typed.out = '\0';
-	// the name stays in the field, the list goes away until it's changed
-	auto const named{std::format_to_n(m_town.data(), m_town.size() - 1, "{}", place.name)};
+	// the name stays in the field, the list goes away until the next search
+	auto const named{std::format_to_n(m_town.data(), m_town.size() - 1, "{}", Place.name)};
 	*named.out = '\0';
-	m_town_query = m_town.data();
 	m_town_listed = false;
 }
 
