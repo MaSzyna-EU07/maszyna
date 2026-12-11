@@ -187,14 +187,17 @@ std::string Write( std::ostream &Output, std::vector<PlacedBlock> Blocks, std::v
 std::string Pack( PlacedBlock Block, PackedBlock &Packed );
 // writes that file as Write() above, of the blocks packed ahead (Pack())
 std::string Write( std::ostream &Output, std::vector<PackedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t Engine, std::uint64_t Source );
+// the order the blocks of the sections go into that file in, that of their tiles: the indices of Sections, the tile of each section
+// with the radius of its area
+std::vector<std::size_t> FileOrder( std::vector<std::pair<world_geometry::tile_id, float>> const &Sections );
 // packs (Pack()) the block of the section Index of the table of the sections given to Write() below. returns: the empty string on
 // success, the reason of the failure otherwise
 using BlockPacker = std::function<std::string( std::size_t Index, world_cache::PackedTile &Packed )>;
 // writes that file as Write() above, its blocks packed by Pack one at a time as they are written, and let go of then: a large scenery
 // holds only one of them packed. Sections: the tile of each section with the radius of its area, in the order of the table of the
-// sections; Names: the names of the materials of all the blocks. returns: the empty string on success, the reason of the failure
-// otherwise (the first of Pack)
-std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, float>> const &Sections, std::vector<std::string> const &Names, std::uint64_t Engine, std::uint64_t Source, BlockPacker const &Pack );
+// sections; Order: FileOrder() of Sections, the order Pack is asked for the blocks in; Names: the names of the materials of all the
+// blocks. returns: the empty string on success, the reason of the failure otherwise (the first of Pack)
+std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, float>> const &Sections, std::vector<std::size_t> const &Order, std::vector<std::string> const &Names, std::uint64_t Engine, std::uint64_t Source, BlockPacker const &Pack );
 
 // the blocks of a file, read one by one as the sections ask for them; any thread
 class Reader {

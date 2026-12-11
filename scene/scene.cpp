@@ -40,7 +40,6 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <filesystem>
 #include <format>
-#include <numeric>
 #include <stdexcept>
 #include <set>
 
@@ -2276,19 +2275,16 @@ packWholeShapeBlock( StoredSection const &Stored, MaterialNumbers const &Materia
     return result;
 }
 
-// packs the blocks of the sections for shape_blocks::Write(), which asks for them in the order of their tiles: the next blocks of
+// packs the blocks of the sections for shape_blocks::Write(), which asks for them in the order given to both: the next blocks of
 // the file are made and packed a batch at a time on the threads of the pool, each section's shapes being its own, and each is let
 // go of once the file takes it. a large scenery holds one batch of blocks packed, rather than all of them, besides its shapes
 class WholeShapeBlockPacker {
 
 public:
-    WholeShapeBlockPacker( std::vector<StoredSection> const &Sections, MaterialNumbers const &Materials ) :
+    WholeShapeBlockPacker( std::vector<StoredSection> const &Sections, std::vector<std::size_t> const &Order, MaterialNumbers const &Materials ) :
         sections { Sections },
         materials { Materials },
-        fileOrder( Sections.size() ) {
-        std::iota( fileOrder.begin(), fileOrder.end(), std::size_t { 0 } );
-        std::ranges::sort( fileOrder, {}, [ &Sections ]( std::size_t const Index ) { return Sections[ Index ].tile.raw(); } );
-    }
+        fileOrder { Order } {}
     // hands over the packed block of the section Index. returns: the empty string on success, the reason of the failure otherwise
     std::string Pack( std::size_t const Index, world_cache::PackedTile &Packed ) {
         if( false == packed.contains( Index ) ) { packBatch(); }
@@ -2324,7 +2320,7 @@ private:
     static constexpr std::size_t batchPerThread { 4 };
     std::vector<StoredSection> const &sections;
     MaterialNumbers const &materials;
-    std::vector<std::size_t> fileOrder; // the sections in the order of the file, that of their tiles
+    std::vector<std::size_t> const &fileOrder; // the sections in the order of the file (shape_blocks::FileOrder())
     std::size_t nextInOrder { 0 }; // the place in fileOrder of the next batch
     std::unordered_map<std::size_t, PackedSection> packed; // the blocks of the batch not handed over yet
     StoredCounts counts;
@@ -2357,10 +2353,11 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     }
     MaterialNumbers materials;
     numberWholeShapeMaterials( sections, materials );
-    WholeShapeBlockPacker packer { sections, materials };
+    auto const order { shape_blocks::FileOrder( table ) };
+    WholeShapeBlockPacker packer { sections, order, materials };
     auto const pack = [ &packer ]( std::size_t const Index, world_cache::PackedTile &Packed ) { return packer.Pack( Index, Packed ); };
-    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &materials, &pack, Engine, Source ]( std::ostream &Output ) {
-        if( auto const failure { shape_blocks::Write( Output, table, materials.names.names, Engine, Source, pack ) }; false == failure.empty() ) {
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &order, &materials, &pack, Engine, Source ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, table, order, materials.names.names, Engine, Source, pack ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
         } } ) };
     if( false == packer.Failure().empty() ) {

@@ -686,21 +686,23 @@ TEST_CASE("shape blocks: the blocks of the sections packed one at a time as the 
 		Packed = std::move(packed.tile);
 		return failure;
 	};
+	auto const order{scene::shape_blocks::FileOrder(sections)};
 	std::ostringstream streamed{std::ios::binary};
-	REQUIRE(scene::shape_blocks::Write(streamed, sections, {"grass", "water@"}, engine, source, pack).empty());
+	REQUIRE(scene::shape_blocks::Write(streamed, sections, order, {"grass", "water@"}, engine, source, pack).empty());
 	CHECK(streamed.str() == ahead.str());
-	// each block asked for once, in the order of the tiles, the order of the file
+	// each block asked for once, in the order given, that of the tiles, the order of the file
+	CHECK(asked == order);
 	REQUIRE(asked.size() == sections.size());
 	CHECK(std::ranges::is_sorted(asked, {}, [&sections](std::size_t const Index) { return sections[Index].first.raw(); }));
 	CHECK(asked.front() != 0);
 
 	// a block that can't be packed ends the file with its reason, and a section given twice is refused
 	std::ostringstream failed{std::ios::binary};
-	CHECK(scene::shape_blocks::Write(failed, sections, {"grass"}, engine, source, [](std::size_t, world_cache::PackedTile &) { return std::string{"too large"}; }) == "too large");
+	CHECK(scene::shape_blocks::Write(failed, sections, order, {"grass"}, engine, source, [](std::size_t, world_cache::PackedTile &) { return std::string{"too large"}; }) == "too large");
 	auto twice{sections};
 	twice.push_back(sections[0]);
 	std::ostringstream repeated{std::ios::binary};
-	CHECK(scene::shape_blocks::Write(repeated, twice, {"grass", "water@"}, engine, source, [&pack](std::size_t const Index, world_cache::PackedTile &Packed) { return pack(Index % 3, Packed); }) == "a tile repeated in the same level of detail");
+	CHECK(scene::shape_blocks::Write(repeated, twice, scene::shape_blocks::FileOrder(twice), {"grass", "water@"}, engine, source, [&pack](std::size_t const Index, world_cache::PackedTile &Packed) { return pack(Index % 3, Packed); }) == "a tile repeated in the same level of detail");
 }
 
 // the round trip of world.terrain: basic_region::StoreShapes() writes the blocks of the sections one at a time as the file takes them,
@@ -746,7 +748,7 @@ TEST_CASE("shape blocks: the sections stored one block at a time are attached wi
 			Packed = std::move(packed.tile);
 			return failure;
 		};
-		REQUIRE(scene::shape_blocks::Write(output, table, names, engine, source, pack).empty());
+		REQUIRE(scene::shape_blocks::Write(output, table, scene::shape_blocks::FileOrder(table), names, engine, source, pack).empty());
 	}
 	// read back, the table of the sections as it was given, each with its radius, before any block is read
 	auto reader{std::make_shared<scene::shape_blocks::Reader>()};
