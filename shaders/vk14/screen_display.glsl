@@ -23,5 +23,6 @@ vec3 screen_display_color(vec3 image)
     float exposurescale = screen_display.y;
     if ((screen_display.z > 0.5) && (screen_exposure > 0.0))
         exposurescale *= screen_exposure;
-    return hdr / (max(exposurescale, 1e-6) * (1.0 - screen_display.w));
+    // at most ten times: with a bloom of the whole image (gfx.postfx.bloom.intensity 1) nothing of its own is left to make up for
+    return hdr / (max(exposurescale, 1e-6) * max(1.0 - screen_display.w, 0.1));
 }

@@ -163,7 +163,7 @@ glm::vec4 exposure_settings::screen_display()
 	if (Global.gfx_skippipeline)
 		return glm::vec4{1.f, 1.f, 0.f, 0.f};
 	auto const params{tonemap_params(1)};
-	return glm::vec4{1.f, params.z, params.y, Global.gfx_postfx_bloom ? Global.gfx_postfx_bloom_intensity : 0.f};
+	return glm::vec4{1.f, params.z, params.y, params.x};
 }
 
 glm::vec3 exposure_settings::white_balance()

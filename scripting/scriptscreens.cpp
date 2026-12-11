@@ -435,6 +435,7 @@ void script_screen_queue::implementation::upload(script_screen &Screen)
 	{
 		return;
 	}
+	Screen.texture->mark_script_image();
 	auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr &&
 	                  post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)};
 	if (false == on_gpu)

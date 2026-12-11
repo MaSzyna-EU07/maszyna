@@ -27,6 +27,12 @@ struct ITexture
 	{
 		update_from_memory(width, height, data);
 	}
+	// the image a script draws on it: its mipmaps are sampled sharper (screens.lodbias), from the next upload that makes the image
+	// anew. the other images given from memory (the minimap and the orthophoto of the editor) keep the bias of the scene
+	virtual void mark_script_image()
+	{
+		// nothing to sharpen in a texture that draws nothing
+	}
 	// puts in place the image of the last upload_from_thread() once the gpu has it, without waiting for it. called on the
 	// drawing thread; false while the upload isn't done yet, to be asked again later
 	virtual bool commit_thread_upload()

@@ -348,6 +348,7 @@ void render_task::upload() const
 {
 	if (Global.python_uploadmain && m_target && m_target->shared_tex)
 	{
+		m_target->shared_tex->mark_script_image();
 		m_target->shared_tex->update_from_memory(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
 	}
 }
@@ -357,6 +358,7 @@ void render_task::upload_from_thread()
 	m_uploadedbyworker = true;
 	if (Global.python_uploadmain && m_target && m_target->shared_tex)
 	{
+		m_target->shared_tex->mark_script_image();
 		m_target->shared_tex->upload_from_thread(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
 	}
 }

@@ -691,7 +691,7 @@ bool vulkan14_renderer::context::create_core(std::uint32_t const Frames, std::st
 	uploads.init(memory, deletions, device.physical());
 	// the textures of the background threads filled by the host, where the device can do it to the layout they're sampled in
 	uploads.enable_host_copy(device.caps().host_image_copy && device.caps().host_copy_sampled);
-	if (false == sampling.create(device, static_cast<float>(Global.AnisotropicFiltering), Reason, lod_bias, Global.screensLodBias))
+	if (false == sampling.create(device, Global.AnisotropicFiltering, Reason, lod_bias, Global.screensLodBias))
 	{
 		return false;
 	}
