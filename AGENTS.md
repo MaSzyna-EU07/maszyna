@@ -52,6 +52,44 @@ For a task of several steps, write a short plan first, each step with how you wi
 rules are doing their job when diffs carry fewer unrelated changes, fewer rewrites are needed, and questions come before the code
 rather than after the mistake.
 
+## One session per piece of work
+
+Two agent sessions (local or in the cloud, subagents included) never change the same thing at the same time: the same checkout
+or worktree, the same branch (local or remote) or the same pull request. This covers everything that changes state: edits,
+commits, merges, `reset`, `checkout`, `rebase` and pushes. Reading is always allowed.
+
+- **Lock.** Before its first change in a checkout or on a branch, a session writes `claude-session.lock` in that checkout's git
+  directory (`git rev-parse --git-dir`, so it never gets committed): the session's name (as the session list or `ListAgents`
+  shows it) and its id if it knows it, the branch, the pull request, the task in one sentence, when the lock was taken and when
+  it was last refreshed. It refreshes the time with every commit, and when the work is done it deletes the lock or hands it over.
+- **Check before changing.** Before it changes anything, a session looks for:
+  - a lock of another session;
+  - another session on the same branch or pull request (`ListAgents`, the session list);
+  - traces of work that isn't its own: commits on the remote branch it didn't make since it last saw the branch
+    (`git fetch`, then `git log HEAD..origin/<branch>`), a `HEAD` moved without it, `git reflog` entries it didn't make, changed
+    files it didn't touch.
+
+  A session in the cloud can't see a local lock, so for it the remote branch is the check; a local session checks both.
+- **Stop and warn.** When any of these shows up, the session stops changing things at once:
+  - it doesn't edit, commit, merge, reset or push, and it never force-pushes over commits it didn't make;
+  - the first line of its answer is **SESSION CONFLICT: another session is working on <checkout / branch / PR>**, followed by
+    which session it is (or that it isn't known), what it saw (commits, lock, reflog) and what it had done already;
+  - it asks the person running the sessions which one carries on, and waits for the answer.
+
+  A session caught in the middle leaves its own state as it is (a local commit or a patch file) and doesn't clean it up at the
+  other's expense.
+- **Working together instead.** A session may write to another (`SendMessage`, with its `local_...` id or its name from
+  `ListAgents`) to:
+  - **ask for help.** The helper gets a separate part from the lock holder (other files or another branch) and doesn't push to
+    the holder's branch unless the holder hands the lock over;
+  - **ask it to keep out.** The other session then stops changing that branch, answers with what it had done, and leaves the
+    branch to the lock holder.
+
+  A lock handed over is recorded in the lock file. Once a conflict has been reported to the person, the sessions don't settle it
+  between themselves: the person decides.
+- **Old lock.** A lock whose session is no longer listed and which hasn't been refreshed for 12 hours is still a lock: a session
+  takes it over only with the person's agreement.
+
 ## The code builds and works with GCC, not only MSVC
 
 The "Linux x64 / GCC" job of `.github/workflows/build_bin.yml` builds with GCC 13 on ubuntu-24.04, and it has to pass. A change
