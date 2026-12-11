@@ -68,7 +68,8 @@ TSubModel *
 GetSubmodelFromName( TModel3d * const Model, std::string const Name );
 
 
-// the time spent off the track in a frame which makes it worth a warning [s]
+// the time spent off the track in a frame which makes it worth a warning [s]. the warnings go to log.txt, not to
+// errors.txt: the time the computer takes differs from run to run, two runs of the same test give the same errors.txt
 constexpr double off_track_slow { 0.02 };
 
 

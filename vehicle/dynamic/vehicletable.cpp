@@ -699,7 +699,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
     }
     auto const took { vehicle_dynamic::seconds_since( started ) };
     if( took > off_track_slow ) {
-        ErrorLog( std::format( "derailment: warning: the contacts of {} vehicles off the track took {:.0f} ms", offtrack.size(), took * 1000.0 ) );
+        WriteLog( std::format( "derailment: warning: the contacts of {} vehicles off the track took {:.0f} ms", offtrack.size(), took * 1000.0 ) );
     }
 }
 

@@ -87,7 +87,7 @@ bool TDynamicObject::Update(double dt, double dt1)
             vehicle->m_offtrackupdatedue -= frame;
             if( took > off_track_slow && vehicle->m_offtrackupdatedue <= 0.0 ) {
                 vehicle->m_offtrackupdatedue = 1.0;
-                ErrorLog( std::format( "derailment: warning: the update of {} off the track took {:.0f} ms in a frame of {:.3f} s", vehicle->physics->Name, took * 1000.0, frame ) );
+                WriteLog( std::format( "derailment: warning: the update of {} off the track took {:.0f} ms in a frame of {:.3f} s", vehicle->physics->Name, took * 1000.0, frame ) );
             }
         }
     private:
