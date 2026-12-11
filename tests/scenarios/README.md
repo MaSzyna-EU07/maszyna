@@ -208,6 +208,7 @@ vehicle reads the cell of that vehicle, `<vehicle>:derailed`, not `__simulation.
 | 14 | `run_through` | it ran through a switch set the other way faster than 60 km/h (`new`, see [A switch run through](#a-switch-run-through)) |
 | 15 | `split_switch` | running onto a switch run through before from its points it ran forked on the loose blades (`new`) |
 | 16 | `flank_collision` | hit on the rails by the side or the corner of a vehicle on another track, at a switch or short of its fouling point (`physics.collisions new`) |
+| 17 | `road_collision` | a road vehicle wrecked in a road collision, with a train at a level crossing or with another road vehicle (`physics.collisions new`, `physics.collisions.road yes`) |
 
 The memory cell isn't made by the simulator because a node made at the start would take the random numbers of the
 scene and change every run of a scenery. `eu07_td_off_track_end_scenery_told` is an example.
