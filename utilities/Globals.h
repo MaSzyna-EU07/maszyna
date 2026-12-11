@@ -148,6 +148,18 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
     bool world_binary{ false };
+    // world.terrain: with world.binary, the triangles of the scenery (the terrain files _ter.scm and .txtf, the 3d terrain and every other
+    // shape) are kept welded in the cache of the shapes of the scenario (<scenario>.shapes.eu07, scene/shapeblocks.h) with what places
+    // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
+    // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
+    bool world_terrain{ false };
+    // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
+    // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
+    // by default: then it isn't made, and the caches stay as they are
+    bool world_terrain_heights{ false };
+    // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
+    // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
+    bool gfx_terrain_far{ false };
     // world.source: the maps of a scenario are read from the packages of the source of the new world format (world/worldsource.h)
     // where there are some and they're current: a run of includes of the scenario file from a package next to the file its first
     // include opens (scenery/source/<file>.eu07/), the files of the regions of the logic of the map, in the syntax of .scn. the scenario file is read

@@ -84,6 +84,10 @@ void add_triangle( glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C
 // motion off the track goes on in the plan (world_geometry::plan_point): the world itself on the plane, the tangent plane at
 // the zero of the scenery on a curved body; the geometry is taken into it
 void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
+    if( Shape.Restored() ) {
+        // made of the cache of the shapes, whose ground of the logic stands for it (addGround())
+        return;
+    }
     auto const &data { Shape.data() };
     if( data.area.radius >= 0.f && outside( world_geometry::plan_point( glm::dvec3 { data.area.center } ), data.area.radius, Min, Max ) ) {
         return;
@@ -116,8 +120,22 @@ void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec
     }
 }
 
+// the same of a shape of the ground of the logic of a section (world.terrain): the triangles in the numbers of an uploaded shape, its
+// origin and the floats of the offsets, whatever was drawn. the translucent ones, of water, aren't ground to the vehicles
+void addGround( scene::shape_blocks::GroundShape const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
+    auto const centre { Shape.origin + glm::dvec3 { 0.5f * ( Shape.lowest + Shape.highest ) } };
+    if( Shape.translucent || outside( world_geometry::plan_point( centre ), 0.5 * glm::length( glm::dvec3 { Shape.highest - Shape.lowest } ) + 1.0, Min, Max ) ) {
+        return;
+    }
+    auto const point = [ &Shape ]( gfx::basic_index const Index ) { return world_geometry::plan_point( Shape.Point( Index ) ); };
+    for( std::size_t i = 0; i + 2 < Shape.indices.size(); i += 3 ) {
+        add_triangle( point( Shape.indices[ i ] ), point( Shape.indices[ i + 1 ] ), point( Shape.indices[ i + 2 ] ), Min, Max, Out );
+    }
+}
+
 // the ground of the scenery within the rectangle (x, z) of the plan: its terrain and the other opaque geometry of its
-// sections, and the heightmap terrain where it is loaded, in the plan. the models aren't ground
+// sections, and the heightmap terrain where it is loaded, in the plan. the models aren't ground. with world.terrain the
+// geometry of the sections is their ground of the logic, and the heightmap chunks there are read, whatever was drawn
 ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) {
     ground_triangles triangles;
     if( simulation::Region == nullptr ) {
@@ -129,6 +147,11 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
     for( auto *section : sections ) {
         // the geometry the region file keeps for the section, if it waits there, so the ground doesn't depend on what was drawn
         section->load_region_blocks();
+        if( auto const *ground { section->StoredGround() }; ground != nullptr ) {
+            for( auto const &shape : *ground ) {
+                addGround( shape, Min, Max, triangles );
+            }
+        }
         for( auto const &shape : section->m_shapes ) {
             add_shape( shape, Min, Max, triangles );
         }
@@ -142,6 +165,10 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
         }
     }
     if( EditorTerrain.active() ) {
+        if( simulation::Region->StoresGround() ) {
+            // world.terrain: the chunks there, whatever the camera loaded
+            EditorTerrain.LoadPlanChunks( Min, Max );
+        }
         EditorTerrain.gather_plan_triangles( Min, Max, triangles );
     }
     return triangles;

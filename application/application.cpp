@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
+#include "scene/farterrain.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -886,6 +887,9 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
+		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
+		if (simulation::is_ready && scene::FarTerrain.Active())
+			scene::FarTerrain.Update();
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the

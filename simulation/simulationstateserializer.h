@@ -88,6 +88,9 @@ struct deserializer_state {
 	// the source hash of the logic cache the scenery was replayed from or recorded into, 0 without it; the cache of the shapes goes
 	// with it (scene/shapeblocks.h)
 	std::uint64_t logicsource { 0 };
+	// world.terrain: the cache of the shapes, current with the logic cache replayed; none while the tape is recorded, until the
+	// shapes read with it are written there
+	std::shared_ptr<scene::shape_blocks::Reader> shapes;
 	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
 	// of them failed, for --build-caches
 	std::vector<std::string> cachefiles;
@@ -174,7 +177,9 @@ private:
     // the hash of this build for the logic cache
     static std::uint64_t logic_cache_engine();
     // the state of a scenery load: from its files, or from the tape of its logic cache (world.binary)
-    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain );
+    // Terrainblocks: the shapes are kept in the cache of the shapes rather than on the tape (world.terrain), so the tape is replayed only
+    // with that cache current
+    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks );
     // the statement the keyword begins
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // replays the statements of the tape in the order of the state
@@ -242,6 +247,11 @@ private:
     TMemCell * deserialize_memorycell( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     TEventLauncher * deserialize_eventlauncher( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	TAnimModel * deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	// the 3d terrain model of the node: imported as shapes of the region, or passed over where its shapes come from elsewhere (the binary
+	// terrain, the cache of the shapes). returns: false when the model couldn't be loaded
+	bool readTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	// imports the 3d terrain model of the node as shapes of the region. returns: false when the model couldn't be loaded
+	bool importTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
 	// makes model instance defined by a scenery file a part of the simulation

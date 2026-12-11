@@ -155,6 +155,18 @@ inline constexpr int compression_level{6};
 // of the failure otherwise (a tile repeated or not valid, a level of detail beyond the header's count, a chunk too large)
 std::string write(std::ostream &Output, file_contents const &Contents);
 
+// a tile block packed for the file, its directory entry without the offset: for a writer that makes many tiles and holds them only
+// packed
+struct PackedTile {
+	directory_entry entry;
+	std::vector<std::byte> bytes;
+};
+// packs the tile for a file of the count of levels of detail. returns the empty string on success, the reason of the failure
+// otherwise, as write() above
+std::string PackTile(tile_block const &Tile, std::uint8_t LodCount, PackedTile &Packed);
+// writes the file as write() above, with its tiles packed ahead (PackTile()); the tiles of the contents aren't read
+std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles);
+
 // the CRC-32 (IEEE 802.3, as zlib computes it) of the bytes
 std::uint32_t crc32(std::span<std::byte const> Data);
 

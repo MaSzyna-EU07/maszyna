@@ -223,6 +223,14 @@ struct load_settings {
 	bool file_binary_terrain{false};
 	// world.planet: the scenery is placed on a planet, which puts its nodes, and so the regions of its statements, elsewhere
 	bool planet{false};
+	// world.terrain: the shapes are left off the tape, as the cache of the shapes of the scenario holds them
+	bool terrain{false};
+	// the setting which leaves out the fixed trackbeds of the switches (CreateSwitchTrackbeds): with world.terrain the shapes it leaves
+	// in are in the cache of the shapes, so it decides what that cache holds
+	bool switchTrackbeds{false};
+	// world.terrain.heights: with world.terrain the height layer is made only while the tape is recorded, and its sources (the
+	// heightmap packs) are among the files of the tape, so turning it on records the tape anew
+	bool terrain_heights{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };

@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
+#include "scene/farterrain.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "world/catenary_span.h"
@@ -134,6 +135,37 @@ void queue_tile_sections(scene::basic_region const &Region, opengl_camera const 
 			Queue.emplace_back(section);
 		}
 	}
+}
+
+// the sections of the square around the camera's section Centre (column, row of the scenery) that the far terrain leaves out: those
+// queued to be drawn, and those the side planes of the view leave out (Visible), whose ground isn't seen anyway. it draws in the rest
+template <typename Visible_>
+scene::height_layer::DrawnSections leftOutSections(scene::basic_region const &Region, std::vector<scene::basic_section *> const &Queue, glm::ivec2 const Centre, int const Reach,
+                                                   Visible_ const &Visible)
+{
+	scene::height_layer::DrawnSections sections{glm::dvec2{Centre - Reach} * static_cast<double>(scene::EU07_SECTIONSIZE), 2 * Reach + 1, static_cast<double>(scene::EU07_SECTIONSIZE)};
+	for (auto const *section : Queue)
+	{
+		sections.Mark({section->area().center.x, section->area().center.z});
+	}
+	for (int row = Centre.y - Reach; row <= Centre.y + Reach; ++row)
+	{
+		for (int column = Centre.x - Reach; column <= Centre.x + Reach; ++column)
+		{
+			auto const regionrow{row + scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+			auto const regioncolumn{column + scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+			if (false == scene::section_in_region(regionrow, regioncolumn))
+			{
+				continue;
+			}
+			auto const *section{Region.find_section(regionrow, regioncolumn)};
+			if ((section != nullptr) && (false == Visible(section->area().center, section->area().radius)))
+			{
+				sections.Mark({section->area().center.x, section->area().center.z});
+			}
+		}
+	}
+	return sections;
 }
 
 } // namespace
@@ -403,6 +435,10 @@ void scene_walk::Render(scene::basic_region *Region)
 		std::sort( std::begin( m_cellqueue ), std::end( m_cellqueue ),
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
+		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkMainView())
+		{
+			renderFarTerrain(*Region, section_range);
+		}
 		break;
 	}
 	case rendermode::shadows:
@@ -908,6 +944,34 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 	// debug data
 	++m_renderpass.draw_stats.shapes;
 	++m_renderpass.draw_stats.drawcalls;
+}
+
+void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const Range)
+{
+	// the square of the sections queue_grid_sections() goes through, worked out as it does
+	glm::dvec3 const camera{m_renderpass.pass_camera.position()};
+	glm::vec3 const position{camera};
+	auto const reach{static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE))};
+	auto const column{static_cast<int>(std::floor(position.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	auto const row{static_cast<int>(std::floor(position.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	// the side planes alone: the far plane of the view ends with the sections
+	auto const &planes{m_renderpass.pass_camera.frustum().planes()};
+	auto const visible = [&planes](glm::dvec3 const &Centre, double const Radius) {
+		return std::ranges::all_of(std::array{0, 1, 2, 3}, [&planes, &Centre, Radius](int const Side) {
+			auto const &plane{planes[Side]};
+			return plane[0] * Centre.x + plane[1] * Centre.y + plane[2] * Centre.z + plane[3] > -Radius;
+		});
+	};
+	farTerrain.clear();
+	scene::FarTerrain.Collect(camera, leftOutSections(Region, m_sectionqueue, {column, row}, reach, visible), visible, farTerrain);
+	for (auto const *shape : farTerrain)
+	{
+		::glPushMatrix();
+		auto const originoffset{shape->data().origin - camera};
+		::glTranslated(originoffset.x, originoffset.y, originoffset.z);
+		Render(*shape, true);
+		::glPopMatrix();
+	}
 }
 
 void scene_walk::Render(TAnimModel *Instance)

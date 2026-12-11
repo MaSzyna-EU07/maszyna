@@ -15,9 +15,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <ostream>
+#include <type_traits>
 
 namespace scene::shape_blocks {
 
@@ -115,6 +117,117 @@ bool readShapes( world_cache::chunk const &Chunk, std::vector<ShapeRecord> &Shap
     return true;
 }
 
+// the bytes of the value appended, as it lies in memory (little-endian, as asserted above)
+template <typename Value_>
+void appendValue( std::vector<std::byte> &Data, Value_ const &Value ) {
+    static_assert( std::is_trivially_copyable_v<Value_> );
+    auto const offset { Data.size() };
+    Data.resize( offset + sizeof( Value_ ) );
+    std::memcpy( Data.data() + offset, &Value, sizeof( Value_ ) );
+}
+
+// the values of a chunk read one after another; a read past its end fails, and so does every read after it
+class ChunkReader {
+public:
+    explicit ChunkReader( std::vector<std::byte> const &Data ) : m_data { Data } {}
+
+    template <typename Value_>
+    bool Read( Value_ &Value ) {
+        static_assert( std::is_trivially_copyable_v<Value_> );
+        if( ( false == m_good ) || ( m_data.size() - m_offset < sizeof( Value_ ) ) ) {
+            m_good = false;
+            return false;
+        }
+        std::memcpy( &Value, m_data.data() + m_offset, sizeof( Value_ ) );
+        m_offset += sizeof( Value_ );
+        return true;
+    }
+    bool ReadText( std::string &Text ) {
+        std::uint32_t length { 0 };
+        if( ( false == Read( length ) ) || ( m_data.size() - m_offset < length ) ) {
+            m_good = false;
+            return false;
+        }
+        Text.assign( reinterpret_cast<char const *>( m_data.data() + m_offset ), length );
+        m_offset += length;
+        return true;
+    }
+    // whether every value was read and nothing is left
+    bool Whole() const {
+        return m_good && ( m_offset == m_data.size() ); }
+    std::size_t Left() const {
+        return m_data.size() - m_offset; }
+
+private:
+    std::vector<std::byte> const &m_data;
+    std::size_t m_offset { 0 };
+    bool m_good { true };
+};
+
+template <glm::length_t Length_, typename Element_>
+bool isFinite( glm::vec<Length_, Element_> const &Value ) {
+    for( glm::length_t index = 0; index < Length_; ++index ) {
+        if( false == std::isfinite( Value[ index ] ) ) { return false; }
+    }
+    return true;
+}
+
+world_cache::chunk nodesChunk( SectionBlock const &Block ) {
+    world_cache::chunk chunk { nodesTag, 0, {} };
+    auto &data { chunk.data };
+    appendValue( data, static_cast<std::uint32_t>( Block.cells.size() ) );
+    for( auto const &cell : Block.cells ) {
+        appendValue( data, cell.cell );
+        appendValue( data, cell.radius );
+    }
+    appendValue( data, static_cast<std::uint32_t>( Block.nodes.size() ) );
+    for( auto const &node : Block.nodes ) {
+        appendValue( data, node.cell );
+        appendValue( data, static_cast<std::uint32_t>( node.name.size() ) );
+        auto const *name { reinterpret_cast<std::byte const *>( node.name.data() ) };
+        data.insert( data.end(), name, name + node.name.size() );
+        appendValue( data, node.center );
+        appendValue( data, node.radius );
+        appendValue( data, node.rangeMinSquared );
+        appendValue( data, node.rangeMaxSquared );
+        appendValue( data, static_cast<std::uint8_t>( node.visible ? 1 : 0 ) );
+        appendValue( data, node.diffuse );
+        appendValue( data, node.ambient );
+        appendValue( data, node.specular );
+        appendValue( data, node.origin );
+    }
+    return chunk;
+}
+
+bool readNode( ChunkReader &Input, ShapeNode &Node ) {
+    std::uint8_t visible { 0 };
+    auto const read {
+        Input.Read( Node.cell ) && Input.ReadText( Node.name ) && Input.Read( Node.center ) && Input.Read( Node.radius )
+        && Input.Read( Node.rangeMinSquared ) && Input.Read( Node.rangeMaxSquared ) && Input.Read( visible )
+        && Input.Read( Node.diffuse ) && Input.Read( Node.ambient ) && Input.Read( Node.specular ) && Input.Read( Node.origin ) };
+    Node.visible = ( visible != 0 );
+    // the places reach the renderer and the culling: none that isn't finite. the ranges may be the largest double, not a NaN
+    return read && isFinite( Node.center ) && std::isfinite( Node.radius ) && isFinite( Node.origin )
+        && ( false == std::isnan( Node.rangeMinSquared ) ) && ( false == std::isnan( Node.rangeMaxSquared ) )
+        && isFinite( Node.diffuse ) && isFinite( Node.ambient ) && isFinite( Node.specular );
+}
+
+// the least a node takes in the chunk, with an empty name: what a count of them can't go past
+constexpr std::size_t nodeMinimum { 4 + 4 + 24 + 4 + 8 + 8 + 1 + 3 * 16 + 24 };
+
+bool readNodes( world_cache::chunk const &Chunk, SectionBlock &Block ) {
+    ChunkReader input { Chunk.data };
+    std::uint32_t count { 0 };
+    if( ( false == input.Read( count ) ) || ( count > input.Left() / 8 ) ) { return false; }
+    Block.cells.resize( count );
+    for( auto &cell : Block.cells ) {
+        if( ( false == input.Read( cell.cell ) ) || ( false == input.Read( cell.radius ) ) || ( false == std::isfinite( cell.radius ) ) ) { return false; }
+    }
+    if( ( false == input.Read( count ) ) || ( count > input.Left() / nodeMinimum ) ) { return false; }
+    Block.nodes.resize( count );
+    return std::ranges::all_of( Block.nodes, [ &input ]( ShapeNode &Node ) { return readNode( input, Node ); } ) && input.Whole();
+}
+
 bool finitePosition( glm::vec3 const &Value ) {
     return std::isfinite( Value.x ) && std::isfinite( Value.y ) && std::isfinite( Value.z );
 }
@@ -143,6 +256,13 @@ bool shapeFits( ShapeRecord const &Shape, SectionBlock const &Block ) {
 }
 
 } // namespace
+
+bool WaterMaterial( std::string_view const Name ) {
+
+    std::string name { Name };
+    std::ranges::transform( name, name.begin(), []( unsigned char const Character ) { return static_cast<char>( std::tolower( Character ) ); } );
+    return ( name.find( "water" ) != std::string::npos ) || ( name.find( "woda" ) != std::string::npos ) || ( name.find( "wody" ) != std::string::npos );
+}
 
 void SectionBlock::Add( ShapeRecord Record, gfx::CompactMesh const &Mesh ) {
 
@@ -229,6 +349,9 @@ std::vector<world_cache::chunk> Encode( SectionBlock const &Block ) {
         chunks.push_back( streamChunk( userdataTag, Block.userdata ) );
     }
     chunks.push_back( streamChunk( indicesTag, Block.indices ) );
+    if( false == Block.nodes.empty() ) {
+        chunks.push_back( nodesChunk( Block ) );
+    }
     return chunks;
 }
 
@@ -244,6 +367,7 @@ bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block 
             case attributesTag: { read = read && readStream( chunk, block.attributes ); break; }
             case userdataTag:   { read = read && readStream( chunk, block.userdata ); break; }
             case indicesTag:    { read = read && readStream( chunk, block.indices ); break; }
+            case nodesTag:      { read = read && readNodes( chunk, block ); break; }
             default:            { break; } // a tag of a later layout
         }
     }
@@ -251,12 +375,42 @@ bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block 
         read && table
         && ( block.attributes.size() == block.positions.size() )
         && ( block.userdata.empty() || ( block.userdata.size() == block.positions.size() ) )
+        && ( block.nodes.empty() || ( block.nodes.size() == block.shapes.size() ) )
         && std::ranges::all_of( block.shapes, [ &block ]( ShapeRecord const &Shape ) { return shapeFits( Shape, block ); } )
         && std::ranges::all_of( block.positions, finitePosition )
         && std::ranges::all_of( block.attributes, finiteAttributes )
         && std::ranges::all_of( block.userdata, finiteUserdata ) };
     Block = ( whole ? std::move( block ) : SectionBlock {} );
     return whole;
+}
+
+std::vector<GroundShape> BlockGround( SectionBlock const &Block, std::vector<std::string> const &Names ) {
+
+    std::vector<GroundShape> ground;
+    if( Block.nodes.size() != Block.shapes.size() ) { return ground; }
+    for( std::size_t index = 0; index < Block.shapes.size(); ++index ) {
+        auto const &record { Block.shapes[ index ] };
+        auto const water { ( record.material < Names.size() ) && WaterMaterial( Names[ record.material ] ) };
+        if( ( record.vertexCount == 0 ) || ( record.translucent && ( false == water ) ) ) {
+            // nothing the renderer is given, or not ground
+            continue;
+        }
+        auto &shape { ground.emplace_back() };
+        shape.origin = Block.nodes[ index ].origin;
+        shape.translucent = record.translucent;
+        shape.water = water;
+        auto const vertices { Block.positions.begin() + record.firstVertex };
+        shape.positions.assign( vertices, vertices + record.vertexCount );
+        auto const first { Block.indices.begin() + record.firstIndex };
+        shape.indices.assign( first, first + record.indexCount );
+        shape.lowest = shape.positions.front();
+        shape.highest = shape.positions.front();
+        for( auto const &position : shape.positions ) {
+            shape.lowest = glm::min( shape.lowest, position );
+            shape.highest = glm::max( shape.highest, position );
+        }
+    }
+    return ground;
 }
 
 std::optional<world_geometry::tile_id> SectionTile( int const Face, int const Row, int const Column ) {
@@ -303,9 +457,69 @@ std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::t
     return world_cache::write( Output, contents );
 }
 
+std::string Write( std::ostream &Output, std::vector<PlacedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    std::vector<PackedBlock> packed;
+    packed.reserve( Blocks.size() );
+    for( auto &block : Blocks ) {
+        if( auto const failure { Pack( std::move( block ), packed.emplace_back() ) }; false == failure.empty() ) { return failure; }
+    }
+    return Write( Output, std::move( packed ), Names, Engine, Source );
+}
+
+std::string Pack( PlacedBlock Block, PackedBlock &Packed ) {
+
+    world_cache::tile_block tile;
+    tile.tile = Block.tile;
+    tile.chunks = std::move( Block.chunks );
+    Packed.radius = Block.radius;
+    return world_cache::PackTile( tile, world_cache::file_header {}.lod_count, Packed.tile );
+}
+
+std::string Write( std::ostream &Output, std::vector<PackedBlock> Blocks, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    world_cache::file_contents contents;
+    contents.header.body = world_geometry::body::plane();
+    contents.header.layer = world_cache::layer_kind::terrain_surface;
+    contents.header.tile_level = static_cast<std::uint8_t>( sectionTileLevel );
+    contents.header.engine_hash = Engine;
+    contents.header.source_hash = Source;
+    contents.names = Names;
+    world_cache::package_block sections { sectionsTag, {} };
+    std::vector<world_cache::PackedTile> tiles;
+    tiles.reserve( Blocks.size() );
+    for( auto &block : Blocks ) {
+        appendValue( sections.data, block.tile.entry.tile.raw() );
+        appendValue( sections.data, block.radius );
+        tiles.push_back( std::move( block.tile ) );
+    }
+    contents.package.push_back( std::move( sections ) );
+    return world_cache::write( Output, contents, std::move( tiles ) );
+}
+
+namespace {
+
+// the sections of the package block of a file of blocks which hold their shapes whole. returns: false when it isn't whole
+bool readSections( std::vector<std::byte> const &Data, std::vector<std::pair<world_geometry::tile_id, float>> &Sections ) {
+    ChunkReader input { Data };
+    while( input.Left() > 0 ) {
+        std::uint64_t raw { 0 };
+        float radius { 0.f };
+        if( ( false == input.Read( raw ) ) || ( false == input.Read( radius ) ) ) { return false; }
+        auto const tile { world_geometry::tile_id::from_raw( raw ) };
+        if( ( false == tile.valid() ) || ( false == std::isfinite( radius ) ) || ( radius < 0.f ) ) { return false; }
+        Sections.emplace_back( tile, radius );
+    }
+    return input.Whole();
+}
+
+} // namespace
+
 std::string Reader::Open( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
 
     std::scoped_lock lock { m_mutex };
+    m_sections.clear();
+    m_filename = Filename;
     m_input.open( Filename, std::ios::binary );
     if( false == m_input.is_open() ) { return "there's no file"; }
     if( auto const failure { m_reader.open( m_input ) }; false == failure.empty() ) {
@@ -315,6 +529,19 @@ std::string Reader::Open( std::string const &Filename, std::uint64_t const Engin
     if( false == m_reader.current( Engine, Source ) ) {
         m_input.close();
         return "it was made by another build or from other sources";
+    }
+    for( auto const &entry : m_reader.package() ) {
+        if( entry.tag != sectionsTag ) { continue; }
+        std::vector<std::byte> data;
+        if( auto const failure { m_reader.read_package_block( m_input, entry, data ) }; false == failure.empty() ) {
+            m_input.close();
+            return failure;
+        }
+        if( false == readSections( data, m_sections ) ) {
+            m_input.close();
+            m_sections.clear();
+            return "its table of the sections isn't whole";
+        }
     }
     return {};
 }
@@ -343,6 +570,15 @@ bool Reader::Read( world_geometry::tile_id const Tile, SectionBlock &Block, std:
         Reason = "a block isn't whole";
         return false;
     }
+    return true;
+}
+
+bool Reader::ReadGround( world_geometry::tile_id const Tile, std::vector<GroundShape> &Ground, std::string &Reason ) {
+
+    SectionBlock block;
+    if( false == Read( Tile, block, Reason ) ) { return false; }
+    std::scoped_lock lock { m_mutex };
+    Ground = BlockGround( block, m_reader.names() );
     return true;
 }
 

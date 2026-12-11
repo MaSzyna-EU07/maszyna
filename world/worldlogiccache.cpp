@@ -685,6 +685,13 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<fil
 	hash = mix(hash, Settings.binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.file_binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.planet ? 1 : 0);
+	// mixed in only when on, so that the caches made without it stay current
+	if (Settings.terrain)
+		hash = mix(hash, 1);
+	if (Settings.terrain && Settings.switchTrackbeds)
+		hash = mix(hash, 2);
+	if (Settings.terrain && Settings.terrain_heights)
+		hash = mix(hash, 3);
 	hash = mix(fnv1a(Settings.prepend, hash), Settings.prepend.size());
 	hash = mix(fnv1a(Settings.trainset_overrides, hash), Settings.trainset_overrides.size());
 	return hash;

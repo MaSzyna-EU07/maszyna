@@ -35,6 +35,10 @@ class opengl46_renderer;
 
 namespace scene {
 
+namespace height_layer {
+struct Heightmap;
+}
+
 int constexpr EU07_CELLSIZE = 250;
 int constexpr EU07_SECTIONSIZE = 1000;
 // the side of the cubes of space the sections on the tiles of a curved body are looked up by, metres
@@ -97,6 +101,11 @@ struct scratch_data {
         bool terrain{ false }; // static geometry comes from binary terrain, its text definitions are skipped
 		bool terrain_included{false}; // binary terrain comes from the files named by terrain directives instead of the default one
         bool terrain_default{ false }; // the scenario has usable binary terrain file of its own
+        // world.terrain: the shapes go to the cache of the shapes as they're read while the tape is recorded, and come from it while
+        // the tape is replayed; never from binary terrain
+        bool terrainBlocks{ false };
+        // world.terrain.heights: with terrainBlocks, the height layer is made of the terrain while the tape is recorded
+        bool terrain_heights{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
@@ -537,8 +546,24 @@ public:
     struct ShapeBlockSource {
         std::shared_ptr<shape_blocks::Reader> reader;
         world_geometry::tile_id tile;
+        // the block holds the shapes of the section whole, which the scenery didn't load (world.terrain)
+        bool whole { false };
     };
     std::optional<ShapeBlockSource> shapeBlock;
+    // world.terrain: makes the shapes of the section, with their geometry, of the block which holds them whole, ahead of the shapes
+    // the section has. a block that can't be read leaves the section without them, and its file goes with the region
+    void
+        RestoreShapes( ShapeBlockSource const &Source );
+    // lets go of the shapes of the section, kept in the cache of the shapes (world.terrain); the areas they stretched stay
+    void
+        ReleaseShapes();
+    // world.terrain: the block of the cache of the shapes whose meshes are the ground of the logic of the shapes of the section
+    std::optional<ShapeBlockSource> groundBlock;
+    // world.terrain: the ground of the logic of the shapes of the section, read from its block the first time it's asked for, whatever
+    // was drawn; it stands for the shapes made of the block (shape_node::Restored()). nullptr when the section has no such block: its
+    // shapes are its ground then, as without world.terrain. a block that can't be read gives no ground, and its file goes with the region
+    std::vector<shape_blocks::GroundShape> const *
+        StoredGround();
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
@@ -603,6 +628,7 @@ public:
     gfx::geometrybank_handle m_geometrybank;
     gfx::geometrybank_handle shapeBank; // see ShapeBank()
     bool m_geometrycreated { false };
+    std::optional<std::vector<shape_blocks::GroundShape>> storedGround; // see StoredGround()
 
     gfx::geometrybank_handle m_map_geometryhandle;
 };
@@ -736,6 +762,29 @@ public:
     // scenery was loaded with
     void
         AttachShapeBlocks( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+    // world.terrain: writes the shapes of all the sections, with what places them, into the cache of the shapes of the scenario; the
+    // sections keep them until ReleaseStoredShapes(). returns: whether it was written; when not, the sections keep their shapes and
+    // make them as always
+    bool
+        StoreShapes( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+    // world.terrain: lets go of the shapes StoreShapes() wrote, which the sections make of the cache then. a section whose geometry is
+    // made already keeps them, as it won't make it again
+    void
+        ReleaseStoredShapes();
+    // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
+    // (scene/heightlayer.h), while the sections hold their shapes. nothing is written when there's neither. returns: whether it was
+    // written
+    bool
+        StoreHeights( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source, height_layer::Heightmap const &Terrain );
+    // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
+    // and get their shapes from their blocks when their geometry is made
+    void
+        AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &Reader );
+    // world.terrain: whether the ground of the logic of the sections comes from the cache of the shapes (AttachStoredShapes()), so it
+    // is read whatever was drawn
+    bool
+        StoresGround() const {
+            return storesGround; }
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
         defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );
@@ -794,6 +843,7 @@ public:
     std::unordered_map<std::uint64_t, std::vector<std::pair<section_key, basic_section *>>> m_tilecubes;
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
+    bool storesGround { false }; // see StoresGround()
 
 };
 
