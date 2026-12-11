@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "utilities/Classes.h"
+#include "physics/vehicletypes.h"
 
 // collection of virtual light sources present in the scene
 // used by the renderer to determine most suitable placement for actual light sources during render
@@ -25,6 +26,14 @@ public:
     };
 
 // methods
+    // the state of the left, the upper and the right lamp of a light set of the lights lit in it (light:: flags): a side
+    // lamp shines with its headlight or its high beam
+    static glm::vec3
+        lamps_lit( int const Lights ) {
+            return {
+                ( Lights & ( light::headlight_left | light::highbeamlight_left ) ) != 0 ? 1.f : 0.f,
+                ( Lights & light::headlight_upper ) != 0 ? 1.f : 0.f,
+                ( Lights & ( light::headlight_right | light::highbeamlight_right ) ) != 0 ? 1.f : 0.f }; }
     // adds records for lights of specified owner to the collection
     void
         insert( TDynamicObject const *Owner );

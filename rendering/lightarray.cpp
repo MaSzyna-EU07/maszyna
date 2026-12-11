@@ -29,7 +29,7 @@ light_array::insert( TDynamicObject const *Owner ) {
 void
 light_array::remove( TDynamicObject const *Owner ) {
 
-    std::erase_if( data, [=]( light_record const &light ){ return light.owner == Owner; } );
+    std::erase_if( data, [Owner]( light_record const &light ){ return light.owner == Owner; } );
 }
 
 namespace {
@@ -77,10 +77,7 @@ void lightPowered( light_array::light_record &light ) {
 			light.intensity = 0.0f;
 
         // TBD, TODO: intensity can be affected further by other factors
-        light.state = {
-            ( ( lights & light::headlight_left | light::highbeamlight_left ) ? 1.f : 0.f ),
-            ( ( lights & light::headlight_upper ) ? 1.f : 0.f ), 
-            ( ( lights & light::headlight_right | light::highbeamlight_right) ? 1.f : 0.f ) };
+        light.state = light_array::lamps_lit( lights );
 
         light.color = light.owner->HeadlightsColor();
 
