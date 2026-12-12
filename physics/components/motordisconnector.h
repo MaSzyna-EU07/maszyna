@@ -53,16 +53,20 @@ class MotorDisconnector
 	bool IsAvailable() const { return config.poweredAxles > 0; }
 	bool HasRows() const { return config.rowCount > 0; }
 	bool IsOn() const { return on; }
-	// the powered axles before it was switched on
+	// the powered axles with all the motors
 	int NormalAxles() const { return normalAxles; }
+	// the powered axles it leaves: all of them, or PoweredAxlesEmergency of them switched on
+	int PoweredAxles() const { return on ? std::min(config.poweredAxles, normalAxles) : normalAxles; }
 
-	// after loading: the rows of WWList (Normal, positions 0 to LastPosition), which it keeps; the rows WWListEmergency lacks
-	// up to LastPosition are taken from them, and for each position the one of WWList whose row it has, for the
-	// characteristic of the generator. returns how many rows it had to take
-	int Complete(std::span<Row const> Normal, int LastPosition)
+	// after loading: the powered axles of the vehicle, with all the motors; the rows of WWList (Normal, positions 0 to
+	// LastPosition), which it keeps; the rows WWListEmergency lacks up to LastPosition are taken from them, and for each
+	// position the one of WWList whose row it has, for the characteristic of the generator. returns how many rows it had
+	// to take
+	int Complete(int const PoweredAxles, std::span<Row const> Normal, int LastPosition)
 	{
+		normalAxles = PoweredAxles;
 		auto const last{static_cast<std::size_t>(std::clamp(LastPosition, 0, static_cast<int>(positions) - 1))};
-		std::copy(Normal.begin(), Normal.begin() + static_cast<std::ptrdiff_t>(std::min(Normal.size(), positions)), normal.begin());
+		std::ranges::copy(Normal.first(std::min(Normal.size(), positions)), normal.begin());
 		auto taken{0};
 		if (HasRows())
 		{
@@ -92,21 +96,8 @@ class MotorDisconnector
 		return taken;
 	}
 
-	// switches it, the vehicle having PoweredAxles: the powered axles after it
-	int Switch(bool const On, int const PoweredAxles)
-	{
-		if (On == on || false == IsAvailable())
-		{
-			return PoweredAxles;
-		}
-		on = On;
-		if (on)
-		{
-			normalAxles = PoweredAxles;
-			return std::min(config.poweredAxles, PoweredAxles);
-		}
-		return normalAxles;
-	}
+	// switches it, if it can be: PoweredAxles() then gives the powered axles after it
+	void Switch(bool const On) { on = On && IsAvailable(); }
 
 	// the rows the positions take now: those of WWListEmergency switched on, if it has them, else those of WWList
 	Row const &RowOf(int const Position) const
@@ -124,18 +115,15 @@ class MotorDisconnector
 		return on && HasRows() ? generatorPositions[index] : Position;
 	}
 
-	// the state, for a snapshot
+	// the state, for a snapshot: the powered axles with all the motors are kept for the format only, the vehicle's
+	// definition gives them
 	struct State
 	{
 		bool on{false};
 		int normalAxles{0};
 	};
 	State Save() const { return {on, normalAxles}; }
-	void Restore(State const &Saved)
-	{
-		on = Saved.on && IsAvailable();
-		normalAxles = Saved.normalAxles;
-	}
+	void Restore(State const &Saved) { Switch(Saved.on); }
 
   private:
 	bool on{false};

@@ -1521,18 +1521,25 @@ TEST_CASE("sm31 bad input: rows of DEGenUI, DEGenUIEmergency and DieselFullLoad 
 
 // ------------------------------------------------------------------------------------------------------ snapshots
 
+namespace {
+
+// the vehicle written into a snapshot and read back
+simulation::snapshot::record save(physics::Vehicle const &Mover) {
+	namespace snapshot = simulation::snapshot;
+	snapshot::record entry{"vehicle", Mover.Name};
+	snapshot::capture_mover(entry, Mover);
+	snapshot::document document;
+	document.add("snapshot", "1");
+	document.records.emplace_back(entry);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	return read.records[1];
+}
+
+} // namespace
+
 TEST_CASE("sm31 snapshot: restored running on three motors, governed, the SM31 runs on like the one it was saved from") {
 	namespace snapshot = simulation::snapshot;
-	auto const save{[](physics::Vehicle const &Mover) {
-		snapshot::record entry{"vehicle", Mover.Name};
-		snapshot::capture_mover(entry, Mover);
-		snapshot::document document;
-		document.add("snapshot", "1");
-		document.records.emplace_back(entry);
-		auto const read{snapshot::parse(snapshot::to_text(document))};
-		REQUIRE(read.problems.empty());
-		return read.records[1];
-	}};
 	test::reseed_random();
 	vehicle first{sm31_v1(), 0.0, "sm31", 1};
 	auto const firstdriven{test::driving(first)};
@@ -1560,4 +1567,40 @@ TEST_CASE("sm31 snapshot: restored running on three motors, governed, the SM31 r
 	CHECK(second.speed() == doctest::Approx(first.speed()).epsilon(0.02));
 	CHECK(60.0 * second->enrot == doctest::Approx(60.0 * first->enrot).epsilon(0.01));
 	CHECK(second->Im == doctest::Approx(first->Im).epsilon(0.03));
+}
+
+TEST_CASE("sm31 snapshot: saved on all its motors, restored into one running on three, the SM31 runs on all six again") {
+	vehicle first{sm31_v1(), 0.0, "sm31", 1};
+	auto const saved{save(first.physics())};
+	REQUIRE(saved.has("motordisconnector"));
+	vehicle second{sm31_v1(), 0.0, "sm31", 1};
+	REQUIRE(second->EmergencyMotorsSwitch(true));
+	REQUIRE(second->NPoweredAxles() == 3);
+	simulation::snapshot::apply_mover(second.physics(), saved);
+	CHECK_FALSE(second->EmergencyMotors());
+	CHECK(second->NPoweredAxles() == 6);
+	CHECK(second->DElist[11].RPM == doctest::Approx(1000.0));
+	// and switched on again, three
+	REQUIRE(second->EmergencyMotorsSwitch(true));
+	CHECK(second->NPoweredAxles() == 3);
+}
+
+TEST_CASE("sm31 snapshot: a position of the generator, or a change of the relays waiting, out of range is refused") {
+	vehicle first{sm31_v1(), 0.0, "sm31", 1};
+	auto saved{save(first.physics())};
+	REQUIRE(saved.has("generator"));
+	REQUIRE(saved.has("shuntrelay"));
+	auto generator{simulation::snapshot::text_numbers(saved.text("generator"))};
+	REQUIRE(generator.size() == 7);
+	generator[4] = 40.0;
+	saved.set("generator", simulation::snapshot::numbers_text(generator));
+	saved.set("shuntrelay", std::string{"0,0.5,0"});
+	vehicle second{sm31_v1(), 0.0, "sm31", 1};
+	auto const before{second->Generator().Save()};
+	(void)simulation::snapshot::take_refusals();
+	simulation::snapshot::apply_mover(second.physics(), saved);
+	auto const refusals{simulation::snapshot::take_refusals()};
+	CHECK(second->Generator().Save().position == before.position);
+	CHECK(second->ShuntRelay().Save().pending == 0);
+	CHECK(refusals.size() == 2);
 }

@@ -569,20 +569,25 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (auto const values{snap::text_numbers(Entry.text("generator"))}; values.size() == 7 && V.dieselGenerator.HasTables())
 		{
-			V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], static_cast<int>(values[4]), values[5], values[6] != 0.0});
+			// -1, no position yet
+			if (auto const position{snap::whole_number(values[4], -1, static_cast<int>(DieselGenerator::positions) - 1)}; position.has_value())
+				V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], *position, values[5], values[6] != 0.0});
+			else
+				Entry.refuse("generator", "its position isn't one of the controller");
 		}
 		if (auto const values{snap::text_numbers(Entry.text("shuntrelay"))}; values.size() == 3)
 		{
-			V.shuntRelay.Restore({values[0] != 0.0, static_cast<int>(values[1]), values[2]});
+			if (auto const pending{snap::whole_number(values[1], -1, 1)}; pending.has_value())
+				V.shuntRelay.Restore({values[0] != 0.0, *pending, values[2]});
+			else
+				Entry.refuse("shuntrelay", "its change waiting isn't -1, 0 or 1");
 		}
 		if (auto const values{snap::text_numbers(Entry.text("motordisconnector"))}; values.size() == 2 && V.motorDisconnector.IsAvailable())
 		{
-			// the disconnector as it was, with the powered axles and the rows of the positions it gives
-			V.motorDisconnector.Restore({values[0] != 0.0, static_cast<int>(values[1])});
-			if (V.motorDisconnector.IsOn())
-			{
-				V.nPoweredAxles = std::min(V.motorDisconnector.config.poweredAxles, V.motorDisconnector.NormalAxles());
-			}
+			// the disconnector as it was, with the powered axles and the rows of the positions it gives; the powered axles
+			// with all the motors are the vehicle's own
+			V.motorDisconnector.Restore({values[0] != 0.0});
+			V.nPoweredAxles = V.motorDisconnector.PoweredAxles();
 			V.PutDEListRows();
 		}
 		if (auto const values{snap::text_numbers(Entry.text("overspeedtripped"))}; values.size() == 1 && V.excitationProtection.config.overspeed > 0.0)

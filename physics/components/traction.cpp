@@ -1586,7 +1586,8 @@ bool physics::Vehicle::EmergencyMotorsSwitch(bool const State)
 	{
 		return false;
 	}
-	nPoweredAxles = motorDisconnector.Switch(State, nPoweredAxles);
+	motorDisconnector.Switch(State);
+	nPoweredAxles = motorDisconnector.PoweredAxles();
 	PutDEListRows();
 	return true;
 }
@@ -1623,7 +1624,7 @@ void physics::Vehicle::CompleteDieselElectricDefinition()
 		{
 			normal[position] = {DElist[position].RPM, DElist[position].GenPower, DElist[position].Umax, DElist[position].Imax};
 		}
-		if (auto const taken{motorDisconnector.Complete(normal, MainCtrlPosNo)}; taken > 0)
+		if (auto const taken{motorDisconnector.Complete(nPoweredAxles, normal, MainCtrlPosNo)}; taken > 0)
 		{
 			WriteLog("WWListEmergency: " + std::to_string(taken) + " rows missing up to position " + std::to_string(MainCtrlPosNo) + ", taken from WWList");
 		}
