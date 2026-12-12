@@ -24,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -455,10 +457,10 @@ namespace
 
 // the value of an optional key of the line taken only if it isn't under the least allowed (over it, with Strict); else
 // the value stays, the key told in the log
-void read_limited(double &Value, std::string const &Key, std::string const &Line, bool const Strict)
+void read_limited(double &Value, std::string_view const Key, std::string const &Line, bool const Strict)
 {
 	auto read{0.0};
-	if (false == extract_value(read, Key, Line, ""))
+	if (false == extract_value(read, std::string{Key}, Line, ""))
 	{
 		return;
 	}
@@ -471,13 +473,13 @@ void read_limited(double &Value, std::string const &Key, std::string const &Line
 }
 
 // a key whose value the physics divides by: over 0
-void read_positive(double &Value, std::string const &Key, std::string const &Line)
+void read_positive(double &Value, std::string_view const Key, std::string const &Line)
 {
 	read_limited(Value, Key, Line, true);
 }
 
 // a time, a gain or a power: not under 0
-void read_not_negative(double &Value, std::string const &Key, std::string const &Line)
+void read_not_negative(double &Value, std::string_view const Key, std::string const &Line)
 {
 	read_limited(Value, Key, Line, false);
 }

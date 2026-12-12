@@ -1370,7 +1370,7 @@ void primaryWaterCircuit(EngineHeat &heat, CoolingStep const &step, double const
 }
 
 // CoolingFanStages=4: one fan blowing through the radiators of both circuits, its blades set by the two thermostats to
-// four angles: none warm, the least; the primary circuit warm (TCH1), angle I, 44 700 m3/h; the auxiliary one (TCH2),
+// four angles: none warm, no flow; the primary circuit warm (TCH1), angle I, 44 700 m3/h; the auxiliary one (TCH2),
 // angle II, 55 000 m3/h; both, angle III, 99 700 m3/h (S. Węclewski, "Lokomotywy spalinowe serii SM31", p. 38)
 constexpr double fanSharePrimary{44700.0 / 99700.0};
 constexpr double fanShareAuxiliary{55000.0 / 99700.0};
