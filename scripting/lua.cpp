@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <unordered_set>
 
+#include "vehicle/cabdefinitions.h"
 lua::lua()
 {
     state = luaL_newstate();
@@ -45,6 +46,7 @@ lua::lua()
 		{"dynobj_getname", scriptapi_dynobj_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
 		{"dynobj_getnextisolated", scriptapi_dynobj_getnextisolated},
+		{"dynobj_getcabs", scriptapi_dynobj_getcabs},
 		{"spawn_trainset", scriptapi_spawn_trainset},
 		{"memcell_find", scriptapi_memcell_find},
 		{"memcell_read", scriptapi_memcell_read},
@@ -430,6 +432,27 @@ int lua::scriptapi_dynobj_getnextisolated(lua_State *L)
 		return 0;
 	lua_pushlstring(L, isolated->asName.data(), isolated->asName.size());
 	return 1;
+}
+
+// the driver's cabs of the vehicle, as its .mmd defines them (cab1definition:, cab2definition:): dynobj_getcabs(vehicle) gives
+// whether it has one at its front end and at its rear end, and the end of the cab its driver sits in (0 front, 1 rear), nil
+// for a vehicle without a driver or a driver in no end cab
+int lua::scriptapi_dynobj_getcabs(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	auto const cabs{cab_definitions::Find(dyn->physics->TypeName + ".mmd", dyn->asBaseDir)};
+	lua_pushboolean(L, cabs.Has(1));
+	lua_pushboolean(L, cabs.Has(-1));
+	auto const occupied{dyn->Mechanik ? dyn->physics->CabOccupied() : 0};
+	if (occupied == 1)
+		lua_pushinteger(L, 0);
+	else if (occupied == -1)
+		lua_pushinteger(L, 1);
+	else
+		lua_pushnil(L);
+	return 3;
 }
 
 int lua::scriptapi_memcell_find(lua_State *L)
