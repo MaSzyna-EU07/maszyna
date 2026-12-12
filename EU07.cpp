@@ -39,7 +39,11 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include <sys/resource.h>
 #endif
 #ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#include <array>
+#include <climits>
 #include <cstdint>
+#include <dlfcn.h>
 #include <filesystem>
 #include <mach-o/dyld.h>
 #endif
@@ -131,8 +135,39 @@ void raise_open_files_limit()
 }
 
 #ifdef __APPLE__
+// a downloaded .app started where it was unpacked runs from a copy the system made elsewhere (app translocation): the .app
+// the player put into the game folder is the original. the function is the system's own, without a header, so it is looked for
+std::filesystem::path untranslocated(std::filesystem::path const &Bundle)
+{
+	using original_path_for = CFURLRef (*)(CFURLRef, CFErrorRef *);
+	auto const text{Bundle.string()};
+	if (text.find("/AppTranslocation/") == std::string::npos)
+	{
+		return Bundle;
+	}
+	auto *const security{dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY)};
+	if (security == nullptr)
+	{
+		return Bundle;
+	}
+	auto const original_path{reinterpret_cast<original_path_for>(dlsym(security, "SecTranslocateCreateOriginalPathForURL"))};
+	auto const translocated{CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<UInt8 const *>(text.c_str()), static_cast<CFIndex>(text.size()), true)};
+	auto const original{((original_path != nullptr) && (translocated != nullptr)) ? original_path(translocated, nullptr) : nullptr};
+	std::array<char, PATH_MAX> buffer{};
+	auto const found{(original != nullptr) && CFURLGetFileSystemRepresentation(original, true, reinterpret_cast<UInt8 *>(buffer.data()), buffer.size())};
+	if (original != nullptr)
+	{
+		CFRelease(original);
+	}
+	if (translocated != nullptr)
+	{
+		CFRelease(translocated);
+	}
+	return found ? std::filesystem::path{buffer.data()} : Bundle;
+}
+
 // the game reads its data from the folder it works in: started as MaSzyna.app (from the Finder, which gives it /),
-// that is the game folder the .app is in. a downloaded .app the system moved aside (app translocation) doesn't find it
+// that is the game folder the .app is in
 void enter_folder_of_bundle()
 {
 	std::uint32_t size{0};
@@ -152,7 +187,7 @@ void enter_folder_of_bundle()
 	auto const bundle{contents.parent_path()};
 	if ((executable.parent_path().filename() == "MacOS") && (contents.filename() == "Contents") && (bundle.extension() == ".app"))
 	{
-		std::filesystem::current_path(bundle.parent_path(), error);
+		std::filesystem::current_path(untranslocated(bundle).parent_path(), error);
 	}
 }
 #endif
